@@ -313,24 +313,6 @@ $name-floor: $name-size * 0.75;
 .purple {
   color: var(--tp-purple);
 }
-// The enhanced arrow is a filled narrow DIM-style up arrow in pale gold, drawn as a mask so it takes the
-// token colour in both themes. The stored text keeps its 🡅; the glyph itself is not shown.
-.enhancedArrow {
-  display: inline-block;
-  width: 0.75rem;
-  height: 0.75rem;
-  margin: 0 0.125rem;
-  vertical-align: -1px;
-  font-size: 0;
-  line-height: 0;
-  overflow: hidden;
-  background-color: var(--tp-arrow);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 .75 9.5 5.25H7v6H5v-6H2.5Z'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 .75 9.5 5.25H7v6H5v-6H2.5Z'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-}
-
 // Compare view: what the enhanced version changes, read in place.
 .was,
 .removed {
@@ -645,17 +627,29 @@ $symbol: 0.75rem;
   }
 }
 
-// Design B, on the same 12px grid as the enhanced arrow, following the surrounding text size.
-.arrow {
-  &::before {
-    content: '';
-    display: inline-block;
-    width: 0.857143em;
-    height: 0.857143em;
-    margin: 0 0.142857em;
-    vertical-align: -0.071429em;
-    background: currentColor;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M11.25 6 6.75 9.5V7h-6V5h6V2.5Z'/%3E%3C/svg%3E")
-      center / contain no-repeat;
-  }
+// The outer span can become a flex item in a joined run. Its inner artwork stays in the
+// inline formatting context, so the flex item contributes the same baseline as text.
+.arrow::before,
+.enhancedArrow::before {
+  content: '';
+  display: inline-block;
+  inline-size: 0.857143em;
+  block-size: 0.857143em;
+  margin-inline: 0.142857em;
+  vertical-align: -0.071429em;
+}
+.arrow::before {
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M11.25 6 6.75 9.5V7h-6V5h6V2.5Z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+// Keep the stored enhanced glyph selectable without giving it any visual width.
+.enhancedArrow > span {
+  font-size: 0;
+  line-height: 0;
+}
+.enhancedArrow::before {
+  background-color: var(--tp-arrow);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 .75 9.5 5.25H7v6H5v-6H2.5Z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
 }
