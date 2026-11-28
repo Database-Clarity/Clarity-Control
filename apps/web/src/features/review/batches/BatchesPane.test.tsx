@@ -40,7 +40,7 @@ const current: Record<number, Tooltip> = {
   12: tooltip(12, 'Twelve'),
 };
 
-it('confirms a replayed snapshot despite a fresh review timestamp, but preserves a different link', async () => {
+it('confirms replayed English and Compendium with publisher-owned metadata', async () => {
   const { confirms } = await import('./saveDestination');
   const base = current[10]!;
   const link = {
@@ -49,11 +49,16 @@ it('confirms a replayed snapshot despite a fresh review timestamp, but preserves
     snapshot: { plain: 'Captured cells', runs: [{ text: 'Captured cells' }] },
     snapshotAt: stamp.updatedAt,
   };
-  const proposed = { ...tooltip(10, 'Upcoming text'), compendium: link };
+  const proposed = tooltip(10, 'Damage increased by 15%.');
+  const english = proposed.text.en!;
   const member = {
     hash: 10,
     base,
-    proposed,
+    proposed: {
+      ...proposed,
+      text: { en: { ...english, numbers: { ids: [3], next: 4, retired: {} } } },
+      compendium: link,
+    },
     baseCommit: 'a'.repeat(40),
     ...stamp,
   };
@@ -69,6 +74,9 @@ it('confirms a replayed snapshot despite a fresh review timestamp, but preserves
       next: { ...next, compendium: { ...next.compendium, rowKey: 'Other row' } },
     }),
   ).toBe(false);
+  expect(confirms(member, { hash: 10, base, next: tooltip(10, 'Increased damage by 16%.') })).toBe(
+    false,
+  );
 });
 const data = {
   aliases: {},
