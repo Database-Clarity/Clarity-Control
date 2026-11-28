@@ -24,7 +24,7 @@ copyFileSync(
 for (const marker of ['Claim batch ', 'recordBatch(', 'batchPublishPayloadSchema'])
   if (!runtime.includes(marker))
     throw new Error(`Publisher runtime lacks scheduled batches (${marker}); refusing its PIN`);
-// Likewise `markupBraces` only for a runtime whose exportLegacy lowers `#{d}` and `<enhanced/>`
+// Likewise `markupBraces` only for a runtime whose exportLegacy lowers `#{d}`
 // (core braces.ts lowerConsumerMarkup) and whose unloweredEntry refuses any `#{` left over, so the
 // Worker's save guard (apps/worker/src/elementTags.ts) never trusts a build that would ship them.
 for (const marker of ['lowerConsumerMarkup(', 'text.includes("#{")'])
@@ -138,7 +138,7 @@ writeFileSync(
       // (apps/worker/src/sandboxPointers.ts refuses saving picks while the PIN lacks it);
       // scheduledBatches = `batch` requests are claimed, published, and activated (scheduled
       // changes P4; the Worker refuses scheduling while the PIN lacks it, spec I6);
-      // markupBraces = exportLegacy lowers `#{d}` and `<enhanced/>` to today's `#d` and `#e`
+      // markupBraces = exportLegacy lowers `#{d}` to `#d` and carries the enhanced arrow marker
       // (the Worker refuses saving them while the PIN lacks it);
       // prismaticTags = exportLegacy lowers `<prismatic Text />` too (elementTags builds from before
       // Prismatic joined do not; the Worker refuses Prismatic tags while the PIN lacks it).

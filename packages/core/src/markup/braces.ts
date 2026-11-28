@@ -5,10 +5,9 @@ import { resolveNumberTokens, type NumberValues } from '../numbers/map.js';
 /**
  * Delimited variables (`#{name}`) and the enhanced arrow symbol (`<enhanced/>`), owner 2026-11-14.
  *
- * Both are authoring forms only. Every consumer, and the preview, reads the text lowered to the
- * legacy form (`lowerDelimitedMarkup`): `#{name}` becomes `#name` and `<enhanced/>` becomes `#e`
- * (the global variable e, the arrow), so every output is exactly what the legacy form builds.
- * Where the legacy form would merge with the letters or digits after it (`#{d}x` would read as
+ * The preview and consumers lower `#{name}` to `#name`. The enhanced arrow remains a symbol
+ * through condition selection and renders with its own glyph.
+ * Where a variable would merge with the letters or digits after it (`#{d}x` would read as
  * the variable `dx`), those letters move into a generated variable declared on the next line,
  * `#d#Zb1wx` + `var Zb1wx = x`, which the old converter resolves to the value of d followed by
  * "x" and then removes with the other declarations.
@@ -16,6 +15,7 @@ import { resolveNumberTokens, type NumberValues } from '../numbers/map.js';
 
 /** The enhanced arrow as a symbol, like the icons (`<solar/>`). */
 export const enhancedArrowMarkup = '<enhanced/>';
+export const enhancedArrowGlyph = '🡅';
 /** The legacy spelling of the arrow: the global variable e. Read forever, no longer offered. */
 export const legacyEnhancedArrow = '#e';
 
@@ -128,26 +128,32 @@ export function reservedNames(text: string): { name: string; from: number; to: n
   return found.sort((a, b) => a.from - b.from);
 }
 
-const delimited = /#\{([a-zA-Z0-9]+)\}|<enhanced\/>/g;
+const delimited = /#\{([a-zA-Z0-9]+)\}/g;
+const historicalDelimited = /#\{([a-zA-Z0-9]+)\}|<enhanced\/>/g;
 
 /**
- * The legacy form of `text`: exact and idempotent; text without `#{name}` or `<enhanced/>` comes
- * back as the same string. A form followed by letters or digits gets a holder variable for them,
+ * The legacy form of delimited variables: exact and idempotent. A form followed by letters or
+ * digits gets a holder variable for them,
  * declared on its own line right after the line that uses it (so it stays inside the same title,
  * export, condition block, or comment). `empty` is the converter's keyword for an empty value,
  * so that word is held in two parts.
  */
 export function lowerDelimitedMarkup(text: string): string {
-  if (!text.includes('#{') && !text.includes(enhancedArrowMarkup)) return text;
+  return lowerReferences(text, false);
+}
+
+function lowerReferences(text: string, historicalArrow: boolean): string {
+  if (!text.includes('#{') && !(historicalArrow && text.includes(enhancedArrowMarkup))) return text;
+  const pattern = historicalArrow ? historicalDelimited : delimited;
   const lines = text.split('\n');
   let changed = false;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
-    if (!line.includes('#{') && !line.includes(enhancedArrowMarkup)) continue;
+    if (!line.includes('#{') && !(historicalArrow && line.includes(enhancedArrowMarkup))) continue;
     const declarations: string[] = [];
     let out = '';
     let at = 0;
-    for (const match of line.matchAll(delimited)) {
+    for (const match of line.matchAll(pattern)) {
       if (match.index < at) continue;
       const legacy = match[1] === undefined ? legacyEnhancedArrow : `#${match[1]}`;
       const end = match.index + match[0].length;
@@ -170,6 +176,16 @@ export function lowerDelimitedMarkup(text: string): string {
   return changed ? lines.join('\n') : text;
 }
 
+/** The symbol's displayed form after enhanced conditions have been selected. */
+export function renderEnhancedArrow(text: string): string {
+  return text.replaceAll(enhancedArrowMarkup, enhancedArrowGlyph);
+}
+
+/** Preserve the recorded representation used for publish digests and markup-only edits. */
+export function markupFingerprintText(text: string): string {
+  return lowerReferences(lowerElementTags(lowerExoticMarkup(text)), true);
+}
+
 /**
  * What every consumer reads: element tags (`<solar Scorch />`) and the delimited forms lowered to
  * the legacy format. Exact and idempotent.
@@ -183,7 +199,7 @@ export function lowerConsumerMarkup(text: string, arrow?: 'legacy' | 'fallback')
 /**
  * A markup-only edit: element tags, delimited variables, or the arrow symbol added, changed, or
  * removed (`<solar/>Scorch` and `<solar Scorch />`, `#d ` and `#{d} `, `#e` and `<enhanced/>`)
- * while the lowered text, what every consumer reads, stays exactly the same.
+ * while the persisted comparison representation stays exactly the same.
  */
 export function isMarkupOnly(
   before: string | undefined,
@@ -192,7 +208,7 @@ export function isMarkupOnly(
   afterValues = values,
 ): boolean {
   const lower = (text: string, map?: NumberValues) =>
-    lowerConsumerMarkup(map ? resolveNumberTokens(text, map) : text);
+    markupFingerprintText(map ? resolveNumberTokens(text, map) : text);
   try {
     return (
       before !== undefined &&

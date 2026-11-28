@@ -65,15 +65,15 @@ it('preserves the current capabilities and declares numberTokens in its PIN', ()
   ]);
 });
 
-it('markupBraces: the template build lowers #{name} and <enhanced/> exactly as core does', async () => {
+it('markupBraces: the template lowers variables and retains the enhanced arrow', async () => {
   const templated = await templateExportLegacy();
   const base = tooltip();
   const make = (text: string): Tooltip => ({ ...base, text: { en: { ...base.text.en!, text } } });
   const braced = make('var d = 3\nDeal #{d}x more, #{d} stacks.\n<enhanced/> Faster reload.');
   const exported = templated([braced], 0);
   expect(JSON.stringify(exported)).toBe(JSON.stringify(exportLegacy([braced], 0)));
-  expect(JSON.stringify(exported)).not.toMatch(/#\{|<enhanced\/>/);
-  expect(JSON.stringify(exported)).toContain('#e');
+  expect(JSON.stringify(exported)).not.toMatch(/#\{|#e/);
+  expect(JSON.stringify(exported)).toContain('<enhanced/>');
   expect(unloweredEntry(exported)).toBeUndefined();
 });
 
@@ -111,12 +111,12 @@ it('fails closed on an export that still holds a tagged span or a preview marker
   expect(unloweredEntry(entry(`Gain ${String.fromCharCode(0xe000)}Scorch.`))).toBe('42');
 });
 
-it('fails closed on an export that still holds #{ or <enhanced/> (markupBraces)', () => {
+it('allows the enhanced arrow marker while refusing raw delimited variables', () => {
   const entry = (main: string) => ({ 42: { hash: 42, editor: { en: { main, secondary: '' } } } });
   expect(unloweredEntry(entry('Deal #d#Zb1wx more. #e Faster.'))).toBeUndefined();
   expect(unloweredEntry(entry('Deal #{d} more.'))).toBe('42');
   expect(unloweredEntry(entry('Deal #{ more.'))).toBe('42');
-  expect(unloweredEntry(entry('<enhanced/> Faster.'))).toBe('42');
+  expect(unloweredEntry(entry('<enhanced/> Faster.'))).toBeUndefined();
   // Any string anywhere in the entry, not only the main text.
   expect(unloweredEntry({ 7: { stats: [{ name: 'x #{d}' }] } })).toBe('7');
 });

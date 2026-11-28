@@ -231,9 +231,8 @@ export function exportLegacy(
       if (!translation) continue;
       let englishFallback = usesEnglishFallback(tooltip, language);
       let exported = englishFallback && english ? english : translation;
-      // Element-tagged text (`<solar Scorch />`), delimited variables (`#{d}`), and the arrow
-      // symbol (`<enhanced/>`) leave the editor in today's format (`<solar/>Scorch`, `#d`, `#e`):
-      // every consumer reads exactly what authors wrote before those forms existed.
+      // Lower element-tagged text and delimited variables for the converter. Keep the
+      // enhanced arrow marker through variant selection so it renders independently of globals.
       let resolved =
         exported.text.includes('#{=') && english
           ? resolveNumberTokens(exported.text, numberValues(english, language))
