@@ -23,7 +23,7 @@ export function EnhancedArrow({
       style={{
         color: 'var(--enhanced)',
         flex: 'none',
-        verticalAlign: '-1px',
+        verticalAlign: '-0.071429em',
         // A CSS length sizes the box itself; pixels stay attributes so a surface's CSS can size it.
         ...(typeof size === 'string' ? { width: size, height: size } : {}),
       }}
@@ -50,7 +50,7 @@ export function WithArrows({ text }: { text: string }) {
     <>
       {text.split(ENHANCED_ARROW_CHAR).map((part, index) => (
         <span key={index}>
-          {index > 0 && <EnhancedArrow title="Enhanced arrow" size="0.75rem" />}
+          {index > 0 && <EnhancedArrow title="Enhanced arrow" size="0.857143em" />}
           {part}
         </span>
       ))}
