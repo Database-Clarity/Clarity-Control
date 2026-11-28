@@ -1,5 +1,4 @@
 import { useContext, useMemo } from 'react';
-import { UNSAFE_LocationContext } from 'react-router-dom';
 import type { Lang } from '@clarity/core';
 import type { Marks, MarkType } from '@clarity/core/marks';
 import type { User } from '../../services/api';
@@ -9,13 +8,12 @@ import { WorkspaceLanguageContext } from '../tooltip/WorkspaceLanguage';
 import type { MarksIndex } from './finder';
 import { noEntryMarks, useMarksStore } from './store';
 
-export function useMarkView(search?: string) {
+export function useMarkView(search = '') {
   const user = useAuthStore((state) => state.user);
-  const route = useContext(UNSAFE_LocationContext)?.location.search;
   const remembered = useContext(WorkspaceLanguageContext)?.[0];
   return {
     role: user?.role,
-    lang: defaultLanguage(user, new URLSearchParams(search ?? route), remembered),
+    lang: defaultLanguage(user, new URLSearchParams(search), remembered),
   };
 }
 

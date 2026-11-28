@@ -11,13 +11,13 @@ import { markTypeVisible, useMarkView, useVisibleEntryMarks } from './scope';
 import { MarkSyncFailure } from './MarkSyncFailure';
 import styles from './marks.module.scss';
 
-/** Whether the header shows the entry's marks: for who can mark it, or if it has any. */
-export function useMarksShown(hash: number | undefined, language?: Lang): boolean {
+/** The header fits the labels from the same scope as the popover. */
+export function useHeaderMarks(hash: number | undefined, language: Lang) {
   const role = useAuthStore((state) => state.user?.role);
   const marks = useVisibleEntryMarks(hash, language);
   const error = useMarksStore((state) => state.error);
   const allowed = !!apiUrl && (role === 'editor' || role === 'maintainer');
-  return hash !== undefined && (allowed || !!marks.length || !!error);
+  return { marks, shown: hash !== undefined && (allowed || !!marks.length || !!error) };
 }
 
 /** A mark resolved while the popover is open: kept in its place with Undo until it closes. */

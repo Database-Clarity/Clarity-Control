@@ -172,7 +172,10 @@ it('uses the public snapshot before any authenticated request', async () => {
 it('rolls back rather than overwriting a newer note found by an in-flight reload', async () => {
   let respond!: (response: Response) => void;
   vi.mocked(apiRequest).mockImplementationOnce(
-    () => new Promise<Response>((resolve) => { respond = resolve; }),
+    () =>
+      new Promise<Response>((resolve) => {
+        respond = resolve;
+      }),
   );
   await render();
   await click('Needs retesting');
