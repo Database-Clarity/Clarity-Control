@@ -21222,7 +21222,7 @@ function alignSlots(before, after) {
     result.kind = result.changed.length ? "value" : "same";
     return result;
   }
-  if (old.length === next.length && old.every((slot, i) => slot.kind === next[i].kind && slot.value === next[i].value) && lowerConsumerMarkup(before) === lowerConsumerMarkup(after)) {
+  if (old.length === next.length && old.every((slot, i) => slot.kind === next[i].kind && slot.value === next[i].value) && markupFingerprintText(before) === markupFingerprintText(after)) {
     old.forEach((_, index) => keep2(index, index, "value"));
     result.kind = "same";
     return result;
@@ -21606,7 +21606,7 @@ function prepareNativePieces(pieces, globals) {
 }
 function prepareNativeTitle(pieces, globals) {
   return formatNumbers(
-    renderNative(cleanNative(prepareNativePieces(pieces, globals))),
+    renderEnhancedArrow(renderNative(cleanNative(prepareNativePieces(pieces, globals)))),
     globals.lang
   );
 }
@@ -21637,9 +21637,9 @@ function prepareNativeDocument(text, globals) {
 }
 function prepareMarkup(text, globals, diagnostics, onCondition) {
   text = lowerDelimitedMarkup(text);
-  if (globals.variables.includes("#{") || globals.variables.includes("<enhanced/>"))
+  if (globals.variables.includes("#{"))
     globals = { ...globals, variables: lowerDelimitedMarkup(globals.variables) };
-  if (globals.titles.includes("#{") || globals.titles.includes("<enhanced/>"))
+  if (globals.titles.includes("#{"))
     globals = { ...globals, titles: lowerDelimitedMarkup(globals.titles) };
   text = resolveImports(text, globals, diagnostics);
   const nativePairs = text.includes("{{") || globals.variables.includes("{{") || globals.titles.includes("{{");
@@ -21656,7 +21656,8 @@ function prepareMarkup(text, globals, diagnostics, onCondition) {
     if (matches2.length && globals.type !== type) {
       for (const match of matches2.reverse())
         text = text.slice(0, match.index) + text.slice(match.index + match[0].length);
-      if (keyword === "enhanced") text = text.replaceAll("#e", "");
+      if (keyword === "enhanced")
+        text = text.replaceAll("#e", "").replaceAll(enhancedArrowMarkup, "");
     }
   }
   let native;
@@ -21677,7 +21678,7 @@ function prepareMarkup(text, globals, diagnostics, onCondition) {
     diagnostics.push({ severity: "warning", message: `Unknown variable ${variable}.` });
   }
   return {
-    text: formatNumbers(cleanText, globals.lang),
+    text: formatNumbers(renderEnhancedArrow(cleanText), globals.lang),
     nativeTitles: native?.nativeTitles,
     // Title bodies are prepared independently; shared titles still contain unevaluated maths.
     titles: native?.titles ?? {
@@ -22020,16 +22021,20 @@ function reservedNames(text) {
   return found.sort((a, b) => a.from - b.from);
 }
 function lowerDelimitedMarkup(text) {
-  if (!text.includes("#{") && !text.includes(enhancedArrowMarkup)) return text;
+  return lowerReferences(text, false);
+}
+function lowerReferences(text, historicalArrow) {
+  if (!text.includes("#{") && !(historicalArrow && text.includes(enhancedArrowMarkup))) return text;
+  const pattern = historicalArrow ? historicalDelimited : delimited;
   const lines2 = text.split("\n");
   let changed = false;
   for (let index = 0; index < lines2.length; index++) {
     const line = lines2[index];
-    if (!line.includes("#{") && !line.includes(enhancedArrowMarkup)) continue;
+    if (!line.includes("#{") && !(historicalArrow && line.includes(enhancedArrowMarkup))) continue;
     const declarations2 = [];
     let out = "";
     let at = 0;
-    for (const match of line.matchAll(delimited)) {
+    for (const match of line.matchAll(pattern)) {
       if (match.index < at) continue;
       const legacy = match[1] === void 0 ? legacyEnhancedArrow : `#${match[1]}`;
       const end = match.index + match[0].length;
@@ -22050,12 +22055,18 @@ function lowerDelimitedMarkup(text) {
   }
   return changed ? lines2.join("\n") : text;
 }
+function renderEnhancedArrow(text) {
+  return text.replaceAll(enhancedArrowMarkup, enhancedArrowGlyph);
+}
+function markupFingerprintText(text) {
+  return lowerReferences(lowerElementTags(lowerExoticMarkup(text)), true);
+}
 function lowerConsumerMarkup(text, arrow) {
   const lowered = lowerDelimitedMarkup(lowerElementTags(lowerExoticMarkup(text)));
   return arrow ? lowered.replaceAll("<arrow/>", arrow === "legacy" ? "\u{1F81A}" : "\u2192") : lowered;
 }
 function isMarkupOnly(before, after, values, afterValues = values) {
-  const lower2 = (text, map2) => lowerConsumerMarkup(map2 ? resolveNumberTokens(text, map2) : text);
+  const lower2 = (text, map2) => markupFingerprintText(map2 ? resolveNumberTokens(text, map2) : text);
   try {
     return before !== void 0 && before !== after && lower2(before, values) === lower2(after, afterValues);
   } catch {
@@ -22070,7 +22081,7 @@ function mergedVariable(name2, defined) {
   }
   return void 0;
 }
-var enhancedArrowMarkup, legacyEnhancedArrow, exoticTagPattern, commentsOrCR, variableReferencePattern, holderName, holderPattern, reservedNamePattern, reservedNameMessage, delimited;
+var enhancedArrowMarkup, enhancedArrowGlyph, legacyEnhancedArrow, exoticTagPattern, commentsOrCR, variableReferencePattern, holderName, holderPattern, reservedNamePattern, reservedNameMessage, delimited, historicalDelimited;
 var init_braces = __esm({
   "packages/core/src/markup/braces.ts"() {
     "use strict";
@@ -22078,6 +22089,7 @@ var init_braces = __esm({
     init_comments();
     init_map();
     enhancedArrowMarkup = "<enhanced/>";
+    enhancedArrowGlyph = "\u{1F845}";
     legacyEnhancedArrow = "#e";
     exoticTagPattern = /<exotic(?= |\/>)/g;
     commentsOrCR = /\/\*|\/\/|\r/;
@@ -22086,7 +22098,8 @@ var init_braces = __esm({
     holderPattern = /^Zb(\d+)w([a-zA-Z0-9]+)$/;
     reservedNamePattern = /^Zb\d+w/;
     reservedNameMessage = (name2) => `#${name2} is a reserved name (braces generate names starting Zb<number>w): rename it.`;
-    delimited = /#\{([a-zA-Z0-9]+)\}|<enhanced\/>/g;
+    delimited = /#\{([a-zA-Z0-9]+)\}/g;
+    historicalDelimited = /#\{([a-zA-Z0-9]+)\}|<enhanced\/>/g;
   }
 });
 
@@ -25228,13 +25241,14 @@ var loadExports = (descriptionData) => {
 };
 
 // packages/export/src/converter/converterFunctions/removePerkSpecificText.ts
+init_braces();
 var removePerkSpecificText = (description, perkType) => {
   const enhancedExports = description.match(/^enhanced \([\s\S]*?\n\)$/gm);
   if (enhancedExports && perkType !== "Weapon Trait Enhanced") {
     enhancedExports.forEach((enhancedExport) => {
       description = description.replace(enhancedExport, "");
     });
-    description = description.replaceAll("#e", "");
+    description = description.replaceAll("#e", "").replaceAll(enhancedArrowMarkup, "");
   }
   const catalystExports = description.match(/^catalyst \([\s\S]*?\n\)$/gm);
   if (catalystExports && perkType !== "Weapon Catalyst Exotic") {
@@ -25695,6 +25709,7 @@ function parseWith(text, globals, lower2, numbered2 = false, indexed = false) {
 }
 
 // packages/export/src/converter/descriptionConverter.ts
+init_braces();
 var numberLanguage = ({ database, hash: hash2, language }) => database[hash2].editor[language]?.englishFallback ? "en" : language;
 var nativeDescription = (descriptionData, description) => {
   const { database, hash: hash2, language } = descriptionData;
@@ -25729,7 +25744,7 @@ var prepareDescription = (descriptionData, imported) => {
   const { language, hash: hash2, database } = descriptionData;
   let description = imported ?? loadExports(descriptionData);
   description = removePerkSpecificText(description, database[hash2].type);
-  description = loadVariables({ ...descriptionData, descriptionString: description });
+  description = renderEnhancedArrow(loadVariables({ ...descriptionData, descriptionString: description }));
   const titles = extractTitles(removeUnusedText2(description, false));
   description = doMath(description, numberLanguage(descriptionData));
   return {
@@ -27807,7 +27822,7 @@ function publishableHashInput(tooltip, aliases = {}) {
     text: Object.fromEntries(
       Object.entries(parsed.text).map(([language, value2]) => [
         language,
-        lowerConsumerMarkup(fallback.includes(language) && english ? english.text : value2.text)
+        markupFingerprintText(fallback.includes(language) && english ? english.text : value2.text)
       ])
     ),
     associated: parsed.associated,
@@ -31766,7 +31781,7 @@ import { createHash as createHash2 } from "node:crypto";
 // scripts/publisher/consumerOutput.ts
 function unloweredEntry(entries) {
   const strings = (value2) => typeof value2 === "string" ? [value2] : value2 && typeof value2 === "object" ? Object.values(value2).flatMap(strings) : [];
-  const unlowered = (text) => /[\uE000\uE001]/.test(text) || findElementTags(text).length > 0 || text.includes("#{") || text.includes(enhancedArrowMarkup);
+  const unlowered = (text) => /[\uE000\uE001]/.test(text) || findElementTags(text).length > 0 || text.includes("#{");
   for (const [hash2, entry] of Object.entries(entries))
     if (strings(entry).some(unlowered)) return hash2;
   return void 0;
