@@ -214,8 +214,10 @@
 }
 
 // Filtering moves nothing: what does not match dims where it stands.
+// A dimmed row cannot be chosen: no hand.
 [data-dim] {
   opacity: 0.28;
+  cursor: default;
 }
 
 .syntax {

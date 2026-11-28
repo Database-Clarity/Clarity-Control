@@ -136,13 +136,18 @@ export const POINTER_OFFSET = { x: 0, y: 20 };
 export const TEXT_POINTER_DROP = 10;
 
 /**
- * How far below its hotspot the pointer showing over `element` is drawn: the I-beam's lower half
- * over text (`text`, or `auto`, which over text is the I-beam), else the arrow's or hand's height.
- * Read once when a popup opens.
+ * How far below its hotspot the pointer showing over `element` (the element under the pointer)
+ * is drawn: the I-beam's lower half over text (`text`, or `auto` on an element holding text), else
+ * the arrow's or hand's height. Read once when a popup opens.
  */
 export function pointerDrop(element: Element | null | undefined): number {
-  const cursor = element ? getComputedStyle(element).cursor : '';
-  return cursor === 'text' || cursor === 'auto' ? TEXT_POINTER_DROP : POINTER_OFFSET.y;
+  if (!element) return POINTER_OFFSET.y;
+  const cursor = getComputedStyle(element).cursor;
+  const text =
+    cursor === 'text' ||
+    (cursor === 'auto' &&
+      [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim()));
+  return text ? TEXT_POINTER_DROP : POINTER_OFFSET.y;
 }
 
 /** How long the pointer rests on a hover trigger before its popup opens, at the latest point. */
@@ -182,7 +187,9 @@ export function placeAtPointer({
         ? leftOf
         : Math.max(edge, Math.min(right, area.width - fit - edge));
   const belowTop = Math.max(area.top, Math.min(pointer.y + drop, area.bottom));
-  const aboveBottom = Math.max(area.top, Math.min(pointer.y - gap, area.bottom));
+  // The I-beam (a drop shorter than the arrow's) reaches as far above its hotspot as below it.
+  const aboveGap = drop < POINTER_OFFSET.y ? Math.max(gap, drop) : gap;
+  const aboveBottom = Math.max(area.top, Math.min(pointer.y - aboveGap, area.bottom));
   const below = area.bottom - belowTop;
   const above = aboveBottom - area.top;
   if (height <= below || below >= above) {

@@ -57,6 +57,7 @@ button {
   summary,
   select,
   label:has(input:is([type='checkbox'], [type='radio']):not(:disabled)),
+  input:is([type='checkbox'], [type='radio']):not(:disabled) + label,
   input[type='checkbox'],
   input[type='radio'],
   [role='button'],

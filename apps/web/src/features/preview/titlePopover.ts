@@ -31,6 +31,10 @@ export function openTitlePopover(
   // One at a time: a box still in its close grace gives way to the next one.
   if (shown && shown !== box) closeTitlePopover(shown);
   shown = box;
+  // What the pointer is drawn as: the element under it, read before the box opens over anything.
+  const drop = pointer
+    ? pointerDrop(document.elementFromPoint?.(pointer.x, pointer.y) ?? anchor)
+    : 0;
   const popover = box as PopoverElement;
   if (typeof popover.showPopover === 'function') {
     if (!box.matches(':popover-open')) popover.showPopover();
@@ -46,7 +50,7 @@ export function openTitlePopover(
   let left: number, top: number;
   if (pointer) {
     const area = { top: EDGE, bottom: viewH - EDGE, width: viewW, layoutHeight: viewH, edge: EDGE };
-    const placed = placeAtPointer({ pointer, area, width, height, drop: pointerDrop(anchor) });
+    const placed = placeAtPointer({ pointer, area, width, height, drop });
     if (height > placed.maxHeight) {
       box.style.maxHeight = `${Math.max(placed.maxHeight, 64)}px`;
       height = box.offsetHeight;
