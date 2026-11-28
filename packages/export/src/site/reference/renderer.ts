@@ -87,8 +87,10 @@ export function renderDom(lines, options = {}) {
     if (part.icon && hasIcon(part.icon)) {
       result = node('span', null, 'clarity-icon clarity-icon-' + part.icon);
       result.setAttribute('role', 'img'); result.setAttribute('aria-label', part.icon);
+      const arrow = part.icon === 'arrow' || part.icon === 'enhancedArrow';
+      const art = arrow ? node('span', null, 'clarity-arrow-art') : result;
       const override = opts.icon?.(part.icon);
-      if (override) result.append(override);
+      if (override) art.append(override);
       else {
         const picture = node('picture');
         for (const theme of ['light', 'dark']) {
@@ -96,8 +98,9 @@ export function renderDom(lines, options = {}) {
           image.alt = ''; image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(artwork[part.icon][theme]);
           picture.append(image);
         }
-        result.append(picture);
+        art.append(picture);
       }
+      if (arrow) result.append(art);
     } else if (part.note) {
       if (opts.notes === 'inline' || opts.nested) {
         result.append(document.createTextNode(' ('), renderDom(part.note, { ...opts, notes: 'inline', nested: true, interactive: false }), document.createTextNode(')'));
