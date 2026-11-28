@@ -22,6 +22,7 @@ vi.mock('../../../services/api', async (original) => ({
 }));
 
 import { openCount, openPairs, reportLanguages, revalidateMs, useReportsIndex } from './indexStore';
+import { useTooltipReports } from './reportsCache';
 
 beforeEach(() => {
   requests.length = 0;
@@ -29,6 +30,7 @@ beforeEach(() => {
   server.fail = false;
   server.open = { '124726501': { en: 2, de: 1 }, '42': { en: 1 } };
   useReportsIndex.getState().reset();
+  useTooltipReports.getState().setOwner(null);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -88,11 +90,14 @@ describe('reports marker index', () => {
   });
 
   it('a failed revalidation after a success drops the old counts and the ETag', async () => {
+    useTooltipReports.getState().setOwner('1:editor');
+    useTooltipReports.setState({ entries: { '42:en': { reports: [], loading: false, error: null } } });
     await useReportsIndex.getState().load('1:editor');
     expect(useReportsIndex.getState().open?.size).toBe(2);
     server.fail = true;
     await useReportsIndex.getState().load('1:editor', true);
     expect(useReportsIndex.getState()).toMatchObject({ open: null, etag: undefined, failed: true });
+    expect(useTooltipReports.getState().entries).toEqual({});
     // Retry: a fresh request without the stale ETag restores the markers.
     server.fail = false;
     await useReportsIndex.getState().load('1:editor', true);

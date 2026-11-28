@@ -4,7 +4,7 @@ import type { User } from '../../../services/api';
 import { apiUrl } from '../../../services/api';
 import { useAuthStore } from '../../../stores/auth';
 import { useDataStore } from '../../../stores/data';
-import { fetchReportsIndex } from './api';
+import { fetchReportsIndex, ReportsHttpError } from './api';
 import { useTooltipReports } from './reportsCache';
 
 /** Revalidate on focus at most this often. */
@@ -56,11 +56,18 @@ export const useReportsIndex = create<IndexState>((set, get) => ({
             failed: false,
           });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         // Failure = no markers, even after an earlier success (a 403 means the role is gone):
         // drop the old counts; the next focus or Retry tries again.
-        if (get().owner === owner)
-          set({ open: null, etag: undefined, failed: true, checkedAt: Date.now() });
+        if (get().owner !== owner) return;
+        const bodies = useTooltipReports.getState();
+        if (
+          bodies.owner === owner &&
+          error instanceof ReportsHttpError &&
+          (error.status === 401 || error.status === 403)
+        )
+          bodies.clear();
+        set({ open: null, etag: undefined, failed: true, checkedAt: Date.now() });
       })
       .finally(() => {
         if (get().loading === loading) set({ loading: null });
