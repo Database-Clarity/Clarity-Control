@@ -20,6 +20,7 @@ import {
 } from '@clarity/core';
 import {
   batchSchema,
+  savedChangesApprovalDigest,
   schedulePaths,
   scheduleIntentPaths,
   scheduleRequestSchema,
@@ -1432,10 +1433,17 @@ describe('offline schedule preparation', () => {
       expect(f.batch().status).toBe('needs_attention');
       const digest = f.request().savedChangesDigest!;
       expect(digest).toMatch(/^[a-f0-9]{64}$/);
-      expect(f.read(scheduleIntentPaths.savedChanges(R))).toMatchObject({
+      const savedChanges = f.read<{
+        members: { hash: number; fields: string[] }[];
+        valuesDigest: string;
+      }>(scheduleIntentPaths.savedChanges(R));
+      expect(savedChanges).toMatchObject({
         digest,
         members: [{ hash: 123, fields: ['text.en', 'compendium'] }],
       });
+      expect(
+        await savedChangesApprovalDigest(B, savedChanges.members, savedChanges.valuesDigest),
+      ).toBe(digest);
       expect(f.read(paths(R).request)).toBeUndefined();
 
       const movePublished = () => f.change({ [snapshotPath]: tip('Different published English') });

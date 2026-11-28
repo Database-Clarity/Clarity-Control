@@ -72,6 +72,7 @@ import {
   batchSchema,
   compose,
   fieldValue,
+  savedChangesApprovalDigest,
   schedulePaths,
   scheduleIntentPaths,
   canClaimPreparedBatch,
@@ -225,7 +226,7 @@ type Failure = {
   status: 'stale' | 'rejected' | 'superseded';
   error?: string;
   outcomes?: BatchOutcome[];
-  savedChangesDigest?: string;
+  savedChanges?: { digest: string; valuesDigest: string };
   /** Known authored-content refusal; never inferred from a generic repository error. */
   proposalRejected?: true;
   retryable?: true;
@@ -2658,7 +2659,7 @@ export class Publisher {
     const savedChanges = createHash('sha256').update(
       `schedule-saved-changes-v1:${payload.batchId}\n`,
     );
-    const unpublished: BatchOutcome[] = [];
+    const unpublished: (BatchOutcome & { fields: string[] })[] = [];
     const moves = this.movesAt(tree);
     for (const m of members) {
       const stored = (path: string) => {
@@ -2727,8 +2728,11 @@ export class Publisher {
     }
     if (outcomes.some((o) => o.status !== 'accepted'))
       return { failure: { status: 'stale', outcomes } };
-    const savedChangesDigest = unpublished.length ? savedChanges.digest('hex') : undefined;
-    if (savedChangesDigest !== payload.savedChangesDigest) {
+    const valuesDigest = savedChanges.digest('hex');
+    const digest = unpublished.length
+      ? await savedChangesApprovalDigest(payload.batchId, unpublished, valuesDigest)
+      : undefined;
+    if (digest !== payload.savedChangesDigest) {
       const error = payload.savedChangesDigest
         ? 'The saved changes moved. Review the current fields and schedule again.'
         : unpublishedMessage;
@@ -2736,10 +2740,10 @@ export class Publisher {
         failure: {
           status: 'stale',
           error,
-          ...(savedChangesDigest
+          ...(digest
             ? {
                 outcomes: unpublished.map((outcome) => ({ ...outcome, reason: error })),
-                savedChangesDigest,
+                savedChanges: { digest, valuesDigest },
               }
             : {}),
         },
@@ -2948,7 +2952,7 @@ export class Publisher {
         claimed &&
         failure.status === 'stale' &&
         failure.outcomes?.length &&
-        !failure.savedChangesDigest
+        !failure.savedChanges
       ) {
         const affected = failure.outcomes.filter(({ status }) => status !== 'accepted');
         const names = this.partNames(

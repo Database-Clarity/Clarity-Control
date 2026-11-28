@@ -41,6 +41,7 @@ export {
   approvalInput,
   approvedDigest,
   batchIntentDigest,
+  savedChangesApprovalDigest,
   batchPublishPayloadSchema,
   type BatchPublishIntent,
   type BatchPublishPayload,

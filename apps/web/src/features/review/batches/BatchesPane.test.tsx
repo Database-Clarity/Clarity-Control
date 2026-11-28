@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider, useSearchParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
+import { savedChangesApprovalDigest } from '@clarity/core/schedule';
 import {
   createBatchFixture,
   type BatchFixture,
@@ -838,32 +839,48 @@ describe('Review → Batches: prepared requests (scheduling off the Worker)', ()
     await view.unmount();
   });
 
-  it('opens the schedule dialog for the reviewed fields and submits their exact acknowledgement', async () => {
-    const batch = await seed();
-    const digest = 'f'.repeat(64);
-    const include = 'Include these saved changes in this batch';
-    await requestSchedule(batch.id, 2);
-    fixture.failRequest(
-      requestId,
-      [{ reason: 'Review saved fields', hash: 10, fields: ['text.en', 'compendium'] }],
-      false,
-      undefined,
-      digest,
-    );
-    const view = await mount('maintainer', '?view=batches', false, true);
-    await view.settle(() => Boolean(view.button(include)));
-    expect(view.text()).toContain('Rampage (10) English, compendium');
-    await view.click(include);
-    expect(view.text()).toContain('The saved changes listed in the batch will be included.');
-    await view.click('Cancel');
-    expect(view.detail()?.dataset.status).toBe('needs_attention');
-    await view.click(include);
-    await view.click('Schedule');
-    await view.settle(() => view.detail()?.dataset.status === 'preparing');
-    expect(view.detail()?.dataset.status, view.text()).toBe('preparing');
-    expect(view.button(include)).toBeUndefined();
-    await view.unmount();
-  });
+  it.each([false, true])(
+    'checks the displayed fields before the acknowledgement (%s)',
+    async (tampered) => {
+      const batch = await seed();
+      const valuesDigest = 'f'.repeat(64);
+      const fields = ['text.en', 'compendium'];
+      const digest = await savedChangesApprovalDigest(
+        batch.id,
+        [{ hash: 10, fields }],
+        valuesDigest,
+      );
+      const include = 'Include these saved changes in this batch';
+      await requestSchedule(batch.id, 2);
+      fixture.failRequest(
+        requestId,
+        [{ reason: 'Review saved fields', hash: 10, fields: tampered ? ['text.en'] : fields }],
+        false,
+        undefined,
+        { digest, valuesDigest },
+      );
+      const view = await mount('maintainer', '?view=batches', false, true);
+      if (tampered) {
+        await view.settle(() => view.text().includes('The saved changes list differs'));
+        expect(view.text()).toContain('The saved changes list differs');
+        expect(view.button(include)).toBeUndefined();
+        await view.unmount();
+        return;
+      }
+      await view.settle(() => Boolean(view.button(include)));
+      expect(view.text()).toContain('Rampage (10) English, compendium');
+      await view.click(include);
+      expect(view.text()).toContain('The saved changes listed in the batch will be included.');
+      await view.click('Cancel');
+      expect(view.detail()?.dataset.status).toBe('needs_attention');
+      await view.click(include);
+      await view.click('Schedule');
+      await view.settle(() => view.detail()?.dataset.status === 'preparing');
+      expect(view.detail()?.dataset.status, view.text()).toBe('preparing');
+      expect(view.button(include)).toBeUndefined();
+      await view.unmount();
+    },
+  );
 
   it('shows the refused tooltip in Needs attention and reopens the saved proposals with Edit', async () => {
     const batch = await seed();

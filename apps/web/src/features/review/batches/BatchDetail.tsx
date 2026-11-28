@@ -507,6 +507,7 @@ function useBatchRequest(batch: Batch | undefined, head: string | undefined): Re
         if (head && request?.savedChangesDigest) {
           const savedChanges = await readBatchSavedChanges(
             head,
+            id,
             request.requestId,
             request.savedChangesDigest,
           );

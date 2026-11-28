@@ -66,7 +66,7 @@ class SavedChangesRejected extends PreparationRejected {
   constructor(
     message: string,
     details: unknown,
-    readonly digest: string,
+    readonly acknowledgement: { digest: string; valuesDigest: string },
   ) {
     super(message, details);
   }
@@ -296,11 +296,11 @@ export class SchedulePreparer {
     );
     const plan = await this.pub.batchPlan(tree, payload, this.pub.aliasesAt(tree));
     if ('failure' in plan) {
-      if (plan.failure.savedChangesDigest)
+      if (plan.failure.savedChanges)
         throw new SavedChangesRejected(
           plan.failure.error ?? plan.failure.status,
           plan.failure.outcomes,
-          plan.failure.savedChangesDigest,
+          plan.failure.savedChanges,
         );
       const Rejection = plan.failure.proposalRejected
         ? ProposalRejected
@@ -603,7 +603,7 @@ export class SchedulePreparer {
     void _previousDigest;
     const savedChanges =
       error instanceof SavedChangesRejected && checked?.intent.kind === 'schedule' && parsed.success
-        ? { digest: error.digest, members: parsed.data }
+        ? { ...error.acknowledgement, members: parsed.data }
         : undefined;
     if (savedChanges)
       tree[scheduleIntentPaths.savedChanges(request.requestId)] = this.pub.writeBlob(

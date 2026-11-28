@@ -19,6 +19,7 @@ import {
   preparedDraftSave,
   scheduleIndexSchema,
   scheduleIntentPaths,
+  savedChangesApprovalDigest,
   schedulePaths,
   type ActivationConflict,
   type Batch,
@@ -623,12 +624,18 @@ export const batchRequestSchema = z.looseObject({
 export type BatchRequest = z.infer<typeof batchRequestSchema>;
 
 /** Exact affected fields at the same commit as the preparation failure. */
-export async function readBatchSavedChanges(head: string, requestId: string, digest: string) {
+export async function readBatchSavedChanges(
+  head: string,
+  batchId: string,
+  requestId: string,
+  digest: string,
+) {
   requireEnabled();
   headSchema.parse(head);
   batchIdSchema.parse(requestId);
   const payload = z.object({
     digest: z.literal(digest),
+    valuesDigest: z.string().regex(/^[a-f0-9]{64}$/),
     members: z
       .array(
         z.object({
@@ -639,7 +646,10 @@ export async function readBatchSavedChanges(head: string, requestId: string, dig
       )
       .min(1),
   });
-  return payload.parse(await rawJson(head, scheduleIntentPaths.savedChanges(requestId))).members;
+  const saved = payload.parse(await rawJson(head, scheduleIntentPaths.savedChanges(requestId)));
+  if ((await savedChangesApprovalDigest(batchId, saved.members, saved.valuesDigest)) !== digest)
+    throw new Error('The saved changes list differs from the schedule refusal. Refresh and retry.');
+  return saved.members;
 }
 const admissionSchema = z.looseObject({
   commit: headSchema.nullable(),

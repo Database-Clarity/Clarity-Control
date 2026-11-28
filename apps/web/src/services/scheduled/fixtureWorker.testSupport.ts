@@ -94,7 +94,10 @@ export function createBatchFixture(options: FixtureOptions) {
   type Archive = { seq: number; events: Batch['events'] }[];
   /** Archived event pages per batch (events/<seq>.json), oldest first. */
   const archives = new Map<string, Archive>();
-  const savedChanges = new Map<string, { digest: string; members: unknown[] }>();
+  const savedChanges = new Map<
+    string,
+    { digest: string; valuesDigest: string; members: unknown[] }
+  >();
   /** What raw.githubusercontent.com serves at each head this fixture made. */
   const snapshots = new Map<
     string,
@@ -754,18 +757,17 @@ export function createBatchFixture(options: FixtureOptions) {
       reasons: { reason: string; hash?: number; fields?: string[] }[],
       retryable = false,
       workflowUrl?: string,
-      savedChangesDigest?: string,
+      acknowledgement?: { digest: string; valuesDigest: string },
     ) {
       const found = requests.get(requestId)!;
       const batch = batches.get(found.batchId)!;
-      if (savedChangesDigest)
-        savedChanges.set(requestId, { digest: savedChangesDigest, members: reasons });
+      if (acknowledgement) savedChanges.set(requestId, { ...acknowledgement, members: reasons });
       setRecord(found, {
         status: 'needs_attention',
         reasons,
         retryable,
         ...(workflowUrl ? { workflowUrl } : {}),
-        ...(savedChangesDigest ? { savedChangesDigest } : {}),
+        ...(acknowledgement ? { savedChangesDigest: acknowledgement.digest } : {}),
       });
       write(batch, 'preparation_failed', memberList(batch.id), undefined, {
         status: 'needs_attention',
