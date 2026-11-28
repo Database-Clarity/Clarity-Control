@@ -28,6 +28,9 @@ vi.mock('./pipeline', () => ({
 }));
 vi.mock('./validationWorker', () => ({ requestSaveValidation: mocks.validate }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
+vi.mock('../../features/navigation/ShellOverlay', () => ({
+  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}));
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
     createElement('div', null, children, footer),
@@ -72,7 +75,7 @@ async function open(
 }
 const tick = () => host.querySelector<HTMLInputElement>('input[type="checkbox"]');
 const saveButton = () =>
-  [...host.querySelectorAll('button')].find((b) => b.textContent === 'Save changes')!;
+  [...host.querySelectorAll('button')].find((b) => b.hasAttribute('data-save-primary'))!;
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -136,7 +139,7 @@ describe('"No translation impact" in the save review', () => {
       undefined,
       { noTranslationImpact: false, clearing: true },
     );
-    expect(mocks.save).toHaveBeenCalledWith(expect.anything(), 'Update 1 tooltip(s)', false);
+    expect(mocks.save).toHaveBeenCalledWith(expect.anything(), 'Updated Perk', false);
     // German is based on English from 2026-01-01: a new English revision now puts it over the
     // 90-day gap, so the review validates its live English fallback.
     expect(mocks.validate.mock.calls.at(-1)?.[2]).toEqual({ 123: ['de'] });
@@ -153,7 +156,7 @@ describe('"No translation impact" in the save review', () => {
       undefined,
       { noTranslationImpact: true, clearing: true },
     );
-    expect(mocks.save).toHaveBeenCalledWith(expect.anything(), 'Update 1 tooltip(s)', true);
+    expect(mocks.save).toHaveBeenCalledWith(expect.anything(), 'Updated Perk', true);
     // Ticked, English keeps its revision: nothing falls back, the review revalidates without it.
     expect(mocks.validate.mock.calls.at(-1)?.[2]).toEqual({});
   });

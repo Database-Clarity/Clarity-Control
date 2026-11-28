@@ -34,6 +34,9 @@ vi.mock('./pipeline', () => ({
   prepareChanges: async (changes: unknown) => changes,
 }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
+vi.mock('../../features/navigation/ShellOverlay', () => ({
+  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}));
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
     createElement('div', null, children, footer),
@@ -54,7 +57,9 @@ async function openAndSave() {
       },
     }),
   );
-  const save = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Save changes');
+  const save = [...host.querySelectorAll('button')].find((b) =>
+    b.hasAttribute('data-save-primary'),
+  );
   if (!save) throw new Error('Save button missing');
   await act(async () => save.click());
 }
@@ -179,8 +184,8 @@ describe('SaveController save submission', () => {
           },
         }),
       );
-      const button = [...host.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Save changes',
+      const button = [...host.querySelectorAll('button')].find((b) =>
+        b.hasAttribute('data-save-primary'),
       );
       await act(async () => button!.click());
     }
@@ -262,8 +267,8 @@ describe('SaveController save submission', () => {
           },
         }),
       );
-      const button = [...host.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Save changes',
+      const button = [...host.querySelectorAll('button')].find((b) =>
+        b.hasAttribute('data-save-primary'),
       );
       await act(async () => button!.click());
     }
@@ -284,7 +289,7 @@ describe('SaveController save submission', () => {
       );
       const submit = () =>
         [...host.querySelectorAll('button')]
-          .find((button) => button.textContent === 'Save changes')!
+          .find((button) => button.hasAttribute('data-save-primary'))!
           .click();
       await act(async () => submit());
       expect(useDraftStore.getState().drafts[789]?.next).toEqual(created);
@@ -361,8 +366,8 @@ describe('SaveController save submission', () => {
         }),
       );
       expect(host.textContent).toContain('Resolve the open conflicts before saving');
-      const save = [...host.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Save changes',
+      const save = [...host.querySelectorAll('button')].find((b) =>
+        b.hasAttribute('data-save-primary'),
       );
       expect(save!.disabled).toBe(true);
     });

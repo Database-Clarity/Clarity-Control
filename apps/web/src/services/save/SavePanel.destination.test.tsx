@@ -20,6 +20,9 @@ vi.mock('./pipeline', () => ({
 }));
 vi.mock('./validationWorker', () => ({ requestSaveValidation: async () => [] }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
+vi.mock('../../features/navigation/ShellOverlay', () => ({
+  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}));
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
     createElement('div', null, children, footer),

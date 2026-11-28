@@ -29,6 +29,9 @@ vi.mock('./pipeline', () => ({
   prepareChanges: mocks.prepare,
 }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
+vi.mock('../../features/navigation/ShellOverlay', () => ({
+  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}));
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
     createElement('div', null, children, footer),
@@ -61,7 +64,9 @@ let root: Root;
 let host: HTMLDivElement;
 
 const button = (label: string) => {
-  const found = [...host.querySelectorAll('button')].find((b) => b.textContent === label);
+  const found = [...host.querySelectorAll('button')].find((b) =>
+    label === 'Save changes' ? b.hasAttribute('data-save-primary') : b.textContent === label,
+  );
   if (!found) throw new Error(`${label} button missing: ${host.textContent}`);
   return found;
 };
@@ -126,7 +131,7 @@ describe('saving over a Compendium source that changed since it was shown', () =
     await open(englishEdit());
     await clickSave();
     expect(mocks.load).toHaveBeenCalledWith(true);
-    expect(host.textContent).not.toContain('Compendium source changed');
+    expect(host.textContent).not.toContain('Compendium changed since it was shown');
     expect(mocks.save).toHaveBeenCalledTimes(1);
     // The exact data that was compared is what gets recorded, and the panel now follows it.
     expect(mocks.prepare.mock.calls[0][3]).toBe(fresh);
@@ -156,7 +161,7 @@ describe('saving over a Compendium source that changed since it was shown', () =
     );
     await clickSave();
     expect(mocks.load).not.toHaveBeenCalled();
-    expect(host.textContent).not.toContain('Compendium source changed');
+    expect(host.textContent).not.toContain('Compendium changed since it was shown');
     expect(mocks.save).toHaveBeenCalledTimes(1);
   });
 
@@ -168,7 +173,7 @@ describe('saving over a Compendium source that changed since it was shown', () =
     await clickSave();
     expect(mocks.save).not.toHaveBeenCalled();
     expect(mocks.prepare).not.toHaveBeenCalled();
-    expect(host.textContent).toContain('Compendium source changed');
+    expect(host.textContent).toContain('Compendium changed since it was shown');
     expect(host.textContent).toContain('newer');
     const sourceRef = host.querySelector<HTMLAnchorElement>('[data-source-ref]');
     expect(sourceRef?.textContent).toContain('Tab');
