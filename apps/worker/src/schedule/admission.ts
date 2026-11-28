@@ -454,6 +454,13 @@ export async function admitBatchRequest(
       batch.preparation?.kind === 'schedule';
     if (!acknowledging || batch.claim) refuseClaimed(batch);
     refuseRevision(batch, input.revision);
+    const priorPublication = batch.opId
+      ? {
+          request: `publish/requests/${batch.opId}.json`,
+          log: `publish/log/${publishMonth(batch.opId)}/${batch.opId}.json`,
+        }
+      : null;
+    let priorFiles: Awaited<ReturnType<GitHub['files']>> | undefined;
     if (savedChangesDigest) {
       const capabilities = (state.pin as { capabilities?: unknown } | null)?.capabilities;
       if (
@@ -468,11 +475,14 @@ export async function admitBatchRequest(
         !previousId
       )
         throw new HttpError(409, 'Review the saved changes in the latest schedule refusal');
-      const [file, publication] = await github.files(
-        [scheduleIntentPaths.request(previousId), `publish/requests/${batch.opId}.json`],
+      const [file, ...operation] = await github.files(
+        [
+          scheduleIntentPaths.request(previousId),
+          ...(priorPublication ? [priorPublication.request, priorPublication.log] : []),
+        ],
         state.head,
       );
-      if (publication) throw new HttpError(409, 'Publishing started');
+      priorFiles = operation;
       if (!file) throw new HttpError(502, 'Preparation request is unreadable');
       const previous = checkedRequest(scheduleRequestSchema.parse(file.value), batchId, previousId);
       if (
@@ -621,23 +631,20 @@ export async function admitBatchRequest(
       ...(appended.archive ? { [appended.archive.path]: appended.archive.value } : {}),
     };
     const deletions: string[] = [];
-    // Withdraw an older ready request in the SAME CAS. Preserve its signed approval for B.
-    if (batch.opId && !savedChangesDigest) {
-      const path = `publish/requests/${batch.opId}.json`;
-      const [publication, log] = await github.files(
-        [path, `publish/log/${publishMonth(batch.opId)}/${batch.opId}.json`],
-        state.head,
-      );
-      if (log || !publication) throw new HttpError(409, 'Publishing started');
-      files[scheduleIntentPaths.publication(batchId)] = publication.value;
-      if (kind === 'schedule')
-        files[`publish/log/${publishMonth(batch.opId)}/${batch.opId}.json`] = cancelledLog(
-          publication,
-          user,
-          at,
-          'rescheduled',
-        );
-      deletions.push(path);
+    // An initial refusal may have no publication. A ready recheck leaves its old envelope,
+    // so a new acknowledgement withdraws it in this CAS exactly as a reschedule does.
+    if (priorPublication) {
+      const [publication, log] =
+        priorFiles ??
+        (await github.files([priorPublication.request, priorPublication.log], state.head));
+      if (log || (!publication && !savedChangesDigest))
+        throw new HttpError(409, 'Publishing started');
+      if (publication) {
+        files[scheduleIntentPaths.publication(batchId)] = publication.value;
+        if (kind === 'schedule')
+          files[priorPublication.log] = cancelledLog(publication, user, at, 'rescheduled');
+        deletions.push(priorPublication.request);
+      }
     }
     if (returnStatus === 'scheduled')
       files['schedule/due.json'] = withDueEntry(state.due, {

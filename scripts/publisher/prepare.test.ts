@@ -261,6 +261,7 @@ async function fixture(git: Repository = new Memory(), repository = 'test/local'
     const sourceCommit = pub.head(options.dataBranch),
       sourceTree = git.tree(sourceCommit),
       before = batch();
+    const priorPublication = before.opId ? read(paths(before.opId).request) : undefined;
     const input =
       kind === 'schedule'
         ? { requestId: id, revision: before.revision, notBefore, zone: 'UTC', savedChangesDigest }
@@ -355,11 +356,9 @@ async function fixture(git: Repository = new Memory(), repository = 'test/local'
               },
             }
           : {}),
-        ...(before.opId && !savedChangesDigest
-          ? { [scheduleIntentPaths.publication(B)]: read(paths(before.opId).request) }
-          : {}),
+        ...(priorPublication ? { [scheduleIntentPaths.publication(B)]: priorPublication } : {}),
       },
-      before.opId && !savedChangesDigest ? [paths(before.opId).request] : [],
+      priorPublication ? [paths(before.opId!).request] : [],
     );
     // Bodies are exact bytes, not a JSON string or a pretty-printed object.
     const h = pub.head(options.dataBranch),
@@ -1402,7 +1401,13 @@ describe('offline schedule preparation', () => {
     },
   );
 
-  it.each(['none', 'before preparation', 'before claim', 'stale current'] as const)(
+  it.each([
+    'none',
+    'before preparation',
+    'before claim',
+    'after ready recheck',
+    'stale current',
+  ] as const)(
     'includes exactly acknowledged saved fields and rechecks changed values (%s)',
     async (drift) => {
       const f = await fixture();
@@ -1458,6 +1463,23 @@ describe('offline schedule preparation', () => {
         return;
       }
       expect(f.batch().status).toBe('scheduled');
+      if (drift === 'after ready recheck') {
+        movePublished();
+        await f.prep.drain(true);
+        expect(f.batch().status).toBe('needs_attention');
+        expect(f.read(paths(S).request)).toBeDefined();
+        const nextDigest = f.request(S).savedChangesDigest;
+        expect(nextDigest).toMatch(/^[a-f0-9]{64}$/);
+        expect(nextDigest).not.toBe(digest);
+        const retry = '01K95H000000000000000000S3';
+        f.admit('schedule', undefined, user, DUE, retry, undefined, nextDigest);
+        await f.prep.drain();
+        expect(f.request(retry).status).toBe('completed');
+        expect(f.batch()).toMatchObject({ status: 'scheduled', opId: retry });
+        expect(f.read(paths(S).request)).toBeUndefined();
+        expect(f.read(paths(retry).request)).toBeDefined();
+        return;
+      }
       if (drift === 'before claim') movePublished();
       if (drift === 'stale current')
         f.change({
