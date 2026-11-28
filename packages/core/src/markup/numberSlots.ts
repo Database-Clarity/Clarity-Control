@@ -39,18 +39,23 @@ export function numberProse(text: string): string {
 export function numberMathRanges(text: string): NumberRange[] {
   if (!text.includes('${')) return [];
   const refs = new Map(variableReferences(text).map((ref) => [ref.from, ref.to]));
+  // Compute the next closing position once per offset. A variable or number token
+  // jumps over its own brace without hiding any nested maths starts from the caller.
+  const closes = new Int32Array(text.length + 1).fill(-1);
+  let rawClose = -1;
+  for (let at = text.length - 1; at >= 0; at--) {
+    if (text[at] === '}') {
+      rawClose = closes[at] = at;
+    } else if (text[at] !== '\n') {
+      const after =
+        refs.get(at) ?? (rawClose >= 0 && text.startsWith('#{=', at) ? rawClose + 1 : at + 1);
+      closes[at] = closes[after];
+    }
+  }
   const ranges: NumberRange[] = [];
   for (let from = text.indexOf('${'); from >= 0; from = text.indexOf('${', from + 2)) {
-    let at = from + 2;
-    for (; at < text.length && text[at] !== '\n' && text[at] !== '}'; at++) {
-      const end = refs.get(at);
-      if (end !== undefined) at = end - 1;
-      else if (text.startsWith('#{=', at)) {
-        const end = text.indexOf('}', at + 3);
-        if (end >= 0) at = end;
-      }
-    }
-    if (text[at] === '}') ranges.push({ from, to: at + 1 });
+    const close = closes[from + 2];
+    if (close >= 0) ranges.push({ from, to: close + 1 });
   }
   return ranges;
 }

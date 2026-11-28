@@ -13,12 +13,8 @@ import {
 } from './syntax.js';
 import type { MarkupLine, MarkupSpan } from './types.js';
 import { weaponSectionHeadings } from './weaponHeadings.js';
+import { inlineTokenRanges, markupInlineParts } from './inlineTokens.js';
 
-const inlineToken =
-  /<(?:blue|green|purple|yellow|center|bold|pve|pvp|background) (?:(?:<arrow\/>)|[^<>])*? \/>|<.+?\/>/;
-/** Authoring ranges include Exotic; the resolver only reads its lowered yellow spelling. */
-const sourceInlineToken =
-  /<(?:blue|green|purple|yellow|exotic|center|bold|pve|pvp|background) (?:(?:<arrow\/>)|[^<>])*? \/>|<.+?\/>/;
 const parserColors = markupColors.filter((name) => name !== 'exotic');
 const parserLineClasses = markupLineClasses.filter((name) => name !== 'exotic');
 
@@ -44,15 +40,12 @@ export function markupInlineRanges(line: string): { from: number; to: number }[]
   return [markupLineClasses, markupEmpty, []].flatMap((allowed) => {
     // Most lines need no class removal, so their match offsets already address the source.
     if (!allowed.some((name) => line.includes(`<${name}/>`)))
-      return [...line.matchAll(new RegExp(sourceInlineToken, 'g'))].map((match) => ({
-        from: match.index,
-        to: match.index + match[0].length,
-      }));
+      return [...inlineTokenRanges(line, 'source')];
     const offsets = Array.from({ length: line.length }, (_, index) => index);
     const { cleanLine } = lineClasses(line, allowed, offsets);
-    return [...cleanLine.matchAll(new RegExp(sourceInlineToken, 'g'))].map((match) => ({
-      from: offsets[match.index],
-      to: offsets[match.index + match[0].length - 1] + 1,
+    return Array.from(inlineTokenRanges(cleanLine, 'source'), ({ from, to }) => ({
+      from: offsets[from],
+      to: offsets[to - 1] + 1,
     }));
   });
 }
@@ -66,10 +59,9 @@ export function markupStrayTags(text: string): string[] {
   const stray: string[] = [];
   for (const line of weaponSectionHeadings(text).split('\n')) {
     if (line.startsWith('< table ') || line.startsWith('<$>')) continue;
-    for (const segment of line.split(new RegExp(`(${inlineToken.source})`, 'g'))) {
+    for (const { text: segment, token: isToken } of markupInlineParts(line, 'tags')) {
       const tags = segment.match(/<\w+/g) ?? [];
       // A complete token holds one tag; a second `<word` inside it means a missing `/>`.
-      const isToken = new RegExp(`^${inlineToken.source}$`).test(segment);
       const wrapper = /^<(\w+)(?: |\/>)/.exec(segment)?.[1] ?? '';
       const arrows =
         isToken && [...parserColors, 'background'].includes(wrapper) && segment.endsWith(' />')
@@ -88,13 +80,12 @@ export function markupStrayTags(text: string): string[] {
 }
 
 const elements: ReadonlySet<string> = new Set(elementTagNames);
-const markedPart = new RegExp(`(${inlineToken.source}|🡅|[\uE000\uE001])`, 'g');
 
 /** trim() / trimEnd() that also pass over the preview markers at the ends (they are not text). */
 function trimMarked(text: string, start = true): string {
   if (!text.includes(elementTextOpen) && !text.includes(elementTextClose))
     return start ? text.trim() : text.trimEnd();
-  const end = /[\s\uE000\uE001]*$/.exec(text)![0];
+  const end = /(?<![\s\uE000\uE001])[\s\uE000\uE001]*$/.exec(text)![0];
   text = text.slice(0, text.length - end.length) + end.replace(/\s/g, '');
   if (!start) return text;
   const lead = /^[\s\uE000\uE001]*/.exec(text)![0];
@@ -128,7 +119,7 @@ function markersPair(parts: readonly string[]): boolean {
  * stay in the text span of the lowered form; table cells drop whitespace-only spans.
  */
 function spans(line: string, titles: Record<string, MarkupLine[]>): MarkupSpan[] {
-  const parts = line.split(markedPart);
+  const parts = markupInlineParts(line, 'preview').map((part) => part.text);
   const tinting = parts.length > 1 && markersPair(parts);
   let tint: string | undefined;
   /** Where the spaces after the icon start, until the tinted text takes them. */

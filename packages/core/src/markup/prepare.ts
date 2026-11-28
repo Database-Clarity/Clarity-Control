@@ -4,7 +4,15 @@ import { baseEnhancedMessage, enhancedMarkupType, scanBaseEnhanced } from './bas
 import { evaluateMarkupMath } from './arithmetic.js';
 import { formatNumbers } from './numberFormat.js';
 import { lowerDelimitedMarkup } from './braces.js';
-import { extractBlocks, extractVariables } from './syntax.js';
+import {
+  extractBlocks,
+  extractVariables,
+  hiddenExportBlockOpen,
+  markupBlocks,
+  removeMarkupBlocks,
+  titleBlockOpen,
+  unusedTitleBlockOpen,
+} from './syntax.js';
 import type { MarkupDiagnostic, MarkupGlobals } from './types.js';
 
 /**
@@ -29,15 +37,16 @@ export const markupConditions = [
 ] as const;
 
 /** Shared recognition, including the production pre-comment boundary rules. */
-export function markupConditionMatches(text: string, keyword: string): RegExpMatchArray[] {
-  return [...text.matchAll(new RegExp(`^${keyword} \\([\\s\\S]*?\\n\\)$`, 'gm'))];
+export function markupConditionMatches(text: string, keyword: string): RegExpExecArray[] {
+  return Array.from(markupBlocks(text, new RegExp(`^${keyword} \\(`, 'gm')), ({ from, to }) => {
+    const match: [string] = [text.slice(from, to)];
+    return Object.assign(match, { index: from, input: text, groups: undefined });
+  });
 }
 
 const unusedMarkup = {
-  hidden: /^export hidden .* \([^]*?\n\)$/gm,
   exportOpen: /^export .* \( *$\n/gm,
   enhancedOpen: /^enhanced \($\n/gm,
-  titles: /\n?^title .+ \([^]*?\n\)$/gm,
   close: /\n^\) *$/gm,
   variables: /^var .* = .+$\n?/gm,
   blanks: /\n\n\n+/gm,
@@ -49,12 +58,11 @@ export function normalizeMarkupWhitespace(text: string): string {
 }
 
 export function removeUnusedText(text: string, removeTitles = true): string {
-  text = removeMarkupComments(text)
-    .replace(unusedMarkup.hidden, '')
+  text = removeMarkupBlocks(removeMarkupComments(text), hiddenExportBlockOpen)
     .replace(unusedMarkup.exportOpen, '')
     .replace(unusedMarkup.enhancedOpen, '');
   if (removeTitles) {
-    text = text.replace(unusedMarkup.titles, '').replace(unusedMarkup.close, '');
+    text = removeMarkupBlocks(text, unusedTitleBlockOpen).replace(unusedMarkup.close, '');
   }
   return normalizeMarkupWhitespace(text.replace(unusedMarkup.variables, ''));
 }
@@ -179,15 +187,26 @@ function nativeRemove(pieces: NativePiece[], pattern: RegExp, keepPrefix = 0): N
   output.push(...nativeSlice(pieces, at, source.length));
   return output;
 }
+function nativeRemoveBlocks(pieces: NativePiece[], opener: RegExp): NativePiece[] {
+  const output: NativePiece[] = [];
+  const source = nativeStructure(pieces);
+  let at = 0;
+  for (const { from, to } of markupBlocks(source, opener)) {
+    output.push(...nativeSlice(pieces, at, from));
+    at = to;
+  }
+  output.push(...nativeSlice(pieces, at, source.length));
+  return output;
+}
 function cleanNative(pieces: NativePiece[], removeTitles = true): NativePiece[] {
   // Use the same deletion grammar as removeUnusedText, on an AST structural view.
   // Masked node widths preserve ranges; their contents never become declarations or comments.
   pieces = nativeKeep(pieces, markupCommentContext(nativeStructure(pieces)).offsets);
-  for (const pattern of [unusedMarkup.hidden, unusedMarkup.exportOpen, unusedMarkup.enhancedOpen])
+  pieces = nativeRemoveBlocks(pieces, hiddenExportBlockOpen);
+  for (const pattern of [unusedMarkup.exportOpen, unusedMarkup.enhancedOpen])
     pieces = nativeRemove(pieces, pattern);
   if (removeTitles)
-    for (const pattern of [unusedMarkup.titles, unusedMarkup.close])
-      pieces = nativeRemove(pieces, pattern);
+    pieces = nativeRemove(nativeRemoveBlocks(pieces, unusedTitleBlockOpen), unusedMarkup.close);
   pieces = nativeRemove(pieces, unusedMarkup.variables);
   pieces = nativeRemove(pieces, unusedMarkup.blanks, 2);
   const source = nativeStructure(pieces);
@@ -269,17 +288,13 @@ function prepareNativeDocument(text: string, globals: MarkupGlobals) {
   const titles: Record<string, string> = Object.create(null);
   const nativeTitles: Record<string, NativePiece[]> = Object.create(null);
   const globalTitles = extractBlocks(globals.titles, 'title');
-  for (const match of source.matchAll(/^title [A-z0-9 ]+ \([^]*?\n\)$/gm)) {
-    const firstLine = match[0].indexOf('\n');
-    const name = match[0]
-      .slice(0, firstLine)
+  for (const { from, to } of markupBlocks(source, titleBlockOpen)) {
+    const firstLine = source.indexOf('\n', from);
+    const name = source
+      .slice(from, firstLine)
       .replace(/title|\(.*/gi, '')
       .trim();
-    const body = nativeSlice(
-      titlePieces,
-      match.index + firstLine + 1,
-      match.index + match[0].length - 2,
-    );
+    const body = nativeSlice(titlePieces, firstLine + 1, to - 2);
     titles[name] = renderNative(body);
     if (!Object.hasOwn(globalTitles, name) && body.some((piece) => typeof piece !== 'string'))
       nativeTitles[name] = body;
@@ -318,10 +333,15 @@ export function prepareMarkup(
   }
   for (const [keyword, type] of markupConditions) {
     const matches = markupConditionMatches(text, keyword);
-    for (const match of matches) onCondition?.(keyword, match[0]);
+    for (const [block] of matches) onCondition?.(keyword, block);
     if (matches.length && globals.type !== type) {
-      for (const match of matches.reverse())
-        text = text.slice(0, match.index) + text.slice(match.index! + match[0].length);
+      let at = 0;
+      let kept = '';
+      for (const match of matches) {
+        kept += text.slice(at, match.index);
+        at = match.index + match[0].length;
+      }
+      text = kept + text.slice(at);
       if (keyword === 'enhanced') text = text.replaceAll('#e', '');
     }
   }
@@ -331,11 +351,22 @@ export function prepareMarkup(
     text = native.text;
   } else {
     // The established converter path is unchanged for ordinary documents.
+    let variables: Record<string, string> | undefined;
+    const unchanged = new Set<string>();
     for (const variable of markupVariableReferences(text)) {
-      const variables = { ...extractVariables(text), ...extractVariables(globals.variables) };
+      variables ??= { ...extractVariables(text), ...extractVariables(globals.variables) };
       globals.onVariable?.(variable.slice(1));
       const value = variables[variable.slice(1)];
-      if (value !== undefined) text = text.replaceAll(variable, value);
+      if (value !== undefined && !unchanged.has(variable)) {
+        const updated = text.replaceAll(variable, value);
+        if (updated === text) {
+          unchanged.add(variable);
+        } else {
+          text = updated;
+          variables = undefined;
+          unchanged.clear();
+        }
+      }
     }
     text = evaluateMarkupMath(text);
   }
