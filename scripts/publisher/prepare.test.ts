@@ -1516,6 +1516,56 @@ describe('offline schedule preparation', () => {
     },
   );
 
+  it('keeps an acknowledged translation schedule after refused edits and a Current translation save', async () => {
+    const f = await fixture();
+    const translation = (text: string) => ({
+      text,
+      updatedAt: AT,
+      updatedBy: 'bob',
+      sourceUpdatedAt: f.base.text.en!.updatedAt,
+    });
+    const base = { ...f.base, text: { ...f.base.text, fr: translation('Saved French') } };
+    const proposed = { ...base, text: { ...base.text, fr: translation('Upcoming French') } };
+    const path = schedulePaths.member(B, 123);
+    f.change({ 'tooltips/123.json': base, [path]: { ...f.read<object>(path), base, proposed } });
+    f.admit('schedule');
+    await f.prep.drain();
+    const digest = f.request().savedChangesDigest;
+    expect(digest).toMatch(/^[a-f0-9]{64}$/);
+    f.admit('schedule', undefined, user, DUE, S, undefined, digest);
+    await f.prep.drain();
+    expect(f.batch().status).toBe('scheduled');
+
+    const refused = '01K95H000000000000000000S3';
+    // Returning the proposal to the saved base removes the only acknowledged field.
+    f.admit(
+      'save',
+      [{ hash: 123, base: proposed, next: base }],
+      { id: 2, login: 'bob' },
+      DUE,
+      refused,
+    );
+    await f.prep.drain();
+    expect(f.request(refused)).toMatchObject({
+      status: 'failed',
+      reasons: [
+        { reason: 'The saved changes moved. Review the current fields and schedule again.' },
+      ],
+    });
+    expect(f.batch().status).toBe('scheduled');
+    expect(f.read(paths(S).request)).toBeDefined();
+
+    f.change({
+      'tooltips/123.json': {
+        ...base,
+        text: { ...base.text, fr: translation('Newer Current French') },
+      },
+    });
+    await f.pub.operation(S);
+    expect(f.batch().status).toBe('published');
+    expect(f.read<Tooltip>('live/tooltips/123.json').text.fr?.text).toBe('Upcoming French');
+  });
+
   it('prepares before publishing, and produces one receipt and real seven-file exporter parity', async () => {
     const f = await fixture();
     f.admit('schedule');

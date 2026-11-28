@@ -226,7 +226,8 @@ type Failure = {
   status: 'stale' | 'rejected' | 'superseded';
   error?: string;
   outcomes?: BatchOutcome[];
-  savedChanges?: { digest: string; valuesDigest: string };
+  /** Null when a previous acknowledgement no longer covers any affected fields. */
+  savedChanges?: { digest: string; valuesDigest: string } | null;
   /** Known authored-content refusal; never inferred from a generic repository error. */
   proposalRejected?: true;
   retryable?: true;
@@ -2700,8 +2701,8 @@ export class Publisher {
         outcomes.push({ hash: m.hash, status: 'stale', reason: composed.reason });
         continue;
       }
-      // Approval binds the exact affected values, including the value currently saved at this
-      // head. A publication or another save can invalidate it even if the field names stay put.
+      // Approval binds the exact values that contribute to publication. Current still goes
+      // through activation, where Q4 takes the batch's translation.
       if (composed.status === 'overlay' && composed.unpublished.length) {
         unpublished.push({
           hash: m.hash,
@@ -2715,7 +2716,6 @@ export class Publisher {
               hash: m.hash,
               field,
               base: m.base ? fieldValue(m.base, field) : undefined,
-              current: current ? fieldValue(current, field) : undefined,
               published: snapshot ? fieldValue(snapshot, field) : undefined,
               proposed: fieldValue(m.proposed, field),
               composed: fieldValue(composed.tooltip, field),
@@ -2745,7 +2745,7 @@ export class Publisher {
                 outcomes: unpublished.map((outcome) => ({ ...outcome, reason: error })),
                 savedChanges: { digest, valuesDigest },
               }
-            : {}),
+            : { savedChanges: null }),
         },
       };
     }
@@ -2952,7 +2952,7 @@ export class Publisher {
         claimed &&
         failure.status === 'stale' &&
         failure.outcomes?.length &&
-        !failure.savedChanges
+        failure.savedChanges === undefined
       ) {
         const affected = failure.outcomes.filter(({ status }) => status !== 'accepted');
         const names = this.partNames(
