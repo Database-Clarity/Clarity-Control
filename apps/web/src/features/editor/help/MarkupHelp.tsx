@@ -456,6 +456,7 @@ export const MarkupHelp = memo(function MarkupHelp({
     const example = helpBlocks[name]!;
     const text = example.lines.map((line) => line.text).join('\n');
     const seen = new Set<string>();
+    const blockDim = items.some((item) => match.has(item.id)) ? undefined : '';
     // A section row (`enhanced (` … `)`) lights every line inside it, so the highlight is one
     // unbroken run instead of its opening and closing lines with a gap between them.
     const own = example.lines.flatMap((line, index) => (line.row === current?.id ? [index] : []));
@@ -466,28 +467,25 @@ export const MarkupHelp = memo(function MarkupHelp({
       <div key={name} className={`${styles.row} ${styles.block}`}>
         <div className={styles.source}>
           {example.lines.map((line, index) => {
+            // Every line of the example stays, readable as one piece while any of its rows
+            // matches the filter; only the rows listed here are options to pick.
             const item = items.find((candidate) => candidate.id === line.row);
-            if (!item) return null;
-            const first = !seen.has(line.row);
+            const first = !!item && !seen.has(line.row);
             seen.add(line.row);
             return (
               <pre
                 key={index}
                 className={styles.syntax}
+                {...(item && (first ? option(item) : pick(item)))}
                 data-on={on(index) ? '' : undefined}
-                {...(first
-                  ? option(item)
-                  : { 'data-dim': match.has(item.id) ? undefined : '', ...pick(item) })}
+                data-dim={blockDim}
               >
                 <Drawn text={line.text} raw={raw} />
               </pre>
             );
           })}
         </div>
-        <div
-          className={styles.out}
-          data-dim={items.some((item) => match.has(item.id)) ? undefined : ''}
-        >
+        <div className={styles.out} data-dim={blockDim}>
           {example.enhanced ? (
             <>
               <span className={styles.tag}>Base</span>

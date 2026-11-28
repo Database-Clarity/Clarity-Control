@@ -284,6 +284,30 @@ describe('the sheet in the editor', () => {
     other.destroy();
   });
 
+  it('a filter keeps a matching worked example whole, glued, and finds the braced form', async () => {
+    const view = await mount('Deals ');
+    act(() => view.focus());
+    await press(host.querySelector('.cm-content')!, 'F1');
+    const field = document.activeElement as HTMLInputElement;
+    const filter = async (value: string) =>
+      act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        setter.call(field, value);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    await filter('enhanced section');
+    const lines = [...sheet()!.querySelectorAll('pre')].filter((pre) =>
+      /enhanced \(|var d = 1|Lasts 1 second/.test(pre.textContent ?? ''),
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines.every((line) => !line.hasAttribute('data-dim'))).toBe(true);
+    // The arrow stays with both its neighbours ("(7" and "8").
+    const glued = lines[2]!.querySelector('[data-symbol="arrow"]')!.parentElement!;
+    expect(glued.textContent).toBe('(78');
+    await filter('#{zoom}');
+    expect(active()).toBe('decl-var');
+  });
+
   it('a retired name answers in the status and dims nothing it replaces', async () => {
     const view = await mount('Deals ');
     act(() => view.focus());

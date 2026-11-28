@@ -400,7 +400,7 @@ export function helpRows(): readonly HelpRow[] {
           block: help.block,
           entry,
           words:
-            `${entry.label} ${entry.markup} ${entry.keys} ${help.example ?? ''} ${lines.join(' ')} ${group}`.toLowerCase(),
+            `${entry.label} ${entry.markup} ${entry.keys} ${help.example ?? ''} ${braced(help.example ?? '')} ${lines.join(' ')} ${group}`.toLowerCase(),
         });
       } else if (extra) {
         rows.push({

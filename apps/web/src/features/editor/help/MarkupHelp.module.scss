@@ -603,7 +603,7 @@
   vertical-align: -1px;
 }
 .tint {
-  @each $tag in (yellow, blue, green, purple, pve, pvp) {
+  @each $tag in ('yellow', 'blue', 'green', 'purple', 'pve', 'pvp') {
     &[data-tint='#{$tag}'] {
       color: var(--tag-#{$tag});
     }
@@ -617,9 +617,19 @@
   text-decoration-thickness: 1px;
   text-decoration-color: color-mix(in srgb, currentcolor 60%, transparent);
   text-underline-offset: 0.2em;
-  @each $element in (kinetic, arc, solar, void, stasis, strand, prismatic) {
+  @each $element in ('kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic') {
     &[data-tint='#{$element}'] {
       color: var(--el-#{$element});
     }
   }
+}
+
+// A symbol and the text it touches never part at a line end (Drawn.tsx glue).
+.glue {
+  white-space: nowrap;
+}
+// On the selected row's highlight the tints cannot all hold 4.5:1: the text takes the row's own
+// ink there (tags keep their markup, bold, and underline).
+:is([aria-selected='true'], [data-on]) :is(.tint, .elementTint) {
+  color: inherit;
 }

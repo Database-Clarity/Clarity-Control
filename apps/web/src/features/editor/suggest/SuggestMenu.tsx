@@ -11,7 +11,13 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { EditorView } from '@codemirror/view';
-import { enhancedMarkupType, parseMarkup, type Lang, type MarkupGlobals } from '@clarity/core';
+import {
+  baseEnhancedPairs,
+  enhancedMarkupType,
+  parseMarkup,
+  type Lang,
+  type MarkupGlobals,
+} from '@clarity/core';
 import { MarkupSnippet } from '../../preview/TooltipPreview';
 import { acceptSuggestion, closeSuggest, moveSuggest, type SuggestSnapshot } from './state';
 import type { SuggestContext, SuggestItem } from './source';
@@ -37,9 +43,10 @@ function parses(text: string, globals: MarkupGlobals): boolean {
  * pair, or a variable while the text declares some in its enhanced section. Its preview then
  * shows Base and Enhanced, as the editor's preview does, never one form mixing both.
  */
-function showsBoth(line: string, definitions: string): boolean {
+export function showsBoth(line: string, definitions: string): boolean {
   return (
-    /<enhanced\/>|#e(?![a-zA-Z0-9{])|\{\{[^{}]*\}\{/.test(line) ||
+    /<enhanced\/>|#e(?![a-zA-Z0-9{])/.test(line) ||
+    baseEnhancedPairs(line).length > 0 ||
     (definitions.includes('enhanced (') && line.includes('#'))
   );
 }

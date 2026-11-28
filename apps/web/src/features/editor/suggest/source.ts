@@ -26,7 +26,7 @@ import {
   tagSelection,
 } from '../elementTags';
 import { groupChange, pairAt } from '../iconPairs';
-import { locateBlocks, locateVariables } from '../references';
+import { locateBlocks } from '../references';
 import { englishSymbols, subclassSymbol } from './typedSymbols';
 import { numberHost, numbersAllowed, orderedNumbers, usedNumbers } from '../numbers/state';
 import { canSaveSnippets, localSnippet, snippetCatalogue, snippetLang } from './custom';
@@ -157,16 +157,22 @@ function stateDefinitions(state: EditorState): string {
 }
 
 export function documentDefinitions(text: string): string {
-  // A variable declared in an enhanced section stays in one, so the base preview does not take
-  // the enhanced value (an enhanced bonus `var d` would otherwise show in the base text too).
-  const sections = [...text.matchAll(/^enhanced \($[^]*?^\)$/gm)].map(
-    (match) => [match.index, match.index + match[0].length] as const,
-  );
-  const enhancedOnly = (at: number) => sections.some(([from, to]) => at > from && at < to);
+  // Every `var` line in document order, the ones in an enhanced section kept in one section, so
+  // each variant resolves them as the full preview does (the parser applies its own last-wins).
+  // The section stays even with no variables (a comment holds its place: an empty section does
+  // not parse): its presence changes how Base reads the arrow.
+  const base: string[] = [];
+  const enhanced: string[] = [];
+  let section = false;
+  let sections = false;
+  for (const line of text.split('\n')) {
+    if (/^enhanced \(\s*$/.test(line)) section = sections = true;
+    else if (section && /^\)\s*$/.test(line)) section = false;
+    else if (/^var [a-zA-Z0-9]+ = .+$/.test(line)) (section ? enhanced : base).push(line);
+  }
   return [
-    ...[...locateVariables(text).values()].map((found) =>
-      enhancedOnly(found.from) ? `enhanced (\n${found.raw}\n)` : found.raw,
-    ),
+    ...base,
+    ...(sections ? ['enhanced (', ...(enhanced.length ? enhanced : ['// section']), ')'] : []),
     ...[...locateBlocks(text, 'title').values()].map((found) => found.raw),
   ].join('\n');
 }
