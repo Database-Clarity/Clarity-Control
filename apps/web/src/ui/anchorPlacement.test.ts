@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   placeAnchored,
   placeAtPointer,
   POINTER_CLEARANCE,
   POINTER_OFFSET,
+  pointerDrop,
+  TEXT_POINTER_DROP,
   viewportWidth,
   visibleArea,
   type PlacementArea,
@@ -30,6 +32,27 @@ describe('placeAtPointer', () => {
     const p = placeAtPointer({ pointer: { x: 300, y: 200 }, area: desk, width: 240, height: 40 });
     expect([p.side, p.left, p.top]).toEqual(['below', 300, 220]);
     expect(p.maxHeight).toBe(792 - 220);
+  });
+
+  it('sits just below the I-beam over text, which reaches less far below its hotspot', () => {
+    const shown = (cursor: string) => {
+      vi.stubGlobal('getComputedStyle', () => ({ cursor }));
+      return pointerDrop({} as Element);
+    };
+    expect([shown('auto'), shown('text'), shown('pointer'), shown('default')]).toEqual([
+      TEXT_POINTER_DROP,
+      TEXT_POINTER_DROP,
+      POINTER_OFFSET.y,
+      POINTER_OFFSET.y,
+    ]);
+    vi.unstubAllGlobals();
+    const p = placeAtPointer({
+      pointer: { x: 300, y: 200 },
+      area: desk,
+      width: 240,
+      drop: TEXT_POINTER_DROP,
+    });
+    expect([p.left, p.top]).toEqual([300, 210]);
   });
 
   it('goes left of the pointer at the right edge, above it at the bottom edge', () => {
