@@ -70,6 +70,8 @@ ${Object.keys(themeTokens.dark)
   .map((key) => `.clarity-element-${key.slice(3)}{color:var(--${key})}`)
   .join('')}
 .clarity-icon{display:inline-block;width:.95em;height:.95em;margin:0 .125em;vertical-align:-.06em}
+.clarity-bundled-arrow{display:inline;width:auto;height:auto;margin:0;vertical-align:baseline}
+.clarity-arrow-art{display:inline-block;width:.857143em;height:.857143em;margin-inline:.142857em;vertical-align:-.071429em;overflow:hidden;line-height:0}
 .clarity-icon img{width:100%;height:100%;object-fit:contain}.clarity-art-light{display:none}
 :root[data-theme=light] .clarity-art-light{display:block}:root[data-theme=light] .clarity-art-dark{display:none}
 @media(prefers-color-scheme:light){:root:not([data-theme]) .clarity-art-light{display:block}:root:not([data-theme]) .clarity-art-dark{display:none}}
