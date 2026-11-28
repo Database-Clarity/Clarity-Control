@@ -6,6 +6,7 @@ import {
   isTextlessDescription,
   markupImports,
   resolveAlias,
+  splitComposedEnhancedPair,
   switchingEnhancedPair,
   tooltipSchema,
   type Aliases,
@@ -24,7 +25,10 @@ export async function refuseUnpairedEnhancedPublish(
   head: string,
   hashes: readonly number[],
   pin: unknown,
-  proposed: readonly Tooltip[] = [],
+  batch?: {
+    proposed: readonly Tooltip[];
+    snapshots: ReadonlyMap<number, Tooltip | null>;
+  },
 ) {
   const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
   const supported =
@@ -32,7 +36,7 @@ export async function refuseUnpairedEnhancedPublish(
   const pairs = enhancedPublishPairs.filter(({ base, enhanced }) => {
     const hasBase = hashes.includes(base);
     const hasEnhanced = hashes.includes(enhanced);
-    return hasBase !== hasEnhanced || (!supported && hasBase);
+    return hasBase !== hasEnhanced || (hasBase && (!supported || !!batch));
   });
   if (!pairs.length) return;
   const files = await github.files(
@@ -54,17 +58,28 @@ export async function refuseUnpairedEnhancedPublish(
     const enhanced = english(files[index * 3 + 1], pair.enhanced);
     const base = english(files[index * 3 + 2], pair.base);
     const proposedEnglish = (hash: number) =>
-      proposed.find((tooltip) => tooltip.hash === hash)?.text.en?.text;
+      batch?.proposed.find((tooltip) => tooltip.hash === hash)?.text.en?.text;
     if (
       switchingEnhancedPair(pair, base, enhanced, live) ||
       switchingEnhancedPair(pair, proposedEnglish(pair.base), proposedEnglish(pair.enhanced), live)
     ) {
       if (!hashes.includes(pair.base) || !hashes.includes(pair.enhanced))
         throw new HttpError(422, enhancedPairPublishMessage(pair));
-      throw new HttpError(
-        409,
-        `Update the installed publisher. ${enhancedPairPublishMessage(pair)}`,
-      );
+      if (!supported)
+        throw new HttpError(
+          409,
+          `Update the installed publisher. ${enhancedPairPublishMessage(pair)}`,
+        );
+      if (
+        batch &&
+        splitComposedEnhancedPair(
+          proposedEnglish(pair.base),
+          proposedEnglish(pair.enhanced),
+          batch.snapshots.get(pair.base)?.text.en?.text,
+          live,
+        )
+      )
+        throw new HttpError(422, enhancedPairPublishMessage(pair));
     }
   }
 }

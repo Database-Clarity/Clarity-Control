@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import {
+  enhancedPairPublishCapability,
   enhancedPairPublishMessage,
   enhancedPublishPairs,
   globalsInPlaceCapability,
@@ -190,6 +191,52 @@ describe('durable asynchronous admission', () => {
       expect(f.commits).toHaveLength(0);
     },
   );
+
+  it('refuses a batch that selects both rows but composes only the new base English', async () => {
+    vi.mocked(switches.preparation).mockReturnValue(false);
+    const pair = enhancedPublishPairs[0];
+    const { base, enhanced } = pair;
+    const liveBase = { ...tooltip('Base'), hash: base };
+    const liveEnhanced = { ...tooltip('Separate enhanced'), hash: enhanced };
+    const savedBase = { ...tooltip(`Base\n\n${pair.movedBlock}`), hash: base };
+    const translated = {
+      ...liveEnhanced,
+      text: { ...liveEnhanced.text, de: { ...liveEnhanced.text.en!, text: 'Probe' } },
+    };
+    const members = [
+      [liveBase, savedBase],
+      [liveEnhanced, translated],
+    ] as const;
+    f.moveData({
+      [member]: undefined,
+      '.publisher/PIN': { capabilities: [...pin.capabilities, enhancedPairPublishCapability] },
+      [`tooltips/${base}.json`]: savedBase,
+      [`tooltips/${enhanced}.json`]: { ...tooltip(`import main from ${base}`), hash: enhanced },
+      [`live/tooltips/${base}.json`]: liveBase,
+      [`live/tooltips/${enhanced}.json`]: liveEnhanced,
+      ...Object.fromEntries(
+        members.map(([before, proposed]) => [
+          `schedule/batches/${ID}/tooltips/${before.hash}.json`,
+          {
+            hash: before.hash,
+            base: before,
+            baseCommit: f.dataHead,
+            proposed,
+            updatedAt: '2026-11-01T00:00:00Z',
+            updatedBy: 'alice',
+          },
+        ]),
+      ),
+    });
+    const result = await call('schedule', {
+      revision: 2,
+      notBefore: scheduleBody().notBefore,
+      zone: 'UTC',
+    });
+    expect(result.status).toBe(422);
+    expect(result.body.error).toBe(enhancedPairPublishMessage(pair));
+    expect(f.commits).toHaveLength(0);
+  });
 
   it('hands an indivisible 109,013-byte draft edit to the Action', async () => {
     const original = saveBody();

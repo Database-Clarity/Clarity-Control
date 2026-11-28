@@ -18,6 +18,7 @@ import {
   pushedSchema,
   resolveAlias,
   selectedInactiveMoves,
+  splitComposedEnhancedPair,
   setBonusHoldMessage,
   stableStringify,
   switchingEnhancedPair,
@@ -95,16 +96,18 @@ function savedDocuments(reader: Reader, tree: Tree): Record<string, Tooltip> {
   });
 }
 
+function pairEnglish(reader: Reader, tree: Tree, prefix: string, hash: number) {
+  const tooltip = tooltipSchema.safeParse(reader.read(tree, `${prefix}/${hash}.json`)).data;
+  return tooltip?.hash === hash ? tooltip.text.en?.text : undefined;
+}
+
 function switchingPair(
   reader: Reader,
   tree: Tree,
   pair: EnhancedPublishPair,
   proposed: readonly Tooltip[] = [],
 ) {
-  const english = (prefix: string, hash: number) => {
-    const tooltip = tooltipSchema.safeParse(reader.read(tree, `${prefix}/${hash}.json`)).data;
-    return tooltip?.hash === hash ? tooltip.text.en?.text : undefined;
-  };
+  const english = (prefix: string, hash: number) => pairEnglish(reader, tree, prefix, hash);
   const live = english('live/tooltips', pair.enhanced);
   const proposedEnglish = (hash: number) =>
     proposed.find((tooltip) => tooltip.hash === hash)?.text.en?.text;
@@ -127,11 +130,21 @@ export function splitEnhancedPairMessage(
   proposed?: readonly Tooltip[],
 ): string | undefined {
   const selected = new Set(hashes.map((hash) => resolveAlias(hash, aliases)));
-  const split = enhancedPublishPairs.find(
-    (pair) =>
-      selected.has(pair.base) !== selected.has(pair.enhanced) &&
-      switchingPair(reader, tree, pair, proposed),
-  );
+  const split = enhancedPublishPairs.find((pair) => {
+    const hasBase = selected.has(pair.base);
+    const hasEnhanced = selected.has(pair.enhanced);
+    if ((!hasBase && !hasEnhanced) || (hasBase && hasEnhanced && !proposed)) return false;
+    if (!switchingPair(reader, tree, pair, proposed)) return false;
+    if (!hasBase || !hasEnhanced) return true;
+    const english = (hash: number) =>
+      proposed?.find((tooltip) => tooltip.hash === hash)?.text.en?.text;
+    return splitComposedEnhancedPair(
+      english(pair.base),
+      english(pair.enhanced),
+      pairEnglish(reader, tree, 'live/tooltips', pair.base),
+      pairEnglish(reader, tree, 'live/tooltips', pair.enhanced),
+    );
+  });
   return split && enhancedPairPublishMessage(split);
 }
 

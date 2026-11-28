@@ -36,5 +36,15 @@ export function switchingEnhancedPair(
   );
 }
 
+/** A batch can select both members yet compose only one new English source. */
+export function splitComposedEnhancedPair(
+  base: string | undefined,
+  enhanced: string | undefined,
+  liveBase: string | undefined,
+  liveEnhanced: string | undefined,
+) {
+  return (base !== liveBase) !== (enhanced !== liveEnhanced);
+}
+
 export const enhancedPairPublishMessage = ({ name }: EnhancedPublishPair) =>
   `${name} (base) and ${name} (enhanced) must publish together.`;
