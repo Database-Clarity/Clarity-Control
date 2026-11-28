@@ -226,8 +226,8 @@ it('the first revision is shown as all new, and the cache means one request per 
 it('compares with the current draft from inside the popover', async () => {
   await act(async () => entries()[0].click());
   await wait(0);
-  const compare = [...dialog()!.querySelectorAll('button')].find((b) =>
-    b.textContent?.includes('vs current draft'),
+  const compare = [...dialog()!.querySelectorAll('button')].find(
+    (b) => b.textContent === 'Up to your draft',
   )!;
   await act(async () => compare.click());
   expect(compare.getAttribute('aria-pressed')).toBe('true');
@@ -291,8 +291,8 @@ it('shows one popover at a time and keeps links out of the trigger button', asyn
   expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   expect(host.querySelector('ol button a')).toBeNull();
   await wait(0);
-  const compare = [...dialog()!.querySelectorAll('button')].find((b) =>
-    b.textContent?.includes('vs current draft'),
+  const compare = [...dialog()!.querySelectorAll('button')].find(
+    (b) => b.textContent === 'Up to your draft',
   )!;
   expect(compare.getAttribute('aria-pressed')).toBe('false');
 });
@@ -314,9 +314,11 @@ it('shows restored and deleted revisions without retrying immutable file absence
   expect(dialog()!.textContent).not.toContain('Retry');
   await act(async () => entries()[1].click());
   await wait(0);
-  expect(dialog()!.textContent).toContain('Deleted in this revision.');
+  // A deleted revision: one label ("Removed in" this revision) and the old text, unmarked.
+  expect(dialog()!.textContent).toContain('Removed in');
   expect(dialog()!.textContent).not.toContain('Restore this revision');
-  expect(dialog()!.querySelector('del')!.textContent).toContain('one');
+  expect(dialog()!.querySelector('[data-rendered-body]')!.textContent).toContain('one');
+  expect(dialog()!.querySelector('[data-rendered-body] del')).toBeNull();
   await act(async () => entries()[0].click());
   await wait(0);
   expect(getVersion.mock.calls.filter(([, sha]) => sha === id(2))).toHaveLength(1);

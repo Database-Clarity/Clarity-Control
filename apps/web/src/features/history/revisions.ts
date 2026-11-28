@@ -9,6 +9,8 @@ export interface RevisionDiffSource {
   revision: Tooltip | null;
   previous: Tooltip | null;
   hasPredecessor: boolean;
+  /** The predecessor commit, for its label (date, author, commit). */
+  previousCommit?: HistoryCommit | null;
 }
 
 const PAGE_TTL = 60_000;
@@ -161,9 +163,9 @@ export function createRevisionCache(hash: number) {
     more: boolean,
   ) => {
     const next = commits[index + 1];
-    if (next) return next.commit;
+    if (next) return next;
     if (!more) return null;
-    return (await page(loadedPage + 1))[0]?.commit ?? null;
+    return (await page(loadedPage + 1))[0] ?? null;
   };
   return {
     identity: ++cacheIdentity,
@@ -176,8 +178,8 @@ export function createRevisionCache(hash: number) {
       return remember(classifications, entry.commit, 180, async () => {
         const [revision, previous] = await Promise.all([
           version(commits[index].commit),
-          predecessor(commits, index, loadedPage, more).then((commit) =>
-            commit ? version(commit) : null,
+          predecessor(commits, index, loadedPage, more).then((entry) =>
+            entry ? version(entry.commit) : null,
           ),
         ]);
         const result = await classifyInWorker(previous, revision);
@@ -209,13 +211,19 @@ export function createRevisionCache(hash: number) {
     ): Promise<RevisionDiffSource> {
       const [revision, before] = await Promise.all([
         version(commits[index].commit),
-        predecessor(commits, index, loadedPage, more).then((commit) =>
-          commit
-            ? version(commit).then((tooltip) => ({ tooltip, hasPredecessor: true }))
-            : { tooltip: null, hasPredecessor: false },
+        predecessor(commits, index, loadedPage, more).then(
+          (entry): Promise<{ tooltip: Tooltip | null; entry: HistoryCommit | null }> =>
+            entry
+              ? version(entry.commit).then((tooltip) => ({ tooltip, entry }))
+              : Promise.resolve({ tooltip: null, entry: null }),
         ),
       ]);
-      return { revision, previous: before.tooltip, hasPredecessor: before.hasPredecessor };
+      return {
+        revision,
+        previous: before.tooltip,
+        hasPredecessor: !!before.entry,
+        previousCommit: before.entry,
+      };
     },
   };
 }

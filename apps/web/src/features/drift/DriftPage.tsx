@@ -8,6 +8,7 @@ import { reviewSaveChanges, useSaveState } from '../../services/save/state';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { WordDiff } from '../../ui/diff';
+import { DiffCaption } from '../history/DiffView';
 import { When } from '../../ui/When';
 import { canEditTooltipFields } from '../auth/permissions';
 import { reviewedSnapshot } from './review';
@@ -87,7 +88,6 @@ export function DriftPage() {
         edits create snapshots for future comparisons. This view uses saved tooltips, not local
         drafts.
       </p>
-      <p>Removed words are struck through; added words are underlined.</p>
       {!canReview && (
         <p className={styles.muted}>
           Sign in as a maintainer, editor or trial editor to mark descriptions reviewed.
@@ -130,9 +130,15 @@ export function DriftPage() {
             <Link to={`/t/${tooltip.hash}`}>{data.items[tooltip.hash]?.name ?? tooltip.hash}</Link>{' '}
             <small>({tooltip.hash})</small>
           </h2>
-          <p className={styles.muted}>
-            Snapshot: <When value={tooltip.bungieSnapshot?.snapshotAt} fallback="none" />
-          </p>
+          <DiffCaption
+            beforeLabel={
+              <>
+                Snapshot <When value={tooltip.bungieSnapshot?.snapshotAt} fallback="none" />
+              </>
+            }
+            afterLabel="Bungie now"
+            toggle={false}
+          />
           <WordDiff before={tooltip.bungieSnapshot?.description ?? ''} after={description} />
           <button
             type="button"

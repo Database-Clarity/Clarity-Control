@@ -1093,7 +1093,7 @@ export const entries: readonly GalleryEntry[] = [
     group: 'Diffs',
     title: 'Word diff',
     from: 'ui/diff (WordDiff)',
-    note: 'Plain text change: removed struck through, added underlined.',
+    note: 'Plain text change: removed on a red wash (dotted underline), added on a green wash.',
     covers: ['WordDiff'],
     states: [
       s('Change', () => <WordDiff before={before} after={after} />),

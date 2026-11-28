@@ -12,6 +12,8 @@ export interface SaveProgress {
   done: number;
   total: number;
   failed: string | null;
+  /** Tooltips confirmed saved so far in this review (the Save popover ticks their rows). */
+  confirmed?: readonly number[];
 }
 
 const idleProgress: SaveProgress = { phase: 'idle', done: 0, total: 0, failed: null };

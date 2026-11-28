@@ -36,8 +36,7 @@ export default function DriftPanel({ item }: { item: QueueItem }) {
   return (
     <div className={styles.panel}>
       <p className={styles.panelNote}>
-        Snapshot <When value={tooltip.bungieSnapshot?.snapshotAt} fallback="none" />. Removed words
-        are struck through; added words are underlined.
+        Snapshot <When value={tooltip.bungieSnapshot?.snapshotAt} fallback="none" />.
       </p>
       <div className={styles.diff}>
         <WordDiff before={tooltip.bungieSnapshot?.description ?? ''} after={description} />

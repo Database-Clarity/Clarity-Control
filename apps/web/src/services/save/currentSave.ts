@@ -56,6 +56,9 @@ export async function saveCurrent({
           done: previous + accepted.size,
           total,
           failed,
+          confirmed: [
+            ...new Set([...(useSaveState.getState().progress.confirmed ?? []), ...accepted]),
+          ],
         },
       });
   };
