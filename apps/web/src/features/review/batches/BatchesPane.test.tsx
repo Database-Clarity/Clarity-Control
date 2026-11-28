@@ -39,6 +39,37 @@ const current: Record<number, Tooltip> = {
   11: tooltip(11, 'Eleven'),
   12: tooltip(12, 'Twelve'),
 };
+
+it('confirms a replayed snapshot despite a fresh review timestamp, but preserves a different link', async () => {
+  const { confirms } = await import('./saveDestination');
+  const base = current[10]!;
+  const link = {
+    gid: '1',
+    rowKey: 'Rampage',
+    snapshot: { plain: 'Captured cells', runs: [{ text: 'Captured cells' }] },
+    snapshotAt: stamp.updatedAt,
+  };
+  const proposed = { ...tooltip(10, 'Upcoming text'), compendium: link };
+  const member = {
+    hash: 10,
+    base,
+    proposed,
+    baseCommit: 'a'.repeat(40),
+    ...stamp,
+  };
+  const next = {
+    ...proposed,
+    compendium: { ...link, snapshotAt: '2026-11-02T00:00:00.000Z' },
+  };
+  expect(confirms(member, { hash: 10, base, next })).toBe(true);
+  expect(
+    confirms(member, {
+      hash: 10,
+      base,
+      next: { ...next, compendium: { ...next.compendium, rowKey: 'Other row' } },
+    }),
+  ).toBe(false);
+});
 const data = {
   aliases: {},
   categories: [{ id: 'perks', label: 'Perks', group: 'Weapons', order: 1 }],
@@ -767,6 +798,30 @@ describe('Review → Batches: prepared requests (scheduling off the Worker)', ()
     await view.settle(() => view.detail()?.dataset.status === 'draft');
     expect(fixture.requests.get(requestId)?.record.status).toBe('cancelled');
     expect(view.button('Schedule…')).toBeDefined();
+    await view.unmount();
+  });
+
+  it('links the tooltip and identifies the saved fields that block scheduling', async () => {
+    const batch = await seed();
+    await requestSchedule(batch.id, 2);
+    fixture.failRequest(
+      requestId,
+      [
+        {
+          reason: 'This field has saved changes that are not published yet; publish them first',
+          hash: 10,
+          fields: ['text.en', 'compendium'],
+        },
+      ],
+      false,
+    );
+    const view = await mount('maintainer');
+    const row = () => view.host.querySelector('[data-preparation] li');
+    await view.settle(() => Boolean(row()));
+    expect(row()?.textContent).toContain('Rampage (10) English, compendium');
+    expect(row()?.textContent).toContain('Review → Saved before scheduling again');
+    expect(row()?.querySelector('a')?.getAttribute('href')).toBe('/t/10');
+    expect(view.button('Unschedule')).toBeDefined();
     await view.unmount();
   });
 

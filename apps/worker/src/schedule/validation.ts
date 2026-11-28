@@ -115,7 +115,19 @@ export function validateBatchSave({
       // (save.ts:107/:127); the second check is the authoritative one.
       checkEdit(access, change.base, change.next);
       if (!sameTooltip(change.base, stored.proposed)) {
-        const result = merge3(change.base, stored.proposed, change.next);
+        const currentLink = stored.proposed.compendium;
+        const incomingLink = change.next.compendium;
+        // English saves recapture the same Compendium selection with a new timestamp.
+        // Keep the stored review when the link and all captured cells already agree.
+        const next =
+          currentLink &&
+          incomingLink &&
+          currentLink.snapshotAt !== incomingLink.snapshotAt &&
+          stableStringify(currentLink) ===
+            stableStringify({ ...incomingLink, snapshotAt: currentLink.snapshotAt })
+            ? { ...change.next, compendium: currentLink }
+            : change.next;
+        const result = merge3(change.base, stored.proposed, next);
         if (!result.ok) {
           conflicts.push({
             ...change,

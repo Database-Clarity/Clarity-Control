@@ -489,6 +489,9 @@ function useBatchRequest(batch: Batch | undefined): RequestRead | null {
   return active && read?.revision === revision ? read : null;
 }
 
+const unpublishedReason =
+  'This field has saved changes that are not published yet; publish them first';
+
 /** Request reasons, one line each: "Name (hash) English: reason". */
 function ReasonList({
   reasons,
@@ -500,16 +503,20 @@ function ReasonList({
   if (!reasons.length) return null;
   return (
     <ul aria-label="Reasons">
-      {reasons.map((item, index) => (
-        <li key={index}>
-          {item.hash !== undefined && `${names(item.hash)} (${item.hash})`}
-          {item.fields?.length
-            ? `${item.hash !== undefined ? ' ' : ''}${fieldList(item.fields)}`
-            : ''}
-          {item.hash !== undefined || item.fields?.length ? ': ' : ''}
-          {item.reason}
-        </li>
-      ))}
+      {reasons.map(({ hash, fields, reason }, index) => {
+        const unpublished = hash !== undefined && reason === unpublishedReason;
+        const name = hash === undefined ? null : `${names(hash)} (${hash})`;
+        return (
+          <li key={index}>
+            {unpublished ? <Link to={`/t/${hash}`}>{name}</Link> : name}
+            {fields?.length ? `${name ? ' ' : ''}${fieldList(fields)}` : ''}
+            {name || fields?.length ? ': ' : ''}
+            {unpublished
+              ? 'Publish the saved changes for this tooltip from Review → Saved before scheduling again.'
+              : reason}
+          </li>
+        );
+      })}
     </ul>
   );
 }

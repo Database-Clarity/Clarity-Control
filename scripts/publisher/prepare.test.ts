@@ -1349,6 +1349,51 @@ describe('offline schedule preparation', () => {
     expect(f.read(scheduleIntentPaths.stagedSave(B))).toBeUndefined();
   });
 
+  it.each([false, true])(
+    'replays a Compendium snapshot with a fresh timestamp and retains real conflicts (%s)',
+    async (relinked) => {
+      const f = await fixture();
+      const snapshot = { plain: 'Stored cells', runs: [{ text: 'Stored cells' }] };
+      const oldLink = { gid: '1', rowKey: 'Rampage', snapshot, snapshotAt: AT };
+      const base = { ...f.base, compendium: oldLink };
+      const proposed = {
+        ...f.proposed,
+        compendium: {
+          ...oldLink,
+          snapshot: { plain: 'Updated cells', runs: [{ text: 'Updated cells' }] },
+          snapshotAt: '2030-03-17T17:00:00.000Z',
+        },
+      };
+      const path = schedulePaths.member(B, 123);
+      f.change({
+        'tooltips/123.json': base,
+        [path]: { ...f.read<object>(path), base, proposed },
+      });
+      f.admit('save', [
+        {
+          hash: 123,
+          base,
+          next: {
+            ...proposed,
+            compendium: {
+              ...proposed.compendium,
+              snapshotAt: '2030-03-17T17:01:00.000Z',
+              ...(relinked ? { rowKey: 'A different row' } : {}),
+            },
+          },
+        },
+      ]);
+      await f.prep.drain();
+      expect(f.request(S)).toMatchObject({
+        status: relinked ? 'needs_attention' : 'completed',
+        reasons: relinked ? [{ hash: 123, fields: ['compendium'] }] : [],
+      });
+      expect(f.read<{ proposed: Tooltip }>(path).proposed).toEqual(proposed);
+      expect(f.read<Tooltip>('tooltips/123.json')).toEqual(base);
+      expect(f.batch().contentRevision).toBe(1);
+    },
+  );
+
   it('prepares before publishing, and produces one receipt and real seven-file exporter parity', async () => {
     const f = await fixture();
     f.admit('schedule');

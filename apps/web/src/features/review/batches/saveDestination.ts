@@ -83,8 +83,14 @@ export function savedLine(batch: Pick<Batch, 'name' | 'notBefore'>, count: numbe
 /** The batch's stored proposal holds every field `sent` changed, as `sent` has it. */
 export function confirms(member: BatchMember | null | undefined, sent: Change): boolean {
   if (!member || member.hash !== sent.hash) return false;
+  const savedLink = member.proposed.compendium;
+  const sentLink = sent.next.compendium;
+  const next =
+    savedLink && sentLink
+      ? { ...sent.next, compendium: { ...sentLink, snapshotAt: savedLink.snapshotAt } }
+      : sent.next;
   return changedFields(sent.base, sent.next).every(
-    (field) => !changedFields(member.proposed, withField(member.proposed, sent.next, field)).length,
+    (field) => !changedFields(member.proposed, withField(member.proposed, next, field)).length,
   );
 }
 
