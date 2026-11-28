@@ -59,7 +59,24 @@ export function roleOf(config: Permissions, user: Identity): Access['role'] | 'p
   );
 }
 
-export function checkEdit(access: Access, base: Tooltip | null, next: Tooltip): void {
+function sameTranslation(before: Tooltip['text'][Lang], after: Tooltip['text'][Lang]): boolean {
+  return (
+    before === after ||
+    (before !== undefined &&
+      after !== undefined &&
+      before.text === after.text &&
+      before.updatedAt === after.updatedAt &&
+      before.updatedBy === after.updatedBy &&
+      before.sourceUpdatedAt === after.sourceUpdatedAt)
+  );
+}
+
+export function checkEdit(
+  access: Access,
+  base: Tooltip | null,
+  next: Tooltip,
+  inherited?: Tooltip['text'],
+): void {
   if (isTextlessDescription(next) && (base === null || hasTooltipText(base))) {
     if (!['maintainer', 'editor'].includes(access.role))
       throw new HttpError(403, 'Only editors and maintainers can create link-only tooltips');
@@ -114,14 +131,9 @@ export function checkEdit(access: Access, base: Tooltip | null, next: Tooltip): 
       const before = base?.text[lang];
       const after = next.text[lang];
       if (
-        before !== after &&
         !canEditLanguage(access, lang) &&
-        (!before ||
-          !after ||
-          before.text !== after.text ||
-          before.updatedAt !== after.updatedAt ||
-          before.updatedBy !== after.updatedBy ||
-          before.sourceUpdatedAt !== after.sourceUpdatedAt)
+        !sameTranslation(before, after) &&
+        !(inherited && sameTranslation(inherited[lang], after))
       ) {
         throw new HttpError(403, `You do not have permission to edit ${lang} text`);
       }

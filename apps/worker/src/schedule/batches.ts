@@ -467,8 +467,9 @@ export async function rebaseBatch(
       throw new HttpError(502, 'Stored tooltip hash mismatch');
     if (!sameTooltip(input.base, current))
       return json({ error: 'Current changed; rebase again', current }, 409);
-    checkEdit(state.access, stored.proposed, input.next);
-    checkEdit(state.access, current, input.next);
+    // A rebase can carry locale values from either authoritative version.
+    checkEdit(state.access, stored.proposed, input.next, current?.text ?? {});
+    checkEdit(state.access, current, input.next, stored.proposed.text);
     const changed = changedFields(current, input.next);
     if (!changed.length)
       throw new HttpError(422, 'Nothing left to publish; remove the tooltip from the batch');

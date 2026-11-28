@@ -680,17 +680,50 @@ describe('role x route matrix on stored members', () => {
     });
     expect(newer.status).toBe(200);
   });
-  it('rebase and remove: maintainer and editor only', async () => {
+  it('rejects a new French edit from an English-only editor rebasing a batch', async () => {
+    const storedMember = stored(memberPath()) as BatchMember;
+    const current = withText(tooltip(), 'fr', 'courant');
+    f.moveData({ 'tooltips/123.json': current });
+    const result = await call(
+      `/batches/${ID}/rebase`,
+      {
+        revision: storedBatch().revision,
+        hash: 123,
+        base: current,
+        next: withText(storedMember.proposed, 'fr', 'une nouvelle traduction'),
+      },
+      EDITOR,
+    );
+    expect(result.status).toBe(403);
+    expect(stored(memberPath())).toEqual(storedMember);
+  });
+
+  it('preserves previously proposed French when an English-only editor rebases', async () => {
+    const member = stored(memberPath()) as BatchMember;
+    const proposed = withText(member.proposed, 'fr', 'traduction proposée');
+    const current = withText(tooltip(), 'fr', 'traduction actuelle');
+    f.moveData({ [memberPath()]: { ...member, proposed }, 'tooltips/123.json': current });
+    const result = await call(
+      `/batches/${ID}/rebase`,
+      { revision: storedBatch().revision, hash: 123, base: current, next: proposed },
+      EDITOR,
+    );
+    expect(result.status).toBe(200);
+    expect((stored(memberPath()) as BatchMember).proposed.text.fr).toEqual(proposed.text.fr);
+  });
+
+  it('an English-only editor can rebase with inherited Current French and remove the member', async () => {
     const proposed = (stored(memberPath()) as BatchMember).proposed;
-    f.moveData({ 'tooltips/123.json': withText(tooltip(), 'fr', 'courant') });
+    const current = withText(tooltip(), 'fr', 'courant');
+    f.moveData({ 'tooltips/123.json': current });
     const rebase = (id: number) =>
       call(
         `/batches/${ID}/rebase`,
         {
           revision: storedBatch().revision,
           hash: 123,
-          base: withText(tooltip(), 'fr', 'courant'),
-          next: withText(proposed, 'fr', 'courant'),
+          base: current,
+          next: { ...proposed, text: { ...proposed.text, fr: current.text.fr } },
         },
         id,
       );
@@ -698,9 +731,8 @@ describe('role x route matrix on stored members', () => {
     const ok = await rebase(EDITOR);
     expect(ok.status).toBe(200);
     expect(f.subrequests).toBe(6);
-    expect((stored(memberPath()) as BatchMember).base).toEqual(
-      withText(tooltip(), 'fr', 'courant'),
-    );
+    expect((stored(memberPath()) as BatchMember).base).toEqual(current);
+    expect((stored(memberPath()) as BatchMember).proposed.text.fr).toEqual(current.text.fr);
     const remove = (id: number) =>
       call(`/batches/${ID}/remove`, { revision: storedBatch().revision, hashes: [123] }, id);
     for (const id of [TRIAL, TRANSLATOR]) expect((await remove(id)).status).toBe(403);
