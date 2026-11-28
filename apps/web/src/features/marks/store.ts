@@ -10,7 +10,16 @@ import {
 import { apiRequest } from '../../services/api';
 import { fetchOptionalJson, errorMessage } from '../../services/http';
 import { useAuthStore } from '../../stores/auth';
+import { sessionToken } from '../../services/session';
 import type { MarkDisplay } from './finder';
+import {
+  applyMarkEdit,
+  markEditApplied,
+  markTarget,
+  queueMarkEdit,
+  type MarkEdit,
+  type QueuedMarkEdit,
+} from './optimistic';
 export type { MarkDisplay } from './finder';
 
 export const marksUrl =
@@ -33,16 +42,34 @@ interface MarksState {
   marks: Marks;
   index: ReturnType<typeof indexMarks>;
   revision: string | null;
+  ready: boolean;
   writable: boolean;
   saving: boolean;
   error: string | null;
+  syncFailure: { message: string; edits: readonly QueuedMarkEdit[] } | null;
   accept(marks: Marks, revision?: string | null): void;
   load(): Promise<void>;
   reload(): Promise<void>;
   save(change: MarkAction): Promise<void>;
+  edit(change: MarkEdit): void;
+  retry(): void;
+  discard(): void;
 }
 let rawRequest: Promise<void> | undefined;
 let requestVersion = 0;
+type Snapshot = z.infer<typeof loadedSchema>;
+type Identity = Pick<ReturnType<typeof useAuthStore.getState>, 'user' | 'token'>;
+type SyncFailure = NonNullable<MarksState['syncFailure']>;
+function current(identity: Identity) {
+  const { user, token } = useAuthStore.getState();
+  return user === identity.user && token === identity.token;
+}
+
+function checkSession(identity: Identity) {
+  if (!current(identity) || !identity.token || sessionToken() !== identity.token)
+    throw new Error('Sign in again to save marks.');
+}
+
 async function checked(response: Response) {
   if (!response.ok) {
     const detail = (await response.json().catch(() => ({}))) as { error?: string };
@@ -53,89 +80,211 @@ async function checked(response: Response) {
     throw new Error('Invalid config/marks.json; marks are read-only until repaired');
   return parsed.data;
 }
-export const useMarksStore = create<MarksState>((set, get) => ({
-  marks: emptyMarks(),
-  index: new Map(),
-  revision: null,
-  writable: false,
-  saving: false,
-  error: null,
-  accept(marks, revision) {
+
+function write(revision: string | null, change: MarkAction) {
+  return apiRequest('/marks', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision, change }),
+  }).then(checked);
+}
+
+export const useMarksStore = create<MarksState>((set, get) => {
+  let confirmed: Snapshot = { marks: emptyMarks(), revision: null };
+  let hasSnapshot = false;
+  // All entries and mark types share one revision with Compendium decisions.
+  let pending: QueuedMarkEdit[] = [];
+  let reloading: Promise<void> | undefined;
+  let retrying = false;
+  const interrupted = new Map<string, SyncFailure>();
+
+  function project(update: Partial<MarksState> = {}) {
+    const marks = pending.reduce(applyMarkEdit, confirmed.marks);
+    const previous = get();
     set({
       marks,
-      index: indexMarks(marks),
-      revision: revision ?? null,
-      writable: revision !== undefined,
-      error: null,
+      index: marks === previous.marks ? previous.index : indexMarks(marks),
+      revision: confirmed.revision,
+      ...update,
     });
-  },
-  load() {
-    rawRequest ??= (async () => {
-      const version = ++requestVersion;
-      try {
-        const marks = await fetchOptionalJson(`${marksUrl}?at=${Date.now()}`, marksFileSchema, {
-          cache: 'no-store',
-        });
-        if (version === requestVersion) get().accept(marks ?? emptyMarks());
-      } catch (error) {
-        if (version === requestVersion)
-          set({
-            writable: false,
-            error:
-              error instanceof z.ZodError
-                ? 'Invalid config/marks.json; marks are read-only until repaired.'
-                : `Marks unavailable; read-only. ${errorMessage(error)} Reload the page to retry.`,
-          });
+  }
+
+  async function drain() {
+    if (!pending.length || get().saving || reloading) return;
+    const identity = useAuthStore.getState();
+    const version = ++requestVersion;
+    const active = () => version === requestVersion && current(identity);
+    const retry = retrying ? pending[0] : undefined;
+    set({ saving: true });
+    try {
+      if (!get().writable || retry) {
+        checkSession(identity);
+        const remote = await apiRequest('/marks').then(checked);
+        if (!active()) return;
+        confirmed = remote;
+        project({ writable: true, ready: true, error: null });
       }
-    })();
-    return rawRequest;
-  },
-  async reload() {
-    if (get().saving) return;
-    const version = ++requestVersion;
-    const identity = useAuthStore.getState();
-    set({ writable: false });
-    try {
-      const value = await checked(await apiRequest('/marks'));
-      const current = useAuthStore.getState();
-      if (
-        version !== requestVersion ||
-        current.user !== identity.user ||
-        current.token !== identity.token
-      )
-        return;
-      get().accept(value.marks, value.revision);
+      while (pending.length) {
+        checkSession(identity);
+        const edit = pending[0];
+        // A retry can follow a lost response to a committed write. Compare the intended content
+        // with the fresh document before resending, so the original write is not repeated.
+        if (edit !== retry || !markEditApplied(confirmed.marks, edit)) {
+          if (markTarget(confirmed.marks, edit.change) !== edit.expected) {
+            if (edit.change.action === 'remove-type')
+              throw new Error(
+                'The mark type or its entries changed. Discard this change and confirm removal again.',
+              );
+            if (edit !== retry) throw new Error('These marks changed since they were loaded.');
+          }
+          const result = await write(confirmed.revision, edit.change);
+          if (!active()) return;
+          confirmed = result;
+        }
+        pending.shift();
+        project();
+      }
     } catch (error) {
-      if (version === requestVersion)
-        set({ writable: false, error: `Marks unavailable; read-only. ${errorMessage(error)}` });
-    }
-  },
-  async save(change) {
-    if (!get().writable) throw new Error('Reload marks before saving');
-    const identity = useAuthStore.getState();
-    const version = ++requestVersion;
-    set({ saving: true, writable: false });
-    try {
-      const value = await checked(
-        await apiRequest('/marks', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision: get().revision, change }),
-        }),
-      );
-      const current = useAuthStore.getState();
-      if (
-        version !== requestVersion ||
-        current.user !== identity.user ||
-        current.token !== identity.token
-      )
-        return;
-      get().accept(value.marks, value.revision);
-    } catch (error) {
-      if (version === requestVersion) set({ writable: false, error: errorMessage(error) });
-      throw error;
+      if (!active()) return;
+      const edits = pending;
+      pending = [];
+      project({
+        writable: false,
+        syncFailure: { edits, message: errorMessage(error) },
+      });
     } finally {
-      set({ saving: false });
+      if (active()) {
+        retrying = false;
+        set({ saving: false });
+      }
     }
-  },
-}));
+  }
+
+  useAuthStore.subscribe((identity, previous) => {
+    if (identity.user === previous.user && identity.token === previous.token) return;
+    if (reloading || get().saving) requestVersion++;
+    const failure = get().syncFailure;
+    if (previous.user && (pending.length || failure))
+      interrupted.set(
+        String(previous.user.id),
+        failure ?? {
+          edits: pending,
+          message: 'The sign-in changed before all marks synced.',
+        },
+      );
+    pending = [];
+    reloading = undefined;
+    retrying = false;
+    confirmed = { marks: confirmed.marks, revision: null };
+    const owner = identity.user && String(identity.user.id);
+    const recovery = owner ? (interrupted.get(owner) ?? null) : null;
+    if (owner) interrupted.delete(owner);
+    project({ writable: false, saving: false, syncFailure: recovery });
+  });
+
+  return {
+    marks: emptyMarks(),
+    index: new Map(),
+    revision: null,
+    ready: false,
+    writable: false,
+    saving: false,
+    error: null,
+    syncFailure: null,
+    accept(marks, revision) {
+      hasSnapshot = true;
+      confirmed = { marks, revision: revision ?? null };
+      project({
+        ready: true,
+        writable: revision !== undefined,
+        error: null,
+      });
+    },
+    load() {
+      rawRequest ??= (async () => {
+        try {
+          const marks = await fetchOptionalJson(`${marksUrl}?at=${Date.now()}`, marksFileSchema, {
+            cache: 'no-store',
+          });
+          if (!hasSnapshot) get().accept(marks ?? emptyMarks());
+        } catch (error) {
+          if (!hasSnapshot && !reloading)
+            set({
+              writable: false,
+              error:
+                error instanceof z.ZodError
+                  ? 'Invalid config/marks.json; marks are read-only until repaired.'
+                  : `Marks unavailable; read-only. ${errorMessage(error)} Reload the page to retry.`,
+            });
+        }
+      })();
+      return rawRequest;
+    },
+    reload() {
+      if (get().saving || reloading) return reloading ?? Promise.resolve();
+      const version = ++requestVersion;
+      const identity = useAuthStore.getState();
+      const active = () => version === requestVersion && current(identity);
+      reloading = Promise.resolve().then(async () => {
+        try {
+          if (!active()) return;
+          const value = await apiRequest('/marks').then(checked);
+          if (active()) get().accept(value.marks, value.revision);
+        } catch (error) {
+          if (active())
+            set({
+              writable: false,
+              ready: false,
+              error: `Marks unavailable; read-only. ${errorMessage(error)}`,
+            });
+        } finally {
+          if (active()) {
+            reloading = undefined;
+            void drain();
+          }
+        }
+      });
+      set({ writable: false });
+      return reloading;
+    },
+    // Compendium decisions keep their existing awaited save and independent retry path.
+    async save(change) {
+      if (!get().writable || get().saving || reloading)
+        throw new Error('Reload marks before saving');
+      const identity = useAuthStore.getState();
+      const version = ++requestVersion;
+      const active = () => version === requestVersion && current(identity);
+      set({ saving: true });
+      try {
+        const value = await write(confirmed.revision, change);
+        if (active()) get().accept(value.marks, value.revision);
+      } catch (error) {
+        if (active()) set({ writable: false, error: errorMessage(error) });
+        throw error;
+      } finally {
+        if (active()) {
+          set({ saving: false });
+          void drain();
+        }
+      }
+    },
+    edit(change) {
+      const { user } = useAuthStore.getState();
+      if (!user || !get().ready || get().syncFailure) return;
+      pending.push(queueMarkEdit(change, Number(user.id), get().marks));
+      project();
+      void drain();
+    },
+    retry() {
+      const failure = get().syncFailure;
+      if (!failure) return;
+      pending = [...failure.edits];
+      retrying = true;
+      project({ syncFailure: null });
+      void drain();
+    },
+    discard() {
+      set({ syncFailure: null });
+    },
+  };
+});
