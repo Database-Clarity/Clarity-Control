@@ -10,7 +10,7 @@ import {
   mergedVariable,
   variableReferences,
 } from '../src/markup/braces.js';
-import { parseMarkup } from '../src/markup/index.js';
+import { parseMarkup, type MarkupLine } from '../src/markup/index.js';
 import { enhancedMarkupType } from '../src/markup/baseEnhanced.js';
 import { validateText } from '../src/validation/index.js';
 
@@ -60,7 +60,7 @@ function preview(text: string, type?: string, imports: Record<string, string> = 
   );
 }
 
-const plain = (lines: { linesContent?: { text?: string; classNames?: string[] }[] }[]) =>
+const plain = (lines: MarkupLine[]) =>
   lines.map((line) =>
     (line.linesContent ?? [])
       .map((span) => (span.classNames?.includes('enhancedArrow') ? '^' : (span.text ?? '')))

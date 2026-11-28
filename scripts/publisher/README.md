@@ -252,12 +252,13 @@ the config's generator `sandboxConflicts`) into the aliases it digests and expor
 picks in bundle.json, and its PIN declares `sandboxPointers`, which the Worker's
 PUT /sandbox-pointers requires while the publisher is on. Fill `sandboxConflicts` in config.json
 from the same pinned generator commit as `aliases`.
-It lowers delimited variables and the arrow symbol (`#{d}` to `#d`, `<enhanced/>` to `#e`, core
-braces.ts) in exportLegacy, rejects an export that still holds `#{` or `<enhanced/>`
-(unloweredEntry), and its PIN declares `markupBraces`, which the Worker's /save and /publish
-require for them while the publisher is on (build.mjs refuses the PIN without both markers).
+It lowers delimited variables (`#{d}` to `#d`) in exportLegacy and rejects exports that still
+hold `#{`. The shared intermediate retains `<enhanced/>` through variant selection. The
+converter renders the symbol directly. Install the matching converter engine before installing
+this publisher build. The Worker's /save and /publish routes require the `markupBraces` PIN
+capability while the publisher is on.
 This is the enable build (PUB-ENABLE): config/publisher.json says `enabled: true`.
-Its publishableHash uses the same consumer-markup rules and English number map as the Worker,
+Its publishableHash uses the same markup fingerprint and English number map as the Worker,
 so number identity changes are publish-relevant, while spelling-only markup edits keep their hash.
 The `numberTokens` capability resolves translation tokens from each tooltip's live and frozen
 English values before lowering consumer markup. Invalid maps and unknown tokens refuse export.
