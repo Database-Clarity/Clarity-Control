@@ -16,6 +16,6 @@ describe('role-aware UI permissions', () => {
   it('fails closed for missing users and translators without assigned languages', () => {
     expect(canEditLanguage(null, 'en')).toBe(false);
     expect(canPushLive(undefined)).toBe(false);
-    expect(canEditLanguage({ id: 1, login: 'x', role: 'translator' }, 'en')).toBe(false);
+    expect(canEditLanguage({ role: 'translator' }, 'en')).toBe(false);
   });
 });
