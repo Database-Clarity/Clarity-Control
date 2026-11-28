@@ -186,6 +186,22 @@ describe('the sheet in the editor', () => {
     }
   });
 
+  it('lights an enhanced section as one run, and the formula on its own lines', async () => {
+    const view = await mount('enhanced (\n<enhanced/> More.\n)');
+    act(() => {
+      view.focus();
+      view.dispatch({ selection: { anchor: 3 } });
+    });
+    await press(host.querySelector('.cm-content')!, 'F1');
+    expect(active()).toBe('enhanced-block');
+    const lit = () =>
+      [...sheet()!.querySelectorAll('[data-on]')].map((line) => line.textContent);
+    expect(lit()).toEqual(['enhanced (', 'var d = 1', '<enhanced/> Lasts longer.', ')']);
+    await press(document.activeElement!, 'ArrowUp');
+    expect(active()).toBe('enhanced-formula');
+    expect(lit()).toEqual(['for <enhanced/>${7+#{d}} seconds', 'var d = 1']);
+  });
+
   it('F1 opens on the markup under the caret, F1 closes, and Esc gives focus back', async () => {
     const view = await mount(adagio);
     act(() => {

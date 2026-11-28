@@ -87,6 +87,15 @@ export const helpEnhancedGlobals: MarkupGlobals = {
   type: previousCategoryLabel('weapon-trait-enhanced'),
 };
 
+/**
+ * Variables as every insertion writes them, with braces (`#{name}`): the registry's older help
+ * examples and explanations still say `#name`. The enhanced arrow's legacy `#e` is left alone.
+ */
+const braced = (text: string) =>
+  text.replace(/#([a-zA-Z][a-zA-Z0-9]*)(?![a-zA-Z0-9{])/g, (whole, name: string) =>
+    name === 'e' ? whole : `#{${name}}`,
+  );
+
 /** The rows that are not markup options. */
 const extraRows: readonly Omit<HelpRow, 'words'>[] = [
   {
@@ -127,16 +136,17 @@ const extraRows: readonly Omit<HelpRow, 'words'>[] = [
     group: 'Variables and math',
     label: 'Empty variable',
     example: 'var x = empty',
-    note: '#x writes nothing.',
-    about: 'The value empty makes #name write nothing, which hides an optional sentence.',
+    note: '#{x} writes nothing.',
+    about: 'The value empty makes #{name} write nothing, which hides an optional sentence.',
   },
   {
     id: 'var-braces',
     group: 'Variables and math',
-    label: 'Variable before letters',
+    label: 'Braces end the name',
     example: 'var w = 10\n#{w}px wide',
     note: 'Braces end the name.',
-    about: 'Write #{name} when letters or digits follow, so they are not read as part of the name.',
+    about:
+      'Every insertion writes #{name}, so letters or digits right after it never join the name. A plain #name still works, with a warning where text follows it.',
   },
   {
     id: 'math',
@@ -375,9 +385,9 @@ export function helpRows(): readonly HelpRow[] {
           id,
           group,
           label: entry.label,
-          about: entry.about,
-          example: help.example,
-          note: help.note,
+          about: braced(entry.about),
+          example: help.example && braced(help.example),
+          note: help.note && braced(help.note),
           block: help.block,
           entry,
           words:
