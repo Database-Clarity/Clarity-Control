@@ -50,6 +50,7 @@ beforeEach(() => {
   state = structuredClone(marks);
   revision = 'a'.repeat(40);
   useAuthStore.setState({ user: { id: 1, login: 'alice', role: 'maintainer' }, token: 'token' });
+  useMarksStore.getState().discard();
   useMarksStore.getState().accept(structuredClone(state), revision);
   vi.mocked(apiRequest).mockImplementation(async (_path, init) => {
     if (init?.method === 'PUT') {
