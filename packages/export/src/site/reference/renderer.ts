@@ -87,20 +87,23 @@ export function renderDom(lines, options = {}) {
     if (part.icon && hasIcon(part.icon)) {
       result = node('span', null, 'clarity-icon clarity-icon-' + part.icon);
       result.setAttribute('role', 'img'); result.setAttribute('aria-label', part.icon);
-      const arrow = part.icon === 'arrow' || part.icon === 'enhancedArrow';
-      const art = arrow ? node('span', null, 'clarity-arrow-art') : result;
       const override = opts.icon?.(part.icon);
-      if (override) art.append(override);
+      if (override) result.append(override);
       else {
+        const arrow = part.icon === 'arrow' || part.icon === 'enhancedArrow';
         const picture = node('picture');
         for (const theme of ['light', 'dark']) {
           const image = node('img', null, 'clarity-art-' + theme);
           image.alt = ''; image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(artwork[part.icon][theme]);
           picture.append(image);
         }
-        art.append(picture);
+        if (arrow) {
+          result.classList.add('clarity-bundled-arrow');
+          const art = node('span', null, 'clarity-arrow-art');
+          art.append(picture);
+          result.append(art);
+        } else result.append(picture);
       }
-      if (arrow) result.append(art);
     } else if (part.note) {
       if (opts.notes === 'inline' || opts.nested) {
         result.append(document.createTextNode(' ('), renderDom(part.note, { ...opts, notes: 'inline', nested: true, interactive: false }), document.createTextNode(')'));
