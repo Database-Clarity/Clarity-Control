@@ -8,6 +8,8 @@
  * reads one data snapshot only, so the RECORD-time verification derives the same held rows again.
  */
 import {
+  enhancedPairPublishMessage,
+  enhancedPublishPairs,
   extractBlocks,
   heldRowSchema,
   markupImports,
@@ -18,9 +20,11 @@ import {
   selectedInactiveMoves,
   setBonusHoldMessage,
   stableStringify,
+  switchingEnhancedPair,
   tooltipSchema,
   type Aliases,
   type HeldRow,
+  type EnhancedPublishPair,
   type InactiveMoves,
   type LegacyCatalog,
   type PublishPayload,
@@ -89,6 +93,46 @@ function savedDocuments(reader: Reader, tree: Tree): Record<string, Tooltip> {
       return value && { value, enumerable: true, configurable: true, writable: false };
     },
   });
+}
+
+function switchingPair(
+  reader: Reader,
+  tree: Tree,
+  pair: EnhancedPublishPair,
+  proposed: readonly Tooltip[] = [],
+) {
+  const english = (prefix: string, hash: number) => {
+    const tooltip = tooltipSchema.safeParse(reader.read(tree, `${prefix}/${hash}.json`)).data;
+    return tooltip?.hash === hash ? tooltip.text.en?.text : undefined;
+  };
+  const live = english('live/tooltips', pair.enhanced);
+  const proposedEnglish = (hash: number) =>
+    proposed.find((tooltip) => tooltip.hash === hash)?.text.en?.text;
+  return (
+    switchingEnhancedPair(
+      pair,
+      english('tooltips', pair.base),
+      english('tooltips', pair.enhanced),
+      live,
+    ) ||
+    switchingEnhancedPair(pair, proposedEnglish(pair.base), proposedEnglish(pair.enhanced), live)
+  );
+}
+
+export function splitEnhancedPairMessage(
+  reader: Reader,
+  tree: Tree,
+  hashes: readonly number[],
+  aliases: Aliases,
+  proposed?: readonly Tooltip[],
+): string | undefined {
+  const selected = new Set(hashes.map((hash) => resolveAlias(hash, aliases)));
+  const split = enhancedPublishPairs.find(
+    (pair) =>
+      selected.has(pair.base) !== selected.has(pair.enhanced) &&
+      switchingPair(reader, tree, pair, proposed),
+  );
+  return split && enhancedPairPublishMessage(split);
 }
 
 /** The rows of a whole-selection request the publisher holds, sorted by hash, with why. */
@@ -180,9 +224,19 @@ export async function heldRows(
   }
   // 4. Dependencies, by Review's own rules: a row waits for every selected row it depends on.
   const dependencies = selectedDependencies(inputs, roots, saved);
+  const pairs = enhancedPublishPairs.filter(
+    (pair) => roots.has(pair.base) && roots.has(pair.enhanced) && switchingPair(reader, tree, pair),
+  );
   const close = () => {
     for (let changed = true; changed;) {
       changed = false;
+      for (const pair of pairs) {
+        const { base, enhanced } = pair;
+        if (held.has(base) === held.has(enhanced)) continue;
+        const [hash, on] = held.has(base) ? [enhanced, base] : [base, enhanced];
+        hold({ hash, code: 'dependency', reason: enhancedPairPublishMessage(pair), on });
+        changed = true;
+      }
       for (const [root, needs] of dependencies) {
         if (held.has(root)) continue;
         const on = needs.find((hash) => held.has(hash));

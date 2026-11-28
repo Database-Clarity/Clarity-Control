@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { refuseUnpairedEnhancedPublish } from '../baseEnhanced.js';
 import {
   globalsInPlacePath,
   hashSchema,
@@ -498,6 +499,7 @@ export async function admitBatchRequest(
         throw new HttpError(403, 'No assigned languages');
     } else {
       if (!hashes.size) throw new HttpError(422, 'Add a tooltip to the batch first');
+      await refuseUnpairedEnhancedPublish(github, state.head, [...hashes], state.pin);
       if (!isValidZone(input.zone)) throw new HttpError(400, 'Unknown time zone');
       if (!target) {
         const notBefore = input.notBefore === 'now' ? nowMinute(Date.now()) : input.notBefore;

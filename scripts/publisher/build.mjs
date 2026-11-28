@@ -121,6 +121,8 @@ for (const marker of [
     throw new Error(
       `Publisher runtime lacks whole-selection publishes (${marker}); refusing its PIN`,
     );
+if (!runtime.includes('splitEnhancedPairMessage('))
+  throw new Error('Publisher runtime lacks enhanced-pair publication checks; refusing its PIN');
 writeFileSync(
   `${dist}/PIN`,
   JSON.stringify(
@@ -175,6 +177,7 @@ writeFileSync(
         'translationPublishV1',
         'clearedRemovals',
         'wholeSelectionV1',
+        'enhancedPairPublishV1',
       ],
     },
     null,

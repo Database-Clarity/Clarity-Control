@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   stableStringify,
   baseEnhancedPublishMessage,
+  enhancedPairPublishMessage,
+  enhancedPublishPairs,
   setBonusHoldMessage,
   publishIntentDigest,
   publishableHash,
@@ -1565,6 +1567,67 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       status: 'pending',
       held: 0,
       updatedAt: '2026-11-03T12:00:00.000Z',
+    });
+
+    it.each(['whole', undefined] as const)(
+      'rejects a signed split enhanced pair, including a selection by alias (%s)',
+      async (selection) => {
+        const f = await setup();
+        const pair = enhancedPublishPairs[0];
+        const { base, enhanced } = pair;
+        f.options.aliases[200] = { to: enhanced, kind: 'sandbox' };
+        const expected = await rows(f, {
+          [base]: `Base\n\n${pair.movedBlock}`,
+          [enhanced]: `import main from ${base}`,
+        });
+        f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
+        const before = f.git.head(L);
+        await f.request(A, [200], { 200: expected[enhanced]! }, { selection });
+        await f.pub.run();
+        expect(f.git.head(L)).toBe(before);
+        expect(log(f).result).toMatchObject({
+          status: 'rejected',
+          error: enhancedPairPublishMessage(pair),
+        });
+      },
+    );
+
+    it('holds the base when the enhanced row changes away from the import after review', async () => {
+      const f = await setup();
+      const pair = enhancedPublishPairs[0];
+      const { base, enhanced } = pair;
+      const expected = await rows(f, {
+        123: 'unrelated',
+        [base]: `Base\n\n${pair.movedBlock}`,
+        [enhanced]: `import main from ${base}`,
+      });
+      f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
+      await f.request(A, [123, base, enhanced], expected, whole);
+      f.change(D, { [`tooltips/${enhanced}.json`]: row(enhanced, 'edited after review', f) });
+      await f.pub.run();
+      f.assertDone();
+      expect(log(f).result.held).toEqual([
+        { hash: enhanced, code: 'changed', reason: 'Saved text changed after review.' },
+        { hash: base, code: 'dependency', reason: enhancedPairPublishMessage(pair), on: enhanced },
+      ]);
+      expect(Object.keys(live(f))).toEqual(['123']);
+    });
+
+    it('publishes the full switch, then accepts a later base-only edit', async () => {
+      const f = await setup();
+      const { base, enhanced, movedBlock } = enhancedPublishPairs[0];
+      const expected = await rows(f, {
+        [base]: `Base\n\n${movedBlock}`,
+        [enhanced]: `import main from ${base}`,
+      });
+      f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
+      await f.request(A, [base, enhanced], expected, whole);
+      await f.pub.run();
+      f.assertDone(A);
+      const updated = await rows(f, { [base]: `Updated base\n\n${movedBlock}` });
+      await f.request(B, [base], updated, whole);
+      await f.pub.run();
+      f.assertDone(B);
     });
 
     it('holds a row changed after review with its importer, publishes the rest, and records the account outcome', async () => {

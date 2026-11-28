@@ -1,5 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import {
+  enhancedPairPublishMessage,
+  enhancedPublishPairs,
   globalsInPlaceCapability,
   globalsInPlacePath,
   publishMonth,
@@ -152,6 +154,43 @@ afterEach(() => {
 });
 
 describe('durable asynchronous admission', () => {
+  it.each([true, false])(
+    'refuses a split enhanced pair at schedule admission (preparation %s)',
+    async (prep) => {
+      vi.mocked(switches.preparation).mockReturnValue(prep);
+      const pair = enhancedPublishPairs[1];
+      const { base, enhanced } = pair;
+      const baseTooltip = { ...tooltip(), hash: base };
+      f.moveData({
+        [member]: undefined,
+        [`schedule/batches/${ID}/tooltips/${base}.json`]: {
+          hash: base,
+          base: baseTooltip,
+          baseCommit: f.dataHead,
+          proposed: { ...tooltip(`Upcoming\n\n${pair.movedBlock}`), hash: base },
+          updatedAt: '2026-11-01T00:00:00Z',
+          updatedBy: 'alice',
+        },
+        [`tooltips/${base}.json`]: baseTooltip,
+        [`tooltips/${enhanced}.json`]: { ...tooltip(`import main from ${base}`), hash: enhanced },
+        [`live/tooltips/${enhanced}.json`]: { ...tooltip('separate'), hash: enhanced },
+      });
+      const result = await call(
+        'schedule',
+        prep
+          ? scheduleBody()
+          : {
+              revision: 2,
+              notBefore: scheduleBody().notBefore,
+              zone: 'UTC',
+            },
+      );
+      expect(result.status).toBe(422);
+      expect(result.body.error).toBe(enhancedPairPublishMessage(pair));
+      expect(f.commits).toHaveLength(0);
+    },
+  );
+
   it('hands an indivisible 109,013-byte draft edit to the Action', async () => {
     const original = saveBody();
     const change = original.changes[0]!;
