@@ -2,11 +2,30 @@ import { useContext, useMemo } from 'react';
 import type { Lang } from '@clarity/core';
 import type { Marks, MarkType } from '@clarity/core/marks';
 import type { User } from '../../services/api';
+import { languageLabel } from '../../languageLabels';
 import { useAuthStore } from '../../stores/auth';
 import { defaultLanguage } from '../tooltip/language';
 import { WorkspaceLanguageContext } from '../tooltip/WorkspaceLanguage';
 import type { MarksIndex } from './finder';
 import { noEntryMarks, useMarksStore } from './store';
+
+export const markRoleLabels = {
+  maintainer: 'Maintainers',
+  editor: 'Editors',
+  trial: 'Trial editors',
+  translator: 'Translators',
+};
+
+const list = new Intl.ListFormat('en');
+export function describeMarkScope(scope: MarkType['scope']) {
+  const roles = scope?.roles
+    ? list.format(scope.roles.map((role) => markRoleLabels[role].toLowerCase())) || 'no roles'
+    : 'everyone';
+  const languages = scope?.languages
+    ? list.format(scope.languages.map(languageLabel)) || 'no languages'
+    : 'all languages';
+  return `Shown to ${roles} in ${languages}.`;
+}
 
 export function useMarkView(search = '') {
   const user = useAuthStore((state) => state.user);

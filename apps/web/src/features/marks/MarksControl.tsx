@@ -7,7 +7,7 @@ import { useDataStore } from '../../stores/data';
 import { Popover } from '../../ui/Popover';
 import { When } from '../../ui/When';
 import { useMarksStore, type MarkDisplay } from './store';
-import { markTypeVisible, useMarkView, useVisibleEntryMarks } from './scope';
+import { describeMarkScope, markTypeVisible, useMarkView, useVisibleEntryMarks } from './scope';
 import { MarkSyncFailure } from './MarkSyncFailure';
 import styles from './marks.module.scss';
 
@@ -46,8 +46,8 @@ export function MarksControl({
   const view = useMarkView();
   const { role } = view;
   const lang = language ?? view.lang;
-  const allTypes = useMarksStore((state) => state.marks.types);
-  const types = allTypes.filter((item) => markTypeVisible(item, role, lang));
+  const types = useMarksStore((state) => state.marks.types);
+  const existing = useMarksStore((state) => state.marks.entries[hash]);
   const ready = useMarksStore((state) => state.ready);
   const saving = useMarksStore((state) => state.saving);
   const failed = useMarksStore((state) => !!state.syncFailure);
@@ -58,6 +58,7 @@ export function MarksControl({
   const [type, setType] = useState('');
   const [note, setNote] = useState('');
   const [adding, setAdding] = useState(false);
+  const [addedHidden, setAddedHidden] = useState(false);
   const [resolved, setResolved] = useState<Resolved[]>([]);
   /** The control that takes focus after a row changes ("undo:<type>", "resolve:<type>"). */
   const [focus, setFocus] = useState('');
@@ -66,6 +67,10 @@ export function MarksControl({
   /** What opened the form ("add", "edit:<type>"): Cancel puts focus back there. */
   const opener = useRef('add');
   const allowed = !!apiUrl && (user?.role === 'editor' || user?.role === 'maintainer');
+  const selected = types.find((item) => item.id === type);
+  const selectedEntry = entries.find((item) => item.type === type);
+  const hidden = !!selected && !markTypeVisible(selected, role, lang);
+  const hiddenExisting = hidden && existing?.some((mark) => mark.type === type);
   useEffect(() => {
     const previous = identity.current;
     identity.current = { hash, user, token, lang };
@@ -85,7 +90,11 @@ export function MarksControl({
     if (open) return;
     setResolved([]);
     setAdding(false);
+    setAddedHidden(false);
   }, [open, hash]);
+  useEffect(() => {
+    if (failed) setAddedHidden(false);
+  }, [failed]);
   useEffect(() => {
     if (type && !types.some((item) => item.id === type)) {
       setType('');
@@ -99,18 +108,22 @@ export function MarksControl({
       if (element.dataset.focus === focus) element.focus();
   }, [focus]);
   function select(id: string) {
+    setAddedHidden(false);
     setType(id);
     setNote(entries.find((entry) => entry.type === id)?.note ?? '');
   }
   function save(remove: boolean) {
-    if (!allowed || !writable || !type) return;
+    if (!allowed || !writable || !type || hiddenExisting) return;
     useMarksStore
       .getState()
-      .edit(remove ? { action: 'unmark', hash, type } : { action: 'mark', hash, type, note });
+      .edit(remove ? { action: 'unmark', hash, type } : { action: 'mark', hash, type, note }, {
+        onlyIfMissing: !remove && !selectedEntry,
+      });
+    setAddedHidden(hidden);
     setType('');
     setNote('');
     setAdding(false);
-    setFocus(remove ? 'add' : `resolve:${type}`);
+    setFocus(hidden ? (rows.length ? 'add' : 'mark-type') : remove ? 'add' : `resolve:${type}`);
   }
   /** `index`: the row's place in the list as shown, where its Undo stays. */
   function resolve(mark: MarkDisplay, index: number) {
@@ -129,7 +142,9 @@ export function MarksControl({
   function undo(item: Resolved) {
     if (!allowed || !writable) return;
     const { type: id, note: kept } = item.mark;
-    useMarksStore.getState().edit({ action: 'mark', hash, type: id, note: kept });
+    useMarksStore
+      .getState()
+      .edit({ action: 'mark', hash, type: id, note: kept }, { onlyIfMissing: true });
     setResolved((list) => list.filter((entry) => entry.mark.type !== id));
     setFocus(`resolve:${id}`);
   }
@@ -137,7 +152,7 @@ export function MarksControl({
   const shownResolved = resolved
     .filter(
       (item) =>
-        types.some((type) => type.id === item.mark.type) &&
+        types.some((type) => type.id === item.mark.type && markTypeVisible(type, role, lang)) &&
         !entries.some((entry) => entry.type === item.mark.type),
     )
     .sort((a, b) => a.index - b.index);
@@ -263,13 +278,10 @@ export function MarksControl({
               </button>
             </span>
             {!ready && !error && <p role="status">Loading current marks…</p>}
-            {!types.length && ready && (
-              <p>
-                {allTypes.length
-                  ? 'No mark types for this role and language.'
-                  : 'A maintainer can create mark types in Management.'}
-              </p>
+            {addedHidden && !failed && (
+              <p role="status">Mark added. Its scope hides it in this view.</p>
             )}
+            {!types.length && ready && <p>A maintainer can create mark types in Management.</p>}
             {!!types.length && formShown && (
               <form
                 onSubmit={(event) => {
@@ -282,6 +294,7 @@ export function MarksControl({
                     Mark type
                     <select
                       ref={picker}
+                      data-focus="mark-type"
                       value={type}
                       onChange={(event) => select(event.target.value)}
                       required
@@ -294,20 +307,27 @@ export function MarksControl({
                       ))}
                     </select>
                   </label>
-                  <label>
-                    Optional note
-                    <textarea
-                      maxLength={maxMarkNoteChars}
-                      rows={3}
-                      value={note}
-                      onChange={(event) => setNote(event.target.value)}
-                    />
-                  </label>
+                  {selected && <p>{describeMarkScope(selected.scope)}</p>}
+                  {hiddenExisting ? (
+                    <p role="status">
+                      This entry already has this mark. Its scope hides it in this view.
+                    </p>
+                  ) : (
+                    <label>
+                      Optional note
+                      <textarea
+                        maxLength={maxMarkNoteChars}
+                        rows={3}
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                      />
+                    </label>
+                  )}
                   <div className={styles.actions}>
-                    <button type="submit" disabled={!type}>
+                    <button type="submit" disabled={!type || hiddenExisting}>
                       Save mark
                     </button>
-                    {entries.some((entry) => entry.type === type) && (
+                    {selectedEntry && (
                       <button type="button" onClick={() => save(true)}>
                         Remove mark
                       </button>

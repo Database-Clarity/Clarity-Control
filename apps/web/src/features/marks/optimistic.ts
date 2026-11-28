@@ -5,22 +5,34 @@ export type QueuedMarkEdit = {
   change: MarkEdit;
   stamp: { by: number; at: string };
   expected: string | undefined;
+  onlyIfMissing: boolean;
 };
 
-export function queueMarkEdit(change: MarkEdit, by: number, marks: Marks): QueuedMarkEdit {
+export function queueMarkEdit(
+  change: MarkEdit,
+  by: number,
+  marks: Marks,
+  onlyIfMissing: boolean,
+): QueuedMarkEdit {
   return {
     change: markActionSchema.parse(change) as MarkEdit,
     stamp: { by, at: new Date().toISOString() },
     expected: markTarget(marks, change),
+    onlyIfMissing,
   };
 }
 
 /** The local projection tolerates edits queued behind a type being removed. The Worker validates writes. */
-export function applyMarkEdit(marks: Marks, { change, stamp }: QueuedMarkEdit): Marks {
+export function applyMarkEdit(
+  marks: Marks,
+  { change, stamp, onlyIfMissing }: QueuedMarkEdit,
+): Marks {
   switch (change.action) {
     case 'mark':
     case 'unmark': {
       if (!marks.types.some((type) => type.id === change.type)) return marks;
+      if (onlyIfMissing && marks.entries[change.hash]?.some((entry) => entry.type === change.type))
+        return marks;
       const entries = { ...marks.entries };
       const kept = (entries[change.hash] ?? []).filter((entry) => entry.type !== change.type);
       if (change.action === 'mark')

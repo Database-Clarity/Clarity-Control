@@ -170,6 +170,50 @@ it('uses the public snapshot before any authenticated request', async () => {
     'PUT',
   ]);
 });
+function selectMarkType() {
+  const select = document.querySelector('select')!;
+  select.value = 'retest';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+it('adds a mark for another role and language while hiding its note in this view', async () => {
+  state.types[0].scope = { roles: ['translator'], languages: ['de'] };
+  state.entries = {};
+  useMarksStore.getState().accept(structuredClone(state), revision);
+  await render();
+  await click('Entry marks');
+  await act(async () => selectMarkType());
+  expect(document.body.textContent).toContain('Shown to translators in German.');
+  await act(async () => input(document.querySelector('textarea')!, 'Translator follow-up'));
+  await click('Save mark');
+  expect(state.entries[42]?.[0].note).toBe('Translator follow-up');
+  expect(document.body.textContent).toContain('Mark added. Its scope hides it in this view.');
+  expect(document.body.textContent).not.toContain('Translator follow-up');
+  expect(button('Resolve Needs retesting')).toBeUndefined();
+});
+it('keeps a hidden mark when an out-of-scope add races another tab and gets retried', async () => {
+  state.types[0].scope = { roles: ['translator'], languages: ['de'] };
+  state.entries = {};
+  useMarksStore.getState().accept(structuredClone(state), revision);
+  await render();
+  await click('Entry marks');
+  await act(async () => selectMarkType());
+  await act(async () => input(document.querySelector('textarea')!, 'New draft'));
+  state.entries[42] = [{ type: 'retest', note: 'Existing hidden note', by: 2, at }];
+  revision = 'c'.repeat(40);
+  await click('Save mark');
+  await click('Retry mark changes');
+  expect(vi.mocked(apiRequest).mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual([
+    'PUT',
+    'GET',
+  ]);
+  expect(document.body.textContent).toContain('Its existing mark was kept.');
+  expect(document.body.textContent).not.toContain('Existing hidden note');
+  await click('Discard changes');
+  await act(async () => selectMarkType());
+  expect(document.body.textContent).toContain('This entry already has this mark.');
+  expect(button('Save mark').disabled).toBe(true);
+  expect(document.querySelector('textarea')).toBeNull();
+});
 it('rolls back rather than overwriting a newer note found by an in-flight reload', async () => {
   let respond!: (response: Response) => void;
   vi.mocked(apiRequest).mockImplementationOnce(
@@ -224,9 +268,13 @@ it('rolls back queued edits and ignores the in-flight response on sign-out', asy
   expect(useMarksStore.getState()).toMatchObject({ saving: false, syncFailure: null });
   expect(useMarksStore.getState().index.get(42)?.[0].by).toBe(2);
   expect(document.querySelector('[role=dialog]')).toBeNull();
-  await act(async () => useAuthStore.setState({ user: { id: 2, login: 'other', role: 'editor' }, token: 'other' }));
+  await act(async () =>
+    useAuthStore.setState({ user: { id: 2, login: 'other', role: 'editor' }, token: 'other' }),
+  );
   expect(useMarksStore.getState().syncFailure).toBeNull();
-  await act(async () => useAuthStore.setState({ user: { id: 1, login: 'alice', role: 'maintainer' }, token: 'token' }));
+  await act(async () =>
+    useAuthStore.setState({ user: { id: 1, login: 'alice', role: 'maintainer' }, token: 'token' }),
+  );
   expect(useMarksStore.getState().syncFailure?.edits).toHaveLength(2);
   await act(async () => useMarksStore.getState().discard());
 });

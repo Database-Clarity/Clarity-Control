@@ -9,13 +9,7 @@ import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
 import { MarkSyncFailure } from './MarkSyncFailure';
 import type { MarkEdit } from './optimistic';
-
-const roleLabels = {
-  maintainer: 'Maintainers',
-  editor: 'Editors',
-  trial: 'Trial editors',
-  translator: 'Translators',
-};
+import { markRoleLabels } from './scope';
 
 function ScopeOptions<T extends string>({
   title,
@@ -181,7 +175,9 @@ export function MarkTypes() {
         onSubmit={(event) => {
           event.preventDefault();
           const scoped =
-            scope.roles || scope.languages || marks.types.find((type) => type.id === editing)?.scope;
+            scope.roles ||
+            scope.languages ||
+            marks.types.find((type) => type.id === editing)?.scope;
           const fields = { label, colour, ...(scoped && { scope }) };
           save(
             editing
@@ -219,7 +215,7 @@ export function MarkTypes() {
             title="Visible to roles"
             all="Everyone"
             options={markRoles}
-            label={(role) => roleLabels[role]}
+            label={(role) => markRoleLabels[role]}
             selected={scope.roles}
             onChange={(roles) => setScope({ ...scope, roles })}
           />

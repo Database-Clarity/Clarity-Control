@@ -51,7 +51,7 @@ interface MarksState {
   load(): Promise<void>;
   reload(): Promise<void>;
   save(change: MarkAction): Promise<void>;
-  edit(change: MarkEdit): void;
+  edit(change: MarkEdit, options?: { onlyIfMissing: boolean }): void;
   retry(): void;
   discard(): void;
 }
@@ -130,7 +130,12 @@ export const useMarksStore = create<MarksState>((set, get) => {
         // A retry can follow a lost response to a committed write. Compare the intended content
         // with the fresh document before resending, so the original write is not repeated.
         if (edit !== retry || !markEditApplied(confirmed.marks, edit)) {
-          if (markTarget(confirmed.marks, edit.change) !== edit.expected) {
+          const target = markTarget(confirmed.marks, edit.change);
+          if (edit.onlyIfMissing && target !== undefined)
+            throw new Error(
+              'This entry already has a mark of this type. Its existing mark was kept.',
+            );
+          if (target !== edit.expected) {
             if (edit.change.action === 'remove-type')
               throw new Error(
                 'The mark type or its entries changed. Discard this change and confirm removal again.',
@@ -268,10 +273,10 @@ export const useMarksStore = create<MarksState>((set, get) => {
         }
       }
     },
-    edit(change) {
+    edit(change, options) {
       const { user } = useAuthStore.getState();
       if (!user || !get().ready || get().syncFailure) return;
-      pending.push(queueMarkEdit(change, Number(user.id), get().marks));
+      pending.push(queueMarkEdit(change, Number(user.id), get().marks, !!options?.onlyIfMissing));
       project();
       void drain();
     },
