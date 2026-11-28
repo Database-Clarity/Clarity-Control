@@ -1690,13 +1690,15 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     [grouped, data, markerIndex],
   );
   const groupValue = grouped && !place.all && grouped.byId.has(place.group) ? place.group : 'all';
+  const artifactGroup = grouped?.grouping === 'artifact';
   const groupNode = grouped && (
     <FinderPicker
       label={grouped.groupLabel}
-      className={styles.group}
+      className={artifactGroup ? `${styles.group} ${styles.artifactGroup}` : styles.group}
       sections={groupSections}
       value={groupValue}
-      icons={grouped.grouping === 'weapon' || grouped.grouping === 'artifact'}
+      icons={grouped.grouping === 'weapon' || artifactGroup}
+      minListWidth={artifactGroup ? 19 : undefined}
       onChange={(id) => {
         const target = id === 'all' ? undefined : grouped.byId.get(id)?.entries[0];
         // "All" widens the scope and keeps the item; a group opens its first entry.

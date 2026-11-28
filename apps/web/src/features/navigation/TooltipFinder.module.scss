@@ -43,6 +43,12 @@
   }
 }
 
+.finder[data-variant='bar'] .artifactGroup {
+  // The icon and the longest artifact name need more room. Let the entry field
+  // give back its spare width before truncating the artifact label.
+  flex: 0 0.25 17rem;
+}
+
 .combo {
   position: relative;
   flex: 1 1 14rem;
