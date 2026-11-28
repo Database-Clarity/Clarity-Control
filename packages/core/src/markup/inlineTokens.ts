@@ -51,3 +51,29 @@ export function markupInlineParts(text: string, mode: 'tags' | 'legacy' | 'previ
   if (at < text.length) parts.push({ text: text.slice(at), token: false });
   return parts;
 }
+
+function bracketRange(line: string, open: string, close: string) {
+  const from = line.indexOf(open);
+  const end = line.lastIndexOf(close);
+  if (from >= 0 && end > from + open.length) return { from, to: end + close.length };
+}
+
+/** Match the first opening bracket and last closing bracket on the same line. */
+export function markupTargetRange(text: string) {
+  for (const line of text.matchAll(/.+/g)) {
+    const range = bracketRange(line[0], '[', ']');
+    if (range) return { from: line.index + range.from, to: line.index + range.to };
+  }
+}
+
+export function markupTargetAndLabel(text: string) {
+  const range = markupTargetRange(text);
+  if (!range) return { target: undefined, label: text };
+  return {
+    target: text.slice(range.from, range.to).replace(/\[|\]/g, ''),
+    label: text.replace(/.+/g, (line) => {
+      const suffix = bracketRange(line, ' [', '] />');
+      return suffix ? line.slice(0, suffix.from) + line.slice(suffix.to) : line;
+    }),
+  };
+}

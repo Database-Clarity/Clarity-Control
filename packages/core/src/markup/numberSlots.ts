@@ -1,5 +1,6 @@
 import { variableReferences } from './braces.js';
 import { markupInlineRanges } from './lines.js';
+import { markupTargetRange } from './inlineTokens.js';
 import { markupCommentContext } from './prepare.js';
 import { scanBaseEnhanced } from './baseEnhanced.js';
 
@@ -65,9 +66,9 @@ export function numberTargetRanges(line: string, inline = markupInlineRanges(lin
   return inline.flatMap((range) => {
     const token = line.slice(range.from, range.to);
     if (!/^<(?:link|title|formula) /.test(token)) return [];
-    const target = /\[.+\]/.exec(token);
+    const target = markupTargetRange(token);
     return target
-      ? [{ from: range.from + target.index, to: range.from + target.index + target[0].length }]
+      ? [{ from: range.from + target.from, to: range.from + target.to }]
       : [];
   });
 }
@@ -131,6 +132,15 @@ export function numberSlots(text: string, hash?: number): NumberSlot[] {
     if (inTable)
       for (const mod of line.matchAll(/\|[bchr\d-]+/g))
         excluded.push({ from: mod.index, to: mod.index + mod[0].length });
+    // Range boundaries give coverage even when a slot skips over several offsets.
+    const coverage = excluded.length ? new Int32Array(line.length + 1) : undefined;
+    if (coverage) {
+      for (const { from, to } of excluded) {
+        coverage[from]++;
+        coverage[to]--;
+      }
+      for (let at = 1; at < line.length; at++) coverage[at] += coverage[at - 1];
+    }
     const math = new Map(numberMathRanges(line).map((range) => [range.from, range.to]));
     const pairs = scanBaseEnhanced(line).pairs;
     const inline = inlineRanges.filter((range) =>
@@ -139,7 +149,7 @@ export function numberSlots(text: string, hash?: number): NumberSlot[] {
     const start = /^\s*var [a-zA-Z0-9]+ = /.exec(line)?.[0].length ?? 0;
     const lineStart = slots.length;
     for (let at = start; !skip && at < line.length;) {
-      if (excluded.some((range) => contains(range, at))) {
+      if (coverage?.[at]) {
         at++;
         continue;
       }

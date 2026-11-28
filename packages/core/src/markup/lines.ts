@@ -13,7 +13,7 @@ import {
 } from './syntax.js';
 import type { MarkupLine, MarkupSpan } from './types.js';
 import { weaponSectionHeadings } from './weaponHeadings.js';
-import { inlineTokenRanges, markupInlineParts } from './inlineTokens.js';
+import { inlineTokenRanges, markupInlineParts, markupTargetAndLabel } from './inlineTokens.js';
 
 const parserColors = markupColors.filter((name) => name !== 'exotic');
 const parserLineClasses = markupLineClasses.filter((name) => name !== 'exotic');
@@ -194,8 +194,7 @@ function lineSpans(text: string, titles: Record<string, MarkupLine[]>): MarkupSp
     return [{ text: text.replace(new RegExp(`<${wrapper} | />`, 'g'), ''), classNames: [wrapper] }];
   }
   if ([...markupIcons, ...markupEmpty].includes(wrapper)) return [{ classNames: [wrapper] }];
-  const target = text.match(/\[.+\]/)?.[0].replace(/\[|\]/g, '');
-  const label = text.replace(/ \[.+\] \/>/g, '');
+  const { target, label } = markupTargetAndLabel(text);
   if (!target || !label) return [];
   if (wrapper === 'link')
     return [{ text: label.replace('<link ', ''), link: target, classNames: ['link'] }];

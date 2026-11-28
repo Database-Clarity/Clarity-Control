@@ -1,7 +1,7 @@
 export * from './types.js';
 export * from './syntax.js';
 export { markupInlineRanges } from './lines.js';
-export { markupInlineParts } from './inlineTokens.js';
+export { markupInlineParts, markupTargetAndLabel } from './inlineTokens.js';
 export {
   markupCommentContext,
   markupImports,
