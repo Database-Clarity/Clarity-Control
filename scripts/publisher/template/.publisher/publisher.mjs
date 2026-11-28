@@ -34279,7 +34279,7 @@ var SchedulePreparer = class {
     );
     const plan = await this.pub.batchPlan(tree, payload, this.pub.aliasesAt(tree));
     if ("failure" in plan) {
-      if (plan.failure.savedChanges)
+      if (plan.failure.savedChanges !== void 0)
         throw new SavedChangesRejected(
           plan.failure.error ?? plan.failure.status,
           plan.failure.outcomes,
@@ -34495,7 +34495,7 @@ var SchedulePreparer = class {
     const { result: _result, savedChangesDigest: _previousDigest, ...record3 } = request;
     void _result;
     void _previousDigest;
-    const savedChanges = error62 instanceof SavedChangesRejected && checked?.intent.kind === "schedule" && parsed.success ? { ...error62.acknowledgement, members: parsed.data } : void 0;
+    const savedChanges = error62 instanceof SavedChangesRejected && error62.acknowledgement && checked?.intent.kind === "schedule" && parsed.success ? { ...error62.acknowledgement, members: parsed.data } : void 0;
     if (savedChanges)
       tree[scheduleIntentPaths.savedChanges(request.requestId)] = this.pub.writeBlob(
         json2(savedChanges)
@@ -38282,7 +38282,6 @@ var Publisher = class _Publisher {
               hash: m.hash,
               field,
               base: m.base ? fieldValue(m.base, field) : void 0,
-              current: current ? fieldValue(current, field) : void 0,
               published: snapshot ? fieldValue(snapshot, field) : void 0,
               proposed: fieldValue(m.proposed, field),
               composed: fieldValue(composed.tooltip, field)
@@ -38306,7 +38305,7 @@ var Publisher = class _Publisher {
           ...digest6 ? {
             outcomes: unpublished.map((outcome2) => ({ ...outcome2, reason: error62 })),
             savedChanges: { digest: digest6, valuesDigest }
-          } : {}
+          } : { savedChanges: null }
         }
       };
     }
@@ -38460,7 +38459,7 @@ var Publisher = class _Publisher {
     const plan = await this.batchPlan(tree, payload, aliases, live);
     if ("failure" in plan) {
       const { failure: failure2 } = plan;
-      if (claimed && failure2.status === "stale" && failure2.outcomes?.length && !failure2.savedChanges) {
+      if (claimed && failure2.status === "stale" && failure2.outcomes?.length && failure2.savedChanges === void 0) {
         const affected = failure2.outcomes.filter(({ status }) => status !== "accepted");
         const names = this.partNames(
           this.git.tree(claim2),
