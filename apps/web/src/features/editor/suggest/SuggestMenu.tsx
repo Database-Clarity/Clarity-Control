@@ -32,6 +32,18 @@ function parses(text: string, globals: MarkupGlobals): boolean {
   }
 }
 
+/**
+ * Whether a line reads differently in the enhanced version: the enhanced arrow, a base/enhanced
+ * pair, or a variable while the text declares some in its enhanced section. Its preview then
+ * shows Base and Enhanced, as the editor's preview does, never one form mixing both.
+ */
+function showsBoth(line: string, definitions: string): boolean {
+  return (
+    /<enhanced\/>|#e(?![a-zA-Z0-9{])|\{\{[^{}]*\}\{/.test(line) ||
+    (definitions.includes('enhanced (') && line.includes('#'))
+  );
+}
+
 interface Placement {
   left: number;
   top: number;
@@ -341,7 +353,8 @@ export function SuggestMenu({
     : selected?.preview;
   const pairGlobals = useMemo(
     () =>
-      selected?.id === 'snippet:base-enhanced-pair'
+      selected?.id === 'snippet:base-enhanced-pair' ||
+      (previewSource != null && showsBoth(previewSource, snapshot.context.definitions))
         ? {
             base: {
               ...globals,
@@ -350,7 +363,7 @@ export function SuggestMenu({
             enhanced: { ...globals, type: enhancedMarkupType },
           }
         : null,
-    [selected?.id, globals],
+    [selected?.id, globals, previewSource, snapshot.context.definitions],
   );
   const previewText = useMemo(() => {
     if (!previewSource) return null;

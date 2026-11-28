@@ -137,7 +137,7 @@ describe('More (phone tool row)', () => {
     ).toEqual([
       'Markup barOn',
       'Discard draft',
-      'Items and perk effects1 ›',
+      'Grouped entries1 ›',
       'Edit enhanced',
       'Back to queueGerman, all categories',
     ]);
@@ -159,7 +159,7 @@ describe('More (phone tool row)', () => {
     expect(spies.onDiscard).toHaveBeenCalledTimes(1);
     expect(q('[role="dialog"]')).toBeNull();
     await openMore();
-    await click(button('Items and perk effects'));
+    await click(button('Grouped entries'));
     expect(q('[role="dialog"] [data-grouped="9"]')).not.toBeNull();
     await click(button('Edit enhanced'));
     expect(spies.onEditOverride).toHaveBeenCalledWith(5);
@@ -200,7 +200,7 @@ describe('More (phone tool row)', () => {
     expect(button('Move to Inactive')).toBeUndefined();
     await openMore();
     const sheet = q('[role="dialog"][aria-label="Editor tools"]')!;
-    expect(sheet.textContent).toContain('Items and perk effects');
+    expect(sheet.textContent).toContain('Grouped entries');
     expect(button('Add to worklist')?.closest('[role=dialog]')).toBe(sheet);
     expect(button('Move to Inactive')?.closest('[role=dialog]')).toBe(sheet);
   });
@@ -278,7 +278,7 @@ describe('inline tools (phone tool row)', () => {
       [...document.querySelectorAll('[role="dialog"] li > button, [role="dialog"] li > a')].map(
         (row) => row.textContent,
       ),
-    ).toEqual(['Items and perk effects1 ›', 'Back to queueGerman, all categories']);
+    ).toEqual(['Grouped entries1 ›', 'Back to queueGerman, all categories']);
     await click(q('button[aria-label="Close Editor tools"]')!);
     await click(button('Markup bar'));
     expect(spies.toggle).toHaveBeenCalledTimes(1);
@@ -307,7 +307,7 @@ describe('inline tools (phone tool row)', () => {
         (row) => row.textContent,
       ),
     ).toEqual([
-      'Items and perk effects1 ›',
+      'Grouped entries1 ›',
       'Edit enhanced',
       'Back to queueGerman, all categories',
     ]);

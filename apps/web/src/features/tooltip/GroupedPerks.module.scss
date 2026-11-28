@@ -21,7 +21,7 @@
   li {
     display: grid;
     grid-template:
-      'kind hash text actions' minmax(1.5rem, auto) / 4.75rem 5.75rem minmax(0, 1fr)
+      'kind hash text actions' minmax(1.5rem, auto) / 5.75rem 5.75rem minmax(0, 1fr)
       auto;
     align-items: center;
     gap: 0 0.5rem;
@@ -45,6 +45,14 @@
   font-family: var(--editor-font, Consolas, monospace);
   font-variant-numeric: tabular-nums;
   user-select: all;
+}
+a.hash {
+  justify-self: start;
+  color: var(--link);
+  text-decoration: none;
+  &:hover {
+    text-decoration: underline;
+  }
 }
 .text {
   grid-area: text;
@@ -81,7 +89,7 @@
   }
 }
 // Too narrow for one line: the name and its notes first, then kind, hash, and actions.
-@container (max-width: 28rem) {
+@container (max-width: 24rem) {
   .grouped li {
     grid-template:
       'text text actions' auto

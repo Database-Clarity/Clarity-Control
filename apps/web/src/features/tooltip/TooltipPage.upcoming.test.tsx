@@ -238,7 +238,7 @@ it('hides global inactive moves in both the header and grouped list during a bat
     expect(document.querySelector('button[aria-label="Move to Inactive"]')).toBeNull();
     const grouped = [
       ...document.querySelectorAll<HTMLButtonElement>('[aria-label="Editor tools"] button'),
-    ].find((button) => button.textContent?.startsWith('Items and perk effects'));
+    ].find((button) => button.textContent?.startsWith('Grouped entries'));
     expect(grouped).toBeDefined();
     await act(async () => grouped!.click());
     expect(document.querySelector('[data-grouped]')).not.toBeNull();

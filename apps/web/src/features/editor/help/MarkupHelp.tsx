@@ -451,6 +451,12 @@ export const MarkupHelp = memo(function MarkupHelp({
     const example = helpBlocks[name]!;
     const text = example.lines.map((line) => line.text).join('\n');
     const seen = new Set<string>();
+    // A section row (`enhanced (` … `)`) lights every line inside it, so the highlight is one
+    // unbroken run instead of its opening and closing lines with a gap between them.
+    const own = example.lines.flatMap((line, index) => (line.row === current?.id ? [index] : []));
+    const encloses = own.length > 1 && example.lines[own[0]!]!.text.endsWith('(');
+    const on = (index: number) =>
+      encloses ? index >= own[0]! && index <= own.at(-1)! : own.includes(index);
     return (
       <div key={name} className={`${styles.row} ${styles.block}`}>
         <div className={styles.source}>
@@ -463,7 +469,7 @@ export const MarkupHelp = memo(function MarkupHelp({
               <pre
                 key={index}
                 className={styles.syntax}
-                data-on={item.id === current?.id ? '' : undefined}
+                data-on={on(index) ? '' : undefined}
                 {...(first
                   ? option(item)
                   : { 'data-dim': match.has(item.id) ? undefined : '', ...pick(item) })}

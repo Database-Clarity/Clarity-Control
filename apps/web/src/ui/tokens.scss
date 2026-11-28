@@ -139,19 +139,18 @@
   --sym-barrier: #e6a23c;
   --sym-overload: #4a85ff;
   --sym-unstoppable: #ff5d57;
-  // Element-tagged text (`<solar Scorch />`) in the tooltip preview: the game's element hues
+  // Element-tagged text (`<solar Scorch />`) in the editor, preview, and exports: the colour of the
+  // element's own icon (the game artwork's average hue; Prismatic's icon is --sym-prismatic), so a
+  // tagged word reads as its icon (owner 2026-11-28). Each holds 4.5:1 on the preview and editor.
+  // Kinetic's icon is white: its text stays a light grey so it still reads as tagged.
   --el-kinetic: #c9d1da;
-  --el-arc: #7fd0ec;
-  --el-solar: #f0702c;
-  --el-void: #b78bd0;
-  // Stasis is indigo (hue 246), its hue apart from the PvE line blue (220) it often sits in and
-  // from Void (278); 5.7:1 on the preview, 4.8:1 in the editor
-  --el-stasis: #8577ff;
+  --el-arc: #7aecf3;
+  --el-solar: #f0631e;
+  --el-void: #b185df;
+  // 5.9:1 on the preview, 5.0:1 in the editor
+  --el-stasis: #4d88ff;
   --el-strand: #35e366;
-  // Prismatic is the game's magenta-pink (hue 322), deeper than the PvP line salmon (0) and the pale
-  // purple tag (300) it can sit beside, and apart from Void (278); 7.6:1 on the preview, 6.4:1 in
-  // the editor
-  --el-prismatic: #f075c3;
+  --el-prismatic: var(--sym-prismatic);
   // Compendium review, picker and diff pages (dark = their former raw colours); --sheet-* sit on the always-dark sheet
   --mr-edge: #596478;
   --mr-edge-2: #66758b;
@@ -306,29 +305,28 @@
   // Symbol fills: the game's hues, lightness dropped until each is 3:1 on the preview surface.
   // Kinetic and primary are white in the game; light gives them one neutral slate.
   --sym-neutral: #5a6775;
-  --sym-arc: #1795c2;
-  --sym-stasis: #3366d6;
-  --sym-solar: #d4500f;
-  --sym-void: #9a5fb8;
-  --sym-strand: #1fa847;
+  // Element icons share their tagged text's colour (--el-*), which holds 4.5:1.
+  --sym-arc: var(--el-arc);
+  --sym-stasis: var(--el-stasis);
+  --sym-solar: var(--el-solar);
+  --sym-void: var(--el-void);
+  --sym-strand: var(--el-strand);
   --sym-prismatic: #a32766;
   --sym-special: #2aa84b;
   --sym-heavy: #8f5fe8;
   --sym-barrier: #b37411;
   --sym-overload: #2f62d9;
   --sym-unstoppable: #d63b37;
-  // Element tints darkened to 4.5:1 or better on the light preview surface (#fdfeff); Arc stays
-  // cyan and Stasis indigo so the two never read alike
+  // Element tints at 4.5:1 or better on the light preview surface (#fdfeff). The element icons
+  // (--sym-*) use the same values, so a tagged word and its icon share one colour.
   --el-kinetic: #4f5b68;
   --el-arc: #00708c;
   --el-solar: #b54300;
   --el-void: #8a4aab;
-  // Stasis is indigo (hue 244), its hue apart from the PvE line blue (#1f4fd1, 224) and from Void
-  // (280); 5.4:1 on the preview and in the editor
-  --el-stasis: #5b4ff0;
+  // The Stasis icon's blue (hue 220); 5.2:1 on the preview and in the editor
+  --el-stasis: #3366d6;
   --el-strand: #147a33;
-  // Prismatic is raspberry (hue 330), apart from Void (280) and the PvP red; 6.8:1 on the preview
-  // and in the editor
+  // 6.8:1 on the preview and in the editor
   --el-prismatic: #a32766;
   // Compendium review, picker and diff pages; --sheet-* sit on the always-dark sheet, so they keep their dark values
   --mr-edge: var(--ctl-edge);

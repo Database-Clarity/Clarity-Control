@@ -396,7 +396,9 @@ function DesktopToolRow({
   return (
     <>
       <LanguageSelect lang={lang} onLanguage={onLanguage} />
-      {destination}
+      {/* Starts at its clock and grows to the batch name: in a header that wraps (queue mode) it
+          never breaks the line at its whole width, so the line keeps one row. */}
+      <span className={styles.destination}>{destination}</span>
       {activeOverride && <OverrideTag target={activeOverride} several={overrides.length > 1} />}
       {!draft && !reserveDraft && (
         // Holds the place of the draft dot and Discard on a phone, where this row wraps, so the

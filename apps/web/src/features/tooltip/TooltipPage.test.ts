@@ -415,7 +415,7 @@ describe('tooltip screen composition', () => {
       expect(markup.includes('Edit enhanced')).toBe(edit);
       expect(markup.includes('Stored form')).toBe(false);
       // Grouped sits in More (who sees it: EditorPage.layout.test.tsx).
-      expect(markup.includes('Which items and perk effects share this text')).toBe(false);
+      expect(markup.includes('Which items and sandbox perks share this text')).toBe(false);
     }
   });
   it('composes one frame editor and projects shared imports into both editor and preview', () => {

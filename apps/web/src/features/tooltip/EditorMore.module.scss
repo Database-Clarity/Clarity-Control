@@ -211,6 +211,11 @@
 // The rare actions share one item: each is a row of its own, divided like the others.
 .rows > .extra > * + * {
   border-top: 1px solid var(--hair);
+  // A row's hover is its background, like the others: the divider above it stays a hairline (a
+  // button's own hover edge would light only this top border).
+  &:hover:not(:disabled) {
+    border-top-color: var(--hair);
+  }
 }
 
 .nested {
