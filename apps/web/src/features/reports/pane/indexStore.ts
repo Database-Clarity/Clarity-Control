@@ -7,7 +7,7 @@ import { useDataStore } from '../../../stores/data';
 import { fetchReportsIndex } from './api';
 import { useTooltipReports } from './reportsCache';
 
-/** Revalidate on focus at most this often (the Worker also sends max-age=300). */
+/** Revalidate on focus at most this often. */
 export const revalidateMs = 300_000;
 
 interface IndexState {
