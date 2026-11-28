@@ -1,4 +1,5 @@
 import type { GlobalKind, GlobalRecord, Lang } from '@clarity/core';
+import { canEditLanguage } from '../features/auth/permissions';
 
 export type EntryKind = GlobalKind;
 export type GlobalActor = {
@@ -187,5 +188,5 @@ export function createGlobalsService(
 }
 
 export function canEditGlobal(actor: GlobalActor, lang: Lang) {
-  return !!actor && (actor.role !== 'translator' || actor.languages.includes(lang));
+  return canEditLanguage(actor, lang);
 }

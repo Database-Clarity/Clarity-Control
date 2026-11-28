@@ -9,6 +9,7 @@ describe('role-aware UI permissions', () => {
       role === 'maintainer' || role === 'editor' || role === 'trial',
     );
     expect(canEditLanguage(user, 'fr')).toBe(role !== null);
+    expect(canEditLanguage({ ...user, languages: [] }, 'fr')).toBe(role === 'maintainer');
     expect(canEditLanguage(user, 'en')).toBe(role !== null && role !== 'translator');
     expect(canPushLive(user)).toBe(role === 'maintainer' || role === 'editor');
   });

@@ -21,6 +21,12 @@ export const clearedSaveMessage = (hash: number) =>
 
 export type Access = Permissions['users'][string];
 
+export function canEditLanguage(access: Access, lang: Lang): boolean {
+  if (access.role === 'maintainer') return true;
+  if (lang === 'en') return access.role === 'editor' || access.role === 'trial';
+  return access.languages?.includes(lang) === true;
+}
+
 export async function permissions(github: GitHub, head: string): Promise<Permissions> {
   return permissionsSchema.parse(
     (await github.requiredFile('config/permissions.json', head)).value,
@@ -95,13 +101,30 @@ export function checkEdit(access: Access, base: Tooltip | null, next: Tooltip): 
       ...value,
       text: Object.fromEntries(
         Object.entries(value.text).filter(
-          ([lang]) => lang === 'en' || !access.languages?.includes(lang as keyof Tooltip['text']),
+          ([lang]) => !canEditLanguage(access, lang as Lang),
         ),
       ),
     });
     const original = base!;
     if (stableStringify(withoutAllowed(original)) !== stableStringify(withoutAllowed(next))) {
       throw new HttpError(403, 'Translators may change only text in their assigned languages');
+    }
+  } else if (access.role !== 'maintainer') {
+    for (const lang of languages) {
+      const before = base?.text[lang];
+      const after = next.text[lang];
+      if (
+        before !== after &&
+        !canEditLanguage(access, lang) &&
+        (!before ||
+          !after ||
+          before.text !== after.text ||
+          before.updatedAt !== after.updatedAt ||
+          before.updatedBy !== after.updatedBy ||
+          before.sourceUpdatedAt !== after.sourceUpdatedAt)
+      ) {
+        throw new HttpError(403, `You do not have permission to edit ${lang} text`);
+      }
     }
   }
   // This shared write check runs before and after ordinary/scheduled merges.

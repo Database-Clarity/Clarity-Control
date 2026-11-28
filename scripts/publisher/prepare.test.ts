@@ -446,7 +446,12 @@ describe('offline staged Current saves', () => {
           updatedBy: 'alice',
           sourceUpdatedAt: old,
         };
-        fixture.change({ 'tooltips/123.json': base });
+        fixture.change({
+          'tooltips/123.json': base,
+          'config/permissions.json': {
+            users: { 1: { login: 'alice', role: 'editor', languages: ['de'] } },
+          },
+        });
         const head = fixture.pub.head(fixture.options.dataBranch);
         const commit = inHistory
           ? head
@@ -1669,7 +1674,9 @@ describe('offline schedule preparation', () => {
       const f = await fixture();
       f.admit('schedule');
       await f.prep.drain();
-      f.change({ 'config/permissions.json': { users: { 1: { login: 'alice', role } } } });
+      f.change({
+        'config/permissions.json': { users: { 1: { login: 'alice', role, languages: ['fr'] } } },
+      });
       const next = structuredClone(f.proposed);
       next.text.fr = {
         text: '{{invalid native enhanced}}',

@@ -29,7 +29,7 @@ import scheduledConfig from '../../../config/scheduled.json';
 import worker from '../src/index.js';
 import { eventArchivePath, newUlid, switches } from '../src/schedule/store.js';
 import { scheduleTick } from '../src/schedule/lifecycle.js';
-import { Fixture, makePrivateKey, tooltip } from './fixture.js';
+import { config, Fixture, makePrivateKey, tooltip } from './fixture.js';
 
 // Response bodies are read loosely; their shapes are asserted field by field.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1514,6 +1514,11 @@ describe('Worker caps (CPU gate, root option A)', () => {
 
 describe('round-1 review fixes', () => {
   it('never stores a stamp-only difference (scheduled translation save keeps English stamps, I5)', async () => {
+    f.moveData({
+      'config/permissions.json': {
+        users: { ...config.users, [EDITOR]: { ...config.users[EDITOR], languages: ['de'] } },
+      },
+    });
     await schedule();
     const old = stored(memberPath()) as BatchMember;
     const digest = await approvedDigest([old]);
