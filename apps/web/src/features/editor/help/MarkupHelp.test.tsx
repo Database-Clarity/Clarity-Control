@@ -174,17 +174,27 @@ describe('the sheet in the editor', () => {
     return event;
   };
 
-  it.each([true, false])('documents base/enhanced but scopes Insert to eligible categories (%s)', async (allowed) => {
-    const view = await mount('{{10%}{15%}}', false, allowed);
-    act(() => { view.focus(); view.dispatch({ selection: { anchor: 3 } }); });
-    await press(host.querySelector('.cm-content')!, 'F1');
-    expect(active()).toBe('base-enhanced-pair');
-    expect([...sheet()!.querySelectorAll('button')].some((button) => button.textContent?.startsWith('Insert'))).toBe(allowed);
-    if (!allowed) {
-      await press(document.activeElement!, 'Enter');
-      expect(view.state.doc.toString()).toBe('{{10%}{15%}}');
-    }
-  });
+  it.each([true, false])(
+    'documents base/enhanced but scopes Insert to eligible categories (%s)',
+    async (allowed) => {
+      const view = await mount('{{10%}{15%}}', false, allowed);
+      act(() => {
+        view.focus();
+        view.dispatch({ selection: { anchor: 3 } });
+      });
+      await press(host.querySelector('.cm-content')!, 'F1');
+      expect(active()).toBe('base-enhanced-pair');
+      expect(
+        [...sheet()!.querySelectorAll('button')].some((button) =>
+          button.textContent?.startsWith('Insert'),
+        ),
+      ).toBe(allowed);
+      if (!allowed) {
+        await press(document.activeElement!, 'Enter');
+        expect(view.state.doc.toString()).toBe('{{10%}{15%}}');
+      }
+    },
+  );
 
   it('lights an enhanced section as one run, and the formula on its own lines', async () => {
     const view = await mount('enhanced (\n<enhanced/> More.\n)');
@@ -194,12 +204,17 @@ describe('the sheet in the editor', () => {
     });
     await press(host.querySelector('.cm-content')!, 'F1');
     expect(active()).toBe('enhanced-block');
-    const lit = () =>
-      [...sheet()!.querySelectorAll('[data-on]')].map((line) => line.textContent);
-    expect(lit()).toEqual(['enhanced (', 'var d = 1', '<enhanced/> Lasts longer.', ')']);
+    const lit = () => [...sheet()!.querySelectorAll('[data-on]')].map((line) => line.textContent);
+    // Drawn as the editor shows it (Raw off): the arrows are symbols, not markup.
+    expect(lit()).toEqual(['enhanced (', 'var d = 1', ' Lasts 1 second longer (78 seconds).', ')']);
+    const drawn = [...sheet()!.querySelectorAll('[data-on] [data-symbol]')];
+    expect(drawn.map((symbol) => symbol.getAttribute('data-symbol'))).toEqual([
+      'enhanced-arrow',
+      'arrow',
+    ]);
     await press(document.activeElement!, 'ArrowUp');
     expect(active()).toBe('enhanced-formula');
-    expect(lit()).toEqual(['for <enhanced/>${7+#{d}} seconds', 'var d = 1']);
+    expect(lit()).toEqual(['for ${7+#{d}} seconds', 'var d = 1']);
   });
 
   it('F1 opens on the markup under the caret, F1 closes, and Esc gives focus back', async () => {

@@ -225,6 +225,8 @@
   font-family: var(--editor-font, ui-monospace, monospace);
   font-size: 0.75rem;
   line-height: 1.25rem;
+  // An empty line of a worked example (above an enhanced section) keeps its height.
+  min-height: 1.25rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text);
@@ -567,5 +569,53 @@
   // A worked example's render, now under its lines, keeps the sheet's 8px edge.
   .sheet .block .out {
     padding-left: var(--page-x);
+  }
+}
+
+// Examples drawn as the editor's symbol view shows them (Drawn.tsx, following its Raw toggle):
+// the editor's 1rem symbol box, its arrow drawing, and its tag tints (ClarityEditor.module.scss).
+.symbol {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 1rem;
+  text-align: center;
+  vertical-align: baseline;
+}
+.arrow::before {
+  content: '';
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin: 0 0.125rem;
+  vertical-align: -1px;
+  background-color: var(--enhanced);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 .75 9.5 5.25H7v6H5v-6H2.5Z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.symbol[data-symbol='arrow']::before {
+  width: 0.75rem;
+  height: 0.75rem;
+  margin: 0 0.125rem;
+  vertical-align: -1px;
+}
+.tint {
+  @each $tag in (yellow, blue, green, purple, pve, pvp) {
+    &[data-tint='#{$tag}'] {
+      color: var(--tag-#{$tag});
+    }
+  }
+  &[data-tint='bold'] {
+    font-weight: 700;
+  }
+}
+.elementTint {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentcolor 60%, transparent);
+  text-underline-offset: 0.2em;
+  @each $element in (kinetic, arc, solar, void, stasis, strand, prismatic) {
+    &[data-tint='#{$element}'] {
+      color: var(--el-#{$element});
+    }
   }
 }

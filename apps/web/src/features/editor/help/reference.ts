@@ -53,9 +53,12 @@ export const helpBlocks: Readonly<Record<string, HelpBlock>> = {
     enhanced: true,
     lines: [
       { text: 'for <enhanced/>${7+#{d}} seconds', row: 'enhanced-formula' },
+      // The form authors write: an empty line above the section, its variables first, then each
+      // enhanced line with the arrow, the change, and old -> new with <arrow/>.
+      { text: '', row: 'enhanced-block' },
       { text: 'enhanced (', row: 'enhanced-block' },
       { text: 'var d = 1', row: 'enhanced-formula' },
-      { text: '<enhanced/> Lasts longer.', row: 'enhanced-arrow' },
+      { text: '<enhanced/> Lasts 1 second longer (7<arrow/>8 seconds).', row: 'enhanced-arrow' },
       { text: ')', row: 'enhanced-block' },
     ],
   },
@@ -95,6 +98,12 @@ const braced = (text: string) =>
   text.replace(/#([a-zA-Z][a-zA-Z0-9]*)(?![a-zA-Z0-9{])/g, (whole, name: string) =>
     name === 'e' ? whole : `#{${name}}`,
   );
+
+/** Explanations the sheet words its own way (the registry's are also the markup row's). */
+const helpAbout: Readonly<Record<string, string>> = {
+  'enhanced-block':
+    'The enhanced-only section, after an empty line: its var lines first, then each enhanced line starts with the enhanced arrow and says what changes, old to new written with <arrow/>.',
+};
 
 /** The rows that are not markup options. */
 const extraRows: readonly Omit<HelpRow, 'words'>[] = [
@@ -385,7 +394,7 @@ export function helpRows(): readonly HelpRow[] {
           id,
           group,
           label: entry.label,
-          about: braced(entry.about),
+          about: braced(helpAbout[id] ?? entry.about),
           example: help.example && braced(help.example),
           note: help.note && braced(help.note),
           block: help.block,

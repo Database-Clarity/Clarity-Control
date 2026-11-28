@@ -32,6 +32,8 @@ import {
   retiredAnswer,
   type HelpRow,
 } from './reference';
+import { rawMode } from '../symbols';
+import { Drawn } from './Drawn';
 import styles from './MarkupHelp.module.scss';
 
 // The examples are static text: each is parsed once per page, on the first open.
@@ -136,6 +138,8 @@ export const MarkupHelp = memo(function MarkupHelp({
   // The frame the desktop sheet spans: the editor and the pane beside it (never the preview).
   const [frame, setFrame] = useState<HTMLElement | null>(() => frameOf(view.current));
   const [active, setActive] = useState(rows[0]!.id);
+  // Examples follow the editor's Raw toggle (read when the sheet opens; it is open-only state).
+  const raw = view.current?.state.field(rawMode, false) ?? false;
 
   // A phone has no keys to press: its sheet lists markup only, in one column.
   const columns = useMemo(() => (phone ? [phoneGroups] : helpColumns), [phone]);
@@ -155,8 +159,7 @@ export const MarkupHelp = memo(function MarkupHelp({
   const drawn = phone ? matching : listed;
   const current = matching.find((row) => row.id === active) ?? matching[0];
   const entry =
-    readOnly ||
-    (current?.entry !== undefined && !offeredHere(current.entry.id, globals.current))
+    readOnly || (current?.entry !== undefined && !offeredHere(current.entry.id, globals.current))
       ? undefined
       : current?.entry;
   const filtering = query.trim() !== '';
@@ -436,7 +439,9 @@ export const MarkupHelp = memo(function MarkupHelp({
         {item.plain ? (
           <span className={styles.plain}>{item.example}</span>
         ) : (
-          <pre className={styles.syntax}>{item.example}</pre>
+          <pre className={styles.syntax}>
+            <Drawn text={item.example ?? ''} raw={raw} />
+          </pre>
         )}
         <div className={styles.out}>
           {!item.plain && !item.note && item.example && <Render text={item.example} />}
@@ -454,9 +459,9 @@ export const MarkupHelp = memo(function MarkupHelp({
     // A section row (`enhanced (` … `)`) lights every line inside it, so the highlight is one
     // unbroken run instead of its opening and closing lines with a gap between them.
     const own = example.lines.flatMap((line, index) => (line.row === current?.id ? [index] : []));
-    const encloses = own.length > 1 && example.lines[own[0]!]!.text.endsWith('(');
+    const opens = own.find((index) => example.lines[index]!.text.endsWith('('));
     const on = (index: number) =>
-      encloses ? index >= own[0]! && index <= own.at(-1)! : own.includes(index);
+      opens !== undefined ? index >= opens && index <= own.at(-1)! : own.includes(index);
     return (
       <div key={name} className={`${styles.row} ${styles.block}`}>
         <div className={styles.source}>
@@ -474,7 +479,7 @@ export const MarkupHelp = memo(function MarkupHelp({
                   ? option(item)
                   : { 'data-dim': match.has(item.id) ? undefined : '', ...pick(item) })}
               >
-                {line.text}
+                <Drawn text={line.text} raw={raw} />
               </pre>
             );
           })}
