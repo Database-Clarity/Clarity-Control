@@ -23664,6 +23664,16 @@ function approvalInput(members3) {
 function approvedDigest(members3) {
   return sha256(approvalInput(members3));
 }
+function savedChangesApprovalDigest(batchId, members3, valuesDigest) {
+  return sha256(
+    stableStringify({
+      version: 1,
+      batchId,
+      members: members3.map(({ hash: hash2, fields }) => ({ hash: hash2, fields })),
+      valuesDigest
+    })
+  );
+}
 function batchIntentDigest(value2) {
   return sha256(
     stableStringify({
@@ -24102,6 +24112,7 @@ __export(schedule_exports, {
   reconcileScheduledNumbers: () => reconcileScheduledNumbers,
   resolveActivation: () => resolveActivation,
   savedChangesAcknowledgementCapability: () => savedChangesAcknowledgementCapability,
+  savedChangesApprovalDigest: () => savedChangesApprovalDigest,
   scheduleBodyDigest: () => scheduleBodyDigest,
   scheduleEnvelopeSchema: () => scheduleEnvelopeSchema,
   scheduleIndexEntry: () => scheduleIndexEntry,
@@ -34073,11 +34084,11 @@ var PreparationRejected = class extends Error {
 var ProposalRejected = class extends PreparationRejected {
 };
 var SavedChangesRejected = class extends PreparationRejected {
-  constructor(message2, details, digest6) {
+  constructor(message2, details, acknowledgement) {
     super(message2, details);
-    this.digest = digest6;
+    this.acknowledgement = acknowledgement;
   }
-  digest;
+  acknowledgement;
 };
 var saveInput = external_exports.object({
   requestId: external_exports.string(),
@@ -34268,11 +34279,11 @@ var SchedulePreparer = class {
     );
     const plan = await this.pub.batchPlan(tree, payload, this.pub.aliasesAt(tree));
     if ("failure" in plan) {
-      if (plan.failure.savedChangesDigest)
+      if (plan.failure.savedChanges)
         throw new SavedChangesRejected(
           plan.failure.error ?? plan.failure.status,
           plan.failure.outcomes,
-          plan.failure.savedChangesDigest
+          plan.failure.savedChanges
         );
       const Rejection = plan.failure.proposalRejected ? ProposalRejected : plan.failure.retryable ? ConsumerOutputRejected : PreparationRejected;
       throw new Rejection(plan.failure.error ?? plan.failure.status, plan.failure.outcomes);
@@ -34484,7 +34495,7 @@ var SchedulePreparer = class {
     const { result: _result, savedChangesDigest: _previousDigest, ...record3 } = request;
     void _result;
     void _previousDigest;
-    const savedChanges = error62 instanceof SavedChangesRejected && checked?.intent.kind === "schedule" && parsed.success ? { digest: error62.digest, members: parsed.data } : void 0;
+    const savedChanges = error62 instanceof SavedChangesRejected && checked?.intent.kind === "schedule" && parsed.success ? { ...error62.acknowledgement, members: parsed.data } : void 0;
     if (savedChanges)
       tree[scheduleIntentPaths.savedChanges(request.requestId)] = this.pub.writeBlob(
         json2(savedChanges)
@@ -38284,16 +38295,17 @@ var Publisher = class _Publisher {
     }
     if (outcomes.some((o) => o.status !== "accepted"))
       return { failure: { status: "stale", outcomes } };
-    const savedChangesDigest = unpublished.length ? savedChanges.digest("hex") : void 0;
-    if (savedChangesDigest !== payload.savedChangesDigest) {
+    const valuesDigest = savedChanges.digest("hex");
+    const digest6 = unpublished.length ? await savedChangesApprovalDigest(payload.batchId, unpublished, valuesDigest) : void 0;
+    if (digest6 !== payload.savedChangesDigest) {
       const error62 = payload.savedChangesDigest ? "The saved changes moved. Review the current fields and schedule again." : unpublishedMessage;
       return {
         failure: {
           status: "stale",
           error: error62,
-          ...savedChangesDigest ? {
+          ...digest6 ? {
             outcomes: unpublished.map((outcome2) => ({ ...outcome2, reason: error62 })),
-            savedChangesDigest
+            savedChanges: { digest: digest6, valuesDigest }
           } : {}
         }
       };
@@ -38322,7 +38334,7 @@ var Publisher = class _Publisher {
       entries,
       now: checked.now,
       exported: checked.exported,
-      changed: entries.filter(({ hash: hash2, digest: digest6 }) => pushed[hash2] !== digest6).map(({ hash: hash2 }) => hash2),
+      changed: entries.filter(({ hash: hash2, digest: digest7 }) => pushed[hash2] !== digest7).map(({ hash: hash2 }) => hash2),
       inPlace: checked.inPlace
     };
   }
@@ -38448,7 +38460,7 @@ var Publisher = class _Publisher {
     const plan = await this.batchPlan(tree, payload, aliases, live);
     if ("failure" in plan) {
       const { failure: failure2 } = plan;
-      if (claimed && failure2.status === "stale" && failure2.outcomes?.length && !failure2.savedChangesDigest) {
+      if (claimed && failure2.status === "stale" && failure2.outcomes?.length && !failure2.savedChanges) {
         const affected = failure2.outcomes.filter(({ status }) => status !== "accepted");
         const names = this.partNames(
           this.git.tree(claim2),
