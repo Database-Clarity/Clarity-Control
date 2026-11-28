@@ -336,7 +336,7 @@ export function FinderPickerView({
         onBlur={close}
       >
         {/* The trigger shows an icon only when the value has one (no empty box before "All"). */}
-        {icons && selected?.icon && <FinderIcon icon={selected.icon} />}
+        {icons && selected?.icon && <FinderIcon icon={selected.icon} immediate />}
         <span className={styles.value}>{selected?.label ?? empty ?? ''}</span>
         <span className={styles.chevron} aria-hidden="true" />
       </button>

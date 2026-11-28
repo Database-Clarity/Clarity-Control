@@ -173,17 +173,13 @@
 
   &[data-active] {
     background: var(--raised-hover);
+    box-shadow: inset 0 0 0 1px var(--accent-ink);
   }
 
   &[data-current] {
     border-left-color: var(--accent-ink);
     font-weight: 700;
     background: var(--sel);
-  }
-
-  &[data-current][data-active] {
-    background: var(--sel);
-    box-shadow: inset 0 0 0 1px var(--accent-ink);
   }
 }
 

@@ -3,12 +3,27 @@ import { exoticArmourCategory, exoticPiece, type GroupedSection } from './catalo
 import armour from './exotic-armor-icons.json';
 import weapons from './exotic-weapon-icons.json';
 
+// DestinyInventoryItemDefinition, manifest 245114.26.10.13.2000-1-bnet.66137.
+// The keys are the equipped, socketed artifacts (the ids used by the artifact groups).
+const artifacts: Readonly<Record<string, string | undefined>> = {
+  '1014202826': 'd567549c87bb8fb18c1972027341a5f4.jpg',
+  '23349941': '51d5606acfeda827603f33b4c562270f.jpg',
+  '3821685388': 'e95e1ed79044d40ba6f32092cc2a3179.jpg',
+  '1770364095': 'fe806a8c8e4ef23813ec195d74bb74f7.jpg',
+  '2180638678': '564591352b31aab76307d09689d8c6f3.jpg',
+  '3518286241': '95227d27dee5447e7c59b8f9f482bd63.jpg',
+  '1504442987': 'd710c0340c78b1eecd6821bd5dd104ce.jpg',
+};
+
 /**
- * A group's icon in the finder's group list: an exotic weapon's own icon (the group id is the
- * weapon's hash), from exotic-weapon-icons.json. Other groupings (activities, artifacts) have
- * none, and a weapon missing from the file shows an empty box, never another item's icon.
+ * A group's own icon. Weapon and artifact group ids are their inventory definition hashes.
+ * Synthetic groups such as All artifacts have no icon.
  */
 export function groupIcon(grouped: GroupedSection, id: string): string | undefined {
+  if (grouped.grouping === 'artifact') {
+    const file = artifacts[id];
+    return file ? `/common/destiny2_content/icons/${file}` : undefined;
+  }
   if (grouped.grouping !== 'weapon') return undefined;
   const file = (weapons.icons as Record<string, string | undefined>)[id];
   return file ? `${weapons.source.prefix}${file}` : undefined;
