@@ -132,7 +132,12 @@ async function seed() {
   return saved.batch;
 }
 
-async function mount(role: FixtureRole, search = '?view=batches', initialPhone = false) {
+async function mount(
+  role: FixtureRole,
+  search = '?view=batches',
+  initialPhone = false,
+  schedulePreparation = false,
+) {
   fixture.setUser({ id: 1, login: 'mia', role, languages: ['de'] });
   const { BatchesList, BatchesMain, BatchesHeader, SubviewSwitch } = await import('./BatchesPane');
   const { phoneQuery, useMedia } = await import('../../../ui/useMedia');
@@ -142,7 +147,7 @@ async function mount(role: FixtureRole, search = '?view=batches', initialPhone =
   resetBatches();
   useDataStore.setState({ status: 'ready', data: structuredClone(data) as never });
   useAuthStore.setState({
-    user: role ? { id: 1, login: 'mia', role, languages: ['de'] } : null,
+    user: role ? { id: 1, login: 'mia', role, languages: ['de'], schedulePreparation } : null,
     loading: false,
   });
   const media = Object.assign(new EventTarget(), { matches: initialPhone });
@@ -822,6 +827,33 @@ describe('Review → Batches: prepared requests (scheduling off the Worker)', ()
     expect(row()?.textContent).toContain('Review → Saved before scheduling again');
     expect(row()?.querySelector('a')?.getAttribute('href')).toBe('/t/10');
     expect(view.button('Unschedule')).toBeDefined();
+    await view.unmount();
+  });
+
+  it('opens the schedule dialog for the reviewed fields and submits their exact acknowledgement', async () => {
+    const batch = await seed();
+    const digest = 'f'.repeat(64);
+    const include = 'Include these saved changes in this batch';
+    await requestSchedule(batch.id, 2);
+    fixture.failRequest(
+      requestId,
+      [{ reason: 'Review saved fields', hash: 10, fields: ['text.en', 'compendium'] }],
+      false,
+      undefined,
+      digest,
+    );
+    const view = await mount('maintainer', '?view=batches', false, true);
+    await view.settle(() => Boolean(view.button(include)));
+    expect(view.text()).toContain('Rampage (10) English, compendium');
+    await view.click(include);
+    expect(view.text()).toContain('The saved changes listed in the batch will be included.');
+    await view.click('Cancel');
+    expect(view.detail()?.dataset.status).toBe('needs_attention');
+    await view.click(include);
+    await view.click('Schedule');
+    await view.settle(() => view.detail()?.dataset.status === 'preparing');
+    expect(view.detail()?.dataset.status, view.text()).toBe('preparing');
+    expect(view.button(include)).toBeUndefined();
     await view.unmount();
   });
 

@@ -88,6 +88,7 @@ export {
   type ScheduledStaging,
   scheduleIntentPaths,
   scheduleIntentSchema,
+  savedChangesAcknowledgementCapability,
   scheduleEnvelopeSchema,
   scheduleRequestSchema,
   preparationReasonSchema,

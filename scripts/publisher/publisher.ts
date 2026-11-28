@@ -71,6 +71,7 @@ import {
   batchPublishPayloadSchema,
   batchSchema,
   compose,
+  fieldValue,
   schedulePaths,
   scheduleIntentPaths,
   canClaimPreparedBatch,
@@ -224,6 +225,7 @@ type Failure = {
   status: 'stale' | 'rejected' | 'superseded';
   error?: string;
   outcomes?: BatchOutcome[];
+  savedChangesDigest?: string;
   /** Known authored-content refusal; never inferred from a generic repository error. */
   proposalRejected?: true;
   retryable?: true;
@@ -2653,6 +2655,10 @@ export class Publisher {
     }
     const outcomes: BatchOutcome[] = [];
     const tooltips: Tooltip[] = [];
+    const savedChanges = createHash('sha256').update(
+      `schedule-saved-changes-v1:${payload.batchId}\n`,
+    );
+    const unpublished: BatchOutcome[] = [];
     const moves = this.movesAt(tree);
     for (const m of members) {
       const stored = (path: string) => {
@@ -2693,22 +2699,52 @@ export class Publisher {
         outcomes.push({ hash: m.hash, status: 'stale', reason: composed.reason });
         continue;
       }
-      // Root ruling 2026-11-13: a batch-changed field whose base differs from the published
-      // snapshot would publish saved-but-unpublished work (I3): refused, never acknowledged.
+      // Approval binds the exact affected values, including the value currently saved at this
+      // head. A publication or another save can invalidate it even if the field names stay put.
       if (composed.status === 'overlay' && composed.unpublished.length) {
-        outcomes.push({
+        unpublished.push({
           hash: m.hash,
           status: 'unpublished',
           fields: composed.unpublished,
           reason: unpublishedMessage,
         });
-        continue;
+        for (const field of composed.unpublished) {
+          savedChanges.update(
+            stableStringify({
+              hash: m.hash,
+              field,
+              base: m.base ? fieldValue(m.base, field) : undefined,
+              current: current ? fieldValue(current, field) : undefined,
+              published: snapshot ? fieldValue(snapshot, field) : undefined,
+              proposed: fieldValue(m.proposed, field),
+              composed: fieldValue(composed.tooltip, field),
+            }) + '\n',
+          );
+        }
       }
       outcomes.push({ hash: m.hash, status: 'accepted' });
       tooltips.push(composed.tooltip);
     }
     if (outcomes.some((o) => o.status !== 'accepted'))
       return { failure: { status: 'stale', outcomes } };
+    const savedChangesDigest = unpublished.length ? savedChanges.digest('hex') : undefined;
+    if (savedChangesDigest !== payload.savedChangesDigest) {
+      const error = payload.savedChangesDigest
+        ? 'The saved changes moved. Review the current fields and schedule again.'
+        : unpublishedMessage;
+      return {
+        failure: {
+          status: 'stale',
+          error,
+          ...(savedChangesDigest
+            ? {
+                outcomes: unpublished.map((outcome) => ({ ...outcome, reason: error })),
+                savedChangesDigest,
+              }
+            : {}),
+        },
+      };
+    }
     let inPlace;
     try {
       inPlace = this.inPlaceOptions(tree, payload, live);
@@ -2866,7 +2902,11 @@ export class Publisher {
         if (checked.request.status !== 'completed' || checked.intent.batchId !== batch.id)
           throw new Error('Preparation result does not authorize this batch');
         if (checked.intent.kind === 'save') {
-          const result = new SchedulePreparer(this).validateSave(tree, checked);
+          const result = new SchedulePreparer(this).validateSave(
+            tree,
+            checked,
+            !payload.savedChangesDigest,
+          );
           for (const member of result.written) {
             const accepted = this.read<BatchMember>(
               tree,
@@ -2904,7 +2944,12 @@ export class Publisher {
     const plan = await this.batchPlan(tree, payload, aliases, live);
     if ('failure' in plan) {
       const { failure } = plan;
-      if (claimed && failure.status === 'stale' && failure.outcomes?.length) {
+      if (
+        claimed &&
+        failure.status === 'stale' &&
+        failure.outcomes?.length &&
+        !failure.savedChangesDigest
+      ) {
         const affected = failure.outcomes.filter(({ status }) => status !== 'accepted');
         const names = this.partNames(
           this.git.tree(claim),

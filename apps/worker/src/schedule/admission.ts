@@ -17,6 +17,7 @@ import {
   scheduleBodyDigest,
   scheduleIntentPaths,
   schedulePreparationCapability,
+  savedChangesAcknowledgementCapability,
   scheduleRequestSchema,
   scheduledStagingSchema,
   signScheduleIntent,
@@ -55,7 +56,13 @@ import {
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const requestId = scheduleRequestSchema.shape.requestId;
 const scheduleInput = z
-  .object({ requestId, revision, notBefore: z.string(), zone: z.string().min(1).max(64) })
+  .object({
+    requestId,
+    revision,
+    notBefore: z.string(),
+    zone: z.string().min(1).max(64),
+    savedChangesDigest: scheduleRequestSchema.shape.savedChangesDigest,
+  })
   .strict();
 const shallowTooltip = z.looseObject({
   hash: hashSchema,
@@ -402,6 +409,7 @@ export async function admitBatchRequest(
   if (!parsed.success) throw new HttpError(400, 'Invalid request', parsed.error.issues);
   const input = parsed.data;
   const id = input.requestId;
+  const savedChangesDigest = 'savedChangesDigest' in input ? input.savedChangesDigest : undefined;
   if (kind === 'schedule' && !/^\d{4}-\d{2}$/.test(publishMonth(id)))
     throw new HttpError(400, 'Schedule requestId outside creation window');
   const operationPaths =
@@ -440,9 +448,39 @@ export async function admitBatchRequest(
       }
     }
     if (ambiguous && !(ambiguous instanceof RefRace)) throw ambiguous;
-    refuseClaimed(batch);
+    const acknowledging =
+      savedChangesDigest &&
+      batch.status === 'needs_attention' &&
+      batch.preparation?.kind === 'schedule';
+    if (!acknowledging || batch.claim) refuseClaimed(batch);
     refuseRevision(batch, input.revision);
-    if (batch.status !== 'draft' && batch.status !== 'scheduled')
+    if (savedChangesDigest) {
+      const capabilities = (state.pin as { capabilities?: unknown } | null)?.capabilities;
+      if (
+        !Array.isArray(capabilities) ||
+        !capabilities.includes(savedChangesAcknowledgementCapability)
+      )
+        throw new HttpError(422, 'Update the installed publisher before including saved changes');
+      const previousId = batch.preparation?.requestId;
+      if (
+        batch.status !== 'needs_attention' ||
+        batch.preparation?.kind !== 'schedule' ||
+        !previousId
+      )
+        throw new HttpError(409, 'Review the saved changes in the latest schedule refusal');
+      const [file, publication] = await github.files(
+        [scheduleIntentPaths.request(previousId), `publish/requests/${batch.opId}.json`],
+        state.head,
+      );
+      if (publication) throw new HttpError(409, 'Publishing started');
+      if (!file) throw new HttpError(502, 'Preparation request is unreadable');
+      const previous = checkedRequest(scheduleRequestSchema.parse(file.value), batchId, previousId);
+      if (
+        previous.status !== 'needs_attention' ||
+        previous.savedChangesDigest !== savedChangesDigest
+      )
+        throw new HttpError(409, 'Review the saved changes in the latest schedule refusal');
+    } else if (batch.status !== 'draft' && batch.status !== 'scheduled')
       throw new HttpError(409, 'This batch cannot be changed');
     const hashes = new Set(memberHashes(child(state.trees[0], 'tooltips')));
     const fence = state.extra.at(-1);
@@ -530,7 +568,12 @@ export async function admitBatchRequest(
       };
       const intent: ScheduleIntent =
         kind === 'schedule'
-          ? { ...common, kind, ...target! }
+          ? {
+              ...common,
+              kind,
+              ...target!,
+              ...(savedChangesDigest ? { savedChangesDigest } : {}),
+            }
           : {
               ...common,
               kind,
@@ -579,7 +622,7 @@ export async function admitBatchRequest(
     };
     const deletions: string[] = [];
     // Withdraw an older ready request in the SAME CAS. Preserve its signed approval for B.
-    if (batch.opId) {
+    if (batch.opId && !savedChangesDigest) {
       const path = `publish/requests/${batch.opId}.json`;
       const [publication, log] = await github.files(
         [path, `publish/log/${publishMonth(batch.opId)}/${batch.opId}.json`],

@@ -18,6 +18,7 @@ import {
   endBatchSchedule,
   kickBatch,
   readBatchStatus,
+  readBatchSavedChanges,
   retryBatchRequest,
   readArchivedEvents,
   rebaseMember,
@@ -85,8 +86,12 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
   const [confirm, setConfirm] = useState<{ action: Action; revision: number } | null>(null);
   // The Schedule dialog approves the revision it was opened on (members and first publications
   // frozen with it); a newer listed revision disables it (ScheduleDialog `latest`).
-  const [dialog, setDialog] = useState<{ batch: Batch; first: number[] } | null>(null);
-  const request = useBatchRequest(load && 'detail' in load ? load.detail?.batch : undefined);
+  const [dialog, setDialog] = useState<{
+    batch: Batch;
+    first: number[];
+    savedChangesDigest?: string;
+  } | null>(null);
+  const request = useBatchRequest(detail?.batch, detail?.head);
   const views = useMemo(
     () =>
       detail && data
@@ -166,6 +171,12 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
   }
 
   const blocked = !fresh || Boolean(pending);
+  const savedChangesDigest =
+    user?.schedulePreparation &&
+    batch.status === 'needs_attention' &&
+    preparation?.kind === 'schedule'
+      ? request?.savedChanges && request.request?.savedChangesDigest
+      : undefined;
   const scheduleBlock = !detail.members.length
     ? 'Add a tooltip to the batch first.'
     : stale.length
@@ -190,7 +201,19 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
       </div>
       <StatusLines batch={batch} overdue={overdue} names={names} />
       {preparation && (
-        <PreparationLines batch={batch} request={request} overdue={overdue} names={names} />
+        <PreparationLines
+          batch={batch}
+          request={request}
+          overdue={overdue}
+          names={names}
+          savedChangesDigest={savedChangesDigest}
+          includeDisabled={!manage || blocked || Boolean(stale.length)}
+          onInclude={() => {
+            setError(null);
+            setNotice(null);
+            setDialog({ batch, first, savedChangesDigest });
+          }}
+        />
       )}
       {!preparation && batch.lastPreparationFailure && isOpenStatus(batch.status) && (
         <FailedSaveLines
@@ -346,6 +369,7 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
           batch={dialog.batch}
           latest={batch}
           firstPublications={dialog.first}
+          savedChangesDigest={dialog.savedChangesDigest}
           names={names}
           onClose={() => {
             setDialog(null);
@@ -457,6 +481,7 @@ function StatusLines({
 interface RequestRead {
   revision: number;
   request: BatchRequest | null;
+  savedChanges?: Awaited<ReturnType<typeof readBatchSavedChanges>>;
   error?: string;
 }
 
@@ -465,27 +490,39 @@ interface RequestRead {
  * /batches/:id/status once per batch revision: the outstanding request while preparing or needing
  * attention, else the request lastPreparationFailure names. Nothing is read otherwise.
  */
-function useBatchRequest(batch: Batch | undefined): RequestRead | null {
+function useBatchRequest(batch: Batch | undefined, head: string | undefined): RequestRead | null {
   const [read, setRead] = useState<RequestRead | null>(null);
   const failure = batch && !batch.preparation ? batch.lastPreparationFailure : null;
   const active = Boolean(batch?.preparation || failure);
   const id = batch?.id;
   const revision = batch?.revision;
-  const asked = failure?.requestId;
+  const asked = batch?.preparation?.requestId ?? failure?.requestId;
   useEffect(() => {
     if (!active || !id || revision === undefined) return;
     const controller = new AbortController();
-    readBatchStatus(id, controller.signal, asked).then(
-      ({ request }) => {
-        if (!controller.signal.aborted) setRead({ revision, request });
-      },
-      (reason: unknown) => {
+    void readBatchStatus(id, controller.signal, asked)
+      .then(async ({ batch: stored, request }) => {
+        if (controller.signal.aborted || stored.revision !== revision) return;
+        setRead({ revision, request });
+        if (head && request?.savedChangesDigest) {
+          const savedChanges = await readBatchSavedChanges(
+            head,
+            request.requestId,
+            request.savedChangesDigest,
+          );
+          if (!controller.signal.aborted) setRead({ revision, request, savedChanges });
+        }
+      })
+      .catch((reason: unknown) => {
         if (!controller.signal.aborted)
-          setRead({ revision, request: null, error: errorMessage(reason) });
-      },
-    );
+          setRead((before) => ({
+            revision,
+            request: before?.revision === revision ? before.request : null,
+            error: errorMessage(reason),
+          }));
+      });
     return () => controller.abort();
-  }, [id, revision, active, asked]);
+  }, [id, revision, active, asked, head]);
   return active && read?.revision === revision ? read : null;
 }
 
@@ -496,24 +533,28 @@ const unpublishedReason =
 function ReasonList({
   reasons,
   names,
+  canInclude = false,
 }: {
   reasons: NonNullable<BatchRequest['reasons']>;
   names: (hash: number) => string;
+  canInclude?: boolean;
 }) {
   if (!reasons.length) return null;
   return (
     <ul aria-label="Reasons">
       {reasons.map(({ hash, fields, reason }, index) => {
-        const unpublished = hash !== undefined && reason === unpublishedReason;
+        const unpublished = hash !== undefined && (canInclude || reason === unpublishedReason);
         const name = hash === undefined ? null : `${names(hash)} (${hash})`;
         return (
           <li key={index}>
             {unpublished ? <Link to={`/t/${hash}`}>{name}</Link> : name}
             {fields?.length ? `${name ? ' ' : ''}${fieldList(fields)}` : ''}
             {name || fields?.length ? ': ' : ''}
-            {unpublished
-              ? 'Publish the saved changes for this tooltip from Review → Saved before scheduling again.'
-              : reason}
+            {canInclude && reason === unpublishedReason
+              ? 'This field includes saved changes awaiting publication.'
+              : reason === unpublishedReason
+                ? 'Publish the saved changes for this tooltip from Review → Saved before scheduling again.'
+                : reason}
           </li>
         );
       })}
@@ -567,11 +608,17 @@ function PreparationLines({
   request,
   overdue,
   names,
+  savedChangesDigest,
+  includeDisabled,
+  onInclude,
 }: {
   batch: Batch;
   request: RequestRead | null;
   overdue: boolean;
   names: (hash: number) => string;
+  savedChangesDigest?: string;
+  includeDisabled: boolean;
+  onInclude(): void;
 }) {
   const preparation = batch.preparation;
   if (!preparation) return null;
@@ -615,7 +662,12 @@ function PreparationLines({
         {unread}
       </>
     );
-  const reasons = record?.reasons ?? [];
+  const reasons = request?.savedChanges
+    ? request.savedChanges.map((member) => ({
+        ...member,
+        reason: member.reason ?? unpublishedReason,
+      }))
+    : (record?.reasons ?? []);
   return (
     <div className={`${styles.failed} ${styles.attention}`} data-status-line data-preparation>
       <p>
@@ -632,9 +684,16 @@ function PreparationLines({
             : 'Reading the request details…'
           : record.retryable
             ? 'The run failed for an infrastructure reason; Retry sends the same request again.'
-            : `Nothing in the batch changed. ${preparation.returnStatus === 'scheduled' ? 'Unschedule' : 'Edit'} to return it to draft, fix, and submit again.`}
+            : savedChangesDigest
+              ? 'Review the listed saved changes before scheduling again.'
+              : `Nothing in the batch changed. ${preparation.returnStatus === 'scheduled' ? 'Unschedule' : 'Edit'} to return it to draft, fix, and submit again.`}
       </p>
-      <ReasonList reasons={reasons} names={names} />
+      <ReasonList reasons={reasons} names={names} canInclude={Boolean(savedChangesDigest)} />
+      {savedChangesDigest && !includeDisabled && (
+        <button type="button" onClick={onInclude}>
+          Include these saved changes in this batch
+        </button>
+      )}
       <p className={styles.muted}>
         {attempt}
         {run}

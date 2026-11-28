@@ -75,6 +75,7 @@ export function validateBatchSave({
   own,
   files,
   pushed,
+  checkUnpublished = true,
   pin,
   access,
   now,
@@ -87,6 +88,7 @@ export function validateBatchSave({
   own: ReadonlySet<number>;
   files: readonly (RepoFile | null)[];
   pushed?: ReadonlySet<number>;
+  checkUnpublished?: boolean;
   pin?: { value: unknown };
   access: Access;
   now: string;
@@ -198,7 +200,7 @@ export function validateBatchSave({
           pushed: pushed.has(change.hash),
         });
         if (composed.status === 'stale') stale.push({ hash: change.hash, reason: composed.reason });
-        else if (composed.status === 'overlay' && composed.unpublished.length)
+        else if (checkUnpublished && composed.status === 'overlay' && composed.unpublished.length)
           blocked.push({ hash: change.hash, fields: composed.unpublished });
       }
       before.push(stored);
@@ -268,6 +270,7 @@ export function validateScheduleMembers(
   hashes: readonly number[],
   files: readonly (RepoFile | null)[],
   pushed: ReadonlySet<number>,
+  checkUnpublished = true,
 ) {
   const members: BatchMember[] = [];
   const composed: Tooltip[] = [];
@@ -315,6 +318,7 @@ export function validateScheduleMembers(
   if (blocked.length) refuseScheduleMembers('Resolve the batch activation first', blocked);
   if (stale.length)
     refuseScheduleMembers('Current changed under this batch; rebase the listed tooltips', stale);
-  if (unpublished.length) refuseScheduleMembers(unpublishedMessage, unpublished);
+  if (checkUnpublished && unpublished.length)
+    refuseScheduleMembers(unpublishedMessage, unpublished);
   return { members, composed, snapshots, first };
 }

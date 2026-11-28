@@ -18,6 +18,7 @@ import {
   scheduleBodyDigest,
   scheduleIntentPaths,
   schedulePreparationCapability,
+  savedChangesAcknowledgementCapability,
   draftBatchStagingCapability,
   scheduledBatchStagingCapability,
   scheduleRequestSchema,
@@ -55,6 +56,33 @@ const saveBody = () => ({
   revision: 2,
   changes: [{ hash: 123, base: tooltip(), next: tooltip('updated') }],
   message: 'Stage changes',
+});
+
+it('signs only the acknowledgement of the batch’s latest schedule refusal', async () => {
+  const original = await call('schedule', scheduleBody());
+  expect(original.status).toBe(202);
+  const digest = 'a'.repeat(64);
+  f.moveData({
+    '.publisher/PIN': {
+      capabilities: [...pin.capabilities, savedChangesAcknowledgementCapability],
+    },
+    [path]: { ...storedBatch(), status: 'needs_attention', revision: 4 },
+    [scheduleIntentPaths.request(RID)]: {
+      ...record(),
+      status: 'needs_attention',
+      savedChangesDigest: digest,
+      retryable: false,
+    },
+  });
+  const request = { ...scheduleBody(), requestId: newUlid(), revision: 4 };
+  expect((await call('schedule', request)).status).toBe(409);
+  expect((await call('schedule', { ...request, savedChangesDigest: 'b'.repeat(64) })).status).toBe(
+    409,
+  );
+  const acknowledged = await call('schedule', { ...request, savedChangesDigest: digest });
+  expect(acknowledged.status, acknowledged.body.error).toBe(202);
+  expect(acknowledged.body.batch.opId).toBe(request.requestId);
+  expect(JSON.parse(acknowledged.body.request.envelope.payload).savedChangesDigest).toBe(digest);
 });
 async function call(action: string, value?: unknown, user = 1, method = 'POST') {
   const response = await f.request(`/batches/${ID}/${action}`, method, value, user);

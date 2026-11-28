@@ -18,6 +18,7 @@ import {
   batchSchema,
   preparedDraftSave,
   scheduleIndexSchema,
+  scheduleIntentPaths,
   schedulePaths,
   type ActivationConflict,
   type Batch,
@@ -563,11 +564,12 @@ export function scheduleBatch(
   revision: number,
   notBefore: string | 'now',
   zone: string,
+  savedChangesDigest?: string,
 ): Promise<{ batch: Batch; queued?: BatchAdmission }> {
   if (preparationEnabled())
     return post(
       `/batches/${batchId}/schedule`,
-      { requestId: newOpId(), revision, notBefore, zone },
+      { requestId: newOpId(), revision, notBefore, zone, savedChangesDigest },
       admissionSchema,
     ).then((queued) => ({ batch: queued.batch, queued }));
   return post(
@@ -594,6 +596,10 @@ export const batchRequestSchema = z.looseObject({
   attempt: z.number().int().positive(),
   updatedAt: z.string(),
   retryable: z.boolean().optional(),
+  savedChangesDigest: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   reasons: z
     .array(
       z.looseObject({
@@ -615,6 +621,26 @@ export const batchRequestSchema = z.looseObject({
     .catch(undefined),
 });
 export type BatchRequest = z.infer<typeof batchRequestSchema>;
+
+/** Exact affected fields at the same commit as the preparation failure. */
+export async function readBatchSavedChanges(head: string, requestId: string, digest: string) {
+  requireEnabled();
+  headSchema.parse(head);
+  batchIdSchema.parse(requestId);
+  const payload = z.object({
+    digest: z.literal(digest),
+    members: z
+      .array(
+        z.object({
+          hash: z.number().int().nonnegative().max(0xffffffff),
+          fields: z.array(z.string()).min(1),
+          reason: z.string().optional(),
+        }),
+      )
+      .min(1),
+  });
+  return payload.parse(await rawJson(head, scheduleIntentPaths.savedChanges(requestId))).members;
+}
 const admissionSchema = z.looseObject({
   commit: headSchema.nullable(),
   requestId: z.string(),

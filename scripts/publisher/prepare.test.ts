@@ -255,13 +255,14 @@ async function fixture(git: Repository = new Memory(), repository = 'test/local'
     notBefore = DUE,
     id = kind === 'schedule' ? R : S,
     draftStaging?: { id: string; finish: boolean },
+    savedChangesDigest?: string,
   ) {
     const sourceCommit = pub.head(options.dataBranch),
       sourceTree = git.tree(sourceCommit),
       before = batch();
     const input =
       kind === 'schedule'
-        ? { requestId: id, revision: before.revision, notBefore, zone: 'UTC' }
+        ? { requestId: id, revision: before.revision, notBefore, zone: 'UTC', savedChangesDigest }
         : {
             requestId: id,
             revision: before.revision,
@@ -287,7 +288,13 @@ async function fixture(git: Repository = new Memory(), repository = 'test/local'
     };
     const intent: ScheduleIntent =
       kind === 'schedule'
-        ? { ...common, kind, notBefore, zone: 'UTC' }
+        ? {
+            ...common,
+            kind,
+            notBefore,
+            zone: 'UTC',
+            ...(savedChangesDigest ? { savedChangesDigest } : {}),
+          }
         : {
             ...common,
             kind,
@@ -347,11 +354,11 @@ async function fixture(git: Repository = new Memory(), repository = 'test/local'
               },
             }
           : {}),
-        ...(before.opId
+        ...(before.opId && !savedChangesDigest
           ? { [scheduleIntentPaths.publication(B)]: read(paths(before.opId).request) }
           : {}),
       },
-      before.opId ? [paths(before.opId).request] : [],
+      before.opId && !savedChangesDigest ? [paths(before.opId).request] : [],
     );
     // Bodies are exact bytes, not a JSON string or a pretty-printed object.
     const h = pub.head(options.dataBranch),
@@ -1391,6 +1398,113 @@ describe('offline schedule preparation', () => {
       expect(f.read<{ proposed: Tooltip }>(path).proposed).toEqual(proposed);
       expect(f.read<Tooltip>('tooltips/123.json')).toEqual(base);
       expect(f.batch().contentRevision).toBe(1);
+    },
+  );
+
+  it.each(['none', 'before preparation', 'before claim', 'stale current'] as const)(
+    'includes exactly acknowledged saved fields and rechecks changed values (%s)',
+    async (drift) => {
+      const f = await fixture();
+      const path = schedulePaths.member(B, 123);
+      const snapshotPath = 'live/tooltips/123.json';
+      const link = {
+        gid: '1',
+        rowKey: 'Rampage',
+        snapshot: { plain: 'Saved cells', runs: [{ text: 'Saved cells' }] },
+        snapshotAt: AT,
+      };
+      const base = {
+        ...tip('Saved-only English'),
+        compendium: link,
+        text: {
+          ...tip('Saved-only English').text,
+          de: { ...f.base.text.en!, text: 'Unrelated saved translation' },
+        },
+      };
+      const proposed = {
+        ...base,
+        text: { ...base.text, en: f.proposed.text.en! },
+        compendium: { ...link, snapshot: { plain: 'New cells', runs: [{ text: 'New cells' }] } },
+      };
+      f.change({ 'tooltips/123.json': base, [path]: { ...f.read<object>(path), base, proposed } });
+      f.admit('schedule');
+      await f.prep.drain();
+      expect(f.batch().status).toBe('needs_attention');
+      const digest = f.request().savedChangesDigest!;
+      expect(digest).toMatch(/^[a-f0-9]{64}$/);
+      expect(f.read(scheduleIntentPaths.savedChanges(R))).toMatchObject({
+        digest,
+        members: [{ hash: 123, fields: ['text.en', 'compendium'] }],
+      });
+      expect(f.read(paths(R).request)).toBeUndefined();
+
+      const movePublished = () => f.change({ [snapshotPath]: tip('Different published English') });
+      f.admit('schedule', undefined, user, DUE, S, undefined, digest);
+      if (drift === 'before preparation') movePublished();
+      await f.prep.drain();
+      if (drift === 'before preparation') {
+        expect(f.batch().status).toBe('needs_attention');
+        expect(f.request(S).savedChangesDigest).toMatch(/^[a-f0-9]{64}$/);
+        expect(f.request(S).savedChangesDigest).not.toBe(digest);
+        expect(f.read(paths(S).request)).toBeUndefined();
+        return;
+      }
+      expect(f.batch().status).toBe('scheduled');
+      if (drift === 'before claim') movePublished();
+      if (drift === 'stale current')
+        f.change({
+          'tooltips/123.json': {
+            ...base,
+            text: { ...base.text, en: tip('Other English').text.en! },
+            compendium: { ...link, rowKey: 'Another row' },
+          },
+        });
+      if (drift === 'none') {
+        const translationId = '01K95H000000000000000000S3';
+        const next = {
+          ...proposed,
+          text: {
+            ...proposed.text,
+            fr: {
+              text: 'Correction approuvée',
+              updatedAt: AT,
+              updatedBy: 'bob',
+              sourceUpdatedAt: proposed.text.en.updatedAt,
+            },
+          },
+        };
+        f.admit(
+          'save',
+          [{ hash: 123, base: proposed, next }],
+          { id: 2, login: 'bob' },
+          DUE,
+          translationId,
+        );
+        await f.prep.drain();
+        expect(f.request(translationId).status).toBe('completed');
+      }
+      await f.pub.operation(S);
+      if (drift !== 'none') {
+        expect(f.pub.receipt(f.pub.head('converter-v2-test'), S)).toBeUndefined();
+        if (drift === 'before claim')
+          expect(f.read<Tooltip>(snapshotPath).text.en?.text).toBe('Different published English');
+        else
+          expect(f.batch().result?.outcomes).toEqual([
+            expect.objectContaining({
+              hash: 123,
+              status: 'stale',
+              fields: ['compendium', 'text.en'],
+            }),
+          ]);
+        return;
+      }
+      expect(f.batch().status).toBe('published');
+      const live = f.read<Tooltip>(snapshotPath);
+      expect(live.text.en?.text).toBe(proposed.text.en.text);
+      expect(live.text.fr?.text).toBe('Correction approuvée');
+      expect(live.compendium).toEqual(proposed.compendium);
+      expect(live.text.de).toBeUndefined();
+      expect(f.read<Tooltip>('tooltips/123.json').text.de).toEqual(base.text.de);
     },
   );
 
