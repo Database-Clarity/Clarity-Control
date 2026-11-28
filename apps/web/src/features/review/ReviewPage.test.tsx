@@ -739,9 +739,10 @@ it('does not reload the bundle after a push, so success is never masked by a ref
 it('keeps matching ticks usable when the background queue is prepared after a publish', async () => {
   await mountDelayedReview();
   await waitForReview();
-  const tick = (hash: number) => act(async () =>
-    host.querySelector<HTMLInputElement>(`input[data-review-toggle="${hash}"]`)!.click(),
-  );
+  const tick = (hash: number) =>
+    act(async () =>
+      host.querySelector<HTMLInputElement>(`input[data-review-toggle="${hash}"]`)!.click(),
+    );
   await tick(10);
   await push();
   await waitFor(() => expect(counts()).toEqual([2, 0]));
@@ -947,9 +948,11 @@ it('Enter includes the open change and moves on after the pause; U undoes and re
   await press(' ', button('Refresh'));
   await press('Enter', button('Refresh'));
   expect(counts()).toEqual([3, 1]);
-  // R flips raw markup; P asks to publish exactly the selection.
+  // R flips the Rendered | Raw switch; P asks to publish exactly the selection.
   await press('r');
-  expect(host.querySelector('button[aria-pressed="true"]')?.textContent).toContain('Raw markup');
+  expect(
+    host.querySelector('[aria-label="Diff view"] button[aria-pressed="true"]')?.textContent,
+  ).toBe('Raw');
   await press('r');
   await press('p');
   expect(host.querySelector('dialog')?.textContent).toContain('Push 1 live');

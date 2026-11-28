@@ -23,13 +23,27 @@ export const useSaveState = create<{
   review: SaveReview | null;
   visitingTooltip: boolean;
   progress: SaveProgress;
+  /** The control that opened the review: the Save popover opens next to it. */
+  opener: HTMLElement | null;
+  /** Where the opener was: a pane may replace its buttons while a review is open. */
+  openerRect: Pick<DOMRect, 'top' | 'left' | 'width' | 'height'> | null;
   close(): void;
 }>((set) => ({
   locked: false,
   review: null,
+  opener: null,
+  openerRect: null,
   visitingTooltip: false,
   progress: idleProgress,
-  close: () => set({ locked: false, review: null, visitingTooltip: false, progress: idleProgress }),
+  close: () =>
+    set({
+      locked: false,
+      review: null,
+      opener: null,
+      openerRect: null,
+      visitingTooltip: false,
+      progress: idleProgress,
+    }),
 }));
 
 export const useSaveProgress = () => useSaveState((state) => state.progress);
@@ -39,11 +53,43 @@ export function visitSaveTooltip(): void {
   useSaveState.setState({ visitingTooltip: true });
 }
 
+// The control last pressed or focused: whichever button opens a review (Drafts, a Compendium Save,
+// Drift's Mark reviewed) without each caller passing itself (owner: popovers open beside their
+// opener, PRODUCT "Popover placement").
+let pressed: HTMLElement | null = null;
+if (typeof document !== 'undefined')
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      pressed =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>('button, a, [role="button"]')
+          : null;
+    },
+    true,
+  );
+export function currentOpener() {
+  if (typeof document === 'undefined') return { opener: null, openerRect: null };
+  const active = document.activeElement;
+  const opener =
+    active instanceof HTMLElement && active.matches('button, a, [role="button"]')
+      ? active
+      : pressed?.isConnected
+        ? pressed
+        : null;
+  const rect = opener?.getBoundingClientRect();
+  return {
+    opener,
+    openerRect: rect && { top: rect.top, left: rect.left, width: rect.width, height: rect.height },
+  };
+}
+
 export function reviewSaveChanges(changes: Change[], submitted: Drafts = {}): void {
   if (useSaveState.getState().locked) throw new Error('Finish the open save review first.');
   if (!changes.length) throw new Error('There are no changes to save.');
   useSaveState.setState({
     locked: true,
+    ...currentOpener(),
     review: { changes, submitted },
     visitingTooltip: false,
     progress: idleProgress,

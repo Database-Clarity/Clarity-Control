@@ -11,6 +11,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { resolveCompendiumLink, type CompendiumData } from '@clarity/core';
 import { apiUrl, type User } from '../api';
 import { loadCompendium } from '../compendium';
@@ -40,7 +41,13 @@ import { permissionError, prepareChanges } from './pipeline';
 import { requestSaveValidation } from './validationWorker';
 import { liveFallback, noImpactAvailable } from './fallback';
 import type { TooltipValidationIssue } from '@clarity/core';
-import { useSaveProgress, useSaveState, visitSaveTooltip, type SaveReview } from './state';
+import {
+  currentOpener,
+  useSaveProgress,
+  useSaveState,
+  visitSaveTooltip,
+  type SaveReview,
+} from './state';
 import { openDraftSaveReview } from './openReview';
 import { changedSources, linksCompendium, sourceKey, type ChangedSource } from './compendiumSource';
 import { SaveSummary, type RowState } from './SaveSummary';
@@ -104,6 +111,7 @@ function resumeReview() {
       review: { changes, submitted },
       visitingTooltip: false,
       locked: true,
+      ...currentOpener(),
     });
   else useSaveState.getState().close();
 }
@@ -297,12 +305,23 @@ function SaveSession({
   const scroll = useRef(
     kept.view.key === key && Date.now() - kept.view.at < VIEW_MEMORY_MS ? kept.view.scroll : 0,
   );
-  // The header Drafts button anchors the popover (and gets focus back when it closes).
-  const anchor = useRef<HTMLElement | null>(null);
-  anchor.current =
-    typeof document === 'undefined'
-      ? null
-      : document.querySelector<HTMLElement>('[data-drafts-button]');
+  // The popover opens beside the control that opened it (and focus goes back there). Opened from
+  // the Drafts popover (which closes), or with the opener gone, it is the header Drafts button.
+  // A pane that replaces its button while the review is open leaves a stand-in at its place.
+  const opener = useSaveState((state) => state.opener);
+  const openerRect = useSaveState((state) => state.openerRect);
+  const fromPage = !!opener && !!openerRect && !opener.closest('[data-shell-overlay]');
+  const standIn = useRef<HTMLSpanElement>(null);
+  const anchor = useMemo(
+    () => ({
+      get current(): HTMLElement | null {
+        if (typeof document === 'undefined') return null;
+        if (fromPage) return opener!.isConnected ? opener : standIn.current;
+        return document.querySelector<HTMLElement>('[data-drafts-button]');
+      },
+    }),
+    [opener, fromPage],
+  );
   const remember = () => {
     kept.view = { key, at: Date.now(), open: [...open], scroll: scroll.current };
   };
@@ -618,184 +637,197 @@ function SaveSession({
             ? 'Save 1 change'
             : `Save ${count} changes`;
   return (
-    <ShellOverlay
-      open
-      onClose={dismiss}
-      label="Save changes"
-      anchorRef={anchor}
-      width={704}
-      align="end"
-      className={styles.overlay}
-    >
-      <div className={styles.save} aria-busy={pending || undefined}>
-        <header className={styles.saveHead}>
-          <h2>{count === 1 ? 'Save 1 change' : `Save ${count} changes`}</h2>
-          {DestinationRow && batchAvailable && (
-            <Suspense fallback={null}>
-              <div className={styles.destination}>
-                <DestinationRow
-                  value={destination}
-                  changes={changes}
-                  disabled={pending}
-                  onChange={chooseDestination}
-                  onBlocked={setDestinationBlocked}
-                />
-              </div>
-            </Suspense>
-          )}
-          <button
-            type="button"
-            className={styles.close}
-            aria-label="Close"
-            title="Close (drafts stay)"
-            disabled={pending}
-            onClick={dismiss}
-          >
-            ✕
-          </button>
-        </header>
-        <div
-          ref={list}
-          className={styles.list}
-          data-save-list
-          onScroll={(event) => (scroll.current = event.currentTarget.scrollTop)}
-        >
-          {data && (
-            <SaveSummary
-              groups={groups}
-              issues={validation?.issues ?? []}
-              data={data}
-              open={open}
-              onOpen={toggleRows}
-              rowState={rowState}
-              onVisit={visitTooltip}
-            />
-          )}
-          {changedSource.length > 0 && data && (
-            <section aria-label="Compendium source changed" className={styles.sourceChanged}>
-              <h3>Compendium changed since it was shown</h3>
-              <p>Saving records the new text as reviewed.</p>
-              {changedSource.map(({ hash, shown, fresh }) => {
-                const link = changes.find((change) => change.hash === hash)?.next.compendium;
-                const resolved = link && freshSource && resolveCompendiumLink(link, freshSource);
-                const location =
-                  link &&
-                  (resolved && 'row' in resolved
-                    ? matchLocation(resolved, freshSource)
-                    : linkLocation(link, freshSource, { stale: true }));
-                return (
-                  <section key={hash} aria-label={`Compendium change for ${hash}`}>
-                    <h4>
-                      {tooltipName(
-                        hash,
-                        data,
-                        changes.find((change) => change.hash === hash),
-                      )}{' '}
-                      <code>{hash}</code>
-                    </h4>
-                    {location && (
-                      <p>
-                        Compendium source: <SourceRef location={location} />
-                      </p>
-                    )}
-                    <CompendiumDiff before={shown} after={fresh} />
-                  </section>
-                );
-              })}
-              <label>
-                <input
-                  type="checkbox"
-                  checked={!needsAcknowledgement}
-                  disabled={pending}
-                  onChange={(event) =>
-                    setAcknowledged(event.target.checked ? sourceKey(changedSource) : null)
-                  }
-                />{' '}
-                I have reviewed these Compendium changes
-              </label>
-            </section>
-          )}
-        </div>
-        {(denied || validation?.error || error || unresolved || paused) && (
-          <div className={styles.alerts}>
-            {(denied || validation?.error || error) && (
-              <p role="alert">{denied || validation?.error || error}</p>
-            )}
-            {unresolved && <p role="alert">Resolve the open conflicts before saving.</p>}
-            {paused && (
-              <p role="alert">Another tab changed your drafts. Choose Reload or Keep mine first.</p>
-            )}
-          </div>
+    <>
+      {fromPage &&
+        createPortal(
+          <span
+            ref={standIn}
+            aria-hidden="true"
+            style={{ position: 'fixed', pointerEvents: 'none', ...openerRect }}
+          />,
+          document.body,
         )}
-        {showImpact && (
-          <div className={styles.impact}>
-            <input
-              id="save-no-impact"
-              type="checkbox"
-              checked={noImpact}
-              disabled={pending}
-              aria-describedby="save-no-impact-hint"
-              onChange={(event) => setNoImpact(event.target.checked)}
-            />
-            <label htmlFor="save-no-impact">No translation impact</label>
-            <p id="save-no-impact-hint">
-              For wording fixes that keep the meaning: translations stay current, and this change
-              does not count toward their 90-day English fallback. History marks this save.
-            </p>
-          </div>
-        )}
-        <footer className={styles.foot}>
-          {blocking > 0 && (
+      <ShellOverlay
+        open
+        onClose={dismiss}
+        label="Save changes"
+        anchorRef={anchor}
+        width={704}
+        align="end"
+        className={styles.overlay}
+      >
+        <div className={styles.save} aria-busy={pending || undefined}>
+          <header className={styles.saveHead}>
+            <h2>{count === 1 ? 'Save 1 change' : `Save ${count} changes`}</h2>
+            {DestinationRow && batchAvailable && (
+              <Suspense fallback={null}>
+                <div className={styles.destination}>
+                  <DestinationRow
+                    value={destination}
+                    changes={changes}
+                    disabled={pending}
+                    onChange={chooseDestination}
+                    onBlocked={setDestinationBlocked}
+                  />
+                </div>
+              </Suspense>
+            )}
             <button
               type="button"
-              className={styles.blocked}
-              onClick={() =>
-                list.current
-                  ?.querySelector('[data-save-issue][data-severity="error"]')
-                  ?.scrollIntoView({ block: 'center' })
-              }
-            >
-              {blocking === 1 ? '1 error blocks saving' : `${blocking} errors block saving`}
-            </button>
-          )}
-          <div className={styles.message}>
-            <input
-              ref={field}
-              data-autofocus
-              aria-label="Commit message (optional)"
-              maxLength={500}
-              value={typed || auto}
+              className={styles.close}
+              aria-label="Close"
+              title="Close (drafts stay)"
               disabled={pending}
-              onChange={(event) => type(event.target.value === auto ? '' : event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter') return;
-                event.preventDefault();
-                if (!disabled) void submit();
-              }}
-            />
-            {!typed && (
-              <span className={styles.auto} title="Written from the changes; type to replace it">
-                Auto
-              </span>
+              onClick={dismiss}
+            >
+              ✕
+            </button>
+          </header>
+          <div
+            ref={list}
+            className={styles.list}
+            data-save-list
+            onScroll={(event) => (scroll.current = event.currentTarget.scrollTop)}
+          >
+            {data && (
+              <SaveSummary
+                groups={groups}
+                issues={validation?.issues ?? []}
+                data={data}
+                open={open}
+                onOpen={toggleRows}
+                rowState={rowState}
+                onVisit={visitTooltip}
+              />
+            )}
+            {changedSource.length > 0 && data && (
+              <section aria-label="Compendium source changed" className={styles.sourceChanged}>
+                <h3>Compendium changed since it was shown</h3>
+                <p>Saving records the new text as reviewed.</p>
+                {changedSource.map(({ hash, shown, fresh }) => {
+                  const link = changes.find((change) => change.hash === hash)?.next.compendium;
+                  const resolved = link && freshSource && resolveCompendiumLink(link, freshSource);
+                  const location =
+                    link &&
+                    (resolved && 'row' in resolved
+                      ? matchLocation(resolved, freshSource)
+                      : linkLocation(link, freshSource, { stale: true }));
+                  return (
+                    <section key={hash} aria-label={`Compendium change for ${hash}`}>
+                      <h4>
+                        {tooltipName(
+                          hash,
+                          data,
+                          changes.find((change) => change.hash === hash),
+                        )}{' '}
+                        <code>{hash}</code>
+                      </h4>
+                      {location && (
+                        <p>
+                          Compendium source: <SourceRef location={location} />
+                        </p>
+                      )}
+                      <CompendiumDiff before={shown} after={fresh} />
+                    </section>
+                  );
+                })}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!needsAcknowledgement}
+                    disabled={pending}
+                    onChange={(event) =>
+                      setAcknowledged(event.target.checked ? sourceKey(changedSource) : null)
+                    }
+                  />{' '}
+                  I have reviewed these Compendium changes
+                </label>
+              </section>
             )}
           </div>
-          <button
-            type="button"
-            className={styles.primary}
-            data-save-primary
-            disabled={disabled}
-            data-pending={pending || undefined}
-            style={
-              pending && progress.total > 0
-                ? ({ '--fill': `${(progress.done / progress.total) * 100}%` } as CSSProperties)
-                : undefined
-            }
-            onClick={() => void submit()}
-          >
-            {label}
-          </button>
-        </footer>
-      </div>
-    </ShellOverlay>
+          {(denied || validation?.error || error || unresolved || paused) && (
+            <div className={styles.alerts}>
+              {(denied || validation?.error || error) && (
+                <p role="alert">{denied || validation?.error || error}</p>
+              )}
+              {unresolved && <p role="alert">Resolve the open conflicts before saving.</p>}
+              {paused && (
+                <p role="alert">
+                  Another tab changed your drafts. Choose Reload or Keep mine first.
+                </p>
+              )}
+            </div>
+          )}
+          {showImpact && (
+            <div className={styles.impact}>
+              <input
+                id="save-no-impact"
+                type="checkbox"
+                checked={noImpact}
+                disabled={pending}
+                aria-describedby="save-no-impact-hint"
+                onChange={(event) => setNoImpact(event.target.checked)}
+              />
+              <label htmlFor="save-no-impact">No translation impact</label>
+              <p id="save-no-impact-hint">
+                For wording fixes that keep the meaning: translations stay current, and this change
+                does not count toward their 90-day English fallback. History marks this save.
+              </p>
+            </div>
+          )}
+          <footer className={styles.foot}>
+            {blocking > 0 && (
+              <button
+                type="button"
+                className={styles.blocked}
+                onClick={() =>
+                  list.current
+                    ?.querySelector('[data-save-issue][data-severity="error"]')
+                    ?.scrollIntoView({ block: 'center' })
+                }
+              >
+                {blocking === 1 ? '1 error blocks saving' : `${blocking} errors block saving`}
+              </button>
+            )}
+            <div className={styles.message}>
+              <input
+                ref={field}
+                data-autofocus
+                aria-label="Commit message (optional)"
+                maxLength={500}
+                value={typed || auto}
+                disabled={pending}
+                onChange={(event) => type(event.target.value === auto ? '' : event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return;
+                  event.preventDefault();
+                  if (!disabled) void submit();
+                }}
+              />
+              {!typed && (
+                <span className={styles.auto} title="Written from the changes; type to replace it">
+                  Auto
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className={styles.primary}
+              data-save-primary
+              disabled={disabled}
+              data-pending={pending || undefined}
+              style={
+                pending && progress.total > 0
+                  ? ({ '--fill': `${(progress.done / progress.total) * 100}%` } as CSSProperties)
+                  : undefined
+              }
+              onClick={() => void submit()}
+            >
+              {label}
+            </button>
+          </footer>
+        </div>
+      </ShellOverlay>
+    </>
   );
 }

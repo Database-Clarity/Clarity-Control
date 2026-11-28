@@ -20,6 +20,7 @@ import { workspaceShortcutsBlocked } from '../../ui/interaction';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { useAdvanceSetting } from '../compendium/advanceSetting';
 import { useRawDiff } from '../history/diffPreference';
+import { RawSwitch } from '../history/DiffView';
 import { useLeftQueue } from '../queue/useQueue';
 import { canPublishTranslations, publishLanguages } from '../auth/permissions';
 import { languageLabel } from '../../languageLabels';
@@ -910,14 +911,9 @@ export function ReviewPage() {
               onRetry={retry}
             />
             {!phone && (
-              <button
-                type="button"
-                className={styles.rawToggle}
-                aria-pressed={raw}
-                onClick={() => setRaw(!raw)}
-              >
-                Raw markup <kbd>R</kbd>
-              </button>
+              <span className={styles.rawToggle} title="Rendered or Raw (R)">
+                <RawSwitch />
+              </span>
             )}
           </div>
           <footer className={styles.bar} aria-label="Decide">
