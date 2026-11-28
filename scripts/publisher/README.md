@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `d2d05b6b1e50c3c51c2fe27a7c2bdca790bd6677` (v2).
-Runtime SHA-256: `b39eb06cf32ed8a0ad5545549fef74e1a86c8499aabbd6f6319ce43ef7b03f24`.
+Current template source: `4f9a094acf601d453a4a4c17d83dd2e0dba35174` (v2).
+Runtime SHA-256: `7f0f1a43393d4b027810dc327f17a7d9822cbb4da8cd9cd79cf990afc9b3dca3`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,

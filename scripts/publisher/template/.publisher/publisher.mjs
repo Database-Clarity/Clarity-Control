@@ -20910,6 +20910,28 @@ function markupInlineParts(text, mode) {
   if (at < text.length) parts.push({ text: text.slice(at), token: false });
   return parts;
 }
+function bracketRange(line, open2, close) {
+  const from = line.indexOf(open2);
+  const end = line.lastIndexOf(close);
+  if (from >= 0 && end > from + open2.length) return { from, to: end + close.length };
+}
+function markupTargetRange(text) {
+  for (const line of text.matchAll(/.+/g)) {
+    const range = bracketRange(line[0], "[", "]");
+    if (range) return { from: line.index + range.from, to: line.index + range.to };
+  }
+}
+function markupTargetAndLabel(text) {
+  const range = markupTargetRange(text);
+  if (!range) return { target: void 0, label: text };
+  return {
+    target: text.slice(range.from, range.to).replace(/\[|\]/g, ""),
+    label: text.replace(/.+/g, (line) => {
+      const suffix = bracketRange(line, " [", "] />");
+      return suffix ? line.slice(0, suffix.from) + line.slice(suffix.to) : line;
+    })
+  };
+}
 var colors, sourceColors;
 var init_inlineTokens = __esm({
   "packages/core/src/markup/inlineTokens.ts"() {
@@ -21290,8 +21312,7 @@ function lineSpans(text, titles) {
     return [{ text: text.replace(new RegExp(`<${wrapper2} | />`, "g"), ""), classNames: [wrapper2] }];
   }
   if ([...markupIcons, ...markupEmpty].includes(wrapper2)) return [{ classNames: [wrapper2] }];
-  const target = text.match(/\[.+\]/)?.[0].replace(/\[|\]/g, "");
-  const label = text.replace(/ \[.+\] \/>/g, "");
+  const { target, label } = markupTargetAndLabel(text);
   if (!target || !label) return [];
   if (wrapper2 === "link")
     return [{ text: label.replace("<link ", ""), link: target, classNames: ["link"] }];
@@ -21808,8 +21829,8 @@ function numberTargetRanges(line, inline = markupInlineRanges(line)) {
   return inline.flatMap((range) => {
     const token2 = line.slice(range.from, range.to);
     if (!/^<(?:link|title|formula) /.test(token2)) return [];
-    const target = /\[.+\]/.exec(token2);
-    return target ? [{ from: range.from + target.index, to: range.from + target.index + target[0].length }] : [];
+    const target = markupTargetRange(token2);
+    return target ? [{ from: range.from + target.from, to: range.from + target.to }] : [];
   });
 }
 function numberTemplate(text, slots = numberSlots(text)) {
@@ -21860,6 +21881,14 @@ function numberSlots(text, hash2) {
     if (inTable)
       for (const mod of line.matchAll(/\|[bchr\d-]+/g))
         excluded.push({ from: mod.index, to: mod.index + mod[0].length });
+    const coverage = excluded.length ? new Int32Array(line.length + 1) : void 0;
+    if (coverage) {
+      for (const { from, to } of excluded) {
+        coverage[from]++;
+        coverage[to]--;
+      }
+      for (let at = 1; at < line.length; at++) coverage[at] += coverage[at - 1];
+    }
     const math = new Map(numberMathRanges(line).map((range) => [range.from, range.to]));
     const pairs = scanBaseEnhanced(line).pairs;
     const inline = inlineRanges.filter(
@@ -21868,7 +21897,7 @@ function numberSlots(text, hash2) {
     const start = /^\s*var [a-zA-Z0-9]+ = /.exec(line)?.[0].length ?? 0;
     const lineStart = slots.length;
     for (let at = start; !skip && at < line.length; ) {
-      if (excluded.some((range) => contains(range, at))) {
+      if (coverage?.[at]) {
         at++;
         continue;
       }
@@ -21925,6 +21954,7 @@ var init_numberSlots = __esm({
     "use strict";
     init_braces();
     init_lines();
+    init_inlineTokens();
     init_prepare();
     init_baseEnhanced();
     digits = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\??`;
@@ -30298,8 +30328,7 @@ var convertLinesContent = (line, tiles) => {
       });
       return acc;
     }
-    const wrapperContent = text.match(/\[.+\]/)?.[0].replace(/\[|\]/g, "");
-    const wrapperText = text.replace(/ \[.+\] \/>/g, "");
+    const { target: wrapperContent, label: wrapperText } = markupTargetAndLabel(text);
     if (!wrapperContent || !wrapperText) return acc;
     if (wrappersName === "link") {
       acc.push({
