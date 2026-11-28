@@ -542,7 +542,7 @@ export const MarkupHelp = memo(function MarkupHelp({
   };
 
   const about = current && (
-    <p className={styles.about} data-about>
+    <p className={styles.about} data-about title={current.about}>
       <b>{current.label}</b> <span>{current.about}</span>
     </p>
   );
@@ -604,7 +604,7 @@ export const MarkupHelp = memo(function MarkupHelp({
               {status}
             </span>
             {!message && !retired && current && (
-              <span className={styles.inline} data-about-inline>
+              <span className={styles.inline} data-about-inline title={current.about}>
                 <b>{current.label}</b>
                 {current.about}
               </span>

@@ -172,7 +172,8 @@
     cursor: pointer;
 
     &:hover:not(:disabled) {
-      background: var(--hover);
+      // The control hover: --hover is the page's, nearly the menu's own surface in dark.
+      background: var(--ctl-hover);
     }
 
     &:focus-visible {

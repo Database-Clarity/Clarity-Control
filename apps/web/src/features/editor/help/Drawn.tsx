@@ -6,8 +6,9 @@ import styles from './MarkupHelp.module.scss';
 
 /**
  * A help example written the way the editor shows it: with Raw off, icons and the enhanced arrow
- * are drawn as their symbols and a colour tag's markup is hidden, its text in the tag's tint (the
- * same finders the editor's symbol view uses, symbols.ts); with Raw on, the markup as stored.
+ * are drawn as their symbols and a colour tag's text takes the tag's tint, its markup kept as the
+ * editor shows it with the caret in the tag (the same finders as the editor's symbol view,
+ * symbols.ts); with Raw on, the markup as stored.
  */
 export function Drawn({ text, raw }: { text: string; raw: boolean }) {
   if (raw) return <>{text}</>;
@@ -42,7 +43,8 @@ export function Drawn({ text, raw }: { text: string; raw: boolean }) {
     plain(at, tag.from, out);
     const inner: ReactNode[] = [];
     plain(tag.openTo, tag.closeFrom, inner);
-    if (tag.element) out.push(icon(tag.name, tag.from));
+    // The tag's own markup stays: the sheet teaches it (the editor shows it while the caret is in it).
+    out.push(text.slice(tag.from, tag.openTo));
     const tinted = !tag.element || elementTextTinted(text.slice(tag.openTo, tag.closeFrom));
     out.push(
       <span
@@ -54,6 +56,7 @@ export function Drawn({ text, raw }: { text: string; raw: boolean }) {
       >
         {inner}
       </span>,
+      text.slice(tag.closeFrom, tag.to),
     );
     at = tag.to;
   }

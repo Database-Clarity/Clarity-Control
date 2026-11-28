@@ -276,3 +276,14 @@ describe('documentDefinitions', () => {
     expect(documentDefinitions(text)).toBe('var a = 1\nenhanced (\nvar d = 10\n)');
   });
 });
+
+describe('suggestContext inEnhanced', () => {
+  const at = (doc: string, anchor: number) =>
+    suggestContext(EditorState.create({ doc, selection: { anchor } }), true)?.inEnhanced;
+  test('is set only for a line inside an enhanced section', () => {
+    const doc = 'Base line\n\nenhanced (\nvar d = 1\nMore text\n)\nAfter';
+    expect(at(doc, 3)).toBe(false);
+    expect(at(doc, doc.indexOf('More') + 2)).toBe(true);
+    expect(at(doc, doc.indexOf('After') + 2)).toBe(false);
+  });
+});

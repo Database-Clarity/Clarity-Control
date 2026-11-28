@@ -354,6 +354,7 @@ export function SuggestMenu({
   const pairGlobals = useMemo(
     () =>
       selected?.id === 'snippet:base-enhanced-pair' ||
+      snapshot.context.inEnhanced ||
       (previewSource != null && showsBoth(previewSource, snapshot.context.definitions))
         ? {
             base: {
@@ -361,9 +362,17 @@ export function SuggestMenu({
               type: globals.type === enhancedMarkupType ? undefined : globals.type,
             },
             enhanced: { ...globals, type: enhancedMarkupType },
+            // A line of an enhanced section exists only in the enhanced text.
+            enhancedOnly: !!snapshot.context.inEnhanced,
           }
         : null,
-    [selected?.id, globals, previewSource, snapshot.context.definitions],
+    [
+      selected?.id,
+      globals,
+      previewSource,
+      snapshot.context.definitions,
+      snapshot.context.inEnhanced,
+    ],
   );
   const previewText = useMemo(() => {
     if (!previewSource) return null;
@@ -463,7 +472,7 @@ export function SuggestMenuView({
   style?: CSSProperties;
   abovePlacement?: boolean;
   short?: boolean;
-  pairGlobals: { base: MarkupGlobals; enhanced: MarkupGlobals } | null;
+  pairGlobals: { base: MarkupGlobals; enhanced: MarkupGlobals; enhancedOnly?: boolean } | null;
   snapshot: SuggestSnapshot;
   selected: SuggestItem;
   last: Row;
@@ -599,8 +608,12 @@ export function SuggestMenuView({
           >
             {pairGlobals ? (
               <>
-                <span className={styles.variantLabel}>Base</span>
-                <MarkupSnippet text={previewText} lang={lang} globals={pairGlobals.base} />
+                {!pairGlobals.enhancedOnly && (
+                  <>
+                    <span className={styles.variantLabel}>Base</span>
+                    <MarkupSnippet text={previewText} lang={lang} globals={pairGlobals.base} />
+                  </>
+                )}
                 <span className={styles.variantLabel}>Enhanced</span>
                 <MarkupSnippet text={previewText} lang={lang} globals={pairGlobals.enhanced} />
               </>

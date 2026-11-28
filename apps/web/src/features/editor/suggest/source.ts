@@ -61,6 +61,8 @@ export interface SuggestContext {
   lineText: string;
   /** Variable and title definitions in the document, so a preview resolves local references. */
   definitions: string;
+  /** The line sits inside an `enhanced ( … )` section: it exists only in the enhanced text. */
+  inEnhanced?: boolean;
   /** Nothing but the typed trigger is on this line, so multi-line declarations may go here. */
   lineIsFree: boolean;
   /**
@@ -169,6 +171,16 @@ export function documentDefinitions(text: string): string {
   ].join('\n');
 }
 
+/** Whether a line sits inside an `enhanced (` … `)` section (looked for up to 400 lines above). */
+function inEnhancedSection(state: EditorState, line: number): boolean {
+  for (let number = line - 1; number >= 1 && number >= line - 400; number--) {
+    const text = state.doc.line(number).text;
+    if (/^\)\s*$/.test(text)) return false;
+    if (/^enhanced \(\s*$/.test(text)) return true;
+  }
+  return false;
+}
+
 /** What the menu would replace at the caret/selection, or null when there is no trigger. */
 export function suggestContext(state: EditorState, explicit: boolean): SuggestContext | null {
   const main = state.selection.main;
@@ -179,6 +191,7 @@ export function suggestContext(state: EditorState, explicit: boolean): SuggestCo
     lineFrom: firstLine.from,
     lineText: doc.sliceString(firstLine.from, lastLine.to),
     definitions: stateDefinitions(state),
+    inEnhanced: inEnhancedSection(state, firstLine.number),
   };
   if (!main.empty) {
     // A selection only opens the menu on request; typing replaces it like any selection.

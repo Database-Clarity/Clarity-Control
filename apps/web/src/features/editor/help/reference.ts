@@ -102,7 +102,7 @@ const braced = (text: string) =>
 /** Explanations the sheet words its own way (the registry's are also the markup row's). */
 const helpAbout: Readonly<Record<string, string>> = {
   'enhanced-block':
-    'The enhanced-only section, after an empty line: its var lines first, then each enhanced line starts with the enhanced arrow and says what changes, old to new written with <arrow/>.',
+    'Enhanced-only lines: var lines first, then each line starts with the enhanced arrow.',
 };
 
 /** The rows that are not markup options. */
