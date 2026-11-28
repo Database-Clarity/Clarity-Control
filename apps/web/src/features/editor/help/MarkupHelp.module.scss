@@ -276,6 +276,11 @@
   .syntax {
     padding: 0 0.25rem;
   }
+
+  // Every line of an example selects its row, not only the first (the option): the hand on all.
+  .syntax:not([data-dim]) {
+    cursor: pointer;
+  }
 }
 
 .keys {

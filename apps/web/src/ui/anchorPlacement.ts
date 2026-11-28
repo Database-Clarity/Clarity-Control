@@ -156,8 +156,8 @@ export const HOVER_REST = 150;
 /**
  * A popup opened by the mouse, at the pointer: its top-left at the hotspot, `drop` below it;
  * its right edge at the hotspot when the right has no room (clamped inside the area when neither side fits);
- * above the hotspot when below is too short and above has more room (nothing of the pointer is
- * drawn above its hotspot, so `gap` is enough there). Never under the pointer. The chosen side's
+ * above the hotspot when below is too short and above has more room (nothing of the arrow is
+ * drawn above its hotspot, so `gap` is enough there; the I-beam's upper half needs `drop`). Never under the pointer. The chosen side's
  * room is the max-height, as in `placeAnchored`.
  */
 export function placeAtPointer({
