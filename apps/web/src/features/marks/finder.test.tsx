@@ -284,6 +284,30 @@ const leaveLink = () =>
     (link) => link.textContent === 'Marked entries',
   )!;
 
+it('hides active and paused mark queues outside their role or language without changing membership', async () => {
+  const user = { id: 1, login: 'writer', role: 'editor' as const };
+  await act(async () => {
+    useAuthStore.setState({ user });
+    useMarksStore.getState().accept({
+      ...marks,
+      types: marks.types.map((item) =>
+        item.id === 'retest' ? { ...item, scope: { roles: ['editor'], languages: ['de'] } } : item,
+      ),
+    });
+  });
+  const { router, queue } = await startFilteredQueue();
+  expect(host.querySelector('[data-queue]')).not.toBeNull();
+  await act(async () => useAuthStore.setState({ user: null }));
+  expect(host.querySelector('[data-queue]')).toBeNull();
+  await act(async () => useAuthStore.setState({ user }));
+  expect(host.querySelector('[data-queue]')).not.toBeNull();
+  await act(async () => router.navigate('/t/30?lang=en'));
+  expect(host.querySelector('[data-queue]')).toBeNull();
+  await act(async () => router.navigate(-1));
+  expect(host.querySelector('[data-queue]')).not.toBeNull();
+  expect(useWorkQueues.getState().queues[queue.id]?.items).toEqual(queue.items);
+});
+
 it('preserves the queue visit on Back when Work through starts at its origin entry URL', async () => {
   const { router, queue } = await startFilteredQueue('/t/10?g=mark.retest');
   expect(router.state.location.pathname + router.state.location.search).toBe(queue.origin.path);

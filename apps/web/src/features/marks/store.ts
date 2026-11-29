@@ -18,8 +18,10 @@ import {
   markTarget,
   queueMarkEdit,
   type MarkEdit,
+  type MarkEditOptions,
   type QueuedMarkEdit,
 } from './optimistic';
+import { persistMarkEdits, recoverMarkEdits, type MarkSyncFailure } from './outbox';
 export type { MarkDisplay } from './finder';
 
 export const marksUrl =
@@ -46,20 +48,19 @@ interface MarksState {
   writable: boolean;
   saving: boolean;
   error: string | null;
-  syncFailure: { message: string; edits: readonly QueuedMarkEdit[] } | null;
+  syncFailure: MarkSyncFailure | null;
   accept(marks: Marks, revision?: string | null): void;
   load(): Promise<void>;
   reload(): Promise<void>;
   save(change: MarkAction): Promise<void>;
-  edit(change: MarkEdit, options?: { onlyIfMissing: boolean }): void;
-  retry(): void;
+  edit(change: MarkEdit, options?: MarkEditOptions): string | undefined;
+  retry(reviewed?: QueuedMarkEdit): void;
   discard(): void;
 }
 let rawRequest: Promise<void> | undefined;
 let requestVersion = 0;
 type Snapshot = z.infer<typeof loadedSchema>;
 type Identity = Pick<ReturnType<typeof useAuthStore.getState>, 'user' | 'token'>;
-type SyncFailure = NonNullable<MarksState['syncFailure']>;
 function current(identity: Identity) {
   const { user, token } = useAuthStore.getState();
   return user === identity.user && token === identity.token;
@@ -96,7 +97,39 @@ export const useMarksStore = create<MarksState>((set, get) => {
   let pending: QueuedMarkEdit[] = [];
   let reloading: Promise<void> | undefined;
   let retrying = false;
-  const interrupted = new Map<string, SyncFailure>();
+  const interrupted = new Map<string, MarkSyncFailure>();
+
+  function warnBeforeLeaving(event: BeforeUnloadEvent) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+
+  function updateLeaveWarning() {
+    if (typeof window === 'undefined') return;
+    if (interrupted.size) window.addEventListener('beforeunload', warnBeforeLeaving);
+    else window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }
+
+  function remember(owner: string, failure: MarkSyncFailure | null) {
+    if (failure?.edits.length) interrupted.set(owner, failure);
+    else interrupted.delete(owner);
+    persistMarkEdits(owner, failure);
+    updateLeaveWarning();
+  }
+
+  function rememberPending(owner: string) {
+    remember(owner, {
+      edits: pending,
+      message: 'Some mark changes were still syncing. Retry to check which changes were saved.',
+    });
+  }
+
+  function recover(owner: string | null) {
+    const failure = owner ? (interrupted.get(owner) ?? recoverMarkEdits(owner)) : null;
+    if (owner && failure) interrupted.set(owner, failure);
+    updateLeaveWarning();
+    return failure;
+  }
 
   function project(update: Partial<MarksState> = {}) {
     const marks = pending.reduce(applyMarkEdit, confirmed.marks);
@@ -112,6 +145,8 @@ export const useMarksStore = create<MarksState>((set, get) => {
   async function drain() {
     if (!pending.length || get().saving || reloading) return;
     const identity = useAuthStore.getState();
+    if (!identity.user) return;
+    const owner = String(identity.user.id);
     const version = ++requestVersion;
     const active = () => version === requestVersion && current(identity);
     const retry = retrying ? pending[0] : undefined;
@@ -140,8 +175,20 @@ export const useMarksStore = create<MarksState>((set, get) => {
               throw new Error(
                 'The mark type or its entries changed. Discard this change and confirm removal again.',
               );
-            // Show the latest confirmed value before asking the user to apply the draft over it.
-            if (edit === retry) pending[0] = { ...edit, expected: target };
+            // Undo must restore the note that the subsequently confirmed Resolve will remove.
+            const { change } = edit;
+            if (change.action === 'unmark') {
+              const latest = confirmed.marks.entries[change.hash]?.find(
+                (mark) => mark.type === change.type,
+              );
+              if (latest)
+                pending = pending.map((item) =>
+                  item.undoOf === edit.id && item.change.action === 'mark'
+                    ? { ...item, change: { ...item.change, note: latest.note } }
+                    : item,
+                );
+            }
+            pending[0] = { ...edit, expected: target, needsReview: true };
             throw new Error(
               'These marks changed elsewhere. Review the latest marks before retrying.',
             );
@@ -151,16 +198,16 @@ export const useMarksStore = create<MarksState>((set, get) => {
           confirmed = result;
         }
         pending.shift();
+        rememberPending(owner);
         project();
       }
     } catch (error) {
       if (!active()) return;
       const edits = pending;
       pending = [];
-      project({
-        writable: false,
-        syncFailure: { edits, message: errorMessage(error) },
-      });
+      const failure = { edits, message: errorMessage(error) };
+      remember(owner, failure);
+      project({ writable: false, syncFailure: failure });
     } finally {
       if (active()) {
         retrying = false;
@@ -174,7 +221,7 @@ export const useMarksStore = create<MarksState>((set, get) => {
     if (reloading || get().saving) requestVersion++;
     const failure = get().syncFailure;
     if (previous.user && (pending.length || failure))
-      interrupted.set(
+      remember(
         String(previous.user.id),
         failure ?? {
           edits: pending,
@@ -186,11 +233,10 @@ export const useMarksStore = create<MarksState>((set, get) => {
     retrying = false;
     confirmed = { marks: confirmed.marks, revision: null };
     const owner = identity.user && String(identity.user.id);
-    const recovery = owner ? (interrupted.get(owner) ?? null) : null;
-    if (owner) interrupted.delete(owner);
-    project({ writable: false, saving: false, syncFailure: recovery });
+    project({ writable: false, saving: false, syncFailure: recover(owner) });
   });
 
+  const initialUser = useAuthStore.getState().user;
   return {
     marks: emptyMarks(),
     index: new Map(),
@@ -199,7 +245,7 @@ export const useMarksStore = create<MarksState>((set, get) => {
     writable: false,
     saving: false,
     error: null,
-    syncFailure: null,
+    syncFailure: recover(initialUser && String(initialUser.id)),
     accept(marks, revision) {
       hasSnapshot = true;
       confirmed = { marks, revision: revision ?? null };
@@ -280,19 +326,30 @@ export const useMarksStore = create<MarksState>((set, get) => {
     edit(change, options) {
       const { user } = useAuthStore.getState();
       if (!user || !get().ready || get().syncFailure) return;
-      pending.push(queueMarkEdit(change, Number(user.id), get().marks, !!options?.onlyIfMissing));
+      const edit = queueMarkEdit(change, Number(user.id), get().marks, options);
+      pending.push(edit);
+      rememberPending(String(user.id));
       project();
       void drain();
+      return edit.id;
     },
-    retry() {
+    retry(reviewed) {
       const failure = get().syncFailure;
-      if (!failure) return;
+      const head = failure?.edits[0];
+      if (
+        !head ||
+        (head.needsReview &&
+          (reviewed !== head || markTarget(get().marks, head.change) !== head.expected))
+      )
+        return;
       pending = [...failure.edits];
       retrying = true;
       project({ syncFailure: null });
       void drain();
     },
     discard() {
+      const user = useAuthStore.getState().user;
+      if (user) remember(String(user.id), null);
       set({ syncFailure: null });
     },
   };

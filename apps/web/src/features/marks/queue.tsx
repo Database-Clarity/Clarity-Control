@@ -11,6 +11,17 @@ import { markTypeVisible, useMarkView } from './scope';
 import { markedQueueItems } from './source';
 import styles from './marks.module.scss';
 
+/** Keep frozen members while the type is visible in this view. */
+export function useMarkedQueueScope(queue: WorkQueue | undefined) {
+  const { search } = useLocation();
+  const { role, lang } = useMarkView(search);
+  const typeId = queue?.source === 'marks' ? queue.items[0]?.detail : undefined;
+  const type = useMarksStore((state) =>
+    typeId === undefined ? undefined : state.marks.types.find((item) => item.id === typeId),
+  );
+  return queue?.source !== 'marks' || (!!type && markTypeVisible(type, role, lang));
+}
+
 export function useMarkedQueueBits(queue: WorkQueue | undefined): string {
   const marks = useMarksStore((state) => state.marks);
   const items = queue?.items;

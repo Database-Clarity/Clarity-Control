@@ -9,6 +9,7 @@ import { When } from '../../ui/When';
 import { useMarksStore, type MarkDisplay } from './store';
 import { describeMarkScope, markTypeVisible, useMarkView, useVisibleEntryMarks } from './scope';
 import { MarkSyncFailure } from './MarkSyncFailure';
+import { markTarget } from './optimistic';
 import styles from './marks.module.scss';
 
 /** The header fits the labels from the same scope as the popover. */
@@ -23,6 +24,7 @@ export function useHeaderMarks(hash: number | undefined, language: Lang) {
 /** A mark resolved while the popover is open: kept in its place with Undo until it closes. */
 interface Resolved {
   mark: MarkDisplay;
+  id: string;
   /** Its place in the list as shown when it was resolved. */
   index: number;
 }
@@ -64,6 +66,7 @@ export function MarksControl({
   const [focus, setFocus] = useState('');
   const panel = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
+  const editBase = useRef<string | undefined>(undefined);
   /** What opened the form ("add", "edit:<type>"): Cancel puts focus back there. */
   const opener = useRef('add');
   const allowed = !!apiUrl && (user?.role === 'editor' || user?.role === 'maintainer');
@@ -116,6 +119,11 @@ export function MarksControl({
   }, [focus]);
   function select(id: string) {
     setAddedHidden(false);
+    editBase.current = markTarget(useMarksStore.getState().marks, {
+      action: 'unmark',
+      hash,
+      type: id,
+    });
     setType(id);
     setNote(entries.find((entry) => entry.type === id)?.note ?? '');
   }
@@ -124,7 +132,8 @@ export function MarksControl({
     useMarksStore
       .getState()
       .edit(remove ? { action: 'unmark', hash, type } : { action: 'mark', hash, type, note }, {
-        onlyIfMissing: !remove && !selectedEntry,
+        onlyIfMissing: !remove && editBase.current === undefined,
+        expected: { target: editBase.current },
       });
     setAddedHidden(hidden);
     setType('');
@@ -135,14 +144,15 @@ export function MarksControl({
   /** `index`: the row's place in the list as shown, where its Undo stays. */
   function resolve(mark: MarkDisplay, index: number) {
     if (!allowed || !writable) return;
-    useMarksStore.getState().edit({ action: 'unmark', hash, type: mark.type });
+    const id = useMarksStore.getState().edit({ action: 'unmark', hash, type: mark.type });
+    if (!id) return;
     if (type === mark.type) {
       setType('');
       setNote('');
     }
     setResolved((list) => [
       ...list.filter((item) => item.mark.type !== mark.type),
-      { mark, index },
+      { mark, index, id },
     ]);
     setFocus(`undo:${mark.type}`);
   }
@@ -151,7 +161,10 @@ export function MarksControl({
     const { type: id, note: kept } = item.mark;
     useMarksStore
       .getState()
-      .edit({ action: 'mark', hash, type: id, note: kept }, { onlyIfMissing: true });
+      .edit(
+        { action: 'mark', hash, type: id, note: kept },
+        { onlyIfMissing: true, undoOf: item.id },
+      );
     setResolved((list) => list.filter((entry) => entry.mark.type !== id));
     setFocus(`resolve:${id}`);
   }
@@ -201,7 +214,7 @@ export function MarksControl({
       <div ref={panel} className={styles.panel} data-entry-marks-popup>
         <strong>Entry marks</strong>
         {error && <p role="alert">{error}</p>}
-        {allowed && <MarkSyncFailure />}
+        {allowed && <MarkSyncFailure entry={{ hash, role, lang }} />}
         {!rows.length && <p>No marks on this entry.</p>}
         {rows.map((row, position) =>
           row.resolved ? (

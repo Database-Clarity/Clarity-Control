@@ -1,24 +1,38 @@
 import { markActionSchema, type Marks, type MarkAction } from '@clarity/core/marks';
+import { z } from 'zod';
 
 export type MarkEdit = Exclude<MarkAction, { action: 'compendium-set' | 'compendium-clear' }>;
-export type QueuedMarkEdit = {
-  change: MarkEdit;
-  stamp: { by: number; at: string };
-  expected: string | undefined;
-  onlyIfMissing: boolean;
+export const queuedMarkEditSchema = z.object({
+  id: z.string(),
+  change: markActionSchema
+    .refine((change) => change.action !== 'compendium-set' && change.action !== 'compendium-clear')
+    .transform((change) => change as MarkEdit),
+  stamp: z.object({ by: z.number(), at: z.string() }),
+  expected: z.string().optional(),
+  onlyIfMissing: z.boolean().optional(),
+  undoOf: z.string().optional(),
+  needsReview: z.boolean().optional(),
+});
+export type QueuedMarkEdit = z.infer<typeof queuedMarkEditSchema>;
+export type MarkEditOptions = {
+  onlyIfMissing?: boolean;
+  expected?: { target: string | undefined };
+  undoOf?: string;
 };
 
 export function queueMarkEdit(
   change: MarkEdit,
   by: number,
   marks: Marks,
-  onlyIfMissing: boolean,
+  options?: MarkEditOptions,
 ): QueuedMarkEdit {
   return {
-    change: markActionSchema.parse(change) as MarkEdit,
+    id: crypto.randomUUID(),
+    change: queuedMarkEditSchema.shape.change.parse(change),
     stamp: { by, at: new Date().toISOString() },
-    expected: markTarget(marks, change),
-    onlyIfMissing,
+    expected: options?.expected ? options.expected.target : markTarget(marks, change),
+    onlyIfMissing: options?.onlyIfMissing,
+    undoOf: options?.undoOf,
   };
 }
 

@@ -70,7 +70,7 @@ beforeEach(() => {
           ...state.types[0],
           label: change.label,
           colour: change.colour,
-          scope: change.scope,
+          scope: change.scope ?? state.types[0].scope,
         };
       if (change.action === 'create-type')
         state.types.push({
@@ -395,6 +395,61 @@ it('rolls back a conflicting note and retries the exact draft after loading the 
   expect(button('Edit mark').disabled).toBe(true);
   await click('Retry mark changes');
   expect(useMarksStore.getState().index.get(42)![0].note).toBe('Test again');
+});
+it('keeps an open draft after Reload, and allows its conflicting retry only on that entry', async () => {
+  await render();
+  await click('Needs retesting');
+  await click('Edit mark');
+  await act(async () => input(document.querySelector('textarea')!, 'My draft'));
+  state.entries[42][0].note = 'New note from another tab';
+  revision = 'c'.repeat(40);
+  await click('Reload marks');
+  await click('Save mark');
+  expect(state.entries[42][0].note).toBe('New note from another tab');
+  await act(async () => root.render(<MarksControl hash={43} />));
+  await click('Entry marks');
+  expect(button('Retry mark changes')).toBeUndefined();
+  expect(document.body.textContent).toContain('Open entry 42');
+  await render();
+  await click('Entry marks');
+  await click('Retry mark changes');
+  expect(state.entries[42][0].note).toBe('My draft');
+});
+
+it('preserves a newer scope when a label draft was opened before Reload', async () => {
+  await act(async () => root.render(<MarkTypes />));
+  await click('Edit Needs retesting');
+  await act(async () => input(document.querySelector('input')!, 'My label'));
+  state.types[0].scope = { languages: ['de'] };
+  revision = 'c'.repeat(40);
+  await click('Reload mark types');
+  await click('Save type');
+  expect(state.types[0].label).toBe('Needs retesting');
+  expect(document.body.textContent).toContain('Shown to everyone in German.');
+  await click('Retry mark changes');
+  expect(state.types[0]).toMatchObject({ label: 'My label', scope: { languages: ['de'] } });
+});
+
+it('rebinds an early queued Undo to the note that a retried Resolve removes', async () => {
+  let release!: () => void;
+  const original = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementationOnce(async (path, init) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return original(path, init);
+  });
+  await render();
+  await click('Needs retesting');
+  await click('Resolve Needs retesting');
+  await click('Undo: restore Needs retesting');
+  revision = 'c'.repeat(40);
+  state.entries[42][0].note = 'Concurrent note';
+  await act(async () => release());
+  await click('Retry mark changes');
+  expect(document.body.textContent).toContain('Concurrent note');
+  await click('Retry mark changes');
+  expect(state.entries[42]?.[0].note).toBe('Concurrent note');
 });
 it.each(['edit', 'resolve'] as const)(
   'shows a concurrent note before retrying a conflicting %s',
