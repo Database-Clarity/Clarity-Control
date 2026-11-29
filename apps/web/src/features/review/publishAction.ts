@@ -1,5 +1,6 @@
 import {
   clearedReviewHash,
+  enhancedPairPublishMessage,
   inactivePublishableHash,
   isMovedInactive,
   translationExpectedDigest,
@@ -17,6 +18,7 @@ import { publishedOf } from './globalRows';
 import type { LaneEntry } from './lanes';
 import { canPush, type PendingTooltip } from './model';
 import { publishDependencies } from './publishDependencies';
+import { reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
 import {
   activeGlobals,
   activeHashes,
@@ -108,6 +110,15 @@ export function planReviewedPublish(
     entries.map((entry) => entry.tooltip),
     { moves: publishMoves(data, entries), published },
   );
+  for (const pair of reviewEnhancedPairs(reviewPairCandidates(pending, data), byHash)) {
+    const base = dependencies.get(pair.base);
+    const enhanced = dependencies.get(pair.enhanced);
+    if (!!base !== !!enhanced) throw new Error(enhancedPairPublishMessage(pair));
+    if (base && enhanced) {
+      if (!base.includes(pair.enhanced)) base.push(pair.enhanced);
+      if (!enhanced.includes(pair.base)) enhanced.push(pair.base);
+    }
+  }
   const missing = new Set([...dependencies.values()].flat());
   for (const { tooltip } of entries) missing.delete(tooltip.hash);
   if (missing.size) {
