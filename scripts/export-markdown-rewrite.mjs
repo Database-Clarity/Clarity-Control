@@ -1,5 +1,7 @@
 // Dry run: node scripts/export-markdown-rewrite.mjs <data repo> <editor-data commit>
 // Prints the census to stderr and an apply-ready patch to stdout. Writes only to scratch.
+// Rewrites the standard Markdown link pattern on active files. Kept URLs carry their original
+// vocabulary until expiry, so the script reports their Markdown rules without changing them.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -22,31 +24,28 @@ try {
     const original = git('show', `${ref}:${path}`);
     const project = JSON.parse(original);
     const slots = [
-      ...project.files.map((file) => [file.id, file]),
-      ...(project.retained ?? []).map(({ path, snapshot }) => [path, snapshot]),
+      ...project.files.map((file) => ({ label: file.id, file, retained: false })),
+      ...(project.retained ?? []).map(({ path, snapshot }) => ({
+        label: path,
+        file: snapshot,
+        retained: true,
+      })),
     ];
     console.error(`${path}: ${project.files.length} active, ${project.retained?.length ?? 0} retained`);
     let edited = false;
-    for (const [label, file] of slots) {
+    for (const { label, file, retained } of slots) {
       if (file.preset !== 'markdown' && file.preset !== 'discord') continue;
       const links = file.format.links;
-      console.error(`  ${label}: ${file.preset}, links ${JSON.stringify(links)}`);
-      if (file.preset === 'discord') {
-        file.preset = 'markdown';
-        edited = true;
-      }
-      if (links.mode !== 'replace') continue;
-      const [, , lead, tail] = links.pattern;
-      if (!lead.endsWith('<')) {
-        links.pattern[2] = lead + '<';
-        edited = true;
-      }
-      if (!tail.startsWith('>')) {
-        links.pattern[3] = '>' + tail;
-        edited = true;
-      }
-      if (links.pattern[2].length > 64 || links.pattern[3].length > 64)
-        throw new Error(`${path} / ${label}: the migrated link pattern exceeds its length limit`);
+      console.error(`  ${label}: ${file.preset}, links ${JSON.stringify(links)}${retained ? ' (retained)' : ''}`);
+      if (
+        retained ||
+        links.mode !== 'replace' ||
+        JSON.stringify(links.pattern) !== JSON.stringify(['[', ']', '(', ')'])
+      )
+        continue;
+      file.preset = 'markdown';
+      links.pattern = ['[', ']', '(<', '>)'];
+      edited = true;
     }
     if (!edited) continue;
     writeFileSync(join(scratch, 'before'), original);
