@@ -11,6 +11,7 @@ export * from './translationPublish.js';
 export * from './currentSaveStage.js';
 export * from './migrateLegacy.js';
 export * from './exportLegacy.js';
+export * from './exportEngine.js';
 export * from './aliases.js';
 export * from './sandboxPointers.js';
 export * from './inactiveMoves.js';

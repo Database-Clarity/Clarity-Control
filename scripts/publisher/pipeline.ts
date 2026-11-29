@@ -7,6 +7,13 @@ import { maxBuffer } from './childProcess.mjs';
 import { LocalRepository } from './git.js';
 import { RemoteRepository } from './remote.js';
 import publisherConfig from '../../config/publisher.json';
+import {
+  enhancedArrowMarkup,
+  exportEnginePath,
+  exportEnginePinPath,
+  missingEnhancedEngineCapability,
+} from '../../packages/core/src/index.js';
+import { requireEnhancedEngine } from './consumerOutput.js';
 import { Publisher, paths, type Receipt, type Options } from './publisher.js';
 import { activeGlobalsFence } from './globalsInPlace.js';
 import { SchedulePreparer } from '../schedule-prepare/prepare.js';
@@ -25,6 +32,15 @@ const gitAt = (cwd: string, args: string[]) =>
     timeout: 120_000,
     maxBuffer,
   });
+
+function preflightProductionEngine(repo: LocalRepository) {
+  const head = repo.head('refs/heads/converter');
+  if (!head) throw new Error(missingEnhancedEngineCapability);
+  const tree = repo.tree(head);
+  requireEnhancedEngine(repo, tree);
+  if (!/^[a-f0-9]{40}$/.test(repo.blob(tree[exportEnginePinPath]).trim()))
+    throw new Error(missingEnhancedEngineCapability);
+}
 
 /** One identity path for publication and crash recovery: confirmed Git receipts + RECORDs. */
 export function publicationIdentity(repo: LocalRepository, branch = 'converter') {
@@ -47,13 +63,15 @@ export function publicationIdentity(repo: LocalRepository, branch = 'converter')
   if (log.candidateCommit !== commit || !['done', 'unchanged'].includes(log.result?.status))
     throw new Error('Publication RECORD differs from receipt');
   const hash = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
-  const enginePin = tree['.exports/PIN'] ? repo.blob(tree['.exports/PIN']).trim() : null;
+  const input = repo.blob(tree['liveDescriptions.json']);
+  if (input.includes(enhancedArrowMarkup)) requireEnhancedEngine(repo, tree);
+  const enginePin = tree[exportEnginePinPath] ? repo.blob(tree[exportEnginePinPath]).trim() : null;
   if (
     !/^[a-f0-9]{40}$/.test(receipt.generatorSha) ||
     (branch === 'converter' &&
       (!enginePin ||
         !/^[a-f0-9]{40}$/.test(enginePin) ||
-        !tree['.exports/engine.mjs'] ||
+        !tree[exportEnginePath] ||
         !receipt.verifierSha256 ||
         !/^[a-f0-9]{64}$/.test(receipt.verifierSha256) ||
         !recordTree['.publisher/verify-publication.mjs'] ||
@@ -70,9 +88,9 @@ export function publicationIdentity(repo: LocalRepository, branch = 'converter')
     sourceCommit: receipt.sourceCommit,
     requestBlob: receipt.requestBlob,
     inputBlob: tree['liveDescriptions.json'],
-    inputSha256: hash(repo.blob(tree['liveDescriptions.json'])),
+    inputSha256: hash(input),
     enginePin,
-    engineSha256: tree['.exports/engine.mjs'] ? hash(repo.blob(tree['.exports/engine.mjs'])) : null,
+    engineSha256: tree[exportEnginePath] ? hash(repo.blob(tree[exportEnginePath])) : null,
     generatorSha: receipt.generatorSha,
     publisherSha: receipt.publisherSha,
     publisherDigest: hash(repo.blob(recordTree['.publisher/publisher.mjs'])),
@@ -245,18 +263,11 @@ export async function runPipeline(
   const options: Options = { ...config, publicKey: '', now: Date.now };
   try {
     const initial = snapshot('initial');
+    // Refuse before allowing either the drain or the catch-up bundle to write.
+    if (config.liveBranch === 'converter') preflightProductionEngine(initial);
     const initialPublisher = new Publisher(initial, options);
     const initialTree = initial.tree(initialPublisher.head(options.dataBranch));
     active = Boolean(activeGlobalsFence(initialPublisher, initialTree));
-    if (config.liveBranch === 'converter') {
-      const tree = initial.tree(initial.head('refs/heads/converter')!);
-      if (
-        !tree['.exports/PIN'] ||
-        !/^[a-f0-9]{40}$/.test(initial.blob(tree['.exports/PIN']).trim()) ||
-        !tree['.exports/engine.mjs']
-      )
-        throw new Error('Production target requires a pinned installed engine');
-    }
     // In write mode, commit the coalesced materialization before the first public
     // bundle. Dry-run materialization remains in the disposable simulator below.
     if (active && !enabled) await publishBundle(initial, options);
@@ -310,6 +321,7 @@ export async function runPipeline(
       // Bounded catch-up bundle from real data, never simulated RECORDs.
       if (active) {
         const latest = snapshot('catch-up');
+        if (config.liveBranch === 'converter') preflightProductionEngine(latest);
         const publisher = new Publisher(latest, options);
         if (activeGlobalsFence(publisher, latest.tree(publisher.head(options.dataBranch)))) {
           await publishBundle(latest, options);

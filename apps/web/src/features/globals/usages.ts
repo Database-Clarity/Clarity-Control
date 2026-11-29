@@ -1,5 +1,4 @@
 import {
-  enhancedArrowMarkup,
   enhancedMarkupType,
   globalReferenceSpans,
   languages,
@@ -92,8 +91,6 @@ function authored(text: string): Map<Key, number> {
       if (!comments.some((range) => ref.from >= range.from && ref.to <= range.to))
         add(keyOf('variables', ref.name), ref.from);
   }
-  // The arrow symbol is the global variable e.
-  if (text.includes(enhancedArrowMarkup)) add('variables:e', text.indexOf(enhancedArrowMarkup));
   for (const kind of ['titles', 'exports'] as const)
     for (const span of globalReferenceSpans(text, kind)) add(keyOf(kind, span.name), span.from);
   return found;

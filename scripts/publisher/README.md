@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `eed3592fe52ec554279412c0db1b080ff7775333` (v2).
-Runtime SHA-256: `48c2a3a5fca46347d774e7cf5589a302106805261ce4eb370fba8d3f80178088`.
+Current template source: `42057622d6c9dbe80c45d1b3e84a4c995eed0510` (v2).
+Runtime SHA-256: `139c3d7b87e265d8110264e26d61edddbaceeb10cd01e372a4dddaa61685dbb6`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -252,12 +252,13 @@ the config's generator `sandboxConflicts`) into the aliases it digests and expor
 picks in bundle.json, and its PIN declares `sandboxPointers`, which the Worker's
 PUT /sandbox-pointers requires while the publisher is on. Fill `sandboxConflicts` in config.json
 from the same pinned generator commit as `aliases`.
-It lowers delimited variables and the arrow symbol (`#{d}` to `#d`, `<enhanced/>` to `#e`, core
-braces.ts) in exportLegacy, rejects an export that still holds `#{` or `<enhanced/>`
-(unloweredEntry), and its PIN declares `markupBraces`, which the Worker's /save and /publish
-require for them while the publisher is on (build.mjs refuses the PIN without both markers).
+It lowers delimited variables (`#{d}` to `#d`) in exportLegacy and rejects exports that still
+hold `#{`. The shared intermediate retains `<enhanced/>` through variant selection. The
+converter renders the symbol directly. Install the matching converter engine before installing
+this publisher build. The Worker's /save and /publish routes require the `markupBraces` PIN
+capability while the publisher is on.
 This is the enable build (PUB-ENABLE): config/publisher.json says `enabled: true`.
-Its publishableHash uses the same consumer-markup rules and English number map as the Worker,
+Its publishableHash uses the same markup fingerprint and English number map as the Worker,
 so number identity changes are publish-relevant, while spelling-only markup edits keep their hash.
 The `numberTokens` capability resolves translation tokens from each tooltip's live and frozen
 English values before lowering consumer markup. Invalid maps and unknown tokens refuse export.
@@ -473,3 +474,18 @@ any unresolved `#{=`. Record `.exports/PIN`, the publisher source SHA, and its r
 The publisher PIN retains every existing capability, including `arrowSymbol` and `inactiveMoves`;
 their installation and rollback preconditions still apply. Root installs after both independent
 reviews and exact-tree CI approve. This source change performs no installation or cut-over.
+
+## Native enhanced symbol rollout
+
+Install the converter engine with native `<enhanced/>` support first, then install this publisher and
+PIN, or install both in the same rollout. Before a LIVE write, the publisher checks that the target's
+`.exports/capabilities.json` names the exact engine and PIN blobs in the candidate's parent tree.
+Install the full `.exports/` directory on `converter-v2-test` before installing the test publisher
+and deploying the Worker. On either target, publisher-off `/push-live` preserves the tag and checks
+the same capability at the exact parent of its LIVE commit. Production preflight requires the
+capability before it starts the drain or catch-up. Keep the capable engine active during rollback
+until the intermediate is compatible with the older engine.
+
+The `enhancedSymbolV1` publisher checks the exact historical `e` record against saved, published,
+upcoming, and effective LIVE inputs before producing its standard head-bound removal proof.
+Whole-record removal still requires maintainer access and that proof.

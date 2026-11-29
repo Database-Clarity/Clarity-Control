@@ -1855,6 +1855,7 @@ describe('scheduled batches (simulator)', () => {
       'translationPublishV1',
       'clearedRemovals',
       'wholeSelectionV1',
+      'enhancedSymbolV1',
       'enhancedPairPublishV1',
     ]);
     const f = await setup();

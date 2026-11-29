@@ -20,6 +20,7 @@ import {
   publishMonth,
   publishOpIdSchema,
   exportLegacy,
+  enhancedArrowMarkup,
   exportWithInactiveMoves,
   globalsInPlaceCapability,
   globalsInPlacePath,
@@ -112,7 +113,7 @@ import {
 } from './globals.js';
 import { SchedulePreparer } from '../schedule-prepare/prepare.js';
 import { drainCurrentSaves } from './currentSave.js';
-import { unloweredEntry } from './consumerOutput.js';
+import { requireEnhancedEngine, unloweredEntry } from './consumerOutput.js';
 import { heldRows, keptPayload, sameHeld, splitEnhancedPair } from './selection.js';
 import {
   assertInPlaceDocuments,
@@ -868,6 +869,7 @@ export class Publisher {
       r.translations && !Object.keys(entries).length
         ? this.git.blob(tree[translationLivePath])
         : json(merged);
+    if (bytes.includes(enhancedArrowMarkup)) requireEnhancedEngine(this.git, tree);
     const { publisherSha, publisherDigest } = this.options;
     const pin = JSON.stringify([publisherSha, publisherDigest]);
     const presets = hasMoves

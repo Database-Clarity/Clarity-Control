@@ -95,7 +95,7 @@ describe('wrap rules', () => {
   });
 
   it.each([
-    ['<enhanced/>3} damage.', 'var e = ${2+'],
+    ['#fragment 3} damage.', 'var fragment = ${2+'],
     [
       'title Stats (\n#outer 3} damage.\n)\n<title Stats [Stats] />',
       'var outer = #inner\nvar inner = ${2+',
@@ -131,7 +131,7 @@ describe('wrap rules', () => {
 
   it('refuses any tag while a variable holds an unclosed comment', () => {
     const doc = 'import main from 42\nHidden text\n*/Scorch.';
-    const g = { ...globals, variables: 'var e = /*', imports: { '42': '<enhanced/>' } };
+    const g = { ...globals, variables: 'var fragment = /*', imports: { '42': '#fragment' } };
     expect(parseMarkup(doc, g).lines[0].linesContent?.[0].text).toBe('Scorch.');
     for (const word of ['Hidden text', 'Scorch'])
       expect(tryWrapTransaction(select(doc, word), 'solar', g)).toEqual({
@@ -243,8 +243,8 @@ describe('wrap rules', () => {
   });
 
   it('refuses a shared-line tag while a variable holds an unclosed formula', () => {
-    const doc = '<enhanced/>3} damage.\nenhanced (\nExtra.\n)';
-    const variables = 'var e = ${2+';
+    const doc = '#fragment 3} damage.\nenhanced (\nExtra.\n)';
+    const variables = 'var fragment = ${2+';
     const enhanced = 'Weapon Trait Enhanced';
     const g = { ...globals, variables, type: 'Weapon Perk' };
     expect(legacyText(doc, variables, enhanced)).toContain('5 damage.');

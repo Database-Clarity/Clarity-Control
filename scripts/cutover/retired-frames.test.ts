@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { missingEnhancedEngineCapability } from '../../packages/core/src/index.js';
 import { appCredits, LocalRepository, type Tree } from '../publisher/git.js';
 import type { MigrationInputs } from '../publisher/globalsMigration.js';
 import { Publisher, type Options } from '../publisher/publisher.js';
@@ -113,6 +114,13 @@ function fixture(change: { data?: Files; perks?: Files; live?: Files; items?: Fi
 }
 
 describe('retired frame removal', () => {
+  it('refuses to carry a native enhanced symbol onto an incompatible engine', () => {
+    const { git, plan } = fixture({ perks: { 600: row(600, '<enhanced/> Kept frame') } });
+    const original = git.git(['show-ref']);
+    expect(plan).toThrow(missingEnhancedEngineCapability);
+    expect(git.git(['show-ref'])).toBe(original);
+  });
+
   it('plans one LIVE commit without the rows and one RECORD that keeps every snapshot', () => {
     const { git, plan } = fixture();
     const data = git.head(D)!;

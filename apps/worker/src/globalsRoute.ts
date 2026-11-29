@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   emptyGitTree,
+  enhancedSymbolPublisherCapability,
   globalConfigIdentity,
   globalSourcePaths,
   globalsConfigWithoutMarks,
@@ -63,7 +64,12 @@ function parseRaw(bytes: Uint8Array): unknown {
 export async function observeGlobals(
   github: GitHub,
   user?: Identity,
-): Promise<{ head: string; sources: GlobalSources; access: Access | null }> {
+): Promise<{
+  head: string;
+  sources: GlobalSources;
+  access: Access | null;
+  enhancedRemovalProofs: boolean;
+}> {
   const destination = globalDestinations(github)[0]!;
   let observed: Awaited<ReturnType<GitHub['globalObservation']>>;
   try {
@@ -129,7 +135,12 @@ export async function observeGlobals(
     generator: metadata.data.generatorSha,
     resolverRevision: pin.data.sourceSha,
   });
-  return { head: observed.head, sources, access };
+  return {
+    head: observed.head,
+    sources,
+    access,
+    enhancedRemovalProofs: pin.data.capabilities.includes(enhancedSymbolPublisherCapability),
+  };
 }
 
 /** S2's bounded raw transport port: pinned maxima, fixed refusals, expected-head CAS. */
@@ -166,6 +177,7 @@ async function context(github: GitHub, user: Identity): Promise<GlobalsContext> 
     storage: globalsStorage(github),
     head: observed.head,
     sources: observed.sources,
+    enhancedRemovalProofs: observed.enhancedRemovalProofs,
     access: observed.access!,
     user,
     repository: `${github.env.GITHUB_OWNER}/${github.env.GITHUB_REPO}`,

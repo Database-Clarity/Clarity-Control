@@ -75,6 +75,7 @@ export class Fixture {
     perks: { '999': { hash: 999, editor: { en: { main: 'untouched' } } } },
     databaseSettings: { folders: { saved: [] }, enhancedPerks: {} },
   };
+  liveFiles: Record<string, unknown> = {};
   beforePatch?: () => void;
   beforeLive?: () => void;
   patchRaces = 0;
@@ -170,6 +171,12 @@ export class Fixture {
 
   current(): Record<string, unknown> {
     return this.snapshots.get(this.dataHead)!;
+  }
+
+  moveLive(changes: Record<string, unknown>): void {
+    this.liveFiles = { ...this.liveFiles, ...changes };
+    this.liveHead = sha(this.sequence++);
+    this.snapshots.set(this.liveHead, { ...this.liveFiles, 'liveDescriptions.json': this.live });
   }
 
   moveData(changes: Record<string, unknown> = {}, message = 'external change'): void {
@@ -412,8 +419,10 @@ export class Fixture {
       return this.commitResponse(target, ['perm', 'config', 'dir']);
     }
     if (input.variables.branch) {
-      const files = this.current();
-      const target: Record<string, unknown> = { oid: this.dataHead, tree: { oid: this.dataHead } };
+      const live = input.variables.branch === `refs/heads/${this.env.LIVE_BRANCH}`;
+      const files = live ? this.liveFiles : this.current();
+      const head = live ? this.liveHead : this.dataHead;
+      const target: Record<string, unknown> = { oid: head, tree: { oid: head } };
       for (const [name, path] of Object.entries(input.variables)) {
         if (!/^p[0-9]+$/.test(name)) continue;
         const value = files[path];
@@ -627,6 +636,17 @@ export class Fixture {
       if (this.settingsHead || this.settingsRaces-- > 0) return this.response({}, 422);
       this.settingsHead = input.sha;
       return this.response({ object: { sha: input.sha } });
+    }
+    if (path === `/git/refs/heads/${this.env.LIVE_BRANCH}` && method === 'PATCH') {
+      const hook = this.beforeLive;
+      this.beforeLive = undefined;
+      hook?.();
+      const next = z.object({ sha: z.string(), force: z.literal(false) }).parse(raw).sha;
+      if (this.commitParents.get(next)?.[0] !== this.liveHead) return this.response({}, 422);
+      this.liveHead = next;
+      this.liveFileSha = sha(this.sequence++);
+      this.live = objectSchema.parse(this.snapshots.get(next)!['liveDescriptions.json']);
+      return this.response({ object: { sha: this.liveHead } });
     }
     if (path.startsWith('/git/refs/heads/') && method === 'PATCH') {
       if (this.patchRaces-- > 0) return this.response({}, 422);

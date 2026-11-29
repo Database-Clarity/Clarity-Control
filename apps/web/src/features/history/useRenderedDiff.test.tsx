@@ -277,6 +277,13 @@ it('reveals markup, selects an enhanced-only edit, and opens unchanged context t
     root = createRoot(host);
   try {
     const { before, after } = await import('./fixtures/golden-tricorn.json');
+    const data = editorData();
+    data.bundle.tooltips[2] = {
+      hash: 2,
+      associated: [],
+      text: { en: { ...english, text: 'var e = 🡅' } },
+    };
+    useDataStore.setState({ data });
     await act(async () =>
       root.render(
         <RenderedWordDiff before={before} after={after} lang="en" hash={2610012052} responsive />,
@@ -321,6 +328,7 @@ it('reveals markup, selects an enhanced-only edit, and opens unchanged context t
     expect(host.querySelector('[data-rendered-body] ins')?.textContent).toBe('New');
   } finally {
     await act(async () => root.unmount());
+    useDataStore.setState({ data: null });
     vi.unstubAllGlobals();
   }
 });
