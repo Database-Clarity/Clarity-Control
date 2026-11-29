@@ -4,10 +4,13 @@ import {
   inactivePublishableHash,
   isMovedInactive,
   translationExpectedDigest,
+  type PublishImpactApproval,
   type Tooltip,
 } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { errorMessage } from '../../services/http';
+import { getPublishImpact, postPublish } from '../../services/publisher/api';
+import { newOpId } from '../../services/publisher/ulid';
 import { translationRequestRow } from '../../services/translationPublish';
 import { sameUser, useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
@@ -25,6 +28,7 @@ import {
   fitsWhole,
   publishChunks,
   PublishClosureLimitError,
+  publishTiming,
   publishingAlready,
   usePublishState,
   type PublishInput,
@@ -222,25 +226,15 @@ export async function queuePublish(
   chosen: readonly PendingTooltip[],
   data: EditorData,
   isMounted: () => boolean,
+  impact?: PublishImpactApproval,
 ): Promise<boolean> {
   const user = useAuthStore.getState().user;
   const session = useReviewSession.getState();
-  const globals = chosen.flatMap(({ part }) =>
-    part?.pending ? [{ id: part.pending.id, expected: part.pending.digest, name: part.name }] : [],
-  );
+  const globals = selectedGlobals(chosen);
   if (!canPush(user) || !(inputs.length || globals.length) || session.pushing) return false;
   useReviewSession.setState({ pushing: true, notice: undefined, error: undefined });
   try {
-    const moves = publishMoves(data, chosen);
-    const reviewed: PublishInput[] = await Promise.all(
-      inputs.map(async ({ tooltip, ...input }) => {
-        const marker = await inactivePublishableHash(tooltip, data.aliases, moves);
-        // A clear is reviewed as this text against the published version it removes.
-        return moves[input.hash]?.cleared
-          ? { ...input, marker, digest: await clearedReviewHash(tooltip, input.pushed) }
-          : { ...input, digest: marker };
-      }),
-    );
+    const reviewed = await reviewedInputs(inputs, chosen, data);
     // Hashing is asynchronous: never submit after leaving the page, changing account/role, or
     // replacing the reviewed snapshot. The server re-verifies these exact digests anyway.
     if (
@@ -258,12 +252,80 @@ export async function queuePublish(
       globals.some(({ id }) => heldGlobals.has(id))
     )
       throw new Error(publishingAlready);
-    await publishDriver.create(reviewed, globals, !!data.bundle.globalsPending);
+    await publishDriver.create(reviewed, globals, !!data.bundle.globalsPending, impact);
     return true;
   } catch (reason) {
     useReviewSession.setState({ error: `${errorMessage(reason).replace(/[.!?]*$/, '.')}` });
     return false;
   } finally {
     useReviewSession.setState({ pushing: false });
+  }
+}
+
+function selectedGlobals(chosen: readonly PendingTooltip[]) {
+  return chosen.flatMap(({ part }) =>
+    part?.pending ? [{ id: part.pending.id, expected: part.pending.digest, name: part.name }] : [],
+  );
+}
+
+function reviewedInputs(
+  inputs: ReturnType<typeof planReviewedPublish>,
+  chosen: readonly PendingTooltip[],
+  data: EditorData,
+): Promise<PublishInput[]> {
+  const moves = publishMoves(data, chosen);
+  return Promise.all(
+    inputs.map(async ({ tooltip, ...input }) => {
+      const marker = await inactivePublishableHash(tooltip, data.aliases, moves);
+      // A clear is reviewed as this text against the published version it removes.
+      return moves[input.hash]?.cleared
+        ? { ...input, marker, digest: await clearedReviewHash(tooltip, input.pushed) }
+        : { ...input, digest: marker };
+    }),
+  );
+}
+
+export async function inspectReviewedPublish(
+  inputs: ReturnType<typeof planReviewedPublish>,
+  chosen: readonly PendingTooltip[],
+  data: EditorData,
+  signal: AbortSignal,
+) {
+  const user = useAuthStore.getState().user;
+  const globals = selectedGlobals(chosen);
+  if (!publishDriver.whole || !fitsWhole(inputs, globals.length))
+    throw new Error('Generated impact requires one request. Select fewer changes.');
+  const reviewed = await reviewedInputs(inputs, chosen, data);
+  signal.throwIfAborted();
+  if (
+    !canPush(user) ||
+    !sameUser(useAuthStore.getState().user, user) ||
+    useDataStore.getState().data !== data
+  )
+    throw new Error('The list changed. Review it and try again.');
+  const started = Date.now();
+  const opId = newOpId(started);
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(publishTiming.waitingMs)]);
+  await postPublish(
+    {
+      opId,
+      selection: 'whole',
+      hashes: reviewed.map(({ hash }) => hash),
+      expected: Object.fromEntries(reviewed.map(({ hash, digest }) => [hash, digest])),
+      ...(globals.length ? { globals: globals.map(({ id, expected }) => ({ id, expected })) } : {}),
+      impact: 'inspect',
+    },
+    !!data.bundle.globalsPending,
+    deadline,
+  );
+  for (;;) {
+    deadline.throwIfAborted();
+    if (!sameUser(useAuthStore.getState().user, user) || useDataStore.getState().data !== data)
+      throw new Error('The list changed. Review it and try again.');
+    const result = await getPublishImpact(opId, deadline);
+    if (result) return result;
+    await new Promise<void>((resolve) =>
+      setTimeout(resolve, publishTiming.pollMs(Date.now() - started)),
+    );
   }
 }

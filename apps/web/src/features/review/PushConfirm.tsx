@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { PublishImpact } from '@clarity/core';
 import { Dialog } from '../../ui/Dialog';
 import { rowKey } from './globalRows';
 import { rowIdentity } from './globalsPending';
@@ -11,6 +12,53 @@ import type { RowKinds } from './queueModel';
 import styles from './Review.module.scss';
 
 const named = ({ name, lane }: LaneEntry) => `${name} in ${languageLabel(lane.lang)}`;
+const consumerNames: Record<string, string> = {
+  clarity: 'Clarity',
+  dim: 'DIM',
+  crayon: 'Crayon',
+  foundry: 'Foundry',
+  lightGG: 'Light.gg',
+  braytech: 'Braytech',
+  vaultZero: 'Vault Zero',
+  clarityV2: 'Clarity v2',
+};
+
+function GeneratedImpact({ value, error }: { value?: PublishImpact; error?: string }) {
+  if (error) return <p role="alert">Generated impact unavailable. {error}</p>;
+  if (!value) return <p role="status">Checking generated publish impact…</p>;
+  const formats = (presets: string[]) =>
+    new Intl.ListFormat('en').format(presets.map((preset) => consumerNames[preset] ?? preset));
+  return (
+    <>
+      <p className={styles.confirmSummary}>
+        {value.total
+          ? `Generated output changes for ${value.total} tooltip${value.total === 1 ? '' : 's'}.`
+          : 'No differences in the generated legacy files.'}
+      </p>
+      <p className={styles.confirmSummary}>
+        Output changes from this publish (Bungie data refreshes and partner export settings are not
+        included)
+      </p>
+      {value.total > value.rows.length && (
+        <p role="alert">Select fewer changes to review all affected tooltips.</p>
+      )}
+      {!!value.rows.length && (
+        <ul className={styles.confirmList} aria-label="Generated publish impact">
+          {value.rows.map((row) => (
+            <li key={row.hash}>
+              <span className={styles.confirmName}>
+                {row.name}
+                {row.dependent ? ' (outside selection)' : ''}
+              </span>
+              {!!row.descriptions.length && <small>Text in {formats(row.descriptions)}</small>}
+              {!!row.metadata.length && <small>Metadata in {formats(row.metadata)}</small>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
 
 /** "2 German translations and 1 French translation". */
 function languageCounts(entries: readonly LaneEntry[]): string {
@@ -33,6 +81,7 @@ export function PushConfirm({
   needed,
   held,
   background = false,
+  impact,
   onConfirm,
   onCancel,
 }: {
@@ -45,6 +94,7 @@ export function PushConfirm({
   held?: ReadonlyMap<PendingTooltip, PendingTooltip>;
   /** Publisher flow: the run happens in the background after confirming (wording only). */
   background?: boolean;
+  impact?: { value?: PublishImpact; error?: string };
   onConfirm(): void;
   onCancel(): void;
 }) {
@@ -67,6 +117,7 @@ export function PushConfirm({
   const tooltips = translations.length ? [] : entries.filter(({ part }) => !part?.pending);
   const updated = new Set(globals.flatMap(({ part }) => part!.pending!.affected)).size;
   const label = background ? `Publish ${count}` : `Push ${count} live`;
+  const awaitingImpact = impact && (!impact.value || impact.value.total > impact.value.rows.length);
   return (
     <Dialog
       title={background ? 'Publish to live' : 'Push to live'}
@@ -83,6 +134,7 @@ export function PushConfirm({
           <button
             type="button"
             ref={confirm}
+            disabled={awaitingImpact}
             className={removing ? styles.danger : styles.primary}
             onKeyDown={(event) => {
               // A held Enter that opened this dialog would otherwise confirm it by auto-repeat.
@@ -115,6 +167,7 @@ export function PushConfirm({
           everyone using Clarity.
         </p>
       )}
+      {impact && <GeneratedImpact value={impact.value} error={impact.error} />}
       {translations.length > 0 && (
         <p className={styles.confirmSummary}>
           {languageCounts(translations)} {translations.length === 1 ? 'goes' : 'go'} live for

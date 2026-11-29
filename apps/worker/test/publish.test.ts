@@ -3,8 +3,10 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
   clearedReviewHash,
   inactiveRemovalHash,
+  publishImpactCapability,
   publishMonth,
   publishableHash,
+  wholeSelectionCapability,
   type PublishPayload,
 } from '@clarity/core';
 import { Fixture, makePrivateKey, config, tooltip } from './fixture.js';
@@ -41,6 +43,34 @@ afterEach(() => {
 });
 const envelope = () => f.current()[requestPath] as { payload: string; sig: string };
 const payload = () => JSON.parse(envelope().payload) as PublishPayload;
+
+it('fences impact previews by publisher capability and returns bounded results to the requester', async () => {
+  const request = { ...value, impact: 'inspect' as const, selection: 'whole' as const };
+  f.moveData({ '.publisher/PIN': { capabilities: [wholeSelectionCapability] } });
+  expect((await f.request('/publish', 'POST', request, 2)).status).toBe(409);
+  expect(f.current()[requestPath]).toBeUndefined();
+  f.moveData({
+    '.publisher/PIN': { capabilities: [wholeSelectionCapability, publishImpactCapability] },
+  });
+  expect((await f.request('/publish', 'POST', request, 2)).status).toBe(202);
+  expect(payload().impact).toBe('inspect');
+  expect(Object.keys(f.current()).some((path) => path.startsWith('publish/accounts/'))).toBe(false);
+  const impact = { approval: { opId: A, scope: 'b'.repeat(64) }, total: 0, rows: [] };
+  f.moveData({
+    [logPath]: {
+      request: envelope(),
+      intentDigest: payload().intentDigest,
+      result: { status: 'done', impact, impactTime: time },
+    },
+  });
+  const url = `/publish/status?opId=${A}`;
+  expect(await (await f.request(url, 'GET', undefined, 2)).json()).toEqual({
+    operations: [{ opId: A, status: 'done', impact }],
+  });
+  expect(await (await f.request(url, 'GET', undefined, 1)).json()).toEqual({
+    operations: [{ opId: A, status: 'unknown' }],
+  });
+});
 
 it('signs full canonical bytes; public endpoint round-trips with the actual publisher verifier', async () => {
   const response = await f.request('/publish', 'POST', value, 2);

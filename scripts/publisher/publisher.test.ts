@@ -35,6 +35,7 @@ import {
   classifyPublishIntent,
   validatePublishBody,
   type PublishPayload,
+  type PublishImpact,
   type Tooltip,
   type AliasGroups,
 } from '../../packages/core/src/index.js';
@@ -1609,6 +1610,54 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       }>(f.git.tree(f.git.head(D)!), paths(id).log)!;
     const live = (f: Awaited<ReturnType<typeof setup>>) =>
       f.pub.read<Record<string, string>>(f.git.tree(f.git.head(D)!), 'live/pushed.json')!;
+    it.each([false, true])(
+      'inspects without publication and binds confirmation (stale=%s)',
+      async (stale) => {
+        const f = await setup();
+        // The exact deployed converter runs in the retained real-data replay. Here its
+        // module boundary stays disposable and deterministic so this test can run in CI.
+        const oldLive = f.git.head(L)!;
+        const parent = f.git.commit(
+          oldLive,
+          {
+            ...f.git.tree(oldLive),
+            [exportEnginePinPath]: f.git.writeBlob('a'.repeat(40) + '\n'),
+            [exportEnginePath]: f.git.writeBlob(
+              'export const buildLegacy = input => Buffer.from(JSON.stringify(input.perks));',
+            ),
+          },
+          'Install impact fixture converter',
+        );
+        f.git.cas(L, oldLive, parent);
+        await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+        await f.pub.operation(A);
+        expect(f.git.head(L)).toBe(parent);
+        expect(f.git.head(paths(A).candidate)).toBeUndefined();
+        expect(live(f)).toEqual({});
+        const data = f.git.tree(f.git.head(D)!);
+        expect(data['live/tooltips/123.json']).toBeUndefined();
+        const inspection = f.pub.read<{ result: { status: string; impact: PublishImpact } }>(
+          data,
+          paths(A).log,
+        )!;
+        expect(inspection.result).toMatchObject({
+          status: 'done',
+          impact: { total: 1, rows: [{ hash: 123, dependent: false }] },
+        });
+        if (stale) f.change(D, { 'notes.json': { changed: true } });
+        await f.request(B, [123], undefined, {
+          ...whole,
+          impact: inspection.result.impact.approval,
+        });
+        await f.pub.operation(B);
+        if (stale) {
+          expect(log(f, B).result.status).toBe('rejected');
+          expect(f.git.head(L)).toBe(parent);
+          expect(f.git.head(paths(B).candidate)).toBeUndefined();
+          expect(live(f)).toEqual({});
+        } else f.assertDone(B);
+      },
+    );
     const entry = (opId = A) => ({
       opId,
       createdAt: '2026-11-03T12:00:00.000Z',

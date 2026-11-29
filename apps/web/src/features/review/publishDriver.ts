@@ -339,13 +339,15 @@ export class PublishDriver {
     inputs: PublishInput[],
     globals: NonNullable<PublishOp['globals']> = [],
     switched = false,
+    impact?: PublishOp['impact'],
   ): Promise<PublishOp> {
     const userId = this.userId;
     const generation = this.generation;
     if (!userId) throw new Error('Sign in to publish.');
     if (!inputs.length && !globals.length) throw new Error('Nothing to publish.');
     const now = this.deps.now();
-    const whole = this.wholeOp(userId, now, inputs, globals, switched);
+    const whole = this.wholeOp(userId, now, inputs, globals, switched, impact);
+    if (impact && !whole) throw new Error('Review a smaller selection before publishing.');
     const planned = whole ? [] : inputs.length ? publishChunks(inputs) : [[]];
     const groupId = whole?.opId ?? newOpId(now);
     const chunks: PublishOp[] = [];
@@ -422,6 +424,7 @@ export class PublishDriver {
     inputs: readonly PublishInput[],
     globals: NonNullable<PublishOp['globals']>,
     switched: boolean,
+    impact: PublishOp['impact'],
   ): PublishOp | undefined {
     if (!this.whole || !fitsWhole(inputs, globals.length)) return undefined;
     const op: PublishOp = {
@@ -442,6 +445,7 @@ export class PublishDriver {
       ...(globals.length ? { globals } : {}),
       ...(switched ? { switched: true as const } : {}),
       whole: true,
+      ...(impact ? { impact } : {}),
       names: Object.fromEntries(inputs.flatMap(({ hash, name }) => (name ? [[hash, name]] : []))),
       status: 'created',
       updatedAt: now,

@@ -12,6 +12,10 @@ import {
   isHeldSetBonus,
   setBonusHoldMessage,
   publishPayloadSchema,
+  publishImpactSchema,
+  exportEnginePath,
+  exportEnginePinPath,
+  type PublishImpact,
   parsePublishRequestPayload,
   parseScopedPublishRequestPayload,
   isTranslationPublishPayload,
@@ -113,7 +117,12 @@ import {
 } from './globals.js';
 import { SchedulePreparer } from '../schedule-prepare/prepare.js';
 import { drainCurrentSaves } from './currentSave.js';
-import { requireEnhancedEngine, unloweredEntry } from './consumerOutput.js';
+import {
+  comparePublishImpact,
+  preservePublishedConsumerData,
+  requireEnhancedEngine,
+  unloweredEntry,
+} from './consumerOutput.js';
 import { heldRows, keptPayload, sameHeld, splitEnhancedPair } from './selection.js';
 import {
   assertInPlaceDocuments,
@@ -316,6 +325,16 @@ class NamedPartRefusal extends ConsumerOutputRejected {
   }
 }
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+// Reuse the current marker policy in the receipt and in its independent reconstruction.
+function uploadStampHashes(
+  entries: readonly Entry[],
+  pushed: Readonly<Record<string, string>>,
+  neutral?: ReadonlySet<number>,
+): number[] {
+  return entries
+    .filter(({ hash, digest }) => !neutral?.has(hash) && pushed[hash] !== digest)
+    .map(({ hash }) => hash);
+}
 const removalMarker = (hash: number) => sha256(inactiveRemovalInput(hash));
 
 type EmptyOutputs = Map<LegacyPreset, Set<string>>;
@@ -799,19 +818,103 @@ export class Publisher {
     entries: Receipt['exported'],
     hashes: Iterable<number>,
     moves = this.movesAt(sourceTree),
+    publishedParent = live,
   ) {
     const aliases = this.aliasesAt(sourceTree);
     const raw = this.read<unknown>(sourceTree, aliasGroupsPath);
     const groups = raw === undefined ? undefined : { aliases, catalog: this.options.facts };
     const removed = raw === undefined ? undefined : aliasGroupsSchema.parse(raw).removed;
-    return applyInactiveLive(
+    const merged = applyInactiveLive(
       mergeLivePerks(live, entries, this.pickRecomputeAt(sourceTree), groups, removed),
       moves,
       hashes,
       aliases,
       live,
     );
+    return preservePublishedConsumerData(
+      publishedParent as LegacyInput['perks'],
+      merged as LegacyInput['perks'],
+    );
   }
+  private impactScope(payload: PublishPayload, receipt: Receipt, bytes: string) {
+    const tree = this.git.tree(receipt.sourceCommit);
+    // Request and status recording advance the DATA head without changing projection inputs.
+    const source = Object.fromEntries(
+      Object.entries(tree).filter(([path]) => !path.startsWith('publish/')),
+    );
+    return sha256(
+      stableStringify({
+        source,
+        bytes: sha256(bytes),
+        live: receipt.liveParent,
+        now: receipt.now,
+        generator: receipt.generatorSha,
+        publisher: receipt.publisherSha,
+        runtime: this.options.publisherDigest,
+        selection: {
+          repo: payload.repo,
+          dataBranch: payload.dataBranch,
+          liveBranch: payload.liveBranch,
+          requester: payload.requester,
+          hashes: payload.hashes,
+          expected: payload.expected,
+          globals: payload.globals,
+        },
+      }),
+    );
+  }
+
+  private impactPreviewTime(tree: Tree, payload: PublishPayload): number | undefined {
+    if (!payload.impact || payload.impact === 'inspect') return;
+    const { opId, scope } = payload.impact;
+    const log = this.read<{
+      request?: { payload: string };
+      result?: {
+        status?: string;
+        impact?: PublishImpact;
+        impactTime?: number;
+      };
+    }>(tree, paths(opId).log);
+    const expected = publishImpactSchema.safeParse(log?.result?.impact);
+    const preview = publishPayloadSchema.safeParse(JSON.parse(log?.request?.payload ?? 'null'));
+    if (
+      log?.result?.status !== 'done' ||
+      !expected.success ||
+      expected.data.rows.length !== expected.data.total ||
+      expected.data.approval.opId !== opId ||
+      expected.data.approval.scope !== scope ||
+      !preview.success ||
+      preview.data.impact !== 'inspect' ||
+      preview.data.requester.id !== payload.requester.id ||
+      !Number.isSafeInteger(log.result.impactTime)
+    )
+      throw new ConsumerOutputRejected('Generated impact changed. Review the publish again.');
+    this.credits(this.git.writeBlob(json(log.request)), opId);
+    return log.result.impactTime;
+  }
+
+  private async inspectPublishImpact(payload: PublishPayload, r: Receipt, bytes: string) {
+    const tree = this.git.tree(r.liveParent);
+    const installed = tree[exportEnginePath];
+    if (!installed || !tree[exportEnginePinPath])
+      throw new ConsumerOutputRejected('Generated impact is unavailable for this publish target.');
+    const encoded = Buffer.from(this.git.blob(installed)).toString('base64');
+    const engine = (await import(`data:text/javascript;base64,${encoded}`)) as {
+      buildLegacy: typeof buildLegacy;
+    };
+    const before = this.read<LegacyInput>(tree, 'liveDescriptions.json')!;
+    const after = JSON.parse(bytes) as LegacyInput;
+    return {
+      ...comparePublishImpact(
+        engine.buildLegacy,
+        before,
+        after,
+        new Set(r.entries.map(({ hash }) => hash)),
+      ),
+      approval: { opId: payload.opId, scope: this.impactScope(payload, r, bytes) },
+    };
+  }
+
   merge(parent: string, r: Receipt): { bytes: string; outcome: Receipt['outcome'] } {
     const tree = this.git.tree(parent);
     const live = this.read<{
@@ -860,6 +963,7 @@ export class Publisher {
               entries,
               r.entries.map((e) => e.hash),
               moves,
+              live.perks,
             );
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
@@ -1225,6 +1329,17 @@ export class Publisher {
     )
       throw new ConsumerOutputRejected('Receipt does not match its frozen publisher PIN');
     const verified = await this.verifyRequest(receipt.requestBlob, receipt.opId, frozen);
+    if (verified.kind === 'push' && verified.impact) {
+      if (verified.impact === 'inspect')
+        throw new ConsumerOutputRejected('An impact inspection cannot publish.');
+      const now = this.impactPreviewTime(frozen, verified);
+      if (
+        now !== receipt.now ||
+        verified.impact.scope !==
+          this.impactScope(verified, receipt, this.merge(receipt.liveParent, receipt).bytes)
+      )
+        throw new ConsumerOutputRejected('Generated impact changed. Review the publish again.');
+    }
     const options =
       receipt.generatorSha === this.options.generatorSha
         ? this.options
@@ -1416,11 +1531,8 @@ export class Publisher {
       if (
         stableStringify(output.exported) !== stableStringify(receipt.exported) ||
         stableStringify(output.inPlace) !== stableStringify(receipt.inPlace) ||
-        stableStringify(
-          receipt.entries
-            .filter(({ hash, digest }) => !neutral?.has(hash) && pushed[hash] !== digest)
-            .map(({ hash }) => hash),
-        ) !== stableStringify(receipt.changed)
+        stableStringify(uploadStampHashes(receipt.entries, pushed, neutral)) !==
+          stableStringify(receipt.changed)
       )
         throw new Error('Publication receipt export or upload markers differ from its snapshots');
       return inPlace;
@@ -1593,7 +1705,12 @@ export class Publisher {
     } catch {
       return;
     }
-    if (!payload || (payload.selection !== 'whole' && !result?.enhancedPairRefusal)) return;
+    if (
+      !payload ||
+      payload.impact === 'inspect' ||
+      (payload.selection !== 'whole' && !result?.enhancedPairRefusal)
+    )
+      return;
     const path = publishAccountPath(payload.requester.id);
     const status = result
       ? ((['stale', 'rejected', 'done', 'unchanged'] as const).find((s) => s === result.status) ??
@@ -1633,6 +1750,8 @@ export class Publisher {
       outcomes?: unknown;
       rows?: unknown;
       held?: HeldRow[];
+      impact?: PublishImpact;
+      impactTime?: number;
       enhancedPairRefusal?: true;
     },
     requestBlob?: string,
@@ -2379,7 +2498,15 @@ export class Publisher {
           const publishable = neutral?.size
             ? tooltips.filter(({ hash }) => !neutral.has(hash))
             : tooltips;
-          const checked = this.checkAndExport(tree, publishable, aliases, inPlace, moves);
+          const previewTime = this.impactPreviewTime(tree, push);
+          const checked = this.checkAndExport(
+            tree,
+            publishable,
+            aliases,
+            inPlace,
+            moves,
+            previewTime,
+          );
           if ('error' in checked) {
             await this.record(
               opId,
@@ -2403,14 +2530,38 @@ export class Publisher {
             outcome: 'published',
             entries,
             exported: checked.exported,
-            changed: entries
-              .filter(({ hash, digest }) => !neutral?.has(hash) && pushed[hash] !== digest)
-              .map(({ hash }) => hash),
+            changed: uploadStampHashes(entries, pushed, neutral),
             requester: push.requester,
             intentDigest: push.intentDigest,
             inPlace: checked.inPlace,
             ...(held ? { held } : {}),
           };
+          if (push.impact) {
+            if (held?.length || r.inPlace?.refusals?.length)
+              throw new ConsumerOutputRejected(
+                'Review the held changes before checking generated impact.',
+              );
+            const { bytes } = this.merge(live, r);
+            if (push.impact === 'inspect') {
+              const impact = await this.inspectPublishImpact(push, r, bytes);
+              await this.record(
+                opId,
+                undefined,
+                undefined,
+                {
+                  status: 'done',
+                  impact,
+                  impactTime: r.now,
+                },
+                blob,
+              );
+              return;
+            }
+            if (push.impact.scope !== this.impactScope(push, r, bytes))
+              throw new ConsumerOutputRejected(
+                'Generated impact changed. Review the publish again.',
+              );
+          }
           candidate = this.createCandidate(opId, blob, live, r, rebuilding?.candidate);
         }
       }
@@ -2483,6 +2634,7 @@ export class Publisher {
     aliases: Aliases,
     inPlace: ReturnType<Publisher['inPlaceOptions']>,
     allMoves = this.movesAt(tree),
+    now = this.options.now(),
   ):
     | { error: string; proposalRejected?: true; retryable?: true }
     | ({ now: number } & ReturnType<Publisher['publicationOutput']>) {
@@ -2520,7 +2672,6 @@ export class Publisher {
     // Set bonuses wait for cut-over (owner 2026-11-11): a terminal rejection before any write.
     if (active.some((t) => isHeldSetBonus(t, this.options.facts[t.hash])))
       return { error: setBonusHoldMessage, proposalRejected: true };
-    const now = this.options.now();
     let exported: ReturnType<typeof exportLegacy>;
     try {
       const globalsInPlace = authoredInPlaceOptions(
@@ -2815,9 +2966,7 @@ export class Publisher {
       entries,
       now: checked.now,
       exported: checked.exported,
-      changed: entries
-        .filter(({ hash, digest }) => pushed[hash] !== digest)
-        .map(({ hash }) => hash),
+      changed: uploadStampHashes(entries, pushed),
       inPlace: checked.inPlace,
     };
   }
@@ -3258,6 +3407,7 @@ export class Publisher {
         if (value?.kind === 'batch') return batchEntry(batchPublishPayloadSchema.parse(value));
         if (value?.scope === 'translations') return [];
         const p = publishPayloadSchema.parse(value);
+        if (p.impact === 'inspect') return [];
         return {
           opId: id,
           requester: p.requester,

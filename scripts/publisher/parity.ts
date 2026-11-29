@@ -22,6 +22,7 @@ import {
   type Tooltip,
 } from '../../packages/core/src/index.js';
 import { stampUploads } from '../../apps/worker/src/stamp.js';
+import { preservePublishedConsumerData } from './consumerOutput.js';
 import { maxBuffer } from './childProcess.mjs';
 import { Publisher, paths, translationRecordLog, type Options, type Receipt } from './publisher.js';
 import { GlobalsPublisher } from './globals.js';
@@ -296,24 +297,27 @@ async function ordinaryParity() {
       ? live
       : {
           ...base,
-          perks: applyInactiveLive(
-            mergeLivePerks(
+          perks: preservePublishedConsumerData(
+            base.perks,
+            applyInactiveLive(
+              mergeLivePerks(
+                live.perks,
+                entries,
+                picks === undefined
+                  ? undefined
+                  : {
+                      keys: Object.keys(sandboxPointersSchema.parse(picks).pointers),
+                      aliases,
+                      catalog: config.facts,
+                    },
+                groups === undefined ? undefined : { aliases, catalog: config.facts },
+                groups === undefined ? undefined : aliasGroupsSchema.parse(groups).removed,
+              ),
+              moves,
+              hashes,
+              aliases,
               live.perks,
-              entries,
-              picks === undefined
-                ? undefined
-                : {
-                    keys: Object.keys(sandboxPointersSchema.parse(picks).pointers),
-                    aliases,
-                    catalog: config.facts,
-                  },
-              groups === undefined ? undefined : { aliases, catalog: config.facts },
-              groups === undefined ? undefined : aliasGroupsSchema.parse(groups).removed,
-            ),
-            moves,
-            hashes,
-            aliases,
-            live.perks,
+            ) as LegacyInput['perks'],
           ),
         };
   const merged = merge(exported);

@@ -6,6 +6,35 @@ import { globalPublishSelectionSchema } from './globals/inPlaceReview.js';
 
 export const publishOpIdSchema = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
+export const publishImpactCapability = 'generatedPublishImpactV1';
+const publishImpactApprovalSchema = z
+  .object({
+    opId: publishOpIdSchema,
+    scope: digest,
+  })
+  .strict();
+export type PublishImpactApproval = z.infer<typeof publishImpactApprovalSchema>;
+const publishImpactRequestSchema = z.union([z.literal('inspect'), publishImpactApprovalSchema]);
+export const publishImpactSchema = z
+  .object({
+    approval: publishImpactApprovalSchema,
+    total: z.number().int().nonnegative(),
+    rows: z
+      .array(
+        z
+          .object({
+            hash: hashSchema,
+            name: z.string().max(160),
+            dependent: z.boolean(),
+            descriptions: z.array(z.string().max(24)).max(8),
+            metadata: z.array(z.string().max(24)).max(8),
+          })
+          .strict(),
+      )
+      .max(80),
+  })
+  .strict();
+export type PublishImpact = z.infer<typeof publishImpactSchema>;
 const hashKey = z
   .string()
   .regex(/^(0|[1-9]\d*)$/)
@@ -30,6 +59,7 @@ export const publishBodySchema = z
      * row that fails one with what depends on it, and publishes the rest as one publication.
      */
     selection: z.literal('whole').optional(),
+    impact: publishImpactRequestSchema.optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -37,6 +67,8 @@ export const publishBodySchema = z
       ctx.addIssue({ code: 'custom', message: 'Select a tooltip or a shared definition' });
     if (Object.keys(v.expected).length !== v.hashes.length || v.hashes.some((h) => !v.expected[h]))
       ctx.addIssue({ code: 'custom', message: 'Exactly one expected digest per hash is required' });
+    if (v.impact && v.selection !== 'whole')
+      ctx.addIssue({ code: 'custom', message: 'Generated impact requires one whole selection' });
   });
 export const publishPayloadSchema = z
   .object({
@@ -63,6 +95,7 @@ export const publishPayloadSchema = z
         expected: v.expected,
         globals: v.globals,
         selection: v.selection,
+        impact: v.impact,
       }).success
     )
       ctx.addIssue({ code: 'custom', message: 'Invalid publish intent' });
@@ -98,6 +131,7 @@ export async function publishIntentDigest(value: PublishIntent): Promise<string>
             globals: [...value.globals].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
           }),
       ...(value.selection === undefined ? {} : { selection: value.selection }),
+      ...(value.impact === undefined ? {} : { impact: value.impact }),
     }),
   );
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>

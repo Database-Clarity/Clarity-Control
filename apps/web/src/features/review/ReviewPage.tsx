@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { apiUrl } from '../../services/api';
-import { enhancedPairPublishMessage } from '@clarity/core';
+import { enhancedPairPublishMessage, type PublishImpact } from '@clarity/core';
 import { errorMessage } from '../../services/http';
 import { publisherEnabled } from '../../services/publisher/flag';
 import { useAuthStore } from '../../stores/auth';
@@ -57,6 +57,7 @@ import { loadPublished, publishedFor, publishedRows, usePublished } from './publ
 import { PublishActivity } from './PublishActivity';
 import {
   planReviewedPublish,
+  inspectReviewedPublish,
   queuePublish,
   queueTranslations,
   unreadyComparison,
@@ -561,6 +562,36 @@ export function ReviewPage() {
     );
   }, [confirming, data, account, list]);
 
+  const [impactResult, setImpactResult] = useState<{
+    scope: NonNullable<typeof confirming>;
+    value?: PublishImpact;
+    error?: string;
+  }>();
+  useEffect(() => {
+    if (!confirming?.inputs) return;
+    const controller = new AbortController();
+    const { inputs, entries, data } = confirming;
+    // Paint the existing confirmation before hashing the selection or contacting the runner.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        void inspectReviewedPublish(inputs, entries, data, controller.signal).then(
+          (value) => {
+            if (!controller.signal.aborted) setImpactResult({ scope: confirming, value });
+          },
+          (reason) => {
+            if (!controller.signal.aborted)
+              setImpactResult({ scope: confirming, error: errorMessage(reason) });
+          },
+        );
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      controller.abort();
+    };
+  }, [confirming]);
+  const impact = impactResult?.scope === confirming ? impactResult : undefined;
+
   const confirmedComparison = useMemo(() => {
     if (!confirming?.entries.some(({ part }) => part?.pending)) return undefined;
     return {
@@ -710,7 +741,8 @@ export function ReviewPage() {
     if (confirmedLanes) {
       await queueTranslations(confirmedLanes, reviewed);
     } else if (inputs) {
-      await queuePublish(inputs, picked, reviewed, isMounted);
+      if (!impact?.value || impact.value.total !== impact.value.rows.length) return;
+      await queuePublish(inputs, picked, reviewed, isMounted, impact.value.approval);
     } else {
       await publishReviewed(picked, reviewed, isMounted);
     }
@@ -831,6 +863,7 @@ export function ReviewPage() {
           needed={confirming.needed}
           held={confirming.held}
           background={publisher}
+          impact={confirming.inputs ? (impact ?? {}) : undefined}
           onConfirm={() => void publish(confirming)}
           onCancel={() => setConfirming(undefined)}
         />
