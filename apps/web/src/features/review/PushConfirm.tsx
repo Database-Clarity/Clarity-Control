@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { publishImpactPages, type PublishImpact } from '@clarity/core';
+import { isPublishImpactPage, publishImpactPages, type PublishImpact } from '@clarity/core';
 import { getPublishImpact } from '../../services/publisher/api';
 import { Dialog } from '../../ui/Dialog';
 import { rowKey } from './globalRows';
@@ -37,6 +37,8 @@ function GeneratedImpact({
   useEffect(() => () => request.current?.abort(), []);
   const current = display ?? value;
   const pages = publishImpactPages(value.total);
+  const { partial } = value;
+  const changes = value.total - (partial ? partial.kept + partial.held : 0);
   async function load(page: number) {
     if (loading) return;
     if (!page) {
@@ -48,13 +50,7 @@ function GeneratedImpact({
     setLoading(true);
     try {
       const response = await getPublishImpact(value.approval.opId, controller.signal, page);
-      if (
-        !response ||
-        response === 'unknown' ||
-        response.page !== page ||
-        response.total !== value.total ||
-        response.approval.scope !== value.approval.scope
-      )
+      if (!response || response === 'unknown' || !isPublishImpactPage(value, page, response))
         throw new Error('Review the selection again.');
       if (!controller.signal.aborted) setDisplay(response);
     } catch {
@@ -68,9 +64,17 @@ function GeneratedImpact({
     new Intl.ListFormat('en').format(presets.map((preset) => consumerNames[preset] ?? preset));
   return (
     <>
+      {partial && (
+        <p className={styles.confirmSummary}>
+          {partial.kept
+            ? `This publish includes ${partial.kept} selected ${partial.kept === 1 ? 'row' : 'rows'}.`
+            : 'Nothing in this selection can be published.'}{' '}
+          {partial.held === 1 ? '1 held row stays' : `${partial.held} held rows stay`} pending.
+        </p>
+      )}
       <p className={styles.confirmSummary}>
-        {value.total
-          ? `Generated output changes for ${value.total} tooltip${value.total === 1 ? '' : 's'}.`
+        {changes
+          ? `Generated output changes for ${changes} tooltip${changes === 1 ? '' : 's'}.`
           : 'No differences in the generated legacy files.'}
       </p>
       <p className={styles.confirmSummary}>
@@ -99,17 +103,36 @@ function GeneratedImpact({
         </p>
       )}
       {!!current.rows.length && (
-        <ul className={styles.confirmList} aria-label="Generated publish impact">
-          {current.rows.map((row) => (
-            <li key={row.hash}>
-              <span className={styles.confirmName}>
-                {row.name}
-                {row.dependent ? ' (outside selection)' : ''}
-              </span>
-              {!!row.descriptions.length && <small>Text in {formats(row.descriptions)}</small>}
-              {!!row.metadata.length && <small>Metadata in {formats(row.metadata)}</small>}
-            </li>
-          ))}
+        <ul
+          className={styles.confirmList}
+          aria-label={partial ? 'Selected rows and output changes' : 'Generated publish impact'}
+        >
+          {current.rows.map((row) =>
+            'disposition' in row ? (
+              <li key={`${row.kind}:${row.id}`}>
+                <span className={styles.confirmName}>{row.name}</span>
+                <small>
+                  {row.kind === 'tooltip' ? 'Tooltip' : 'Shared definition'} · {row.id}
+                </small>
+                <small>
+                  {row.disposition === 'held' ? `Held · ${row.reason}` : 'Included in this publish'}
+                </small>
+              </li>
+            ) : (
+              <li key={`output:${row.hash}`}>
+                <span className={styles.confirmName}>
+                  {row.name}
+                  {row.dependent
+                    ? partial
+                      ? ' (outside the published rows)'
+                      : ' (outside selection)'
+                    : ''}
+                </span>
+                {!!row.descriptions.length && <small>Text in {formats(row.descriptions)}</small>}
+                {!!row.metadata.length && <small>Metadata in {formats(row.metadata)}</small>}
+              </li>
+            ),
+          )}
         </ul>
       )}
     </>
@@ -163,7 +186,8 @@ export function PushConfirm({
   useEffect(() => {
     if (!confirm.current?.disabled) confirm.current?.focus();
   }, []);
-  const count = entries.length;
+  const partial = impact?.value?.partial;
+  const count = partial?.kept ?? entries.length;
   const kindOf = (entry: PendingTooltip): Kind | undefined => kinds.get(rowKey(entry));
   const translations = entries.filter(isLane);
   const removals = translations.filter(({ lane }) => !lane.saved);
@@ -177,7 +201,7 @@ export function PushConfirm({
   const tooltips = translations.length ? [] : entries.filter(({ part }) => !part?.pending);
   const updated = new Set(globals.flatMap(({ part }) => part!.pending!.affected)).size;
   const label = background ? `Publish ${count}` : `Push ${count} live`;
-  const awaitingImpact = impact && (!impact.value || !!impact.error);
+  const awaitingImpact = impact && (!impact.value || !!impact.error || !count);
   return (
     <Dialog
       title={background ? 'Publish to live' : 'Push to live'}
@@ -220,7 +244,7 @@ export function PushConfirm({
         </>
       }
     >
-      {tooltips.length > 0 && (
+      {!partial && tooltips.length > 0 && (
         <p className={styles.confirmSummary}>
           {/* "19 new tooltips and 6 with no visible change go live …" */}
           {kindCounts(tooltips.map(kindOf))} {tooltips.length === 1 ? 'goes' : 'go'} live for
@@ -243,7 +267,7 @@ export function PushConfirm({
             ` ${removals.length} ${removals.length === 1 ? 'is a removal' : 'are removals'}: players see English again.`}
         </p>
       )}
-      {globals.length > 0 && (
+      {!partial && globals.length > 0 && (
         <p className={styles.confirmSummary}>
           {globals.length === 1 ? '1 global goes' : `${globals.length} globals go`} live
           {updated > 0 &&
@@ -261,32 +285,34 @@ export function PushConfirm({
             : 'Publishing runs in the background. Check the Review page to see what went live.'}
         </p>
       )}
-      <ul
-        className={styles.confirmList}
-        aria-label={
-          translations.length
-            ? 'Translations going live'
-            : globals.length
-              ? 'Changes going live'
-              : 'Tooltips going live'
-        }
-        tabIndex={0}
-      >
-        {entries.map((entry) => (
-          <li key={entry.tooltip.hash}>
-            <span className={styles.confirmName}>{entry.name}</span>
-            <small>
-              {entry.category} · {rowIdentity(entry)}
-              {entry.lane && ` · ${languageLabel(entry.lane.lang)}`}
-              {needed?.has(entry) && `, used by ${needed.get(entry)}`}
-            </small>
-            <small className={styles.confirmKind}>{kindOf(entry) ?? ''}</small>
-            {isLane(entry) && (
-              <AffectedTooltips entry={entry} open className={styles.confirmUpdates} />
-            )}
-          </li>
-        ))}
-      </ul>
+      {!partial && (
+        <ul
+          className={styles.confirmList}
+          aria-label={
+            translations.length
+              ? 'Translations going live'
+              : globals.length
+                ? 'Changes going live'
+                : 'Tooltips going live'
+          }
+          tabIndex={0}
+        >
+          {entries.map((entry) => (
+            <li key={entry.tooltip.hash}>
+              <span className={styles.confirmName}>{entry.name}</span>
+              <small>
+                {entry.category} · {rowIdentity(entry)}
+                {entry.lane && ` · ${languageLabel(entry.lane.lang)}`}
+                {needed?.has(entry) && `, used by ${needed.get(entry)}`}
+              </small>
+              <small className={styles.confirmKind}>{kindOf(entry) ?? ''}</small>
+              {isLane(entry) && (
+                <AffectedTooltips entry={entry} open className={styles.confirmUpdates} />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {held && held.size > 0 && (
         <>
           <p className={styles.confirmSummary}>

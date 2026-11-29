@@ -258,7 +258,8 @@ export async function queuePublish(
       globals.some(({ id }) => heldGlobals.has(id))
     )
       throw new Error(publishingAlready);
-    await publishDriver.create(reviewed, globals, !!data.bundle.globalsPending, impact);
+    if (impact) await publishDriver.create(reviewed, globals, !!data.bundle.globalsPending, impact);
+    else await publishDriver.create(reviewed, globals, !!data.bundle.globalsPending);
     return true;
   } catch (reason) {
     useReviewSession.setState({ error: `${errorMessage(reason).replace(/[.!?]*$/, '.')}` });
@@ -299,8 +300,14 @@ export async function inspectReviewedPublish(
 ) {
   const user = useAuthStore.getState().user;
   const globals = selectedGlobals(chosen);
-  if (!publishDriver.whole || !fitsWhole(inputs, globals.length))
-    throw new Error('Generated impact requires one request. Select fewer changes.');
+  if (!publishDriver.whole)
+    throw new Error(
+      'The installed publisher does not support inspecting and publishing this selection in one request.',
+    );
+  if (!fitsWhole(inputs, globals.length))
+    throw new Error(
+      'This selection exceeds the size limit for inspecting and publishing in one request.',
+    );
   const reviewed = await reviewedInputs(inputs, chosen, data);
   signal.throwIfAborted();
   if (
@@ -338,7 +345,13 @@ export async function inspectReviewedPublish(
       else if (result) return result;
       else if (!kicked && Date.now() - started >= publishTiming.waitingMs) {
         kicked = true;
-        await kickPublish(opId, deadline);
+        try {
+          await kickPublish(opId, deadline);
+        } catch (reason) {
+          // A terminal RECORD can win the race between checking status and kicking.
+          if (reason instanceof PublishHttpError && reason.status === 409) continue;
+          throw reason;
+        }
       }
     } catch (reason) {
       deadline.throwIfAborted();

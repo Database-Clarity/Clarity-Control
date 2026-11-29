@@ -59,6 +59,7 @@ let postAnswer: () => Response;
 let inspectionIds: Set<string>;
 let inspectionResult: (opId: string, page: number) => Response | Promise<Response>;
 let inspectionAdmissionLost: boolean;
+let inspectionKickConflict: boolean;
 
 it.each(['Removed', 'New'] as const)('shows only authored Raw for a %s entry', async (kind) => {
   const authored = '<bold>Authored text</bold>';
@@ -250,6 +251,7 @@ beforeEach(async () => {
   statusAnswer = 'pending';
   inspectionIds = new Set();
   inspectionAdmissionLost = false;
+  inspectionKickConflict = false;
   inspectionResult = (opId) =>
     Response.json({
       operations: [
@@ -292,7 +294,10 @@ beforeEach(async () => {
           return inspectionResult(opId, Number(new URL(url).searchParams.get('impactPage') ?? 0));
         return Response.json({ operations: [{ opId, status: statusAnswer }] });
       }
-      if (path === '/publish/kick') return Response.json({ status: 'pending' }, { status: 202 });
+      if (path === '/publish/kick')
+        return inspectionKickConflict
+          ? Response.json({ error: 'Publish already finished' }, { status: 409 })
+          : Response.json({ status: 'pending' }, { status: 202 });
       if (path === '/publish/ack') return Response.json({ acknowledged: true });
       throw Error(`Blocked network: ${url}`);
     }),
@@ -739,8 +744,80 @@ it('keeps all impact rows reachable for a selection larger than one result page'
   });
 });
 
+it.each([false, true])(
+  'shows exact kept and held rows before confirming (all held=%s)',
+  async (allHeld) => {
+    bundle.tooltips[20] = {
+      ...structuredClone(tooltip),
+      hash: 20,
+      custom: { name: 'Second', categoryId: 'other' },
+    };
+    inspectionResult = (opId) =>
+      Response.json({
+        operations: [
+          {
+            opId,
+            status: 'done',
+            impact: {
+              approval: { opId, scope: 'b'.repeat(64) },
+              total: 2,
+              page: 0,
+              partial: { kept: allHeld ? 0 : 1, held: allHeld ? 2 : 1 },
+              rows: [
+                {
+                  kind: 'tooltip',
+                  id: '20',
+                  name: 'Second',
+                  disposition: 'held',
+                  reason: 'Saved text changed.',
+                },
+                allHeld
+                  ? {
+                      kind: 'tooltip',
+                      id: '10',
+                      name: 'Tooltip 10',
+                      disposition: 'held',
+                      reason: 'Blocked by a dependency.',
+                    }
+                  : { kind: 'tooltip', id: '10', name: 'Tooltip 10', disposition: 'kept' },
+              ],
+            },
+          },
+        ],
+      });
+    await mount();
+    await selectAll();
+    await openPublish();
+    await waitFor(() => expect(host.textContent).toContain('Held · Saved text changed.'));
+    const visible = host.querySelector('[aria-label="Selected rows and output changes"]')!;
+    expect(visible.textContent).toContain('Second');
+    expect(visible.textContent).toContain('Tooltip 10');
+    if (allHeld) {
+      expect(visible.textContent).toContain('Held · Blocked by a dependency.');
+      expect(
+        host.querySelector<HTMLButtonElement>('dialog button[class*="primary"]')?.disabled,
+      ).toBe(true);
+      expect(posts()).toHaveLength(0);
+    } else {
+      expect(visible.textContent).toContain('Included in this publish');
+      await click('Publish 1');
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      const inspected = calls.find(
+        (call) => (call.body as { impact?: string } | undefined)?.impact === 'inspect',
+      )?.body as { hashes: number[] };
+      expect([...inspected.hashes].sort((a, b) => a - b)).toEqual([10, 20]);
+      expect(posts()[0]?.body).toMatchObject({
+        hashes: inspected.hashes,
+        impact: { opId: [...inspectionIds][0], scope: 'b'.repeat(64) },
+      });
+    }
+  },
+);
+
 it('retries the exact inspection ID and kicks it once if the runner stalls', async () => {
-  const pace = vi.spyOn(publishTiming as { pollMs(age: number): number }, 'pollMs').mockReturnValue(10);
+  const pace = vi
+    .spyOn(publishTiming as { pollMs(age: number): number }, 'pollMs')
+    .mockReturnValue(10);
   try {
     inspectionAdmissionLost = true;
     inspectionResult = (opId) => Response.json({ operations: [{ opId, status: 'pending' }] });
@@ -763,6 +840,34 @@ it('retries the exact inspection ID and kicks it once if the runner stalls', asy
     });
     expect(posts()).toHaveLength(0);
     await click('Cancel');
+  } finally {
+    pace.mockRestore();
+  }
+});
+it('recovers a completed inspection when its kick returns a conflict', async () => {
+  const pace = vi
+    .spyOn(publishTiming as { pollMs(age: number): number }, 'pollMs')
+    .mockReturnValue(10);
+  try {
+    const ready = inspectionResult;
+    inspectionKickConflict = true;
+    inspectionResult = (opId, page) =>
+      calls.some((call) => call.path === '/publish/kick')
+        ? ready(opId, page)
+        : Response.json({ operations: [{ opId, status: 'pending' }] });
+    await mount();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await selectAll();
+    await openPublish();
+    await waitFor(() => expect(inspectionIds.size).toBe(1));
+    vi.setSystemTime(Date.now() + publishTiming.waitingMs + 1);
+    await waitFor(() =>
+      expect(host.textContent).toContain('No differences in the generated legacy files.'),
+    );
+    await click('Publish 1');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(calls.filter((call) => call.path === '/publish/kick')).toHaveLength(1);
+    expect(inspectionIds.size).toBe(1);
   } finally {
     pace.mockRestore();
   }

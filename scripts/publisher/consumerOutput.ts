@@ -6,7 +6,7 @@ import {
   findElementTags,
   languages,
   missingEnhancedEngineCapability,
-  type PublishImpact,
+  type PublishImpactChange,
 } from '../../packages/core/src/index.js';
 import {
   legacyPresets,
@@ -62,19 +62,9 @@ export function preservePublishedConsumerData(
         continue;
       const source = /^import secondary from (\d+) *$/.exec(reader.secondary)?.[1];
       if (!source) continue;
-      // The reader's authored intro was reached via the converter's caller-context
-      // "import self". When its source adopts derived secondary, take the intro
-      // directly from the reader's published main. Direct import pairs need no refill.
-      const lines = reader.main.trim().split(/\r?\n/);
-      const importsSource = (line: string) => line.trimEnd() === `import main from ${source}`;
-      const intro =
-        lines.length === 2 && !lines[0].startsWith('import ') && importsSource(lines[1]);
-      const overrides = lines.slice(1).filter((line) => line.trim());
-      const localOverrides =
-        importsSource(lines[0]) &&
-        overrides.length > 0 &&
-        overrides.every((line) => /^var [A-Za-z0-9_]+ = .+$/.test(line));
-      if (!intro && !localOverrides) continue;
+      // The old caller-context `import self` rendered this reader's published main.
+      // A bare import of the source's main already renders the new derived secondary.
+      if (reader.main.trim() === `import main from ${source}`) continue;
       const importLanguage = reader.englishFallback ? 'en' : language;
       const oldSource = previous[source];
       const nextSource = candidate[source];
@@ -89,7 +79,7 @@ export function preservePublishedConsumerData(
       ) {
         output = {
           ...output,
-          editor: { ...output.editor, [language]: { ...next, secondary: next.main } },
+          editor: { ...output.editor, [language]: { ...next, secondary: reader.main } },
         };
       }
     }
@@ -104,8 +94,8 @@ export function comparePublishImpact(
   before: LegacyInput,
   after: LegacyInput,
   selected: ReadonlySet<number>,
-): Pick<PublishImpact, 'total' | 'rows'> {
-  const changed = new Map<string, PublishImpact['rows'][number]>();
+): PublishImpactChange[] {
+  const changed = new Map<string, PublishImpactChange>();
   type ConsumerRow = { name?: string; descriptions?: unknown };
   for (const preset of legacyPresets) {
     const old = JSON.parse(Buffer.from(convert(before, preset)).toString()) as Record<
@@ -140,14 +130,13 @@ export function comparePublishImpact(
     }
   }
   // Put unexpected text changes on unselected rows above metadata, even on short displays.
-  const rows = [...changed.values()].sort(
+  return [...changed.values()].sort(
     (a, b) =>
       Number(b.dependent && !!b.descriptions.length) -
         Number(a.dependent && !!a.descriptions.length) ||
       Number(!!b.descriptions.length) - Number(!!a.descriptions.length) ||
       a.hash - b.hash,
   );
-  return { total: rows.length, rows };
 }
 
 export function requireEnhancedEngine(repo: Pick<Repository, 'blob'>, tree: Tree): void {

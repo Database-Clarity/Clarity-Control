@@ -13,6 +13,7 @@ export const publishImpactPagePath = (opId: string, page: number) =>
   `publish/impact/${publishMonth(opId)}/${opId}-${page}.json`;
 export const publishImpactPages = (total: number) =>
   Math.max(1, Math.ceil(total / publishImpactPageSize));
+export const publishImpactPageDigestsSchema = z.array(digest).min(1).max(publishImpactMaxPages);
 const publishImpactApprovalSchema = z
   .object({
     opId: publishOpIdSchema,
@@ -21,14 +22,42 @@ const publishImpactApprovalSchema = z
   .strict();
 export type PublishImpactApproval = z.infer<typeof publishImpactApprovalSchema>;
 const publishImpactRequestSchema = z.union([z.literal('inspect'), publishImpactApprovalSchema]);
+const impactCount = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(publishImpactPageSize * publishImpactMaxPages);
+const dispositionIdentity = {
+  kind: z.enum(['tooltip', 'global']),
+  id: z.string().min(1).max(160),
+  name: z.string().max(160),
+};
+const impactDispositionSchema = z.discriminatedUnion('disposition', [
+  z.object({ ...dispositionIdentity, disposition: z.literal('kept') }).strict(),
+  z
+    .object({
+      ...dispositionIdentity,
+      disposition: z.literal('held'),
+      reason: z.string().min(1).max(2000),
+    })
+    .strict(),
+]);
+export type PublishImpactDisposition = z.infer<typeof impactDispositionSchema>;
+const impactChangeSchema = z
+  .object({
+    hash: hashSchema,
+    name: z.string().max(160),
+    dependent: z.boolean(),
+    descriptions: z.array(z.string().max(24)).max(8),
+    metadata: z.array(z.string().max(24)).max(8),
+  })
+  .strict();
+export type PublishImpactChange = z.infer<typeof impactChangeSchema>;
 export const publishImpactSchema = z
   .object({
     approval: publishImpactApprovalSchema,
-    total: z
-      .number()
-      .int()
-      .nonnegative()
-      .max(publishImpactPageSize * publishImpactMaxPages),
+    total: impactCount,
+    partial: z.object({ kept: impactCount, held: impactCount.positive() }).strict().optional(),
     page: z
       .number()
       .int()
@@ -36,26 +65,38 @@ export const publishImpactSchema = z
       .max(publishImpactMaxPages - 1)
       .default(0),
     rows: z
-      .array(
-        z
-          .object({
-            hash: hashSchema,
-            name: z.string().max(160),
-            dependent: z.boolean(),
-            descriptions: z.array(z.string().max(24)).max(8),
-            metadata: z.array(z.string().max(24)).max(8),
-          })
-          .strict(),
-      )
+      .array(z.union([impactChangeSchema, impactDispositionSchema]))
       .max(publishImpactPageSize),
   })
   .strict()
   .refine(
-    ({ total, page, rows }) =>
+    ({ total, page, rows, partial }) =>
       page < publishImpactPages(total) &&
-      rows.length === Math.min(publishImpactPageSize, total - page * publishImpactPageSize),
+      rows.length === Math.min(publishImpactPageSize, total - page * publishImpactPageSize) &&
+      (!partial || partial.kept + partial.held <= total) &&
+      rows.every((row, i) => {
+        const offset = page * publishImpactPageSize + i;
+        if (partial && offset < partial.held)
+          return 'disposition' in row && row.disposition === 'held';
+        if (partial && offset < partial.held + partial.kept)
+          return 'disposition' in row && row.disposition === 'kept';
+        return !('disposition' in row);
+      }),
   );
 export type PublishImpact = z.infer<typeof publishImpactSchema>;
+export async function publishImpactRowsDigest(rows: PublishImpact['rows']) {
+  const bytes = new TextEncoder().encode(stableStringify(rows));
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+export const isPublishImpactPage = (first: PublishImpact, page: number, value: PublishImpact) =>
+  value.page === page &&
+  value.total === first.total &&
+  value.approval.opId === first.approval.opId &&
+  value.approval.scope === first.approval.scope &&
+  value.partial?.kept === first.partial?.kept &&
+  value.partial?.held === first.partial?.held;
 const hashKey = z
   .string()
   .regex(/^(0|[1-9]\d*)$/)

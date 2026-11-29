@@ -17,9 +17,13 @@ import {
   publishImpactPagePath,
   publishImpactPageSize,
   publishImpactMaxPages,
+  publishImpactPageDigestsSchema,
+  publishImpactRowsDigest,
+  isPublishImpactPage,
   exportEnginePath,
   exportEnginePinPath,
   type PublishImpact,
+  type PublishImpactDisposition,
   parsePublishRequestPayload,
   parseScopedPublishRequestPayload,
   isTranslationPublishPayload,
@@ -137,6 +141,7 @@ import {
   bundleInPlaceReview,
   activeGlobalsFence,
   inPlacePublishError,
+  inPlaceStores,
   liveGlobalsInput,
   neutralRenameHashes,
   provePublication,
@@ -292,6 +297,11 @@ export class ConsumerOutputRejected extends Error {
 }
 /** Only conversion of the merged proposal can attribute an output fault to that proposal. */
 export class ProposalOutputRejected extends ConsumerOutputRejected {}
+class ImpactTooLarge extends ConsumerOutputRejected {
+  constructor() {
+    super('The complete output impact exceeds the inspection limit for one request.');
+  }
+}
 class EnhancedPairRefusal extends ConsumerOutputRejected {
   constructor(readonly pair: NonNullable<ReturnType<typeof splitEnhancedPair>>) {
     super(pair.message);
@@ -840,7 +850,12 @@ export class Publisher {
       merged as LegacyInput['perks'],
     );
   }
-  private impactScope(payload: PublishPayload, receipt: Receipt, bytes: string) {
+  private impactScope(
+    payload: PublishPayload,
+    receipt: Receipt,
+    bytes: string,
+    pageDigests: string[],
+  ) {
     const tree = this.git.tree(receipt.sourceCommit);
     // Request and status recording advance the DATA head without changing projection inputs.
     const source = Object.fromEntries(
@@ -850,11 +865,16 @@ export class Publisher {
       stableStringify({
         source,
         bytes: sha256(bytes),
+        pageDigests,
         live: receipt.liveParent,
         now: receipt.now,
         generator: receipt.generatorSha,
         publisher: receipt.publisherSha,
-        runtime: this.options.publisherDigest,
+        runtime: this.read<{ sha256: string }>(tree, '.publisher/PIN')?.sha256,
+        kept: receipt.entries.map(({ hash, digest }) => ({ hash, digest })),
+        held: receipt.held ?? [],
+        globalsApplied: receipt.inPlace?.globals ?? [],
+        globalsRefused: receipt.inPlace?.refusals ?? [],
         selection: {
           repo: payload.repo,
           dataBranch: payload.dataBranch,
@@ -868,17 +888,17 @@ export class Publisher {
     );
   }
 
-  private impactPreviewTime(tree: Tree, payload: PublishPayload): number | undefined {
+  private async impactPreview(tree: Tree, payload: PublishPayload) {
     if (!payload.impact || payload.impact === 'inspect') return;
     try {
-      return this.readImpactPreviewTime(tree, payload.impact, payload.requester.id);
+      return await this.readImpactPreview(tree, payload.impact, payload.requester.id);
     } catch (error) {
       if (error instanceof RefRace || error instanceof SourceAdvanced) throw error;
       throw new ConsumerOutputRejected('Generated impact changed. Review the publish again.');
     }
   }
 
-  private readImpactPreviewTime(
+  private async readImpactPreview(
     tree: Tree,
     approval: NonNullable<Exclude<PublishPayload['impact'], 'inspect'>>,
     requesterId: number,
@@ -890,64 +910,128 @@ export class Publisher {
         status?: string;
         impact?: PublishImpact;
         impactTime?: number;
+        impactPageDigests?: string[];
       };
     }>(tree, paths(opId).log);
     const expected = publishImpactSchema.safeParse(log?.result?.impact);
+    const digests = publishImpactPageDigestsSchema.safeParse(log?.result?.impactPageDigests);
     const preview = publishPayloadSchema.safeParse(JSON.parse(log?.request?.payload ?? 'null'));
     if (
       log?.result?.status !== 'done' ||
       !expected.success ||
+      !digests.success ||
       expected.data.page !== 0 ||
       expected.data.approval.opId !== opId ||
       expected.data.approval.scope !== scope ||
+      expected.data.partial?.kept === 0 ||
       !preview.success ||
       preview.data.impact !== 'inspect' ||
       preview.data.requester.id !== requesterId ||
+      typeof log.result.impactTime !== 'number' ||
       !Number.isSafeInteger(log.result.impactTime)
     )
       throw new ConsumerOutputRejected('Generated impact changed. Review the publish again.');
     this.credits(this.git.writeBlob(json(log.request)), opId);
-    for (let page = 1; page < publishImpactPages(expected.data.total); page++) {
-      const saved = publishImpactSchema.parse(this.read(tree, publishImpactPagePath(opId, page)));
+    if (digests.data.length !== publishImpactPages(expected.data.total))
+      throw new Error('Inspection is missing page digests');
+    for (const [page, digest] of digests.data.entries()) {
+      const saved =
+        page === 0
+          ? expected.data
+          : publishImpactSchema.parse(this.read(tree, publishImpactPagePath(opId, page)));
       if (
-        saved.page !== page ||
-        saved.total !== expected.data.total ||
-        saved.approval.opId !== opId ||
-        saved.approval.scope !== scope
+        !isPublishImpactPage(expected.data, page, saved) ||
+        (await publishImpactRowsDigest(saved.rows)) !== digest
       )
         throw new Error('Inspection page mismatch');
     }
-    return log.result.impactTime;
+    return { now: log.result.impactTime, pageDigests: digests.data };
+  }
+
+  private impactDispositions(payload: PublishPayload, r: Receipt): PublishImpactDisposition[] {
+    if (!r.held?.length && !r.inPlace?.refusals?.length) return [];
+    const tree = this.git.tree(r.sourceCommit);
+    const aliases = this.aliasesAt(tree);
+    const kept = new Set(r.entries.map(({ hash }) => hash));
+    const held = new Map(r.held?.map(({ hash, reason }) => [hash, reason]));
+    const keptGlobals = new Set(r.inPlace?.globals);
+    const refusedGlobals = new Map(r.inPlace?.refusals?.map(({ id, error }) => [id, error]));
+    const rows: PublishImpactDisposition[] = [];
+    for (const id of payload.hashes) {
+      const hash = resolveAlias(id, aliases);
+      const reason = held.get(hash);
+      const row = {
+        kind: 'tooltip' as const,
+        id: String(id),
+        name: this.partNames(tree, [hash]).slice(0, 160),
+      };
+      if (reason) rows.push({ ...row, disposition: 'held', reason });
+      else if (kept.has(hash)) rows.push({ ...row, disposition: 'kept' });
+      else throw new Error('Inspection is missing a selected tooltip');
+    }
+    if (payload.globals?.length) {
+      const { saved, published } = inPlaceStores(this, tree);
+      const names = new Map(
+        [...published.store.entries, ...saved.entries].map(({ id, name }) => [id, name]),
+      );
+      for (const { id } of payload.globals) {
+        const reason = refusedGlobals.get(id);
+        const row = { kind: 'global' as const, id, name: (names.get(id) ?? id).slice(0, 160) };
+        if (reason) rows.push({ ...row, disposition: 'held', reason });
+        else if (keptGlobals.has(id)) rows.push({ ...row, disposition: 'kept' });
+        else throw new Error('Inspection is missing a selected shared definition');
+      }
+    }
+    return rows.sort((a, b) => Number(b.disposition === 'held') - Number(a.disposition === 'held'));
   }
 
   private async inspectPublishImpact(payload: PublishPayload, r: Receipt, bytes: string) {
     const tree = this.git.tree(r.liveParent);
-    const installed = tree[exportEnginePath];
-    if (!installed || !tree[exportEnginePinPath])
-      throw new ConsumerOutputRejected('Generated impact is unavailable for this publish target.');
-    const encoded = Buffer.from(this.git.blob(installed)).toString('base64');
-    const engine = (await import(`data:text/javascript;base64,${encoded}`)) as {
-      buildLegacy: typeof buildLegacy;
-    };
-    const before = this.read<LegacyInput>(tree, 'liveDescriptions.json')!;
-    const after = JSON.parse(bytes) as LegacyInput;
-    const { total, rows } = comparePublishImpact(
-      engine.buildLegacy,
-      before,
-      after,
-      new Set(r.entries.map(({ hash }) => hash)),
+    const disposition = this.impactDispositions(payload, r);
+    const held = disposition.filter((row) => row.disposition === 'held').length;
+    const partial = held ? { held, kept: disposition.length - held } : undefined;
+    const rows: PublishImpact['rows'] = [...disposition];
+    if (partial?.kept !== 0) {
+      const installed = tree[exportEnginePath];
+      if (!installed || !tree[exportEnginePinPath])
+        throw new ConsumerOutputRejected(
+          'Generated impact is unavailable for this publish target.',
+        );
+      const encoded = Buffer.from(this.git.blob(installed)).toString('base64');
+      const engine = (await import(`data:text/javascript;base64,${encoded}`)) as {
+        buildLegacy: typeof buildLegacy;
+      };
+      const before = this.read<LegacyInput>(tree, 'liveDescriptions.json')!;
+      const after = JSON.parse(bytes) as LegacyInput;
+      rows.push(
+        ...comparePublishImpact(
+          engine.buildLegacy,
+          before,
+          after,
+          new Set(r.entries.map(({ hash }) => hash)),
+        ),
+      );
+    }
+    const total = rows.length;
+    if (publishImpactPages(total) > publishImpactMaxPages) throw new ImpactTooLarge();
+    const pageRows = Array.from({ length: publishImpactPages(total) }, (_, page) =>
+      rows.slice(page * publishImpactPageSize, (page + 1) * publishImpactPageSize),
     );
-    if (publishImpactPages(total) > publishImpactMaxPages)
-      throw new Error('Inspection exceeds storage bound');
-    const approval = { opId: payload.opId, scope: this.impactScope(payload, r, bytes) };
-    return Array.from({ length: publishImpactPages(total) }, (_, page) =>
+    const pageDigests = await Promise.all(pageRows.map(publishImpactRowsDigest));
+    const approval = {
+      opId: payload.opId,
+      scope: this.impactScope(payload, r, bytes, pageDigests),
+    };
+    const pages = pageRows.map((rows, page) =>
       publishImpactSchema.parse({
         approval,
         total,
+        partial,
         page,
-        rows: rows.slice(page * publishImpactPageSize, (page + 1) * publishImpactPageSize),
+        rows,
       }),
     );
+    return { pages, pageDigests };
   }
 
   merge(parent: string, r: Receipt): { bytes: string; outcome: Receipt['outcome'] } {
@@ -1240,6 +1324,10 @@ export class Publisher {
       const kick = /^publish\/kicks\/(?:batch-)?([^/]+)-[0-9]+\.json$/.exec(path)?.[1];
       const saveKick = /^publish\/kicks\/current-save-([^/]+)\.json$/.exec(path)?.[1];
       const log = /^publish\/log\/([^/]+)\/([^/.]+)(?:\.dup-[0-9]+)?\.json$/.exec(path);
+      const impact =
+        /^publish\/impact\/(\d{4}-\d{2})\/([0-7][0-9A-HJKMNP-TV-Z]{25})-([1-9]\d?)\.json$/.exec(
+          path,
+        );
       const queueAddition =
         (request !== opId && publishOpIdSchema.safeParse(request).success) ||
         publishOpIdSchema.safeParse(kick).success ||
@@ -1248,7 +1336,13 @@ export class Publisher {
         (log &&
           log[2] !== opId &&
           publishOpIdSchema.safeParse(log[2]).success &&
-          log[1] === publishMonth(log[2]));
+          log[1] === publishMonth(log[2])) ||
+        (impact &&
+          impact[2] !== opId &&
+          impact[1] === publishMonth(impact[2]) &&
+          Number(impact[3]) < publishImpactMaxPages &&
+          tree[paths(impact[2]).log] &&
+          !reviewed[paths(impact[2]).log]);
       const clashProof =
         /^globals\/proofs\/clashes\/(?:exports|variables|titles)\/[0-9a-f]{64}\.json$/;
       if (
@@ -1353,7 +1447,7 @@ export class Publisher {
       payload,
     );
   }
-  private async verifyReceiptDigests(receipt: Receipt) {
+  private async verifyReceiptDigests(receipt: Receipt, candidate?: string) {
     if (!receipt.inPlace || receipt.globals)
       throw new ConsumerOutputRejected(
         'Use the pre-migration publisher to recover a legacy receipt.',
@@ -1367,11 +1461,14 @@ export class Publisher {
     if (verified.kind === 'push' && verified.impact) {
       if (verified.impact === 'inspect')
         throw new ConsumerOutputRejected('An impact inspection cannot publish.');
-      const now = this.impactPreviewTime(frozen, verified);
+      const preview = await this.impactPreview(frozen, verified);
+      const blob = candidate && this.git.tree(candidate)['liveDescriptions.json'];
       if (
-        now !== receipt.now ||
+        !preview ||
+        preview.now !== receipt.now ||
+        !blob ||
         verified.impact.scope !==
-          this.impactScope(verified, receipt, this.merge(receipt.liveParent, receipt).bytes)
+          this.impactScope(verified, receipt, this.git.blob(blob), preview.pageDigests)
       )
         throw new ConsumerOutputRejected('Generated impact changed. Review the publish again.');
     }
@@ -1780,13 +1877,14 @@ export class Publisher {
     candidate: string | undefined,
     result?: {
       status: string;
-      code?: 'selected-rows-changed';
+      code?: 'selected-rows-changed' | 'impact-too-large';
       error?: string;
       outcomes?: unknown;
       rows?: unknown;
       held?: HeldRow[];
       impact?: PublishImpact;
       impactPages?: PublishImpact[];
+      impactPageDigests?: string[];
       impactTime?: number;
       enhancedPairRefusal?: true;
     },
@@ -1808,7 +1906,8 @@ export class Publisher {
         tree = this.git.tree(h);
       requireGlobalsMode(this, tree);
       if (tree[p.log]) return;
-      if (receipt && !receipt.translations) inPlace ??= await this.verifyReceiptDigests(receipt);
+      if (receipt && !receipt.translations)
+        inPlace ??= await this.verifyReceiptDigests(receipt, candidate);
       if (
         receipt &&
         tree[globalsInPlacePath] !== this.git.tree(receipt.sourceCommit)[globalsInPlacePath]
@@ -2260,7 +2359,9 @@ export class Publisher {
                     enhancedPairRefusal: true,
                     held: [{ hash: error.pair.hash, code: 'refused', reason: error.message }],
                   }
-                : { status: 'rejected', error: String(error) },
+                : error instanceof ImpactTooLarge
+                  ? { status: 'rejected', code: 'impact-too-large', error: error.message }
+                  : { status: 'rejected', error: String(error) },
           requestBlob,
           undefined,
           undefined,
@@ -2431,7 +2532,7 @@ export class Publisher {
           if (push.selection === 'whole') {
             held = await this.wholeSelectionHeld(tree, push, aliases, live);
             push = keptPayload(push, held, aliases);
-            if (!push.hashes.length && !push.globals?.length) {
+            if (!push.impact && !push.hashes.length && !push.globals?.length) {
               const changed = held.some(({ code }) => code === 'changed');
               await this.record(
                 opId,
@@ -2542,14 +2643,14 @@ export class Publisher {
           const publishable = neutral?.size
             ? tooltips.filter(({ hash }) => !neutral.has(hash))
             : tooltips;
-          const previewTime = this.impactPreviewTime(tree, push);
+          const preview = await this.impactPreview(tree, push);
           const checked = this.checkAndExport(
             tree,
             publishable,
             aliases,
             inPlace,
             moves,
-            previewTime,
+            preview?.now,
           );
           if ('error' in checked) {
             await this.record(
@@ -2581,17 +2682,21 @@ export class Publisher {
             ...(held ? { held } : {}),
           };
           if (push.impact) {
-            if (held?.length || r.inPlace?.refusals?.length)
-              throw new ConsumerOutputRejected(
-                'Review the held changes before checking generated impact.',
-              );
             if (push.impact === 'inspect') {
-              let pages: PublishImpact[];
+              let projection: Awaited<ReturnType<Publisher['inspectPublishImpact']>>;
               try {
-                const { bytes } = this.merge(live, r);
-                pages = await this.inspectPublishImpact(push, r, bytes);
+                const bytes =
+                  r.entries.length || r.inPlace?.globals.length
+                    ? this.merge(live, r).bytes
+                    : this.git.blob(this.git.tree(live)['liveDescriptions.json']);
+                projection = await this.inspectPublishImpact(payload, r, bytes);
               } catch (error) {
-                if (error instanceof RefRace || error instanceof SourceAdvanced) throw error;
+                if (
+                  error instanceof RefRace ||
+                  error instanceof SourceAdvanced ||
+                  error instanceof ImpactTooLarge
+                )
+                  throw error;
                 throw new ConsumerOutputRejected(
                   'Generated impact is unavailable for this publish target.',
                 );
@@ -2602,16 +2707,24 @@ export class Publisher {
                 undefined,
                 {
                   status: 'done',
-                  impact: pages[0],
-                  impactPages: pages.slice(1),
+                  impact: projection.pages[0],
+                  impactPages: projection.pages.slice(1),
+                  impactPageDigests: projection.pageDigests,
                   impactTime: r.now,
                 },
                 blob,
               );
               return;
             }
+            if (!r.entries.length && !r.inPlace?.globals.length)
+              throw new ConsumerOutputRejected(
+                'Generated impact changed. Review the publish again.',
+              );
             const { bytes } = this.merge(live, r);
-            if (push.impact.scope !== this.impactScope(push, r, bytes))
+            if (
+              !preview ||
+              push.impact.scope !== this.impactScope(payload, r, bytes, preview.pageDigests)
+            )
               throw new ConsumerOutputRejected(
                 'Generated impact changed. Review the publish again.',
               );
@@ -2808,6 +2921,7 @@ export class Publisher {
         selection,
         role === 'maintainer',
         payload.hashes.length > 0,
+        payload.kind === 'push' && !!payload.impact,
       );
       return {
         ...plan,

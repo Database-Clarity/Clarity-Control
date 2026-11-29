@@ -4,6 +4,8 @@ import {
   clearedReviewHash,
   inactiveRemovalHash,
   publishImpactCapability,
+  publishImpactPagePath,
+  publishImpactRowsDigest,
   publishMonth,
   publishableHash,
   wholeSelectionCapability,
@@ -60,7 +62,12 @@ it('fences impact previews by publisher capability and returns bounded results t
     [logPath]: {
       request: envelope(),
       intentDigest: payload().intentDigest,
-      result: { status: 'done', impact, impactTime: time },
+      result: {
+        status: 'done',
+        impact,
+        impactPageDigests: [await publishImpactRowsDigest([])],
+        impactTime: time,
+      },
     },
   });
   const url = `/publish/status?opId=${A}`;
@@ -69,6 +76,50 @@ it('fences impact previews by publisher capability and returns bounded results t
   });
   expect(await (await f.request(url, 'GET', undefined, 1)).json()).toEqual({
     operations: [{ opId: A, status: 'unknown' }],
+  });
+});
+
+it('returns only pages whose contents match the recorded impact', async () => {
+  f.moveData({
+    '.publisher/PIN': { capabilities: [wholeSelectionCapability, publishImpactCapability] },
+  });
+  const request = { ...value, impact: 'inspect', selection: 'whole' };
+  expect((await f.request('/publish', 'POST', request, 2)).status).toBe(202);
+  const rows = Array.from({ length: 81 }, (_, hash) => ({
+    hash,
+    name: `Tooltip ${hash}`,
+    dependent: true,
+    descriptions: ['dim'],
+    metadata: [],
+  }));
+  const approval = { opId: A, scope: 'b'.repeat(64) };
+  const first = { approval, total: 81, page: 0, rows: rows.slice(0, 80) };
+  const second = { approval, total: 81, page: 1, rows: rows.slice(80) };
+  const secondPath = publishImpactPagePath(A, 1);
+  f.moveData({
+    [logPath]: {
+      request: envelope(),
+      intentDigest: payload().intentDigest,
+      result: {
+        status: 'done',
+        impact: first,
+        impactPageDigests: await Promise.all(
+          [first, second].map(({ rows }) => publishImpactRowsDigest(rows)),
+        ),
+      },
+    },
+    [secondPath]: second,
+  });
+  const url = `/publish/status?opId=${A}&impactPage=1`;
+  expect(await (await f.request(url, 'GET', undefined, 2)).json()).toEqual({
+    operations: [{ opId: A, status: 'done', impact: second }],
+  });
+  expect(await (await f.request(url, 'GET', undefined, 1)).json()).toEqual({
+    operations: [{ opId: A, status: 'unknown' }],
+  });
+  f.moveData({ [secondPath]: { ...second, rows: first.rows.slice(0, 1) } });
+  expect(await (await f.request(url, 'GET', undefined, 2)).json()).toEqual({
+    operations: [{ opId: A, status: 'done' }],
   });
 });
 

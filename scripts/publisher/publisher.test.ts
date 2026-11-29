@@ -1713,25 +1713,36 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       }>(f.git.tree(f.git.head(D)!), paths(id).log)!;
     const live = (f: Awaited<ReturnType<typeof setup>>) =>
       f.pub.read<Record<string, string>>(f.git.tree(f.git.head(D)!), 'live/pushed.json')!;
+    function impactEngine(f: Awaited<ReturnType<typeof setup>>, count?: number) {
+      const oldLive = f.git.head(L)!;
+      const parent = f.git.commit(
+        oldLive,
+        {
+          ...f.git.tree(oldLive),
+          [exportEnginePinPath]: f.git.writeBlob('a'.repeat(40) + '\n'),
+          [exportEnginePath]: f.git.writeBlob(
+            count
+              ? `export const buildLegacy = ({ perks }) => Buffer.from(JSON.stringify(perks[123] ? Object.fromEntries(Array.from({ length: ${count} }, (_, i) => [1000 + i, perks[123]])) : {}));`
+              : 'export const buildLegacy = input => Buffer.from(JSON.stringify(input.perks));',
+          ),
+        },
+        'Install impact fixture converter',
+      );
+      f.git.cas(L, oldLive, parent);
+      return parent;
+    }
+    const inspection = (f: Awaited<ReturnType<typeof setup>>, id = A) =>
+      f.pub.read<{ result: { status: string; impact: PublishImpact } }>(
+        f.git.tree(f.git.head(D)!),
+        paths(id).log,
+      )!.result;
     it.each([false, true])(
       'inspects without publication and binds confirmation (stale=%s)',
       async (stale) => {
         const f = await setup();
         // The exact deployed converter runs in the retained real-data replay. Here its
         // module boundary stays disposable and deterministic so this test can run in CI.
-        const oldLive = f.git.head(L)!;
-        const parent = f.git.commit(
-          oldLive,
-          {
-            ...f.git.tree(oldLive),
-            [exportEnginePinPath]: f.git.writeBlob('a'.repeat(40) + '\n'),
-            [exportEnginePath]: f.git.writeBlob(
-              'export const buildLegacy = input => Buffer.from(JSON.stringify(input.perks));',
-            ),
-          },
-          'Install impact fixture converter',
-        );
-        f.git.cas(L, oldLive, parent);
+        const parent = impactEngine(f);
         await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
         await f.pub.operation(A);
         expect(f.git.head(L)).toBe(parent);
@@ -1739,18 +1750,15 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
         expect(live(f)).toEqual({});
         const data = f.git.tree(f.git.head(D)!);
         expect(data['live/tooltips/123.json']).toBeUndefined();
-        const inspection = f.pub.read<{ result: { status: string; impact: PublishImpact } }>(
-          data,
-          paths(A).log,
-        )!;
-        expect(inspection.result).toMatchObject({
+        const preview = inspection(f);
+        expect(preview).toMatchObject({
           status: 'done',
           impact: { total: 1, rows: [{ hash: 123, dependent: false }] },
         });
         if (stale) f.change(D, { 'notes.json': { changed: true } });
         await f.request(B, [123], undefined, {
           ...whole,
-          impact: inspection.result.impact.approval,
+          impact: preview.impact.approval,
         });
         await f.pub.operation(B);
         if (stale) {
@@ -1761,6 +1769,137 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
         } else f.assertDone(B);
       },
     );
+    it.each([false, true])(
+      'binds a partial impact to the kept and held rows (stale=%s)',
+      async (stale) => {
+        const f = await setup();
+        const parent = impactEngine(f);
+        const expected = await rows(f, {
+          123: 'kept',
+          456: 'reviewed',
+          789: 'import main from 456',
+        });
+        const hashes = [123, 456, 789];
+        f.change(D, { 'tooltips/456.json': row(456, 'edited after review', f) });
+        await f.request(A, hashes, expected, { ...whole, impact: 'inspect' });
+        await f.pub.operation(A);
+        const preview = inspection(f);
+        expect(preview).toMatchObject({
+          status: 'done',
+          impact: {
+            partial: { kept: 1, held: 2 },
+            total: 4,
+            rows: [
+              { disposition: 'held', id: '456', reason: 'Saved text changed after review.' },
+              {
+                disposition: 'held',
+                id: '789',
+                reason: 'Publishes together with held tooltip 456.',
+              },
+              { disposition: 'kept', id: '123' },
+              { hash: 123, dependent: false },
+            ],
+          },
+        });
+        expect(f.git.head(L)).toBe(parent);
+        expect(live(f)).toEqual({});
+        if (stale) f.change(D, { 'tooltips/456.json': row(456, 'reviewed', f) });
+        await f.request(B, hashes, expected, { ...whole, impact: preview.impact.approval });
+        await f.pub.operation(B);
+        if (stale) {
+          expect(log(f, B).result.status).toBe('rejected');
+          expect(f.git.head(L)).toBe(parent);
+          expect(live(f)).toEqual({});
+        } else {
+          f.assertDone(B);
+          expect(log(f, B).result.held?.map(({ hash }) => hash)).toEqual([456, 789]);
+          expect(Object.keys(live(f))).toEqual(['123']);
+        }
+      },
+    );
+    it('reports an all-held impact without approving a publish', async () => {
+      const f = await setup();
+      const parent = f.git.head(L);
+      const expected = await rows(f, { 123: 'reviewed' });
+      f.change(D, { 'tooltips/123.json': row(123, 'edited after review', f) });
+      await f.request(A, [123], expected, { ...whole, impact: 'inspect' });
+      await f.pub.operation(A);
+      const preview = inspection(f);
+      expect(preview).toMatchObject({
+        status: 'done',
+        impact: {
+          partial: { kept: 0, held: 1 },
+          rows: [{ disposition: 'held', id: '123', reason: 'Saved text changed after review.' }],
+        },
+      });
+      await f.request(B, [123], expected, { ...whole, impact: preview.impact.approval });
+      await f.pub.operation(B);
+      expect(log(f, B).result.status).toBe('rejected');
+      expect(f.git.head(L)).toBe(parent);
+      expect(live(f)).toEqual({});
+    });
+    it.each([false, true])(
+      'verifies persisted rows before publishing a paged impact (tampered=%s)',
+      async (tampered) => {
+        const f = await setup();
+        const parent = impactEngine(f, 81);
+        await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+        await f.pub.operation(A);
+        const preview = inspection(f);
+        expect(preview).toMatchObject({ status: 'done', impact: { total: 81 } });
+        const path = publishImpactPagePath(A, 1);
+        const page = f.pub.read<PublishImpact>(f.git.tree(f.git.head(D)!), path)!;
+        expect(page.rows).toMatchObject([{ hash: 1080 }]);
+        if (tampered) f.change(D, { [path]: { ...page, rows: [preview.impact.rows[0]] } });
+        await f.request(B, [123], undefined, { ...whole, impact: preview.impact.approval });
+        await f.pub.operation(B);
+        if (tampered) {
+          expect(log(f, B).result.status).toBe('rejected');
+          expect(f.git.head(L)).toBe(parent);
+          expect(live(f)).toEqual({});
+        } else f.assertDone(B);
+      },
+    );
+    it('closes an impact that cannot be persisted within the system bound', async () => {
+      const f = await setup();
+      const parent = impactEngine(f, 4001);
+      await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+      await f.pub.operation(A);
+      expect(inspection(f)).toMatchObject({ status: 'rejected', code: 'impact-too-large' });
+      expect(inspection(f).impact).toBeUndefined();
+      expect(f.git.head(L)).toBe(parent);
+      expect(live(f)).toEqual({});
+    });
+    it('recovers a landed impact approval after the installed publisher changes', async () => {
+      const f = await setup();
+      const parent = impactEngine(f);
+      await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+      await f.pub.operation(A);
+      await f.request(B, [123], undefined, { ...whole, impact: inspection(f).impact.approval });
+      const write = vi
+        .spyOn(f.pub, 'record')
+        .mockImplementationOnce(async (_opId, receipt, candidate) => {
+          expect(receipt).toBeDefined();
+          f.git.cas(L, parent, candidate!);
+          throw new Error('Record interrupted after LIVE landed');
+        });
+      await expect(f.pub.operation(B)).rejects.toThrow('Record interrupted after LIVE landed');
+      write.mockRestore();
+      const pin = f.pub.read<{ sourceSha: string; sha256: string }>(
+        f.git.tree(f.git.head(D)!),
+        '.publisher/PIN',
+      )!;
+      const landed = f.git.head(L);
+      const repin = { ...pin, sourceSha: 'b'.repeat(40), sha256: 'c'.repeat(64) };
+      f.change(D, { '.publisher/PIN': repin });
+      await new Publisher(f.git, {
+        ...f.options,
+        publisherSha: repin.sourceSha,
+        publisherDigest: repin.sha256,
+      }).operation(B);
+      f.assertDone(B);
+      expect(f.git.head(L)).toBe(landed);
+    });
     const entry = (opId = A) => ({
       opId,
       createdAt: '2026-11-03T12:00:00.000Z',

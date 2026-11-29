@@ -33,6 +33,10 @@ import {
   publishImpactSchema,
   publishImpactPagePath,
   publishImpactMaxPages,
+  publishImpactPageDigestsSchema,
+  publishImpactPages,
+  publishImpactRowsDigest,
+  isPublishImpactPage,
   publishMonth,
   inactivePublishableHash,
   inactiveRemovalHash,
@@ -104,6 +108,7 @@ let signingCache:
 const statusIdsSchema = z.array(publishOpIdSchema).min(1).max(1);
 const resultStatusSchema = z.object({
   status: z.enum(['done', 'unchanged', 'stale', 'rejected', 'failed', 'cancelled']),
+  code: z.string().optional(),
 });
 const impactOwnerSchema = z.object({
   impact: z.literal('inspect'),
@@ -706,10 +711,14 @@ export async function publishStatus(request: Request, github: GitHub, user: Iden
         // A whole-selection publish names the rows it held and why (row checks, never text).
         const held = heldResultSchema.safeParse(log?.result).data?.held;
         const globalRefusals = refusedGlobalsSchema.safeParse(log?.result).data?.globalRefusals;
-        const first = publishImpactSchema.safeParse(
-          (log?.result as { impact?: unknown } | undefined)?.impact,
+        const recorded = log?.result as
+          { impact?: unknown; impactPageDigests?: unknown } | undefined;
+        const first = publishImpactSchema.safeParse(recorded?.impact).data;
+        const pageDigests = publishImpactPageDigestsSchema.safeParse(
+          recorded?.impactPageDigests,
         ).data;
-        const requester = first && envelopeSchema.safeParse(log?.request).data;
+        const oversized = result.data?.code === 'impact-too-large';
+        const requester = (first || oversized) && envelopeSchema.safeParse(log?.request).data;
         let inspect: z.infer<typeof impactOwnerSchema> | undefined;
         if (requester) {
           try {
@@ -732,17 +741,19 @@ export async function publishStatus(request: Request, github: GitHub, user: Iden
             // A malformed log never exposes generated output.
           }
         }
-        if ((first || page) && inspect?.requester.id !== user.id)
+        if ((first || page || oversized) && inspect?.requester.id !== user.id)
           return { opId, status: 'unknown' };
         const impact = page ? publishImpactSchema.safeParse(snapshot.files[3]?.value).data : first;
         const bound =
-          impact?.approval.opId === opId &&
-          impact.page === page &&
-          impact.total === first?.total &&
-          impact.approval.scope === first.approval.scope;
+          first?.approval.opId === opId &&
+          impact &&
+          pageDigests?.length === publishImpactPages(first.total) &&
+          isPublishImpactPage(first, page, impact) &&
+          pageDigests[page] === (await publishImpactRowsDigest(impact.rows));
         return {
           opId,
           ...(bound ? { impact } : {}),
+          ...(oversized ? { impactUnavailable: 'too-large' } : {}),
           ...(held?.length ? { held } : {}),
           ...(globalRefusals?.length ? { globalRefusals } : {}),
           status: log

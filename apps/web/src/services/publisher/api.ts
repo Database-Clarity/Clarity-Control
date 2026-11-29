@@ -318,6 +318,7 @@ export async function getPublishImpact(opId: string, signal: AbortSignal, page =
           opId: z.string(),
           status: z.string(),
           impact: publishImpactSchema.optional(),
+          impactUnavailable: z.literal('too-large').optional(),
         }),
       ),
     })
@@ -326,7 +327,9 @@ export async function getPublishImpact(opId: string, signal: AbortSignal, page =
   if (result?.status === 'pending') return null;
   if (result?.status === 'unknown') return 'unknown' as const;
   if (result?.status === 'done' && result.impact?.approval.opId === opId) return result.impact;
-  throw new Error('Generated impact is unavailable. Refresh Review and try again.');
+  if (result?.impactUnavailable === 'too-large')
+    throw new Error('The complete output impact exceeds the inspection limit for one request.');
+  throw new Error('The publisher could not produce a complete output preview.');
 }
 
 /** `getPublishStatus` for a translator's own operation, with the reason of each refused row. */

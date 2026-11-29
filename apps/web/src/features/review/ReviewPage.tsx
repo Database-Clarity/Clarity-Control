@@ -743,7 +743,7 @@ export function ReviewPage() {
     if (confirmedLanes) {
       await queueTranslations(confirmedLanes, reviewed);
     } else if (inputs) {
-      if (!impact?.value || impact.error) return;
+      if (!impact?.value || impact.error || impact.value.partial?.kept === 0) return;
       await queuePublish(inputs, picked, reviewed, isMounted, impact.value.approval);
     } else {
       await publishReviewed(picked, reviewed, isMounted);
