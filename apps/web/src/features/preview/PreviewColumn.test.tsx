@@ -12,6 +12,7 @@ import {
   type PreviewColumnProps,
 } from './PreviewColumn';
 import type { PreviewMode } from './previewMode';
+import styles from './TooltipPreview.module.scss';
 
 const BASE = `Intro line.
 
@@ -81,6 +82,21 @@ const pressed = () =>
     .map((button) => button.textContent);
 
 describe('PreviewColumn', () => {
+  it('defaults to the pane width and keeps the cap when the version changes', async () => {
+    await render();
+    const toggle = host.querySelector<HTMLButtonElement>('[aria-label="Cap preview width"]')!;
+    const isCapped = () => !!host.querySelector(`.${styles.fill}.${styles.capped}`);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(isCapped()).toBe(false);
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(isCapped()).toBe(true);
+    await render({ mode: 'enhanced' });
+    expect(isCapped()).toBe(true);
+    await act(async () => toggle.click());
+    expect(isCapped()).toBe(false);
+  });
+
   it('shows the Manifest destination hash in each version view', async () => {
     const original = useDataStore.getState();
     const data = editorData();

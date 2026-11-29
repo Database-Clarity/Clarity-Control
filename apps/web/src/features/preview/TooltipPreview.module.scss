@@ -83,8 +83,7 @@ $name-floor: $name-size * 0.75;
   overflow-wrap: anywhere;
 }
 // In the preview column the perk header and the version strip stay at the top of the scrolling
-// column; only the description scrolls under them. The strip spans the column while the game
-// render of the text keeps its own 320px measure.
+// column; only the description scrolls under them.
 .top {
   display: contents;
 }
@@ -98,8 +97,14 @@ $name-floor: $name-size * 0.75;
     top: 0;
     z-index: 2;
   }
-  .description {
-    max-width: 20rem;
+}
+.fill:not(.stretch) > .description {
+  max-width: 20rem;
+}
+// Native title popovers escape layout containment. The fixed-position fallback needs the viewport.
+@supports selector(:popover-open) {
+  .fill:is(.stretch, .capped) > .top {
+    contain: layout;
   }
 }
 .snippet {
@@ -635,7 +640,7 @@ $symbol: 0.75rem;
   :global([data-panel='preview']) .fill {
     width: calc(100% + 2 * var(--page-x));
     margin-inline: calc(-1 * var(--page-x));
-    .description {
+    &:not(.capped) > .description {
       max-width: none;
     }
     .header,
