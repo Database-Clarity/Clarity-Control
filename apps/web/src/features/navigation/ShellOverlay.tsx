@@ -21,6 +21,7 @@ import { create } from 'zustand';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import styles from './ShellOverlay.module.scss';
 import { useWorkspaceShortcutOwner } from '../../ui/interaction';
+import { ownsPortaledPopover } from '../../ui/Popover';
 import { overlayPartAttribute } from './FinderPicker';
 
 const focusable =
@@ -214,14 +215,7 @@ export function ShellOverlay({
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (panel.current?.contains(target) || anchorRef.current?.contains(target)) return;
-      const child = target instanceof Element ? target.closest('[role="dialog"][id]') : null;
-      if (
-        child &&
-        [...(panel.current?.querySelectorAll('[aria-controls]') ?? [])].some(
-          (trigger) => trigger.getAttribute('aria-controls') === child.id,
-        )
-      )
-        return;
+      if (ownsPortaledPopover(target, panel.current)) return;
       // A list a control inside opened, portalled to the body (the finder's dropdowns).
       if (target instanceof Element && target.closest(`[${overlayPartAttribute}]`)) return;
       if (document.querySelector('dialog[open]')) return;

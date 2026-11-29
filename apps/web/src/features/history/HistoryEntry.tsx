@@ -23,7 +23,7 @@ import { projectHistory, type HistoryScope } from './scope';
 import { TooltipDiff } from './TooltipDiff';
 import { UploadRollback, uploadChanged } from './UploadRollback';
 import type { RevisionCache, RevisionDiffSource } from './revisions';
-import { innerPopupOwnsEscape } from '../../ui/Popover';
+import { innerPopupOwnsEscape, ownsPortaledPopover } from '../../ui/Popover';
 import popover from '../../ui/Popover.module.scss';
 import styles from './History.module.scss';
 import {
@@ -163,15 +163,8 @@ export const HistoryEntry = memo(function HistoryEntry(props: HistoryEntryProps)
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
-      const child =
-        event.target instanceof Element ? event.target.closest('[role="dialog"][id]') : null;
       if (
-        !(
-          child &&
-          [...(surface.current?.querySelectorAll('[aria-controls]') ?? [])].some(
-            (trigger) => trigger.getAttribute('aria-controls') === child.id,
-          )
-        ) &&
+        !ownsPortaledPopover(event.target, surface.current) &&
         !container.current?.contains(event.target as Node) &&
         !surface.current?.contains(event.target as Node)
       )
