@@ -293,6 +293,15 @@ function displayGroups() {
 /** Built by the installed build-site bundle, using the actual bytes built by its pinned engine. */
 export function referenceSite(
   read: (path: string) => Uint8Array | undefined,
+  catalogItems: Readonly<
+    Record<
+      string,
+      {
+        icon?: string;
+        itemTypeDisplayName?: string | Partial<Record<(typeof exportLanguages)[number], string>>;
+      }
+    >
+  > = {},
 ): Map<string, Uint8Array> {
   const output = new Map<string, Uint8Array>();
   const put = (path: string, value: unknown) =>
@@ -396,6 +405,12 @@ const longDemoHash = ${JSON.stringify(longDemoHash)};`,
         }
       : undefined;
   };
+  const manifestHeaders = Object.fromEntries(
+    Object.keys(linesFile?.perks ?? {}).flatMap((hash) => {
+      const { icon, itemTypeDisplayName } = catalogItems[hash] ?? {};
+      return icon || itemTypeDisplayName ? [[hash, { icon, itemTypeDisplayName }]] : [];
+    }),
+  );
   const linesShowcase = showcase(linesFile),
     textShowcase = showcase(textFile);
   if (linesShowcase) put('reference/showcase/lines.json', linesShowcase);
@@ -507,7 +522,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
   const title = 'Clarity data reference';
   put(
     'reference/index.html',
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-fixture">${embedded(displayFixture)}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script><script type="module" src="page.js"></script></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-fixture">${embedded(displayFixture)}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="reference-manifest">${embedded(manifestHeaders)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script><script type="module" src="page.js"></script></body></html>`,
   );
   const markdownTable = (columns: string[], rows: string[][]) =>
     [columns, columns.map(() => '---'), ...rows]

@@ -807,10 +807,13 @@ export async function buildSite(options: Record<string, string>) {
     }
 
   // Docs, artwork, and examples travel with the script installed at the publish pin.
-  for (const [path, bytes] of referenceSite((path) => {
-    const outcome = outcomes.get(path);
-    return outcome ? (outcome.bytes ?? readFileSync(outcome.from!)) : undefined;
-  }))
+  for (const [path, bytes] of referenceSite(
+    (path) => {
+      const outcome = outcomes.get(path);
+      return outcome ? (outcome.bytes ?? readFileSync(outcome.from!)) : undefined;
+    },
+    catalog.items as Record<string, { icon?: string }>,
+  ))
     record(path, bytes);
 
   const changelogPath = join(exportsDir, 'changelog.json');

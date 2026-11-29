@@ -69,6 +69,19 @@ const overlayButton = (glyph, label) => {
 };
 const visibleInViewport = rect => rect.bottom > INSET && rect.top < innerHeight - INSET;
 
+function cloneWithPerkIcons(node) {
+  const clone = node.cloneNode(true);
+  const images = clone.matches('.clarity-perk-icon') ? [clone] : clone.querySelectorAll('.clarity-perk-icon');
+  for (const image of images) image.addEventListener('error', () => image.remove(), { once: true });
+  return clone;
+}
+
+function copyHeaderIcon(header, source) {
+  header.querySelector('.clarity-perk-icon')?.remove();
+  const icon = source?.querySelector(':scope > .clarity-header > .clarity-perk-icon');
+  if (icon) header.prepend(cloneWithPerkIcons(icon));
+}
+
 function makeOverlay() {
   const panel = overlayNode('div', 'reference-overlay');
   const header = overlayNode('div', 'reference-overlay-header clarity-header');
@@ -123,6 +136,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
   }
   function showEntry() {
     title.textContent = names[index];
+    copyHeaderIcon(header, bodies[index]);
     type.textContent = bodies[index].querySelector('.clarity-header-type')?.textContent || '';
     type.hidden = !type.textContent;
     count.textContent = (index + 1) + ' of ' + buttons.length;
@@ -233,6 +247,23 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     if (!managed && !onDemand && !touchInput(event, touchDemo)) activate('pointer', event);
   }, options);
   tip.addEventListener('pointerdown', event => { lastPointer = event; }, options);
+  tip.addEventListener('click', event => {
+    if (!event.detail || !touchInput(event.pointerType ? event : lastPointer, touchDemo) ||
+        event.target.closest('a,button,input,select,textarea,.reference-overlay')) return;
+    // The compact inline buttons own their visible boxes. Give unclaimed points
+    // to the nearest name within its 36 px touch band, including wrapped rows.
+    let target, nearest = Infinity;
+    for (const name of tip.querySelectorAll('button.clarity-reference-name')) {
+      const rect = name.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right) continue;
+      const distance = Math.max(rect.top - event.clientY, event.clientY - rect.bottom, 0);
+      if (distance <= Math.max(0, (36 - rect.height) / 2) && distance < nearest) {
+        target = name;
+        nearest = distance;
+      }
+    }
+    if (buttons.includes(target)) target.click();
+  }, options);
   tip.addEventListener('pointerleave', () => {
     if (!managed && source === 'pointer' && !tip.contains(document.activeElement)) {
       hideTimer = setTimeout(() => hide(), 120);
@@ -259,7 +290,6 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
   }, options);
   tip.addEventListener('perk-position', event => {
     perkTouch = event.detail.touch || touchDemo;
-    group.classList.toggle('reference-touch-names', perkTouch);
     if (!onDemand) source ||= 'perk';
     refresh();
   }, options);
@@ -296,7 +326,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
 /** Touch notes and links use one anchored panel. Link navigation requires a second activation. */
 export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   const abort = new AbortController(), options = { signal: abort.signal };
-  const { panel, title, close, content, count, prev, next } = makeOverlay();
+  const { panel, header, title, type, close, content, count, prev, next } = makeOverlay();
   panel.classList.add('reference-touch');
   panel.id = host.id + '-detail-popup';
   panel.setAttribute('role', 'region');
@@ -333,6 +363,9 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
       const body = detail.cloneNode(true);
       body.querySelector('strong')?.remove();
       title.textContent = term.textContent;
+      copyHeaderIcon(header, host);
+      type.textContent = host.querySelector(':scope > .clarity-header .clarity-header-type')?.textContent || '';
+      type.hidden = !type.textContent;
       panel.setAttribute('aria-label', title.textContent);
       content.replaceChildren(...body.childNodes);
       const link = content.querySelector('a');
@@ -365,7 +398,7 @@ export function holdReferences(host, tip, panel, expandedReferences) {
   const abort = new AbortController(), options = { signal: abort.signal };
   const idleNames = tip.querySelector('[data-reference-kind=keyContext], .clarity-references:not([data-reference-kind])');
   const source = expandedReferences?.querySelectorAll('.clarity-reference') || [];
-  column.append(...[...source].map(body => body.cloneNode(true)));
+  column.append(...[...source].map(cloneWithPerkIcons));
   const update = () => {
     const rect = tip.getBoundingClientRect(), side = 'perkAnchored' in tip.dataset ? tip.dataset.column : flyoutSide(rect);
     const show = !panel.hidden && column.childElementCount > 0 && side && visibleInViewport(rect);
@@ -391,7 +424,7 @@ export function holdReferences(host, tip, panel, expandedReferences) {
 export function touchReadout(trigger, tip, panel, { long = false, managed = false } = {}) {
   const abort = new AbortController(), options = { signal: abort.signal };
   const dialog = overlayNode('dialog', 'reference-full');
-  const header = tip.querySelector('.clarity-header').cloneNode(true);
+  const header = cloneWithPerkIcons(tip.querySelector('.clarity-header'));
   header.classList.add('reference-overlay-header');
   const close = overlayButton('×', 'Close details');
   const body = overlayNode('div', 'reference-full-content');
@@ -428,7 +461,7 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
       return;
     }
     const lines = tip.querySelector('.clarity-tooltip');
-    body.replaceChildren(lines.cloneNode(true), ...[...panel.children].map(child => child.cloneNode(true)));
+    body.replaceChildren(lines.cloneNode(true), ...[...panel.children].map(cloneWithPerkIcons));
     if (relatedNames) {
       const names = relatedNames.cloneNode(true);
       names.removeAttribute('id');

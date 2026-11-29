@@ -85,7 +85,7 @@ export function longPress(trigger, panel) {
   perkOverlaySource;
 
 export const pageSource = String.raw`
-import { decode, referenceGroups, renderDom, renderDetails, renderHeader, renderReference, renderReferences } from './clarity-tooltip.js';
+import { decode, referenceGroups, renderDom, renderDetails, renderHeader, renderPerkIcon, renderReference, renderReferences } from './clarity-tooltip.js';
 import { interactiveReferences, anchoredDetails, holdReferences, touchReadout, perkTooltip } from './display-examples.js';
 /* page helpers */
 const $ = id => document.getElementById(id);
@@ -93,6 +93,16 @@ const read = id => JSON.parse($(id).textContent);
 document.documentElement.classList.add('js');
 const showcase = decode(read('showcase-data'));
 const samples = read('display-fixture'), labels = read('reference-labels');
+const manifestHeaders = read('reference-manifest');
+const manifestForHash = hash => {
+  if (!Object.hasOwn(manifestHeaders, hash)) return;
+  const { icon, itemTypeDisplayName } = manifestHeaders[hash];
+  const language = $('language').value;
+  const type = typeof itemTypeDisplayName === 'string'
+    ? (language === 'en' ? itemTypeDisplayName : undefined)
+    : itemTypeDisplayName?.[language];
+  return { icon, itemTypeDisplayName: type };
+};
 const proposals = read('proposal-list');
 const rendering = {
   popover: ['popover', true], expand: ['expand', true], hold: ['numbered', false],
@@ -106,7 +116,7 @@ function contentFor(hash) {
   const perk = catalog[hash];
   const language = Object.hasOwn(perk.descriptions, loadedLanguage) ? loadedLanguage : 'en';
   return {
-    perk, language, lines: perk.descriptions[language] ?? '',
+    perk, language, lines: perk.descriptions[language] ?? '', manifest: manifestForHash(hash),
     name: hash === '-1' ? (perk.name === 'Reference unavailable' ? perk.name : showcaseName) : perk.name || hash,
     groups: referenceGroups(catalog, hash, language),
     labels: labels[$('language').value],
@@ -119,10 +129,9 @@ function referenceLists(tip, content, id, { interactive, managed = false, touchD
     const group = renderReferences(entries, { label: content.labels[kind], interactive });
     group.id = id + '-' + kind;
     group.dataset.referenceKind = kind;
-    if (touchDemo) group.classList.add('reference-touch-names');
     body.append(group);
     if (interactive) {
-      const bodies = entries.map(entry => renderReference(entry));
+      const bodies = entries.map(entry => renderReference(entry, { manifestForHash }));
       cleanups.push(interactiveReferences(tip, group, bodies, { managed, touchDemo, onDemand: kind === 'related' }));
     }
   }
@@ -143,14 +152,16 @@ function expandedEntries(entries, label) {
   const heading = document.createElement('div');
   heading.className = 'clarity-references-label';
   heading.textContent = label;
-  area.append(heading, ...entries.map(entry => renderReference(entry, { interactive: false })));
+  area.append(heading, ...entries.map(entry => renderReference(entry, { interactive: false, manifestForHash })));
   return area;
 }
 function demoTip(content, { notes, interactive }) {
   const tip = document.createElement('div'); tip.className = 'tip';
   const body = document.createElement('div'); body.className = 'tip-content';
   body.append(renderDom(content.lines, { notes, interactive }));
-  tip.append(renderHeader(content.name, content.perk.category, { main: true }), body);
+  tip.append(renderHeader(content.name, content.manifest?.itemTypeDisplayName, {
+    main: true, iconPath: content.manifest?.icon,
+  }), body);
   return tip;
 }
 function showSnapshot(snapshot, content, mode) {
@@ -176,7 +187,12 @@ function renderPerk(output, id, index, mode, content) {
   const trigger = document.createElement('button');
   trigger.className = 'perk-trigger';
   trigger.type = 'button';
-  trigger.textContent = index === 0 ? '+' : '◇';
+  const glyph = document.createElement('span');
+  glyph.textContent = index === 0 ? '+' : '◇';
+  glyph.setAttribute('aria-hidden', 'true');
+  trigger.append(glyph);
+  const icon = renderPerkIcon(content.manifest?.icon);
+  if (icon) trigger.append(icon);
   trigger.setAttribute('aria-label', content.name);
   trigger.setAttribute('aria-describedby', id + '-hint');
   const label = document.createElement('span');

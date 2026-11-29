@@ -92,12 +92,12 @@ ${Object.keys(themeTokens.dark)
 .clarity-references-label:not(:last-child){margin-inline-end:.35em}
 button.clarity-reference-name{min-height:28px;font:inherit;color:var(--link);text-align:start;border:0;background:none;cursor:pointer;padding:0;text-decoration:underline dotted;text-underline-offset:.15em;white-space:normal}
 button.reference-current{color:var(--tp-text);text-decoration-style:solid}
-.reference-touch-names ul,.reference-touch-names li,.reference-touch-names button{display:block;width:100%}
-.reference-touch-names li::after{display:none}.reference-touch-names button{min-height:36px}
 .reference-hint{display:block;text-align:end}.reference-hint kbd{font:inherit;border:1px solid var(--ctl-edge);padding:0 4px;border-radius:3px}
 .clarity-header{display:flex;align-items:center;gap:4px;flex:none;padding:7px 10px;border-bottom:1px solid var(--line);background:color-mix(in srgb,currentColor 10%,transparent)}
 .clarity-header-copy{flex:1;min-width:0;overflow-wrap:anywhere}.clarity-header-copy strong{display:block;font-size:14px}
 .clarity-header-type{display:block;font-size:12px;color:var(--text2)}
+.clarity-perk-icon{width:24px;height:24px;flex:none;object-fit:contain;background:#252831;border-radius:3px}
+.clarity-header-main>.clarity-perk-icon{width:32px;height:32px}
 .clarity-header-main .clarity-header-copy strong{font-size:16px}.clarity-header-main .clarity-header-type{font-size:13px}
 .clarity-reference{background:var(--tp-surface);border:1px solid var(--line);border-radius:3px;overflow:hidden;overflow-wrap:anywhere}
 .clarity-reference+.clarity-reference{margin-top:4px}.clarity-reference>.clarity-tooltip{padding:8px 10px}
@@ -163,6 +163,7 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .perk-row{display:flex;gap:10px;padding:8px;background:var(--chrome);border:1px solid var(--line);border-radius:3px}
 .perk-control{display:grid;flex:1 1 0;min-width:0;justify-items:center;align-content:start;gap:6px;text-align:center;font-size:13px;overflow-wrap:anywhere}
 .perk-trigger{width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;font-size:21px;line-height:1}
+.perk-trigger:has(.clarity-perk-icon)>span{display:none}.perk-trigger .clarity-perk-icon{width:30px;height:30px;vertical-align:middle;border-radius:50%}
 .perk-trigger[aria-expanded=true]:not(:focus-visible){outline:2px solid var(--text);outline-offset:2px}
 pre{font:12px/1.5 Consolas,monospace;background:var(--raised);padding:10px;border:1px solid var(--line);border-radius:3px;white-space:pre;overflow:auto;max-width:100%;margin:8px 0}
 code{font-family:Consolas,monospace;font-size:.9em;overflow-wrap:anywhere}pre code{font:inherit;overflow-wrap:normal}

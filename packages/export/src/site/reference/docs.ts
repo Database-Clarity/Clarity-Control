@@ -218,9 +218,9 @@ export const rendererApi = [
   ['decode(file)', 'A parsed format v2 file.', 'Perks keyed by hash.'],
   ['details(lines)', 'A lines description.', 'Numbered notes and links in reading order.'],
   [
-    'renderHeader(name, category, options)',
-    'main: true for the main tooltip. types: an app-translated category map. controls: optional DOM elements. categoryNames exports the default English map.',
-    'A name band with the category name when available.',
+    'renderHeader(name, itemTypeDisplayName, options)',
+    'Pass the localized itemTypeDisplayName for the displayed hash. main: true for the main tooltip. iconPath: the same perk’s manifest icon path. controls: optional DOM elements.',
+    'A name band with the manifest icon and type when available.',
   ],
   [
     'renderDom(lines, options)',
@@ -254,7 +254,7 @@ export const rendererApi = [
   ],
   [
     'renderReference(entry, options)',
-    'interactive: false disables links. icon(id): optional artwork override.',
+    'interactive: false disables links. icon(id): optional symbol artwork override. manifestForHash(hash): optional icon and localized itemTypeDisplayName lookup.',
     'A named tooltip with notes written inline.',
   ],
 ];

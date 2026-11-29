@@ -232,34 +232,33 @@ test('reference groups retain paired-list semantics and historical related entri
   ]);
 });
 
-test('tooltip bands show published types and accept app-specific names and controls', () => {
+test('tooltip bands show same-hash manifest icon and localized type when supplied', () => {
   const control = document.createElement('button');
-  const header = renderer.renderHeader('Incandescent', 'weapon-trait-enhanced', {
+  const header = renderer.renderHeader('Incandescent', 'Enhanced Trait', {
     main: true,
     controls: [control],
+    iconPath: '/common/destiny2_content/icons/incandescent.png',
   });
   expect(header.classList.contains('clarity-header-main')).toBe(true);
   expect(header.querySelector('strong').textContent).toBe('Incandescent');
   expect(header.querySelector('.clarity-header-type').textContent).toBe('Enhanced Trait');
-  const origin = renderer.renderHeader('Enhanced origin perk', 'weapon-trait-origin-enhanced');
-  expect(origin.querySelector('.clarity-header-type').textContent).toBe('Enhanced Origin Trait');
-  const exoticOrigin = renderer.renderHeader(
-    'Exotic origin perk',
-    'weapon-trait-origin-enhanced-exotic',
-  );
-  expect(exoticOrigin.querySelector('.clarity-header-type').textContent).toBe(
-    'Enhanced Origin Trait',
-  );
-  expect(
-    renderer.renderHeader('Origin perk', 'weapon-trait-origin').querySelector('span').textContent,
-  ).toBe('Origin Trait');
+  const image = header.querySelector('img');
+  expect(image.getAttribute('alt')).toBe('');
+  expect(image.src).toBe('https://www.bungie.net/common/destiny2_content/icons/incandescent.png');
+  image.dispatchEvent(new Event('error'));
+  expect(header.querySelector('img')).toBeNull();
+  expect(header.querySelector('strong').textContent).toBe('Incandescent');
   expect(header.lastChild).toBe(control);
-  const local = renderer.renderHeader('Ember of Char', 'subclass-fragment', {
-    types: { 'subclass-fragment': 'Fragmento' },
-  });
+  const local = renderer.renderReference(
+    { hash: 10, name: 'Ember of Char', lines: [] },
+    {
+      manifestForHash: (hash: number) =>
+        hash === 10 ? { itemTypeDisplayName: 'Fragmento' } : undefined,
+    },
+  );
   expect(local.querySelector('.clarity-header-type').textContent).toBe('Fragmento');
   expect(renderer.renderHeader('Feature showcase', undefined).querySelector('span')).toBeNull();
-  expect(renderer.renderHeader('Other', 'constructor').querySelector('span')).toBeNull();
+  expect(renderer.renderPerkIcon('//example.org/perk.png')).toBeNull();
 });
 
 test('anchored details show the tapped note or an explicit link action and restore focus', async () => {

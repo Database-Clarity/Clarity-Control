@@ -34,24 +34,25 @@ const node = (tag, text, classes) => {
   if (classes) result.className = classes;
   return result;
 };
-// ref4-types: default English names. Hosts can supply their own type names.
-export const categoryNames = Object.freeze({
-  'weapon-trait': 'Trait', 'weapon-trait-enhanced': 'Enhanced Trait',
-  'weapon-trait-origin': 'Origin Trait', 'weapon-trait-origin-enhanced': 'Enhanced Origin Trait',
-  'weapon-trait-origin-enhanced-exotic': 'Enhanced Origin Trait',
-  'weapon-trait-exotic': 'Exotic Trait', 'weapon-perk': 'Weapon Perk',
-  'weapon-perk-enhanced': 'Enhanced Weapon Perk', 'weapon-perk-exotic': 'Exotic Weapon Perk',
-  'weapon-frame': 'Weapon Frame', 'weapon-frame-enhanced': 'Enhanced Weapon Frame',
-  'weapon-frame-exotic': 'Exotic Weapon Frame', 'weapon-catalyst-exotic': 'Exotic Catalyst',
-  'weapon-mod': 'Weapon Mod', 'armor-mod-general': 'Armor Mod', 'armor-trait-exotic': 'Exotic Armor Trait',
-  'subclass-class': 'Class Ability', 'subclass-fragment': 'Fragment', 'subclass-aspect': 'Aspect',
-});
+/** Render a decorative icon from an app's existing Bungie manifest path. */
+export function renderPerkIcon(path) {
+  if (typeof path !== 'string' || !/^\/common\/destiny2_content\/icons\/[a-z0-9_.-]+\.(png|jpe?g|webp)$/i.test(path)) return null;
+  const image = node('img', null, 'clarity-perk-icon');
+  image.alt = '';
+  image.loading = 'lazy';
+  image.addEventListener('error', () => image.remove(), { once: true });
+  image.src = 'https://www.bungie.net' + path;
+  return image;
+}
 
-export function renderHeader(name, category, { main = false, types = categoryNames, controls = [] } = {}) {
+export function renderHeader(name, itemTypeDisplayName, { main = false, controls = [], iconPath } = {}) {
   const band = node('div', null, 'clarity-header' + (main ? ' clarity-header-main' : ''));
   const text = node('div', null, 'clarity-header-copy');
   text.append(node('strong', name));
-  if (Object.hasOwn(types, category) && types[category]) text.append(node('span', types[category], 'clarity-header-type'));
+  if (typeof itemTypeDisplayName === 'string' && itemTypeDisplayName.trim())
+    text.append(node('span', itemTypeDisplayName, 'clarity-header-type'));
+  const icon = renderPerkIcon(iconPath);
+  if (icon) band.append(icon);
   band.append(text, ...controls);
   return band;
 }
@@ -103,7 +104,8 @@ export function renderReferences(entries, { label, interactive = false } = {}) {
 
 export function renderReference(entry, options = {}) {
   const content = node('div', null, 'clarity-reference');
-  content.append(renderHeader(entry.name, entry.category, { types: options.types }),
+  const manifest = options.manifestForHash?.(entry.hash);
+  content.append(renderHeader(entry.name, manifest?.itemTypeDisplayName, { iconPath: manifest?.icon }),
     renderDom(entry.lines, { notes: 'inline', interactive: options.interactive !== false, icon: options.icon }));
   return content;
 }
