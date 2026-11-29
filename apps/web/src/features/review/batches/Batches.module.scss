@@ -388,6 +388,39 @@
   color: var(--warn);
 }
 
+.changesHead,
+.changesControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.changesHead {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--hair);
+  margin-bottom: 0.25rem;
+  padding-bottom: 0.25rem;
+
+  h3 {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+.changesControls {
+  --segmented-h: 1.75rem;
+  @include theme.mobile-or-coarse {
+    --segmented-h: var(--tap);
+  }
+
+  > button {
+    @include controls.button;
+    white-space: nowrap;
+  }
+}
+
 .members {
   margin: 0;
   padding: 0;
