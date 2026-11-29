@@ -34,6 +34,26 @@ const node = (tag, text, classes) => {
   if (classes) result.className = classes;
   return result;
 };
+// ref4-types: default English names. Hosts can supply their own type names.
+export const categoryNames = Object.freeze({
+  'weapon-trait': 'Trait', 'weapon-trait-enhanced': 'Enhanced Trait',
+  'weapon-trait-origin': 'Origin Trait', 'weapon-trait-origin-enhanced': 'Enhanced Origin Trait',
+  'weapon-trait-exotic': 'Exotic Trait', 'weapon-perk': 'Weapon Perk',
+  'weapon-perk-enhanced': 'Enhanced Weapon Perk', 'weapon-perk-exotic': 'Exotic Weapon Perk',
+  'weapon-frame': 'Weapon Frame', 'weapon-frame-enhanced': 'Enhanced Weapon Frame',
+  'weapon-frame-exotic': 'Exotic Weapon Frame', 'weapon-catalyst-exotic': 'Exotic Catalyst',
+  'weapon-mod': 'Weapon Mod', 'armor-mod-general': 'Armor Mod', 'armor-trait-exotic': 'Exotic Armor Trait',
+  'subclass-class': 'Class Ability', 'subclass-fragment': 'Fragment', 'subclass-aspect': 'Aspect',
+});
+
+export function renderHeader(name, category, { main = false, types = categoryNames, controls = [] } = {}) {
+  const band = node('div', null, 'clarity-header' + (main ? ' clarity-header-main' : ''));
+  const text = node('div', null, 'clarity-header-copy');
+  text.append(node('strong', name));
+  if (Object.hasOwn(types, category) && types[category]) text.append(node('span', types[category], 'clarity-header-type'));
+  band.append(text, ...controls);
+  return band;
+}
 /** Resolve one level of references from a decoded file, in authored order. */
 export function references(perks, hash, language, { nameForHash } = {}) {
   const entries = perks[hash]?.references;
@@ -43,7 +63,7 @@ export function references(perks, hash, language, { nameForHash } = {}) {
     const perk = perks[target];
     const name = perk.name || nameForHash?.(target);
     const lines = perk.descriptions[language] ?? perk.descriptions.en;
-    return name && lines?.length ? [{ hash: target, name, lines }] : [];
+    return name && lines?.length ? [{ hash: target, name, lines, ...(perk.category ? { category: perk.category } : {}) }] : [];
   });
 }
 
@@ -66,7 +86,8 @@ export function renderReferences(entries, { label, interactive = false } = {}) {
 
 export function renderReference(entry, options = {}) {
   const content = node('div', null, 'clarity-reference');
-  content.append(node('strong', entry.name), renderDom(entry.lines, { ...options, notes: 'inline' }));
+  content.append(renderHeader(entry.name, entry.category, { types: options.types }),
+    renderDom(entry.lines, { notes: 'inline', interactive: options.interactive !== false, icon: options.icon }));
   return content;
 }
 function decorate(target, value) {

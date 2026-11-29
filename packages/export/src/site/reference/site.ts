@@ -205,7 +205,7 @@ export const proposals = [
     id: 'DI-P1',
     group: 'Desktop, interactive',
     title: 'Popover on hover',
-    hint: 'Point at the tooltip or Tab to a name to show its references.',
+    hint: 'Hover over or focus a perk, then point at a reference or Tab to its name.',
     mode: 'popover',
   },
   {
@@ -219,7 +219,7 @@ export const proposals = [
     id: 'DN-P1',
     group: 'Desktop, non-interactive',
     title: 'Hold a key',
-    hint: 'Hover over or focus the example and hold D to show details.',
+    hint: 'Hover over or focus a perk and hold D to show details.',
     mode: 'hold',
   },
   {
@@ -233,7 +233,7 @@ export const proposals = [
     id: 'TI-P1',
     group: 'Touch, interactive',
     title: 'Popover at the tap',
-    hint: 'Tap an underlined word or reference to open its details.',
+    hint: 'Tap a perk, then tap an underlined word or reference for details.',
     mode: 'anchored',
   },
   {
@@ -247,7 +247,7 @@ export const proposals = [
     id: 'TN-P1',
     group: 'Touch, non-interactive',
     title: 'Tap the perk again',
-    hint: 'Tap the perk again to toggle details.',
+    hint: 'Tap a perk to open it, then tap it again for details.',
     mode: 'tap',
   },
   {
@@ -281,13 +281,9 @@ function displayGroups() {
         `<div class="display-group"><h3>${group}</h3><div class="concepts">${proposals
           .filter((p) => p.group === group)
           .map((p) => {
-            const trigger =
-              p.mode === 'tap' || p.mode === 'long'
-                ? '<div class="perk-control"><button type="button" class="perk-trigger"><img src="kit/brand/clarity-icon.svg" alt=""></button><span data-perk-name></span></div>'
-                : '';
             const snapshot =
               p.mode === 'footnotes' ? '' : '<div class="snapshot" data-snapshot></div>';
-            return `<article id="${p.id}" aria-labelledby="${p.id}-title" data-case="${p.group.toLowerCase().replaceAll(', ', '-')}"${p.mode === 'hold' ? ' tabindex="0"' : ''}><h4 id="${p.id}-title">${p.title}</h4><p class="muted concept-hint" id="${p.id}-hint">${p.hint}</p><div class="concept-body" data-js><div class="concept-live">${trigger}<div data-render></div></div>${snapshot}</div></article>`;
+            return `<article id="${p.id}" aria-labelledby="${p.id}-title" data-case="${p.group.toLowerCase().replaceAll(', ', '-')}"><h4 id="${p.id}-title">${p.title}</h4><p class="muted concept-hint" id="${p.id}-hint">${p.hint}</p><div class="concept-body" data-js><div class="concept-live"><div class="perk-row" data-render></div></div>${snapshot}</div></article>`;
           })
           .join('')}</div></div>`,
     )
@@ -435,7 +431,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'live',
       'Live renderer',
-      `<div class="controls" data-js><label class="search">Search name or hash<input id="query" type="search" placeholder="Perk name or hash"></label><label class="picker">Tooltip<select id="picker"></select></label><label>Language<select id="language">${languageOptions}</select></label></div><div class="load-status" data-js><p id="load-state" role="status" aria-live="polite"></p><button id="retry" hidden>Retry</button></div><div class="live-grid" data-js><div><h3 id="selected-name"></h3><div id="live-summary" class="tip"></div></div><div class="live-json"><h3>Selected tooltip JSON</h3><pre id="live-json" class="json"></pre></div></div><p data-js>The <a href="#display">display examples</a> use the selected tooltip.</p>`,
+      `<div class="controls" data-js><label class="search">Search name or hash<input id="query" type="search" placeholder="Perk name or hash"></label><label class="picker">Tooltip<select id="picker"></select></label><label>Language<select id="language">${languageOptions}</select></label></div><div class="load-status" data-js><p id="load-state" role="status" aria-live="polite"></p><button id="retry" hidden>Retry</button></div><div class="live-grid" data-js><div><h3>Selected tooltip</h3><div id="live-summary"></div></div><div class="live-json"><h3>Selected tooltip JSON</h3><pre id="live-json" class="json"></pre></div></div><p data-js>The <a href="#display">display examples</a> use the selected tooltip.</p>`,
     ],
     [
       'file',

@@ -198,6 +198,24 @@ test('references retain authored order and names and render just one level', () 
   );
 });
 
+test('tooltip bands show published types and accept app-specific names and controls', () => {
+  const control = document.createElement('button');
+  const header = renderer.renderHeader('Incandescent', 'weapon-trait-enhanced', {
+    main: true,
+    controls: [control],
+  });
+  expect(header.classList.contains('clarity-header-main')).toBe(true);
+  expect(header.querySelector('strong').textContent).toBe('Incandescent');
+  expect(header.querySelector('.clarity-header-type').textContent).toBe('Enhanced Trait');
+  expect(header.lastChild).toBe(control);
+  const local = renderer.renderHeader('Ember of Char', 'subclass-fragment', {
+    types: { 'subclass-fragment': 'Fragmento' },
+  });
+  expect(local.querySelector('.clarity-header-type').textContent).toBe('Fragmento');
+  expect(renderer.renderHeader('Feature showcase', undefined).querySelector('span')).toBeNull();
+  expect(renderer.renderHeader('Other', 'constructor').querySelector('span')).toBeNull();
+});
+
 test('anchored details show the tapped note or an explicit link action and restore focus', async () => {
   const { anchoredDetails } = await import(
     `data:text/javascript;base64,${Buffer.from(behaviorSource).toString('base64')}`

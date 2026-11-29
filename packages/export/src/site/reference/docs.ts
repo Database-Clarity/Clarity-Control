@@ -54,6 +54,7 @@ export const displayFixture = {
   [demoHash]: {
     hash: -2,
     name: demoName,
+    category: 'weapon-trait',
     references: [-4, -3],
     descriptions: {
       en: [
@@ -81,11 +82,14 @@ export const displayFixture = {
   '-3': {
     hash: -3,
     name: 'Extended magazine',
+    category: 'weapon-perk',
     descriptions: { en: [{ parts: [{ text: 'Increases magazine capacity.' }] }] },
   },
   '-4': {
     hash: -4,
     name: 'Quick reload',
+    category: 'weapon-trait',
+    references: [-3],
     descriptions: {
       en: [
         {
@@ -101,6 +105,7 @@ export const displayFixture = {
   [longDemoHash]: {
     hash: -5,
     name: 'Reload field test',
+    category: 'weapon-trait-enhanced',
     references: [-6, -4],
     descriptions: {
       en: [{ parts: [{ text: 'Measure reload time before and after a final blow.' }] }],
@@ -195,6 +200,11 @@ export const rendererApi = [
   ['decode(file)', 'A parsed format v2 file.', 'Perks keyed by hash.'],
   ['details(lines)', 'A lines description.', 'Numbered notes and links in reading order.'],
   [
+    'renderHeader(name, category, options)',
+    'main: true for the main tooltip. types: an app-translated category map. controls: optional DOM elements. categoryNames exports the default English map.',
+    'A name band with the category name when available.',
+  ],
+  [
     'renderDom(lines, options)',
     'notes: popover, numbered, expand, inline, or trigger for host-handled notes. interactive: true or false. icon(id): optional artwork override.',
     'Tooltip content as a DOM element.',
@@ -212,7 +222,7 @@ export const rendererApi = [
   [
     'references(perks, hash, language, options)',
     'nameForHash(hash): optional app name lookup when the file omits name.',
-    'One level of { hash, name, lines } in file order. Missing or nameless targets are omitted.',
+    'One level of { hash, name, lines, category? } in file order. Missing or nameless targets are omitted.',
   ],
   [
     'renderReferences(entries, options)',

@@ -19,7 +19,7 @@ function placeFlyout(panel, rect, side) {
   panel.style.top = Math.max(INSET, Math.min(rect.top, innerHeight - INSET - panel.offsetHeight)) + 'px';
 }
 
-function placeAnchor(panel, rect, width) {
+function placeAnchor(panel, rect, width, side) {
   const view = document.documentElement.clientWidth;
   width = Math.min(width, view - 2 * INSET);
   panel.style.left = Math.max(INSET, Math.min(rect.left, view - INSET - width)) + 'px';
@@ -28,7 +28,7 @@ function placeAnchor(panel, rect, width) {
   const height = panel.offsetHeight;
   const below = Math.max(0, innerHeight - INSET - GAP - rect.bottom);
   const above = Math.max(0, rect.top - GAP - INSET);
-  const under = height <= below || (height > above && below >= above);
+  const under = side ? side === 'below' : height <= below || (height > above && below >= above);
   const top = under ? rect.bottom + GAP : rect.top - GAP - Math.min(height, above);
   panel.style.top = Math.max(INSET, top) + 'px';
   panel.style.maxHeight = Math.max(0, under ? below : rect.top - GAP - Math.max(INSET, top)) + 'px';
@@ -37,7 +37,7 @@ function placeAnchor(panel, rect, width) {
 function onViewport(update, options) {
   let frame;
   const schedule = event => {
-    if (event.type === 'scroll' && event.target.closest?.('.reference-overlay,.reference-full')) return;
+    if (event.type === 'scroll' && event.target.closest?.('.reference-overlay,.reference-full,.tip-content')) return;
     if (frame) return;
     frame = requestAnimationFrame(() => { frame = 0; update(); });
   };
@@ -62,25 +62,29 @@ const visibleInViewport = rect => rect.bottom > INSET && rect.top < innerHeight 
 
 function makeOverlay() {
   const panel = overlayNode('div', 'reference-overlay');
-  const header = overlayNode('div', 'reference-overlay-header');
+  const header = overlayNode('div', 'reference-overlay-header clarity-header');
   const title = overlayNode('strong');
+  const type = overlayNode('span', 'clarity-header-type');
+  const copy = overlayNode('div', 'clarity-header-copy');
+  copy.append(title, type);
+  type.hidden = true;
   const count = overlayNode('span', 'reference-count');
   const prev = overlayButton('‹', 'Previous reference');
   const next = overlayButton('›', 'Next reference');
   const close = overlayButton('×', 'Close details');
   const content = overlayNode('div', 'reference-overlay-content');
-  header.append(title, count, prev, next, close);
+  header.append(copy, count, prev, next, close);
   panel.append(header, content);
   panel.hidden = true;
-  return { panel, header, title, count, prev, next, close, content };
+  return { panel, header, title, type, count, prev, next, close, content };
 }
 
 /** Use a flyout beside the host where it fits, otherwise step through or tap individual names. */
-export function interactiveReferences(tip, group, bodies, { touchDemo = false } = {}) {
+export function interactiveReferences(tip, group, bodies, { touchDemo = false, managed = false } = {}) {
   const buttons = [...group.querySelectorAll('button.clarity-reference-name')];
   if (!buttons.length) return () => {};
   const abort = new AbortController(), options = { signal: abort.signal };
-  const { panel, header, title, count, prev, next, close, content } = makeOverlay();
+  const { panel, header, title, type, count, prev, next, close, content } = makeOverlay();
   const column = overlayNode('div', 'reference-overlay reference-flyout');
   column.id = group.id + '-column'; column.hidden = true;
   panel.id = group.id + '-overlay';
@@ -91,7 +95,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false } 
   column.append(...bodies);
   tip.append(column, panel);
   let source = null, index = 0, mode, lastPointer, anchor, hideTimer;
-  let skipFocus = false, geometry, highlighted = false;
+  let skipFocus = false, geometry, highlighted = false, perkTouch = false;
 
   function mark(nextIndex, highlight = true, scroll = true) {
     index = nextIndex;
@@ -110,6 +114,8 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false } 
   }
   function showEntry() {
     title.textContent = names[index];
+    type.textContent = bodies[index].querySelector('.clarity-header-type')?.textContent || '';
+    type.hidden = !type.textContent;
     count.textContent = (index + 1) + ' of ' + buttons.length;
     content.replaceChildren(entryBodies[index].cloneNode(true));
     content.scrollTop = 0;
@@ -118,8 +124,8 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false } 
     if (!source) return;
     const rect = tip.getBoundingClientRect();
     if (!visibleInViewport(rect)) { hide(); return; }
-    const side = flyoutSide(rect);
-    const touch = touchInput(lastPointer, touchDemo);
+    const side = managed ? tip.dataset.column : flyoutSide(rect);
+    const touch = managed ? perkTouch : touchInput(lastPointer, touchDemo);
     const nextMode = side ? 'flyout' : touch ? (anchor ? 'touch' : undefined) : 'step';
     if (!nextMode) { hide(); return; }
     const changed = mode !== nextMode;
@@ -144,7 +150,8 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false } 
     if (mode === 'touch' && !visibleInViewport(target)) { hide(); return; }
     const nextGeometry = [mode, target.x, target.y, target.width, target.height, innerWidth, innerHeight].join('/');
     if (nextGeometry !== geometry) {
-      placeAnchor(panel, target, mode === 'touch' ? 420 : rect.width);
+      const forced = managed && mode === 'step' ? (tip.dataset.where === 'above' ? 'above' : 'below') : undefined;
+      placeAnchor(panel, target, mode === 'touch' ? 420 : rect.width, forced);
       geometry = nextGeometry;
     }
   }
@@ -190,6 +197,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false } 
       if (!touchInput(lastPointer, touchDemo) && !touchInput(event, touchDemo)) {
         activate('focus'); choose(n); return;
       }
+      if (managed && mode === 'flyout') { mark(n); return; }
       if (anchor === button) { hide({ restore: true }); return; }
       tip.dispatchEvent(new Event('reference-overlay-open'));
       anchor = button;
@@ -200,20 +208,20 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false } 
   });
   tip.addEventListener('pointerenter', event => {
     clearTimeout(hideTimer);
-    if (!touchInput(event, touchDemo)) activate('pointer', event);
+    if (!managed && !touchInput(event, touchDemo)) activate('pointer', event);
   }, options);
   tip.addEventListener('pointerdown', event => { lastPointer = event; }, options);
   tip.addEventListener('pointerleave', () => {
-    if (source === 'pointer' && !tip.contains(document.activeElement)) {
+    if (!managed && source === 'pointer' && !tip.contains(document.activeElement)) {
       hideTimer = setTimeout(() => hide(), 120);
     }
   }, options);
   tip.addEventListener('focusin', () => {
     clearTimeout(hideTimer);
-    if (!mode && !skipFocus && !touchInput(lastPointer, touchDemo)) activate('focus');
+    if (!managed && !mode && !skipFocus && !touchInput(lastPointer, touchDemo)) activate('focus');
   }, options);
   tip.addEventListener('focusout', event => {
-    if (source !== 'tap' && !tip.contains(event.relatedTarget) && !tip.matches(':hover')) hide();
+    if (!managed && source !== 'tap' && !tip.contains(event.relatedTarget) && !tip.matches(':hover')) hide();
   }, options);
   tip.addEventListener('keydown', event => {
     if (event.key === 'Escape' && mode) {
@@ -223,7 +231,14 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false } 
   document.addEventListener('keydown', event => {
     if (event.key === 'Tab') lastPointer = undefined;
   }, { ...options, capture: true });
-  tip.addEventListener('reference-detail-open', () => hide(), options);
+  tip.addEventListener('reference-detail-open', () => { if (mode !== 'flyout') hide(); }, options);
+  tip.addEventListener('perk-position', event => {
+    perkTouch = event.detail.touch || touchDemo;
+    group.classList.toggle('reference-touch-names', perkTouch);
+    source ||= 'perk';
+    refresh();
+  }, options);
+  tip.addEventListener('perk-close', () => hide(), options);
   document.addEventListener('pointerdown', event => {
     if (source === 'tap' && !panel.contains(event.target) && !group.contains(event.target) &&
         !column.contains(event.target)) hide();
@@ -249,7 +264,7 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   panel.setAttribute('role', 'region');
   count.hidden = prev.hidden = next.hidden = true;
   host.append(panel);
-  const lines = host.matches('.clarity-tooltip') ? host : host.querySelector(':scope > .clarity-tooltip');
+  const lines = host.matches('.clarity-tooltip') ? host : host.querySelector('.clarity-tooltip');
   const terms = lines.querySelectorAll('[data-clarity-detail]');
   let opener, pointer;
   function dismiss(restore = false) {
@@ -293,6 +308,7 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   });
   close.onclick = () => dismiss(true);
   host.addEventListener('reference-overlay-open', () => dismiss(), options);
+  host.addEventListener('perk-close', () => dismiss(), options);
   host.addEventListener('keydown', event => {
     if (event.key === 'Escape' && opener) { event.stopPropagation(); dismiss(true); }
   }, options);
@@ -313,7 +329,7 @@ export function holdReferences(host, tip, panel, expandedReferences) {
   const source = expandedReferences?.querySelectorAll('.clarity-reference') || [];
   column.append(...[...source].map(body => body.cloneNode(true)));
   const update = () => {
-    const rect = tip.getBoundingClientRect(), side = flyoutSide(rect);
+    const rect = tip.getBoundingClientRect(), side = 'perkAnchored' in tip.dataset ? tip.dataset.column : flyoutSide(rect);
     const show = !panel.hidden && column.childElementCount > 0 && side && visibleInViewport(rect);
     column.hidden = !show;
     if (expandedReferences) expandedReferences.hidden = Boolean(show);
@@ -321,47 +337,61 @@ export function holdReferences(host, tip, panel, expandedReferences) {
     if (show) placeFlyout(column, rect, side);
   };
   const stopViewport = onViewport(update, options);
-  const cleanup = holdDetails(host, panel, update);
+  const cleanup = holdDetails(host, panel, () => {
+    update();
+    tip.dispatchEvent(new Event('perk-reposition'));
+  }, () => !tip.hidden);
+  tip.addEventListener('perk-position', update, options);
+  tip.addEventListener('perk-close', () => {
+    panel.hidden = true;
+    update();
+  }, options);
   return () => { cleanup(); stopViewport(); abort.abort(); column.remove(); };
 }
 
 /** Open an in-place readout, or a modal when the expanded tooltip is taller than the viewport. */
-export function touchReadout(trigger, tip, panel, { long = false } = {}) {
+export function touchReadout(trigger, tip, panel, { long = false, managed = false } = {}) {
   const abort = new AbortController(), options = { signal: abort.signal };
   const dialog = overlayNode('dialog', 'reference-full');
-  const header = overlayNode('div', 'reference-overlay-header');
-  const name = tip.querySelector('.tip-name');
+  const header = tip.querySelector('.clarity-header').cloneNode(true);
+  header.classList.add('reference-overlay-header');
   const close = overlayButton('×', 'Close details');
   const body = overlayNode('div', 'reference-full-content');
   const idleNames = tip.querySelector('.clarity-references');
-  const title = overlayNode('strong', '', name.textContent);
+  const title = header.querySelector('strong');
   dialog.id = panel.id + '-fullscreen';
   dialog.setAttribute('aria-label', title.textContent);
   dialog.setAttribute('closedby', 'any');
-  header.append(title, close);
+  header.append(close);
   dialog.append(header, body);
   document.body.append(dialog);
   let timer, start;
   function expanded(value) {
-    trigger.setAttribute('aria-expanded', String(value));
+    if (!managed) trigger.setAttribute('aria-expanded', String(value));
   }
   function reset() {
     panel.hidden = true;
     if (idleNames) idleNames.hidden = false;
     expanded(false);
-    trigger.setAttribute('aria-controls', panel.id);
+    if (!managed) trigger.setAttribute('aria-controls', panel.id);
+    else tip.dispatchEvent(new Event('perk-reposition'));
   }
   function open() {
     if (dialog.open || !panel.hidden) return;
     if (idleNames) idleNames.hidden = true;
     panel.hidden = false;
     expanded(true);
-    if (tip.offsetHeight <= innerHeight - 2 * INSET) return;
+    const naturalHeight = tip.querySelector('.tip-content').scrollHeight +
+      tip.querySelector('.clarity-header').offsetHeight;
+    if (naturalHeight <= innerHeight - 2 * INSET) {
+      if (managed) tip.dispatchEvent(new Event('perk-reposition'));
+      return;
+    }
     const lines = tip.querySelector('.clarity-tooltip');
     body.replaceChildren(lines.cloneNode(true), ...[...panel.children].map(child => child.cloneNode(true)));
     panel.hidden = true;
     if (idleNames) idleNames.hidden = false;
-    trigger.setAttribute('aria-controls', dialog.id);
+    if (!managed) trigger.setAttribute('aria-controls', dialog.id);
     dialog.showModal();
     close.focus();
   }
@@ -377,15 +407,23 @@ export function touchReadout(trigger, tip, panel, { long = false } = {}) {
       if (event.button !== 0) return;
       cancel();
       start = { x: event.clientX, y: event.clientY };
-      timer = setTimeout(toggle, 500);
+      timer = setTimeout(() => {
+        if (managed) trigger.dispatchEvent(new Event('perk-long-press'));
+        else toggle();
+      }, 500);
     }, options);
     trigger.addEventListener('pointermove', event => {
       if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancel();
     }, options);
     for (const type of ['pointerup', 'pointercancel', 'pointerleave']) trigger.addEventListener(type, cancel, options);
     trigger.addEventListener('contextmenu', event => { if (!panel.hidden || dialog.open) event.preventDefault(); }, options);
-    trigger.addEventListener('click', event => { if (event.detail === 0) toggle(); }, options);
-  } else trigger.addEventListener('click', toggle, options);
+    if (!managed) trigger.addEventListener('click', event => { if (event.detail === 0) toggle(); }, options);
+  } else if (!managed) trigger.addEventListener('click', toggle, options);
+  tip.addEventListener('perk-retap', () => {
+    if (panel.hidden && !dialog.open) open();
+    else tip.dispatchEvent(new Event('perk-dismiss'));
+  }, options);
+  tip.addEventListener('perk-close', dismiss, options);
   trigger.addEventListener('keydown', event => { if (event.key === 'Escape') dismiss(); }, options);
   close.onclick = dismiss;
   let backdropPress = false;

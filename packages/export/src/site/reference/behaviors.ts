@@ -1,10 +1,11 @@
 import { overlaySource } from './overlays.js';
+import { perkOverlaySource } from './perk-overlay.js';
 
 // These are host examples, not reference-renderer options. The page executes the same examples
 // it offers for copying. Return a cleanup function before replacing a tooltip's content.
 export const behaviorSource =
   String.raw`// SPDX-License-Identifier: MIT
-export function holdDetails(host, panel, onChange = () => {}) {
+export function holdDetails(host, panel, onChange = () => {}, canOpen = () => true) {
   const abort = new AbortController(), options = { signal: abort.signal };
   panel.hidden = true;
   const setOpen = open => {
@@ -15,7 +16,7 @@ export function holdDetails(host, panel, onChange = () => {}) {
   document.addEventListener('keydown', event => {
     const context = host.contains(document.activeElement) || host.matches(':hover');
     if (event.key.toLowerCase() === 'd' && !event.ctrlKey && !event.metaKey && !event.altKey &&
-        !event.target.closest?.('input,select,textarea,[contenteditable]') && context) setOpen(true);
+        !event.target.closest?.('input,select,textarea,[contenteditable]') && context && canOpen()) setOpen(true);
   }, options);
   const hide = () => setOpen(false);
   document.addEventListener('keyup', event => { if (event.key.toLowerCase() === 'd') hide(); }, options);
@@ -24,11 +25,13 @@ export function holdDetails(host, panel, onChange = () => {}) {
   host.addEventListener('pointerleave', () => { if (!host.contains(document.activeElement)) hide(); }, options);
   return () => { hide(); abort.abort(); };
 }
-` + overlaySource;
+` +
+  overlaySource +
+  perkOverlaySource;
 
 export const pageSource = String.raw`
-import { decode, references, renderDom, renderDetails, renderReference, renderReferences } from './clarity-tooltip.js';
-import { interactiveReferences, anchoredDetails, holdReferences, touchReadout } from './display-examples.js';
+import { decode, references, renderDom, renderDetails, renderHeader, renderReference, renderReferences } from './clarity-tooltip.js';
+import { interactiveReferences, anchoredDetails, holdReferences, touchReadout, perkTooltip } from './display-examples.js';
 /* page helpers */
 const $ = id => document.getElementById(id);
 const read = id => JSON.parse($(id).textContent);
@@ -54,16 +57,16 @@ function contentFor(hash) {
     label: labels[$('language').value],
   };
 }
-function referenceGroup(tip, { entries, label }, id, mode) {
+function referenceGroup(tip, { entries, label }, id, mode, managed = false) {
   if (!entries.length) return;
   const interactive = mode === 'popover' || mode === 'anchored';
   const group = renderReferences(entries, { label, interactive });
   group.id = id + '-references';
   if (mode === 'anchored') group.classList.add('reference-touch-names');
-  tip.append(group);
+  (tip.querySelector('.tip-content') || tip).append(group);
   if (interactive) {
     const bodies = entries.map(entry => renderReference(entry));
-    cleanups.push(interactiveReferences(tip, group, bodies, { touchDemo: mode === 'anchored' }));
+    cleanups.push(interactiveReferences(tip, group, bodies, { managed, touchDemo: mode === 'anchored' }));
   } else if (mode === 'hold' || mode === 'tap' || mode === 'long') {
     const hint = document.createElement('span');
     hint.className = 'reference-hint';
@@ -86,8 +89,9 @@ function expandedEntries({ entries, label }) {
 }
 function demoTip(content, { notes, interactive }) {
   const tip = document.createElement('div'); tip.className = 'tip';
-  const name = document.createElement('strong'); name.className = 'tip-name'; name.textContent = content.name;
-  tip.append(name, renderDom(content.lines, { notes, interactive }));
+  const body = document.createElement('div'); body.className = 'tip-content';
+  body.append(renderDom(content.lines, { notes, interactive }));
+  tip.append(renderHeader(content.name, content.perk.category, { main: true }), body);
   return tip;
 }
 function showSnapshot(snapshot, content, mode) {
@@ -104,47 +108,66 @@ function showSnapshot(snapshot, content, mode) {
     snapshot.insertBefore(heading, bodies[0]);
   }
 }
+function renderPerk(output, id, index, mode, content) {
+  const [notes, interactive] = rendering[mode];
+  const key = id + '-' + index;
+  const slot = document.createElement('div');
+  slot.className = 'perk-control';
+  const trigger = document.createElement('button');
+  trigger.className = 'perk-trigger';
+  trigger.type = 'button';
+  trigger.textContent = index === 0 ? '+' : '◇';
+  trigger.setAttribute('aria-label', content.name);
+  trigger.setAttribute('aria-describedby', id + '-hint');
+  const label = document.createElement('span');
+  label.textContent = content.name;
+  const tip = demoTip(content, { notes, interactive });
+  tip.id = key + '-tip';
+  slot.append(trigger, tip, label);
+  output.append(slot);
+  referenceGroup(tip, content, key, mode, true);
+  const panel = document.createElement('div');
+  panel.id = key + '-details';
+  const details = renderDetails(content.lines, { interactive });
+  panel.append(details);
+  const readout = mode === 'tap' || mode === 'long';
+  const written = mode === 'hold' || readout ? expandedEntries(content) : null;
+  if (written) panel.append(written);
+  const body = tip.querySelector('.tip-content');
+  const names = body.querySelector('.clarity-references');
+  if (mode === 'hold' && names) names.before(panel);
+  else body.append(panel);
+  panel.hidden = mode !== 'footnotes';
+  if (mode === 'hold') cleanups.push(holdReferences(slot, tip, panel, written));
+  if (mode === 'anchored') cleanups.push(anchoredDetails(tip, details, { touchDemo: true }));
+  if (readout) cleanups.push(touchReadout(trigger, tip, panel, { long: mode === 'long', managed: true }));
+  const interactiveReferences = mode === 'popover' || mode === 'anchored';
+  cleanups.push(perkTooltip(trigger, tip, {
+    touchDemo: mode === 'anchored' || readout || id === 'TI-P2' || id === 'TN-P2',
+    interactive: interactiveReferences,
+    entries: content.entries.length > 0,
+    column: interactiveReferences || mode === 'hold',
+    retap: mode === 'tap',
+  }));
+}
 function draw() {
   cleanups.forEach(cleanup => cleanup()); cleanups = [];
   const content = contentFor(selected || demoHash);
   $('live-summary').parentElement.hidden = !selected;
   $('live-json').parentElement.hidden = !selected;
   if (selected) {
-    const { perk, name, language, lines } = content;
-    $('selected-name').textContent = name;
-    $('live-summary').replaceChildren(renderDom(lines, { notes: 'popover' }));
-    referenceGroup($('live-summary'), content, 'live', 'popover');
+    const { perk, language, lines } = content;
+    const summary = demoTip(content, { notes: 'popover', interactive: true });
+    summary.querySelector('.clarity-header-copy strong').id = 'selected-name';
+    $('live-summary').replaceChildren(summary);
+    referenceGroup(summary, content, 'live', 'popover');
     $('live-json').textContent = compactJson({ ...perk, descriptions: { [language]: lines } });
   }
   for (const { id, mode } of proposals) {
-    const [notes, interactive] = rendering[mode];
     const host = $(id), output = host.querySelector('[data-render]');
-    const tip = demoTip(content, { notes, interactive });
-    tip.id = id + '-tip';
-    referenceGroup(tip, content, id, mode);
-    const panel = document.createElement('div');
-    panel.id = id + '-details';
-    const details = renderDetails(content.lines, { interactive });
-    panel.append(details);
-    const written = ['hold', 'tap', 'long'].includes(mode) ? expandedEntries(content) : null;
-    if (written) panel.append(written);
-    tip.append(panel); output.replaceChildren(tip);
-    const trigger = host.querySelector('.perk-trigger');
-    if (trigger) {
-      trigger.setAttribute('aria-controls', panel.id);
-      trigger.setAttribute('aria-label', content.name);
-      trigger.setAttribute('aria-describedby', id + '-hint');
-      trigger.disabled = !details.childElementCount && !content.entries.length;
-      host.querySelector('[data-perk-name]').textContent = content.name;
-    }
-    panel.hidden = mode !== 'footnotes';
-    if (mode === 'hold') {
-      host.setAttribute('aria-describedby', id + '-hint');
-      host.tabIndex = details.childElementCount || content.entries.length ? 0 : -1;
-      cleanups.push(holdReferences(host, tip, panel, written));
-    }
-    if (mode === 'anchored') cleanups.push(anchoredDetails(tip, details, { touchDemo: true }));
-    if (mode === 'tap' || mode === 'long') cleanups.push(touchReadout(trigger, tip, panel, { long: mode === 'long' }));
+    output.replaceChildren();
+    renderPerk(output, id, 0, mode, content);
+    renderPerk(output, id, 1, mode, contentFor(selected === longDemoHash ? demoHash : longDemoHash));
     showSnapshot(host.querySelector('[data-snapshot]'), content, mode);
   }
 }

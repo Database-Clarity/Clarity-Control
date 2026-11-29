@@ -95,23 +95,24 @@ button.reference-current{color:var(--tp-text);text-decoration-style:solid}
 .reference-touch-names ul,.reference-touch-names li,.reference-touch-names button{display:block;width:100%}
 .reference-touch-names li::after{display:none}.reference-touch-names button{min-height:36px}
 .reference-hint{display:block;text-align:end}.reference-hint kbd{font:inherit;border:1px solid var(--ctl-edge);padding:0 4px;border-radius:3px}
-.clarity-reference{padding:.3em .55em;border-inline-start:2px solid var(--line);overflow-wrap:anywhere}
-.clarity-reference+.clarity-reference{margin-top:.4em}.clarity-reference>strong{display:block;margin-bottom:.2em}
+.clarity-header{display:flex;align-items:center;gap:4px;flex:none;padding:7px 10px;border-bottom:1px solid var(--line);background:color-mix(in srgb,currentColor 10%,transparent)}
+.clarity-header-copy{flex:1;min-width:0;overflow-wrap:anywhere}.clarity-header-copy strong{display:block;font-size:14px}
+.clarity-header-type{display:block;font-size:12px;color:var(--text2)}
+.clarity-header-main .clarity-header-copy strong{font-size:16px}.clarity-header-main .clarity-header-type{font-size:13px}
+.clarity-reference{background:var(--tp-surface);border:1px solid var(--line);border-radius:3px;overflow:hidden;overflow-wrap:anywhere}
+.clarity-reference+.clarity-reference{margin-top:4px}.clarity-reference>.clarity-tooltip{padding:8px 10px}
 .clarity-references-label+.clarity-reference{margin-top:.35em}
 .reference-overlay,.reference-full{box-sizing:border-box;background:var(--tp-surface);color:var(--tp-text);border:1px solid var(--ctl-edge);border-radius:4px;overflow:hidden}
 .reference-overlay{position:fixed;z-index:50;display:flex;flex-direction:column}
-.reference-overlay-header{display:flex;align-items:center;gap:4px;flex:none;padding:5px 6px 5px 9px;border-bottom:1px solid var(--line)}
-.reference-overlay-header strong{flex:1;min-width:0;overflow-wrap:anywhere}.reference-count{white-space:nowrap}
+.reference-count{white-space:nowrap}
 .reference-overlay-header button.reference-icon-button{display:grid;place-items:center;flex:none;width:28px;height:28px;min-height:28px;padding:0;color:var(--text);font:20px/1 Arial,sans-serif;background:var(--ctl);border:1px solid var(--ctl-edge);border-radius:3px;cursor:pointer}
 .reference-touch .reference-overlay-header button,.reference-full .reference-overlay-header button{width:36px;height:36px;min-height:36px}
 .reference-overlay-content,.reference-full-content{min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 9px;overflow-wrap:anywhere}
 .reference-touch{background:var(--raised)}
-.reference-flyout{display:block;overflow:auto;overscroll-behavior:contain}
-.reference-flyout .clarity-reference{margin:0;border:0;padding:8px 9px}
-.reference-flyout .clarity-reference+.clarity-reference{border-top:1px solid var(--line)}
-.reference-flyout .clarity-reference.reference-current{box-shadow:inset 2px 0 var(--accent-ink)}
+.reference-flyout{display:block;background:transparent;border:0;overflow:auto;overscroll-behavior:contain}
+.reference-flyout .clarity-reference.reference-current{border-color:var(--accent-ink)}
 .reference-static-flyout{overflow:hidden;pointer-events:none}
-.reference-full{position:fixed;inset:8px;margin:0;width:calc(100% - 16px);max-width:none;height:calc(100dvh - 16px);max-height:none;padding:0}
+.reference-full{position:fixed;inset:8px;margin:auto;width:min(calc(100% - 16px),600px);max-width:none;height:calc(100dvh - 16px);max-height:none;padding:0}
 .reference-full[open]{display:flex;flex-direction:column}.reference-full::backdrop{background:var(--scrim)}
 .reference-full-content{flex:auto}
 [hidden]{display:none!important}
@@ -146,13 +147,23 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .snapshot{min-width:0;color:var(--tp-text);background:var(--tp-surface);padding:8px 10px;border-inline-start:2px solid var(--line);font-size:13px}
 .snapshot>strong{display:block;margin-bottom:4px}.snapshot .clarity-reference{margin-top:4px}
 .tip{background:var(--tp-surface);color:var(--tp-text);padding:10px;font-size:14px;line-height:1.3;border:1px solid var(--line);border-radius:3px;min-width:0;overflow-wrap:anywhere}
-.tip .clarity-note{min-height:0;border-radius:0;padding:0}.tip-name{display:block;font-size:15px;margin-bottom:6px}
+.tip .clarity-note{min-height:0;border-radius:0;padding:0}
+.tip:has(>.tip-content){padding:0}.tip-content{padding:8px 10px}
+.perk-tooltip{position:fixed;z-index:45;display:flex;flex-direction:column;text-align:start}
+.perk-tooltip>.tip-content{min-height:0;overflow:auto;overscroll-behavior:contain}
+.reference-notch{position:fixed;z-index:46;color:var(--ctl-edge);width:0;height:0;border:6px solid transparent;pointer-events:none}
+.reference-notch[data-where=right]{border-right-color:currentColor;transform:translate(-100%,-50%)}
+.reference-notch[data-where=left]{border-left-color:currentColor;transform:translateY(-50%)}
+.reference-notch[data-where=below]{border-bottom-color:currentColor;transform:translate(-50%,-100%)}
+.reference-notch[data-where=above]{border-top-color:currentColor;transform:translateX(-50%)}
 
 .clarity-details{margin:6px 0}.clarity-details:empty{display:none}
 [data-case=touch-interactive] .tip .clarity-note,[data-case=touch-interactive] .tip .clarity-link{padding-block:6px;margin-block:-6px}
 [data-case=touch-interactive] .tip .clarity-link{display:inline-block}
-.perk-control{display:flex;gap:8px;align-items:center;margin-bottom:5px}.perk-trigger{width:40px;height:40px;flex:none;padding:6px}
-.perk-trigger img{display:block;width:100%;height:100%;object-fit:contain}
+.perk-row{display:flex;gap:10px;padding:8px;background:var(--chrome);border:1px solid var(--line);border-radius:3px}
+.perk-control{display:grid;flex:1 1 0;min-width:0;justify-items:center;align-content:start;gap:6px;text-align:center;font-size:13px;overflow-wrap:anywhere}
+.perk-trigger{width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;font-size:21px;line-height:1}
+.perk-trigger[aria-expanded=true]:not(:focus-visible){outline:2px solid var(--text);outline-offset:2px}
 pre{font:12px/1.5 Consolas,monospace;background:var(--raised);padding:10px;border:1px solid var(--line);border-radius:3px;white-space:pre;overflow:auto;max-width:100%;margin:8px 0}
 code{font-family:Consolas,monospace;font-size:.9em;overflow-wrap:anywhere}pre code{font:inherit;overflow-wrap:normal}
 #text-example{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer;min-height:28px;align-content:center}
