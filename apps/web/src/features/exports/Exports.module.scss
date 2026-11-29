@@ -469,6 +469,10 @@ $row: 1.75rem;
   align-items: center;
   gap: 0.5rem;
   min-height: $row;
+
+  &:has(> .danger) {
+    margin-bottom: 0.25rem;
+  }
 }
 
 .sectionTitle {
@@ -1205,6 +1209,10 @@ $row: 1.75rem;
   min-width: 0;
 }
 
+.renderedPane > section {
+  max-width: none;
+}
+
 .outputDivider {
   display: none;
 }
@@ -1381,7 +1389,6 @@ $row: 1.75rem;
   display: grid;
   gap: 0.25rem;
   min-width: 0;
-  max-width: 20rem;
 
   .disclosure {
     min-height: 1.5rem;

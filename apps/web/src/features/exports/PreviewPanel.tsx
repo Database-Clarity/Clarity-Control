@@ -633,7 +633,6 @@ function MarkupSource({ text }: { text: string }) {
     <div className={styles.source}>
       <button type="button" className={styles.disclosure} aria-expanded={open} onClick={toggle}>
         <span aria-hidden="true">{open ? '▾' : '▸'}</span> Markup source
-        <span className={styles.groupCount}>what the editors wrote, before export</span>
       </button>
       {open && <pre className={styles.sourceText}>{text}</pre>}
     </div>
