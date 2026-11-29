@@ -27189,8 +27189,10 @@ function sharedEnhancedEnglish(pair2, english) {
 function switchingEnhancedPair(pair2, base, enhanced2, liveEnhanced) {
   return !sharedEnhancedEnglish(pair2, liveEnhanced) && (sharedEnhancedEnglish(pair2, enhanced2) || !!base?.replaceAll("\r\n", "\n").includes(pair2.movedBlock));
 }
-function splitComposedEnhancedPair(base, enhanced2, liveBase, liveEnhanced) {
-  return base !== liveBase !== (enhanced2 !== liveEnhanced);
+function splitComposedEnhancedPair(pair2, base, enhanced2, liveBase, liveEnhanced) {
+  const baseMoved = switchingEnhancedPair(pair2, base, void 0, liveEnhanced);
+  const enhancedMoved = switchingEnhancedPair(pair2, void 0, enhanced2, liveEnhanced);
+  return baseMoved !== enhancedMoved || base !== liveBase !== (enhanced2 !== liveEnhanced);
 }
 var enhancedPairPublishMessage = ({ name: name2 }) => `${name2} (base) and ${name2} (enhanced) must publish together.`;
 
@@ -35588,6 +35590,7 @@ function splitEnhancedPair(reader, tree, hashes, aliases, proposed) {
     if (!hasBase || !hasEnhanced) return true;
     const english = (hash2) => proposed?.find((tooltip) => tooltip.hash === hash2)?.text.en?.text;
     return splitComposedEnhancedPair(
+      pair2,
       english(pair2.base),
       english(pair2.enhanced),
       pairEnglish(reader, tree, "live/tooltips", pair2.base),
@@ -37332,6 +37335,8 @@ var Publisher = class _Publisher {
     } catch (error62) {
       throw new ConsumerOutputRejected(String(error62));
     }
+    const composedPairError = splitEnhancedPair(this, frozen, signed.hashes, aliases, documents);
+    if (composedPairError) throw new ConsumerOutputRejected(composedPairError.message);
     if (signed.kind === "push") {
       this.assertRequestedDigests(
         this.reviewedEntries(frozen, receipt.entries, documents, moves),
@@ -38202,6 +38207,8 @@ var Publisher = class _Publisher {
             (hash2) => push.expected[hash2],
             aliases
           );
+          const composedPairError = splitEnhancedPair(this, tree, push.hashes, aliases, tooltips);
+          if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
           const inPlace = this.inPlaceOptions(tree, push, live);
           const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
           const publishable = neutral?.size ? tooltips.filter(({ hash: hash2 }) => !neutral.has(hash2)) : tooltips;
