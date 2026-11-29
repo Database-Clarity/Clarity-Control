@@ -1,8 +1,9 @@
+import { markupInlineParts, markupTargetAndLabel } from '@clarity/core'
 import { classNameList } from '../data.js'
 import { CellContent, DescriptionLine, LinesContent } from '../types.js'
 
 export const convertLinesContent = (line: string, tiles: { [key: string]: DescriptionLine[] }) => {
-  const splittedLine = line.split(/(<(?:blue|green|purple|yellow|center|bold|pve|pvp|background) (?:(?:<arrow\/>)|[^<>])*? \/>|<.+?\/>|🡅)/g).filter((line) => line !== '')
+  const splittedLine = markupInlineParts(line, 'legacy').map((part) => part.text)
   return splittedLine.reduce((acc, text) => {
     if (text === '<arrow/>') {
       acc.push({ classNames: ['arrow'] })
@@ -49,8 +50,7 @@ export const convertLinesContent = (line: string, tiles: { [key: string]: Descri
       return acc
     }
 
-    const wrapperContent = text.match(/\[.+\]/)?.[0].replace(/\[|\]/g, '')
-    const wrapperText = text.replace(/ \[.+\] \/>/g, '')
+    const { target: wrapperContent, label: wrapperText } = markupTargetAndLabel(text)
 
     if (!wrapperContent || !wrapperText) return acc
 

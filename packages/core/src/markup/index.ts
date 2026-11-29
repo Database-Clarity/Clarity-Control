@@ -1,7 +1,13 @@
 export * from './types.js';
 export * from './syntax.js';
 export { markupInlineRanges } from './lines.js';
-export { markupCommentContext, markupImports, markupVariableReferences } from './prepare.js';
+export { markupInlineParts, markupTargetAndLabel } from './inlineTokens.js';
+export {
+  markupCommentContext,
+  markupImports,
+  markupVariableReferences,
+  removeUnusedText,
+} from './prepare.js';
 export { parseMarkup } from './parse.js';
 export * from './elementTags.js';
 export * from './braces.js';

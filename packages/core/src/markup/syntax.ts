@@ -53,12 +53,39 @@ export function extractVariables(text: string): Record<string, string> {
   );
 }
 
+/** Pair each opener with the first following close, consuming each delimiter at most once. */
+export function* markupBlocks(text: string, opener: RegExp) {
+  const closes = /\n\)$/gm;
+  let end = 0;
+  for (const open of text.matchAll(opener)) {
+    if (open.index < end) continue;
+    closes.lastIndex = open.index + open[0].length;
+    const close = closes.exec(text);
+    if (!close) break;
+    end = closes.lastIndex;
+    yield { from: open.index, to: end };
+  }
+}
+
+export const titleBlockOpen = /^title [A-z0-9 ]+ \(/gm;
+export const hiddenExportBlockOpen = /^export hidden .* \(/gm;
+export const unusedTitleBlockOpen = /\n?^title .+ \(/gm;
+
+export function removeMarkupBlocks(text: string, opener: RegExp): string {
+  let result = '';
+  let at = 0;
+  for (const { from, to } of markupBlocks(text, opener)) {
+    result += text.slice(at, from);
+    at = to;
+  }
+  return result + text.slice(at);
+}
+
 export function extractBlocks(text: string, kind: 'title' | 'export'): Record<string, string> {
-  const pattern =
-    kind === 'title' ? /^title [A-z0-9 ]+ \([^]*?\n\)$/gm : /^export [A-z0-9 ]+ \([\s\S]*?\n\)$/gm;
+  const opener = kind === 'title' ? titleBlockOpen : /^export [A-z0-9 ]+ \(/gm;
   return Object.fromEntries(
-    [...text.matchAll(pattern)].map(([block]) => {
-      const lines = block.split('\n');
+    Array.from(markupBlocks(text, opener), ({ from, to }) => {
+      const lines = text.slice(from, to).split('\n');
       const name = lines[0]
         .replace(kind === 'title' ? /title|\(.*/gi : /export|hidden|\(.*/gi, '')
         .trim();

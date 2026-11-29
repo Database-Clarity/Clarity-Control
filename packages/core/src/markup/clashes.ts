@@ -1,5 +1,5 @@
 import { markupCommentContext } from './prepare.js';
-import { extractBlocks, extractVariables } from './syntax.js';
+import { extractBlocks, extractVariables, markupBlocks, titleBlockOpen } from './syntax.js';
 import type { MarkupGlobals } from './types.js';
 
 export type DefinitionKind = 'variable' | 'title';
@@ -28,12 +28,12 @@ export function markupDefinitions(text: string): LocalDefinition[] {
     found.push({ kind: 'variable', name: match[1], from, to: from + match[1].length });
   }
   const clean = markupCommentContext(text);
-  for (const match of clean.text.matchAll(/^title [A-z0-9 ]+ \([^]*?\n\)$/gm)) {
-    const header = match[0].split('\n')[0];
+  for (const { from } of markupBlocks(clean.text, titleBlockOpen)) {
+    const header = clean.text.slice(from, clean.text.indexOf('\n', from));
     const name = header.replace(/title|\(.*/gi, '').trim();
     const prefix = header.match(/^title +/)?.[0].length ?? 0;
     const spelled = header.slice(prefix).replace(/ *\(.*$/, '');
-    const start = match.index + prefix;
+    const start = from + prefix;
     if (!name || !spelled) continue;
     found.push({
       kind: 'title',
