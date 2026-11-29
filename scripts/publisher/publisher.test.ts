@@ -2285,7 +2285,9 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
             'publisherDigest',
             'verifierSha256',
           ])
-            expect(() => verify({ ...identity, [key]: '0'.repeat(identity[key].length) })).toThrow();
+            expect(() =>
+              verify({ ...identity, [key]: '0'.repeat(identity[key].length) }),
+            ).toThrow();
         }
         // A crash after RECORD or a failed downstream job leaves no pending request.
         // Until an export pin confirms these inputs, a queue-less Retry re-emits them.
