@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { TooltipDiff } from './TooltipDiff';
-import { BatchLanguageDiff } from './BatchRenderedDiff';
+import { RawSwitch } from './DiffView';
 
 it('defaults to rendered, synchronizes switches, and remembers Raw across remounts', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -68,7 +68,7 @@ it('defaults to rendered, synchronizes switches, and remembers Raw across remoun
   }
 });
 
-it('keeps the batch comparison layout and names both sides in Rendered and Raw', async () => {
+it('uses one list switch for the shared batch diffs and preserves authored Raw', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -80,27 +80,32 @@ it('keeps the batch comparison layout and names both sides in Rendered and Raw',
   try {
     await act(async () =>
       root.render(
-        <TooltipDiff
-          before={tooltip('Old wording')}
-          current={tooltip('New wording')}
-          renderLanguage={(comparison) => (
-            <BatchLanguageDiff {...comparison} beforeLabel="Current" afterLabel="Seasonal batch" />
-          )}
-        />,
+        <>
+          <RawSwitch />
+          <TooltipDiff
+            before={tooltip('<pve Old /> wording')}
+            current={tooltip('<pvp New /> wording')}
+            beforeLabel="Current"
+            afterLabel="Upcoming · Seasonal batch"
+            toggle={false}
+          />
+        </>,
       ),
     );
-    const labels = () => [...host.querySelectorAll('strong')].map((node) => node.textContent);
-    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Raw diff"]')!;
-    expect(host.querySelector('[data-diff-view]')).toBeNull();
-    expect(labels()).toEqual(['Current', 'Seasonal batch']);
-    await act(async () => toggle.click());
-    expect(labels()).toEqual(['Current', 'Seasonal batch']);
-    expect([...host.querySelectorAll('pre')].map((node) => node.textContent)).toEqual([
-      'Old wording',
-      'New wording',
-    ]);
-    expect(host.querySelector('del')?.textContent).toBe('Old');
-    await act(async () => toggle.click());
+    const choices = host.querySelectorAll<HTMLButtonElement>('[aria-label="Diff view"] button');
+    expect(choices).toHaveLength(2);
+    expect(host.querySelector('[data-diff-view]')?.textContent).toContain(
+      'Current → Upcoming · Seasonal batch',
+    );
+    expect(host.querySelector('[data-rendered-body] del')?.textContent).toBe('Old');
+    await act(async () => choices[1].click());
+    expect(host.querySelector('[data-diff-view]')?.textContent).toContain(
+      'Current → Upcoming · Seasonal batch',
+    );
+    expect(host.querySelector('[data-rendered-body]')).toBeNull();
+    expect(host.querySelector('[data-raw-body] del')?.textContent).toBe('<pve Old />');
+    expect(host.querySelector('[data-raw-body] ins')?.textContent).toBe('<pvp New />');
+    await act(async () => choices[0].click());
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
