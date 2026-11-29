@@ -92,17 +92,18 @@ const $ = id => document.getElementById(id);
 const read = id => JSON.parse($(id).textContent);
 document.documentElement.classList.add('js');
 const showcase = decode(read('showcase-data'));
-const samples = read('display-fixture'), labels = read('reference-labels');
+const { examples, perks: samples } = read('display-examples'), labels = read('reference-labels');
+const sampleChoices = new Map(examples.map(example => ['example-' + example.hash, example]));
+const [demoHash = '-1', longDemoHash = demoHash] = sampleChoices.keys();
 const manifestHeaders = read('reference-manifest');
 const manifestTypeNames = JSON.parse($('reference-manifest-types')?.textContent ?? '{}');
-const manifestForHash = hash => {
+const manifestForHash = (hash, language, sample) => {
   const { icon, itemTypeDisplayName } = Object.hasOwn(manifestHeaders, hash) ? manifestHeaders[hash] : {};
-  const language = $('language').value;
   const type = typeof itemTypeDisplayName === 'string'
     ? (language === 'en' ? itemTypeDisplayName : undefined)
     : itemTypeDisplayName?.[language];
   const demoType = language === 'en' && Object.hasOwn(manifestTypeNames, hash) ? manifestTypeNames[hash] : undefined;
-  return { icon, itemTypeDisplayName: type ?? demoType };
+  return { icon, itemTypeDisplayName: sample ? demoType ?? type : type ?? demoType };
 };
 const proposals = read('proposal-list');
 const rendering = {
@@ -113,13 +114,16 @@ let perks = showcase, selected = demoHash, cleanups = [], request, status = 'loa
 let loadedLanguage = 'en';
 
 function contentFor(hash) {
-  const catalog = Object.hasOwn(samples, hash) ? samples : perks;
-  const perk = catalog[hash];
+  const example = sampleChoices.get(hash);
+  const itemHash = example?.hash ?? hash;
+  const perk = (example ? samples : perks)[itemHash];
   const language = Object.hasOwn(perk.descriptions, loadedLanguage) ? loadedLanguage : 'en';
+  const manifest = id => manifestForHash(id, language, Boolean(example));
+  const catalog = example ? { ...samples, [itemHash]: { ...perk, ...example } } : perks;
   return {
-    perk, language, lines: perk.descriptions[language] ?? '', manifest: manifestForHash(hash),
+    perk, language, lines: perk.descriptions[language] ?? '', manifest: manifest(itemHash), manifestForHash: manifest,
     name: hash === '-1' ? (perk.name === 'Reference unavailable' ? perk.name : showcaseName) : perk.name || hash,
-    groups: referenceGroups(catalog, hash, language),
+    groups: referenceGroups(catalog, itemHash, language),
     labels: labels[$('language').value],
   };
 }
@@ -132,7 +136,7 @@ function referenceLists(tip, content, id, { interactive, managed = false, touchD
     group.dataset.referenceKind = kind;
     body.append(group);
     if (interactive) {
-      const bodies = entries.map(entry => renderReference(entry, { manifestForHash }));
+      const bodies = entries.map(entry => renderReference(entry, { manifestForHash: content.manifestForHash }));
       cleanups.push(interactiveReferences(tip, group, bodies, { managed, touchDemo, onDemand: kind === 'related' }));
     }
   }
@@ -146,7 +150,7 @@ function referenceLists(tip, content, id, { interactive, managed = false, touchD
     body.append(hint);
   }
 }
-function expandedEntries(entries, label) {
+function expandedEntries(entries, label, manifestForHash) {
   if (!entries.length) return null;
   const area = document.createElement('div');
   area.className = 'clarity-references';
@@ -170,7 +174,7 @@ function showSnapshot(snapshot, content, mode) {
   const { lines, groups, labels } = content;
   const details = renderDetails(lines, { interactive: false });
   const showReferences = ['popover', 'anchored', 'hold', 'tap', 'long'].includes(mode);
-  const context = showReferences ? expandedEntries(groups.keyContext, labels.keyContext) : null;
+  const context = showReferences ? expandedEntries(groups.keyContext, labels.keyContext, content.manifestForHash) : null;
   const related = showReferences && groups.related.length
     ? renderReferences(groups.related, { label: labels.related })
     : null;
@@ -208,16 +212,23 @@ function renderPerk(output, id, index, mode, content) {
   const panel = document.createElement('div');
   panel.id = key + '-details';
   const details = renderDetails(content.lines, { interactive });
-  panel.append(details);
+  if (mode !== 'hold') panel.append(details);
   const readout = mode === 'tap' || mode === 'long';
-  const written = mode === 'hold' || readout ? expandedEntries(content.groups.keyContext, content.labels.keyContext) : null;
+  const written = mode === 'hold' || readout ? expandedEntries(content.groups.keyContext, content.labels.keyContext, content.manifestForHash) : null;
   if (written) panel.append(written);
   const body = tip.querySelector('.tip-content');
   const names = body.querySelector('.clarity-references');
   if (mode === 'hold' && names) names.before(panel);
   else body.append(panel);
   panel.hidden = mode !== 'footnotes';
-  if (mode === 'hold') cleanups.push(holdReferences(slot, tip, panel, written));
+  if (mode === 'hold') {
+    const numbered = body.firstElementChild;
+    const inline = renderDom(content.lines, { notes: 'inline', interactive: false });
+    cleanups.push(holdReferences(slot, tip, panel, written, open => {
+      if (open) numbered.replaceWith(inline);
+      else inline.replaceWith(numbered);
+    }));
+  }
   if (mode === 'anchored') cleanups.push(anchoredDetails(tip, details, { touchDemo: true }));
   if (readout) cleanups.push(touchReadout(trigger, tip, panel, { long: mode === 'long', managed: true }));
   cleanups.push(perkTooltip(trigger, tip, {
@@ -246,7 +257,8 @@ function draw() {
     const host = $(id), output = host.querySelector('[data-render]');
     output.replaceChildren();
     renderPerk(output, id, 0, mode, content);
-    renderPerk(output, id, 1, mode, contentFor(selected === longDemoHash ? demoHash : longDemoHash));
+    const alternate = selected === longDemoHash ? demoHash : longDemoHash;
+    if (alternate !== (selected || demoHash)) renderPerk(output, id, 1, mode, contentFor(alternate));
     showSnapshot(host.querySelector('[data-snapshot]'), content, mode);
   }
 }
@@ -254,13 +266,15 @@ function choices(searching = false) {
   const query = $('query').value.trim().toLowerCase();
   const real = Object.entries(perks).filter(([hash, perk]) => hash !== '-1' &&
     (hash + ' ' + (perk.name || '')).toLowerCase().includes(query));
-  const examples = [[demoHash, samples[demoHash]], [longDemoHash, samples[longDemoHash]], ['-1', { name: showcaseName }]];
-  const matches = query ? [...real, ...examples.filter(([, perk]) => perk.name.toLowerCase().includes(query))] : [...examples, ...real];
+  const defaults = [...sampleChoices].map(([id, { hash }]) => [id, samples[hash]]);
+  defaults.push(['-1', { name: showcaseName }]);
+  const matches = query ? [...real, ...defaults.filter(([id, perk]) =>
+    id === '-1' && perk.name.toLowerCase().includes(query))] : [...defaults, ...real];
   const picker = $('picker');
   picker.replaceChildren(...matches.map(([hash, perk]) => {
     const option = document.createElement('option');
     option.value = hash;
-    option.textContent = Number(hash) < 0 ? perk.name : (perk.name || 'Perk') + ' (' + hash + ')';
+    option.textContent = defaults.some(([id]) => id === hash) ? perk.name : (perk.name || 'Perk') + ' (' + hash + ')';
     return option;
   }));
   picker.disabled = !matches.length;
@@ -309,7 +323,7 @@ $('theme').addEventListener('change', () => {
   if ($('theme').value === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = $('theme').value;
 });
-const sampleReferences = referenceGroups(samples, demoHash, 'en');
+const sampleReferences = contentFor(demoHash).groups;
 $('references-example').replaceChildren(...Object.entries(sampleReferences).map(([kind, entries]) =>
   renderReferences(entries, { label: labels.en[kind] })));
 for (const feature of document.querySelectorAll('[data-feature]')) {

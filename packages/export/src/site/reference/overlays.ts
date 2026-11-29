@@ -1,5 +1,9 @@
+import { notePlacementSource } from './note-placement.js';
+
 /** Host interactions packaged into the copyable, dependency-free display examples module. */
-export const overlaySource = String.raw`
+export const overlaySource =
+  notePlacementSource +
+  String.raw`
 const GAP = 4, INSET = 8, COLUMN_WIDTH = 320;
 
 function touchInput(event, touchDemo = false) {
@@ -353,9 +357,7 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   }
   function place() {
     if (!opener) return;
-    const rect = opener.getBoundingClientRect();
-    if (!visibleInViewport(rect)) { dismiss(); return; }
-    placeAnchor(panel, rect, 420, undefined, perkPopoverClearance(host));
+    if (!placeNote(panel, opener, host)) dismiss(panel.contains(document.activeElement));
   }
   host.addEventListener('pointerdown', event => { pointer = event; }, options);
   terms.forEach(term => {
@@ -383,12 +385,14 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
       term.setAttribute('aria-expanded', 'true');
       panel.hidden = false;
       place();
-      close.focus({ preventScroll: true });
+      if (opener) close.focus({ preventScroll: true });
     }, options);
   });
   close.onclick = () => dismiss(true);
   host.addEventListener('reference-overlay-open', () => dismiss(), options);
   host.addEventListener('perk-close', () => dismiss(), options);
+  host.addEventListener('perk-position', place, options);
+  host.querySelector('.tip-content')?.addEventListener('scroll', place, options);
   host.addEventListener('keydown', event => {
     if (event.key === 'Escape' && opener) { event.stopPropagation(); dismiss(true); }
   }, options);
@@ -400,30 +404,35 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
 }
 
 /** Hold D for note details plus a non-interactive column where there is room. */
-export function holdReferences(host, tip, panel, expandedReferences) {
+export function holdReferences(host, tip, panel, expandedReferences, showNotes = () => {}) {
   const column = overlayNode('div', 'reference-overlay reference-flyout reference-static-flyout');
   tip.append(column);
   column.hidden = true;
   const abort = new AbortController(), options = { signal: abort.signal };
-  const idleNames = tip.querySelector('[data-reference-kind=keyContext], .clarity-references:not([data-reference-kind])');
-  const source = expandedReferences?.querySelectorAll('.clarity-reference') || [];
-  column.append(...[...source].map(cloneWithPerkIcons));
+  const idleNames = tip.querySelector('[data-reference-kind=keyContext]') ||
+    [...tip.querySelectorAll('.clarity-references:not([data-reference-kind])')].find(group => !panel.contains(group));
+  if (expandedReferences?.querySelector('.clarity-reference'))
+    column.append(cloneWithPerkIcons(expandedReferences));
   const update = () => {
     const rect = tip.getBoundingClientRect(), side = 'perkAnchored' in tip.dataset ? tip.dataset.column : flyoutSide(rect);
-    const show = !panel.hidden && column.childElementCount > 0 && side && visibleInViewport(rect);
-    column.hidden = !show;
-    if (expandedReferences) expandedReferences.hidden = Boolean(show);
-    if (idleNames) idleNames.hidden = !panel.hidden && !show;
-    if (show) placeFlyout(column, rect, side);
+    column.hidden = panel.hidden || !column.childElementCount || !side || !visibleInViewport(rect);
+    if (!column.hidden) {
+      placeFlyout(column, rect, side);
+      column.hidden = column.scrollHeight > innerHeight - 2 * INSET;
+    }
+    if (expandedReferences) expandedReferences.hidden = !column.hidden;
+    if (idleNames) idleNames.hidden = !panel.hidden;
   };
   const stopViewport = onViewport(update, options);
-  const cleanup = holdDetails(host, panel, () => {
+  const cleanup = holdDetails(host, panel, open => {
+    showNotes(open);
     update();
     tip.dispatchEvent(new Event('perk-reposition'));
   }, () => !tip.hidden);
   tip.addEventListener('perk-position', update, options);
   tip.addEventListener('perk-close', () => {
     panel.hidden = true;
+    showNotes(false);
     update();
   }, options);
   return () => { cleanup(); stopViewport(); abort.abort(); column.remove(); };
@@ -437,7 +446,8 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
   header.classList.add('reference-overlay-header');
   const close = overlayButton('×', 'Close details');
   const body = overlayNode('div', 'reference-full-content');
-  const idleNames = tip.querySelector('[data-reference-kind=keyContext], .clarity-references:not([data-reference-kind])');
+  const idleNames = tip.querySelector('[data-reference-kind=keyContext]') ||
+    [...tip.querySelectorAll('.clarity-references:not([data-reference-kind])')].find(group => !panel.contains(group));
   const relatedNames = tip.querySelector('[data-reference-kind=related]');
   const title = header.querySelector('strong');
   dialog.id = panel.id + '-fullscreen';

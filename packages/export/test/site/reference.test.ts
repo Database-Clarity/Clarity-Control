@@ -286,14 +286,17 @@ test('anchored details show the tapped note or an explicit link action and resto
     height: 20,
   });
   document.body.append(host);
+  const viewport = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(390);
   const cleanup = anchoredDetails(host, panel, { touchDemo: true });
   const note = host.querySelector('.clarity-note');
   note.getBoundingClientRect = host.getBoundingClientRect;
+  note.getClientRects = () => [note.getBoundingClientRect()];
   note.click();
   expect(host.querySelector('.reference-overlay-content')!.textContent).toBe('From reserves.');
   expect(host.querySelector('.reference-overlay-header strong')!.textContent).toBe('refills');
   const link = host.querySelector('a');
   link.getBoundingClientRect = host.getBoundingClientRect;
+  link.getClientRects = () => [link.getBoundingClientRect()];
   link.click();
   expect(host.querySelector('.reference-overlay-content')!.textContent).not.toContain(
     'From reserves.',
@@ -302,6 +305,62 @@ test('anchored details show the tapped note or an explicit link action and resto
   host.querySelector('[aria-label="Close details"]').click();
   expect(document.activeElement).toBe(link);
   expect(host.querySelector('.reference-overlay').hidden).toBe(true);
+  viewport.mockRestore();
+  cleanup();
+  host.remove();
+});
+
+test('Hold D keeps a single context group when moving between column and inline layouts', async () => {
+  const { holdReferences } = await import(
+    `data:text/javascript;base64,${Buffer.from(behaviorSource).toString('base64')}`
+  );
+  const host = document.createElement('div');
+  host.innerHTML = `<button>Perk</button><div data-perk-anchored data-column="right">
+    <div id="details"><div class="clarity-references">
+      <div class="clarity-references-label">Key context</div>
+      <div class="clarity-reference">First</div><div class="clarity-reference">Second</div>
+    </div></div>
+    <div class="clarity-references" data-reference-kind="keyContext">Idle context</div>
+    <div class="clarity-references" data-reference-kind="related">Related</div>
+  </div>`;
+  document.body.append(host);
+  const tip = host.querySelector<HTMLElement>('[data-perk-anchored]')!;
+  vi.spyOn(tip, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 40, 100, 100));
+  const panel = host.querySelector<HTMLElement>('#details')!;
+  const entries = panel.firstElementChild as HTMLElement;
+  const idle = tip.querySelector<HTMLElement>('[data-reference-kind="keyContext"]')!;
+  const related = tip.querySelector<HTMLElement>('[data-reference-kind="related"]')!;
+  const showNotes = vi.fn();
+  const cleanup = holdReferences(host, tip, panel, entries, showNotes);
+  const column = tip.querySelector<HTMLElement>('.reference-static-flyout')!;
+  host.querySelector('button')!.focus();
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+  expect([panel.hidden, entries.hidden, column.hidden, idle.hidden, related.hidden]).toEqual([
+    false,
+    true,
+    false,
+    true,
+    false,
+  ]);
+  expect(column.querySelector('.clarity-references-label')?.textContent).toBe('Key context');
+  expect(
+    Array.from(column.querySelectorAll('.clarity-reference'), (node) => node.textContent),
+  ).toEqual(['First', 'Second']);
+  const height = vi.spyOn(column, 'scrollHeight', 'get').mockReturnValue(innerHeight);
+  tip.dispatchEvent(new Event('perk-position'));
+  expect([entries.hidden, column.hidden, idle.hidden]).toEqual([false, true, true]);
+  height.mockRestore();
+  tip.dataset.column = '';
+  tip.dispatchEvent(new Event('perk-position'));
+  expect([entries.hidden, column.hidden, idle.hidden]).toEqual([false, true, true]);
+  document.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }));
+  expect([panel.hidden, column.hidden, idle.hidden, related.hidden]).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
+  expect(showNotes.mock.calls).toEqual([[true], [false]]);
   cleanup();
   host.remove();
 });

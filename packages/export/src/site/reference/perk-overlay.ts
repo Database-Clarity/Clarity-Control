@@ -6,22 +6,6 @@ const KEEP_COLUMN_BY_STACKING = true;
 const OPEN_DELAY = 150, CLOSE_DELAY = 250;
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 
-function perkBounds(trigger) {
-  const button = trigger.getBoundingClientRect();
-  const label = trigger.parentElement.querySelector(':scope > .perk-label')?.getBoundingClientRect();
-  return label ? {
-    left: Math.min(button.left, label.left), right: Math.max(button.right, label.right),
-    top: Math.min(button.top, label.top), bottom: Math.max(button.bottom, label.bottom),
-  } : button;
-}
-
-function perkPopoverClearance(tip) {
-  if (!('perkAnchored' in tip.dataset)) return;
-  const box = perkBounds(tip.parentElement.querySelector('.perk-trigger'));
-  // The two-pixel outline is offset by another two pixels.
-  return { left: box.left - 4, right: box.right + 4, top: box.top - 4, bottom: box.bottom + 4 };
-}
-
 function placePerk(tip, perk, bounds, notch, wantColumn, wantStep) {
   const view = document.documentElement.clientWidth;
   const width = view < 480 ? view - INSET * 2 : Math.min(TIP_WIDTH, view - INSET * 2);

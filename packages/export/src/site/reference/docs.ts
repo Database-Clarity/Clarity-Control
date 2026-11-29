@@ -32,103 +32,13 @@ export const referenceLabels: Record<ExportLanguage, { keyContext: string; relat
   'zh-cht': { keyContext: '關鍵背景：', related: '相關項目：' },
 };
 
-export const demoHash = '-2';
-export const demoName = 'Reload drill';
 export const showcaseName = 'Feature showcase';
-export const longDemoHash = '-5';
-const fieldGuide = [
-  'Start each drill with a full magazine and enough ammo in reserves for two reloads.',
-  'Fire at the first target until the magazine is half empty. Reload and record the time from the last shot to the moment the ammo counter updates.',
-  'Return to the same position before moving to the second target. Fire and reload again without sprinting or swapping weapons.',
-  'Repeat the sequence after a final blow to compare the same reload with the speed bonus active.',
-  'Some perks activate only while the weapon is held. If you swap between attempts, check the HUD before recording a result.',
-  'Timing can vary with animation cancels. Use the same input sequence for every attempt and record interrupted reloads separately.',
-  'Compare the middle result across three complete attempts. Keep the weapon, magazine, and reserve ammo consistent.',
-  'A refill can add ammo to the magazine without playing a reload animation. Record refills separately from manual reloads.',
-  'If the target disappears mid-drill, start a new attempt from the first step.',
-  'Write down the magazine size and whether the perk was active on the final shot so you can compare later runs.',
-];
 
-// Page examples only. These hashes and relationships never enter the published perk files.
-export const displayFixture = {
-  [demoHash]: {
-    hash: -2,
-    name: demoName,
-    category: 'weapon-trait',
-    references: [-4, -3],
-    related: [-7],
-    descriptions: {
-      en: [
-        {
-          parts: [
-            { text: 'After a final blow, ' },
-            {
-              text: 'refill',
-              note: [{ parts: [{ text: 'Move ammo from reserves into the magazine.' }] }],
-            },
-            { text: ' the magazine.' },
-          ],
-        },
-        { parts: [{ text: 'Reload speed: ', style: ['bold'] }, { text: '+20%.' }] },
-        {
-          parts: [
-            { text: 'See ' },
-            { text: 'Clarity', link: 'https://d2clarity.com' },
-            { text: ' for more.' },
-          ],
-        },
-      ],
-    },
-  },
-  '-3': {
-    hash: -3,
-    name: 'Extended magazine',
-    category: 'weapon-perk',
-    descriptions: { en: [{ parts: [{ text: 'Increases magazine capacity.' }] }] },
-  },
-  '-4': {
-    hash: -4,
-    name: 'Quick reload',
-    category: 'weapon-trait',
-    references: [-3],
-    descriptions: {
-      en: [
-        {
-          parts: [
-            { text: 'Reloads are faster while ' },
-            { text: 'active', note: [{ parts: [{ text: 'For 5 seconds after a final blow.' }] }] },
-            { text: '.' },
-          ],
-        },
-      ],
-    },
-  },
-  [longDemoHash]: {
-    hash: -5,
-    name: 'Reload field test',
-    category: 'weapon-trait-enhanced',
-    references: [-6, -4],
-    related: [],
-    descriptions: {
-      en: [{ parts: [{ text: 'Measure reload time before and after a final blow.' }] }],
-    },
-  },
-  '-6': {
-    hash: -6,
-    name: 'Field test procedure',
-    descriptions: {
-      en: fieldGuide.flatMap((text, index) => [
-        ...(index ? [{ spacer: true }] : []),
-        { parts: [{ text }] },
-      ]),
-    },
-  },
-  '-7': {
-    hash: -7,
-    name: 'Reserve check',
-    descriptions: { en: [{ parts: [{ text: 'Check the reserve ammo count before reloading.' }] }] },
-  },
-};
+// These page-only links illustrate the two association layouts using exact published bodies.
+export const displayExamples = [
+  { hash: 2817499044, references: [1523832109, 136456835], related: [398661035] },
+  { hash: 968510818, references: [3987942396, 1523832109], related: [398661035] },
+];
 
 /** Keep a line per part, including when the parent document is a decoded perk or full file. */
 export function compactJson(value: unknown, depth = 0): string {

@@ -112,6 +112,8 @@ button.reference-current{color:var(--tp-text);text-decoration-style:solid}
 .reference-flyout{display:block;background:transparent;border:0;overflow:auto;overscroll-behavior:contain}
 .reference-flyout .clarity-reference.reference-current{border-color:var(--accent-ink)}
 .reference-static-flyout{overflow:hidden;pointer-events:none}
+.reference-static-flyout>.clarity-references{margin:0;padding:0;border:0}
+.reference-static-flyout .clarity-references-label{margin:0;padding:4px 8px;background:var(--tp-surface);border:1px solid var(--line);border-radius:3px}
 .reference-full{position:fixed;inset:8px;margin:auto;width:min(calc(100% - 16px),600px);max-width:none;height:calc(100dvh - 16px);max-height:none;padding:0}
 .reference-full[open]{display:flex;flex-direction:column}.reference-full::backdrop{background:var(--scrim)}
 .reference-full-content{flex:auto}
@@ -146,6 +148,7 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .concept-hint{margin:0 0 3px}.concept-body,.concept-live{min-width:0}.concept-body{display:grid;gap:5px;align-items:start}
 .snapshot{min-width:0;color:var(--tp-text);background:var(--tp-surface);padding:8px 10px;border-inline-start:2px solid var(--line);font-size:13px}
 .snapshot>strong{display:block;margin-bottom:4px}.snapshot .clarity-reference{margin-top:4px}
+.concept-body:has(.perk-tooltip:not([hidden]))>.snapshot{visibility:hidden}
 .tip{background:var(--tp-surface);color:var(--tp-text);padding:10px;font-size:14px;line-height:1.3;border:1px solid var(--line);border-radius:3px;min-width:0;overflow-wrap:anywhere}
 .tip .clarity-note{min-height:0;border-radius:0;padding:0}
 .tip:has(>.tip-content){padding:0}.tip-content{padding:8px 10px}

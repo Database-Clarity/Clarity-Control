@@ -2,6 +2,7 @@ import { decodeV2 } from '../../../decoder/decode-v2.mjs';
 import assets from './assets.json';
 import { iconSymbols } from '../../v2/vocabulary.js';
 import { symbolWrapEdges, symbolWrapRuns } from '../../../../core/src/markup/renderWrapping.js';
+import { notePlacementSource } from './note-placement.js';
 
 const symbols = Object.fromEntries(
   [...iconSymbols, 'arrow', 'enhancedArrow'].map((id) => [
@@ -21,6 +22,7 @@ const symbols = Object.fromEntries(
 // Shipped as one readable, dependency-free ES module. No HTML from the data is interpreted.
 export const rendererSource =
   `// SPDX-License-Identifier: MIT\n// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport const decode = ${decodeV2.toString()};\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst artwork = ${JSON.stringify(symbols)};\n` +
+  notePlacementSource +
   String.raw`
 const styles = new Set(['bold', 'exotic', 'pve', 'pvp']);
 const elements = new Set(['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic']);
@@ -28,6 +30,7 @@ const hasIcon = id => Object.hasOwn(artwork, id);
 const safeUrl = value => typeof value === 'string' && /^(https?:\/\/|mailto:)/i.test(value.trim()) ? value.trim() : null;
 const key = part => part.note ? 'note:' + JSON.stringify(part.note) : 'link:' + part.link;
 let serial = 0;
+let closeNote;
 const node = (tag, text, classes) => {
   const result = document.createElement(tag);
   if (text != null) result.textContent = text;
@@ -205,14 +208,32 @@ export function renderDom(lines, options = {}) {
         } else {
           body.classList.add('clarity-popover'); body.setAttribute('role', 'tooltip');
           result.setAttribute('aria-describedby', body.id);
-          const hide = () => { body.hidden = true; };
+          let controller, frame;
+          const hide = () => {
+            body.hidden = true;
+            controller?.abort();
+            cancelAnimationFrame(frame);
+            if (closeNote === hide) closeNote = undefined;
+          };
+          const place = () => {
+            const tip = root.closest('[data-perk-anchored],.tip') || root;
+            if (!root.isConnected || !placeNote(body, result, tip)) hide();
+          };
           const show = () => {
+            closeNote?.();
+            closeNote = hide;
             body.hidden = false;
-            const rect = result.getBoundingClientRect();
-            const width = Math.min(320, document.documentElement.clientWidth - 16);
-            body.style.width = width + 'px';
-            body.style.left = Math.max(8, Math.min(rect.left, document.documentElement.clientWidth - width - 8)) + 'px';
-            body.style.top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - body.offsetHeight - 8)) + 'px';
+            controller = new AbortController();
+            const options = { signal: controller.signal, capture: true };
+            const schedule = event => {
+              if (event.target instanceof Node && body.contains(event.target)) return;
+              cancelAnimationFrame(frame);
+              frame = requestAnimationFrame(place);
+            };
+            window.addEventListener('scroll', schedule, options);
+            window.addEventListener('resize', schedule, options);
+            root.closest('[data-perk-anchored]')?.addEventListener('perk-close', hide, options);
+            place();
           };
           wrapper.onpointerenter = event => { if (event.pointerType !== 'touch') show(); };
           wrapper.onpointerleave = hide; result.onfocus = show; result.onblur = hide;

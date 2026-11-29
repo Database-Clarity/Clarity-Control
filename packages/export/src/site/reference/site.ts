@@ -16,13 +16,10 @@ import { behaviorSource, pageSource } from './behaviors.js';
 import type { ReferenceInventory } from './manifest.js';
 import {
   compactJson,
-  demoHash,
-  demoName,
-  displayFixture,
+  displayExamples,
   fileKeys,
   fileSample,
   languageNames,
-  longDemoHash,
   partNames,
   partSample,
   referenceLabels,
@@ -206,7 +203,7 @@ export const proposals = [
     id: 'DI-P1',
     group: 'Desktop, interactive',
     title: 'Popover on hover',
-    hint: 'Hover over or focus a perk, then point at a reference or Tab to its name.',
+    hint: 'Hover over or focus a perk, then point at a note or reference, or Tab to it.',
     mode: 'popover',
   },
   {
@@ -383,9 +380,7 @@ export function referenceSite(
       '/* page helpers */',
       `const compactJson = ${compactJson.toString()};
 const fileSample = ${fileSample.toString()};
-const demoHash = ${JSON.stringify(demoHash)};
-const showcaseName = ${JSON.stringify(showcaseName)};
-const longDemoHash = ${JSON.stringify(longDemoHash)};`,
+const showcaseName = ${JSON.stringify(showcaseName)};`,
     ),
   );
   put('reference/LICENSE', mit);
@@ -407,10 +402,25 @@ const longDemoHash = ${JSON.stringify(longDemoHash)};`,
         }
       : undefined;
   };
+  const published = linesFile ? decodeV2(linesFile) : {};
+  const samplePerks = Object.fromEntries(
+    displayExamples.flatMap(({ hash, references, related }) =>
+      [hash, ...references, ...related].flatMap((id) =>
+        published[id]?.name && Object.hasOwn(published[id].descriptions, 'en')
+          ? [[id, published[id]]]
+          : [],
+      ),
+    ),
+  );
+  const availableExamples = displayExamples.filter(({ hash }) => Object.hasOwn(samplePerks, hash));
+  const sampleHashes = new Set(Object.keys(samplePerks));
   const publishedHashes = Object.keys(linesFile?.perks ?? {});
   const manifestHeaders = Object.fromEntries(
     publishedHashes.flatMap((hash) => {
-      const { icon, itemTypeDisplayName } = catalogItems[hash] ?? {};
+      const item = catalogItems[hash];
+      const ownIcon = sampleHashes.has(hash) ? inventory[hash]?.displayProperties?.icon : undefined;
+      const icon = typeof ownIcon === 'string' && ownIcon ? ownIcon : item?.icon;
+      const itemTypeDisplayName = item?.itemTypeDisplayName;
       return icon || itemTypeDisplayName ? [[hash, { icon, itemTypeDisplayName }]] : [];
     }),
   );
@@ -474,7 +484,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'parts',
       'Parts',
-      `<p>The renderer ignores unknown keys, styles, and element values. An unknown icon falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features.map((f) => `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDescription(f.id, f.description))}</p></th><td>${code(compactPart(partSample(f.id, f.example)))}${f.id === 'icon' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, f.example)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div></td></tr>`).join('')}<tr id="perk-references"><th scope="row">Key context and Related <small><code>references</code>, <code>related</code></small><p>Target perk hashes in authored order.</p></th><td>${code('{"references":[-4,-3],"related":[-7]}')}</td><td><div class="tip" id="references-example">Key context: Quick reload, Extended magazine<br>Related: Reserve check</div></td></tr></tbody></table>`,
+      `<p>The renderer ignores unknown keys, styles, and element values. An unknown icon falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features.map((f) => `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDescription(f.id, f.description))}</p></th><td>${code(compactPart(partSample(f.id, f.example)))}${f.id === 'icon' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, f.example)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div></td></tr>`).join('')}<tr id="perk-references"><th scope="row">Key context and Related <small><code>references</code>, <code>related</code></small><p>Target perk hashes in authored order.</p></th><td>${code(JSON.stringify({ references: displayExamples[0]!.references, related: displayExamples[0]!.related }))}</td><td><div class="tip" id="references-example"></div></td></tr></tbody></table>`,
     ],
     [
       'text',
@@ -503,7 +513,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'display',
       'Display options',
-      `<p>Try <strong>${demoName}</strong> for a short example or <strong>Reload field test</strong> for longer references. Interactive tooltips accept keyboard focus. Non-interactive tooltips keep their controls outside the content.</p>${displayGroups()}<h3>Use these behaviors in your app</h3><p>Call the function after placing the rendered tooltip. Pass its host element and details panel. The host helpers position the flyout and popovers, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
+      `<p>These examples use published tooltips with illustrative associations.</p>${displayGroups()}<h3>Use these behaviors in your app</h3><p>Call the function after placing the rendered tooltip. Pass its host element and details panel. The host helpers position the flyout and popovers, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
     ],
     [
       'renderer',
@@ -531,7 +541,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
   const title = 'Clarity data reference';
   put(
     'reference/index.html',
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-fixture">${embedded(displayFixture)}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="reference-manifest">${embedded(manifestHeaders)}</script><script type="application/json" id="reference-manifest-types">${embedded(manifestTypeNames)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script><script type="module" src="page.js"></script></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-examples">${embedded({ examples: availableExamples, perks: samplePerks })}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="reference-manifest">${embedded(manifestHeaders)}</script><script type="application/json" id="reference-manifest-types">${embedded(manifestTypeNames)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script><script type="module" src="page.js"></script></body></html>`,
   );
   const markdownTable = (columns: string[], rows: string[][]) =>
     [columns, columns.map(() => '---'), ...rows]
