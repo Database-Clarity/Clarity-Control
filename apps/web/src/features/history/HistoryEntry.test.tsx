@@ -154,8 +154,8 @@ it('positions from ResizeObserver sizes without synchronously measuring the new 
       observers[0](
         [
           {
-            target: dialog(),
-            borderBoxSize: [{ blockSize: 300.4 }],
+            target: dialog()!.firstElementChild!.firstElementChild,
+            borderBoxSize: [{ blockSize: 298.4 }],
           } as unknown as ResizeObserverEntry,
         ],
         {} as ResizeObserver,
@@ -368,8 +368,8 @@ it('never covers its entry when neither side fits: the larger side, height cappe
       observers[0](
         [
           {
-            target: dialog(),
-            borderBoxSize: [{ blockSize: 600 }],
+            target: dialog()!.firstElementChild!.firstElementChild,
+            borderBoxSize: [{ blockSize: 598 }],
           } as unknown as ResizeObserverEntry,
         ],
         {} as ResizeObserver,

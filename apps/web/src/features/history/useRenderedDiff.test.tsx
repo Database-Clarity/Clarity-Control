@@ -18,6 +18,7 @@ it.each([
   ['Same\nvar unused = 1', 'Same\nvar unused = 2', 'variable'],
   ['Same', 'Same\nvar unused = 1', 'variable'],
   ['Same\n// Old comment', 'Same\n// New comment', 'comment'],
+  ['Same heading // Old comment', 'Same heading // New comment', 'comment'],
   ['Same\nenhanced (\nvar d = 1\nExtra\n)', 'Same\nenhanced (\nvar d = 2\nExtra\n)', 'enhanced'],
 ])(
   'locates a source-only %s change without a generic note on ordinary diffs',
@@ -68,13 +69,16 @@ it.each([
       expect(popup?.textContent).toContain('Markup changed, the text reads the same');
       expect(popup?.querySelector('ins, del')).not.toBeNull();
       expect(popup?.textContent).toContain(kind === 'comment' ? '//' : '=');
+      expect(popup?.textContent).not.toContain('Same heading');
       await act(async () =>
         root.render(<RenderedWordDiff before="Old" after="New" lang="en" hash={10} />),
       );
       await settleWorker();
       expect(host.querySelector('[data-source-change]')).toBeNull();
       await act(async () =>
-        root.render(<RenderedWordDiff before="" after="New" lang="en" hash={10} working />),
+        root.render(
+          <RenderedWordDiff before="" after={'New\n// comment'} lang="en" hash={10} working />,
+        ),
       );
       await settleWorker();
       // One-sided: a single label and the text unmarked.

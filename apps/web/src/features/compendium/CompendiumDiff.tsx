@@ -478,13 +478,16 @@ export function CompendiumDiffView({
           {/* Nothing to explain when the cell matches: the key appears only with a difference. */}
           {differs && (
             <p className={styles.key}>
-              <span className={styles.removed}>removed</span>
-              <span className={styles.added}>added</span>
+              <span>
+                <span className={styles.removed}>Before</span>
+                <span aria-label="to"> → </span>
+                <span className={styles.added}>After</span>
+              </span>
               <span>
                 <span className={styles.styleMark} aria-hidden="true">
                   Aa
                 </span>{' '}
-                style changed, hover for detail
+                style changed
               </span>
               {prepared.cellStyle && (
                 <span className={styles.cellStyle}>Whole cell: {prepared.cellStyle}</span>

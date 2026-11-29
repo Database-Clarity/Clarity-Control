@@ -10,12 +10,17 @@
   }
 }
 .groupHead {
+  --segmented-h: 1.625rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem 0.5rem;
   min-height: 2rem;
   padding-block: 0.25rem;
+
+  @include theme.mobile-or-coarse {
+    --segmented-h: var(--tap);
+  }
 
   // The first group's head is the diff label line; it fills the row.
   > div {
@@ -37,13 +42,10 @@
 }
 .collapse {
   @include controls.button;
-  min-height: 1.5rem;
+  min-height: var(--segmented-h);
   padding: 0 0.5rem;
   font-size: 0.75rem;
   white-space: nowrap;
-  @include theme.mobile-or-coarse {
-    min-height: var(--tap);
-  }
 }
 .freshness {
   display: inline-flex;

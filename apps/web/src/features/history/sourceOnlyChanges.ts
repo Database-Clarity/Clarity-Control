@@ -35,6 +35,8 @@ export interface SourceMarker {
   label: string;
   /** Raw hunks this marker covers (markers on one rendered line collapse into one). */
   hunks: number;
+  /** Exact source changes, excluding surrounding text and already-accounted hunks. */
+  parts: Part[];
   /** Source lines covered per side, 1-based and inclusive; null where that side is empty. */
   previous: [number, number] | null;
   current: [number, number] | null;
@@ -263,7 +265,8 @@ function sourceContext(text: string) {
           from,
           to,
           inner: [from + wrapper.length + 2, to - 3],
-          expect: markupCharacters.test(inner) ? null : words(inner),
+          // Brackets are literal in colour wrappers. Link and title targets are handled below.
+          expect: markupCharacters.test(inner.replace(/[\[\]]/g, '')) ? null : words(inner),
         });
       } else if (markupIcons.includes(wrapper) && source === `<${wrapper}/>`)
         tokens.push({ from, to, expect: [source] });
@@ -573,6 +576,7 @@ export function* accountHunkSteps(
       position: after ? lineAt('after', part.nextFrom) : 0,
       label,
       hunks: 1,
+      parts: [part],
       previous: lines(before, part.from, part.to),
       current: lines(after, part.nextFrom, part.nextTo),
     };
@@ -604,6 +608,7 @@ export function* accountHunkSteps(
       const [a, b] = [insertion.get(shared)!, insertion.get(own)!];
       insertion.set(shared, [a[0] && b[0], a[1] && b[1]]);
       shared.hunks++;
+      shared.parts.push(...own.parts);
       const labels = kinds.get(own.position)!;
       if (!labels.includes(own.label)) labels.push(own.label);
       entry.marker = shared;

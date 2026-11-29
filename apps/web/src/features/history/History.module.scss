@@ -142,10 +142,15 @@
   color: var(--text2);
 }
 
+.revision > .revisionScroll {
+  padding: 0;
+}
+
 .revisionBody {
   display: grid;
   gap: 0.5rem;
   line-height: 1.4;
+  padding: 0.5rem;
 }
 
 // This change | Up to your draft … Rendered | Raw: one row.

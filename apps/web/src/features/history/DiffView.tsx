@@ -99,7 +99,7 @@ export function DiffCaption({
   trail?: ReactNode;
 }) {
   return (
-    <div className={styles.caption}>
+    <div className={styles.caption} data-trailing-control={trail ? true : undefined}>
       {lead}
       {sides === 'both' ? (
         <span className={styles.labels}>
@@ -114,8 +114,14 @@ export function DiffCaption({
         </span>
       )}
       {tag && <span className={styles.tag}>{tag}</span>}
-      {toggle && <RawSwitch />}
-      {trail}
+      {trail ? (
+        <div className={styles.captionControls}>
+          {toggle && <RawSwitch />}
+          {trail}
+        </div>
+      ) : toggle ? (
+        <RawSwitch />
+      ) : null}
     </div>
   );
 }
@@ -202,7 +208,11 @@ export const RawBody = memo(function RawBody({
     !!line && (!!line.breakKind || line.parts.some((part) => part.kind));
   const cell = (line: RawLine | undefined, side: 'old' | 'new') =>
     line ? (
-      <div className={styles.cell} data-side={oneSided ? undefined : side}>
+      <div
+        className={styles.cell}
+        data-side={oneSided ? undefined : side}
+        data-blank={(!line.breakKind && line.parts.every((part) => !part.text.trim())) || undefined}
+      >
         {!compact && (
           <span className={styles.number} aria-hidden="true">
             {line.number}
@@ -446,7 +456,7 @@ export function RenderedDiffView({
   const markupOnly =
     sides === 'both' && before !== after && (output ? !output.base && !output.enhanced : !anyMarks);
   // Source changes the rendered marks do not show: a `</>` on their line, the rest in the foot.
-  const markers = sourceAnalysis?.markers ?? [];
+  const markers = sides === 'both' ? (sourceAnalysis?.markers ?? []) : [];
   const onLine = new Map<number, SourceMarker[]>();
   const foot: SourceMarker[] = [];
   for (const marker of markers)
@@ -469,8 +479,21 @@ export function RenderedDiffView({
     const index = side === 'old' ? row[0] : row[1];
     const source = index === null ? undefined : (side === 'old' ? diff.before : diff.after)[index];
     if (!source) return <div className={styles.cell} data-empty />;
+    const blank =
+      !source.table &&
+      !source.linesContent?.some(
+        (span) =>
+          span.text?.trim() ||
+          span.link ||
+          span.title ||
+          (span.text === undefined && span.classNames?.length),
+      );
     return (
-      <div className={styles.cell} data-side={plain ? undefined : side}>
+      <div
+        className={styles.cell}
+        data-side={plain ? undefined : side}
+        data-blank={blank || undefined}
+      >
         <div className={styles.line}>
           <MarkupLines lines={[source]} renderParts={plain ? plainParts : diffParts} />
         </div>
@@ -572,13 +595,6 @@ function MarkupMarker({
   before: string;
   after: string;
 }) {
-  const extract = (source: string, range: SourceMarker['previous']) =>
-    range
-      ? source
-          .split('\n')
-          .slice(range[0] - 1, range[1])
-          .join('\n')
-      : '';
   return (
     <span className={styles.markerSlot} data-source-change>
       <Popover
@@ -590,14 +606,16 @@ function MarkupMarker({
         width={420}
       >
         <p className={styles.markerHead}>Markup changed, the text reads the same</p>
-        {markers.map((marker, index) => (
-          <RawBody
-            key={index}
-            compact
-            before={marker.insertion?.[0] ? '' : extract(before, marker.previous)}
-            after={marker.insertion?.[1] ? '' : extract(after, marker.current)}
-          />
-        ))}
+        {markers
+          .flatMap((marker) => marker.parts)
+          .map((part, index) => (
+            <RawBody
+              key={index}
+              compact
+              before={before.slice(part.from, part.to)}
+              after={after.slice(part.nextFrom, part.nextTo)}
+            />
+          ))}
       </Popover>
     </span>
   );
