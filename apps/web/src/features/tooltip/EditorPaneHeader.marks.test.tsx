@@ -10,6 +10,7 @@ import { useMarksStore } from '../marks/store';
 import { EditorPaneHeader } from './EditorPaneHeader';
 
 vi.mock('../../services/api', () => ({ apiUrl: 'https://api.test', apiRequest: vi.fn() }));
+vi.mock('../../services/session', () => ({ sessionToken: () => 'token' }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const at = '2026-11-15T00:00:00Z';

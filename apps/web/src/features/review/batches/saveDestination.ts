@@ -83,8 +83,17 @@ export function savedLine(batch: Pick<Batch, 'name' | 'notBefore'>, count: numbe
 /** The batch's stored proposal holds every field `sent` changed, as `sent` has it. */
 export function confirms(member: BatchMember | null | undefined, sent: Change): boolean {
   if (!member || member.hash !== sent.hash) return false;
-  return changedFields(sent.base, sent.next).every(
-    (field) => !changedFields(member.proposed, withField(member.proposed, sent.next, field)).length,
+  const savedLink = member.proposed.compendium;
+  const sentLink = sent.next.compendium;
+  const next =
+    savedLink && sentLink
+      ? { ...sent.next, compendium: { ...sentLink, snapshotAt: savedLink.snapshotAt } }
+      : sent.next;
+  return changedFields(sent.base, sent.next).every((field) =>
+    // English number IDs are allocated by the publisher, and can be absent in the request.
+    field === 'text.en'
+      ? member.proposed.text.en?.text === next.text.en?.text
+      : !changedFields(member.proposed, withField(member.proposed, next, field)).length,
   );
 }
 

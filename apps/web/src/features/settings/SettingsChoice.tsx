@@ -13,12 +13,14 @@ export function SettingsChoice() {
   const useRemote = useSettingsStore((state) => state.useRemote);
   if (!choice) return null;
   const remote = choice.remote.settings;
-  const remoteLabel = remote ? 'Synced copy' : 'Synced copy (none yet)';
+  const remoteLabel = remote ? 'Your account' : 'Your account (empty)';
   const differences = syncedKeys.filter((key) => !remote || remote[key] !== choice.local[key]);
   return (
     <section className={styles.choice} aria-label="Choose settings to keep">
       <h2>
-        {choice.recovered ? 'Unsynced settings changes' : 'Settings changed on another device'}
+        {choice.recovered
+          ? 'Settings changes on this device'
+          : 'Settings changed on another device'}
       </h2>
       <p>
         {choice.recovered ? (
@@ -30,12 +32,12 @@ export function SettingsChoice() {
                 on <When value={choice.since} />
               </>
             )}{' '}
-            were not synced before the page closed.
+            stayed on this device when the page closed.
           </>
         ) : (
-          'Your account was updated from another device after this device last synced.'
+          'Another device saved newer settings to your account.'
         )}{' '}
-        Nothing is overwritten until you choose.
+        Choose which settings to keep.
       </p>
       <table>
         <thead>
@@ -61,7 +63,7 @@ export function SettingsChoice() {
           Keep this device's settings
         </button>
         <button type="button" disabled={status === 'syncing'} onClick={useRemote}>
-          {remote ? 'Use synced settings' : 'Discard changes'}
+          {remote ? 'Use account settings' : 'Discard changes'}
         </button>
       </div>
     </section>

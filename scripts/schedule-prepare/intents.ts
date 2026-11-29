@@ -64,9 +64,24 @@ export function verifiedSource(pub: Publisher, raw: unknown) {
     batch.claim ||
     (intent.kind === 'save'
       ? batch.status !== intent.returnStatus
-      : !['draft', 'scheduled'].includes(batch.status))
+      : intent.savedChangesDigest
+        ? batch.status !== 'needs_attention' || batch.preparation?.kind !== 'schedule'
+        : !['draft', 'scheduled'].includes(batch.status))
   )
     throw new InvalidScheduleIntent('Signed schedule source identity mismatch');
+  if (intent.kind === 'schedule' && intent.savedChangesDigest) {
+    const previousId = batch.preparation!.requestId;
+    const previous = scheduleRequestSchema.parse(
+      pub.read(tree, scheduleIntentPaths.request(previousId)),
+    );
+    if (
+      previous.batchId !== batch.id ||
+      previous.requestId !== previousId ||
+      previous.status !== 'needs_attention' ||
+      previous.savedChangesDigest !== intent.savedChangesDigest
+    )
+      throw new InvalidScheduleIntent('Signed acknowledgement has no matching schedule refusal');
+  }
   const stage = activeDraftStaging(batch, Date.parse(intent.createdAt));
   if (
     stage &&
@@ -99,6 +114,8 @@ export function verifiedRequest(pub: Publisher, tree: Tree, path: string) {
   const input = JSON.parse(body);
   if (input.requestId !== intent.requestId || input.revision !== intent.expectedRevision)
     throw new InvalidScheduleIntent('Submitted request identity mismatch');
+  if (intent.kind === 'schedule' && input.savedChangesDigest !== intent.savedChangesDigest)
+    throw new InvalidScheduleIntent('Submitted saved changes acknowledgement mismatch');
   if (
     intent.kind === 'save' &&
     stableStringify(input.draftStaging ?? null) !== stableStringify(intent.draftStaging ?? null)
@@ -167,6 +184,7 @@ export async function schedulePayload(
     notBefore: intent.notBefore,
     hashes: members.map((m) => m.hash),
     approvedDigest: await approvedDigest(members),
+    ...(intent.savedChangesDigest ? { savedChangesDigest: intent.savedChangesDigest } : {}),
   };
   return batchPublishPayloadSchema.parse({
     ...approval,
