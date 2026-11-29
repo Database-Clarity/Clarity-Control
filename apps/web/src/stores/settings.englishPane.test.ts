@@ -28,6 +28,11 @@ it("keeps the translate-mode English pane's version and Raw picks on this device
     englishVersion: 'base',
     englishRaw: true,
   });
+  store.getState().remember({ englishRaw: false });
+  expect(make(storage).getState().device.remembered).toMatchObject({
+    englishVersion: 'base',
+    englishRaw: false,
+  });
   for (const bad of ['raw', 3, null, {}])
     expect(rememberedOf({ englishVersion: bad, englishRaw: bad })).toEqual({});
   expect(rememberedOf({ englishVersion: 'compare' }).englishVersion).toBe('compare');

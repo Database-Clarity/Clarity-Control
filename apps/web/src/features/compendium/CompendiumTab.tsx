@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { CompendiumPage } from './CompendiumPage';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { CompendiumPage, compendiumPaneState } from './CompendiumPage';
 import { CompendiumViews } from './CompendiumViews';
 import { resolveAlias, type CompendiumData, type Tooltip } from '@clarity/core';
 import { apiUrl } from '../../services/api';
@@ -12,6 +12,8 @@ import { useSaveState } from '../../services/save/state';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
+import { itemFor } from '../navigation/catalog';
+import { editorPath } from '../queue/editorPath';
 import {
   SkeletonBlock,
   SkeletonLine,
@@ -137,6 +139,7 @@ export function CompendiumTab() {
   // The linked-sources view keeps the review workspace mounted (it renders nothing there): the
   // queue beside it stays listed instead of loading forever, and Back to the queue rebuilds nothing.
   const linked = params.get('tab') === 'linked';
+  const relink = !linked && params.get('relink') === '1' ? routeHash : undefined;
   const phone = useMedia(phoneQuery);
   return (
     <article className={styles.tab} aria-label={linked ? 'Source changes' : 'Compendium review'}>
@@ -148,7 +151,9 @@ export function CompendiumTab() {
       {error && <InlineAlert onRetry={() => void load(true)}>{plainError(error)}</InlineAlert>}
       {display.error && <InlineAlert>{plainError(display.error)}</InlineAlert>}
       {linked && editor && <CompendiumPage />}
-      {editor && data && (ready || early) && !showSkeleton ? (
+      {relink !== undefined && editor ? (
+        <RelinkEntry key={relink} hash={relink} editor={editor} source={data} />
+      ) : editor && data && (ready || early) && !showSkeleton ? (
         <Workspace
           key={storageKey}
           storageKey={storageKey}
@@ -171,6 +176,63 @@ export function CompendiumTab() {
         )
       )}
     </article>
+  );
+}
+
+/** Editor handoff can target a saved link that the review queue omits. */
+function RelinkEntry({
+  hash,
+  editor,
+  source,
+}: {
+  hash: number;
+  editor: EditorData;
+  source: CompendiumData | null;
+}) {
+  const { user, loading } = useAuthStore();
+  const hydrated = useDraftStore((state) => state.hydrated);
+  const draft = useDraftStore((state) => state.drafts[hash]);
+  const locked = useSaveState((state) => state.locked);
+  const base = editor.bundle.tooltips[hash] ?? draft?.base;
+  const link = (draft ? draft.next : base)?.compendium;
+  const item = itemFor(hash, editor);
+  const name = item?.name ?? base?.custom?.name ?? String(hash);
+  const category = item?.categoryId ?? 'other';
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const path = editorPath(hash, editor);
+  const back = () => {
+    if (state?.relinkFromEditor === true) navigate(-1);
+    else navigate(path, { replace: true, state: compendiumPaneState });
+  };
+  if (loading || !hydrated) return null;
+  const canEdit = mayDraftLink(user?.role, !!apiUrl, hydrated, locked);
+  return (
+    <section className={styles.emptyState} aria-label={`Relink ${name}`}>
+      <Link to={path} state={compendiumPaneState}>
+        Return to editor
+      </Link>
+      {!canEdit ? (
+        <p>
+          {locked
+            ? 'Finish or cancel the open save review first.'
+            : 'Sign in as an editor to relink.'}
+        </p>
+      ) : !link || !base ? (
+        <p>This tooltip has no link to replace.</p>
+      ) : source ? (
+        <PickerStage open onBack={back} title={`Choose source for ${name}`}>
+          <StagePicker
+            base={base}
+            name={name}
+            category={category}
+            sourceLink={link}
+            hints={() => researchSuggestions(hash, source, category, name)}
+            onLinked={back}
+          />
+        </PickerStage>
+      ) : null}
+    </section>
   );
 }
 

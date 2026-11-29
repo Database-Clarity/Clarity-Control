@@ -104,8 +104,8 @@ it('preserves owned source ranges through word slicing and leaves explicit overr
 });
 
 it('uses the same source identity for derived base, Compare, and enhanced-only readings', async () => {
-  const text = 'Damage ${5+#d}.\nvar d = 0\nenhanced (\nvar d = 5\n)';
-  const slots = { text, ids: [21, 22, 23], hash: 7 };
+  const text = 'Damage ${5+#d}.\nvar d = 0\nenhanced (\nvar d = 5\n<enhanced/> Adds 37.5?% (0.8%<arrow/>1.1?%).\n)';
+  const slots = { text, ids: [21, 22, 23, 24, 25, 26], hash: 7 };
   await act(async () =>
     root.render(
       <ReadingSlots.Provider value={slots}>
@@ -122,6 +122,9 @@ it('uses the same source identity for derived base, Compare, and enhanced-only r
   expect([...host.querySelectorAll('[data-slot="21"]')].map((span) => span.textContent)).toEqual([
     '5',
     '10',
+  ]);
+  expect([...host.querySelectorAll('[data-kind="added"] [data-slot]')].map((span) => span.textContent)).toEqual([
+    '37.5?', '0.8', '1.1?',
   ]);
   await act(async () =>
     root.render(

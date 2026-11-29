@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ClarityEditor } from '../ClarityEditor';
-import { numberField, insertNumber } from './state';
+import { numberField, insertNumber, insertSourceVariable } from './state';
+import { undo } from '@codemirror/commands';
 import { startFromEnglish } from './NumberTools';
 import { missingNumberVariables } from './diagnostics';
 import { openSuggest, suggestState } from '../suggest/state';
@@ -178,7 +179,33 @@ it('starts empty translations from English, guards existing work, and inserts fo
   expect(startFromEnglish(view)).toBe(false);
   act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length } }));
   act(() => expect(startFromEnglish(view)).toBe(true));
-  expect(view.state.doc.toString()).toBe('Damage #{=1}.\nenhanced (\nvar d = #{=2}\n)');
+  expect(view.state.doc.toString()).toBe('\nenhanced (\nvar d = 2\n)');
+});
+
+it('inserts a source variable with its definition as one undo step', () => {
+  const { view } = mount('Gain #d stacks.\nvar d = #f\nvar f = 5');
+  act(() => expect(insertSourceVariable(view, 'd')).toBe(true));
+  expect(view.state.doc.toString()).toBe('#{d}\nvar d = #f\nvar f = #{=1}\n');
+  act(() => expect(undo(view)).toBe(true));
+  expect(view.state.doc.toString()).toBe('');
+  expect(insertSourceVariable(view, 'undefined')).toBe(false);
+});
+
+it('names the required section for an enhanced-only variable and inserts it inside that section', () => {
+  const english = 'enhanced (\nGrants an additional #d Reload Speed.\nvar d = 5\n)';
+  const { view } = mount(english);
+  expect(insertSourceVariable(view, 'd')).toBe(
+    'Place the caret inside the enhanced section in the translation.',
+  );
+  expect(view.state.doc.toString()).toBe('');
+  const text = 'enhanced (\nGewährt zusätzlich \n)';
+  act(() =>
+    view.dispatch({ changes: { from: 0, insert: text }, selection: { anchor: text.length - 2 } }),
+  );
+  act(() => expect(insertSourceVariable(view, 'd')).toBe(true));
+  expect(view.state.doc.toString()).toBe('enhanced (\nGewährt zusätzlich #{d}\nvar d = #{=1}\n)');
+  act(() => expect(undo(view)).toBe(true));
+  expect(view.state.doc.toString()).toBe(text);
 });
 
 it('leads the chip row with the next unused number and returns panel Escape to the caret', async () => {

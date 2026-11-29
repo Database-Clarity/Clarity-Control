@@ -25,7 +25,34 @@
   font-style: italic;
 }
 .arrow {
-  flex: none;
+  // Keep the arrow centred on the line independently of the system's symbol font.
+  position: relative;
+  flex: 0 0 0.75em;
+  block-size: 0.75em;
+  align-self: center;
+  margin-inline-start: 0.25em;
+
+  &::before,
+  &::after {
+    position: absolute;
+    content: '';
+    border-top: 1px solid currentColor;
+  }
+
+  &::before {
+    top: 0.0625em;
+    right: 0.0625em;
+    inline-size: 0.375em;
+    block-size: 0.375em;
+    border-right: 1px solid currentColor;
+  }
+
+  &::after {
+    top: 50%;
+    left: 0.0625em;
+    inline-size: 0.75em;
+    transform: rotate(-45deg);
+  }
 }
 // Its own line under a notice: one line, so it takes exactly the line the skeleton reserves.
 // Touch: a var(--tap-sm) hit height that reaches above and below the line without moving it.

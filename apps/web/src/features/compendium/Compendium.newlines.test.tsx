@@ -93,7 +93,9 @@ describe('compendium newline preservation per surface', () => {
     useAuthStore.setState({ user: null });
     useDataStore.setState({ data: null });
     useCompendiumStore.setState({ data: { fetchedAt: '2026-11-01T00:00:00Z', tabs: [] } });
-    const host = await mount(createElement(CompendiumPanel, { base: tooltip }));
+    const host = await mount(
+      createElement(MemoryRouter, null, createElement(CompendiumPanel, { base: tooltip })),
+    );
     expect(multiline(host)).toHaveLength(1);
   });
 

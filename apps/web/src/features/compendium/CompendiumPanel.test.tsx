@@ -2,9 +2,10 @@
 import 'fake-indexeddb/auto';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
-import { CompendiumPanel } from './CompendiumPanel';
+import { CompendiumPanel as RoutedCompendiumPanel } from './CompendiumPanel';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
@@ -26,6 +27,21 @@ vi.mock('./CompendiumDiff', async (original) => ({
   ...(await original<typeof import('./CompendiumDiff')>()),
   CompendiumDiff: () => null,
 }));
+
+function CompendiumPanel(props: Parameters<typeof RoutedCompendiumPanel>[0]) {
+  return createElement(
+    MemoryRouter,
+    null,
+    createElement(RoutedCompendiumPanel, props),
+    createElement(Path),
+  );
+}
+
+function Path() {
+  const location = useLocation();
+  return createElement('output', { 'data-test-path': '' }, location.pathname + location.search);
+}
+
 it('preselects a renamed suggestion without drafting or reviewing until Confirm is clicked', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const text = 'Grants increased damage for ten seconds.';
@@ -77,7 +93,9 @@ it('preselects a renamed suggestion without drafting or reviewing until Confirm 
     const button = (label: string) =>
       [...host.querySelectorAll('button')].find((b) => b.textContent === label)!;
     await act(async () => button('Choose another').click());
-    expect(host.textContent).toContain('Choose a different row');
+    expect(host.querySelector('[data-test-path]')?.textContent).toBe(
+      '/compendium?hash=123&relink=1',
+    );
     expect(useDraftStore.getState().drafts).toEqual({});
     await act(async () => button('Confirm suggested relink').click());
     expect(useDraftStore.getState().drafts[123].next.compendium).toMatchObject({
