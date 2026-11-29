@@ -1,8 +1,9 @@
 import { create } from 'zustand';
-import { stableStringify, type Lang, type Tooltip } from '@clarity/core';
+import { stableStringify, type CompendiumLink, type Lang, type Tooltip } from '@clarity/core';
 import type { TranslationRevisions } from '../../../../packages/core/src/translationRevision';
 import {
   draftStorage,
+  retainedCompendiumReview,
   retainedRevisions,
   sameDraftContent,
   type Drafts,
@@ -51,6 +52,8 @@ interface DraftState {
   ): void;
   updateDraft(base: Tooltip, update: (tooltip: Tooltip) => Tooltip): void;
   updateDrafts(updates: { base: Tooltip; update: (tooltip: Tooltip) => Tooltip }[]): void;
+  stageCompendiumReview(base: Tooltip, snapshot: CompendiumLink): void;
+  undoCompendiumReview(hash: number): void;
   discard(hash: number): void;
   /**
    * The same three by draft key. The Current store keys a draft by its hash (`edit` = `editAt`
@@ -113,6 +116,10 @@ export interface DraftStoreOptions {
 }
 
 const currentKey = (key: string, hash: number) => key === String(hash);
+
+export function stagedCompendiumReview(draft: Drafts[string] | undefined): boolean {
+  return !!draft && !!retainedCompendiumReview(draft, draft.base, draft.next);
+}
 
 export function createDraftStore(storage: DraftStorage, options: DraftStoreOptions = {}) {
   const ownsKey = options.ownsKey ?? currentKey;
@@ -382,6 +389,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
             next,
             changedAt,
             ...(translationRevisions && { translationRevisions }),
+            ...retainedCompendiumReview(draft, draft.base, next),
           },
         };
         // Returning text to its base value should not create a metadata-only draft.
@@ -427,12 +435,41 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
             next,
             changedAt,
             ...(translationRevisions && { translationRevisions }),
+            ...retainedCompendiumReview(draft, draft.base, next),
           };
           if (!translationRevisions && JSON.stringify(next) === JSON.stringify(draft.base))
             delete drafts[key];
         }
         set({ drafts });
         persist(drafts);
+      },
+      stageCompendiumReview(base, snapshot) {
+        if (!get().hydrated) throw new Error('Drafts must finish recovery before editing');
+        if (options.requireOwner && owner === null) throw new Error('Sign in to edit these drafts');
+        const key = String(base.hash);
+        checkKey(key, base.hash);
+        if (!base.compendium || get().drafts[key]) return;
+        if (stableStringify(base.compendium) === stableStringify(snapshot)) return;
+        const drafts: Drafts = {
+          ...get().drafts,
+          [key]: {
+            base,
+            next: { ...base, compendium: snapshot },
+            changedAt: snapshot.snapshotAt,
+            compendiumReviewAt: snapshot.snapshotAt,
+          },
+        };
+        set({ drafts });
+        persist(drafts);
+      },
+      undoCompendiumReview(hash) {
+        const draft = get().drafts[hash];
+        if (!stagedCompendiumReview(draft)) return;
+        get().updateDraft(draft.base, (next) => {
+          if (draft.base.compendium) next.compendium = draft.base.compendium;
+          else delete next.compendium;
+          return next;
+        });
       },
       discard(hash) {
         get().discardAt(String(hash));

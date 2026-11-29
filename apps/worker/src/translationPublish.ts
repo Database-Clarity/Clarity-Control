@@ -22,7 +22,7 @@ import {
 import { publisherPinPath } from './elementTags.js';
 import type { RepoFile, TreeNode } from './github.js';
 import { HttpError } from './http.js';
-import type { Access } from './permissions.js';
+import { canEditLanguage, type Access } from './permissions.js';
 import type { Env } from './types.js';
 
 export const translationPartRows = 12;
@@ -75,7 +75,7 @@ export function requireTranslationLanguages(
   access: Access,
   rows: readonly TranslationPublishRow[],
 ) {
-  if (access.role === 'translator' && rows.some(({ lang }) => !access.languages?.includes(lang)))
+  if (rows.some(({ lang }) => !canEditLanguage(access, lang)))
     throw new HttpError(403, 'Publish only translations in your assigned languages');
 }
 

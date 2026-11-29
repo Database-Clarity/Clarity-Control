@@ -69,7 +69,8 @@ export function EditorMore({
       className={styles.trigger}
       flush
       contain
-      width={grouped && scaledPx(640)}
+      // A short menu of actions; the grouped list needs room for its kind, hash, and name columns.
+      width={scaledPx(grouped ? 460 : 280)}
       triggerLabel="More editor tools"
       triggerTitle="More editor tools"
       trigger={<span className={styles.dots} aria-hidden="true" />}

@@ -13,11 +13,25 @@ function body(name: string): string {
   if (start < 0 || end < 0) throw new Error(`tokens.scss: no complete @mixin ${name}`);
   return source.slice(start, end);
 }
-/** The block's six-digit hex values (for contrast). */
+/** The block's six-digit hex values and the aliases that resolve to them. */
 function block(name: string): Record<string, string> {
-  return Object.fromEntries(
-    [...body(name).matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map((m) => [m[1], m[2]]),
+  const values = new Map(
+    [...body(name).matchAll(/^\s*--([a-z0-9-]+):\s*(#[0-9a-f]{6}|var\(--[a-z0-9-]+\))\s*;/gim)]
+      .map((match) => [match[1], match[2]]),
   );
+  const colors: Record<string, string> = {};
+  for (const [key, value] of values) {
+    let color: string | undefined = value;
+    const visited = new Set([key]);
+    while (color?.startsWith('var(--')) {
+      const target = color.slice(6, -1);
+      if (visited.has(target)) throw new Error(`tokens.scss: circular color alias --${key}`);
+      visited.add(target);
+      color = values.get(target);
+    }
+    if (color) colors[key] = color;
+  }
+  return colors;
 }
 /** Every custom property the block declares, whatever its value. */
 const declared = (name: string) =>
@@ -70,12 +84,24 @@ describe('light theme tokens (theme design spec §2-§3)', () => {
     for (const key of symbols)
       expect(contrastRatio(light[key], previewSurface), key).toBeGreaterThanOrEqual(3);
     expect(light['sym-neutral']).toBe('#5a6775');
-    expect(light['sym-arc']).toBe('#1795c2');
-    expect(light['sym-stasis']).toBe('#3366d6');
-    expect(light['sym-prismatic']).toBe('#a32766');
     expect(contrastRatio(light['sym-neutral'], light['editor'])).toBeGreaterThanOrEqual(3);
-    // Arc and Stasis stay distinguishable side by side.
-    expect(contrastRatio(light['sym-arc'], light['sym-stasis'])).toBeGreaterThanOrEqual(1.5);
+    const shared = {
+      arc: '#017b99',
+      stasis: '#164cb8',
+      solar: '#bf4e00',
+      void: '#9455b3',
+      strand: '#038332',
+      prismatic: '#a32766',
+    };
+    for (const [el, hex] of Object.entries(shared))
+      expect([light[`sym-${el}`], light[`el-${el}`]], el).toEqual([hex, hex]);
+    expect(light['el-kinetic']).toBe(light['sym-neutral']);
+    for (const el of [...Object.keys(shared), 'kinetic'])
+      for (const surface of [previewSurface, 'editor', 'raised'])
+        expect(ratio(light[`el-${el}`], surface), `${el} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+    // Stasis is the deeper blue, distinct from Arc and Void side by side.
+    for (const el of ['arc', 'void'])
+      expect(contrastRatio(light[`sym-${el}`], light['sym-stasis']), el).toBeGreaterThanOrEqual(1.5);
   });
 
   it('defines every token in both themes (Prismatic uses its tint in both)', () => {

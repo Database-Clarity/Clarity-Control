@@ -235,6 +235,16 @@
       padding: 0.25rem 1rem 0.75rem;
     }
   }
+  // The editor sits close to the preview column: the divider's own 1rem is the gap between them
+  // (owner 2026-11-28 "Tighten that section up"), not two paddings beside it as well.
+  .layout.editorMode[data-fixed] {
+    .leftHost {
+      padding-right: 0.25rem;
+    }
+    .main {
+      padding-left: 0.25rem;
+    }
+  }
 }
 
 @include theme.mobile {
