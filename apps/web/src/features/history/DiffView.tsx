@@ -506,12 +506,18 @@ export function RenderedDiffView({
     const markersOf = (row: DiffRow) =>
       withMarkers && row[1] !== null ? onLine.get(row[1]) : undefined;
     const same = (row: DiffRow) => !rowChanged(diff, row) && !markersOf(row);
-    const render = (row: DiffRow, isSame: boolean) => (
-      <Row same={isSame} oneSided={plain && sides !== 'both'}>
-        {line(diff, row, 'old')}
-        {line(diff, row, 'new', markersOf(row))}
-      </Row>
-    );
+    const render = (row: DiffRow, canFold: boolean) => {
+      const rowMarkers = markersOf(row);
+      return (
+        <Row
+          same={canFold || (!!rowMarkers && !rowChanged(diff, row))}
+          oneSided={plain && sides !== 'both'}
+        >
+          {line(diff, row, 'old')}
+          {line(diff, row, 'new', rowMarkers)}
+        </Row>
+      );
+    };
     return fold ? (
       <Folded rows={list} same={same} render={render} />
     ) : (

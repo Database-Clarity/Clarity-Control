@@ -63,6 +63,7 @@ it.each([
       // One quiet </> marker; its popover shows the raw change of just that markup.
       const marker = host.querySelector<HTMLButtonElement>('[data-source-change] button');
       expect(marker?.textContent).toBe('</>');
+      if (before.startsWith('Same heading')) expect(marker?.closest('[data-same]')).not.toBeNull();
       expect(host.textContent).toContain('Markup only');
       await act(async () => marker!.click());
       const popup = document.body.querySelector('[role="dialog"][aria-label="Markup change"]');
