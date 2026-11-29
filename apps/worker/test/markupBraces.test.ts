@@ -1,11 +1,17 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Tooltip } from '@clarity/core';
+import {
+  exportEngineCapabilitiesPath,
+  exportEnginePath,
+  exportEnginePinPath,
+  missingEnhancedEngineCapability,
+  type Tooltip,
+} from '@clarity/core';
 import publisherConfig from '../../../config/publisher.json';
-import { Fixture, makePrivateKey, tooltip } from './fixture.js';
+import { blobOid, Fixture, makePrivateKey, tooltip } from './fixture.js';
 
 // Delimited variables (`#{d}`) and the arrow symbol (`<enhanced/>`) on the real save and push
-// routes: push-live lowers delimited variables and refuses the native arrow. When the publisher
-// is enabled, its PIN must declare `markupBraces` to save either form.
+// routes: push-live lowers delimited variables and only sends the native arrow to a capable engine.
+// When the publisher is enabled, its PIN must declare `markupBraces` to save either form.
 let key: string;
 let fixture: Fixture;
 beforeAll(async () => {
@@ -90,7 +96,7 @@ describe('save guard for #{name} and <enhanced/>', () => {
   });
 });
 
-describe('push-live lowers #{name} and refuses <enhanced/>', () => {
+describe('push-live lowers #{name} and checks native enhanced symbol support', () => {
   type Live = {
     perks: Record<string, { editor: Record<string, { main: string; secondary: string }> }>;
   };
@@ -107,14 +113,76 @@ describe('push-live lowers #{name} and refuses <enhanced/>', () => {
     expect(JSON.stringify(fixture.live)).not.toMatch(/#\{[a-zA-Z0-9]+\}|<enhanced\/>/);
   });
 
-  it('names native arrow support and leaves LIVE and pushed records untouched', async () => {
+  const arrow = 'enhanced (\n<enhanced/> Faster.\n)';
+  const engine = 'Compatible fixture engine';
+  const enginePin = 'b'.repeat(40) + '\n';
+  const installEngine = (binary: string, capable: boolean) => {
+    fixture.moveLive({
+      [exportEnginePath]: binary,
+      [exportEnginePinPath]: enginePin,
+      [exportEngineCapabilitiesPath]: capable
+        ? {
+            version: 1,
+            enhancedSymbol: true,
+            engineOid: blobOid(engine),
+            pinOid: blobOid(enginePin),
+          }
+        : undefined,
+    });
+  };
+
+  it('writes the native symbol unchanged when the target has the capability', async () => {
+    installEngine(engine, true);
+    fixture.moveData({ 'tooltips/123.json': tooltip(arrow) });
+    const response = await fixture.request('/push-live', 'POST', { hashes: [123] });
+    expect(response.status).toBe(200);
+    expect(exported(123)).toEqual({ main: arrow, secondary: arrow });
+    expect(fixture.commits).toHaveLength(2);
+    expect(fixture.writes).toHaveLength(0);
+    expect(fixture.current()['live/pushed.json']).toHaveProperty('123');
+  });
+
+  it.each([false, true])(
+    'refuses an old engine before mutation (stale record %s)',
+    async (stale) => {
+      installEngine('Pre-A5 engine', stale);
+      const before = JSON.stringify(fixture.live);
+      fixture.moveData({ 'tooltips/123.json': tooltip(arrow) });
+      const { dataHead, liveHead } = fixture;
+      const response = await fixture.request('/push-live', 'POST', { hashes: [123] });
+      expect(response.status).toBe(422);
+      expect((await response.json()).error).toBe(missingEnhancedEngineCapability);
+      expect(JSON.stringify(fixture.live)).toBe(before);
+      expect(fixture.liveHead).toBe(liveHead);
+      expect(fixture.dataHead).toBe(dataHead);
+      expect(fixture.commits).toHaveLength(0);
+      expect(fixture.writes).toHaveLength(0);
+    },
+  );
+
+  it('does not advance LIVE if the engine rolls back during the native write', async () => {
+    installEngine(engine, true);
+    fixture.moveData({ 'tooltips/123.json': tooltip(arrow) });
     const before = JSON.stringify(fixture.live);
-    fixture.moveData({ 'tooltips/123.json': tooltip('enhanced (\n<enhanced/> Faster.\n)') });
+    fixture.beforeLive = () => installEngine('Pre-A5 engine', true);
     const response = await fixture.request('/push-live', 'POST', { hashes: [123] });
     expect(response.status).toBe(422);
-    expect((await response.json()).error).toContain('contains <enhanced/>');
+    expect((await response.json()).error).toBe(missingEnhancedEngineCapability);
     expect(JSON.stringify(fixture.live)).toBe(before);
+    expect(fixture.current()['live/pushed.json']).toEqual({});
+  });
+
+  it('checks a native symbol already present in the outgoing LIVE document', async () => {
+    fixture.live = {
+      ...fixture.live,
+      perks: { 999: { hash: 999, editor: { en: { main: '<enhanced/> Existing.' } } } },
+    };
+    installEngine('Pre-A5 engine', false);
+    const response = await fixture.request('/push-live', 'POST', { hashes: [123] });
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toBe(missingEnhancedEngineCapability);
     expect(fixture.commits).toHaveLength(0);
+    expect(fixture.writes).toHaveLength(0);
   });
 
   it('refuses stored holder-shaped names in a pushed document and in its imports (code review 2 MUST-1b; checked in refuseBaseEnhanced, since push.ts is source-pinned)', async () => {

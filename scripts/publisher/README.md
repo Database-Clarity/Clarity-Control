@@ -480,8 +480,11 @@ reviews and exact-tree CI approve. This source change performs no installation o
 Install the converter engine with native `<enhanced/>` support first, then install this publisher and
 PIN, or install both in the same rollout. Before a LIVE write, the publisher checks that the target's
 `.exports/capabilities.json` names the exact engine and PIN blobs in the candidate's parent tree.
-Keep the capable engine active during rollback until the intermediate is compatible with the older
-engine. The publisher-off `/push-live` route refuses native enhanced symbols.
+Install the full `.exports/` directory on `converter-v2-test` before installing the test publisher
+and deploying the Worker. On either target, publisher-off `/push-live` preserves the tag and checks
+the same capability at the exact parent of its LIVE commit. Production preflight requires the
+capability before it starts the drain or catch-up. Keep the capable engine active during rollback
+until the intermediate is compatible with the older engine.
 
 The `enhancedSymbolV1` publisher checks the exact historical `e` record against saved, published,
 upcoming, and effective LIVE inputs before producing its standard head-bound removal proof.

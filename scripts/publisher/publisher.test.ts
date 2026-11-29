@@ -24,6 +24,7 @@ import {
   exportEnginePath,
   exportEnginePinPath,
   exportEngineCapabilitiesPath,
+  missingEnhancedEngineCapability,
   translationPublishCapability,
   translationPublishIntentDigest,
   type TranslationPublishPayload,
@@ -1565,20 +1566,20 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       const liveBase = f.git.commit(parent, tree, 'Install converter fixture');
       f.git.cas(L, parent, liveBase);
 
-      await f.pub.run();
-
       if (installed === 'native-engine') {
+        await f.pub.operation(A);
         f.assertDone();
         const live = f.git.tree(f.git.head(L)!);
         expect(f.git.blob(live['liveDescriptions.json'])).toContain('<enhanced/> Reviewed.');
       } else {
+        const refs = new LocalRepository(f.upstream).git(['show-ref']);
+        await expect(f.pub.operation(A)).rejects.toThrow(missingEnhancedEngineCapability);
+        expect(new LocalRepository(f.upstream).git(['show-ref'])).toBe(refs);
         expect(f.git.head(L)).toBe(liveBase);
         expect(f.git.head(paths(A).candidate)).toBeUndefined();
         const current = f.git.tree(f.git.head(D)!);
         expect(f.pub.read(current, 'live/pushed.json')).toEqual({});
-        expect(f.pub.read(current, paths(A).log)).toMatchObject({
-          result: { status: 'rejected', error: expect.stringContaining('native enhanced arrow') },
-        });
+        expect(current[paths(A).log]).toBeUndefined();
       }
     },
   );
@@ -2079,8 +2080,17 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       }
     },
   );
-  it.each(['test', 'production', 'rejected', 'atomic-failure', 'stale', 'concurrent'])(
-    'cutover handoff: %s',
+  const handoffCases = [
+    'test',
+    'production',
+    'old-engine',
+    'rejected',
+    'atomic-failure',
+    'stale',
+    'concurrent',
+  ] as const;
+  it.each(handoffCases)(
+    'cutover handoff: %s checks the installed converter before publishing',
     async (scenario) => {
       const liveBranch = scenario === 'test' ? 'converter-v2-test' : 'converter';
       const liveRef = `refs/heads/${liveBranch}`;
@@ -2096,6 +2106,8 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       // Production installs its engine separately at G4, before enabling G5.
       if (liveBranch === 'converter') {
         const head = f.git.head(liveRef)!;
+        const pinOid = f.git.writeBlob('c'.repeat(40) + '\n');
+        const engineOid = f.git.writeBlob(engine);
         f.git.cas(
           liveRef,
           head,
@@ -2103,8 +2115,15 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
             head,
             {
               ...f.git.tree(head),
-              '.exports/PIN': f.git.writeBlob('c'.repeat(40) + '\n'),
-              '.exports/engine.mjs': f.git.writeBlob(engine),
+              [exportEnginePinPath]: pinOid,
+              [exportEnginePath]: engineOid,
+              ...(scenario === 'old-engine'
+                ? {}
+                : {
+                    [exportEngineCapabilitiesPath]: f.git.writeBlob(
+                      encode({ version: 1, enhancedSymbol: true, engineOid, pinOid }),
+                    ),
+                  }),
             },
             'Install fixture engine',
           ),
@@ -2140,6 +2159,10 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
           'Install fixture publisher',
         ),
       );
+      if (scenario === 'old-engine' || scenario === 'production') {
+        f.tooltip.text.en!.text = '<enhanced/> Reviewed.';
+        f.change(D, { 'tooltips/123.json': f.tooltip });
+      }
       await f.request(A, [123], scenario === 'rejected' ? { 123: '0'.repeat(64) } : undefined);
       const root = mkdtempSync(join(tmpdir(), 'cutover-handoff-'));
       roots.push(root);
@@ -2191,7 +2214,16 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
         });
       publisherConfig.enabled = true;
       try {
+        const upstream = new LocalRepository(f.upstream);
+        const refs = upstream.git(['show-ref']);
         const task = runPipeline(checkout, config, out, true);
+        if (scenario === 'old-engine') {
+          await expect(task).rejects.toThrow(missingEnhancedEngineCapability);
+          expect(upstream.git(['show-ref'])).toBe(refs);
+          expect(fetch).not.toHaveBeenCalled();
+          expect(existsSync(output)).toBe(false);
+          return;
+        }
         if (scenario === 'atomic-failure') {
           await expect(task).rejects.toThrow();
           expect(existsSync(output)).toBe(false);
@@ -2218,6 +2250,8 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
           enginePin: liveBranch === 'converter' ? 'c'.repeat(40) : null,
         });
         expect(identity.inputBlob).toBe(f.git.tree(identity.commit)['liveDescriptions.json']);
+        if (scenario === 'production')
+          expect(f.git.blob(identity.inputBlob)).toContain('<enhanced/> Reviewed.');
         if (scenario === 'concurrent')
           expect(f.git.tree(identity.commit)['concurrent.json']).toBeDefined();
         if (production) {
@@ -2251,9 +2285,7 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
             'publisherDigest',
             'verifierSha256',
           ])
-            expect(() =>
-              verify({ ...identity, [key]: '0'.repeat(identity[key].length) }),
-            ).toThrow();
+            expect(() => verify({ ...identity, [key]: '0'.repeat(identity[key].length) })).toThrow();
         }
         // A crash after RECORD or a failed downstream job leaves no pending request.
         // Until an export pin confirms these inputs, a queue-less Retry re-emits them.

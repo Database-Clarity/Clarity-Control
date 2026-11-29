@@ -6,7 +6,8 @@ The single release switch is `config/publisher.json` (`enabled: true` checked in
 Vite defines VITE_PUBLISHER_ENABLED from that file, overriding shell/.env values; the Worker
 imports the same file. Rebuild both artifacts from the SAME commit when changing it.
 OFF preserves legacy /push-live and rejects POST /publish and /publish/kick even with a key.
-The fallback /push-live route refuses tooltips containing the native enhanced symbol.
+The fallback /push-live route requires native enhanced symbol support on its target before it
+writes a LIVE document containing that symbol.
 ON returns 410 for every /push-live request, before authentication/upstream I/O.
 Status/key remain read-only. P1-F adds the remote publishing transport, gated OFF. Enablement
 still requires its independent safety/integration reviews and every gate below. Installed

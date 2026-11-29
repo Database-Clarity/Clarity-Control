@@ -103,8 +103,10 @@ components are installed. Installs and cut-over remain owner-gated.
 
 ## Native enhanced symbol
 
-Install the A5 `.exports/` engine before activating an `enhancedSymbolV1` publisher, or install both
-as one rollout. The installer writes `.exports/capabilities.json` with the Git blob IDs of
+Install the A5 `.exports/` engine on `converter-v2-test` before activating an `enhancedSymbolV1`
+test publisher and deploying the Worker. Production cut-over requires the same order on
+`converter`, or installation of both as one rollout. The installer writes
+`.exports/capabilities.json` with the Git blob IDs of
 `engine.mjs` and `PIN`. The publisher requires those exact IDs at the target head if the candidate
 intermediate contains `<enhanced/>`. The older intermediate continues to work with the A5 engine.
 Keep the A5 engine in place during rollback while any stored intermediate contains the native tag.

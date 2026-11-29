@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  engineSupportsEnhancedSymbol,
+  exportEngineCapabilitiesPath,
+  exportEnginePath,
+  exportEnginePinPath,
+  missingEnhancedEngineCapability,
+} from '@clarity/core';
 import { appJwt } from './crypto.js';
 import { HttpError, upstreamJson } from './http.js';
 import type { Env, Identity } from './types.js';
@@ -43,6 +50,7 @@ const blobFields = z.object({
 // `object` is null for a missing path and `{}` when the path is not a blob (the fragment misses).
 const blobEntry = z.union([z.null(), z.object({}).strict(), blobFields]);
 const snapshotBlob = z.object({ object: blobFields }).nullable();
+const snapshotOid = z.object({ object: z.object({ oid: shaSchema.shape.sha }) }).nullable();
 const graphqlSchema = z.object({
   data: z.object({ repository: z.record(z.string(), z.unknown()).nullable() }).nullable(),
   errors: z.array(z.unknown()).optional(),
@@ -822,7 +830,7 @@ export class GitHub {
     // Authentication errors are common to either read and must propagate directly.
     await this.installationToken();
     try {
-      const target = await this.snapshotTarget(all, [], [], 512 * 1024);
+      const target = await this.snapshotTarget(all, [], [], { maxResponseBytes: 512 * 1024 });
       const files = this.snapshotMetadata(target, metadata, []);
       return {
         head: target.oid,
@@ -852,9 +860,17 @@ export class GitHub {
     paths: readonly string[],
     oidOnly: readonly string[],
     trees: readonly { path: string; depth: number }[],
-    maxResponseBytes?: number,
+    {
+      maxResponseBytes,
+      branch = this.env.DATA_BRANCH,
+      oversized = () => new HttpError(502, 'Combined save snapshot unavailable'),
+    }: { maxResponseBytes?: number; branch?: string; oversized?: () => HttpError } = {},
   ) {
-    const invalid = (p: string) => !pathPattern.test(p) || p.includes('..') || p.includes('//');
+    const enginePaths = [exportEngineCapabilitiesPath, exportEnginePath, exportEnginePinPath];
+    const invalid = (p: string) =>
+      (!pathPattern.test(p) && !(branch === this.env.LIVE_BRANCH && enginePaths.includes(p))) ||
+      p.includes('..') ||
+      p.includes('//');
     if (
       paths.length + trees.length > 41 ||
       paths.some(invalid) ||
@@ -877,7 +893,7 @@ export class GitHub {
     const variables: Record<string, string> = {
       owner: this.env.GITHUB_OWNER,
       name: this.env.GITHUB_REPO,
-      branch: `refs/heads/${this.env.DATA_BRANCH}`,
+      branch: `refs/heads/${branch}`,
     };
     paths.forEach((p, i) => (variables[`p${i}`] = p));
     trees.forEach(({ path }, i) => (variables[`t${i}`] = path));
@@ -902,7 +918,7 @@ export class GitHub {
           variables,
           new Set([...paths.map((_, i) => `o${i}`), ...trees.map((_, i) => `t${i}`)]),
           maxResponseBytes,
-          () => new HttpError(502, 'Combined save snapshot unavailable'),
+          oversized,
         ),
       );
     return repository.ref.target;
@@ -915,10 +931,7 @@ export class GitHub {
   ): (RepoFile | null)[] {
     return paths.map((path, i): RepoFile | null => {
       if (oidOnly.includes(path)) {
-        const entry = z
-          .object({ object: z.object({ oid: shaSchema.shape.sha }) })
-          .nullable()
-          .parse(target[`o${i}`]);
+        const entry = snapshotOid.parse(target[`o${i}`]);
         return entry ? { sha: entry.object.oid, value: undefined } : null;
       }
       const entry = snapshotBlob.parse(target[`o${i}`]);
@@ -1305,16 +1318,46 @@ export class GitHub {
     return this.write(branch, head, files, message, this.botCredits(date));
   }
 
-  async putLive(sha: string, value: unknown, user: Identity): Promise<string> {
+  async putLive(sha: string, text: string, user: Identity): Promise<string> {
     const response = await this.request('/contents/liveDescriptions.json', 'PUT', {
       message: `Push selected tooltips live by ${user.login}`,
       branch: this.env.LIVE_BRANCH,
       sha,
-      content: encodeContent(value),
+      content: encodeBase64(new TextEncoder().encode(text)),
       ...this.credits(user),
     });
     if (response.status === 409 || response.status === 422) throw new RefRace('Live branch moved');
     if (!response.ok) throw new HttpError(502, `GitHub live write failed (${response.status})`);
     return z.object({ commit: shaSchema }).parse(await response.json()).commit.sha;
+  }
+
+  async putNativeLive(head: string, text: string, user: Identity): Promise<string> {
+    const oids = [exportEnginePath, exportEnginePinPath];
+    const target = await this.snapshotTarget([exportEngineCapabilitiesPath, ...oids], oids, [], {
+      maxResponseBytes: 8 * 1024,
+      branch: this.env.LIVE_BRANCH,
+      oversized: () => new HttpError(422, missingEnhancedEngineCapability),
+    });
+    if (target.oid !== head) throw new RefRace('Live branch moved');
+    const capability = snapshotBlob.safeParse(target.o0).data?.object;
+    const engine = snapshotOid.safeParse(target.o1).data?.object.oid;
+    const pin = snapshotOid.safeParse(target.o2).data?.object.oid;
+    if (
+      !engineSupportsEnhancedSymbol(
+        capability?.isTruncated ? undefined : (capability?.text ?? undefined),
+        engine,
+        pin,
+      )
+    )
+      throw new HttpError(422, missingEnhancedEngineCapability);
+    // A file-SHA-only PUT would allow an engine-only rollback between this check and the write.
+    return this.write(
+      this.env.LIVE_BRANCH,
+      head,
+      {},
+      `Push selected tooltips live by ${user.login}`,
+      this.credits(user),
+      { baseTree: target.tree.oid, rawFiles: { 'liveDescriptions.json': text } },
+    );
   }
 }
