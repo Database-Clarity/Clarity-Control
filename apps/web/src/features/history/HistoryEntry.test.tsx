@@ -116,6 +116,30 @@ it('waits for click after pointer focus instead of opening twice', async () => {
   expect(entries()[1].getAttribute('aria-expanded')).toBe('true');
 });
 
+it('keeps History open for a press inside an owned portaled dialog', async () => {
+  await act(async () => entries()[0].click());
+  const history = dialog()!;
+  const trigger = document.createElement('button');
+  trigger.setAttribute('aria-controls', 'history-markup-test');
+  history.append(trigger);
+  const popup = document.createElement('section');
+  popup.id = 'history-markup-test';
+  popup.setAttribute('role', 'dialog');
+  const copy = document.createElement('button');
+  popup.append(copy);
+  document.body.append(popup);
+  try {
+    await act(async () => copy.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+    expect(history.isConnected).toBe(true);
+    popup.id = 'unrelated-markup-test';
+    await act(async () => copy.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+    expect(history.isConnected).toBe(false);
+  } finally {
+    popup.remove();
+    trigger.remove();
+  }
+});
+
 it('is keyboard reachable: focus opens it and Esc closes it and keeps focus on the entry', async () => {
   await act(async () => entries()[1].focus());
   await wait(0);

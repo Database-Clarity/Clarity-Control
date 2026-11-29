@@ -1,12 +1,12 @@
 import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { TooltipValidationIssue } from '@clarity/core';
+import { stableStringify, type Tooltip, type TooltipValidationIssue } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import type { EditorData } from '../../stores/data';
 import { CompendiumDiff } from '../../features/compendium/CompendiumDiff';
 import { useCompendiumStore } from '../../features/compendium/store';
 import { DiffCaption, DiffView } from '../../features/history/DiffView';
-import { FieldChanges } from '../../features/history/TooltipDiff';
+import { CompendiumChanges, FieldChanges } from '../../features/history/TooltipDiff';
 import { FinderIcon } from '../../features/navigation/FinderIcon';
 import { editorPath } from '../../features/queue/editorPath';
 import { useAuthStore } from '../../stores/auth';
@@ -19,7 +19,7 @@ type TooltipVisit = (event: MouseEvent<HTMLAnchorElement>) => void;
 /** A row while saving: in flight, confirmed saved, or not saved by a failed save. */
 export type RowState = 'saving' | 'saved' | 'failed' | undefined;
 
-const emptyCell = { plain: '', runs: [] };
+const plainCell = (plain = '') => ({ plain, runs: plain ? [{ text: plain }] : [] });
 
 /**
  * The Save popover's list: groups with a count, the first carrying the label line (`Saved → Your
@@ -46,17 +46,24 @@ export function SaveSummary({
 }) {
   const keys = groups.flatMap((group) => group.rows.map((row) => row.key));
   const allOpen = keys.length > 0 && keys.every((key) => open.has(key));
-  const rowIssues = (row: SaveRow) =>
-    issues.filter(
-      (issue) =>
-        blocksOrClears(issue) &&
-        issue.hash === row.hash &&
-        (row.lang === undefined || issue.lang === row.lang),
+  const rowKeys = new Set(keys);
+  const byRow = new Map<string, TooltipValidationIssue[]>();
+  const loose: TooltipValidationIssue[] = [];
+  const warnings: TooltipValidationIssue[] = [];
+  for (const issue of issues) {
+    if (!blocksOrClears(issue)) {
+      warnings.push(issue);
+      continue;
+    }
+    const key = [`${issue.lang}:${issue.hash}`, `other:${issue.hash}`, `review:${issue.hash}`].find(
+      (candidate) => rowKeys.has(candidate),
     );
-  const shown = new Set(groups.flatMap((group) => group.rows.flatMap(rowIssues)));
-  // A blocking issue on a change no row shows (another language) still lists at the top.
-  const loose = issues.filter((issue) => blocksOrClears(issue) && !shown.has(issue));
-  const warnings = issues.filter((issue) => !blocksOrClears(issue));
+    if (key) {
+      const row = byRow.get(key);
+      if (row) row.push(issue);
+      else byRow.set(key, [issue]);
+    } else loose.push(issue);
+  }
   const changeOf = new Map(
     groups.flatMap((group) => group.rows.map((row) => [row.hash, row.change])),
   );
@@ -89,11 +96,9 @@ export function SaveSummary({
                 }
               />
             ) : (
-              <>
-                <GroupTitle group={group} />
-                {group.kind === 'review' && <SheetFreshness />}
-              </>
+              <GroupTitle group={group} />
             )}
+            {group.kind === 'review' && <SheetFreshness />}
           </div>
           <ul className={styles.rows}>
             {group.rows.map((row) => (
@@ -104,7 +109,7 @@ export function SaveSummary({
                 data={data}
                 open={open.has(row.key)}
                 state={rowState(row.hash)}
-                issues={rowIssues(row)}
+                issues={byRow.get(row.key) ?? []}
                 onOpen={onOpen}
                 onVisit={onVisit}
               />
@@ -167,7 +172,7 @@ function IssueLine({
   onVisit?: TooltipVisit;
 }) {
   return (
-    <li data-severity={issue.severity}>
+    <li data-severity={issue.severity} data-save-issue>
       <Link to={editorPath(issue.hash, data, issue.lang)} onClick={onVisit}>
         {name(issue.hash)} · {languageLabel(issue.lang)}
       </Link>{' '}
@@ -250,11 +255,11 @@ const Row = memo(function Row({
           Open ↗
         </Link>
       </div>
-      {blocking && (
-        <p className={styles.issue} data-severity={blocking.severity} data-save-issue>
-          {blocking.message}
+      {issues.map((issue, index) => (
+        <p key={index} className={styles.issue} data-severity={issue.severity} data-save-issue>
+          {issue.message}
         </p>
-      )}
+      ))}
       {open && <div className={styles.body}>{rowBody(row, group)}</div>}
     </li>
   );
@@ -262,16 +267,19 @@ const Row = memo(function Row({
 
 const stateWord = { saving: 'Saving', saved: 'Saved', failed: 'Not saved' };
 
-function rowBody({ hash, change, lang }: SaveRow, group: SaveGroup): ReactNode {
+function rowBody({ hash, change, lang, reviewed }: SaveRow, group: SaveGroup): ReactNode {
   const { base, next } = change;
-  if (group.kind === 'review')
+  const snapshots = <SnapshotChanges before={base} after={next} />;
+  if (group.kind === 'review') return snapshots;
+  if (!lang)
     return (
-      <CompendiumDiff
-        before={base?.compendium?.snapshot ?? emptyCell}
-        after={next.compendium?.snapshot ?? emptyCell}
-      />
+      <>
+        {!reviewed && snapshots}
+        <FieldChanges before={base} current={next} />
+        <ValueChange label="Archive details" before={base?.archive} after={next.archive} />
+        <ValueChange label="Legacy metadata" before={base?.legacy} after={next.legacy} />
+      </>
     );
-  if (group.kind === 'other' || !lang) return <FieldChanges before={base} current={next} />;
   return (
     <DiffView
       before={base?.text[lang]?.text ?? ''}
@@ -283,5 +291,54 @@ function rowBody({ hash, change, lang }: SaveRow, group: SaveGroup): ReactNode {
       caption={!base?.text[lang]?.text || !next.text[lang]?.text}
       toggle={false}
     />
+  );
+}
+
+function ValueChange({ label, before, after }: { label: string; before: unknown; after: unknown }) {
+  if (stableStringify(before ?? null) === stableStringify(after ?? null)) return null;
+  const display = (value: unknown) =>
+    typeof value === 'string' ? value : (JSON.stringify(value) ?? '(none)');
+  return (
+    <p>
+      {label}: {display(before)} → {display(after)}
+    </p>
+  );
+}
+
+function SnapshotChanges({ before, after }: { before: Tooltip | null; after: Tooltip }) {
+  const from = before?.compendium;
+  const to = after.compendium;
+  const oldBungie = before?.bungieSnapshot;
+  const newBungie = after.bungieSnapshot;
+  return (
+    <>
+      <CompendiumChanges before={before} current={after} />
+      <ValueChange label="Compendium row" before={from?.rowKey} after={to?.rowKey} />
+      <ValueChange label="Compendium parts" before={from?.parts} after={to?.parts} />
+      <ValueChange
+        label="Compendium set bonus pieces"
+        before={from?.setBonusPieces}
+        after={to?.setBonusPieces}
+      />
+      <ValueChange
+        label="Compendium snapshot time"
+        before={from?.snapshotAt}
+        after={to?.snapshotAt}
+      />
+      <ValueChange
+        label="Bungie snapshot time"
+        before={oldBungie?.snapshotAt}
+        after={newBungie?.snapshotAt}
+      />
+      {oldBungie?.description !== newBungie?.description && (
+        <section aria-label="Bungie snapshot">
+          <h4>Bungie description</h4>
+          <CompendiumDiff
+            before={plainCell(oldBungie?.description)}
+            after={plainCell(newBungie?.description)}
+          />
+        </section>
+      )}
+    </>
   );
 }
