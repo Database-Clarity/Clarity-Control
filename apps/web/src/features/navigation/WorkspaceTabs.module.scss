@@ -36,9 +36,14 @@
   white-space: nowrap;
   cursor: pointer;
 
-  &:hover {
+  &:hover:not([aria-current='page'], :disabled) {
     color: var(--text);
     background: var(--hover);
+  }
+
+  // Reports while its counts load.
+  &:disabled {
+    cursor: default;
   }
 
   &:focus-visible {

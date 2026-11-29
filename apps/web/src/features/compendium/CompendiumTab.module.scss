@@ -1,4 +1,5 @@
 // The Compendium tab: a dense review workspace (header line, detail, one action bar).
+@use '../../ui/controls';
 @use '../../ui/stepper';
 
 .tab {
@@ -26,7 +27,7 @@
     white-space: nowrap;
     cursor: pointer;
 
-    &:hover:not(:disabled) {
+    &:hover:not(:disabled):not(:where(#{controls.$on-states})) {
       background: var(--ctl-hover);
       border-color: var(--ctl-hover-edge);
     }
