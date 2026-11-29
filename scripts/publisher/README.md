@@ -217,7 +217,7 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `be3529c991deb88af7426c0b9da00d94f11898fa` (v2).
+Current template source: `42057622d6c9dbe80c45d1b3e84a4c995eed0510` (v2).
 Runtime SHA-256: `139c3d7b87e265d8110264e26d61edddbaceeb10cd01e372a4dddaa61685dbb6`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
