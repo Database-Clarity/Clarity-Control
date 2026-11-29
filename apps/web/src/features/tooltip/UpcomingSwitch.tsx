@@ -15,6 +15,7 @@ import { zonedNotBefore } from '../../services/format/date';
 import { useAuthStore } from '../../stores/auth';
 import { upcomingStore, type OpenBatch, type PreviewSource } from './UpcomingSwitch.store';
 import styles from './UpcomingSwitch.module.scss';
+import headerStyles from './TooltipPage.module.scss';
 import { Segmented } from '../../ui/RightPane';
 import { useBatchEditing, type BatchDestination, type BatchEditing } from './batchDestination';
 
@@ -155,7 +156,8 @@ function DestinationBadge({
   const [mode, setMode] = useState<BadgeMode>('name');
   useLayoutEffect(() => {
     const element = badge.current;
-    const header = element?.parentElement;
+    // The desktop badge sits in a slot, and the phone badge is a direct child of the header.
+    const header = element?.closest<HTMLElement>(`.${headerStyles.paneHeader}`);
     if (!element || !header || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       // Lay the badge out in each candidate mode, read whether it fits, then let React apply it.

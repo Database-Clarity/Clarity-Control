@@ -190,7 +190,7 @@ let navigateRoute: ReturnType<typeof useNavigate>;
 it('offers only one move action for the open item when its grouped list is open', async () => {
   await render();
   const sheet = await openMore();
-  await act(async () => inSheet(sheet, 'Items and perk effects')!.click());
+  await act(async () => inSheet(sheet, 'Grouped entries')!.click());
   const moves = document.querySelectorAll('button[aria-label="Move to Inactive"]');
   // One header action, then only the other three grouped hashes.
   expect(moves).toHaveLength(4);
@@ -515,7 +515,7 @@ describe('editor page composition', () => {
     const trigger = button('More editor tools')!;
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     const sheet = await openMore();
-    await act(async () => inSheet(sheet, 'Items and perk effects')!.click());
+    await act(async () => inSheet(sheet, 'Grouped entries')!.click());
     const rows = [...sheet.querySelectorAll<HTMLElement>('[data-grouped]')];
     expect(rows.map((row) => row.dataset.grouped)).toEqual(['10', '11', '12', '13']);
     expect(rows[0].textContent).toContain('Text is here');
@@ -527,7 +527,7 @@ describe('editor page composition', () => {
     expect(document.activeElement).toBe(trigger);
     signIn('editor');
     await render();
-    expect(inSheet(await openMore(), 'Items and perk effects')).toBeUndefined();
+    expect(inSheet(await openMore(), 'Grouped entries')).toBeUndefined();
   });
 
   it('gives a translator the same editor and rows, with English and the saved Compendium only', async () => {
@@ -540,7 +540,7 @@ describe('editor page composition', () => {
     expect(button('Compendium')).toBeDefined();
     expect(host.querySelector('[data-associations]')).not.toBeNull();
     expect(host.querySelector('[data-history]')).not.toBeNull();
-    expect(inSheet(await openMore(), 'Items and perk effects')).toBeUndefined();
+    expect(inSheet(await openMore(), 'Grouped entries')).toBeUndefined();
   });
 
   describe('translator Compendium tab (read-only, saved snapshot only)', () => {

@@ -11,7 +11,13 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { EditorView } from '@codemirror/view';
-import { enhancedMarkupType, parseMarkup, type Lang, type MarkupGlobals } from '@clarity/core';
+import {
+  baseEnhancedPairs,
+  enhancedMarkupType,
+  parseMarkup,
+  type Lang,
+  type MarkupGlobals,
+} from '@clarity/core';
 import { MarkupSnippet } from '../../preview/TooltipPreview';
 import { acceptSuggestion, closeSuggest, moveSuggest, type SuggestSnapshot } from './state';
 import type { SuggestContext, SuggestItem } from './source';
@@ -30,6 +36,19 @@ function parses(text: string, globals: MarkupGlobals): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether a line reads differently in the enhanced version: the enhanced arrow, a base/enhanced
+ * pair, or a variable while the text declares some in its enhanced section. Its preview then
+ * shows Base and Enhanced, as the editor's preview does, never one form mixing both.
+ */
+export function showsBoth(line: string, definitions: string): boolean {
+  return (
+    /<enhanced\/>|#e(?![a-zA-Z0-9{])/.test(line) ||
+    baseEnhancedPairs(line).length > 0 ||
+    (definitions.includes('enhanced (') && line.includes('#'))
+  );
 }
 
 interface Placement {
@@ -341,16 +360,26 @@ export function SuggestMenu({
     : selected?.preview;
   const pairGlobals = useMemo(
     () =>
-      selected?.id === 'snippet:base-enhanced-pair'
+      selected?.id === 'snippet:base-enhanced-pair' ||
+      snapshot.context.inEnhanced ||
+      (previewSource != null && showsBoth(previewSource, snapshot.context.definitions))
         ? {
             base: {
               ...globals,
               type: globals.type === enhancedMarkupType ? undefined : globals.type,
             },
             enhanced: { ...globals, type: enhancedMarkupType },
+            // A line of an enhanced section exists only in the enhanced text.
+            enhancedOnly: !!snapshot.context.inEnhanced,
           }
         : null,
-    [selected?.id, globals],
+    [
+      selected?.id,
+      globals,
+      previewSource,
+      snapshot.context.definitions,
+      snapshot.context.inEnhanced,
+    ],
   );
   const previewText = useMemo(() => {
     if (!previewSource) return null;
@@ -450,7 +479,7 @@ export function SuggestMenuView({
   style?: CSSProperties;
   abovePlacement?: boolean;
   short?: boolean;
-  pairGlobals: { base: MarkupGlobals; enhanced: MarkupGlobals } | null;
+  pairGlobals: { base: MarkupGlobals; enhanced: MarkupGlobals; enhancedOnly?: boolean } | null;
   snapshot: SuggestSnapshot;
   selected: SuggestItem;
   last: Row;
@@ -586,8 +615,12 @@ export function SuggestMenuView({
           >
             {pairGlobals ? (
               <>
-                <span className={styles.variantLabel}>Base</span>
-                <MarkupSnippet text={previewText} lang={lang} globals={pairGlobals.base} />
+                {!pairGlobals.enhancedOnly && (
+                  <>
+                    <span className={styles.variantLabel}>Base</span>
+                    <MarkupSnippet text={previewText} lang={lang} globals={pairGlobals.base} />
+                  </>
+                )}
                 <span className={styles.variantLabel}>Enhanced</span>
                 <MarkupSnippet text={previewText} lang={lang} globals={pairGlobals.enhanced} />
               </>

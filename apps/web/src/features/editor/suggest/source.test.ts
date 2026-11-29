@@ -2,7 +2,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import type { MarkupGlobals } from '@clarity/core';
-import { fuzzyScore, suggestContext, suggestItems, type SuggestItem } from './source';
+import {
+  documentDefinitions,
+  fuzzyScore,
+  suggestContext,
+  suggestItems,
+  type SuggestItem,
+} from './source';
 import { recentSuggestions, rememberSuggestion, resetRecentCache } from './recent';
 import { corpusUsage } from './usage';
 import { numberSource } from '../numbers/model';
@@ -261,5 +267,23 @@ describe('recents and usage', () => {
     expect(corpus.count(/<pve /g)).toBe(2);
     expect(corpus.count(/<pve [^<>]*\/>\s*<pvp /)).toBe(1);
     expect(corpus.count(/<pve /g)).toBe(2);
+  });
+});
+
+describe('documentDefinitions', () => {
+  test('keeps a variable declared in an enhanced section inside one', () => {
+    const text = 'var a = 1\nUp ↑${50-#d}%\n\nenhanced (\nvar d = 10\n<enhanced/> More.\n)';
+    expect(documentDefinitions(text)).toBe('var a = 1\nenhanced (\nvar d = 10\n)');
+  });
+});
+
+describe('suggestContext inEnhanced', () => {
+  const at = (doc: string, anchor: number) =>
+    suggestContext(EditorState.create({ doc, selection: { anchor } }), true)?.inEnhanced;
+  test('is set only for a line inside an enhanced section', () => {
+    const doc = 'Base line\n\nenhanced (\nvar d = 1\nMore text\n)\nAfter';
+    expect(at(doc, 3)).toBe(false);
+    expect(at(doc, doc.indexOf('More') + 2)).toBe(true);
+    expect(at(doc, doc.indexOf('After') + 2)).toBe(false);
   });
 });

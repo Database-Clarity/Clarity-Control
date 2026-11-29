@@ -186,4 +186,28 @@ describe('reconcileDrafts (Reload after another tab wrote)', () => {
     );
     expect(merged['10']!.next.text.en!.text).toBe('a\nm\nb\nc');
   });
+
+  it('carries an explicit Compendium review through a cross-tab text edit only when its snapshot survives', () => {
+    const snapshotAt = '2026-11-28T00:00:00Z';
+    const compendium = {
+      gid: '1',
+      rowKey: 'Row',
+      snapshot: { plain: 'Source', runs: [{ text: 'Source' }] },
+      snapshotAt,
+    };
+    const base = tooltip('base', {
+      compendium: { ...compendium, snapshotAt: entry('').updatedAt },
+    });
+    const review = { base, next: { ...base, compendium }, compendiumReviewAt: snapshotAt };
+    const edit = { base, next: tooltip('edit', { compendium: base.compendium }) };
+    expect(reconcileDrafts({}, { 10: review }, { 10: edit })[10]).toMatchObject({
+      compendiumReviewAt: snapshotAt,
+      next: { compendium, text: { en: { text: 'edit' } } },
+    });
+
+    const relink = { base, next: { ...edit.next, compendium: { ...compendium, rowKey: 'Other' } } };
+    const merged = reconcileDrafts({}, { 10: relink }, { 10: review })[10];
+    expect(merged.next.compendium?.rowKey).toBe('Other');
+    expect(merged.compendiumReviewAt).toBeUndefined();
+  });
 });
