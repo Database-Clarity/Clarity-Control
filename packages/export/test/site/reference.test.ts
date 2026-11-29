@@ -207,6 +207,8 @@ test('tooltip bands show published types and accept app-specific names and contr
   expect(header.classList.contains('clarity-header-main')).toBe(true);
   expect(header.querySelector('strong').textContent).toBe('Incandescent');
   expect(header.querySelector('.clarity-header-type').textContent).toBe('Enhanced Trait');
+  const origin = renderer.renderHeader('Enhanced origin perk', 'weapon-trait-origin-enhanced');
+  expect(origin.querySelector('.clarity-header-type').textContent).toBe('Enhanced Origin Trait');
   expect(header.lastChild).toBe(control);
   const local = renderer.renderHeader('Ember of Char', 'subclass-fragment', {
     types: { 'subclass-fragment': 'Fragmento' },

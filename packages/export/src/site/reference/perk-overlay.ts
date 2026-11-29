@@ -83,7 +83,7 @@ let currentPerk, pendingPerk;
 
 /** Bind a perk button to a tooltip immediately after it in the tab order. */
 export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, interactive = false,
-    column = interactive, retap = false } = {}) {
+    column = interactive, retap = false, keyboardReadout = false } = {}) {
   const area = trigger.parentElement;
   const abort = new AbortController(), options = { signal: abort.signal };
   const notch = overlayNode('span', 'reference-notch');
@@ -164,12 +164,19 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
     if (!suppressFocus && !pointer) open('keyboard');
   }, options);
   area.addEventListener('focusout', event => {
-    if (origin === 'keyboard' && !area.contains(event.relatedTarget)) close();
+    const readout = event.relatedTarget?.closest?.('.reference-full');
+    if (origin === 'keyboard' && !area.contains(event.relatedTarget) && readout?.dataset.perkReadout !== tip.id) close();
   }, options);
   trigger.addEventListener('click', event => {
     const touch = touchInput(event.pointerType ? event : pointer, touchDemo);
     pointer = undefined;
-    if (skipClick) { skipClick = false; return; }
+    if (skipClick && event.detail) { skipClick = false; return; }
+    skipClick = false;
+    if (keyboardReadout && event.detail === 0) {
+      if (tip.hidden) open('keyboard');
+      send('retap');
+      return;
+    }
     if (!touch && event.detail) return;
     if (tip.hidden) open(touch ? 'touch' : 'keyboard');
     else if (retap) send('retap');
@@ -181,6 +188,7 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
     send('retap');
   }, options);
   tip.addEventListener('perk-reposition', recalc, options);
+  tip.addEventListener('clarity-expansion-change', recalc, options);
   tip.addEventListener('perk-dismiss', () => close(true), options);
   document.addEventListener('keydown', event => {
     if (event.key === 'Tab') {

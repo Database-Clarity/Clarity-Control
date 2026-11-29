@@ -370,6 +370,7 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
   const idleNames = tip.querySelector('.clarity-references');
   const title = header.querySelector('strong');
   dialog.id = panel.id + '-fullscreen';
+  dialog.dataset.perkReadout = tip.id;
   dialog.setAttribute('aria-label', title.textContent);
   dialog.setAttribute('closedby', 'any');
   header.append(close);

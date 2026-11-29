@@ -25,6 +25,61 @@ export function holdDetails(host, panel, onChange = () => {}, canOpen = () => tr
   host.addEventListener('pointerleave', () => { if (!host.contains(document.activeElement)) hide(); }, options);
   return () => { hide(); abort.abort(); };
 }
+// Compatibility helpers used by existing partner integrations.
+export function sheetDetails(host, panel, dialog) {
+  const abort = new AbortController(); let opener;
+  host.addEventListener('click', event => {
+    const term = event.target.closest('.clarity-note,.clarity-link');
+    if (!term) return;
+    event.preventDefault(); event.stopPropagation(); opener = term;
+    const detail = panel.querySelector('[data-clarity-detail="' + term.dataset.clarityDetail + '"]');
+    if (!detail) return;
+    const content = detail.cloneNode(true);
+    content.querySelector('strong')?.remove();
+    dialog.querySelector('h3').textContent = term.textContent;
+    const body = dialog.querySelector('[data-body]');
+    body.replaceChildren(...content.childNodes);
+    if (term.matches('a')) {
+      const address = body.querySelector('a');
+      address.textContent = term.href;
+      const open = document.createElement('a');
+      open.className = 'sheet-open-link'; open.textContent = 'Open link';
+      open.href = term.href; open.target = '_blank'; open.rel = 'noreferrer';
+      body.append(document.createElement('br'), open);
+    }
+    dialog.showModal();
+  }, { capture: true, signal: abort.signal });
+  dialog.addEventListener('close', () => opener?.focus(), { signal: abort.signal });
+  return () => abort.abort();
+}
+export function tapAgain(trigger, panel) {
+  // With the tooltip open, the next tap shows or hides details.
+  panel.hidden = true; trigger.setAttribute('aria-expanded', 'false');
+  const toggle = () => { panel.hidden = !panel.hidden; trigger.setAttribute('aria-expanded', String(!panel.hidden)); };
+  trigger.addEventListener('click', toggle);
+  return () => trigger.removeEventListener('click', toggle);
+}
+export function longPress(trigger, panel) {
+  const abort = new AbortController(), options = { signal: abort.signal };
+  let timer, start;
+  panel.hidden = true; trigger.setAttribute('aria-expanded', 'false');
+  const cancel = () => clearTimeout(timer);
+  const open = () => { panel.hidden = false; trigger.setAttribute('aria-expanded', 'true'); };
+  trigger.addEventListener('pointerdown', event => {
+    cancel(); start = { x: event.clientX, y: event.clientY };
+    timer = setTimeout(open, 500);
+  }, options);
+  trigger.addEventListener('pointermove', event => {
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancel();
+  }, options);
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) trigger.addEventListener(type, cancel, options);
+  trigger.addEventListener('contextmenu', event => { if (!panel.hidden) event.preventDefault(); }, options);
+  trigger.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+    if (event.key === 'Escape') { panel.hidden = true; trigger.setAttribute('aria-expanded', 'false'); }
+  }, options);
+  return () => { cancel(); abort.abort(); };
+}
 ` +
   overlaySource +
   perkOverlaySource;
@@ -149,6 +204,7 @@ function renderPerk(output, id, index, mode, content) {
     entries: content.entries.length > 0,
     column: interactiveReferences || mode === 'hold',
     retap: mode === 'tap',
+    keyboardReadout: mode === 'long',
   }));
 }
 function draw() {

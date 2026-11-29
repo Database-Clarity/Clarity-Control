@@ -178,7 +178,11 @@ export function renderDom(lines, options = {}) {
           body.classList.add('clarity-expansion');
           expansions.push(body);
           result.setAttribute('aria-expanded', 'false');
-          result.onclick = () => { body.hidden = !body.hidden; result.setAttribute('aria-expanded', String(!body.hidden)); };
+          result.onclick = () => {
+            body.hidden = !body.hidden;
+            result.setAttribute('aria-expanded', String(!body.hidden));
+            result.dispatchEvent(new Event('clarity-expansion-change', { bubbles: true }));
+          };
         } else {
           body.classList.add('clarity-popover'); body.setAttribute('role', 'tooltip');
           result.setAttribute('aria-describedby', body.id);
