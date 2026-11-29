@@ -1670,6 +1670,61 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       expect(Object.keys(live(f))).toEqual(['123']);
     });
 
+    it.each([
+      ['whole', 'base', false],
+      ['whole', 'enhanced', false],
+      [undefined, 'base', false],
+      [undefined, 'enhanced', false],
+      ['whole', 'base', true],
+      ['whole', 'enhanced', true],
+    ] as const)(
+      'rejects a %s request when only the %s switches English with unrelated English bytes changed: %s',
+      async (selection, switched, changedBytes) => {
+        const f = await setup();
+        const pair = enhancedPublishPairs[0];
+        const { base, enhanced } = pair;
+        const originalBase = row(base, 'Base', f);
+        const originalEnhanced = row(enhanced, 'Separate enhanced', f);
+        const edited = switched === 'base' ? originalEnhanced : originalBase;
+        const translated = {
+          ...edited,
+          text: {
+            en: {
+              ...edited.text.en!,
+              text: changedBytes ? edited.text.en!.text + '\n' : edited.text.en!.text,
+            },
+            de: { ...edited.text.en!, text: 'Probe' },
+          },
+        };
+        const merged =
+          switched === 'base'
+            ? row(base, `Base\n\n${pair.movedBlock}`, f)
+            : row(enhanced, `import main from ${base}`, f);
+        f.change(D, {
+          [`live/tooltips/${base}.json`]: originalBase,
+          [`live/tooltips/${enhanced}.json`]: originalEnhanced,
+          [`tooltips/${merged.hash}.json`]: merged,
+          [`tooltips/${translated.hash}.json`]: translated,
+        });
+        await f.request(
+          A,
+          [base, enhanced],
+          {
+            [merged.hash]: await publishableHash(merged, f.options.aliases),
+            [translated.hash]: await publishableHash(translated, f.options.aliases),
+          },
+          { selection },
+        );
+        const before = f.git.head(L);
+        await f.pub.run();
+        expect(f.git.head(L)).toBe(before);
+        expect(log(f).result).toMatchObject({
+          status: 'rejected',
+          error: `ConsumerOutputRejected: ${enhancedPairPublishMessage(pair)}`,
+        });
+      },
+    );
+
     it('publishes the full switch, then accepts a later base-only edit', async () => {
       const f = await setup();
       const { base, enhanced, movedBlock } = enhancedPublishPairs[0];

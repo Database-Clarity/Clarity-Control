@@ -1282,6 +1282,8 @@ export class Publisher {
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
     }
+    const composedPairError = splitEnhancedPair(this, frozen, signed.hashes, aliases, documents);
+    if (composedPairError) throw new ConsumerOutputRejected(composedPairError.message);
     if (signed.kind === 'push') {
       this.assertRequestedDigests(
         this.reviewedEntries(frozen, receipt.entries, documents, moves),
@@ -2367,6 +2369,9 @@ export class Publisher {
             (hash) => push.expected[hash],
             aliases,
           );
+          // Check the English that survived review and holds, just as for a composed batch.
+          const composedPairError = splitEnhancedPair(this, tree, push.hashes, aliases, tooltips);
+          if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
           const inPlace = this.inPlaceOptions(tree, push, live);
           const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
           const publishable = neutral?.size

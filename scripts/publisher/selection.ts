@@ -139,6 +139,7 @@ export function splitEnhancedPair(
     const english = (hash: number) =>
       proposed?.find((tooltip) => tooltip.hash === hash)?.text.en?.text;
     return splitComposedEnhancedPair(
+      pair,
       english(pair.base),
       english(pair.enhanced),
       pairEnglish(reader, tree, 'live/tooltips', pair.base),

@@ -73,6 +73,7 @@ export async function refuseUnpairedEnhancedPublish(
       if (
         batch &&
         splitComposedEnhancedPair(
+          pair,
           proposedEnglish(pair.base),
           proposedEnglish(pair.enhanced),
           batch.snapshots.get(pair.base)?.text.en?.text,

@@ -36,14 +36,18 @@ export function switchingEnhancedPair(
   );
 }
 
-/** A batch can select both members yet compose only one new English source. */
+/** A publication can select both members yet carry only one new English source. */
 export function splitComposedEnhancedPair(
+  pair: EnhancedPublishPair,
   base: string | undefined,
   enhanced: string | undefined,
   liveBase: string | undefined,
   liveEnhanced: string | undefined,
 ) {
-  return (base !== liveBase) !== (enhanced !== liveEnhanced);
+  // A spelling or markup change can alter English bytes without switching its source.
+  const baseMoved = switchingEnhancedPair(pair, base, undefined, liveEnhanced);
+  const enhancedMoved = switchingEnhancedPair(pair, undefined, enhanced, liveEnhanced);
+  return baseMoved !== enhancedMoved || (base !== liveBase) !== (enhanced !== liveEnhanced);
 }
 
 export const enhancedPairPublishMessage = ({ name }: EnhancedPublishPair) =>
