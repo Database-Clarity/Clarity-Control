@@ -18,6 +18,8 @@ import { useDraftStore } from '../../stores/drafts';
 import { workspaceShortcutsBlocked } from '../../ui/interaction';
 import { Popover } from '../../ui/Popover';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
+import { FinderIcon } from '../navigation/FinderIcon';
+import { exoticArmourRowIcon } from '../navigation/groupIcons';
 import { pulseStepping, useSteppingActivity } from '../navigation/steppingActivity';
 import {
   firstToDo,
@@ -457,6 +459,11 @@ function QueueMenu({
         {queue.items.map((item) => {
           const status = statusOf(queue, item, isDone);
           const here = item.key === visit.key;
+          const data = context?.data;
+          const manifest = data?.items[item.hash];
+          const icon = manifest
+            ? (exoticArmourRowIcon(manifest) ?? manifest.icon)
+            : data?.bundle.tooltips[item.hash]?.archive?.lastSeen.icon;
           const unavailable =
             (queue.source === 'custom' || queue.source === 'drafts' || queue.source === 'parity') &&
             context &&
@@ -475,6 +482,7 @@ function QueueMenu({
                 onClick={() => close(false)}
               >
                 <span className={styles.mark} aria-hidden="true" />
+                <FinderIcon icon={icon} />
                 <span className={styles.name}>{item.name}</span>
                 {unavailable && <span className={styles.meta}>Unavailable</span>}
                 {item.lang && <span className={styles.meta}>{item.lang}</span>}

@@ -2,6 +2,7 @@ import { offersBaseEnhanced } from '../markupScope';
 import {
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -103,7 +104,6 @@ export const MarkupRow = memo(function MarkupRow({
   const buttons = items.filter((item): item is MarkupEntry => item !== rowSeparator);
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
-  const [edges, setEdges] = useState({ start: false, end: false });
   const [message, setMessage] = useState('');
   const bar = useRef<HTMLDivElement>(null);
   useKeyboardInset(docked);
@@ -135,17 +135,17 @@ export const MarkupRow = memo(function MarkupRow({
     return () => window.clearTimeout(timer);
   }, [message]);
 
-  useEffect(() => {
+  const showNumbers = Boolean(numbers && onNumbers);
+  useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
     const wrap = element.parentElement!;
-    const cuts = { start: '', end: '' };
+    const cuts = {
+      start: wrap.style.getPropertyValue('--cut-start'),
+      end: wrap.style.getPropertyValue('--cut-end'),
+    };
     const measure = () => {
       const { scrollLeft, clientWidth, scrollWidth } = element;
-      setEdges({
-        start: scrollLeft > 1,
-        end: scrollLeft + clientWidth < scrollWidth - 1,
-      });
       // How much shows of a button cut at either edge, when less than half of it does (else 0).
       // Tag mode's slim fades (scrollWrap ::before/::after) widen over such a sliver: its accent
       // outline would otherwise stand at full contrast just past the fade. Read on scroll and
@@ -166,6 +166,10 @@ export const MarkupRow = memo(function MarkupRow({
           break;
         }
       }
+      // Apply the observer's measurement in this frame, including when the editor remounts
+      // for another global. A React state update here can leave one paint without the fades.
+      wrap.toggleAttribute('data-more-start', scrollLeft > 1);
+      wrap.toggleAttribute('data-more-end', right < scrollWidth - 1);
       for (const [edge, shows] of [
         ['start', start],
         ['end', end],
@@ -199,7 +203,7 @@ export const MarkupRow = memo(function MarkupRow({
       observer?.disconnect();
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [items, showNumbers]);
 
   // Entering "Tag selection" mode brings the element symbols into view when the strip hides any
   // of them (once per entry; the label sits at the row's end, so nothing else moves).
@@ -260,11 +264,7 @@ export const MarkupRow = memo(function MarkupRow({
       aria-disabled={disabled || undefined}
       {...(disabled ? { inert: '' } : {})}
     >
-      <div
-        className={styles.scrollWrap}
-        data-more-start={edges.start || undefined}
-        data-more-end={edges.end || undefined}
-      >
+      <div className={styles.scrollWrap}>
         <div
           ref={scroller}
           className={styles.scroller}

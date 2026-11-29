@@ -126,7 +126,7 @@
     color: var(--text);
     text-decoration: none;
     &:hover {
-      background: var(--hover);
+      background: var(--raised-hover);
     }
     &:focus-visible {
       @include controls.focus-ring;
