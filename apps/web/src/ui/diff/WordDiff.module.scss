@@ -1,17 +1,33 @@
+// A plain word diff (prose and source text outside the rendered diff), in the shared marks: removed
+// text in a readable red ink on a faint red wash with a dotted underline, added text on a faint
+// green wash with a thin underline, never a strikethrough (features/history/DiffView).
 .diff {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.6;
-  padding: 0.75rem;
-  background: var(--diff-bg, #17171b);
+  padding: 0.375rem 0.5rem;
+  background: var(--diff-bg);
+  border-radius: 3px;
+
+  del,
+  ins {
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    border-radius: 2px;
+    padding: 0 1px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
 
   del {
-    color: var(--del-text, #ffb4b4);
-    background: var(--del-bg, #652929);
+    color: var(--del-ink);
+    background: var(--del-wash);
+    text-decoration: underline dotted var(--del-line);
   }
 
   ins {
-    color: var(--ins, #b8efc6);
-    background: var(--ins-bg, #1d5030);
+    color: inherit;
+    background: var(--ins-wash);
+    text-decoration: underline solid var(--ins-line);
   }
 }

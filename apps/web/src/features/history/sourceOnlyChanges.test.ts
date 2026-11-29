@@ -272,6 +272,7 @@ describe('named repros, forward and reverse', () => {
     for (const [before, after] of [
       ...both('Deals 20 damage', 'Deals 30 damage'),
       ...both('<pve Deals 20 damage />', '<pve Deals 30 damage />'),
+      ...both('Slow Stacks for <pvp [1.5] /> seconds', 'Slow stacks for <pvp [1.5] /> seconds'),
       ...both('First\nSecond', 'First\nNew line\nSecond'),
     ]) {
       const { accounts } = account(before, after);

@@ -297,7 +297,7 @@
   }
 }
 // ---- Changes view ----
-// Removed text is reference, never the loudest thing on the line: muted, thin strike, no fill.
+// Removed text uses the diff wash without obscuring the sheet's own run colours.
 // Added text keeps the sheet's own styling with a green underline. Rewritten lines become blocks:
 // the old lines (muted, red edge) above the new ones (green edge), so neither interleaves.
 .key {
@@ -307,9 +307,12 @@
   color: var(--text2);
   font-size: 0.6875rem;
   line-height: 1.5;
-  // The sample is read as a word, so it keeps full strength in both themes.
-  .removed {
-    opacity: 1;
+  .added {
+    color: var(--text);
+    background: var(--ins-wash);
+    text-decoration-color: var(--ins-line);
+    border-radius: 2px;
+    padding-inline: 1px;
   }
   // On the page surface the marker takes the theme's warning colour.
   .styleMark.styleMark.styleMark {
@@ -325,8 +328,20 @@
   color: var(--warn);
 }
 .removed {
-  opacity: 0.6;
-  text-decoration: line-through 1px var(--sheet-del-line);
+  color: var(--del-ink);
+  background: var(--del-wash);
+  text-decoration: none;
+  border-radius: 2px;
+  padding-inline: 1px;
+  box-decoration-break: clone;
+}
+// Sheet cells can have their own background in either app theme.
+.cell .removed {
+  color: inherit;
+  background: var(--sheet-del-bg);
+}
+.cell[data-surface='editor'] .removed {
+  color: color-mix(in srgb, var(--sheet-text), var(--sheet-del-line) 22%);
 }
 .added {
   background: color-mix(in srgb, var(--sheet-ins-bg) 50%, transparent);

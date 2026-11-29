@@ -132,12 +132,14 @@ export function legacyRevisionCache(lane: LegacyLane): RevisionCache {
     version: async (commit) => versions.get(commit) ?? null,
     page: async () => commits,
     peekPage: () => commits,
+    // Each publish against the one before it (owner 2026-11-28), like every other revision.
     async load(entries, index) {
-      const next = entries[index - 1];
+      const prior = entries[index + 1];
       return {
         revision: versions.get(entries[index].commit) ?? null,
-        previous: next ? (versions.get(next.commit) ?? null) : null,
-        hasPredecessor: Boolean(next),
+        previous: prior ? (versions.get(prior.commit) ?? null) : null,
+        hasPredecessor: Boolean(prior),
+        previousCommit: prior ?? null,
       };
     },
   };

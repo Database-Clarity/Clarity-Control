@@ -1,6 +1,6 @@
 import { SkeletonBoundary } from '../../ui/Skeleton';
 import type { Item } from '../../services/generator';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { languageLabel } from '../../languageLabels';
 import { numberTokens } from '@clarity/core/numbers';
 import {
@@ -8,17 +8,14 @@ import {
   languages,
   sameCell,
   type CompendiumLink,
+  type Lang,
   type Tooltip,
 } from '@clarity/core';
 import { CompendiumDiff } from '../compendium/CompendiumDiff';
 import { SourceRef } from '../compendium/SourceRef';
 import { linkLocation } from '../compendium/sourceLocation';
 import { useCompendiumStore } from '../compendium/store';
-import { HistoryWordDiff } from './HistoryWordDiff';
-import { RenderedWordDiff } from './RenderedWordDiff';
-import { useRawDiff } from './diffPreference';
-import { RawDiffToggle } from './RawDiffToggle';
-import renderedStyles from './RenderedWordDiff.module.scss';
+import { DiffView } from './DiffView';
 import {
   attachmentCategory,
   categoryLabel,
@@ -61,31 +58,35 @@ export function TooltipDiff({
   before,
   current,
   item,
-  raw = true,
   eagerLanguages = false,
-  working = false,
-  responsive = false,
-  beforeLabel,
-  afterLabel,
+  beforeLabel = 'Before',
+  afterLabel = 'After',
+  toggle = true,
+  renderLanguage,
 }: {
   before: Tooltip | null;
   current: Tooltip;
   item?: Item;
-  /** Show both full texts above the word diff; popovers show the word diff alone. */
-  raw?: boolean;
   /** Bounded published snapshots render together; offscreen layout remains contained. */
   eagerLanguages?: boolean;
-  /** Working panel supplies a fixed header control and saved/unsaved labels. */
+  /** What each side is (R4 label line): date, author, and commit where known. */
+  beforeLabel?: ReactNode;
+  afterLabel?: ReactNode;
+  /** The Rendered | Raw switch on each label line; false where a header carries it. */
+  toggle?: boolean;
+  /** A caller can retain its language comparison while sharing the other evidence. */
+  renderLanguage?: (props: {
+    before: string;
+    after: string;
+    lang: Lang;
+    hash: number;
+  }) => ReactNode;
   working?: boolean;
-  /** Wide Working and Review containers compare side by side. History stays stacked. */
-  responsive?: boolean;
-  beforeLabel?: string;
-  afterLabel?: string;
+  raw?: boolean;
 }) {
   const changed = languages.filter((lang) => before?.text[lang]?.text !== current.text[lang]?.text);
-  const [sourceView] = useRawDiff();
   const [rendered, setRendered] = useState(1);
-  const busy = !raw && !eagerLanguages && rendered < changed.length;
+  const busy = !eagerLanguages && rendered < changed.length;
   useEffect(() => {
     if (!busy) return;
     let timer: number | undefined;
@@ -103,7 +104,6 @@ export function TooltipDiff({
   }, [busy, rendered]);
   return (
     <div className={styles.diff} aria-busy={busy || undefined}>
-      {!working && !changed.length && <RawDiffToggle />}
       {changed.map((lang, index) => (
         <section key={lang} lang={lang} aria-label={`${languageLabel(lang)} comparison`}>
           <SkeletonBoundary
@@ -112,41 +112,29 @@ export function TooltipDiff({
             label="Preparing language comparison…"
             text={current.text[lang]?.text ?? ''}
           >
-            {!working && (
-              <div className={renderedStyles.languageHead}>
-                <h4>{languageLabel(lang)}</h4>
-                <RawDiffToggle />
-              </div>
-            )}
-            {sourceView && raw && (
-              <div className={styles.columns}>
-                <div>
-                  <strong>{beforeLabel ?? (working ? 'Saved' : 'Previous / live')}</strong>
-                  <pre>{before?.text[lang]?.text ?? '(not present)'}</pre>
-                </div>
-                <div>
-                  <strong>{afterLabel ?? (working ? 'Unsaved' : 'Current')}</strong>
-                  <pre>{current.text[lang]?.text ?? '(not present)'}</pre>
-                </div>
-              </div>
-            )}
-            {sourceView ? (
-              <HistoryWordDiff
-                before={before?.text[lang]?.text ?? ''}
-                after={current.text[lang]?.text ?? ''}
-              />
+            {renderLanguage ? (
+              renderLanguage({
+                before: before?.text[lang]?.text ?? '',
+                after: current.text[lang]?.text ?? '',
+                lang,
+                hash: current.hash,
+              })
             ) : (
-              <RenderedWordDiff
-                key={`${current.hash}:${lang}`}
-                before={before?.text[lang]?.text ?? ''}
-                after={current.text[lang]?.text ?? ''}
-                lang={lang}
-                hash={current.hash}
-                working={working}
-                responsive={responsive}
-                beforeLabel={beforeLabel}
-                afterLabel={afterLabel}
-              />
+              <>
+                {(changed.length > 1 || lang !== 'en') && (
+                  <h4 className={styles.languageHead}>{languageLabel(lang)}</h4>
+                )}
+                <DiffView
+                  key={`${current.hash}:${lang}`}
+                  before={before?.text[lang]?.text ?? ''}
+                  after={current.text[lang]?.text ?? ''}
+                  lang={lang}
+                  hash={current.hash}
+                  beforeLabel={beforeLabel}
+                  afterLabel={afterLabel}
+                  toggle={toggle}
+                />
+              </>
             )}
           </SkeletonBoundary>
         </section>

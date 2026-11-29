@@ -15,18 +15,20 @@ import type { Item } from '../../services/generator';
 import { scaledPx } from '../../ui/scale';
 import type { HistoryCommit } from '../../services/history';
 import { errorMessage } from '../../services/http';
-import { CommitAuthor } from './CommitAuthor';
+import { CommitAuthor, CommitLabel } from './CommitAuthor';
+import { RawSwitch } from './DiffView';
+import { Segmented } from '../../ui/RightPane';
+import { useDraftStore } from '../../stores/drafts';
 import { projectHistory, type HistoryScope } from './scope';
 import { TooltipDiff } from './TooltipDiff';
 import { UploadRollback, uploadChanged } from './UploadRollback';
 import type { RevisionCache, RevisionDiffSource } from './revisions';
-import { innerPopupOwnsEscape } from '../../ui/Popover';
+import { innerPopupOwnsEscape, ownsPortaledPopover } from '../../ui/Popover';
 import popover from '../../ui/Popover.module.scss';
 import styles from './History.module.scss';
 import {
   applyPlacement,
   isPhone,
-  naturalHeight,
   placeAnchored,
   POINTER_CLEARANCE,
   viewportWidth,
@@ -51,7 +53,7 @@ interface AnchorGeometry {
 }
 
 const measureAnchor = (anchor: HTMLElement | null): AnchorGeometry | undefined =>
-  anchor ? { rect: anchor.getBoundingClientRect(), width: scaledPx(480) } : undefined;
+  anchor ? { rect: anchor.getBoundingClientRect(), width: scaledPx(640) } : undefined;
 
 export interface HistoryEntryProps {
   scope?: HistoryScope;
@@ -162,6 +164,7 @@ export const HistoryEntry = memo(function HistoryEntry(props: HistoryEntryProps)
     if (!open) return;
     const outside = (event: PointerEvent) => {
       if (
+        !ownsPortaledPopover(event.target, surface.current) &&
         !container.current?.contains(event.target as Node) &&
         !surface.current?.contains(event.target as Node)
       )
@@ -169,6 +172,8 @@ export const HistoryEntry = memo(function HistoryEntry(props: HistoryEntryProps)
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || innerPopupOwnsEscape(event.target, surface.current)) return;
+      // The markup marker's portaled dialog handles the first Escape.
+      if (surface.current?.querySelector('[aria-haspopup="dialog"][aria-controls]')) return;
       event.stopPropagation();
       close(
         Boolean(
@@ -398,10 +403,12 @@ function RevisionPopover({
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [mode, setMode] = useState<'previous' | 'current'>('previous');
+  const drafted = useDraftStore((state) => !!current && !!state.drafts[current.hash]);
   const [confirm, setConfirm] = useState(false);
   const [restoreError, setRestoreError] = useState<string>();
   const restoreButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
+  const revisionContent = useRef<HTMLDivElement>(null);
   const wasConfirming = useRef(false);
   useEffect(() => {
     if (!confirm) {
@@ -422,7 +429,8 @@ function RevisionPopover({
   }, [confirm]);
   useLayoutEffect(() => {
     const element = surface.current;
-    if (!element) return;
+    const content = revisionContent.current;
+    if (!element || !content) return;
     let geometry = initialGeometry.current ?? measureAnchor(anchor.current);
     let measuredHeight = 0;
     const place = () => {
@@ -437,7 +445,7 @@ function RevisionPopover({
             trigger: rect,
             area: visibleArea(window),
             width: Infinity,
-            height: naturalHeight(element, element.firstElementChild as HTMLElement | null),
+            height: measuredHeight,
           }),
         );
         return;
@@ -489,20 +497,19 @@ function RevisionPopover({
       typeof ResizeObserver === 'undefined'
         ? undefined
         : new ResizeObserver((entries) => {
-            const entry = entries.find((entry) => entry.target === element);
-            // Match offsetHeight's border-box rounding without a fresh layout read.
+            const entry = entries.find((entry) => entry.target === content);
+            // Measure the unclamped content plus the surface's 1px borders.
             if (entry)
-              measuredHeight = Math.round(
-                entry.borderBoxSize?.[0]?.blockSize ?? element.offsetHeight,
-              );
+              measuredHeight =
+                Math.round(entry.borderBoxSize?.[0]?.blockSize ?? content.offsetHeight) + 2;
             // ResizeObserver runs after layout; read all geometry before writing.
             geometry = measureAnchor(anchor.current);
             place();
           });
     // Only old browsers without ResizeObserver need the synchronous fallback.
-    if (!observer) measuredHeight = element.offsetHeight;
+    if (!observer) measuredHeight = content.offsetHeight + 2;
     place();
-    observer?.observe(element);
+    observer?.observe(content, { box: 'border-box' });
     // Lazy classifications can remove or resize earlier rows without scrolling.
     if (anchor.current?.parentElement) observer?.observe(anchor.current.parentElement);
     // The visual viewport too: the iOS keyboard and its pan change the room without a resize.
@@ -590,138 +597,126 @@ function RevisionPopover({
       data-pinned={pinned || undefined}
       className={`${popover.surface} ${styles.revision}`}
     >
-      <div className={`${popover.body} ${styles.revisionBody}`}>
-        <div className={styles.revisionHead}>
-          <span className={styles.revisionTitle}>
-            <strong>
-              {mode === 'previous'
-                ? legacy
-                  ? 'Published text → next published state'
-                  : 'Changed in this revision'
-                : 'Compared with current'}
-            </strong>
-            <span>
-              <CommitAuthor entry={entry} /> <code>{entry.commit.slice(0, 8)}</code>
-            </span>
-            {legacy && mode === 'previous' && index > 0 && (
-              <span>
-                Next published state: <CommitAuthor entry={commits[index - 1]} />{' '}
-                <code>{commits[index - 1].commit.slice(0, 8)}</code>
-              </span>
-            )}
-          </span>
-          <button
-            type="button"
-            aria-pressed={mode === 'current'}
-            disabled={!current || !source}
-            title="Compare this revision with the current draft"
-            onClick={() => setMode(mode === 'current' ? 'previous' : 'current')}
-          >
-            vs current draft
-          </button>
-        </div>
-        {error && (
-          <InlineAlert onRetry={() => setAttempt((value) => value + 1)}>
-            {plainError(error)}
-          </InlineAlert>
-        )}
-
-        <SkeletonBoundary
-          pending={!source}
-          error={!!error}
-          identity={entry.commit}
-          label="Loading revision..."
-        >
-          {shown &&
-            (legacy && mode === 'previous' ? (
-              shown.hasPredecessor ? (
-                <TooltipDiff
-                  before={shown.revision}
-                  current={
-                    shown.previous ?? { hash: shownCurrent?.hash ?? 0, text: {}, associated: [] }
-                  }
-                  raw={false}
-                  eagerLanguages
-                />
-              ) : (
-                <p>
-                  Last published state before migration. Compare with the current draft to see later
-                  changes.
-                </p>
-              )
-            ) : mode === 'previous' ? (
-              <>
-                {!shown.revision ? (
-                  <p>Deleted in this revision.</p>
-                ) : (
-                  !shown.previous && (
-                    <p>
-                      {shown.hasPredecessor
-                        ? 'Restored in this revision.'
-                        : 'First revision: everything is new.'}
-                    </p>
-                  )
-                )}
-                <TooltipDiff
-                  before={shown.previous}
-                  current={
-                    shown.revision ?? { hash: shown.previous?.hash ?? 0, text: {}, associated: [] }
-                  }
-                  item={item}
-                  raw={false}
-                />
-              </>
-            ) : (
-              shownCurrent && (
-                <TooltipDiff
-                  before={shown.revision}
-                  current={
-                    legacy
-                      ? { hash: shownCurrent.hash, text: shownCurrent.text, associated: [] }
-                      : shownCurrent
-                  }
-                  item={item}
-                  raw={false}
-                  eagerLanguages={legacy}
-                />
-              )
-            ))}
-        </SkeletonBoundary>
-        {source?.revision && canRestore && (
-          <div className={styles.revisionActions}>
-            {legacy && <p>Only language text is restored. Other tooltip fields stay unchanged.</p>}
-            {translator && (
-              <p>
-                Restore replaces only the shown, assigned translation language. English and tooltip
-                details are shown for comparison.
-              </p>
-            )}
-            {restoreError && <InlineAlert>{plainError(restoreError)}</InlineAlert>}
-            {!confirm ? (
-              <button ref={restoreButton} type="button" onClick={() => setConfirm(true)}>
-                Restore this revision
-              </button>
-            ) : (
-              <>
-                <p>
-                  Restore this version as a new draft? This replaces your local edits without saving
-                  or pushing.
-                </p>
-                <span className={styles.confirmRow}>
-                  <button ref={confirmButton} type="button" onClick={restore}>
-                    Load as draft
-                  </button>
-                  <button type="button" onClick={() => setConfirm(false)}>
-                    Cancel
-                  </button>
-                </span>
-              </>
-            )}
+      <div className={`${popover.body} ${styles.revisionScroll}`}>
+        <div ref={revisionContent} className={styles.revisionBody}>
+          <div className={styles.revisionHead}>
+            <Segmented<'previous' | 'current'>
+              label="Compare"
+              value={mode}
+              options={[
+                { value: 'previous', label: 'This change' },
+                {
+                  value: 'current',
+                  label: 'Up to your draft',
+                  disabled: !current || !source,
+                  title: drafted
+                    ? 'Compare this revision with your draft'
+                    : 'Compare this revision with the saved text',
+                },
+              ]}
+              onChange={setMode}
+            />
+            <RawSwitch />
           </div>
-        )}
-        {source && rollbackLang && !legacy && uploadChanged(entry.message, rollbackLang) && (
-          <UploadRollback commit={entry.commit} lang={rollbackLang} onDone={onRolledBack} />
-        )}
+          {error && (
+            <InlineAlert onRetry={() => setAttempt((value) => value + 1)}>
+              {plainError(error)}
+            </InlineAlert>
+          )}
+
+          <SkeletonBoundary
+            pending={!source}
+            error={!!error}
+            identity={entry.commit}
+            label="Loading revision..."
+          >
+            {shown &&
+              (mode === 'previous' ? (
+                <>
+                  {!shown.hasPredecessor && (
+                    <p className={styles.revisionNote}>
+                      {legacy ? 'Earliest recorded publish.' : 'First revision: everything is new.'}
+                    </p>
+                  )}
+                  {shown.hasPredecessor && !shown.previous && shown.revision && (
+                    <p className={styles.revisionNote}>Restored in this revision.</p>
+                  )}
+                  <TooltipDiff
+                    before={shown.previous}
+                    current={
+                      shown.revision ?? {
+                        hash: shown.previous?.hash ?? 0,
+                        text: {},
+                        associated: [],
+                      }
+                    }
+                    item={legacy ? undefined : item}
+                    eagerLanguages={legacy}
+                    toggle={false}
+                    beforeLabel={
+                      shown.previousCommit ? <CommitLabel entry={shown.previousCommit} /> : 'Before'
+                    }
+                    afterLabel={<CommitLabel entry={entry} />}
+                  />
+                </>
+              ) : (
+                shownCurrent && (
+                  <TooltipDiff
+                    before={shown.revision}
+                    current={
+                      legacy
+                        ? { hash: shownCurrent.hash, text: shownCurrent.text, associated: [] }
+                        : shownCurrent
+                    }
+                    item={item}
+                    eagerLanguages={legacy}
+                    toggle={false}
+                    beforeLabel={<CommitLabel entry={entry} />}
+                    afterLabel={drafted ? 'Your draft now' : 'Saved now'}
+                  />
+                )
+              ))}
+          </SkeletonBoundary>
+          {source?.revision && canRestore && (
+            <div className={styles.revisionActions}>
+              {translator && (
+                <p>
+                  Restore replaces only the shown, assigned translation language. English and
+                  tooltip details are shown for comparison.
+                </p>
+              )}
+              {restoreError && <InlineAlert>{plainError(restoreError)}</InlineAlert>}
+              {!confirm ? (
+                <span className={styles.confirmRow}>
+                  <button ref={restoreButton} type="button" onClick={() => setConfirm(true)}>
+                    Restore this revision
+                  </button>
+                  {legacy && (
+                    <span className={styles.revisionNote}>Restores the language text only.</span>
+                  )}
+                </span>
+              ) : (
+                <>
+                  <p>
+                    Restore this version as a new draft? This replaces your local edits without
+                    saving or pushing.
+                  </p>
+                  <span className={styles.confirmRow}>
+                    <button ref={confirmButton} type="button" onClick={restore}>
+                      Load as draft
+                    </button>
+                    <button type="button" onClick={() => setConfirm(false)}>
+                      Cancel
+                    </button>
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+          {source && rollbackLang && !legacy && uploadChanged(entry.message, rollbackLang) && (
+            <UploadRollback commit={entry.commit} lang={rollbackLang} onDone={onRolledBack} />
+          )}
+        </div>
       </div>
     </div>
   );

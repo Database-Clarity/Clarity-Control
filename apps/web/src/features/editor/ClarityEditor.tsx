@@ -274,6 +274,8 @@ function configuration(
     EditorState.readOnly.of(readOnly),
     EditorView.editable.of(!readOnly),
     EditorView.contentAttributes.of({
+      // Keep CodeMirror's keyboard shortcuts reachable in the read-only editor.
+      ...(readOnly ? { tabindex: '0' } : {}),
       spellcheck: 'true',
       lang: markupLanguage(lang),
       autocorrect: 'on',

@@ -32,6 +32,7 @@ import { canPushLive } from '../../auth/permissions';
 import { stampEnglish } from '../../../services/save/enrichers/metadata';
 import { itemFor } from '../../navigation/catalog';
 import { TooltipDiff } from '../../history/TooltipDiff';
+import { BatchLanguageDiff } from '../../history/BatchRenderedDiff';
 import {
   actor,
   eventLabel,
@@ -1189,16 +1190,13 @@ function MemberRow({
       {error !== null && <Refusal error={error} names={names} />}
       {open && (
         <div className={styles.diff}>
-          <p className={styles.diffSides}>
-            “Previous / live” is current saved; “Current” is this batch's version.
-          </p>
           <TooltipDiff
             before={current}
             current={view.upcoming}
             item={item}
-            responsive
-            beforeLabel="Current"
-            afterLabel={batch.name}
+            renderLanguage={(comparison) => (
+              <BatchLanguageDiff {...comparison} beforeLabel="Current" afterLabel={batch.name} />
+            )}
           />
         </div>
       )}

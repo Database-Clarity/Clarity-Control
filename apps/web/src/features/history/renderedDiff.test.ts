@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { enhancedMarkupType, parseMarkup, type MarkupLine } from '@clarity/core';
 import {
   changedSourceLines,
+  alignRows,
   presentDiff,
   renderedDiff,
   variantGlobals,
@@ -148,19 +149,47 @@ it('keeps the spaces at a run edge with the unchanged text', () => {
   expect(marked(result.before)).toEqual(['Being in Combat']);
   expect(marked(result.after)).toEqual(['Whilst fighting foes']);
 });
-it.each([
-  ['The quick brown fox jumps', 'A slow red fox sleeps'],
-  // One old line split into two new lines is one group.
-  ['Head! While holding a charge.', 'Head!\nWhile Chaos Reshaped is active now.'],
-])('reads a rewritten line as the old line, then the new line: %j → %j', (before, after) => {
-  const result = presentDiff(renderedDiff(before, after, globals));
-  for (const [lines, text] of [
-    [result.before, before],
-    [result.after, after],
-  ] as const) {
-    expect(parts(lines).every((part) => part.diffKind)).toBe(true);
-    expect(marked(lines).join('\n')).toBe(text);
-  }
+it('marks only the changed words of a rewritten line; common words stay unmarked', () => {
+  const result = presentDiff(
+    renderedDiff('The quick brown fox jumps', 'A slow red fox sleeps', globals),
+  );
+  expect(marked(result.before)).toEqual(['The quick brown', 'jumps']);
+  expect(marked(result.after)).toEqual(['A slow red', 'sleeps']);
+  expect(result.rows).toEqual([[0, 0]]);
+});
+it('aligns rows: a split line keeps its first part beside the old line, the rest below', () => {
+  const result = presentDiff(
+    renderedDiff(
+      'Head! While holding a charge.\nSame tail',
+      'Head!\nWhile Chaos Reshaped is active now.\nSame tail',
+      globals,
+    ),
+  );
+  expect(result.rows).toEqual([
+    [0, 0],
+    [null, 1],
+    [1, 2],
+  ]);
+});
+it('pairs unlinked lines between anchors in order (a total rewrite sits beside its old line)', () => {
+  expect(
+    alignRows(3, 3, [
+      [0, 0],
+      [2, 2],
+    ]),
+  ).toEqual([
+    [0, 0],
+    [1, 1],
+    [2, 2],
+  ]);
+  expect(alignRows(2, 1, [[1, 0]])).toEqual([
+    [0, null],
+    [1, 0],
+  ]);
+  expect(alignRows(0, 2, [])).toEqual([
+    [null, 0],
+    [null, 1],
+  ]);
 });
 it('keeps unchanged lines and one-sided diffs as they were', () => {
   const result = presentDiff(renderedDiff('Same line\nOld', 'Same line\nNew', globals));
