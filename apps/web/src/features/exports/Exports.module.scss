@@ -5,6 +5,8 @@
 @use '../../ui/tabs';
 
 $row: 1.75rem;
+$format-glyph: 1.25rem;
+$format-gap: 0.375rem;
 
 // Shared bits -----------------------------------------------------------------------------------
 
@@ -808,12 +810,12 @@ $row: 1.75rem;
 .formatRow {
   // Fixed tracks, so every row's controls line up down the table.
   display: grid;
-  grid-template-columns: 1.25rem 6.75rem 11.25rem minmax(5rem, 1fr) 1.5rem;
+  grid-template-columns: $format-glyph 6.75rem 11.25rem minmax(5rem, 1fr) 1.5rem;
   grid-template-areas:
     'glyph name mode fields state'
     '. about about about about';
   align-items: center;
-  column-gap: 0.375rem;
+  column-gap: $format-gap;
   min-height: $row;
   border-bottom: 1px solid var(--hair, var(--line));
 
@@ -886,7 +888,7 @@ $row: 1.75rem;
 
 @container config (max-width: 38rem) {
   .formatRow {
-    grid-template-columns: 1.25rem 6.75rem 11.25rem minmax(0, 1fr) 1.5rem;
+    grid-template-columns: $format-glyph 6.75rem 11.25rem minmax(0, 1fr) 1.5rem;
     grid-template-areas:
       'glyph name mode . state'
       '. about about about about'
@@ -933,6 +935,11 @@ $row: 1.75rem;
       @include controls.focus-ring;
     }
   }
+}
+
+.brackets > .about,
+.bracketFields {
+  margin-inline-start: $format-glyph + $format-gap;
 }
 
 .bracketFields {
@@ -1652,7 +1659,7 @@ $row: 1.75rem;
 
   // Symbol rows keep the segmented control under the name (spec section 8).
   .formatRow {
-    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+    grid-template-columns: $format-glyph minmax(0, 1fr) auto;
     grid-template-areas:
       'glyph name state'
       '. mode mode'
