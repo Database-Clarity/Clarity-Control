@@ -8,7 +8,7 @@ import { useSaveState } from './state';
 import { useDraftStore } from '../../stores/drafts';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
-import { openDraftSaveReview } from './openReview';
+import { openDraftSaveReview, saveableDraftCount } from './openReview';
 
 const mockApi = vi.hoisted(() => ({ apiUrl: 'https://api.example' as string | undefined }));
 vi.mock('../api', async (importOriginal) => {
@@ -192,6 +192,7 @@ describe('SavePanel drafts summary', () => {
       next: tooltip(11, '<<<<<<< mine\nOld text\n=======\nOriginal source\n>>>>>>> theirs'),
     };
     useDraftStore.setState({ drafts: { 11: recovered } });
+    expect(saveableDraftCount({ 11: recovered }, before)).toBe(0);
     expect(buttonDisabled(render())).toBe(true);
     openDraftSaveReview();
     expect(useSaveState.getState().review).toBeNull();
@@ -199,6 +200,7 @@ describe('SavePanel drafts summary', () => {
     const authored = { base: separate, next: tooltip(12, 'Edited enhanced wording.') };
     const mixed = { 1: draft, 11: recovered, 12: authored };
     useDraftStore.setState({ drafts: mixed });
+    expect(saveableDraftCount(mixed, before)).toBe(2);
     expect(render()).toContain('Review and save 2 drafts');
     expect(buttonDisabled(render())).toBe(false);
     openDraftSaveReview();

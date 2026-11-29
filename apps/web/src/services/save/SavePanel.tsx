@@ -49,7 +49,12 @@ import {
   visitSaveTooltip,
   type SaveReview,
 } from './state';
-import { combinedDraftBase, openDraftSaveReview } from './openReview';
+import {
+  combinedDraftBase,
+  hasRecoveryOnlyDraft,
+  openDraftSaveReview,
+  recoveryOnlySaveMessage,
+} from './openReview';
 import { changedSources, linksCompendium, sourceKey, type ChangedSource } from './compendiumSource';
 import { SaveSummary, type RowState } from './SaveSummary';
 import { autoMessage, blocksOrClears, saveGroups, tooltipName } from './saveGroups';
@@ -512,10 +517,8 @@ function SaveSession({
       current = false;
     };
   }, [changes, clearing, data, fallback, validationKey]);
-  const denied = changes.some(
-    ({ hash }) => review.submitted[hash] && combinedDraftBase(hash, data) !== undefined,
-  )
-    ? 'An enhanced draft now belongs to a combined tooltip. Close this review and open Local drafts to recover it.'
+  const denied = hasRecoveryOnlyDraft(changes, review.submitted, data)
+    ? recoveryOnlySaveMessage
     : permissionError(changes, user);
   // Marker blocks are also caught by validation; this covers a conflict's non-text rows.
   const unresolved = openConflicts.some((conflict) =>
@@ -664,6 +667,15 @@ function SaveSession({
             staged = { id, done: confirmed.size, total };
             for (const hash of confirmed) if (reviewHashes.has(hash)) batchConfirmed.add(hash);
             reportBatch(total, uploaded ?? confirmed.size, uploaded !== undefined);
+          },
+          () => {
+            const current = useDataStore.getState().data;
+            if (hasRecoveryOnlyDraft(changes, review.submitted, current))
+              throw new Error(recoveryOnlySaveMessage);
+            if (current !== data || useSaveState.getState().review !== review)
+              throw new Error(
+                'The save snapshot changed. Review the current validation before saving.',
+              );
           },
         );
         if (accountChanged(generation) || useSaveState.getState().review !== review) return;
