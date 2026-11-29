@@ -171,6 +171,8 @@ export const HistoryEntry = memo(function HistoryEntry(props: HistoryEntryProps)
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || innerPopupOwnsEscape(event.target, surface.current)) return;
+      // The markup marker's portaled dialog handles the first Escape.
+      if (surface.current?.querySelector('[aria-haspopup="dialog"][aria-controls]')) return;
       event.stopPropagation();
       close(
         Boolean(
