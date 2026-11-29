@@ -76,6 +76,7 @@ it('ignores authenticated results after sign-out', async () => {
       }),
   );
   const loading = useMarksStore.getState().reload();
+  await Promise.resolve();
   useAuthStore.setState({ user: null, token: null });
   resolve(Response.json({ marks, revision: 'a'.repeat(40) }));
   await loading;

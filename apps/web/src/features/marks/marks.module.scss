@@ -153,3 +153,22 @@
 .typeRow label {
   flex: 1 1 10rem;
 }
+.management fieldset.scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.scope legend {
+  padding: 0;
+}
+.scope label {
+  display: flex;
+  align-items: center;
+}
+.scope input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}

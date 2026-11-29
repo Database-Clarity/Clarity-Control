@@ -7,6 +7,7 @@ import type { WorkQueue } from '../queue/model';
 import { startQueue } from '../queue/start';
 import { markTypeFromGroup } from './finder';
 import { useMarksStore } from './store';
+import { markTypeVisible, useMarkView } from './scope';
 import { markedQueueItems } from './source';
 import styles from './marks.module.scss';
 
@@ -42,7 +43,9 @@ export function MarkedWorkThrough({
   const navigate = useNavigate();
   const location = useLocation();
   const type = markTypeFromGroup(group);
-  if (!type || all) return null;
+  const selected = useMarksStore((state) => state.marks.types.find((item) => item.id === type));
+  const { role, lang } = useMarkView(location.search);
+  if (!type || all || !selected || !markTypeVisible(selected, role, lang)) return null;
   return (
     <button
       type="button"
@@ -50,10 +53,11 @@ export function MarkedWorkThrough({
       onMouseDown={(event) => event.preventDefault()}
       className={styles.queueButton}
       onClick={() => {
-        const items = markedQueueItems(data, type, location.search, query);
+        const search = location.search;
+        const items = markedQueueItems(data, type, search, query, lang);
         const first = items[0];
         if (!first) return;
-        first.path = tooltipPath(first.hash, location.search, group);
+        first.path = tooltipPath(first.hash, search, group);
         if (
           !usePreviewReviewStore
             .getState()
@@ -67,7 +71,7 @@ export function MarkedWorkThrough({
           first,
           origin: {
             path: location.pathname + location.search,
-            restore: { type, search: location.search, query },
+            restore: { type, search, query, lang },
           },
           focus: true,
         });

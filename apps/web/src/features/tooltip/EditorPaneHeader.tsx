@@ -8,8 +8,7 @@ import { DiscardConfirm, EditorMore, PhoneTools, type QueueBack, type ToolId } f
 import type { GroupedPerk } from './grouping';
 import { editLabel, type OverrideTarget } from './variants';
 import styles from './TooltipPage.module.scss';
-import { MarksControl, useMarksShown } from '../marks/MarksControl';
-import { useMarksStore } from '../marks/store';
+import { MarksControl, useHeaderMarks } from '../marks/MarksControl';
 
 /** "Read-only: sign in to edit." -> "Read-only". */
 export const shortReason = (reason: string) => reason.split(':')[0].trim();
@@ -338,9 +337,8 @@ function DesktopToolRow({
 }: Parameters<typeof EditorPaneHeader>[0]) {
   // With a version open the line is at its fullest: the first edit must not move the text.
   const reserveDraft = reserve || (!!activeOverride && !reason);
-  const marksShown = useMarksShown(markHash);
-  const marked = useMarksStore((state) => (markHash ? state.index.get(markHash) : undefined));
-  const marksKey = marked?.map((mark) => mark.label).join('|') ?? '';
+  const { marks: marked, shown: marksShown } = useHeaderMarks(markHash, lang);
+  const marksKey = marked.map((mark) => mark.label).join('|');
   const right = useRef<HTMLSpanElement>(null);
   const moreAlways = !!grouped || !!moreControls;
   const present: Record<SpillTool, boolean> = {
@@ -376,7 +374,7 @@ function DesktopToolRow({
   const inMore = new Set(tools.filter((tool) => fit.names.includes(tool)));
   const marksCount = inMore.delete('marksLabels') || !!activeOverride;
   const marksControl = marksShown && markHash !== undefined && (
-    <MarksControl hash={markHash} className={styles.ghost} compact={marksCount} />
+    <MarksControl hash={markHash} language={lang} className={styles.ghost} compact={marksCount} />
   );
   const markupTools = markup && (
     <button
@@ -585,9 +583,9 @@ function PhoneToolRow({
   reserveDraft: reserve = false,
 }: Parameters<typeof EditorPaneHeader>[0]) {
   const reserveDraft = reserve || (!!activeOverride && !reason);
-  const marksShown = useMarksShown(markHash);
+  const { shown: marksShown } = useHeaderMarks(markHash, lang);
   const marksControl = marksShown && markHash !== undefined && (
-    <MarksControl hash={markHash} className={styles.ghost} compact />
+    <MarksControl hash={markHash} language={lang} className={styles.ghost} compact />
   );
   return (
     <>
