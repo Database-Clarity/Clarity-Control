@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PanelRow } from './PanelRow';
-import { Popover } from './Popover';
+import { ownsPortaledPopover, Popover } from './Popover';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -84,6 +84,28 @@ describe('Popover', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     await press(host.querySelector('#elsewhere')!);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+  it('keeps the parent open for a press inside its portaled markup dialog', async () => {
+    await act(async () =>
+      root.render(
+        <Popover label="Revision" trigger="Revision">
+          <Popover label="Markup change" trigger="Markup">
+            <p>Changed source</p>
+          </Popover>
+        </Popover>,
+      ),
+    );
+    await act(async () => host.querySelector('button')!.click());
+    const parent = document.querySelector('[aria-label="Revision"][role="dialog"]')!;
+    await act(async () => parent.querySelector('button')!.click());
+    const child = document.querySelector('[aria-label="Markup change"][role="dialog"]')!;
+    const target = child.querySelector('p')!;
+    expect(parent.contains(target)).toBe(false);
+    expect(ownsPortaledPopover(target, parent)).toBe(true);
+    expect(ownsPortaledPopover(target, host)).toBe(false);
+    await act(async () => target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+    expect(parent.isConnected).toBe(true);
+    expect(child.isConnected).toBe(true);
   });
   it('portals to body, follows trigger Tab order, closes on Back, and unmounts', async () => {
     await act(async () =>
