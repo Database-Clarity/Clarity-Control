@@ -54,6 +54,8 @@ export interface TooltipPreviewProps {
   bar?: ReactNode;
   /** The column variant: header and bar span the whole column and stay put while the body scrolls. */
   fill?: boolean;
+  /** The live editor's width control. Other full-width headers keep their existing body measure. */
+  capWidth?: boolean;
   /** Replaces the rendered description (the column's Compare view); markup issues are hidden. */
   children?: ReactNode;
 }
@@ -90,6 +92,7 @@ export function TooltipPreview({
   archiveIcon = false,
   bar,
   fill = false,
+  capWidth,
   children,
 }: TooltipPreviewProps) {
   const replaced = Boolean(children);
@@ -115,7 +118,13 @@ export function TooltipPreview({
   );
   return (
     <section
-      className={[styles.preview, fill ? styles.fill : ''].filter(Boolean).join(' ')}
+      className={[
+        styles.preview,
+        fill && styles.fill,
+        capWidth === undefined ? undefined : capWidth ? styles.capped : styles.stretch,
+      ]
+        .filter(Boolean)
+        .join(' ')}
       lang={markupLanguage(lang)}
       aria-label={`${name} preview`}
       // Which tooltip's own text this body renders (report highlights anchor per variant).
@@ -161,7 +170,9 @@ function bungieUrl(icon: string | undefined): string | undefined {
   return icon?.startsWith('/common/') ? `https://www.bungie.net${icon}` : icon;
 }
 
-function PreviewHeader(
+// Text-only updates can reuse the header. Route, stepping, and catalog subscriptions still
+// update its identity independently of the deferred preview body.
+const PreviewHeader = memo(function PreviewHeader(
   props: PreviewIdentity & {
     live: boolean;
     lang: Lang;
@@ -308,7 +319,7 @@ function PreviewHeader(
       </div>
     </header>
   );
-}
+});
 
 function AssociatedTooltips({
   hash,

@@ -186,6 +186,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
   pendingDocument,
   loadingContent,
 }: PreviewColumnProps) {
+  const [capWidth, setCapWidth] = useState(false);
   // Held past `loadingContent` until a painted skeleton has had its minimum (ui/Skeleton rule).
   const skeletonShown = useSkeletonVisible(Boolean(loadingContent), hash, true);
   const selected = enhanced.find((entry) => entry.hash === variant) ?? enhanced[0];
@@ -224,6 +225,16 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
         hasEnhanced={Boolean(selected)}
         onChange={onMode}
       />
+      <button
+        type="button"
+        className={styles.widthToggle}
+        aria-label="Cap preview width"
+        aria-pressed={capWidth}
+        title="Cap preview width"
+        onClick={() => setCapWidth((capped) => !capped)}
+      >
+        <span aria-hidden="true">↔</span>
+      </button>
       {selected && enhanced.length > 1 && (
         <select
           className={styles.versions}
@@ -242,7 +253,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
       <span className={styles.summary} aria-live="polite">
         {summary && (
           <>
-            {summary.count}
+            <span className={styles.changeCount}>{summary.count}</span>
             <span className={styles.vsBase}>{summary.rest}</span>
           </>
         )}
@@ -271,6 +282,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
         tooltipHash={shown ? shown.hash : hash}
         bar={bar}
         fill
+        capWidth={capWidth}
       >
         {loadingContent || skeletonShown ? (
           <LoadingSkeleton
