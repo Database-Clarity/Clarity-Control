@@ -186,18 +186,14 @@ function LinkedFilters() {
         <input
           type="search"
           aria-label="Find entry"
-          placeholder="Name or hash"
+          placeholder={opensQueue ? 'Search' : 'Name or hash'}
           value={query}
           onChange={(event) => set('linkedQuery', event.target.value)}
         />
         <select
           aria-label="Show"
           className={opensQueue ? styles.sourceShow : undefined}
-          value={
-            opensQueue && categories.some(({ id }) => id === category)
-              ? `category:${category}`
-              : list
-          }
+          value={opensQueue && category ? 'filtered' : list}
           onChange={(event) => {
             const value = event.target.value;
             if (value === 'unlinked') set('linkedList', 'unlinked');
@@ -207,6 +203,11 @@ function LinkedFilters() {
         >
           <option value="changes">All changes</option>
           <option value="unlinked">Without links</option>
+          {opensQueue && category && (
+            <option value="filtered" disabled>
+              Filtered
+            </option>
+          )}
           {opensQueue && categories.length > 0 && (
             <optgroup label="Filter by category">
               {categories.map(({ id, label }) => (
