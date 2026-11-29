@@ -8,11 +8,12 @@ import {
   compendiumGuidanceScope,
   pendingCompendiumWorker,
 } from '../../services/compendium';
-import { guidanceResponseSchema } from './guidanceSchema';
+import { guidanceResponseSchema, type GuidanceDocument } from './guidanceSchema';
 import { matchingSession, prewarmMatchingSession } from './matchingSession';
 import type { PriorityReview } from './matchingSessionPlanning';
 import type { displayMatches } from './displayMatches';
 import { storedInputs, type StoredInputs } from './storedInputs';
+import type { Tooltip } from '@clarity/core';
 
 type Value = ReturnType<typeof displayMatches>;
 type Remembered = {
@@ -123,6 +124,7 @@ export function useDisplayMatches(
     inputs: StoredInputs;
     revision: number;
     matches: Value['matches'];
+    local?: GuidanceDocument;
     priorityHash?: number;
   }>();
   const [review, setReview] = useState<{
@@ -133,6 +135,7 @@ export function useDisplayMatches(
     inputs: StoredInputs;
     revision: number;
     value: PriorityReview;
+    local?: GuidanceDocument;
   }>();
   const [result, setResult] = useState<{
     editor: EditorData;
@@ -142,6 +145,7 @@ export function useDisplayMatches(
     inputs: StoredInputs;
     revision: number;
     value?: ReturnType<typeof displayMatches>;
+    local?: GuidanceDocument;
     error?: string;
   }>();
   useEffect(() => {
@@ -235,6 +239,7 @@ export function useDisplayMatches(
             inputs,
             revision,
             matches,
+            local,
             priorityHash,
           }),
         );
@@ -244,7 +249,7 @@ export function useDisplayMatches(
           .prioritizeReview(input, reviewHash)
           .then((value) => {
             if (!cancelled)
-              setReview({ editor, source, evidence, userId, inputs, revision, value });
+              setReview({ editor, source, evidence, userId, inputs, revision, value, local });
           })
           .catch(() => {
             // The full request owns errors; superseded priority requests are expected.
@@ -259,7 +264,7 @@ export function useDisplayMatches(
       const value = await session.display(input, publish);
       publishWhenQuiet(() => {
         remember(editor, source, { evidence, userId, inputs, value });
-        setResult({ editor, source, evidence, userId, inputs, revision, value });
+        setResult({ editor, source, evidence, userId, inputs, revision, value, local });
       });
     })().catch((error: unknown) => {
       if (!cancelled && source)
@@ -295,13 +300,13 @@ export function useDisplayMatches(
     result?.source === source &&
     result?.evidence === evidence &&
     result?.userId === userId &&
-    result.inputs.key === inputs.key &&
+    result.inputs === inputs &&
     result.revision === revision
       ? result
       : undefined;
   const value = current?.error
     ? undefined
-    : (current?.value ?? (cacheValid ? remembered?.value : undefined));
+    : (current?.value ?? (!import.meta.env.DEV && cacheValid ? remembered?.value : undefined));
   // Factual review evidence remains usable while local decisions or link edits recompute.
   // The review projection separately validates changed local links against the same source.
   // The authoritative matches/decisions above are withheld until the new inputs validate.
@@ -318,17 +323,17 @@ export function useDisplayMatches(
     earlyMatches.source === source &&
     earlyMatches.evidence === evidence &&
     earlyMatches.userId === userId &&
-    earlyMatches.inputs.key === inputs.key &&
+    earlyMatches.inputs === inputs &&
     earlyMatches.revision === revision &&
     earlyMatches.priorityHash === priorityHash
-      ? earlyMatches.matches
+      ? earlyMatches
       : undefined;
   const currentReview =
     review?.editor === editor &&
     review.source === source &&
     review.evidence === evidence &&
     review.userId === userId &&
-    review.inputs.key === inputs.key &&
+    review.inputs === inputs &&
     review.revision === revision &&
     review.value.hash === reviewHash
       ? review.value
@@ -337,9 +342,20 @@ export function useDisplayMatches(
     prepared: value,
     review: currentReview,
     reviewPrepared,
-    matches: value?.matches ?? partial,
+    matches: value?.matches ?? partial?.matches,
     decisions: value?.decisions,
     loading: !!editor && !!source && !current && !value && (priorityHash === undefined || !partial),
     error: current?.error,
+    local: current?.local ?? partial?.local ?? (currentReview && review?.local) ?? inputs.local,
+    blocksRetainedApproval: (tooltip: Tooltip) => {
+      const kind = inputs.progress.decisions[tooltip.hash]?.kind;
+      return (
+        !!inputs.error ||
+        !!current?.error ||
+        (import.meta.env.DEV && !partial && !current?.value) ||
+        kind === 'skipped' ||
+        kind === 'no-equivalent'
+      );
+    },
   };
 }

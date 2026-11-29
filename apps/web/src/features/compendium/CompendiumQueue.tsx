@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { VirtualList } from '../../ui/VirtualList';
 import {
   SkeletonRegion,
@@ -10,7 +10,10 @@ import {
 import { phoneQuery, touchQuery, useMedia } from '../../ui/useMedia';
 import { useScaleFactor } from '../../ui/usePaneDivider';
 import { useSettingsStore } from '../../stores/settings';
+import { useAuthStore } from '../../stores/auth';
 import { FinderSheetCloseContext } from '../navigation/FinderSheetContext';
+import { sourceChangesItems, type ParityRestore } from '../queue/sources';
+import { startQueue } from '../queue/start';
 import { useCompendiumQueueStore } from './queueStore';
 import {
   decidedKinds,
@@ -138,27 +141,82 @@ export function CompendiumQueue() {
 /** Search, list, and category of the Source changes view; the page beside it lists the entries. */
 function LinkedFilters() {
   const closeSheet = useContext(FinderSheetCloseContext);
-  const { list, query, category, rows, searched, categories, set } = useLinkedSources();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { editor, list, query, category, rows, searched, categories, set } = useLinkedSources();
+  const canOpenParity = useAuthStore(
+    (state) => !state.loading && state.user?.role !== 'translator',
+  );
+  const opensQueue = canOpenParity && list === 'changes';
   const options = [{ id: '', label: 'All categories', count: searched.length }, ...categories];
+
+  const activate = (id: string) => {
+    if (!opensQueue) {
+      set('linkedCategory', id);
+      closeSheet?.();
+      return;
+    }
+    if (!editor) return;
+    const rows = id ? searched.filter((row) => row.category === id) : searched;
+    const items = sourceChangesItems(rows, editor);
+    const first = items[0];
+    if (!first) return;
+    const params = new URLSearchParams(location.search);
+    if (id) params.set('linkedCategory', id);
+    else params.delete('linkedCategory');
+    const search = params.toString();
+    const target = startQueue({
+      source: 'parity',
+      scope: 'shown',
+      items,
+      first,
+      origin: {
+        path: location.pathname + (search ? `?${search}` : ''),
+        restore: { sourceChanges: { query, category: id } } satisfies ParityRestore,
+      },
+      focus: true,
+    });
+    closeSheet?.();
+    navigate(target.to, { state: target.state });
+  };
+
   return (
     <>
       <div className={styles.filters}>
         <input
           type="search"
           aria-label="Find entry"
-          placeholder="Name or hash"
+          placeholder={opensQueue ? 'Search' : 'Name or hash'}
           value={query}
           onChange={(event) => set('linkedQuery', event.target.value)}
         />
         <select
           aria-label="Show"
-          value={list}
-          onChange={(event) =>
-            set('linkedList', event.target.value === 'unlinked' ? 'unlinked' : '')
-          }
+          className={opensQueue ? styles.sourceShow : undefined}
+          value={opensQueue && category ? 'filtered' : list}
+          onChange={(event) => {
+            const value = event.target.value;
+            if (value === 'unlinked') set('linkedList', 'unlinked');
+            else if (list === 'unlinked') set('linkedList', '');
+            else set('linkedCategory', value.startsWith('category:') ? value.slice(9) : '');
+          }}
         >
           <option value="changes">All changes</option>
           <option value="unlinked">Without links</option>
+          {opensQueue && category && (
+            <option value="filtered" disabled>
+              Filtered
+            </option>
+          )}
+          {opensQueue && categories.length > 0 && (
+            <optgroup label="Filter by category">
+              {categories.map(({ id, label }) => (
+                <option key={id} value={`category:${id}`}>
+                  {label}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       </div>
       {rows && (
@@ -168,11 +226,14 @@ function LinkedFilters() {
               <button
                 type="button"
                 className={styles.category}
-                aria-pressed={id === category}
-                onClick={() => {
-                  set('linkedCategory', id);
-                  closeSheet?.();
-                }}
+                aria-pressed={opensQueue ? undefined : id === category}
+                title={opensQueue ? `Open ${label} as a queue` : undefined}
+                data-perf-navigation={opensQueue ? 'true' : undefined}
+                aria-label={
+                  opensQueue ? `Open ${label} as a queue (${number.format(count)})` : undefined
+                }
+                disabled={opensQueue && count === 0}
+                onClick={() => activate(id)}
               >
                 <span className={styles.groupName}>{label}</span>
                 <span className={styles.count}>{number.format(count)}</span>
