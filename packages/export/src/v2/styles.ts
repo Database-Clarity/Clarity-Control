@@ -49,7 +49,7 @@ const markdown: FileFormat = {
     if (symbol === 'arrow') return replace('→');
     if (symbol === 'bold') return wrap('**', '**');
     if (symbol === 'enhancedArrow') return replace('[enh]');
-    if (symbol === 'elementText') return wrap('<u>', '</u>');
+    if (symbol === 'elementText') return wrap('*', '*');
     return drop;
   }),
   titles: { mode: 'drop' },

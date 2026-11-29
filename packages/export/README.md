@@ -153,8 +153,9 @@ fileUrls(config.id, file).forEach((url, i) => write(url.path, outputs[i].bytes))
   inline; links are kept, dropped, or written with a pattern such as `[text](<url>)`; blank-line
   spacers are kept or dropped.
 - **Style**: `structured`, `markdown`, and `plain` seed a new file. Markdown starts with
-  angle-bracketed link addresses and `<u>` wraps for element text. Older Discord files load as
-  Markdown and keep their configured rules. Legacy presets take no choices.
+  angle-bracketed link addresses and italic element text. Set the element-text wrapper to
+  `<u>…</u>` for HTML-capable renderers or `__…__` for Discord underline. Older Discord files
+  load as Markdown and keep their configured rules. Legacy presets take no choices.
 
 ### How a file is built (`compile`)
 
