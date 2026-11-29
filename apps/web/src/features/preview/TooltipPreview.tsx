@@ -18,6 +18,7 @@ import {
 } from '@clarity/core';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
+import { PanelRow } from '../../ui/PanelRow';
 import {
   canonicalHash,
   classifiedCategory,
@@ -385,6 +386,7 @@ const AssociatedTooltip = memo(function AssociatedTooltip({
     () => ({ ...globals, type: category?.legacyType }),
     [globals, category?.legacyType],
   );
+  const openLink = <Link to={`/t/${canonicalHash(target, data)}`}>Open {name}</Link>;
   return (
     <div className={styles.associatedOpen} data-associated={target}>
       {text !== undefined ? (
@@ -398,14 +400,15 @@ const AssociatedTooltip = memo(function AssociatedTooltip({
           globals={typed}
         />
       ) : (
-        <p>No {languageLabel(lang)} text yet.</p>
+        <PanelRow
+          label={`No ${languageLabel(lang)} text yet.`}
+          actions={<PreviewManifest hash={target} />}
+        />
       )}
-      <Link to={`/t/${canonicalHash(target, data)}`}>Open {name}</Link>
-      {(text === undefined || !categoryLabel) && (
-        <>
-          {' '}
-          <PreviewManifest hash={target} />
-        </>
+      {text !== undefined && !categoryLabel ? (
+        <PanelRow label={openLink} actions={<PreviewManifest hash={target} />} />
+      ) : (
+        openLink
       )}
     </div>
   );

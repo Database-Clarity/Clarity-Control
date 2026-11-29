@@ -4,6 +4,7 @@ import { useDataStore } from '../../stores/data';
 import { Popover } from '../../ui/Popover';
 import { currentArtifactOwners } from '../compendium/artifactIdentity';
 import { useCompendiumStore } from '../compendium/store';
+import menuStyles from '../navigation/WorkspaceTabs.module.scss';
 import { manifestUrl } from '../tooltip/GroupedPerks';
 import { TitleAnchor } from './MarkupRenderer';
 import styles from './TooltipPreview.module.scss';
@@ -57,7 +58,7 @@ export const PreviewManifest = memo(function PreviewManifest({
     return [...names].filter(([id]) => id > 0 && id !== hash);
   }, [hash, ownerItem, catalog, source]);
   const entryUrl = item && entryManifestUrl(item);
-  if (owners.length) {
+  if (label && owners.length) {
     return (
       <Popover
         key={hash}
@@ -67,23 +68,24 @@ export const PreviewManifest = memo(function PreviewManifest({
         triggerTitle={label}
         className={styles.manifestTrigger}
         width={288}
+        flush
       >
-        <ul className={styles.manifestLinks}>
-          {entryUrl && item && (
-            <li>
-              <a href={entryUrl} target="_blank" rel="noreferrer">
-                {item.name} · {hash}
-              </a>
-            </li>
-          )}
-          {owners.map(([id, name]) => (
-            <li key={id}>
-              <a href={manifestUrl('Item', id)} target="_blank" rel="noreferrer">
-                {name || 'Owning item'} · {id}
-              </a>
-            </li>
-          ))}
-        </ul>
+        {entryUrl && item && (
+          <a className={menuStyles.item} href={entryUrl} target="_blank" rel="noreferrer">
+            {item.name} · {hash}
+          </a>
+        )}
+        {owners.map(([id, name]) => (
+          <a
+            key={id}
+            className={menuStyles.item}
+            href={manifestUrl('Item', id)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {name || 'Owning item'} · {id}
+          </a>
+        ))}
       </Popover>
     );
   }
