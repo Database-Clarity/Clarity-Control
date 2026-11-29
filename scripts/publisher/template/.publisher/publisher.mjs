@@ -27538,9 +27538,16 @@ init_schemas3();
 var exportEnginePath = ".exports/engine.mjs";
 var exportEnginePinPath = ".exports/PIN";
 var exportEngineCapabilitiesPath = ".exports/capabilities.json";
+var missingEnhancedEngineCapability = "The target converter is missing the native enhanced symbol engine capability. Install the compatible engine before publishing.";
 function engineSupportsEnhancedSymbol(record3, engineOid, pinOid) {
-  if (!record3 || typeof record3 !== "object") return false;
-  const capability = record3;
+  if (!record3 || record3.length > 1024) return false;
+  let capability;
+  try {
+    capability = JSON.parse(record3);
+  } catch {
+    return false;
+  }
+  if (!capability || typeof capability !== "object") return false;
   return capability.version === 1 && capability.enhancedSymbol === true && typeof capability.engineOid === "string" && typeof capability.pinOid === "string" && /^[a-f0-9]{40}$/.test(capability.engineOid) && /^[a-f0-9]{40}$/.test(capability.pinOid) && capability.engineOid === engineOid && capability.pinOid === pinOid;
 }
 
@@ -31943,6 +31950,15 @@ init_zod();
 import { createHash as createHash2 } from "node:crypto";
 
 // scripts/publisher/consumerOutput.ts
+function requireEnhancedEngine(repo2, tree) {
+  const record3 = tree[exportEngineCapabilitiesPath];
+  if (!engineSupportsEnhancedSymbol(
+    record3 ? repo2.blob(record3) : void 0,
+    tree[exportEnginePath],
+    tree[exportEnginePinPath]
+  ))
+    throw new Error(missingEnhancedEngineCapability);
+}
 function unloweredEntry(entries) {
   const strings = (value2) => typeof value2 === "string" ? [value2] : value2 && typeof value2 === "object" ? Object.values(value2).flatMap(strings) : [];
   const unlowered = (text) => /[\uE000\uE001]/.test(text) || findElementTags(text).length > 0 || text.includes("#{");
@@ -32949,6 +32965,7 @@ var blobFields = external_exports.object({
 });
 var blobEntry = external_exports.union([external_exports.null(), external_exports.object({}).strict(), blobFields]);
 var snapshotBlob = external_exports.object({ object: blobFields }).nullable();
+var snapshotOid = external_exports.object({ object: external_exports.object({ oid: shaSchema.shape.sha }) }).nullable();
 var graphqlSchema = external_exports.object({
   data: external_exports.object({ repository: external_exports.record(external_exports.string(), external_exports.unknown()).nullable() }).nullable(),
   errors: external_exports.array(external_exports.unknown()).optional()
@@ -36978,14 +36995,7 @@ var Publisher = class _Publisher {
     }
     const merged = { ...live, perks };
     const bytes = r.translations && !Object.keys(entries).length ? this.git.blob(tree[translationLivePath]) : json6(merged);
-    if (bytes.includes(enhancedArrowMarkup) && !engineSupportsEnhancedSymbol(
-      this.read(tree, exportEngineCapabilitiesPath),
-      tree[exportEnginePath],
-      tree[exportEnginePinPath]
-    ))
-      throw new ConsumerOutputRejected(
-        "The target converter engine needs native enhanced arrow support. Install it before publishing."
-      );
+    if (bytes.includes(enhancedArrowMarkup)) requireEnhancedEngine(this.git, tree);
     const { publisherSha, publisherDigest } = this.options;
     const pin = JSON.stringify([publisherSha, publisherDigest]);
     const presets = hasMoves ? [...deployedLegacyPresets, "clarityV2"] : deployedLegacyPresets;
@@ -39189,6 +39199,14 @@ var gitAt = (cwd, args) => execFileSync2("git", ["-C", cwd, ...args], {
   timeout: 12e4,
   maxBuffer
 });
+function preflightProductionEngine(repo2) {
+  const head = repo2.head("refs/heads/converter");
+  if (!head) throw new Error(missingEnhancedEngineCapability);
+  const tree = repo2.tree(head);
+  requireEnhancedEngine(repo2, tree);
+  if (!/^[a-f0-9]{40}$/.test(repo2.blob(tree[exportEnginePinPath]).trim()))
+    throw new Error(missingEnhancedEngineCapability);
+}
 function publicationIdentity(repo2, branch = "converter") {
   const commit2 = repo2.head("refs/heads/" + branch);
   const added = repo2.additions(commit2, ".publish/receipts").at(-1);
@@ -39209,8 +39227,10 @@ function publicationIdentity(repo2, branch = "converter") {
   if (log.candidateCommit !== commit2 || !["done", "unchanged"].includes(log.result?.status))
     throw new Error("Publication RECORD differs from receipt");
   const hash2 = (bytes) => createHash8("sha256").update(bytes).digest("hex");
-  const enginePin = tree[".exports/PIN"] ? repo2.blob(tree[".exports/PIN"]).trim() : null;
-  if (!/^[a-f0-9]{40}$/.test(receipt.generatorSha) || branch === "converter" && (!enginePin || !/^[a-f0-9]{40}$/.test(enginePin) || !tree[".exports/engine.mjs"] || !receipt.verifierSha256 || !/^[a-f0-9]{64}$/.test(receipt.verifierSha256) || !recordTree[".publisher/verify-publication.mjs"] || hash2(repo2.blob(recordTree[".publisher/verify-publication.mjs"])) !== receipt.verifierSha256))
+  const input2 = repo2.blob(tree["liveDescriptions.json"]);
+  if (input2.includes(enhancedArrowMarkup)) requireEnhancedEngine(repo2, tree);
+  const enginePin = tree[exportEnginePinPath] ? repo2.blob(tree[exportEnginePinPath]).trim() : null;
+  if (!/^[a-f0-9]{40}$/.test(receipt.generatorSha) || branch === "converter" && (!enginePin || !/^[a-f0-9]{40}$/.test(enginePin) || !tree[exportEnginePath] || !receipt.verifierSha256 || !/^[a-f0-9]{64}$/.test(receipt.verifierSha256) || !recordTree[".publisher/verify-publication.mjs"] || hash2(repo2.blob(recordTree[".publisher/verify-publication.mjs"])) !== receipt.verifierSha256))
     throw new Error("Invalid immutable publication identity");
   return {
     opId: receipt.opId,
@@ -39221,9 +39241,9 @@ function publicationIdentity(repo2, branch = "converter") {
     sourceCommit: receipt.sourceCommit,
     requestBlob: receipt.requestBlob,
     inputBlob: tree["liveDescriptions.json"],
-    inputSha256: hash2(repo2.blob(tree["liveDescriptions.json"])),
+    inputSha256: hash2(input2),
     enginePin,
-    engineSha256: tree[".exports/engine.mjs"] ? hash2(repo2.blob(tree[".exports/engine.mjs"])) : null,
+    engineSha256: tree[exportEnginePath] ? hash2(repo2.blob(tree[exportEnginePath])) : null,
     generatorSha: receipt.generatorSha,
     publisherSha: receipt.publisherSha,
     publisherDigest: hash2(repo2.blob(recordTree[".publisher/publisher.mjs"])),
@@ -39347,14 +39367,10 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
   const options = { ...config2, publicKey: "", now: Date.now };
   try {
     const initial = snapshot("initial");
+    if (config2.liveBranch === "converter") preflightProductionEngine(initial);
     const initialPublisher = new Publisher(initial, options);
     const initialTree = initial.tree(initialPublisher.head(options.dataBranch));
     active = Boolean(activeGlobalsFence(initialPublisher, initialTree));
-    if (config2.liveBranch === "converter") {
-      const tree = initial.tree(initial.head("refs/heads/converter"));
-      if (!tree[".exports/PIN"] || !/^[a-f0-9]{40}$/.test(initial.blob(tree[".exports/PIN"]).trim()) || !tree[".exports/engine.mjs"])
-        throw new Error("Production target requires a pinned installed engine");
-    }
     if (active && !enabled) await publishBundle(initial, options);
     const bases = gitAt(initial.path, ["for-each-ref", "--format=%(objectname)", "refs/heads/"]).trim().split("\n");
     try {
@@ -39389,6 +39405,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
     try {
       if (active) {
         const latest = snapshot("catch-up");
+        if (config2.liveBranch === "converter") preflightProductionEngine(latest);
         const publisher = new Publisher(latest, options);
         if (activeGlobalsFence(publisher, latest.tree(publisher.head(options.dataBranch)))) {
           await publishBundle(latest, options);
