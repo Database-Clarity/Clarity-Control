@@ -226,6 +226,11 @@ it('validates reference identity and decision/source consistency while accepting
 
 it('keeps arrow approvals and validated newer raw proofs, while rejecting changed mechanics', () => {
   const { source, editor, proposal } = fixture();
+  editor.bundle.tooltips[2] = {
+    hash: 2,
+    associated: [],
+    text: { en: { text: 'var e = 🡅', updatedAt: 'same', updatedBy: 'same' } },
+  };
   const current = () =>
     reviewCategories(
       reviewQueue(editor, source, {}, emptyProgress(), sourceFingerprint(source.tabs)),
@@ -326,9 +331,9 @@ it.each([
   const { source, editor, proposal } = fixture();
   const oldText = `${line}\n#e5`;
   const newText = `${line}\n<enhanced/>5`;
-  const globals = { variables: 'var e = ARROW', titles: '', imports };
+  const globals = { variables: 'var e = 🡅', titles: '', imports };
   expect(prepareMarkup(oldText, globals, []).text).toBe('10');
-  expect(prepareMarkup(newText, globals, []).text).toBe('ARROW5');
+  expect(prepareMarkup(newText, globals, []).text).toBe('🡅5');
   const categories = () =>
     reviewCategories(
       reviewQueue(editor, source, {}, emptyProgress(), sourceFingerprint(source.tabs)),
@@ -368,14 +373,14 @@ it.each([
 });
 
 it.each([
-  ['var e5x = 10\n#e5x', 'var e5x = 10\n<enhanced/>5x', '10', 'ARROW5x', false],
-  ['var e5x = 10\n#e', 'var e5x = 10\n<enhanced/>', 'ARROW', 'ARROW', true],
-  ['#e', '<enhanced/>', 'ARROW', 'ARROW', true],
+  ['var e5x = 10\n#e5x', 'var e5x = 10\n<enhanced/>5x', '10', '🡅5x', false],
+  ['var e5x = 10\n#e', 'var e5x = 10\n<enhanced/>', '🡅', '🡅', true],
+  ['#e', '<enhanced/>', '🡅', '🡅', true],
 ] as const)(
   'validates local-variable and plain-arrow approvals: %s',
   (oldText, newText, oldOutput, newOutput, valid) => {
     const { source, editor, proposal } = fixture();
-    const globals = { variables: 'var e = ARROW', titles: '' };
+    const globals = { variables: 'var e = 🡅', titles: '' };
     expect(prepareMarkup(oldText, globals, []).text).toBe(oldOutput);
     expect(prepareMarkup(newText, globals, []).text).toBe(newOutput);
     const categories = () =>

@@ -1,17 +1,16 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   emptyGitTree,
+  enhancedSymbolPublisherCapability,
   globalsConfigWithoutMarks,
   observeGlobalSources,
+  legacyEnhancedArrowGlobalId,
   type GlobalSources,
 } from '@clarity/core';
 import type { GlobalRecord } from '../../../packages/core/src/globals/model.js';
 import { GitHub } from '../src/github.js';
 import { namePaths } from '../src/globals/index.js';
-import {
-  globalsSwitch,
-  observeGlobals,
-} from '../src/globalsRoute.js';
+import { globalsSwitch, observeGlobals } from '../src/globalsRoute.js';
 import { blobOid, Fixture, makePrivateKey, sha, tooltip } from './fixture.js';
 
 const id = 'g_abcdefgh';
@@ -103,6 +102,72 @@ const read = async (path: string, user = 1, method = 'GET', value?: unknown) => 
 };
 
 describe('global entry routes (S5 integration)', () => {
+  it('allows only the maintainer to remove the legacy arrow with a current zero-use proof', async () => {
+    bootstrap();
+    const id = legacyEnhancedArrowGlobalId;
+    const stored = `globals/entries/${id}.json`;
+    f.moveData({
+      [stored]: {
+        ...entry,
+        id,
+        name: 'e',
+        definitions: { en: { ...entry.definitions.en, body: '🡅' } },
+      },
+    });
+    const post = (operation: string, action: string, extras = {}, user = 1) =>
+      read(`/globals/${id}/${action}`, user, 'POST', {
+        expectedHead: f.dataHead,
+        mutation: { operation, id, revision: entry.revision, ...extras },
+      });
+    expect((await post('remove', 'remove')).body.message).toContain(
+      'publisher with enhanced arrow',
+    );
+    f.moveData({
+      '.publisher/PIN': {
+        sourceSha: pinSource,
+        capabilities: ['globalsRelease', 'globalsExportsV1', enhancedSymbolPublisherCapability],
+      },
+    });
+    const { sources } = await observeGlobals(new GitHub(f.env));
+    const proof = {
+      version: 1,
+      complete: true,
+      sources,
+      id,
+      revision: entry.revision,
+      lang: null,
+      references: {
+        authored: 0,
+        effective: 0,
+        live: 0,
+        upcoming: 0,
+        unresolved: 0,
+        conservativeTitles: 0,
+      },
+    };
+    const proofPath = `globals/proofs/removal/${id}-all.json`;
+    expect((await post('remove', 'remove')).status).toBe(503);
+    f.moveData({ [proofPath]: { ...proof, references: { ...proof.references, live: 1 } } });
+    expect((await post('remove', 'remove')).status).toBe(503);
+    f.moveData({ [proofPath]: proof });
+    expect((await post('remove', 'remove', {}, 2)).status).toBe(403);
+    expect((await post('remove', 'remove', { lang: 'en' })).status).toBe(422);
+    expect((await post('rename', 'rename', { name: 'arrow' })).status).toBe(422);
+    expect((await post('edit', 'body', { lang: 'en', body: 'different' })).status).toBe(422);
+    f.moveData({ 'tooltips/123.json': tooltip('A newer source') });
+    expect((await post('remove', 'remove')).status).toBe(503);
+    expect(f.commits).toHaveLength(0);
+    f.moveData({
+      [proofPath]: { ...proof, sources: (await observeGlobals(new GitHub(f.env))).sources },
+    });
+    expect((await post('remove', 'remove')).status).toBe(200);
+    expect(f.current()[stored]).toMatchObject({
+      id,
+      name: 'e',
+      tombstone: { by: 'alice' },
+      definitions: { en: { body: '🡅' } },
+    });
+  });
   it('excludes only root marks and verifies the complete config tree against the raw Git OID', async () => {
     bootstrap();
     f.moveData({
@@ -364,7 +429,6 @@ describe('global entry routes (S5 integration)', () => {
       expect(f.current()[path]).toEqual(next);
     },
   );
-
 });
 
 async function observedBlob(path: string): Promise<string | null> {

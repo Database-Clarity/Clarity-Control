@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   emptyGitTree,
+  enhancedSymbolPublisherCapability,
   globalConfigIdentity,
   globalSourcePaths,
   globalsConfigWithoutMarks,
@@ -129,7 +130,12 @@ export async function observeGlobals(
     generator: metadata.data.generatorSha,
     resolverRevision: pin.data.sourceSha,
   });
-  return { head: observed.head, sources, access };
+  return {
+    head: observed.head,
+    sources,
+    access,
+    enhancedRemovalProofs: pin.data.capabilities.includes(enhancedSymbolPublisherCapability),
+  };
 }
 
 /** S2's bounded raw transport port: pinned maxima, fixed refusals, expected-head CAS. */
@@ -166,6 +172,7 @@ async function context(github: GitHub, user: Identity): Promise<GlobalsContext> 
     storage: globalsStorage(github),
     head: observed.head,
     sources: observed.sources,
+    enhancedRemovalProofs: observed.enhancedRemovalProofs,
     access: observed.access!,
     user,
     repository: `${github.env.GITHUB_OWNER}/${github.env.GITHUB_REPO}`,

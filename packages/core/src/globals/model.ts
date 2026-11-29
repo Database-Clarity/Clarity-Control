@@ -10,6 +10,8 @@ export const globalRevisionSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 export const globalDigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const globalKindSchema = z.enum(['variables', 'titles', 'exports']);
 
+export const legacyEnhancedArrowGlobalId = 'g_074a11a3-7f94-4e20-8e09-429feb5e95cd';
+
 export function globalAggregateHash(kind: GlobalRecord['kind']): 1 | 2 | 3 {
   return kind === 'exports' ? 1 : kind === 'variables' ? 2 : 3;
 }

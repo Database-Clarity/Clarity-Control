@@ -22,6 +22,7 @@ import {
   isLegacyAliasStub,
   isTextlessDescription,
   languages,
+  legacyEnhancedArrowGlobalId,
   legacyGlobalsInPlaceDefinitions,
   lowerConsumerMarkup,
   withImportedGlobalsFallback,
@@ -616,11 +617,30 @@ export function withdrawalIssue(
   saved: GlobalStore,
   published: GlobalStore,
   documents: readonly Tooltip[],
+  live: LegacyInput,
 ) {
   if (!previous || previous.tombstone) return;
   const names = new Set([selected.name, previous.name]);
   const empty = new Set<string>();
+  const legacyArrow =
+    selected.kind === 'variables' &&
+    selected.name === 'e' &&
+    selected.id === legacyEnhancedArrowGlobalId;
+  const readsArrow = (text: string) =>
+    variableReferences(removeMarkupComments(text)).some(({ name }) => name === 'e');
+  if (legacyArrow) {
+    for (const row of Object.values(live.perks)) {
+      if (globalsInPlaceLibraryText(row.hash) !== undefined || !('editor' in row)) continue;
+      if (
+        Object.values(row.editor).some(
+          (cell) => readsArrow(cell.main) || readsArrow(cell.secondary),
+        )
+      )
+        return `Published tooltip ${row.name || row.hash} still uses e.`;
+    }
+  }
   const reads = (text: string) =>
+    (legacyArrow && readsArrow(text)) ||
     globalReferenceSpans(text, selected.kind).some(({ name }) => names.has(name)) ||
     !!inPlaceReferenceIssue(
       text,
@@ -685,6 +705,7 @@ function selectedRelease(
       saved,
       published.store,
       removalDocs,
+      live,
     );
     if (issue) throw new Error(issue);
   }

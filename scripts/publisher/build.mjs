@@ -42,6 +42,11 @@ for (const marker of ['movesWithCleared(', 'englishChanged'])
     throw new Error(`Publisher runtime lacks cleared removals (${marker}); refusing its PIN`);
 if (!runtime.includes('replaceAll("<arrow/>"'))
   throw new Error('Publisher runtime lacks arrow symbol support; refusing its PIN');
+for (const marker of ['engineSupportsEnhancedSymbol(', 'readsArrow(', 'still uses e.'])
+  if (!runtime.includes(marker))
+    throw new Error(
+      `Publisher runtime lacks native enhanced symbol support (${marker}); refusing its PIN`,
+    );
 if (!runtime.includes('lowerExoticMarkup('))
   throw new Error('Publisher runtime lacks Exotic tag lowering; refusing its PIN');
 // Number tokens must resolve from each tooltip's English map before consumer markup lowers.
@@ -175,6 +180,7 @@ writeFileSync(
         'translationPublishV1',
         'clearedRemovals',
         'wholeSelectionV1',
+        'enhancedSymbolV1',
       ],
     },
     null,

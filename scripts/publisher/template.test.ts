@@ -79,6 +79,7 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
       'translationPublishV1',
       'clearedRemovals',
       'wholeSelectionV1',
+      'enhancedSymbolV1',
     ],
   });
   expect(

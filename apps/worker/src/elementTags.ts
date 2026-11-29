@@ -261,7 +261,12 @@ export function refuseTaggedEntries(entries: Record<string, unknown>): void {
         422,
         `The legacy export of tooltip ${hash} still holds <arrow/>; use the enabled publisher with the arrowSymbol capability`,
       );
+    if (strings(entry).some((text) => text.includes(enhancedArrowMarkup)))
+      throw new HttpError(
+        422,
+        `Tooltip ${hash} contains <enhanced/>. Publish it with the enabled publisher and a compatible converter engine.`,
+      );
     if (strings(entry).some(hasDelimitedMarkup))
-      throw new HttpError(422, `The export of tooltip ${hash} still holds #{name} or <enhanced/>`);
+      throw new HttpError(422, `The export of tooltip ${hash} still holds #{name}`);
   }
 }

@@ -20,6 +20,11 @@ import {
   publishMonth,
   publishOpIdSchema,
   exportLegacy,
+  enhancedArrowMarkup,
+  engineSupportsEnhancedSymbol,
+  exportEnginePath,
+  exportEnginePinPath,
+  exportEngineCapabilitiesPath,
   exportWithInactiveMoves,
   globalsInPlaceCapability,
   globalsInPlacePath,
@@ -858,6 +863,17 @@ export class Publisher {
       r.translations && !Object.keys(entries).length
         ? this.git.blob(tree[translationLivePath])
         : json(merged);
+    if (
+      bytes.includes(enhancedArrowMarkup) &&
+      !engineSupportsEnhancedSymbol(
+        this.read(tree, exportEngineCapabilitiesPath),
+        tree[exportEnginePath],
+        tree[exportEnginePinPath],
+      )
+    )
+      throw new ConsumerOutputRejected(
+        'The target converter engine needs native enhanced arrow support. Install it before publishing.',
+      );
     const { publisherSha, publisherDigest } = this.options;
     const pin = JSON.stringify([publisherSha, publisherDigest]);
     const presets = hasMoves

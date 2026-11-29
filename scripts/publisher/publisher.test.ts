@@ -21,6 +21,9 @@ import {
   currentSaveStagePaths,
   globalsInPlacePath,
   exportLegacy,
+  exportEnginePath,
+  exportEnginePinPath,
+  exportEngineCapabilitiesPath,
   translationPublishCapability,
   translationPublishIntentDigest,
   type TranslationPublishPayload,
@@ -1535,6 +1538,50 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     await f.pub.run();
     f.assertDone();
   });
+
+  it.each(['old-engine', 'stale-capability', 'native-engine'] as const)(
+    'requires native arrow support in the engine at the target head (%s)',
+    async (installed) => {
+      const f = await setup();
+      const tooltip = {
+        ...f.tooltip,
+        text: { en: { ...f.tooltip.text.en!, text: '<enhanced/> Reviewed.' } },
+      };
+      f.change(D, { 'tooltips/123.json': tooltip });
+      await f.request(A, [123], { 123: await publishableHash(tooltip, {}) });
+      const parent = f.git.head(L)!;
+      const pin = f.git.writeBlob(`${'b'.repeat(40)}\n`);
+      const oldEngine = f.git.writeBlob('Pre-A5 engine');
+      const newEngine = f.git.writeBlob('A5 engine');
+      const tree: Tree = {
+        ...f.git.tree(parent),
+        [exportEnginePath]: installed === 'native-engine' ? newEngine : oldEngine,
+        [exportEnginePinPath]: pin,
+      };
+      if (installed !== 'old-engine')
+        tree[exportEngineCapabilitiesPath] = f.git.writeBlob(
+          encode({ version: 1, enhancedSymbol: true, engineOid: newEngine, pinOid: pin }),
+        );
+      const liveBase = f.git.commit(parent, tree, 'Install converter fixture');
+      f.git.cas(L, parent, liveBase);
+
+      await f.pub.run();
+
+      if (installed === 'native-engine') {
+        f.assertDone();
+        const live = f.git.tree(f.git.head(L)!);
+        expect(f.git.blob(live['liveDescriptions.json'])).toContain('<enhanced/> Reviewed.');
+      } else {
+        expect(f.git.head(L)).toBe(liveBase);
+        expect(f.git.head(paths(A).candidate)).toBeUndefined();
+        const current = f.git.tree(f.git.head(D)!);
+        expect(f.pub.read(current, 'live/pushed.json')).toEqual({});
+        expect(f.pub.read(current, paths(A).log)).toMatchObject({
+          result: { status: 'rejected', error: expect.stringContaining('native enhanced arrow') },
+        });
+      }
+    },
+  );
 
   describe('whole-selection publishes', () => {
     const whole = { selection: 'whole' as const };

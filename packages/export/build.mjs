@@ -48,12 +48,12 @@ if (install) {
   const generatorSha = option('generator-sha');
   if (!/^[0-9a-f]{40}$/.test(generatorSha ?? ''))
     throw new Error('--generator-sha <40-hex> is required');
-  const status = execFileSync('git', ['status', '--porcelain', '--', '.'], {
+  const status = execFileSync('git', ['status', '--porcelain', '--', '.', '../core'], {
     cwd: here('.'),
   }).toString();
   if (status.trim())
     throw new Error(
-      'packages/export has uncommitted changes: commit first, so PIN names the source',
+      'packages/export or packages/core has uncommitted changes: commit first, so PIN names the source',
     );
   const sourceSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: here('.') })
     .toString()
@@ -63,7 +63,21 @@ if (install) {
   for (const file of files) cpSync(here(`./dist/${file}`), join(install, file));
   writeFileSync(join(install, 'config.json'), JSON.stringify({ generatorSha }, null, 2) + '\n');
   writeFileSync(join(install, 'PIN'), `${sourceSha}\n`);
-  for (const file of [...files, 'config.json', 'PIN'])
+  /** @param {string} name */
+  const gitOid = (name) => {
+    const bytes = readFileSync(join(install, name));
+    return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+  };
+  writeFileSync(
+    join(install, 'capabilities.json'),
+    JSON.stringify({
+      version: 1,
+      enhancedSymbol: true,
+      engineOid: gitOid('engine.mjs'),
+      pinOid: gitOid('PIN'),
+    }) + '\n',
+  );
+  for (const file of [...files, 'config.json', 'PIN', 'capabilities.json'])
     console.log(
       `${createHash('sha256')
         .update(readFileSync(join(install, file)))

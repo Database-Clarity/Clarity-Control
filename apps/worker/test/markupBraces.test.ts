@@ -4,8 +4,8 @@ import publisherConfig from '../../../config/publisher.json';
 import { Fixture, makePrivateKey, tooltip } from './fixture.js';
 
 // Delimited variables (`#{d}`) and the arrow symbol (`<enhanced/>`) on the real save and push
-// routes: accepted on save while the live exporter lowers them (core braces.ts), push-live exports
-// today's `#d` and `#e`, and once the publisher exports, its PIN must declare `markupBraces`.
+// routes: push-live lowers delimited variables and refuses the native arrow. When the publisher
+// is enabled, its PIN must declare `markupBraces` to save either form.
 let key: string;
 let fixture: Fixture;
 beforeAll(async () => {
@@ -90,7 +90,7 @@ describe('save guard for #{name} and <enhanced/>', () => {
   });
 });
 
-describe('push-live lowers #{name} and <enhanced/>', () => {
+describe('push-live lowers #{name} and refuses <enhanced/>', () => {
   type Live = {
     perks: Record<string, { editor: Record<string, { main: string; secondary: string }> }>;
   };
@@ -98,8 +98,6 @@ describe('push-live lowers #{name} and <enhanced/>', () => {
 
   it.each([
     ['Deals #{d} damage.', 'Deals #d damage.'],
-    ['enhanced (\n<enhanced/> Faster.\n)', 'enhanced (\n#e Faster.\n)'],
-    ['Lasts <enhanced/>${5+#{d}} s.', 'Lasts #e${5+#d} s.'],
     ['var d = 5\nDeals #{d}x.', 'var d = 5\nDeals #d#Zb1wx.\nvar Zb1wx = x'],
   ])('pushes %j as %j', async (text, lowered) => {
     fixture.moveData({ 'tooltips/123.json': tooltip(text) });
@@ -107,6 +105,16 @@ describe('push-live lowers #{name} and <enhanced/>', () => {
     expect(response.status).toBe(200);
     expect(exported(123)).toEqual({ main: lowered, secondary: lowered });
     expect(JSON.stringify(fixture.live)).not.toMatch(/#\{[a-zA-Z0-9]+\}|<enhanced\/>/);
+  });
+
+  it('names native arrow support and leaves LIVE and pushed records untouched', async () => {
+    const before = JSON.stringify(fixture.live);
+    fixture.moveData({ 'tooltips/123.json': tooltip('enhanced (\n<enhanced/> Faster.\n)') });
+    const response = await fixture.request('/push-live', 'POST', { hashes: [123] });
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toContain('contains <enhanced/>');
+    expect(JSON.stringify(fixture.live)).toBe(before);
+    expect(fixture.commits).toHaveLength(0);
   });
 
   it('refuses stored holder-shaped names in a pushed document and in its imports (code review 2 MUST-1b; checked in refuseBaseEnhanced, since push.ts is source-pinned)', async () => {
