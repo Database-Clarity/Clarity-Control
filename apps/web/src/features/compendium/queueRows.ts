@@ -6,7 +6,7 @@ import type { SharedDecisions } from './sharedDecisions';
 /**
  * What a Compendium-tab row needs from the user.
  * - proposal / candidates / none: open work without a link (the review queue)
- * - changed: open work; a saved, drafted, or owner-approved link whose source changed
+ * - changed: open work; a saved or approved link whose source needs match review
  * - drafted / skipped: decided on this device; a confident match ends a skip
  * - no-match: a maintainer's "no match yet"; ends by itself at a confident match
  * - not-needed: a maintainer's "not needed", or out of scope by rule (re-includable)
@@ -56,6 +56,8 @@ export interface QueueInput {
   shared: SharedDecisions;
   /** Whether an owner-approved link's source is no longer as it was approved. */
   approvedChanged(entry: ReviewEntry): boolean;
+  /** The owner-approved links that still resolve to their selected source. */
+  hasRetainedApproval?(hash: number): boolean;
 }
 
 /**
@@ -65,7 +67,14 @@ export interface QueueInput {
  */
 export function deriveQueueRow(
   entry: ReviewEntry,
-  { decisions, proposals, restored, shared, approvedChanged }: Omit<QueueInput, 'entries'>,
+  {
+    decisions,
+    proposals,
+    restored,
+    shared,
+    approvedChanged,
+    hasRetainedApproval,
+  }: Omit<QueueInput, 'entries'>,
 ): QueueRow | undefined {
   const row = (kind: QueueKind, excluded?: QueueRow['excluded']): QueueRow => ({
     hash: entry.hash,
@@ -74,7 +83,7 @@ export function deriveQueueRow(
     kind,
     ...(excluded ? { excluded } : {}),
   });
-  if (entry.status === 'drafted') return row(entry.reason === 'Changed' ? 'changed' : 'drafted');
+  if (entry.status === 'drafted') return row('drafted');
   if (entry.status === 'saved') return undefined;
   const decision = decisions.get(entry.hash);
   const confident =
@@ -96,6 +105,14 @@ export function deriveQueueRow(
   )
     return row('not-needed', 'rule');
   if (confident || decision?.action === 'preserve') return row('matched');
+  if (
+    !mark &&
+    !entry.stale &&
+    !entry.base?.compendium &&
+    !entry.next?.compendium &&
+    hasRetainedApproval?.(entry.hash)
+  )
+    return undefined;
   if (approvedChanged(entry)) return row('changed');
   if (!decision) return row('none');
   if (

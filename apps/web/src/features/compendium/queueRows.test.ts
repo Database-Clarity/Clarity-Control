@@ -46,6 +46,7 @@ function kindOf(
   restored: number[] = [],
   shared?: SharedKind,
   approvedChanged = false,
+  retained = false,
 ): QueueKind | undefined {
   return deriveQueueRow(e, {
     decisions: new Map(d ? [[e.hash, d]] : []),
@@ -53,6 +54,7 @@ function kindOf(
     restored: new Set(restored),
     shared: new Map(shared ? [[e.hash, { kind: shared }]] : []),
     approvedChanged: () => approvedChanged,
+    hasRetainedApproval: () => retained,
   })?.kind;
 }
 
@@ -84,7 +86,7 @@ describe('queue row kinds', () => {
     const owner = decision('owner', 'unresolved');
     const repair = entry(1, { reason: 'Needs repair' });
     expect(kindOf(repair, decision('preserve', 'unresolved'))).toBe('changed');
-    expect(kindOf(entry(1, { status: 'drafted', reason: 'Changed' }))).toBe('changed');
+    expect(kindOf(entry(1, { status: 'drafted', reason: 'Changed' }))).toBe('drafted');
     expect(kindOf(entry(1, { status: 'drafted', reason: 'Linked' }))).toBe('drafted');
     expect(kindOf(entry(1), owner, undefined, [], undefined, true)).toBe('changed');
     // An old decision about an entry that never had a link is no change of its source.
@@ -94,6 +96,19 @@ describe('queue row kinds', () => {
       'matched',
     );
     expect(kindOf({ ...repair, status: 'skipped' })).toBe('skipped');
+  });
+
+  it('routes a retained approval out of match review and preserves repair and decline decisions', () => {
+    const owner = decision('owner', 'unresolved');
+    const classify = (patch: Partial<ReviewEntry> = {}, shared?: SharedKind) =>
+      kindOf(entry(1, patch), owner, undefined, [], shared, true, true);
+    expect(classify()).toBeUndefined();
+    expect(classify({ reason: 'Needs repair' })).toBe('changed');
+    expect(classify({ status: 'skipped' })).toBe('skipped');
+    expect(classify({ status: 'no-equivalent' })).toBe('not-needed');
+    expect(classify({}, 'not-needed')).toBe('not-needed');
+    expect(classify({}, 'no-match')).toBe('no-match');
+    expect(classify({ stale: true })).toBe('changed');
   });
 
   it('ends a skip at a confident match, and only marks an earlier Not needed choice', () => {

@@ -10,6 +10,8 @@ import {
   navigationGroups,
 } from '../navigation/catalog';
 import { compendiumChanges, sourceNeedsUpdate } from '../compendium/tracking';
+import { retainedApprovalChanges } from '../compendium/approvalEvidence';
+import type { SharedDecisions } from '../compendium/sharedDecisions';
 import { editorPath } from './editorPath';
 import type { QueueItem } from './model';
 import { reviewStamp } from './model';
@@ -69,26 +71,34 @@ export async function draftItems(data: EditorData): Promise<QueueItem[]> {
   );
 }
 
-/** Whether the entry's saved link asks for an update of its tooltip, or a relink. */
-export function parityOpen(hash: number, data: EditorData, source: CompendiumData): boolean {
+/** Whether the entry's link asks for a source update or relink. */
+export function parityOpen(
+  hash: number,
+  data: EditorData,
+  source: CompendiumData,
+  shared?: SharedDecisions,
+): boolean {
+  if (!worklistAvailable(hash, data)) return false;
   const link = data.bundle.tooltips[hash]?.compendium;
+  if (link) return sourceNeedsUpdate(resolveCompendiumLink(link, source));
   return (
-    !!link &&
-    worklistAvailable(hash, data) &&
-    sourceNeedsUpdate(resolveCompendiumLink(link, source))
+    !shared?.has(hash) && !!retainedApprovalChanges(data, source).get(hash)?.resolution.changed
   );
 }
 /**
  * The built-in Compendium parity worklist, in finder category order: every saved link whose source
  * text changed since the last English save or review, or that needs relinking.
  */
-export function parityItems(data: EditorData, source: CompendiumData): QueueItem[] {
-  const changed = compendiumChanges(data.bundle.tooltips, source).filter(
-    ({ tooltip, resolution }) =>
-      sourceNeedsUpdate(resolution) && worklistAvailable(tooltip.hash, data),
+export function parityItems(
+  data: EditorData,
+  source: CompendiumData,
+  shared?: SharedDecisions,
+): QueueItem[] {
+  const changed = compendiumChanges(data, source, shared).filter(
+    ({ hash, resolution }) => sourceNeedsUpdate(resolution) && worklistAvailable(hash, data),
   );
   const items = savedItems(
-    changed.map(({ tooltip: { hash } }) => ({ hash, name: editorName(itemFor(hash, data)!) })),
+    changed.map(({ hash }) => ({ hash, name: editorName(itemFor(hash, data)!) })),
     data,
   );
   return draftGroups(items, data).flatMap((group) => group.items);

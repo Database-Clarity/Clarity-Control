@@ -8,7 +8,12 @@ import type { ReviewProposal } from './rapidReview';
 import { deriveQueueRow, deriveQueueRows, type QueueRow } from './queueRows';
 import type { PriorityReview } from './matchingSessionPlanning';
 import { sortRows, type CategoryInfo } from './queueView';
-import { approvedSourceChanged } from './approvalEvidence';
+import {
+  approvedSourceChanged,
+  overridesApproval,
+  retainedApprovalChanges,
+} from './approvalEvidence';
+import type { GuidanceDocument } from './guidanceSchema';
 import type { SharedDecisions } from './sharedDecisions';
 
 type Prepared = ReturnType<typeof displayMatches>;
@@ -181,6 +186,7 @@ export function earlyEntry(
   restored: ReadonlySet<number>,
   shared: SharedDecisions,
   progress: ReviewProgress,
+  guidance?: GuidanceDocument,
 ) {
   if (!review.entry) return undefined;
   const { hash, decision } = review;
@@ -190,6 +196,7 @@ export function earlyEntry(
   const local = progress.decisions[hash];
   if (entry.status === 'open' && local && decisionHolds(local.fingerprint, entry))
     entry.status = local.kind;
+  else if (local && !decisionHolds(local.fingerprint, entry)) entry.stale = true;
   const match = review.matches.get(hash);
   const proposal: ReviewProposal | undefined = match
     ? { match, link: decision?.link, candidates: review.proposal?.candidates ?? [] }
@@ -199,6 +206,8 @@ export function earlyEntry(
     proposals: new Map(proposal ? [[hash, proposal]] : []),
     restored,
     shared,
+    hasRetainedApproval: (hash) =>
+      hasRetainedApproval(retainedApprovalChanges(editor, source), guidance, hash),
     approvedChanged: (entry) => approvedSourceChanged(entry, source),
   });
   return row && { row, entry, decision, proposal };
@@ -213,6 +222,8 @@ const rowCache = new WeakMap<
     restored: ReadonlySet<number>;
     shared: SharedDecisions;
     categories: ReadonlyMap<string, CategoryInfo>;
+    retainedApprovals?: ReturnType<typeof retainedApprovalChanges>;
+    guidance?: GuidanceDocument;
     rows: QueueRow[];
   }
 >();
@@ -225,6 +236,15 @@ export function preparedDecisions(prepared: Prepared | undefined) {
   if (!index)
     decisionIndex.set(prepared, (index = new Map(prepared.decisions.map((d) => [d.hash, d]))));
   return index;
+}
+
+function hasRetainedApproval(
+  retained: ReturnType<typeof retainedApprovalChanges> | undefined,
+  guidance: GuidanceDocument | undefined,
+  hash: number,
+) {
+  const candidate = retained?.get(hash);
+  return !!candidate && !overridesApproval(guidance, candidate);
 }
 
 /**
@@ -240,6 +260,8 @@ export function preparedQueueRows(
   restored: ReadonlySet<number>,
   shared: SharedDecisions,
   categories: ReadonlyMap<string, CategoryInfo>,
+  retainedApprovals?: ReturnType<typeof retainedApprovalChanges>,
+  guidance?: GuidanceDocument,
 ): QueueRow[] {
   const previous = rowCache.get(entries);
   if (
@@ -247,6 +269,8 @@ export function preparedQueueRows(
     previous.prepared === prepared &&
     previous.proposals === proposals &&
     previous.source === source &&
+    previous.retainedApprovals === retainedApprovals &&
+    previous.guidance === guidance &&
     previous.restored === restored &&
     previous.shared === shared &&
     previous.categories === categories
@@ -259,10 +283,21 @@ export function preparedQueueRows(
       proposals,
       restored,
       shared,
+      hasRetainedApproval: (hash) => hasRetainedApproval(retainedApprovals, guidance, hash),
       approvedChanged: (entry) => approvedSourceChanged(entry, source),
     }),
     categories,
   );
-  rowCache.set(entries, { prepared, proposals, source, restored, shared, categories, rows });
+  rowCache.set(entries, {
+    prepared,
+    proposals,
+    source,
+    restored,
+    shared,
+    categories,
+    retainedApprovals,
+    guidance,
+    rows,
+  });
   return rows;
 }
