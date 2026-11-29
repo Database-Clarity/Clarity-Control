@@ -3529,8 +3529,10 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     // no removals in the config, as here, every byte is the same.
     // Re-pinned for cleared removals: this route refuses a published tooltip whose English was
     // cleared. With no cleared tooltip, as here, every byte is the same.
+    // Re-pinned for the engine check on native enhanced markup. This fixture still exercises
+    // the file-SHA writer and verifies consumer byte parity.
     for (const [path, expected] of [
-      ['apps/worker/src/push.ts', '54acc18bd2eefe0faf4ff6f84bca3121edf6316d'],
+      ['apps/worker/src/push.ts', '987c4aa1c8044b7b939310ef1c1dc878d57d195a'],
       ['apps/worker/src/stamp.ts', 'debdbefc1657c970f27b1304e4c8ea509c54b4a1'],
     ]) {
       const content = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');

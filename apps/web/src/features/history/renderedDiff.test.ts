@@ -174,7 +174,7 @@ it('keeps unchanged lines and one-sided diffs as they were', () => {
 it('compares both production variants', async () => {
   const { compareDiffOutput } = await import('./renderedDiff');
   const { before, after } = await import('./fixtures/golden-tricorn.json');
-  const globals = { variables: '', titles: '' };
+  const globals = { variables: 'var e = 🡅', titles: '' };
   expect(compareDiffOutput(before, after, globals)).toMatchObject({
     base: false,
     enhanced: false,
