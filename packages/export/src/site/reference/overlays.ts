@@ -357,7 +357,15 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   }
   function place() {
     if (!opener) return;
-    if (!placeNote(panel, opener, host)) dismiss(panel.contains(document.activeElement));
+    if (opener.matches('a')) {
+      const rect = opener.getBoundingClientRect();
+      const clip = opener.closest('.tip-content')?.getBoundingClientRect();
+      if (visibleInViewport(rect) && (!clip || (rect.bottom > clip.top && rect.top < clip.bottom))) {
+        placeAnchor(panel, rect, 420, undefined, perkPopoverClearance(host));
+        return;
+      }
+    } else if (placeNote(panel, opener, host)) return;
+    dismiss(panel.contains(document.activeElement));
   }
   host.addEventListener('pointerdown', event => { pointer = event; }, options);
   terms.forEach(term => {
