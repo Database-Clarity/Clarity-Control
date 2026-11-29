@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { hashSchema } from './legacy.js';
 import { inactiveHashKey } from './inactiveMoves.js';
+import { langSchema, languages } from './languages.js';
 
 export const marksPath = 'config/marks.json';
 export const maxMarksBytes = 700_000;
@@ -8,6 +9,14 @@ export const maxMarkedEntries = 1500;
 export const maxEntryMarks = 1500;
 export const maxMarkNoteChars = 2000;
 export const markColours = ['neutral', 'blue', 'green', 'amber', 'red', 'purple'] as const;
+export const markRoles = ['maintainer', 'editor', 'trial', 'translator'] as const;
+const markScope = z
+  .object({
+    roles: z.array(z.enum(markRoles)).max(markRoles.length).optional(),
+    languages: z.array(langSchema).max(languages.length).optional(),
+  })
+  .strict()
+  .optional();
 export const markIdSchema = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
 const stamp = { by: z.number().int().positive(), at: z.string().datetime({ offset: true }) };
 export const markTypeSchema = z
@@ -15,6 +24,7 @@ export const markTypeSchema = z
     id: markIdSchema,
     label: z.string().trim().min(1).max(64),
     colour: z.enum(markColours),
+    scope: markScope,
     ...stamp,
   })
   .strict();
@@ -90,6 +100,7 @@ export const markActionSchema = z.discriminatedUnion('action', [
       id: markIdSchema,
       label: markTypeSchema.shape.label,
       colour: markTypeSchema.shape.colour,
+      scope: markScope,
     })
     .strict(),
   z
@@ -98,6 +109,7 @@ export const markActionSchema = z.discriminatedUnion('action', [
       id: markIdSchema,
       label: markTypeSchema.shape.label,
       colour: markTypeSchema.shape.colour,
+      scope: markScope,
     })
     .strict(),
   z

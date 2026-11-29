@@ -8,6 +8,7 @@ import {
   markTypeFromGroup,
 } from './finder';
 import { useMarksStore } from './store';
+import { scopedMarks, useMarkView } from './scope';
 
 export function useMarkedFinder(
   base: CategoryGroup[],
@@ -15,8 +16,13 @@ export function useMarkedFinder(
   query: string,
   routeSearch: string,
 ) {
-  const marks = useMarksStore((state) => state.marks);
-  const index = useMarksStore((state) => state.index);
+  const stored = useMarksStore((state) => state.marks);
+  const indexed = useMarksStore((state) => state.index);
+  const { role, lang } = useMarkView(routeSearch);
+  const { marks, index } = useMemo(
+    () => scopedMarks(stored, indexed, role, lang),
+    [stored, indexed, role, lang],
+  );
   const search = query.trim().toLocaleLowerCase();
   const markedRoute = !!markTypeFromGroup(
     parseScope(new URLSearchParams(routeSearch).get('g'))?.group ?? '',
