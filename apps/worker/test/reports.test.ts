@@ -1043,6 +1043,8 @@ describe('reports local D1', () => {
   it('routes new missing translations to their requested language and keeps legacy receipts stable', async () => {
     const path = 'config/permissions.json';
     const permissions = fixture.current()[path] as typeof import('./fixture.js').config;
+    // The Worker may retain permission snapshots from other tests by Git commit.
+    fixture.sequence = 1000;
     fixture.moveData({
       [path]: {
         ...permissions,

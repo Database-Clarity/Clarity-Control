@@ -739,8 +739,8 @@ function ReportRow({
         {variant && <span className={styles.meta}>{variant}</span>}
         {report.seen_lang && report.seen_lang !== report.lang && (
           <span className={styles.meta}>
-            Reported for {languageLabel(report.lang === 'en' ? report.seen_lang : report.lang)} ·{' '}
-            {languageLabel(report.lang === 'en' ? report.lang : report.seen_lang)} fallback
+            Reported for {languageLabel(report.seen_lang === 'en' ? report.lang : report.seen_lang)}{' '}
+            · {languageLabel(report.seen_lang === 'en' ? report.seen_lang : report.lang)} fallback
           </span>
         )}
         <span className={styles.right}>
