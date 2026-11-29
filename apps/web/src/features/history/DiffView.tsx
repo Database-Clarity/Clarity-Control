@@ -1,5 +1,6 @@
 import { Fragment, memo, useMemo, type ReactNode } from 'react';
 import {
+  categoryMarkupType,
   markupLanguage,
   type Lang,
   type MarkupGlobals,
@@ -38,9 +39,9 @@ export function diffGlobals(
         live: mode === 'live',
       })
     : {};
-  const type = data?.categories.find(
-    (category) => category.id === data.items[hash]?.categoryId,
-  )?.legacyType;
+  const type = categoryMarkupType(
+    data?.categories.find((category) => category.id === data.items[hash]?.categoryId),
+  );
   return variantGlobals(
     { variables: imports[2] ?? '', titles: imports[3] ?? '', imports, type },
     false,

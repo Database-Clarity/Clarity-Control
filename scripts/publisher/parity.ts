@@ -10,6 +10,7 @@ import {
   inactivePublishableHash,
   isMovedInactive,
   selectedInactiveMoves,
+  withEnhancedOriginFacts,
   mergeLivePerks,
   aliasGroupsPath,
   aliasGroupsSchema,
@@ -60,6 +61,7 @@ const config = JSON.parse(readFileSync(configPath, 'utf8')) as Pick<
 >;
 if (config.generatorSha !== receipt.generatorSha)
   throw new Error('Generator pin differs from receipt');
+config.facts = withEnhancedOriginFacts(config.facts, config.aliasFacts?.items);
 const base = read(receipt.liveParent, 'liveDescriptions.json');
 const actual = git('show', `${commit}:liveDescriptions.json`);
 const sourceTree = (source = receipt.sourceCommit): Tree =>

@@ -1,5 +1,11 @@
 import { createContext, memo, useContext } from 'react';
-import { markupLanguage, parseMarkup, type Lang, type MarkupGlobals } from '@clarity/core';
+import {
+  categoryMarkupType,
+  markupLanguage,
+  parseMarkup,
+  type Lang,
+  type MarkupGlobals,
+} from '@clarity/core';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import type { Drafts } from '../../services/draftStorage';
@@ -87,7 +93,7 @@ export function readingParse(
 ) {
   const category =
     hash === undefined || !data ? undefined : archivedItemFor(hash, data)?.categoryId;
-  const type = data?.categories.find((entry) => entry.id === category)?.legacyType;
+  const type = categoryMarkupType(data?.categories.find((entry) => entry.id === category));
   let cache = renders.get(globals);
   if (!cache) renders.set(globals, (cache = new Map()));
   const key = JSON.stringify(slots ? [type, text, slots] : [type, text]);

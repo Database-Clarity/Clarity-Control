@@ -144,6 +144,33 @@ describe('variants', () => {
     expect(lines('Weapon Trait')).not.toContain('Bonus');
   });
 
+  it('keeps enhanced origin text when the generator publishes the same type for both versions', () => {
+    const data = build(
+      [tip(30, { en: BASE }), tip(31, { en: 'import main from 30' })],
+      {},
+      {
+        30: item(30, 'weapon-trait-origin'),
+        31: item(31, 'weapon-trait-origin-enhanced', { baseHash: 30 }),
+      },
+    );
+    data.categories = ['weapon-trait-origin', 'weapon-trait-origin-enhanced'].map((id) => ({
+      id,
+      label: id,
+      group: 'W',
+      order: 1,
+      legacyType: 'Weapon Trait Origin',
+    }));
+    expect(isEnhancedPair(30, 31, data)).toBe(true);
+    const enhanced = enhancedRender(30, 31, 'en', data);
+    expect(enhanced.form).toBe('derived');
+    const lines = parseMarkup(enhanced.text, {
+      variables: 'd = 2',
+      titles: '',
+      type: enhanced.type,
+    }).lines;
+    expect(JSON.stringify(lines)).toContain('Bonus');
+  });
+
   it('keeps frame groups and aliases out of the variant list', () => {
     const frames = build(
       [tip(2, {}), tip(3, {}), tip(10, { en: 'Frame' })],

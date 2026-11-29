@@ -59,6 +59,7 @@ import {
   withClearedMoves,
   withoutEnglish,
   selectedInactiveMoves,
+  withEnhancedOriginFacts,
   type InactiveMoves,
   mergeLivePerks,
   isTextlessDescription,
@@ -359,7 +360,10 @@ export class Publisher {
     readonly git: Repository,
     readonly options: Options,
     private readonly translationWork?: TranslationWork,
-  ) {}
+  ) {
+    const facts = withEnhancedOriginFacts(options.facts, options.aliasFacts?.items);
+    if (facts !== options.facts) this.options = { ...options, facts };
+  }
   head(branch: string) {
     const h = this.git.head(dataRef(branch));
     if (!h) throw new Error(`Missing branch ${branch}`);

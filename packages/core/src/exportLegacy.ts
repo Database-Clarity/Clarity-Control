@@ -22,6 +22,7 @@ function exportFacts(facts: LegacyFacts | undefined): Partial<LegacyFacts> {
   return {
     name: facts.name,
     type: facts.type,
+    ...(facts.isEnhancedOrigin ? { isEnhancedOrigin: true } : {}),
     ...(facts.itemHash === undefined ? {} : { itemHash: facts.itemHash }),
     ...(facts.itemName === undefined ? {} : { itemName: facts.itemName }),
   };
@@ -51,7 +52,7 @@ export function usesEnglishFallback(tooltip: Tooltip, language: keyof Tooltip['t
 }
 export type LegacyEntry = LegacyMetadata &
   Pick<LegacyPerk, 'hash' | 'editor'> &
-  Partial<Pick<LegacyPerk, 'name' | 'type' | 'itemHash' | 'itemName'>> & {
+  Partial<LegacyFacts> & {
     associated?: number[];
   };
 /** An alias references its canonical tooltip; it carries only its own catalog facts, if any. */

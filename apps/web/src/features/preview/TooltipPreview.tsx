@@ -10,6 +10,7 @@ import { useSteppingActivity } from '../navigation/steppingActivity';
 import { nameWidthEm } from './nameFit';
 import { Link } from 'react-router-dom';
 import {
+  categoryMarkupType,
   markupLanguage,
   parseMarkup,
   type Lang,
@@ -397,10 +398,8 @@ const AssociatedTooltip = memo(function AssociatedTooltip({
   const name = item?.name ?? `Tooltip ${target}`;
   const category = data.categories.find((entry) => entry.id === item?.categoryId);
   const categoryLabel = classifiedCategory(item, data)?.label;
-  const typed = useMemo(
-    () => ({ ...globals, type: category?.legacyType }),
-    [globals, category?.legacyType],
-  );
+  const type = categoryMarkupType(category);
+  const typed = useMemo(() => ({ ...globals, type }), [globals, type]);
   const openLink = <Link to={`/t/${canonicalHash(target, data)}`}>Open {name}</Link>;
   return (
     <div className={styles.associatedOpen} data-associated={target}>
