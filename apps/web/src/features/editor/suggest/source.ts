@@ -26,7 +26,7 @@ import {
   tagSelection,
 } from '../elementTags';
 import { groupChange, pairAt } from '../iconPairs';
-import { locateBlocks, locateVariables } from '../references';
+import { locateBlocks } from '../references';
 import { englishSymbols, subclassSymbol } from './typedSymbols';
 import { numberHost, numbersAllowed, orderedNumbers, usedNumbers } from '../numbers/state';
 import { canSaveSnippets, localSnippet, snippetCatalogue, snippetLang } from './custom';
@@ -61,6 +61,8 @@ export interface SuggestContext {
   lineText: string;
   /** Variable and title definitions in the document, so a preview resolves local references. */
   definitions: string;
+  /** The line sits inside an `enhanced ( … )` section: it exists only in the enhanced text. */
+  inEnhanced?: boolean;
   /** Nothing but the typed trigger is on this line, so multi-line declarations may go here. */
   lineIsFree: boolean;
   /**
@@ -155,10 +157,38 @@ function stateDefinitions(state: EditorState): string {
 }
 
 export function documentDefinitions(text: string): string {
+  const lines: string[] = [];
+  const sectionOpen = 'enhanced (';
+  let section = false;
+  const closeSection = () => {
+    // A blank body keeps the Base condition active and lets cleanup remove both delimiters.
+    if (lines.at(-1) === sectionOpen) lines.push('');
+    lines.push(')');
+    section = false;
+  };
+  // Keep each declaration in source order so a later definition still wins in each variant.
+  for (const line of text.split('\n')) {
+    if (!section && /^enhanced \(\s*$/.test(line)) {
+      section = true;
+      lines.push(sectionOpen);
+    } else if (section && /^\)\s*$/.test(line)) closeSection();
+    else if (/^var [a-zA-Z0-9]+ = .+$/.test(line)) lines.push(line);
+  }
+  if (section) closeSection();
   return [
-    ...[...locateVariables(text).values()].map((found) => found.raw),
+    ...lines,
     ...[...locateBlocks(text, 'title').values()].map((found) => found.raw),
   ].join('\n');
+}
+
+/** Whether a line sits inside an `enhanced (` … `)` section (looked for up to 400 lines above). */
+function inEnhancedSection(state: EditorState, line: number): boolean {
+  for (let number = line - 1; number >= 1 && number >= line - 400; number--) {
+    const text = state.doc.line(number).text;
+    if (/^\)\s*$/.test(text)) return false;
+    if (/^enhanced \(\s*$/.test(text)) return true;
+  }
+  return false;
 }
 
 /** What the menu would replace at the caret/selection, or null when there is no trigger. */
@@ -171,6 +201,7 @@ export function suggestContext(state: EditorState, explicit: boolean): SuggestCo
     lineFrom: firstLine.from,
     lineText: doc.sliceString(firstLine.from, lastLine.to),
     definitions: stateDefinitions(state),
+    inEnhanced: inEnhancedSection(state, firstLine.number),
   };
   if (!main.empty) {
     // A selection only opens the menu on request; typing replaces it like any selection.

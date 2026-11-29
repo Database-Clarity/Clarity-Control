@@ -168,6 +168,59 @@ describe('global entry routes (S5 integration)', () => {
       definitions: { en: { body: '🡅' } },
     });
   });
+  it('reserves the legacy arrow name after its claim is released', async () => {
+    bootstrap();
+    f.moveData({
+      [`globals/entries/${legacyEnhancedArrowGlobalId}.json`]: {
+        ...entry,
+        id: legacyEnhancedArrowGlobalId,
+        name: 'e',
+        definitions: { en: { ...entry.definitions.en, body: '🡅' } },
+        tombstone: { by: 'alice', at: entry.definitions.en!.updatedAt },
+      },
+    });
+    const create = (name: string, body: string) =>
+      read('/globals', 3, 'POST', {
+        expectedHead: f.dataHead,
+        mutation: { operation: 'create', kind: 'variables', name, lang: 'en', body },
+      });
+    const refused = {
+      status: 422,
+      body: { kind: 'invalid', message: 'The legacy enhanced arrow name is reserved' },
+    };
+    expect(await create('e', '🡅')).toEqual(refused);
+
+    const { sources } = await observeGlobals(new GitHub(f.env));
+    for (const name of ['e', 'Energy']) {
+      const { proof } = await namePaths('variables', name);
+      f.moveData({
+        [proof]: {
+          version: 1,
+          complete: true,
+          sources,
+          kind: 'variables',
+          name,
+          occupiedBy: null,
+          localClash: false,
+          coverage: 'authored-live-upcoming-fallback',
+        },
+      });
+    }
+    expect(await create('e', '🡅')).toEqual(refused);
+    expect(
+      await read(`${entryPath}/rename`, 2, 'POST', {
+        expectedHead: f.dataHead,
+        mutation: { operation: 'rename', id, revision: entry.revision, name: 'e' },
+      }),
+    ).toEqual(refused);
+    expect(f.writes).toEqual([]);
+    expect(f.commits).toHaveLength(0);
+
+    expect(await create('Energy', '5')).toMatchObject({
+      status: 200,
+      body: { value: { entry: { name: 'Energy' } } },
+    });
+  });
   it('excludes only root marks and verifies the complete config tree against the raw Git OID', async () => {
     bootstrap();
     f.moveData({

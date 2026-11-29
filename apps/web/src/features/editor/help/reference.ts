@@ -53,9 +53,12 @@ export const helpBlocks: Readonly<Record<string, HelpBlock>> = {
     enhanced: true,
     lines: [
       { text: 'for <enhanced/>${7+#{d}} seconds', row: 'enhanced-formula' },
+      // The form authors write: an empty line above the section, its variables first, then each
+      // enhanced line with the arrow, the change, and old -> new with <arrow/>.
+      { text: '', row: 'enhanced-block' },
       { text: 'enhanced (', row: 'enhanced-block' },
       { text: 'var d = 1', row: 'enhanced-formula' },
-      { text: '<enhanced/> Lasts longer.', row: 'enhanced-arrow' },
+      { text: '<enhanced/> Lasts 1 second longer (7<arrow/>8 seconds).', row: 'enhanced-arrow' },
       { text: ')', row: 'enhanced-block' },
     ],
   },
@@ -85,6 +88,21 @@ export const helpEnhancedGlobals: MarkupGlobals = {
   ...helpGlobals,
   // The parser still takes the generator's legacy type, rather than the presented UI label.
   type: previousCategoryLabel('weapon-trait-enhanced'),
+};
+
+/**
+ * Variables as every insertion writes them, with braces (`#{name}`): the registry's older help
+ * examples and explanations still say `#name`. The enhanced arrow's legacy `#e` is left alone.
+ */
+const braced = (text: string) =>
+  text.replace(/#([a-zA-Z][a-zA-Z0-9]*)(?![a-zA-Z0-9{])/g, (whole, name: string) =>
+    name === 'e' ? whole : `#{${name}}`,
+  );
+
+/** Explanations the sheet words its own way (the registry's are also the markup row's). */
+const helpAbout: Readonly<Record<string, string>> = {
+  'enhanced-block':
+    'Enhanced-only lines: var lines first, then each line starts with the enhanced arrow.',
 };
 
 /** The rows that are not markup options. */
@@ -127,16 +145,17 @@ const extraRows: readonly Omit<HelpRow, 'words'>[] = [
     group: 'Variables and math',
     label: 'Empty variable',
     example: 'var x = empty',
-    note: '#x writes nothing.',
-    about: 'The value empty makes #name write nothing, which hides an optional sentence.',
+    note: '#{x} writes nothing.',
+    about: 'The value empty makes #{name} write nothing, which hides an optional sentence.',
   },
   {
     id: 'var-braces',
     group: 'Variables and math',
-    label: 'Variable before letters',
+    label: 'Braces end the name',
     example: 'var w = 10\n#{w}px wide',
     note: 'Braces end the name.',
-    about: 'Write #{name} when letters or digits follow, so they are not read as part of the name.',
+    about:
+      'Every insertion writes #{name}, so letters or digits right after it never join the name. A plain #name still works, with a warning where text follows it.',
   },
   {
     id: 'math',
@@ -375,13 +394,13 @@ export function helpRows(): readonly HelpRow[] {
           id,
           group,
           label: entry.label,
-          about: entry.about,
-          example: help.example,
-          note: help.note,
+          about: braced(helpAbout[id] ?? entry.about),
+          example: help.example && braced(help.example),
+          note: help.note && braced(help.note),
           block: help.block,
           entry,
           words:
-            `${entry.label} ${entry.markup} ${entry.keys} ${help.example ?? ''} ${lines.join(' ')} ${group}`.toLowerCase(),
+            `${entry.label} ${entry.markup} ${entry.keys} ${help.example ?? ''} ${braced(help.example ?? '')} ${lines.join(' ')} ${group}`.toLowerCase(),
         });
       } else if (extra) {
         rows.push({

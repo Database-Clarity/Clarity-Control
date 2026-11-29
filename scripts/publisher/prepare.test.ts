@@ -453,7 +453,12 @@ describe('offline staged Current saves', () => {
           updatedBy: 'alice',
           sourceUpdatedAt: old,
         };
-        fixture.change({ 'tooltips/123.json': base });
+        fixture.change({
+          'tooltips/123.json': base,
+          'config/permissions.json': {
+            users: { 1: { login: 'alice', role: 'editor', languages: ['de'] } },
+          },
+        });
         const head = fixture.pub.head(fixture.options.dataBranch);
         const commit = inHistory
           ? head
@@ -1129,6 +1134,11 @@ describe('scheduled global closure', () => {
 describe('offline schedule preparation', () => {
   it('finishes a retried draft stage whose new member already landed', async () => {
     const f = await fixture();
+    f.change({
+      'config/permissions.json': {
+        users: { 1: { login: 'alice', role: 'editor', languages: ['de'] } },
+      },
+    });
     const next: Tooltip = {
       ...f.proposed,
       hash: 124,
@@ -1162,6 +1172,9 @@ describe('offline schedule preparation', () => {
   async function stagedSchedule() {
     const f = await fixture();
     f.change({
+      'config/permissions.json': {
+        users: { 1: { login: 'alice', role: 'editor', languages: ['fr'] } },
+      },
       'tooltips/124.json': { ...f.base, hash: 124 },
       'live/tooltips/124.json': { ...f.base, hash: 124 },
       'live/pushed.json': {
@@ -1908,7 +1921,9 @@ describe('offline schedule preparation', () => {
       const f = await fixture();
       f.admit('schedule');
       await f.prep.drain();
-      f.change({ 'config/permissions.json': { users: { 1: { login: 'alice', role } } } });
+      f.change({
+        'config/permissions.json': { users: { 1: { login: 'alice', role, languages: ['fr'] } } },
+      });
       const next = structuredClone(f.proposed);
       next.text.fr = {
         text: '{{invalid native enhanced}}',

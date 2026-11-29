@@ -212,12 +212,13 @@ function ReportsBody({
   const reports = entry?.reports ?? null;
   const active = useMemo(() => reports?.filter(isActive) ?? [], [reports]);
   const resolved = useMemo(() => reports?.filter((report) => !isActive(report)) ?? [], [reports]);
-  // The index decides whether there is anything to fetch: 0 open = no request unless asked.
-  const wanted = count === null ? !indexFailed || showResolved : count > 0 || showResolved;
   // The index moved since these reports were fetched and now disagrees with them: fetch again
   // (once per index change; a list the index still disagrees with is kept as it is).
   const stale =
     reports !== null && count !== null && entry?.indexCount !== count && active.length !== count;
+  // Recheck a previously fetched list even if the count dropped to zero after access changed.
+  const wanted =
+    stale || (count === null ? !indexFailed || showResolved : count > 0 || showResolved);
   const settled = !suspended && ready;
   useEffect(() => {
     if (!settled || !wanted || entry?.loading || entry?.error) return;
