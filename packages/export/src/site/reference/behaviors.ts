@@ -85,7 +85,7 @@ export function longPress(trigger, panel) {
   perkOverlaySource;
 
 export const pageSource = String.raw`
-import { decode, references, renderDom, renderDetails, renderHeader, renderReference, renderReferences } from './clarity-tooltip.js';
+import { decode, referenceGroups, renderDom, renderDetails, renderHeader, renderReference, renderReferences } from './clarity-tooltip.js';
 import { interactiveReferences, anchoredDetails, holdReferences, touchReadout, perkTooltip } from './display-examples.js';
 /* page helpers */
 const $ = id => document.getElementById(id);
@@ -108,31 +108,35 @@ function contentFor(hash) {
   return {
     perk, language, lines: perk.descriptions[language] ?? '',
     name: hash === '-1' ? (perk.name === 'Reference unavailable' ? perk.name : showcaseName) : perk.name || hash,
-    entries: references(catalog, hash, language),
-    label: labels[$('language').value],
+    groups: referenceGroups(catalog, hash, language),
+    labels: labels[$('language').value],
   };
 }
-function referenceGroup(tip, { entries, label }, id, mode, managed = false) {
-  if (!entries.length) return;
-  const interactive = mode === 'popover' || mode === 'anchored';
-  const group = renderReferences(entries, { label, interactive });
-  group.id = id + '-references';
-  if (mode === 'anchored') group.classList.add('reference-touch-names');
-  (tip.querySelector('.tip-content') || tip).append(group);
-  if (interactive) {
-    const bodies = entries.map(entry => renderReference(entry));
-    cleanups.push(interactiveReferences(tip, group, bodies, { managed, touchDemo: mode === 'anchored' }));
-  } else if (mode === 'hold' || mode === 'tap' || mode === 'long') {
+function referenceLists(tip, content, id, { interactive, managed = false, touchDemo = false, mode }) {
+  const body = tip.querySelector('.tip-content') || tip;
+  for (const [kind, entries] of Object.entries(content.groups)) {
+    if (!entries.length) continue;
+    const group = renderReferences(entries, { label: content.labels[kind], interactive });
+    group.id = id + '-' + kind;
+    group.dataset.referenceKind = kind;
+    if (touchDemo) group.classList.add('reference-touch-names');
+    body.append(group);
+    if (interactive) {
+      const bodies = entries.map(entry => renderReference(entry));
+      cleanups.push(interactiveReferences(tip, group, bodies, { managed, touchDemo, onDemand: kind === 'related' }));
+    }
+  }
+  if (!interactive && body.querySelector('.clarity-references') && ['hold', 'tap', 'long'].includes(mode)) {
     const hint = document.createElement('span');
     hint.className = 'reference-hint';
     if (mode === 'hold') {
       const key = document.createElement('kbd'); key.textContent = 'D';
       hint.append('Hold ', key);
     } else hint.textContent = mode === 'long' ? 'Long-press' : 'Tap again';
-    group.append(hint);
+    body.append(hint);
   }
 }
-function expandedEntries({ entries, label }) {
+function expandedEntries(entries, label) {
   if (!entries.length) return null;
   const area = document.createElement('div');
   area.className = 'clarity-references';
@@ -151,17 +155,18 @@ function demoTip(content, { notes, interactive }) {
 }
 function showSnapshot(snapshot, content, mode) {
   if (!snapshot) return;
-  const { lines, entries, label } = content;
+  const { lines, groups, labels } = content;
   const details = renderDetails(lines, { interactive: false });
   const showReferences = ['popover', 'anchored', 'hold', 'tap', 'long'].includes(mode);
-  const bodies = showReferences ? entries.map(entry => renderReference(entry, { interactive: false })) : [];
-  snapshot.hidden = !details.childElementCount && !bodies.length;
+  const context = showReferences ? expandedEntries(groups.keyContext, labels.keyContext) : null;
+  const related = showReferences && groups.related.length
+    ? renderReferences(groups.related, { label: labels.related })
+    : null;
+  snapshot.hidden = !details.childElementCount && !context && !related;
   const title = document.createElement('strong'); title.textContent = 'Details shown';
-  snapshot.replaceChildren(title, details, ...bodies);
-  if (bodies.length) {
-    const heading = document.createElement('strong'); heading.textContent = label;
-    snapshot.insertBefore(heading, bodies[0]);
-  }
+  snapshot.replaceChildren(title, details);
+  if (context) snapshot.append(context);
+  if (related) snapshot.append(related);
 }
 function renderPerk(output, id, index, mode, content) {
   const [notes, interactive] = rendering[mode];
@@ -181,13 +186,14 @@ function renderPerk(output, id, index, mode, content) {
   tip.id = key + '-tip';
   slot.append(trigger, tip, label);
   output.append(slot);
-  referenceGroup(tip, content, key, mode, true);
+  const touchDemo = mode === 'anchored' || id === 'TI-P2';
+  referenceLists(tip, content, key, { interactive, managed: true, touchDemo, mode });
   const panel = document.createElement('div');
   panel.id = key + '-details';
   const details = renderDetails(content.lines, { interactive });
   panel.append(details);
   const readout = mode === 'tap' || mode === 'long';
-  const written = mode === 'hold' || readout ? expandedEntries(content) : null;
+  const written = mode === 'hold' || readout ? expandedEntries(content.groups.keyContext, content.labels.keyContext) : null;
   if (written) panel.append(written);
   const body = tip.querySelector('.tip-content');
   const names = body.querySelector('.clarity-references');
@@ -197,12 +203,11 @@ function renderPerk(output, id, index, mode, content) {
   if (mode === 'hold') cleanups.push(holdReferences(slot, tip, panel, written));
   if (mode === 'anchored') cleanups.push(anchoredDetails(tip, details, { touchDemo: true }));
   if (readout) cleanups.push(touchReadout(trigger, tip, panel, { long: mode === 'long', managed: true }));
-  const interactiveReferences = mode === 'popover' || mode === 'anchored';
   cleanups.push(perkTooltip(trigger, tip, {
-    touchDemo: mode === 'anchored' || readout || id === 'TI-P2' || id === 'TN-P2',
-    interactive: interactiveReferences,
-    entries: content.entries.length > 0,
-    column: interactiveReferences || mode === 'hold',
+    touchDemo: touchDemo || readout || id === 'TN-P2',
+    interactive,
+    entries: content.groups.keyContext.length > 0 || content.groups.related.length > 0,
+    column: content.groups.keyContext.length > 0 && (interactive || mode === 'hold'),
     retap: mode === 'tap',
     keyboardReadout: mode === 'long',
   }));
@@ -217,7 +222,7 @@ function draw() {
     const summary = demoTip(content, { notes: 'popover', interactive: true });
     summary.querySelector('.clarity-header-copy strong').id = 'selected-name';
     $('live-summary').replaceChildren(summary);
-    referenceGroup(summary, content, 'live', 'popover');
+    referenceLists(summary, content, 'live', { interactive: true });
     $('live-json').textContent = compactJson({ ...perk, descriptions: { [language]: lines } });
   }
   for (const { id, mode } of proposals) {
@@ -287,8 +292,9 @@ $('theme').addEventListener('change', () => {
   if ($('theme').value === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = $('theme').value;
 });
-const sampleReferences = references(samples, demoHash, 'en');
-$('references-example').replaceChildren(renderReferences(sampleReferences, { label: labels.en }));
+const sampleReferences = referenceGroups(samples, demoHash, 'en');
+$('references-example').replaceChildren(...Object.entries(sampleReferences).map(([kind, entries]) =>
+  renderReferences(entries, { label: labels.en[kind] })));
 for (const feature of document.querySelectorAll('[data-feature]')) {
   const sample = JSON.parse(document.querySelector('[data-example="' + feature.dataset.feature + '"]').textContent);
   let lines = Array.isArray(sample) ? sample : [sample.parts || sample.spacer ? sample : { parts: [sample] }];

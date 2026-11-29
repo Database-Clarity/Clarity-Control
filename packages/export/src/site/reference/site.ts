@@ -450,7 +450,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'parts',
       'Parts',
-      `<p>The renderer ignores unknown keys, styles, and element values. An unknown icon falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features.map((f) => `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDescription(f.id, f.description))}</p></th><td>${code(compactPart(partSample(f.id, f.example)))}${f.id === 'icon' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, f.example)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div></td></tr>`).join('')}<tr id="perk-references"><th scope="row">References <small><code>references</code></small><p>A perk key containing target hashes in authored order.</p></th><td>${code('{"references":[-4,-3]}')}</td><td><div class="tip" id="references-example">References: Quick reload, Extended magazine</div></td></tr></tbody></table>`,
+      `<p>The renderer ignores unknown keys, styles, and element values. An unknown icon falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features.map((f) => `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDescription(f.id, f.description))}</p></th><td>${code(compactPart(partSample(f.id, f.example)))}${f.id === 'icon' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, f.example)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div></td></tr>`).join('')}<tr id="perk-references"><th scope="row">Key context and Related <small><code>references</code>, <code>related</code></small><p>Target perk hashes in authored order.</p></th><td>${code('{"references":[-4,-3],"related":[-7]}')}</td><td><div class="tip" id="references-example">Key context: Quick reload, Extended magazine<br>Related: Reserve check</div></td></tr></tbody></table>`,
     ],
     [
       'text',
@@ -530,9 +530,9 @@ document.querySelector('#tooltip').replaceChildren(content);`;
             partDescription(f.id, f.description),
           ]),
           [
-            'References',
-            '`{"references":[-4,-3]}`',
-            'Perk-level target hashes in authored order. Resolve one level using the same file.',
+            'Key context and Related',
+            '`{"references":[-4,-3],"related":[-7]}`',
+            'Perk-level target hashes in authored order. A historical row with only references uses them as Related. Resolve one level using the same file.',
           ],
         ],
       ) +
@@ -604,7 +604,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
       'The header contains format, shape, and languages. Each perk points to an entry in the shared descriptions table.',
       'The lines shape contains parts and spacers. The text shape contains one string per language.',
       'Ignore unknown keys and styles. For unknown icons, keep their text.',
-      'Resolve references against the same file, in authored order, one level deep. Use published perk names or names from your app.',
+      'Resolve Key context (references) and Related (related) against the same file, in authored order, one level deep. Historical references-only rows use those hashes as Related.',
       'The edited key is optional. Omit unknown .at and .by fields. In per-language files, English stand-ins carry edited.en when edited or editedBy is selected. The marker can be {} if both fields are unknown. With neither selected, there is no edited key or stand-in marker.',
       'Poll index.json for your file id and language. Fetch the file when sha256 changes.',
       'File status is current, stale, or frozen. Kept URLs include updatesUntil.',

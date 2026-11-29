@@ -198,6 +198,40 @@ test('references retain authored order and names and render just one level', () 
   );
 });
 
+test('reference groups retain paired-list semantics and historical related entries', () => {
+  const lines = [{ parts: [{ text: 'Body' }] }];
+  const perks = {
+    1: { references: [3, 2, 9, 1] },
+    2: { name: 'Second', descriptions: { en: lines }, references: [3] },
+    3: { name: 'Third', descriptions: { en: lines } },
+    4: { references: [2, 9], related: [] },
+    5: { references: [], related: [3, 2, 9] },
+    6: { references: [3, 2], related: [2, 3] },
+    7: { references: [], related: [] },
+    8: {},
+    9: { name: 'Empty', descriptions: { en: [{ spacer: true }, { parts: [{ text: ' ' }] }] } },
+  };
+  const groups = (hash: number) => {
+    const { keyContext, related } = renderer.referenceGroups(perks, hash, 'en');
+    return [
+      keyContext.map((entry: { hash: number }) => entry.hash),
+      related.map((entry: { hash: number }) => entry.hash),
+    ];
+  };
+  expect(groups(1)).toEqual([[], [3, 2]]);
+  expect(groups(4)).toEqual([[2], []]);
+  expect(groups(5)).toEqual([[], [3, 2]]);
+  expect(groups(6)).toEqual([
+    [3, 2],
+    [2, 3],
+  ]);
+  expect(groups(7)).toEqual([[], []]);
+  expect(groups(8)).toEqual([[], []]);
+  expect(renderer.references(perks, 1, 'en').map((entry: { hash: number }) => entry.hash)).toEqual([
+    3, 2,
+  ]);
+});
+
 test('tooltip bands show published types and accept app-specific names and controls', () => {
   const control = document.createElement('button');
   const header = renderer.renderHeader('Incandescent', 'weapon-trait-enhanced', {
@@ -209,6 +243,16 @@ test('tooltip bands show published types and accept app-specific names and contr
   expect(header.querySelector('.clarity-header-type').textContent).toBe('Enhanced Trait');
   const origin = renderer.renderHeader('Enhanced origin perk', 'weapon-trait-origin-enhanced');
   expect(origin.querySelector('.clarity-header-type').textContent).toBe('Enhanced Origin Trait');
+  const exoticOrigin = renderer.renderHeader(
+    'Exotic origin perk',
+    'weapon-trait-origin-enhanced-exotic',
+  );
+  expect(exoticOrigin.querySelector('.clarity-header-type').textContent).toBe(
+    'Enhanced Origin Trait',
+  );
+  expect(
+    renderer.renderHeader('Origin perk', 'weapon-trait-origin').querySelector('span').textContent,
+  ).toBe('Origin Trait');
   expect(header.lastChild).toBe(control);
   const local = renderer.renderHeader('Ember of Char', 'subclass-fragment', {
     types: { 'subclass-fragment': 'Fragmento' },

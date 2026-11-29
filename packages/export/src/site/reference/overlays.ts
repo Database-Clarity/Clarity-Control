@@ -89,7 +89,7 @@ function makeOverlay() {
 }
 
 /** Use a flyout beside the host where it fits, otherwise step through or tap individual names. */
-export function interactiveReferences(tip, group, bodies, { touchDemo = false, managed = false } = {}) {
+export function interactiveReferences(tip, group, bodies, { touchDemo = false, managed = false, onDemand = false } = {}) {
   const buttons = [...group.querySelectorAll('button.clarity-reference-name')];
   if (!buttons.length) return () => {};
   const abort = new AbortController(), options = { signal: abort.signal };
@@ -133,12 +133,14 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     if (!source) return;
     const rect = tip.getBoundingClientRect();
     if (!visibleInViewport(rect)) { hide(); return; }
-    const side = managed ? tip.dataset.column : flyoutSide(rect);
+    const side = onDemand ? null : managed ? tip.dataset.column : flyoutSide(rect);
+    if (!onDemand && !side && 'relatedOpen' in tip.dataset && source === 'perk') { hide(); return; }
     const touch = managed ? perkTouch : touchInput(lastPointer, touchDemo);
     const nextMode = side ? 'flyout' : touch ? (anchor ? 'touch' : undefined) : 'step';
     if (!nextMode) { hide(); return; }
     const changed = mode !== nextMode;
     mode = nextMode;
+    if (onDemand) tip.dataset.relatedOpen = '';
     panel.hidden = mode === 'flyout';
     column.hidden = mode !== 'flyout';
     const controls = mode === 'flyout' ? column.id : panel.id;
@@ -170,6 +172,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     const opener = anchor ?? buttons[index];
     source = anchor = mode = geometry = undefined;
     panel.hidden = column.hidden = true;
+    if (onDemand) delete tip.dataset.relatedOpen;
     buttons.forEach(button => button.removeAttribute('aria-controls'));
     mark(0, false);
     if (restore) {
@@ -182,6 +185,8 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     clearTimeout(hideTimer);
     if (event?.pointerType) lastPointer = event;
     source = kind;
+    if (onDemand) tip.dataset.relatedOpen = '';
+    tip.dispatchEvent(new CustomEvent('reference-group-open', { detail: group.id }));
     refresh();
   }
   function choose(n) {
@@ -218,7 +223,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
   });
   tip.addEventListener('pointerenter', event => {
     clearTimeout(hideTimer);
-    if (!managed && !touchInput(event, touchDemo)) activate('pointer', event);
+    if (!managed && !onDemand && !touchInput(event, touchDemo)) activate('pointer', event);
   }, options);
   tip.addEventListener('pointerdown', event => { lastPointer = event; }, options);
   tip.addEventListener('pointerleave', () => {
@@ -228,7 +233,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
   }, options);
   tip.addEventListener('focusin', () => {
     clearTimeout(hideTimer);
-    if (!managed && !mode && !skipFocus && !touchInput(lastPointer, touchDemo)) activate('focus');
+    if (!managed && !onDemand && !mode && !skipFocus && !touchInput(lastPointer, touchDemo)) activate('focus');
   }, options);
   tip.addEventListener('focusout', event => {
     if (!managed && source !== 'tap' && !tip.contains(event.relatedTarget) && !tip.matches(':hover')) hide();
@@ -242,12 +247,28 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     if (event.key === 'Tab') lastPointer = undefined;
   }, { ...options, capture: true });
   tip.addEventListener('reference-detail-open', () => { if (mode !== 'flyout') hide(); }, options);
+  tip.addEventListener('reference-group-open', event => {
+    if (event.detail !== group.id && mode !== 'flyout') hide();
+  }, options);
   tip.addEventListener('perk-position', event => {
     perkTouch = event.detail.touch || touchDemo;
     group.classList.toggle('reference-touch-names', perkTouch);
-    source ||= 'perk';
+    if (!onDemand) source ||= 'perk';
     refresh();
   }, options);
+  if (onDemand) {
+    for (const area of [group, panel]) {
+      area.addEventListener('pointerenter', () => clearTimeout(hideTimer), options);
+      area.addEventListener('pointerleave', () => {
+        if (source === 'pointer' && !group.contains(document.activeElement) && !panel.contains(document.activeElement)) {
+          hideTimer = setTimeout(() => hide(), 120);
+        }
+      }, options);
+      area.addEventListener('focusout', event => {
+        if (source !== 'tap' && !group.contains(event.relatedTarget) && !panel.contains(event.relatedTarget)) hide();
+      }, options);
+    }
+  }
   tip.addEventListener('perk-close', () => hide(), options);
   document.addEventListener('pointerdown', event => {
     if (source === 'tap' && !panel.contains(event.target) && !group.contains(event.target) &&
@@ -335,7 +356,7 @@ export function holdReferences(host, tip, panel, expandedReferences) {
   tip.append(column);
   column.hidden = true;
   const abort = new AbortController(), options = { signal: abort.signal };
-  const idleNames = tip.querySelector('.clarity-references');
+  const idleNames = tip.querySelector('[data-reference-kind=keyContext], .clarity-references:not([data-reference-kind])');
   const source = expandedReferences?.querySelectorAll('.clarity-reference') || [];
   column.append(...[...source].map(body => body.cloneNode(true)));
   const update = () => {
@@ -367,7 +388,8 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
   header.classList.add('reference-overlay-header');
   const close = overlayButton('×', 'Close details');
   const body = overlayNode('div', 'reference-full-content');
-  const idleNames = tip.querySelector('.clarity-references');
+  const idleNames = tip.querySelector('[data-reference-kind=keyContext], .clarity-references:not([data-reference-kind])');
+  const relatedNames = tip.querySelector('[data-reference-kind=related]');
   const title = header.querySelector('strong');
   dialog.id = panel.id + '-fullscreen';
   dialog.dataset.perkReadout = tip.id;
@@ -400,6 +422,11 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
     }
     const lines = tip.querySelector('.clarity-tooltip');
     body.replaceChildren(lines.cloneNode(true), ...[...panel.children].map(child => child.cloneNode(true)));
+    if (relatedNames) {
+      const names = relatedNames.cloneNode(true);
+      names.removeAttribute('id');
+      body.append(names);
+    }
     panel.hidden = true;
     if (idleNames) idleNames.hidden = false;
     if (!managed) trigger.setAttribute('aria-controls', dialog.id);

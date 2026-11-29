@@ -16,20 +16,20 @@ export const languageNames: Record<ExportLanguage, string> = {
   'zh-cht': '繁體中文',
 };
 
-export const referenceLabels: Record<ExportLanguage, string> = {
-  en: 'References:',
-  de: 'Verweise:',
-  es: 'Referencias:',
-  'es-mx': 'Referencias:',
-  fr: 'Références :',
-  it: 'Riferimenti:',
-  ja: '参照：',
-  ko: '참조:',
-  pl: 'Odsyłacze:',
-  'pt-br': 'Referências:',
-  ru: 'Ссылки:',
-  'zh-chs': '参考：',
-  'zh-cht': '參考：',
+export const referenceLabels: Record<ExportLanguage, { keyContext: string; related: string }> = {
+  en: { keyContext: 'Key context:', related: 'Related:' },
+  de: { keyContext: 'Wichtiger Kontext:', related: 'Verwandt:' },
+  es: { keyContext: 'Contexto clave:', related: 'Relacionados:' },
+  'es-mx': { keyContext: 'Contexto clave:', related: 'Relacionados:' },
+  fr: { keyContext: 'Contexte essentiel :', related: 'Éléments associés :' },
+  it: { keyContext: 'Contesto essenziale:', related: 'Correlati:' },
+  ja: { keyContext: '重要な補足：', related: '関連項目：' },
+  ko: { keyContext: '핵심 맥락:', related: '관련 항목:' },
+  pl: { keyContext: 'Kluczowy kontekst:', related: 'Powiązane:' },
+  'pt-br': { keyContext: 'Contexto essencial:', related: 'Relacionados:' },
+  ru: { keyContext: 'Важный контекст:', related: 'Связанное:' },
+  'zh-chs': { keyContext: '关键背景：', related: '相关条目：' },
+  'zh-cht': { keyContext: '關鍵背景：', related: '相關項目：' },
 };
 
 export const demoHash = '-2';
@@ -56,6 +56,7 @@ export const displayFixture = {
     name: demoName,
     category: 'weapon-trait',
     references: [-4, -3],
+    related: [-7],
     descriptions: {
       en: [
         {
@@ -107,6 +108,7 @@ export const displayFixture = {
     name: 'Reload field test',
     category: 'weapon-trait-enhanced',
     references: [-6, -4],
+    related: [],
     descriptions: {
       en: [{ parts: [{ text: 'Measure reload time before and after a final blow.' }] }],
     },
@@ -120,6 +122,11 @@ export const displayFixture = {
         { parts: [{ text }] },
       ]),
     },
+  },
+  '-7': {
+    hash: -7,
+    name: 'Reserve check',
+    descriptions: { en: [{ parts: [{ text: 'Check the reserve ammo count before reloading.' }] }] },
   },
 };
 
@@ -193,7 +200,18 @@ export const fileKeys = [
   ['edited', 'Object', 'Optional', 'Per-language edit metadata.'],
   ['edited.<lang>.at', 'ISO timestamp', 'Optional', 'Time of the last edit. Omitted when unknown.'],
   ['edited.<lang>.by', 'String', 'Optional', 'Editor name. Omitted when unknown.'],
-  ['references', 'Array of hashes', 'Optional', 'Target perks in this file, in authored order.'],
+  [
+    'references',
+    'Array of hashes',
+    'Optional',
+    'Key context in authored order. Historical rows with only references use them as Related.',
+  ],
+  [
+    'related',
+    'Array of hashes',
+    'Optional',
+    'Related perks in authored order. New rows include both arrays when they have associations, even if one array is empty.',
+  ],
 ];
 
 export const rendererApi = [
@@ -225,8 +243,13 @@ export const rendererApi = [
     'One level of { hash, name, lines, category? } in file order. Missing or nameless targets are omitted.',
   ],
   [
+    'referenceGroups(perks, hash, language, options)',
+    'nameForHash(hash): optional app name lookup. Historical reference-only rows go into Related.',
+    'A pair of ordered lists, { keyContext, related }. Both resolve one level.',
+  ],
+  [
     'renderReferences(entries, options)',
-    'label: the app’s translation of “References:”. interactive: true for buttons.',
+    'label: the app’s translation of “Key context:” or “Related:”. interactive: true for buttons.',
     'A list of names, ready for the host to attach its interactions.',
   ],
   [

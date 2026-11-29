@@ -38,6 +38,7 @@ const node = (tag, text, classes) => {
 export const categoryNames = Object.freeze({
   'weapon-trait': 'Trait', 'weapon-trait-enhanced': 'Enhanced Trait',
   'weapon-trait-origin': 'Origin Trait', 'weapon-trait-origin-enhanced': 'Enhanced Origin Trait',
+  'weapon-trait-origin-enhanced-exotic': 'Enhanced Origin Trait',
   'weapon-trait-exotic': 'Exotic Trait', 'weapon-perk': 'Weapon Perk',
   'weapon-perk-enhanced': 'Enhanced Weapon Perk', 'weapon-perk-exotic': 'Exotic Weapon Perk',
   'weapon-frame': 'Weapon Frame', 'weapon-frame-enhanced': 'Enhanced Weapon Frame',
@@ -56,14 +57,30 @@ export function renderHeader(name, category, { main = false, types = categoryNam
 }
 /** Resolve one level of references from a decoded file, in authored order. */
 export function references(perks, hash, language, { nameForHash } = {}) {
-  const entries = perks[hash]?.references;
+  return resolveReferences(perks, hash, perks[hash]?.references, language, nameForHash);
+}
+
+/** Both lists are present on new rows. Historical references were ordinary related entries. */
+export function referenceGroups(perks, hash, language, { nameForHash } = {}) {
+  const perk = perks[hash];
+  const split = Array.isArray(perk?.related);
+  const resolve = entries => resolveReferences(perks, hash, entries, language, nameForHash);
+  return {
+    keyContext: split ? resolve(perk.references) : [],
+    related: resolve(split ? perk.related : perk?.references),
+  };
+}
+
+function resolveReferences(perks, hash, entries, language, nameForHash) {
   if (!Array.isArray(entries)) return [];
   return entries.flatMap(target => {
     if (target === Number(hash) || !Object.hasOwn(perks, target)) return [];
     const perk = perks[target];
     const name = perk.name || nameForHash?.(target);
     const lines = perk.descriptions[language] ?? perk.descriptions.en;
-    return name && lines?.length ? [{ hash: target, name, lines, ...(perk.category ? { category: perk.category } : {}) }] : [];
+    const hasText = typeof lines === 'string' ? Boolean(lines.trim()) :
+      lines?.some(line => line.parts?.some(part => part.text?.trim() || hasIcon(part.icon)));
+    return name && hasText ? [{ hash: target, name, lines, ...(perk.category ? { category: perk.category } : {}) }] : [];
   });
 }
 
