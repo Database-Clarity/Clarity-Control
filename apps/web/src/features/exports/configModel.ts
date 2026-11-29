@@ -4,6 +4,7 @@
 import {
   exportLanguages,
   fileUrls,
+  isGlyphSymbol,
   isLegacyFile,
   styles,
   symbolIds,
@@ -96,9 +97,17 @@ export function rowValue(format: FileFormat, row: FormatRow, shape: Shape = 'lin
   );
 }
 
-export const rowChanged = (file: StyleFile, row: FormatRow) =>
-  JSON.stringify(rowValue(file.format, row, file.shape)) !==
-  JSON.stringify(rowValue(presetFormat(file), row, file.shape));
+export function rowChanged(file: StyleFile, row: FormatRow) {
+  const comparable = (format: FileFormat) => {
+    const value = rowValue(format, row, file.shape);
+    if (isGlyphSymbol(row)) {
+      const rule = value as SymbolRule | undefined;
+      if (rule?.mode === 'replace') return rule.text ?? (rule.before ?? '') + (rule.after ?? '');
+    }
+    return value;
+  };
+  return JSON.stringify(comparable(file.format)) !== JSON.stringify(comparable(presetFormat(file)));
+}
 
 export const changedRows = (file: StyleFile, rows: readonly FormatRow[] = formatRows) =>
   rows.filter((row) => rowChanged(file, row));
