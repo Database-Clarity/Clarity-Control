@@ -106,7 +106,11 @@ describe('pins and the legacy job', () => {
     expect(waiting.result).toMatchObject({ deploy: false, reason: 'no-pin' });
     expect(waiting.deployed).toBeUndefined();
 
-    const legacy = harness.legacyRun();
+    const legacy = harness.legacyRun({
+      editManifest({ inventoryItem }) {
+        inventoryItem!['17188252'] = { itemTypeDisplayName: 'Weapon Perk' };
+      },
+    });
     expectOk(legacy);
     const live = harness.head('live');
     const pin = JSON.parse(harness.show('export-pins', `pins/${live}.json`)!.toString());
@@ -140,7 +144,10 @@ describe('pins and the legacy job', () => {
       expect(file.perks).toHaveProperty('-1');
       expect(Object.keys(file.perks).length).toBeGreaterThan(1);
     }
-    expect(harness.served('reference/index.html')!.toString()).toContain('id="kit"');
+    const referencePage = harness.served('reference/index.html')!.toString();
+    expect(referencePage).toContain('id="kit"');
+    const typeLookup = referencePage.match(/id="reference-manifest-types">([^<]*)/);
+    expect(JSON.parse(typeLookup?.[1] ?? '{}')).toEqual({ 17188252: 'Weapon Perk' });
     const manifest = harness.servedJson<{ files: Record<string, { sha256: string }> }>(
       '_build/manifest.json',
     );

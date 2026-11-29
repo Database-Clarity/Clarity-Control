@@ -314,6 +314,8 @@ export class Harness {
       out,
       '--result',
       resultPath,
+      '--manifest-file',
+      join(this.root, 'manifest-ok.json'),
       ...extra,
     ]);
     const result = existsSync(resultPath)

@@ -34,6 +34,81 @@ const node = (tag, text, classes) => {
   if (classes) result.className = classes;
   return result;
 };
+/** Render a decorative icon from an app's existing Bungie manifest path. */
+export function renderPerkIcon(path) {
+  if (typeof path !== 'string' || !/^\/common\/destiny2_content\/icons\/[a-z0-9_.-]+\.(png|jpe?g|webp)$/i.test(path)) return null;
+  const image = node('img', null, 'clarity-perk-icon');
+  image.alt = '';
+  image.loading = 'lazy';
+  image.addEventListener('error', () => image.remove(), { once: true });
+  image.src = 'https://www.bungie.net' + path;
+  return image;
+}
+
+export function renderHeader(name, itemTypeDisplayName, { main = false, controls = [], iconPath } = {}) {
+  const band = node('div', null, 'clarity-header' + (main ? ' clarity-header-main' : ''));
+  const text = node('div', null, 'clarity-header-copy');
+  text.append(node('strong', name));
+  if (typeof itemTypeDisplayName === 'string' && itemTypeDisplayName.trim())
+    text.append(node('span', itemTypeDisplayName, 'clarity-header-type'));
+  const icon = renderPerkIcon(iconPath);
+  if (icon) band.append(icon);
+  band.append(text, ...controls);
+  return band;
+}
+/** Resolve one level of references from a decoded file, in authored order. */
+export function references(perks, hash, language, { nameForHash } = {}) {
+  return resolveReferences(perks, hash, perks[hash]?.references, language, nameForHash);
+}
+
+/** Both lists are present on new rows. Historical references were ordinary related entries. */
+export function referenceGroups(perks, hash, language, { nameForHash } = {}) {
+  const perk = perks[hash];
+  const split = Array.isArray(perk?.related);
+  const resolve = entries => resolveReferences(perks, hash, entries, language, nameForHash);
+  return {
+    keyContext: split ? resolve(perk.references) : [],
+    related: resolve(split ? perk.related : perk?.references),
+  };
+}
+
+function resolveReferences(perks, hash, entries, language, nameForHash) {
+  if (!Array.isArray(entries)) return [];
+  return entries.flatMap(target => {
+    if (target === Number(hash) || !Object.hasOwn(perks, target)) return [];
+    const perk = perks[target];
+    const name = perk.name || nameForHash?.(target);
+    const lines = perk.descriptions[language] ?? perk.descriptions.en;
+    const hasText = typeof lines === 'string' ? Boolean(lines.trim()) :
+      lines?.some(line => line.parts?.some(part => part.text?.trim() || hasIcon(part.icon)));
+    return name && hasText ? [{ hash: target, name, lines, ...(perk.category ? { category: perk.category } : {}) }] : [];
+  });
+}
+
+/** The host supplies its translated heading and attaches its chosen interactions. */
+export function renderReferences(entries, { label, interactive = false } = {}) {
+  const group = node('div', null, 'clarity-references');
+  if (!entries.length) return group;
+  if (label) group.append(node('strong', label, 'clarity-references-label'));
+  const list = node('ul');
+  for (const entry of entries) {
+    const item = node('li');
+    const name = node(interactive ? 'button' : 'span', entry.name, 'clarity-reference-name');
+    if (interactive) name.type = 'button';
+    item.append(name);
+    list.append(item);
+  }
+  group.append(list);
+  return group;
+}
+
+export function renderReference(entry, options = {}) {
+  const content = node('div', null, 'clarity-reference');
+  const manifest = options.manifestForHash?.(entry.hash);
+  content.append(renderHeader(entry.name, manifest?.itemTypeDisplayName, { iconPath: manifest?.icon }),
+    renderDom(entry.lines, { notes: 'inline', interactive: options.interactive !== false, icon: options.icon }));
+  return content;
+}
 function decorate(target, value) {
   for (const style of value.style || []) if (styles.has(style)) target.classList.add('clarity-' + style);
   if (elements.has(value.element)) target.classList.add('clarity-element-' + value.element);
@@ -107,6 +182,9 @@ export function renderDom(lines, options = {}) {
     } else if (part.note) {
       if (opts.notes === 'inline' || opts.nested) {
         result.append(document.createTextNode(' ('), renderDom(part.note, { ...opts, notes: 'inline', nested: true, interactive: false }), document.createTextNode(')'));
+      } else if (opts.interactive && opts.notes === 'trigger') {
+        result = node('button', part.text || '', 'clarity-note');
+        result.type = 'button';
       } else if (opts.interactive && opts.notes !== 'numbered') {
         const wrapper = node('span', null, 'clarity-term');
         result = node('button', part.text || '', 'clarity-note'); result.type = 'button';
@@ -119,7 +197,11 @@ export function renderDom(lines, options = {}) {
           body.classList.add('clarity-expansion');
           expansions.push(body);
           result.setAttribute('aria-expanded', 'false');
-          result.onclick = () => { body.hidden = !body.hidden; result.setAttribute('aria-expanded', String(!body.hidden)); };
+          result.onclick = () => {
+            body.hidden = !body.hidden;
+            result.setAttribute('aria-expanded', String(!body.hidden));
+            result.dispatchEvent(new Event('clarity-expansion-change', { bubbles: true }));
+          };
         } else {
           body.classList.add('clarity-popover'); body.setAttribute('role', 'tooltip');
           result.setAttribute('aria-describedby', body.id);
