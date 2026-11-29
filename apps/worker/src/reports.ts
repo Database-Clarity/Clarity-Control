@@ -85,6 +85,10 @@ export async function reportRow(db: ReportsDatabase, id: string): Promise<Report
   if (!row) throw new HttpError(404, 'Report not found');
   return row;
 }
+function canReviewTranslation(access: Access): boolean {
+  return access.role === 'maintainer' || access.role === 'translator';
+}
+
 function reportAccess(
   access: Access | undefined,
   lang?: string,
@@ -93,7 +97,7 @@ function reportAccess(
   if (
     !access ||
     (lang && access.role === 'translator' && !access.languages?.some((l) => l === lang)) ||
-    (category === 'translation' && access.role !== 'maintainer' && access.role !== 'translator')
+    (category === 'translation' && !canReviewTranslation(access))
   )
     throw new HttpError(403, 'Permission denied');
 }
@@ -105,6 +109,12 @@ function reportScope(access: Access): { condition: string; values: string[] } {
   const values = access.languages ?? [];
   if (!values.length) return { condition: '0', values };
   return { condition: `lang IN (${values.map(() => '?').join(',')})`, values };
+}
+
+// Counts are per report. A mixed report still has visible report-level content, while each
+// translation note inside it is subject to the same language gate as a translation report.
+function noteScope(access: Access): string {
+  return canReviewTranslation(access) ? '' : " AND n.category<>'translation'";
 }
 export function reportMaintainer(access: Access | undefined): void {
   if (access?.role !== 'maintainer') throw new HttpError(403, 'Maintainer role required');
@@ -445,8 +455,12 @@ export async function reportOwn(
   }
   return false;
 }
-async function detail(db: ReportsDatabase, row: ReportRow) {
-  const notes = await sql(db, 'SELECT * FROM notes WHERE report_id=? ORDER BY n', row.id).all();
+async function detail(db: ReportsDatabase, row: ReportRow, access: Access) {
+  const notes = await sql(
+    db,
+    `SELECT n.* FROM notes n WHERE n.report_id=?${noteScope(access)} ORDER BY n.n`,
+    row.id,
+  ).all();
   const {
     withdraw_hash: _withdraw,
     payload_hash: _payload,
@@ -573,8 +587,9 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     const own = await reportOwn(row, user, input.secret);
     if (receipt[2] === 'view') {
       if (own) return json(await reporterDetail(db, row));
-      reportAccess(await getAccess(), row.lang, row.category);
-      return json(await detail(db, row));
+      const viewer = await getAccess();
+      reportAccess(viewer, row.lang, row.category);
+      return json(await detail(db, row, viewer));
     }
     if (!own) throw new HttpError(403, 'Receipt access denied');
     if (!['open', 'triaged', 'withdrawn'].includes(row.status))
@@ -798,7 +813,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     const rows = await sql(db, `SELECT * ${page}`, ...values).all<ReportRow>();
     const notes = await sql(
       db,
-      `SELECT n.* FROM notes n WHERE n.report_id IN (SELECT id ${page}) ORDER BY n.n LIMIT 1000`,
+      `SELECT n.* FROM notes n WHERE n.report_id IN (SELECT id ${page})${noteScope(access)} ORDER BY n.n LIMIT 1000`,
       ...values,
     ).all<{ report_id: string }>();
     const histories = await sql(
@@ -1053,7 +1068,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
         if (!input.n || !input.anchor) throw new HttpError(400, 'Note and anchor required');
         const note = await sql(
           db,
-          'SELECT n FROM notes WHERE report_id=? AND n=?',
+          `SELECT n.n FROM notes n WHERE n.report_id=? AND n.n=?${noteScope(access)}`,
           row.id,
           input.n,
         ).first();

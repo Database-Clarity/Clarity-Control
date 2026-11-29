@@ -1296,11 +1296,15 @@ describe('resolve', () => {
     expect(Date.parse(upcoming.text.de!.sourceUpdatedAt!)).toBeGreaterThan(
       Date.parse(current.text.en!.updatedAt),
     );
-    const result = await call(`/batches/${ID}/resolve`, {
-      hash: 123,
-      expectedCurrent: await contentHash(current),
-      choices: { 'text.en': 'current' },
-    });
+    const result = await call(
+      `/batches/${ID}/resolve`,
+      {
+        hash: 123,
+        expectedCurrent: await contentHash(current),
+        choices: { 'text.en': 'current' },
+      },
+      EDITOR,
+    );
     expect(result.status).toBe(200);
     const written = stored('tooltips/123.json') as Tooltip;
     expect(written.text.en).toEqual(current.text.en);

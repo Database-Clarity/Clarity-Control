@@ -1064,7 +1064,13 @@ describe('reports local D1', () => {
       { ...payload(), lang: 'de', category: 'translation' },
       1,
     );
-    const ordinary = await call('/reports', 'POST', { ...payload(), lang: 'de' }, 1);
+    const mixed = { ...payload(), lang: 'de' };
+    mixed.notes.push({
+      ...mixed.notes[0]!,
+      category: 'translation',
+      text: 'Private translation details',
+    });
+    const ordinary = await call('/reports', 'POST', mixed, 2);
     expect([translation.status, ordinary.status]).toEqual([201, 201]);
     const { id } = (await translation.json()) as { id: string };
     const other = (await ordinary.json()) as { id: string };
@@ -1084,9 +1090,12 @@ describe('reports local D1', () => {
       });
       const page = await call('/reports?hash=123&lang=de', 'GET', undefined, viewer);
       if (visible) {
-        const rows = (await page.json()) as { id: string }[];
+        const rows = (await page.json()) as { id: string; notes: { category: string }[] }[];
         expect(rows.map((row) => row.id).sort()).toEqual(
           (visible === 2 ? [id, other.id] : [other.id]).sort(),
+        );
+        expect(rows.find((row) => row.id === other.id)?.notes.map((note) => note.category)).toEqual(
+          visible === 2 ? ['wrong-value', 'translation'] : ['wrong-value'],
         );
       } else expect(page.status).toBe(403);
       expect((await call(`/reports/r/${id}/view`, 'POST', {}, viewer)).status).toBe(
@@ -1096,6 +1105,24 @@ describe('reports local D1', () => {
         visible === 2 ? 404 : 403,
       );
     }
+    const viewMixed = (viewer: number) => call(`/reports/r/${other.id}/view`, 'POST', {}, viewer);
+    for (const [viewer, visible] of [[2, true], [3, false], [4, true]] as const) {
+      const response = await viewMixed(viewer);
+      expect(response.status).toBe(200);
+      expect((await response.text()).includes('Private translation details')).toBe(visible);
+    }
+    const publicMarkers = await (await call('/reports/public?hash=123&lang=de')).json();
+    expect(publicMarkers).toEqual(
+      expect.arrayContaining([expect.objectContaining({ category: 'translation' })]),
+    );
+    expect(JSON.stringify(publicMarkers)).not.toContain('Private translation details');
+    const reanchor = await call(
+      `/reports/${other.id}/action`,
+      'POST',
+      { action: 'reanchor', expected_version: 1, n: 2, anchor: mixed.notes[0]!.anchor },
+      2,
+    );
+    expect(reanchor.status).toBe(404);
     const triage = (viewer: number) =>
       call(`/reports/${id}/action`, 'POST', { action: 'triage', expected_version: 1 }, viewer);
     expect((await triage(2)).status).toBe(403);
