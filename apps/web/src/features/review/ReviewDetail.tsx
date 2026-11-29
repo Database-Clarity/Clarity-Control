@@ -363,6 +363,7 @@ export function TextChange({
   beforeLabel = 'Live now',
   afterLabel = 'Saved',
   lead,
+  raw = false,
 }: {
   before: string;
   after: string;
@@ -379,18 +380,20 @@ export function TextChange({
   afterLabel?: ReactNode;
   /** The kind word at the start of the label line. */
   lead?: ReactNode;
+  /** The caller supplies authored strings when showing source. */
+  raw?: boolean;
 }) {
   const data = useDataStore((state) => state.data);
   const globals = useMemo(
-    () => reviewGlobals(data, currentLanguage, hash, side, selected),
-    [data, currentLanguage, hash, side, selected],
+    () => (raw ? undefined : reviewGlobals(data, currentLanguage, hash, side, selected)),
+    [raw, data, currentLanguage, hash, side, selected],
   );
   const previous = useMemo(
     () =>
-      data?.bundle.globalsPending && hash >= 0
+      !raw && data?.bundle.globalsPending && hash >= 0
         ? reviewGlobals(data, previousLanguage, hash, 'live')
         : undefined,
-    [data, previousLanguage, hash],
+    [raw, data, previousLanguage, hash],
   );
   return (
     <div className={styles.diffBody}>
@@ -404,6 +407,7 @@ export function TextChange({
         beforeLabel={beforeLabel}
         afterLabel={afterLabel}
         lead={lead}
+        mode={raw ? 'raw' : 'rendered'}
         toggle={false}
       />
     </div>
@@ -539,14 +543,44 @@ function WholeDetail({
   ) : (
     'Saved'
   );
-  if (diffEvidence && live) {
-    const changed = classification!.languages ?? textLanguages(live, entry.tooltip);
-    evidence = changed.map((lang, index) => {
-      const before = publishedCell(data, live, lang, 'live');
-      const after = publishedCell(data, entry.tooltip, lang, 'next', selected);
+  const part = entry.part;
+  const rawSource = (side: 'before' | 'after', lang: Lang) =>
+    part
+      ? (part.source[side][lang] ?? '')
+      : ((side === 'before' ? live : entry.tooltip)?.text[lang]?.text ?? '');
+  const rawLanguages = live
+    ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
+    : [];
+  const effectiveLanguages =
+    classification?.languages ?? (live ? textLanguages(live, entry.tooltip) : []);
+  const languageSignal = effectiveLanguages.some((lang) => lang !== 'en')
+    ? ` in ${list(effectiveLanguages.map((lang) => languageLabel(lang)))}`
+    : '';
+  const comparisons =
+    diffEvidence && live
+      ? (raw ? rawLanguages : effectiveLanguages).flatMap((lang) => {
+          const before = raw
+            ? { text: rawSource('before', lang), language: lang }
+            : publishedCell(data, live, lang, 'live');
+          const after = raw
+            ? { text: rawSource('after', lang), language: lang }
+            : publishedCell(data, entry.tooltip, lang, 'next', selected);
+          // A dormant translation is visible in Raw. Equal fallback text has no
+          // rendered evidence to show for that language.
+          return !raw &&
+            before.language !== lang &&
+            after.language !== lang &&
+            before.text === after.text
+            ? []
+            : [{ lang, before, after }];
+        })
+      : [];
+  const showKindInDiff = kind === 'Text changed' && comparisons.length > 0;
+  if (diffEvidence) {
+    evidence = comparisons.map(({ lang, before, after }, index) => {
       return (
         <section key={lang} lang={lang} aria-label={`${languageLabel(lang)} comparison`}>
-          {(changed.length > 1 || lang !== 'en') && <h4>{languageLabel(lang)}</h4>}
+          {(comparisons.length > 1 || lang !== 'en') && <h4>{languageLabel(lang)}</h4>}
           <TextChange
             before={before.text}
             after={after.text}
@@ -556,8 +590,10 @@ function WholeDetail({
             lang={lang}
             hash={entry.tooltip.hash}
             afterLabel={pending ? 'Saved' : savedLabel}
+            raw={raw}
             lead={
-              index === 0 && kind === 'Text changed' && <b className={styles.kind}>Text changed</b>
+              index === 0 &&
+              showKindInDiff && <b className={styles.kind}>Text changed{languageSignal}</b>
             }
           />
         </section>
@@ -580,20 +616,9 @@ function WholeDetail({
     // Unknown (loading, failed, signed out): the saved text renders plain so it can be judged.
     if (kind || published?.status !== 'loading') evidence = savedText(entry.tooltip);
   }
-  // Show the original authored text in raw mode.
-  const part = entry.part;
-  const rawSource = (side: 'before' | 'after', lang: Lang) =>
-    part
-      ? (part.source[side][lang] ?? '')
-      : ((side === 'before' ? live : entry.tooltip)?.text[lang]?.text ?? '');
-  const rawLanguages = !live
-    ? []
-    : part
-      ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
-      : textLanguages(live, entry.tooltip);
   return (
     <section aria-label="Selected change" className={styles.detail}>
-      {!(diffEvidence && kind === 'Text changed') && (
+      {!showKindInDiff && (
         <Sentence
           entry={entry}
           published={published}
@@ -601,7 +626,7 @@ function WholeDetail({
           onRetry={onRetry}
         />
       )}
-      {diffEvidence && kind === 'Text changed' && classification?.numbers && (
+      {showKindInDiff && classification?.numbers && (
         <p className={styles.note}>The stored number values changed.</p>
       )}
       {pending && (
@@ -635,9 +660,7 @@ function WholeDetail({
           ))}
         </div>
       )}
-      {raw && !diffEvidence && live && !rawLanguages.length && (
-        <p className={styles.note}>Markup unchanged.</p>
-      )}
+      {raw && live && !rawLanguages.length && <p className={styles.note}>Markup unchanged.</p>}
       {raw && live === null && (
         <p className={styles.note}>Raw markup compares with the published text: there is none.</p>
       )}

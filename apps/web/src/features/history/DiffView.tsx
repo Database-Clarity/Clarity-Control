@@ -13,6 +13,7 @@ import { tooltipImports } from '../../services/tooltipImports';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/RightPane';
 import { SkeletonBoundary } from '../../ui/Skeleton';
+import { diffWords } from '../../ui/diff/diffWords';
 import { previewDrafts } from '../conflicts/previewDrafts';
 import { MarkupLines, PreviewSpan } from '../preview/MarkupRenderer';
 import preview from '../preview/TooltipPreview.module.scss';
@@ -247,9 +248,12 @@ export const RawBody = memo(function RawBody({
           a !== null && b !== null && !changed(diff.before[a]) && !changed(diff.after[b])
         }
         render={([a, b], same) => (
-          <Row same={same} oneSided={!before || !after}>
-            {cell(a === null ? undefined : diff.before[a], 'old')}
-            {cell(b === null ? undefined : diff.after[b], 'new')}
+          <Row same={same} oneSided={oneSided}>
+            {cell(a === null || oneSided ? undefined : diff.before[a], 'old')}
+            {cell(
+              oneSided && a !== null ? diff.before[a] : b === null ? undefined : diff.after[b],
+              'new',
+            )}
           </Row>
         )}
       />
@@ -369,25 +373,84 @@ function Parts({ parts, plain }: { parts: MarkupSpan[]; plain?: boolean }) {
     );
   });
 }
-const diffParts = (parts: MarkupSpan[]) => <Parts parts={parts} />;
+export const diffParts = (parts: MarkupSpan[]) => <Parts parts={parts} />;
 const plainParts = (parts: MarkupSpan[]) => <Parts parts={parts} plain />;
 
 type Rendered = ReturnType<typeof useRenderedDiff>['result'];
 type Side = Pick<Rendered, 'before' | 'after' | 'rows'>;
 
-/** Marked spans as `kind:text`, for comparing the Enhanced diff with the Base one. */
-const marks = (diff: Side, row: DiffRow) =>
-  [
-    row[0] === null ? [] : spansOf(diff.before[row[0]]),
-    row[1] === null ? [] : spansOf(diff.after[row[1]]),
-  ]
-    .flat()
-    .filter((span) => span.diffKind && span.text?.trim())
-    .map((span) => `${span.diffKind}:${span.text!.trim()}`);
 const rowsOf = (diff: Side): DiffRow[] =>
   diff.rows ?? diff.after.map((_, index) => [diff.before[index] ? index : null, index]);
 const rowChanged = (diff: Side, [a, b]: DiffRow) =>
   a === null || b === null || lineChanged(diff.before[a]) || lineChanged(diff.after[b]);
+const rowLines = (diff: Side, [a, b]: DiffRow) => [
+  a === null ? undefined : diff.before[a],
+  b === null ? undefined : diff.after[b],
+];
+
+const rowMarks = (diff: Side, row: DiffRow) =>
+  JSON.stringify(
+    rowLines(diff, row).map(
+      (line) =>
+        line && [
+          line.diffKind,
+          spansOf(line)
+            .filter((span) => span.diffKind && (span.text === undefined || span.text.trim()))
+            .map(({ diffKind, text, classNames, link }) => [
+              diffKind,
+              text?.trim(),
+              classNames,
+              link,
+            ]),
+        ],
+    ),
+  );
+
+/** Compare corresponding rows in order, allowing the two variants to render different numbers. */
+function enhancedChanges(base: Side, enhanced: Side) {
+  const baseRows = rowsOf(base);
+  const enhancedRows = rowsOf(enhanced);
+  const keys = (diff: Side, rows: DiffRow[]) =>
+    rows
+      .map((row) =>
+        encodeURIComponent(
+          JSON.stringify(
+            rowLines(diff, row).map(
+              (line) =>
+                line &&
+                spansOf(line)
+                  .map((span) => span.text ?? '')
+                  .join('')
+                  .replace(/🡅/g, '')
+                  .replace(/\d+(?:[.,]\d+)*/g, '#')
+                  .replace(/\s+/g, ' ')
+                  .trim(),
+            ),
+          ),
+        ),
+      )
+      .join(' ');
+  const matching = new Map<number, DiffRow>();
+  let a = 0;
+  let b = 0;
+  for (const change of diffWords(keys(base, baseRows), keys(enhanced, enhancedRows))) {
+    const count = change.text.trim().split(/\s+/).filter(Boolean).length;
+    if (change.kind === 'equal') {
+      for (let i = 0; i < count; i++) matching.set(b++, baseRows[a++]);
+    } else if (change.kind === 'delete') a += count;
+    else b += count;
+  }
+  let differently = false;
+  const rows = enhancedRows.filter((row, index) => {
+    if (!rowChanged(enhanced, row)) return false;
+    const baseRow = matching.get(index);
+    if (!baseRow) return true;
+    if (rowMarks(base, baseRow) === rowMarks(enhanced, row)) return false;
+    differently ||= rowChanged(base, baseRow);
+    return true;
+  });
+  return rows.length ? { diff: enhanced, rows, differently } : undefined;
+}
 
 function RenderedView({
   before,
@@ -444,13 +507,7 @@ export function RenderedDiffView({
   const extra = useMemo(() => {
     const enhanced = result.enhanced;
     if (!enhanced || enhancedOnly || sides !== 'both') return undefined;
-    const base = new Set(rowsOf(result).flatMap((row) => marks(result, row)));
-    const list = rowsOf(enhanced).filter((row) =>
-      marks(enhanced, row).some((mark) => !base.has(mark)),
-    );
-    if (!list.length) return undefined;
-    const overlaps = list.some((row) => marks(enhanced, row).some((mark) => base.has(mark)));
-    return { diff: enhanced, rows: list, differently: overlaps };
+    return enhancedChanges(result, enhanced);
   }, [result, enhancedOnly, sides]);
   const anyMarks = rows.some((row) => rowChanged(shown, row));
   const markupOnly =

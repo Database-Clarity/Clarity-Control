@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { RenderedWordDiff } from './RenderedWordDiff';
+import { RawBody, RenderedDiffView } from './DiffView';
 import { compareDiffOutput, presentDiff, variantGlobals, renderedDiff } from './renderedDiff';
 import { editorData, english } from '../../services/save/fixtures.testSupport';
 import { useDataStore } from '../../stores/data';
@@ -13,6 +14,65 @@ const settleWorker = () =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 210));
   });
+
+it('puts a Raw deletion in the visible single side and keeps its mark in compact mode', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<RawBody before="Removed text" after="" />));
+    expect(host.querySelector('[data-single] > :first-child')?.hasAttribute('data-empty')).toBe(
+      true,
+    );
+    expect(host.querySelector('[data-single] > :last-child code')?.textContent).toBe(
+      'Removed text',
+    );
+    await act(async () => root.render(<RawBody before="Removed markup" after="" compact />));
+    expect(host.querySelector('[data-single]')).toBeNull();
+    expect(host.querySelector('del')?.textContent).toBe('Removed markup');
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps an Enhanced line even when it repeats the marks on a different Base line', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const before = 'Damage is 10%.\nenhanced (\nBonus is 10%.\n)';
+  const after = 'Damage is 20%.\nenhanced (\nBonus is 20%.\n)';
+  const globals = { variables: '', titles: '', imports: {} };
+  const result = {
+    ...presentDiff(renderedDiff(before, after, globals)),
+    output: compareDiffOutput(before, after, globals),
+    enhanced: presentDiff(renderedDiff(before, after, variantGlobals(globals, true))),
+  };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <RenderedDiffView
+          before={before}
+          after={after}
+          lang="en"
+          hash={3}
+          beforeLabel="Before"
+          afterLabel="After"
+          result={result}
+          busy={false}
+          sourceAnalysis={undefined}
+          sourceUnavailable={false}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain('Enhanced also changes');
+    expect(host.textContent).toContain('Bonus');
+    expect(host.textContent?.match(/Damage is/g)).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
 
 it.each([
   ['Same\nvar unused = 1', 'Same\nvar unused = 2', 'variable'],

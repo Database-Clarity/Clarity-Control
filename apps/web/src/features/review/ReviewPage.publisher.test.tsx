@@ -291,6 +291,18 @@ it('shows the effective German change in the tooltip detail and publish confirma
     expect(detail()?.textContent).toContain('Text changed in German');
     expect(detail()?.querySelector('section[lang="de"]')?.textContent).toContain('Neu');
   });
+  const switchMode = async (label: string) => {
+    const group = host.querySelector('[aria-label="Diff view"]')!;
+    const mode = [...group.querySelectorAll('button')].find((node) => node.textContent === label)!;
+    await act(async () => mode.click());
+  };
+  await switchMode('Raw');
+  expect(detail()?.querySelectorAll('[data-raw-body]')).toHaveLength(1);
+  expect(detail()?.querySelector('[data-raw-body]')?.textContent).toContain(
+    '<title Details [G_refill] />',
+  );
+  expect(detail()?.querySelector('[data-rendered-body]')).toBeNull();
+  await switchMode('Rendered');
   await openPublish();
   await waitFor(() => {
     const dialog = host.querySelector('dialog[open]');
