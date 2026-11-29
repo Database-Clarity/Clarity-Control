@@ -62,6 +62,15 @@ class PreparationRejected extends Error {
 }
 /** Only a known rejection of submitted edits may exercise keep_scheduled. */
 class ProposalRejected extends PreparationRejected {}
+class SavedChangesRejected extends PreparationRejected {
+  constructor(
+    message: string,
+    details: unknown,
+    readonly acknowledgement: { digest: string; valuesDigest: string } | null,
+  ) {
+    super(message, details);
+  }
+}
 const saveInput = z
   .object({
     requestId: z.string(),
@@ -106,7 +115,7 @@ export class SchedulePreparer {
     return pin;
   }
   /** Also reused at claim to recheck current save authorization against its signed source. */
-  validateSave(tree: Tree, checked: ReturnType<typeof verifiedRequest>) {
+  validateSave(tree: Tree, checked: ReturnType<typeof verifiedRequest>, checkUnpublished = true) {
     const { intent, batch, members } = checked;
     if (intent.kind !== 'save') return reject('Expected a signed save');
     const inputResult = saveInput.safeParse(checked.input);
@@ -160,6 +169,7 @@ export class SchedulePreparer {
         input,
         own,
         files,
+        checkUnpublished,
         ...(scheduled
           ? {
               pushed: new Set(
@@ -282,9 +292,16 @@ export class SchedulePreparer {
         this.file(tree, schedulePaths.conflict(m.hash)),
       ]),
       pushed,
+      false, // The plan checks the exact saved values against the signed acknowledgement.
     );
     const plan = await this.pub.batchPlan(tree, payload, this.pub.aliasesAt(tree));
     if ('failure' in plan) {
+      if (plan.failure.savedChanges !== undefined)
+        throw new SavedChangesRejected(
+          plan.failure.error ?? plan.failure.status,
+          plan.failure.outcomes,
+          plan.failure.savedChanges,
+        );
       const Rejection = plan.failure.proposalRejected
         ? ProposalRejected
         : plan.failure.retryable
@@ -346,7 +363,22 @@ export class SchedulePreparer {
     let contentChanged = false;
     let stagedHashes: number[] | undefined;
     if (intent.kind === 'save') {
-      const result = this.validateSave(tree, checked);
+      // The staged save still runs full publication validation after materialization. This
+      // hint only defers the early, per-member refusal for an acknowledged schedule.
+      let checkUnpublished = true;
+      if (intent.returnStatus === 'scheduled' && checked.batch.opId) {
+        try {
+          const source = this.pub.read<PreparedPublication>(
+            checked.tree,
+            paths(checked.batch.opId).request,
+          );
+          const payload = source && JSON.parse(source.payload);
+          checkUnpublished = typeof payload?.savedChangesDigest !== 'string';
+        } catch {
+          // The full prepared-publication check below remains authoritative.
+        }
+      }
+      const result = this.validateSave(tree, checked, checkUnpublished);
       contentChanged = isContentChange(result.before, result.written);
       if (intent.returnStatus === 'scheduled' && contentChanged) reject('Unschedule to edit');
       if (staging) stagedHashes = result.written.map(({ hash }) => hash);
@@ -388,7 +420,13 @@ export class SchedulePreparer {
       )
         reject('Publication approval identity mismatch');
       tree[paths(batch.opId!).request] = this.pub.writeBlob(json(envelope));
-      await this.validatePublication(tree, payload, head);
+      try {
+        await this.validatePublication(tree, payload, head);
+      } catch (error) {
+        if (intent.kind === 'save' && error instanceof SavedChangesRejected)
+          throw new ProposalRejected(error.message, error.details);
+        throw error;
+      }
       ready = request.requestId;
     }
     const at = iso(this.pub.options.now());
@@ -560,8 +598,20 @@ export class SchedulePreparer {
       { at, by: checked?.intent.requester ?? batch.createdBy, action: 'preparation_failed' },
     );
     tree[schedulePaths.batch(batch.id)] = this.pub.writeBlob(json(updated));
-    const { result: _result, ...record } = request;
+    const { result: _result, savedChangesDigest: _previousDigest, ...record } = request;
     void _result;
+    void _previousDigest;
+    const savedChanges =
+      error instanceof SavedChangesRejected &&
+      error.acknowledgement &&
+      checked?.intent.kind === 'schedule' &&
+      parsed.success
+        ? { ...error.acknowledgement, members: parsed.data }
+        : undefined;
+    if (savedChanges)
+      tree[scheduleIntentPaths.savedChanges(request.requestId)] = this.pub.writeBlob(
+        json(savedChanges),
+      );
     tree[scheduleIntentPaths.request(request.requestId)] = this.pub.writeBlob(
       json({
         ...record,
@@ -569,6 +619,7 @@ export class SchedulePreparer {
         retryable: !semantic,
         updatedAt: at,
         reasons,
+        ...(savedChanges ? { savedChangesDigest: savedChanges.digest } : {}),
         ...(this.pub.options.runUrl.startsWith('https://')
           ? { workflowUrl: this.pub.options.runUrl }
           : {}),

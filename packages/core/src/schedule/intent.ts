@@ -6,6 +6,7 @@ import { notBeforeSchema, type Batch } from './schemas.js';
 
 /** Installed only after the Action preparer AND publisher claim fence are present. */
 export const schedulePreparationCapability = 'schedulePreparationV1';
+export const savedChangesAcknowledgementCapability = 'savedChangesAcknowledgementV1';
 export const draftBatchStagingCapability = 'draftBatchStagingV1';
 export const scheduledBatchStagingCapability = 'scheduledBatchStagingV1';
 export const batchRemoveChunkSize = 4;
@@ -24,6 +25,7 @@ export type DraftStagingInput = z.infer<typeof draftStagingInputSchema>;
 export const scheduleIntentPaths = {
   request: (id: string) => `schedule/requests/${id}.json`,
   body: (id: string) => `schedule/requests/${id}.body.json`,
+  savedChanges: (id: string) => `schedule/requests/${id}.saved-changes.json`,
   publication: (batchId: string) => `schedule/batches/${batchId}/publication.json`,
   stagedSave: (batchId: string) => `schedule/batches/${batchId}/staged-save.json`,
   stagedPartsPrefix,
@@ -73,6 +75,7 @@ export const scheduleIntentSchema = z.discriminatedUnion('kind', [
       kind: z.literal('schedule'),
       notBefore: notBeforeSchema,
       zone: z.string().min(1).max(64),
+      savedChangesDigest: digest.optional(),
     })
     .strict(),
   z
@@ -126,6 +129,8 @@ export const scheduleRequestSchema = z
     updatedAt: timestampSchema,
     retryable: z.boolean().optional(),
     reasons: z.array(preparationReasonSchema).max(100).optional(),
+    /** The preparer's challenge for a new, explicit approval of the listed fields. */
+    savedChangesDigest: digest.optional(),
     workflowUrl: z.string().url().max(2000).optional(),
     /** Result is set only by the preparer, after its materialization CAS. */
     result: z

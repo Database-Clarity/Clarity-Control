@@ -129,14 +129,35 @@ export function placeAnchored({
  */
 export const POINTER_OFFSET = { x: 0, y: 20 };
 
+/**
+ * Over text the pointer is the I-beam, drawn centred on its hotspot, so only its lower half (about
+ * 10px) is below it; the native tooltip sits that much closer (owner's 2026-11-28 screenshots).
+ */
+export const TEXT_POINTER_DROP = 10;
+
+/**
+ * How far below its hotspot the pointer showing over `element` (the element under the pointer)
+ * is drawn: the I-beam's lower half over text (`text`, or `auto` on an element holding text), else
+ * the arrow's or hand's height. Read once when a popup opens.
+ */
+export function pointerDrop(element: Element | null | undefined): number {
+  if (!element) return POINTER_OFFSET.y;
+  const cursor = getComputedStyle(element).cursor;
+  const text =
+    cursor === 'text' ||
+    (cursor === 'auto' &&
+      [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim()));
+  return text ? TEXT_POINTER_DROP : POINTER_OFFSET.y;
+}
+
 /** How long the pointer rests on a hover trigger before its popup opens, at the latest point. */
 export const HOVER_REST = 150;
 
 /**
- * A popup opened by the mouse, at the pointer: its top-left at POINTER_OFFSET from the hotspot;
+ * A popup opened by the mouse, at the pointer: its top-left at the hotspot, `drop` below it;
  * its right edge at the hotspot when the right has no room (clamped inside the area when neither side fits);
- * above the hotspot when below is too short and above has more room (nothing of the pointer is
- * drawn above its hotspot, so `gap` is enough there). Never under the pointer. The chosen side's
+ * above the hotspot when below is too short and above has more room (nothing of the arrow is
+ * drawn above its hotspot, so `gap` is enough there; the I-beam's upper half needs `drop`). Never under the pointer. The chosen side's
  * room is the max-height, as in `placeAnchored`.
  */
 export function placeAtPointer({
@@ -145,12 +166,15 @@ export function placeAtPointer({
   width,
   height = 0,
   gap = 8,
+  drop = POINTER_OFFSET.y,
 }: {
   pointer: { x: number; y: number };
   area: PlacementArea;
   width: number;
   height?: number;
   gap?: number;
+  /** How far the drawn pointer reaches below its hotspot (pointerDrop). */
+  drop?: number;
 }): Placement {
   const { edge } = area;
   const fit = Math.max(0, Math.min(width, area.width - edge * 2));
@@ -162,8 +186,10 @@ export function placeAtPointer({
       : leftOf >= edge
         ? leftOf
         : Math.max(edge, Math.min(right, area.width - fit - edge));
-  const belowTop = Math.max(area.top, Math.min(pointer.y + POINTER_OFFSET.y, area.bottom));
-  const aboveBottom = Math.max(area.top, Math.min(pointer.y - gap, area.bottom));
+  const belowTop = Math.max(area.top, Math.min(pointer.y + drop, area.bottom));
+  // The I-beam (a drop shorter than the arrow's) reaches as far above its hotspot as below it.
+  const aboveGap = drop < POINTER_OFFSET.y ? Math.max(gap, drop) : gap;
+  const aboveBottom = Math.max(area.top, Math.min(pointer.y - aboveGap, area.bottom));
   const below = area.bottom - belowTop;
   const above = aboveBottom - area.top;
   if (height <= below || below >= above) {

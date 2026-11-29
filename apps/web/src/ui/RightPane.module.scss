@@ -165,7 +165,7 @@
       font-size: var(--ctl-text);
     }
     @media (hover: hover) {
-      &:hover:not(:disabled) {
+      &:hover:not(:disabled):not(:where(#{controls.$on-states})) {
         color: var(--text);
         background: var(--ctl-hover);
       }
