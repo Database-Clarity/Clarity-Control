@@ -34,8 +34,9 @@ import {
   type MutableRefObject,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import type { EditorData } from '../../stores/data';
+import type { Item } from '../../services/generator';
 import { useDraftStore } from '../../stores/drafts';
 import { usePreviewReviewStore } from '../../stores/previewReview';
 import {
@@ -89,7 +90,13 @@ import {
 import { touchQuery, useMedia } from '../../ui/useMedia';
 import { useScaleFactor } from '../../ui/usePaneDivider';
 import styles from './TooltipFinder.module.scss';
-import { FinderPicker, type PickerSection } from './FinderPicker';
+import { FinderPicker, overlayPartAttribute, type PickerSection } from './FinderPicker';
+import {
+  applyPlacement,
+  followPlacement,
+  placeAnchored,
+  visibleArea,
+} from '../../ui/anchorPlacement';
 import { FinderIcon } from './FinderIcon';
 import {
   FinderField,
@@ -400,6 +407,7 @@ const FinderOptions = memo(function FinderOptions({
 });
 
 const noRows: Row[] = [];
+const noMarks: ReadonlyMap<number, readonly MarkDisplay[]> = new Map();
 const plainRow = (item: CategorySection['items'][number], section: CategorySection): Row => ({
   hash: item.hash,
   key: entryKey(item.hash, item.global?.name ?? ''),
@@ -452,19 +460,38 @@ function groupedRows(
  * the selected (current) one are drawn differently. `bar` is the header form; `sheet` the phone
  * form, which adds Previous/Next because touch screens have no Shift+wheel.
  */
+type FinderSelection = {
+  sourceHash: number;
+  targets: readonly Item[];
+  excluded: ReadonlySet<number>;
+  onSelect(hash: number): void;
+  onDismiss(): void;
+};
+
+export function TooltipSelectionFinder({
+  data,
+  ...selection
+}: FinderSelection & { data: EditorData }) {
+  return <LoadedTooltipNavigation data={data} selection={selection} />;
+}
+
 const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   data,
   variant = 'bar',
+  selection,
 }: {
   data: EditorData;
   variant?: 'bar' | 'sheet';
+  selection?: FinderSelection;
 }) {
-  useLeftQueue();
+  const selecting = Boolean(selection);
+  useLeftQueue(!selecting);
   const compendiumSource = useCompendiumStore((state) => state.data);
   const sheetOpen = useContext(FinderSheetContext);
   const closeSheet = useContext(FinderSheetCloseContext);
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(selecting);
+  const [selectionScope, setSelectionScope] = useState({ category: '', group: 'all' });
   const worklists = useFinderWorklists(open);
   const [active, setActive] = useState(0);
   const [draggingScrollbar, setDraggingScrollbar] = useState(false);
@@ -474,7 +501,9 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     pointerHighlight.current = true;
     setActive(index);
   }, []);
-  const [allCategories, setAllCategories] = useState(false);
+  const [widenedCategories, setAllCategories] = useState(false);
+  const allCategories =
+    widenedCategories || Boolean(selecting && !selectionScope.category && query.trim());
   // Widens a weapon's (or an activity's) list to every group of the category.
   const [allGroups, setAllGroups] = useState(false);
   const swapWheel = useSettingsStore((state) => state.settings.finderWheel) === 'groups';
@@ -513,9 +542,10 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       : globalPath(definition, search);
   };
   const catalogActive =
-    open ||
-    new URLSearchParams(finderLocation.search).has('global') ||
-    (globalsEnabled && globalEntryPath.test(finderLocation.pathname));
+    !selecting &&
+    (open ||
+      new URLSearchParams(finderLocation.search).has('global') ||
+      (globalsEnabled && globalEntryPath.test(finderLocation.pathname)));
   const aggregateDefinitions = useGlobalCatalog(data, catalogActive);
   const identitiesStatus = useGlobalIdentities((state) => (globalsEnabled ? state.status : 'idle'));
   const identitiesError = useGlobalIdentities((state) => (globalsEnabled ? state.error : ''));
@@ -533,37 +563,42 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   // Authoritative entries include new and renamed definitions of every global kind.
   const globalDefinitions = useMemo(
     () =>
-      globalsEnabled && !globalRole
+      selecting || (globalsEnabled && !globalRole)
         ? []
         : globalsEnabled
           ? identityDefinitions(globalIdentities)
           : aggregateDefinitions,
-    [aggregateDefinitions, globalIdentities, globalRole],
+    [aggregateDefinitions, globalIdentities, globalRole, selecting],
   );
+  const targets = selection?.targets;
   const baseGroups = useMemo(
     () =>
       navigationGroups(
         data,
         '',
         globalDefinitions,
-        globalsEnabled && !!globalRole,
-        canFindShowcase,
+        !selecting && globalsEnabled && !!globalRole,
+        !selecting && canFindShowcase,
+        targets,
       ),
-    [data, globalDefinitions, globalRole, canFindShowcase],
+    [data, globalDefinitions, globalRole, selecting, canFindShowcase, targets],
   );
   const baseFound = useMemo(
     () =>
       query.trim()
-        ? navigationGroups(data, query, globalDefinitions, false, canFindShowcase)
+        ? navigationGroups(data, query, globalDefinitions, false, !selecting && canFindShowcase, targets)
         : baseGroups,
-    [data, baseGroups, query, globalDefinitions, canFindShowcase],
+    [data, baseGroups, query, globalDefinitions, selecting, canFindShowcase, targets],
   );
-  const { groups, found, marksIndex, loadMarkedSection } = useMarkedFinder(
-    baseGroups,
-    baseFound,
-    query,
-    finderLocation.search,
+  const marked = useMarkedFinder(
+    selecting ? noItems : baseGroups,
+    selecting ? noItems : baseFound,
+    selecting ? '' : query,
+    selecting ? '' : finderLocation.search,
   );
+  const groups = selecting ? baseGroups : marked.groups;
+  const found = selecting ? baseFound : marked.found;
+  const marksIndex = selecting ? noMarks : marked.marksIndex;
   const navigate = useNavigate();
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
@@ -578,6 +613,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     index: MarkerIndex;
   }>();
   useEffect(() => {
+    if (selecting) return;
     let cancelled = false;
     void prepareFinderMarkers(data, compendiumSource, language).then((index) => {
       if (!cancelled) setPreparedMarkers({ data, source: compendiumSource, language, index });
@@ -585,7 +621,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     return () => {
       cancelled = true;
     };
-  }, [data, compendiumSource, language]);
+  }, [data, compendiumSource, language, selecting]);
   const markerIndex =
     preparedMarkers?.data === data &&
     preparedMarkers.source === compendiumSource &&
@@ -593,10 +629,12 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       ? preparedMarkers.index
       : noMarkers;
   const urgentTarget = useSteppingActivity((state) => state.target);
-  const { hash, search: routeSearch } = finderRoute(
+  const route = finderRoute(
     pathname(urgentTarget ?? location.pathname),
     urgentTarget ? (urgentTarget.split('?')[1] ?? '') : location.search,
   );
+  const hash = selection?.sourceHash ?? route.hash;
+  const routeSearch = route.search;
   const sections = useMemo(() => groups.flatMap((group) => group.sections), [groups]);
   const globalName = new URLSearchParams(routeSearch).get('global');
   const selectedGlobal = globalDefinitions.find(
@@ -606,7 +644,9 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     sections.find(
       (category) =>
         category.id ===
-        (markedRouteCategory(hash, routeSearch, sections) ??
+        ((selecting
+          ? selectionScope.category || undefined
+          : markedRouteCategory(hash, routeSearch, sections)) ??
           (globalsEnabled && (hash === 1 || hash === 2 || hash === 3)
             ? `globals-${hash === 1 ? 'exports' : hash === 2 ? 'variables' : 'titles'}`
             : selectedGlobal
@@ -649,7 +689,9 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       ? { list: own.entries, index: own.index }
       : { list: grouped.all, index: grouped.allIndex };
   };
-  const place = placeOf(hash, routeSearch);
+  const place = selecting
+    ? { all: selectionScope.group === 'all', group: selectionScope.group }
+    : placeOf(hash, routeSearch);
   const scope = scopeLists(place.all, place.group);
   const entry: Entry = { hash, group: place.group };
   const position = categoryPosition(entry, scope.list, scope.index);
@@ -692,6 +734,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const [viewportStore] = useState(createFinderViewport);
   const setViewport = viewportStore.set;
   const root = useRef<HTMLDivElement>(null);
+  const selectionPopup = useRef<HTMLDivElement>(null);
   const openRef = useRef(open);
   openRef.current = open;
   const [stepping] = useState(() =>
@@ -875,6 +918,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
 
   // The list: the current category by default (a weapon's or an activity's entries in a group
   // scope), every category on request. Only an open list needs rows.
+  const excluded = selection?.excluded;
   const rows: Row[] = useMemo(() => {
     if (!open) return noRows;
     const all = found.flatMap((group) => group.sections);
@@ -882,14 +926,25 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       allCategories || !selectedCategory
         ? all
         : all.filter((section) => section.id === selectedCategory.id);
-    return listed.flatMap((section) => {
+    const rows = listed.flatMap((section) => {
       const grouping = groupedSection(section, data);
       if (!grouping) return section.items.map((item) => plainRow(item, section));
       const own = section.id === selectedCategory?.id && !allCategories;
       const narrow = own && !allGroups && !place.all;
       return groupedRows(section, grouping, { all: !narrow, group: place.group });
     });
-  }, [open, found, allCategories, allGroups, selectedCategory, data, place.all, place.group]);
+    return excluded ? rows.filter((row) => !excluded.has(row.hash)) : rows;
+  }, [
+    open,
+    found,
+    allCategories,
+    allGroups,
+    selectedCategory,
+    data,
+    place.all,
+    place.group,
+    excluded,
+  ]);
   const currentItem = hash === showcaseTooltipHash && !canFindShowcase ? undefined : itemFor(hash, data);
   const currentLabel = selectedGlobal?.name ?? (currentItem ? listName(currentItem, data) : '');
   const currentIcon =
@@ -994,7 +1049,12 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   useEffect(() => {
     if (!open || sheet) return;
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) restore();
+      if (
+        event.target instanceof Node &&
+        !root.current?.contains(event.target) &&
+        !selectionPopup.current?.contains(event.target)
+      )
+        restore();
     };
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
@@ -1004,11 +1064,12 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const keepListRef = useRef(false);
   keepListRef.current = variant === 'sheet' && sheetOpen;
   useEffect(() => {
+    if (selecting) return;
     if (!keepListRef.current) setOpen(false);
     setQuery('');
     setAllCategories(false);
     setAllGroups(false);
-  }, [location.pathname]);
+  }, [location.pathname, selecting]);
   // The phone sheet shows the list as soon as it opens, and starts clean when it closes.
   useEffect(() => {
     if (variant !== 'sheet') return;
@@ -1021,14 +1082,19 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     }
   }, [variant, sheetOpen]);
   useEffect(() => {
+    if (selecting) return;
     const returned = (
       location.state as { workThroughReturn?: { type?: unknown; query?: unknown } } | null
     )?.workThroughReturn;
     if (typeof returned?.type !== 'string' || typeof returned.query !== 'string') return;
     setQuery(returned.query);
     setOpen(true);
-  }, [location.key, location.state]);
-  const sheetPlace = variant === 'sheet' ? `${hash}:${place.group}` : '';
+  }, [location.key, location.state, selecting]);
+  const sheetPlace = selecting
+    ? `${selectedCategory?.id}:${place.group}`
+    : variant === 'sheet'
+      ? `${hash}:${place.group}`
+      : '';
   useLayoutEffect(() => {
     if (!open) return;
     pointerHighlight.current = false;
@@ -1039,7 +1105,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     // Only a new query, scope or opening resets the highlight; route changes close the list
     // (the open phone finder keeps it, and its highlight moves to the new item).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, query, allCategories, allGroups, sheetPlace]);
+  }, [open, query, allCategories, allGroups, sheetPlace, excluded]);
   useLayoutEffect(() => {
     if (!open || pointerHighlight.current) return;
     const element = list.current;
@@ -1056,7 +1122,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   useLayoutEffect(() => {
     // A finder list owns wheel interaction while open. Remove the global
     // cancelable listener entirely so its native scrolling stays compositor-led.
-    if (open) return;
+    if (open || selecting) return;
     const shiftWheel = (event: WheelEvent) => {
       const wheel = wheelStep(event, {
         swap: swapWheelRef.current,
@@ -1077,11 +1143,11 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     };
     window.addEventListener('wheel', shiftWheel, { passive: false, capture: true });
     return () => window.removeEventListener('wheel', shiftWheel, true);
-  }, [open, wheelStepper]);
+  }, [open, wheelStepper, selecting]);
 
   useEffect(() => {
     const element = field.current;
-    if (!element) return;
+    if (!element || selecting) return;
     const wheel = (event: WheelEvent) => {
       if (!event.deltaY || event.ctrlKey || event.metaKey || event.shiftKey) return;
       // An open list scrolls itself; the wheel steps only over the closed field.
@@ -1110,7 +1176,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       document.removeEventListener('change', change, true);
       stepping.cancel();
     };
-  }, [stepping, wheelStepper]);
+  }, [stepping, wheelStepper, selecting]);
   /** True when the navigation went ahead (the guard did not refuse it). */
   function choose(target: number, scopeParam?: string | null, global?: GlobalDefinition): boolean {
     stepping.commit();
@@ -1124,6 +1190,11 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   }
   function commit(row: Row | undefined) {
     if (!row) return;
+    if (selection) {
+      selection.onSelect(row.hash);
+      field.current?.focus({ preventScroll: true });
+      return;
+    }
     restore();
     // A refused (guarded) navigation leaves the route; the field shows the current item again.
     // On the phone the chosen row opens its item and the sheet closes (a refused one stays, so
@@ -1149,15 +1220,16 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   useEffect(() => releaseKey, [releaseKey]);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
-    if (finderWorklistKey(event, worklists, open, rows[active])) return;
+    if (!selecting && finderWorklistKey(event, worklists, open, rows[active])) return;
     if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(event.key))
       pointerHighlight.current = false;
     if (event.key === 'Escape') {
-      if (!open && !query) return;
+      if (!open && !query && !selection) return;
       // Restore the current item and its query; the focus stays in the field.
       event.preventDefault();
       event.stopPropagation();
-      restore();
+      if (selection && !open && !query) selection.onDismiss();
+      else restore();
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey) {
@@ -1173,6 +1245,13 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       return;
     }
     if (!open) {
+      if (selecting) {
+        if (['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
+          event.preventDefault();
+          setOpen(true);
+        }
+        return;
+      }
       const paging =
         (event.key === 'PageDown' || event.key === 'PageUp') && (grouped || queueMode !== '');
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || paging) {
@@ -1235,24 +1314,56 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   // within one opening, so typing does not make it jump. It is sized when the list opens and when
   // its scope changes (category, group, all groups, all categories, or the query emptying), never
   // per keystroke: rows a query filters out of a scope are never wider than the scope's.
+  const estimateWidth = () =>
+    finderRowsWidth(
+      rows,
+      (row) => row.name.length,
+      (row) =>
+        (row.perk?.length ?? 0) +
+        (row.kind?.length ?? 0) +
+        (row.extra?.length ?? 0) +
+        (allCategories ? row.category.length : 0),
+    );
   useFinderPopupWidth(
     root,
-    open && variant === 'bar',
+    open && !selecting && variant === 'bar',
     [selectedCategory?.id, place.group, place.all, allGroups, allCategories, !trimmed].join(':'),
-    () =>
-      finderRowsWidth(
-        rows,
-        (row) => row.name.length,
-        (row) =>
-          (row.perk?.length ?? 0) +
-          (row.kind?.length ?? 0) +
-          (row.extra?.length ?? 0) +
-          (allCategories ? row.category.length : 0),
-      ),
+    estimateWidth,
   );
-  const listbox = open && (
-    <FinderWorklistScope controller={worklists} className={styles.popup} data-variant={variant}>
-      {variant === 'bar' && (
+  const emptyQuery = !trimmed;
+  const selectionWidth = useRef(estimateWidth);
+  selectionWidth.current = estimateWidth;
+  useLayoutEffect(() => {
+    if (!selecting || !open) return;
+    const place = () => {
+      const popup = selectionPopup.current;
+      const input = field.current;
+      if (!popup || !input) return;
+      const trigger = input.getBoundingClientRect();
+      const top = root.current?.parentElement?.getBoundingClientRect().top ?? trigger.top;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const area = visibleArea();
+      const cap = Math.min(0.6 * area.layoutHeight, 26 * rem);
+      const placed = placeAnchored({
+        trigger: { left: trigger.left, right: trigger.right, top, bottom: trigger.bottom },
+        area,
+        width: Math.max(trigger.width, 30 * rem, selectionWidth.current() * rem),
+        height: Math.min(cap, (list.current?.scrollHeight ?? 0) + 2),
+        gap: 2,
+      });
+      applyPlacement(popup, { ...placed, maxHeight: Math.min(placed.maxHeight, cap) });
+    };
+    place();
+    return followPlacement(() => selectionPopup.current, place);
+  }, [selecting, open, allCategories, sheetPlace, allGroups, emptyQuery, scale]);
+  const listContents = open && (
+    <FinderWorklistScope
+      controller={worklists}
+      enabled={!selecting}
+      className={styles.popup}
+      data-variant={selecting ? 'selection' : variant}
+    >
+      {!selecting && variant === 'bar' && (
         <FinderMarkGroup
           grouped={grouped}
           hash={hash}
@@ -1261,7 +1372,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
           choose={chooseRef.current}
         />
       )}
-      {variant === 'bar' && (
+      {!selecting && variant === 'bar' && (
         <MarkedWorkThrough
           data={data}
           group={place.group}
@@ -1315,12 +1426,12 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         />
       </FinderListbox>
       <FinderHint list={list} activeId={rows[active] ? optionId(rows[active]) : undefined} />
-      {identitiesStatus === 'loading' && (
+      {!selecting && identitiesStatus === 'loading' && (
         <p role="status" className={styles.empty}>
           Loading globals…
         </p>
       )}
-      {identitiesStatus === 'failed' && (
+      {!selecting && identitiesStatus === 'failed' && (
         <div role="alert" className={styles.empty}>
           {identitiesError}{' '}
           <button
@@ -1337,7 +1448,9 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       )}
       {!rows.length && (
         <p className={styles.empty}>
-          No tooltips match “{trimmed}”{scopeName ? ` in ${scopeName}` : ''}.
+          {trimmed
+            ? `No tooltips match “${trimmed}”${scopeName ? ` in ${scopeName}` : ''}.`
+            : 'No tooltips available.'}
           {widenGroups && (
             <>
               {' '}
@@ -1397,11 +1510,29 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       )}
     </FinderWorklistScope>
   );
+  const listbox =
+    selecting && open
+      ? createPortal(
+          <div
+            ref={selectionPopup}
+            className={styles.selectionPopup}
+            {...{ [overlayPartAttribute]: '' }}
+            onMouseDown={(event) => {
+              if (!(event.target instanceof Element && event.target.closest('button')))
+                event.preventDefault();
+            }}
+          >
+            {listContents}
+          </div>,
+          document.body,
+        )
+      : listContents;
   const categorySections = useMemo<PickerSection[]>(
     () =>
       groups.map((group) => ({
         label: group.name,
         options: group.sections.map((category) => {
+          if (selecting) return { id: category.id, label: category.label };
           const markerHashes = category.items.flatMap((item) => variantHashes(item.hash, data));
           const savedHashes = category.items
             .filter((item) => !item.global)
@@ -1414,8 +1545,15 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
           };
         }),
       })),
-    [groups, data, markerIndex],
+    [groups, data, markerIndex, selecting],
   );
+  const selectScope = (category: string, group = 'all') => {
+    setSelectionScope({ category, group });
+    setAllCategories(false);
+    setAllGroups(false);
+    setOpen(true);
+    field.current?.focus();
+  };
   const categoryNode = (
     <FinderPicker
       label="Category"
@@ -1425,9 +1563,15 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       value={selectedCategory?.id ?? ''}
       empty="No matching categories"
       onChange={(id) => {
+        if (selecting) {
+          selectScope(id);
+          return;
+        }
         // A new category opens its first entry, in the scope of every group.
         const next =
-          id === 'marked' ? loadMarkedSection() : sections.find((category) => category.id === id);
+          id === 'marked'
+            ? marked.loadMarkedSection()
+            : sections.find((category) => category.id === id);
         const grouping = next && groupedSection(next, data);
         const first = grouping ? grouping.all[0] : next?.items[0];
         if (!first) {
@@ -1456,27 +1600,35 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
                 {
                   id: 'all',
                   label: grouped.allLabel,
-                  markerHashes: grouped.all.flatMap((entry) => variantHashes(entry.hash, data)),
-                  markerFlags: rollupFinderMarkers(
-                    grouped.all.map((entry) => entry.hash),
-                    markerIndex,
-                  ),
+                  markerHashes: selecting
+                    ? undefined
+                    : grouped.all.flatMap((entry) => variantHashes(entry.hash, data)),
+                  markerFlags: selecting
+                    ? undefined
+                    : rollupFinderMarkers(
+                        grouped.all.map((entry) => entry.hash),
+                        markerIndex,
+                      ),
                 },
                 ...grouped.groups.map((group) => ({
                   id: group.id,
                   label: group.label,
                   icon: groupIcon(grouped, group.id),
-                  markerHashes: group.entries.flatMap((entry) => variantHashes(entry.hash, data)),
-                  markerFlags: rollupFinderMarkers(
-                    group.entries.map((entry) => entry.hash),
-                    markerIndex,
-                  ),
+                  markerHashes: selecting
+                    ? undefined
+                    : group.entries.flatMap((entry) => variantHashes(entry.hash, data)),
+                  markerFlags: selecting
+                    ? undefined
+                    : rollupFinderMarkers(
+                        group.entries.map((entry) => entry.hash),
+                        markerIndex,
+                      ),
                 })),
               ],
             },
           ]
         : [],
-    [grouped, data, markerIndex],
+    [grouped, data, markerIndex, selecting],
   );
   const groupValue = grouped && !place.all && grouped.byId.has(place.group) ? place.group : 'all';
   const artifactGroup = grouped?.grouping === 'artifact';
@@ -1489,6 +1641,10 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       icons={grouped.grouping === 'weapon' || artifactGroup}
       minListWidth={artifactGroup ? 19 : undefined}
       onChange={(id) => {
+        if (selecting) {
+          selectScope(selectedCategory?.id ?? '', id);
+          return;
+        }
         const target = id === 'all' ? undefined : grouped.byId.get(id)?.entries[0];
         // "All" widens the scope and keeps the item; a group opens its first entry.
         if (id === 'all') chooseRef.current(hash, scopeValue(entry, true, grouped.firstGroup));
@@ -1522,23 +1678,28 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       ref={root}
       className={styles.combo}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) releaseKey();
+        const inside =
+          event.currentTarget.contains(event.relatedTarget) ||
+          selectionPopup.current?.contains(event.relatedTarget);
+        if (!inside) releaseKey();
         // The sheet keeps its list open while the sheet is; only the header form closes on blur.
-        if (!sheet && !event.currentTarget.contains(event.relatedTarget)) restore();
+        if (!sheet && !inside) restore();
       }}
     >
       <FinderField
-        icon={currentIcon}
-        indicator={<FinderDraftIndicator hash={hash} data={data} />}
+        icon={selecting ? undefined : currentIcon}
+        indicator={selecting ? undefined : <FinderDraftIndicator hash={hash} data={data} />}
         fieldRef={field}
+        aria-label={selecting ? 'Search associated tooltips' : 'Tooltip'}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open && rows[active] ? optionId(rows[active]) : undefined}
-        aria-describedby="tooltip-stepping-help"
-        title={sharedLabel}
-        placeholder={open ? currentLabel : 'Find a tooltip'}
-        value={open ? query : currentLabel}
-        disabled={!items.length && !found.length}
+        aria-describedby={selecting ? undefined : 'tooltip-stepping-help'}
+        title={selecting ? undefined : sharedLabel}
+        placeholder={!selecting && open ? currentLabel : 'Find a tooltip'}
+        value={open || selecting ? query : currentLabel}
+        disabled={!selecting && !items.length && !found.length}
+        autoFocus={selecting}
         onFocus={(event) => event.currentTarget.select()}
         onClick={() => setOpen(true)}
         onChange={(event) => {
@@ -1553,6 +1714,15 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       </span>
     </div>
   );
+  if (selecting) {
+    return (
+      <FinderFrame variant="selection">
+        {categoryNode}
+        {groupNode}
+        {comboNode}
+      </FinderFrame>
+    );
+  }
   return (
     <FinderFrame variant={variant}>
       {sheet ? (
