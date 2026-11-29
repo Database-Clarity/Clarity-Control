@@ -49,9 +49,7 @@ export function SourceRef({
         </span>
       )}
       {show !== 'tab' && position}
-      <span className={styles.arrow} aria-hidden="true">
-        ↗
-      </span>
+      <span className={styles.arrow} aria-hidden="true" />
       <span className="sr-only">
         {show === 'full' && !compact ? '' : `, ${label}`} (opens the sheet)
       </span>
