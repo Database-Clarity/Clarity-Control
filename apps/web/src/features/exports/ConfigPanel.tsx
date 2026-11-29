@@ -203,13 +203,19 @@ function FileSection({
   onRenamed(id: string): void;
 }) {
   const [draftId, setDraftId] = useState<string | null>(null);
+  const saved = savedFile(state, file);
   const idValue = draftId ?? file.id;
   const taken = state.config.files.some((other) => other !== file && other.id === idValue);
+  const reserved = state.saved.files.some(
+    (other) => !other.uid && other !== saved && other.id === idValue,
+  );
   const idProblem = !isValidId(idValue)
     ? '2–32 of a–z, 0–9, -; starts with a letter'
     : taken
       ? 'Another file has this id'
-      : null;
+      : reserved
+        ? 'The old URL belongs to a saved file'
+        : null;
   // Enter keeps an invalid id on screen with its problem; leaving the field drops it, so the
   // field always ends up showing the id the config holds.
   const commitId = (leaving: boolean) => {
@@ -220,7 +226,6 @@ function FileSection({
     }
     if (!idProblem || leaving) setDraftId(null);
   };
-  const saved = savedFile(state, file);
   const removalHelp = useId();
   return (
     <Section

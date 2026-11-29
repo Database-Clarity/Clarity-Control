@@ -33,6 +33,8 @@ export interface ProjectState {
   memory: Readonly<Record<string, unknown>>;
   /** Current id to saved id for files stored before the Worker assigned uids. */
   savedIds: ReadonlyMap<string, string>;
+  /** Drafts moved to a free URL during the last conflict reload. */
+  relocatedDrafts?: readonly { from: string; to: string }[];
 }
 
 export const fromConfig = (config: ExportConfig, revision: string): ProjectState => ({
@@ -332,7 +334,30 @@ export function renameFile(state: ProjectState, key: string, id: string): Projec
     savedIds.delete(file.id);
     savedIds.set(id, original);
   }
-  return editFile({ ...state, savedIds }, key, (file) => ({ ...file, id }));
+  const renamed = { ...file, id };
+  return editFile(
+    { ...state, savedIds },
+    key,
+    () => renamed,
+    moveMemory(state.memory, key, fileKey(renamed)),
+  );
+}
+
+/** Move a file's format values when its local key changes, or clear them on removal. */
+function moveMemory(
+  memory: ProjectState['memory'],
+  from: string,
+  to?: string,
+): ProjectState['memory'] {
+  if (from === to) return memory;
+  const prefix = `${from}:`;
+  const next = { ...memory };
+  for (const [key, value] of Object.entries(memory)) {
+    if (!key.startsWith(prefix)) continue;
+    delete next[key];
+    if (to) next[`${to}:${key.slice(prefix.length)}`] = value;
+  }
+  return next;
 }
 
 /** A free file id: `descriptions`, then `file-2`, `file-3`. */
@@ -346,7 +371,11 @@ export function newFileId(config: ExportConfig): string {
 }
 
 export function addFile(state: ProjectState, preset: Style = 'structured'): ProjectState {
-  const file = newStyleFile(newFileId(state.config), preset);
+  const id = newFileId({
+    ...state.config,
+    files: [...state.config.files, ...state.saved.files.filter((file) => !file.uid)],
+  });
+  const file = newStyleFile(id, preset);
   return { ...state, config: { ...state.config, files: [...state.config.files, file] } };
 }
 
@@ -357,6 +386,7 @@ export function removeFile(state: ProjectState, key: string): ProjectState {
   return {
     ...state,
     savedIds,
+    memory: moveMemory(state.memory, key),
     config: {
       ...state.config,
       files: state.config.files.filter((file) => fileKey(file) !== key),
@@ -383,19 +413,52 @@ export function rebase(state: ProjectState, stored: ExportConfig, revision: stri
     return !before || JSON.stringify(before) !== JSON.stringify(file);
   };
   const files: ExportFile[] = [];
+  let memory = state.memory;
+  const relocatedDrafts: { from: string; to: string }[] = [];
+  const preUidIds = new Set(state.saved.files.filter((file) => !file.uid).map(({ id }) => id));
   // Files the store has that the page's saved copy does not: created since (by this page's own
   // save, or someone else's). A page file without a uid and the same id is that file.
   const created = stored.files.filter(
-    (fresh) => fresh.uid && !state.saved.files.some((file) => file.uid === fresh.uid),
+    (fresh) =>
+      fresh.uid &&
+      !preUidIds.has(fresh.id) &&
+      !state.saved.files.some((file) => file.uid === fresh.uid),
   );
   for (const file of state.config.files) {
     const savedId = state.savedIds.get(file.id);
-    const twin = !file.uid && created.find((fresh) => fresh.id === (savedId ?? file.id));
+    if (
+      !file.uid &&
+      savedId === undefined &&
+      preUidIds.has(file.id) &&
+      (stored.files.some((fresh) => fresh.id === file.id) ||
+        stored.retained?.some((entry) => entry.snapshot.id === file.id))
+    ) {
+      // The old URL still belongs to the saved file. Keep the draft at a free URL.
+      const id = newFileId({
+        ...stored,
+        files: [...stored.files, ...state.config.files, ...files],
+      });
+      const relocated = { ...file, id };
+      relocatedDrafts.push({ from: file.id, to: id });
+      memory = moveMemory(memory, fileKey(file), fileKey(relocated));
+      files.push(relocated);
+      continue;
+    }
+    const twin =
+      !file.uid &&
+      (savedId === undefined
+        ? created.find((fresh) => fresh.id === file.id)
+        : stored.files.find((fresh) => fresh.uid && fresh.id === savedId));
     if (twin) {
       const bare = JSON.stringify(twin, (name, value: unknown) =>
         name === 'uid' ? undefined : value,
       );
-      files.push(bare === JSON.stringify(file) ? twin : { ...file, uid: twin.uid });
+      const rebased =
+        (savedId !== undefined && !changed(file)) || bare === JSON.stringify(file)
+          ? twin
+          : { ...file, uid: twin.uid };
+      memory = moveMemory(memory, fileKey(file), fileKey(rebased));
+      files.push(rebased);
     } else if (changed(file)) files.push(file);
     else {
       const fresh = stored.files.find((candidate) =>
@@ -405,13 +468,7 @@ export function rebase(state: ProjectState, stored: ExportConfig, revision: stri
     }
   }
   // Files someone else added stay, unless the page removed them before.
-  for (const fresh of stored.files)
-    if (
-      fresh.uid &&
-      !files.some((file) => file.uid === fresh.uid) &&
-      !state.saved.files.some((file) => file.uid === fresh.uid)
-    )
-      files.push(fresh);
+  for (const fresh of created) if (!files.some((file) => file.uid === fresh.uid)) files.push(fresh);
   const config: ExportConfig = { ...stored, files };
   if (JSON.stringify(state.config.retained) !== JSON.stringify(state.saved.retained))
     config.retained = state.config.retained;
@@ -421,7 +478,7 @@ export function rebase(state: ProjectState, stored: ExportConfig, revision: stri
     if (!file.uid && original !== undefined && stored.files.some((fresh) => fresh.id === original))
       savedIds.set(file.id, original);
   }
-  return { saved: stored, revision, config, memory: state.memory, savedIds };
+  return { saved: stored, revision, config, memory, savedIds, relocatedDrafts };
 }
 
 /** The style files' presets without the legacy ones, for the style select. */

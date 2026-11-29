@@ -3,6 +3,7 @@
 // F1–F5, F7): the real ProjectPage and ConfigPanel with the Worker calls held by the test.
 import { newStyleFile, type CategoryAvailability } from '@clarity/export';
 import {
+  immutableChanges,
   migrateConfig,
   type ExportConfig,
   type ExportSaveConfirmation,
@@ -276,13 +277,15 @@ it('keeps the removal warning after repeated renames of a saved pre-uid file', a
   );
   await typeId('a1');
   await key(idField(), 'Enter');
+  expect(tab('a1')).toBeUndefined();
+  expect(host.textContent).toContain('The old URL belongs to a saved file');
   expect(host.textContent).toContain('Discard new file');
 });
 
-it('restores a custom glyph rule on an older pin while the text field stays gated', async () => {
+it('restores a remembered glyph after a pre-uid rename on an older pin', async () => {
   const id = 'restore-old-glyph';
   const loaded = project(id, id);
-  const file = { ...newStyleFile('a1', 'markdown'), uid: uid(1) };
+  const file = newStyleFile('a1', 'markdown');
   file.format.symbols.arc = { mode: 'replace', text: 'AB', legacySplit: 1 };
   loaded.config.files = [file];
   await open(`/exports/${id}`);
@@ -292,16 +295,54 @@ it('restores a custom glyph rule on an older pin while the text field stays gate
       (button) => button.textContent === label,
     )!;
   await click(mode('Drop'));
+  await typeId('renamed');
+  await key(idField(), 'Enter');
   expect(mode('Replace').disabled).toBe(false);
   await click(mode('Replace'));
   expect(mode('Replace').getAttribute('aria-pressed')).toBe('true');
   expect(q('input[aria-label="Arc: Replace with"]')).toBeNull();
-  await typeId('renamed');
-  await key(idField(), 'Enter');
   await click(saveButton()!);
   expect(migrateConfig(calls.save[0]!.config).files[0]).toMatchObject({
     format: { symbols: { arc: { mode: 'replace', text: 'AB', legacySplit: 1 } } },
   });
+});
+
+it('keeps remembered glyphs when a save conflict assigns a UID to a renamed file', async () => {
+  const id = 'pre-uid-conflict';
+  const loaded = project(id, id);
+  const file = newStyleFile('a1', 'markdown');
+  file.format.symbols.arc = { mode: 'replace', text: 'AB', legacySplit: 1 };
+  loaded.config.files = [file];
+  await open(`/exports/${id}`);
+  await resolveLoad(0, loaded);
+  const arcMode = (label: string) =>
+    [...q('[aria-label="Arc mode"]')!.querySelectorAll('button')].find(
+      (button) => button.textContent === label,
+    )!;
+  await click(arcMode('Drop'));
+  await typeId('renamed');
+  await key(idField(), 'Enter');
+  await click(saveButton()!);
+  await act(async () => calls.save[0]!.resolve({ kind: 'conflict', message: 'Conflict' }));
+  const migrated = structuredClone(loaded);
+  migrated.config.files[0]!.uid = uid(1);
+  migrated.revision = 'n'.repeat(40);
+  await resolveLoad(1, migrated);
+  expect(tab('a1')).toBeUndefined();
+  expect(location).toBe(`/exports/${id}?file=renamed`);
+  expect(arcMode('Replace').disabled).toBe(false);
+  await click(arcMode('Replace'));
+  await click(saveButton()!);
+  expect(calls.save[1]!.revision).toBe(migrated.revision);
+  const rebased = migrateConfig(calls.save[1]!.config);
+  expect(rebased.files).toMatchObject([
+    {
+      id: 'renamed',
+      uid: uid(1),
+      format: { symbols: { arc: { mode: 'replace', text: 'AB', legacySplit: 1 } } },
+    },
+  ]);
+  expect(immutableChanges(migrated.config, rebased)).toEqual([]);
 });
 
 it('shows bracket overrides in the Format summary and resets them to their defaults', async () => {

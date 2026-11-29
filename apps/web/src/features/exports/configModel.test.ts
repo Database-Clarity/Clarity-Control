@@ -4,6 +4,7 @@
 import { legacyPresets, newStyleFile, styles, styleShapes } from '@clarity/export';
 import {
   configSchema,
+  immutableChanges,
   migrateConfig,
   symbolIds,
   type ExportConfig,
@@ -281,6 +282,27 @@ describe('G-ROUNDTRIP', () => {
     expect(kept.config.files[1]).toMatchObject({ id: 'descriptions', uid: uid(77) });
     expect((kept.config.files[1] as StyleFile).data.languages).toContain('de');
     expect(isDirty(kept)).toBe(true);
+  });
+
+  it('rebases a legacy draft using a pre-uid saved ID onto a free URL', () => {
+    const file = newStyleFile('a1', 'markdown');
+    const config: ExportConfig = { schema: 1, id: 'example', name: 'Example', files: [file] };
+    let state = fromConfig(config, 'a'.repeat(40));
+    state = renameFile(state, fileKey(file), 'renamed');
+    state = addFile(state);
+    // A draft from before the input reserved saved IDs may already use the original ID.
+    state = renameFile(state, fileKey(state.config.files[1]!), 'a1');
+    state = toggleData(state, 'new:a1', 'languages', ['de'], true);
+    const stored = { ...config, files: [{ ...file, uid: uid(1) }] };
+
+    const next = rebase(state, stored, 'b'.repeat(40));
+    expect(next.config.files).toMatchObject([
+      { id: 'renamed', uid: uid(1) },
+      { id: 'descriptions', data: { languages: ['en', 'de'] } },
+    ]);
+    expect(next.config.files[1]!.uid).toBeUndefined();
+    expect(next.relocatedDrafts).toEqual([{ from: 'a1', to: 'descriptions' }]);
+    expect(immutableChanges(stored, configSchema.parse(next.config))).toEqual([]);
   });
 
   it('migrates schema n -> n+1 on load and refuses unknown keys', () => {

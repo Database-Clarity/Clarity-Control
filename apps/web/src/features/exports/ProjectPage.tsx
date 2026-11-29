@@ -449,8 +449,14 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
       </p>
     ) : save.kind === 'conflict' ? (
       <p role="alert" className={styles.banner} data-tone="warn">
-        Someone saved this project after you opened it. It is reloaded with your edits kept on top;
-        check them and Save again.
+        Someone saved this project after you opened it. Your edits are still here.
+        {state?.relocatedDrafts?.map(({ from, to }) => (
+          <span key={from}>
+            {' '}
+            Draft {from} moved to {to} because the original URL is reserved.
+          </span>
+        ))}{' '}
+        Check the changes and save again.
       </p>
     ) : save.kind === 'cooldown' ? (
       <p role="status" className={styles.banner} data-tone="warn">
