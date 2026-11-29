@@ -202,6 +202,31 @@ it('finds mark labels and notes, and changes category and mark-type scopes', asy
   expect(host.querySelector('[aria-label="Work through marked entries"]')).not.toBeNull();
 });
 
+it.each([
+  ['translator', 'de', true],
+  ['translator', 'en', false],
+  ['editor', 'de', false],
+  [null, 'de', false],
+] as const)(
+  'filters finder markers, note search, and queues for %s in %s',
+  async (role, lang, visible) => {
+    const scoped = structuredClone(marks);
+    scoped.types[0].scope = { roles: ['translator'], languages: ['de'] };
+    useMarksStore.getState().accept(scoped);
+    useAuthStore.setState({ user: role ? { id: 4, login: 'reader', role } : null });
+    await mount(`/t/10?lang=${lang}`);
+    await act(async () => host.querySelector<HTMLInputElement>('input[role=combobox]')!.click());
+    expect(!!host.querySelector('[role=listbox] [role=img][aria-label="Needs retesting"]')).toBe(
+      visible,
+    );
+    await type('Arc damage');
+    expect(!!host.querySelector('[role=listbox]')?.textContent?.includes('Entry 10')).toBe(visible);
+    expect(markedQueueItems(data, 'retest', `?lang=${lang}`).map((item) => item.hash)).toEqual(
+      visible ? [10, 30] : [],
+    );
+  },
+);
+
 it('leaves mark grouping lazy on ordinary opening, and builds it on category selection', async () => {
   const stored = useMarksStore.getState().marks;
   const entries = stored.entries;

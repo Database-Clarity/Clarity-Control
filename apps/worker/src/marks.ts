@@ -131,13 +131,22 @@ export async function marksRoute(request: Request, github: GitHub, user: Identit
     } else if (change.action === 'create-type') {
       if (marks.types.some((type) => type.id === change.id))
         throw new HttpError(409, 'This mark type already exists; reload marks');
-      marks.types.push({ id: change.id, label: change.label, colour: change.colour, ...stamp });
+      const { id, label, colour, scope } = change;
+      marks.types.push({
+        id,
+        label,
+        colour,
+        ...((scope?.roles || scope?.languages) && { scope }),
+        ...stamp,
+      });
     } else {
       const type = marks.types.find((type) => type.id === change.id);
       if (!type) throw new HttpError(409, 'This mark type no longer exists; reload marks');
       if (change.action === 'edit-type') {
         type.label = change.label;
         type.colour = change.colour;
+        if (change.scope?.roles || change.scope?.languages) type.scope = change.scope;
+        else if (change.scope) delete type.scope;
       } else {
         const used = Object.values(marks.entries).some((entries) =>
           entries.some((mark) => mark.type === change.id),
