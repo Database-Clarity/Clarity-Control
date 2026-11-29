@@ -218,7 +218,7 @@ source HEAD. Commit source first, then build/commit the generated files so the s
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
 Current template source: `644940e0d65f036fb7cd8ebd163cf4f0eeb84a92` (v2).
-Runtime SHA-256: `f212e4947d5c0770174ccae50d59c2b571c57538853dc74387b12201cdfcf209`.
+Runtime SHA-256: `2e0fbff8906a2677d5a88de3446d987f522b02b49aecb1283c2b668f121477f1`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
