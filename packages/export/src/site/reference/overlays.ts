@@ -161,9 +161,16 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     if (mode === 'touch' && !visibleInViewport(target)) { hide(); return; }
     const nextGeometry = [mode, target.x, target.y, target.width, target.height, innerWidth, innerHeight].join('/');
     if (nextGeometry !== geometry) {
-      const forced = managed && mode === 'step' ? (tip.dataset.where === 'above' ? 'above' : 'below') : undefined;
-      const clearance = managed && mode === 'touch' ? perkPopoverClearance(tip) : undefined;
+      const forced = managed && mode === 'step' && !onDemand
+        ? (tip.dataset.where === 'above' ? 'above' : 'below') : undefined;
+      const clearance = managed && (mode === 'touch' || onDemand) ? perkPopoverClearance(tip) : undefined;
       placeAnchor(panel, target, mode === 'touch' ? 420 : rect.width, forced, clearance);
+      if (onDemand && mode === 'step' && content.clientHeight < Math.min(content.scrollHeight, 36)) {
+        // A tall tooltip can leave too little room on either edge. Anchor to the active
+        // name instead, still aligned with the tooltip and clear of the marked perk.
+        const name = buttons[index].getBoundingClientRect();
+        placeAnchor(panel, { left: target.left, top: name.top, bottom: name.bottom }, rect.width, undefined, clearance);
+      }
       geometry = nextGeometry;
     }
   }
