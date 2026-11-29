@@ -11,9 +11,9 @@ export const themeLabels: Record<ThemePreference, string> = {
 
 export const settingLabels: Record<SyncedKey, string> = {
   editorFont: 'Editor font',
-  suggestAccept: 'Key to accept suggestions',
+  suggestAccept: 'Key for the suggestion beside your text',
   symbolReveal: 'How to see a symbol’s code',
-  finderWheel: 'Tooltip list scroll shortcuts',
+  finderWheel: 'Scroll between tooltips',
   worklistStepping: 'Worklist navigation',
   dateFormat: 'Date format',
   timeDisplay: 'Time display',
@@ -36,7 +36,7 @@ const valueLabels: { [K in SyncedKey]: Record<string, string> } = {
   },
   finderWheel: {
     entries: 'Shift scrolls by tooltip',
-    groups: 'Shift scrolls by group',
+    groups: 'Shift scrolls by group if available',
   },
   worklistStepping: { true: 'Stay in the worklist', false: 'Browse the tooltip list' },
   dateFormat: {

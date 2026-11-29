@@ -228,7 +228,7 @@ export function SettingsContent() {
       <SettingsChoice />
       <fieldset>
         <legend>Dates and times</legend>
-        <p className={styles.hint}>These choices follow your account when you sign in.</p>
+        <p className={styles.hint}>These choices sync when you sign in with editing access.</p>
         <label>
           {settingLabels.dateFormat}
           {select('dateFormat', dateFormats)}
@@ -255,7 +255,7 @@ export function SettingsContent() {
         <legend>Editor views</legend>
         <p className={styles.hint}>
           Both views are remembered on this device. Your English source choice also sets the default
-          on new devices when you sign in.
+          on new devices when you sign in with editing access.
         </p>
         <label>
           {settingLabels.markupToolbar}
@@ -277,7 +277,7 @@ export function SettingsContent() {
       </fieldset>
       <fieldset>
         <legend>Editor and navigation</legend>
-        <p className={styles.hint}>These choices follow your account when you sign in.</p>
+        <p className={styles.hint}>These choices sync when you sign in with editing access.</p>
         <label>
           {settingLabels.editorFont}
           {select('editorFont', editorFonts, 'Characters stay separate in every font.')}
@@ -287,7 +287,7 @@ export function SettingsContent() {
           {select(
             'suggestAccept',
             ['enter', 'tab'],
-            'If Enter accepts suggestions, use Shift+Enter for a new line. If Tab accepts them, Enter always starts a new line.',
+            'Use Shift+Enter for a new line while this suggestion is visible. In the suggestion menu, either key accepts the highlighted choice.',
           )}
         </label>
         <label>
@@ -303,7 +303,7 @@ export function SettingsContent() {
           {select(
             'finderWheel',
             ['entries', 'groups'],
-            'Hold Shift while scrolling to move by tooltip or by group, such as a weapon or activity. Add Alt to switch between the two.',
+            'With the list closed, hold Shift and scroll. Add Alt to switch between tooltips and groups when the category has groups. Both shortcuts follow the active worklist if worklist navigation is on.',
           )}
         </label>
         <label>
@@ -376,7 +376,8 @@ export function SettingsContent() {
           </select>
         </label>
         <p className={styles.hint}>
-          A fixed size keeps the text you edit the same size when you change the interface size.
+          A fixed size keeps the text you edit the same size when you change the interface size. On
+          iPhone and iPad, this text is at least 16 px.
         </p>
         <label>
           Interface size

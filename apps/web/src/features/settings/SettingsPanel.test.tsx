@@ -223,7 +223,7 @@ describe('Settings popover', () => {
       englishSource: 'current',
     });
     expect(document.body.textContent).toContain(
-      'Both views are remembered on this device. Your English source choice also sets the default on new devices when you sign in.',
+      'Both views are remembered on this device. Your English source choice also sets the default on new devices when you sign in with editing access.',
     );
     await close();
     expect(popover()).toBeNull();
