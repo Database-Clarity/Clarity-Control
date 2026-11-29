@@ -15,7 +15,8 @@ import { useAuthStore } from '../../stores/auth';
 import { useSaveState } from '../../services/save/state';
 import { bundleUrl } from '../../services/bundle';
 import { compendiumDataUrl } from '../../services/compendium';
-import { useWorkQueues } from '../queue/store';
+import { readStoredQueues, resetWorkQueues, useWorkQueues } from '../queue/store';
+import { queueSources } from '../queue/sources';
 
 const captured = vi.hoisted(() => ({ proposals: new Map() }));
 vi.mock('./useProposals', () => ({
@@ -80,6 +81,10 @@ function link(text: string) {
   return found;
 }
 
+function queueStep(direction: 'Next' | 'Previous') {
+  return host.querySelector<HTMLAnchorElement>(`a[aria-label^="${direction} in queue"]`);
+}
+
 async function clickLink(text: string) {
   await act(async () => link(text).click());
 }
@@ -132,6 +137,8 @@ function missingLink(rowKey: string): CompendiumLink {
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
   const cache = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => cache.get(key) ?? null,
@@ -194,6 +201,7 @@ afterEach(async () => {
   useSaveState.setState(originalSave);
   useCompendiumStore.setState(originalCompendium);
   useSidebarQueueStore.setState(originalSidebar);
+  resetWorkQueues();
   localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -242,6 +250,9 @@ describe('Compendium route and linked-source view', () => {
     expect(button('Source changes 0').getAttribute('aria-pressed')).toBe('true');
     expect(button('To review 6').getAttribute('aria-pressed')).toBe('false');
     expect(host.textContent).toContain('Every linked source is as it was saved.');
+    expect(button('All categories').disabled).toBe(true);
+    await act(async () => button('All categories').click());
+    expect(useWorkQueues.getState().active).toBeNull();
     await change('Show', 'unlinked');
     expect(route().searchParams.get('linkedList')).toBe('unlinked');
     expect(button('All categories').textContent).toBe('All categories6');
@@ -274,7 +285,7 @@ describe('Compendium route and linked-source view', () => {
     expect(link('Sample 100').getAttribute('href')).toBe('/t/100');
     expect(host.textContent).toContain('Needs relink');
 
-    await act(async () => button('Traits').click());
+    await change('Show', 'category:weapon-trait');
     expect(route().searchParams.get('linkedCategory')).toBe('weapon-trait');
     await change('Find entry', 'Sample 101');
     expect(route().searchParams.get('hash')).toBe('100');
@@ -294,6 +305,80 @@ describe('Compendium route and linked-source view', () => {
     // The switch is a page of its own in history.
     await go(-1);
     expect(route().searchParams.get('tab')).toBe('linked');
+  });
+
+  it('works through the exact searched category and All categories in snapshot order', async () => {
+    fixture.editor.categories = [
+      { id: 'weapon-trait', label: 'Traits', group: 'Weapons', order: 1 },
+      { id: 'armor-mod', label: 'Mods', group: 'Armor', order: 2 },
+    ];
+    fixture.editor.items[103].categoryId = 'armor-mod';
+    fixture.editor.items[104].name = 'Excluded by the search';
+    const add = (hash: number, compendium: CompendiumLink) => {
+      fixture.editor.bundle.tooltips[hash] = { hash, text: {}, associated: [], compendium };
+    };
+    add(100, missingLink('Missing 100'));
+    add(101, {
+      ...missingLink('Old Sample 101'),
+      snapshot: fixture.source.tabs[0].rows[1].cell,
+      snapshotAt: '2026-11-02T00:00:00Z',
+    });
+    add(102, missingLink('Missing 102'));
+    add(103, { ...missingLink('Missing 103'), snapshotAt: '2026-11-03T00:00:00Z' });
+    add(104, missingLink('Missing 104'));
+    // An alias record has its own visible row, but opens the existing unavailable-item flow.
+    fixture.editor.aliases[102] = { to: 100, kind: 'name' };
+    const origin = '/compendium?tab=linked&linkedQuery=Sample';
+    await mount(origin);
+    expect(button('Traits').getAttribute('aria-label')).toBe('Open Traits as a queue (3)');
+    expect(button('All categories').getAttribute('aria-label')).toBe(
+      'Open All categories as a queue (4)',
+    );
+
+    await act(async () => button('Traits').click());
+    expect(route().pathname).toBe('/t/101');
+    expect(host.textContent).toContain('1 of 3');
+    const saved = readStoredQueues();
+    const categoryQueue = saved.queues[saved.active!];
+    expect(categoryQueue.items.map(({ hash }) => hash)).toEqual([101, 100, 102]);
+    expect(categoryQueue.origin.path).toBe(`${origin}&linkedCategory=weapon-trait`);
+    expect(
+      (
+        await queueSources.parity.rebuild(
+          categoryQueue,
+          { data: fixture.editor, compendium: fixture.source, decisions: {}, user: null },
+          {},
+        )
+      ).map(({ hash }) => hash),
+    ).toEqual([101, 100, 102]);
+    await act(async () => useWorkQueues.setState(saved));
+    await act(async () => queueStep('Next')!.click());
+    expect(route().pathname).toBe('/t/100');
+    expect(host.textContent).toContain('2 of 3');
+    await act(async () => queueStep('Next')!.click());
+    expect(route().searchParams.get('variant')).toBe('102');
+    expect(host.textContent).toContain('This entry is unavailable');
+    await act(async () => queueStep('Previous')!.click());
+    expect(route().searchParams.has('variant')).toBe(false);
+    await go(-1);
+    expect(route().searchParams.get('variant')).toBe('102');
+    await go(1);
+    expect(route().searchParams.has('variant')).toBe(false);
+
+    await act(async () =>
+      useAuthStore.setState({
+        user: { id: 2, login: 'test-translator', role: 'translator', languages: ['de'] },
+      }),
+    );
+    expect(queueStep('Next')).toBeNull();
+    expect(queueStep('Previous')).toBeNull();
+    await act(async () => useAuthStore.setState({ user: null }));
+    await go(origin);
+    await act(async () => button('All categories').click());
+    const { active, queues } = useWorkQueues.getState();
+    expect(queues[active!].items.map(({ hash }) => hash)).toEqual([103, 101, 100, 102]);
+    expect(route().pathname).toBe('/t/103');
+    expect(host.textContent).toContain('1 of 4');
   });
 
   it('opens the built-in parity queue with all its saved members from filtered Source changes', async () => {

@@ -19,7 +19,7 @@ export interface LinkedSource {
 }
 
 /** Saved links whose source is no longer as it was saved, newest snapshot first. */
-function changedSources(editor: EditorData, data: CompendiumData): LinkedSource[] {
+export function changedSources(editor: EditorData, data: CompendiumData): LinkedSource[] {
   return compendiumChanges(editor.bundle.tooltips, data).map(({ tooltip, resolution }) => {
     const item = itemFor(tooltip.hash, editor);
     return {
@@ -65,6 +65,15 @@ function withoutLinks(editor: EditorData): LinkedSource[] {
 
 export type LinkedList = 'changes' | 'unlinked';
 
+export function filterLinkedSources(rows: LinkedSource[], query: string, category = '') {
+  const search = query.trim().toLowerCase();
+  return rows.filter(
+    (row) =>
+      (!category || row.category === category) &&
+      (!search || `${row.name} ${row.hash}`.toLowerCase().includes(search)),
+  );
+}
+
 /** The Source changes view: its list and the filters, which live in the URL. */
 export function useLinkedSources() {
   const editor = useDataStore((state) => state.data);
@@ -83,12 +92,7 @@ export function useLinkedSources() {
           : data && changedSources(editor, data),
     [editor, data, list],
   );
-  const searched = useMemo(() => {
-    const search = query.trim().toLowerCase();
-    return (rows ?? []).filter(
-      (row) => !search || `${row.name} ${row.hash}`.toLowerCase().includes(search),
-    );
-  }, [rows, query]);
+  const searched = useMemo(() => filterLinkedSources(rows ?? [], query), [rows, query]);
   /** Categories with matching rows, in catalog order. */
   const categories = useMemo(() => {
     const counts = new Map<string, number>();

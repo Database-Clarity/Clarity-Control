@@ -24,6 +24,11 @@ import type { LostText } from '../lost-text/model';
 import { reviewStamp, merged, type QueueItem, type QueueSourceId, type WorkQueue } from './model';
 import type { TopRow } from './WorkThroughBar';
 import { marksQueue } from '../marks/source';
+import {
+  changedSources,
+  filterLinkedSources,
+  type LinkedSource,
+} from '../compendium/linkedSources';
 
 export interface SourceContext {
   data: EditorData;
@@ -45,7 +50,10 @@ export interface QueueSource {
    * The list's completion test, prepared once per data set: whether `item` is finished given the
    * current drafts. Called for every item on every draft change, so it must be cheap.
    */
-  done(context: SourceContext): (item: QueueItem, drafts: Drafts) => boolean;
+  done(
+    context: SourceContext,
+    origin?: WorkQueue['origin'],
+  ): (item: QueueItem, drafts: Drafts) => boolean;
   /**
    * The list again with the queue's filters (Rebuild queue): every row it shows now, or the
    * selected ones it still shows. Items already in the queue keep their own record.
@@ -306,10 +314,28 @@ export const draftsSource: QueueSource = {
 // ---- Compendium parity: done once the saved link is as its source again (an English save or a
 // review renewed its snapshot), or the entry has no link any more. ----
 
+export interface ParityRestore {
+  /** The Source changes view this run opened from. Absent for the global parity worklist. */
+  sourceChanges?: { query: string; category: string };
+}
+
+export function sourceChangesItems(rows: LinkedSource[], data: EditorData): QueueItem[] {
+  return savedItems(
+    rows.map(({ hash, name }) => ({ hash, name })),
+    data,
+  );
+}
+
 const parity: QueueSource = {
   label: 'Compendium parity',
   path: customSource.path,
-  done({ data, compendium }) {
+  done({ data, compendium }, origin) {
+    if (compendium && (origin?.restore as ParityRestore | undefined)?.sourceChanges) {
+      // A moved-only source still belongs to Source changes. Check the same membership used
+      // there so the global parity completion rule does not skip it on the first pass.
+      const open = new Set(changedSources(data, compendium).map(({ hash }) => hash));
+      return (item) => !open.has(item.hash);
+    }
     const answers = new Map<number, boolean>();
     return (item) => {
       if (!compendium) return false;
@@ -319,8 +345,13 @@ const parity: QueueSource = {
       return answer;
     };
   },
-  async rebuild(_queue, { data, compendium }) {
+  async rebuild(queue, { data, compendium }) {
     if (!compendium) throw new Error('The Compendium is not loaded yet.');
+    const view = (queue.origin.restore as ParityRestore).sourceChanges;
+    if (view) {
+      const rows = filterLinkedSources(changedSources(data, compendium), view.query, view.category);
+      return sourceChangesItems(rows, data);
+    }
     return parityItems(data, compendium);
   },
 };
