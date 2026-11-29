@@ -2,7 +2,7 @@
  * The preview's term tooltips (`<title Name [key] />`) are popovers in the browser's top layer, so no
  * pane, scroller or `contain` ancestor can clip or cover them (the Popover API; where it does not
  * exist the element is simply `position: fixed`). Opened by the mouse, the box sits at the pointer,
- * just past the drawn pointer (placeAtPointer, the shared hover rule), and stays there while it is
+ * just below the drawn pointer (the I-beam over text; placeAtPointer, the shared hover rule), and stays there while it is
  * open. Opened by keyboard focus or a tap (no pointer), it is placed from the anchor's own client
  * rect: below-right of it (below-left at the right edge), POINTER_CLEARANCE below it. Either way it
  * flips above when that leaves more room, stays inside the viewport, and is height-limited
@@ -10,7 +10,12 @@
  * Everything happens in one synchronous pass on open (one forced layout, no React render); the
  * anchor's close grace lets the pointer cross into the box.
  */
-import { placeAtPointer, POINTER_CLEARANCE, viewportWidth } from '../../ui/anchorPlacement';
+import {
+  placeAtPointer,
+  POINTER_CLEARANCE,
+  pointerDrop,
+  viewportWidth,
+} from '../../ui/anchorPlacement';
 
 const EDGE = 8;
 const GAP = 4;
@@ -26,6 +31,10 @@ export function openTitlePopover(
   // One at a time: a box still in its close grace gives way to the next one.
   if (shown && shown !== box) closeTitlePopover(shown);
   shown = box;
+  // What the pointer is drawn as: the element under it, read before the box opens over anything.
+  const drop = pointer
+    ? pointerDrop(document.elementFromPoint?.(pointer.x, pointer.y) ?? anchor)
+    : 0;
   const popover = box as PopoverElement;
   if (typeof popover.showPopover === 'function') {
     if (!box.matches(':popover-open')) popover.showPopover();
@@ -41,7 +50,7 @@ export function openTitlePopover(
   let left: number, top: number;
   if (pointer) {
     const area = { top: EDGE, bottom: viewH - EDGE, width: viewW, layoutHeight: viewH, edge: EDGE };
-    const placed = placeAtPointer({ pointer, area, width, height });
+    const placed = placeAtPointer({ pointer, area, width, height, drop });
     if (height > placed.maxHeight) {
       box.style.maxHeight = `${Math.max(placed.maxHeight, 64)}px`;
       height = box.offsetHeight;

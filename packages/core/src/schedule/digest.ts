@@ -61,6 +61,22 @@ export function approvedDigest(members: readonly DigestMember[]): Promise<string
   return sha256(approvalInput(members));
 }
 
+/** Bind the list an approver sees to the publisher's fingerprint of its exact values. */
+export function savedChangesApprovalDigest(
+  batchId: string,
+  members: readonly { hash: number; fields: readonly string[] }[],
+  valuesDigest: string,
+): Promise<string> {
+  return sha256(
+    stableStringify({
+      version: 1,
+      batchId,
+      members: members.map(({ hash, fields }) => ({ hash, fields })),
+      valuesDigest,
+    }),
+  );
+}
+
 const digestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const pushShape = publishPayloadSchema.shape;
 
@@ -89,6 +105,7 @@ export const batchPublishPayloadSchema = z
         'Hashes must be sorted and unique',
       ),
     approvedDigest: digestSchema,
+    savedChangesDigest: digestSchema.optional(),
     intentDigest: digestSchema,
   })
   .strict();
@@ -113,6 +130,7 @@ export function batchIntentDigest(value: BatchPublishIntent): Promise<string> {
       notBefore: value.notBefore,
       hashes: [...value.hashes].sort((a, b) => a - b),
       approvedDigest: value.approvedDigest,
+      ...(value.savedChangesDigest ? { savedChangesDigest: value.savedChangesDigest } : {}),
     }),
   );
 }

@@ -943,7 +943,7 @@ $row: 1.75rem;
     }
 
     @media (hover: hover) {
-      &:hover:not(:disabled) {
+      &:hover:not(:disabled):not(:where(#{controls.$on-states})) {
         color: var(--text);
         background: var(--ctl-hover);
       }

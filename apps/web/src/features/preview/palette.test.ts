@@ -74,7 +74,7 @@ describe('tooltip preview palette', () => {
     expect(block('light-values').arrow).toBe('#7a6400');
     // The glyph itself is hidden; the thin arrow is a mask coloured by the token.
     expect(css).toMatch(
-      /\.enhancedArrow \{[^}]*font-size: 0;[^}]*background-color: var\(--tp-arrow\)/s,
+      /\.enhancedArrow > span \{[^}]*font-size: 0;[^}]*\}\s*\.enhancedArrow::before \{[^}]*background-color: var\(--tp-arrow\);[^}]*mask:/s,
     );
   });
 

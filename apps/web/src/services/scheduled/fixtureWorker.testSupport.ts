@@ -94,6 +94,10 @@ export function createBatchFixture(options: FixtureOptions) {
   type Archive = { seq: number; events: Batch['events'] }[];
   /** Archived event pages per batch (events/<seq>.json), oldest first. */
   const archives = new Map<string, Archive>();
+  const savedChanges = new Map<
+    string,
+    { digest: string; valuesDigest: string; members: unknown[] }
+  >();
   /** What raw.githubusercontent.com serves at each head this fixture made. */
   const snapshots = new Map<
     string,
@@ -102,6 +106,7 @@ export function createBatchFixture(options: FixtureOptions) {
       members: Map<string, Map<number, BatchMember>>;
       conflicts: Map<number, ActivationConflict>;
       archives: Map<string, Archive>;
+      savedChanges: typeof savedChanges;
     }
   >();
   let user = options.user;
@@ -120,6 +125,7 @@ export function createBatchFixture(options: FixtureOptions) {
       members: structuredClone(members),
       conflicts: structuredClone(conflicts),
       archives: structuredClone(archives),
+      savedChanges: structuredClone(savedChanges),
     });
   const advance = () => {
     head = nextCommit();
@@ -223,6 +229,11 @@ export function createBatchFixture(options: FixtureOptions) {
     const known = requests.get(requestId);
     if (known) return admissionReply(known.record.status === 'pending' ? 202 : 200, batch, known);
     if (kind === 'schedule' && !canManage()) return refuse(403, 'Forbidden');
+    if (kind === 'schedule' && batch.status === 'needs_attention') {
+      const acknowledgement = outstanding(batch)?.record.savedChangesDigest;
+      if (!acknowledgement || acknowledgement !== body.savedChangesDigest)
+        return refuse(409, 'Review the saved changes in the latest schedule refusal');
+    }
     const returnStatus = kind === 'schedule' ? 'scheduled' : batch.status;
     if (returnStatus !== 'draft' && returnStatus !== 'scheduled')
       return refuse(409, 'This batch takes no request now');
@@ -510,7 +521,9 @@ export function createBatchFixture(options: FixtureOptions) {
     if (checked instanceof Response) return checked;
     const batch = checked;
     const preparing = batch.status === 'preparing' || batch.status === 'needs_attention';
-    if (preparing && action !== 'unschedule' && action !== 'cancel')
+    const acknowledging =
+      batch.status === 'needs_attention' && action === 'schedule' && body.savedChangesDigest;
+    if (preparing && !acknowledging && action !== 'unschedule' && action !== 'cancel')
       return refuse(409, 'A batch request is outstanding; retry, unschedule, or cancel it');
     if ((action === 'save' || action === 'schedule') && typeof body.requestId === 'string')
       return admit(batch, action, body);
@@ -620,6 +633,11 @@ export function createBatchFixture(options: FixtureOptions) {
     const at = path ? snapshots.get(path[1]) : undefined;
     if (!path || !at) return notFound();
     const rest = path[2];
+    const acknowledgement = /^requests\/([^/]+)\.saved-changes\.json$/.exec(rest);
+    if (acknowledgement) {
+      const body = at.savedChanges.get(acknowledgement[1]);
+      return body ? json(200, body) : notFound();
+    }
     const member = /^batches\/([^/]+)\/tooltips\/(\d+)\.json$/.exec(rest);
     if (member) {
       const body = at.members.get(member[1])?.get(Number(member[2]));
@@ -739,14 +757,17 @@ export function createBatchFixture(options: FixtureOptions) {
       reasons: { reason: string; hash?: number; fields?: string[] }[],
       retryable = false,
       workflowUrl?: string,
+      acknowledgement?: { digest: string; valuesDigest: string },
     ) {
       const found = requests.get(requestId)!;
       const batch = batches.get(found.batchId)!;
+      if (acknowledgement) savedChanges.set(requestId, { ...acknowledgement, members: reasons });
       setRecord(found, {
         status: 'needs_attention',
         reasons,
         retryable,
         ...(workflowUrl ? { workflowUrl } : {}),
+        ...(acknowledgement ? { savedChangesDigest: acknowledgement.digest } : {}),
       });
       write(batch, 'preparation_failed', memberList(batch.id), undefined, {
         status: 'needs_attention',

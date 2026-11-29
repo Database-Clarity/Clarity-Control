@@ -21,6 +21,7 @@ import {
   scheduleBodyDigest,
   scheduleIntentPaths,
   schedulePreparationCapability,
+  savedChangesAcknowledgementCapability,
   draftBatchStagingCapability,
   scheduledBatchStagingCapability,
   scheduleRequestSchema,
@@ -59,6 +60,55 @@ const saveBody = () => ({
   changes: [{ hash: 123, base: tooltip(), next: tooltip('updated') }],
   message: 'Stage changes',
 });
+
+it.each(['initial', 'ready recheck', 'terminal'])(
+  'signs only the acknowledgement of the batch’s latest schedule refusal (%s)',
+  async (origin) => {
+    const original = await call('schedule', scheduleBody());
+    expect(original.status).toBe(202);
+    const digest = 'a'.repeat(64);
+    const previousOp = RID;
+    const publicationPath = `publish/requests/${previousOp}.json`;
+    const logPath = `publish/log/${publishMonth(previousOp)}/${previousOp}.json`;
+    const publication = { payload: 'old signed approval', sig: 'old signature' };
+    f.moveData({
+      '.publisher/PIN': {
+        capabilities: [...pin.capabilities, savedChangesAcknowledgementCapability],
+      },
+      [path]: { ...storedBatch(), status: 'needs_attention', revision: 4 },
+      [scheduleIntentPaths.request(RID)]: {
+        ...record(),
+        status: 'needs_attention',
+        savedChangesDigest: digest,
+        retryable: false,
+      },
+      ...(origin === 'initial' ? {} : { [publicationPath]: publication }),
+      ...(origin === 'terminal' ? { [logPath]: { result: { status: 'published' } } } : {}),
+    });
+    const request = { ...scheduleBody(), requestId: newUlid(), revision: 4 };
+    expect((await call('schedule', request)).status).toBe(409);
+    expect(
+      (await call('schedule', { ...request, savedChangesDigest: 'b'.repeat(64) })).status,
+    ).toBe(409);
+    const acknowledged = await call('schedule', { ...request, savedChangesDigest: digest });
+    if (origin === 'terminal') {
+      expect(acknowledged).toMatchObject({ status: 409, body: { error: 'Publishing started' } });
+      expect(f.current()[publicationPath]).toEqual(publication);
+      expect(storedBatch().opId).toBe(previousOp);
+      return;
+    }
+    expect(acknowledged.status, acknowledged.body.error).toBe(202);
+    expect(acknowledged.body.batch.opId).toBe(request.requestId);
+    expect(JSON.parse(acknowledged.body.request.envelope.payload).savedChangesDigest).toBe(digest);
+    if (origin === 'ready recheck') {
+      expect(f.current()[publicationPath]).toBeUndefined();
+      expect(f.current()[logPath]).toMatchObject({
+        request: publication,
+        result: { status: 'cancelled', reason: 'rescheduled' },
+      });
+    }
+  },
+);
 async function call(action: string, value?: unknown, user = 1, method = 'POST') {
   const response = await f.request(`/batches/${ID}/${action}`, method, value, user);
   return {
