@@ -47,7 +47,7 @@
   }
 
   @media (hover: hover) {
-    &:hover:not(:disabled, [aria-disabled='true']) {
+    &:hover:not(:disabled, [aria-disabled='true']):not(:where(#{controls.$on-states})) {
       position: relative;
       background: var(--ctl-hover);
       border-color: var(--ctl-hover-edge);
