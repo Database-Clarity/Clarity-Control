@@ -60,7 +60,7 @@ import { SourceRef } from './SourceRef';
 import { usePaneStatus } from './paneStatus';
 import { createPaneDecodeGuard } from './paneDecodeActivity';
 import { useSteppingActivity } from '../navigation/steppingActivity';
-import { openDraftSaveReview } from '../../services/save/openReview';
+import { combinedDraftBase, openDraftSaveReview } from '../../services/save/openReview';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
 
@@ -943,7 +943,7 @@ const PaneContents = memo(function PaneContents({
         )}
         {canEdit && link && (
           <div className={styles.actions}>
-            {draft && (
+            {draft && combinedDraftBase(base.hash, data) === undefined && (
               <button type="button" disabled={pending} onClick={openDraftSaveReview}>
                 Review &amp; save draft
               </button>

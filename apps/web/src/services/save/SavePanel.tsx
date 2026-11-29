@@ -49,7 +49,12 @@ import {
   visitSaveTooltip,
   type SaveReview,
 } from './state';
-import { openDraftSaveReview } from './openReview';
+import {
+  combinedDraftBase,
+  hasRecoveryOnlyDraft,
+  openDraftSaveReview,
+  recoveryOnlySaveMessage,
+} from './openReview';
 import { changedSources, linksCompendium, sourceKey, type ChangedSource } from './compendiumSource';
 import { SaveSummary, type RowState } from './SaveSummary';
 import { autoMessage, blocksOrClears, saveGroups, tooltipName } from './saveGroups';
@@ -107,7 +112,7 @@ function resumeReview() {
     const { hash } = change;
     if (!review.submitted[hash]) return [change];
     const draft = drafts[hash];
-    if (!draft) return [];
+    if (!draft || combinedDraftBase(hash, data) !== undefined) return [];
     submitted[hash] = draft;
     return [
       {
@@ -146,18 +151,33 @@ export function SavePanel({
   children?: ReactNode;
 }) {
   const drafts = useDraftStore((state) => state.drafts);
+  const data = useDataStore((state) => state.data);
   const user = useAuthStore((state) => state.user);
   const review = useSaveState((state) => state.review);
   const visitingTooltip = useSaveState((state) => state.visitingTooltip);
   const notice = useSaveNotice((state) => state.notice);
   const dismiss = useSaveNotice((state) => state.dismiss);
   const count = Object.keys(drafts).length;
-  const conflicts = useOpenConflicts();
+  const recoverOnly = useMemo(
+    () =>
+      new Set(
+        Object.keys(drafts)
+          .map(Number)
+          .filter((hash) => combinedDraftBase(hash, data) !== undefined),
+      ),
+    [drafts, data],
+  );
+  const saveCount = count - recoverOnly.size;
+  const conflicts = useOpenConflicts().filter(({ hash }) => !recoverOnly.has(hash));
   const paused = usePausedForOtherTab();
   const open = conflicts.reduce((sum, conflict) => sum + conflict.total, 0);
   // Edits no Base/Enhanced preview has shown yet. Saving stays allowed: this only says so.
   const unpreviewed = usePreviewReviewStore(
-    (state) => Object.values(state.entries).filter((entry) => entry.dirty > entry.reviewed).length,
+    (state) =>
+      Object.entries(state.entries).filter(
+        ([hash, entry]) =>
+          entry.dirty > entry.reviewed && combinedDraftBase(Number(hash), data) === undefined,
+      ).length,
   );
   const action = visitingTooltip ? (
     <button
@@ -189,14 +209,14 @@ export function SavePanel({
       type="button"
       data-autofocus
       data-drafts-review
-      disabled={!apiUrl || !user?.role || !count || Boolean(review) || paused}
+      disabled={!apiUrl || !user?.role || !saveCount || Boolean(review) || paused}
       onClick={() => {
         dismiss();
         onReview?.();
         openDraftSaveReview();
       }}
     >
-      {count > 1 ? `Review and save ${count} drafts` : 'Review and save draft'}
+      {saveCount > 1 ? `Review and save ${saveCount} drafts` : 'Review and save draft'}
     </button>
   );
   // The count and the one primary action share the pinned head line, above any list, so the
@@ -497,7 +517,9 @@ function SaveSession({
       current = false;
     };
   }, [changes, clearing, data, fallback, validationKey]);
-  const denied = permissionError(changes, user);
+  const denied = hasRecoveryOnlyDraft(changes, review.submitted, data)
+    ? recoveryOnlySaveMessage
+    : permissionError(changes, user);
   // Marker blocks are also caught by validation; this covers a conflict's non-text rows.
   const unresolved = openConflicts.some((conflict) =>
     changes.some((change) => change.hash === conflict.hash),
@@ -645,6 +667,15 @@ function SaveSession({
             staged = { id, done: confirmed.size, total };
             for (const hash of confirmed) if (reviewHashes.has(hash)) batchConfirmed.add(hash);
             reportBatch(total, uploaded ?? confirmed.size, uploaded !== undefined);
+          },
+          () => {
+            const current = useDataStore.getState().data;
+            if (hasRecoveryOnlyDraft(changes, review.submitted, current))
+              throw new Error(recoveryOnlySaveMessage);
+            if (current !== data || useSaveState.getState().review !== review)
+              throw new Error(
+                'The save snapshot changed. Review the current validation before saving.',
+              );
           },
         );
         if (accountChanged(generation) || useSaveState.getState().review !== review) return;

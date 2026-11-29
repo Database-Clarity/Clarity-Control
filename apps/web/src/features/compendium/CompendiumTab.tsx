@@ -7,7 +7,7 @@ import { apiUrl } from '../../services/api';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { bundleUrl } from '../../services/bundle';
 import { compendiumDataUrl } from '../../services/compendium';
-import { openDraftSaveReview } from '../../services/save/openReview';
+import { openDraftSaveReview, saveableDraftCount } from '../../services/save/openReview';
 import { useSaveState } from '../../services/save/state';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
@@ -820,7 +820,7 @@ function Workspace({
   );
 
   // ---- render ----
-  const draftCount = Object.keys(drafts).length;
+  const draftCount = saveableDraftCount(drafts, editor);
   const earlier = useMemo(
     () => (canShare ? (rows ?? []).filter((row) => row.excluded === 'local') : []),
     [canShare, rows],

@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { resolveAlias, type Lang } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { SavePanel } from '../../services/save/SavePanel';
+import { combinedDraftBase } from '../../services/save/openReview';
 import { useSaveState } from '../../services/save/state';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
@@ -22,7 +23,12 @@ export function staleDraftHashes(drafts: Record<string, unknown>, data: EditorDa
 }
 function staleDraftKeys(hashes: readonly string[], data: EditorData | null) {
   return data
-    ? hashes.filter((hash) => resolveAlias(Number(hash), data.aliases) !== Number(hash))
+    ? hashes.filter((key) => {
+        const hash = Number(key);
+        return (
+          resolveAlias(hash, data.aliases) !== hash || combinedDraftBase(hash, data) !== undefined
+        );
+      })
     : [];
 }
 
@@ -38,32 +44,45 @@ export function RecoveredDrafts({
   const discard = useDraftStore((state) => state.discard);
   return (
     <>
-      {staleDraftHashes(drafts, data).map((hash) => {
-        const draft = drafts[Number(hash)];
-        const canonical = resolveAlias(Number(hash), data.aliases);
+      {staleDraftHashes(drafts, data).map((key) => {
+        const hash = Number(key);
+        const draft = drafts[hash];
+        const combined = combinedDraftBase(hash, data);
+        const canonical = combined ?? resolveAlias(hash, data.aliases);
         return (
           <details key={hash} className={styles.recovered}>
             <summary role="alert">
-              Recovered draft conflict: {hash} now shares tooltip {canonical}
+              {combined === undefined
+                ? `Recovered draft conflict: ${hash} now shares tooltip ${canonical}`
+                : `Recovered enhanced draft: ${itemFor(hash, data)?.name ?? hash}`}
             </summary>
-            <p>
-              This draft is preserved, but cannot be saved separately. Copy any text you want to
-              keep into the shared tooltip before discarding it.
-            </p>
+            {combined === undefined ? (
+              <p>
+                This draft is preserved, but cannot be saved separately. Copy any text you want to
+                keep into the shared tooltip before discarding it.
+              </p>
+            ) : (
+              <p>
+                Copy the edits you want to keep into the combined tooltip before discarding this
+                draft.
+              </p>
+            )}
             <button type="button" onClick={() => onOpen(canonical)}>
-              Open shared tooltip {canonical}
+              {combined === undefined
+                ? `Open shared tooltip ${canonical}`
+                : 'Open combined tooltip'}
             </button>
             {Object.entries(draft.next.text).map(([language, value]) => (
               <div key={language}>
                 <strong>{languageLabel(language)}</strong>
-                <ReadingTooltip text={value.text} lang={language as Lang} hash={Number(hash)} />
+                <ReadingTooltip text={value.text} lang={language as Lang} hash={hash} />
                 <details>
                   <summary>Source markup for copying</summary>
                   <pre className={styles.recoveredText}>{value.text}</pre>
                 </details>
               </div>
             ))}
-            <button type="button" onClick={() => discard(Number(hash))}>
+            <button type="button" onClick={() => discard(hash)}>
               Discard recovered draft {hash}
             </button>
           </details>

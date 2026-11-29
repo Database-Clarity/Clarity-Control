@@ -65,6 +65,7 @@ export async function stageCurrentSave(
   noTranslationImpact: boolean,
   proceed: () => boolean,
   progress: (uploaded: number | null) => void,
+  beforeQueue: () => void,
 ): Promise<SaveResult> {
   const hashes = changes.map(({ hash }) => hash);
   assertNoGlobalAggregates(hashes);
@@ -91,6 +92,7 @@ export async function stageCurrentSave(
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('');
   checkSession();
+  beforeQueue();
   z.object({ queued: z.literal(true) }).parse(await post({ requestId, parts, digest }));
   progress(null);
   const deadline = Date.now() + 5 * 60_000;
