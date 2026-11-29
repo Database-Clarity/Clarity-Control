@@ -132,16 +132,16 @@ afterEach(async () => {
 
 describe('tooltip finder combobox', () => {
   it('opens and sizes from observer entries without forcing list geometry', async () => {
-    let resize: ResizeObserverCallback | undefined;
+    const callbacks = new Map<Element, ResizeObserverCallback>();
     let observed = false;
     let scrollPosition = 0;
     vi.stubGlobal(
       'ResizeObserver',
       class {
-        constructor(callback: ResizeObserverCallback) {
-          resize = callback;
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          callbacks.set(target, this.callback);
         }
-        observe() {}
         disconnect() {}
       },
     );
@@ -169,7 +169,7 @@ describe('tooltip finder combobox', () => {
       const list = host.querySelector<HTMLElement>('[role="listbox"]')!;
       observed = true;
       await act(async () => {
-        resize!(
+        callbacks.get(list)!(
           [
             {
               target: list,
@@ -184,7 +184,7 @@ describe('tooltip finder combobox', () => {
       });
       await press('End');
       await act(async () => {
-        resize!(
+        callbacks.get(list)!(
           [
             {
               target: list,
@@ -203,6 +203,46 @@ describe('tooltip finder combobox', () => {
       height.mockRestore();
       scrollRead.mockRestore();
       scrollWrite.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps an open popup inside the usable viewport when the header moves', async () => {
+    await mount();
+    const html = document.documentElement;
+    let place: ResizeObserverCallback | undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          if (target === html) place = this.callback;
+        }
+        disconnect() {}
+      },
+    );
+    const client = vi.spyOn(html, 'clientWidth', 'get').mockReturnValue(600);
+    const usable = vi.spyOn(html, 'offsetWidth', 'get').mockReturnValue(585);
+    const combo = field().parentElement!.parentElement!;
+    const anchor = vi
+      .spyOn(combo, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(200, 0, 200, 36));
+    try {
+      await open();
+      const popup = host.querySelector('[role="listbox"]')!.parentElement!;
+      expect(popup.style.width).toBe('480px');
+      expect(popup.style.left).toBe('-103px');
+
+      client.mockReturnValue(430);
+      usable.mockReturnValue(415);
+      anchor.mockReturnValue(new DOMRect(180, 0, 180, 36));
+      place!([], {} as ResizeObserver);
+      expect(popup.style.width).toBe('399px');
+      expect(popup.style.left).toBe('-172px');
+    } finally {
+      anchor.mockRestore();
+      usable.mockRestore();
+      client.mockRestore();
       vi.unstubAllGlobals();
     }
   });

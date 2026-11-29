@@ -90,6 +90,7 @@ import {
 } from './steppingActivity';
 import { touchQuery, useMedia } from '../../ui/useMedia';
 import { useScaleFactor } from '../../ui/usePaneDivider';
+import { viewportWidth } from '../../ui/anchorPlacement';
 import styles from './TooltipFinder.module.scss';
 import { FinderPicker, type PickerSection } from './FinderPicker';
 import { FinderIcon } from './FinderIcon';
@@ -1426,22 +1427,34 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       widest.current = 0;
       return;
     }
-    const popup = root.current?.querySelector<HTMLElement>(`.${styles.popup}`);
-    const needed = rowsWidth(sizedRows.current, allCategories);
-    if (!popup || !root.current || (widest.current && needed <= widest.current)) return;
-    widest.current = Math.max(widest.current, needed);
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const field = root.current.getBoundingClientRect();
-    const viewport = document.documentElement.clientWidth;
-    const edge = 0.5 * rem;
-    const width = Math.min(
-      Math.max(field.width, 30 * rem, widest.current * rem),
-      viewport - 2 * edge,
-    );
-    // Under the field, moved left only as far as the viewport's right edge needs.
-    const left = Math.max(edge - field.left, Math.min(0, viewport - edge - field.left - width));
-    popup.style.width = `${width}px`;
-    popup.style.left = `${left}px`;
+    const combo = root.current;
+    const popup = combo?.querySelector<HTMLElement>(`.${styles.popup}`);
+    if (!combo || !popup) return;
+    widest.current = Math.max(widest.current, rowsWidth(sizedRows.current, allCategories));
+    const html = document.documentElement;
+    const placePopup = () => {
+      const rem = parseFloat(getComputedStyle(html).fontSize) || 16;
+      const anchor = combo.getBoundingClientRect();
+      const viewport = viewportWidth();
+      const edge = 0.5 * rem;
+      const width = Math.min(
+        Math.max(anchor.width, 30 * rem, widest.current * rem),
+        viewport - 2 * edge,
+      );
+      // The combo is the popup's containing block. Clamp the border box in viewport coordinates
+      // first, then express its left edge relative to the combo.
+      const left = Math.max(edge, Math.min(anchor.left, viewport - edge - width));
+      popup.style.width = `${width}px`;
+      popup.style.left = `${left - anchor.left}px`;
+    };
+    placePopup();
+    // The retained width estimate can stay the same while the viewport, scale, or header flex
+    // layout changes underneath an open list.
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(placePopup);
+    observer.observe(html);
+    observer.observe(combo);
+    return () => observer.disconnect();
   }, [
     open,
     sheetList,
