@@ -29,12 +29,31 @@ import { readInputs } from '../enhanced-arrow/exportAll.js';
 type Image = { path: string; before: string | null; after: string };
 const json = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
 
+/** Apply only changes in publication output to the immutable converter input. */
+export function applyPublicationDelta(
+  heldBytes: Buffer,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): Buffer {
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (hash) => JSON.stringify(before[hash]) !== JSON.stringify(after[hash]),
+  );
+  if (changed.length === 0) return heldBytes;
+  const held = JSON.parse(heldBytes.toString()) as LegacyInput;
+  for (const hash of changed) {
+    if (Object.hasOwn(after, hash)) held.perks[hash] = after[hash] as LegacyInput['perks'][string];
+    else delete held.perks[hash];
+  }
+  return Buffer.from(JSON.stringify(held));
+}
+
 /** Export either candidate on the held test-target input, as selected publication would. */
 export function proveConsumerBytes(
   data: string,
   inputs: string,
   changes: readonly Image[],
   now: number,
+  heldBytes?: Buffer,
 ) {
   const live = json(join(inputs, 'liveDescriptions.json')) as LegacyInput;
   if (!live.perks || !live.databaseSettings) throw new Error('Missing test-target input');
@@ -59,7 +78,7 @@ export function proveConsumerBytes(
       const raw = change[image];
       return raw === null ? [] : [tooltipSchema.parse(JSON.parse(raw))];
     });
-  const candidate = (documents: Tooltip[]): LegacyInput => {
+  const exportSelected = (documents: Tooltip[]) => {
     const picked = selectedInactiveMoves(
       moves,
       documents.map(({ hash }) => hash),
@@ -80,26 +99,28 @@ export function proveConsumerBytes(
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
     });
-    const exported = exportWithInactiveMoves(documents, now, source.facts, aliases, picked, {
+    return exportWithInactiveMoves(documents, now, source.facts, aliases, picked, {
       globalsInPlace,
     });
-    return { ...live, perks: { ...live.perks, ...exported } } as LegacyInput;
   };
-  const before = candidate(docs('before'));
-  const after = candidate(docs('after'));
+  const before = exportSelected(docs('before'));
+  const after = exportSelected(docs('after'));
+  if (heldBytes) {
+    return compareConsumerInputs(
+      inputs,
+      heldBytes,
+      applyPublicationDelta(heldBytes, before, after),
+    );
+  }
   return compareConsumerInputs(
     inputs,
-    Buffer.from(JSON.stringify(before)),
-    Buffer.from(JSON.stringify(after)),
+    Buffer.from(JSON.stringify({ ...live, perks: { ...live.perks, ...before } })),
+    Buffer.from(JSON.stringify({ ...live, perks: { ...live.perks, ...after } })),
   );
 }
 
 /** Render both supplied intermediate byte streams, including all legacy and v2 cases. */
-export function compareConsumerInputs(
-  inputs: string,
-  beforeBytes: Uint8Array,
-  afterBytes: Uint8Array,
-) {
+function compareConsumerInputs(inputs: string, beforeBytes: Uint8Array, afterBytes: Uint8Array) {
   const parse = (raw: Uint8Array) => JSON.parse(Buffer.from(raw).toString('utf8')) as LegacyInput;
   const before = parse(beforeBytes);
   const after = parse(afterBytes);

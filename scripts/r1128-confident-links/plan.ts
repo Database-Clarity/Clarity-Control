@@ -18,7 +18,7 @@ import { useAuthStore } from '../../apps/web/src/stores/auth.js';
 import { withSandboxPicks, type EditorData } from '../../apps/web/src/stores/data.js';
 import { bytes, digest, plan, type Inputs } from '../cutover/confident-links.js';
 import { readTooltipFiles } from '../enhanced-arrow/exportAll.js';
-import { compareConsumerInputs } from '../r1128-enhanced-arrow/consumer-proof.js';
+import { proveConsumerBytes } from '../r1128-enhanced-arrow/consumer-proof.js';
 import { markupImports } from '../../packages/core/src/markup/prepare.js';
 
 const [mirror, data, inputs, pinsPath, output] = process.argv.slice(2);
@@ -124,6 +124,7 @@ const source = compendiumDataSchema.parse(JSON.parse(pinned.compendiumJson));
 const changes: typeof manifest.changes = [];
 const addedHashes = new Set<number>();
 let publishedRowsCompared = 0;
+const publicationImages: { path: string; before: string; after: string }[] = [];
 const deferred = [];
 const now = Date.parse(pins.snapshotAt);
 let added = 0;
@@ -164,13 +165,11 @@ for (const change of manifest.changes) {
   const liveEntry = live.perks[tooltip.hash];
   if (published && liveEntry && !('aliasOf' in liveEntry) && !before.aliases[tooltip.hash]) {
     const previous = tooltipSchema.parse(JSON.parse(published));
-    if (
-      JSON.stringify(exportLegacy([previous], now, undefined, before.aliases)) !==
-      JSON.stringify(
-        exportLegacy([{ ...previous, compendium: link }], now, undefined, before.aliases),
-      )
-    )
-      throw new Error(`${change.path}: published export row changed`);
+    publicationImages.push({
+      path: `live/${change.path}`,
+      before: published,
+      after: bytes({ ...previous, compendium: link }),
+    });
     publishedRowsCompared++;
   }
   if (!old) {
@@ -196,6 +195,20 @@ for (const path of dataPaths) {
           throw new Error(`${path}: import targets new textless record ${target}`);
       }
     } else if (value && typeof value === 'object') {
+      if (
+        path.startsWith('schedule/') &&
+        'associated' in value &&
+        Array.isArray(value.associated)
+      ) {
+        for (const reference of value.associated)
+          if (
+            typeof reference === 'number' &&
+            addedHashes.has(resolveAlias(reference, before.aliases))
+          )
+            throw new Error(
+              `${path}: scheduled association targets new textless record ${reference}`,
+            );
+      }
       for (const child of Object.values(value)) visit(child);
     }
   };
@@ -226,6 +239,8 @@ const review = [
       };
     }),
 ];
+if (review.some((lane) => !lane.identical))
+  throw new Error('Candidate changes translator Review rows');
 const stage = bytes({ changes });
 const proof = {
   dataHead: pins.editorHead,
@@ -243,18 +258,15 @@ const proof = {
 mkdirSync(output);
 let outputBytes;
 try {
-  // A link does not schedule a publication. Compare the actual converter input
-  // against the post-write input after checking saved rows and Review selection.
-  outputBytes = compareConsumerInputs(inputs, held, held);
+  // Start with the actual converter bytes. Only differences in the independently
+  // exported before/after source rows can change that baseline.
+  outputBytes = proveConsumerBytes(data, inputs, publicationImages, now, held);
 } catch (error) {
   writeFileSync(join(output, 'proof.json'), bytes({ ...proof, consumerError: String(error) }));
   throw error;
 }
 writeFileSync(join(output, 'proof.json'), bytes({ ...proof, outputs: outputBytes }));
-if (
-  review.some((lane) => !lane.identical) ||
-  Object.values(outputBytes).some((check) => !check.identical)
-)
+if (Object.values(outputBytes).some((check) => !check.identical))
   throw new Error('Candidate changes consumer output or Review changes. See proof.json.');
 writeFileSync(join(output, 'manifest.json'), bytes(manifest));
 writeFileSync(join(output, 'stage.json'), stage);
