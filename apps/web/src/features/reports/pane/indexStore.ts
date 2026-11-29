@@ -14,6 +14,7 @@ interface IndexState {
   /** owner hash -> lang -> open (open or triaged) reports. Null until the first load. */
   open: Map<number, Record<string, number>> | null;
   etag: string | undefined;
+  scope: string | undefined;
   checkedAt: number;
   /** The session the index belongs to; a different account starts over. */
   owner: string | null;
@@ -32,6 +33,7 @@ function toMap(open: Record<string, Record<string, number>>) {
 export const useReportsIndex = create<IndexState>((set, get) => ({
   open: null,
   etag: undefined,
+  scope: undefined,
   checkedAt: 0,
   owner: null,
   failed: false,
@@ -39,7 +41,15 @@ export const useReportsIndex = create<IndexState>((set, get) => ({
   load(owner, force = false) {
     const state = get();
     if (state.owner !== owner)
-      set({ open: null, etag: undefined, checkedAt: 0, owner, failed: false, loading: null });
+      set({
+        open: null,
+        etag: undefined,
+        scope: undefined,
+        checkedAt: 0,
+        owner,
+        failed: false,
+        loading: null,
+      });
     const current = get();
     if (current.loading) return current.loading;
     if (!force && current.open && Date.now() - current.checkedAt < revalidateMs)
@@ -48,13 +58,17 @@ export const useReportsIndex = create<IndexState>((set, get) => ({
       .then((result) => {
         if (get().owner !== owner) return;
         if (result.unchanged) set({ checkedAt: Date.now(), failed: false });
-        else
+        else {
+          const bodies = useTooltipReports.getState();
+          if (bodies.owner === owner && result.index.scope !== get().scope) bodies.clear();
           set({
             open: toMap(result.index.open),
             etag: result.etag,
+            scope: result.index.scope,
             checkedAt: Date.now(),
             failed: false,
           });
+        }
       })
       .catch((error: unknown) => {
         // Failure = no markers, even after an earlier success (a 403 means the role is gone):
@@ -76,7 +90,15 @@ export const useReportsIndex = create<IndexState>((set, get) => ({
     return loading;
   },
   reset() {
-    set({ open: null, etag: undefined, checkedAt: 0, owner: null, failed: false, loading: null });
+    set({
+      open: null,
+      etag: undefined,
+      scope: undefined,
+      checkedAt: 0,
+      owner: null,
+      failed: false,
+      loading: null,
+    });
   },
 }));
 

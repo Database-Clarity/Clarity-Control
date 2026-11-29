@@ -1083,7 +1083,11 @@ describe('reports local D1', () => {
       [7, 0], // French translator
     ]) {
       const index = await call('/reports/index', 'GET', undefined, viewer);
-      expect((await index.json()).open).toEqual(visible ? { 123: { de: visible } } : {});
+      const marker = await index.json();
+      expect(marker.open).toEqual(visible ? { 123: { de: visible } } : {});
+      expect(marker.scope).toBe(
+        viewer === 1 ? 'all' : viewer === 7 ? 'assigned:fr' : visible === 2 ? 'assigned:de' : 'ordinary',
+      );
       const list = await call('/reports/list', 'GET', undefined, viewer);
       expect(await list.json()).toMatchObject({
         rows: visible ? [{ lang: 'de', open: visible }] : [],
@@ -1138,7 +1142,7 @@ describe('reports local D1', () => {
       'If-None-Match': germanETag,
     });
     expect(after.status).toBe(200);
-    expect((await after.json()).open).toEqual({});
+    expect(await after.json()).toMatchObject({ scope: 'assigned:fr', open: {} });
   });
   it('enforces the global ceiling atomically, exempts role holders, and prechecks before Turnstile', async () => {
     // Stay 1 ms before both the ten-minute and daily window boundaries.

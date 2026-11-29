@@ -773,9 +773,13 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     const cached = await db
       .prepare("SELECT value FROM meta WHERE key='marker_rev'")
       .first<{ value: string }>();
-    const scopeTag = access.role === 'maintainer' ? '' : `:${scope.condition}:${scope.values.join()}`;
-    const indexTag = async (rev: string) =>
-      `"${scopeTag ? await reportDigest(rev + scopeTag) : rev}"`;
+    const scopeTag =
+      access.role === 'maintainer'
+        ? 'all'
+        : access.role === 'translator'
+          ? `assigned:${[...new Set(scope.values)].sort().join(',')}`
+          : 'ordinary';
+    const indexTag = async (rev: string) => `"${await reportDigest(`${rev}:${scopeTag}`)}"`;
     const headers = {
       ETag: await indexTag(String(cached!.value)),
       'Cache-Control': 'private, max-age=0',
@@ -800,7 +804,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     headers.ETag = await indexTag(String(rows[0].results[0].value));
     const open: Record<string, Record<string, number>> = {};
     for (const row of rows[1].results) (open[row.owner_hash] ??= {})[row.lang] = Number(row.n);
-    return new Response(JSON.stringify({ v: 1, rev: headers.ETag.slice(1, -1), open }), {
+    return new Response(JSON.stringify({ v: 1, rev: headers.ETag.slice(1, -1), scope: scopeTag, open }), {
       headers: { ...headers, 'Content-Type': 'application/json' },
     });
   }

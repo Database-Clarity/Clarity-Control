@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const requests = vi.hoisted(() => [] as { path: string; init?: RequestInit }[]);
 const server = vi.hoisted(() => ({
   rev: '7',
+  scope: undefined as string | undefined,
   open: {} as Record<string, Record<string, number>>,
   fail: false,
 }));
@@ -15,7 +16,7 @@ vi.mock('../../../services/api', async (original) => ({
     const etag = `"${server.rev}"`;
     if (new Headers(init?.headers).get('If-None-Match') === etag)
       return new Response(null, { status: 304, headers: { ETag: etag } });
-    return new Response(JSON.stringify({ v: 1, rev: server.rev, open: server.open }), {
+    return new Response(JSON.stringify({ v: 1, rev: server.rev, scope: server.scope, open: server.open }), {
       headers: { ETag: etag, 'Content-Type': 'application/json' },
     });
   },
@@ -27,6 +28,7 @@ import { useTooltipReports } from './reportsCache';
 beforeEach(() => {
   requests.length = 0;
   server.rev = '7';
+  server.scope = undefined;
   server.fail = false;
   server.open = { '124726501': { en: 2, de: 1 }, '42': { en: 1 } };
   useReportsIndex.getState().reset();
@@ -104,6 +106,26 @@ describe('reports marker index', () => {
     expect(new Headers(requests.at(-1)!.init?.headers).get('If-None-Match')).toBeNull();
     expect(useReportsIndex.getState()).toMatchObject({ failed: false });
     expect(useReportsIndex.getState().open?.size).toBe(2);
+  });
+
+  it.each([0, 1])('clears cached bodies when scope narrows with %s unchanged open reports', async (count) => {
+    const owner = '1:maintainer';
+    server.scope = 'all';
+    server.open = count ? { '42': { de: count } } : {};
+    useTooltipReports.getState().setOwner(owner);
+    await useReportsIndex.getState().load(owner);
+    const entries = { '42:de': { reports: [], loading: false, error: null } };
+    useTooltipReports.setState({ entries });
+
+    server.rev = '8';
+    await useReportsIndex.getState().load(owner, true);
+    expect(useTooltipReports.getState().entries).toBe(entries);
+
+    server.rev = '9';
+    server.scope = 'ordinary';
+    await useReportsIndex.getState().load(owner, true);
+    expect(openCount(useReportsIndex.getState().open, 42, 'de')).toBe(count);
+    expect(useTooltipReports.getState().entries).toEqual({});
   });
 
   it('translators see only their languages; others every language', () => {
