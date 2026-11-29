@@ -20,6 +20,7 @@ import {
 } from '@clarity/core';
 import {
   batchSchema,
+  savedChangesApprovalDigest,
   schedulePaths,
   scheduleIntentPaths,
   scheduleRequestSchema,
@@ -255,13 +256,15 @@ async function fixture(git: Repository = new Memory(), repository = 'test/local'
     notBefore = DUE,
     id = kind === 'schedule' ? R : S,
     draftStaging?: { id: string; finish: boolean },
+    savedChangesDigest?: string,
   ) {
     const sourceCommit = pub.head(options.dataBranch),
       sourceTree = git.tree(sourceCommit),
       before = batch();
+    const priorPublication = before.opId ? read(paths(before.opId).request) : undefined;
     const input =
       kind === 'schedule'
-        ? { requestId: id, revision: before.revision, notBefore, zone: 'UTC' }
+        ? { requestId: id, revision: before.revision, notBefore, zone: 'UTC', savedChangesDigest }
         : {
             requestId: id,
             revision: before.revision,
@@ -287,7 +290,13 @@ async function fixture(git: Repository = new Memory(), repository = 'test/local'
     };
     const intent: ScheduleIntent =
       kind === 'schedule'
-        ? { ...common, kind, notBefore, zone: 'UTC' }
+        ? {
+            ...common,
+            kind,
+            notBefore,
+            zone: 'UTC',
+            ...(savedChangesDigest ? { savedChangesDigest } : {}),
+          }
         : {
             ...common,
             kind,
@@ -347,11 +356,9 @@ async function fixture(git: Repository = new Memory(), repository = 'test/local'
               },
             }
           : {}),
-        ...(before.opId
-          ? { [scheduleIntentPaths.publication(B)]: read(paths(before.opId).request) }
-          : {}),
+        ...(priorPublication ? { [scheduleIntentPaths.publication(B)]: priorPublication } : {}),
       },
-      before.opId ? [paths(before.opId).request] : [],
+      priorPublication ? [paths(before.opId!).request] : [],
     );
     // Bodies are exact bytes, not a JSON string or a pretty-printed object.
     const h = pub.head(options.dataBranch),
@@ -1360,6 +1367,238 @@ describe('offline schedule preparation', () => {
     });
     expect(f.read<Tooltip>('live/tooltips/124.json').text.fr).toBeUndefined();
     expect(f.read(scheduleIntentPaths.stagedSave(B))).toBeUndefined();
+  });
+
+  it.each([false, true])(
+    'replays a Compendium snapshot with a fresh timestamp and retains real conflicts (%s)',
+    async (relinked) => {
+      const f = await fixture();
+      const snapshot = { plain: 'Stored cells', runs: [{ text: 'Stored cells' }] };
+      const oldLink = { gid: '1', rowKey: 'Rampage', snapshot, snapshotAt: AT };
+      const base = { ...f.base, compendium: oldLink };
+      const proposed = {
+        ...f.proposed,
+        compendium: {
+          ...oldLink,
+          snapshot: { plain: 'Updated cells', runs: [{ text: 'Updated cells' }] },
+          snapshotAt: '2030-03-17T17:00:00.000Z',
+        },
+      };
+      const path = schedulePaths.member(B, 123);
+      f.change({
+        'tooltips/123.json': base,
+        [path]: { ...f.read<object>(path), base, proposed },
+      });
+      f.admit('save', [
+        {
+          hash: 123,
+          base,
+          next: {
+            ...proposed,
+            compendium: {
+              ...proposed.compendium,
+              snapshotAt: '2030-03-17T17:01:00.000Z',
+              ...(relinked ? { rowKey: 'A different row' } : {}),
+            },
+          },
+        },
+      ]);
+      await f.prep.drain();
+      expect(f.request(S)).toMatchObject({
+        status: relinked ? 'needs_attention' : 'completed',
+        reasons: relinked ? [{ hash: 123, fields: ['compendium'] }] : [],
+      });
+      expect(f.read<{ proposed: Tooltip }>(path).proposed).toEqual(proposed);
+      expect(f.read<Tooltip>('tooltips/123.json')).toEqual(base);
+      expect(f.batch().contentRevision).toBe(1);
+    },
+  );
+
+  it.each([
+    'none',
+    'before preparation',
+    'before claim',
+    'after ready recheck',
+    'stale current',
+  ] as const)(
+    'includes exactly acknowledged saved fields and rechecks changed values (%s)',
+    async (drift) => {
+      const f = await fixture();
+      const path = schedulePaths.member(B, 123);
+      const snapshotPath = 'live/tooltips/123.json';
+      const link = {
+        gid: '1',
+        rowKey: 'Rampage',
+        snapshot: { plain: 'Saved cells', runs: [{ text: 'Saved cells' }] },
+        snapshotAt: AT,
+      };
+      const base = {
+        ...tip('Saved-only English'),
+        compendium: link,
+        text: {
+          ...tip('Saved-only English').text,
+          de: { ...f.base.text.en!, text: 'Unrelated saved translation' },
+        },
+      };
+      const proposed = {
+        ...base,
+        text: { ...base.text, en: f.proposed.text.en! },
+        compendium: { ...link, snapshot: { plain: 'New cells', runs: [{ text: 'New cells' }] } },
+      };
+      f.change({ 'tooltips/123.json': base, [path]: { ...f.read<object>(path), base, proposed } });
+      f.admit('schedule');
+      await f.prep.drain();
+      expect(f.batch().status).toBe('needs_attention');
+      const digest = f.request().savedChangesDigest!;
+      expect(digest).toMatch(/^[a-f0-9]{64}$/);
+      const savedChanges = f.read<{
+        members: { hash: number; fields: string[] }[];
+        valuesDigest: string;
+      }>(scheduleIntentPaths.savedChanges(R));
+      expect(savedChanges).toMatchObject({
+        digest,
+        members: [{ hash: 123, fields: ['text.en', 'compendium'] }],
+      });
+      expect(
+        await savedChangesApprovalDigest(B, savedChanges.members, savedChanges.valuesDigest),
+      ).toBe(digest);
+      expect(f.read(paths(R).request)).toBeUndefined();
+
+      const movePublished = () => f.change({ [snapshotPath]: tip('Different published English') });
+      f.admit('schedule', undefined, user, DUE, S, undefined, digest);
+      if (drift === 'before preparation') movePublished();
+      await f.prep.drain();
+      if (drift === 'before preparation') {
+        expect(f.batch().status).toBe('needs_attention');
+        expect(f.request(S).savedChangesDigest).toMatch(/^[a-f0-9]{64}$/);
+        expect(f.request(S).savedChangesDigest).not.toBe(digest);
+        expect(f.read(paths(S).request)).toBeUndefined();
+        return;
+      }
+      expect(f.batch().status).toBe('scheduled');
+      if (drift === 'after ready recheck') {
+        movePublished();
+        await f.prep.drain(true);
+        expect(f.batch().status).toBe('needs_attention');
+        expect(f.read(paths(S).request)).toBeDefined();
+        const nextDigest = f.request(S).savedChangesDigest;
+        expect(nextDigest).toMatch(/^[a-f0-9]{64}$/);
+        expect(nextDigest).not.toBe(digest);
+        const retry = '01K95H000000000000000000S3';
+        f.admit('schedule', undefined, user, DUE, retry, undefined, nextDigest);
+        await f.prep.drain();
+        expect(f.request(retry).status).toBe('completed');
+        expect(f.batch()).toMatchObject({ status: 'scheduled', opId: retry });
+        expect(f.read(paths(S).request)).toBeUndefined();
+        expect(f.read(paths(retry).request)).toBeDefined();
+        return;
+      }
+      if (drift === 'before claim') movePublished();
+      if (drift === 'stale current')
+        f.change({
+          'tooltips/123.json': {
+            ...base,
+            text: { ...base.text, en: tip('Other English').text.en! },
+            compendium: { ...link, rowKey: 'Another row' },
+          },
+        });
+      if (drift === 'none') {
+        const translationId = '01K95H000000000000000000S3';
+        const next = {
+          ...proposed,
+          text: {
+            ...proposed.text,
+            fr: {
+              text: 'Correction approuvée',
+              updatedAt: AT,
+              updatedBy: 'bob',
+              sourceUpdatedAt: proposed.text.en.updatedAt,
+            },
+          },
+        };
+        f.admit(
+          'save',
+          [{ hash: 123, base: proposed, next }],
+          { id: 2, login: 'bob' },
+          DUE,
+          translationId,
+        );
+        await f.prep.drain();
+        expect(f.request(translationId).status).toBe('completed');
+      }
+      await f.pub.operation(S);
+      if (drift !== 'none') {
+        expect(f.pub.receipt(f.pub.head('converter-v2-test'), S)).toBeUndefined();
+        if (drift === 'before claim')
+          expect(f.read<Tooltip>(snapshotPath).text.en?.text).toBe('Different published English');
+        else
+          expect(f.batch().result?.outcomes).toEqual([
+            expect.objectContaining({
+              hash: 123,
+              status: 'stale',
+              fields: ['compendium', 'text.en'],
+            }),
+          ]);
+        return;
+      }
+      expect(f.batch().status).toBe('published');
+      const live = f.read<Tooltip>(snapshotPath);
+      expect(live.text.en?.text).toBe(proposed.text.en.text);
+      expect(live.text.fr?.text).toBe('Correction approuvée');
+      expect(live.compendium).toEqual(proposed.compendium);
+      expect(live.text.de).toBeUndefined();
+      expect(f.read<Tooltip>('tooltips/123.json').text.de).toEqual(base.text.de);
+    },
+  );
+
+  it('keeps an acknowledged translation schedule after refused edits and a Current translation save', async () => {
+    const f = await fixture();
+    const translation = (text: string) => ({
+      text,
+      updatedAt: AT,
+      updatedBy: 'bob',
+      sourceUpdatedAt: f.base.text.en!.updatedAt,
+    });
+    const base = { ...f.base, text: { ...f.base.text, fr: translation('Saved French') } };
+    const proposed = { ...base, text: { ...base.text, fr: translation('Upcoming French') } };
+    const path = schedulePaths.member(B, 123);
+    f.change({ 'tooltips/123.json': base, [path]: { ...f.read<object>(path), base, proposed } });
+    f.admit('schedule');
+    await f.prep.drain();
+    const digest = f.request().savedChangesDigest;
+    expect(digest).toMatch(/^[a-f0-9]{64}$/);
+    f.admit('schedule', undefined, user, DUE, S, undefined, digest);
+    await f.prep.drain();
+    expect(f.batch().status).toBe('scheduled');
+
+    const refused = '01K95H000000000000000000S3';
+    // Returning the proposal to the saved base removes the only acknowledged field.
+    f.admit(
+      'save',
+      [{ hash: 123, base: proposed, next: base }],
+      { id: 2, login: 'bob' },
+      DUE,
+      refused,
+    );
+    await f.prep.drain();
+    expect(f.request(refused)).toMatchObject({
+      status: 'failed',
+      reasons: [
+        { reason: 'The saved changes moved. Review the current fields and schedule again.' },
+      ],
+    });
+    expect(f.batch().status).toBe('scheduled');
+    expect(f.read(paths(S).request)).toBeDefined();
+
+    f.change({
+      'tooltips/123.json': {
+        ...base,
+        text: { ...base.text, fr: translation('Newer Current French') },
+      },
+    });
+    await f.pub.operation(S);
+    expect(f.batch().status).toBe('published');
+    expect(f.read<Tooltip>('live/tooltips/123.json').text.fr?.text).toBe('Upcoming French');
   });
 
   it('prepares before publishing, and produces one receipt and real seven-file exporter parity', async () => {
