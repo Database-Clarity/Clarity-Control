@@ -61,10 +61,10 @@ describe('editor text size device preference', () => {
     const { storage } = memoryStorage();
     const store = make(storage);
     store.getState().updateDevice({ editorFontSize: 16 });
-    store.getState().updateDevice({ uiScale: 150 });
+    store.getState().updateDevice({ uiScale: 125 });
     expect(store.getState().device.editorFontSize).toBe(16);
     expect(root.style.getPropertyValue('--editor-font-size')).toBe('16px');
-    expect(root.style.fontSize).toBe(`${appliedUiScale(150, window.innerWidth)}%`);
+    expect(root.style.fontSize).toBe(`${appliedUiScale(125, window.innerWidth)}%`);
     store.getState().updateDevice({ uiScale: 100 });
     expect(root.style.getPropertyValue('--editor-font-size')).toBe('16px');
     expect(store.getState().device.uiScale).toBe(100);

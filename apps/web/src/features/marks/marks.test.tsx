@@ -11,6 +11,7 @@ import { MarkTypes } from './MarkTypes';
 import { indexMarks, useMarksStore } from './store';
 
 vi.mock('../../services/api', () => ({ apiUrl: 'https://api.test', apiRequest: vi.fn() }));
+vi.mock('../../services/session', () => ({ sessionToken: () => 'token' }));
 vi.mock('../../ui/interaction', () => ({ useWorkspaceShortcutOwner: vi.fn() }));
 const at = '2026-11-15T00:00:00Z';
 const marks: Marks = {
@@ -49,7 +50,8 @@ beforeEach(() => {
   state = structuredClone(marks);
   revision = 'a'.repeat(40);
   useAuthStore.setState({ user: { id: 1, login: 'alice', role: 'maintainer' }, token: 'token' });
-  useMarksStore.getState().accept(state);
+  useMarksStore.getState().discard();
+  useMarksStore.getState().accept(structuredClone(state), revision);
   vi.mocked(apiRequest).mockImplementation(async (_path, init) => {
     if (init?.method === 'PUT') {
       const value = JSON.parse(init.body as string);
@@ -64,9 +66,21 @@ beforeEach(() => {
         state.entries = {};
       }
       if (change.action === 'edit-type')
-        state.types[0] = { ...state.types[0], label: change.label, colour: change.colour };
+        state.types[0] = {
+          ...state.types[0],
+          label: change.label,
+          colour: change.colour,
+          scope: change.scope,
+        };
       if (change.action === 'create-type')
-        state.types.push({ id: change.id, label: change.label, colour: change.colour, by: 1, at });
+        state.types.push({
+          id: change.id,
+          label: change.label,
+          colour: change.colour,
+          scope: change.scope,
+          by: 1,
+          at,
+        });
       revision = 'b'.repeat(40);
     }
     return Response.json({ marks: state, revision });
@@ -104,6 +118,13 @@ it.each(['translator', 'trial', null] as const)(
   },
 );
 it('resolves a mark in one click and Undo restores the same type and note', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const original = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation(async (path, init) => {
+    if (init?.method === 'PUT') await held;
+    return original(path, init);
+  });
   await render();
   await click('Needs retesting');
   // With marks listed, the create form waits behind Add mark.
@@ -122,6 +143,9 @@ it('resolves a mark in one click and Undo restores the same type and note', asyn
   expect(document.querySelector('form')).toBeNull();
   expect(document.body.textContent).not.toContain('No marks on this entry');
   await click('Undo: restore Needs retesting');
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  expect(useMarksStore.getState().index.get(42)?.[0].note).toBe('Arc damage');
+  await act(async () => release());
   expect(JSON.parse(vi.mocked(apiRequest).mock.calls.at(-1)![1]!.body as string).change).toEqual({
     action: 'mark',
     hash: 42,
@@ -134,6 +158,132 @@ it('resolves a mark in one click and Undo restores the same type and note', asyn
   expect(document.querySelector('[data-resolved]')).toBeNull();
   expect(document.activeElement).toBe(button('Resolve Needs retesting'));
 });
+it('uses the public snapshot before any authenticated request', async () => {
+  useMarksStore.getState().accept(structuredClone(state));
+  await render();
+  await click('Needs retesting');
+  expect(button('Resolve Needs retesting').disabled).toBe(false);
+  expect(apiRequest).not.toHaveBeenCalled();
+  await click('Resolve Needs retesting');
+  expect(vi.mocked(apiRequest).mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual([
+    'GET',
+    'PUT',
+  ]);
+});
+function selectMarkType() {
+  const select = document.querySelector('select')!;
+  select.value = 'retest';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+it('adds a mark for another role and language while hiding its note in this view', async () => {
+  state.types[0].scope = { roles: ['translator'], languages: ['de'] };
+  state.entries = {};
+  useMarksStore.getState().accept(structuredClone(state), revision);
+  await render();
+  await click('Entry marks');
+  await act(async () => selectMarkType());
+  expect(document.body.textContent).toContain('Shown to translators in German.');
+  await act(async () => input(document.querySelector('textarea')!, 'Translator follow-up'));
+  await click('Save mark');
+  expect(state.entries[42]?.[0].note).toBe('Translator follow-up');
+  expect(document.body.textContent).toContain('Mark added. Its scope hides it in this view.');
+  expect(document.body.textContent).not.toContain('Translator follow-up');
+  expect(button('Resolve Needs retesting')).toBeUndefined();
+});
+it('keeps a hidden mark when an out-of-scope add races another tab and gets retried', async () => {
+  state.types[0].scope = { roles: ['translator'], languages: ['de'] };
+  state.entries = {};
+  useMarksStore.getState().accept(structuredClone(state), revision);
+  await render();
+  await click('Entry marks');
+  await act(async () => selectMarkType());
+  await act(async () => input(document.querySelector('textarea')!, 'New draft'));
+  state.entries[42] = [{ type: 'retest', note: 'Existing hidden note', by: 2, at }];
+  revision = 'c'.repeat(40);
+  await click('Save mark');
+  await click('Retry mark changes');
+  expect(vi.mocked(apiRequest).mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual([
+    'PUT',
+    'GET',
+  ]);
+  expect(document.body.textContent).toContain('Its existing mark was kept.');
+  expect(document.body.textContent).not.toContain('Existing hidden note');
+  await click('Discard changes');
+  await act(async () => selectMarkType());
+  expect(document.body.textContent).toContain('This entry already has this mark.');
+  expect(button('Save mark').disabled).toBe(true);
+  expect(document.querySelector('textarea')).toBeNull();
+});
+it('rolls back rather than overwriting a newer note found by an in-flight reload', async () => {
+  let respond!: (response: Response) => void;
+  vi.mocked(apiRequest).mockImplementationOnce(
+    () =>
+      new Promise<Response>((resolve) => {
+        respond = resolve;
+      }),
+  );
+  await render();
+  await click('Needs retesting');
+  await click('Reload marks');
+  await click('Resolve Needs retesting');
+  expect(useMarksStore.getState().index.get(42)).toBeUndefined();
+  state.entries[42][0].note = 'Changed in another tab';
+  await act(async () => respond(Response.json({ marks: state, revision })));
+  expect(useMarksStore.getState().index.get(42)?.[0].note).toBe('Changed in another tab');
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  expect(button('Retry mark changes')).toBeDefined();
+});
+it('does not repeat a committed write after its response was lost', async () => {
+  const original = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementationOnce(async (path, init) => {
+    await original(path, init);
+    throw new Error('Connection lost');
+  });
+  await render();
+  await click('Needs retesting');
+  await click('Resolve Needs retesting');
+  expect(useMarksStore.getState().index.get(42)).toHaveLength(1);
+  await click('Retry mark changes');
+  expect(useMarksStore.getState().index.get(42)).toBeUndefined();
+  expect(vi.mocked(apiRequest).mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual([
+    'PUT',
+    'GET',
+  ]);
+});
+it('rolls back queued edits and ignores the in-flight response on sign-out', async () => {
+  const warnsBeforeLeaving = () =>
+    !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const original = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation(async (path, init) => {
+    if (init?.method === 'PUT') await held;
+    return original(path, init);
+  });
+  await render();
+  await click('Needs retesting');
+  await click('Resolve Needs retesting');
+  await click('Undo: restore Needs retesting');
+  expect(warnsBeforeLeaving()).toBe(true);
+  await act(async () => useAuthStore.setState({ user: null, token: null }));
+  await act(async () => release());
+  expect(warnsBeforeLeaving()).toBe(true);
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  expect(useMarksStore.getState()).toMatchObject({ saving: false, syncFailure: null });
+  expect(useMarksStore.getState().index.get(42)?.[0].by).toBe(2);
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+  await act(async () =>
+    useAuthStore.setState({ user: { id: 2, login: 'other', role: 'editor' }, token: 'other' }),
+  );
+  expect(useMarksStore.getState().syncFailure).toBeNull();
+  await act(async () =>
+    useAuthStore.setState({ user: { id: 1, login: 'alice', role: 'maintainer' }, token: 'token' }),
+  );
+  expect(useMarksStore.getState().syncFailure?.edits).toHaveLength(2);
+  expect(warnsBeforeLeaving()).toBe(true);
+  await act(async () => useMarksStore.getState().discard());
+  expect(warnsBeforeLeaving()).toBe(false);
+});
 it('keeps the mark and says why when resolving fails', async () => {
   await render();
   await click('Needs retesting');
@@ -142,11 +292,9 @@ it('keeps the mark and says why when resolving fails', async () => {
   expect(useMarksStore.getState().index.get(42)).toHaveLength(1);
   expect(document.querySelector('[data-resolved]')).toBeNull();
   const alerts = [...document.querySelectorAll('[role=alert]')].map((alert) => alert.textContent);
-  expect(alerts).toEqual(['Not resolved: Marks changed; reload and retry']);
+  expect(alerts).toEqual([expect.stringContaining('A mark change could not sync.')]);
   expect(button('Resolve Needs retesting').disabled).toBe(true);
-  await click('Reload marks');
-  expect(document.querySelector('[role=alert]')).toBeNull();
-  await click('Resolve Needs retesting');
+  await click('Retry mark changes');
   expect(useMarksStore.getState().index.get(42)).toBeUndefined();
 });
 it('ignores a Resolve that finishes after the entry changed (no Undo for another entry)', async () => {
@@ -237,10 +385,11 @@ it('edits notes, removes a mark, and marks an empty entry', async () => {
   );
   expect(useMarksStore.getState().index.get(42)).toHaveLength(1);
 });
-it('preserves a conflicting note, disables writes, and requires an explicit reload', async () => {
+it('rolls back a conflicting note and retries the exact draft after loading the latest revision', async () => {
   await render();
   await click('Needs retesting');
   await click('Edit mark');
+  await act(async () => input(document.querySelector('textarea')!, 'Test again'));
   revision = 'c'.repeat(40);
   await act(async () =>
     document
@@ -248,14 +397,54 @@ it('preserves a conflicting note, disables writes, and requires an explicit relo
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
   );
   expect(document.querySelector('[role=alert]')!.textContent).toContain('Marks changed');
-  expect(document.querySelector('textarea')!.value).toBe('Arc damage');
-  expect(document.querySelector('fieldset')!.disabled).toBe(true);
-  await click('Reload marks');
-  expect(document.querySelector('fieldset')!.disabled).toBe(false);
+  expect(useMarksStore.getState().index.get(42)![0].note).toBe('Arc damage');
+  expect(button('Edit mark').disabled).toBe(true);
+  await click('Retry mark changes');
+  expect(useMarksStore.getState().index.get(42)![0].note).toBe('Test again');
+});
+it.each(['edit', 'resolve'] as const)('refuses every retry of a conflicting %s', async (action) => {
+  await render();
+  await click('Needs retesting');
+  revision = 'c'.repeat(40);
+  state.entries[42][0].note = 'New note from another tab';
+  if (action === 'edit') {
+    await click('Edit mark');
+    await act(async () => input(document.querySelector('textarea')!, 'My draft'));
+    await click('Save mark');
+    await act(async () => root.render(<MarksControl hash={43} />));
+    await click('Entry marks');
+  } else {
+    let release!: () => void;
+    const original = vi.mocked(apiRequest).getMockImplementation()!;
+    vi.mocked(apiRequest).mockImplementationOnce(async (path, init) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return original(path, init);
+    });
+    await click('Resolve Needs retesting');
+    await click('Undo: restore Needs retesting');
+    await act(async () => release());
+  }
+  await click('Retry mark changes');
+  if (action === 'edit')
+    expect(document.body.textContent).not.toContain('New note from another tab');
+  else expect(document.body.textContent).toContain('New note from another tab');
+  expect(document.querySelector('[role=alert]')!.textContent).toContain('changed elsewhere');
+  await click('Retry mark changes');
+  expect(vi.mocked(apiRequest).mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual([
+    'PUT',
+    'GET',
+    'GET',
+  ]);
+  expect(state.entries[42]?.[0].note).toBe('New note from another tab');
+  await click('Discard changes');
+  expect(document.querySelector('[role=alert]')).toBeNull();
 });
 it('clears selection when a mark type disappears on reload, and closes on sign-out', async () => {
   await render();
   await click('Needs retesting');
+  expect(apiRequest).not.toHaveBeenCalled();
   await click('Edit mark');
   state = { types: [], entries: {} };
   await click('Reload marks');
@@ -268,6 +457,7 @@ it('fails closed on malformed reloads while retaining read-only display', async 
   vi.mocked(apiRequest).mockResolvedValue(Response.json({ marks: {}, revision: null }));
   await render();
   await click('Needs retesting');
+  await click('Reload marks');
   expect(document.querySelector('[role=alert]')!.textContent).toContain('read-only');
   expect(button('Resolve Needs retesting').disabled).toBe(true);
   expect(button('Add mark').disabled).toBe(true);
@@ -276,14 +466,14 @@ it('fails closed on malformed reloads while retaining read-only display', async 
 it('requires an in-page confirmation before removing a type and all its marks', async () => {
   await act(async () => root.render(<MarkTypes />));
   await click('Remove Needs retesting');
-  expect(apiRequest).toHaveBeenCalledTimes(1);
+  expect(apiRequest).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain('1 entries');
   await click('Cancel removal');
   expect(document.querySelector('[aria-label="Confirm mark type removal"]')).toBeNull();
   await click('Remove Needs retesting');
   await click('Remove type and marks');
   expect(useMarksStore.getState().marks).toEqual({ types: [], entries: {} });
-  expect(JSON.parse(vi.mocked(apiRequest).mock.calls[1][1]!.body as string).change).toEqual({
+  expect(JSON.parse(vi.mocked(apiRequest).mock.calls.at(-1)![1]!.body as string).change).toEqual({
     action: 'remove-type',
     id: 'retest',
     force: true,

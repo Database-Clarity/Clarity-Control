@@ -28228,18 +28228,25 @@ init_zod();
 // packages/core/src/marks.ts
 init_zod();
 init_legacy();
+init_languages();
 var marksPath = "config/marks.json";
 var maxMarksBytes = 7e5;
 var maxMarkedEntries = 1500;
 var maxEntryMarks = 1500;
 var maxMarkNoteChars = 2e3;
 var markColours = ["neutral", "blue", "green", "amber", "red", "purple"];
+var markRoles = ["maintainer", "editor", "trial", "translator"];
+var markScope = external_exports.object({
+  roles: external_exports.array(external_exports.enum(markRoles)).max(markRoles.length).optional(),
+  languages: external_exports.array(langSchema).max(languages2.length).optional()
+}).strict().optional();
 var markIdSchema = external_exports.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
 var stamp = { by: external_exports.number().int().positive(), at: external_exports.string().datetime({ offset: true }) };
 var markTypeSchema = external_exports.object({
   id: markIdSchema,
   label: external_exports.string().trim().min(1).max(64),
   colour: external_exports.enum(markColours),
+  scope: markScope,
   ...stamp
 }).strict();
 var entryMarkSchema = external_exports.object({
@@ -28291,13 +28298,15 @@ var markActionSchema = external_exports.discriminatedUnion("action", [
     action: external_exports.literal("create-type"),
     id: markIdSchema,
     label: markTypeSchema.shape.label,
-    colour: markTypeSchema.shape.colour
+    colour: markTypeSchema.shape.colour,
+    scope: markScope
   }).strict(),
   external_exports.object({
     action: external_exports.literal("edit-type"),
     id: markIdSchema,
     label: markTypeSchema.shape.label,
-    colour: markTypeSchema.shape.colour
+    colour: markTypeSchema.shape.colour,
+    scope: markScope
   }).strict(),
   external_exports.object({ action: external_exports.literal("remove-type"), id: markIdSchema, force: external_exports.boolean().optional() }).strict(),
   external_exports.object({

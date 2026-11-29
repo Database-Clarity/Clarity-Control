@@ -214,9 +214,13 @@ function PreviewHeader(props: PreviewIdentity & { live: boolean; lang: Lang }) {
   return (
     <header className={styles.header} data-weapon-owners={owners !== undefined || undefined}>
       {archiveIcon ? (
-        <ArchiveIcon icon={icon} />
+        <ArchiveIcon key={icon} icon={icon} />
       ) : (
-        iconUrl && linkUrl(iconUrl) && <img className={styles.icon} src={iconUrl} alt="" />
+        iconUrl &&
+        linkUrl(iconUrl) && (
+          // Reusing an img can keep its previous pixels visible until the new URL loads.
+          <img key={iconUrl} className={styles.icon} src={iconUrl} decoding="async" alt="" />
+        )
       )}
       <div className={styles.identity}>
         {owners !== undefined && (
@@ -247,7 +251,7 @@ function PreviewHeader(props: PreviewIdentity & { live: boolean; lang: Lang }) {
             {pieceIcon !== undefined && piece && (
               // Same box as the finder's: a piece missing from the icon file leaves it empty.
               <span className={styles.pieceIcon}>
-                {pieceUrl && linkUrl(pieceUrl) && <img src={pieceUrl} alt="" />}
+                {pieceUrl && linkUrl(pieceUrl) && <img key={pieceUrl} src={pieceUrl} alt="" />}
               </span>
             )}
             <span className={styles.pieceName}>
