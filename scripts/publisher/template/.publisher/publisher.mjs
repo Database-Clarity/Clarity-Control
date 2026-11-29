@@ -32986,6 +32986,165 @@ exportBlob.safeParse({ object: { oid: "0".repeat(40), isTruncated: false, text: 
 exportsDir.safeParse({ object: { entries: [{ name: "warm.json", object: {} }] } });
 exportsHistory.safeParse({ nodes: [{ committedDate: "2026-01-01T00:00:00Z" }] });
 
+// apps/worker/src/permissions.ts
+var clearedSaveMessage = (hash2) => `Tooltip ${hash2} is not published, so its English text cannot be cleared`;
+function canEditLanguage(access, lang) {
+  if (access.role === "maintainer") return true;
+  if (lang === "en") return access.role === "editor" || access.role === "trial";
+  return access.languages?.includes(lang) === true;
+}
+function requireAccess(config2, user, roles) {
+  const access = config2.users[String(user.id)];
+  if (!access || !roles.includes(access.role)) throw new HttpError(403, "Permission denied");
+  return access;
+}
+function sameTranslation(before, after) {
+  return before === after || before !== void 0 && after !== void 0 && before.text === after.text && before.updatedAt === after.updatedAt && before.updatedBy === after.updatedBy && before.sourceUpdatedAt === after.sourceUpdatedAt;
+}
+function checkEdit(access, base, next, inherited) {
+  if (isTextlessDescription(next) && (base === null || hasTooltipText(base))) {
+    if (!["maintainer", "editor"].includes(access.role))
+      throw new HttpError(403, "Only editors and maintainers can create link-only tooltips");
+    if (base === null && !next.compendium)
+      throw new HttpError(422, "A text-less tooltip requires a Compendium link");
+  }
+  if (access.role === "trial" && clearsEnglish(base, next))
+    throw new HttpError(403, "Only editors and maintainers can clear the English text");
+  if (access.role === "translator" && base === null)
+    throw new HttpError(403, "Translators may not create tooltips");
+  if (next.hash > 3 && base && !hasTooltipText(base) && hasTooltipText(next) && !next.text.en?.text.trim())
+    throw new HttpError(422, "Write English text before adding translations to this tooltip");
+  if (JSON.stringify(base?.archive) !== JSON.stringify(next.archive) && access.role !== "maintainer" && !(access.role === "editor" && base?.archive && !next.archive))
+    throw new HttpError(403, "Archive changes require maintainer role");
+  const categoryChanged = base?.custom?.categoryId !== next.custom?.categoryId;
+  const attachmentCategoryChange = [base?.custom?.categoryId, next.custom?.categoryId].some(
+    (category) => category === "weapon-attachment" || category === "attachment-effect"
+  );
+  if (categoryChanged && attachmentCategoryChange && !["editor", "maintainer"].includes(access.role))
+    throw new HttpError(403, "Attachment category changes require editor role or higher");
+  if (access.role === "translator") {
+    const withoutAllowed = (value2) => ({
+      ...value2,
+      text: Object.fromEntries(
+        Object.entries(value2.text).filter(
+          ([lang]) => !canEditLanguage(access, lang)
+        )
+      )
+    });
+    const original = base;
+    if (stableStringify(withoutAllowed(original)) !== stableStringify(withoutAllowed(next))) {
+      throw new HttpError(403, "Translators may change only text in their assigned languages");
+    }
+  } else if (access.role !== "maintainer") {
+    for (const lang of languages2) {
+      const before = base?.text[lang];
+      const after = next.text[lang];
+      if (!canEditLanguage(access, lang) && !sameTranslation(before, after) && !(inherited && sameTranslation(inherited[lang], after))) {
+        throw new HttpError(403, `You do not have permission to edit ${lang} text`);
+      }
+    }
+  }
+  for (const [language, entry] of Object.entries(next.text)) {
+    const issue2 = gluedNumberIssues(entry.text)[0];
+    if (issue2)
+      throw new HttpError(422, "Tooltip " + next.hash + " (" + language + "): " + issue2.message);
+  }
+}
+function checkEnglishRevision(access, head, next, noTranslationImpact, now = Date.now()) {
+  const before = head?.text.en;
+  const after = next.text.en;
+  if (!after) return "none";
+  const future = () => {
+    const at = Date.parse(after.updatedAt);
+    if (at > now + 5 * 6e4 && !(before && at === Date.parse(before.updatedAt) + 1))
+      throw new HttpError(
+        422,
+        `Tooltip ${next.hash}: the English revision is in the future; check your device clock`
+      );
+  };
+  if (!before) {
+    future();
+    const sources = languages2.map((lang) => lang === "en" ? void 0 : head?.text[lang]?.sourceUpdatedAt).filter((source2) => source2 !== void 0).map((source2) => Date.parse(source2));
+    if (sources.length && !(Date.parse(after.updatedAt) > Math.max(...sources)))
+      throw new HttpError(
+        422,
+        `Tooltip ${next.hash}: the new English revision must be newer than its translations' source`
+      );
+    return "none";
+  }
+  if (after.text === before.text || isMarkupOnly(before.text, after.text)) {
+    if (after.updatedAt !== before.updatedAt || after.updatedBy !== before.updatedBy)
+      throw new HttpError(
+        422,
+        `Tooltip ${next.hash}: unchanged English must keep its stored revision`
+      );
+    return "none";
+  }
+  if (after.updatedAt === before.updatedAt) {
+    if (!noTranslationImpact)
+      throw new HttpError(
+        422,
+        `Tooltip ${next.hash}: English text changed without a new English revision`
+      );
+    if (access.role !== "maintainer" && access.role !== "editor")
+      throw new HttpError(
+        403,
+        "Only editors and maintainers can mark a save as having no translation impact"
+      );
+    if (after.updatedBy !== before.updatedBy)
+      throw new HttpError(
+        422,
+        `Tooltip ${next.hash}: a change with no translation impact keeps the English revision author`
+      );
+    return "kept";
+  }
+  if (!(Date.parse(after.updatedAt) > Date.parse(before.updatedAt)))
+    throw new HttpError(
+      422,
+      `Tooltip ${next.hash}: the new English revision must be newer than the stored one`
+    );
+  future();
+  return "new";
+}
+function checkTranslationStamps(head, next, english = next.text.en, verified = []) {
+  for (const lang of languages2) {
+    if (lang === "en" || verified.includes(lang)) continue;
+    const before = head?.text[lang];
+    const after = next.text[lang];
+    if (!after) continue;
+    if (before && keepsTranslationRevision(head, lang, after.text, english)) {
+      if (after.updatedAt !== before.updatedAt || after.updatedBy !== before.updatedBy || after.sourceUpdatedAt !== before.sourceUpdatedAt)
+        throw new HttpError(
+          422,
+          `Tooltip ${next.hash}: unchanged ${lang} text must keep its stored revision`
+        );
+      continue;
+    }
+    if (english && after.sourceUpdatedAt === void 0)
+      throw new HttpError(
+        422,
+        `Tooltip ${next.hash}: the changed ${lang} text needs the English revision it translates`
+      );
+    if (english && !(Date.parse(after.sourceUpdatedAt) <= Date.parse(english.updatedAt)))
+      throw new HttpError(
+        422,
+        `Tooltip ${next.hash}: the ${lang} source revision is newer than the English revision`
+      );
+  }
+}
+function keepsTranslationRevision(head, lang, text, english = head?.text.en) {
+  const before = head?.text[lang];
+  if (!before) return false;
+  if (text === before.text) return true;
+  const tokenEdit = before.text.includes("#{=") || text.includes("#{=");
+  return isMarkupOnly(
+    before.text,
+    text,
+    tokenEdit && head?.text.en ? numberValues(head.text.en, lang) : void 0,
+    tokenEdit && english ? numberValues(english, lang) : void 0
+  );
+}
+
 // apps/worker/src/globals/storage.ts
 var decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -33758,149 +33917,6 @@ function refuseUnlowerableTags(tooltip, lowers, action, lowersPrismatic = lowers
   throw new HttpError(
     422,
     `Tooltip ${tooltip.hash} (${found.lang}) contains element-tagged text "${found.text}", which can't be ${action}: the publisher installed in the data branch does not lower it yet (${publisherPinPath} lacks the "${capability}" capability). Write "<${found.tag.element}/>${found.tag.text}" for now.`
-  );
-}
-
-// apps/worker/src/permissions.ts
-var clearedSaveMessage = (hash2) => `Tooltip ${hash2} is not published, so its English text cannot be cleared`;
-function requireAccess(config2, user, roles) {
-  const access = config2.users[String(user.id)];
-  if (!access || !roles.includes(access.role)) throw new HttpError(403, "Permission denied");
-  return access;
-}
-function checkEdit(access, base, next) {
-  if (isTextlessDescription(next) && (base === null || hasTooltipText(base))) {
-    if (!["maintainer", "editor"].includes(access.role))
-      throw new HttpError(403, "Only editors and maintainers can create link-only tooltips");
-    if (base === null && !next.compendium)
-      throw new HttpError(422, "A text-less tooltip requires a Compendium link");
-  }
-  if (access.role === "trial" && clearsEnglish(base, next))
-    throw new HttpError(403, "Only editors and maintainers can clear the English text");
-  if (access.role === "translator" && base === null)
-    throw new HttpError(403, "Translators may not create tooltips");
-  if (next.hash > 3 && base && !hasTooltipText(base) && hasTooltipText(next) && !next.text.en?.text.trim())
-    throw new HttpError(422, "Write English text before adding translations to this tooltip");
-  if (JSON.stringify(base?.archive) !== JSON.stringify(next.archive) && access.role !== "maintainer" && !(access.role === "editor" && base?.archive && !next.archive))
-    throw new HttpError(403, "Archive changes require maintainer role");
-  const categoryChanged = base?.custom?.categoryId !== next.custom?.categoryId;
-  const attachmentCategoryChange = [base?.custom?.categoryId, next.custom?.categoryId].some(
-    (category) => category === "weapon-attachment" || category === "attachment-effect"
-  );
-  if (categoryChanged && attachmentCategoryChange && !["editor", "maintainer"].includes(access.role))
-    throw new HttpError(403, "Attachment category changes require editor role or higher");
-  if (access.role === "translator") {
-    const withoutAllowed = (value2) => ({
-      ...value2,
-      text: Object.fromEntries(
-        Object.entries(value2.text).filter(
-          ([lang]) => lang === "en" || !access.languages?.includes(lang)
-        )
-      )
-    });
-    const original = base;
-    if (stableStringify(withoutAllowed(original)) !== stableStringify(withoutAllowed(next))) {
-      throw new HttpError(403, "Translators may change only text in their assigned languages");
-    }
-  }
-  for (const [language, entry] of Object.entries(next.text)) {
-    const issue2 = gluedNumberIssues(entry.text)[0];
-    if (issue2)
-      throw new HttpError(422, "Tooltip " + next.hash + " (" + language + "): " + issue2.message);
-  }
-}
-function checkEnglishRevision(access, head, next, noTranslationImpact, now = Date.now()) {
-  const before = head?.text.en;
-  const after = next.text.en;
-  if (!after) return "none";
-  const future = () => {
-    const at = Date.parse(after.updatedAt);
-    if (at > now + 5 * 6e4 && !(before && at === Date.parse(before.updatedAt) + 1))
-      throw new HttpError(
-        422,
-        `Tooltip ${next.hash}: the English revision is in the future; check your device clock`
-      );
-  };
-  if (!before) {
-    future();
-    const sources = languages2.map((lang) => lang === "en" ? void 0 : head?.text[lang]?.sourceUpdatedAt).filter((source2) => source2 !== void 0).map((source2) => Date.parse(source2));
-    if (sources.length && !(Date.parse(after.updatedAt) > Math.max(...sources)))
-      throw new HttpError(
-        422,
-        `Tooltip ${next.hash}: the new English revision must be newer than its translations' source`
-      );
-    return "none";
-  }
-  if (after.text === before.text || isMarkupOnly(before.text, after.text)) {
-    if (after.updatedAt !== before.updatedAt || after.updatedBy !== before.updatedBy)
-      throw new HttpError(
-        422,
-        `Tooltip ${next.hash}: unchanged English must keep its stored revision`
-      );
-    return "none";
-  }
-  if (after.updatedAt === before.updatedAt) {
-    if (!noTranslationImpact)
-      throw new HttpError(
-        422,
-        `Tooltip ${next.hash}: English text changed without a new English revision`
-      );
-    if (access.role !== "maintainer" && access.role !== "editor")
-      throw new HttpError(
-        403,
-        "Only editors and maintainers can mark a save as having no translation impact"
-      );
-    if (after.updatedBy !== before.updatedBy)
-      throw new HttpError(
-        422,
-        `Tooltip ${next.hash}: a change with no translation impact keeps the English revision author`
-      );
-    return "kept";
-  }
-  if (!(Date.parse(after.updatedAt) > Date.parse(before.updatedAt)))
-    throw new HttpError(
-      422,
-      `Tooltip ${next.hash}: the new English revision must be newer than the stored one`
-    );
-  future();
-  return "new";
-}
-function checkTranslationStamps(head, next, english = next.text.en, verified = []) {
-  for (const lang of languages2) {
-    if (lang === "en" || verified.includes(lang)) continue;
-    const before = head?.text[lang];
-    const after = next.text[lang];
-    if (!after) continue;
-    if (before && keepsTranslationRevision(head, lang, after.text, english)) {
-      if (after.updatedAt !== before.updatedAt || after.updatedBy !== before.updatedBy || after.sourceUpdatedAt !== before.sourceUpdatedAt)
-        throw new HttpError(
-          422,
-          `Tooltip ${next.hash}: unchanged ${lang} text must keep its stored revision`
-        );
-      continue;
-    }
-    if (english && after.sourceUpdatedAt === void 0)
-      throw new HttpError(
-        422,
-        `Tooltip ${next.hash}: the changed ${lang} text needs the English revision it translates`
-      );
-    if (english && !(Date.parse(after.sourceUpdatedAt) <= Date.parse(english.updatedAt)))
-      throw new HttpError(
-        422,
-        `Tooltip ${next.hash}: the ${lang} source revision is newer than the English revision`
-      );
-  }
-}
-function keepsTranslationRevision(head, lang, text, english = head?.text.en) {
-  const before = head?.text[lang];
-  if (!before) return false;
-  if (text === before.text) return true;
-  const tokenEdit = before.text.includes("#{=") || text.includes("#{=");
-  return isMarkupOnly(
-    before.text,
-    text,
-    tokenEdit && head?.text.en ? numberValues(head.text.en, lang) : void 0,
-    tokenEdit && english ? numberValues(english, lang) : void 0
   );
 }
 
@@ -35009,8 +35025,8 @@ async function verifyTranslationRevisions(change, head, merged, access, now, his
     if (lang === "en") continue;
     const proof2 = revisions[lang];
     if (!proof2) continue;
-    if (access.role === "translator" && !access.languages?.includes(lang))
-      throw new HttpError(403, "Translators may confirm only their assigned languages");
+    if (!canEditLanguage(access, lang))
+      throw new HttpError(403, "You may confirm only languages you can edit");
     const before = head?.text[lang];
     const submitted = change.base?.text[lang];
     const after = merged.text[lang];
