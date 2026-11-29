@@ -332,7 +332,10 @@ function parseWith(
         diagnostics.push({ severity: 'warning', message: `Unknown variable ${variable}.` });
       }
     }
-    titles[name] = parseLines(format(tidy(body)), {});
+    titles[name] = parseLines(format(tidy(body)), {}, globals.groupInlinePvp);
   }
-  return { lines: parseLines(format(tidy(prepared.text)), titles), diagnostics };
+  return {
+    lines: parseLines(format(tidy(prepared.text)), titles, globals.groupInlinePvp),
+    diagnostics,
+  };
 }
