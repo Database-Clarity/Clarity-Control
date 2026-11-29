@@ -6,6 +6,97 @@ import { globalPublishSelectionSchema } from './globals/inPlaceReview.js';
 
 export const publishOpIdSchema = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
+export const publishImpactCapability = 'generatedPublishImpactV1';
+export const publishImpactPageSize = 80;
+export const publishImpactMaxPages = 50;
+export const publishImpactPagePath = (opId: string, page: number) =>
+  `publish/impact/${publishMonth(opId)}/${opId}-${page}.json`;
+export const publishImpactPages = (total: number) =>
+  Math.max(1, Math.ceil(total / publishImpactPageSize));
+export const publishImpactPageDigestsSchema = z.array(digest).min(1).max(publishImpactMaxPages);
+const publishImpactApprovalSchema = z
+  .object({
+    opId: publishOpIdSchema,
+    scope: digest,
+  })
+  .strict();
+export type PublishImpactApproval = z.infer<typeof publishImpactApprovalSchema>;
+const publishImpactRequestSchema = z.union([z.literal('inspect'), publishImpactApprovalSchema]);
+const impactCount = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(publishImpactPageSize * publishImpactMaxPages);
+const dispositionIdentity = {
+  kind: z.enum(['tooltip', 'global']),
+  id: z.string().min(1).max(160),
+  name: z.string().max(160),
+};
+const impactDispositionSchema = z.discriminatedUnion('disposition', [
+  z.object({ ...dispositionIdentity, disposition: z.literal('kept') }).strict(),
+  z
+    .object({
+      ...dispositionIdentity,
+      disposition: z.literal('held'),
+      reason: z.string().min(1).max(2000),
+    })
+    .strict(),
+]);
+export type PublishImpactDisposition = z.infer<typeof impactDispositionSchema>;
+const impactChangeSchema = z
+  .object({
+    hash: hashSchema,
+    name: z.string().max(160),
+    dependent: z.boolean(),
+    descriptions: z.array(z.string().max(24)).max(8),
+    metadata: z.array(z.string().max(24)).max(8),
+  })
+  .strict();
+export type PublishImpactChange = z.infer<typeof impactChangeSchema>;
+export const publishImpactSchema = z
+  .object({
+    approval: publishImpactApprovalSchema,
+    total: impactCount,
+    partial: z.object({ kept: impactCount, held: impactCount.positive() }).strict().optional(),
+    page: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(publishImpactMaxPages - 1)
+      .default(0),
+    rows: z
+      .array(z.union([impactChangeSchema, impactDispositionSchema]))
+      .max(publishImpactPageSize),
+  })
+  .strict()
+  .refine(
+    ({ total, page, rows, partial }) =>
+      page < publishImpactPages(total) &&
+      rows.length === Math.min(publishImpactPageSize, total - page * publishImpactPageSize) &&
+      (!partial || partial.kept + partial.held <= total) &&
+      rows.every((row, i) => {
+        const offset = page * publishImpactPageSize + i;
+        if (partial && offset < partial.held)
+          return 'disposition' in row && row.disposition === 'held';
+        if (partial && offset < partial.held + partial.kept)
+          return 'disposition' in row && row.disposition === 'kept';
+        return !('disposition' in row);
+      }),
+  );
+export type PublishImpact = z.infer<typeof publishImpactSchema>;
+export async function publishImpactRowsDigest(rows: PublishImpact['rows']) {
+  const bytes = new TextEncoder().encode(stableStringify(rows));
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+export const isPublishImpactPage = (first: PublishImpact, page: number, value: PublishImpact) =>
+  value.page === page &&
+  value.total === first.total &&
+  value.approval.opId === first.approval.opId &&
+  value.approval.scope === first.approval.scope &&
+  value.partial?.kept === first.partial?.kept &&
+  value.partial?.held === first.partial?.held;
 const hashKey = z
   .string()
   .regex(/^(0|[1-9]\d*)$/)
@@ -30,6 +121,7 @@ export const publishBodySchema = z
      * row that fails one with what depends on it, and publishes the rest as one publication.
      */
     selection: z.literal('whole').optional(),
+    impact: publishImpactRequestSchema.optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -37,6 +129,8 @@ export const publishBodySchema = z
       ctx.addIssue({ code: 'custom', message: 'Select a tooltip or a shared definition' });
     if (Object.keys(v.expected).length !== v.hashes.length || v.hashes.some((h) => !v.expected[h]))
       ctx.addIssue({ code: 'custom', message: 'Exactly one expected digest per hash is required' });
+    if (v.impact && v.selection !== 'whole')
+      ctx.addIssue({ code: 'custom', message: 'Generated impact requires one whole selection' });
   });
 export const publishPayloadSchema = z
   .object({
@@ -63,6 +157,7 @@ export const publishPayloadSchema = z
         expected: v.expected,
         globals: v.globals,
         selection: v.selection,
+        impact: v.impact,
       }).success
     )
       ctx.addIssue({ code: 'custom', message: 'Invalid publish intent' });
@@ -98,6 +193,7 @@ export async function publishIntentDigest(value: PublishIntent): Promise<string>
             globals: [...value.globals].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
           }),
       ...(value.selection === undefined ? {} : { selection: value.selection }),
+      ...(value.impact === undefined ? {} : { impact: value.impact }),
     }),
   );
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>

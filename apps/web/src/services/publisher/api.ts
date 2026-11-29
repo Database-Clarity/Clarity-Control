@@ -4,6 +4,8 @@ import {
   globalIdSchema,
   globalsInPlacePublishContract,
   hashSchema,
+  publishImpactSchema,
+  type PublishImpactApproval,
   translationLanguageSchema,
   translationPublishContract,
   translationPublishReasons,
@@ -39,6 +41,7 @@ export interface PublishBody {
   expected: Record<string, string>;
   globals?: { id: string; expected: string }[];
   selection?: 'whole';
+  impact?: 'inspect' | PublishImpactApproval;
 }
 export const publishBody = ({
   opId,
@@ -52,6 +55,7 @@ export const publishBody = ({
   expected,
   ...(globals ? { globals: globals.map(({ id, expected }) => ({ id, expected })) } : {}),
   ...(op.whole || op.selection === 'whole' ? { selection: 'whole' as const } : {}),
+  ...(op.impact ? { impact: op.impact } : {}),
 });
 
 /** A translator's request: the rows of their languages, with exactly the signed facts. */
@@ -117,7 +121,11 @@ async function send(path: string, init?: RequestInit): Promise<{ status: number;
   let response: Response;
   try {
     // A hung request must end (status 0 = unresolved, so the same opId is retried with backoff).
-    response = await apiRequest(path, { ...init, signal: AbortSignal.timeout(requestTimeoutMs) });
+    const timeout = AbortSignal.timeout(requestTimeoutMs);
+    response = await apiRequest(path, {
+      ...init,
+      signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+    });
   } catch (reason) {
     throw new PublishHttpError(0, reason instanceof Error ? reason.message : 'Network error');
   }
@@ -170,11 +178,16 @@ function globalResult(
  * Submits (or re-submits, byte-identical) one operation. 202 = queued; 200 = already finished, with the
  * terminal status recovered from the Worker's log. Anything else is a PublishHttpError.
  */
-export async function postPublish(body: PublishBody, switched = false): Promise<PublishAnswer> {
+export async function postPublish(
+  body: PublishBody,
+  switched = false,
+  signal?: AbortSignal,
+): Promise<PublishAnswer> {
   const currentContract = switched || !!body.globals;
   const path = currentContract ? `/publish?contract=${globalsInPlacePublishContract}` : '/publish';
   const { status, value } = await send(path, {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(publishBody(body)),
   });
@@ -293,6 +306,32 @@ export async function getPublishStatus(opId: string): Promise<RemoteStatus | 'un
   return known.success ? known.data : 'failed';
 }
 
+export async function getPublishImpact(opId: string, signal: AbortSignal, page = 0) {
+  const { value } = await send(
+    `/publish/status?opId=${encodeURIComponent(opId)}${page ? `&impactPage=${page}` : ''}`,
+    { signal },
+  );
+  const response = z
+    .object({
+      operations: z.array(
+        z.object({
+          opId: z.string(),
+          status: z.string(),
+          impact: publishImpactSchema.optional(),
+          impactUnavailable: z.literal('too-large').optional(),
+        }),
+      ),
+    })
+    .parse(value);
+  const result = response.operations.find((operation) => operation.opId === opId);
+  if (result?.status === 'pending') return null;
+  if (result?.status === 'unknown') return 'unknown' as const;
+  if (result?.status === 'done' && result.impact?.approval.opId === opId) return result.impact;
+  if (result?.impactUnavailable === 'too-large')
+    throw new Error('The complete output impact exceeds the inspection limit for one request.');
+  throw new Error('The publisher could not produce a complete output preview.');
+}
+
 /** `getPublishStatus` for a translator's own operation, with the reason of each refused row. */
 export async function getTranslationStatus(
   opId: string,
@@ -371,9 +410,10 @@ export async function acknowledgePublish(opId: string): Promise<void> {
   });
 }
 
-export async function kickPublish(opId: string): Promise<void> {
+export async function kickPublish(opId: string, signal?: AbortSignal): Promise<void> {
   await send('/publish/kick', {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ opId }),
   });

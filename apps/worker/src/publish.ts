@@ -29,6 +29,14 @@ import {
   permissionsSchema,
   publishBodySchema,
   publishIntentDigest,
+  publishImpactCapability,
+  publishImpactSchema,
+  publishImpactPagePath,
+  publishImpactMaxPages,
+  publishImpactPageDigestsSchema,
+  publishImpactPages,
+  publishImpactRowsDigest,
+  isPublishImpactPage,
   publishMonth,
   inactivePublishableHash,
   inactiveRemovalHash,
@@ -100,6 +108,15 @@ let signingCache:
 const statusIdsSchema = z.array(publishOpIdSchema).min(1).max(1);
 const resultStatusSchema = z.object({
   status: z.enum(['done', 'unchanged', 'stale', 'rejected', 'failed', 'cancelled']),
+  code: z.string().optional(),
+});
+const impactOwnerSchema = z.object({
+  impact: z.literal('inspect'),
+  opId: publishOpIdSchema,
+  requester: z.object({ id: z.number() }),
+  repo: z.string(),
+  dataBranch: z.string(),
+  liveBranch: z.string(),
 });
 const kickSchema = z.object({ opId: publishOpIdSchema }).strict();
 const heldResultSchema = z.object({ held: z.array(heldRowSchema).max(3000) });
@@ -463,27 +480,32 @@ async function publishWhole(
       throw new HttpError(409, 'Update the installed publisher before publishing in one request.', {
         code: 'whole-selection-unavailable',
       });
+    if (intent.impact && !capabilities.includes(publishImpactCapability))
+      throw new HttpError(409, 'Generated impact is unavailable until the publisher is updated.');
     const fence = inPlaceAdmission(fenceFile?.value, pin?.value, intent.hashes, intent.liveBranch);
     if (!fence && (intent.globals || snapshot.trees[0] != null))
       throw new HttpError(409, 'Complete the shared text migration before publishing.');
     const createdAt = new Date().toISOString();
     const envelope = await signRequest(github.env, { ...intent, createdAt, intentDigest: digest });
-    const index = admitToPublishAccount(account?.value, {
-      opId: intent.opId,
-      createdAt,
-      rows: intent.hashes.length,
-      globals: intent.globals?.length ?? 0,
-      status: 'pending',
-      held: 0,
-      updatedAt: createdAt,
-    });
+    const index =
+      intent.impact === 'inspect'
+        ? undefined
+        : admitToPublishAccount(account?.value, {
+            opId: intent.opId,
+            createdAt,
+            rows: intent.hashes.length,
+            globals: intent.globals?.length ?? 0,
+            status: 'pending',
+            held: 0,
+            updatedAt: createdAt,
+          });
     try {
       await github.createPublishRequestFiles(
         snapshot.head,
         snapshot.tree,
         [
           { path: paths[0], value: envelope },
-          { path: accountPath, value: index },
+          ...(index ? [{ path: accountPath, value: index }] : []),
         ],
         user,
       );
@@ -623,17 +645,29 @@ function safeTranslationResult(raw: unknown, request: TranslationPublishBody) {
 export async function publishStatus(request: Request, github: GitHub, user: Identity) {
   const url = new URL(request.url);
   const scoped = wantsTranslationContract(url);
+  const pageParameter = url.searchParams.get('impactPage');
+  const page = pageParameter === null ? 0 : Number(pageParameter);
+  const pageKeys = url.searchParams.getAll('impactPage');
   const parsed = statusIdsSchema.safeParse(url.searchParams.getAll('opId'));
   if (
     !parsed.success ||
-    [...url.searchParams.keys()].some((k) => k !== 'opId' && !(scoped && k === 'contract'))
+    pageKeys.length > 1 ||
+    (pageParameter !== null &&
+      (scoped || !/^\d+$/.test(pageParameter) || page >= publishImpactMaxPages)) ||
+    [...url.searchParams.keys()].some(
+      (k) => k !== 'opId' && k !== 'impactPage' && !(scoped && k === 'contract'),
+    )
   )
     throw new HttpError(400, 'Supply exactly one opId query parameter');
   const ids = parsed.data;
   // Terminal logs retain per-hash results. A single log per call bounds parse CPU;
   // pending request bodies are never fetched for status.
   const snapshot = await github.publishSnapshot(
-    ['config/permissions.json', ...ids.flatMap(opPaths)],
+    [
+      'config/permissions.json',
+      ...ids.flatMap(opPaths),
+      ...(page ? [publishImpactPagePath(ids[0], page)] : []),
+    ],
     ids.map((id) => opPaths(id)[0]),
   );
   const access = requireAccess(permissionsSchema.parse(snapshot.files[0]?.value), user, [
@@ -670,25 +704,68 @@ export async function publishStatus(request: Request, github: GitHub, user: Iden
   // Fixed projection: no signed requests, tooltips, digests, run errors or repository metadata;
   // a whole selection adds its held rows and refused shared definitions with their reasons.
   return json({
-    operations: ids.map((opId, i) => {
-      const log = logged(snapshot.files[2 + i * 2]);
-      const result = resultStatusSchema.safeParse(log?.result);
-      // A whole-selection publish names the rows it held and why (row checks, never text).
-      const held = heldResultSchema.safeParse(log?.result).data?.held;
-      const globalRefusals = refusedGlobalsSchema.safeParse(log?.result).data?.globalRefusals;
-      return {
-        opId,
-        ...(held?.length ? { held } : {}),
-        ...(globalRefusals?.length ? { globalRefusals } : {}),
-        status: log
-          ? result.success
-            ? result.data.status
-            : 'failed'
-          : snapshot.files[1 + i * 2]
-            ? 'pending'
-            : 'unknown',
-      };
-    }),
+    operations: await Promise.all(
+      ids.map(async (opId, i) => {
+        const log = logged(snapshot.files[2 + i * 2]);
+        const result = resultStatusSchema.safeParse(log?.result);
+        // A whole-selection publish names the rows it held and why (row checks, never text).
+        const held = heldResultSchema.safeParse(log?.result).data?.held;
+        const globalRefusals = refusedGlobalsSchema.safeParse(log?.result).data?.globalRefusals;
+        const recorded = log?.result as
+          { impact?: unknown; impactPageDigests?: unknown } | undefined;
+        const first = publishImpactSchema.safeParse(recorded?.impact).data;
+        const pageDigests = publishImpactPageDigestsSchema.safeParse(
+          recorded?.impactPageDigests,
+        ).data;
+        const oversized = result.data?.code === 'impact-too-large';
+        const requester = (first || oversized) && envelopeSchema.safeParse(log?.request).data;
+        let inspect: z.infer<typeof impactOwnerSchema> | undefined;
+        if (requester) {
+          try {
+            const signed = impactOwnerSchema.safeParse(JSON.parse(requester.payload)).data;
+            const { env } = github;
+            if (
+              signed?.opId === opId &&
+              signed.repo === `${env.GITHUB_OWNER}/${env.GITHUB_REPO}` &&
+              signed.dataBranch === env.DATA_BRANCH &&
+              signed.liveBranch === env.LIVE_BRANCH &&
+              (await crypto.subtle.verify(
+                'Ed25519',
+                (await signingKey(env)).verificationKey,
+                unbase64(requester.sig),
+                encoder.encode(requester.payload),
+              ))
+            )
+              inspect = signed;
+          } catch {
+            // A malformed log never exposes generated output.
+          }
+        }
+        if ((first || page || oversized) && inspect?.requester.id !== user.id)
+          return { opId, status: 'unknown' };
+        const impact = page ? publishImpactSchema.safeParse(snapshot.files[3]?.value).data : first;
+        const bound =
+          first?.approval.opId === opId &&
+          impact &&
+          pageDigests?.length === publishImpactPages(first.total) &&
+          isPublishImpactPage(first, page, impact) &&
+          pageDigests[page] === (await publishImpactRowsDigest(impact.rows));
+        return {
+          opId,
+          ...(bound ? { impact } : {}),
+          ...(oversized ? { impactUnavailable: 'too-large' } : {}),
+          ...(held?.length ? { held } : {}),
+          ...(globalRefusals?.length ? { globalRefusals } : {}),
+          status: log
+            ? result.success
+              ? result.data.status
+              : 'failed'
+            : snapshot.files[1 + i * 2]
+              ? 'pending'
+              : 'unknown',
+        };
+      }),
+    ),
   });
 }
 
