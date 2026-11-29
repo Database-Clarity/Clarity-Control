@@ -122,13 +122,13 @@ function switchingPair(
   );
 }
 
-export function splitEnhancedPairMessage(
+export function splitEnhancedPair(
   reader: Reader,
   tree: Tree,
   hashes: readonly number[],
   aliases: Aliases,
   proposed?: readonly Tooltip[],
-): string | undefined {
+) {
   const selected = new Set(hashes.map((hash) => resolveAlias(hash, aliases)));
   const split = enhancedPublishPairs.find((pair) => {
     const hasBase = selected.has(pair.base);
@@ -145,7 +145,12 @@ export function splitEnhancedPairMessage(
       pairEnglish(reader, tree, 'live/tooltips', pair.enhanced),
     );
   });
-  return split && enhancedPairPublishMessage(split);
+  return (
+    split && {
+      message: enhancedPairPublishMessage(split),
+      hash: selected.has(split.base) ? split.base : split.enhanced,
+    }
+  );
 }
 
 /** The rows of a whole-selection request the publisher holds, sorted by hash, with why. */

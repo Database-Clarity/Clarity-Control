@@ -22,6 +22,7 @@ import {
   clearedReviewHash,
   currentSaveStagePaths,
   globalsInPlacePath,
+  globalsInPlacePublishContract,
   exportLegacy,
   translationPublishCapability,
   translationPublishIntentDigest,
@@ -1520,6 +1521,7 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     }
     return {
       upstream: root,
+      signingKey: keys.privateKey,
       git,
       pub,
       options,
@@ -1570,25 +1572,80 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     });
 
     it.each(['whole', undefined] as const)(
-      'rejects a signed split enhanced pair, including a selection by alias (%s)',
+      'records an alias-only pair refusal for the initiating account without publishing (%s)',
       async (selection) => {
         const f = await setup();
         const pair = enhancedPublishPairs[0];
         const { base, enhanced } = pair;
+        const worker = new Fixture(await makePrivateKey());
+        worker.env.PUBLISH_SIGNING_KEY = f.signingKey
+          .export({ type: 'pkcs8', format: 'pem' })
+          .toString();
+        f.options.repo = `${worker.env.GITHUB_OWNER}/${worker.env.GITHUB_REPO}`;
+        const now = [...A.slice(0, 10)].reduce(
+          (time, digit) => time * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(digit),
+          0,
+        );
+        vi.useFakeTimers({ toFake: ['Date'], now });
+        f.options.now = () => now;
         f.options.aliases[200] = { to: enhanced, kind: 'sandbox' };
         const expected = await rows(f, {
           [base]: `Base\n\n${pair.movedBlock}`,
           [enhanced]: `import main from ${base}`,
         });
-        f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
-        const before = f.git.head(L);
-        await f.request(A, [200], { 200: expected[enhanced]! }, { selection });
-        await f.pub.run();
-        expect(f.git.head(L)).toBe(before);
-        expect(log(f).result).toMatchObject({
-          status: 'rejected',
-          error: enhancedPairPublishMessage(pair),
+        const enhancedPath = `live/tooltips/${enhanced}.json`;
+        f.change(D, { [enhancedPath]: row(enhanced, 'separate', f) });
+        const source = f.git.tree(f.git.head(D)!);
+        const pin = f.pub.read<{ capabilities: string[] }>(source, '.publisher/PIN')!;
+        worker.moveData({
+          [globalsInPlacePath]: f.pub.read(source, globalsInPlacePath),
+          '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, 'wholeSelectionV1'] },
         });
+        const endpoint = `/publish?contract=${globalsInPlacePublishContract}`;
+        const body = { opId: A, hashes: [200], expected: { 200: expected[enhanced]! }, selection };
+        const enabled = publisherConfig.enabled;
+        publisherConfig.enabled = true;
+        try {
+          const admitted = await worker.request(endpoint, 'POST', body);
+          expect(admitted.status, await admitted.clone().text()).toBe(202);
+          const account = worker.current()['publish/accounts/1.json'];
+          f.change(D, {
+            [paths(A).request]: worker.current()[paths(A).request],
+            ...(account ? { 'publish/accounts/1.json': account } : {}),
+          });
+          const before = f.git.head(L);
+          await f.pub.run();
+          expect(f.git.head(L)).toBe(before);
+          const reason = enhancedPairPublishMessage(pair);
+          const held = [{ hash: enhanced, code: 'refused', reason }];
+          expect(log(f).result).toMatchObject({
+            status: 'rejected',
+            error: `ConsumerOutputRejected: ${reason}`,
+            held,
+          });
+          const tree = f.git.tree(f.git.head(D)!);
+          expect(tree[paths(A).request]).toBeUndefined();
+          worker.moveData({
+            [paths(A).request]: undefined,
+            [paths(A).log]: f.pub.read(tree, paths(A).log),
+            'publish/accounts/1.json': f.pub.read(tree, 'publish/accounts/1.json'),
+          });
+          const mine = await worker.request('/publish/mine');
+          expect(await mine.json()).toMatchObject({
+            entries: [{ opId: A, rows: 1, status: 'rejected', held: 1 }],
+          });
+          const status = await worker.request(`/publish/status?opId=${A}`);
+          expect(await status.json()).toEqual({
+            operations: [{ opId: A, status: 'rejected', held }],
+          });
+          const replay = await worker.request(endpoint, 'POST', body);
+          expect(await replay.json()).toMatchObject({
+            result: { status: 'rejected', error: `ConsumerOutputRejected: ${reason}` },
+          });
+        } finally {
+          publisherConfig.enabled = enabled;
+          vi.unstubAllGlobals();
+        }
       },
     );
 
