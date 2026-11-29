@@ -133,6 +133,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('observes the pane header when the batch badge is a direct child on phones', async () => {
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 700px)',
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  const observations: Element[][] = [];
+  class PhoneResizeObserver {
+    private targets: Element[] = [];
+
+    constructor() {
+      observations.push(this.targets);
+    }
+
+    observe(element: Element) {
+      this.targets.push(element);
+    }
+
+    disconnect() {}
+  }
+  vi.stubGlobal('ResizeObserver', PhoneResizeObserver);
+  await seedBatch();
+  const page = await mount('maintainer', '/t/10?lang=de');
+  try {
+    const badge = () => page.host.querySelector('[title^=\'In the open batch "December patch"\']');
+    await page.settle(() => !!badge());
+    const element = badge()!;
+    const header = page.host.querySelector('[role="group"][aria-label="Editor tools"]');
+    expect(element.parentElement).toBe(header);
+    expect(observations.find((targets) => targets.includes(element))).toEqual([header, element]);
+  } finally {
+    await page.dispose();
+  }
+});
+
 async function call(path: string, body: unknown) {
   const response = await fixture.handle(
     new Request(`https://worker.example${path}`, { method: 'POST', body: JSON.stringify(body) }),
