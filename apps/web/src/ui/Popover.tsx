@@ -17,6 +17,7 @@ import {
   naturalHeight,
   placeAnchored,
   placeAtPointer,
+  pointerDrop,
   visibleArea,
 } from './anchorPlacement';
 import { useWorkspaceShortcutOwner } from './interaction';
@@ -214,7 +215,13 @@ export function Popover({
         const spot = { x: rect.left + at.x, y: rect.top + at.y };
         applyPlacement(
           element,
-          placeAtPointer({ pointer: spot, area, width: below.width, height }),
+          placeAtPointer({
+            pointer: spot,
+            area,
+            width: below.width,
+            height,
+            drop: pointerDrop(anchor),
+          }),
         );
       } else if (height > below.maxHeight)
         applyPlacement(element, placeAnchored({ ...input, height }));
