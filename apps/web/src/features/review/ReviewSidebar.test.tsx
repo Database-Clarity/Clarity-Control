@@ -8,6 +8,7 @@ import type { PendingTooltip } from './model';
 import { useReviewQueue } from './queueStore';
 import { ReviewSidebar } from './ReviewSidebar';
 import { useAuthStore } from '../../stores/auth';
+import { memoryStorage } from '../../stores/drafts.storageFlow.testSupport';
 
 const entry = (
   hash: number,
@@ -36,6 +37,7 @@ function Location() {
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.stubGlobal('localStorage', memoryStorage());
   // "Include all" is drawn only for a role that can publish.
   useAuthStore.setState({ user: { id: 1, login: 'fixture', role: 'maintainer' } });
   useReviewQueue.setState({
@@ -71,6 +73,7 @@ afterEach(async () => {
   host.remove();
   useReviewQueue.getState().clearSelection();
   useReviewQueue.setState({ entries: null, selected: new Set(), collapsed: new Set() });
+  vi.unstubAllGlobals();
   closeSheet.mockReset();
 });
 
@@ -82,6 +85,8 @@ const header = (id: string) =>
   host.querySelector<HTMLButtonElement>(`button[data-review-group="${id}"]`)!;
 const selected = () => [...useReviewQueue.getState().selected].sort();
 const click = (element: Element) => act(async () => (element as HTMLElement).click());
+const button = (label: string) =>
+  [...host.querySelectorAll('button')].find((element) => element.textContent === label);
 
 it('lists groups with counts; leftovers are one quiet line until Show adds their collapsed group', async () => {
   expect(rows()).toEqual([1, 2, 4]);
@@ -129,6 +134,63 @@ it('selects rows and whole groups, never unpublishable or leftover rows in bulk'
   expect(selected()).toEqual([4, 5]);
   // Selecting never navigates.
   expect(host.querySelector('output')?.textContent).toBe('/review?hash=1');
+});
+
+it('collapses and expands a mixed queue without changing its order, picks, or open row', async () => {
+  await click(host.querySelector('input[data-review-toggle="1"]')!);
+  await click(header('b'));
+  await click(button('Show')!);
+  expect(rows()).toEqual([1, 2]);
+
+  await click(button('Collapse all')!);
+  expect(rows()).toEqual([]);
+  expect(header('a').getAttribute('aria-expanded')).toBe('false');
+  expect(header('b').getAttribute('aria-expanded')).toBe('false');
+  expect(new Set(JSON.parse(localStorage.getItem('clarity-review-collapsed:v1')!))).toEqual(
+    new Set(['a', 'b']),
+  );
+
+  await click(button('Expand all')!);
+  expect(rows()).toEqual([1, 2, 4]);
+  expect(header('~marker-only').getAttribute('aria-expanded')).toBe('false');
+  expect(selected()).toEqual([1]);
+  expect(host.querySelector('output')?.textContent).toBe('/review?hash=1');
+  expect(host.querySelector('a[aria-current="page"]')?.getAttribute('data-review-hash')).toBe('1');
+  expect(localStorage.getItem('clarity-review-collapsed:v1')).toBeNull();
+});
+
+it('applies the actions to the filtered single group and hides them when nothing matches', async () => {
+  const search = host.querySelector<HTMLInputElement>('input[type=search]')!;
+  const type = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        search,
+        value,
+      );
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  await click(header('b'));
+  await type('Label a');
+  await click(button('Collapse all')!);
+  await click(button('Collapse all')!);
+  expect(rows()).toEqual([]);
+  await click(button('Expand all')!);
+  await click(button('Expand all')!);
+  expect(rows()).toEqual([1, 2]);
+  expect(search.value).toBe('Label a');
+  expect(host.querySelector('output')?.textContent).toBe('/review?hash=1&query=Label+a');
+
+  await type('zzz');
+  expect(button('Collapse all')).toBeUndefined();
+  expect(button('Expand all')).toBeUndefined();
+  await click(button('Clear filters')!);
+  expect(rows()).toEqual([1, 2]);
+  expect(header('b').getAttribute('aria-expanded')).toBe('false');
+
+  await act(async () => useReviewQueue.setState({ entries: [] }));
+  expect(host.textContent).toContain('Nothing is waiting to go live.');
+  expect(button('Collapse all')).toBeUndefined();
+  expect(button('Expand all')).toBeUndefined();
 });
 
 it('keys: arrows and Tab move between rows, Space ticks, a click opens and closes the sheet', async () => {
