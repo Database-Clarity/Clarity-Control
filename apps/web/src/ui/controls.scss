@@ -19,6 +19,12 @@
   --focus-offset: -2px;
 }
 
+// The states that mark a control as on: a pressed toggle, a selected tab or segment, a checked
+// menu row, the current page. Hover and press leave an on control's look alone (owner 2026-11-28:
+// an active toggle must not look inactive while hovered); wrapped in :where() so excluding them
+// adds no specificity to the hover rules.
+$on-states: "[aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], [aria-current]:not([aria-current='false'])";
+
 @mixin control-size {
   min-height: 1.75rem;
   @include theme.mobile-or-coarse {
@@ -54,12 +60,12 @@
   // Touch browsers retain :hover, and briefly :active, after a tap. Neither
   // should obscure the newly selected state in the first painted frame.
   @media (hover: hover) {
-    &:hover:not(:disabled) {
+    &:hover:not(:disabled):not(:where(#{$on-states})) {
       background: var(--ctl-hover);
       border-color: var(--ctl-hover-edge);
     }
 
-    &:active:not(:disabled) {
+    &:active:not(:disabled):not(:where(#{$on-states})) {
       background: var(--ctl-pressed);
     }
   }
@@ -70,6 +76,11 @@
 
   &:disabled {
     opacity: 0.45;
+    cursor: default;
+  }
+
+  // Disabled but still focusable (a Save with nothing to save): no hand either.
+  &[aria-disabled='true'] {
     cursor: default;
   }
 }
