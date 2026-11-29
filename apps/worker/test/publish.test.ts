@@ -5,7 +5,11 @@ import {
   inactiveRemovalHash,
   publishImpactCapability,
   publishImpactPagePath,
+  publishImpactProgressPath,
   publishImpactRowsDigest,
+  publishContentDigest,
+  publishSelectionPartPath,
+  stagedPublishCapability,
   publishMonth,
   publishableHash,
   wholeSelectionCapability,
@@ -45,6 +49,51 @@ afterEach(() => {
 });
 const envelope = () => f.current()[requestPath] as { payload: string; sig: string };
 const payload = () => JSON.parse(envelope().payload) as PublishPayload;
+
+it('accepts immutable selection parts before queuing one staged inspection', async () => {
+  f.moveData({
+    '.publisher/PIN': {
+      capabilities: [wholeSelectionCapability, publishImpactCapability, stagedPublishCapability],
+    },
+  });
+  const url = '/publish?upload=selection';
+  const rows = Array.from({ length: 1001 }, (_, hash) => ({ hash, expected: 'a'.repeat(64) }));
+  const chunks = [rows.slice(0, 500), rows.slice(500, 1000), rows.slice(1000)];
+  for (const [part, rows] of chunks.entries()) {
+    expect((await f.request(url, 'POST', { opId: A, part, rows }, 2)).status).toBe(202);
+    expect(f.current()[publishSelectionPartPath(2, A, part)]).toEqual(rows);
+    expect(f.current()[requestPath]).toBeUndefined();
+  }
+  expect((await f.request(url, 'POST', { opId: A, part: 0, rows: chunks[0] }, 2)).status).toBe(202);
+  expect((await f.request(url, 'POST', { opId: A, part: 0, rows: chunks[1] }, 2)).status).toBe(409);
+  const staged = {
+    parts: chunks.length,
+    root: await publishContentDigest(await Promise.all(chunks.map(publishContentDigest))),
+    tooltips: rows.length,
+    globals: 0,
+  };
+  const complete = { opId: A, staged, impact: 'inspect' };
+  expect((await f.request(url, 'POST', complete, 2)).status).toBe(202);
+  expect(JSON.parse(envelope().payload)).toMatchObject({ staged, impact: 'inspect' });
+  expect((await f.request(url, 'POST', complete, 2)).status).toBe(202);
+  expect(f.current()['publish/accounts/2.json']).toBeUndefined();
+  const status = `/publish/status?opId=${A}`;
+  f.moveData({
+    [publishImpactProgressPath(A)]: { request: envelope(), pages: 0, total: 0, compared: 4096 },
+  });
+  expect(await (await f.request(status, 'GET', undefined, 2)).json()).toEqual({
+    operations: [{ opId: A, status: 'pending', progress: { pages: 0, total: 0, compared: 4096 } }],
+  });
+  f.moveData({
+    [publishImpactProgressPath(A)]: { request: envelope(), pages: 33, total: 51 },
+  });
+  expect(await (await f.request(status, 'GET', undefined, 2)).json()).toEqual({
+    operations: [{ opId: A, status: 'pending', progress: { pages: 32, total: 51 } }],
+  });
+  expect(await (await f.request(status, 'GET', undefined, 1)).json()).toEqual({
+    operations: [{ opId: A, status: 'unknown' }],
+  });
+});
 
 it('fences impact previews by publisher capability and returns bounded results to the requester', async () => {
   const request = { ...value, impact: 'inspect' as const, selection: 'whole' as const };

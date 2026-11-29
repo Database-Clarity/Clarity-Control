@@ -174,7 +174,7 @@ export function PushConfirm({
   held?: ReadonlyMap<PendingTooltip, PendingTooltip>;
   /** Publisher flow: the run happens in the background after confirming (wording only). */
   background?: boolean;
-  impact?: { value?: PublishImpact; error?: string };
+  impact?: { value?: PublishImpact; error?: string; progress?: string };
   onImpactUnavailable?(error: string): void;
   onConfirm(): void;
   onCancel(): void;
@@ -281,7 +281,7 @@ export function PushConfirm({
           role={impact && !impact.value && !impact.error ? 'status' : undefined}
         >
           {impact && !impact.value && !impact.error
-            ? 'Checking generated publish impact…'
+            ? (impact.progress ?? 'Checking generated publish impact…')
             : 'Publishing runs in the background. Check the Review page to see what went live.'}
         </p>
       )}

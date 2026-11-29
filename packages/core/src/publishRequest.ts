@@ -7,13 +7,15 @@ import { globalPublishSelectionSchema } from './globals/inPlaceReview.js';
 export const publishOpIdSchema = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 export const publishImpactCapability = 'generatedPublishImpactV1';
+export const stagedPublishCapability = 'stagedPublishV1';
 export const publishImpactPageSize = 80;
-export const publishImpactMaxPages = 50;
 export const publishImpactPagePath = (opId: string, page: number) =>
   `publish/impact/${publishMonth(opId)}/${opId}-${page}.json`;
+export const publishImpactProgressPath = (opId: string) =>
+  `publish/impact-progress/${publishMonth(opId)}/${opId}.json`;
 export const publishImpactPages = (total: number) =>
   Math.max(1, Math.ceil(total / publishImpactPageSize));
-export const publishImpactPageDigestsSchema = z.array(digest).min(1).max(publishImpactMaxPages);
+export const publishImpactPageDigestsSchema = z.array(digest).min(1);
 const publishImpactApprovalSchema = z
   .object({
     opId: publishOpIdSchema,
@@ -22,11 +24,7 @@ const publishImpactApprovalSchema = z
   .strict();
 export type PublishImpactApproval = z.infer<typeof publishImpactApprovalSchema>;
 const publishImpactRequestSchema = z.union([z.literal('inspect'), publishImpactApprovalSchema]);
-const impactCount = z
-  .number()
-  .int()
-  .nonnegative()
-  .max(publishImpactPageSize * publishImpactMaxPages);
+const impactCount = z.number().int().nonnegative();
 const dispositionIdentity = {
   kind: z.enum(['tooltip', 'global']),
   id: z.string().min(1).max(160),
@@ -58,12 +56,7 @@ export const publishImpactSchema = z
     approval: publishImpactApprovalSchema,
     total: impactCount,
     partial: z.object({ kept: impactCount, held: impactCount.positive() }).strict().optional(),
-    page: z
-      .number()
-      .int()
-      .nonnegative()
-      .max(publishImpactMaxPages - 1)
-      .default(0),
+    page: impactCount.default(0),
     rows: z
       .array(z.union([impactChangeSchema, impactDispositionSchema]))
       .max(publishImpactPageSize),
@@ -84,12 +77,13 @@ export const publishImpactSchema = z
       }),
   );
 export type PublishImpact = z.infer<typeof publishImpactSchema>;
-export async function publishImpactRowsDigest(rows: PublishImpact['rows']) {
-  const bytes = new TextEncoder().encode(stableStringify(rows));
+export async function publishContentDigest(value: unknown) {
+  const bytes = new TextEncoder().encode(stableStringify(value));
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
 }
+export const publishImpactRowsDigest = (rows: PublishImpact['rows']) => publishContentDigest(rows);
 export const isPublishImpactPage = (first: PublishImpact, page: number, value: PublishImpact) =>
   value.page === page &&
   value.total === first.total &&
@@ -104,15 +98,11 @@ const hashKey = z
 export const publishBodySchema = z
   .object({
     opId: publishOpIdSchema,
-    hashes: z
-      .array(hashSchema)
-      .max(3000)
-      .refine((a) => new Set(a).size === a.length),
+    hashes: z.array(hashSchema).refine((a) => new Set(a).size === a.length),
     expected: z.record(hashKey, digest),
     globals: z
       .array(globalPublishSelectionSchema)
       .min(1)
-      .max(3000)
       .refine((items) => new Set(items.map(({ id }) => id)).size === items.length)
       .optional(),
     /**
@@ -132,7 +122,7 @@ export const publishBodySchema = z
     if (v.impact && v.selection !== 'whole')
       ctx.addIssue({ code: 'custom', message: 'Generated impact requires one whole selection' });
   });
-export const publishPayloadSchema = z
+const publishPayloadBase = z
   .object({
     ...publishBodySchema.shape,
     kind: z.literal('push'),
@@ -148,22 +138,70 @@ export const publishPayloadSchema = z
     createdAt: z.string().datetime(),
     intentDigest: digest,
   })
-  .strict()
-  .superRefine((v, ctx) => {
-    if (
-      !publishBodySchema.safeParse({
-        opId: v.opId,
-        hashes: v.hashes,
-        expected: v.expected,
-        globals: v.globals,
-        selection: v.selection,
-        impact: v.impact,
-      }).success
-    )
-      ctx.addIssue({ code: 'custom', message: 'Invalid publish intent' });
-  });
+  .strict();
+export const publishPayloadSchema = publishPayloadBase.superRefine((v, ctx) => {
+  if (
+    !publishBodySchema.safeParse({
+      opId: v.opId,
+      hashes: v.hashes,
+      expected: v.expected,
+      globals: v.globals,
+      selection: v.selection,
+      impact: v.impact,
+    }).success
+  )
+    ctx.addIssue({ code: 'custom', message: 'Invalid publish intent' });
+});
 export type PublishPayload = z.infer<typeof publishPayloadSchema>;
 export type PublishIntent = Omit<PublishPayload, 'createdAt' | 'intentDigest'>;
+// Transport chunks do not partition the publish. Only the signed manifest is queueable.
+export const publishSelectionPartSize = 500;
+export const publishSelectionPartPath = (userId: number, opId: string, part: number) =>
+  `publish/selection/${userId}/${opId}/${part}.json`;
+export const publishSelectionRowsSchema = z
+  .array(
+    z.union([
+      z.object({ hash: hashSchema, expected: digest }).strict(),
+      globalPublishSelectionSchema,
+    ]),
+  )
+  .min(1)
+  .max(publishSelectionPartSize);
+export const publishSelectionManifestSchema = z
+  .object({
+    parts: impactCount.positive(),
+    root: digest,
+    tooltips: impactCount,
+    globals: impactCount,
+  })
+  .strict()
+  .refine(
+    ({ parts, tooltips, globals }) =>
+      Number.isSafeInteger(tooltips + globals) &&
+      parts === Math.ceil((tooltips + globals) / publishSelectionPartSize),
+  );
+const stagedPublishBodySchema = z
+  .object({
+    opId: publishOpIdSchema,
+    staged: publishSelectionManifestSchema,
+    impact: publishImpactRequestSchema,
+  })
+  .strict();
+export const stagedPublishTransportSchema = z.union([
+  z
+    .object({ opId: publishOpIdSchema, part: impactCount, rows: publishSelectionRowsSchema })
+    .strict(),
+  stagedPublishBodySchema,
+]);
+export const stagedPublishPayloadSchema = publishPayloadBase
+  .omit({
+    hashes: true,
+    expected: true,
+    globals: true,
+    selection: true,
+  })
+  .extend(stagedPublishBodySchema.shape);
+export type StagedPublishPayload = z.infer<typeof stagedPublishPayloadSchema>;
 /** Apply to a single fresh head, log before request. Used on ALL create errors, too. */
 export function classifyPublishIntent(
   intentDigest: string,

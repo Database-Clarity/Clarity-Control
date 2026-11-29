@@ -37,6 +37,10 @@ import {
   type PublishPayload,
   type PublishImpact,
   publishImpactPagePath,
+  publishImpactProgressPath,
+  publishContentDigest,
+  publishSelectionPartPath,
+  publishSelectionPartSize,
   type Tooltip,
   type AliasGroups,
 } from '../../packages/core/src/index.js';
@@ -1860,15 +1864,125 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
         } else f.assertDone(B);
       },
     );
-    it('closes an impact that cannot be persisted within the system bound', async () => {
+    it('resumes a checkpointed impact with all pages beyond the old bound', async () => {
       const f = await setup();
       const parent = impactEngine(f, 4001);
       await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+      const original = f.git.cas.bind(f.git);
+      let checkpoints = 0;
+      let compared = 0;
+      let interruptedComparison = false;
+      const page = publishImpactPagePath(A, 1);
+      const fail = vi.spyOn(f.git, 'cas').mockImplementation((ref, old, next) => {
+        if (ref === D && next) {
+          const progress = f.pub.read<{ pages: number; compared?: number }>(
+            f.git.tree(next),
+            publishImpactProgressPath(A),
+          );
+          if (progress?.compared) {
+            if (!interruptedComparison && progress.compared === 2 * 4001) {
+              interruptedComparison = true;
+              throw new Error('Interrupted comparison checkpoint');
+            }
+            compared = progress.compared;
+          }
+          if (progress?.pages) {
+            checkpoints += 1;
+            if (checkpoints === 2) throw new Error('Interrupted page write');
+          }
+        }
+        return original(ref, old, next);
+      });
+      await expect(f.pub.operation(A)).rejects.toThrow(
+        'Impact comparison checkpoint could not be saved',
+      );
+      const comparing = f.git.tree(f.git.head(D)!);
+      expect(comparing[paths(A).log]).toBeUndefined();
+      expect(f.pub.read(comparing, publishImpactProgressPath(A))).toMatchObject({ compared: 4001 });
+      await expect(f.pub.operation(A)).rejects.toThrow('Interrupted page write');
+      const interrupted = f.git.tree(f.git.head(D)!);
+      expect(interrupted[paths(A).log]).toBeUndefined();
+      expect(interrupted[page]).toBeDefined();
+      expect(compared).toBe(8 * 4001);
+      fail.mockClear();
       await f.pub.operation(A);
-      expect(inspection(f)).toMatchObject({ status: 'rejected', code: 'impact-too-large' });
-      expect(inspection(f).impact).toBeUndefined();
+      expect(checkpoints).toBe(3);
+      fail.mockRestore();
+      const preview = inspection(f);
+      expect(preview).toMatchObject({ status: 'done', impact: { total: 4001 } });
+      const final = f.git.tree(f.git.head(D)!);
+      expect(final[page]).toBe(interrupted[page]);
+      expect(final[publishImpactProgressPath(A)]).toBeUndefined();
+      expect(f.pub.read(final, publishImpactPagePath(A, 50))).toMatchObject({
+        rows: [{ hash: 5000 }],
+      });
       expect(f.git.head(L)).toBe(parent);
       expect(live(f)).toEqual({});
+      await f.request(B, [123], undefined, { ...whole, impact: preview.impact.approval });
+      await f.pub.operation(B);
+      f.assertDone(B);
+    });
+    it('assembles a staged selection as a single inspected and approved publish', async () => {
+      const f = await setup();
+      const parent = impactEngine(f);
+      const rows = [
+        { hash: 123, expected: await publishableHash(f.tooltip, f.options.aliases) },
+        ...Array.from({ length: 1000 }, (_, i) => ({ hash: i + 2000, expected: 'a'.repeat(64) })),
+      ];
+      const parts = Array.from(
+        { length: Math.ceil(rows.length / publishSelectionPartSize) },
+        (_, i) => rows.slice(i * publishSelectionPartSize, (i + 1) * publishSelectionPartSize),
+      );
+      const root = await publishContentDigest(await Promise.all(parts.map(publishContentDigest)));
+      async function stage(opId: string, impact: NonNullable<PublishPayload['impact']>) {
+        const intent = {
+          opId,
+          kind: 'push',
+          repo: f.options.repo,
+          dataBranch: f.options.dataBranch,
+          liveBranch: f.options.liveBranch,
+          requester: { id: 1, login: 'alice' },
+          impact,
+          staged: { parts: parts.length, root, tooltips: rows.length, globals: 0 },
+        };
+        const payload = stableStringify({
+          ...intent,
+          createdAt: '2026-11-03T12:00:00.000Z',
+          intentDigest: await publishContentDigest(intent),
+        });
+        f.change(D, {
+          ...Object.fromEntries(
+            parts.map((part, i) => [publishSelectionPartPath(1, opId, i), part]),
+          ),
+          [paths(opId).request]: { payload, sig: f.sign(payload) },
+        });
+      }
+      await stage(A, 'inspect');
+      await f.pub.operation(A);
+      const preview = inspection(f);
+      expect(preview).toMatchObject({
+        status: 'done',
+        impact: { partial: { kept: 1, held: 1000 } },
+      });
+      expect(f.git.head(L)).toBe(parent);
+      const tampered = `${B.slice(0, -1)}3`;
+      await stage(tampered, preview.impact.approval);
+      f.change(D, {
+        [publishSelectionPartPath(1, tampered, 0)]: [
+          { ...parts[0][0], expected: 'b'.repeat(64) },
+          ...parts[0].slice(1),
+        ],
+      });
+      await f.pub.operation(tampered);
+      expect(log(f, tampered).result).toMatchObject({
+        status: 'rejected',
+        error: expect.stringContaining('Staged publish selection digest mismatch'),
+      });
+      expect(f.git.head(L)).toBe(parent);
+      await stage(B, preview.impact.approval);
+      await f.pub.operation(B);
+      f.assertDone(B);
+      expect(Object.keys(live(f))).toEqual(['123']);
     });
     it('recovers a landed impact approval after the installed publisher changes', async () => {
       const f = await setup();

@@ -31,7 +31,6 @@ import { reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
 import {
   activeGlobals,
   activeHashes,
-  fitsWhole,
   publishChunks,
   PublishClosureLimitError,
   publishTiming,
@@ -140,9 +139,7 @@ export function planReviewedPublish(
     dependencies: dependencies.get(input.hash),
   }));
   try {
-    // One whole request needs no split; only a selection beyond it goes in today's parts.
-    if (!publishDriver.whole || !fitsWhole(planned, chosen.length - entries.length))
-      publishChunks(planned);
+    if (!publishDriver.whole) publishChunks(planned);
   } catch (reason) {
     if (reason instanceof PublishClosureLimitError) {
       const names = new Map(entries.map(({ tooltip, name }) => [tooltip.hash, name]));
@@ -297,16 +294,13 @@ export async function inspectReviewedPublish(
   chosen: readonly PendingTooltip[],
   data: EditorData,
   signal: AbortSignal,
+  onProgress?: (message: string) => void,
 ) {
   const user = useAuthStore.getState().user;
   const globals = selectedGlobals(chosen);
   if (!publishDriver.whole)
     throw new Error(
       'The installed publisher does not support inspecting and publishing this selection in one request.',
-    );
-  if (!fitsWhole(inputs, globals.length))
-    throw new Error(
-      'This selection exceeds the size limit for inspecting and publishing in one request.',
     );
   const reviewed = await reviewedInputs(inputs, chosen, data);
   signal.throwIfAborted();
@@ -318,7 +312,6 @@ export async function inspectReviewedPublish(
     throw new Error('The list changed. Review it and try again.');
   const started = Date.now();
   const opId = newOpId(started);
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(2 * publishTiming.waitingMs)]);
   const body: PublishBody = {
     opId,
     selection: 'whole',
@@ -328,25 +321,39 @@ export async function inspectReviewedPublish(
     impact: 'inspect',
   };
   const retryable = (reason: unknown) =>
-    reason instanceof PublishHttpError && (reason.status === 0 || reason.status >= 500);
+    reason instanceof PublishHttpError &&
+    (reason.status === 0 || reason.status === 429 || reason.status >= 500);
   let resend = true;
-  let kicked = false;
+  let lastProgress = '';
+  let nextKick = started + publishTiming.waitingMs;
   for (;;) {
-    deadline.throwIfAborted();
+    signal.throwIfAborted();
     if (!sameUser(useAuthStore.getState().user, user) || useDataStore.getState().data !== data)
       throw new Error('The list changed. Review it and try again.');
     try {
       if (resend) {
-        await postPublish(body, !!data.bundle.globalsPending, deadline);
+        await postPublish(body, !!data.bundle.globalsPending, signal, (completed, total) =>
+          onProgress?.(`Sending ${completed} of ${total} selected rows…`),
+        );
+        onProgress?.('Checking generated publish impact…');
         resend = false;
       }
-      const result = await getPublishImpact(opId, deadline);
+      const result = await getPublishImpact(opId, signal, 0, (completed, total, compared) => {
+        const message = compared
+          ? `Compared ${compared} output rows across consumers…`
+          : `Saved ${completed} of ${total} impact pages…`;
+        if (message !== lastProgress) {
+          lastProgress = message;
+          nextKick = Date.now() + publishTiming.waitingMs;
+          onProgress?.(message);
+        }
+      });
       if (result === 'unknown') resend = true;
       else if (result) return result;
-      else if (!kicked && Date.now() - started >= publishTiming.waitingMs) {
-        kicked = true;
+      else if (Date.now() >= nextKick) {
+        nextKick = Date.now() + publishTiming.waitingMs;
         try {
-          await kickPublish(opId, deadline);
+          await kickPublish(opId, signal);
         } catch (reason) {
           // A terminal RECORD can win the race between checking status and kicking.
           if (reason instanceof PublishHttpError && reason.status === 409) continue;
@@ -354,7 +361,7 @@ export async function inspectReviewedPublish(
         }
       }
     } catch (reason) {
-      deadline.throwIfAborted();
+      signal.throwIfAborted();
       if (!retryable(reason)) throw reason;
     }
     await new Promise<void>((resolve) =>

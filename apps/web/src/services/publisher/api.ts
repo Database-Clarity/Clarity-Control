@@ -5,6 +5,9 @@ import {
   globalsInPlacePublishContract,
   hashSchema,
   publishImpactSchema,
+  publishContentDigest,
+  publishSelectionPartSize,
+  wholeSelectionMaxRows,
   type PublishImpactApproval,
   translationLanguageSchema,
   translationPublishContract,
@@ -182,23 +185,36 @@ export async function postPublish(
   body: PublishBody,
   switched = false,
   signal?: AbortSignal,
+  onProgress?: (completed: number, total: number) => void,
 ): Promise<PublishAnswer> {
   const currentContract = switched || !!body.globals;
+  const staged = body.impact && usesStagedPublish(body) ? body.impact : undefined;
+  const verifyId = currentContract || !!staged;
   const path = currentContract ? `/publish?contract=${globalsInPlacePublishContract}` : '/publish';
-  const { status, value } = await send(path, {
-    method: 'POST',
-    signal,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(publishBody(body)),
-  });
+  const transport = async (url: string, value: unknown) =>
+    send(url, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(value),
+    });
+  const { status, value } = staged
+    ? await stagePublishParts(
+        body,
+        staged,
+        currentContract ? `${path}&upload=selection` : '/publish?upload=selection',
+        transport,
+        onProgress,
+      )
+    : await transport(path, publishBody(body));
   if (status === 202) {
     const accepted = acceptedSchema.safeParse(value);
-    if (!accepted.success || (currentContract && accepted.data.opId !== body.opId))
+    if (!accepted.success || (verifyId && accepted.data.opId !== body.opId))
       throw new PublishHttpError(502, 'Unexpected publish response');
     return { status: 'pending' };
   }
   const complete = completeSchema.safeParse(value);
-  if (!complete.success || (currentContract && complete.data.opId !== body.opId))
+  if (!complete.success || (verifyId && complete.data.opId !== body.opId))
     throw new PublishHttpError(502, 'Unexpected publish response');
   const result = z
     .object({ status: terminal, code: z.unknown().optional(), error: z.unknown().optional() })
@@ -244,6 +260,44 @@ export async function postPublish(
       };
 }
 
+export const usesStagedPublish = (body: PublishBody) =>
+  body.hashes.length + (body.globals?.length ?? 0) > wholeSelectionMaxRows;
+
+async function stagePublishParts(
+  body: PublishBody,
+  impact: NonNullable<PublishBody['impact']>,
+  path: string,
+  transport: (path: string, value: unknown) => ReturnType<typeof send>,
+  onProgress?: (completed: number, total: number) => void,
+) {
+  const { opId, hashes, expected, globals = [] } = body;
+  const rows = [
+    ...hashes.map((hash) => ({ hash, expected: expected[hash] })),
+    ...globals.map(({ id, expected }) => ({ id, expected })),
+  ];
+  const digests: string[] = [];
+  onProgress?.(0, rows.length);
+  for (let offset = 0; offset < rows.length; offset += publishSelectionPartSize) {
+    const part = digests.length;
+    const chunk = rows.slice(offset, offset + publishSelectionPartSize);
+    const response = await transport(path, { opId, part, rows: chunk });
+    const accepted = z
+      .object({ opId: z.literal(opId), part: z.literal(part) })
+      .safeParse(response.value);
+    if (response.status !== 202 || !accepted.success)
+      throw new PublishHttpError(502, 'Unexpected publish upload response');
+    digests.push(await publishContentDigest(chunk));
+    onProgress?.(offset + chunk.length, rows.length);
+  }
+  const staged = {
+    parts: digests.length,
+    root: await publishContentDigest(digests),
+    tooltips: hashes.length,
+    globals: globals.length,
+  };
+  return transport(path, { opId, staged, impact });
+}
+
 /** `postPublish` for a translator's request. */
 export async function postTranslations(body: TranslationPublishBody): Promise<PublishAnswer> {
   const { status, value } = await send(`/publish?contract=${translationPublishContract}`, {
@@ -276,13 +330,9 @@ export async function getPublishOutcome(
         z
           .object({
             opId: z.string(),
-            held: z
-              .array(z.object({ hash: hashSchema, reason: z.string().max(1000) }))
-              .max(3000)
-              .optional(),
+            held: z.array(z.object({ hash: hashSchema, reason: z.string().max(1000) })).optional(),
             globalRefusals: z
               .array(z.object({ id: z.string(), error: z.string().max(2000) }))
-              .max(3000)
               .optional(),
           })
           .safeParse(operation).data,
@@ -306,7 +356,12 @@ export async function getPublishStatus(opId: string): Promise<RemoteStatus | 'un
   return known.success ? known.data : 'failed';
 }
 
-export async function getPublishImpact(opId: string, signal: AbortSignal, page = 0) {
+export async function getPublishImpact(
+  opId: string,
+  signal: AbortSignal,
+  page = 0,
+  onProgress?: (completed: number, total: number, compared?: number) => void,
+) {
   const { value } = await send(
     `/publish/status?opId=${encodeURIComponent(opId)}${page ? `&impactPage=${page}` : ''}`,
     { signal },
@@ -318,17 +373,25 @@ export async function getPublishImpact(opId: string, signal: AbortSignal, page =
           opId: z.string(),
           status: z.string(),
           impact: publishImpactSchema.optional(),
-          impactUnavailable: z.literal('too-large').optional(),
+          progress: z
+            .object({
+              pages: z.number().int(),
+              total: z.number().int(),
+              compared: z.number().int().optional(),
+            })
+            .optional(),
         }),
       ),
     })
     .parse(value);
   const result = response.operations.find((operation) => operation.opId === opId);
-  if (result?.status === 'pending') return null;
+  if (result?.status === 'pending') {
+    if (result.progress)
+      onProgress?.(result.progress.pages, result.progress.total, result.progress.compared);
+    return null;
+  }
   if (result?.status === 'unknown') return 'unknown' as const;
   if (result?.status === 'done' && result.impact?.approval.opId === opId) return result.impact;
-  if (result?.impactUnavailable === 'too-large')
-    throw new Error('The complete output impact exceeds the inspection limit for one request.');
   throw new Error('The publisher could not produce a complete output preview.');
 }
 
@@ -360,7 +423,7 @@ function heldRows(result: unknown): { hash: number; reason: string }[] | undefin
   if ((result as { held?: unknown } | null)?.held === undefined) return [];
   const parsed = z
     .object({
-      held: z.array(z.object({ hash: hashSchema, reason: z.string().max(1000) })).max(3000),
+      held: z.array(z.object({ hash: hashSchema, reason: z.string().max(1000) })),
     })
     .safeParse(result).data;
   return parsed?.held.map(({ hash, reason }) => ({ hash, reason }));

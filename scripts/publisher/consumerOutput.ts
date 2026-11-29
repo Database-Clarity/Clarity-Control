@@ -94,9 +94,10 @@ export function comparePublishImpact(
   before: LegacyInput,
   after: LegacyInput,
   selected: ReadonlySet<number>,
+  onConsumer?: (compared: number, affected: number) => void,
 ): PublishImpactChange[] {
   const changed = new Map<string, PublishImpactChange>();
-  type ConsumerRow = { name?: string; descriptions?: unknown };
+  let compared = 0;
   for (const preset of legacyPresets) {
     const old = JSON.parse(Buffer.from(convert(before, preset)).toString()) as Record<
       string,
@@ -106,28 +107,29 @@ export function comparePublishImpact(
       string,
       ConsumerRow
     >;
-    for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
-      if (JSON.stringify(old[key]) === JSON.stringify(next[key])) continue;
-      const { descriptions: oldText, ...oldMetadata } = old[key] ?? {};
-      const { descriptions: newText, ...newMetadata } = next[key] ?? {};
-      const hash = Number(key);
-      const row = changed.get(key) ?? {
-        hash,
-        name: (
-          next[key]?.name ??
-          old[key]?.name ??
-          after.perks[key]?.name ??
-          before.perks[key]?.name ??
-          `Tooltip ${key}`
-        ).slice(0, 160),
-        dependent: !selected.has(hash),
-        descriptions: [],
-        metadata: [],
-      };
-      if (JSON.stringify(oldText) !== JSON.stringify(newText)) row.descriptions.push(preset);
-      if (JSON.stringify(oldMetadata) !== JSON.stringify(newMetadata)) row.metadata.push(preset);
-      changed.set(key, row);
+    for (const { keys, differences } of compareConsumerRows(old, next)) {
+      compared += keys;
+      for (const { key, text, metadata } of differences) {
+        const hash = Number(key);
+        const row = changed.get(key) ?? {
+          hash,
+          name: (
+            next[key]?.name ??
+            old[key]?.name ??
+            after.perks[key]?.name ??
+            before.perks[key]?.name ??
+            `Tooltip ${key}`
+          ).slice(0, 160),
+          dependent: !selected.has(hash),
+          descriptions: [],
+          metadata: [],
+        };
+        if (text) row.descriptions.push(preset);
+        if (metadata) row.metadata.push(preset);
+        changed.set(key, row);
+      }
     }
+    onConsumer?.(compared, changed.size);
   }
   // Put unexpected text changes on unselected rows above metadata, even on short displays.
   return [...changed.values()].sort(
@@ -137,6 +139,30 @@ export function comparePublishImpact(
       Number(!!b.descriptions.length) - Number(!!a.descriptions.length) ||
       a.hash - b.hash,
   );
+}
+
+type ConsumerRow = { name?: string; descriptions?: unknown };
+
+function* compareConsumerRows(old: Record<string, ConsumerRow>, next: Record<string, ConsumerRow>) {
+  let keys = 0;
+  let differences: { key: string; text: boolean; metadata: boolean }[] = [];
+  for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
+    if (JSON.stringify(old[key]) !== JSON.stringify(next[key])) {
+      const { descriptions: oldText, ...oldMetadata } = old[key] ?? {};
+      const { descriptions: newText, ...newMetadata } = next[key] ?? {};
+      differences.push({
+        key,
+        text: JSON.stringify(oldText) !== JSON.stringify(newText),
+        metadata: JSON.stringify(oldMetadata) !== JSON.stringify(newMetadata),
+      });
+    }
+    if (++keys === 512) {
+      yield { keys, differences };
+      keys = 0;
+      differences = [];
+    }
+  }
+  if (keys) yield { keys, differences };
 }
 
 export function requireEnhancedEngine(repo: Pick<Repository, 'blob'>, tree: Tree): void {

@@ -566,6 +566,7 @@ export function ReviewPage() {
     scope: NonNullable<typeof confirming>;
     value?: PublishImpact;
     error?: string;
+    progress?: string;
   }>();
   useEffect(() => {
     if (!confirming?.inputs) return;
@@ -575,7 +576,9 @@ export function ReviewPage() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
       timer = setTimeout(() => {
-        void inspectReviewedPublish(inputs, entries, data, controller.signal).then(
+        void inspectReviewedPublish(inputs, entries, data, controller.signal, (progress) => {
+          if (!controller.signal.aborted) setImpactResult({ scope: confirming, progress });
+        }).then(
           (value) => {
             if (!controller.signal.aborted) setImpactResult({ scope: confirming, value });
           },

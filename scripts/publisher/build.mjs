@@ -14,7 +14,13 @@ await build({
   target: 'node24',
 });
 const runtime = readFileSync(`${dist}/publisher.mjs`, 'utf8');
-for (const marker of ['inspectPublishImpact(', 'impactScope(', 'preservePublishedConsumerData('])
+for (const marker of [
+  'inspectPublishImpact(',
+  'impactScope(',
+  'preservePublishedConsumerData(',
+  'assemblePublishSelection(',
+  'checkpointImpact(',
+])
   if (!runtime.includes(marker))
     throw new Error(`Publisher runtime lacks generated publish impact (${marker})`);
 copyFileSync(
@@ -191,6 +197,7 @@ writeFileSync(
         'enhancedSymbolV1',
         'enhancedPairPublishV1',
         'generatedPublishImpactV1',
+        'stagedPublishV1',
       ],
     },
     null,
