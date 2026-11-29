@@ -28,6 +28,13 @@
   overflow-wrap: anywhere;
 }
 
+// Legacy tables use align-self inside the preview's column layout.
+.compareArm {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 @container arms-diff (min-width: 34rem) {
   .pair {
     grid-template-columns: repeat(2, minmax(0, 1fr));

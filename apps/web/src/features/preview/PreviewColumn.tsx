@@ -406,10 +406,15 @@ function ComparePair({ before, after }: { before: MarkupLine[]; after: MarkupLin
     );
   return (
     <div className={arms.pair} data-kind="rewrite">
-      <div role="group" aria-label="Base" title="Base">
+      <div className={arms.compareArm} role="group" aria-label="Base" title="Base">
         {draw(before, 'base', 0)}
       </div>
-      <div className={arms.enhancedSide} role="group" aria-label="Enhanced" title="Enhanced">
+      <div
+        className={`${arms.compareArm} ${arms.enhancedSide}`}
+        role="group"
+        aria-label="Enhanced"
+        title="Enhanced"
+      >
         {draw(after, 'enhanced', 1)}
       </div>
     </div>
@@ -502,7 +507,7 @@ const CompareRow = memo(
       const label = removed ? 'Base only' : 'Enhanced only';
       return (
         <div
-          className={removed ? arms.base : arms.enhancedSide}
+          className={`${entry.line.table ? arms.compareArm : ''} ${removed ? arms.base : arms.enhancedSide}`.trim()}
           data-kind={entry.kind}
           role="group"
           aria-label={label}
