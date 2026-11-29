@@ -1,18 +1,26 @@
 import type { EditorData } from '../../stores/data';
+import type { Lang } from '@clarity/core';
+import { useAuthStore } from '../../stores/auth';
 import { navigationGroups } from '../navigation/catalog';
+import { defaultLanguage } from '../tooltip/language';
 import { merged, type QueueItem } from '../queue/model';
 import type { QueueSource } from '../queue/sources';
 import { useMarksStore } from './store';
 import { tooltipPath } from '../navigation/stepping';
 import { markSearchMatches } from './finder';
+import { scopedMarks } from './scope';
 
 export function markedQueueItems(
   data: EditorData,
   type: string,
   search = '',
   query = '',
+  language?: Lang,
 ): QueueItem[] {
-  const { marks, index } = useMarksStore.getState();
+  const { marks: stored, index: indexed } = useMarksStore.getState();
+  const { user } = useAuthStore.getState();
+  const lang = language ?? defaultLanguage(user, new URLSearchParams(search), undefined);
+  const { marks, index } = scopedMarks(stored, indexed, user?.role, lang);
   const matching = query.trim()
     ? new Set([
         ...markSearchMatches(index, query),
@@ -48,7 +56,15 @@ export const marksQueue: QueueSource = {
   done: () => (item) =>
     !useMarksStore.getState().marks.entries[item.hash]?.some((mark) => mark.type === item.detail),
   async rebuild(queue, { data }) {
-    const restore = queue.origin.restore as { type: string; search?: string; query?: string };
-    return merged(queue, markedQueueItems(data, restore.type, restore.search, restore.query));
+    const restore = queue.origin.restore as {
+      type: string;
+      search?: string;
+      query?: string;
+      lang?: Lang;
+    };
+    return merged(
+      queue,
+      markedQueueItems(data, restore.type, restore.search, restore.query, restore.lang),
+    );
   },
 };

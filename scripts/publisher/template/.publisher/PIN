@@ -1,6 +1,6 @@
 {
-  "sourceSha": "aa24b53437f49817e380c163d229fa3bf4955e53",
-  "sha256": "7f0f1a43393d4b027810dc327f17a7d9822cbb4da8cd9cd79cf990afc9b3dca3",
+  "sourceSha": "0d64f827ed4ee223ba5899ef52603f579cef231b",
+  "sha256": "a99f85241ff48fb251ad5fc6f5e23e9c4095e2204f75029f440f2c9e6aecece4",
   "verifierSha256": "d960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f",
   "capabilities": [
     "elementTags",
@@ -17,6 +17,7 @@
     "globalsConfigWithoutMarksV1",
     "scheduledGlobalsV1",
     "schedulePreparationV1",
+    "savedChangesAcknowledgementV1",
     "draftBatchStagingV1",
     "scheduledBatchStagingV1",
     "currentSaveStagingV1",

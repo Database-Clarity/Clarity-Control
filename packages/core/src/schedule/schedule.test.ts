@@ -180,6 +180,7 @@ describe('request payloads', () => {
       { notBefore: '2026-12-03T16:01:00.000Z' },
       { hashes: [7] },
       { approvedDigest: 'd'.repeat(64) },
+      { savedChangesDigest: 'e'.repeat(64) },
     ])
       expect(await batchIntentDigest({ ...intent, ...change })).not.toBe(digest);
     const payload = { ...intent, createdAt: T0, intentDigest: digest };
