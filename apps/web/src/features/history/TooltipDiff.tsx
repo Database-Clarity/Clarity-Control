@@ -8,6 +8,7 @@ import {
   languages,
   sameCell,
   type CompendiumLink,
+  type Lang,
   type Tooltip,
 } from '@clarity/core';
 import { CompendiumDiff } from '../compendium/CompendiumDiff';
@@ -61,6 +62,7 @@ export function TooltipDiff({
   beforeLabel = 'Before',
   afterLabel = 'After',
   toggle = true,
+  renderLanguage,
 }: {
   before: Tooltip | null;
   current: Tooltip;
@@ -72,8 +74,13 @@ export function TooltipDiff({
   afterLabel?: ReactNode;
   /** The Rendered | Raw switch on each label line; false where a header carries it. */
   toggle?: boolean;
-  /** Old callers: wide containers always compare side by side now. */
-  responsive?: boolean;
+  /** A caller can retain its language comparison while sharing the other evidence. */
+  renderLanguage?: (props: {
+    before: string;
+    after: string;
+    lang: Lang;
+    hash: number;
+  }) => ReactNode;
   working?: boolean;
   raw?: boolean;
 }) {
@@ -105,19 +112,30 @@ export function TooltipDiff({
             label="Preparing language comparison…"
             text={current.text[lang]?.text ?? ''}
           >
-            {(changed.length > 1 || lang !== 'en') && (
-              <h4 className={styles.languageHead}>{languageLabel(lang)}</h4>
+            {renderLanguage ? (
+              renderLanguage({
+                before: before?.text[lang]?.text ?? '',
+                after: current.text[lang]?.text ?? '',
+                lang,
+                hash: current.hash,
+              })
+            ) : (
+              <>
+                {(changed.length > 1 || lang !== 'en') && (
+                  <h4 className={styles.languageHead}>{languageLabel(lang)}</h4>
+                )}
+                <DiffView
+                  key={`${current.hash}:${lang}`}
+                  before={before?.text[lang]?.text ?? ''}
+                  after={current.text[lang]?.text ?? ''}
+                  lang={lang}
+                  hash={current.hash}
+                  beforeLabel={beforeLabel}
+                  afterLabel={afterLabel}
+                  toggle={toggle}
+                />
+              </>
             )}
-            <DiffView
-              key={`${current.hash}:${lang}`}
-              before={before?.text[lang]?.text ?? ''}
-              after={current.text[lang]?.text ?? ''}
-              lang={lang}
-              hash={current.hash}
-              beforeLabel={beforeLabel}
-              afterLabel={afterLabel}
-              toggle={toggle}
-            />
           </SkeletonBoundary>
         </section>
       ))}
