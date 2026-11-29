@@ -93,8 +93,15 @@ export function MarksControl({
     setAddedHidden(false);
   }, [open, hash]);
   useEffect(() => {
-    if (failed) setAddedHidden(false);
-  }, [failed]);
+    if (!failed) return;
+    setAddedHidden(false);
+    setResolved((list) =>
+      list.map((item) => {
+        const latest = entries.find((entry) => entry.type === item.mark.type);
+        return latest ? { ...item, mark: latest } : item;
+      }),
+    );
+  }, [failed, entries]);
   useEffect(() => {
     if (type && !types.some((item) => item.id === type)) {
       setType('');

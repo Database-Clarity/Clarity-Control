@@ -140,7 +140,11 @@ export const useMarksStore = create<MarksState>((set, get) => {
               throw new Error(
                 'The mark type or its entries changed. Discard this change and confirm removal again.',
               );
-            if (edit !== retry) throw new Error('These marks changed since they were loaded.');
+            // Show the latest confirmed value before asking the user to apply the draft over it.
+            if (edit === retry) pending[0] = { ...edit, expected: target };
+            throw new Error(
+              'These marks changed elsewhere. Review the latest marks before retrying.',
+            );
           }
           const result = await write(confirmed.revision, edit.change);
           if (!active()) return;
