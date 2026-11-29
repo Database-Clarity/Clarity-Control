@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { deleteCharBackward, history, undo } from '@codemirror/commands';
-import { numberSource, tokenizedEnglish } from './model';
+import { numberSource } from './model';
 import { missingNumberVariables } from './diagnostics';
 import {
   dismissNumberOffer,
@@ -183,7 +183,6 @@ it('keeps raw clipboard text, renders translated decimals, and maps deletion and
   expect(orderedNumbers(view.state)).toEqual([1]);
   undo(view);
   expect(orderedNumbers(view.state)).toEqual([]);
-  expect(tokenizedEnglish(numberSource('Value 5.', undefined, 'de'))).toBe('Value #{=1}.');
 });
 
 it('converts a typed number, cycles equal values, and restores the literal with one undo', () => {

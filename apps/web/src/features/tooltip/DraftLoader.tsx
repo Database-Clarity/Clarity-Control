@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import type { MarkupGlobals } from '@clarity/core';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Lang, MarkupGlobals } from '@clarity/core';
 import { Popover } from '../../ui/Popover';
 import { TooltipPreview } from '../preview';
 import { SourceRef } from '../compendium/SourceRef';
@@ -25,23 +25,152 @@ import {
 import pageStyles from './TooltipPage.module.scss';
 import styles from './DraftLoader.module.scss';
 import { translationView } from '../terms/insert';
-import { startFromEnglish } from '../editor/numbers/NumberTools';
+import { englishStructure, replaceDraftBody } from '../editor/numbers/englishStructure';
+import { languageLabel } from '../../languageLabels';
+import { useShowEditor } from './VariantWorkspace';
+import type { EditorView } from '@codemirror/view';
 
-/** The empty translation uses the same header slot as an empty English draft. */
-export function StartEnglishLoader({ hash }: { hash: number }) {
+const similar: Partial<Record<Lang, Lang>> = {
+  es: 'es-mx',
+  'es-mx': 'es',
+  'zh-chs': 'zh-cht',
+  'zh-cht': 'zh-chs',
+};
+
+export function similarLanguage(lang: Lang): Lang | undefined {
+  return similar[lang];
+}
+
+export function TranslationDraftActions({
+  hash,
+  lang,
+  english,
+  translation,
+  similarText,
+}: {
+  hash: number;
+  lang: Lang;
+  english?: string;
+  translation: string;
+  similarText?: string;
+}) {
+  const showEditor = useShowEditor();
+  const structure = useMemo(() => (english ? englishStructure(english) : ''), [english]);
+  const from = similarLanguage(lang);
+  const importLabel = from && similarText?.trim() ? `Import from ${languageLabel(from)}` : null;
+  const empty = !translation.trim();
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+  const pendingRequest = useRef<object | null>(null);
+  useLayoutEffect(
+    () => () => {
+      pendingRequest.current = null;
+    },
+    [],
+  );
+
+  const focusDraft = (view: EditorView) => {
+    showEditor();
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (translationView(hash) === view && !view.state.readOnly) view.focus();
+      }),
+    );
+  };
+
+  const load = async (close?: (restoreFocus?: boolean) => void) => {
+    const view = translationView(hash);
+    if (!view || view.state.readOnly || !similarText || pendingRequest.current) return;
+    const expected = view.state.doc;
+    if (view.state.sliceDoc() !== translation.replace(/\r\n?/g, '\n')) return;
+    const request = {};
+    pendingRequest.current = request;
+    setPending(true);
+    setMessage('');
+    try {
+      const text =
+        lang === 'zh-chs' || lang === 'zh-cht'
+          ? await (await import('./chineseDraft')).convertChineseDraft(similarText, lang)
+          : similarText;
+      if (pendingRequest.current !== request) return;
+      if (translationView(hash) !== view || view.state.doc !== expected || view.state.readOnly) {
+        setMessage('The editor changed. Try importing again.');
+        return;
+      }
+      if (replaceDraftBody(view, text, expected)) {
+        close?.(false);
+        focusDraft(view);
+      } else setMessage('The editor already contains this text.');
+    } catch {
+      if (pendingRequest.current === request) setMessage('Could not import the text. Try again.');
+    } finally {
+      if (pendingRequest.current === request) {
+        pendingRequest.current = null;
+        setPending(false);
+      }
+    }
+  };
+
+  if ((!empty || !structure) && !importLabel) return null;
   return (
-    <button
-      type="button"
-      className={pageStyles.ghost}
-      title="Copy English with its numbers as tokens (Ctrl+K, then S)"
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={() => {
-        const view = translationView(hash);
-        if (view) startFromEnglish(view);
-      }}
-    >
-      Start from English
-    </button>
+    <div className={styles.translationActions}>
+      {empty && structure && (
+        <button
+          type="button"
+          className={pageStyles.ghost}
+          disabled={pending}
+          aria-keyshortcuts="Control+K S"
+          onClick={() => {
+            const view = translationView(hash);
+            if (view && !view.state.sliceDoc().trim() && replaceDraftBody(view, structure))
+              focusDraft(view);
+          }}
+        >
+          Start from English structure
+        </button>
+      )}
+      {importLabel &&
+        (empty ? (
+          <button
+            type="button"
+            className={pageStyles.ghost}
+            disabled={pending}
+            onClick={() => void load()}
+          >
+            {importLabel}
+          </button>
+        ) : (
+          <Popover
+            label={importLabel}
+            trigger={importLabel}
+            className={pageStyles.ghost}
+            width={300}
+            onOpenChange={(open) => {
+              if (open) return;
+              pendingRequest.current = null;
+              setPending(false);
+              setMessage('');
+            }}
+          >
+            {(close) => (
+              <>
+                <p className={styles.note}>
+                  Replace the editor text with an unsaved draft. Undo restores your previous text.
+                </p>
+                <button
+                  type="button"
+                  className={styles.load}
+                  disabled={pending}
+                  onClick={() => void load(close)}
+                >
+                  Replace editor text
+                </button>
+              </>
+            )}
+          </Popover>
+        ))}
+      {(pending || message) && <span role="status">{pending ? 'Importing…' : message}</span>}
+    </div>
   );
 }
 

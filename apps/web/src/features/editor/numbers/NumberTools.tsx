@@ -8,12 +8,15 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { isolateHistory } from '@codemirror/commands';
+import { Transaction } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { Overlay } from '../StatusBar';
 import { placeChip } from '../markupRow/SuggestChip';
 import { insertNumber, insertSourceNumber, dismissNumberOffer, type NumberStore } from './state';
 import { convertTypedNumbers, typedNumberMatches, pointNumber } from './state';
-import { tokenizedEnglish } from './model';
+import { englishStructure, replaceDraftBody } from './englishStructure';
+import { numberContext, numberVersions } from './model';
 import rowStyles from '../markupRow/MarkupRow.module.scss';
 import chipStyles from '../markupRow/SuggestChip.module.scss';
 import styles from './NumberTools.module.scss';
@@ -165,7 +168,15 @@ export const NumberStrip = memo(function NumberStrip({
           key={slot.id}
           className={rowStyles.button}
           data-number-chip={slot.id}
-          title={`${slot.context} · ${slot.breadcrumb} · #${slot.id}`}
+          title={[
+            numberContext(slot),
+            slot.breadcrumb,
+            numberVersions(slot),
+            slot.kind === 'M' ? slot.value : '',
+            `Inserts #{=${slot.id}}`,
+          ]
+            .filter(Boolean)
+            .join('\n')}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
             if (view.current) insertSourceNumber(view.current, slot.id);
@@ -176,8 +187,8 @@ export const NumberStrip = memo(function NumberStrip({
             : slot.kind === 'M'
               ? `${slot.display} ƒ`
               : slot.display}
-          {(state.source!.byDisplay.get(slot.display)?.length ?? 0) > 1 &&
-            ` ${adjacentWord(slot.context)} #${slot.id}`}
+          {adjacentWord(slot.context) && ` ${adjacentWord(slot.context)}`}
+          {` #${slot.id}`}
         </button>
       ))}
       {(state.offer || slots.length > 0) && (
@@ -416,19 +427,13 @@ export function NumbersPanel({
 
 export function startFromEnglish(view: EditorView): boolean {
   const source = view.state.facet(numberHost).source;
-  if (!source || source.issue || view.state.readOnly || view.state.doc.length) return false;
-  view.dispatch({
-    changes: { from: 0, insert: tokenizedEnglish(source) },
-    selection: { anchor: 0 },
-    annotations: [isolateHistory.of('full'), Transaction.userEvent.of('input.paste')],
-  });
+  if (!source || /\S/.test(view.state.sliceDoc())) return false;
+  const structure = englishStructure(source.text);
+  if (!structure || !replaceDraftBody(view, structure)) return false;
   view.focus();
-  requestAnimationFrame(() => requestAnimationFrame(() => view.focus()));
   return true;
 }
 import { numberHost } from './state';
-import { isolateHistory } from '@codemirror/commands';
-import { Transaction } from '@codemirror/state';
 
 /** Display-only while cycling; typed-number offers alone claim Tab or have buttons. */
 export function NumberReadout({

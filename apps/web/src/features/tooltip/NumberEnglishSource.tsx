@@ -1,11 +1,13 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Lang } from '@clarity/core';
+import { formatNumbers, writeVariable, type Lang } from '@clarity/core';
 import { ReadingSlots } from '../preview/ReadingTooltip';
 import { TermLayer, type Mark, type SpanSource } from '../terms/TermLayer';
-import { translationView } from '../terms/insert';
+import { insertAtCaret, translationView } from '../terms/insert';
 import { useNumberDocument } from '../editor/numbers/documents';
 import { insertSourceNumber } from '../editor/numbers/state';
-import type { NumberSource } from '../editor/numbers/model';
+import { numberContext, numberVersions, type NumberSource } from '../editor/numbers/model';
+import type { PreviewMode } from '../preview/previewMode';
+import previewStyles from '../preview/TooltipPreview.module.scss';
 import styles from './NumberEnglishSource.module.scss';
 import { useStore } from 'zustand';
 import { createPortal } from 'react-dom';
@@ -39,6 +41,8 @@ export function NumberEnglishSource({
   text,
   raw = false,
   changes = false,
+  hasEnhanced = false,
+  version = 'base',
   children,
 }: {
   hash: number;
@@ -49,6 +53,8 @@ export function NumberEnglishSource({
   text: string;
   raw?: boolean;
   changes?: boolean;
+  hasEnhanced?: boolean;
+  version?: PreviewMode;
   children(renderAfter?: (text: string, offset: number) => ReactNode): ReactNode;
 }) {
   const store = useNumberDocument(hash, lang);
@@ -90,25 +96,68 @@ export function NumberEnglishSource({
   const spanSource: SpanSource = useCallback(
     (element) => {
       if (!source) return [];
-      return [...element.querySelectorAll<HTMLElement>('[data-slot]')]
+      return [...element.querySelectorAll<HTMLElement>('[data-slot], [data-source-variable]')]
         .filter((span) => !span.closest('[role=tooltip]'))
         .flatMap((span): Mark[] => {
-          const slot = source.byId.get(Number(span.dataset.slot));
-          if (!slot) return [];
           const range = document.createRange();
           range.selectNodeContents(span);
+          const variable = span.dataset.sourceVariable;
+          if (variable) {
+            const token = writeVariable(variable);
+            return [
+              {
+                range,
+                term: {
+                  en: variable,
+                  kind: 'number',
+                  official: [token],
+                  insertOnClick: true,
+                  number: {
+                    kind: 'Variable',
+                    context: raw ? token : (span.textContent ?? token),
+                    scope: 'Variable reference',
+                    insert: () => {
+                      const view = translationView(hash);
+                      return !!view && insertAtCaret(view, token);
+                    },
+                  },
+                },
+              },
+            ];
+          }
+          const slot = source.byId.get(Number(span.dataset.slot));
+          if (!slot) return [];
+          const variant =
+            raw || changes || !hasEnhanced
+              ? ''
+              : version !== 'compare'
+                ? version === 'enhanced'
+                  ? 'Enhanced'
+                  : 'Base'
+                : span.closest(`.${previewStyles.now}, [data-kind="added"]`)
+                  ? 'Enhanced'
+                  : span.closest(`.${previewStyles.was}, [data-kind="removed"]`)
+                    ? 'Base'
+                    : '';
+          const rendered = !raw && !changes && !span.hasAttribute('data-hidden-number');
+          const value =
+            rendered && span.textContent ? formatNumbers(span.textContent, lang) : slot.display;
           return [
             {
               range,
               term: {
-                en: slot.display,
+                en: value,
                 kind: 'number',
-                official: [slot.display],
+                official: [value],
                 insertOnClick: true,
                 number: {
                   kind: { N: 'Number', S: 'Stacked', M: 'Formula' }[slot.kind],
-                  context: slot.context,
-                  scope: `${slot.breadcrumb} · #${slot.id}`,
+                  context: numberContext(slot, value),
+                  scope: [variant, slot.breadcrumb, `#${slot.id}`].filter(Boolean).join(' · '),
+                  token: `#{=${slot.id}}`,
+                  details: [numberVersions(slot), slot.kind === 'M' ? slot.value : ''].filter(
+                    Boolean,
+                  ),
                   insert: () => {
                     const view = translationView(hash);
                     return !!view && insertSourceNumber(view, slot.id);
@@ -119,7 +168,7 @@ export function NumberEnglishSource({
           ];
         });
     },
-    [source, hash],
+    [source, hash, raw, changes, lang, hasEnhanced, version],
   );
   useLayoutEffect(() => {
     const element = root.current;
@@ -210,7 +259,7 @@ export function NumberEnglishSource({
         <TermLayer
           hash={hash}
           lang={lang}
-          enabled={enabled && !changes && !raw}
+          enabled={enabled && !changes}
           canInsert={canInsert}
           stepping={stepping}
           spanSource={source ? spanSource : undefined}

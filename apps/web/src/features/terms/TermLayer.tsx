@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { Lang } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
@@ -89,7 +97,11 @@ function readText(root: HTMLElement) {
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const owner = node.parentElement?.closest('div, p, li, td, th') ?? null;
     // Separate lines and cells never join into one word.
-    if (block !== null && (owner !== block || node.parentElement !== parent)) text += '\n';
+    if (
+      block !== null &&
+      (owner !== block || (node.parentElement !== parent && !owner?.classList.contains('cm-line')))
+    )
+      text += '\n';
     block = owner;
     parent = node.parentElement;
     nodes.push(node as Text);
@@ -253,7 +265,7 @@ export function TermLayer({
       cancelAnimationFrame(redraw);
       clearMarks();
     };
-  }, [list, hasSpans, stepping, clearMarks]);
+  }, [list, hasSpans, spanSource, stepping, clearMarks]);
 
   // The open term's background, registered only while open (see drawMarks on why).
   useLayoutEffect(() => {
@@ -559,6 +571,18 @@ export function TermPopover({
           {term.number.context}
           <br />
           {term.number.scope}
+          {term.number.details?.map((detail) => (
+            <Fragment key={detail}>
+              <br />
+              {detail}
+            </Fragment>
+          ))}
+          {term.number.token && (
+            <>
+              <br />
+              Inserts <code>{term.number.token}</code>
+            </>
+          )}
         </p>
       )}
       {editing && canEdit ? (

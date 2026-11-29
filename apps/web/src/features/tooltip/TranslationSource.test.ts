@@ -10,6 +10,11 @@ vi.mock('../translations/EnglishDiff', () => ({
 }));
 
 beforeEach(() => {
+  useSettingsStore.getState().remember({
+    englishSource: undefined,
+    englishVersion: undefined,
+    englishRaw: undefined,
+  });
   const values = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => values.get(key) ?? null,
@@ -75,6 +80,7 @@ it('says so when the English has no text yet', async () => {
 });
 
 it('renders the English source with preview tints and symbols', async () => {
+  useSettingsStore.getState().remember({ englishRaw: false });
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -88,7 +94,7 @@ it('renders the English source with preview tints and symbols', async () => {
   await act(async () => root.unmount());
 });
 
-it('shows an enhanced pair as Compare by default; Base, Enhanced, and Markup are remembered on this device', async () => {
+it('defaults to Markup, disables rendered choices, and restores both explicit choices', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   let root = createRoot(host);
@@ -103,6 +109,10 @@ it('shows an enhanced pair as Compare by default; Base, Enhanced, and Markup are
   const pressed = () => versions().find((button) => button.ariaPressed === 'true')?.textContent;
   const raw = () => host.querySelector<HTMLButtonElement>('[role="switch"]')!;
   await act(async () => root.render(createElement(TranslationSource, props)));
+  expect(raw().getAttribute('aria-checked')).toBe('true');
+  expect(versions().every((button) => button.disabled)).toBe(true);
+  expect(host.querySelector('[data-english-raw]')?.textContent).toContain('<green 10 />');
+  await act(async () => raw().click());
   expect(pressed()).toBe('Compare');
   expect(host.querySelector('[data-english-compare]')).not.toBeNull();
   expect(host.textContent).toContain('10');
@@ -114,9 +124,9 @@ it('shows an enhanced pair as Compare by default; Base, Enhanced, and Markup are
   expect(host.textContent).not.toContain('10');
   await act(async () => raw().click());
   expect(raw().getAttribute('aria-checked')).toBe('true');
-  expect(host.querySelector('[data-english-raw]')?.textContent).toContain('<green 15 />');
-  // The version row stays put (nothing moves); Enhanced picks the enhanced markup.
+  expect(host.querySelector('[data-english-raw]')?.textContent).toContain('<green 10 />');
   expect(pressed()).toBe('Enhanced');
+  expect(versions().every((button) => button.disabled)).toBe(true);
   await act(async () => root.unmount());
   root = createRoot(host);
   await act(async () => root.render(createElement(TranslationSource, props)));

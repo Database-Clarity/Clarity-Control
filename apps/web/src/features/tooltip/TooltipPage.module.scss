@@ -825,62 +825,38 @@ $queue-needed: 56.9rem;
     }
   }
 }
-// The translate-mode English pane's version row: the preview column's own strip (PreviewColumn
-// .bar), held at the top while the English scrolls. Markup is a toggle in the strip's look.
-.englishBar,
-.numberStartBar {
+// Both source controls share the segmented control's height on a single sticky row.
+.englishBar {
+  --segmented-h: 1.5rem;
   position: sticky;
   top: 0;
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  height: 1.75rem;
+  gap: 0.375rem;
   margin-bottom: 0.25rem;
-  padding: 0 0.375rem;
+  padding-block: 0.125rem;
   white-space: nowrap;
-  font-size: 0.6875rem;
-  color: var(--text2);
-  background: var(--raised);
-  border-block: 1px solid var(--hair);
-  > * {
-    flex: none;
-  }
-}
-.numberStartBar {
-  @include theme.mobile {
-    height: auto;
-    padding-block: 0.25rem;
-  }
-}
-.englishBar {
-  @include theme.mobile {
-    @include tabs.strip;
-    gap: 0;
-    height: var(--tap-sm);
-    padding: 0;
-    font-size: 0.8125rem;
-    border-block: 0;
-    // The version tabs take the row; Markup keeps its label's width.
-    > [role='group'] {
-      flex: 1 1 auto;
-    }
+  background: var(--col);
+  @include theme.mobile-or-coarse {
+    --segmented-h: var(--tap-sm);
   }
 }
 .markupToggle[role='switch'] {
   display: flex;
+  flex: none;
   align-items: center;
-  height: 1.25rem;
-  margin-left: auto;
-  padding: 0 0.375rem;
+  box-sizing: border-box;
+  height: var(--segmented-h);
+  padding: 0 0.5rem;
   font: inherit;
+  font-size: 0.75rem;
   color: var(--text2);
-  background: transparent;
+  background: var(--ctl);
   border: 1px solid var(--ctl-edge);
   border-radius: 0.25rem;
   cursor: pointer;
   &[aria-checked='true'] {
-    font-weight: 700;
     color: var(--text);
     background: var(--sel);
     box-shadow: inset 0 -2px 0 var(--accent-ink);
@@ -889,10 +865,7 @@ $queue-needed: 56.9rem;
     outline: 2px solid var(--accent-ink);
     outline-offset: -2px;
   }
-  @include theme.mobile {
-    @include tabs.tab('[aria-checked="true"]');
-    flex: none;
-    height: 100%;
-    padding: 0 0.75rem;
+  @include theme.mobile-or-coarse {
+    font-size: var(--ctl-text);
   }
 }

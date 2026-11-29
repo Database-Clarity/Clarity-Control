@@ -25,7 +25,14 @@ export interface Term extends TermEntry {
   /** Clicking the mark inserts at once (a single exact insert, such as a number token). */
   insertOnClick?: boolean;
   /** A source number uses the editor's atomic insertion command, including its declarations. */
-  number?: { kind: string; context: string; scope: string; insert(): boolean };
+  number?: {
+    kind: string;
+    context: string;
+    scope: string;
+    token?: string;
+    details?: string[];
+    insert(): boolean;
+  };
 }
 
 /** Overlay agreed terms on the existing source; names remain available as the secondary row. */

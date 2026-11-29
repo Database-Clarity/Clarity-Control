@@ -1,4 +1,5 @@
 import {
+  enhancedMarkupType,
   formatNumbers,
   formulaLocals,
   numberBlockOpen,
@@ -21,6 +22,8 @@ export interface EditorNumber extends NumberSlot {
   breadcrumb: string;
   variables: readonly string[];
   variable?: string;
+  baseDisplay?: string;
+  enhancedDisplay?: string;
 }
 export interface NumberSource {
   text: string;
@@ -83,8 +86,9 @@ export function numberSource(
   const variables = numberVariables(text);
   const detected = numberSlots(text);
   const rendered = new Map<number, string>();
+  const enhancedRendered = new Map<number, string>();
   if (detected.some((slot) => slot.kind === 'M')) {
-    const collect = (lines: MarkupLine[]) => {
+    const collect = (lines: MarkupLine[], output: Map<number, string>) => {
       for (const line of lines)
         for (const part of [
           ...(line.linesContent ?? []),
@@ -93,13 +97,23 @@ export function numberSource(
           ) ?? []),
         ]) {
           for (const slot of part.slots ?? [])
-            rendered.set(slot.id, part.text!.slice(slot.from, slot.to));
-          if (part.title) collect(part.title);
+            output.set(slot.id, part.text!.slice(slot.from, slot.to));
+          if (part.title) collect(part.title, output);
         }
     };
     collect(
       parseMarkup(text, { variables: '', titles: '', ...globals, lang }, { slots: map.ids }).lines,
+      rendered,
     );
+    if (globals?.type !== enhancedMarkupType && /(?:^enhanced \(|\{\{)/m.test(text))
+      collect(
+        parseMarkup(
+          text,
+          { variables: '', titles: '', ...globals, lang, type: enhancedMarkupType },
+          { slots: map.ids },
+        ).lines,
+        enhancedRendered,
+      );
   }
   const slots = detected.map((slot, index): EditorNumber => {
     const lineStart = text.lastIndexOf('\n', slot.from - 1) + 1;
@@ -150,6 +164,10 @@ export function numberSource(
       ...slot,
       id: map.ids[index],
       display: display || slot.value,
+      baseDisplay: globals?.type === enhancedMarkupType ? undefined : rendered.get(map.ids[index]),
+      enhancedDisplay: (globals?.type === enhancedMarkupType ? rendered : enhancedRendered).get(
+        map.ids[index],
+      ),
       context: `${before} _ ${after}`.trim(),
       breadcrumb: [breadcrumb, ...inlineScope].filter(Boolean).join(' · ') || 'Main text',
       variable: variables.find(
@@ -206,14 +224,14 @@ export function numberSource(
   return source;
 }
 
-export function tokenizedEnglish(source: NumberSource): string {
-  let text = '',
-    at = 0;
-  for (const slot of source.slots) {
-    text += source.text.slice(at, slot.from) + `#{=${slot.id}}`;
-    at = slot.to;
-  }
-  return text + source.text.slice(at);
+export function numberContext(slot: EditorNumber, value = slot.display): string {
+  return slot.context.replace(/(^| )_(?= |$)/, (_, space: string) => `${space}${value}`);
+}
+
+export function numberVersions(slot: EditorNumber): string {
+  return slot.baseDisplay && slot.enhancedDisplay && slot.baseDisplay !== slot.enhancedDisplay
+    ? `Base ${slot.baseDisplay} · Enhanced ${slot.enhancedDisplay}`
+    : '';
 }
 
 export interface StructureLine {

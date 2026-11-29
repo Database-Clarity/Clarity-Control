@@ -16,6 +16,7 @@ import { ClarityEditor } from '../ClarityEditor';
 import { markupEntries, rowEntries, rowOrder, rowSeparator } from './entries';
 import { useMarkupRow } from './useMarkupRow';
 import { useSettingsStore } from '../../../stores/settings';
+import { acceptSuggestion, suggestState } from '../suggest/state';
 
 const globals: MarkupGlobals & { allowBaseEnhanced: boolean } = {
   allowBaseEnhanced: true,
@@ -467,8 +468,12 @@ describe('the All popover', () => {
 });
 
 describe('inserting an enhanced section from the popover', () => {
-  it('writes the section with its arrow line already filled in, on a line of its own', () => {
-    const view = mount('Reload speed up.');
+  it.each([
+    ['Reload speed up.', 'Reload speed up.\n\nenhanced (\n'],
+    ['Reload speed up.\nvar d = 5\n', 'Reload speed up.\n\nvar d = 5\nenhanced (\n'],
+    ['Reload speed up.\n\nvar d = 5\n', 'Reload speed up.\n\nvar d = 5\nenhanced (\n'],
+  ])('inserts a blank before the enhanced section or its declarations (%s)', (source, expected) => {
+    const view = mount(source);
     const button = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
       (node) => node.textContent?.trim() === 'All',
     )!;
@@ -478,12 +483,41 @@ describe('inserting an enhanced section from the popover', () => {
     ].find((node) => node.getAttribute('aria-label') === 'Enhanced section')!;
     click(section);
     const text = view.state.doc.toString();
-    expect(text.startsWith('Reload speed up.' + NL + 'enhanced (' + NL)).toBe(true);
+    expect(text.startsWith(expected)).toBe(true);
     // The <enhanced/> line is the enhanced arrow line, and it ships with text to replace.
     expect(text.endsWith(NL + ')')).toBe(true);
     expect(
       text.split(NL).some((line) => line.startsWith('<enhanced/> ') && line === '<enhanced/> '),
     ).toBe(true);
+    act(() => {
+      undo(view);
+    });
+    expect(view.state.doc.toString()).toBe(source);
+  });
+
+  it.each([
+    ['Reload speed up.\n', 'Reload speed up.\n\nenhanced (\n'],
+    ['Reload speed up.\nvar d = 5\n', 'Reload speed up.\n\nvar d = 5\nenhanced (\n'],
+    ['Reload speed up.\n\nvar d = 5\n', 'Reload speed up.\n\nvar d = 5\nenhanced (\n'],
+  ])('uses the same separator and Undo through Ctrl+Space (%s)', (source, expected) => {
+    const view = mount(source);
+    act(() => {
+      view.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', { key: ' ', code: 'Space', ctrlKey: true }),
+      );
+    });
+    const index = suggestState(view.state)?.items.findIndex(
+      (item) => item.id === 'snippet:enhanced-block',
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
+    act(() => {
+      expect(acceptSuggestion(view, index)).toBe('inserted');
+    });
+    expect(view.state.doc.toString().startsWith(expected)).toBe(true);
+    act(() => {
+      undo(view);
+    });
+    expect(view.state.doc.toString()).toBe(source);
   });
 });
 
