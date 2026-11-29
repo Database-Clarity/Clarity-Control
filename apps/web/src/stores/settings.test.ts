@@ -681,9 +681,13 @@ describe('interface scale device preference', () => {
     expect(scaleOf({ textSize: 'large' })).toBe(115);
     expect(scaleOf({ uiScale: 90, textSize: 'large' })).toBe(90);
   });
-  it('clamps a stored value to 85-150 % and recovers from junk', () => {
-    expect(scaleOf({ uiScale: 20 })).toBe(85);
-    expect(scaleOf({ uiScale: 900 })).toBe(150);
+  it.each([
+    [70, 75],
+    [150, 125],
+  ])('clamps a saved scale of %i percent to %i percent', (uiScale, expected) => {
+    expect(scaleOf({ uiScale })).toBe(expected);
+  });
+  it('rounds a fractional scale and recovers from junk', () => {
     expect(scaleOf({ uiScale: 112.4 })).toBe(112);
     expect(scaleOf({ uiScale: 'big' })).toBe(100);
     expect(scaleOf({ uiScale: null })).toBe(100);

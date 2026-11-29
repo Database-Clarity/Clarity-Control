@@ -1,4 +1,4 @@
-import { appliedUiScale } from '../ui/uiScale';
+import { appliedUiScale, normalizeUiScale, uiScaleMax, uiScaleMin } from '../ui/uiScale';
 import { create } from 'zustand';
 import {
   defaultSyncedSettings,
@@ -60,9 +60,7 @@ export const rememberedSchema = z.object({
   englishRaw: z.boolean().optional(),
 });
 export type Remembered = z.infer<typeof rememberedSchema>;
-export const uiScaleMin = 85;
-export const uiScaleMax = 150;
-export const uiScaleStep = 5;
+export { uiScaleMin, uiScaleMax, uiScaleStep } from '../ui/uiScale';
 /** Editor text size in CSS pixels; null is automatic (0.875rem, so it follows the interface scale). */
 export const editorFontSizes = [11, 12, 13, 14, 15, 16, 18, 20, 22, 24] as const;
 /**
@@ -470,10 +468,7 @@ export function createSettingsStore({
     }
     // "Text size: Large" (the old two-step setting) was 112.5 %; the nearest step carries over.
     const storedScale = record.uiScale ?? (record.textSize === 'large' ? 115 : 100);
-    const uiScale =
-      typeof storedScale === 'number' && Number.isFinite(storedScale)
-        ? Math.min(uiScaleMax, Math.max(uiScaleMin, Math.round(storedScale)))
-        : 100;
+    const uiScale = normalizeUiScale(storedScale);
     const stored =
       record.remembered && typeof record.remembered === 'object'
         ? (record.remembered as Record<string, unknown>)
@@ -821,6 +816,7 @@ export function createSettingsStore({
 
       updateDevice(patch) {
         const device = { ...get().device, ...patch };
+        device.uiScale = normalizeUiScale(device.uiScale);
         set({ device, notice: write(deviceKey, { ...legacyEditor, ...device }) });
         applyDeviceSettings(device);
       },
