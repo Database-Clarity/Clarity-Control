@@ -350,16 +350,9 @@ async function submit(
   // Never substitute a catalog identity for the one the reporter saw rendered.
   if (item.owner !== input.owner_hash || item.variant !== input.variant)
     throw new HttpError(409, 'Tooltip data changed; reload before sending');
-  if (!item.langs.includes(input.lang))
+  const lang = input.lang;
+  if (!item.langs.includes(lang))
     throw new HttpError(422, 'Tooltip has no reportable text in this language');
-  // The form sends the evidence language and the requested language separately when
-  // it shows English as a fallback. Route new reports to the missing language.
-  // Existing requests returned above before any routing decision.
-  const missingLang =
-    input.lang === 'en' && input.seen_lang && !item.langs.includes(input.seen_lang)
-      ? input.seen_lang
-      : undefined;
-  const lang = missingLang ?? input.lang;
   if (!access) {
     // Reserve a human-check attempt before the external call. Failed checks
     // and races cannot repeatedly consume siteverify without spending a limit.
@@ -389,10 +382,10 @@ async function submit(
       input.viewed_hash,
       item.variant,
       lang,
-      missingLang ? input.lang : (input.seen_lang ?? null),
+      input.seen_lang ?? (lang !== input.lang ? input.lang : null),
       input.rev,
       input.data_commit,
-      missingLang ? 'translation' : input.category,
+      input.category,
       input.note,
       input.source_url ?? null,
       input.src ?? null,

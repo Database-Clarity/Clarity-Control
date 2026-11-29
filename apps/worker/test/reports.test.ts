@@ -1040,7 +1040,7 @@ describe('reports local D1', () => {
         .status,
     ).toBe(200);
   });
-  it('routes new missing translations to their requested language and keeps legacy receipts stable', async () => {
+  it('preserves the original category, scope, and evidence of a legacy fallback retry', async () => {
     const path = 'config/permissions.json';
     const permissions = fixture.current()[path] as typeof import('./fixture.js').config;
     // The Worker may retain permission snapshots from other tests by Git commit.
@@ -1071,32 +1071,50 @@ describe('reports local D1', () => {
         await reportDigest(stableStringify({ ...legacyBody, reporter_id: 1 })),
       )
       .run();
+    const anchor = legacy.notes[0]!.anchor;
+    await db
+      .prepare(
+        `INSERT INTO notes(report_id,n,category,text,exact,start,end,whole,rev)
+         VALUES('r-aaaaaaaa',1,?,?,?,?,?,0,?)`,
+      )
+      .bind(
+        legacy.notes[0]!.category,
+        legacy.notes[0]!.text,
+        anchor.exact,
+        anchor.start,
+        anchor.end,
+        anchor.rev,
+      )
+      .run();
     const file = (input: typeof legacy) => call('/reports', 'POST', input, 1);
     const retried = await file(legacy);
     expect(retried.status).toBe(200);
     expect(await retried.json()).toEqual({ id: 'r-aaaaaaaa', status: 'open' });
+    const detail = await call('/reports/r/r-aaaaaaaa/view', 'POST', {}, 1);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({
+      lang: 'en',
+      seen_lang: 'fr',
+      category: legacy.category,
+      notes: [{ category: legacy.notes[0]!.category, exact: anchor.exact, rev: anchor.rev }],
+    });
     expect((await call('/reports/r/r-aaaaaaaa/view', 'POST', {}, 7)).status).toBe(403);
+    // Old clients can still send the legacy shape through the existing English path.
     const input = { ...payload(), seen_lang: 'fr' };
     const created = await file(input);
     expect(created.status).toBe(201);
     const { id } = (await created.json()) as { id: string };
     const view = (viewer: number) => call(`/reports/r/${id}/view`, 'POST', {}, viewer);
-    expect(await (await view(7)).json()).toMatchObject({
-      lang: 'fr',
-      seen_lang: 'en',
-      category: 'translation',
+    expect(await (await view(1)).json()).toMatchObject({
+      lang: 'en',
+      seen_lang: 'fr',
+      category: input.category,
       rev: input.rev,
       notes: [{ exact: input.notes[0]!.anchor.exact }],
     });
-    expect((await view(4)).status).toBe(403);
-    expect((await view(2)).status).toBe(403);
-    expect(await (await call('/reports/index', 'GET', undefined, 7)).json()).toMatchObject({
-      open: { 123: { fr: 1 } },
-    });
+    expect((await view(7)).status).toBe(403);
     expect(await (await file(input)).json()).toEqual({ id, status: 'open' });
-    expect(await (await call('/reports/public?hash=123&lang=fr')).json()).toMatchObject([
-      { rev: input.rev, start: 0, end: 1 },
-    ]);
+    expect(await (await call('/reports/public?hash=123&lang=fr')).json()).toEqual([]);
   });
   it('scopes translation reports and aggregate counts to their reviewers', async () => {
     const path = 'config/permissions.json';

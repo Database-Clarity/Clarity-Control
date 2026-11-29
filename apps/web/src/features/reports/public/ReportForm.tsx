@@ -102,6 +102,8 @@ export const privacyLine =
   'Read by Clarity editors only. No email or IP is stored; your text and screenshots are never shown publicly. Signed-in reports show your GitHub name to editors.';
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const sizeText = (size: number) => `${Math.ceil(size / 1024)} KiB`;
+const hasPublishedLanguage = (render: ReportRender) =>
+  !render.fallback && render.item.langs.includes(render.seenLang);
 const draftAnchors = (draft: ReportDraft, render: ReportRender) =>
   Object.fromEntries(
     draft.notes.flatMap((note) =>
@@ -159,6 +161,8 @@ export function ReportForm() {
   renderRef.current = render;
   const languageRef = useRef(requestedLang);
   languageRef.current = requestedLang;
+  const pendingLanguage = useRef<string | undefined>(undefined);
+  pendingLanguage.current = draft.pending ? draft.lang : undefined;
 
   // Capture outgoing positions before replacing the tooltip, including URL and history changes.
   useEffect(() => {
@@ -189,6 +193,25 @@ export function ReportForm() {
       .then(
         ({ catalog, next }) => {
           if (!live) return;
+          // A preferred language with no text opens the ordinary English form. Keep the
+          // original URL for an unanswered send, whose payload still includes that language.
+          if (
+            next &&
+            !hasPublishedLanguage(next) &&
+            next.seenLang !== 'en' &&
+            next.item.langs.includes('en') &&
+            pendingLanguage.current !== next.seenLang
+          ) {
+            setParams(
+              (current) => {
+                const params = new URLSearchParams(current);
+                params.set('lang', 'en');
+                return params;
+              },
+              { replace: true },
+            );
+            return;
+          }
           setLoad(next ? { kind: 'ready', render: next, catalog } : { kind: 'unknown' });
           if (next) rememberRecent(viewed);
         },
@@ -202,7 +225,7 @@ export function ReportForm() {
     return () => {
       live = false;
     };
-  }, [viewed, requestedLang, attempt]);
+  }, [viewed, requestedLang, attempt, setParams]);
 
   useEffect(() => {
     if (load.kind !== 'ready' || load.render.lang === 'en') return;
@@ -225,7 +248,7 @@ export function ReportForm() {
   useEffect(() => {
     if (!render || !apiUrl) return;
     const controller = new AbortController();
-    publicAnchors(render.item.owner, render.seenLang, controller.signal).then(
+    publicAnchors(render.item.owner, render.lang, controller.signal).then(
       (anchors) => {
         if (!controller.signal.aborted) setExisting(anchors);
       },
@@ -726,10 +749,12 @@ export function ReportForm() {
       ? { ...body, owner_hash: undefined, variant: undefined }
       : body;
     const signature = JSON.stringify(submissionBody);
-    const capability =
-      draft.pending?.payload === signature
-        ? draft.pending
-        : { ...newCapability(), payload: signature };
+    const retry = draft.pending?.payload === signature ? draft.pending : undefined;
+    if (!retry && !hasPublishedLanguage(render)) {
+      setNotice('Choose a language with published text to send a report.');
+      return;
+    }
+    const capability = retry ?? { ...newCapability(), payload: signature };
     const payload = {
       ...submissionBody,
       request_id: capability.requestId,
@@ -739,7 +764,7 @@ export function ReportForm() {
     setErrors(found);
     if (Object.keys(found).length) return focusError(found);
     busyRef.current = true;
-    if (draft.pending?.payload !== signature) {
+    if (!retry) {
       setPhase('refreshing');
       if (!(await refreshForSend())) return;
     }
@@ -934,23 +959,35 @@ export function ReportForm() {
                   <span className={styles.visuallyHidden}>Language</span>
                   <select
                     className={styles.select}
-                    value={r.seenLang}
+                    value={hasPublishedLanguage(r) ? r.seenLang : ''}
                     onChange={(event) => changeLang(event.target.value)}
                   >
-                    {languages.map((lang) => (
-                      <option key={lang} value={lang}>
-                        {languageLabel(lang)}
+                    {!hasPublishedLanguage(r) && (
+                      <option value="" hidden>
+                        Choose a language
                       </option>
-                    ))}
+                    )}
+                    {languages
+                      .filter(
+                        (lang) =>
+                          r.item.langs.includes(lang) && (!r.fallback || lang !== r.seenLang),
+                      )
+                      .map((lang) => (
+                        <option key={lang} value={lang}>
+                          {languageLabel(lang)}
+                        </option>
+                      ))}
                   </select>
                 </label>
               </span>
             </div>
             {refreshed && <InlineAlert>{notice}</InlineAlert>}
-            {r.fallback && (
+            {!hasPublishedLanguage(r) && (
               <p className={styles.fallback}>
-                No {languageLabel(r.seenLang)} text yet. English is shown below. Use the overall
-                note to report a missing translation.
+                No {languageLabel(r.seenLang)} text is available.{' '}
+                {draft.pending
+                  ? 'Retry your earlier submission or choose a language with published text.'
+                  : 'Choose a language with published text to send a report.'}
               </p>
             )}
             <p className={styles.hint}>{hint}</p>

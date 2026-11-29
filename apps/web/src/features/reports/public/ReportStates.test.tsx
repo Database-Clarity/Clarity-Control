@@ -127,6 +127,86 @@ async function writeOverallNote(text: string) {
 }
 
 describe('report form states', () => {
+  it('offers only published languages and sends an ordinary English report from an unavailable locale URL', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://worker.example');
+    mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
+    const submitted: Record<string, unknown>[] = [];
+    stubFetch((_url, init) => {
+      submitted.push(JSON.parse(String(init?.body)));
+      return json({ id: 'r-abcdefgh', status: 'open' });
+    });
+    const router = await renderForm('/report/100?lang=fr');
+    const language = host.querySelector<HTMLSelectElement>('select')!;
+    expect([...language.options].map((option) => option.value)).toEqual(['en', 'de']);
+    expect(language.value).toBe('en');
+    expect(router.state.location.search).toBe('?lang=en');
+    expect(host.textContent).not.toContain('report a missing translation');
+    await writeOverallNote('An English tooltip issue.');
+    await act(async () => host.querySelector('form')!.requestSubmit());
+    await until(() => router.state.location.pathname.startsWith('/report/r/'), 'the receipt');
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toMatchObject({ lang: 'en', category: 'wrong-value' });
+    expect(submitted[0]).not.toHaveProperty('seen_lang');
+  });
+
+  it('retries an unanswered fallback payload exactly and refuses a new missing-language payload', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://worker.example');
+    mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
+    const submitted: Record<string, unknown>[] = [];
+    stubFetch((_url, init) => {
+      submitted.push(JSON.parse(String(init?.body)));
+      return json({ id: 'r-abcdefgh', status: 'open' });
+    });
+    const { displayRevision } = await import('@clarity/core');
+    const { emptyDraft, newCapability } = await import('./draft');
+    const note = 'Retry the previous French request.';
+    const payload = {
+      viewed_hash: 100,
+      owner_hash: 100,
+      variant: 'base',
+      lang: 'en',
+      seen_lang: 'fr',
+      rev: await displayRevision(tooltip.text.en.text),
+      data_commit: commit,
+      category: 'translation',
+      note,
+      notes: [],
+      links: [],
+    };
+    const capability = newCapability();
+    sessionStorage.setItem(
+      'clarity-report-draft:100',
+      JSON.stringify({
+        ...emptyDraft('fr'),
+        overall: note,
+        pending: { ...capability, payload: JSON.stringify(payload) },
+      }),
+    );
+    const router = await renderForm('/report/100?lang=fr');
+    expect(host.querySelector('option[value="fr"]')).toBeNull();
+    await writeOverallNote('A different request in an unavailable language.');
+    await act(async () => host.querySelector('form')!.requestSubmit());
+    await until(
+      () => host.textContent!.includes('Choose a language with published text to send a report.'),
+      'the validation notice',
+    );
+    expect(submitted).toEqual([]);
+    await writeOverallNote(note);
+    await act(async () => host.querySelector('form')!.requestSubmit());
+    await until(
+      () => router.state.location.pathname.startsWith('/report/r/'),
+      'the recovered receipt',
+    );
+    expect(submitted).toEqual([
+      {
+        ...payload,
+        request_id: capability.requestId,
+        withdraw_secret: capability.secret,
+        turnstile: 'valid',
+      },
+    ]);
+  });
+
   it.each([false, true])(
     'loads live data before first paint and retries an unanswered send after reload with the same capability (legacy %s)',
     async (legacy) => {
