@@ -224,6 +224,7 @@ export function TooltipSearch({
               key={pick.hash}
               type="button"
               className={styles.recentPick}
+              data-sandbox={pick.sandbox}
               aria-pressed={current === undefined ? undefined : pick.hash === current}
               title={`${pick.name} (${pick.hash})`}
               onClick={() => onPick(pick)}

@@ -292,6 +292,17 @@ export function PreviewPanel({
             {included ? 'In your file as perk -1' : 'Example only, not in your file'}
           </span>
         )}
+        {canDiff && (
+          <button
+            type="button"
+            className={styles.toggle}
+            aria-pressed={diffOn}
+            title="Word diff of this perk against the published file"
+            onClick={() => setDiff(!diff)}
+          >
+            Diff vs live file
+          </button>
+        )}
         {languages.length > 1 && (
           <div className={styles.inlineLabel}>
             <label className={styles.meta} htmlFor={languageId}>
@@ -310,17 +321,6 @@ export function PreviewPanel({
               ))}
             </select>
           </div>
-        )}
-        {canDiff && (
-          <button
-            type="button"
-            className={styles.toggle}
-            aria-pressed={diffOn}
-            title="Word diff of this perk against the published file"
-            onClick={() => setDiff(!diff)}
-          >
-            Diff vs live file
-          </button>
         )}
       </div>
       <div

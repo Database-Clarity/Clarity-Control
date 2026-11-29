@@ -308,12 +308,13 @@ function FileSection({
             </div>
           </>
         )}
+        {saved && (
+          <p id={removalHelp} className={styles.fileFoot}>
+            After you save a rename or removal, the old URL keeps updating for 3 months, then
+            expires.
+          </p>
+        )}
       </div>
-      {saved && (
-        <p id={removalHelp} className={styles.fileFoot}>
-          After you save a rename or removal, the old URL keeps updating for 3 months, then expires.
-        </p>
-      )}
     </Section>
   );
 }

@@ -601,8 +601,8 @@ $row: 1.75rem;
 }
 
 .fileFoot {
-  margin: 0.25rem 0 0;
-  padding-left: 5.75rem;
+  grid-column: 2;
+  margin: 0;
   font-size: 0.75rem;
   color: var(--text2);
 }
@@ -1122,6 +1122,10 @@ $row: 1.75rem;
   display: inline-block;
   line-height: 1.375rem;
 
+  &[data-sandbox] {
+    max-width: 100%;
+  }
+
   @include theme.mobile-or-coarse {
     line-height: calc(var(--tap) - 2px);
   }
@@ -1142,6 +1146,10 @@ $row: 1.75rem;
   min-height: $row;
   padding: 0.125rem 0;
   border-bottom: 1px solid var(--line);
+
+  > .inlineLabel {
+    margin-inline-start: auto;
+  }
 }
 
 .badge {
@@ -1263,12 +1271,14 @@ $row: 1.75rem;
 .paneHeading {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
+  align-content: start;
   gap: 0 0.5rem;
   min-height: 1.5rem;
   margin: 0;
   font-size: 0.75rem;
   font-weight: 600;
+  line-height: 1.5rem;
   color: var(--text2);
 
   > h3 {
@@ -1587,10 +1597,6 @@ $row: 1.75rem;
   .formControl .select {
     flex: 1 1 9rem;
     width: auto;
-  }
-
-  .fileFoot {
-    padding-left: 0;
   }
 
   .option {
