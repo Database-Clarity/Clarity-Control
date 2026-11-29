@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDataStore } from '../../stores/data';
-import { useDraftStore } from '../../stores/drafts';
+import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
 import {
   applySavedOverlay,
   clearSavedOverlay,
@@ -95,6 +95,61 @@ describe('save draft reconciliation', () => {
     expect(draft.base).toEqual(saved);
     expect(draft.next.text.fr?.text).toBe('French');
     expect(draft.next.associated).toEqual([20]);
+  });
+  it('preserves a staged review when keeping its snapshot in a conflict and drops it when taking theirs', () => {
+    const compendium = {
+      gid: '1',
+      rowKey: 'Row',
+      snapshot: { plain: 'Before', runs: [{ text: 'Before' }] },
+      snapshotAt: english.updatedAt,
+    };
+    const base = { ...tooltip, compendium };
+    const snapshot = {
+      ...compendium,
+      snapshot: { plain: 'Reviewed', runs: [{ text: 'Reviewed' }] },
+      snapshotAt: '2026-11-28T12:00:00Z',
+    };
+    useDraftStore.setState({
+      drafts: {
+        123: {
+          base,
+          next: { ...base, compendium: snapshot },
+          compendiumReviewAt: snapshot.snapshotAt,
+        },
+      },
+    });
+    const head = { ...base, compendium: { ...compendium, rowKey: 'Another row' } };
+    replaceDraft(head, { ...head, compendium: snapshot }, true);
+    expect(stagedCompendiumReview(useDraftStore.getState().drafts[123])).toBe(true);
+
+    replaceDraft(head, { ...head, text: next.text }, true);
+    const remaining = useDraftStore.getState().drafts[123];
+    expect(stagedCompendiumReview(remaining)).toBe(false);
+    expect(remaining.next.compendium).toEqual(head.compendium);
+    expect(remaining.next.text).toEqual(next.text);
+  });
+  it('clears the review marker when the submitted snapshot saves while another edit remains', () => {
+    const compendium = {
+      gid: '1',
+      rowKey: 'Row',
+      snapshot: { plain: 'Source', runs: [{ text: 'Source' }] },
+      snapshotAt: english.updatedAt,
+    };
+    const base = { ...tooltip, compendium };
+    const saved = {
+      ...base,
+      compendium: { ...compendium, rowKey: 'Moved row', snapshotAt: '2026-11-28T12:00:00Z' },
+    };
+    const submitted = {
+      123: { base, next: saved, compendiumReviewAt: saved.compendium.snapshotAt },
+    };
+    useDraftStore.setState({ drafts: submitted });
+    replaceDraft(base, { ...saved, text: next.text });
+    acceptSaved(submitted, [saved]);
+    const remaining = useDraftStore.getState().drafts[123];
+    expect(remaining.base).toEqual(saved);
+    expect(remaining.next.text).toEqual(next.text);
+    expect(remaining.compendiumReviewAt).toBeUndefined();
   });
   it('rejects incomplete save responses before mutating local data', () => {
     replaceDraft(tooltip, next);

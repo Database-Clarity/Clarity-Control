@@ -26,10 +26,10 @@ import { CompendiumPaneSkeleton, rememberPaneSkeleton } from './CompendiumPaneSk
 import { initializeCompendiumDiffWorker, prepareCompendiumDiff } from './compendiumDiffCache';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
-import { useDraftStore } from '../../stores/drafts';
+import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
 import { useSettingsStore } from '../../stores/settings';
 import { apiUrl } from '../../services/api';
-import { reviewSaveChanges, useSaveState } from '../../services/save/state';
+import { useSaveState } from '../../services/save/state';
 import { canonicalHash, itemFor } from '../navigation/catalog';
 import {
   CellScale,
@@ -382,6 +382,7 @@ export function CompendiumPanel({
       pendingCell={!stepping ? (comparison?.after ?? incomingMatch?.row.cell) : undefined}
       link={retainedLink.current.value}
       draft={!!draft && !!link}
+      reviewStaged={stagedCompendiumReview(draft)}
       matched={matched}
       excluded={excluded}
       matching={matching}
@@ -406,6 +407,7 @@ const PaneContents = memo(function PaneContents({
   pendingCell,
   link,
   draft,
+  reviewStaged,
   matched,
   excluded,
   matching,
@@ -425,6 +427,7 @@ const PaneContents = memo(function PaneContents({
   pendingCell?: CompendiumCell;
   link: Tooltip['compendium'];
   draft: boolean;
+  reviewStaged: boolean;
   matched: ReturnType<typeof usePaneMatch>;
   /** The entry needs no Compendium row; the pane offers the tab without asking for a review. */
   excluded: boolean;
@@ -472,8 +475,6 @@ const PaneContents = memo(function PaneContents({
     !saving &&
     !!user?.role &&
     ['maintainer', 'editor', 'trial'].includes(user.role);
-  const canReview =
-    !!apiUrl && hydrated && !saving && !!user?.role && ['maintainer', 'editor'].includes(user.role);
   useEffect(() => {
     void load();
   }, [load]);
@@ -777,7 +778,7 @@ const PaneContents = memo(function PaneContents({
           {link && (
             <>
               <span>
-                {draft && !base.compendium ? 'Draft snapshot' : 'Snapshot'}{' '}
+                {reviewStaged || (draft && !base.compendium) ? 'Draft snapshot' : 'Snapshot'}{' '}
                 <When value={link.snapshotAt} />
               </span>{' '}
             </>
@@ -797,7 +798,7 @@ const PaneContents = memo(function PaneContents({
                     ? `Moved to ${match.tab.name} / ${match.row.name}; follows automatically and is saved on the next English save or review.`
                     : match.status === 'changed'
                       ? 'Compendium text or styling has changed.'
-                      : draft && !base.compendium
+                      : reviewStaged || (draft && !base.compendium)
                         ? 'Matches the local draft snapshot.'
                         : 'Matches the saved snapshot.'}
                   {linkedWhere && <SourceRef location={linkedWhere} block />}
@@ -816,28 +817,6 @@ const PaneContents = memo(function PaneContents({
                       <RichCell cell={match.row.cell} />
                     </SheetCell>
                   </CellScale>
-                )}
-                {canReview && (
-                  <div className={styles.actions}>
-                    <button
-                      type="button"
-                      disabled={pending || !!draft || match.status === 'ok'}
-                      onClick={() => {
-                        reviewSaveChanges([
-                          {
-                            hash: base.hash,
-                            base,
-                            next: { ...base, compendium: snapshotCompendium(match) },
-                          },
-                        ]);
-                      }}
-                    >
-                      Mark as reviewed
-                    </button>
-                    {draft && (
-                      <small>Save or discard this tooltip's draft before marking reviewed.</small>
-                    )}
-                  </div>
                 )}
               </>
             )}
@@ -918,6 +897,26 @@ const PaneContents = memo(function PaneContents({
               </CellScale>
             )}
           </>
+        )}
+        {canEdit && (reviewStaged || (base.compendium && match)) && (
+          <div className={styles.actions}>
+            <button
+              type="button"
+              disabled={pending || (!reviewStaged && (draft || match?.status === 'ok'))}
+              onClick={() => {
+                const store = useDraftStore.getState();
+                if (reviewStaged) store.undoCompendiumReview(base.hash);
+                else if (match) store.stageCompendiumReview(base, snapshotCompendium(match));
+              }}
+            >
+              {reviewStaged ? 'Undo' : 'Mark as reviewed'}
+            </button>
+            {reviewStaged ? (
+              <small role="status">Review staged</small>
+            ) : draft ? (
+              <small>Save or discard this tooltip's draft before marking reviewed.</small>
+            ) : null}
+          </div>
         )}
         {canEdit && link && (
           <div className={styles.actions}>
@@ -1011,7 +1010,7 @@ const PaneContents = memo(function PaneContents({
             mode={diffMode}
             phone={phone}
             canEdit={canEdit}
-            canReview={canReview}
+            canReview={canEdit}
             roomy={roomy}
             diffControl={diffToggle}
           />
