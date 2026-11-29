@@ -5,6 +5,7 @@ import { useDataStore, type EditorData } from '../../stores/data';
 import { itemFor } from '../navigation/catalog';
 import { isSetSelector } from './itemClassification';
 import { linkLocation, matchLocation, type SourceLocation } from './sourceLocation';
+import { useSharedDecisions, type SharedDecisions } from './sharedDecisions';
 import { useCompendiumStore } from './store';
 import { compendiumChanges } from './tracking';
 
@@ -18,13 +19,17 @@ export interface LinkedSource {
   location?: SourceLocation;
 }
 
-/** Saved links whose source is no longer as it was saved, newest snapshot first. */
-export function changedSources(editor: EditorData, data: CompendiumData): LinkedSource[] {
-  return compendiumChanges(editor.bundle.tooltips, data).map(({ tooltip, resolution }) => {
-    const item = itemFor(tooltip.hash, editor);
+/** Links whose source changed, newest snapshot first. */
+export function changedSources(
+  editor: EditorData,
+  data: CompendiumData,
+  shared?: SharedDecisions,
+): LinkedSource[] {
+  return compendiumChanges(editor, data, shared).map(({ hash, link, resolution }) => {
+    const item = itemFor(hash, editor);
     return {
-      hash: tooltip.hash,
-      name: item?.name ?? String(tooltip.hash),
+      hash,
+      name: item?.name ?? String(hash),
       category: item?.categoryId ?? 'other',
       status:
         'row' in resolution
@@ -32,11 +37,11 @@ export function changedSources(editor: EditorData, data: CompendiumData): Linked
             ? 'Moved'
             : 'Changed'
           : 'Needs relink',
-      snapshotAt: tooltip.compendium!.snapshotAt,
+      snapshotAt: link.snapshotAt,
       location:
         'row' in resolution
           ? matchLocation(resolution, data)
-          : linkLocation(tooltip.compendium!, data, { stale: true }),
+          : linkLocation(link, data, { stale: true }),
     };
   });
 }
@@ -78,6 +83,7 @@ export function filterLinkedSources(rows: LinkedSource[], query: string, categor
 export function useLinkedSources() {
   const editor = useDataStore((state) => state.data);
   const data = useCompendiumStore((state) => state.data);
+  const shared = useSharedDecisions();
   const [params, setParams] = useSearchParams();
   const list: LinkedList = params.get('linkedList') === 'unlinked' ? 'unlinked' : 'changes';
   const query = params.get('linkedQuery') ?? '';
@@ -89,8 +95,8 @@ export function useLinkedSources() {
         ? null
         : list === 'unlinked'
           ? withoutLinks(editor)
-          : data && changedSources(editor, data),
-    [editor, data, list],
+          : data && changedSources(editor, data, shared),
+    [editor, data, list, shared],
   );
   const searched = useMemo(() => filterLinkedSources(rows ?? [], query), [rows, query]);
   /** Categories with matching rows, in catalog order. */
@@ -109,5 +115,5 @@ export function useLinkedSources() {
     else next.delete(key);
     setParams(next, { replace: true });
   };
-  return { editor, list, query, category, rows, searched, categories, shown, set };
+  return { editor, list, query, category, rows, searched, categories, shown, shared, set };
 }

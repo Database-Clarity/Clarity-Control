@@ -4,6 +4,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useCompendiumStore } from '../compendium/store';
+import { useSharedDecisions } from '../compendium/sharedDecisions';
 import { useLostDecisions } from '../lost-text/decisions';
 import { visitOf, type QueueItem, type QueueVisit, type WorkQueue } from './model';
 import { queueSources, type SourceContext } from './sources';
@@ -16,9 +17,10 @@ export function useSourceContext(): SourceContext | null {
   const user = useAuthStore((state) => state.user);
   const decisions = useLostDecisions(user);
   const compendium = useCompendiumStore((state) => state.data);
+  const sharedCompendiumDecisions = useSharedDecisions();
   return useMemo(
-    () => (data ? { data, user, decisions, compendium } : null),
-    [data, user, decisions, compendium],
+    () => (data ? { data, user, decisions, compendium, sharedCompendiumDecisions } : null),
+    [data, user, decisions, compendium, sharedCompendiumDecisions],
   );
 }
 

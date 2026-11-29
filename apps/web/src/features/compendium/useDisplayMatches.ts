@@ -8,11 +8,12 @@ import {
   compendiumGuidanceScope,
   pendingCompendiumWorker,
 } from '../../services/compendium';
-import { guidanceResponseSchema } from './guidanceSchema';
+import { guidanceResponseSchema, type GuidanceDocument } from './guidanceSchema';
 import { matchingSession, prewarmMatchingSession } from './matchingSession';
 import type { PriorityReview } from './matchingSessionPlanning';
 import type { displayMatches } from './displayMatches';
 import { storedInputs, type StoredInputs } from './storedInputs';
+import type { Tooltip } from '@clarity/core';
 
 type Value = ReturnType<typeof displayMatches>;
 type Remembered = {
@@ -123,6 +124,7 @@ export function useDisplayMatches(
     inputs: StoredInputs;
     revision: number;
     matches: Value['matches'];
+    local?: GuidanceDocument;
     priorityHash?: number;
   }>();
   const [review, setReview] = useState<{
@@ -133,6 +135,7 @@ export function useDisplayMatches(
     inputs: StoredInputs;
     revision: number;
     value: PriorityReview;
+    local?: GuidanceDocument;
   }>();
   const [result, setResult] = useState<{
     editor: EditorData;
@@ -142,6 +145,7 @@ export function useDisplayMatches(
     inputs: StoredInputs;
     revision: number;
     value?: ReturnType<typeof displayMatches>;
+    local?: GuidanceDocument;
     error?: string;
   }>();
   useEffect(() => {
@@ -235,6 +239,7 @@ export function useDisplayMatches(
             inputs,
             revision,
             matches,
+            local,
             priorityHash,
           }),
         );
@@ -244,7 +249,7 @@ export function useDisplayMatches(
           .prioritizeReview(input, reviewHash)
           .then((value) => {
             if (!cancelled)
-              setReview({ editor, source, evidence, userId, inputs, revision, value });
+              setReview({ editor, source, evidence, userId, inputs, revision, value, local });
           })
           .catch(() => {
             // The full request owns errors; superseded priority requests are expected.
@@ -259,7 +264,7 @@ export function useDisplayMatches(
       const value = await session.display(input, publish);
       publishWhenQuiet(() => {
         remember(editor, source, { evidence, userId, inputs, value });
-        setResult({ editor, source, evidence, userId, inputs, revision, value });
+        setResult({ editor, source, evidence, userId, inputs, revision, value, local });
       });
     })().catch((error: unknown) => {
       if (!cancelled && source)
@@ -321,7 +326,7 @@ export function useDisplayMatches(
     earlyMatches.inputs.key === inputs.key &&
     earlyMatches.revision === revision &&
     earlyMatches.priorityHash === priorityHash
-      ? earlyMatches.matches
+      ? earlyMatches
       : undefined;
   const currentReview =
     review?.editor === editor &&
@@ -337,9 +342,19 @@ export function useDisplayMatches(
     prepared: value,
     review: currentReview,
     reviewPrepared,
-    matches: value?.matches ?? partial,
+    matches: value?.matches ?? partial?.matches,
     decisions: value?.decisions,
     loading: !!editor && !!source && !current && !value && (priorityHash === undefined || !partial),
     error: current?.error,
+    local: current?.local ?? partial?.local ?? (currentReview && review?.local) ?? inputs.local,
+    blocksRetainedApproval: (tooltip: Tooltip) => {
+      const kind = inputs.progress.decisions[tooltip.hash]?.kind;
+      return (
+        !!inputs.error ||
+        (import.meta.env.DEV && !partial && !current) ||
+        kind === 'skipped' ||
+        kind === 'no-equivalent'
+      );
+    },
   };
 }

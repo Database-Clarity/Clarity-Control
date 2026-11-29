@@ -176,7 +176,7 @@ function referenceManifest(entry: ReviewSample, hash: number) {
   return own.length ? own : manifest;
 }
 
-function provenSourceLink(reference: GuidanceReference) {
+export function provenSourceLink(reference: GuidanceReference) {
   const old = reference.link;
   if (!old) return;
   const proven =

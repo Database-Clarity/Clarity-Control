@@ -5,6 +5,7 @@ import { Popover } from '../../ui/Popover';
 import { useDataStore } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { useCompendiumStore } from '../compendium/store';
+import { useSharedDecisions } from '../compendium/sharedDecisions';
 import { usePreviewReviewStore } from '../../stores/previewReview';
 import {
   loadWorklist,
@@ -408,6 +409,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
  */
 function ParityWorklist({ onOpen }: { onOpen(items: QueueItem[]): void }) {
   const data = useDataStore((state) => state.data);
+  const shared = useSharedDecisions();
   const loads = useAuthStore((state) => !state.loading && state.user?.role !== 'translator');
   const source = useCompendiumStore((state) => state.data);
   const error = useCompendiumStore((state) => state.error);
@@ -415,7 +417,10 @@ function ParityWorklist({ onOpen }: { onOpen(items: QueueItem[]): void }) {
   useEffect(() => {
     if (loads) void load();
   }, [loads, load]);
-  const items = useMemo(() => (data && source ? parityItems(data, source) : null), [data, source]);
+  const items = useMemo(
+    () => (data && source ? parityItems(data, source, shared) : null),
+    [data, source, shared],
+  );
   if (!loads) return null;
   return <ParityWorklistView items={items} failed={!!error} onOpen={onOpen} />;
 }

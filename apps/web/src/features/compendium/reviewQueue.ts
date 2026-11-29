@@ -43,12 +43,12 @@ export function reviewEvidence(
   source: CompendiumData,
   drafts: Drafts,
   fingerprint: string,
-) {
-  const hashes = new Set(
+  hashes: Iterable<number> = new Set(
     [...Object.values(editor.items), ...Object.values(editor.bundle.tooltips)].map(
       (entry) => entry.hash,
     ),
-  );
+  ),
+) {
   return [...hashes]
     .flatMap((hash) => {
       // Enhanced tooltips can own distinct text; aliases never own a link.

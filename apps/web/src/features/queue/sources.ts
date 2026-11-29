@@ -29,6 +29,8 @@ import {
   filterLinkedSources,
   type LinkedSource,
 } from '../compendium/linkedSources';
+import type { SharedDecisions } from '../compendium/sharedDecisions';
+import { compendiumChanges } from '../compendium/tracking';
 
 export interface SourceContext {
   data: EditorData;
@@ -37,6 +39,7 @@ export interface SourceContext {
   decisions: Record<string, string>;
   /** The loaded Compendium sheet; null until it arrives. */
   compendium?: CompendiumData | null;
+  sharedCompendiumDecisions?: SharedDecisions;
 }
 
 export interface QueueSource {
@@ -329,11 +332,13 @@ export function sourceChangesItems(rows: LinkedSource[], data: EditorData): Queu
 const parity: QueueSource = {
   label: 'Compendium parity',
   path: customSource.path,
-  done({ data, compendium }, origin) {
+  done({ data, compendium, sharedCompendiumDecisions }, origin) {
     if (compendium && (origin?.restore as ParityRestore | undefined)?.sourceChanges) {
       // A moved-only source still belongs to Source changes. Check the same membership used
       // there so the global parity completion rule does not skip it on the first pass.
-      const open = new Set(changedSources(data, compendium).map(({ hash }) => hash));
+      const open = new Set(
+        compendiumChanges(data, compendium, sharedCompendiumDecisions).map(({ hash }) => hash),
+      );
       return (item) => !open.has(item.hash);
     }
     const answers = new Map<number, boolean>();
@@ -341,18 +346,25 @@ const parity: QueueSource = {
       if (!compendium) return false;
       let answer = answers.get(item.hash);
       if (answer === undefined)
-        answers.set(item.hash, (answer = !parityOpen(item.hash, data, compendium)));
+        answers.set(
+          item.hash,
+          (answer = !parityOpen(item.hash, data, compendium, sharedCompendiumDecisions)),
+        );
       return answer;
     };
   },
-  async rebuild(queue, { data, compendium }) {
+  async rebuild(queue, { data, compendium, sharedCompendiumDecisions }) {
     if (!compendium) throw new Error('The Compendium is not loaded yet.');
     const view = (queue.origin.restore as ParityRestore).sourceChanges;
     if (view) {
-      const rows = filterLinkedSources(changedSources(data, compendium), view.query, view.category);
+      const rows = filterLinkedSources(
+        changedSources(data, compendium, sharedCompendiumDecisions),
+        view.query,
+        view.category,
+      );
       return sourceChangesItems(rows, data);
     }
-    return parityItems(data, compendium);
+    return parityItems(data, compendium, sharedCompendiumDecisions);
   },
 };
 

@@ -9,6 +9,7 @@ import { groupManifestItems } from './manifestItems';
 import { preparedEvidence, warmPreparedProposals, reviewedEntries } from './reviewViewCache';
 import { peekMatchingSession, prewarmMatchingSession } from './matchingSession';
 import { approvedSourceChanged } from './approvalEvidence';
+import { useSharedDecisions } from './sharedDecisions';
 import { readProgress, reviewStorageKey } from './reviewProgress';
 import { bundleUrl } from '../../services/bundle';
 import { compendiumDataUrl, pendingCompendiumWorker } from '../../services/compendium';
@@ -26,7 +27,7 @@ export type CompendiumCount =
  */
 export function useCompendiumCount(loads = true): CompendiumCount {
   const editor = useDataStore((state) => state.data);
-  const tooltips = editor?.bundle.tooltips;
+  const shared = useSharedDecisions();
   const { data, error, load } = useCompendiumStore();
   useEffect(() => {
     if (!loads || !editor || data) return;
@@ -51,8 +52,8 @@ export function useCompendiumCount(loads = true): CompendiumCount {
     return () => clearTimeout(id);
   }, [loads, load]);
   const count = useMemo(
-    () => (tooltips && data ? compendiumChanges(tooltips, data).length : null),
-    [tooltips, data],
+    () => (editor && data ? compendiumChanges(editor, data, shared).length : null),
+    [editor, data, shared],
   );
   if (error) return { state: 'error' };
   return count === null ? { state: 'loading' } : { state: 'ready', count };
