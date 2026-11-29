@@ -150,7 +150,7 @@ export async function resolveBatch(
       );
     const at = new Date().toISOString();
     if (result.tooltip)
-      checkEdit(state.access, current, result.tooltip, { text: conflict.proposed.text });
+      checkEdit(state.access, current, result.tooltip, conflict.proposed.text);
     // Choosing upcoming English over a newer current one (per-field choices) would commit an
     // older English revision, so current's translations would show current against other text.
     const tooltip =

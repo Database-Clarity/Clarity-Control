@@ -8,6 +8,7 @@ import {
 } from './validation.js';
 import {
   hashSchema,
+  languages,
   aliasGroupsPath,
   sandboxPointersPath,
   stableStringify,
@@ -36,9 +37,11 @@ import { refuseUnlowerable } from '../elementTags.js';
 import { RefRace, type GitHub, type TreeNode } from '../github.js';
 import { body, HttpError, json } from '../http.js';
 import {
+  canEditLanguage,
   checkEdit,
   checkEnglishRevision,
   checkTranslationStamps,
+  sameTranslation,
   type Access,
 } from '../permissions.js';
 import { consumerAliasScope, withSandboxPointers } from '../sandboxPointers.js';
@@ -467,12 +470,19 @@ export async function rebaseBatch(
       throw new HttpError(502, 'Stored tooltip hash mismatch');
     if (!sameTooltip(input.base, current))
       return json({ error: 'Current changed; rebase again', current }, 409);
-    // Carry Current as-is. The old proposal may also supply locales the batch changed.
-    checkEdit(state.access, stored.proposed, input.next, { text: current?.text ?? {} });
-    checkEdit(state.access, current, input.next, {
-      text: stored.proposed.text,
-      changedFields: changedFields(stored.base, stored.proposed),
-    });
+    // The old proposal can supply an unassigned locale only if the batch changed it.
+    const proposedFields = changedFields(stored.base, stored.proposed);
+    for (const lang of languages) {
+      const next = input.next.text[lang];
+      if (
+        !canEditLanguage(state.access, lang) &&
+        !sameTranslation(current?.text[lang], next) &&
+        !(proposedFields.includes(`text.${lang}`) && sameTranslation(stored.proposed.text[lang], next))
+      )
+        throw new HttpError(403, `You do not have permission to edit ${lang} text`);
+    }
+    checkEdit(state.access, stored.proposed, input.next, current?.text ?? {});
+    checkEdit(state.access, current, input.next, stored.proposed.text);
     const changed = changedFields(current, input.next);
     if (!changed.length)
       throw new HttpError(422, 'Nothing left to publish; remove the tooltip from the batch');

@@ -59,7 +59,7 @@ export function roleOf(config: Permissions, user: Identity): Access['role'] | 'p
   );
 }
 
-function sameTranslation(before: Tooltip['text'][Lang], after: Tooltip['text'][Lang]): boolean {
+export function sameTranslation(before: Tooltip['text'][Lang], after: Tooltip['text'][Lang]): boolean {
   return (
     before === after ||
     (before !== undefined &&
@@ -75,7 +75,7 @@ export function checkEdit(
   access: Access,
   base: Tooltip | null,
   next: Tooltip,
-  inherited?: { text: Tooltip['text']; changedFields?: readonly string[] },
+  inherited?: Tooltip['text'],
 ): void {
   if (isTextlessDescription(next) && (base === null || hasTooltipText(base))) {
     if (!['maintainer', 'editor'].includes(access.role))
@@ -133,11 +133,7 @@ export function checkEdit(
       if (
         !canEditLanguage(access, lang) &&
         !sameTranslation(before, after) &&
-        !(
-          inherited &&
-          (inherited.changedFields?.includes(`text.${lang}`) ?? true) &&
-          sameTranslation(inherited.text[lang], after)
-        )
+        !(inherited && sameTranslation(inherited[lang], after))
       ) {
         throw new HttpError(403, `You do not have permission to edit ${lang} text`);
       }
