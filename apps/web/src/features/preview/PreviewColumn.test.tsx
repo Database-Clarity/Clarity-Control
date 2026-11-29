@@ -225,18 +225,32 @@ describe('PreviewColumn', () => {
 
   it('shows unrelated replacement lines together and keeps common lines once', async () => {
     await render({
-      baseText: 'Shared context.\nReloading increases range.',
-      enhanced: [{ ...enhanced, text: 'Shared context.\nFinal blows stun combatants.' }],
+      baseText: 'Shared context.\nWhile airborne, reloading increases range.',
+      enhanced: [
+        { ...enhanced, text: 'Shared context.\nWhile airborne, final blows stun combatants.' },
+      ],
     });
     const body = host.querySelector('[data-compare]')!;
     const rewrite = body.querySelector('[data-kind="rewrite"]')!;
     expect(rewrite.querySelector('[aria-label="Base"]')?.textContent).toBe(
-      'Reloading increases range.',
+      'While airborne, reloading increases range.',
     );
     expect(rewrite.querySelector('[aria-label="Enhanced"]')?.textContent).toBe(
-      'Final blows stun combatants.',
+      'While airborne, final blows stun combatants.',
     );
     expect(body.textContent!.split('Shared context.')).toHaveLength(2);
+    expect(
+      [...rewrite.querySelectorAll('del')]
+        .map((mark) => mark.textContent)
+        .join('')
+        .trim(),
+    ).toBe('reloading increases range.');
+    expect(
+      [...rewrite.querySelectorAll('ins')]
+        .map((mark) => mark.textContent)
+        .join('')
+        .trim(),
+    ).toBe('final blows stun combatants.');
   });
 
   it('shows the plain Base or Enhanced render without comparison marks', async () => {

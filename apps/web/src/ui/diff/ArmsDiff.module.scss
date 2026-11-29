@@ -3,17 +3,13 @@
   container: arms-diff / inline-size;
 }
 
-.base,
-.baseSide {
+.base {
   color: var(--tp-was, var(--text2));
 
   span,
   a {
     color: inherit;
   }
-}
-
-.base {
   text-decoration: underline dotted;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;

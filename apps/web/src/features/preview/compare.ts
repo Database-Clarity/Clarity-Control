@@ -140,6 +140,21 @@ function align(a: string[], b: string[]): [number, number][] {
   return pairs;
 }
 
+/** Keep both renders' own tokens and identities when a rewrite is displayed as a pair. */
+export function rewriteParts(before: MarkupLine | undefined, after: MarkupLine | undefined) {
+  const base = before ? tokensOf(before) : [];
+  const enhanced = after ? tokensOf(after) : [];
+  const matches = align(
+    base.map(({ key }) => key),
+    enhanced.map(({ key }) => key),
+  );
+  const side = (tokens: Token[], column: 0 | 1) => {
+    const unchanged = new Set(matches.map((match) => match[column]));
+    return tokens.map(({ span }, index) => ({ span, changed: !unchanged.has(index) }));
+  };
+  return [side(base, 0), side(enhanced, 1)] as const;
+}
+
 function words(tokens: Token[]) {
   return tokens.filter((token) => !token.arrow && token.key.split('|')[1] !== '');
 }

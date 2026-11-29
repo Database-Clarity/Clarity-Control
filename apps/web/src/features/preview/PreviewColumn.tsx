@@ -16,7 +16,13 @@ import {
   type MarkupLine,
   type MarkupSpan,
 } from '@clarity/core';
-import { compareRenders, type CompareLine, type CompareSegment, type Comparison } from './compare';
+import {
+  compareRenders,
+  rewriteParts,
+  type CompareLine,
+  type CompareSegment,
+  type Comparison,
+} from './compare';
 import { classNames, Lines, PreviewSpan, TooltipPreview } from './TooltipPreview';
 import { renderWrappedParts, TitleAnchor } from './MarkupRenderer';
 import styles from './PreviewColumn.module.scss';
@@ -381,13 +387,32 @@ function isRewrite(segments: CompareSegment[]) {
 }
 
 function ComparePair({ before, after }: { before: MarkupLine[]; after: MarkupLine[] }) {
+  const sides = Array.from({ length: Math.max(before.length, after.length) }, (_, index) =>
+    rewriteParts(before[index], after[index]),
+  );
+  const draw = (lines: MarkupLine[], side: 'base' | 'enhanced', column: 0 | 1) =>
+    lines.map((line, index) =>
+      line.table ? (
+        <Lines key={index} lines={[line]} />
+      ) : (
+        <div key={index} className={classNames(line.classNames)}>
+          {renderWrappedParts(
+            sides[index][column].map<ComparisonSpan>(({ span, changed }) => ({
+              ...span,
+              ...(changed && hasInk(span) && { compareSide: side }),
+            })),
+            compareParts,
+          )}
+        </div>
+      ),
+    );
   return (
     <div className={arms.pair} data-kind="rewrite">
-      <div className={arms.baseSide} role="group" aria-label="Base" title="Base">
-        <Lines lines={before} />
+      <div role="group" aria-label="Base" title="Base">
+        {draw(before, 'base', 0)}
       </div>
       <div className={arms.enhancedSide} role="group" aria-label="Enhanced" title="Enhanced">
-        <Lines lines={after} />
+        {draw(after, 'enhanced', 1)}
       </div>
     </div>
   );
@@ -454,7 +479,9 @@ const CompareRow = memo(
             ? [
                 {
                   classNames: ['arrow'],
-                  compareArrow: segment.was.some(hasInk) ? 'becomes' : 'enhanced',
+                  compareArrow: (preview ? segment.was.some(hasInk) : segment.was.length > 0)
+                    ? 'becomes'
+                    : 'enhanced',
                 },
               ]
             : []),
