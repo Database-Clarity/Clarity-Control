@@ -837,7 +837,7 @@ $queue-needed: 56.9rem;
   margin-bottom: 0.25rem;
   padding-block: 0.125rem;
   white-space: nowrap;
-  background: var(--col);
+  background: var(--page);
   @include theme.mobile-or-coarse {
     --segmented-h: var(--tap-sm);
   }
