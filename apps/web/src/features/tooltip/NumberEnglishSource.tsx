@@ -198,37 +198,30 @@ export function NumberEnglishSource({
 
   // Root-approved §4.5 exception: style existing spans to avoid global Highlight repainting.
   // Element identities stay installed while typing; only changed states write an attribute.
-  const marked = useRef(new Map<HTMLElement, string>());
   useLayoutEffect(() => {
     if (!root.current || stepping || !source) return;
     let pointed: number | undefined;
     let spans: { element: HTMLElement; id: number }[] = [];
-    const clear = () => {
-      for (const { element } of spans) {
-        if (element.dataset.numberState === marked.current.get(element))
-          delete element.dataset.numberState;
-        marked.current.delete(element);
-      }
-    };
     const apply = () => {
       const snapshot = store.getSnapshot();
       for (const { element, id } of spans) {
         const name =
           id === (pointed ?? snapshot.next) ? 'next' : snapshot.used.has(id) ? 'used' : 'todo';
-        const previous = marked.current.get(element);
-        if (name === previous) continue;
-        element.dataset.numberState = name;
-        marked.current.set(element, name);
+        if (element.dataset.numberState !== name) element.dataset.numberState = name;
       }
     };
     const rebuild = () => {
-      clear();
-      spans = [...root.current!.querySelectorAll<HTMLElement>('[data-slot]')]
+      const next = [...root.current!.querySelectorAll<HTMLElement>('[data-slot]')]
         .filter(
           (element) =>
             !element.closest('[role="tooltip"]') && source.byId.has(Number(element.dataset.slot)),
         )
         .map((element) => ({ element, id: Number(element.dataset.slot) }));
+      const retained = new Set(next.map(({ element }) => element));
+      for (const { element } of spans) {
+        if (!retained.has(element)) delete element.dataset.numberState;
+      }
+      spans = next;
       apply();
     };
     rebuild();
@@ -243,14 +236,23 @@ export function NumberEnglishSource({
           ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     };
     window.addEventListener('clarity-number-point', point);
-    const observer = new MutationObserver(rebuild);
-    observer.observe(root.current, { childList: true, subtree: true });
+    // CodeMirror may reuse a span and strip externally applied attributes when
+    // the phone opens its pane again. Restore its state even when the node survives.
+    const observer = new MutationObserver((mutations) => {
+      if (mutations.some((mutation) => mutation.attributeName !== 'data-number-state')) rebuild();
+      else apply();
+    });
+    observer.observe(root.current, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ['data-slot', 'data-number-state'],
+    });
     const unsubscribe = store.subscribe(apply);
     return () => {
       unsubscribe();
       window.removeEventListener('clarity-number-point', point);
       observer.disconnect();
-      clear();
+      for (const { element } of spans) delete element.dataset.numberState;
     };
   }, [source, stepping, spanSource, store, hidden, raw, hash]);
   return (
