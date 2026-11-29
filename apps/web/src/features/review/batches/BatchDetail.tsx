@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { errorMessage } from '../../../services/http';
 import { Link } from 'react-router-dom';
 import { contentHash, mergeTextWithMarkers, type Tooltip } from '@clarity/core';
@@ -82,7 +82,6 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [openMembers, setOpenMembers] = useState<ReadonlySet<number>>(() => new Set());
   // An in-place confirmation approves the revision it was opened on (code review round 2): its
   // write sends that revision, and a newer listed revision drops it with a note.
   const [confirm, setConfirm] = useState<{ action: Action; revision: number } | null>(null);
@@ -130,7 +129,6 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
       <p className={styles.note}>Loading {entry.name}…</p>
     );
   const batch = detail.batch;
-  const anyMemberOpen = views.some(({ member }) => openMembers.has(member.hash));
   const manage = canPushLive(user);
   const stale = views.filter((view) => view.stale.length);
   const first = views.filter((view) => view.first).map((view) => view.member.hash);
@@ -342,55 +340,16 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
           ))}
         </section>
       )}
-      <section aria-label="Changes" className={styles.section}>
-        <div className={styles.changesHead}>
-          <h3>
-            Changes ({detail.members.length})
-            {stale.length > 0 && <span className={styles.staleCount}> · {stale.length} stale</span>}
-          </h3>
-          {views.length > 0 && (
-            <div className={styles.changesControls}>
-              <RawSwitch />
-              <button
-                type="button"
-                onClick={() =>
-                  setOpenMembers(
-                    new Set(anyMemberOpen ? [] : views.map(({ member }) => member.hash)),
-                  )
-                }
-              >
-                {anyMemberOpen ? 'Collapse all' : 'Expand all'}
-              </button>
-            </div>
-          )}
-        </div>
-        {!views.length && (
-          <p className={styles.note}>
-            {isOpenStatus(batch.status) ? 'No tooltips in this batch yet.' : 'No tooltips.'}
-          </p>
-        )}
-        <ul className={styles.members}>
-          {views.map((view) => (
-            <MemberRow
-              key={view.member.hash}
-              view={view}
-              batch={batch}
-              manage={manage}
-              blocked={blocked}
-              name={names(view.member.hash)}
-              open={openMembers.has(view.member.hash)}
-              onToggle={() =>
-                setOpenMembers((previous) => {
-                  const next = new Set(previous);
-                  if (!next.delete(view.member.hash)) next.add(view.member.hash);
-                  return next;
-                })
-              }
-              conflicted={detail.conflicts.some((conflict) => conflict.hash === view.member.hash)}
-            />
-          ))}
-        </ul>
-      </section>
+      <BatchChanges
+        batch={batch}
+        views={views}
+        memberCount={detail.members.length}
+        staleCount={stale.length}
+        conflicts={detail.conflicts}
+        manage={manage}
+        blocked={blocked}
+        names={names}
+      />
       <Events batch={batch} head={detail.head} />
       {dialog && (
         <ScheduleDialog
@@ -1025,7 +984,80 @@ function Choices({
   );
 }
 
-function MemberRow({
+function BatchChanges({
+  batch,
+  views,
+  memberCount,
+  staleCount,
+  conflicts,
+  manage,
+  blocked,
+  names,
+}: {
+  batch: Batch;
+  views: readonly MemberView[];
+  memberCount: number;
+  staleCount: number;
+  conflicts: readonly ActivationConflict[];
+  manage: boolean;
+  blocked: boolean;
+  names(hash: number): string;
+}) {
+  const [openMembers, setOpenMembers] = useState<ReadonlySet<number>>(() => new Set());
+  const anyMemberOpen = views.some(({ member }) => openMembers.has(member.hash));
+  const toggleMember = useCallback((hash: number) => {
+    setOpenMembers((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(hash)) next.add(hash);
+      return next;
+    });
+  }, []);
+  return (
+    <section aria-label="Changes" className={styles.section}>
+      <div className={styles.changesHead}>
+        <h3>
+          Changes ({memberCount})
+          {staleCount > 0 && <span className={styles.staleCount}> · {staleCount} stale</span>}
+        </h3>
+        {views.length > 0 && (
+          <div className={styles.changesControls}>
+            <RawSwitch />
+            <button
+              type="button"
+              onClick={() =>
+                setOpenMembers(new Set(anyMemberOpen ? [] : views.map(({ member }) => member.hash)))
+              }
+            >
+              {anyMemberOpen ? 'Collapse all' : 'Expand all'}
+            </button>
+          </div>
+        )}
+      </div>
+      {!views.length && (
+        <p className={styles.note}>
+          {isOpenStatus(batch.status) ? 'No tooltips in this batch yet.' : 'No tooltips.'}
+        </p>
+      )}
+      <ul className={styles.members}>
+        {views.map((view) => (
+          <MemberRow
+            key={view.member.hash}
+            view={view}
+            batch={batch}
+            manage={manage}
+            blocked={blocked}
+            name={names(view.member.hash)}
+            open={openMembers.has(view.member.hash)}
+            onToggle={toggleMember}
+            conflicted={conflicts.some((conflict) => conflict.hash === view.member.hash)}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const MemberRow = memo(function MemberRow({
   view,
   batch,
   manage,
@@ -1041,7 +1073,7 @@ function MemberRow({
   blocked: boolean;
   name: string;
   open: boolean;
-  onToggle(): void;
+  onToggle(hash: number): void;
   /** Current kept fields of this tooltip at activation (Activation conflicts). */
   conflicted: boolean;
 }) {
@@ -1106,7 +1138,12 @@ function MemberRow({
       data-stale={stale.length > 0 || undefined}
     >
       <div className={styles.memberHead}>
-        <button type="button" className={styles.toggle} aria-expanded={open} onClick={onToggle}>
+        <button
+          type="button"
+          className={styles.toggle}
+          aria-expanded={open}
+          onClick={() => onToggle(member.hash)}
+        >
           <span className={styles.chevron} aria-hidden="true" />
           <span className={styles.memberName}>{name}</span>
         </button>
@@ -1227,7 +1264,7 @@ function MemberRow({
       )}
     </li>
   );
-}
+});
 
 function ConflictResolver({
   batch,
