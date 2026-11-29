@@ -1,8 +1,11 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuthStore } from '../../stores/auth';
 import { SkeletonBoundary } from '../../ui/Skeleton';
 import { When } from '../../ui/When';
 import { editorPath } from '../queue/editorPath';
+import { parityItems } from '../queue/savedSources';
+import { startQueue } from '../queue/start';
 import { SourceRef } from './SourceRef';
 import { useCompendiumStore } from './store';
 import { CompendiumFreshness } from './CompendiumFreshness';
@@ -15,8 +18,17 @@ export const compendiumPaneState = { pane: 'compendium' };
 
 /** The Source changes list; its filters are in the left column. */
 export function CompendiumPage() {
-  const { error, loading, load } = useCompendiumStore();
+  const { data, error, loading, load } = useCompendiumStore();
   const { editor, list, query, category, rows, categories, shown } = useLinkedSources();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const canOpenParity = useAuthStore(
+    (state) => !state.loading && state.user?.role !== 'translator',
+  );
+  const parity = useMemo(
+    () => (canOpenParity && list === 'changes' && editor && data ? parityItems(editor, data) : []),
+    [canOpenParity, list, editor, data],
+  );
   const filters = `${list}|${query}|${category}`;
   const [more, setMore] = useState({ filters, limit: 100 });
   const limit = more.filters === filters ? more.limit : 100;
@@ -38,6 +50,27 @@ export function CompendiumPage() {
           : 'Linked Compendium text compared with the last English save or review, newest snapshot first.'}
       </p>
       <div className={styles.freshness}>
+        {canOpenParity && list === 'changes' && (
+          <button
+            type="button"
+            disabled={!parity.length}
+            onClick={() => {
+              const first = parity[0];
+              if (!first) return;
+              const target = startQueue({
+                source: 'parity',
+                scope: 'shown',
+                items: parity,
+                first,
+                origin: { path: location.pathname + location.search, restore: {} },
+                focus: true,
+              });
+              navigate(target.to, { state: { ...target.state, ...compendiumPaneState } });
+            }}
+          >
+            Open Compendium parity worklist
+          </button>
+        )}
         <CompendiumFreshness />
         <button type="button" disabled={loading} onClick={() => void load(true)}>
           Reload published data

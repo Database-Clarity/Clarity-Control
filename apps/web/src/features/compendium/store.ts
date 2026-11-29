@@ -8,13 +8,22 @@ import {
 } from '../../services/compendium';
 import { errorMessage } from '../../services/http';
 
+type RefreshRun = Awaited<ReturnType<typeof compendiumRefreshStatus>>;
+
+function successfulCheck(run: RefreshRun, previous: string | null) {
+  if (run?.status !== 'completed' || run.conclusion !== 'success') return previous;
+  return !previous || Date.parse(run.created_at) > Date.parse(previous) ? run.created_at : previous;
+}
+
 interface CompendiumState {
   data: CompendiumData | null;
   loading: boolean;
   error: string | null;
   refreshing: boolean;
   refreshMessage: string | null;
+  successfulCheckAt: string | null;
   load(force?: boolean): Promise<void>;
+  loadCheckStatus(): Promise<void>;
   refresh(): Promise<void>;
 }
 export const useCompendiumStore = create<CompendiumState>((set, get) => ({
@@ -23,6 +32,7 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
   error: null,
   refreshing: false,
   refreshMessage: null,
+  successfulCheckAt: null,
   async load(force = false) {
     if (get().loading || (!force && get().data)) return;
     set({ loading: true, error: null });
@@ -32,6 +42,15 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
       set({ error: `Cannot load Compendium: ${errorMessage(error)}` });
     } finally {
       set({ loading: false });
+    }
+  },
+  async loadCheckStatus() {
+    if (get().refreshing) return;
+    try {
+      const run = await compendiumRefreshStatus();
+      set((state) => ({ successfulCheckAt: successfulCheck(run, state.successfulCheckAt) }));
+    } catch {
+      // The published content timestamp is available even when Actions status is unavailable.
     }
   },
   async refresh() {
@@ -52,6 +71,9 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
           if (run.status === 'completed') {
             if (run.conclusion !== 'success')
               throw new Error(`Refresh ${run.conclusion ?? 'failed'}; see ${run.html_url}`);
+            set((state) => ({
+              successfulCheckAt: successfulCheck(run, state.successfulCheckAt),
+            }));
             const data = await loadCompendium(true);
             set({
               data,

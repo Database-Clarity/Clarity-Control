@@ -257,16 +257,31 @@
   // Touch: one joined stepper `[−][100%][+]`, the same look as the queue and the finder.
   @include theme.mobile-or-coarse {
     @include stepper.group;
-    button,
-    output {
-      @include stepper.segment;
-    }
     button {
+      @include stepper.segment;
       @include stepper.arrow;
     }
-    output {
-      min-width: 3.5rem;
+    button[aria-haspopup] {
+      width: 3.5rem;
+      min-width: var(--tap);
     }
+  }
+}
+.zoomControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+
+  input {
+    flex: 1;
+    min-width: 6rem;
+    min-height: var(--tap-sm);
+    accent-color: var(--accent-ink);
+  }
+
+  button {
+    white-space: nowrap;
   }
 }
 .cell {
@@ -524,7 +539,6 @@
 }
 .rows {
   contain: content;
-  overscroll-behavior: contain;
   scrollbar-gutter: stable;
   list-style: none;
   padding: 0;
@@ -579,7 +593,6 @@
   contain: content;
   content-visibility: auto;
   contain-intrinsic-size: auto 36rem;
-  overscroll-behavior: contain;
   scrollbar-gutter: stable;
   max-width: 100%;
   max-height: 36rem;

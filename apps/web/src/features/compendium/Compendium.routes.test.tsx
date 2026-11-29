@@ -15,6 +15,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useSaveState } from '../../services/save/state';
 import { bundleUrl } from '../../services/bundle';
 import { compendiumDataUrl } from '../../services/compendium';
+import { useWorkQueues } from '../queue/store';
 
 const captured = vi.hoisted(() => ({ proposals: new Map() }));
 vi.mock('./useProposals', () => ({
@@ -293,5 +294,34 @@ describe('Compendium route and linked-source view', () => {
     // The switch is a page of its own in history.
     await go(-1);
     expect(route().searchParams.get('tab')).toBe('linked');
+  });
+
+  it('opens the built-in parity queue with all its saved members from filtered Source changes', async () => {
+    for (const hash of [100, 101]) {
+      fixture.editor.bundle.tooltips[hash] = {
+        hash,
+        text: {},
+        associated: [],
+        compendium: missingLink(`Missing ${hash}`),
+      };
+    }
+    const origin = '/compendium?tab=linked&linkedQuery=Sample+101';
+    const previous = useWorkQueues.getState();
+    try {
+      await mount(origin);
+      expect(host.querySelectorAll('main article section ul > li')).toHaveLength(1);
+      await act(async () => button('Open Compendium parity worklist').click());
+      const { active, queues } = useWorkQueues.getState();
+      const queue = queues[active!];
+      expect(queue.source).toBe('parity');
+      expect(queue.items.map(({ hash }) => hash)).toEqual([100, 101]);
+      expect(queue.origin.path).toBe(origin);
+      expect(route().pathname).toBe('/t/100');
+      await go(-1);
+      expect(route().searchParams.get('linkedQuery')).toBe('Sample 101');
+    } finally {
+      useWorkQueues.setState(previous);
+      sessionStorage.clear();
+    }
   });
 });

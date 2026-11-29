@@ -3,6 +3,7 @@ import {
   compendiumNameVariants,
   compendiumPreferredTabs,
   normaliseCompendiumName,
+  resolveCompendiumLink,
   type CompendiumData,
   type CompendiumMatch,
   type CompendiumRow,
@@ -175,6 +176,7 @@ export function LinkPicker({
   onBeforeLinked,
   readOnly = false,
   suggestions,
+  sourceLink,
   onReference,
 }: {
   base: Tooltip;
@@ -184,6 +186,7 @@ export function LinkPicker({
   onBeforeLinked?(link: NonNullable<Tooltip['compendium']>): void;
   readOnly?: boolean;
   suggestions?: CompendiumSuggestion[];
+  sourceLink?: Tooltip['compendium'];
   onReference?(match: CompendiumMatch): void;
 }) {
   const data = useCompendiumStore((state) => state.data);
@@ -195,6 +198,19 @@ export function LinkPicker({
   const preferenceKey = `clarity-compendium-tab:${category}`;
   const initial = useMemo(() => {
     if (!data) return { gid: '', section: '', query: name, row: undefined, error: null };
+    if (sourceLink) {
+      const saved = resolveCompendiumLink(sourceLink, data);
+      if ('row' in saved)
+        return {
+          gid: saved.tab.gid,
+          section: saved.row.section ?? '',
+          query: '',
+          row: saved.row,
+          error: null,
+        };
+      if (data.tabs.some((tab) => tab.gid === sourceLink.gid))
+        return { gid: sourceLink.gid, section: '', query: '', row: undefined, error: null };
+    }
     let remembered: string | null = null;
     let storageError: string | null = null;
     try {
@@ -203,7 +219,7 @@ export function LinkPicker({
       storageError = `Cannot read remembered tab: ${errorMessage(error)}`;
     }
     return { ...pickerStart(data, category, name, remembered), error: storageError };
-  }, [data, name, category, preferenceKey]);
+  }, [data, name, category, preferenceKey, sourceLink]);
   const [initialized, setInitialized] = useState(initial);
   const [section, setSection] = useState(initial.section);
   const updateDraft = useDraftStore((state) => state.updateDraft);

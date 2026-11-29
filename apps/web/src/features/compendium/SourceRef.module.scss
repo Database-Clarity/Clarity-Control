@@ -26,6 +26,9 @@
 }
 .arrow {
   flex: none;
+  align-self: center;
+  margin-inline-start: 0.25em;
+  line-height: 1;
 }
 // Its own line under a notice: one line, so it takes exactly the line the skeleton reserves.
 // Touch: a var(--tap-sm) hit height that reaches above and below the line without moving it.
