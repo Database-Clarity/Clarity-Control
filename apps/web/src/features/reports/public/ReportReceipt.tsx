@@ -18,6 +18,9 @@ import { reportCatalog } from './tooltipRender';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
+import { reportRejectReasons } from '../../../../../../packages/core/src/reports/schemas';
+import { ReportScreenshots } from '../ReportScreenshots';
+import { categoryLabels } from './draft';
 
 export const statusText: Record<string, string> = {
   open: 'Editors see it the next time they work on this tooltip.',
@@ -110,7 +113,23 @@ export function ReportReceipt() {
     try {
       const result = await withdrawReport(id, secret);
       setReceipt({ status: result.status, closed_note: null });
-      setDetail((current) => (current ? { ...current, status: result.status } : current));
+      setDetail((current) =>
+        current
+          ? {
+              ...current,
+              status: result.status,
+              response: null,
+              closed_note: null,
+              note: '',
+              notes: [],
+              links: '[]',
+              source_url: null,
+              files_count: 0,
+              reopened_at: null,
+              reopened_from: null,
+            }
+          : current,
+      );
       setConfirming(false);
     } catch (error) {
       setProblem(
@@ -123,7 +142,7 @@ export function ReportReceipt() {
   };
 
   const link = secret ? receiptLink(id, secret) : null;
-  const lang = detail?.lang ?? sent?.lang;
+  const lang = detail?.seen_lang ?? detail?.lang ?? sent?.lang;
   const notes = detail?.notes.length ?? sent?.notes;
   const owner = detail?.owner_hash ?? sent?.owner;
   const meta = [
@@ -131,6 +150,9 @@ export function ReportReceipt() {
     lang && languageLabel(lang),
     notes !== undefined && `${notes} ${notes === 1 ? 'note' : 'notes'}`,
   ].filter(Boolean);
+  const closedNote = detail?.closed_note ?? receipt?.closed_note;
+  const response = detail?.response;
+  const showSubmission = detail && !['withdrawn', 'spam'].includes(detail.status);
 
   return (
     <div className={`${styles.page} ${styles.receipt}`}>
@@ -158,13 +180,69 @@ export function ReportReceipt() {
         label="Loading the report…"
       >
         {status && <p className={styles.muted}>{statusText[status]}</p>}
-        {receipt?.closed_note && (
-          <p className={styles.closedNote}>
-            <span className={styles.label}>Editors’ note</span> {receipt.closed_note}
+        {detail?.reopened_at && status && withdrawable(status) && (
+          <p className={styles.muted}>
+            Reopened for review
+            {detail.reopened_from && ` · previously ${statusLabel(detail.reopened_from)}`}
           </p>
+        )}
+        {closedNote && status !== 'withdrawn' && (
+          <p className={styles.closedNote}>
+            <span className={styles.label}>
+              {status && withdrawable(status) ? 'Previous verdict' : 'Editors’ note'}
+            </span>{' '}
+            {reportRejectReasons[closedNote as keyof typeof reportRejectReasons] ?? closedNote}
+          </p>
+        )}
+        {response && status !== 'withdrawn' && (
+          <div className={styles.closedNote}>
+            <span className={styles.label}>Response from {response.by}</span>
+            <p className={styles.submittedText}>{response.text}</p>
+          </div>
         )}
       </SkeletonBoundary>
       {problem && <InlineAlert>{plainError(problem)}</InlineAlert>}
+      {showSubmission && (
+        <section className={styles.submitted} aria-label="Submitted report">
+          <h2 className={styles.heading}>Submitted report</h2>
+          {detail.seen_lang && detail.seen_lang !== detail.lang && (
+            <p className={styles.muted}>
+              Reported for {languageLabel(detail.seen_lang)} · {languageLabel(detail.lang)} fallback
+            </p>
+          )}
+          <p className={styles.label}>{categoryLabels[detail.category]}</p>
+          {detail.notes.length > 0 && (
+            <ol>
+              {detail.notes.map((note) => (
+                <li key={note.n}>
+                  <span className={styles.label}>
+                    {note.whole ? 'Whole tooltip · ' : ''}
+                    {categoryLabels[note.category]}
+                  </span>
+                  {note.exact && <q className={styles.quote}>{note.exact}</q>}
+                  <p className={styles.submittedText}>{note.text}</p>
+                </li>
+              ))}
+            </ol>
+          )}
+          {detail.note && (
+            <div>
+              <span className={styles.label}>Overall note</span>
+              <p className={styles.submittedText}>{detail.note}</p>
+            </div>
+          )}
+          {receiptLinks(detail.links, detail.source_url).map(([label, url]) => (
+            <p key={`${label}:${url}`} className={styles.submittedText}>
+              {label}
+              {' · '}
+              <a href={url} target="_blank" rel="noopener noreferrer">
+                {url}
+              </a>
+            </p>
+          ))}
+          {detail.files_count > 0 && <ReportScreenshots id={id} count={detail.files_count} />}
+        </section>
+      )}
       {sent && sent.uploads.length > 0 && (
         <InlineAlert>
           {sent.uploads.map((line) => (
@@ -262,5 +340,22 @@ export function ReportReceipt() {
         </Dialog>
       )}
     </div>
+  );
+}
+
+function receiptLinks(links: string | undefined, source: string | null | undefined) {
+  let video: unknown = [];
+  try {
+    if (links) video = JSON.parse(links);
+  } catch {
+    // An older receipt can omit evidence links.
+  }
+  const urls: [string, unknown][] = [
+    ...(Array.isArray(video) ? video.map((url): [string, unknown] => ['Video', url]) : []),
+    ['Source', source],
+  ];
+  return urls.filter(
+    (link): link is [string, string] =>
+      typeof link[1] === 'string' && /^https:\/\/\S+$/.test(link[1]),
   );
 }

@@ -83,7 +83,8 @@ describe('Reports tab in the right pane', () => {
   it('labels the tab from the index count and renders nothing while it is closed', () => {
     render(2);
     expect(panes()).toEqual(['Compendium pane']);
-    expect(paneTab('Reports')?.textContent).toBe('Reports 2');
+    expect(paneTab('Reports')?.getAttribute('aria-label')).toBe('Reports, 2 open');
+    expect(paneTab('Reports')?.querySelector('[aria-hidden="true"]')?.textContent).toBe('2');
     // Typing re-renders the workspace: the closed Reports pane never renders.
     render(2);
     render(2);
@@ -152,7 +153,8 @@ describe('Reports tab in the right pane', () => {
     width = 390;
     render(3);
     const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Editor', 'Compendium', 'Reports 3']);
+    expect(tabs.slice(0, 2).map((tab) => tab.textContent)).toEqual(['Editor', 'Compendium']);
+    expect(tabs[2]!.querySelector('[aria-hidden="true"]')?.textContent).toBe('3');
     expect(tabs[2]!.getAttribute('aria-label')).toBe('Reports, 3 open');
     expect(reportRenders).toBe(0);
     act(() => tabs[2]!.click());

@@ -17,6 +17,16 @@
   font-size: 0.8125rem;
 }
 
+.tabCount {
+  margin-inline-start: 0.35em;
+  padding-inline: 0.25em;
+  background: var(--raised);
+  border-radius: 0.125rem;
+  color: var(--text2);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
 .tool {
   @include controls.button;
   min-height: 1.5rem;
@@ -258,9 +268,15 @@
 }
 .overall {
   margin-top: 0.25rem;
-  color: var(--text2);
 }
 
+.responseField {
+  @include controls.field;
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  resize: vertical;
+}
 .evidence {
   display: flex;
   flex-direction: column;
@@ -304,6 +320,25 @@
   }
   &:focus-visible {
     @include controls.focus-ring;
+  }
+}
+.namedThumb {
+  display: flex;
+  flex-direction: column;
+  width: min(9rem, 100%);
+  text-align: left;
+  gap: 0.125rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  cursor: zoom-in;
+  img {
+    width: 3rem;
+    height: 2rem;
+    object-fit: contain;
+    border: 1px solid var(--line);
   }
 }
 .full {

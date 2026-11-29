@@ -5,6 +5,7 @@ import {
   type WrapPart,
 } from '../../../../../../packages/core/src/markup/renderWrapping';
 import preview from '../../preview/TooltipPreview.module.scss';
+import { EnhancedArrow } from '../../../ui/EnhancedArrow';
 import type { PublicAnchor } from '../../../services/reports';
 import {
   categoryLabels,
@@ -23,12 +24,12 @@ export type LineKey = 'mark' | 'next' | 'prev';
 
 interface Props {
   render: ReportRender;
-  notes: DraftNote[];
+  notes?: DraftNote[];
   /** Open reports from other players whose revision matches this text. */
-  existing: PublicAnchor[];
-  onTap(line: RenderLine, at: number): void;
-  onSelect(range: Mark, extend: boolean): void;
-  onLineKey(line: RenderLine, key: LineKey): void;
+  existing?: PublicAnchor[];
+  onTap?(line: RenderLine, at: number): void;
+  onSelect?(range: Mark, extend: boolean): void;
+  onLineKey?(line: RenderLine, key: LineKey): void;
 }
 
 /** The age of an open report as a short phrase ("3 d", "5 h"). */
@@ -78,7 +79,7 @@ function caretAt(x: number, y: number): { node: Node; offset: number } | undefin
 }
 
 /**
- * The tooltip as consumers see it (consumer width, the preview's own styles), with every display
+ * The tooltip in the preview's own styles, with every annotatable display
  * line focusable. Marks are `<mark>` + `text-decoration`, numbers are absolutely placed badges, so
  * marking never changes a line box. Pointer: click or tap a line to mark it, tap a word in a
  * marked line to narrow, drag (or extend the native selection) to mark any text. Keyboard: Tab or
@@ -86,13 +87,14 @@ function caretAt(x: number, y: number): { node: Node; offset: number } | undefin
  */
 export const AnnotatedTooltip = memo(function AnnotatedTooltip({
   render,
-  notes,
-  existing,
+  notes = [],
+  existing = [],
   onTap,
   onSelect,
   onLineKey,
 }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  const annotating = Boolean(onSelect);
   const handlers = useRef({ onSelect, onTap });
   handlers.current = { onSelect, onTap };
   /** The last pointer kind; a mouse drag is applied on release, touch handles as they settle. */
@@ -112,13 +114,14 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
 
   // Touch selection handles: follow the native selection while it settles.
   useEffect(() => {
+    if (!annotating) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const follow = () => {
       clearTimeout(timer);
       if (pointer.current === 'mouse') return;
       timer = setTimeout(() => {
         const range = selected();
-        if (range) handlers.current.onSelect(range, true);
+        if (range) handlers.current.onSelect?.(range, true);
       }, 350);
     };
     document.addEventListener('selectionchange', follow);
@@ -126,7 +129,7 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
       clearTimeout(timer);
       document.removeEventListener('selectionchange', follow);
     };
-  }, []);
+  }, [annotating]);
 
   const pointerUp = (event: React.PointerEvent) => {
     pointer.current = event.pointerType;
@@ -134,7 +137,7 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
     const range = selected();
     if (!range) return;
     dragged.current = true;
-    handlers.current.onSelect(range, false);
+    handlers.current.onSelect?.(range, false);
     getSelection()?.removeAllRanges();
   };
 
@@ -149,7 +152,7 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
     const target = render.lines[Number(line.dataset.line)];
     const caret = caretAt(event.clientX, event.clientY);
     const at = caret ? offsetOf(caret.node, caret.offset) : undefined;
-    handlers.current.onTap(
+    handlers.current.onTap?.(
       target,
       at !== undefined && at >= target.start && at <= target.end ? at : target.start,
     );
@@ -163,10 +166,10 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
       all[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      onLineKey(line, 'mark');
+      onLineKey?.(line, 'mark');
     } else if (event.shiftKey && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
       event.preventDefault();
-      onLineKey(line, event.key === 'ArrowRight' ? 'next' : 'prev');
+      onLineKey?.(line, event.key === 'ArrowRight' ? 'next' : 'prev');
     }
   };
 
@@ -231,6 +234,11 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
         <span key={index} className={cls(part.classNames)}>
           <span />
         </span>
+      ) : part.classNames?.includes('enhancedArrow') ? (
+        <span key={index} className={styles.reportArrow}>
+          <EnhancedArrow size="0.857143em" />
+          <span>{piecesOf(part)}</span>
+        </span>
       ) : (
         <span key={index} className={cls(part.classNames)}>
           {piecesOf(part)}
@@ -282,14 +290,17 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
   const lineMarked = (line: RenderLine) =>
     marks.some(({ note }) => isWholeLine(render.display, line, note.mark));
 
-  const lineProps = (line: RenderLine) => ({
-    'data-line': line.index,
-    'data-start': line.start,
-    'data-marked': lineMarked(line) || undefined,
-    tabIndex: 0,
-    role: 'button',
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => key(event, line),
-  });
+  const lineProps = (line: RenderLine) =>
+    annotating
+      ? {
+          'data-line': line.index,
+          'data-start': line.start,
+          'data-marked': lineMarked(line) || undefined,
+          tabIndex: 0,
+          role: 'button',
+          onKeyDown: (event: KeyboardEvent<HTMLElement>) => key(event, line),
+        }
+      : {};
 
   const rows: ReactNode[] = [];
   for (let i = 0; i < render.lines.length; i++) {
@@ -332,13 +343,17 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
     <div className={`${preview.preview} ${styles.tooltip}`} lang={render.lang}>
       <div
         ref={box}
-        className={`${preview.description} ${styles.annotatable}`}
-        onPointerDown={(event) => {
-          pointer.current = event.pointerType;
-          dragged.current = false;
-        }}
-        onPointerUp={pointerUp}
-        onClick={click}
+        className={`${preview.description} ${annotating ? styles.annotatable : ''}`}
+        onPointerDown={
+          annotating
+            ? (event) => {
+                pointer.current = event.pointerType;
+                dragged.current = false;
+              }
+            : undefined
+        }
+        onPointerUp={annotating ? pointerUp : undefined}
+        onClick={annotating ? click : undefined}
       >
         {rows}
       </div>

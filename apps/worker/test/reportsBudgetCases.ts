@@ -30,6 +30,8 @@ export async function reportBudgetCases(send: BudgetSend, execute: (sql: string)
     request_id: crypto.randomUUID(),
     withdraw_secret: 'a'.repeat(43),
     viewed_hash: 123,
+    owner_hash: 123,
+    variant: 'base',
     lang: 'en',
     rev: 'a'.repeat(16),
     data_commit: '1'.repeat(40),
@@ -67,6 +69,7 @@ export async function reportBudgetCases(send: BudgetSend, execute: (sql: string)
   const selector = {
     ...payload,
     viewed_hash: 124,
+    owner_hash: 124,
     request_id: crypto.randomUUID(),
     note: '',
     notes: [
@@ -81,6 +84,24 @@ export async function reportBudgetCases(send: BudgetSend, execute: (sql: string)
   const longId = ((await long.json()) as { id: string }).id;
   await send('Receipt status', `/reports/r/${id}`);
   await send('Receipt full five notes', `/reports/r/${id}/view`, 'POST', {}, 5);
+  if (process.env.REPORTS_BUDGET_METADATA) {
+    const shot = reportJpegFixture(524288);
+    const metadata = encodeURIComponent(
+      JSON.stringify({
+        key: crypto.randomUUID(),
+        name: '例'.repeat(120),
+        note: '例'.repeat(500),
+      }),
+    );
+    const headers = {
+      'Content-Type': 'image/jpeg',
+      'X-Report-Request-Id': `${payload.request_id};${metadata}`,
+    };
+    await send('Upload 512 KiB named screenshot', `/reports/${id}/files`, 'POST', shot, 5, headers);
+    await send('Retry 512 KiB named screenshot', `/reports/${id}/files`, 'POST', shot, 5, headers);
+    await send('Read 512 KiB named screenshot', `/reports/${id}/files/1`, 'GET', undefined, 1);
+    await send('Delete named screenshot', `/reports/${id}/files/1`, 'DELETE', undefined, 1);
+  }
   for (const mime of ['image/jpeg', 'image/png', 'image/webp']) {
     const image =
       mime === 'image/jpeg'

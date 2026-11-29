@@ -1,6 +1,10 @@
 import { SkeletonBoundary } from '../../../ui/Skeleton';
 import { languages } from '../../../../../../packages/core/src/languageCodes';
 import type { ReportSubmission } from '../../../../../../packages/core/src/reports/schemas';
+import {
+  maxReportFileName,
+  maxReportFileNote,
+} from '../../../../../../packages/core/src/reports/attachments';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { languageLabel } from '../../../languageLabels';
@@ -10,6 +14,7 @@ import {
   ReportApiError,
   waitText,
   type PublicAnchor,
+  type ReportCatalog,
 } from '../../../services/reports';
 import { useAuthStore } from '../../../stores/auth';
 import { apiUrl } from '../../../services/apiAuth';
@@ -29,11 +34,11 @@ import {
   maxNotes,
   maxOverallLength,
   newCapability,
-  noteId,
   reanchorDraft,
   readDraft,
   rememberRecent,
   rememberSecret,
+  switchDraftLanguage,
   wordAt,
   wordsOf,
   writeDraft,
@@ -43,6 +48,7 @@ import {
   type ReportDraft,
 } from './draft';
 import { ItemIdentity } from './ItemIdentity';
+import { Dialog } from '../../../ui/Dialog';
 import { mountHumanCheck, type HumanCheck } from './turnstile';
 import { maxScreenshots, prepareScreenshot, ScreenshotError, type Screenshot } from './screenshots';
 import {
@@ -76,7 +82,7 @@ type Load =
   | { kind: 'loading' }
   | { kind: 'failed'; message: string }
   | { kind: 'unknown' }
-  | { kind: 'ready'; render: ReportRender };
+  | { kind: 'ready'; render: ReportRender; catalog: ReportCatalog };
 type Phase = 'refreshing' | 'idle' | 'checking' | 'check-failed' | 'sending' | 'uploading';
 export interface ReceiptState {
   sent: true;
@@ -95,6 +101,15 @@ const burden =
 export const privacyLine =
   'Read by Clarity editors only. No email or IP is stored; your text and screenshots are never shown publicly. Signed-in reports show your GitHub name to editors.';
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const sizeText = (size: number) => `${Math.ceil(size / 1024)} KiB`;
+const draftAnchors = (draft: ReportDraft, render: ReportRender) =>
+  Object.fromEntries(
+    draft.notes.flatMap((note) =>
+      note.mark
+        ? [[note.id, anchorFor(render.display, render.rev, render.lines, note.mark)] as const]
+        : [],
+    ),
+  );
 
 /** The form for one tooltip: mark text, write notes, add evidence, send (#/report/<hash>). */
 export function ReportForm() {
@@ -102,7 +117,8 @@ export function ReportForm() {
   const viewed = Number(hash);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const requestedLang = params.get('lang') ?? browserLang();
+  const choice = params.get('lang') ?? browserLang();
+  const requestedLang = (languages as readonly string[]).includes(choice) ? choice : 'en';
   const quote = params.get('q');
   const src = params.get('src');
   const user = useAuthStore((state) => state.user);
@@ -119,6 +135,11 @@ export function ReportForm() {
   const [notice, setNotice] = useState<string | null>(null);
   const [announce, setAnnounce] = useState('');
   const [screenshots, setScreenshots] = useState<Screenshot[]>([]);
+  const [preparing, setPreparing] = useState(false);
+  const preparingRef = useRef(false);
+  const [zoom, setZoom] = useState<string | null>(null);
+  const screenshotUrls = useRef(new Set<string>());
+  const [original, setOriginal] = useState<{ commit: string; render?: ReportRender }>();
   const [interactive, setInteractive] = useState(false);
   const check = useRef<HumanCheck | null>(null);
   const checkBox = useRef<HTMLDivElement>(null);
@@ -127,7 +148,9 @@ export function ReportForm() {
     () => typeof matchMedia === 'function' && matchMedia('(min-width: 701px)').matches,
   );
   const formId = useId();
-  const render = load.kind === 'ready' ? load.render : undefined;
+  const loaded = load.kind === 'ready' ? load.render : undefined;
+  const render =
+    loaded?.seenLang === requestedLang && draft.lang === requestedLang ? loaded : undefined;
   const busy =
     phase === 'refreshing' || phase === 'checking' || phase === 'sending' || phase === 'uploading';
   const busyRef = useRef(busy);
@@ -137,16 +160,15 @@ export function ReportForm() {
   const languageRef = useRef(requestedLang);
   languageRef.current = requestedLang;
 
-  // Marks belong to the text they were made on: any locale change (the select, the URL, Back or
-  // Forward) turns them into Re-mark notes against the text that is still on screen.
+  // Capture outgoing positions before replacing the tooltip, including URL and history changes.
   useEffect(() => {
-    if (!render || render.seenLang === requestedLang) return;
+    if (!loaded || loaded.seenLang === requestedLang) return;
     setDraft((current) =>
-      current.lang === render.seenLang
-        ? dropMarks(current, render.display, requestedLang)
+      current.lang === loaded.seenLang
+        ? { ...current, anchors: draftAnchors(current, loaded) }
         : current,
     );
-  }, [render, requestedLang]);
+  }, [loaded, requestedLang]);
 
   // Load the catalog, then the tooltip in the requested language. Until it arrives the old text is
   // not shown (nothing can be marked or sent against it).
@@ -160,11 +182,14 @@ export function ReportForm() {
         : { kind: 'loading' },
     );
     reportItemCatalog(viewed)
-      .then((catalog) => loadReportRender(viewed, requestedLang, catalog))
+      .then(async (catalog) => ({
+        catalog,
+        next: await loadReportRender(viewed, requestedLang, catalog),
+      }))
       .then(
-        (next) => {
+        ({ catalog, next }) => {
           if (!live) return;
-          setLoad(next ? { kind: 'ready', render: next } : { kind: 'unknown' });
+          setLoad(next ? { kind: 'ready', render: next, catalog } : { kind: 'unknown' });
           if (next) rememberRecent(viewed);
         },
         (error: unknown) =>
@@ -179,12 +204,34 @@ export function ReportForm() {
     };
   }, [viewed, requestedLang, attempt]);
 
+  useEffect(() => {
+    if (load.kind !== 'ready' || load.render.lang === 'en') return;
+    const commit = load.render.dataCommit;
+    let active = true;
+    loadReportRender(viewed, 'en', load.catalog).then(
+      (english) => {
+        if (active) setOriginal({ commit, render: english });
+      },
+      () => {
+        if (active) setOriginal({ commit });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [viewed, load]);
+
   // Open anchors from other players (optional: the form works without them).
   useEffect(() => {
     if (!render || !apiUrl) return;
     const controller = new AbortController();
-    publicAnchors(render.item.owner, render.lang, controller.signal).then(setExisting, () =>
-      setExisting([]),
+    publicAnchors(render.item.owner, render.lang, controller.signal).then(
+      (anchors) => {
+        if (!controller.signal.aborted) setExisting(anchors);
+      },
+      () => {
+        if (!controller.signal.aborted) setExisting([]);
+      },
     );
     return () => controller.abort();
   }, [render]);
@@ -192,36 +239,41 @@ export function ReportForm() {
   // A restored draft re-anchors by quote once the text is here; a deep link's quote is pre-marked.
   const applied = useRef<string | null>(null);
   useEffect(() => {
-    if (!render || applied.current === `${render.seenLang}:${render.rev}`) return;
-    applied.current = `${render.seenLang}:${render.rev}`;
+    if (
+      !loaded ||
+      loaded.seenLang !== requestedLang ||
+      applied.current === `${loaded.seenLang}:${loaded.rev}`
+    )
+      return;
+    applied.current = `${loaded.seenLang}:${loaded.rev}`;
+    const restoring = restored.current;
+    restored.current = false;
     setDraft((current) => {
-      if (restored.current) {
-        restored.current = false;
-        return current.lang === render.seenLang
-          ? reanchorDraft(current, render.display, render.rev)
-          : dropMarks(current, render.display, render.seenLang);
+      if (restoring) {
+        return current.lang === loaded.seenLang
+          ? reanchorDraft(current, loaded.display, loaded.rev)
+          : switchDraftLanguage(current, loaded);
       }
+      if (current.lang !== loaded.seenLang) return switchDraftLanguage(current, loaded);
       if (quote && isEmptyDraft(current)) {
-        const at = render.display.indexOf(quote);
-        if (at >= 0 && render.display.indexOf(quote, at + 1) < 0)
+        const at = loaded.display.indexOf(quote);
+        if (at >= 0 && loaded.display.indexOf(quote, at + 1) < 0)
           return {
             ...current,
-            notes: markRange([], { start: at, end: at + quote.length }, render.seenLang).notes,
+            notes: markRange([], { start: at, end: at + quote.length }, loaded.seenLang).notes,
           };
       }
-      return { ...current, lang: render.seenLang };
+      return current;
     });
-  }, [render, quote]);
+  }, [loaded, quote, requestedLang]);
 
   // Keep the draft in this tab (with quote anchors) so sign-in and reloads never lose it.
   useLayoutEffect(() => {
     if (!render || applied.current !== `${render.seenLang}:${render.rev}`) return;
-    const anchors = Object.fromEntries(
-      draft.notes
-        .filter((note) => note.mark)
-        .map((note) => [note.id, anchorFor(render.display, render.rev, render.lines, note.mark!)]),
+    writeDraft(
+      viewed,
+      isEmptyDraft(draft) ? undefined : { ...draft, anchors: draftAnchors(draft, render) },
     );
-    writeDraft(viewed, isEmptyDraft(draft) ? undefined : { ...draft, anchors });
   }, [draft, render, viewed]);
 
   // The human check: anonymous and role-less accounts only, mounted once the page has painted.
@@ -265,13 +317,15 @@ export function ReportForm() {
     };
   }, [needsCheck, render, ensureCheck]);
 
-  useEffect(() => () => screenshots.forEach((shot) => URL.revokeObjectURL(shot.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Whether this form is still the one on screen (a late send result must not act for another).
   const alive = useRef(true);
   useEffect(() => {
+    const urls = screenshotUrls.current;
     alive.current = true;
     return () => {
       alive.current = false;
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
     };
   }, []);
 
@@ -409,14 +463,6 @@ export function ReportForm() {
     [render, draft.notes, mark, updateNotes],
   );
 
-  const addWhole = () => {
-    const note: DraftNote = { id: noteId(), category: 'missing', text: '', mark: null };
-    setDraft((current) => ({ ...current, notes: [...current.notes, note] }));
-    setAnnounce(`Note ${draft.notes.length + 1} added for the whole tooltip`);
-    requestAnimationFrame(() => document.getElementById(`field-${note.id}`)?.focus());
-  };
-  const hasWhole = draft.notes.some((note) => !note.mark && !note.remark);
-
   const removeNote = (id: string) => {
     const n = draft.notes.findIndex((note) => note.id === id) + 1;
     updateNotes((notes) => notes.filter((note) => note.id !== id));
@@ -429,7 +475,6 @@ export function ReportForm() {
   };
 
   const changeLang = (lang: string) => {
-    if (render) setDraft((current) => dropMarks(current, render.display, lang));
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -442,7 +487,9 @@ export function ReportForm() {
   };
 
   const attach = async (list: FileList | null) => {
-    if (!list) return;
+    if (!list || preparingRef.current || busyRef.current) return;
+    preparingRef.current = true;
+    setPreparing(true);
     const room = maxScreenshots - screenshots.length;
     const chosen = [...list].slice(0, room);
     const problems: string[] = [];
@@ -450,15 +497,24 @@ export function ReportForm() {
     const prepared: Screenshot[] = [];
     for (const file of chosen) {
       try {
-        prepared.push(await prepareScreenshot(file));
+        const shot = await prepareScreenshot(file);
+        if (!alive.current) {
+          URL.revokeObjectURL(shot.url);
+          return;
+        }
+        screenshotUrls.current.add(shot.url);
+        prepared.push(shot);
       } catch (error) {
         problems.push(
           error instanceof ScreenshotError ? error.message : `${file.name} could not be attached.`,
         );
       }
     }
-    setScreenshots((current) => [...current, ...prepared].slice(0, maxScreenshots));
+    if (!alive.current) return;
+    setScreenshots((current) => [...current, ...prepared]);
     setErrors((current) => ({ ...current, screenshots: problems.join(' ') }));
+    preparingRef.current = false;
+    setPreparing(false);
   };
 
   /** Field errors in screen order; the first one is focused. */
@@ -467,10 +523,18 @@ export function ReportForm() {
     payload: Omit<ReportSubmission, 'turnstile'>,
   ): Record<string, string> => {
     const found: Record<string, string> = {};
-    if (!draft.notes.length)
-      found.tooltip = coarse()
-        ? 'Tap the text that is wrong, or add Whole tooltip.'
-        : 'Mark the text that is wrong, or add Whole tooltip.';
+    if (!draft.notes.length && !draft.overall.trim())
+      found.overall = 'Mark text with a note or write an overall note.';
+    if (user)
+      screenshots.forEach((shot, index) => {
+        const checked = client.reportFileMetadataSchema.safeParse({
+          name: shot.name,
+          note: shot.note,
+        });
+        if (!checked.success)
+          found[`shot-${shot.id}-${String(checked.error.issues[0].path[0])}`] =
+            `Screenshot ${index + 1}: ${checked.error.issues[0].message}.`;
+      });
     draft.notes.forEach((note, index) => {
       const n = index + 1;
       if (note.remark && !note.mark)
@@ -513,8 +577,8 @@ export function ReportForm() {
 
   const focusError = (found: Record<string, string>) => {
     const order = [
-      'tooltip',
       ...draft.notes.map((note) => `note-${note.id}`),
+      ...screenshots.flatMap((shot) => [`shot-${shot.id}-name`, `shot-${shot.id}-note`]),
       'screenshots',
       ...draft.links.map((_, index) => `link-${index}`),
       'overall',
@@ -524,14 +588,11 @@ export function ReportForm() {
     const first = order.find((key) => found[key]);
     if (first === 'overall' || first === 'source') setOptionalOpen(true);
     requestAnimationFrame(() => {
-      const target =
-        first === 'tooltip'
-          ? document.querySelector<HTMLElement>(`.${styles.annotatable} [data-line]`)
-          : first?.startsWith('note-')
-            ? document.getElementById(`field-${first.slice(5)}`)
-            : first
-              ? document.getElementById(`${formId}-${first}`)
-              : null;
+      const target = first?.startsWith('note-')
+        ? document.getElementById(`field-${first.slice(5)}`)
+        : first
+          ? document.getElementById(`${formId}-${first}`)
+          : null;
       target?.focus();
     });
   };
@@ -578,7 +639,7 @@ export function ReportForm() {
         );
         applied.current = `${next.seenLang}:${next.rev}`;
         setExisting([]);
-        setLoad({ kind: 'ready', render: next });
+        setLoad({ kind: 'ready', render: next, catalog: latest });
         setPhase('idle');
         busyRef.current = false;
         setNotice(
@@ -614,7 +675,7 @@ export function ReportForm() {
   const waitingForClient = useRef(false);
 
   const send = async () => {
-    if (!render || busyRef.current) return;
+    if (!render || busyRef.current || preparingRef.current) return;
     const client = sendClient;
     if (!client) {
       // Sent before the prefetch finished (or it failed): load it, then send with the latest form.
@@ -682,7 +743,7 @@ export function ReportForm() {
       setPhase('refreshing');
       if (!(await refreshForSend())) return;
     }
-    const kept = { ...draft, pending: capability };
+    const kept = { ...draft, anchors: draftAnchors(draft, render), pending: capability };
     setDraft(kept);
     writeDraft(viewed, kept);
     let token: string | undefined;
@@ -715,7 +776,17 @@ export function ReportForm() {
         setPhase('uploading');
         for (const [index, shot] of screenshots.entries()) {
           try {
-            await client.uploadScreenshot(result.id, capability.requestId, shot.blob);
+            const upload = () =>
+              client.uploadScreenshot(result.id, capability.requestId, shot.blob, {
+                key: shot.id,
+                name: shot.name,
+                note: shot.note,
+              });
+            await upload().catch((error: unknown) => {
+              if (error instanceof ReportApiError && (error.status === 0 || error.status >= 500))
+                return upload();
+              throw error;
+            });
           } catch (error) {
             uploads.push(
               `Screenshot ${index + 1}: ${error instanceof ReportApiError ? error.message : 'not uploaded'}.`,
@@ -744,7 +815,7 @@ export function ReportForm() {
       const state: ReceiptState = {
         sent: true,
         name: render.item.name,
-        lang: render.lang,
+        lang: render.seenLang,
         notes: draft.notes.length,
         viewed,
         owner: render.item.owner,
@@ -818,7 +889,8 @@ export function ReportForm() {
           </InlineAlert>
         </div>
       );
-    const r = load.render;
+    if (!render) return null;
+    const r = render;
     const refreshed =
       notice?.startsWith('The tooltip changed.') ||
       notice?.startsWith('The tooltip data was refreshed.');
@@ -877,8 +949,8 @@ export function ReportForm() {
             {refreshed && <InlineAlert>{notice}</InlineAlert>}
             {r.fallback && (
               <p className={styles.fallback}>
-                No {languageLabel(r.seenLang)} text yet; shown in English. Report a missing
-                translation with Whole tooltip.
+                No {languageLabel(r.seenLang)} text yet. English is shown below. Use the overall
+                note to report a missing translation.
               </p>
             )}
             <p className={styles.hint}>{hint}</p>
@@ -890,29 +962,22 @@ export function ReportForm() {
               onSelect={onSelect}
               onLineKey={onLineKey}
             />
-            {errors.tooltip && (
-              <p className={styles.error} role="alert">
-                {errors.tooltip}
-              </p>
+            {r.lang !== 'en' && (
+              <section className={styles.original} aria-label="Original English">
+                <h2 className={styles.heading}>Original English</h2>
+                {original?.commit === r.dataCommit ? (
+                  original.render ? (
+                    <AnnotatedTooltip render={original.render} />
+                  ) : (
+                    <p className={styles.muted}>Original English is unavailable.</p>
+                  )
+                ) : (
+                  <p className={styles.muted} role="status">
+                    Loading original English…
+                  </p>
+                )}
+              </section>
             )}
-            <p className={styles.muted}>
-              Shown at consumer width, so the lines break as they did in your app.
-            </p>
-            <button
-              type="button"
-              className={`${styles.textButton} ${styles.flush}`}
-              onClick={addWhole}
-              disabled={hasWhole || draft.notes.length >= maxNotes}
-              title={
-                hasWhole
-                  ? 'A Whole tooltip note is already there'
-                  : draft.notes.length >= maxNotes
-                    ? 'Up to 5 notes'
-                    : 'For missing information or a problem with the whole tooltip'
-              }
-            >
-              + Whole tooltip
-            </button>
             <p className={`${styles.muted} ${styles.privacyWide}`}>{privacyLine}</p>
           </section>
 
@@ -948,7 +1013,7 @@ export function ReportForm() {
                     className={styles.button}
                     id={`${formId}-screenshots`}
                     onClick={() => files.current?.click()}
-                    disabled={screenshots.length >= maxScreenshots}
+                    disabled={preparing || screenshots.length >= maxScreenshots}
                     title={screenshots.length >= maxScreenshots ? 'Up to 3 screenshots' : undefined}
                   >
                     Attach screenshots (up to 3)
@@ -964,22 +1029,90 @@ export function ReportForm() {
                       event.target.value = '';
                     }}
                   />
-                  {screenshots.map((shot, index) => (
-                    <span key={shot.id} className={styles.thumb}>
-                      <img src={shot.url} alt={`Screenshot ${index + 1}`} />
-                      <button
-                        type="button"
-                        className={styles.thumbRemove}
-                        aria-label={`Remove screenshot ${index + 1}`}
-                        onClick={() => {
-                          URL.revokeObjectURL(shot.url);
-                          setScreenshots((current) => current.filter((s) => s.id !== shot.id));
-                        }}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
+                  {preparing && (
+                    <p className={styles.muted} role="status">
+                      Compressing screenshots…
+                    </p>
+                  )}
+                  {screenshots.length > 0 && (
+                    <p className={styles.muted}>
+                      {sizeText(screenshots.reduce((sum, shot) => sum + shot.blob.size, 0))} total
+                      after compression
+                    </p>
+                  )}
+                  {screenshots.map((shot, index) => {
+                    const label = `Screenshot ${index + 1}`;
+                    const update = (field: 'name' | 'note', value: string) => {
+                      clearError(`shot-${shot.id}-${field}`);
+                      setScreenshots((current) =>
+                        current.map((s) => (s.id === shot.id ? { ...s, [field]: value } : s)),
+                      );
+                    };
+                    const nameId = `shot-${shot.id}-name`;
+                    const noteId = `shot-${shot.id}-note`;
+                    return (
+                      <div key={shot.id} className={styles.shot} role="group" aria-label={label}>
+                        <div className={styles.shotActions}>
+                          <button
+                            type="button"
+                            className={styles.thumb}
+                            onClick={() => setZoom(shot.id)}
+                            aria-label={`Preview ${label.toLowerCase()}`}
+                          >
+                            <img src={shot.url} alt="" />
+                          </button>
+                          <span className={styles.muted}>{sizeText(shot.blob.size)}</span>
+                          <button
+                            type="button"
+                            className={styles.textButton}
+                            aria-label={`Remove ${label.toLowerCase()}`}
+                            onClick={() => {
+                              URL.revokeObjectURL(shot.url);
+                              screenshotUrls.current.delete(shot.url);
+                              setScreenshots((current) => current.filter((s) => s.id !== shot.id));
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                        <label className={styles.label} htmlFor={`${formId}-${nameId}`}>
+                          Name
+                        </label>
+                        <input
+                          id={`${formId}-${nameId}`}
+                          className={styles.input}
+                          value={shot.name}
+                          maxLength={maxReportFileName}
+                          aria-invalid={Boolean(errors[nameId]) || undefined}
+                          onChange={(event) => update('name', event.target.value)}
+                        />
+                        {errors[nameId] && <p className={styles.error}>{errors[nameId]}</p>}
+                        <label className={styles.label} htmlFor={`${formId}-${noteId}`}>
+                          Note
+                        </label>
+                        <textarea
+                          id={`${formId}-${noteId}`}
+                          className={styles.textarea}
+                          value={shot.note}
+                          rows={2}
+                          maxLength={maxReportFileNote}
+                          aria-invalid={Boolean(errors[noteId]) || undefined}
+                          onChange={(event) => update('note', event.target.value)}
+                        />
+                        {errors[noteId] && <p className={styles.error}>{errors[noteId]}</p>}
+                        {zoom === shot.id && (
+                          <Dialog title={shot.name || label} onClose={() => setZoom(null)}>
+                            <img
+                              className={styles.shotFull}
+                              src={shot.url}
+                              alt={shot.name || label}
+                            />
+                            {shot.note && <p className={styles.shotNote}>{shot.note}</p>}
+                          </Dialog>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className={styles.muted}>
@@ -991,6 +1124,7 @@ export function ReportForm() {
                   {errors.screenshots}
                 </p>
               )}
+              <p className={styles.muted}>Use links that will still work in a few weeks.</p>
               {draft.links.map((link, index) => (
                 <div key={index} className={styles.fieldRow}>
                   <label htmlFor={`${formId}-link-${index}`} className={styles.label}>
@@ -1106,6 +1240,7 @@ export function ReportForm() {
                 <button
                   type="submit"
                   className={styles.primary}
+                  disabled={preparing}
                   aria-disabled={busy || undefined}
                   title={busy ? status : undefined}
                 >
@@ -1123,7 +1258,7 @@ export function ReportForm() {
   };
   return (
     <SkeletonBoundary
-      pending={load.kind === 'loading'}
+      pending={load.kind === 'loading' || (load.kind === 'ready' && !render)}
       error={load.kind === 'failed' || load.kind === 'unknown'}
       identity={hash}
       label="Loading the tooltip…"

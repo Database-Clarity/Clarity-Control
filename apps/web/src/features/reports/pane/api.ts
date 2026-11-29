@@ -1,4 +1,4 @@
-import { reportStatusSchema } from '@clarity/core';
+import { reportRejectReasonSchema, reportResponseSchema, reportStatusSchema } from '@clarity/core';
 import { z } from 'zod';
 import { apiRequest } from '../../../services/api';
 
@@ -56,6 +56,9 @@ export const paneReportSchema = z.object({
   duplicate_of: nullableText,
   same_count: z.number().default(0),
   closed_note: nullableText,
+  reopened_at: z.number().nullable().optional(),
+  reopened_from: reportStatusSchema.nullable().optional(),
+  response: reportResponseSchema.nullable().optional(),
   notes: z.array(paneNoteSchema),
   reporter_history: z
     .object({ filed: z.number(), accepted: z.number(), rejected: z.number() })
@@ -125,15 +128,12 @@ export async function fetchTooltipReports(hash: number, lang: string): Promise<P
 export type PaneAction =
   | { action: 'triage' | 'claim' | 'reopen' | 'close' | 'spam' }
   | { action: 'reject'; reason: RejectReason }
+  | { action: 'respond'; text: string }
   | { action: 'duplicate'; of: string };
-export type RejectReason = 'not-an-issue' | 'works-as-described' | 'out-of-scope' | 'unclear';
+export type RejectReason = z.infer<typeof reportRejectReasonSchema>;
 
 /** One report, one expected version: the Worker answers 409 when someone changed it first. */
-export async function postReportAction(
-  id: string,
-  expectedVersion: number,
-  action: PaneAction,
-): Promise<{ id: string; status: z.infer<typeof reportStatusSchema>; version: number }> {
+export async function postReportAction(id: string, expectedVersion: number, action: PaneAction) {
   const response = await apiRequest(`/reports/${id}/action`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -141,19 +141,18 @@ export async function postReportAction(
   });
   if (!response.ok) return failure(response);
   return z
-    .object({ id: z.string(), status: reportStatusSchema, version: z.number() })
+    .object({
+      id: z.string(),
+      status: reportStatusSchema,
+      version: z.number(),
+      reopened_at: z.number().optional(),
+      reopened_from: reportStatusSchema.optional(),
+      response: reportResponseSchema.optional(),
+    })
     .parse(await response.json());
 }
 
 export async function deleteReport(id: string): Promise<void> {
   const response = await apiRequest(`/reports/${id}`, { method: 'DELETE' });
   if (!response.ok) return failure(response);
-}
-
-/** A screenshot as an object URL (an `<img src>` cannot carry the bearer token). 404 = gone. */
-export async function fetchScreenshot(id: string, n: number): Promise<string | null> {
-  const response = await apiRequest(`/reports/${id}/files/${n}`);
-  if (response.status === 404) return null;
-  if (!response.ok) return failure(response);
-  return URL.createObjectURL(await response.blob());
 }

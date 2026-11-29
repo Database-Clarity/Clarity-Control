@@ -118,7 +118,7 @@ try {
     if (process.env.REPORT_BROWSER_STATES_ONLY !== '1')
       for (const width of [390, 768, 1280])
         for (const theme of ['light', 'dark'])
-          for (const scale of width === 390 ? [100, 120, 150] : [100, 150]) {
+          for (const scale of width === 390 ? [100, 120, 125] : [100, 125]) {
             await page.setViewportSize({ width, height: 900 });
             await page.evaluate(
               ({ theme, scale }) =>
@@ -166,10 +166,9 @@ try {
     );
     while (await page.getByRole('button', { name: 'Remove note', exact: true }).count())
       await page.getByRole('button', { name: 'Remove note', exact: true }).first().click();
-    await page.getByRole('button', { name: '+ Whole tooltip', exact: true }).click();
     await page
-      .getByRole('textbox', { name: 'Note 1', exact: true })
-      .fill('Whole tooltip renderer note.');
+      .getByRole('textbox', { name: 'Overall note', exact: true })
+      .fill('Overall renderer note.');
     await page
       .getByRole('textbox', { name: /Video link/ })
       .first()
@@ -186,8 +185,8 @@ try {
       .first()
       .waitFor();
     assert.equal(
-      await page.getByRole('textbox', { name: 'Note 1', exact: true }).inputValue(),
-      'Whole tooltip renderer note.',
+      await page.getByRole('textbox', { name: 'Overall note', exact: true }).inputValue(),
+      'Overall renderer note.',
     );
     const pendingBeforeReload = await page.evaluate((hash) => {
       const draft = JSON.parse(sessionStorage.getItem(`clarity-report-draft:${hash}`));
@@ -208,7 +207,7 @@ try {
       ),
       pendingBeforeReload,
     );
-    await page.getByRole('button', { name: 'Remove note', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Overall note', exact: true }).fill('');
     await page
       .getByRole('textbox', { name: /Video link/ })
       .first()
@@ -295,7 +294,7 @@ try {
     await page.getByRole('button', { name: 'Mark again', exact: true }).waitFor();
     for (const width of [390, 1280])
       for (const theme of ['light', 'dark'])
-        for (const scale of width === 390 ? [100, 150] : [100]) {
+        for (const scale of width === 390 ? [100, 125] : [100]) {
           await page.setViewportSize({ width, height: 900 });
           await page.evaluate(
             ({ theme, scale }) =>

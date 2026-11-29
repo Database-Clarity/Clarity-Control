@@ -34,9 +34,13 @@ vi.mock('./api', async (original) => {
       return { id, status, version: expected + 1 };
     }),
     deleteReport: vi.fn(async () => undefined),
-    fetchScreenshot: vi.fn(async (_id: string, n: number) => calls.shots[n] ?? null),
   };
 });
+vi.mock('../fileClient', () => ({
+  fetchScreenshot: vi.fn(async (_id: string, n: number) =>
+    calls.shots[n] ? { url: calls.shots[n], name: '', note: '' } : null,
+  ),
+}));
 vi.mock('./indexStore', async (original) => ({
   ...(await original<typeof import('./indexStore')>()),
   refreshReportsIndex: vi.fn(),
@@ -168,6 +172,7 @@ beforeEach(() => {
     report('r-cccccccc', { status: 'closed' }),
   ];
   useTooltipReports.getState().clear();
+  useReportsTab.getState().setOpen(false);
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -179,6 +184,21 @@ afterEach(() => {
 });
 
 describe('Reports pane', () => {
+  it('refreshes the active tab without changing the selected report', async () => {
+    await render(editor);
+    await click(host.querySelector<HTMLElement>('[data-report="r-bbbbbbbb"]')!);
+    calls.reports = [report('r-dddddddd'), ...calls.reports];
+    await act(async () => useReportsTab.getState().setOpen(true));
+    await settle();
+    expect(calls.fetch).toEqual([
+      { hash: 10, lang: 'en' },
+      { hash: 10, lang: 'en' },
+    ]);
+    expect(host.querySelector('[aria-selected="true"]')?.getAttribute('data-report')).toBe(
+      'r-bbbbbbbb',
+    );
+    expect(host.querySelector('[data-report="r-dddddddd"]')).not.toBeNull();
+  });
   it('makes no request for a tooltip whose index count is 0, until resolved ones are asked for', async () => {
     await render(editor, { count: 0 });
     expect(calls.fetch).toEqual([]);

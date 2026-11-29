@@ -1,5 +1,11 @@
 import { LoadingSkeleton, useSkeletonVisible } from '../../../ui/Skeleton';
-import { displayRevision, displayText, type Lang, type MarkupGlobals } from '@clarity/core';
+import {
+  displayRevision,
+  displayText,
+  reportRejectReasons,
+  type Lang,
+  type MarkupGlobals,
+} from '@clarity/core';
 import {
   createContext,
   memo,
@@ -22,11 +28,11 @@ import { Popover } from '../../../ui/Popover';
 import { RightPane, RightPaneHeader } from '../../../ui/RightPane';
 import { phoneQuery, useMedia } from '../../../ui/useMedia';
 import { languageLabel } from '../../../languageLabels';
+import { ReportScreenshots } from '../ReportScreenshots';
 import { MarkupSnippet } from '../../preview/TooltipPreview';
 import previewStyles from '../../preview/TooltipPreview.module.scss';
 import {
   deleteReport,
-  fetchScreenshot,
   postReportAction,
   ReportsHttpError,
   type PaneAction,
@@ -49,12 +55,7 @@ export const categoryLabels: Record<string, string> = {
   missing: 'Missing information',
   other: 'Other',
 };
-const rejectReasons: { value: RejectReason; label: string }[] = [
-  { value: 'not-an-issue', label: 'Not an issue' },
-  { value: 'works-as-described', label: 'Works as described' },
-  { value: 'out-of-scope', label: 'Out of scope' },
-  { value: 'unclear', label: 'Unclear' },
-];
+const rejectReasons = Object.entries(reportRejectReasons) as [RejectReason, string][];
 const statusLabels: Record<PaneReport['status'], string> = {
   open: 'open',
   triaged: 'triaged',
@@ -73,6 +74,7 @@ const pastTense: Partial<Record<PaneAction['action'], string>> = {
   reject: 'rejected',
   duplicate: 'marked duplicate',
   spam: 'marked spam',
+  respond: 'response sent',
 };
 
 export function age(seconds: number, now = Date.now() / 1000): string {
@@ -217,28 +219,50 @@ function ReportsBody({
   const stale =
     reports !== null && count !== null && entry?.indexCount !== count && active.length !== count;
   // Recheck a previously fetched list even if the count dropped to zero after access changed.
+  const refreshPending = useReportsTab((state) => state.refreshPending);
   const wanted =
-    stale || (count === null ? !indexFailed || showResolved : count > 0 || showResolved);
+    refreshPending ||
+    stale ||
+    (count === null ? !indexFailed || showResolved : count > 0 || showResolved);
   const settled = !suspended && ready;
   useEffect(() => {
-    if (!settled || !wanted || entry?.loading || entry?.error) return;
-    if (reports && !stale) return;
+    if (!settled || !wanted || entry?.loading || (entry?.error && !refreshPending)) return;
+    if (reports && !stale && !refreshPending) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // After the stepper settled and the preview painted: one frame later, off the paint.
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => void load(hash, lang, stale, count), 0);
+      timer = setTimeout(() => {
+        if (refreshPending) {
+          useReportsTab.getState().refreshDone();
+          refreshReportsIndex();
+        }
+        void load(hash, lang, stale || refreshPending, count);
+      }, 0);
     });
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [settled, wanted, reports, stale, entry?.loading, entry?.error, load, hash, lang, count]);
+  }, [
+    settled,
+    wanted,
+    reports,
+    stale,
+    refreshPending,
+    entry?.loading,
+    entry?.error,
+    load,
+    hash,
+    lang,
+    count,
+  ]);
 
   const shown = useMemo(
     () => (showResolved ? [...active, ...resolved] : active),
     [active, resolved, showResolved],
   );
-  const [selectedId, setSelected] = useState<string | null>(null);
+  const selectedId = entry?.selectedId;
+  const setSelected = (id: string) => useTooltipReports.getState().select(hash, lang, id);
   const selected = shown.find((report) => report.id === selectedId) ?? shown[0] ?? null;
 
   // Badge numbers: the open reports' notes that sit on today's text of the version they were made
@@ -336,13 +360,18 @@ function ReportsBody({
   const remove = useTooltipReports((state) => state.remove);
   const [pending, setPending] = useState<string | null>(null);
   async function act(report: PaneReport, action: PaneAction, expected = report.version) {
+    const generation = useTooltipReports.getState().generation;
     setPending(report.id);
     setMessage('');
     try {
       const result = await postReportAction(report.id, expected, action);
+      if (useTooltipReports.getState().generation !== generation) return 'Report access changed.';
       const patch: Partial<PaneReport> = { status: result.status, version: result.version };
       if (action.action === 'claim') patch.claimed_by = user.login;
       if (action.action === 'reject') patch.closed_note = action.reason;
+      if (result.reopened_at !== undefined) patch.reopened_at = result.reopened_at;
+      if (result.reopened_from !== undefined) patch.reopened_from = result.reopened_from;
+      if (result.response) patch.response = result.response;
       if (action.action === 'duplicate') patch.duplicate_of = action.of;
       // Spam deletes the screenshots for good (Undo restores the status only): drop them here
       // too, which unmounts the thumbnails and revokes their blobs, including reads in flight.
@@ -361,20 +390,28 @@ function ReportsBody({
         });
       else setUndo(null);
       refreshReportsIndex();
+      return null;
     } catch (error) {
+      if (useTooltipReports.getState().generation !== generation) return 'Report access changed.';
       if (error instanceof ReportsHttpError && error.status === 409) {
         setMessage(`${report.id}: ${error.message}. Reloaded.`);
         void load(hash, lang, true, count);
-      } else setMessage(`${report.id}: ${errorMessage(error)}`);
+        return 'The report changed. Review the latest version and try again.';
+      }
+      const problem = errorMessage(error);
+      setMessage(`${report.id}: ${problem}`);
+      return problem;
     } finally {
       setPending(null);
     }
   }
   const [confirmDelete, setConfirmDelete] = useState<PaneReport | null>(null);
   async function removeReport(report: PaneReport) {
+    const generation = useTooltipReports.getState().generation;
     setPending(report.id);
     try {
       await deleteReport(report.id);
+      if (useTooltipReports.getState().generation !== generation) return;
       remove(hash, lang, report.id);
       setMessage(`${report.id} deleted.`);
       setUndo(null);
@@ -533,6 +570,7 @@ function ReportsBody({
           </p>
           {selected && (
             <ActionBar
+              key={selected.id}
               report={selected}
               others={shown.filter(
                 (report) =>
@@ -542,7 +580,7 @@ function ReportsBody({
               login={user.login}
               maintainer={maintainer}
               busy={pending !== null}
-              onAction={(action) => void act(selected, action)}
+              onAction={(action) => act(selected, action)}
               onDelete={() => setConfirmDelete(selected)}
             />
           )}
@@ -670,7 +708,11 @@ function ReportRow({
 }) {
   const settings = useSyncedSettings();
   const variant =
-    report.variant === 'base' ? null : report.variant === 'enhanced' ? 'Enhanced' : 'Override';
+    report.variant === 'base'
+      ? null
+      : report.variant === 'enhanced'
+        ? 'Enhanced'
+        : 'Tooltip override';
   const source = safeLink(report.source_url);
   return (
     <div
@@ -696,7 +738,10 @@ function ReportRow({
         )}
         {variant && <span className={styles.meta}>{variant}</span>}
         {report.seen_lang && report.seen_lang !== report.lang && (
-          <span className={styles.meta}>seen in {languageLabel(report.seen_lang as Lang)}</span>
+          <span className={styles.meta}>
+            Reported for {languageLabel(report.seen_lang as Lang)} ·{' '}
+            {languageLabel(report.lang as Lang)} fallback
+          </span>
         )}
         <span className={styles.right}>
           <span className={styles.meta} title={exactDate(report.created_at * 1000, settings)}>
@@ -712,10 +757,17 @@ function ReportRow({
           {report.notes.map((note) => (
             <NoteView key={note.n} report={report} note={note} number={numberOf(note.n)} />
           ))}
-          {report.note && <p className={styles.overall}>{report.note}</p>}
+          {report.note && (
+            <div className={styles.overall}>
+              <span className={styles.meta}>Overall note</span>
+              <p className={styles.noteText}>{report.note}</p>
+            </div>
+          )}
           {(report.links.length > 0 || source || report.files_count > 0) && (
             <div className={styles.evidence}>
-              {report.files_count > 0 && <Screenshots report={report} />}
+              {report.files_count > 0 && (
+                <ReportScreenshots id={report.id} count={report.files_count} />
+              )}
               {report.links.map((link) => {
                 const href = safeLink(link);
                 return (
@@ -749,11 +801,25 @@ function ReportRow({
         </>
       )}
       {report.duplicate_of && <p className={styles.muted}>Duplicate of {report.duplicate_of}</p>}
-      {report.closed_note && report.status === 'rejected' && (
+      {report.reopened_at && (
         <p className={styles.muted}>
-          Reason:{' '}
-          {rejectReasons.find((r) => r.value === report.closed_note)?.label ?? report.closed_note}
+          Reopened {age(report.reopened_at)} ago
+          {report.reopened_from && ` · was ${statusLabels[report.reopened_from]}`}
         </p>
+      )}
+      {report.closed_note && (report.status === 'rejected' || report.reopened_at) && (
+        <p className={styles.muted}>
+          {isActive(report) ? 'Previous verdict' : 'Verdict'}
+          {' · '}
+          {rejectReasons.find(([reason]) => reason === report.closed_note)?.[1] ??
+            report.closed_note}
+        </p>
+      )}
+      {report.response && (
+        <div className={styles.overall}>
+          <span className={styles.meta}>Response from {report.response.by}</span>
+          <p className={styles.noteText}>{report.response.text}</p>
+        </div>
       )}
     </div>
   );
@@ -876,91 +942,6 @@ function useDisplays(contexts: readonly PaneVariant[], enabled: boolean) {
   return value?.source === displays ? value.map : null;
 }
 
-function Screenshots({ report }: { report: PaneReport }) {
-  const [open, setOpen] = useState(false);
-  const [images, setImages] = useState<{ n: number; url: string | null | 'error' }[] | null>(null);
-  const [zoom, setZoom] = useState<number | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    const urls: string[] = [];
-    // files_count is how many survive, not the highest slot (deleting 1 of 2 leaves slot 2):
-    // probe every slot (the Worker keeps at most three) and show the ones that answer.
-    void Promise.all(
-      [1, 2, 3].map((n) =>
-        fetchScreenshot(report.id, n).then(
-          (url) => {
-            if (url && live) urls.push(url);
-            else if (url) URL.revokeObjectURL(url);
-            return { n, url };
-          },
-          () => ({ n, url: 'error' as const }),
-        ),
-      ),
-    ).then((result) => {
-      if (live) setImages(result.filter((image) => image.url !== null));
-    });
-    return () => {
-      live = false;
-      for (const url of urls) URL.revokeObjectURL(url);
-      setImages(null);
-    };
-  }, [open, report.id, report.files_count]);
-  const shownImage =
-    zoom === null ? null : (images?.find((image) => image.n === zoom)?.url ?? null);
-  return (
-    <div className={styles.shots}>
-      <button
-        type="button"
-        className={styles.linkButton}
-        aria-expanded={open}
-        onClick={(event) => {
-          event.stopPropagation();
-          setOpen((value) => !value);
-        }}
-      >
-        {open ? '▾' : '▸'} {report.files_count}{' '}
-        {report.files_count === 1 ? 'screenshot' : 'screenshots'}
-      </button>
-      {open && (
-        <span className={styles.thumbs}>
-          {images === null && <span className={styles.meta}>Loading…</span>}
-          {images?.length === 0 && <span className={styles.meta}>Screenshots removed</span>}
-          {images?.map(({ n, url }) =>
-            url === 'error' ? (
-              <span key={n} className={styles.meta}>
-                Cannot load {n}
-              </span>
-            ) : (
-              <button
-                key={n}
-                type="button"
-                className={styles.thumb}
-                aria-label={`Open screenshot ${n}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setZoom(n);
-                }}
-              >
-                <img src={url ?? undefined} alt="" />
-              </button>
-            ),
-          )}
-        </span>
-      )}
-      {typeof shownImage === 'string' && shownImage !== 'error' && (
-        <Dialog title={`${report.id} · screenshot ${zoom}`} onClose={() => setZoom(null)}>
-          <img
-            className={styles.full}
-            src={shownImage}
-            alt={`Screenshot ${zoom} of ${report.id}`}
-          />
-        </Dialog>
-      )}
-    </div>
-  );
-}
-
 function ActionBar({
   report,
   others,
@@ -975,17 +956,29 @@ function ActionBar({
   login: string;
   maintainer: boolean;
   busy: boolean;
-  onAction(action: PaneAction): void;
+  onAction(action: PaneAction): Promise<string | null>;
   onDelete(): void;
 }) {
+  const [responding, setResponding] = useState(false);
+  const [response, setResponse] = useState('');
+  const [responseError, setResponseError] = useState<string | null>(null);
+  const responseId = useId();
   const live = isActive(report);
   if (report.status === 'withdrawn') return <p className={styles.scope}>{report.id} · withdrawn</p>;
   const canReopen = !live && (report.status !== 'spam' || maintainer);
   const more: { label: string; run(): void; danger?: boolean }[] = [];
   if (live || report.status === 'fixed')
-    more.push({ label: 'Close', run: () => onAction({ action: 'close' }) });
+    more.push({ label: 'Close', run: () => void onAction({ action: 'close' }) });
+  if (report.status !== 'spam')
+    more.push({
+      label: 'Respond…',
+      run: () => {
+        setResponseError(null);
+        setResponding(true);
+      },
+    });
   if (live && maintainer)
-    more.push({ label: 'Spam', run: () => onAction({ action: 'spam' }), danger: true });
+    more.push({ label: 'Spam', run: () => void onAction({ action: 'spam' }), danger: true });
   if (maintainer) more.push({ label: 'Delete…', run: onDelete, danger: true });
   return (
     <>
@@ -1028,17 +1021,17 @@ function ActionBar({
           >
             {(close) => (
               <ul className={styles.menu}>
-                {rejectReasons.map((reason) => (
-                  <li key={reason.value}>
+                {rejectReasons.map(([reason, label]) => (
+                  <li key={reason}>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => {
                         close();
-                        onAction({ action: 'reject', reason: reason.value });
+                        void onAction({ action: 'reject', reason });
                       }}
                     >
-                      {reason.label}
+                      {label}
                     </button>
                   </li>
                 ))}
@@ -1116,6 +1109,56 @@ function ActionBar({
           </Popover>
         )}
       </span>
+      {responding && (
+        <Dialog
+          title={`Respond to ${report.id}`}
+          busy={busy}
+          onClose={() => setResponding(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                className={styles.action}
+                disabled={busy || !response.trim()}
+                onClick={async () => {
+                  const problem = await onAction({ action: 'respond', text: response.trim() });
+                  if (problem) {
+                    setResponseError(problem);
+                  } else {
+                    setResponse('');
+                    setResponding(false);
+                  }
+                }}
+              >
+                Send response
+              </button>
+              <button
+                type="button"
+                className={styles.action}
+                disabled={busy}
+                onClick={() => setResponding(false)}
+              >
+                Cancel
+              </button>
+            </>
+          }
+        >
+          <label htmlFor={responseId}>Response from {login}</label>
+          <textarea
+            id={responseId}
+            className={styles.responseField}
+            value={response}
+            rows={4}
+            maxLength={1000}
+            disabled={busy}
+            onChange={(event) => {
+              setResponse(event.target.value);
+              setResponseError(null);
+            }}
+          />
+          {responseError && <p role="alert">{responseError}</p>}
+        </Dialog>
+      )}
     </>
   );
 }
