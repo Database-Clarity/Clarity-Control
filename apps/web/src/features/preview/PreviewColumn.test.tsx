@@ -3,6 +3,8 @@ import { act, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MarkupGlobals } from '@clarity/core';
+import { editorData } from '../../services/save/fixtures.testSupport';
+import { useDataStore } from '../../stores/data';
 import {
   PreviewColumn,
   versionLabels,
@@ -79,6 +81,28 @@ const pressed = () =>
     .map((button) => button.textContent);
 
 describe('PreviewColumn', () => {
+  it('shows the Manifest destination hash in each version view', async () => {
+    const original = useDataStore.getState();
+    const data = editorData();
+    data.items[10] = { ...data.items[123], hash: 10 };
+    data.items[11] = { ...data.items[123], hash: 11 };
+    useDataStore.setState({ data });
+    try {
+      for (const mode of ['base', 'enhanced', 'compare'] as const) {
+        await render({ mode });
+        const hash = mode === 'enhanced' ? 11 : 10;
+        const label = `Weapon Trait · ${hash}`;
+        const link = host.querySelector<HTMLAnchorElement>('header a')!;
+        expect(link.textContent).toBe(label);
+        expect(link.title).toBe(label);
+        expect(link.getAttribute('aria-label')).toBe(`${label} — open on Manifest`);
+        expect(link.href).toBe(`https://manifest.d2clarity.com/#/i/InventoryItem:${hash}`);
+      }
+    } finally {
+      await act(async () => useDataStore.setState(original));
+    }
+  });
+
   it('retains visible text and cancels obsolete preview documents while stepping', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) =>

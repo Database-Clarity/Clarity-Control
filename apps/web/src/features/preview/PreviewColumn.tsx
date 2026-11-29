@@ -261,6 +261,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
         text={shown ? shown.text : baseText}
         lang={lang}
         name={name}
+        identityHash={hash}
         piece={piece}
         pieceIcon={pieceIcon}
         icon={icon}
