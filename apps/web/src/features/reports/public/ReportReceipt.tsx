@@ -53,7 +53,8 @@ export function ReportReceipt() {
   const user = useAuthStore((state) => state.user);
   const authLoading = useAuthStore((state) => state.loading);
   const fromLink = params.get('w');
-  const [secret] = useState(() => fromLink ?? storedSecret(id));
+  const [stored, setStored] = useState(() => storedSecret(id));
+  const secret = fromLink ?? stored;
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [detail, setDetail] = useState<ReporterDetail | null>(null);
   const [name, setName] = useState<string | null>(sent?.name ?? null);
@@ -66,6 +67,7 @@ export function ReportReceipt() {
   useEffect(() => {
     if (!fromLink) return;
     rememberSecret(id, fromLink);
+    setStored(fromLink);
     navigate({ pathname: `/report/r/${id}`, search: '' }, { replace: true, state: location.state });
   }, [fromLink, id, navigate, location.state]);
 
