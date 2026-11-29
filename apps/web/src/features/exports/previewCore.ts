@@ -172,8 +172,8 @@ function absentReason(snapshot: Snapshot, file: ExportFile, hash: string): strin
   if (!('data' in file)) return 'Not in this file';
   const alias = 'aliasOf' in perk ? perk : undefined;
   if (!file.data.bungieIdentical && identical.map(String).includes(hash))
-    return 'Text equals Bungie’s own description (Bungie-identical is off)';
-  if (alias?.aliasKind === 'frame' && !file.data.frameAliases) return 'Frame aliases are off';
+    return 'Text equals Bungie’s own description';
+  if (alias?.aliasKind === 'frame' && !file.data.frameAliases) return 'Shared frame hashes are off';
   const category = catalog.items[ownerOf(input, hash)]?.categoryId;
   if (!category) return 'No item category: left out of every new file';
   if (alias?.aliasKind === 'sandbox')

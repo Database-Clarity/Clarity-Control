@@ -561,19 +561,11 @@ function DataSection({
           <span className={styles.formLabel}>Include</span>
           <div className={styles.options}>
             <Flag
-              label="Frame aliases"
-              title="Weapon frames that several weapons share, each under its own hash"
+              label="Shared frame hashes"
+              title="Each equivalent frame hash gets its own entry, so apps can look up any of them."
               checked={file.data.frameAliases}
               onChange={(value) =>
                 update((current) => setData(current, key, 'frameAliases', value))
-              }
-            />
-            <Flag
-              label="Bungie-identical"
-              title="Perks whose text equals Bungie’s own description"
-              checked={file.data.bungieIdentical}
-              onChange={(value) =>
-                update((current) => setData(current, key, 'bungieIdentical', value))
               }
             />
             <Flag
