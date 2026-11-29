@@ -72,6 +72,19 @@ it.each([
       expect(popup?.textContent).toContain(kind === 'comment' ? '//' : '=');
       expect(popup?.textContent).not.toContain('Same heading');
       await act(async () =>
+        root.render(
+          <RenderedWordDiff
+            before="Old wording // comment before"
+            after="New wording // comment after"
+            lang="en"
+            hash={10}
+          />,
+        ),
+      );
+      await settleWorker();
+      expect(host.querySelector('[data-rendered-body] ins')?.textContent).toBe('New');
+      expect(host.querySelector('[data-source-change]')).toBeNull();
+      await act(async () =>
         root.render(<RenderedWordDiff before="Old" after="New" lang="en" hash={10} />),
       );
       await settleWorker();

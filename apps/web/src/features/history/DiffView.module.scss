@@ -114,9 +114,15 @@
   margin-inline: -0.375rem;
   overflow-wrap: anywhere;
 }
-.row:not([data-same]) > .cell[data-side='old']:not([data-blank]) {
+.row:not([data-same]) > .cell[data-side='old'] {
   background: var(--del-tint);
   box-shadow: inset 2px 0 0 var(--del-edge);
+
+  // An empty counterpart to an added line needs no removal bar.
+  &[data-blank]:has(+ .cell[data-side='new']:not([data-blank])) {
+    background: none;
+    box-shadow: none;
+  }
 }
 .row:not([data-same]) > .cell[data-side='new'] {
   background: var(--ins-tint);
