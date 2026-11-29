@@ -169,6 +169,40 @@ function listView(changes: { hash: number; name: string; category: string }[]): 
   return view;
 }
 
+it('keeps the implicit open change when its group is collapsed', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const { ordered } = listView([
+    { hash: 1, name: 'First', category: 'a' },
+    { hash: 2, name: 'Second', category: 'b' },
+  ]);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const render = (collapsed: string[]) =>
+    act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={['/review']}>
+          <ReviewQueue
+            kinds={noKinds}
+            view={queueView(ordered, '', '', new Set(collapsed), 'hidden')}
+            selectedHash={null}
+          />
+        </MemoryRouter>,
+      ),
+    );
+  const current = () => host.querySelector('a[aria-current="page"]');
+  try {
+    await render([]);
+    expect(current()?.getAttribute('data-review-hash')).toBe('1');
+    await render(['a']);
+    expect(host.querySelector('[data-review-hash="2"]')).not.toBeNull();
+    expect(current()).toBeNull();
+    await render([]);
+    expect(current()?.getAttribute('data-review-hash')).toBe('1');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it('renders the top after clearing a filter grows the viewport', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const changes = Array.from({ length: 6 }, (_, hash) => ({
