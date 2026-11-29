@@ -915,7 +915,7 @@ function SaveSession({
                   setSettings((current) => ({ ...current, typed: text === auto ? '' : text }));
                 }}
                 onKeyDown={(event) => {
-                  if (event.key !== 'Enter') return;
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
                   event.preventDefault();
                   if (!disabled) void submit();
                 }}

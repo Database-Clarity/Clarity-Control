@@ -83,15 +83,15 @@ export function UpcomingEnglish({
     const load = batch ? state.loads[batch.id] : undefined;
     return load?.state === 'ready' ? load.upcoming.overlay : undefined;
   });
+  // The current English renders with Current's saved imports. Both sides use the same item type.
+  const currentGlobals = useMemo(() => diffGlobals(data, {}, 'en', hash), [data, hash]);
   const sourceGlobals = useMemo(() => {
-    if (globals) return globals;
+    if (globals) return { ...globals, type: currentGlobals.type ?? globals.type };
     // Read-only Upcoming uses the same future imports as the editor, never Current drafts.
     const imports =
       data && overlay ? tooltipImports(data.bundle.tooltips, overlay, 'en', data.aliases) : {};
-    return { variables: imports[2] ?? '', titles: imports[3] ?? '', imports };
-  }, [data, overlay, globals]);
-  // The current English renders with Current's saved imports.
-  const currentGlobals = useMemo(() => diffGlobals(data, {}, 'en', hash), [data, hash]);
+    return { variables: imports[2] ?? '', titles: imports[3] ?? '', imports, type: currentGlobals.type };
+  }, [data, overlay, globals, currentGlobals.type]);
   const remembered = useSettingsStore((state) => state.device.remembered.englishSource);
   const fallback = useSettingsStore((state) => state.settings.englishSource);
   const remember = useSettingsStore((state) => state.remember);

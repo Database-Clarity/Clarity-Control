@@ -132,6 +132,7 @@ export async function saveCurrent({
                   done: previous + accepted.size + (uploaded ?? chunk.length),
                   total,
                   failed: null,
+                  confirmed: useSaveState.getState().progress.confirmed,
                 },
               });
             },

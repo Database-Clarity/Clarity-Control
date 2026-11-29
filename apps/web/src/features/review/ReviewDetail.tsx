@@ -548,7 +548,8 @@ function WholeDetail({
     part
       ? (part.source[side][lang] ?? '')
       : ((side === 'before' ? live : entry.tooltip)?.text[lang]?.text ?? '');
-  const rawLanguages = live
+  const sourceReady = !!part || live !== undefined;
+  const rawLanguages = raw && sourceReady
     ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
     : [];
   const effectiveLanguages =
@@ -576,6 +577,16 @@ function WholeDetail({
         })
       : [];
   const showKindInDiff = kind === 'Text changed' && comparisons.length > 0;
+  const rawEvidence = raw && !diffEvidence && rawLanguages.length > 0 && (
+    <div className={styles.rawBlock} aria-label="Raw markup">
+      {rawLanguages.map((lang) => (
+        <div key={lang}>
+          {(rawLanguages.length > 1 || lang !== 'en') && <h4>{languageLabel(lang)}</h4>}
+          <RawMarkup before={rawSource('before', lang)} after={rawSource('after', lang)} />
+        </div>
+      ))}
+    </div>
+  );
   if (diffEvidence) {
     evidence = comparisons.map(({ lang, before, after }, index) => {
       return (
@@ -608,8 +619,10 @@ function WholeDetail({
           current={entry.tooltip}
           item={data ? itemFor(entry.tooltip.hash, data) : undefined}
         />
+        {rawEvidence}
       </div>
     );
+  else if (raw && sourceReady) evidence = rawEvidence;
   else if (kind === 'Removed') evidence = savedText(live ?? entry.tooltip, 'live');
   else if (kind === 'Definition changed') evidence = savedText(entry.tooltip);
   else if (kind === 'New' || kind === 'Restored' || kind === 'On hold' || !kind) {
@@ -650,20 +663,7 @@ function WholeDetail({
       <div className={styles.evidence} data-global={pending ? '' : undefined}>
         {evidence}
       </div>
-      {raw && !diffEvidence && live && rawLanguages.length > 0 && (
-        <div className={styles.rawBlock} aria-label="Raw markup">
-          {rawLanguages.map((lang) => (
-            <div key={lang}>
-              {(rawLanguages.length > 1 || lang !== 'en') && <h4>{languageLabel(lang)}</h4>}
-              <RawMarkup before={rawSource('before', lang)} after={rawSource('after', lang)} />
-            </div>
-          ))}
-        </div>
-      )}
-      {raw && live && !rawLanguages.length && <p className={styles.note}>Markup unchanged.</p>}
-      {raw && live === null && (
-        <p className={styles.note}>Raw markup compares with the published text: there is none.</p>
-      )}
+      {raw && sourceReady && !rawLanguages.length && <p className={styles.note}>Markup unchanged.</p>}
     </section>
   );
 }

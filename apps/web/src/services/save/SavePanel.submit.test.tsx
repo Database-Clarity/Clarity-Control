@@ -111,6 +111,21 @@ afterEach(async () => {
 describe('SaveController save submission', () => {
   const render = () => act(async () => root.render(createElement(SaveController)));
 
+  it('submits Enter only outside commit-message text composition', async () => {
+    await render();
+    await open();
+    const enter = (isComposing: boolean) =>
+      act(async () => {
+        message().dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing }),
+        );
+      });
+    await enter(true);
+    expect(mocks.save).not.toHaveBeenCalled();
+    await enter(false);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+
   it('groups a marked draft only while its exact Compendium snapshot is pending', async () => {
     const compendiumReviewAt = '2026-11-29T04:00:00Z';
     const compendium = {
