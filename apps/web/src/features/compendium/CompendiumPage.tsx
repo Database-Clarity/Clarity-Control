@@ -18,7 +18,7 @@ export const compendiumPaneState = { pane: 'compendium' };
 
 /** The Source changes list; its filters are in the left column. */
 export function CompendiumPage() {
-  const { data, error, loading, load } = useCompendiumStore();
+  const { data, error, loading } = useCompendiumStore();
   const { editor, list, query, category, rows, categories, shown } = useLinkedSources();
   const location = useLocation();
   const navigate = useNavigate();
@@ -49,33 +49,32 @@ export function CompendiumPage() {
           ? 'Tooltips without a saved Compendium link.'
           : 'Linked Compendium text compared with the last English save or review, newest snapshot first.'}
       </p>
-      <div className={styles.freshness}>
-        {canOpenParity && list === 'changes' && (
-          <button
-            type="button"
-            disabled={!parity.length}
-            onClick={() => {
-              const first = parity[0];
-              if (!first) return;
-              const target = startQueue({
-                source: 'parity',
-                scope: 'shown',
-                items: parity,
-                first,
-                origin: { path: location.pathname + location.search, restore: {} },
-                focus: true,
-              });
-              navigate(target.to, { state: { ...target.state, ...compendiumPaneState } });
-            }}
-          >
-            Open Compendium parity worklist
-          </button>
-        )}
-        <CompendiumFreshness />
-        <button type="button" disabled={loading} onClick={() => void load(true)}>
-          Reload published data
-        </button>
-      </div>
+      <CompendiumFreshness
+        parityAction={
+          canOpenParity &&
+          list === 'changes' && (
+            <button
+              type="button"
+              disabled={!parity.length}
+              onClick={() => {
+                const first = parity[0];
+                if (!first) return;
+                const target = startQueue({
+                  source: 'parity',
+                  scope: 'shown',
+                  items: parity,
+                  first,
+                  origin: { path: location.pathname + location.search, restore: {} },
+                  focus: true,
+                });
+                navigate(target.to, { state: { ...target.state, ...compendiumPaneState } });
+              }}
+            >
+              Open Compendium parity worklist
+            </button>
+          )
+        }
+      />
       <SkeletonBoundary
         pending={loading || (!rows && !error)}
         error={!!error}
