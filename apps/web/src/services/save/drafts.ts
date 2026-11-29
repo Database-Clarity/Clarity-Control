@@ -3,7 +3,12 @@ import type { TranslationRevisions } from '../../../../../packages/core/src/tran
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { rememberSaved } from '../../stores/savedOverlay';
-import { retainedRevisions, sameDraftContent, type Drafts } from '../draftStorage';
+import {
+  retainedCompendiumReview,
+  retainedRevisions,
+  sameDraftContent,
+  type Drafts,
+} from '../draftStorage';
 
 /** The part of a draft store (Current or batch) that save reconciliation touches. */
 export interface ReconciledStore {
@@ -59,6 +64,7 @@ export function replaceDraftAt(
       next,
       changedAt: new Date().toISOString(),
       ...(translationRevisions && { translationRevisions }),
+      ...retainedCompendiumReview(previous, original, next, resetBase),
     },
   };
   if (!translationRevisions && stableStringify(original) === stableStringify(next))
@@ -108,7 +114,11 @@ export function reconcileSaved(
           stableStringify(head) === stableStringify(merged.merged)
         )
           delete out[key];
-        else out[key] = { ...current, base: head, next: merged.merged, translationRevisions };
+        else {
+          out[key] = { ...current, base: head, next: merged.merged, translationRevisions };
+          if (current.compendiumReviewAt && !retainedCompendiumReview(current, head, merged.merged))
+            delete out[key].compendiumReviewAt;
+        }
       }
     }
   }

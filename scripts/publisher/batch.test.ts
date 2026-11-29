@@ -1856,6 +1856,7 @@ describe('scheduled batches (simulator)', () => {
       'clearedRemovals',
       'wholeSelectionV1',
       'enhancedSymbolV1',
+      'enhancedPairPublishV1',
     ]);
     const f = await setup();
     // The dry-run CLI runs on the real clock: schedule a batch that is long due.

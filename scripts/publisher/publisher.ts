@@ -55,6 +55,7 @@ import {
   type PublishPayload,
   type HeldRow,
   publishAccountPath,
+  admitToPublishAccount,
   recordInPublishAccount,
   type PublishRequestPayload,
   type ScopedPublishRequestPayload,
@@ -113,7 +114,7 @@ import {
 import { SchedulePreparer } from '../schedule-prepare/prepare.js';
 import { drainCurrentSaves } from './currentSave.js';
 import { requireEnhancedEngine, unloweredEntry } from './consumerOutput.js';
-import { heldRows, keptPayload, sameHeld } from './selection.js';
+import { heldRows, keptPayload, sameHeld, splitEnhancedPair } from './selection.js';
 import {
   assertInPlaceDocuments,
   assertScheduledGlobalNames,
@@ -278,6 +279,11 @@ export class ConsumerOutputRejected extends Error {
 }
 /** Only conversion of the merged proposal can attribute an output fault to that proposal. */
 export class ProposalOutputRejected extends ConsumerOutputRejected {}
+class EnhancedPairRefusal extends ConsumerOutputRejected {
+  constructor(readonly pair: NonNullable<ReturnType<typeof splitEnhancedPair>>) {
+    super(pair.message);
+  }
+}
 export class TextlessConsumerOutput extends ProposalOutputRejected {
   constructor(message: string) {
     super(message);
@@ -1228,6 +1234,8 @@ export class Publisher {
         'Missing pinned generator facts for the publication receipt',
       );
     const aliases = this.aliasesAt(frozen, options);
+    const pairError = splitEnhancedPair(this, frozen, verified.hashes, aliases);
+    if (pairError) throw new ConsumerOutputRejected(pairError.message);
     // A whole selection publishes what it did not hold: derive the held rows again at the frozen
     // source and check the receipt against the rest.
     let signed = verified;
@@ -1276,6 +1284,8 @@ export class Publisher {
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
     }
+    const composedPairError = splitEnhancedPair(this, frozen, signed.hashes, aliases, documents);
+    if (composedPairError) throw new ConsumerOutputRejected(composedPairError.message);
     if (signed.kind === 'push') {
       this.assertRequestedDigests(
         this.reviewedEntries(frozen, receipt.entries, documents, moves),
@@ -1572,7 +1582,7 @@ export class Publisher {
     opId: string,
     blob: string,
     receipt: Receipt | undefined,
-    result: { status: string; held?: HeldRow[] } | undefined,
+    result: { status: string; held?: HeldRow[]; enhancedPairRefusal?: true } | undefined,
   ) {
     let payload: PublishPayload | undefined;
     try {
@@ -1583,7 +1593,7 @@ export class Publisher {
     } catch {
       return;
     }
-    if (payload?.selection !== 'whole') return;
+    if (!payload || (payload.selection !== 'whole' && !result?.enhancedPairRefusal)) return;
     const path = publishAccountPath(payload.requester.id);
     const status = result
       ? ((['stale', 'rejected', 'done', 'unchanged'] as const).find((s) => s === result.status) ??
@@ -1591,13 +1601,25 @@ export class Publisher {
       : receipt?.outcome === 'unchanged'
         ? 'unchanged'
         : 'done';
-    const index = recordInPublishAccount(this.read<unknown>(tree, path), opId, {
+    const previous = this.read<unknown>(tree, path);
+    const outcome = {
       status,
       // Held tooltips and refused shared definitions: whatever of it did not go live.
       held:
         (result?.held ?? receipt?.held ?? []).length + (receipt?.inPlace?.refusals?.length ?? 0),
       updatedAt: iso(this.options.now()),
-    });
+    };
+    const index =
+      recordInPublishAccount(previous, opId, outcome) ??
+      (result?.enhancedPairRefusal
+        ? admitToPublishAccount(previous, {
+            opId,
+            createdAt: payload.createdAt,
+            rows: payload.hashes.length,
+            globals: payload.globals?.length ?? 0,
+            ...outcome,
+          })
+        : undefined);
     if (index) tree[path] = this.git.writeBlob(json(index));
   }
   async record(
@@ -1611,6 +1633,7 @@ export class Publisher {
       outcomes?: unknown;
       rows?: unknown;
       held?: HeldRow[];
+      enhancedPairRefusal?: true;
     },
     requestBlob?: string,
     landing?: Landing,
@@ -2068,7 +2091,14 @@ export class Publisher {
                   error: error.message,
                   outcomes: error.outcomes,
                 }
-              : { status: 'rejected', error: String(error) },
+              : error instanceof EnhancedPairRefusal
+                ? {
+                    status: 'rejected',
+                    error: String(error),
+                    enhancedPairRefusal: true,
+                    held: [{ hash: error.pair.hash, code: 'refused', reason: error.message }],
+                  }
+                : { status: 'rejected', error: String(error) },
           requestBlob,
           undefined,
           undefined,
@@ -2229,6 +2259,8 @@ export class Publisher {
           }
           candidate = this.createCandidate(opId, blob, live, r, rebuilding?.candidate);
         } else {
+          const pairError = splitEnhancedPair(this, tree, payload.hashes, aliases);
+          if (pairError) throw new EnhancedPairRefusal(pairError);
           // A whole selection holds the rows that fail a row check (and what depends on them)
           // and publishes the rest; nothing at all left to publish closes the request.
           let held: HeldRow[] | undefined;
@@ -2339,6 +2371,9 @@ export class Publisher {
             (hash) => push.expected[hash],
             aliases,
           );
+          // Check the English that survived review and holds, just as for a composed batch.
+          const composedPairError = splitEnhancedPair(this, tree, push.hashes, aliases, tooltips);
+          if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
           const inPlace = this.inPlaceOptions(tree, push, live);
           const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
           const publishable = neutral?.size
@@ -2639,6 +2674,8 @@ export class Publisher {
       return {
         failure: { status: 'rejected', error: 'Batch members differ from the signed request' },
       };
+    const pairError = splitEnhancedPair(this, tree, payload.hashes, aliases);
+    if (pairError) return { failure: { status: 'rejected', error: pairError.message } };
     if ((await approvedDigest(members)) !== payload.approvedDigest)
       return {
         failure: { status: 'rejected', error: 'Batch content differs from what was approved' },
@@ -2751,6 +2788,9 @@ export class Publisher {
         },
       };
     }
+    const proposedPairError = splitEnhancedPair(this, tree, payload.hashes, aliases, tooltips);
+    if (proposedPairError)
+      return { failure: { status: 'rejected', error: proposedPairError.message } };
     let inPlace;
     try {
       inPlace = this.inPlaceOptions(tree, payload, live);

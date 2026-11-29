@@ -16,6 +16,7 @@ export const draftSchema = z.object({
   next: tooltipSchema,
   changedAt: z.iso.datetime().optional(),
   translationRevisions: translationRevisionsSchema.optional(),
+  compendiumReviewAt: z.iso.datetime().optional(),
 });
 
 export const draftsSchema = z
@@ -28,6 +29,34 @@ export const draftsSchema = z
     'Draft keys and tooltip hashes must match',
   );
 export type Drafts = z.infer<typeof draftsSchema>;
+
+/** Keep the review marker only while its snapshot is still the pending Compendium change. */
+export function retainedCompendiumReview(
+  draft: Drafts[string] | undefined,
+  base: Tooltip,
+  next: Tooltip,
+  allowRestamp = false,
+): { compendiumReviewAt: string } | undefined {
+  const reviewed = draft?.next.compendium;
+  const pending = next.compendium;
+  if (!draft?.compendiumReviewAt || reviewed?.snapshotAt !== draft.compendiumReviewAt || !pending)
+    return;
+  if (allowRestamp) {
+    // English save preparation can stamp the same reviewed cell again before reporting a conflict.
+    const content = (link: Tooltip['compendium']) =>
+      stableStringify({ ...link, snapshotAt: undefined });
+    if (content(reviewed) !== content(pending) || content(base.compendium) === content(pending))
+      return;
+  } else {
+    if (reviewed !== pending && stableStringify(reviewed) !== stableStringify(pending)) return;
+    if (
+      base.compendium?.snapshotAt === pending.snapshotAt &&
+      stableStringify(base.compendium) === stableStringify(pending)
+    )
+      return;
+  }
+  return { compendiumReviewAt: pending.snapshotAt };
+}
 
 /** A text edit supersedes any pending stamp for that language. */
 export function retainedRevisions(

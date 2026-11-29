@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   stableStringify,
   baseEnhancedPublishMessage,
+  enhancedPairPublishMessage,
+  enhancedPublishPairs,
   setBonusHoldMessage,
   publishIntentDigest,
   publishableHash,
@@ -20,6 +22,7 @@ import {
   clearedReviewHash,
   currentSaveStagePaths,
   globalsInPlacePath,
+  globalsInPlacePublishContract,
   exportLegacy,
   exportEnginePath,
   exportEnginePinPath,
@@ -1522,6 +1525,7 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     }
     return {
       upstream: root,
+      signingKey: keys.privateKey,
       git,
       pub,
       options,
@@ -1613,6 +1617,177 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       status: 'pending',
       held: 0,
       updatedAt: '2026-11-03T12:00:00.000Z',
+    });
+
+    it.each(['whole', undefined] as const)(
+      'records an alias-only pair refusal for the initiating account without publishing (%s)',
+      async (selection) => {
+        const f = await setup();
+        const pair = enhancedPublishPairs[0];
+        const { base, enhanced } = pair;
+        const worker = new Fixture(await makePrivateKey());
+        worker.env.PUBLISH_SIGNING_KEY = f.signingKey
+          .export({ type: 'pkcs8', format: 'pem' })
+          .toString();
+        f.options.repo = `${worker.env.GITHUB_OWNER}/${worker.env.GITHUB_REPO}`;
+        const now = [...A.slice(0, 10)].reduce(
+          (time, digit) => time * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(digit),
+          0,
+        );
+        vi.useFakeTimers({ toFake: ['Date'], now });
+        f.options.now = () => now;
+        f.options.aliases[200] = { to: enhanced, kind: 'sandbox' };
+        const expected = await rows(f, {
+          [base]: `Base\n\n${pair.movedBlock}`,
+          [enhanced]: `import main from ${base}`,
+        });
+        const enhancedPath = `live/tooltips/${enhanced}.json`;
+        f.change(D, { [enhancedPath]: row(enhanced, 'separate', f) });
+        const source = f.git.tree(f.git.head(D)!);
+        const pin = f.pub.read<{ capabilities: string[] }>(source, '.publisher/PIN')!;
+        worker.moveData({
+          [globalsInPlacePath]: f.pub.read(source, globalsInPlacePath),
+          '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, 'wholeSelectionV1'] },
+        });
+        const endpoint = `/publish?contract=${globalsInPlacePublishContract}`;
+        const body = { opId: A, hashes: [200], expected: { 200: expected[enhanced]! }, selection };
+        const enabled = publisherConfig.enabled;
+        publisherConfig.enabled = true;
+        try {
+          const admitted = await worker.request(endpoint, 'POST', body);
+          expect(admitted.status, await admitted.clone().text()).toBe(202);
+          const account = worker.current()['publish/accounts/1.json'];
+          f.change(D, {
+            [paths(A).request]: worker.current()[paths(A).request],
+            ...(account ? { 'publish/accounts/1.json': account } : {}),
+          });
+          const before = f.git.head(L);
+          await f.pub.run();
+          expect(f.git.head(L)).toBe(before);
+          const reason = enhancedPairPublishMessage(pair);
+          const held = [{ hash: enhanced, code: 'refused', reason }];
+          expect(log(f).result).toMatchObject({
+            status: 'rejected',
+            error: `ConsumerOutputRejected: ${reason}`,
+            held,
+          });
+          const tree = f.git.tree(f.git.head(D)!);
+          expect(tree[paths(A).request]).toBeUndefined();
+          worker.moveData({
+            [paths(A).request]: undefined,
+            [paths(A).log]: f.pub.read(tree, paths(A).log),
+            'publish/accounts/1.json': f.pub.read(tree, 'publish/accounts/1.json'),
+          });
+          const mine = await worker.request('/publish/mine');
+          expect(await mine.json()).toMatchObject({
+            entries: [{ opId: A, rows: 1, status: 'rejected', held: 1 }],
+          });
+          const status = await worker.request(`/publish/status?opId=${A}`);
+          expect(await status.json()).toEqual({
+            operations: [{ opId: A, status: 'rejected', held }],
+          });
+          const replay = await worker.request(endpoint, 'POST', body);
+          expect(await replay.json()).toMatchObject({
+            result: { status: 'rejected', error: `ConsumerOutputRejected: ${reason}` },
+          });
+        } finally {
+          publisherConfig.enabled = enabled;
+          vi.unstubAllGlobals();
+        }
+      },
+    );
+
+    it('holds the base when the enhanced row changes away from the import after review', async () => {
+      const f = await setup();
+      const pair = enhancedPublishPairs[0];
+      const { base, enhanced } = pair;
+      const expected = await rows(f, {
+        123: 'unrelated',
+        [base]: `Base\n\n${pair.movedBlock}`,
+        [enhanced]: `import main from ${base}`,
+      });
+      f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
+      await f.request(A, [123, base, enhanced], expected, whole);
+      f.change(D, { [`tooltips/${enhanced}.json`]: row(enhanced, 'edited after review', f) });
+      await f.pub.run();
+      f.assertDone();
+      expect(log(f).result.held).toEqual([
+        { hash: enhanced, code: 'changed', reason: 'Saved text changed after review.' },
+        { hash: base, code: 'dependency', reason: enhancedPairPublishMessage(pair), on: enhanced },
+      ]);
+      expect(Object.keys(live(f))).toEqual(['123']);
+    });
+
+    it.each([
+      ['whole', 'base', false],
+      ['whole', 'enhanced', false],
+      [undefined, 'base', false],
+      [undefined, 'enhanced', false],
+      ['whole', 'base', true],
+      ['whole', 'enhanced', true],
+    ] as const)(
+      'rejects a %s request when only the %s switches English with unrelated English bytes changed: %s',
+      async (selection, switched, changedBytes) => {
+        const f = await setup();
+        const pair = enhancedPublishPairs[0];
+        const { base, enhanced } = pair;
+        const originalBase = row(base, 'Base', f);
+        const originalEnhanced = row(enhanced, 'Separate enhanced', f);
+        const edited = switched === 'base' ? originalEnhanced : originalBase;
+        const translated = {
+          ...edited,
+          text: {
+            en: {
+              ...edited.text.en!,
+              text: changedBytes ? edited.text.en!.text + '\n' : edited.text.en!.text,
+            },
+            de: { ...edited.text.en!, text: 'Probe' },
+          },
+        };
+        const merged =
+          switched === 'base'
+            ? row(base, `Base\n\n${pair.movedBlock}`, f)
+            : row(enhanced, `import main from ${base}`, f);
+        f.change(D, {
+          [`live/tooltips/${base}.json`]: originalBase,
+          [`live/tooltips/${enhanced}.json`]: originalEnhanced,
+          [`tooltips/${merged.hash}.json`]: merged,
+          [`tooltips/${translated.hash}.json`]: translated,
+        });
+        await f.request(
+          A,
+          [base, enhanced],
+          {
+            [merged.hash]: await publishableHash(merged, f.options.aliases),
+            [translated.hash]: await publishableHash(translated, f.options.aliases),
+          },
+          { selection },
+        );
+        const before = f.git.head(L);
+        await f.pub.run();
+        expect(f.git.head(L)).toBe(before);
+        expect(log(f).result).toMatchObject({
+          status: 'rejected',
+          error: `ConsumerOutputRejected: ${enhancedPairPublishMessage(pair)}`,
+        });
+      },
+    );
+
+    it('publishes the full switch, then accepts a later base-only edit', async () => {
+      const f = await setup();
+      const { base, enhanced, movedBlock } = enhancedPublishPairs[0];
+      const expected = await rows(f, {
+        [base]: `Base\n\n${movedBlock}`,
+        [enhanced]: `import main from ${base}`,
+      });
+      f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
+      await f.request(A, [base, enhanced], expected, whole);
+      await f.pub.run();
+      f.assertDone(A);
+      const updated = await rows(f, { [base]: `Updated base\n\n${movedBlock}` });
+      await f.request(B, [base], updated, whole);
+      await f.pub.run();
+      f.assertDone(B);
     });
 
     it('holds a row changed after review with its importer, publishes the rest, and records the account outcome', async () => {

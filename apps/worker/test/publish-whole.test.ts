@@ -3,12 +3,15 @@ import { readFileSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
+  enhancedPairPublishCapability,
+  enhancedPairPublishMessage,
+  enhancedPublishPairs,
   publishAccountPath,
   publishIntentDigest,
   publishMonth,
   type PublishPayload,
 } from '@clarity/core';
-import { Fixture, makePrivateKey } from './fixture.js';
+import { Fixture, makePrivateKey, tooltip } from './fixture.js';
 import type { SettingsDatabase, SettingsStatement } from '../src/settings.js';
 
 vi.mock('../../../config/publisher.json', () => ({ default: { enabled: true } }));
@@ -115,6 +118,62 @@ it('refuses before any write while the installed publisher lacks the capability'
     details: { code: 'whole-selection-unavailable' },
   });
   expect(f.commits).toHaveLength(0);
+});
+
+it.each([undefined, 'whole'] as const)(
+  'refuses either half during an enhanced transition (%s)',
+  async (selection) => {
+    const pair = enhancedPublishPairs[0];
+    const { base, enhanced } = pair;
+    f.moveData({
+      [`tooltips/${base}.json`]: { ...tooltip(`base\n\n${pair.movedBlock}`), hash: base },
+      [`tooltips/${enhanced}.json`]: { ...tooltip(`import main from ${base}`), hash: enhanced },
+      [`live/tooltips/${enhanced}.json`]: { ...tooltip('separate'), hash: enhanced },
+    });
+    for (const hash of [base, enhanced]) {
+      const result = await f.request(
+        '/publish',
+        'POST',
+        {
+          opId: A,
+          hashes: [hash],
+          expected: { [hash]: digest(hash) },
+          selection,
+        },
+        2,
+      );
+      expect(result.status).toBe(422);
+      expect(await result.json()).toMatchObject({ error: enhancedPairPublishMessage(pair) });
+    }
+    expect(f.commits).toHaveLength(0);
+  },
+);
+
+it('queues the full enhanced transition only with an installed publisher that keeps it together', async () => {
+  const pair = enhancedPublishPairs[1];
+  const { base, enhanced } = pair;
+  f.moveData({
+    [`tooltips/${base}.json`]: { ...tooltip(pair.movedBlock), hash: base },
+    [`tooltips/${enhanced}.json`]: { ...tooltip(`import main from ${base}`), hash: enhanced },
+    [`live/tooltips/${enhanced}.json`]: { ...tooltip('separate'), hash: enhanced },
+  });
+  const hashes = [base, enhanced];
+  const request = {
+    ...body(2),
+    hashes,
+    expected: { [base]: digest(base), [enhanced]: digest(enhanced) },
+  };
+  const refused = await f.request('/publish', 'POST', request, 2);
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({
+    error: `Update the installed publisher. ${enhancedPairPublishMessage(pair)}`,
+  });
+  expect(f.commits).toHaveLength(0);
+  f.moveData({
+    '.publisher/PIN': { capabilities: [...pin.capabilities, enhancedPairPublishCapability] },
+  });
+  expect((await f.request('/publish', 'POST', request, 2)).status).toBe(202);
+  expect(f.commits).toHaveLength(1);
 });
 
 it('replays the same id and body without writing, and refuses another body under that id', async () => {
