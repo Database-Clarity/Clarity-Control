@@ -6,10 +6,15 @@ export function canEditTooltipFields(user: User | null | undefined): boolean {
   return user?.role === 'maintainer' || user?.role === 'editor' || user?.role === 'trial';
 }
 
-export function canEditLanguage(user: User | null | undefined, lang: Lang): boolean {
+export function canEditLanguage(
+  user: Pick<User, 'role' | 'languages'> | null | undefined,
+  lang: Lang,
+): boolean {
+  if (user?.role === 'maintainer') return true;
+  if (lang === 'en') return user?.role === 'editor' || user?.role === 'trial';
   return (
-    canEditTooltipFields(user) ||
-    (user?.role === 'translator' && user.languages?.includes(lang) === true)
+    (user?.role === 'translator' || user?.role === 'editor' || user?.role === 'trial') &&
+    user.languages?.includes(lang) === true
   );
 }
 

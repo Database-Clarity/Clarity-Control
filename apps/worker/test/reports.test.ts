@@ -1044,6 +1044,106 @@ describe('reports local D1', () => {
         .status,
     ).toBe(200);
   });
+  it('scopes translation reports and aggregate counts to their reviewers', async () => {
+    const path = 'config/permissions.json';
+    const permissions = fixture.current()[path] as typeof import('./fixture.js').config;
+    fixture.moveData({
+      [path]: {
+        ...permissions,
+        users: {
+          ...permissions.users,
+          '2': { ...permissions.users['2'], languages: ['de'] },
+          '6': { login: 'manager', role: 'translator', languages: ['de'], manages: ['de'] },
+          '7': { login: 'french', role: 'translator', languages: ['fr'] },
+        },
+      },
+    });
+    const translation = await call(
+      '/reports',
+      'POST',
+      { ...payload(), lang: 'de', category: 'translation' },
+      1,
+    );
+    const mixed = { ...payload(), lang: 'de' };
+    mixed.notes.push({
+      ...mixed.notes[0]!,
+      category: 'translation',
+      text: 'Private translation details',
+    });
+    const ordinary = await call('/reports', 'POST', mixed, 2);
+    expect([translation.status, ordinary.status]).toEqual([201, 201]);
+    const { id } = (await translation.json()) as { id: string };
+    const other = (await ordinary.json()) as { id: string };
+    for (const [viewer, visible] of [
+      [1, 2], // Maintainer
+      [2, 1], // Editor with German editing rights
+      [3, 1], // Trial
+      [4, 2], // German translator
+      [6, 2], // German translation manager
+      [7, 0], // French translator
+    ]) {
+      const index = await call('/reports/index', 'GET', undefined, viewer);
+      const marker = await index.json();
+      expect(marker.open).toEqual(visible ? { 123: { de: visible } } : {});
+      expect(marker.scope).toBe(
+        viewer === 1 ? 'all' : viewer === 7 ? 'assigned:fr' : visible === 2 ? 'assigned:de' : 'ordinary',
+      );
+      const list = await call('/reports/list', 'GET', undefined, viewer);
+      expect(await list.json()).toMatchObject({
+        rows: visible ? [{ lang: 'de', open: visible }] : [],
+      });
+      const page = await call('/reports?hash=123&lang=de', 'GET', undefined, viewer);
+      if (visible) {
+        const rows = (await page.json()) as { id: string; notes: { category: string }[] }[];
+        expect(rows.map((row) => row.id).sort()).toEqual(
+          (visible === 2 ? [id, other.id] : [other.id]).sort(),
+        );
+        expect(rows.find((row) => row.id === other.id)?.notes.map((note) => note.category)).toEqual(
+          visible === 2 ? ['wrong-value', 'translation'] : ['wrong-value'],
+        );
+      } else expect(page.status).toBe(403);
+      expect((await call(`/reports/r/${id}/view`, 'POST', {}, viewer)).status).toBe(
+        visible === 2 ? 200 : 403,
+      );
+      expect((await call(`/reports/${id}/files/1`, 'GET', undefined, viewer)).status).toBe(
+        visible === 2 ? 404 : 403,
+      );
+    }
+    const viewMixed = (viewer: number) => call(`/reports/r/${other.id}/view`, 'POST', {}, viewer);
+    for (const [viewer, visible] of [[2, true], [3, false], [4, true]] as const) {
+      const response = await viewMixed(viewer);
+      expect(response.status).toBe(200);
+      expect((await response.text()).includes('Private translation details')).toBe(visible);
+    }
+    const publicMarkers = await (await call('/reports/public?hash=123&lang=de')).json();
+    expect(publicMarkers).toEqual(
+      expect.arrayContaining([expect.objectContaining({ category: 'translation' })]),
+    );
+    expect(JSON.stringify(publicMarkers)).not.toContain('Private translation details');
+    const reanchor = await call(
+      `/reports/${other.id}/action`,
+      'POST',
+      { action: 'reanchor', expected_version: 1, n: 2, anchor: mixed.notes[0]!.anchor },
+      2,
+    );
+    expect(reanchor.status).toBe(404);
+    const triage = (viewer: number) =>
+      call(`/reports/${id}/action`, 'POST', { action: 'triage', expected_version: 1 }, viewer);
+    expect((await triage(2)).status).toBe(403);
+    expect((await triage(6)).status).toBe(200);
+    const germanETag = (await call('/reports/index', 'GET', undefined, 4)).headers.get('ETag')!;
+    fixture.moveData({
+      [path]: {
+        ...permissions,
+        users: { ...permissions.users, '4': { ...permissions.users['4'], languages: ['fr'] } },
+      },
+    });
+    const after = await call('/reports/index', 'GET', undefined, 4, undefined, {
+      'If-None-Match': germanETag,
+    });
+    expect(after.status).toBe(200);
+    expect(await after.json()).toMatchObject({ scope: 'assigned:fr', open: {} });
+  });
   it('enforces the global ceiling atomically, exempts role holders, and prechecks before Turnstile', async () => {
     // Stay 1 ms before both the ten-minute and daily window boundaries.
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-15T23:59:59.999Z'));

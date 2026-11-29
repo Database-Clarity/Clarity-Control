@@ -9,7 +9,7 @@ import { extractBlocks, extractVariables } from '../../../../packages/core/src/m
 import type { Lang } from '../../../../packages/core/src/languages.js';
 import { blobContent, blobSha, RefRace } from '../github.js';
 import { body, HttpError, json } from '../http.js';
-import type { Access } from '../permissions.js';
+import { canEditLanguage, type Access } from '../permissions.js';
 import type { Identity } from '../types.js';
 import {
   catalogSchema,
@@ -177,9 +177,7 @@ function currentProof(proof: { sources: Sources }, ctx: GlobalsContext): void {
 function permit(ctx: GlobalsContext, roles: Access['role'][], lang?: Lang) {
   if (
     !roles.includes(ctx.access.role) ||
-    (ctx.access.role === 'translator' &&
-      lang !== undefined &&
-      (lang === 'en' || !ctx.access.languages?.includes(lang)))
+    (lang !== undefined && !canEditLanguage(ctx.access, lang))
   )
     throw new HttpError(403, 'Permission denied');
 }

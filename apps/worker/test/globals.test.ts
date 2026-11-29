@@ -856,6 +856,7 @@ describe('root rulings N1(a), R5, and R7', () => {
     const edited = await f.call(edit);
     expect(edited.status).toBe(200);
     expect(edited.data.value.entry.definitions.en.provenance).toBeUndefined();
+    f.ctx.access.languages = ['de'];
     const translated = await f.call({
       ...edit,
       revision: edited.data.value.entry.revision,
