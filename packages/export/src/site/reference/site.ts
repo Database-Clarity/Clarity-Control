@@ -109,7 +109,9 @@ function assetDownloads(kit: ReadonlyMap<string, Uint8Array>) {
     .map(([title, prefix, note]) => {
       const paths = [...remaining].filter((path) => path.startsWith(prefix)).sort();
       paths.forEach((path) => remaining.delete(path));
-      const links = paths.map((path) => {
+      const previews: string[] = [];
+      const downloads: string[] = [];
+      for (const [index, path] of paths.entries()) {
         const url = 'kit/' + encodeURI(path);
         const name = html(path.slice(prefix.length));
         const visual =
@@ -118,11 +120,12 @@ function assetDownloads(kit: ReadonlyMap<string, Uint8Array>) {
             : path.endsWith('.svg')
               ? `<span class="asset-thumb ${path.includes('/dark/') || path.endsWith('-dark.svg') ? 'asset-dark' : 'asset-light'}"><img src="${url}" alt="" loading="lazy"></span>`
               : /\.(woff2|ttf)$/.test(path) && path.includes('ClarityCut/')
-                ? `<span class="asset-specimen" style="font-family:kit-${paths.indexOf(path)}">Clarity 0123</span>`
+                ? `<span class="asset-specimen" style="font-family:kit-${index}">Clarity 0123</span>`
                 : '';
-        return `<li><a href="${url}" download>${visual}<span>${name}</span></a></li>`;
-      });
-      return `<h3>${title}</h3><p>${note}</p><ul class="asset-list${prefix ? ' asset-grid' : ''}">${links.join('')}</ul>`;
+        const list = visual ? previews : downloads;
+        list.push(`<li><a href="${url}" download>${visual}<span>${name}</span></a></li>`);
+      }
+      return `<h3>${title}</h3><p>${note}</p>${previews.length ? `<ul class="asset-list asset-grid">${previews.join('')}</ul>` : ''}${downloads.length ? `<ul class="asset-list">${downloads.join('')}</ul>` : ''}`;
     })
     .join('');
 }
@@ -440,6 +443,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
       `${table(
         ['Key', 'Type', 'Presence', 'Meaning'],
         fileKeys.map(([key, ...rest]) => [inline(key), ...rest.map(html)]),
+        'file-keys',
       )}<p>Download the <a href="v2/lines/en.json">complete file</a> for all perks and descriptions.</p>${code(linesFile ? compactJson(fileSample(linesFile)) : 'The first reference build is not available yet.', 'file-json')}`,
     ],
     [
@@ -450,7 +454,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'parts',
       'Parts',
-      `<p>The renderer ignores unknown keys, styles, and element values. An unknown icon falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features.map((f) => `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDescription(f.id, f.description))}</p></th><td>${code(compactPart(partSample(f.id, f.example)))}${f.id === 'icon' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, f.example)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div></td></tr>`).join('')}<tr id="perk-references"><th scope="row">References <small><code>references</code></small><p>A perk key containing target hashes in authored order.</p></th><td>${code('{"references":[-4,-3]}')}</td><td><div class="tip"><strong>References:</strong><br>Quick reload<br>Extended magazine</div></td></tr></tbody></table>`,
+      `<p>The renderer ignores unknown keys, styles, and element values. An unknown icon falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features.map((f) => `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDescription(f.id, f.description))}</p></th><td>${code(compactPart(partSample(f.id, f.example)))}${f.id === 'icon' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, f.example)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div></td></tr>`).join('')}<tr id="perk-references"><th scope="row">References <small><code>references</code></small><p>A perk key containing target hashes in authored order.</p></th><td>${code('{"references":[-4,-3]}')}</td><td><div class="tip" id="references-example">References: Quick reload, Extended magazine</div></td></tr></tbody></table>`,
     ],
     [
       'text',
@@ -486,7 +490,11 @@ document.querySelector('#tooltip').replaceChildren(content);`;
       'Reference renderer and decoder',
       `<p>The renderer is an ES module with no dependencies. It bundles light and dark SVG symbols. Set the root's <code>data-theme</code> to light or dark, or omit it to follow the system.</p><p>Keep each symbol with the word that touches its right side. Keep the regular arrow with touching words on both sides. For example, put the group in an inline-block wrapper with a maximum width of 100%, and allow long words to break inside it.</p>${table(
         ['Function', 'Options', 'Returns'],
-        rendererApi.map(([fn, ...rest]) => [inline(fn), ...rest.map(html)]),
+        rendererApi.map(([fn, ...rest]) => [
+          `<code>${html(fn).replace('(', '(<wbr>')}</code>`,
+          ...rest.map(html),
+        ]),
+        'renderer-api',
       )}<p><a href="clarity-tooltip.js" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the kit's source and licence notes.</p><details><summary>Renderer source</summary>${copyCode(rendererView, 'renderer-code', 'Copy full renderer', 'clarity-tooltip.js')}</details>`,
     ],
     [

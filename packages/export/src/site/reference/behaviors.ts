@@ -207,6 +207,8 @@ $('theme').addEventListener('change', () => {
   if ($('theme').value === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = $('theme').value;
 });
+const sampleReferences = references(samples, demoHash, 'en');
+$('references-example').replaceChildren(renderReferences(sampleReferences, { label: labels.en }));
 for (const feature of document.querySelectorAll('[data-feature]')) {
   const sample = JSON.parse(document.querySelector('[data-example="' + feature.dataset.feature + '"]').textContent);
   let lines = Array.isArray(sample) ? sample : [sample.parts || sample.spacer ? sample : { parts: [sample] }];

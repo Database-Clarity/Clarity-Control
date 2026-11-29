@@ -161,6 +161,7 @@ code{font-family:Consolas,monospace;font-size:.9em;overflow-wrap:anywhere}pre co
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:7px}
 thead th{background:var(--chrome)}tbody th{font-weight:normal}.symbol-rules :is(th,td){white-space:nowrap}
 .table-wrap{overflow:auto}.parts-table{table-layout:fixed}.parts-table th:first-child{width:25%}
+.file-keys tbody th code{white-space:nowrap}.renderer-api tbody th code{overflow-wrap:normal}
 .parts-table tbody th{font-weight:bold}.parts-table th p{font-weight:normal;margin-bottom:0}.parts-table small{display:block}
 .parts-table pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.symbol-ids{margin-top:4px}.symbol-ids code{display:inline-block;margin-right:.25em}
 .language-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 12px;list-style:none;padding:0}
