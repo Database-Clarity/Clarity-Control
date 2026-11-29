@@ -111,6 +111,29 @@ afterEach(async () => {
 describe('SaveController save submission', () => {
   const render = () => act(async () => root.render(createElement(SaveController)));
 
+  it('groups a marked draft only while its exact Compendium snapshot is pending', async () => {
+    const compendiumReviewAt = '2026-11-29T04:00:00Z';
+    const compendium = {
+      gid: '1',
+      rowKey: 'Sheet row',
+      snapshotAt: compendiumReviewAt,
+      snapshot: { plain: 'Reviewed', runs: [{ text: 'Reviewed' }] },
+    };
+    const next = { ...tooltip, compendium };
+    const staged = { base: tooltip, next, compendiumReviewAt };
+    const review = (next: Tooltip, draft: typeof staged) =>
+      act(async () => reviewSaveChanges([{ hash: 123, base: draft.base, next }], { 123: draft }));
+    await render();
+    await review(next, staged);
+    expect(message().value).toBe('Reviewed 1 Compendium change');
+    await dismiss();
+    await review({ ...next, compendium: { ...compendium, rowKey: 'Relinked row' } }, staged);
+    expect(message().value).toBe('1 miscellaneous tooltip change');
+    await dismiss();
+    await review(next, { ...staged, base: next });
+    expect(message().value).toBe('1 miscellaneous tooltip change');
+  });
+
   it('keeps a typed message for the same account and exact changes, including a fresh copy', async () => {
     await render();
     await open();

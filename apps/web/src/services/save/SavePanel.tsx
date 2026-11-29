@@ -257,11 +257,18 @@ function isStagedCompendiumReview(
 ) {
   const draft = review.submitted[hash];
   // The staging lane stores the intent on the local draft, outside the save payload.
-  return Boolean(
-    draft &&
-    'compendiumReviewAt' in draft &&
-    typeof draft.compendiumReviewAt === 'string' &&
-    draft.compendiumReviewAt === next.compendium?.snapshotAt,
+  const link = next.compendium;
+  if (
+    !draft ||
+    !link ||
+    !('compendiumReviewAt' in draft) ||
+    draft.compendiumReviewAt !== link.snapshotAt
+  )
+    return false;
+  const evidence = stableStringify(link);
+  return (
+    stableStringify(draft.next.compendium ?? null) === evidence &&
+    stableStringify(draft.base.compendium ?? null) !== evidence
   );
 }
 
