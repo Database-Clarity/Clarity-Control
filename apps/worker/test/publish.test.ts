@@ -55,7 +55,7 @@ it('fences impact previews by publisher capability and returns bounded results t
   expect((await f.request('/publish', 'POST', request, 2)).status).toBe(202);
   expect(payload().impact).toBe('inspect');
   expect(Object.keys(f.current()).some((path) => path.startsWith('publish/accounts/'))).toBe(false);
-  const impact = { approval: { opId: A, scope: 'b'.repeat(64) }, total: 0, rows: [] };
+  const impact = { approval: { opId: A, scope: 'b'.repeat(64) }, total: 0, page: 0, rows: [] };
   f.moveData({
     [logPath]: {
       request: envelope(),

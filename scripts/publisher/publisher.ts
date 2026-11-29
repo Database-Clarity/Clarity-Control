@@ -13,6 +13,10 @@ import {
   setBonusHoldMessage,
   publishPayloadSchema,
   publishImpactSchema,
+  publishImpactPages,
+  publishImpactPagePath,
+  publishImpactPageSize,
+  publishImpactMaxPages,
   exportEnginePath,
   exportEnginePinPath,
   type PublishImpact,
@@ -866,7 +870,20 @@ export class Publisher {
 
   private impactPreviewTime(tree: Tree, payload: PublishPayload): number | undefined {
     if (!payload.impact || payload.impact === 'inspect') return;
-    const { opId, scope } = payload.impact;
+    try {
+      return this.readImpactPreviewTime(tree, payload.impact, payload.requester.id);
+    } catch (error) {
+      if (error instanceof RefRace || error instanceof SourceAdvanced) throw error;
+      throw new ConsumerOutputRejected('Generated impact changed. Review the publish again.');
+    }
+  }
+
+  private readImpactPreviewTime(
+    tree: Tree,
+    approval: NonNullable<Exclude<PublishPayload['impact'], 'inspect'>>,
+    requesterId: number,
+  ) {
+    const { opId, scope } = approval;
     const log = this.read<{
       request?: { payload: string };
       result?: {
@@ -880,16 +897,26 @@ export class Publisher {
     if (
       log?.result?.status !== 'done' ||
       !expected.success ||
-      expected.data.rows.length !== expected.data.total ||
+      expected.data.page !== 0 ||
       expected.data.approval.opId !== opId ||
       expected.data.approval.scope !== scope ||
       !preview.success ||
       preview.data.impact !== 'inspect' ||
-      preview.data.requester.id !== payload.requester.id ||
+      preview.data.requester.id !== requesterId ||
       !Number.isSafeInteger(log.result.impactTime)
     )
       throw new ConsumerOutputRejected('Generated impact changed. Review the publish again.');
     this.credits(this.git.writeBlob(json(log.request)), opId);
+    for (let page = 1; page < publishImpactPages(expected.data.total); page++) {
+      const saved = publishImpactSchema.parse(this.read(tree, publishImpactPagePath(opId, page)));
+      if (
+        saved.page !== page ||
+        saved.total !== expected.data.total ||
+        saved.approval.opId !== opId ||
+        saved.approval.scope !== scope
+      )
+        throw new Error('Inspection page mismatch');
+    }
     return log.result.impactTime;
   }
 
@@ -904,15 +931,23 @@ export class Publisher {
     };
     const before = this.read<LegacyInput>(tree, 'liveDescriptions.json')!;
     const after = JSON.parse(bytes) as LegacyInput;
-    return {
-      ...comparePublishImpact(
-        engine.buildLegacy,
-        before,
-        after,
-        new Set(r.entries.map(({ hash }) => hash)),
-      ),
-      approval: { opId: payload.opId, scope: this.impactScope(payload, r, bytes) },
-    };
+    const { total, rows } = comparePublishImpact(
+      engine.buildLegacy,
+      before,
+      after,
+      new Set(r.entries.map(({ hash }) => hash)),
+    );
+    if (publishImpactPages(total) > publishImpactMaxPages)
+      throw new Error('Inspection exceeds storage bound');
+    const approval = { opId: payload.opId, scope: this.impactScope(payload, r, bytes) };
+    return Array.from({ length: publishImpactPages(total) }, (_, page) =>
+      publishImpactSchema.parse({
+        approval,
+        total,
+        page,
+        rows: rows.slice(page * publishImpactPageSize, (page + 1) * publishImpactPageSize),
+      }),
+    );
   }
 
   merge(parent: string, r: Receipt): { bytes: string; outcome: Receipt['outcome'] } {
@@ -1751,6 +1786,7 @@ export class Publisher {
       rows?: unknown;
       held?: HeldRow[];
       impact?: PublishImpact;
+      impactPages?: PublishImpact[];
       impactTime?: number;
       enhancedPairRefusal?: true;
     },
@@ -1998,6 +2034,9 @@ export class Publisher {
         );
       }
       // A commit cannot contain its own SHA. recordCommit is deliberately null; resolve it via log blob history.
+      const { impactPages, ...statusResult } = result ?? {};
+      for (const page of impactPages ?? [])
+        tree[publishImpactPagePath(opId, page.page)] = this.git.writeBlob(json(page));
       tree[p.log] = this.git.writeBlob(
         json(
           scoped
@@ -2006,19 +2045,23 @@ export class Publisher {
                 request,
                 intentDigest: receipt?.intentDigest ?? intentDigest ?? null,
                 candidateCommit: candidate ?? null,
-                result: result ?? {
-                  status: receipt?.outcome === 'unchanged' ? 'unchanged' : 'done',
-                  outcomes: receipt?.entries.map((e) => ({
-                    hash: e.hash,
-                    digest: e.digest,
-                    status: receipt.outcome,
-                  })),
-                  ...(receipt?.inPlace?.globals.length ? { globals: receipt.inPlace.globals } : {}),
-                  ...(receipt?.inPlace?.refusals?.length
-                    ? { globalRefusals: receipt.inPlace.refusals }
-                    : {}),
-                  ...(receipt?.held?.length ? { held: receipt.held } : {}),
-                },
+                result: result
+                  ? statusResult
+                  : {
+                      status: receipt?.outcome === 'unchanged' ? 'unchanged' : 'done',
+                      outcomes: receipt?.entries.map((e) => ({
+                        hash: e.hash,
+                        digest: e.digest,
+                        status: receipt.outcome,
+                      })),
+                      ...(receipt?.inPlace?.globals.length
+                        ? { globals: receipt.inPlace.globals }
+                        : {}),
+                      ...(receipt?.inPlace?.refusals?.length
+                        ? { globalRefusals: receipt.inPlace.refusals }
+                        : {}),
+                      ...(receipt?.held?.length ? { held: receipt.held } : {}),
+                    },
                 liveCommit: candidate ?? null,
                 recordCommit: null,
                 pins: receipt
@@ -2302,14 +2345,15 @@ export class Publisher {
     const blob = tree[p.request];
     let candidate = this.candidate(opId, blob);
     if (rebuilding && !candidate) throw new RefRace('Publish candidate moved');
-    if (candidate?.r.batchId) {
-      this.assertBatchRuntime(tree, runtime);
+    if (candidate && !candidate.r.translations) {
+      if (candidate.r.batchId) this.assertBatchRuntime(tree, runtime);
       const { c, r } = candidate;
       if (
         c !== rebuilding?.candidate &&
         (r.publisherSha !== this.options.publisherSha ||
           r.generatorSha !== this.options.generatorSha ||
-          r.verifierSha256 !== this.options.verifierDigest)
+          r.verifierSha256 !== this.options.verifierDigest) &&
+        !this.git.ancestor(c, live)
       )
         throw new SourceAdvanced(
           c,
@@ -2317,7 +2361,7 @@ export class Publisher {
           r.sourceCommit,
           s,
           r.entries.map(({ hash }) => hash),
-          true,
+          !!r.batchId,
         );
     }
     if (!candidate || candidate.c === rebuilding?.candidate) {
@@ -2541,22 +2585,32 @@ export class Publisher {
               throw new ConsumerOutputRejected(
                 'Review the held changes before checking generated impact.',
               );
-            const { bytes } = this.merge(live, r);
             if (push.impact === 'inspect') {
-              const impact = await this.inspectPublishImpact(push, r, bytes);
+              let pages: PublishImpact[];
+              try {
+                const { bytes } = this.merge(live, r);
+                pages = await this.inspectPublishImpact(push, r, bytes);
+              } catch (error) {
+                if (error instanceof RefRace || error instanceof SourceAdvanced) throw error;
+                throw new ConsumerOutputRejected(
+                  'Generated impact is unavailable for this publish target.',
+                );
+              }
               await this.record(
                 opId,
                 undefined,
                 undefined,
                 {
                   status: 'done',
-                  impact,
+                  impact: pages[0],
+                  impactPages: pages.slice(1),
                   impactTime: r.now,
                 },
                 blob,
               );
               return;
             }
+            const { bytes } = this.merge(live, r);
             if (push.impact.scope !== this.impactScope(push, r, bytes))
               throw new ConsumerOutputRejected(
                 'Generated impact changed. Review the publish again.',

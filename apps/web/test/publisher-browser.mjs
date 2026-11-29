@@ -174,7 +174,7 @@ try {
     await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
     for (const [mode, text] of [
       ['unavailable', 'Generated impact unavailable.'],
-      ['truncated', 'Select fewer changes to review all affected tooltips.'],
+      ['truncated', 'Generated impact unavailable.'],
     ]) {
       await page.evaluate((mode) => {
         window.__impactMode = mode;

@@ -7,6 +7,12 @@ import { globalPublishSelectionSchema } from './globals/inPlaceReview.js';
 export const publishOpIdSchema = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 export const publishImpactCapability = 'generatedPublishImpactV1';
+export const publishImpactPageSize = 80;
+export const publishImpactMaxPages = 50;
+export const publishImpactPagePath = (opId: string, page: number) =>
+  `publish/impact/${publishMonth(opId)}/${opId}-${page}.json`;
+export const publishImpactPages = (total: number) =>
+  Math.max(1, Math.ceil(total / publishImpactPageSize));
 const publishImpactApprovalSchema = z
   .object({
     opId: publishOpIdSchema,
@@ -18,7 +24,17 @@ const publishImpactRequestSchema = z.union([z.literal('inspect'), publishImpactA
 export const publishImpactSchema = z
   .object({
     approval: publishImpactApprovalSchema,
-    total: z.number().int().nonnegative(),
+    total: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(publishImpactPageSize * publishImpactMaxPages),
+    page: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(publishImpactMaxPages - 1)
+      .default(0),
     rows: z
       .array(
         z
@@ -31,9 +47,14 @@ export const publishImpactSchema = z
           })
           .strict(),
       )
-      .max(80),
+      .max(publishImpactPageSize),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ total, page, rows }) =>
+      page < publishImpactPages(total) &&
+      rows.length === Math.min(publishImpactPageSize, total - page * publishImpactPageSize),
+  );
 export type PublishImpact = z.infer<typeof publishImpactSchema>;
 const hashKey = z
   .string()

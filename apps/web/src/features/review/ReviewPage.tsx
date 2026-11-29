@@ -572,8 +572,9 @@ export function ReviewPage() {
     const controller = new AbortController();
     const { inputs, entries, data } = confirming;
     // Paint the existing confirmation before hashing the selection or contacting the runner.
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
         void inspectReviewedPublish(inputs, entries, data, controller.signal).then(
           (value) => {
             if (!controller.signal.aborted) setImpactResult({ scope: confirming, value });
@@ -583,10 +584,11 @@ export function ReviewPage() {
               setImpactResult({ scope: confirming, error: errorMessage(reason) });
           },
         );
-      });
+      }, 50);
     });
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(timer);
       controller.abort();
     };
   }, [confirming]);
@@ -741,7 +743,7 @@ export function ReviewPage() {
     if (confirmedLanes) {
       await queueTranslations(confirmedLanes, reviewed);
     } else if (inputs) {
-      if (!impact?.value || impact.value.total !== impact.value.rows.length) return;
+      if (!impact?.value || impact.error) return;
       await queuePublish(inputs, picked, reviewed, isMounted, impact.value.approval);
     } else {
       await publishReviewed(picked, reviewed, isMounted);
@@ -864,6 +866,7 @@ export function ReviewPage() {
           held={confirming.held}
           background={publisher}
           impact={confirming.inputs ? (impact ?? {}) : undefined}
+          onImpactUnavailable={(error) => setImpactResult({ scope: confirming, error })}
           onConfirm={() => void publish(confirming)}
           onCancel={() => setConfirming(undefined)}
         />

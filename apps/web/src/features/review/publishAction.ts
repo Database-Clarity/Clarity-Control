@@ -9,7 +9,13 @@ import {
 } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { errorMessage } from '../../services/http';
-import { getPublishImpact, postPublish } from '../../services/publisher/api';
+import {
+  getPublishImpact,
+  kickPublish,
+  postPublish,
+  PublishHttpError,
+  type PublishBody,
+} from '../../services/publisher/api';
 import { newOpId } from '../../services/publisher/ulid';
 import { translationRequestRow } from '../../services/translationPublish';
 import { sameUser, useAuthStore } from '../../stores/auth';
@@ -305,25 +311,39 @@ export async function inspectReviewedPublish(
     throw new Error('The list changed. Review it and try again.');
   const started = Date.now();
   const opId = newOpId(started);
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(publishTiming.waitingMs)]);
-  await postPublish(
-    {
-      opId,
-      selection: 'whole',
-      hashes: reviewed.map(({ hash }) => hash),
-      expected: Object.fromEntries(reviewed.map(({ hash, digest }) => [hash, digest])),
-      ...(globals.length ? { globals: globals.map(({ id, expected }) => ({ id, expected })) } : {}),
-      impact: 'inspect',
-    },
-    !!data.bundle.globalsPending,
-    deadline,
-  );
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(2 * publishTiming.waitingMs)]);
+  const body: PublishBody = {
+    opId,
+    selection: 'whole',
+    hashes: reviewed.map(({ hash }) => hash),
+    expected: Object.fromEntries(reviewed.map(({ hash, digest }) => [hash, digest])),
+    ...(globals.length ? { globals: globals.map(({ id, expected }) => ({ id, expected })) } : {}),
+    impact: 'inspect',
+  };
+  const retryable = (reason: unknown) =>
+    reason instanceof PublishHttpError && (reason.status === 0 || reason.status >= 500);
+  let resend = true;
+  let kicked = false;
   for (;;) {
     deadline.throwIfAborted();
     if (!sameUser(useAuthStore.getState().user, user) || useDataStore.getState().data !== data)
       throw new Error('The list changed. Review it and try again.');
-    const result = await getPublishImpact(opId, deadline);
-    if (result) return result;
+    try {
+      if (resend) {
+        await postPublish(body, !!data.bundle.globalsPending, deadline);
+        resend = false;
+      }
+      const result = await getPublishImpact(opId, deadline);
+      if (result === 'unknown') resend = true;
+      else if (result) return result;
+      else if (!kicked && Date.now() - started >= publishTiming.waitingMs) {
+        kicked = true;
+        await kickPublish(opId, deadline);
+      }
+    } catch (reason) {
+      deadline.throwIfAborted();
+      if (!retryable(reason)) throw reason;
+    }
     await new Promise<void>((resolve) =>
       setTimeout(resolve, publishTiming.pollMs(Date.now() - started)),
     );

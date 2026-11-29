@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PublishImpact } from '@clarity/core';
+import { publishImpactPages, type PublishImpact } from '@clarity/core';
+import { getPublishImpact } from '../../services/publisher/api';
 import { Dialog } from '../../ui/Dialog';
 import { rowKey } from './globalRows';
 import { rowIdentity } from './globalsPending';
@@ -23,9 +24,46 @@ const consumerNames: Record<string, string> = {
   clarityV2: 'Clarity v2',
 };
 
-function GeneratedImpact({ value, error }: { value?: PublishImpact; error?: string }) {
-  if (error) return <p role="alert">Generated impact unavailable. {error}</p>;
-  if (!value) return <p role="status">Checking generated publish impact…</p>;
+function GeneratedImpact({
+  value,
+  onUnavailable,
+}: {
+  value: PublishImpact;
+  onUnavailable?(error: string): void;
+}) {
+  const [display, setDisplay] = useState<PublishImpact>();
+  const [loading, setLoading] = useState(false);
+  const request = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => request.current?.abort(), []);
+  const current = display ?? value;
+  const pages = publishImpactPages(value.total);
+  async function load(page: number) {
+    if (loading) return;
+    if (!page) {
+      setDisplay(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    try {
+      const response = await getPublishImpact(value.approval.opId, controller.signal, page);
+      if (
+        !response ||
+        response === 'unknown' ||
+        response.page !== page ||
+        response.total !== value.total ||
+        response.approval.scope !== value.approval.scope
+      )
+        throw new Error('Review the selection again.');
+      if (!controller.signal.aborted) setDisplay(response);
+    } catch {
+      if (!controller.signal.aborted)
+        onUnavailable?.('The output page could not be loaded. Review the selection again.');
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
   const formats = (presets: string[]) =>
     new Intl.ListFormat('en').format(presets.map((preset) => consumerNames[preset] ?? preset));
   return (
@@ -39,12 +77,30 @@ function GeneratedImpact({ value, error }: { value?: PublishImpact; error?: stri
         Output changes from this publish (Bungie data refreshes and partner export settings are not
         included)
       </p>
-      {value.total > value.rows.length && (
-        <p role="alert">Select fewer changes to review all affected tooltips.</p>
+      {pages > 1 && (
+        <p className={styles.confirmSummary}>
+          <button
+            type="button"
+            disabled={loading || !current.page}
+            onClick={() => void load(current.page - 1)}
+          >
+            Previous page
+          </button>{' '}
+          <span role="status">
+            Page {current.page + 1} of {pages}
+          </span>{' '}
+          <button
+            type="button"
+            disabled={loading || current.page + 1 === pages}
+            onClick={() => void load(current.page + 1)}
+          >
+            Next page
+          </button>
+        </p>
       )}
-      {!!value.rows.length && (
+      {!!current.rows.length && (
         <ul className={styles.confirmList} aria-label="Generated publish impact">
-          {value.rows.map((row) => (
+          {current.rows.map((row) => (
             <li key={row.hash}>
               <span className={styles.confirmName}>
                 {row.name}
@@ -82,6 +138,7 @@ export function PushConfirm({
   held,
   background = false,
   impact,
+  onImpactUnavailable,
   onConfirm,
   onCancel,
 }: {
@@ -95,6 +152,7 @@ export function PushConfirm({
   /** Publisher flow: the run happens in the background after confirming (wording only). */
   background?: boolean;
   impact?: { value?: PublishImpact; error?: string };
+  onImpactUnavailable?(error: string): void;
   onConfirm(): void;
   onCancel(): void;
 }) {
@@ -102,7 +160,9 @@ export function PushConfirm({
   const confirm = useRef<HTMLButtonElement>(null);
   // Dialog's effect (a child) opens it first; only then can focus land on the button, and
   // showModal would otherwise leave it on the header's Close button.
-  useEffect(() => confirm.current?.focus(), []);
+  useEffect(() => {
+    if (!confirm.current?.disabled) confirm.current?.focus();
+  }, []);
   const count = entries.length;
   const kindOf = (entry: PendingTooltip): Kind | undefined => kinds.get(rowKey(entry));
   const translations = entries.filter(isLane);
@@ -117,7 +177,7 @@ export function PushConfirm({
   const tooltips = translations.length ? [] : entries.filter(({ part }) => !part?.pending);
   const updated = new Set(globals.flatMap(({ part }) => part!.pending!.affected)).size;
   const label = background ? `Publish ${count}` : `Push ${count} live`;
-  const awaitingImpact = impact && (!impact.value || impact.value.total > impact.value.rows.length);
+  const awaitingImpact = impact && (!impact.value || !!impact.error);
   return (
     <Dialog
       title={background ? 'Publish to live' : 'Push to live'}
@@ -167,7 +227,14 @@ export function PushConfirm({
           everyone using Clarity.
         </p>
       )}
-      {impact && <GeneratedImpact value={impact.value} error={impact.error} />}
+      {impact?.error && <p role="alert">Generated impact unavailable. {impact.error}</p>}
+      {impact?.value && !impact.error && (
+        <GeneratedImpact
+          key={impact.value.approval.opId}
+          value={impact.value}
+          onUnavailable={onImpactUnavailable}
+        />
+      )}
       {translations.length > 0 && (
         <p className={styles.confirmSummary}>
           {languageCounts(translations)} {translations.length === 1 ? 'goes' : 'go'} live for
@@ -185,8 +252,13 @@ export function PushConfirm({
         </p>
       )}
       {background && (
-        <p className={styles.confirmSummary}>
-          Publishing runs in the background. Check the Review page to see what went live.
+        <p
+          className={styles.confirmSummary}
+          role={impact && !impact.value && !impact.error ? 'status' : undefined}
+        >
+          {impact && !impact.value && !impact.error
+            ? 'Checking generated publish impact…'
+            : 'Publishing runs in the background. Check the Review page to see what went live.'}
         </p>
       )}
       <ul

@@ -306,8 +306,11 @@ export async function getPublishStatus(opId: string): Promise<RemoteStatus | 'un
   return known.success ? known.data : 'failed';
 }
 
-export async function getPublishImpact(opId: string, signal: AbortSignal) {
-  const { value } = await send(`/publish/status?opId=${encodeURIComponent(opId)}`, { signal });
+export async function getPublishImpact(opId: string, signal: AbortSignal, page = 0) {
+  const { value } = await send(
+    `/publish/status?opId=${encodeURIComponent(opId)}${page ? `&impactPage=${page}` : ''}`,
+    { signal },
+  );
   const response = z
     .object({
       operations: z.array(
@@ -321,6 +324,7 @@ export async function getPublishImpact(opId: string, signal: AbortSignal) {
     .parse(value);
   const result = response.operations.find((operation) => operation.opId === opId);
   if (result?.status === 'pending') return null;
+  if (result?.status === 'unknown') return 'unknown' as const;
   if (result?.status === 'done' && result.impact?.approval.opId === opId) return result.impact;
   throw new Error('Generated impact is unavailable. Refresh Review and try again.');
 }
@@ -403,9 +407,10 @@ export async function acknowledgePublish(opId: string): Promise<void> {
   });
 }
 
-export async function kickPublish(opId: string): Promise<void> {
+export async function kickPublish(opId: string, signal?: AbortSignal): Promise<void> {
   await send('/publish/kick', {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ opId }),
   });

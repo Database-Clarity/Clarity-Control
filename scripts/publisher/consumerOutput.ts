@@ -66,13 +66,15 @@ export function preservePublishedConsumerData(
       // "import self". When its source adopts derived secondary, take the intro
       // directly from the reader's published main. Direct import pairs need no refill.
       const lines = reader.main.trim().split(/\r?\n/);
-      if (
-        lines.length !== 2 ||
-        !lines[0].trim() ||
-        lines[0].startsWith('import ') ||
-        lines[1].trimEnd() !== `import main from ${source}`
-      )
-        continue;
+      const importsSource = (line: string) => line.trimEnd() === `import main from ${source}`;
+      const intro =
+        lines.length === 2 && !lines[0].startsWith('import ') && importsSource(lines[1]);
+      const overrides = lines.slice(1).filter((line) => line.trim());
+      const localOverrides =
+        importsSource(lines[0]) &&
+        overrides.length > 0 &&
+        overrides.every((line) => /^var [A-Za-z0-9_]+ = .+$/.test(line));
+      if (!intro && !localOverrides) continue;
       const importLanguage = reader.englishFallback ? 'en' : language;
       const oldSource = previous[source];
       const nextSource = candidate[source];
@@ -145,7 +147,7 @@ export function comparePublishImpact(
       Number(!!b.descriptions.length) - Number(!!a.descriptions.length) ||
       a.hash - b.hash,
   );
-  return { total: rows.length, rows: rows.slice(0, 80) };
+  return { total: rows.length, rows };
 }
 
 export function requireEnhancedEngine(repo: Pick<Repository, 'blob'>, tree: Tree): void {

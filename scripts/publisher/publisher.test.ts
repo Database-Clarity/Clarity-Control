@@ -36,6 +36,7 @@ import {
   validatePublishBody,
   type PublishPayload,
   type PublishImpact,
+  publishImpactPagePath,
   type Tooltip,
   type AliasGroups,
 } from '../../packages/core/src/index.js';
@@ -1591,6 +1592,108 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
 
   describe('whole-selection publishes', () => {
     const whole = { selection: 'whole' as const };
+    it('persists the complete multi-page inspection atomically and refuses a missing page', async () => {
+      const f = await setup();
+      const before = f.git.head(L)!;
+      const parent = f.git.commit(
+        before,
+        {
+          ...f.git.tree(before),
+          [exportEnginePinPath]: f.git.writeBlob('a'.repeat(40) + '\n'),
+          [exportEnginePath]: f.git.writeBlob(`
+          export const buildLegacy = ({perks}) => Buffer.from(JSON.stringify(
+            Object.fromEntries(Array.from({length: 81}, (_, i) => [
+              i + 300, {name: 'Reader ' + i, descriptions: {en: perks[123]?.editor.en.main || 'old'}},
+            ])),
+          ));
+        `),
+        },
+        'Install multi-page converter',
+      );
+      f.git.cas(L, before, parent);
+      await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+      await f.pub.operation(A);
+      const inspected = f.git.head(D)!;
+      const tree = f.git.tree(inspected);
+      const first = f.pub.read<{ result: { impact: PublishImpact } }>(tree, paths(A).log)!.result
+        .impact;
+      const next = f.pub.read<PublishImpact>(tree, publishImpactPagePath(A, 1));
+      expect(first).toMatchObject({ page: 0, total: 81 });
+      expect(first.rows).toHaveLength(80);
+      expect(next).toMatchObject({
+        page: 1,
+        total: 81,
+        approval: first.approval,
+        rows: [{ hash: 380 }],
+      });
+      delete tree[publishImpactPagePath(A, 1)];
+      f.git.cas(D, inspected, f.git.commit(inspected, tree, 'Lose inspection page'));
+      await f.request(B, [123], undefined, { ...whole, impact: first.approval });
+      await f.pub.operation(B);
+      expect(log(f, B).result.status).toBe('rejected');
+      expect(f.git.head(L)).toBe(parent);
+      expect(f.git.head(paths(B).candidate)).toBeUndefined();
+    });
+    it.each([false, true])(
+      'recovers an ordinary request across the PIN switch (materialized=%s)',
+      async (materialized) => {
+        const f = await setup();
+        await f.request(A, [123], undefined, whole);
+        const parent = f.git.head(L);
+        if (materialized) {
+          const atomic = vi.spyOn(f.git, 'casMany').mockImplementationOnce(() => {
+            throw new Error('runner crash before LIVE update');
+          });
+          await expect(f.pub.operation(A)).rejects.toThrow('runner crash');
+          atomic.mockRestore();
+          expect(f.git.head(paths(A).candidate)).toBeDefined();
+        }
+        expect(f.git.head(L)).toBe(parent);
+        const pin = f.pub.read<{ capabilities: string[] }>(
+          f.git.tree(f.git.head(D)!),
+          '.publisher/PIN',
+        )!;
+        f.options.publisherSha = 'd'.repeat(40);
+        f.options.publisherDigest = 'e'.repeat(64);
+        f.change(D, {
+          '.publisher/PIN': {
+            ...pin,
+            sourceSha: f.options.publisherSha,
+            sha256: f.options.publisherDigest,
+          },
+        });
+        await f.pub.operation(A);
+        f.assertDone();
+        expect(f.pub.receipt(f.git.head(L)!, A)?.publisherSha).toBe(f.options.publisherSha);
+      },
+    );
+
+    it('closes an unusable converter inspection and leaves later publish requests runnable', async () => {
+      const f = await setup();
+      const oldLive = f.git.head(L)!;
+      const parent = f.git.commit(
+        oldLive,
+        {
+          ...f.git.tree(oldLive),
+          [exportEnginePinPath]: f.git.writeBlob('a'.repeat(40) + '\n'),
+          [exportEnginePath]: f.git.writeBlob('export const buildLegacy = null'),
+        },
+        'Install unusable converter',
+      );
+      f.git.cas(L, oldLive, parent);
+      await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+      await f.request(B, [123], undefined, whole);
+      await f.pub.operation(A);
+      const tree = f.git.tree(f.git.head(D)!);
+      expect(tree[paths(A).request]).toBeUndefined();
+      expect(f.pub.read(tree, paths(A).log)).toMatchObject({
+        result: { status: 'rejected', error: expect.stringContaining('unavailable') },
+      });
+      expect(f.git.head(L)).toBe(parent);
+      expect(f.git.head(paths(A).candidate)).toBeUndefined();
+      await f.pub.operation(B);
+      f.assertDone(B);
+    });
     const row = (hash: number, text: string, f: Awaited<ReturnType<typeof setup>>): Tooltip => {
       f.options.facts[hash] = { name: `Row ${hash}`, type: 'perk' };
       return { ...f.tooltip, hash, text: { en: { ...f.tooltip.text.en!, text } } };
