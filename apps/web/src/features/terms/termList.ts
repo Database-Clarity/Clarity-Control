@@ -31,7 +31,8 @@ export interface Term extends TermEntry {
     scope: string;
     token?: string;
     details?: string[];
-    insert(): boolean;
+    /** A message explains a refusal that the translator can act on. */
+    insert(): boolean | string;
   };
 }
 

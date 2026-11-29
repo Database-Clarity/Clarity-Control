@@ -392,7 +392,7 @@ export function insertNumber(
 }
 
 /** Carry a local declaration into the translation in the same Undo step as its reference. */
-export function insertSourceVariable(view: EditorView, name: string): boolean {
+export function insertSourceVariable(view: EditorView, name: string): boolean | string {
   const { state } = view;
   const source = state.facet(numberHost).source;
   const fallback = state.field(numberField).placed ? undefined : state.doc.length;
@@ -411,7 +411,12 @@ export function insertSourceVariable(view: EditorView, name: string): boolean {
         scope === declaration.scope ||
         scope.startsWith(declaration.scope + '\n')),
   );
-  if (!declarations.some((declaration) => declaration.name === name)) return false;
+  if (!declarations.some((declaration) => declaration.name === name)) {
+    const required = sourceDeclarations(source).find((declaration) => declaration.name === name);
+    if (!required) return false;
+    const section = required.scope.split('\n').at(-1)!.slice(0, -1).trimEnd();
+    return `Place the caret inside the ${section} section in the translation.`;
+  }
   view.dispatch({
     ...insertionWithDeclarations(state, token, declarations, fallback, fallback),
     annotations: [isolateHistory.of('full'), Transaction.userEvent.of('input.paste')],

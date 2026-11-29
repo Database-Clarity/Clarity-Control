@@ -194,7 +194,11 @@ export function TermLayer({
   spanSourceRef.current = spanSource;
   const hasSpans = spanSource !== undefined;
   const marks = useRef<Mark[]>([]);
-  const [open, setOpen] = useState<{ mark: Mark; pinned: boolean } | null>(null);
+  const [open, setOpen] = useState<{
+    mark: Mark;
+    pinned: boolean;
+    insertionNotice?: string;
+  } | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
 
@@ -359,7 +363,7 @@ export function TermLayer({
         canInsertRef.current &&
         mark.term.official.length === 1
       ) {
-        if (insertRef.current(only!, mark.term)) lastInserted = mark;
+        if (insertRef.current(only!, mark)) lastInserted = mark;
       } else setOpen({ mark, pinned: true });
     };
     root.addEventListener('pointermove', move, { passive: true });
@@ -383,19 +387,18 @@ export function TermLayer({
   );
 
   const showEditor = useShowEditor();
-  const insertRef = useRef((text: string, term?: Term) => {
-    setOpen(null);
-    if (term?.number) {
-      const inserted = term.number.insert();
-      if (inserted) showEditor();
-      return inserted;
+  const insertRef = useRef((text: string, mark: Mark) => {
+    const result = mark.term.number?.insert();
+    if (typeof result === 'string') {
+      setOpen({ mark, pinned: true, insertionNotice: result });
+      return false;
     }
-    const view = translationView(hashRef.current);
-    const inserted = !!view && insertAtCaret(view, text);
+    setOpen(null);
+    const view = result === undefined ? translationView(hashRef.current) : null;
+    const inserted = result ?? (!!view && insertAtCaret(view, text));
     if (inserted) showEditor();
     return inserted;
   });
-  const insert = (text: string) => insertRef.current(text, open?.mark.term);
 
   return (
     <div
@@ -428,7 +431,8 @@ export function TermLayer({
           anchor={open.mark.range}
           lang={lang}
           canInsert={canInsert}
-          onInsert={insert}
+          insertionNotice={open.insertionNotice}
+          onInsert={(text) => insertRef.current(text, open.mark)}
           onClose={() => setOpen(null)}
           onPointerEnter={cancelClose}
           onPointerLeave={scheduleClose}
@@ -444,6 +448,7 @@ export function TermPopover({
   anchor,
   lang,
   canInsert,
+  insertionNotice,
   onInsert,
   onClose,
   onPointerEnter,
@@ -454,6 +459,7 @@ export function TermPopover({
   anchor: Range;
   lang: Lang;
   canInsert: boolean;
+  insertionNotice?: string;
   onInsert(name: string): void;
   onClose(): void;
   onPointerEnter?(): void;
@@ -524,7 +530,7 @@ export function TermPopover({
       window.removeEventListener('scroll', schedule, true);
       window.removeEventListener('resize', schedule);
     };
-  }, [anchor, editing]);
+  }, [anchor, editing, insertionNotice]);
   // Esc, or a press anywhere else, closes it.
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -629,6 +635,11 @@ export function TermPopover({
               </div>
             ))}
           {term.glossary?.note && <p>{term.glossary.note}</p>}
+          {insertionNotice && (
+            <p className={styles.warning} role="status">
+              {insertionNotice}
+            </p>
+          )}
           {missing && <p className={styles.warning}>Not in this translation yet.</p>}
           {(term.glossary || canEdit) && (
             <div className={styles.footer}>

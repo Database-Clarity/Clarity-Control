@@ -191,6 +191,23 @@ it('inserts a source variable with its definition as one undo step', () => {
   expect(insertSourceVariable(view, 'undefined')).toBe(false);
 });
 
+it('names the required section for an enhanced-only variable and inserts it inside that section', () => {
+  const english = 'enhanced (\nGrants an additional #d Reload Speed.\nvar d = 5\n)';
+  const { view } = mount(english);
+  expect(insertSourceVariable(view, 'd')).toBe(
+    'Place the caret inside the enhanced section in the translation.',
+  );
+  expect(view.state.doc.toString()).toBe('');
+  const text = 'enhanced (\nGewährt zusätzlich \n)';
+  act(() =>
+    view.dispatch({ changes: { from: 0, insert: text }, selection: { anchor: text.length - 2 } }),
+  );
+  act(() => expect(insertSourceVariable(view, 'd')).toBe(true));
+  expect(view.state.doc.toString()).toBe('enhanced (\nGewährt zusätzlich #{d}\nvar d = #{=1}\n)');
+  act(() => expect(undo(view)).toBe(true));
+  expect(view.state.doc.toString()).toBe(text);
+});
+
 it('leads the chip row with the next unused number and returns panel Escape to the caret', async () => {
   const { view } = mount('Values 10, 20, and 30.');
   act(() => insertNumber(view, 2));
