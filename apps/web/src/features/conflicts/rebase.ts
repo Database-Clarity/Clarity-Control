@@ -10,7 +10,12 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import type { SaveConflict } from '../../services/api';
-import { retainedRevisions, sameDraftContent, type Drafts } from '../../services/draftStorage';
+import {
+  retainedCompendiumReview,
+  retainedRevisions,
+  sameDraftContent,
+  type Drafts,
+} from '../../services/draftStorage';
 import type { TranslationRevisions } from '../../../../../packages/core/src/translationRevision';
 import { resolveConflicts, resolutionKey, type Resolutions } from './reducer';
 
@@ -170,5 +175,7 @@ function reconcileOne(
     }
   }
   const translationRevisions = retainedRevisions(revisions, base, next);
-  return { ...draft, next, ...(translationRevisions && { translationRevisions }) };
+  const review =
+    retainedCompendiumReview(mine, base, next) ?? retainedCompendiumReview(theirs, base, next);
+  return { ...draft, next, ...(translationRevisions && { translationRevisions }), ...review };
 }

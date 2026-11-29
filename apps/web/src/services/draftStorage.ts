@@ -16,6 +16,7 @@ export const draftSchema = z.object({
   next: tooltipSchema,
   changedAt: z.iso.datetime().optional(),
   translationRevisions: translationRevisionsSchema.optional(),
+  compendiumReviewAt: z.iso.datetime().optional(),
 });
 
 export const draftsSchema = z
@@ -28,6 +29,25 @@ export const draftsSchema = z
     'Draft keys and tooltip hashes must match',
   );
 export type Drafts = z.infer<typeof draftsSchema>;
+
+/** Keep the review marker only while its snapshot is still the pending Compendium change. */
+export function retainedCompendiumReview(
+  draft: Drafts[string] | undefined,
+  base: Tooltip,
+  next: Tooltip,
+): { compendiumReviewAt: string } | undefined {
+  const compendiumReviewAt = draft?.compendiumReviewAt;
+  if (
+    compendiumReviewAt &&
+    compendiumReviewAt === next.compendium?.snapshotAt &&
+    (draft?.next.compendium === next.compendium ||
+      stableStringify(draft?.next.compendium) === stableStringify(next.compendium)) &&
+    (base.compendium?.snapshotAt !== compendiumReviewAt ||
+      stableStringify(base.compendium) !== stableStringify(next.compendium))
+  )
+    return { compendiumReviewAt };
+  return undefined;
+}
 
 /** A text edit supersedes any pending stamp for that language. */
 export function retainedRevisions(
