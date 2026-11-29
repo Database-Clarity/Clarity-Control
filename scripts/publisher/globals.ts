@@ -273,15 +273,20 @@ export class GlobalsPublisher {
       preserveNewLanguageSourceStamp: true,
     });
   }
-  documents(tree: Tree, prefix: string): Record<string, Tooltip> {
+  documents(tree: Tree, prefix: string, skipUnreadable = false): Record<string, Tooltip> {
     return Object.fromEntries(
       Object.keys(tree)
         .filter((path) => path.startsWith(`${prefix}/`))
-        .map((path) => {
-          const document = tooltipSchema.parse(this.read(tree, path));
-          if (path !== `${prefix}/${document.hash}.json`)
-            throw new Error('Global consumer identity mismatch');
-          return [document.hash, document];
+        .flatMap((path) => {
+          try {
+            const document = tooltipSchema.parse(this.read(tree, path));
+            if (path !== `${prefix}/${document.hash}.json`)
+              throw new Error('Global consumer identity mismatch');
+            return [[document.hash, document] as const];
+          } catch (cause) {
+            if (!skipUnreadable) throw new Error(`Cannot read tooltip source ${path}.`, { cause });
+            return [];
+          }
         }),
     );
   }

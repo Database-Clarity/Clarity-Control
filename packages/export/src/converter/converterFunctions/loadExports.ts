@@ -1,19 +1,7 @@
+import { extractBlocks } from '@clarity/core'
 import { DescriptionData } from '../types.js'
 
-const getExports = (description: string) => {
-  const exported = description.match(/^export [A-z0-9 ]+ \([\s\S]*?\n\)$/gm)
-  if (exported === null) return new Map<string, string>()
-
-  return exported.reduce((acc, exportText) => {
-    const lines = exportText.split('\n')
-    const exportName = lines[0].replace(/export|hidden|\(.*/gi, '').trim()
-    lines.splice(0, 1)
-    lines.splice(-1, 1)
-
-    acc.set(exportName, lines.join('\n'))
-    return acc
-  }, new Map<string, string>())
-}
+const getExports = (description: string) => new Map(Object.entries(extractBlocks(description, 'export')))
 
 export const loadExports = (descriptionData: DescriptionData): string => {
   const { descriptionString, editorType, language, hash, database } = descriptionData

@@ -27,19 +27,28 @@ export const loadVariables = (descriptionData: DescriptionData): string => {
   }
 
   const replaceVariables = (variablesInDescription: string[]) => {
+    const globalVariables = {
+      ...getVariables(database[2].editor[language]?.main || ''),
+      ...getVariables(database[2].editor[language]?.secondary || '')
+    }
+    let variables = { ...getVariables(description), ...globalVariables }
+    const unchanged = new Set<string>()
     variablesInDescription.forEach((variableName) => {
       const cleanVariableName = variableName.replace('#', '')
-      const variables = {
-        ...getVariables(description),
-        ...getVariables(database[2].editor[language]?.main || ''),
-        ...getVariables(database[2].editor[language]?.secondary || '')
+      if (variables[cleanVariableName] === undefined || unchanged.has(variableName)) return
+      const updated = description.replaceAll(variableName, variables[cleanVariableName])
+      if (updated === description) {
+        unchanged.add(variableName)
+      } else {
+        description = updated
+        variables = { ...getVariables(description), ...globalVariables }
+        unchanged.clear()
       }
-      if (variables[cleanVariableName] === undefined) return
-      description = description.replaceAll(variableName, variables[cleanVariableName])
     })
   }
 
-  replaceVariables(getVariablesNames(description))
+  const names = getVariablesNames(description)
+  if (names.length) replaceVariables(names)
 
   return description
 }
