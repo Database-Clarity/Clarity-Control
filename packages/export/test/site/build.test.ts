@@ -13,9 +13,9 @@ import { buildDist, fixturesDir, Harness } from './harness.js';
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const fixtureText = () => readFileSync(join(fixturesDir, 'legacy-input.json'), 'utf8');
 /** The fixture input with one tooltip's English text changed (a new publish). */
-const edited = (text: string, tag: string) => {
+const edited = (text: string, tag: string, hash = '1001') => {
   const input = JSON.parse(text);
-  const perk = input.perks['1001'];
+  const perk = input.perks[hash];
   for (const part of ['main', 'secondary'] as const)
     perk.editor.en[part] = `${perk.editor.en[part]} ${tag}`;
   return JSON.stringify(input);
@@ -736,6 +736,43 @@ describe('build-site per-file outcomes', () => {
     // The baseline stays: the next run still freezes it.
     expectOk(harness.siteRun());
     expect(harness.served('alpha/v1/olddim.json')).toEqual(old);
+  }, 180_000);
+
+  it('the legacy glyph markers keep a retained format-v2 URL updating after migration', async () => {
+    harness = new Harness();
+    const snapshot = style('old', 'alpha00009');
+    snapshot.data.categories = ['armor-set-bonus'];
+    snapshot.format.symbols.void = { mode: 'replace', before: '<void:', after: ':void>' };
+    const path = 'alpha/v2/old.json';
+    const config = project('alpha', [], [
+      {
+        path,
+        uid: snapshot.uid,
+        formatVersion: 2,
+        snapshot,
+        until: '2099-01-01T00:00:00.000Z',
+      },
+    ]);
+    await harness.seed({ input: fixtureText(), projects: { alpha: config } });
+    expectOk(harness.legacyRun());
+    expectOk(harness.siteRun());
+    const old = harness.served(path);
+    const published = () =>
+      harness.servedJson<{ files: Record<string, { outcome: string; baseline: string[] }> }>(
+        '_build/manifest.json',
+      ).files[path]!;
+    const expectedTokens = ['token ":void>"', 'token "<void:"'];
+    expect(published().baseline.filter((marker) => marker.startsWith('token '))).toEqual(expectedTokens);
+    harness.commit('editor-data', {
+      'exports/projects/alpha.json': JSON.stringify(configSchema.parse(config)),
+    });
+    harness.commit('converter', { 'liveDescriptions.json': edited(fixtureText(), 'Updated', '17188252') });
+    expectOk(harness.legacyRun());
+    expectOk(harness.siteRun());
+    expect(harness.served(path)).not.toEqual(old);
+    expect(harness.served(path)?.toString()).toContain('Updated');
+    expect(published().outcome).toBe('built');
+    expect(published().baseline.filter((marker) => marker.startsWith('token '))).toEqual(expectedTokens);
   }, 180_000);
 
   it('one project fails or freezes while another updates; a carried file is checked by sha256', async () => {

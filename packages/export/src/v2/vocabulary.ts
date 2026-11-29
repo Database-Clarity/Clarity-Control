@@ -11,11 +11,15 @@ export const supportedFormatVersions = [1, configurableFormatVersion] as const;
 
 /** Maps a saved configurable format number to the current one. */
 export const currentFileFormatVersion = (preset: unknown, version: number): number =>
-  version === 1 && styles.some((style) => style === preset) ? configurableFormatVersion : version;
+  version === 1 && (preset === 'discord' || styles.some((style) => style === preset))
+    ? configurableFormatVersion
+    : version;
 
-/** The four styles a new file starts from (presets in styles.ts). */
-export const styles = ['structured', 'markdown', 'discord', 'plain'] as const;
+/** Styles offered for new files (presets in styles.ts). */
+export const styles = ['structured', 'markdown', 'plain'] as const;
 export type Style = (typeof styles)[number];
+export const currentStyle = <T extends string>(preset: T): Exclude<T, 'discord'> | 'markdown' =>
+  preset === 'discord' ? 'markdown' : (preset as Exclude<T, 'discord'>);
 
 export const shapes = ['lines', 'text'] as const;
 export type Shape = (typeof shapes)[number];
@@ -78,10 +82,9 @@ export const iconSymbols = [
   'warlock',
 ] as const;
 /** Format v2 symbols (spec section 6): 16 icons, the enhanced arrow, and the text styles. */
+export const glyphSymbols = [...iconSymbols, 'arrow', 'enhancedArrow'] as const;
 export const symbolIds = [
-  ...iconSymbols,
-  'arrow',
-  'enhancedArrow',
+  ...glyphSymbols,
   'bold',
   'exotic',
   'pve',
@@ -89,6 +92,8 @@ export const symbolIds = [
   'elementText',
 ] as const;
 export type SymbolId = (typeof symbolIds)[number];
+export const isGlyphSymbol = (name: string): boolean =>
+  (glyphSymbols as readonly string[]).includes(name);
 
 /** Limits (spec sections 3, 4, and 6). */
 export const configLimits = {

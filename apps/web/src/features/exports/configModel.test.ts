@@ -336,6 +336,13 @@ it('shows the effective portable arrow default for older text-shape configs', ()
     after: '',
   });
   expect(rowChanged(file, 'arrow')).toBe(false);
+
+  file.format.symbols.arrow = { mode: 'replace', text: '→' };
+  expect(rowChanged(file, 'arrow')).toBe(false);
+  file.format.symbols.arrow = { mode: 'replace', before: '', after: '→' };
+  expect(rowChanged(file, 'arrow')).toBe(false);
+  file.format.symbols.arrow = { mode: 'replace', text: '=>' };
+  expect(rowChanged(file, 'arrow')).toBe(true);
 });
 
 describe('element tags default', () => {

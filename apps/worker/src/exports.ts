@@ -14,6 +14,7 @@ import {
   configSchema,
   configurableFormatVersion,
   currentFileFormatVersion,
+  currentStyle,
   deletesRetained,
   filePath,
   fileUrls,
@@ -96,11 +97,16 @@ function warmSchemas(): void {
       bungieIdentical: false,
     },
     format: {
-      symbols: { arc: { mode: 'keep' }, bold: { mode: 'replace', before: '*', after: '*' } },
+      symbols: {
+        arc: { mode: 'keep' },
+        arrow: { mode: 'replace', text: '→' },
+        bold: { mode: 'replace', before: '*', after: '*' },
+      },
       titles: { mode: 'inline', pattern: ['', '', '', ''] },
       links: { mode: 'replace', pattern: ['', '', '', ''] },
       elementTags: false,
       spacer: 'keep',
+      pvpBrackets: { open: '(', close: ')' },
     },
   };
   const legacy = { id: 'legacy', uid: 'legacylegacyleg1', formatVersion: 1, preset: 'dim' };
@@ -472,7 +478,11 @@ function summary(value: unknown) {
     const { id, preset, formatVersion } = file as Record<string, unknown>;
     if (typeof id !== 'string' || typeof preset !== 'string' || typeof formatVersion !== 'number')
       return null;
-    rows.push({ id, preset, formatVersion: currentFileFormatVersion(preset, formatVersion) });
+    rows.push({
+      id,
+      preset: currentStyle(preset),
+      formatVersion: currentFileFormatVersion(preset, formatVersion),
+    });
   }
   return {
     schema,

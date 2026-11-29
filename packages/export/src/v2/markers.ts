@@ -71,7 +71,7 @@ export function markerChange(
 /**
  * The configured string markers of a file: what its settings may insert into text (legacy string
  * presets: class prefixes and suffixes, title and link patterns, the arrow replacement; styles:
- * replace texts and inline title or link patterns).
+ * replace texts, PvP brackets, and inline title or link patterns).
  */
 export function outputTokens(file: ExportFile): string[] {
   if (isLegacyFile(file)) {
@@ -84,11 +84,15 @@ export function outputTokens(file: ExportFile): string[] {
       ...(settings?.enhancedArrowReplacement ? [settings.enhancedArrowReplacement] : []),
     ];
   }
-  const { symbols, titles, links } = file.format;
+  const { symbols, titles, links, pvpBrackets } = file.format;
   return [
-    ...Object.values(symbols).flatMap((rule) =>
-      rule?.mode === 'replace' ? [rule.before, rule.after] : [],
-    ),
+    ...Object.values(symbols).flatMap((rule) => {
+      if (rule?.mode !== 'replace') return [];
+      const { text, before, after, legacySplit } = rule;
+      if (text === undefined) return [before ?? '', after ?? ''];
+      return legacySplit === undefined ? [text] : [text.slice(0, legacySplit), text.slice(legacySplit)];
+    }),
+    ...Object.values(pvpBrackets ?? {}).filter((token) => token !== undefined),
     ...(titles.mode === 'inline' ? titles.pattern : []),
     ...(links.mode === 'replace' ? links.pattern : []),
   ];
