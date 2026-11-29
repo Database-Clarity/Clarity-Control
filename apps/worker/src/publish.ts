@@ -1,4 +1,4 @@
-import { refuseBaseEnhanced } from './baseEnhanced.js';
+import { refuseBaseEnhanced, refuseUnpairedEnhancedPublish } from './baseEnhanced.js';
 import { refuseHeldSetBonuses } from './setBonusHold.js';
 import { publisherPinPath, refuseUnlowerable } from './elementTags.js';
 import { loadAliases } from './catalog.js';
@@ -285,6 +285,7 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
     }
     if (checkedHead !== snapshot.head) {
       const pin = snapshot.files[1 + paths.length]?.value;
+      await refuseUnpairedEnhancedPublish(github, snapshot.head, value.hashes, pin);
       const fence = inPlaceAdmission(
         snapshot.files.at(-1)?.value,
         pin,
@@ -324,6 +325,9 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
         (pinMergesSandboxPointers(pin)
           ? await withSandboxPointers(github, generatorAliases ?? {}, pointerFile)
           : (generatorAliases ?? {}));
+      const canonical = value.hashes.map((hash) => resolveAlias(hash, aliases));
+      if (canonical.some((hash, index) => hash !== value.hashes[index]))
+        await refuseUnpairedEnhancedPublish(github, snapshot.head, canonical, pin);
       const moves = storedInactiveMoves(snapshot.files[3 + paths.length]);
       if (
         Object.keys(
@@ -399,7 +403,8 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
 }
 
 /**
- * A whole confirmed selection in one request. Admission reads no rows: access, the shared text
+ * A whole confirmed selection in one request. Only transitioning pairs can require a row read.
+ * Admission checks access, the shared text
  * fence and contract, the installed publisher's capability, the opId window, and the schema and
  * byte cap (already applied by `body`). The publisher runs every row check the ordinary route
  * runs here, holds the rows that fail with what depends on them, and publishes the rest. The
@@ -443,6 +448,7 @@ async function publishWhole(
     if (decision.status === 'complete') return json({ opId: intent.opId, result: decision.result });
     if (decision.status === 'pending') return json({ opId: intent.opId, status: 'pending' }, 202);
     if (attempt === 2) break;
+    await refuseUnpairedEnhancedPublish(github, snapshot.head, intent.hashes, pin?.value);
     try {
       validatePublishTime(intent.opId, Date.now());
     } catch {

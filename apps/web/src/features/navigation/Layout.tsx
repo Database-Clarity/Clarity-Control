@@ -31,7 +31,7 @@ import { TooltipNavigation } from './TooltipNavigation';
 import { WorkspaceLanguageProvider } from '../tooltip/WorkspaceLanguage';
 import { canonicalHash, editorName, exoticPiece, itemFor } from './catalog';
 import { documentTitle } from './documentTitle';
-import { links, workspacePath } from './links';
+import { editorStartPath, links, workspacePath } from './links';
 import { count } from './notices';
 import { useShellNotices } from './useShellNotices';
 import { ReviewSidebarNavigation } from './SidebarNavigation';
@@ -127,6 +127,8 @@ function LayoutContent() {
     void activate(userId === undefined ? null : userId);
   }, [authLoading, userId, activate]);
   useEffect(() => {
+    // The landing and Editor entry routes redirect. Remember only actual workspace pages.
+    if (location.pathname === '/' || location.pathname === editorStartPath) return;
     const workspace = workspacePath(location.pathname);
     lastWorkspaceRoutes.current[workspace] = `${location.pathname}${location.search}`;
   }, [location.pathname, location.search]);
@@ -240,7 +242,7 @@ function LayoutContent() {
   const routeFor = (to: string) =>
     to === workspacePath(location.pathname)
       ? `${location.pathname}${location.search}`
-      : (lastWorkspaceRoutes.current[to] ?? to);
+      : (lastWorkspaceRoutes.current[to] ?? (to === '/' ? editorStartPath : to));
   // The editor's finder is the tooltip combobox; Compendium and Review keep their queue lists.
   const finder = (
     <>
