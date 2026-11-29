@@ -255,6 +255,15 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     let target, nearest = Infinity;
     for (const name of tip.querySelectorAll('button.clarity-reference-name')) {
       const rect = name.getBoundingClientRect();
+      const scroller = name.closest('.tip-content');
+      if (scroller) {
+        const bounds = scroller.getBoundingClientRect();
+        const top = bounds.top + scroller.clientTop;
+        const left = bounds.left + scroller.clientLeft;
+        const bottom = top + scroller.clientHeight;
+        const right = left + scroller.clientWidth;
+        if (rect.bottom <= top || rect.top >= bottom || rect.right <= left || rect.left >= right) continue;
+      }
       if (event.clientX < rect.left || event.clientX > rect.right) continue;
       const distance = Math.max(rect.top - event.clientY, event.clientY - rect.bottom, 0);
       if (distance <= Math.max(0, (36 - rect.height) / 2) && distance < nearest) {
