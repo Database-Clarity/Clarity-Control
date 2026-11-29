@@ -246,10 +246,9 @@ export function ReviewQueue({
   const editorHref = useHref('/').replace(/\/$/, '');
   const navigate = useNavigate();
   const location = useLocation();
-  const firstRow = items.find((item) => item.kind === 'row');
   const currentHash =
     selectedHash ??
-    (!location.search && firstRow?.kind === 'row' ? String(rowKey(firstRow.entry)) : null);
+    (!location.search && view.contentCount ? String(rowKey(view.ordered[0]!)) : null);
   const selected = useReviewQueue((state) => state.selected);
   const toggle = useReviewQueue((state) => state.toggle);
   const toggleAll = useReviewQueue((state) => state.toggleAll);

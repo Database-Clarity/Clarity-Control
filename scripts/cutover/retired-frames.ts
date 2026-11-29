@@ -18,6 +18,7 @@ import { batchSchema, scheduleRequestSchema } from '@clarity/core/schedule';
 import {
   currentSavePath,
   currentSaveStageRecord,
+  enhancedArrowMarkup,
   exportWithInactiveMoves,
   hasTooltipText,
   isMovedInactive,
@@ -36,6 +37,7 @@ import {
 } from '../../packages/export/src/index.js';
 import { newUlid } from '../../apps/worker/src/schedule/store.js';
 import { maxBuffer } from '../publisher/childProcess.mjs';
+import { requireEnhancedEngine } from '../publisher/consumerOutput.js';
 import { appCredits, LocalRepository, type Tree } from '../publisher/git.js';
 import { GlobalsPublisher } from '../publisher/globals.js';
 import { liveGlobalsInput } from '../publisher/globalsInPlace.js';
@@ -243,12 +245,14 @@ export function planRemoval(pub: Publisher, inputs: MigrationInputs, approved = 
   const back = removed.filter((hash) => exported[hash] || merged[hash]);
   if (back.length) throw new Error(`The exporter still writes ${back.join(', ')}.`);
   const after = { ...before, perks };
+  const bytes = json(after);
+  if (bytes.includes(enhancedArrowMarkup)) requireEnhancedEngine(git, liveTree);
   const lost = proveOutputs(before, after, inputs, removed);
 
   const title = `Remove ${removed.length} retired legendary frame texts (owner approved)`;
   const nextLive = git.commit(
     live,
-    { ...liveTree, 'liveDescriptions.json': git.writeBlob(json(after)) },
+    { ...liveTree, 'liveDescriptions.json': git.writeBlob(bytes) },
     `${title}\n\nThe editor has no text for these legendary weapon frames. Every other\nrow keeps its bytes.\n`,
     appCredits,
   );
@@ -355,6 +359,16 @@ function push(mirror: string, output: string, liveBranch: string, data: string, 
         .map((line) => line.split('\t').reverse()),
     ) as Record<string, string>;
   git('fetch', '--quiet', join(resolve(output), 'would-be-commits.bundle'), dataRef, liveRef);
+  if (git('show', `${live}:liveDescriptions.json`).includes(enhancedArrowMarkup)) {
+    const engineTree = Object.fromEntries(
+      git('ls-tree', '-r', '--format=%(path)%x09%(objectname)', live, '--', '.exports')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => line.split('\t')),
+    );
+    requireEnhancedEngine({ blob: (oid) => git('cat-file', 'blob', oid) }, engineTree);
+  }
   for (const status of ['queued', 'in_progress', 'waiting', 'pending', 'requested']) {
     const runs = execFileSync(
       'gh',

@@ -7,6 +7,8 @@ export interface MarkupGlobals {
   lang?: import('../languages.js').Lang;
   /** Optional save-validation observer; never changes variable resolution. */
   onVariable?: (name: string) => void;
+  /** Keep the identity of inline PvP tags split across arrows for format-v2 export. */
+  groupInlinePvp?: boolean;
   /** Opt-in translation preview input; imports have already resolved their own maps. */
   numberInput?: {
     values: ReadonlyMap<number, string | null>;
@@ -19,6 +21,8 @@ export interface MarkupGlobals {
 }
 
 export interface MarkupSpan {
+  /** Shared by spans split from one inline PvP tag when explicitly requested. */
+  pvpTag?: symbol;
   /** Optional identity of a number in this document's English source. */
   slots?: readonly { id: number; from: number; to: number }[];
   /** Source references only; never inferred from the digits a variable produces. */

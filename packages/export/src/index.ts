@@ -26,6 +26,7 @@ export type {
   FileFormat,
   LegacyFile,
   Migration,
+  PvpBrackets,
   StyleFile,
   SymbolRule,
 } from './v2/config.js';
@@ -47,6 +48,7 @@ export {
   type PlanOutput,
 } from './v2/compile.js';
 export { defaultData, newStyleFile, styleFormats, styleShapes } from './v2/styles.js';
+export { categoryAvailability, type CategoryAvailability } from './v2/categories.js';
 export type { Line, OutLine, OutSpan, Part } from './v2/transform.js';
 export {
   fileStatus,

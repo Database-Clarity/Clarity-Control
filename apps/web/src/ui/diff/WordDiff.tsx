@@ -13,10 +13,7 @@ export function WordDiff({
 }) {
   let offset = 0;
   return (
-    <div
-      className={styles.diff}
-      aria-label="Word diff: removed text struck through, added text underlined"
-    >
+    <div className={styles.diff} aria-label="Changes: removed and added text">
       {diffWords(before, after).map((part, index) => {
         const from = offset;
         if (part.kind !== 'delete') offset += part.text.length;

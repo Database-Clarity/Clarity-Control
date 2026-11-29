@@ -11,6 +11,7 @@ import type { Change } from '../api';
 import { saveChunks } from './chunks';
 import { saveCurrent, saveRemainder } from './currentSave';
 import { editorData, english } from './fixtures.testSupport';
+import { combinedDraftBase } from './openReview';
 import { fitsSaveRequest, metadataOnly, saveChangeCost, saveRequestLimits } from './requestSize';
 import * as staged from './stagedCurrentSave';
 import { reviewSaveChanges, useSaveState } from './state';
@@ -58,6 +59,117 @@ afterEach(() => {
   post.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+function enhancedSave(base: Tooltip, enhanced: Tooltip, changes: Change[]) {
+  const data = editorData();
+  data.items[123] = { ...data.items[123]!, categoryId: 'weapon-perk' };
+  data.items[124] = {
+    ...data.items[123]!,
+    hash: 124,
+    baseHash: 123,
+    categoryId: 'weapon-perk-enhanced',
+  };
+  data.bundle.tooltips = { 123: base, 124: enhanced };
+  const submitted = Object.fromEntries(
+    changes.map(({ hash, base, next }) => [hash, { base: base!, next }]),
+  );
+  useDataStore.setState({ data });
+  useDraftStore.setState({
+    drafts: submitted,
+    external: false,
+    error: null,
+    retry: () => {},
+    flush: async () => {},
+  });
+  reviewSaveChanges(changes, submitted);
+  expect(combinedDraftBase(124, data)).toBeUndefined();
+  return {
+    data,
+    save: () =>
+      saveCurrent({
+        prepared: changes,
+        review: useSaveState.getState().review!,
+        data,
+        message: 'Update descriptions',
+        noTranslationImpact: false,
+        sameSession: () => true,
+        accountChanged: () => false,
+      }),
+  };
+}
+
+it.each(['upload', 'admission'])(
+  'handles recovery eligibility changing during staged %s',
+  async (when) => {
+    const base = makeTooltip(123, 'Base.');
+    const enhanced = makeTooltip(124, 'Previously authored enhanced text.');
+    const next = {
+      ...enhanced,
+      text: { ...enhanced.text, de: { ...english, text: 'Deutscher Text. '.repeat(1500) } },
+    };
+    const change = { hash: 124, base: enhanced, next };
+    const { data, save } = enhancedSave(base, enhanced, [change]);
+    const api = await import('../apiAuth');
+    const posts: { part?: number; digest?: string }[] = [];
+    const commit = 'b'.repeat(40);
+    const combinedEnhanced = makeTooltip(124, 'import main from 123');
+    const committed = { ...combinedEnhanced, text: { ...combinedEnhanced.text, de: next.text.de } };
+    vi.stubGlobal('fetch', async () => Response.json(committed));
+    vi.spyOn(api, 'apiRequest').mockImplementation(async (_path, request) => {
+      if (!request?.body) return Response.json({ status: 'saved', commit, savedAt: 1 });
+      const body = JSON.parse(String(request?.body));
+      posts.push(body);
+      if (when === 'upload' || body.digest) {
+        const combined = {
+          ...data,
+          bundle: { ...data.bundle, tooltips: { 123: base, 124: combinedEnhanced } },
+        };
+        useDataStore.setState({ data: combined });
+        expect(combinedDraftBase(124, combined)).toBe(123);
+      }
+      return Response.json(body.digest ? { queued: true } : { accepted: body.part });
+    });
+
+    const result = await save();
+    expect(posts.some(({ part }) => typeof part === 'number')).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+    if (when === 'upload') {
+      expect(result).toMatchObject({
+        kind: 'failed',
+        error: expect.stringContaining('Local drafts'),
+      });
+      expect(posts.some(({ digest }) => digest)).toBe(false);
+      expect(useDraftStore.getState().drafts[124]?.next).toEqual(next);
+    } else {
+      expect(result).toMatchObject({ kind: 'saved', accepted: new Set([124]), commit });
+      expect(posts.filter(({ digest }) => digest)).toHaveLength(1);
+      expect(useDraftStore.getState().drafts[124]).toBeUndefined();
+      expect(useDataStore.getState().data?.bundle.tooltips[124]).toEqual(committed);
+    }
+  },
+);
+
+it('retains the remaining enhanced draft when an earlier save chunk makes it recovery-only', async () => {
+  const text = 'Existing enhanced description. '.repeat(160);
+  const base = makeTooltip(123, 'Old base.');
+  const enhanced = makeTooltip(124, text);
+  const changes = [
+    { hash: 123, base, next: makeTooltip(123, text) },
+    { hash: 124, base: enhanced, next: makeTooltip(124, 'New enhanced wording.') },
+  ];
+  const { data, save } = enhancedSave(base, enhanced, changes);
+  expect(saveChunks(changes, data, 'Update descriptions', false)).toEqual([
+    [changes[0]],
+    [changes[1]],
+  ]);
+  post.mockResolvedValue({ kind: 'saved', commit: 'a'.repeat(40), tooltips: [changes[0]!.next] });
+  expect(await save()).toMatchObject({ kind: 'failed', accepted: new Set([123]) });
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(combinedDraftBase(124, useDataStore.getState().data)).toBe(123);
+  expect(useDraftStore.getState().drafts).toEqual({
+    124: { base: enhanced, next: changes[1]!.next },
+  });
 });
 
 it.each([415, 1000])(
@@ -501,6 +613,64 @@ it('keeps an oversized closure as drafts while it lands and retries it intact on
   expect(useDraftStore.getState().drafts).toEqual({});
   expect(stage).toHaveBeenCalledTimes(2);
   expect(post).not.toHaveBeenCalled();
+});
+
+it('keeps earlier rows confirmed while a later chunk is uploaded and landed', async () => {
+  const independent = makeTooltip(9_000, 'Independent');
+  const text = 'Existing text. '.repeat(400);
+  const target = makeTooltip(10_001, `export Old (\nText\n)\n${text}`);
+  const importer = makeTooltip(10_002, `import Old from ${target.hash}\n${text}`);
+  const bases = [independent, target, importer];
+  const nextText = [
+    'Independent revised',
+    `export New (\nText\n)\n${text}`,
+    `import New from ${target.hash}\n${text}`,
+  ];
+  const changes = bases.map((base, index) => ({
+    hash: base.hash,
+    base,
+    next: makeTooltip(base.hash, nextText[index]),
+  }));
+  const submitted = Object.fromEntries(changes.map(({ hash, base, next }) => [hash, { base, next }]));
+  const data = loaded();
+  data.bundle.tooltips = Object.fromEntries(bases.map((base) => [base.hash, base]));
+  expect(saveChunks(changes, data, 'Save', false)).toEqual([[changes[0]], changes.slice(1)]);
+  useDataStore.setState({ data });
+  useDraftStore.setState({
+    drafts: submitted,
+    external: false,
+    error: null,
+    retry: () => {},
+    flush: async () => {},
+  });
+  reviewSaveChanges(changes, submitted);
+  post.mockResolvedValue({ kind: 'saved', commit: 'a'.repeat(40), tooltips: [changes[0].next] });
+  const stage = vi.spyOn(staged, 'stageCurrentSave').mockImplementationOnce(
+    async (_id, chunk, _message, _impact, _proceed, progress) => {
+      progress(1);
+      expect(useSaveState.getState().progress).toMatchObject({
+        phase: 'staging',
+        confirmed: [independent.hash],
+      });
+      progress(null);
+      expect(useSaveState.getState().progress).toMatchObject({
+        phase: 'landing',
+        confirmed: [independent.hash],
+      });
+      return { kind: 'saved', commit: 'b'.repeat(40), tooltips: chunk.map(({ next }) => next) };
+    },
+  );
+  const result = await saveCurrent({
+    prepared: changes,
+    data,
+    review: useSaveState.getState().review!,
+    message: 'Save',
+    noTranslationImpact: false,
+    sameSession: () => true,
+    accountChanged: () => false,
+  });
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(result, result.kind === 'failed' ? result.error : undefined).toMatchObject({ kind: 'saved' });
 });
 
 it('stops after a failed later request and resumes with only the unsaved drafts', async () => {

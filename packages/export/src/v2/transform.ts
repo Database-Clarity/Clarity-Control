@@ -4,8 +4,8 @@
 // and reported, so a symbol added later never appears in an existing file until chosen.
 import type { MarkupLine, MarkupSpan } from '@clarity/core/markup/parse';
 import { elementTagNames } from '@clarity/core/markup/elementTags';
-import type { FileFormat, SymbolRule } from './config.js';
-import { iconSymbols, symbolIds, type Shape, type SymbolId } from './vocabulary.js';
+import type { FileFormat, PvpBrackets, SymbolRule } from './config.js';
+import { glyphSymbols, isGlyphSymbol, symbolIds, type Shape, type SymbolId } from './vocabulary.js';
 
 /** One span of the resolved lines (internal; toLines writes format v2). Keys only when set. */
 export type OutSpan = { text?: string; classNames?: string[]; link?: string; title?: OutLine[] };
@@ -45,6 +45,58 @@ const unique = (names: readonly (string | undefined)[] | undefined): string[] =>
 ];
 
 type Context = { format: FileFormat; shape: Shape; notes: TransformNotes };
+
+const replaceArrow: SymbolRule = { mode: 'replace', text: '→' };
+const glyphText = (rule: Extract<SymbolRule, { mode: 'replace' }>) =>
+  rule.text ?? (rule.before ?? '') + (rule.after ?? '');
+
+/** Apply the bracket controls to the source text, before any whole-style wrapper. */
+function rebracket(parts: MarkupSpan[], rule: PvpBrackets): MarkupSpan[] | undefined {
+  let first = 0;
+  const leadingArrow = parts[0]?.classNames?.includes('enhancedArrow');
+  if (leadingArrow) {
+    first++;
+    while (parts[first]?.text?.trim() === '') first++;
+  }
+  const last = parts.length - 1;
+  const start = parts[first]?.text;
+  const end = parts[last]?.text;
+  if (start === undefined || end === undefined) return undefined;
+  // The arrow can also arrive inside an inline PvP span.
+  const prefix = leadingArrow ? /^\s*/ : /^🡅\s*/;
+  const offset = prefix.exec(start)?.[0].length ?? 0;
+  if (start[offset] !== '[' || !end.endsWith(']')) return undefined;
+  const open = (rule.before ?? '') + (rule.open ?? '[');
+  const close = (rule.close ?? ']') + (rule.after ?? '');
+  const leading = start.slice(0, offset) + open;
+  const result = [...parts];
+  if (first === last) {
+    result[first] = { ...parts[first], text: leading + start.slice(offset + 1, -1) + close };
+  } else {
+    result[first] = { ...parts[first], text: leading + start.slice(offset + 1) };
+    result[last] = { ...parts[last], text: end.slice(0, -1) + close };
+  }
+  return result;
+}
+
+function inlinePvpBrackets(parts: MarkupSpan[], rule: PvpBrackets): MarkupSpan[] {
+  const result: MarkupSpan[] = [];
+  for (let first = 0; first < parts.length; first++) {
+    const part = parts[first]!;
+    if (!part.classNames?.includes('pvp')) {
+      result.push(part);
+      continue;
+    }
+    // Adjacent PvP tags still have separate identities when arrows split them into spans.
+    let last = first;
+    const tag = part.pvpTag;
+    while (tag && parts[last + 1]?.pvpTag === tag) last++;
+    const run = parts.slice(first, last + 1);
+    result.push(...(rebracket(run, rule) ?? run));
+    first = last;
+  }
+  return result;
+}
 
 function span(input: MarkupSpan, context: Context): OutSpan[] {
   const { format, shape } = context;
@@ -96,14 +148,17 @@ function span(input: MarkupSpan, context: Context): OutSpan[] {
       name === 'arrow' &&
       shape === 'text' &&
       (!format.symbols.arrow || format.symbols.arrow.mode === 'keep')
-        ? { mode: 'replace' as const, before: '→', after: '' }
+        ? replaceArrow
         : ruleFor(name, format, context.notes);
     if (rule?.mode === 'keep' && shape === 'lines') {
       out = { ...out, classNames: [...(out.classNames ?? []), name] };
     } else if (rule?.mode === 'replace') {
-      // The arrow's text is the glyph itself: replacing the arrow replaces the glyph.
-      const inner = name === 'enhancedArrow' ? '' : (out.text ?? '');
-      out = { ...out, text: `${rule.before}${inner}${rule.after}` };
+      out = {
+        ...out,
+        text: isGlyphSymbol(name)
+          ? glyphText(rule)
+          : (rule.before ?? '') + (out.text ?? '') + (rule.after ?? ''),
+      };
     } else if (name === 'enhancedArrow') {
       // Dropping the arrow drops its glyph: the arrow is the whole text of its span.
       out = { ...out };
@@ -141,11 +196,14 @@ export function lines(input: readonly MarkupLine[], context: Context): OutLine[]
       continue;
     }
     let parts = line.linesContent ?? [];
+    const brackets = context.format.pvpBrackets;
+    if (brackets) {
+      const wholeLine = names.includes('pvp') ? rebracket(parts, brackets) : undefined;
+      parts = wholeLine ?? inlinePvpBrackets(parts, brackets);
+    }
     const arrowRule =
       context.format.symbols.arrow ??
-      (context.shape === 'text'
-        ? { mode: 'replace' as const, before: '→', after: '' }
-        : { mode: 'keep' as const });
+      (context.shape === 'text' ? replaceArrow : { mode: 'keep' as const });
     if (arrowRule.mode !== 'keep' && parts.some((part) => part.classNames?.includes('arrow'))) {
       const joined: MarkupSpan[] = [];
       for (const input of parts) {
@@ -154,7 +212,7 @@ export function lines(input: readonly MarkupLine[], context: Context): OutLine[]
         const part = arrow
           ? {
               ...input,
-              text: arrowRule.mode === 'replace' ? arrowRule.before + arrowRule.after : '',
+              text: arrowRule.mode === 'replace' ? glyphText(arrowRule) : '',
               classNames: input.classNames?.filter((name) => name !== 'arrow'),
             }
           : input;
@@ -181,7 +239,7 @@ export function lines(input: readonly MarkupLine[], context: Context): OutLine[]
       const rule = ruleFor(name, context.format, context.notes);
       if (rule?.mode === 'keep' && context.shape === 'lines') classNames.push(name);
       else if (rule?.mode === 'replace')
-        content = [{ text: rule.before }, ...content, { text: rule.after }];
+        content = [{ text: rule.before ?? '' }, ...content, { text: rule.after ?? '' }];
     }
     content = compact(content);
     if (!content.length) continue;
@@ -221,7 +279,7 @@ export type Part = {
 /** One line of format v2: its parts and line-wide `style`, or a spacer. */
 export type Line = { spacer: true } | { style?: string[]; parts: Part[] };
 
-const iconNames = new Set<string>([...iconSymbols, 'arrow', 'enhancedArrow']);
+const iconNames = new Set<string>(glyphSymbols);
 
 function toPart(span: OutSpan): Part {
   const names = (span.classNames ?? []).filter((name) => name !== 'link' && name !== 'title');

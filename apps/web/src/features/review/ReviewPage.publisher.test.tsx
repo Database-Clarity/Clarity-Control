@@ -4,9 +4,11 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { publishableHash, type Tooltip } from '@clarity/core';
+import { enhancedPublishPairs, publishableHash, type Tooltip } from '@clarity/core';
 import { Layout } from '../navigation/Layout';
+import { ReviewDetail } from './ReviewDetail';
 import { ReviewPage } from './ReviewPage';
+import type { PendingTooltip } from './model';
 import { useDataStore } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { useDraftStore } from '../../stores/drafts';
@@ -54,6 +56,54 @@ let host: HTMLDivElement;
 let calls: { path: string; method: string; body?: unknown }[];
 let statusAnswer: string;
 let postAnswer: () => Response;
+
+it.each(['Removed', 'New'] as const)('shows only authored Raw for a %s entry', async (kind) => {
+  const authored = '<bold>Authored text</bold>';
+  const removed = kind === 'Removed';
+  const live = removed
+    ? { ...tooltip, hash: -10, text: { en: { ...tooltip.text.en!, text: 'Effective text' } } }
+    : null;
+  const published = { status: 'ready', tooltip: live } as const;
+  const entry: PendingTooltip = {
+    tooltip: removed
+      ? { ...tooltip, hash: -10, text: {} }
+      : { ...tooltip, text: { en: { ...tooltip.text.en!, text: authored } } },
+    name: removed ? 'Removed global' : 'New tooltip',
+    category: 'Fixture',
+    categoryId: 'fixture',
+    categoryOrder: 0,
+    markerOnly: false,
+    isNew: !removed,
+    part: removed
+      ? {
+          kind: 'titles',
+          name: 'Removed global',
+          change: 'removed',
+          published,
+          source: { before: { en: authored }, after: {} },
+          pending: {
+            id: 'global-removed',
+            kind: 'titles',
+            name: 'Removed global',
+            change: 'removed',
+            digest: 'a'.repeat(64),
+            languages: { en: { before: authored, after: null } },
+            affected: [],
+          },
+        }
+      : undefined,
+  };
+  await act(async () =>
+    root.render(
+      <ReviewDetail entry={entry} published={published} classification={{ kind }} raw onRetry={() => {}} />,
+    ),
+  );
+  const bodies = host.querySelectorAll('[data-raw-body]');
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].querySelector('code')?.textContent).toBe(authored);
+  expect(host.querySelector('[data-rendered-body]')).toBeNull();
+  expect(host.textContent).not.toContain('Effective text');
+});
 
 function buttons(label: string) {
   return [...host.querySelectorAll('button')].filter(
@@ -229,6 +279,73 @@ afterEach(async () => {
 
 const posts = () => calls.filter((c) => c.path === '/publish');
 
+it('selects either enhanced transition row as a unit, undoes it, and sends both digests', async () => {
+  const { base, enhanced, name, movedBlock } = enhancedPublishPairs[0];
+  const row = (hash: number, text: string): Tooltip => ({
+    ...tooltip,
+    hash,
+    text: { en: { ...tooltip.text.en!, text } },
+  });
+  const before = [row(base, 'Base'), row(enhanced, 'Separate enhanced')];
+  const after = [row(base, `Base\n\n${movedBlock}`), row(enhanced, `import main from ${base}`)];
+  bundle.tooltips = Object.fromEntries(after.map((row) => [row.hash, row]));
+  bundle.pushed = Object.fromEntries(
+    await Promise.all(before.map(async (row) => [row.hash, await publishableHash(row)])),
+  );
+  vi.mocked(loadGenerator).mockResolvedValue({
+    categories: [],
+    items: Object.fromEntries(
+      after.map(({ hash }) => [
+        hash,
+        {
+          hash,
+          name: hash === base ? name : `${name} (enhanced)`,
+          categoryId: 'other',
+          icon: '',
+          inGameDescription: '',
+        },
+      ]),
+    ) as never,
+    aliases: {},
+  });
+  const fetchOther = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    for (const row of before)
+      if (String(url).includes(`/history/${row.hash}?live=1`))
+        return Response.json({ tooltip: row, pushedHash: bundle.pushed[row.hash] });
+    return fetchOther(url, init);
+  });
+  await mount(`/review?hash=${base}`, false);
+  const box = (hash: number) =>
+    host.querySelector<HTMLInputElement>(`[data-review-toggle="${hash}"]`)!;
+  await waitFor(() => {
+    expect(box(base)).not.toBeNull();
+    expect(box(enhanced)).not.toBeNull();
+  });
+  await act(async () => box(enhanced).click());
+  expect(box(base).checked && box(enhanced).checked).toBe(true);
+  await act(async () => box(base).click());
+  expect(box(base).checked || box(enhanced).checked).toBe(false);
+
+  const decide = () => host.querySelector<HTMLButtonElement>('footer[aria-label="Decide"] button')!;
+  expect(decide().textContent).toContain('Include both');
+  await act(async () => decide().click());
+  expect(box(base).checked && box(enhanced).checked).toBe(true);
+  await act(async () => useReviewQueue.getState().undo(new Set()));
+  expect(box(base).checked || box(enhanced).checked).toBe(false);
+
+  await selectAll();
+  await openPublish();
+  await click('Publish 2');
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.body).toMatchObject({
+    hashes: expect.arrayContaining([base, enhanced]),
+    expected: Object.fromEntries(
+      await Promise.all(after.map(async (row) => [row.hash, await publishableHash(row)])),
+    ),
+  });
+});
+
 it('shows the effective German change in the tooltip detail and publish confirmation', async () => {
   const id = 'g_refill-0001';
   const en = { ...tooltip.text.en!, text: 'English <title Details [G_refill] />' };
@@ -291,6 +408,18 @@ it('shows the effective German change in the tooltip detail and publish confirma
     expect(detail()?.textContent).toContain('Text changed in German');
     expect(detail()?.querySelector('section[lang="de"]')?.textContent).toContain('Neu');
   });
+  const switchMode = async (label: string) => {
+    const group = host.querySelector('[aria-label="Diff view"]')!;
+    const mode = [...group.querySelectorAll('button')].find((node) => node.textContent === label)!;
+    await act(async () => mode.click());
+  };
+  await switchMode('Raw');
+  expect(detail()?.querySelectorAll('[data-raw-body]')).toHaveLength(1);
+  expect(detail()?.querySelector('[data-raw-body]')?.textContent).toContain(
+    '<title Details [G_refill] />',
+  );
+  expect(detail()?.querySelector('[data-rendered-body]')).toBeNull();
+  await switchMode('Rendered');
   await openPublish();
   await waitFor(() => {
     const dialog = host.querySelector('dialog[open]');

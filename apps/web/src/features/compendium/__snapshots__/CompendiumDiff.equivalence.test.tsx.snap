@@ -14,9 +14,9 @@ exports[`preserves 'Collective Demolition' styles, alignment, text, controls, an
   {
     "closed": {
       "controls": 0,
-      "digest": "7765b8fd1f9221f2185b5e3b96ed99d1545196360874912256fa742d0bd1b892",
+      "digest": "13fe14fd0a6f2bdd3b32f056d66d49b6342563df31d4ddafe4d599330736bc38",
       "popovers": 0,
-      "text": ""removedaddedAa style changed, hover for detailOn Elemental-Pickup Interaction:\\nScoringEach scored damage instancesinstance grants ↑increased Grenade Ability Energy for an Elemental-Pickup based duration.\\nAverages 10% Grenade Energy per second under Sustained Damage across ALL WEAPON TYPES.\\nGrenade Gain Formula: 10% / (1 / (60 / RPM)\\nChecks out for non-burst Weapons. Rocket Launchers assume 2 procs per shot. Swords assume 60RPM.\\n\\nFiresprites and Void Breaches grant +8 seconds. \\nIonic Traces, Stasis Shards, and both the Pickup AND Explosion of Tangles/Arc Elemental Orbs grant +4 seconds. \\nAdditional pickups extend the buff duration by their corresponding duration, up to 16 seconds.\\nBuff can be activated while stowed, and persists through stow.\\n\\nGrenade Ability Gains:\\nPENDING AT SOME POINT :)\\nPENDING AT SOME POINT :)\\nPENDING AT SOME POINT :)\\nApproximate Grenade Ability Gains per Damage Instance scored:\\nRapid-Fire Shotgun: ↑0.35% | Adaptive SMG: ↑0.66% + Adaptive Trace: ↑0.67%\\nRapid-Fire Auto: ↑0.825% | Lightweight Pulse: ↑0.88% | Precision SMG + Aggressive MG: ↑0.99%\\nAggressive Fusion: ↑1.05% | Rapid-Fire Fusion: ↑1.12% | Rapid-Fire Sidearm + High-Impact Pulse: ↑1.31%\\nHigh-Impact MG: ↑1.65% | Adaptive Fusion: ↑1.76% | Heavy-Burst Pulse: ↑2.3% \\nPrecision Scout: ↑3.33% | Precision HC: ↑3.4% | High-Impact Scout: ↑3.97%\\nAdaptive HC: ↑4.26% | Aggressive HC: ↑4.95% | Breech GL + Adaptive Sniper: ↑6.6%\\nRapid-Fire Glaive: ↑7.04% | Swords: ↑9.9% | Aggressive Rocket: ↑10.77%\\nAdaptive Rocket: ↑11.65% | Precision LFR: ↑12.38%"",
+      "text": ""Before → AfterAa style changedOn Elemental-Pickup Interaction:\\nScoringEach scored damage instancesinstance grants ↑increased Grenade Ability Energy for an Elemental-Pickup based duration.\\nAverages 10% Grenade Energy per second under Sustained Damage across ALL WEAPON TYPES.\\nGrenade Gain Formula: 10% / (1 / (60 / RPM)\\nChecks out for non-burst Weapons. Rocket Launchers assume 2 procs per shot. Swords assume 60RPM.\\n\\nFiresprites and Void Breaches grant +8 seconds. \\nIonic Traces, Stasis Shards, and both the Pickup AND Explosion of Tangles/Arc Elemental Orbs grant +4 seconds. \\nAdditional pickups extend the buff duration by their corresponding duration, up to 16 seconds.\\nBuff can be activated while stowed, and persists through stow.\\n\\nGrenade Ability Gains:\\nPENDING AT SOME POINT :)\\nPENDING AT SOME POINT :)\\nPENDING AT SOME POINT :)\\nApproximate Grenade Ability Gains per Damage Instance scored:\\nRapid-Fire Shotgun: ↑0.35% | Adaptive SMG: ↑0.66% + Adaptive Trace: ↑0.67%\\nRapid-Fire Auto: ↑0.825% | Lightweight Pulse: ↑0.88% | Precision SMG + Aggressive MG: ↑0.99%\\nAggressive Fusion: ↑1.05% | Rapid-Fire Fusion: ↑1.12% | Rapid-Fire Sidearm + High-Impact Pulse: ↑1.31%\\nHigh-Impact MG: ↑1.65% | Adaptive Fusion: ↑1.76% | Heavy-Burst Pulse: ↑2.3% \\nPrecision Scout: ↑3.33% | Precision HC: ↑3.4% | High-Impact Scout: ↑3.97%\\nAdaptive HC: ↑4.26% | Aggressive HC: ↑4.95% | Breech GL + Adaptive Sniper: ↑6.6%\\nRapid-Fire Glaive: ↑7.04% | Swords: ↑9.9% | Aggressive Rocket: ↑10.77%\\nAdaptive Rocket: ↑11.65% | Precision LFR: ↑12.38%"",
     },
     "mode": "changes",
   },
@@ -37,17 +37,17 @@ exports[`preserves 'Collective Pugilism' styles, alignment, text, controls, and 
   {
     "closed": {
       "controls": 2,
-      "digest": "6acb7b073971ba37bd45e497e3ff1190f63b1b915f791ca47c1cedfb669f0256",
+      "digest": "6b7bbc2759f52c370bcadbd7f470b3a2b7c82afcdbfc94658713f35d2ed9cd7a",
       "popovers": 1,
-      "text": ""removedaddedAa style changed, hover for detailOn Elemental-Pickup Interaction:\\nScoringEach scored damage instancesinstance grants ↑increased Melee Ability Energy for an Elemental-pickupElemental-Pickup based duration.\\nAverages 10% Melee Energy per second under Sustained Damage.\\nMelee Gain Formula: 10% / (1 / (60 / RPM)\\nChecks out for non-burst Weapons. Rocket Launchers assume 2 procs per shot. Swords assume 60RPM.\\n\\nFiresprites and Void Breaches grant +8 seconds. AaSnapshot: Firesprites and Void Breaches grant +8 seconds. \\nIonic Traces, Stasis Shards, and both the Pickup AND Explosion of Tangles/Arc Elemental Orbs grant +4 seconds. \\nAdditional pickups extend the buff duration by their corresponding durationduration, seconds, up to 16 seconds.\\nBuff can be activated while stowed, and persists through stow.\\n\\nMelee Ability Gains:\\nSpreadshot HC: 0.5% ↑0.55%\\n… 6 more removed linesApproximate Melee Ability Gains per Damage Instance scored:\\nRapid-Fire Shotgun: ↑0.35% | Adaptive SMG: ↑0.66% + Adaptive Trace: ↑0.67%\\nRapid-Fire Auto: ↑0.825% | Lightweight Pulse: ↑0.88% | Precision SMG + Aggressive MG: ↑0.99%\\nAggressive Fusion: ↑1.05% | Rapid-Fire Fusion: ↑1.12% | Rapid-Fire Sidearm + High-Impact Pulse: ↑1.31%\\nHigh-Impact MG: ↑1.65% | Adaptive Fusion: ↑1.76% | Heavy-Burst Pulse: ↑2.3% \\nPrecision Scout: ↑3.33% | Precision HC: ↑3.4% | High-Impact Scout: ↑3.97%\\nAdaptive HC: ↑4.26% | Aggressive HC: ↑4.95% | Breech GL + Adaptive Sniper: ↑6.6%\\nRapid-Fire Glaive: ↑7.04% | Swords: ↑9.9% | Aggressive Rocket: ↑10.77%\\nAdaptive Rocket: ↑11.65% | Precision LFR: ↑12.38%"",
+      "text": ""Before → AfterAa style changedOn Elemental-Pickup Interaction:\\nScoringEach scored damage instancesinstance grants ↑increased Melee Ability Energy for an Elemental-pickupElemental-Pickup based duration.\\nAverages 10% Melee Energy per second under Sustained Damage.\\nMelee Gain Formula: 10% / (1 / (60 / RPM)\\nChecks out for non-burst Weapons. Rocket Launchers assume 2 procs per shot. Swords assume 60RPM.\\n\\nFiresprites and Void Breaches grant +8 seconds. AaSnapshot: Firesprites and Void Breaches grant +8 seconds. \\nIonic Traces, Stasis Shards, and both the Pickup AND Explosion of Tangles/Arc Elemental Orbs grant +4 seconds. \\nAdditional pickups extend the buff duration by their corresponding durationduration, seconds, up to 16 seconds.\\nBuff can be activated while stowed, and persists through stow.\\n\\nMelee Ability Gains:\\nSpreadshot HC: 0.5% ↑0.55%\\n… 6 more removed linesApproximate Melee Ability Gains per Damage Instance scored:\\nRapid-Fire Shotgun: ↑0.35% | Adaptive SMG: ↑0.66% + Adaptive Trace: ↑0.67%\\nRapid-Fire Auto: ↑0.825% | Lightweight Pulse: ↑0.88% | Precision SMG + Aggressive MG: ↑0.99%\\nAggressive Fusion: ↑1.05% | Rapid-Fire Fusion: ↑1.12% | Rapid-Fire Sidearm + High-Impact Pulse: ↑1.31%\\nHigh-Impact MG: ↑1.65% | Adaptive Fusion: ↑1.76% | Heavy-Burst Pulse: ↑2.3% \\nPrecision Scout: ↑3.33% | Precision HC: ↑3.4% | High-Impact Scout: ↑3.97%\\nAdaptive HC: ↑4.26% | Aggressive HC: ↑4.95% | Breech GL + Adaptive Sniper: ↑6.6%\\nRapid-Fire Glaive: ↑7.04% | Swords: ↑9.9% | Aggressive Rocket: ↑10.77%\\nAdaptive Rocket: ↑11.65% | Precision LFR: ↑12.38%"",
     },
     "mode": "changes",
   },
   {
     "mode": "changes",
     "opened": [
-      "14412bd005d54c31883ac1bede7f59d1f71ad151e409fb193dcdfeefd5f9124e",
-      "970db0128bccaf7a5a702661be1e30a62f9ece66f3a3392a2059d1bb00b7c540",
+      "ca716a060f6be01b7e1e55c666b76ebbd0761b1d30dacccc9d0783283846af39",
+      "51ccc748b734440ac826253dab79f85dec3095cb765733ae4da6859d41786ccb",
     ],
   },
   {
@@ -67,9 +67,9 @@ exports[`preserves 'merged description' styles, alignment, text, controls, and o
   {
     "closed": {
       "controls": 0,
-      "digest": "95353c51e65db27453eafad24552055a578b1676b79dae596c507f50ae89b009",
+      "digest": "31a40f5cfc3d2c8ad73a44aa801eb4a294a0772ce8fdeccd165c4c7b36661053",
       "popovers": 0,
-      "text": ""removedaddedAa style changed, hover for detailHeader\\nMerged rows\\n\\nBody\\nNew body"",
+      "text": ""Before → AfterAa style changedHeader\\nMerged rows\\n\\nBody\\nNew body"",
     },
     "mode": "changes",
   },
@@ -90,9 +90,9 @@ exports[`preserves 'multiline and mixed alignment' styles, alignment, text, cont
   {
     "closed": {
       "controls": 0,
-      "digest": "646097947920bad33a14355a066ec27da48ca1d955f7994be61f3cbdae4144cb",
+      "digest": "ea84ba41acd5879740892b943d6bc276b6eb4baf5430258a257d43f249b50b00",
       "popovers": 0,
-      "text": ""removedaddedAa style changed, hover for detailCentre\\n\\nRight\\nChanged"",
+      "text": ""Before → AfterAa style changedCentre\\n\\nRight\\nChanged"",
     },
     "mode": "changes",
   },
@@ -113,16 +113,16 @@ exports[`preserves 'rich runs and links' styles, alignment, text, controls, and 
   {
     "closed": {
       "controls": 1,
-      "digest": "7d533c21fe94df6bfeac90c94169e7acb8eccffa6962ac2769b1d61c5d833f07",
+      "digest": "1383a4573698213ff6bdbaf53543c294c494a319d775b44468f7febfa6ec9c90",
       "popovers": 1,
-      "text": ""removedaddedAa style changed, hover for detailBold linked plainAaSnapshot: Bold linked plain"",
+      "text": ""Before → AfterAa style changedBold linked plainAaSnapshot: Bold linked plain"",
     },
     "mode": "changes",
   },
   {
     "mode": "changes",
     "opened": [
-      "d9b49fa060e39da6016c8f1183853b5b39a04833485f6a371b523bb4a6b66158",
+      "75ef739b24ce6553722aecfe239f37f02787313feff61bd2f97b616f583a6135",
     ],
   },
   {

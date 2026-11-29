@@ -1,4 +1,21 @@
 @use '../../ui/controls';
+@use '../../data/variables' as theme;
+
+.translationActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.375rem;
+  margin-bottom: 0.375rem;
+  font-size: 0.75rem;
+
+  button {
+    white-space: nowrap;
+    @include theme.mobile-or-coarse {
+      min-height: var(--tap-sm);
+    }
+  }
+}
 
 // The draft popover: the rendered draft, and beside it (under it on a phone) its source, the
 // changed-source notice, and the one action.

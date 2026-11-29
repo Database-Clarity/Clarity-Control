@@ -5,6 +5,7 @@ import { hasTooltipText } from '@clarity/core';
 // (one 28px row per symbol and rule; changed-from-preset markers and Reset per row and section).
 import { deployedLegacyPresets, legacyPresets, styleShapes, type Style } from '@clarity/export';
 import {
+  configLimits,
   exportLanguages,
   fileUrls,
   isLegacyFile,
@@ -321,8 +322,7 @@ function FileSection({
 
 const styleAbout: Record<Style, string> = {
   structured: 'Lines of parts: your app draws the icons, styles, notes, and links itself.',
-  markdown: 'One Markdown string: **bold**, icons as words like [Arc], links as [text](url).',
-  discord: 'One Markdown string without icons, for Discord messages.',
+  markdown: 'One Markdown string: **bold**, icons as words like [Arc], links as [text](<url>).',
   plain: 'One plain string: text only, with → for arrows.',
 };
 
@@ -330,7 +330,6 @@ const styleLabel = (style: Style) =>
   ({
     structured: 'Structured (lines)',
     markdown: 'Markdown',
-    discord: 'Discord',
     plain: 'Plain text',
   })[style];
 
@@ -981,7 +980,12 @@ const FormatRowView = memo(function FormatRowView({
   const pattern = (rule as { pattern?: string[] } | undefined)?.pattern;
   const fields: { name: string; value: string; set(value: string): unknown }[] = [];
   if (mode === 'replace' && !pattern) {
-    const replace = rule as { before: string; after: string };
+    const value = rule as { mode: 'replace'; before?: string; after?: string; text?: string };
+    const replace = {
+      mode,
+      before: value.text?.slice(0, configLimits.string) ?? value.before ?? '',
+      after: value.text?.slice(configLimits.string) ?? value.after ?? '',
+    };
     fields.push(
       { name: 'Before', value: replace.before, set: (value) => ({ ...replace, before: value }) },
       { name: 'After', value: replace.after, set: (value) => ({ ...replace, after: value }) },

@@ -42,7 +42,7 @@ function symbolRulesTable() {
         `<tr><th>${symbol}</th>${styles
           .map((style) => {
             const rule = styleFormats[style].symbols[symbol];
-            return `<td>${rule?.mode === 'replace' ? `<code>${html(rule.before + (rule.after ? '…' + rule.after : ''))}</code>` : rule?.mode === 'keep' ? 'Kept' : 'Dropped'}</td>`;
+            return `<td>${rule?.mode === 'replace' ? `<code>${html(rule.text ?? `${rule.before ?? ''}…${rule.after ?? ''}`)}</code>` : rule?.mode === 'keep' ? 'Kept' : 'Dropped'}</td>`;
           })
           .join('')}</tr>`,
     )
@@ -360,7 +360,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'text',
       'Text shape and starting styles',
-      `<p>A text description has one string per language. It contains no parts or note bodies. Your app cannot recover interactive behavior from it. You can change every rule in these starting styles. Element words keep their text, but text files contain no element metadata.</p><div class="table-wrap"><table><thead><tr><th>Style</th><th>Shape</th><th>Symbols and bold</th><th>Notes and links</th></tr></thead><tbody><tr><td>Structured</td><td>lines</td><td>All symbols and styles kept</td><td>Kept as structured parts</td></tr><tr><td>Markdown</td><td>text</td><td>Icons become names; arrow →; enhanced [enh]; bold **text**; other styles dropped</td><td>Notes dropped; links [label](address)</td></tr><tr><td>Discord</td><td>text</td><td>Icons dropped; arrow →; enhanced [enh]; bold **text**; other styles dropped</td><td>Notes dropped; links [label](address)</td></tr><tr><td>Plain</td><td>text</td><td>All symbols and styles dropped except arrow →</td><td>Labels kept; note bodies and link addresses dropped</td></tr></tbody></table></div><details><summary>View every symbol rule for the four starting styles</summary>${symbolRulesTable()}</details><p>The reference text file uses the Markdown starting style. <a href="v2/text/en.json">Download the complete text file</a>.</p>${code(textShowcase ? String(textShowcase.descriptions[0]?.en ?? '') : 'The first reference build is not available yet.', 'text-example')}`,
+      `<p>A text description has one string per language. It contains no parts or note bodies. Your app cannot recover interactive behavior from it. You can change every rule in these starting styles. Element words keep their text, but text files contain no element metadata.</p><div class="table-wrap"><table><thead><tr><th>Style</th><th>Shape</th><th>Symbols and bold</th><th>Notes and links</th></tr></thead><tbody><tr><td>Structured</td><td>lines</td><td>All symbols and styles kept</td><td>Kept as structured parts</td></tr><tr><td>Markdown</td><td>text</td><td>Icons become names; arrow →; enhanced [enh]; bold **text**; element text italicized</td><td>Notes dropped; links [label](&lt;address&gt;)</td></tr><tr><td>Plain</td><td>text</td><td>All symbols and styles dropped except arrow →</td><td>Labels kept; note bodies and link addresses dropped</td></tr></tbody></table></div><details><summary>View every symbol rule for the starting styles</summary>${symbolRulesTable()}</details><p>The reference text file uses the Markdown starting style. <a href="v2/text/en.json">Download the complete text file</a>.</p>${code(textShowcase ? String(textShowcase.descriptions[0]?.en ?? '') : 'The first reference build is not available yet.', 'text-example')}`,
     ],
     [
       'languages',

@@ -51,7 +51,8 @@ describe('compendium newline preservation per surface', () => {
       createElement(CompendiumDiff, { before: cellOf(TEXT), after: cellOf(TEXT), mode: 'changes' }),
     );
     expect(same.querySelector('[data-multiline]')?.textContent).toBe(TEXT);
-    expect(same.textContent).not.toContain('removed');
+    expect(same.textContent).not.toContain('Before → After');
+    expect(same.textContent).not.toContain('Aa style changed');
     const changed = await mount(
       createElement(CompendiumDiff, {
         before: cellOf(TEXT),
@@ -59,7 +60,9 @@ describe('compendium newline preservation per surface', () => {
         mode: 'changes',
       }),
     );
-    expect(changed.querySelector('p')?.textContent).toContain('removed');
+    const key = changed.querySelector('p')?.textContent;
+    expect(key).toContain('Before → After');
+    expect(key).toContain('Aa style changed');
   });
   it('diff: inline mode and BOTH side-by-side panes keep exact multiline text', async () => {
     const before = cellOf(TEXT);
@@ -90,7 +93,9 @@ describe('compendium newline preservation per surface', () => {
     useAuthStore.setState({ user: null });
     useDataStore.setState({ data: null });
     useCompendiumStore.setState({ data: { fetchedAt: '2026-11-01T00:00:00Z', tabs: [] } });
-    const host = await mount(createElement(CompendiumPanel, { base: tooltip }));
+    const host = await mount(
+      createElement(MemoryRouter, null, createElement(CompendiumPanel, { base: tooltip })),
+    );
     expect(multiline(host)).toHaveLength(1);
   });
 

@@ -59,7 +59,7 @@ it('offers variable typing help without making derived digits into a number slot
     await act(async () =>
       root.render(<PreviewSpan part={{ ...part, variables: [{ name: 'd', from: 6, to: 7 }] }} />),
     );
-    expect(host.querySelector('[title="Variable d: type #{d}"]')?.textContent).toBe('5');
+    expect(host.querySelector('[data-source-variable="d"]')?.textContent).toBe('5');
     expect(host.querySelector('[data-slot]')).toBeNull();
     await act(async () => root.render(<PreviewSpan part={{ ...part, variables: undefined }} />));
     expect(host.innerHTML).toBe(original);

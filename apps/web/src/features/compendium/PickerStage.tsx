@@ -17,10 +17,12 @@ export function PickerStage({
   children,
   onBack,
   open,
+  title = 'Choose source',
 }: {
   children: ReactNode;
   onBack(): void;
   open: boolean;
+  title?: string;
 }) {
   const [mounted, setMounted] = useState(open);
   useEffect(() => {
@@ -87,7 +89,7 @@ export function PickerStage({
         <button type="button" onClick={onBack}>
           Back
         </button>
-        <h2>Choose source</h2>
+        <h2>{title}</h2>
       </header>
       <div className={styles.content}>
         <StageContents open={open}>{children}</StageContents>

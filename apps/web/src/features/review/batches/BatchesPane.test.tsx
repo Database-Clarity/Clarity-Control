@@ -23,9 +23,20 @@ vi.mock('../../../ui/Dialog', () => ({
   }) => createElement('div', { 'data-dialog': title }, children, footer),
 }));
 vi.mock('../../history/TooltipDiff', () => ({
-  TooltipDiff: ({ before, current }: { before: Tooltip | null; current: Tooltip }) =>
+  TooltipDiff: ({
+    before,
+    current,
+    beforeLabel,
+    afterLabel,
+  }: {
+    before: Tooltip | null;
+    current: Tooltip;
+    beforeLabel: string;
+    afterLabel: string;
+  }) =>
     createElement('div', {
       'data-diff': `${before?.text.en?.text ?? 'none'} -> ${current.text.en?.text ?? ''}`,
+      'data-labels': `${beforeLabel} → ${afterLabel}`,
     }),
 }));
 
@@ -374,6 +385,15 @@ describe('Review → Batches', () => {
     expect(members[0].querySelector('[data-diff]')?.getAttribute('data-diff')).toBe(
       'Ten -> Ten, upcoming',
     );
+    expect(members[0].querySelector('[data-diff]')?.getAttribute('data-labels')).toBe(
+      'Current → Upcoming · December patch',
+    );
+    expect(view.host.querySelectorAll('[aria-label="Diff view"]')).toHaveLength(1);
+    await act(async () => view.button('Collapse all')!.click());
+    expect(view.host.querySelectorAll('[data-diff]')).toHaveLength(0);
+    await act(async () => view.button('Expand all')!.click());
+    expect(view.host.querySelectorAll('[data-diff]')).toHaveLength(2);
+    expect(view.button('Schedule…')?.disabled).toBe(false);
     await view.unmount();
   });
 

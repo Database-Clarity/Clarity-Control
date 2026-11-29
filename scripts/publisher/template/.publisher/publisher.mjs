@@ -198,7 +198,7 @@ function putProp(target, key, value2) {
   else
     target[key] = value2;
 }
-function mirrorShape(target, source2, keys, wrap) {
+function mirrorShape(target, source2, keys, wrap2) {
   const raw = sourceShape(source2);
   for (const key of keys) {
     const desc = Object.getOwnPropertyDescriptor(raw, key);
@@ -207,10 +207,10 @@ function mirrorShape(target, source2, keys, wrap) {
     if (desc.get) {
       deferProp(target, key, () => {
         const value2 = source2._zod.def.shape[key];
-        return wrap ? wrap(value2, key) : value2;
+        return wrap2 ? wrap2(value2, key) : value2;
       });
     } else
-      putProp(target, key, wrap ? wrap(desc.value, key) : desc.value);
+      putProp(target, key, wrap2 ? wrap2(desc.value, key) : desc.value);
   }
 }
 function mirrorProps(target, source2) {
@@ -21253,7 +21253,7 @@ function markersPair(parts) {
   }
   return !open2;
 }
-function spans(line, titles) {
+function spans(line, titles, groupInlinePvp = false) {
   const parts = markupInlineParts(line, "preview").map((part) => part.text);
   const tinting = parts.length > 1 && markersPair(parts);
   let tint;
@@ -21283,7 +21283,7 @@ function spans(line, titles) {
     }
     const text = part.replace(elementTextMarkers, "");
     if (!text) continue;
-    for (const span2 of lineSpans(text, titles)) {
+    for (const span2 of lineSpans(text, titles, groupInlinePvp)) {
       if (tint && span2.text !== void 0 && !span2.classNames) {
         const spaces = lead >= 0 ? out.splice(lead).map((s) => s.text).join("") : "";
         lead = -1;
@@ -21299,16 +21299,18 @@ function spans(line, titles) {
   }
   return out;
 }
-function lineSpans(text, titles) {
+function lineSpans(text, titles, groupInlinePvp) {
   if (text === "\u{1F845}") return [{ text, classNames: ["enhancedArrow"] }];
   const wrapper2 = text.match(/<\w+/)?.[0].slice(1);
   if (wrapper2 === void 0) return [{ text }];
   if ([...parserColors, "background", "bold"].includes(wrapper2)) {
     const inner = text.replace(new RegExp(`^<${wrapper2} | />$`, "g"), "");
-    if (inner.includes("<arrow/>"))
+    if (inner.includes("<arrow/>")) {
+      const pvpTag = groupInlinePvp && wrapper2 === "pvp" ? /* @__PURE__ */ Symbol() : void 0;
       return inner.split(/(<arrow\/>)/).filter(Boolean).map(
-        (part) => part === "<arrow/>" ? { classNames: [wrapper2, "arrow"] } : { text: part, classNames: [wrapper2] }
+        (part) => part === "<arrow/>" ? { classNames: [wrapper2, "arrow"], ...pvpTag ? { pvpTag } : {} } : { text: part, classNames: [wrapper2], ...pvpTag ? { pvpTag } : {} }
       );
+    }
     return [{ text: text.replace(new RegExp(`<${wrapper2} | />`, "g"), ""), classNames: [wrapper2] }];
   }
   if ([...markupIcons, ...markupEmpty].includes(wrapper2)) return [{ classNames: [wrapper2] }];
@@ -21349,7 +21351,7 @@ function tableRow(line, titles) {
     })
   };
 }
-function parseLines(text, titles) {
+function parseLines(text, titles, groupInlinePvp = false) {
   const blocks = weaponSectionHeadings(text).match(/(< table [^]+?\n<\$>\n?)|(.+\n?|\n)/g) ?? [];
   return blocks.flatMap((block) => {
     block = block.trimEnd();
@@ -21370,7 +21372,11 @@ function parseLines(text, titles) {
     return [
       {
         classNames,
-        linesContent: spans(trimMarked(cleanLine, !block.includes("<breakSpaces/>")), titles)
+        linesContent: spans(
+          trimMarked(cleanLine, !block.includes("<breakSpaces/>")),
+          titles,
+          groupInlinePvp
+        )
       }
     ];
   });
@@ -21672,7 +21678,7 @@ function prepareNativePieces(pieces, globals) {
 }
 function prepareNativeTitle(pieces, globals) {
   return formatNumbers(
-    renderNative(cleanNative(prepareNativePieces(pieces, globals))),
+    renderEnhancedArrow(renderNative(cleanNative(prepareNativePieces(pieces, globals)))),
     globals.lang
   );
 }
@@ -21699,9 +21705,9 @@ function prepareNativeDocument(text, globals) {
 }
 function prepareMarkup(text, globals, diagnostics, onCondition) {
   text = lowerDelimitedMarkup(text);
-  if (globals.variables.includes("#{") || globals.variables.includes("<enhanced/>"))
+  if (globals.variables.includes("#{"))
     globals = { ...globals, variables: lowerDelimitedMarkup(globals.variables) };
-  if (globals.titles.includes("#{") || globals.titles.includes("<enhanced/>"))
+  if (globals.titles.includes("#{"))
     globals = { ...globals, titles: lowerDelimitedMarkup(globals.titles) };
   text = resolveImports(text, globals, diagnostics);
   const nativePairs = text.includes("{{") || globals.variables.includes("{{") || globals.titles.includes("{{");
@@ -21723,7 +21729,8 @@ function prepareMarkup(text, globals, diagnostics, onCondition) {
         at = match.index + match[0].length;
       }
       text = kept + text.slice(at);
-      if (keyword === "enhanced") text = text.replaceAll("#e", "");
+      if (keyword === "enhanced")
+        text = text.replaceAll("#e", "").replaceAll(enhancedArrowMarkup, "");
     }
   }
   let native;
@@ -21755,7 +21762,7 @@ function prepareMarkup(text, globals, diagnostics, onCondition) {
     diagnostics.push({ severity: "warning", message: `Unknown variable ${variable}.` });
   }
   return {
-    text: formatNumbers(cleanText, globals.lang),
+    text: formatNumbers(renderEnhancedArrow(cleanText), globals.lang),
     nativeTitles: native?.nativeTitles,
     // Title bodies are prepared independently; shared titles still contain unevaluated maths.
     titles: native?.titles ?? {
@@ -22259,7 +22266,7 @@ function alignSlots(before, after) {
     result.kind = result.changed.length ? "value" : "same";
     return result;
   }
-  if (old.length === next.length && old.every((slot, i) => slot.kind === next[i].kind && slot.value === next[i].value) && lowerConsumerMarkup(before) === lowerConsumerMarkup(after)) {
+  if (old.length === next.length && old.every((slot, i) => slot.kind === next[i].kind && slot.value === next[i].value) && markupFingerprintText(before) === markupFingerprintText(after)) {
     old.forEach((_, index) => keep2(index, index, "value"));
     result.kind = "same";
     return result;
@@ -22627,16 +22634,20 @@ function reservedNames(text) {
   return found.sort((a, b) => a.from - b.from);
 }
 function lowerDelimitedMarkup(text) {
-  if (!text.includes("#{") && !text.includes(enhancedArrowMarkup)) return text;
+  return lowerReferences(text, false);
+}
+function lowerReferences(text, historicalArrow) {
+  if (!text.includes("#{") && !(historicalArrow && text.includes(enhancedArrowMarkup))) return text;
+  const pattern = historicalArrow ? historicalDelimited : delimited;
   const lines2 = text.split("\n");
   let changed = false;
   for (let index = 0; index < lines2.length; index++) {
     const line = lines2[index];
-    if (!line.includes("#{") && !line.includes(enhancedArrowMarkup)) continue;
+    if (!line.includes("#{") && !(historicalArrow && line.includes(enhancedArrowMarkup))) continue;
     const declarations2 = [];
     let out = "";
     let at = 0;
-    for (const match of line.matchAll(delimited)) {
+    for (const match of line.matchAll(pattern)) {
       if (match.index < at) continue;
       const legacy = match[1] === void 0 ? legacyEnhancedArrow : `#${match[1]}`;
       const end = match.index + match[0].length;
@@ -22657,12 +22668,18 @@ function lowerDelimitedMarkup(text) {
   }
   return changed ? lines2.join("\n") : text;
 }
+function renderEnhancedArrow(text) {
+  return text.replaceAll(enhancedArrowMarkup, enhancedArrowGlyph);
+}
+function markupFingerprintText(text) {
+  return lowerReferences(lowerElementTags(lowerExoticMarkup(text)), true);
+}
 function lowerConsumerMarkup(text, arrow) {
   const lowered = lowerDelimitedMarkup(lowerElementTags(lowerExoticMarkup(text)));
   return arrow ? lowered.replaceAll("<arrow/>", arrow === "legacy" ? "\u{1F81A}" : "\u2192") : lowered;
 }
 function isMarkupOnly(before, after, values, afterValues = values) {
-  const lower2 = (text, map2) => lowerConsumerMarkup(map2 ? resolveNumberTokens(text, map2) : text);
+  const lower2 = (text, map2) => markupFingerprintText(map2 ? resolveNumberTokens(text, map2) : text);
   try {
     return before !== void 0 && before !== after && lower2(before, values) === lower2(after, afterValues);
   } catch {
@@ -22677,7 +22694,7 @@ function mergedVariable(name2, defined) {
   }
   return void 0;
 }
-var enhancedArrowMarkup, legacyEnhancedArrow, exoticTagPattern, commentsOrCR, variableReferencePattern, holderName, holderPattern, reservedNamePattern, reservedNameMessage, delimited;
+var enhancedArrowMarkup, enhancedArrowGlyph, legacyEnhancedArrow, exoticTagPattern, commentsOrCR, variableReferencePattern, holderName, holderPattern, reservedNamePattern, reservedNameMessage, delimited, historicalDelimited;
 var init_braces = __esm({
   "packages/core/src/markup/braces.ts"() {
     "use strict";
@@ -22685,6 +22702,7 @@ var init_braces = __esm({
     init_comments();
     init_map();
     enhancedArrowMarkup = "<enhanced/>";
+    enhancedArrowGlyph = "\u{1F845}";
     legacyEnhancedArrow = "#e";
     exoticTagPattern = /<exotic(?= |\/>)/g;
     commentsOrCR = /\/\*|\/\/|\r/;
@@ -22693,7 +22711,8 @@ var init_braces = __esm({
     holderPattern = /^Zb(\d+)w([a-zA-Z0-9]+)$/;
     reservedNamePattern = /^Zb\d+w/;
     reservedNameMessage = (name2) => `#${name2} is a reserved name (braces generate names starting Zb<number>w): rename it.`;
-    delimited = /#\{([a-zA-Z0-9]+)\}|<enhanced\/>/g;
+    delimited = /#\{([a-zA-Z0-9]+)\}/g;
+    historicalDelimited = /#\{([a-zA-Z0-9]+)\}|<enhanced\/>/g;
   }
 });
 
@@ -22830,7 +22849,7 @@ function validGlobalName(kind2, name2) {
 body
 )`, declaration), name2);
 }
-var globalIdSchema, globalRevisionSchema, globalDigestSchema, globalKindSchema, sourceSchema, globalDefinitionSchema, globalRecordSchema, globalSegmentSchema, globalAggregateSchema, globalStoreSchema, globalConsumerSchema, globalCauseSchema;
+var globalIdSchema, globalRevisionSchema, globalDigestSchema, globalKindSchema, legacyEnhancedArrowGlobalId, sourceSchema, globalDefinitionSchema, globalRecordSchema, globalSegmentSchema, globalAggregateSchema, globalStoreSchema, globalConsumerSchema, globalCauseSchema;
 var init_model = __esm({
   "packages/core/src/globals/model.ts"() {
     "use strict";
@@ -22843,6 +22862,7 @@ var init_model = __esm({
     globalRevisionSchema = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
     globalDigestSchema = external_exports.string().regex(/^[a-f0-9]{64}$/);
     globalKindSchema = external_exports.enum(["variables", "titles", "exports"]);
+    legacyEnhancedArrowGlobalId = "g_074a11a3-7f94-4e20-8e09-429feb5e95cd";
     sourceSchema = external_exports.object({
       repository: external_exports.string().min(1),
       revision: globalRevisionSchema,
@@ -25425,9 +25445,12 @@ function parseWith(text, globals, lower2, numbered2 = false, indexed = false) {
         diagnostics.push({ severity: "warning", message: `Unknown variable ${variable}.` });
       }
     }
-    titles[name2] = parseLines(format(tidy(body2)), {});
+    titles[name2] = parseLines(format(tidy(body2)), {}, globals.groupInlinePvp);
   }
-  return { lines: parseLines(format(tidy(prepared.text)), titles), diagnostics };
+  return {
+    lines: parseLines(format(tidy(prepared.text)), titles, globals.groupInlinePvp),
+    diagnostics
+  };
 }
 
 // packages/core/src/markup/index.ts
@@ -27149,7 +27172,7 @@ function publishableHashInput(tooltip, aliases = {}) {
     text: Object.fromEntries(
       Object.entries(parsed.text).map(([language, value2]) => [
         language,
-        lowerConsumerMarkup(fallback.includes(language) && english ? english.text : value2.text)
+        markupFingerprintText(fallback.includes(language) && english ? english.text : value2.text)
       ])
     ),
     associated: parsed.associated,
@@ -27167,6 +27190,34 @@ async function publishableHash(tooltip, aliases = {}) {
 
 // packages/core/src/index.ts
 init_publishRequest();
+
+// packages/core/src/enhancedPairPublish.ts
+var enhancedPublishPairs = [
+  {
+    name: "Adhesive Ordnance",
+    base: 3252937884,
+    enhanced: 122204356,
+    movedBlock: "enhanced (\nvar pve = 410\nvar pvp = ?\n)"
+  },
+  {
+    name: "Carrion Munitions",
+    base: 3018257738,
+    enhanced: 843406310,
+    movedBlock: "enhanced (\n//Enhanced Version\n<enhanced/> Insectoid robot damage is increased by ?%\n)"
+  }
+];
+function sharedEnhancedEnglish(pair2, english) {
+  return english?.trim() === `import main from ${pair2.base}`;
+}
+function switchingEnhancedPair(pair2, base, enhanced2, liveEnhanced) {
+  return !sharedEnhancedEnglish(pair2, liveEnhanced) && (sharedEnhancedEnglish(pair2, enhanced2) || !!base?.replaceAll("\r\n", "\n").includes(pair2.movedBlock));
+}
+function splitComposedEnhancedPair(pair2, base, enhanced2, liveBase, liveEnhanced) {
+  const baseMoved = switchingEnhancedPair(pair2, base, void 0, liveEnhanced);
+  const enhancedMoved = switchingEnhancedPair(pair2, void 0, enhanced2, liveEnhanced);
+  return baseMoved !== enhancedMoved || base !== liveBase !== (enhanced2 !== liveEnhanced);
+}
+var enhancedPairPublishMessage = ({ name: name2 }) => `${name2} (base) and ${name2} (enhanced) must publish together.`;
 
 // packages/core/src/publishAccounts.ts
 init_zod();
@@ -27202,6 +27253,16 @@ var entrySchema = external_exports.object({
 var publishAccountSchema = external_exports.object({ entries: external_exports.array(entrySchema).max(publishAccountLimit) }).strict();
 function readPublishAccount(raw) {
   return publishAccountSchema.safeParse(raw).data ?? { entries: [] };
+}
+var openPublishEntry = (entry) => entry.status === "pending" || entry.status === "stale" || entry.status === "rejected" || entry.held > 0;
+function admitToPublishAccount(raw, entry) {
+  const entries = readPublishAccount(raw).entries.filter(({ opId }) => opId !== entry.opId);
+  entries.push(entry);
+  while (entries.length > publishAccountLimit) {
+    const settled = entries.findIndex((candidate) => !openPublishEntry(candidate));
+    entries.splice(settled < 0 ? 0 : settled, 1);
+  }
+  return { entries };
 }
 function recordInPublishAccount(raw, opId, outcome2) {
   const index = readPublishAccount(raw);
@@ -27519,6 +27580,23 @@ var currentSaveStagePaths = {
 init_legacy();
 init_languages();
 init_schemas3();
+
+// packages/core/src/exportEngine.ts
+var exportEnginePath = ".exports/engine.mjs";
+var exportEnginePinPath = ".exports/PIN";
+var exportEngineCapabilitiesPath = ".exports/capabilities.json";
+var missingEnhancedEngineCapability = "The target converter is missing the native enhanced symbol engine capability. Install the compatible engine before publishing.";
+function engineSupportsEnhancedSymbol(record3, engineOid, pinOid) {
+  if (!record3 || record3.length > 1024) return false;
+  let capability;
+  try {
+    capability = JSON.parse(record3);
+  } catch {
+    return false;
+  }
+  if (!capability || typeof capability !== "object") return false;
+  return capability.version === 1 && capability.enhancedSymbol === true && typeof capability.engineOid === "string" && typeof capability.pinOid === "string" && /^[a-f0-9]{40}$/.test(capability.engineOid) && /^[a-f0-9]{40}$/.test(capability.pinOid) && capability.engineOid === engineOid && capability.pinOid === pinOid;
+}
 
 // packages/core/src/sandboxPointers.ts
 init_zod();
@@ -27970,10 +28048,12 @@ function assertGlobalTransition(beforeInput, afterInput, tooltips) {
       throw new Error("Global IDs and kinds are immutable; use tombstones");
     if (old.tombstone && stableStringify(old) !== stableStringify(next))
       throw new Error("Tombstones are immutable");
-    if (old.kind === "variables" && old.name === "e" && (next.name !== old.name || next.tombstone))
-      throw new Error("The legacy enhanced arrow identity is protected");
-    if (old.kind === "variables" && old.name === "e" && Object.keys(old.definitions).some((lang) => !Object.hasOwn(next.definitions, lang)))
-      throw new Error("The legacy enhanced arrow definitions are protected");
+    if (old.kind === "variables" && old.name === "e") {
+      if (next.name !== old.name || next.tombstone && old.id !== legacyEnhancedArrowGlobalId)
+        throw new Error("The legacy enhanced arrow identity is protected");
+      if (stableStringify(old.definitions) !== stableStringify(next.definitions))
+        throw new Error("The legacy enhanced arrow definitions are protected");
+    }
     if (stableStringify(old) !== stableStringify(next) && old.revision === next.revision)
       throw new Error("Changed global requires a new revision");
     if (next.name !== old.name && (next.nameHistory.length !== old.nameHistory.length + 1 || stableStringify(next.nameHistory.slice(0, -1)) !== stableStringify(old.nameHistory) || next.nameHistory.at(-1)?.name !== old.name || next.nameHistory.at(-1)?.revision !== old.revision))
@@ -30276,13 +30356,14 @@ var loadExports = (descriptionData) => {
 };
 
 // packages/export/src/converter/converterFunctions/removePerkSpecificText.ts
+init_braces();
 var removePerkSpecificText = (description, perkType) => {
   const enhancedExports = description.match(/^enhanced \([\s\S]*?\n\)$/gm);
   if (enhancedExports && perkType !== "Weapon Trait Enhanced") {
     enhancedExports.forEach((enhancedExport) => {
       description = description.replace(enhancedExport, "");
     });
-    description = description.replaceAll("#e", "");
+    description = description.replaceAll("#e", "").replaceAll(enhancedArrowMarkup, "");
   }
   const catalystExports = description.match(/^catalyst \([\s\S]*?\n\)$/gm);
   if (catalystExports && perkType !== "Weapon Catalyst Exotic") {
@@ -30493,6 +30574,7 @@ var separateBlocks = (description, titles) => {
 };
 
 // packages/export/src/converter/descriptionConverter.ts
+init_braces();
 var numberLanguage = ({ database, hash: hash2, language }) => database[hash2].editor[language]?.englishFallback ? "en" : language;
 var nativeDescription = (descriptionData, description) => {
   const { database, hash: hash2, language } = descriptionData;
@@ -30527,7 +30609,7 @@ var prepareDescription = (descriptionData, imported) => {
   const { language, hash: hash2, database } = descriptionData;
   let description = imported ?? loadExports(descriptionData);
   description = removePerkSpecificText(description, database[hash2].type);
-  description = loadVariables({ ...descriptionData, descriptionString: description });
+  description = renderEnhancedArrow(loadVariables({ ...descriptionData, descriptionString: description }));
   const titles = extractTitles(removeUnusedText(description, false));
   description = doMath(description, numberLanguage(descriptionData));
   return {
@@ -31224,21 +31306,24 @@ var iconSymbols = [
   "titan",
   "warlock"
 ];
+var glyphSymbols = [...iconSymbols, "arrow", "enhancedArrow"];
 var symbolIds = [
-  ...iconSymbols,
-  "arrow",
-  "enhancedArrow",
+  ...glyphSymbols,
   "bold",
   "exotic",
   "pve",
   "pvp",
   "elementText"
 ];
+var isGlyphSymbol = (name2) => glyphSymbols.includes(name2);
 var isLegacyFile = (file2) => legacyPresets.includes(file2.preset);
 var isPerLanguage = (file2) => !isLegacyFile(file2) && file2.data.languageFiles === "perLanguage";
 
 // packages/export/src/v2/compile.ts
 init_braces();
+
+// packages/export/src/v2/categories.ts
+var isSandboxItem = (item) => item.definitionType === "DestinySandboxPerkDefinition" || isSetBonusType(item.categoryId);
 
 // packages/export/src/v2/transform.ts
 init_elementTags();
@@ -31262,6 +31347,51 @@ var unique = (names) => [
     (names ?? []).filter((name2) => typeof name2 === "string").map((name2) => name2 === "yellow" ? "exotic" : name2)
   )
 ];
+var replaceArrow = { mode: "replace", text: "\u2192" };
+var glyphText = (rule) => rule.text ?? (rule.before ?? "") + (rule.after ?? "");
+function rebracket(parts, rule) {
+  let first = 0;
+  const leadingArrow = parts[0]?.classNames?.includes("enhancedArrow");
+  if (leadingArrow) {
+    first++;
+    while (parts[first]?.text?.trim() === "") first++;
+  }
+  const last = parts.length - 1;
+  const start = parts[first]?.text;
+  const end = parts[last]?.text;
+  if (start === void 0 || end === void 0) return void 0;
+  const prefix = leadingArrow ? /^\s*/ : /^🡅\s*/;
+  const offset = prefix.exec(start)?.[0].length ?? 0;
+  if (start[offset] !== "[" || !end.endsWith("]")) return void 0;
+  const open2 = (rule.before ?? "") + (rule.open ?? "[");
+  const close = (rule.close ?? "]") + (rule.after ?? "");
+  const leading = start.slice(0, offset) + open2;
+  const result = [...parts];
+  if (first === last) {
+    result[first] = { ...parts[first], text: leading + start.slice(offset + 1, -1) + close };
+  } else {
+    result[first] = { ...parts[first], text: leading + start.slice(offset + 1) };
+    result[last] = { ...parts[last], text: end.slice(0, -1) + close };
+  }
+  return result;
+}
+function inlinePvpBrackets(parts, rule) {
+  const result = [];
+  for (let first = 0; first < parts.length; first++) {
+    const part = parts[first];
+    if (!part.classNames?.includes("pvp")) {
+      result.push(part);
+      continue;
+    }
+    let last = first;
+    const tag = part.pvpTag;
+    while (tag && parts[last + 1]?.pvpTag === tag) last++;
+    const run = parts.slice(first, last + 1);
+    result.push(...rebracket(run, rule) ?? run);
+    first = last;
+  }
+  return result;
+}
 function span(input2, context2) {
   const { format, shape } = context2;
   const text = input2.text ?? "";
@@ -31299,12 +31429,14 @@ function span(input2, context2) {
   }
   let out = input2.text === void 0 ? {} : { text };
   for (const name2 of names) {
-    const rule = name2 === "arrow" && shape === "text" && (!format.symbols.arrow || format.symbols.arrow.mode === "keep") ? { mode: "replace", before: "\u2192", after: "" } : ruleFor(name2, format, context2.notes);
+    const rule = name2 === "arrow" && shape === "text" && (!format.symbols.arrow || format.symbols.arrow.mode === "keep") ? replaceArrow : ruleFor(name2, format, context2.notes);
     if (rule?.mode === "keep" && shape === "lines") {
       out = { ...out, classNames: [...out.classNames ?? [], name2] };
     } else if (rule?.mode === "replace") {
-      const inner = name2 === "enhancedArrow" ? "" : out.text ?? "";
-      out = { ...out, text: `${rule.before}${inner}${rule.after}` };
+      out = {
+        ...out,
+        text: isGlyphSymbol(name2) ? glyphText(rule) : (rule.before ?? "") + (out.text ?? "") + (rule.after ?? "")
+      };
     } else if (name2 === "enhancedArrow") {
       out = { ...out };
       delete out.text;
@@ -31338,7 +31470,12 @@ function lines(input2, context2) {
       continue;
     }
     let parts = line.linesContent ?? [];
-    const arrowRule = context2.format.symbols.arrow ?? (context2.shape === "text" ? { mode: "replace", before: "\u2192", after: "" } : { mode: "keep" });
+    const brackets = context2.format.pvpBrackets;
+    if (brackets) {
+      const wholeLine = names.includes("pvp") ? rebracket(parts, brackets) : void 0;
+      parts = wholeLine ?? inlinePvpBrackets(parts, brackets);
+    }
+    const arrowRule = context2.format.symbols.arrow ?? (context2.shape === "text" ? replaceArrow : { mode: "keep" });
     if (arrowRule.mode !== "keep" && parts.some((part) => part.classNames?.includes("arrow"))) {
       const joined = [];
       for (const input3 of parts) {
@@ -31346,7 +31483,7 @@ function lines(input2, context2) {
         if (arrow && arrowRule.mode === "drop") continue;
         const part = arrow ? {
           ...input3,
-          text: arrowRule.mode === "replace" ? arrowRule.before + arrowRule.after : "",
+          text: arrowRule.mode === "replace" ? glyphText(arrowRule) : "",
           classNames: input3.classNames?.filter((name2) => name2 !== "arrow")
         } : input3;
         const last = joined.at(-1);
@@ -31362,7 +31499,7 @@ function lines(input2, context2) {
       const rule = ruleFor(name2, context2.format, context2.notes);
       if (rule?.mode === "keep" && context2.shape === "lines") classNames.push(name2);
       else if (rule?.mode === "replace")
-        content = [{ text: rule.before }, ...content, { text: rule.after }];
+        content = [{ text: rule.before ?? "" }, ...content, { text: rule.after ?? "" }];
     }
     content = compact(content);
     if (!content.length) continue;
@@ -31378,7 +31515,7 @@ function lines(input2, context2) {
 function renderText(input2, separator = "\n") {
   return input2.map((line) => (line.linesContent ?? []).map((part) => part.text ?? "").join("")).join(separator).trim();
 }
-var iconNames2 = /* @__PURE__ */ new Set([...iconSymbols, "arrow", "enhancedArrow"]);
+var iconNames2 = new Set(glyphSymbols);
 function toPart(span2) {
   const names = (span2.classNames ?? []).filter((name2) => name2 !== "link" && name2 !== "title");
   let element;
@@ -31460,6 +31597,7 @@ function readFormatV2Lines(text, globals, hash2, language) {
 }
 function compileStyle(input2, file2, options) {
   const { data, format, shape } = file2;
+  const groupInlinePvp = format.pvpBrackets !== void 0;
   const notices = [];
   const ran = [];
   validateReferences(input2.perks);
@@ -31483,7 +31621,8 @@ function compileStyle(input2, file2, options) {
       if (cell === void 0) continue;
       const markupGlobals = {
         ...globalsForCell(globals, language, cell.englishFallback),
-        type: perk.type
+        type: perk.type,
+        groupInlinePvp
       };
       const lines2 = readFormatV2Lines(cell.main, markupGlobals, hash2, language);
       if (lines2.length) rows[language] = lines2;
@@ -31507,12 +31646,17 @@ function compileStyle(input2, file2, options) {
     const alias = isAliasStub(raw) ? raw : void 0;
     if (alias?.aliasKind === "frame" && !data.frameAliases) continue;
     const owner = alias?.aliasKind === "sandbox" ? String(alias.aliasOf) : hash2;
-    const category = options.catalog.items[owner]?.categoryId;
-    if (category === void 0 || !knownCategories.has(category)) {
+    const item = options.catalog.items[owner];
+    if (!item || !knownCategories.has(item.categoryId)) {
       uncategorised.push(Number(hash2));
       continue;
     }
-    if (!(alias?.aliasKind === "sandbox" ? sandbox : categories).has(category)) continue;
+    const category = item.categoryId;
+    if (alias?.aliasKind === "sandbox") {
+      if (!sandbox.has(category)) continue;
+    } else if (!categories.has(category) && !(sandbox.has(category) && isSandboxItem(item))) {
+      continue;
+    }
     const rows = resolve4(hash2, perk);
     if (perLanguage ? !languages3.every((language) => rows[language] ?? rows.en) : !languages3.some((language) => rows[language]))
       continue;
@@ -31565,7 +31709,7 @@ ${language}`;
   if (data.includeShowcase) {
     const { lines: lines2, diagnostics } = parseMarkup(
       format.elementTags ? showcaseText : lowerConsumerMarkup(showcaseText),
-      showcaseGlobals
+      { ...showcaseGlobals, groupInlinePvp }
     );
     if (diagnostics.length) throw new Error("Invalid built-in showcase markup");
     showcase = transform2(lines2, format, shape, notes);
@@ -31672,7 +31816,8 @@ function validateV2(file2) {
 // packages/export/src/v2/styles.ts
 var keep = { mode: "keep" };
 var drop = { mode: "drop" };
-var replace = (before, after = "") => ({ mode: "replace", before, after });
+var replace = (text) => ({ mode: "replace", text });
+var wrap = (before, after) => ({ mode: "replace", before, after });
 var iconWords = {
   kinetic: "[Kinetic]",
   arc: "[Arc]",
@@ -31692,18 +31837,24 @@ var iconWords = {
   warlock: "[Warlock]"
 };
 var every = (rule) => Object.fromEntries(symbolIds.map((symbol2) => [symbol2, rule(symbol2)]));
-var markdownSymbols = (icons) => every((symbol2) => {
-  if (iconSymbols.includes(symbol2))
-    return icons === "words" ? replace(iconWords[symbol2]) : drop;
-  if (symbol2 === "arrow") return replace("\u2192");
-  if (symbol2 === "bold") return replace("**", "**");
-  if (symbol2 === "enhancedArrow") return replace("[enh]");
-  return drop;
-});
+var markdown = {
+  symbols: every((symbol2) => {
+    if (Object.hasOwn(iconWords, symbol2))
+      return replace(iconWords[symbol2]);
+    if (symbol2 === "arrow") return replace("\u2192");
+    if (symbol2 === "bold") return wrap("**", "**");
+    if (symbol2 === "enhancedArrow") return replace("[enh]");
+    if (symbol2 === "elementText") return wrap("*", "*");
+    return drop;
+  }),
+  titles: { mode: "drop" },
+  links: { mode: "replace", pattern: ["[", "]", "(<", ">)"] },
+  elementTags: true,
+  spacer: "keep"
+};
 var styleShapes = {
   structured: "lines",
   markdown: "text",
-  discord: "text",
   plain: "text"
 };
 var styleFormats = {
@@ -31714,20 +31865,7 @@ var styleFormats = {
     elementTags: true,
     spacer: "keep"
   },
-  markdown: {
-    symbols: markdownSymbols("words"),
-    titles: { mode: "drop" },
-    links: { mode: "replace", pattern: ["[", "]", "(", ")"] },
-    elementTags: true,
-    spacer: "keep"
-  },
-  discord: {
-    symbols: markdownSymbols("drop"),
-    titles: { mode: "drop" },
-    links: { mode: "replace", pattern: ["[", "]", "(", ")"] },
-    elementTags: true,
-    spacer: "keep"
-  },
+  markdown,
   plain: {
     symbols: { ...every(() => drop), arrow: replace("\u2192") },
     titles: { mode: "drop" },
@@ -31915,9 +32053,18 @@ init_zod();
 import { createHash as createHash2 } from "node:crypto";
 
 // scripts/publisher/consumerOutput.ts
+function requireEnhancedEngine(repo2, tree) {
+  const record3 = tree[exportEngineCapabilitiesPath];
+  if (!engineSupportsEnhancedSymbol(
+    record3 ? repo2.blob(record3) : void 0,
+    tree[exportEnginePath],
+    tree[exportEnginePinPath]
+  ))
+    throw new Error(missingEnhancedEngineCapability);
+}
 function unloweredEntry(entries) {
   const strings = (value2) => typeof value2 === "string" ? [value2] : value2 && typeof value2 === "object" ? Object.values(value2).flatMap(strings) : [];
-  const unlowered = (text) => /[\uE000\uE001]/.test(text) || findElementTags(text).length > 0 || text.includes("#{") || text.includes(enhancedArrowMarkup);
+  const unlowered = (text) => /[\uE000\uE001]/.test(text) || findElementTags(text).length > 0 || text.includes("#{");
   for (const [hash2, entry] of Object.entries(entries))
     if (strings(entry).some(unlowered)) return hash2;
   return void 0;
@@ -32344,11 +32491,22 @@ function refillLanguage(current, approved) {
   if (!current || !approved || current.secondary === current.main) return approved;
   return { ...approved, secondary: current.secondary };
 }
-function withdrawalIssue(selected, previous, saved, published, documents) {
+function withdrawalIssue(selected, previous, saved, published, documents, live) {
   if (!previous || previous.tombstone) return;
   const names = /* @__PURE__ */ new Set([selected.name, previous.name]);
   const empty2 = /* @__PURE__ */ new Set();
-  const reads = (text) => globalReferenceSpans(text, selected.kind).some(({ name: name2 }) => names.has(name2)) || !!inPlaceReferenceIssue(
+  const legacyArrow = selected.kind === "variables" && selected.name === "e" && selected.id === legacyEnhancedArrowGlobalId;
+  const readsArrow = (text) => variableReferences(removeMarkupComments(text)).some(({ name: name2 }) => name2 === "e");
+  if (legacyArrow) {
+    for (const row of Object.values(live.perks)) {
+      if (globalsInPlaceLibraryText(row.hash) !== void 0 || !("editor" in row)) continue;
+      if (Object.values(row.editor).some(
+        (cell) => readsArrow(cell.main) || readsArrow(cell.secondary)
+      ))
+        return `Published tooltip ${row.name || row.hash} still uses e.`;
+    }
+  }
+  const reads = (text) => legacyArrow && readsArrow(text) || globalReferenceSpans(text, selected.kind).some(({ name: name2 }) => names.has(name2)) || !!inPlaceReferenceIssue(
     text,
     selected.kind === "variables" ? names : empty2,
     selected.kind === "titles" ? names : empty2
@@ -32393,7 +32551,8 @@ function selectedRelease(pub, tree, live, selection2, maintainer) {
       previous.get(entry.id),
       saved,
       published.store,
-      removalDocs
+      removalDocs,
+      live
     );
     if (issue2) throw new Error(issue2);
   }
@@ -32867,6 +33026,7 @@ function bundleInPlaceReview(pub, tree, fence, current = new GlobalsPublisher(pu
 
 // scripts/publisher/globals.ts
 init_syntax();
+init_braces();
 init_languages();
 init_schemas3();
 init_contentHash();
@@ -32908,6 +33068,7 @@ var blobFields = external_exports.object({
 });
 var blobEntry = external_exports.union([external_exports.null(), external_exports.object({}).strict(), blobFields]);
 var snapshotBlob = external_exports.object({ object: blobFields }).nullable();
+var snapshotOid = external_exports.object({ object: external_exports.object({ oid: shaSchema.shape.sha }) }).nullable();
 var graphqlSchema = external_exports.object({
   data: external_exports.object({ repository: external_exports.record(external_exports.string(), external_exports.unknown()).nullable() }).nullable(),
   errors: external_exports.array(external_exports.unknown()).optional()
@@ -33415,11 +33576,13 @@ var GlobalsPublisher = class _GlobalsPublisher {
       const expectedEditor = structuredClone(value2.editor);
       const actualEditor = structuredClone(livePerks[hash2]?.editor ?? null);
       for (const editor of [expectedEditor, actualEditor])
-        if (editor && typeof editor === "object" && !Array.isArray(editor)) {
-          for (const cell of Object.values(editor))
-            if (cell && typeof cell === "object" && !Array.isArray(cell))
-              delete cell.secondary;
-        }
+        if (editor && typeof editor === "object" && !Array.isArray(editor))
+          for (const cell of Object.values(editor)) {
+            if (!cell || typeof cell !== "object" || Array.isArray(cell)) continue;
+            delete cell.secondary;
+            if (typeof cell.main === "string" && cell.main.includes(enhancedArrowMarkup))
+              cell.main = markupFingerprintText(cell.main);
+          }
       if (stableStringify(expectedEditor) !== stableStringify(actualEditor))
         throw new Error("Published snapshots differ from actual live inputs");
     }
@@ -33701,7 +33864,8 @@ var GlobalsPublisher = class _GlobalsPublisher {
         previous,
         captured.saved,
         captured.published,
-        removalDocs
+        removalDocs,
+        liveInput
       );
       let clear = !issue2;
       if (clear) {
@@ -35543,6 +35707,43 @@ function savedDocuments(reader, tree) {
     }
   });
 }
+function pairEnglish(reader, tree, prefix, hash2) {
+  const tooltip = tooltipSchema.safeParse(reader.read(tree, `${prefix}/${hash2}.json`)).data;
+  return tooltip?.hash === hash2 ? tooltip.text.en?.text : void 0;
+}
+function switchingPair(reader, tree, pair2, proposed = []) {
+  const english = (prefix, hash2) => pairEnglish(reader, tree, prefix, hash2);
+  const live = english("live/tooltips", pair2.enhanced);
+  const proposedEnglish = (hash2) => proposed.find((tooltip) => tooltip.hash === hash2)?.text.en?.text;
+  return switchingEnhancedPair(
+    pair2,
+    english("tooltips", pair2.base),
+    english("tooltips", pair2.enhanced),
+    live
+  ) || switchingEnhancedPair(pair2, proposedEnglish(pair2.base), proposedEnglish(pair2.enhanced), live);
+}
+function splitEnhancedPair(reader, tree, hashes, aliases, proposed) {
+  const selected = new Set(hashes.map((hash2) => resolveAlias(hash2, aliases)));
+  const split = enhancedPublishPairs.find((pair2) => {
+    const hasBase = selected.has(pair2.base);
+    const hasEnhanced = selected.has(pair2.enhanced);
+    if (!hasBase && !hasEnhanced || hasBase && hasEnhanced && !proposed) return false;
+    if (!switchingPair(reader, tree, pair2, proposed)) return false;
+    if (!hasBase || !hasEnhanced) return true;
+    const english = (hash2) => proposed?.find((tooltip) => tooltip.hash === hash2)?.text.en?.text;
+    return splitComposedEnhancedPair(
+      pair2,
+      english(pair2.base),
+      english(pair2.enhanced),
+      pairEnglish(reader, tree, "live/tooltips", pair2.base),
+      pairEnglish(reader, tree, "live/tooltips", pair2.enhanced)
+    );
+  });
+  return split && {
+    message: enhancedPairPublishMessage(split),
+    hash: selected.has(split.base) ? split.base : split.enhanced
+  };
+}
 async function heldRows(inputs, payload) {
   const { reader, tree, aliases, stored, moves, facts } = inputs;
   const held = /* @__PURE__ */ new Map();
@@ -35618,9 +35819,19 @@ async function heldRows(inputs, payload) {
       hold({ hash: root, code: "refused", reason: setBonusHoldMessage });
   }
   const dependencies = selectedDependencies(inputs, roots, saved);
+  const pairs = enhancedPublishPairs.filter(
+    (pair2) => roots.has(pair2.base) && roots.has(pair2.enhanced) && switchingPair(reader, tree, pair2)
+  );
   const close = () => {
     for (let changed = true; changed; ) {
       changed = false;
+      for (const pair2 of pairs) {
+        const { base, enhanced: enhanced2 } = pair2;
+        if (held.has(base) === held.has(enhanced2)) continue;
+        const [hash2, on] = held.has(base) ? [enhanced2, base] : [base, enhanced2];
+        hold({ hash: hash2, code: "dependency", reason: enhancedPairPublishMessage(pair2), on });
+        changed = true;
+      }
       for (const [root, needs] of dependencies) {
         if (held.has(root)) continue;
         const on = needs.find((hash2) => held.has(hash2));
@@ -36514,6 +36725,13 @@ var ConsumerOutputRejected = class extends Error {
 };
 var ProposalOutputRejected = class extends ConsumerOutputRejected {
 };
+var EnhancedPairRefusal = class extends ConsumerOutputRejected {
+  constructor(pair2) {
+    super(pair2.message);
+    this.pair = pair2;
+  }
+  pair;
+};
 var TextlessConsumerOutput = class extends ProposalOutputRejected {
   constructor(message2) {
     super(message2);
@@ -36950,6 +37168,7 @@ var Publisher = class _Publisher {
     }
     const merged = { ...live, perks };
     const bytes = r.translations && !Object.keys(entries).length ? this.git.blob(tree[translationLivePath]) : json6(merged);
+    if (bytes.includes(enhancedArrowMarkup)) requireEnhancedEngine(this.git, tree);
     const { publisherSha, publisherDigest } = this.options;
     const pin = JSON.stringify([publisherSha, publisherDigest]);
     const presets = hasMoves ? [...deployedLegacyPresets, "clarityV2"] : deployedLegacyPresets;
@@ -37220,6 +37439,8 @@ var Publisher = class _Publisher {
         "Missing pinned generator facts for the publication receipt"
       );
     const aliases = this.aliasesAt(frozen, options);
+    const pairError = splitEnhancedPair(this, frozen, verified.hashes, aliases);
+    if (pairError) throw new ConsumerOutputRejected(pairError.message);
     let signed = verified;
     if (verified.kind === "push" && verified.selection === "whole") {
       const held = await this.wholeSelectionHeld(
@@ -37257,6 +37478,8 @@ var Publisher = class _Publisher {
     } catch (error62) {
       throw new ConsumerOutputRejected(String(error62));
     }
+    const composedPairError = splitEnhancedPair(this, frozen, signed.hashes, aliases, documents);
+    if (composedPairError) throw new ConsumerOutputRejected(composedPairError.message);
     if (signed.kind === "push") {
       this.assertRequestedDigests(
         this.reviewedEntries(frozen, receipt.entries, documents, moves),
@@ -37500,15 +37723,23 @@ var Publisher = class _Publisher {
     } catch {
       return;
     }
-    if (payload?.selection !== "whole") return;
+    if (!payload || payload.selection !== "whole" && !result?.enhancedPairRefusal) return;
     const path = publishAccountPath(payload.requester.id);
     const status = result ? ["stale", "rejected", "done", "unchanged"].find((s) => s === result.status) ?? "rejected" : receipt?.outcome === "unchanged" ? "unchanged" : "done";
-    const index = recordInPublishAccount(this.read(tree, path), opId, {
+    const previous = this.read(tree, path);
+    const outcome2 = {
       status,
       // Held tooltips and refused shared definitions: whatever of it did not go live.
       held: (result?.held ?? receipt?.held ?? []).length + (receipt?.inPlace?.refusals?.length ?? 0),
       updatedAt: iso(this.options.now())
-    });
+    };
+    const index = recordInPublishAccount(previous, opId, outcome2) ?? (result?.enhancedPairRefusal ? admitToPublishAccount(previous, {
+      opId,
+      createdAt: payload.createdAt,
+      rows: payload.hashes.length,
+      globals: payload.globals?.length ?? 0,
+      ...outcome2
+    }) : void 0);
     if (index) tree[path] = this.git.writeBlob(json6(index));
   }
   async record(opId, receipt, candidate, result, requestBlob, landing, atomicLive, refusalFence) {
@@ -37891,6 +38122,11 @@ var Publisher = class _Publisher {
             code: "selected-rows-changed",
             error: error62.message,
             outcomes: error62.outcomes
+          } : error62 instanceof EnhancedPairRefusal ? {
+            status: "rejected",
+            error: String(error62),
+            enhancedPairRefusal: true,
+            held: [{ hash: error62.pair.hash, code: "refused", reason: error62.message }]
           } : { status: "rejected", error: String(error62) },
           requestBlob,
           void 0,
@@ -38018,6 +38254,8 @@ var Publisher = class _Publisher {
           }
           candidate = this.createCandidate(opId, blob, live, r2, rebuilding?.candidate);
         } else {
+          const pairError = splitEnhancedPair(this, tree, payload.hashes, aliases);
+          if (pairError) throw new EnhancedPairRefusal(pairError);
           let held;
           let push = payload;
           if (push.selection === "whole") {
@@ -38112,6 +38350,8 @@ var Publisher = class _Publisher {
             (hash2) => push.expected[hash2],
             aliases
           );
+          const composedPairError = splitEnhancedPair(this, tree, push.hashes, aliases, tooltips);
+          if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
           const inPlace = this.inPlaceOptions(tree, push, live);
           const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
           const publishable = neutral?.size ? tooltips.filter(({ hash: hash2 }) => !neutral.has(hash2)) : tooltips;
@@ -38362,6 +38602,8 @@ var Publisher = class _Publisher {
       return {
         failure: { status: "rejected", error: "Batch members differ from the signed request" }
       };
+    const pairError = splitEnhancedPair(this, tree, payload.hashes, aliases);
+    if (pairError) return { failure: { status: "rejected", error: pairError.message } };
     if (await approvedDigest(members3) !== payload.approvedDigest)
       return {
         failure: { status: "rejected", error: "Batch content differs from what was approved" }
@@ -38466,6 +38708,9 @@ var Publisher = class _Publisher {
         }
       };
     }
+    const proposedPairError = splitEnhancedPair(this, tree, payload.hashes, aliases, tooltips);
+    if (proposedPairError)
+      return { failure: { status: "rejected", error: proposedPairError.message } };
     let inPlace;
     try {
       inPlace = this.inPlaceOptions(tree, payload, live);
@@ -39153,6 +39398,14 @@ var gitAt = (cwd, args) => execFileSync2("git", ["-C", cwd, ...args], {
   timeout: 12e4,
   maxBuffer
 });
+function preflightProductionEngine(repo2) {
+  const head = repo2.head("refs/heads/converter");
+  if (!head) throw new Error(missingEnhancedEngineCapability);
+  const tree = repo2.tree(head);
+  requireEnhancedEngine(repo2, tree);
+  if (!/^[a-f0-9]{40}$/.test(repo2.blob(tree[exportEnginePinPath]).trim()))
+    throw new Error(missingEnhancedEngineCapability);
+}
 function publicationIdentity(repo2, branch = "converter") {
   const commit2 = repo2.head("refs/heads/" + branch);
   const added = repo2.additions(commit2, ".publish/receipts").at(-1);
@@ -39173,8 +39426,10 @@ function publicationIdentity(repo2, branch = "converter") {
   if (log.candidateCommit !== commit2 || !["done", "unchanged"].includes(log.result?.status))
     throw new Error("Publication RECORD differs from receipt");
   const hash2 = (bytes) => createHash8("sha256").update(bytes).digest("hex");
-  const enginePin = tree[".exports/PIN"] ? repo2.blob(tree[".exports/PIN"]).trim() : null;
-  if (!/^[a-f0-9]{40}$/.test(receipt.generatorSha) || branch === "converter" && (!enginePin || !/^[a-f0-9]{40}$/.test(enginePin) || !tree[".exports/engine.mjs"] || !receipt.verifierSha256 || !/^[a-f0-9]{64}$/.test(receipt.verifierSha256) || !recordTree[".publisher/verify-publication.mjs"] || hash2(repo2.blob(recordTree[".publisher/verify-publication.mjs"])) !== receipt.verifierSha256))
+  const input2 = repo2.blob(tree["liveDescriptions.json"]);
+  if (input2.includes(enhancedArrowMarkup)) requireEnhancedEngine(repo2, tree);
+  const enginePin = tree[exportEnginePinPath] ? repo2.blob(tree[exportEnginePinPath]).trim() : null;
+  if (!/^[a-f0-9]{40}$/.test(receipt.generatorSha) || branch === "converter" && (!enginePin || !/^[a-f0-9]{40}$/.test(enginePin) || !tree[exportEnginePath] || !receipt.verifierSha256 || !/^[a-f0-9]{64}$/.test(receipt.verifierSha256) || !recordTree[".publisher/verify-publication.mjs"] || hash2(repo2.blob(recordTree[".publisher/verify-publication.mjs"])) !== receipt.verifierSha256))
     throw new Error("Invalid immutable publication identity");
   return {
     opId: receipt.opId,
@@ -39185,9 +39440,9 @@ function publicationIdentity(repo2, branch = "converter") {
     sourceCommit: receipt.sourceCommit,
     requestBlob: receipt.requestBlob,
     inputBlob: tree["liveDescriptions.json"],
-    inputSha256: hash2(repo2.blob(tree["liveDescriptions.json"])),
+    inputSha256: hash2(input2),
     enginePin,
-    engineSha256: tree[".exports/engine.mjs"] ? hash2(repo2.blob(tree[".exports/engine.mjs"])) : null,
+    engineSha256: tree[exportEnginePath] ? hash2(repo2.blob(tree[exportEnginePath])) : null,
     generatorSha: receipt.generatorSha,
     publisherSha: receipt.publisherSha,
     publisherDigest: hash2(repo2.blob(recordTree[".publisher/publisher.mjs"])),
@@ -39311,14 +39566,10 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
   const options = { ...config2, publicKey: "", now: Date.now };
   try {
     const initial = snapshot("initial");
+    if (config2.liveBranch === "converter") preflightProductionEngine(initial);
     const initialPublisher = new Publisher(initial, options);
     const initialTree = initial.tree(initialPublisher.head(options.dataBranch));
     active = Boolean(activeGlobalsFence(initialPublisher, initialTree));
-    if (config2.liveBranch === "converter") {
-      const tree = initial.tree(initial.head("refs/heads/converter"));
-      if (!tree[".exports/PIN"] || !/^[a-f0-9]{40}$/.test(initial.blob(tree[".exports/PIN"]).trim()) || !tree[".exports/engine.mjs"])
-        throw new Error("Production target requires a pinned installed engine");
-    }
     if (active && !enabled) await publishBundle(initial, options);
     const bases = gitAt(initial.path, ["for-each-ref", "--format=%(objectname)", "refs/heads/"]).trim().split("\n");
     try {
@@ -39353,6 +39604,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
     try {
       if (active) {
         const latest = snapshot("catch-up");
+        if (config2.liveBranch === "converter") preflightProductionEngine(latest);
         const publisher = new Publisher(latest, options);
         if (activeGlobalsFence(publisher, latest.tree(publisher.head(options.dataBranch)))) {
           await publishBundle(latest, options);

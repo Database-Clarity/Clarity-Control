@@ -1,4 +1,5 @@
 import { LivePerkTypes } from '../livePerkTypes.js'
+import { enhancedArrowMarkup } from '@clarity/core/markup/braces'
 
 export const removePerkSpecificText = (description: string, perkType: LivePerkTypes | 'none') => {
   const enhancedExports = description.match(/^enhanced \([\s\S]*?\n\)$/gm)
@@ -7,7 +8,7 @@ export const removePerkSpecificText = (description: string, perkType: LivePerkTy
     enhancedExports.forEach((enhancedExport) => {
       description = description.replace(enhancedExport, '')
     })
-    description = description.replaceAll('#e', '')
+    description = description.replaceAll('#e', '').replaceAll(enhancedArrowMarkup, '')
   }
 
   const catalystExports = description.match(/^catalyst \([\s\S]*?\n\)$/gm)

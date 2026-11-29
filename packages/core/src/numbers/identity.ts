@@ -1,5 +1,5 @@
 import { diffArrays } from 'diff';
-import { lowerConsumerMarkup } from '../markup/braces.js';
+import { markupFingerprintText } from '../markup/braces.js';
 import {
   numberProse,
   numberSlots,
@@ -95,7 +95,7 @@ export function alignSlots(before: string, after: string): SlotAlignment {
   if (
     old.length === next.length &&
     old.every((slot, i) => slot.kind === next[i].kind && slot.value === next[i].value) &&
-    lowerConsumerMarkup(before) === lowerConsumerMarkup(after)
+    markupFingerprintText(before) === markupFingerprintText(after)
   ) {
     old.forEach((_, index) => keep(index, index, 'value'));
     result.kind = 'same';

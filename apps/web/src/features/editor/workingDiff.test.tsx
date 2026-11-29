@@ -117,11 +117,13 @@ describe('working diff (changes since the last save)', () => {
     expect(diffWords).not.toHaveBeenCalled();
 
     act(() => changes().click());
-    const raw = panel()?.querySelector('[aria-label="Raw diff"]');
+    // The Rendered | Raw switch sits in the panel caption, outside the scrolling body.
+    const raw = panel()?.querySelector('[role="group"][aria-label="Diff view"]');
     expect(raw).not.toBeNull();
     expect(raw?.closest('[data-overlay-scroll]')).toBeNull();
+    expect(panel()?.textContent).toContain('Changes · English');
     expect(panel()?.textContent).toContain('Saved');
-    expect(panel()?.textContent).toContain('Unsaved');
+    expect(panel()?.textContent).toContain('Your edits, not saved');
     expect(panel()?.querySelector('[data-rendered-body] ins')?.textContent).toBe(
       'One. Two. Three.',
     );
@@ -137,9 +139,9 @@ describe('working diff (changes since the last save)', () => {
       'One. Two. Three.',
     );
     settle();
-    // Enough added ink promotes the comparison to a whole-line rewrite.
+    // Only the added words are marked; the unchanged words stay plain however much was added.
     expect(panel()?.querySelector('[data-rendered-body] ins')?.textContent).toBe(
-      'Deals 20% damage. One. Two. Three. Four. Five.',
+      'One. Two. Three. Four. Five.',
     );
     expect(q('[data-working-diff]')?.hasAttribute('aria-busy')).toBe(false);
   });

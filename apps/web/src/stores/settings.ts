@@ -484,7 +484,8 @@ export function createSettingsStore({
       'englishRaw',
     ] as const) {
       const result = rememberedSchema.shape[key].safeParse(stored[key]);
-      if (result.success && result.data) Object.assign(remembered, { [key]: result.data });
+      if (result.success && result.data !== undefined)
+        Object.assign(remembered, { [key]: result.data });
     }
     const theme = deviceSettingsSchema.shape.theme.safeParse(record.theme);
     return {

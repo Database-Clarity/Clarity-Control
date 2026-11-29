@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   stableStringify,
   baseEnhancedPublishMessage,
+  enhancedPairPublishMessage,
+  enhancedPublishPairs,
   setBonusHoldMessage,
   publishIntentDigest,
   publishableHash,
@@ -20,7 +22,12 @@ import {
   clearedReviewHash,
   currentSaveStagePaths,
   globalsInPlacePath,
+  globalsInPlacePublishContract,
   exportLegacy,
+  exportEnginePath,
+  exportEnginePinPath,
+  exportEngineCapabilitiesPath,
+  missingEnhancedEngineCapability,
   translationPublishCapability,
   translationPublishIntentDigest,
   type TranslationPublishPayload,
@@ -1518,6 +1525,7 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     }
     return {
       upstream: root,
+      signingKey: keys.privateKey,
       git,
       pub,
       options,
@@ -1535,6 +1543,50 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     await f.pub.run();
     f.assertDone();
   });
+
+  it.each(['old-engine', 'stale-capability', 'native-engine'] as const)(
+    'requires native arrow support in the engine at the target head (%s)',
+    async (installed) => {
+      const f = await setup();
+      const tooltip = {
+        ...f.tooltip,
+        text: { en: { ...f.tooltip.text.en!, text: '<enhanced/> Reviewed.' } },
+      };
+      f.change(D, { 'tooltips/123.json': tooltip });
+      await f.request(A, [123], { 123: await publishableHash(tooltip, {}) });
+      const parent = f.git.head(L)!;
+      const pin = f.git.writeBlob(`${'b'.repeat(40)}\n`);
+      const oldEngine = f.git.writeBlob('Pre-A5 engine');
+      const newEngine = f.git.writeBlob('A5 engine');
+      const tree: Tree = {
+        ...f.git.tree(parent),
+        [exportEnginePath]: installed === 'native-engine' ? newEngine : oldEngine,
+        [exportEnginePinPath]: pin,
+      };
+      if (installed !== 'old-engine')
+        tree[exportEngineCapabilitiesPath] = f.git.writeBlob(
+          encode({ version: 1, enhancedSymbol: true, engineOid: newEngine, pinOid: pin }),
+        );
+      const liveBase = f.git.commit(parent, tree, 'Install converter fixture');
+      f.git.cas(L, parent, liveBase);
+
+      if (installed === 'native-engine') {
+        await f.pub.operation(A);
+        f.assertDone();
+        const live = f.git.tree(f.git.head(L)!);
+        expect(f.git.blob(live['liveDescriptions.json'])).toContain('<enhanced/> Reviewed.');
+      } else {
+        const refs = new LocalRepository(f.upstream).git(['show-ref']);
+        await expect(f.pub.operation(A)).rejects.toThrow(missingEnhancedEngineCapability);
+        expect(new LocalRepository(f.upstream).git(['show-ref'])).toBe(refs);
+        expect(f.git.head(L)).toBe(liveBase);
+        expect(f.git.head(paths(A).candidate)).toBeUndefined();
+        const current = f.git.tree(f.git.head(D)!);
+        expect(f.pub.read(current, 'live/pushed.json')).toEqual({});
+        expect(current[paths(A).log]).toBeUndefined();
+      }
+    },
+  );
 
   describe('whole-selection publishes', () => {
     const whole = { selection: 'whole' as const };
@@ -1565,6 +1617,177 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       status: 'pending',
       held: 0,
       updatedAt: '2026-11-03T12:00:00.000Z',
+    });
+
+    it.each(['whole', undefined] as const)(
+      'records an alias-only pair refusal for the initiating account without publishing (%s)',
+      async (selection) => {
+        const f = await setup();
+        const pair = enhancedPublishPairs[0];
+        const { base, enhanced } = pair;
+        const worker = new Fixture(await makePrivateKey());
+        worker.env.PUBLISH_SIGNING_KEY = f.signingKey
+          .export({ type: 'pkcs8', format: 'pem' })
+          .toString();
+        f.options.repo = `${worker.env.GITHUB_OWNER}/${worker.env.GITHUB_REPO}`;
+        const now = [...A.slice(0, 10)].reduce(
+          (time, digit) => time * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(digit),
+          0,
+        );
+        vi.useFakeTimers({ toFake: ['Date'], now });
+        f.options.now = () => now;
+        f.options.aliases[200] = { to: enhanced, kind: 'sandbox' };
+        const expected = await rows(f, {
+          [base]: `Base\n\n${pair.movedBlock}`,
+          [enhanced]: `import main from ${base}`,
+        });
+        const enhancedPath = `live/tooltips/${enhanced}.json`;
+        f.change(D, { [enhancedPath]: row(enhanced, 'separate', f) });
+        const source = f.git.tree(f.git.head(D)!);
+        const pin = f.pub.read<{ capabilities: string[] }>(source, '.publisher/PIN')!;
+        worker.moveData({
+          [globalsInPlacePath]: f.pub.read(source, globalsInPlacePath),
+          '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, 'wholeSelectionV1'] },
+        });
+        const endpoint = `/publish?contract=${globalsInPlacePublishContract}`;
+        const body = { opId: A, hashes: [200], expected: { 200: expected[enhanced]! }, selection };
+        const enabled = publisherConfig.enabled;
+        publisherConfig.enabled = true;
+        try {
+          const admitted = await worker.request(endpoint, 'POST', body);
+          expect(admitted.status, await admitted.clone().text()).toBe(202);
+          const account = worker.current()['publish/accounts/1.json'];
+          f.change(D, {
+            [paths(A).request]: worker.current()[paths(A).request],
+            ...(account ? { 'publish/accounts/1.json': account } : {}),
+          });
+          const before = f.git.head(L);
+          await f.pub.run();
+          expect(f.git.head(L)).toBe(before);
+          const reason = enhancedPairPublishMessage(pair);
+          const held = [{ hash: enhanced, code: 'refused', reason }];
+          expect(log(f).result).toMatchObject({
+            status: 'rejected',
+            error: `ConsumerOutputRejected: ${reason}`,
+            held,
+          });
+          const tree = f.git.tree(f.git.head(D)!);
+          expect(tree[paths(A).request]).toBeUndefined();
+          worker.moveData({
+            [paths(A).request]: undefined,
+            [paths(A).log]: f.pub.read(tree, paths(A).log),
+            'publish/accounts/1.json': f.pub.read(tree, 'publish/accounts/1.json'),
+          });
+          const mine = await worker.request('/publish/mine');
+          expect(await mine.json()).toMatchObject({
+            entries: [{ opId: A, rows: 1, status: 'rejected', held: 1 }],
+          });
+          const status = await worker.request(`/publish/status?opId=${A}`);
+          expect(await status.json()).toEqual({
+            operations: [{ opId: A, status: 'rejected', held }],
+          });
+          const replay = await worker.request(endpoint, 'POST', body);
+          expect(await replay.json()).toMatchObject({
+            result: { status: 'rejected', error: `ConsumerOutputRejected: ${reason}` },
+          });
+        } finally {
+          publisherConfig.enabled = enabled;
+          vi.unstubAllGlobals();
+        }
+      },
+    );
+
+    it('holds the base when the enhanced row changes away from the import after review', async () => {
+      const f = await setup();
+      const pair = enhancedPublishPairs[0];
+      const { base, enhanced } = pair;
+      const expected = await rows(f, {
+        123: 'unrelated',
+        [base]: `Base\n\n${pair.movedBlock}`,
+        [enhanced]: `import main from ${base}`,
+      });
+      f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
+      await f.request(A, [123, base, enhanced], expected, whole);
+      f.change(D, { [`tooltips/${enhanced}.json`]: row(enhanced, 'edited after review', f) });
+      await f.pub.run();
+      f.assertDone();
+      expect(log(f).result.held).toEqual([
+        { hash: enhanced, code: 'changed', reason: 'Saved text changed after review.' },
+        { hash: base, code: 'dependency', reason: enhancedPairPublishMessage(pair), on: enhanced },
+      ]);
+      expect(Object.keys(live(f))).toEqual(['123']);
+    });
+
+    it.each([
+      ['whole', 'base', false],
+      ['whole', 'enhanced', false],
+      [undefined, 'base', false],
+      [undefined, 'enhanced', false],
+      ['whole', 'base', true],
+      ['whole', 'enhanced', true],
+    ] as const)(
+      'rejects a %s request when only the %s switches English with unrelated English bytes changed: %s',
+      async (selection, switched, changedBytes) => {
+        const f = await setup();
+        const pair = enhancedPublishPairs[0];
+        const { base, enhanced } = pair;
+        const originalBase = row(base, 'Base', f);
+        const originalEnhanced = row(enhanced, 'Separate enhanced', f);
+        const edited = switched === 'base' ? originalEnhanced : originalBase;
+        const translated = {
+          ...edited,
+          text: {
+            en: {
+              ...edited.text.en!,
+              text: changedBytes ? edited.text.en!.text + '\n' : edited.text.en!.text,
+            },
+            de: { ...edited.text.en!, text: 'Probe' },
+          },
+        };
+        const merged =
+          switched === 'base'
+            ? row(base, `Base\n\n${pair.movedBlock}`, f)
+            : row(enhanced, `import main from ${base}`, f);
+        f.change(D, {
+          [`live/tooltips/${base}.json`]: originalBase,
+          [`live/tooltips/${enhanced}.json`]: originalEnhanced,
+          [`tooltips/${merged.hash}.json`]: merged,
+          [`tooltips/${translated.hash}.json`]: translated,
+        });
+        await f.request(
+          A,
+          [base, enhanced],
+          {
+            [merged.hash]: await publishableHash(merged, f.options.aliases),
+            [translated.hash]: await publishableHash(translated, f.options.aliases),
+          },
+          { selection },
+        );
+        const before = f.git.head(L);
+        await f.pub.run();
+        expect(f.git.head(L)).toBe(before);
+        expect(log(f).result).toMatchObject({
+          status: 'rejected',
+          error: `ConsumerOutputRejected: ${enhancedPairPublishMessage(pair)}`,
+        });
+      },
+    );
+
+    it('publishes the full switch, then accepts a later base-only edit', async () => {
+      const f = await setup();
+      const { base, enhanced, movedBlock } = enhancedPublishPairs[0];
+      const expected = await rows(f, {
+        [base]: `Base\n\n${movedBlock}`,
+        [enhanced]: `import main from ${base}`,
+      });
+      f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
+      await f.request(A, [base, enhanced], expected, whole);
+      await f.pub.run();
+      f.assertDone(A);
+      const updated = await rows(f, { [base]: `Updated base\n\n${movedBlock}` });
+      await f.request(B, [base], updated, whole);
+      await f.pub.run();
+      f.assertDone(B);
     });
 
     it('holds a row changed after review with its importer, publishes the rest, and records the account outcome', async () => {
@@ -2032,8 +2255,17 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       }
     },
   );
-  it.each(['test', 'production', 'rejected', 'atomic-failure', 'stale', 'concurrent'])(
-    'cutover handoff: %s',
+  const handoffCases = [
+    'test',
+    'production',
+    'old-engine',
+    'rejected',
+    'atomic-failure',
+    'stale',
+    'concurrent',
+  ] as const;
+  it.each(handoffCases)(
+    'cutover handoff: %s checks the installed converter before publishing',
     async (scenario) => {
       const liveBranch = scenario === 'test' ? 'converter-v2-test' : 'converter';
       const liveRef = `refs/heads/${liveBranch}`;
@@ -2049,6 +2281,8 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       // Production installs its engine separately at G4, before enabling G5.
       if (liveBranch === 'converter') {
         const head = f.git.head(liveRef)!;
+        const pinOid = f.git.writeBlob('c'.repeat(40) + '\n');
+        const engineOid = f.git.writeBlob(engine);
         f.git.cas(
           liveRef,
           head,
@@ -2056,8 +2290,15 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
             head,
             {
               ...f.git.tree(head),
-              '.exports/PIN': f.git.writeBlob('c'.repeat(40) + '\n'),
-              '.exports/engine.mjs': f.git.writeBlob(engine),
+              [exportEnginePinPath]: pinOid,
+              [exportEnginePath]: engineOid,
+              ...(scenario === 'old-engine'
+                ? {}
+                : {
+                    [exportEngineCapabilitiesPath]: f.git.writeBlob(
+                      encode({ version: 1, enhancedSymbol: true, engineOid, pinOid }),
+                    ),
+                  }),
             },
             'Install fixture engine',
           ),
@@ -2093,6 +2334,10 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
           'Install fixture publisher',
         ),
       );
+      if (scenario === 'old-engine' || scenario === 'production') {
+        f.tooltip.text.en!.text = '<enhanced/> Reviewed.';
+        f.change(D, { 'tooltips/123.json': f.tooltip });
+      }
       await f.request(A, [123], scenario === 'rejected' ? { 123: '0'.repeat(64) } : undefined);
       const root = mkdtempSync(join(tmpdir(), 'cutover-handoff-'));
       roots.push(root);
@@ -2144,7 +2389,16 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
         });
       publisherConfig.enabled = true;
       try {
+        const upstream = new LocalRepository(f.upstream);
+        const refs = upstream.git(['show-ref']);
         const task = runPipeline(checkout, config, out, true);
+        if (scenario === 'old-engine') {
+          await expect(task).rejects.toThrow(missingEnhancedEngineCapability);
+          expect(upstream.git(['show-ref'])).toBe(refs);
+          expect(fetch).not.toHaveBeenCalled();
+          expect(existsSync(output)).toBe(false);
+          return;
+        }
         if (scenario === 'atomic-failure') {
           await expect(task).rejects.toThrow();
           expect(existsSync(output)).toBe(false);
@@ -2171,6 +2425,8 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
           enginePin: liveBranch === 'converter' ? 'c'.repeat(40) : null,
         });
         expect(identity.inputBlob).toBe(f.git.tree(identity.commit)['liveDescriptions.json']);
+        if (scenario === 'production')
+          expect(f.git.blob(identity.inputBlob)).toContain('<enhanced/> Reviewed.');
         if (scenario === 'concurrent')
           expect(f.git.tree(identity.commit)['concurrent.json']).toBeDefined();
         if (production) {
@@ -3273,8 +3529,10 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     // no removals in the config, as here, every byte is the same.
     // Re-pinned for cleared removals: this route refuses a published tooltip whose English was
     // cleared. With no cleared tooltip, as here, every byte is the same.
+    // Re-pinned for the engine check on native enhanced markup. This fixture still exercises
+    // the file-SHA writer and verifies consumer byte parity.
     for (const [path, expected] of [
-      ['apps/worker/src/push.ts', '54acc18bd2eefe0faf4ff6f84bca3121edf6316d'],
+      ['apps/worker/src/push.ts', '987c4aa1c8044b7b939310ef1c1dc878d57d195a'],
       ['apps/worker/src/stamp.ts', 'debdbefc1657c970f27b1304e4c8ea509c54b4a1'],
     ]) {
       const content = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');

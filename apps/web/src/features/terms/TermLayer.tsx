@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { Lang } from '@clarity/core';
+import { glossaryProse } from '../../../../../packages/core/src/glossary/prose';
 import { languageLabel } from '../../languageLabels';
 import { applyPlacement, placeAnchored, visibleArea } from '../../ui/anchorPlacement';
 import { When } from '../../ui/When';
@@ -89,7 +98,11 @@ function readText(root: HTMLElement) {
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const owner = node.parentElement?.closest('div, p, li, td, th') ?? null;
     // Separate lines and cells never join into one word.
-    if (block !== null && (owner !== block || node.parentElement !== parent)) text += '\n';
+    if (
+      block !== null &&
+      (owner !== block || (node.parentElement !== parent && !owner?.classList.contains('cm-line')))
+    )
+      text += '\n';
     block = owner;
     parent = node.parentElement;
     nodes.push(node as Text);
@@ -143,6 +156,7 @@ export function TermLayer({
   canInsert,
   stepping = false,
   spanSource,
+  markupSource = false,
   children,
 }: {
   lang: Lang;
@@ -154,6 +168,7 @@ export function TermLayer({
   stepping?: boolean;
   /** Marks found from the rendered spans (number tokens, later); text terms are matched. */
   spanSource?: SpanSource;
+  markupSource?: boolean;
   children: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -179,7 +194,11 @@ export function TermLayer({
   spanSourceRef.current = spanSource;
   const hasSpans = spanSource !== undefined;
   const marks = useRef<Mark[]>([]);
-  const [open, setOpen] = useState<{ mark: Mark; pinned: boolean } | null>(null);
+  const [open, setOpen] = useState<{
+    mark: Mark;
+    pinned: boolean;
+    insertionNotice?: string;
+  } | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
 
@@ -211,7 +230,7 @@ export function TermLayer({
       if (marks.current.length) draw();
       const { nodes, starts, text } = readText(root);
       if (!list || !nodes.length) return;
-      void requestTermMatches(list, text).then((matches) => {
+      void requestTermMatches(list, markupSource ? glossaryProse(text) : text).then((matches) => {
         if (mine !== generation || !nodes.every((node) => node.isConnected)) return;
         const found = matches.map((match) => {
           const start = locate(nodes, starts, match.from, false);
@@ -253,7 +272,7 @@ export function TermLayer({
       cancelAnimationFrame(redraw);
       clearMarks();
     };
-  }, [list, hasSpans, stepping, clearMarks]);
+  }, [list, hasSpans, spanSource, stepping, clearMarks, markupSource]);
 
   // The open term's background, registered only while open (see drawMarks on why).
   useLayoutEffect(() => {
@@ -344,7 +363,7 @@ export function TermLayer({
         canInsertRef.current &&
         mark.term.official.length === 1
       ) {
-        if (insertRef.current(only!, mark.term)) lastInserted = mark;
+        if (insertRef.current(only!, mark)) lastInserted = mark;
       } else setOpen({ mark, pinned: true });
     };
     root.addEventListener('pointermove', move, { passive: true });
@@ -368,19 +387,18 @@ export function TermLayer({
   );
 
   const showEditor = useShowEditor();
-  const insertRef = useRef((text: string, term?: Term) => {
-    setOpen(null);
-    if (term?.number) {
-      const inserted = term.number.insert();
-      if (inserted) showEditor();
-      return inserted;
+  const insertRef = useRef((text: string, mark: Mark) => {
+    const result = mark.term.number?.insert();
+    if (typeof result === 'string') {
+      setOpen({ mark, pinned: true, insertionNotice: result });
+      return false;
     }
-    const view = translationView(hashRef.current);
-    const inserted = !!view && insertAtCaret(view, text);
+    setOpen(null);
+    const view = result === undefined ? translationView(hashRef.current) : null;
+    const inserted = result ?? (!!view && insertAtCaret(view, text));
     if (inserted) showEditor();
     return inserted;
   });
-  const insert = (text: string) => insertRef.current(text, open?.mark.term);
 
   return (
     <div
@@ -413,7 +431,8 @@ export function TermLayer({
           anchor={open.mark.range}
           lang={lang}
           canInsert={canInsert}
-          onInsert={insert}
+          insertionNotice={open.insertionNotice}
+          onInsert={(text) => insertRef.current(text, open.mark)}
           onClose={() => setOpen(null)}
           onPointerEnter={cancelClose}
           onPointerLeave={scheduleClose}
@@ -429,6 +448,7 @@ export function TermPopover({
   anchor,
   lang,
   canInsert,
+  insertionNotice,
   onInsert,
   onClose,
   onPointerEnter,
@@ -439,6 +459,7 @@ export function TermPopover({
   anchor: Range;
   lang: Lang;
   canInsert: boolean;
+  insertionNotice?: string;
   onInsert(name: string): void;
   onClose(): void;
   onPointerEnter?(): void;
@@ -509,7 +530,7 @@ export function TermPopover({
       window.removeEventListener('scroll', schedule, true);
       window.removeEventListener('resize', schedule);
     };
-  }, [anchor, editing]);
+  }, [anchor, editing, insertionNotice]);
   // Esc, or a press anywhere else, closes it.
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -559,6 +580,18 @@ export function TermPopover({
           {term.number.context}
           <br />
           {term.number.scope}
+          {term.number.details?.map((detail) => (
+            <Fragment key={detail}>
+              <br />
+              {detail}
+            </Fragment>
+          ))}
+          {term.number.token && (
+            <>
+              <br />
+              Inserts <code>{term.number.token}</code>
+            </>
+          )}
         </p>
       )}
       {editing && canEdit ? (
@@ -602,6 +635,11 @@ export function TermPopover({
               </div>
             ))}
           {term.glossary?.note && <p>{term.glossary.note}</p>}
+          {insertionNotice && (
+            <p className={styles.warning} role="status">
+              {insertionNotice}
+            </p>
+          )}
           {missing && <p className={styles.warning}>Not in this translation yet.</p>}
           {(term.glossary || canEdit) && (
             <div className={styles.footer}>

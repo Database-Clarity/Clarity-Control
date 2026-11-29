@@ -16,7 +16,7 @@ import {
 import type { PendingTooltip } from './model';
 import { exportedText } from './published';
 
-const globals = { variables: '', titles: '' };
+const globals = { variables: 'var e = 🡅', titles: '' };
 const tooltip = (en: string, extra: Partial<Tooltip> = {}): Tooltip => ({
   hash: 7,
   text: { en: { text: en, updatedAt: '2026-11-01T00:00:00Z', updatedBy: 'fixture' } },
@@ -130,7 +130,7 @@ describe('row words from the published text (real renderer)', () => {
     const row = entry(saved);
     const published = { status: 'ready' as const, tooltip: before };
     const data = {
-      bundle: { tooltips: { 7: saved } },
+      bundle: { tooltips: { 2: tooltip(globals.variables, { hash: 2 }), 7: saved } },
       items: {},
       aliases: {},
       categories: [],

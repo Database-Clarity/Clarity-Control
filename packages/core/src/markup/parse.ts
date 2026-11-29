@@ -27,8 +27,8 @@ export const reservedMarkerMessage =
 
 /**
  * Element-tagged spans. Every document a parse reads (the text, the global variables and titles,
- * each import it resolves) is lowered as consumers receive it, delimited variables and the arrow
- * symbol included (braces.ts). To tint the tagged text, the
+ * each import it resolves) is lowered as consumers receive it, including delimited variables.
+ * To tint the tagged text, the
  * parse first runs on the lowered documents with preview markers around each tagged text; when
  * any document held a tag, it also parses the plain lowered documents and keeps the tinted lines
  * only if, without the tint, they render exactly the same. Otherwise (markers changed how
@@ -332,7 +332,10 @@ function parseWith(
         diagnostics.push({ severity: 'warning', message: `Unknown variable ${variable}.` });
       }
     }
-    titles[name] = parseLines(format(tidy(body)), {});
+    titles[name] = parseLines(format(tidy(body)), {}, globals.groupInlinePvp);
   }
-  return { lines: parseLines(format(tidy(prepared.text)), titles), diagnostics };
+  return {
+    lines: parseLines(format(tidy(prepared.text)), titles, globals.groupInlinePvp),
+    diagnostics,
+  };
 }

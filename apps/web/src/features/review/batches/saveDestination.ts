@@ -132,6 +132,7 @@ export async function saveReviewToBatch(
   prepare: (changes: Change[]) => Promise<Change[]>,
   onConfirmed?: (members: BatchMember[]) => void,
   onProgress?: BatchProgress,
+  beforeWrite?: () => void,
 ): Promise<string> {
   message = message.trim() || 'Save batch edits';
   const data = useDataStore.getState().data;
@@ -147,6 +148,7 @@ export async function saveReviewToBatch(
   const batchOwner = useBatchDraftStore.getState().owner;
   if (destination.kind === 'new') {
     sameAccountOr('No batch was created.');
+    beforeWrite?.();
     try {
       batch = (await createBatch(destination.name.trim())).batch;
     } catch (error) {
@@ -193,6 +195,7 @@ export async function saveReviewToBatch(
     staged,
     batchOwner,
     sameAccount,
+    beforeWrite,
     onConfirmed,
   };
   if (preparationEnabled()) {
@@ -215,6 +218,7 @@ export async function saveReviewToBatch(
     }
     let admission: BatchAdmission;
     try {
+      beforeWrite?.();
       admission = await queueBatchSave(batch.id, batch.revision, payload, message);
     } catch (error) {
       void refreshBatches();
@@ -235,7 +239,11 @@ export async function saveReviewToBatch(
       batch.status,
       payload,
       message,
-      sameAccount,
+      () => {
+        if (!sameAccount()) return false;
+        beforeWrite?.();
+        return true;
+      },
     );
     ({ members, accepted } = result);
   } catch (error) {
@@ -308,6 +316,7 @@ async function stageDraftBatch(
   try {
     for (const [index, chunk] of parts.entries()) {
       if (!save.sameAccount()) throw new Error(accountChanged);
+      save.beforeWrite?.();
       const requestId = newOpId();
       await queueBatchSave(batch.id, revision, chunk, message, requestId, {
         id,
@@ -368,7 +377,11 @@ async function stageScheduledBatch(
     batch.revision,
     payload,
     message,
-    save.sameAccount,
+    () => {
+      if (!save.sameAccount()) return false;
+      save.beforeWrite?.();
+      return true;
+    },
     notify,
   );
   const saved = await waitForBatchSave(batch.id, admission.requestId, save.sameAccount);
@@ -391,6 +404,7 @@ interface SaveContext {
   staged: Drafts;
   batchOwner: string | null;
   sameAccount: () => boolean;
+  beforeWrite?: () => void;
   onConfirmed?: (members: BatchMember[]) => void;
   /** Queued saves: member checks made after the request completed. */
   checks?: number;

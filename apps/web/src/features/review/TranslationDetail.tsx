@@ -9,7 +9,7 @@ import { itemFor, listName } from '../navigation/catalog';
 import type { Classification } from './kinds';
 import { laneComparison, type LaneEntry } from './lanes';
 import type { Published } from './published';
-import { PlainText, RawMarkup, Sentence, TextChange } from './ReviewDetail';
+import { PlainText, Sentence, TextChange } from './ReviewDetail';
 import styles from './Review.module.scss';
 
 const count = new Intl.NumberFormat('en');
@@ -170,16 +170,19 @@ export function LaneDetail({
       <div className={styles.evidence} data-global={signedIn && saved ? undefined : ''}>
         <section lang={lang} aria-label={`${languageLabel(lang)} comparison`}>
           <h4>{languageLabel(lang)}</h4>
-          {changed ? (
+          {raw && change && change.source.before === change.source.after ? (
+            <p className={styles.note}>Markup unchanged.</p>
+          ) : change && (raw || changed) ? (
             <TextChange
-              before={change.before.text}
-              after={change.after.text}
+              before={raw ? (change.source.before ?? '') : change.before.text}
+              after={raw ? (change.source.after ?? '') : change.after.text}
               previousLanguage={change.before.language}
               currentLanguage={change.after.language}
               lang={lang}
               hash={hash}
               classification={classification}
               side="live"
+              raw={raw}
             />
           ) : plain ? (
             plain.text && (
@@ -194,15 +197,6 @@ export function LaneDetail({
           )}
         </section>
       </div>
-      {raw &&
-        change &&
-        (change.source.before === change.source.after ? (
-          <p className={styles.note}>Markup unchanged.</p>
-        ) : (
-          <div className={styles.rawBlock} aria-label="Raw markup">
-            <RawMarkup before={change.source.before ?? ''} after={change.source.after ?? ''} />
-          </div>
-        ))}
     </section>
   );
 }

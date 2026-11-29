@@ -2,18 +2,20 @@ import type { MarkupLine, MarkupSpan } from '@clarity/core';
 
 /**
  * Compare view: the Base render and the Enhanced render read as one text. A line that exists in
- * both but differs shows only what changed (struck base value, an enhanced arrow, the enhanced
- * value); a line only the enhanced version has is marked; a line only the base has is struck.
+ * both but differs carries the runs used to compare it and both original renders.
  * This is a working view of two renders the consumer shows separately — it is never the render
  * itself, which is why it can never count as "previewed".
  */
 export type CompareSegment =
-  { kind: 'same'; spans: MarkupSpan[] } | { kind: 'change'; was: MarkupSpan[]; now: MarkupSpan[] };
+  | { kind: 'same'; spans: MarkupSpan[] }
+  | { kind: 'change'; was: MarkupSpan[]; now: MarkupSpan[]; addedArrow: boolean };
 
 export interface CompareLine {
   kind: 'same' | 'changed' | 'added' | 'removed';
   /** The enhanced line, or the base line when it was removed (its classes lay the line out). */
   line: MarkupLine;
+  /** The full base line when this entry matches a changed line in Enhanced. */
+  baseLine?: MarkupLine;
   /** Only for `changed`: the line cut into unchanged runs and changed runs. */
   segments?: CompareSegment[];
 }
@@ -138,6 +140,31 @@ function align(a: string[], b: string[]): [number, number][] {
   return pairs;
 }
 
+/** Keep both renders' own tokens and identities when a rewrite is displayed as a pair. */
+export function rewriteParts(before: MarkupLine[], after: MarkupLine[]) {
+  const base = before.map(tokensOf);
+  const enhanced = after.map(tokensOf);
+  const baseKeys = base.flatMap((line) => line.map(({ key }) => key));
+  const enhancedKeys = enhanced.flatMap((line) => line.map(({ key }) => key));
+  const matches =
+    (baseKeys.length + 1) * (enhancedKeys.length + 1) <= 1_000_000
+      ? align(baseKeys, enhancedKeys)
+      : null;
+  const side = (lines: Token[][], column: 0 | 1) => {
+    // Very large replacement blocks mark only wording absent from the other side.
+    const otherKeys = matches ? undefined : new Set(column === 0 ? enhancedKeys : baseKeys);
+    const unchanged = new Set(matches?.map((match) => match[column]));
+    let index = 0;
+    return lines.map((tokens) =>
+      tokens.map(({ span, key }) => ({
+        span,
+        changed: otherKeys ? !otherKeys.has(key) : !unchanged.has(index++),
+      })),
+    );
+  };
+  return [side(base, 0), side(enhanced, 1)] as const;
+}
+
 function words(tokens: Token[]) {
   return tokens.filter((token) => !token.arrow && token.key.split('|')[1] !== '');
 }
@@ -171,7 +198,12 @@ function segmentsOf(before: MarkupLine, after: MarkupLine): CompareSegment[] {
     const shown = now.filter((token) => !token.arrow).map((token) => token.span);
     // Only an arrow added still reads as a change: the enhanced version marks the spot.
     if (!was.length && !now.length) return;
-    segments.push({ kind: 'change', was: was.map((token) => token.span), now: shown });
+    segments.push({
+      kind: 'change',
+      was: was.map((token) => token.span),
+      now: shown,
+      addedArrow: now.some((token) => token.arrow),
+    });
   };
   let i = 0;
   let j = 0;
@@ -265,6 +297,7 @@ export function compareRenders(base: MarkupLine[], enhanced: MarkupLine[]): Comp
         result.push({
           kind: 'changed',
           line: after[j],
+          baseLine: before[i],
           segments: segmentsOf(before[i], after[j]),
         });
       pi = i + 1;
