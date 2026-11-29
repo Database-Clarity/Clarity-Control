@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   resolveCompendiumLink,
   snapshotCompendium,
@@ -444,6 +444,7 @@ const PaneContents = memo(function PaneContents({
   const user = useAuthStore((state) => state.user);
   const saving = useSaveState((state) => state.locked);
   const navigate = useNavigate();
+  const location = useLocation();
   const [picking, setPicking] = useState(false);
   const closePickerForStep = useCallback(() => setPicking(false), []);
   // Opening runs the picker's lookups in their own task, then renders it: not in the click.
@@ -509,8 +510,26 @@ const PaneContents = memo(function PaneContents({
     [link, resolution, match, compendium],
   );
   const handoff = `#/compendium?hash=${base.hash}&show=all`;
-  const openRelink = () =>
+  const openRelink = async () => {
+    // An enhanced override may be selected only in editor state. Put it in the
+    // origin URL so the picker and browser both return to the same editor.
+    if (data) {
+      const canonical = canonicalHash(base.hash, data);
+      if (location.pathname === `/t/${canonical}`) {
+        const params = new URLSearchParams(location.search);
+        const variant = canonical === base.hash ? null : String(base.hash);
+        if (params.get('variant') !== variant) {
+          if (variant === null) params.delete('variant');
+          else params.set('variant', variant);
+          await navigate(
+            { pathname: location.pathname, search: params.toString(), hash: location.hash },
+            { replace: true, state: location.state },
+          );
+        }
+      }
+    }
     navigate(`/compendium?hash=${base.hash}&relink=1`, { state: { relinkFromEditor: true } });
+  };
   const approvalChanged = approved && matched && !sameCell(approved, matched.row.cell);
   const comparisonBefore = link && match ? link.snapshot : !link ? approved : undefined;
   const comparisonAfter = link && match ? match.row.cell : !link ? matched?.row.cell : undefined;

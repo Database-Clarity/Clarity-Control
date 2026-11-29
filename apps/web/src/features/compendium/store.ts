@@ -63,30 +63,40 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
       let nextDataPoll = 0;
       while (Date.now() < deadline) {
         const run = await compendiumRefreshStatus();
-        if (Date.now() >= nextDataPoll) {
-          set({ data: await loadCompendium(true) });
+        const requested = run && isRequestedRun(request, run) ? run : null;
+        const completed = requested?.status === 'completed';
+        if (completed) {
+          if (requested.conclusion !== 'success')
+            throw new Error(
+              `Refresh ${requested.conclusion ?? 'failed'}; see ${requested.html_url}`,
+            );
+          set((state) => ({
+            successfulCheckAt: successfulCheck(requested, state.successfulCheckAt),
+          }));
+        }
+        if (completed || Date.now() >= nextDataPoll) {
+          try {
+            const data = await loadCompendium(true);
+            set({ data, error: null });
+            if (completed) {
+              set({
+                refreshMessage:
+                  data.fetchedAt === previous
+                    ? 'Compendium is up to date; the successful refresh found no content changes.'
+                    : 'Compendium refreshed. Current cells and differences are updated.',
+              });
+            }
+          } catch (error) {
+            set({ error: `Cannot reload published Compendium data: ${errorMessage(error)}` });
+            if (completed) set({ refreshMessage: 'Compendium check succeeded.' });
+          }
+          if (completed) return;
           nextDataPoll = Date.now() + 60_000;
         }
-        if (run && isRequestedRun(request, run)) {
-          if (run.status === 'completed') {
-            if (run.conclusion !== 'success')
-              throw new Error(`Refresh ${run.conclusion ?? 'failed'}; see ${run.html_url}`);
-            set((state) => ({
-              successfulCheckAt: successfulCheck(run, state.successfulCheckAt),
-            }));
-            const data = await loadCompendium(true);
-            set({
-              data,
-              refreshMessage:
-                data.fetchedAt === previous
-                  ? 'Compendium is up to date; the successful refresh found no content changes.'
-                  : 'Compendium refreshed. Current cells and differences are updated.',
-            });
-            return;
-          }
+        if (requested) {
           set({
             refreshMessage:
-              run.status === 'in_progress'
+              requested.status === 'in_progress'
                 ? 'Fetching and parsing Compendium...'
                 : 'Compendium refresh queued...',
           });
