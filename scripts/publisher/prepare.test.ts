@@ -1127,6 +1127,11 @@ describe('scheduled global closure', () => {
 describe('offline schedule preparation', () => {
   it('finishes a retried draft stage whose new member already landed', async () => {
     const f = await fixture();
+    f.change({
+      'config/permissions.json': {
+        users: { 1: { login: 'alice', role: 'editor', languages: ['de'] } },
+      },
+    });
     const next: Tooltip = {
       ...f.proposed,
       hash: 124,
@@ -1160,6 +1165,9 @@ describe('offline schedule preparation', () => {
   async function stagedSchedule() {
     const f = await fixture();
     f.change({
+      'config/permissions.json': {
+        users: { 1: { login: 'alice', role: 'editor', languages: ['fr'] } },
+      },
       'tooltips/124.json': { ...f.base, hash: 124 },
       'live/tooltips/124.json': { ...f.base, hash: 124 },
       'live/pushed.json': {
