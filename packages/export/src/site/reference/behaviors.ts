@@ -94,14 +94,15 @@ document.documentElement.classList.add('js');
 const showcase = decode(read('showcase-data'));
 const samples = read('display-fixture'), labels = read('reference-labels');
 const manifestHeaders = read('reference-manifest');
+const manifestTypeNames = JSON.parse($('reference-manifest-types')?.textContent ?? '{}');
 const manifestForHash = hash => {
-  if (!Object.hasOwn(manifestHeaders, hash)) return;
-  const { icon, itemTypeDisplayName } = manifestHeaders[hash];
+  const { icon, itemTypeDisplayName } = Object.hasOwn(manifestHeaders, hash) ? manifestHeaders[hash] : {};
   const language = $('language').value;
   const type = typeof itemTypeDisplayName === 'string'
     ? (language === 'en' ? itemTypeDisplayName : undefined)
     : itemTypeDisplayName?.[language];
-  return { icon, itemTypeDisplayName: type };
+  const demoType = language === 'en' && Object.hasOwn(manifestTypeNames, hash) ? manifestTypeNames[hash] : undefined;
+  return { icon, itemTypeDisplayName: type ?? demoType };
 };
 const proposals = read('proposal-list');
 const rendering = {

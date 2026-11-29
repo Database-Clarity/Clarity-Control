@@ -4,6 +4,7 @@
 //   build-site.mjs locate --out <state.json> (--pages-project <name> | --pages-sim <dir>)
 //   build-site.mjs build  --state <state.json> --converter <dir> --live <dir> --pins <dir>
 //                         --exports <dir> --generator <dir> --out <dir> [--result <file>]
+//                         [--manifest-file <cached-pinned-Bungie-manifest.json>]
 //   build-site.mjs child  (internal: one build process of the pool)
 //
 // Configs are data only: they are read from files by Node and never reach a shell, a workflow
@@ -21,6 +22,7 @@ import { effectivePin, isPinId, type Pin } from './pins.js';
 import { BuildPool, childMain, type BuildJob, type BuildResult } from './pool.js';
 import { referenceProject } from './reference/project.js';
 import { referenceSite } from './reference/site.js';
+import { readReferenceInventory } from './reference/manifest.js';
 import {
   ensureCommit,
   fetchBytes,
@@ -807,12 +809,19 @@ export async function buildSite(options: Record<string, string>) {
     }
 
   // Docs, artwork, and examples travel with the script installed at the publish pin.
+  const hasEnglishReference = outcomes.has('reference/v2/lines/en.json');
+  const inventory = hasEnglishReference
+    ? await readReferenceInventory(pin.manifestVersion, options['manifest-file'])
+    : undefined;
+  if (hasEnglishReference && !inventory)
+    console.log('Pinned English inventory unavailable for the reference demo type labels');
   for (const [path, bytes] of referenceSite(
     (path) => {
       const outcome = outcomes.get(path);
       return outcome ? (outcome.bytes ?? readFileSync(outcome.from!)) : undefined;
     },
     catalog.items as Record<string, { icon?: string }>,
+    inventory,
   ))
     record(path, bytes);
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeAll, expect, test } from 'vitest';
+import { beforeAll, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement, type ComponentType } from 'react';
@@ -13,6 +13,7 @@ import { features, featureTable } from '../../src/site/reference/features.js';
 import { referenceSite } from '../../src/site/reference/site.js';
 import { safeSitePath } from '../../src/site/build-site.js';
 import { behaviorSource } from '../../src/site/reference/behaviors.js';
+import { readReferenceInventory } from '../../src/site/reference/manifest.js';
 
 // Import the exact downloadable ES module, including its unchanged exports.
 const renderer = await import(
@@ -356,6 +357,65 @@ test('the showcase matches the editor preview text, styles, icon sequence, and n
   ]);
   for (const style of ['bold', 'exotic', 'pve', 'pvp'])
     expect(actual.querySelector('.clarity-' + style)).not.toBeNull();
+});
+
+test('page type lookup is restricted to published hashes and leaves kit bytes unchanged', () => {
+  const published = JSON.parse(Buffer.from(plan.bytes).toString());
+  published.perks['1001'] = { name: 'Published', description: 0 };
+  published.perks['1002'] = { name: 'Missing type', description: 0 };
+  const inputBytes = Buffer.from(JSON.stringify(published));
+  const read = (path: string) => (path === 'reference/v2/lines/en.json' ? inputBytes : undefined);
+  const without = referenceSite(read);
+  const withTypes = referenceSite(
+    read,
+    {},
+    {
+      1001: { itemTypeDisplayName: 'Origin Trait' },
+      1002: { itemTypeDisplayName: '' },
+      2001: { itemTypeDisplayName: 'Unpublished' },
+    },
+  );
+  const page = document.createElement('div');
+  page.innerHTML = Buffer.from(withTypes.get('reference/index.html')!).toString();
+  expect(JSON.parse(page.querySelector('#reference-manifest-types')!.textContent!)).toEqual({
+    1001: 'Origin Trait',
+  });
+  for (const [path, bytes] of withTypes) {
+    if (path !== 'reference/index.html') expect(bytes, path).toEqual(without.get(path));
+  }
+});
+
+test('the reference demo inventory only fetches the English table for a matching manifest pin', async () => {
+  const table = { 1001: { itemTypeDisplayName: 'Origin Trait' } };
+  const fetch = vi.fn((url: string) =>
+    Promise.resolve(
+      Response.json(
+        url.endsWith('/Manifest/')
+          ? {
+              Response: {
+                version: 'pinned',
+                jsonWorldComponentContentPaths: {
+                  en: { DestinyInventoryItemDefinition: '/common/english.json' },
+                },
+              },
+            }
+          : table,
+      ),
+    ),
+  );
+  vi.stubGlobal('fetch', fetch);
+  try {
+    expect(await readReferenceInventory('old')).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await readReferenceInventory('pinned')).toEqual(table);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      'https://www.bungie.net/Platform/Destiny2/Manifest/',
+      'https://www.bungie.net/Platform/Destiny2/Manifest/',
+      'https://www.bungie.net/common/english.json',
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('static docs, examples, machine files, and kit stay complete without scripts', () => {
