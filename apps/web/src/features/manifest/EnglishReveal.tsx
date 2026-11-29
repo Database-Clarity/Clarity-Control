@@ -1,4 +1,5 @@
 import { markupLanguage, type Lang } from '@clarity/core';
+import type { ReactNode } from 'react';
 import { Popover } from '../../ui/Popover';
 import styles from './EnglishReveal.module.scss';
 
@@ -12,20 +13,23 @@ export function EnglishReveal({
   translated,
   lang,
   showTranslation = false,
+  content,
 }: {
   english: string;
   translated: string | undefined;
   lang: Lang;
   /** Names may be ellipsised: the reveal also shows the full translated spelling. */
   showTranslation?: boolean;
+  /** Optional marked presentation of the same displayed wording. */
+  content?: ReactNode;
 }) {
   const localised = lang !== 'en' && !!translated?.trim() && translated !== english;
-  if (!localised) return <>{english}</>;
+  if (!localised) return <>{content ?? english}</>;
   return (
     <Popover
       key={`${lang}:${english}`}
       label="English original"
-      trigger={<span lang={markupLanguage(lang)}>{translated}</span>}
+      trigger={<span lang={markupLanguage(lang)}>{content ?? translated}</span>}
       triggerLabel={`${translated} — show English original`}
       openOnHover
       className={showTranslation ? `${styles.trigger} ${styles.nameTrigger}` : styles.trigger}
