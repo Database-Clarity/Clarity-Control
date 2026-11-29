@@ -78,7 +78,7 @@ describe('device theme', () => {
   it('keeps valid old device fields when only the new ones are invalid', () => {
     const { storage } = memoryStorage({
       [deviceKey]: JSON.stringify({
-        uiScale: 130,
+        uiScale: 120,
         editorFont: 'fira-code',
         remembered: { markupToolbar: 'open' },
         theme: 'neon',
@@ -86,7 +86,7 @@ describe('device theme', () => {
       }),
     });
     expect(make(storage).getState().device).toEqual({
-      uiScale: 130,
+      uiScale: 120,
       editorFontSize: null,
       theme: 'system',
       panes: {},
@@ -196,12 +196,12 @@ describe('device panes', () => {
 
 describe('interface scale on the page', () => {
   it('limits a large scale where it would squeeze a tablet-width window into the phone layout', () => {
-    expect(appliedUiScale(150, 1280)).toBe(150);
-    expect(appliedUiScale(150, 768)).toBe(108);
-    expect(appliedUiScale(150, 701)).toBe(100);
-    expect(appliedUiScale(150, 390)).toBe(150);
-    expect(appliedUiScale(150, 320)).toBe(123);
-    expect(appliedUiScale(85, 320)).toBe(85);
+    expect(appliedUiScale(125, 1280)).toBe(125);
+    expect(appliedUiScale(125, 768)).toBe(108);
+    expect(appliedUiScale(125, 701)).toBe(100);
+    expect(appliedUiScale(125, 390)).toBe(125);
+    expect(appliedUiScale(125, 320)).toBe(123);
+    expect(appliedUiScale(75, 320)).toBe(75);
     expect(appliedUiScale(100, 320)).toBe(100);
   });
 
