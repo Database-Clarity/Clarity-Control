@@ -64,7 +64,7 @@ export function replaceDraftAt(
       next,
       changedAt: new Date().toISOString(),
       ...(translationRevisions && { translationRevisions }),
-      ...retainedCompendiumReview(previous, original, next),
+      ...retainedCompendiumReview(previous, original, next, resetBase),
     },
   };
   if (!translationRevisions && stableStringify(original) === stableStringify(next))

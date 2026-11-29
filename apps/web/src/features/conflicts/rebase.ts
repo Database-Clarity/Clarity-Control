@@ -125,11 +125,33 @@ export function reconcileDrafts(ancestor: Drafts, mine: Drafts, theirs: Drafts):
       if (m) out[key] = m;
     } else if (same(a, m)) {
       if (t) out[key] = t;
-    } else if (!m && t) out[key] = t;
-    else if (m && !t) out[key] = m;
-    else if (m && t) out[key] = reconcileOne(a, m, t);
+    } else if (m && t) out[key] = reconcileOne(a, m, t);
+    else {
+      const remaining = m ?? t;
+      if (remaining) out[key] = reconcileRemovedReview(a, remaining);
+    }
   }
   return out;
+}
+
+function reconcileRemovedReview(ancestor: Drafts[string] | undefined, remaining: Drafts[string]) {
+  if (
+    !ancestor ||
+    !retainedCompendiumReview(ancestor, ancestor.base, ancestor.next) ||
+    ancestor.translationRevisions ||
+    stableStringify({ ...ancestor.base, compendium: ancestor.next.compendium }) !==
+      stableStringify(ancestor.next) ||
+    !retainedCompendiumReview(ancestor, remaining.base, remaining.next)
+  )
+    return remaining;
+
+  // Undo deletes a review-only draft. Apply that removal to the surviving copy's snapshot.
+  const next = { ...remaining.next };
+  if (remaining.base.compendium) next.compendium = remaining.base.compendium;
+  else delete next.compendium;
+  const draft = { ...remaining, next };
+  delete draft.compendiumReviewAt;
+  return draft;
 }
 
 function reconcileOne(

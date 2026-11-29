@@ -35,18 +35,27 @@ export function retainedCompendiumReview(
   draft: Drafts[string] | undefined,
   base: Tooltip,
   next: Tooltip,
+  allowRestamp = false,
 ): { compendiumReviewAt: string } | undefined {
-  const compendiumReviewAt = draft?.compendiumReviewAt;
-  if (
-    compendiumReviewAt &&
-    compendiumReviewAt === next.compendium?.snapshotAt &&
-    (draft?.next.compendium === next.compendium ||
-      stableStringify(draft?.next.compendium) === stableStringify(next.compendium)) &&
-    (base.compendium?.snapshotAt !== compendiumReviewAt ||
-      stableStringify(base.compendium) !== stableStringify(next.compendium))
-  )
-    return { compendiumReviewAt };
-  return undefined;
+  const reviewed = draft?.next.compendium;
+  const pending = next.compendium;
+  if (!draft?.compendiumReviewAt || reviewed?.snapshotAt !== draft.compendiumReviewAt || !pending)
+    return;
+  if (allowRestamp) {
+    // English save preparation can stamp the same reviewed cell again before reporting a conflict.
+    const content = (link: Tooltip['compendium']) =>
+      stableStringify({ ...link, snapshotAt: undefined });
+    if (content(reviewed) !== content(pending) || content(base.compendium) === content(pending))
+      return;
+  } else {
+    if (reviewed !== pending && stableStringify(reviewed) !== stableStringify(pending)) return;
+    if (
+      base.compendium?.snapshotAt === pending.snapshotAt &&
+      stableStringify(base.compendium) === stableStringify(pending)
+    )
+      return;
+  }
+  return { compendiumReviewAt: pending.snapshotAt };
 }
 
 /** A text edit supersedes any pending stamp for that language. */
