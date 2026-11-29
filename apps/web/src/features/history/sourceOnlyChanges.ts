@@ -266,7 +266,7 @@ function sourceContext(text: string) {
           to,
           inner: [from + wrapper.length + 2, to - 3],
           // Brackets are literal in colour wrappers. Link and title targets are handled below.
-          expect: markupCharacters.test(inner.replace(/[\[\]]/g, '')) ? null : words(inner),
+          expect: markupCharacters.test(inner.replace(/[[\]]/g, '')) ? null : words(inner),
         });
       } else if (markupIcons.includes(wrapper) && source === `<${wrapper}/>`)
         tokens.push({ from, to, expect: [source] });

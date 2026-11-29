@@ -72,7 +72,7 @@
   margin-left: auto;
 }
 
-@container (17rem < width <= 25rem) {
+@container (18rem < width <= 25rem) {
   .caption[data-trailing-control] > .labels {
     flex-basis: 100%;
     order: 1;
