@@ -155,7 +155,8 @@ function DestinationBadge({
   const [mode, setMode] = useState<BadgeMode>('name');
   useLayoutEffect(() => {
     const element = badge.current;
-    const header = element?.parentElement;
+    // EditorPaneHeader wraps the badge in a slot that can stay clock-sized as the header grows.
+    const header = element?.parentElement?.parentElement;
     if (!element || !header || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       // Lay the badge out in each candidate mode, read whether it fits, then let React apply it.

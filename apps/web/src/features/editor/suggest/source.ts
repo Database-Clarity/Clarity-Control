@@ -157,22 +157,26 @@ function stateDefinitions(state: EditorState): string {
 }
 
 export function documentDefinitions(text: string): string {
-  // Every `var` line in document order, the ones in an enhanced section kept in one section, so
-  // each variant resolves them as the full preview does (the parser applies its own last-wins).
-  // The section stays even with no variables (a comment holds its place: an empty section does
-  // not parse): its presence changes how Base reads the arrow.
-  const base: string[] = [];
-  const enhanced: string[] = [];
+  const lines: string[] = [];
+  const sectionOpen = 'enhanced (';
   let section = false;
-  let sections = false;
+  const closeSection = () => {
+    // A blank body keeps the Base condition active and lets cleanup remove both delimiters.
+    if (lines.at(-1) === sectionOpen) lines.push('');
+    lines.push(')');
+    section = false;
+  };
+  // Keep each declaration in source order so a later definition still wins in each variant.
   for (const line of text.split('\n')) {
-    if (/^enhanced \(\s*$/.test(line)) section = sections = true;
-    else if (section && /^\)\s*$/.test(line)) section = false;
-    else if (/^var [a-zA-Z0-9]+ = .+$/.test(line)) (section ? enhanced : base).push(line);
+    if (!section && /^enhanced \(\s*$/.test(line)) {
+      section = true;
+      lines.push(sectionOpen);
+    } else if (section && /^\)\s*$/.test(line)) closeSection();
+    else if (/^var [a-zA-Z0-9]+ = .+$/.test(line)) lines.push(line);
   }
+  if (section) closeSection();
   return [
-    ...base,
-    ...(sections ? ['enhanced (', ...(enhanced.length ? enhanced : ['// section']), ')'] : []),
+    ...lines,
     ...[...locateBlocks(text, 'title').values()].map((found) => found.raw),
   ].join('\n');
 }
