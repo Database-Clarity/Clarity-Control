@@ -21,7 +21,7 @@ import {
   schedulePaths,
   type Batch,
 } from '@clarity/core/schedule';
-import { refuseBaseEnhanced } from '../baseEnhanced.js';
+import { refuseBaseEnhanced, refuseUnpairedEnhancedPublish } from '../baseEnhanced.js';
 import { loadAliases } from '../catalog.js';
 import { refuseUnlowerable } from '../elementTags.js';
 import { GitHub, RefRace, type RepoFile } from '../github.js';
@@ -191,6 +191,10 @@ export async function scheduleBatch(
     );
     const pushed = pushedHashes(state.extra[0]);
     const { members, composed, snapshots, first } = validateScheduleMembers(hashes, files, pushed);
+    await refuseUnpairedEnhancedPublish(github, state.head, hashes, state.pin, {
+      proposed: composed,
+      snapshots,
+    });
     // The manual-publish checks (publish.ts) on what would publish: textless, imports and
     // associations (base/enhanced), element tags, `#{d}`, and `<enhanced/>` the PIN lowers, and held set bonuses.
     // A member the generator has since aliased would export its target, not the member: refuse

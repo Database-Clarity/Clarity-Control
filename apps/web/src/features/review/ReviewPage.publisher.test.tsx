@@ -4,7 +4,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { publishableHash, type Tooltip } from '@clarity/core';
+import { enhancedPublishPairs, publishableHash, type Tooltip } from '@clarity/core';
 import { Layout } from '../navigation/Layout';
 import { ReviewPage } from './ReviewPage';
 import { useDataStore } from '../../stores/data';
@@ -228,6 +228,73 @@ afterEach(async () => {
 });
 
 const posts = () => calls.filter((c) => c.path === '/publish');
+
+it('selects either enhanced transition row as a unit, undoes it, and sends both digests', async () => {
+  const { base, enhanced, name, movedBlock } = enhancedPublishPairs[0];
+  const row = (hash: number, text: string): Tooltip => ({
+    ...tooltip,
+    hash,
+    text: { en: { ...tooltip.text.en!, text } },
+  });
+  const before = [row(base, 'Base'), row(enhanced, 'Separate enhanced')];
+  const after = [row(base, `Base\n\n${movedBlock}`), row(enhanced, `import main from ${base}`)];
+  bundle.tooltips = Object.fromEntries(after.map((row) => [row.hash, row]));
+  bundle.pushed = Object.fromEntries(
+    await Promise.all(before.map(async (row) => [row.hash, await publishableHash(row)])),
+  );
+  vi.mocked(loadGenerator).mockResolvedValue({
+    categories: [],
+    items: Object.fromEntries(
+      after.map(({ hash }) => [
+        hash,
+        {
+          hash,
+          name: hash === base ? name : `${name} (enhanced)`,
+          categoryId: 'other',
+          icon: '',
+          inGameDescription: '',
+        },
+      ]),
+    ) as never,
+    aliases: {},
+  });
+  const fetchOther = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    for (const row of before)
+      if (String(url).includes(`/history/${row.hash}?live=1`))
+        return Response.json({ tooltip: row, pushedHash: bundle.pushed[row.hash] });
+    return fetchOther(url, init);
+  });
+  await mount(`/review?hash=${base}`, false);
+  const box = (hash: number) =>
+    host.querySelector<HTMLInputElement>(`[data-review-toggle="${hash}"]`)!;
+  await waitFor(() => {
+    expect(box(base)).not.toBeNull();
+    expect(box(enhanced)).not.toBeNull();
+  });
+  await act(async () => box(enhanced).click());
+  expect(box(base).checked && box(enhanced).checked).toBe(true);
+  await act(async () => box(base).click());
+  expect(box(base).checked || box(enhanced).checked).toBe(false);
+
+  const decide = () => host.querySelector<HTMLButtonElement>('footer[aria-label="Decide"] button')!;
+  expect(decide().textContent).toContain('Include both');
+  await act(async () => decide().click());
+  expect(box(base).checked && box(enhanced).checked).toBe(true);
+  await act(async () => useReviewQueue.getState().undo(new Set()));
+  expect(box(base).checked || box(enhanced).checked).toBe(false);
+
+  await selectAll();
+  await openPublish();
+  await click('Publish 2');
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.body).toMatchObject({
+    hashes: expect.arrayContaining([base, enhanced]),
+    expected: Object.fromEntries(
+      await Promise.all(after.map(async (row) => [row.hash, await publishableHash(row)])),
+    ),
+  });
+});
 
 it('shows the effective German change in the tooltip detail and publish confirmation', async () => {
   const id = 'g_refill-0001';
