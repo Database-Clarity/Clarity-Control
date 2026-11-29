@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { parseMarkup } from '@clarity/core';
 import { englishStructure } from '../editor/numbers/englishStructure';
 import { numberContext, numberSource, numberVersions } from '../editor/numbers/model';
 import { convertChineseDraft } from './chineseDraft';
@@ -30,6 +31,15 @@ it('preserves the Keep Away scaffolding and clears prose and variable references
   );
   expect(englishStructure('Deal 10 damage.')).toBe('');
   expect(englishStructure('var x = 5\nenhanced (\nText\n)')).toBe('\nvar x = 5\nenhanced (\n\n)');
+});
+
+it('keeps styled table rows and their empty cell positions', () => {
+  const structure = englishStructure('< table wide >\n<bold/> | Damage |r Range\n<$>');
+  expect(structure).toBe('< table wide >\n<bold/> | |r\n<$>');
+  const [row] = parseMarkup(structure).lines[0]!.table!;
+  expect(row.classNames).toContain('bold');
+  expect(row.rowContent).toHaveLength(2);
+  expect(row.rowContent?.[1]?.classNames).toContain('right');
 });
 
 it('describes one formula token with both evaluated variants and source context', () => {

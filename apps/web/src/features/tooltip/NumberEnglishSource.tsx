@@ -2,10 +2,15 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode
 import { formatNumbers, writeVariable, type Lang } from '@clarity/core';
 import { ReadingSlots } from '../preview/ReadingTooltip';
 import { TermLayer, type Mark, type SpanSource } from '../terms/TermLayer';
-import { insertAtCaret, translationView } from '../terms/insert';
+import { translationView } from '../terms/insert';
 import { useNumberDocument } from '../editor/numbers/documents';
-import { insertSourceNumber } from '../editor/numbers/state';
-import { numberContext, numberVersions, type NumberSource } from '../editor/numbers/model';
+import { insertSourceNumber, insertSourceVariable } from '../editor/numbers/state';
+import {
+  numberContext,
+  numberVersions,
+  sourceDeclarations,
+  type NumberSource,
+} from '../editor/numbers/model';
 import type { PreviewMode } from '../preview/previewMode';
 import previewStyles from '../preview/TooltipPreview.module.scss';
 import styles from './NumberEnglishSource.module.scss';
@@ -103,6 +108,8 @@ export function NumberEnglishSource({
           range.selectNodeContents(span);
           const variable = span.dataset.sourceVariable;
           if (variable) {
+            if (!sourceDeclarations(source).some((declaration) => declaration.name === variable))
+              return [];
             const token = writeVariable(variable);
             return [
               {
@@ -118,7 +125,7 @@ export function NumberEnglishSource({
                     scope: 'Variable reference',
                     insert: () => {
                       const view = translationView(hash);
-                      return !!view && insertAtCaret(view, token);
+                      return !!view && insertSourceVariable(view, variable);
                     },
                   },
                 },
@@ -262,6 +269,7 @@ export function NumberEnglishSource({
           hash={hash}
           lang={lang}
           enabled={enabled && !changes}
+          markupSource={raw}
           canInsert={canInsert}
           stepping={stepping}
           spanSource={source ? spanSource : undefined}

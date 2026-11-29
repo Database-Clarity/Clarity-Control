@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { Lang } from '@clarity/core';
+import { glossaryProse } from '../../../../../packages/core/src/glossary/prose';
 import { languageLabel } from '../../languageLabels';
 import { applyPlacement, placeAnchored, visibleArea } from '../../ui/anchorPlacement';
 import { When } from '../../ui/When';
@@ -155,6 +156,7 @@ export function TermLayer({
   canInsert,
   stepping = false,
   spanSource,
+  markupSource = false,
   children,
 }: {
   lang: Lang;
@@ -166,6 +168,7 @@ export function TermLayer({
   stepping?: boolean;
   /** Marks found from the rendered spans (number tokens, later); text terms are matched. */
   spanSource?: SpanSource;
+  markupSource?: boolean;
   children: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -223,7 +226,7 @@ export function TermLayer({
       if (marks.current.length) draw();
       const { nodes, starts, text } = readText(root);
       if (!list || !nodes.length) return;
-      void requestTermMatches(list, text).then((matches) => {
+      void requestTermMatches(list, markupSource ? glossaryProse(text) : text).then((matches) => {
         if (mine !== generation || !nodes.every((node) => node.isConnected)) return;
         const found = matches.map((match) => {
           const start = locate(nodes, starts, match.from, false);
@@ -265,7 +268,7 @@ export function TermLayer({
       cancelAnimationFrame(redraw);
       clearMarks();
     };
-  }, [list, hasSpans, spanSource, stepping, clearMarks]);
+  }, [list, hasSpans, spanSource, stepping, clearMarks, markupSource]);
 
   // The open term's background, registered only while open (see drawMarks on why).
   useLayoutEffect(() => {

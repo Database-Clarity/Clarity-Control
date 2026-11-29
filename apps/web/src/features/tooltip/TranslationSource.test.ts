@@ -124,7 +124,7 @@ it('defaults to Markup, disables rendered choices, and restores both explicit ch
   expect(host.textContent).not.toContain('10');
   await act(async () => raw().click());
   expect(raw().getAttribute('aria-checked')).toBe('true');
-  expect(host.querySelector('[data-english-raw]')?.textContent).toContain('<green 10 />');
+  expect(host.querySelector('[data-english-raw]')?.textContent).toContain('<green 15 />');
   expect(pressed()).toBe('Enhanced');
   expect(versions().every((button) => button.disabled)).toBe(true);
   await act(async () => root.unmount());

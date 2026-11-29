@@ -63,7 +63,11 @@ export function TranslationSource({
     diff && showChanges ? (
       <EnglishDiffContent {...diff} renderAfter={renderAfter} />
     ) : raw && text ? (
-      <EnglishRaw text={text} sourceHash={hash} />
+      version === 'enhanced' && enhanced && enhanced.text !== text ? (
+        <EnglishRaw text={enhanced.text} sourceHash={enhanced.sourceHash ?? enhanced.hash} />
+      ) : (
+        <EnglishRaw text={text} sourceHash={hash} />
+      )
     ) : (
       (rendered ?? <p>This tooltip has no English text yet.</p>)
     );

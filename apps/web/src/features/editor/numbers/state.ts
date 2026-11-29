@@ -22,9 +22,11 @@ import {
   numberBlockOpen,
   numberMathRanges,
   numberSlots,
+  formulaLocals,
   formatNumbers,
   numberTargetRanges,
   variableReferences,
+  writeVariable,
   type Lang,
 } from '@clarity/core';
 import {
@@ -268,18 +270,14 @@ export function numbersAllowed(
   return !state.field(numberField).protected.some((range) => from <= range.to && to >= range.from);
 }
 
-function insertion(
+function insertionWithDeclarations(
   state: EditorState,
-  id: number,
+  token: string,
+  declarations: ReturnType<typeof sourceDeclarations>,
   from = state.selection.main.from,
   to = state.selection.main.to,
 ) {
-  const source = state.facet(numberHost).source!;
-  const slot = source.byId.get(id)!;
   const structure = scopedLines(state.field(numberField).structure);
-  const declarations = sourceDeclarations(source).filter((declaration) =>
-    slot.variables.includes(declaration.name),
-  );
   const additions = new Map<number, string>();
   const missingBlocks = new Map<string, { lines: string[]; at: number }>();
   for (const declaration of declarations) {
@@ -321,7 +319,6 @@ function insertion(
         (at < state.doc.length ? '\n' : ''),
     );
   }
-  const token = `#{=${id}}`;
   // Declarations at the caret's end go after its token, in the same change.
   const tail = additions.get(to);
   if (tail !== undefined) additions.delete(to);
@@ -337,6 +334,15 @@ function insertion(
     state.doc.length,
   );
   return { changes, selection: { anchor: changes.mapPos(from, -1) + token.length } };
+}
+
+function insertion(state: EditorState, id: number, from?: number, to?: number) {
+  const source = state.facet(numberHost).source!;
+  const slot = source.byId.get(id)!;
+  const declarations = sourceDeclarations(source).filter((declaration) =>
+    slot.variables.includes(declaration.name),
+  );
+  return insertionWithDeclarations(state, `#{=${id}}`, declarations, from, to);
 }
 
 export function insertNumber(
@@ -382,6 +388,36 @@ export function insertNumber(
     scrollIntoView: true,
   });
   view.focus();
+  return true;
+}
+
+/** Carry a local declaration into the translation in the same Undo step as its reference. */
+export function insertSourceVariable(view: EditorView, name: string): boolean {
+  const { state } = view;
+  const source = state.facet(numberHost).source;
+  const fallback = state.field(numberField).placed ? undefined : state.doc.length;
+  if (!source || source.issue || !numbersAllowed(state, fallback, fallback)) return false;
+  const before = state.doc.lineAt(fallback ?? state.selection.main.from).from;
+  const scope = scopedLines([
+    ...state.field(numberField).structure.filter((line) => line.from < before),
+    { from: before, to: before, text: '' },
+  ]).at(-1)!.scope;
+  const token = writeVariable(name);
+  const locals = formulaLocals(token, source.text);
+  const declarations = sourceDeclarations(source).filter(
+    (declaration) =>
+      locals.has(declaration.name) &&
+      (!declaration.scope ||
+        scope === declaration.scope ||
+        scope.startsWith(declaration.scope + '\n')),
+  );
+  if (!declarations.some((declaration) => declaration.name === name)) return false;
+  view.dispatch({
+    ...insertionWithDeclarations(state, token, declarations, fallback, fallback),
+    annotations: [isolateHistory.of('full'), Transaction.userEvent.of('input.paste')],
+    scrollIntoView: true,
+  });
+  requestAnimationFrame(() => requestAnimationFrame(() => view.focus()));
   return true;
 }
 

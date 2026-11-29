@@ -1,4 +1,4 @@
-import { markupCommentContext, numberBlockOpen } from '@clarity/core';
+import { markupCommentContext, markupEmpty, numberBlockOpen } from '@clarity/core';
 import { isolateHistory } from '@codemirror/commands';
 import { Transaction } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
@@ -47,8 +47,12 @@ export function englishStructure(text: string): string {
     } else if (table && trimmed === '<$>') {
       table = false;
       lines.push(line);
-    } else if (table && trimmed.startsWith('|')) {
-      lines.push([...line.matchAll(/\|[bchr\d-]*/g)].map(([marker]) => marker).join(' '));
+    } else if (table && trimmed.includes('|')) {
+      const rowStyles = markupEmpty
+        .map((name) => `<${name}/>`)
+        .filter((marker) => line.includes(marker));
+      const cells = [...line.matchAll(/\|[bchr\d-]*/g)].map(([marker]) => marker);
+      lines.push([...rowStyles, ...cells].join(' '));
     } else if (variableDefinition.test(trimmed) || /^import\s/.test(trimmed)) {
       lines.push(line);
     } else if (blocks.at(-1) === 'enhanced (' && /^(?:<enhanced\s*\/>|#e\b)/.test(trimmed)) {
