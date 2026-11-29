@@ -52,6 +52,10 @@
   }
 }
 
+.finder[data-variant='selection'] .group {
+  flex-basis: 1.25rem;
+}
+
 .finder[data-variant='bar'] .artifactGroup {
   // The icon and the longest artifact name need more room. Let the entry field
   // give back its spare width before truncating the artifact label.
@@ -504,6 +508,7 @@
 // On the sheet, markers take only the space they draw. In a grouped row the context
 // runs underneath them, across the full text width.
 .popup[data-variant='sheet'] .option,
+.popup[data-variant='selection'] .option,
 .option[data-two-line] {
   --finder-marker-width: auto;
 
