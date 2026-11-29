@@ -173,13 +173,13 @@ export function NumberEnglishSource({
   useLayoutEffect(() => {
     const element = root.current;
     if (!element || !source || stepping || raw) {
-      setHidden([]);
+      setHidden((previous) => (previous.length ? [] : previous));
       return;
     }
     const find = () => {
       setPane(element.querySelector<HTMLElement>('[data-number-source]'));
       if (changes && !element.querySelector('[data-number-source]')) {
-        setHidden([]);
+        setHidden((previous) => (previous.length ? [] : previous));
         return;
       }
       const visible = new Set(

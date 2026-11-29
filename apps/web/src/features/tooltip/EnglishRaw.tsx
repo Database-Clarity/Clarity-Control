@@ -15,6 +15,7 @@ export function EnglishRaw({ text, sourceHash }: { text: string; sourceHash?: nu
   const view = useRef<EditorView | null>(null);
   const slots = readingSlotsFor(useContext(ReadingSlots), text, sourceHash);
   const marks = useRef(new Compartment());
+  const decorated = useRef(false);
   useEffect(() => {
     if (!host.current) return;
     const editor = new EditorView({
@@ -52,6 +53,7 @@ export function EnglishRaw({ text, sourceHash }: { text: string; sourceHash?: nu
     return () => {
       editor.destroy();
       view.current = null;
+      decorated.current = false;
     };
     // The text is swapped in place below; the view lives as long as the component.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -95,12 +97,18 @@ export function EnglishRaw({ text, sourceHash }: { text: string; sourceHash?: nu
         offset += line.length + 1;
       }
     }
+    const textChanged = editor.state.doc.toString() !== text;
+    // An indexed source can arrive after the pane mounts. Leave its initial empty
+    // decorations alone until there is something to add or clear.
+    const decorationsChanged = decorated.current || ranges.length > 0;
+    if (!textChanged && !decorationsChanged) return;
     editor.dispatch({
-      ...(editor.state.doc.toString() === text
-        ? {}
-        : { changes: { from: 0, to: editor.state.doc.length, insert: text } }),
-      effects: marks.current.reconfigure(EditorView.decorations.of(Decoration.set(ranges, true))),
+      changes: textChanged ? { from: 0, to: editor.state.doc.length, insert: text } : undefined,
+      effects: decorationsChanged
+        ? marks.current.reconfigure(EditorView.decorations.of(Decoration.set(ranges, true)))
+        : undefined,
     });
+    decorated.current = ranges.length > 0;
   }, [text, slots]);
   return <div ref={host} className={styles.raw} data-english-raw="" />;
 }
