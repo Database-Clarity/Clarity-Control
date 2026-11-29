@@ -69,10 +69,13 @@ ${Object.keys(themeTokens.dark)
   .filter((key) => key.startsWith('el-'))
   .map((key) => `.clarity-element-${key.slice(3)}{color:var(--${key})}`)
   .join('')}
-.clarity-icon{display:inline-block;width:.95em;height:.95em;margin:0 .125em;vertical-align:-.06em}
-.clarity-bundled-arrow{display:inline;width:auto;height:auto;margin:0;vertical-align:baseline}
-.clarity-arrow-art{display:inline-block;width:.857143em;height:.857143em;margin-inline:.142857em;vertical-align:-.071429em;overflow:hidden;line-height:0}
-.clarity-icon img{width:100%;height:100%;object-fit:contain}.clarity-art-light{display:none}
+/* Symbols sit centred on the text: the box middle on the middle of the font's cap height. A block
+   image puts the box bottom on the baseline, inline or in a joined run, and the offset moves it down. */
+.clarity-icon{display:inline-block;width:.95em;height:.95em;margin:0 .125em;vertical-align:baseline;position:relative;top:.12em;top:calc(.475em - .5cap)}
+.clarity-icon>picture>img{display:block}
+.clarity-bundled-arrow{display:inline;width:auto;height:auto;margin:0;vertical-align:baseline;position:static}
+.clarity-arrow-art{display:inline-block;width:.857143em;height:.857143em;margin-inline:.142857em;vertical-align:-.071429em;vertical-align:calc(.5cap - .428571em);overflow:hidden;line-height:0}
+.clarity-icon img{width:100%;height:100%;object-fit:contain}.clarity-art-light,.clarity-icon .clarity-art-light{display:none}
 :root[data-theme=light] .clarity-art-light{display:block}:root[data-theme=light] .clarity-art-dark{display:none}
 @media(prefers-color-scheme:light){:root:not([data-theme]) .clarity-art-light{display:block}:root:not([data-theme]) .clarity-art-dark{display:none}}
 .clarity-glue{display:inline-block;max-inline-size:100%;word-break:break-all}.clarity-note,.clarity-link{color:var(--link);text-decoration:underline;text-underline-offset:.15em}

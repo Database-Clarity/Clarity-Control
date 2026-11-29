@@ -460,6 +460,12 @@ $name-floor: $name-size * 0.75;
 // (the game's hue, darkened to hold 3:1; kinetic and primary share one neutral slate): a static
 // rule on the pseudo-element, no filters. The mask sizes the whole frame into the box ($mask).
 $symbol: 0.75rem;
+// Symbols and arrows sit centred on the text: the box's middle on the middle of the font's cap
+// height, at every interface scale and font. The px value is the 100% fallback without `cap`.
+@mixin symbol-centre($height, $fallback: -1px) {
+  vertical-align: $fallback;
+  vertical-align: calc(0.5cap - #{$height} / 2);
+}
 @mixin light-symbol($url, $sym, $mask) {
   background: var(#{$sym});
   -webkit-mask: url($url) center / $mask no-repeat;
@@ -477,7 +483,7 @@ $symbol: 0.75rem;
       width: $symbol;
       margin: 0 0.125rem;
     }
-    vertical-align: -1px;
+    @include symbol-centre($symbol);
     background: url($url) center / $size no-repeat;
   }
   @if $sym {
@@ -541,7 +547,7 @@ $symbol: 0.75rem;
     width: $symbol;
     height: $symbol;
     margin: 0 0.125rem;
-    vertical-align: -1px;
+    @include symbol-centre($symbol);
     background: var(--sym-prismatic);
     mask: url('./assets/prismatic.svg') center / contain no-repeat;
   }
@@ -660,7 +666,7 @@ $symbol: 0.75rem;
   inline-size: 0.857143em;
   block-size: 0.857143em;
   margin-inline: 0.142857em;
-  vertical-align: -0.071429em;
+  @include symbol-centre(0.857143em, -0.071429em);
 }
 .arrow::before {
   background: currentColor;
