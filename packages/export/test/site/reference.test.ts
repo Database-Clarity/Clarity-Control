@@ -164,8 +164,42 @@ test('inline notes contain no block rows, and expansion bodies follow the intact
   expect(expand.lastElementChild.hidden).toBe(false);
 });
 
-test('a sheet shows only the tapped detail and offers an explicit link action', async () => {
-  const { sheetDetails } = await import(
+test('references retain authored order and names and render just one level', () => {
+  const targetLines = [
+    {
+      parts: [
+        { text: 'Source', link: 'https://example.com' },
+        { text: ' refills', note: [{ parts: [{ text: 'From reserves.' }] }] },
+      ],
+    },
+  ];
+  const perks = {
+    1: { name: 'Parent', references: [4, 3, 9, 2, 1] },
+    2: { descriptions: { en: targetLines } },
+    3: { name: 'Third', descriptions: { en: targetLines } },
+    4: { name: 'Fourth', descriptions: { en: targetLines }, references: [3] },
+  };
+  const entries = renderer.references(perks, '1', 'de', {
+    nameForHash: (hash: number) => (hash === 2 ? 'Local name' : 'Other name'),
+  });
+  expect(entries.map((entry: { name: string }) => entry.name)).toEqual([
+    'Fourth',
+    'Third',
+    'Local name',
+  ]);
+  const list = renderer.renderReferences(entries, { label: 'Verweise:' });
+  expect(list.querySelector('.clarity-references-label').textContent).toBe('Verweise:');
+  expect(list.querySelector('button,a')).toBeNull();
+  const content = renderer.renderReference(entries[0], { interactive: false });
+  expect(content.textContent).toBe('FourthSource refills (From reserves.)');
+  expect(content.querySelector('button,a,.clarity-references')).toBeNull();
+  expect(renderer.renderReference(entries[0]).querySelector('a')?.href).toBe(
+    'https://example.com/',
+  );
+});
+
+test('anchored details show the tapped note or an explicit link action and restore focus', async () => {
+  const { anchoredDetails } = await import(
     `data:text/javascript;base64,${Buffer.from(behaviorSource).toString('base64')}`
   );
   const content = [
@@ -176,25 +210,36 @@ test('a sheet shows only the tapped detail and offers an explicit link action', 
       ],
     },
   ];
-  const host = renderer.renderDom(content, { notes: 'expand' });
+  const host = renderer.renderDom(content, { notes: 'trigger' });
+  host.id = 'touch-example';
   const panel = renderer.renderDetails(content);
-  const dialog = document.createElement('dialog');
-  dialog.innerHTML = '<h3>Details</h3><div data-body></div>';
-  dialog.showModal = () => {
-    dialog.open = true;
-  };
-  document.body.append(host, dialog);
-  const cleanup = sheetDetails(host, panel, dialog);
-  host.querySelector('button').click();
-  expect(dialog.querySelector('[data-body]')!.textContent).toBe('From reserves.');
-  expect(dialog.querySelector('h3')!.textContent).toBe('refills');
-  expect(dialog.querySelector('.sheet-open-link')).toBeNull();
-  host.querySelector('a').click();
-  expect(dialog.querySelector('[data-body]')!.textContent).not.toContain('From reserves.');
-  expect(dialog.querySelector('.sheet-open-link')?.textContent).toBe('Open link');
+  host.getBoundingClientRect = () => ({
+    top: 60,
+    bottom: 80,
+    left: 10,
+    right: 380,
+    width: 370,
+    height: 20,
+  });
+  document.body.append(host);
+  const cleanup = anchoredDetails(host, panel, { touchDemo: true });
+  const note = host.querySelector('.clarity-note');
+  note.getBoundingClientRect = host.getBoundingClientRect;
+  note.click();
+  expect(host.querySelector('.reference-overlay-content')!.textContent).toBe('From reserves.');
+  expect(host.querySelector('.reference-overlay-header strong')!.textContent).toBe('refills');
+  const link = host.querySelector('a');
+  link.getBoundingClientRect = host.getBoundingClientRect;
+  link.click();
+  expect(host.querySelector('.reference-overlay-content')!.textContent).not.toContain(
+    'From reserves.',
+  );
+  expect(host.querySelector('.reference-overlay-content a')?.textContent).toMatch(/^Open link/);
+  host.querySelector('[aria-label="Close details"]').click();
+  expect(document.activeElement).toBe(link);
+  expect(host.querySelector('.reference-overlay').hidden).toBe(true);
   cleanup();
   host.remove();
-  dialog.remove();
 });
 
 let preview: ComponentType<{ lines: MarkupLine[] }>;
@@ -275,6 +320,16 @@ test('static docs, examples, machine files, and kit stay complete without script
   expect(page.querySelectorAll('script[data-example]')).toHaveLength(features.length);
   expect(page.querySelectorAll('noscript')).toHaveLength(1);
   expect(page.querySelector('main')!.firstElementChild!.tagName).toBe('NOSCRIPT');
+  const markdown = Buffer.from(outputs.get('reference/reference.md')!);
+  expect(markdown.byteLength).toBeLessThan(20_000);
+  expect(markdown.toString()).toContain('| Part | JSON | Meaning |');
+  expect(markdown.toString()).not.toContain('const artwork');
+  expect(page.querySelector('#renderer-code')!.textContent).toContain('36 SVGs');
+  expect(page.querySelector('#renderer-code')!.textContent).not.toContain('const artwork');
+  expect(Buffer.from(outputs.get('reference/clarity-tooltip.js')!).toString()).toBe(rendererSource);
+  expect(page.querySelector('[data-copy="renderer-code"]')!.getAttribute('data-source')).toBe(
+    'clarity-tooltip.js',
+  );
   const llms = Buffer.from(outputs.get('llms.txt')!).toString();
   expect(llms).toContain('/reference/v2/lines/en.json');
   expect(llms).not.toContain('partnerships');
