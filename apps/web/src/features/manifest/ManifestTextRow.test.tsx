@@ -282,7 +282,10 @@ describe('ManifestTextRow', () => {
               names: {},
               itemNames: {},
               setNames: {},
-              descriptions: { 1: 'Besiegte Gegner erhöhen den Schaden.' },
+              descriptions: {
+                1: 'Besiegte Gegner erhöhen den Schaden.',
+                8: 'Besiegte Gegner erhöhen den Schaden deutlich.',
+              },
               sandboxPerks: {
                 11: ['Kinetischer Siphon', 'Schnelle Abschüsse erzeugen eine Sphäre.'],
               },
@@ -295,9 +298,20 @@ describe('ManifestTextRow', () => {
       'Besiegte Gegner erhöhen den Schaden.',
     );
     expect(host.textContent!.split('Besiegte Gegner erhöhen den Schaden.')).toHaveLength(2);
+    const enhancedReveal = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Enhanced"] p button',
+    )!;
+    expect(enhancedReveal.querySelector('ins')?.textContent).toContain('deutlich.');
+    expect(enhancedReveal.querySelector('ins')?.textContent).not.toContain('Besiegte Gegner');
+    expect(host.querySelector('del')?.textContent).toBe('Schaden.');
     expect(host.querySelector('p button')?.hasAttribute('title')).toBe(false);
     await act(async () => host.querySelector<HTMLButtonElement>('p button')!.focus());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Kills grant');
+    await act(async () =>
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    await act(async () => enhancedReveal.focus());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('greatly increased');
     await act(async () =>
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
     );

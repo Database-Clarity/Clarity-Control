@@ -141,16 +141,26 @@ function align(a: string[], b: string[]): [number, number][] {
 }
 
 /** Keep both renders' own tokens and identities when a rewrite is displayed as a pair. */
-export function rewriteParts(before: MarkupLine | undefined, after: MarkupLine | undefined) {
-  const base = before ? tokensOf(before) : [];
-  const enhanced = after ? tokensOf(after) : [];
-  const matches = align(
-    base.map(({ key }) => key),
-    enhanced.map(({ key }) => key),
-  );
-  const side = (tokens: Token[], column: 0 | 1) => {
-    const unchanged = new Set(matches.map((match) => match[column]));
-    return tokens.map(({ span }, index) => ({ span, changed: !unchanged.has(index) }));
+export function rewriteParts(before: MarkupLine[], after: MarkupLine[]) {
+  const base = before.map(tokensOf);
+  const enhanced = after.map(tokensOf);
+  const baseKeys = base.flatMap((line) => line.map(({ key }) => key));
+  const enhancedKeys = enhanced.flatMap((line) => line.map(({ key }) => key));
+  const matches =
+    (baseKeys.length + 1) * (enhancedKeys.length + 1) <= 1_000_000
+      ? align(baseKeys, enhancedKeys)
+      : null;
+  const side = (lines: Token[][], column: 0 | 1) => {
+    // Very large replacement blocks mark only wording absent from the other side.
+    const otherKeys = matches ? undefined : new Set(column === 0 ? enhancedKeys : baseKeys);
+    const unchanged = new Set(matches?.map((match) => match[column]));
+    let index = 0;
+    return lines.map((tokens) =>
+      tokens.map(({ span, key }) => ({
+        span,
+        changed: otherKeys ? !otherKeys.has(key) : !unchanged.has(index++),
+      })),
+    );
   };
   return [side(base, 0), side(enhanced, 1)] as const;
 }

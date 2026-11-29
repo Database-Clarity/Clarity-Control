@@ -225,7 +225,8 @@ describe('PreviewColumn', () => {
 
   it('shows unrelated replacement lines together and keeps common lines once', async () => {
     await render({
-      baseText: 'Shared context.\nWhile airborne, reloading increases range.',
+      baseText:
+        'Shared context.\nHits briefly grant increased handling.\nWhile airborne, reloading increases range.',
       enhanced: [
         { ...enhanced, text: 'Shared context.\nWhile airborne, final blows stun combatants.' },
       ],
@@ -233,7 +234,7 @@ describe('PreviewColumn', () => {
     const body = host.querySelector('[data-compare]')!;
     const rewrite = body.querySelector('[data-kind="rewrite"]')!;
     expect(rewrite.querySelector('[aria-label="Base"]')?.textContent).toBe(
-      'While airborne, reloading increases range.',
+      'Hits briefly grant increased handling.While airborne, reloading increases range.',
     );
     expect(rewrite.querySelector('[aria-label="Enhanced"]')?.textContent).toBe(
       'While airborne, final blows stun combatants.',
@@ -244,7 +245,7 @@ describe('PreviewColumn', () => {
         .map((mark) => mark.textContent)
         .join('')
         .trim(),
-    ).toBe('reloading increases range.');
+    ).toBe('Hits briefly grant increased handling.reloading increases range.');
     expect(
       [...rewrite.querySelectorAll('ins')]
         .map((mark) => mark.textContent)

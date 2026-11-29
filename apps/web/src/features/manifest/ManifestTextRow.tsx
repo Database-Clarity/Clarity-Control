@@ -1,5 +1,5 @@
 import { SkeletonBoundary } from '../../ui/Skeleton';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Lang } from '@clarity/core';
 import { useLocalisedManifest } from './localisedManifest';
 import { EnglishReveal } from './EnglishReveal';
@@ -75,17 +75,19 @@ export function ManifestTextRow({
       ),
     [data, enhancedHash, perks],
   );
-  const description = (value: typeof text, itemHash: number) => {
+  const descriptions = (value: typeof text, itemHash: number) => {
     if (value.kind === 'own')
-      return localised?.descriptions?.[itemHash]?.trim() || value.description;
+      return [localised?.descriptions?.[itemHash]?.trim() || value.description];
     if (value.kind === 'sandbox')
-      return value.perks
-        .map((perk) => localised?.sandboxPerks?.[perk.hash]?.[1]?.trim() || perk.description)
-        .join('\n');
-    return manifestDescription(value);
+      return value.perks.map(
+        (perk) => localised?.sandboxPerks?.[perk.hash]?.[1]?.trim() || perk.description,
+      );
+    return [];
   };
-  const before = description(text, hash),
-    after = description(enhancedText, enhancedHash ?? hash);
+  const baseDescriptions = descriptions(text, hash);
+  const enhancedDescriptions = descriptions(enhancedText, enhancedHash ?? hash);
+  const before = baseDescriptions.join('\n');
+  const after = enhancedDescriptions.join('\n');
   const differences = useMemo(() => diffWords(before, after), [before, after]);
   const translated = useMemo(() => {
     if (text.kind === 'own') {
@@ -142,6 +144,24 @@ export function ManifestTextRow({
         marked(part.kind === 'delete' ? 'del' : 'ins', part.text, index)
       ),
     );
+  // A localized side keeps its existing per-description English reveals. Slice its projected
+  // word diff back into exactly those descriptions, omitting the join newlines between perks.
+  const markedDescriptions = (descriptions: string[], omit: 'insert' | 'delete') => {
+    const projected = differences.filter(({ kind }) => kind !== omit);
+    let start = 0;
+    return descriptions.map((description) => {
+      const end = start + description.length;
+      let offset = 0;
+      const parts = projected.flatMap(({ kind, text }) => {
+        const from = Math.max(start - offset, 0);
+        const to = Math.min(end - offset, text.length);
+        offset += text.length;
+        return from < to ? [{ kind, text: text.slice(from, to) }] : [];
+      });
+      start = end + 1;
+      return renderParts(parts);
+    });
+  };
   const diff = () => (
     <p className={`${styles.text} ${styles.diff}`}>{renderParts(manifestWordDiff(differences))}</p>
   );
@@ -206,7 +226,14 @@ export function ManifestTextRow({
             ) : shownTranslated && pair && before && after && before !== after ? (
               <div className={arms.pair}>
                 <div role="group" aria-label="Base" title="Base">
-                  {base}
+                  <BaseText
+                    text={text}
+                    hash={hash}
+                    lang={lang}
+                    unavailable={unavailable}
+                    localised={localised}
+                    marked={markedDescriptions(baseDescriptions, 'insert')}
+                  />
                 </div>
                 <div
                   className={arms.enhancedSide}
@@ -220,6 +247,7 @@ export function ManifestTextRow({
                     lang={lang}
                     unavailable={false}
                     localised={localised}
+                    marked={markedDescriptions(enhancedDescriptions, 'delete')}
                   />
                 </div>
               </div>
@@ -253,12 +281,14 @@ function BaseText({
   lang,
   unavailable,
   localised,
+  marked,
 }: {
   text: ManifestText;
   hash: number;
   lang: Lang;
   unavailable: boolean;
   localised: ReturnType<typeof useLocalisedManifest>;
+  marked?: ReactNode[];
 }) {
   return (
     <>
@@ -268,6 +298,7 @@ function BaseText({
             english={text.description}
             translated={localised?.descriptions?.[hash]}
             lang={lang}
+            content={marked?.[0]}
           />
         </p>
       )}
@@ -278,7 +309,7 @@ function BaseText({
             :
           </p>
           <dl className={styles.perks}>
-            {text.perks.map((perk) => (
+            {text.perks.map((perk, index) => (
               <div key={perk.hash}>
                 <dt>
                   <EnglishReveal
@@ -297,6 +328,7 @@ function BaseText({
                       english={perk.description}
                       translated={localised?.sandboxPerks?.[perk.hash]?.[1]}
                       lang={lang}
+                      content={marked?.[index]}
                     />
                   )}
                 </dd>

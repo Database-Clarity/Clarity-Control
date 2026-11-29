@@ -387,9 +387,7 @@ function isRewrite(segments: CompareSegment[]) {
 }
 
 function ComparePair({ before, after }: { before: MarkupLine[]; after: MarkupLine[] }) {
-  const sides = Array.from({ length: Math.max(before.length, after.length) }, (_, index) =>
-    rewriteParts(before[index], after[index]),
-  );
+  const sides = rewriteParts(before, after);
   const draw = (lines: MarkupLine[], side: 'base' | 'enhanced', column: 0 | 1) =>
     lines.map((line, index) =>
       line.table ? (
@@ -397,7 +395,7 @@ function ComparePair({ before, after }: { before: MarkupLine[]; after: MarkupLin
       ) : (
         <div key={index} className={classNames(line.classNames)}>
           {renderWrappedParts(
-            sides[index][column].map<ComparisonSpan>(({ span, changed }) => ({
+            sides[column][index].map<ComparisonSpan>(({ span, changed }) => ({
               ...span,
               ...(changed && hasInk(span) && { compareSide: side }),
             })),
