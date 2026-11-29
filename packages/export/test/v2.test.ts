@@ -27,6 +27,7 @@ import {
   type ExportConfig,
   type LanguageFiles,
   type LegacyInput,
+  type Line,
   type StyleFile,
 } from '../src/index.js';
 import { configSchema, immutableChanges, migrateConfig, unknownCategories } from '../src/config.js';
@@ -831,11 +832,28 @@ describe('styles and symbol transforms (AC3)', () => {
     expect(migrated.format.symbols.arc).toEqual({
       mode: 'replace',
       text: 'a'.repeat(64) + 'b'.repeat(64),
+      legacySplit: 64,
     });
     expect(migrated.format.links).toEqual(saved.format.links);
     expect(migrateConfig(config)).toEqual(config);
     const original = compile(refsInput, { ...saved, preset: 'markdown' }, { catalog });
     expect(compile(refsInput, migrated, { catalog }).bytes).toEqual(original.bytes);
+  });
+
+  test('a legacy glyph marker split requires two nonempty parts of at most 64 characters', () => {
+    const project = validConfig();
+    const rule = { mode: 'replace' as const, text: 'x'.repeat(65) };
+    const accepts = (legacySplit: number) => {
+      const format = { ...styleFormats.markdown, symbols: { arc: { ...rule, legacySplit } } };
+      return configSchema.safeParse({
+        ...project,
+        files: [{ ...newStyleFile('main', 'markdown'), format }],
+      }).success;
+    };
+    expect(accepts(0)).toBe(false);
+    expect(accepts(1)).toBe(true);
+    expect(accepts(64)).toBe(true);
+    expect(accepts(65)).toBe(false);
   });
 
   test('PvP brackets apply inside the text wrapper and pass a leading enhanced arrow', () => {
@@ -847,7 +865,7 @@ describe('styles and symbol transforms (AC3)', () => {
       '<pvp [10<arrow/>20] />',
       '<pvp/>[20%]<arrow/>',
     ].join('\n');
-    const parsed = parseMarkup(source, { variables: '', titles: '' }).lines;
+    const parsed = parseMarkup(source, { variables: '', titles: '', groupInlinePvp: true }).lines;
     const format = structuredClone(styleFormats.markdown);
     format.symbols.pvp = { mode: 'replace', before: '{', after: '}' };
     expect(transform(parsed, format, 'text', emptyNotes())).toBe(
@@ -864,6 +882,32 @@ describe('styles and symbol transforms (AC3)', () => {
         parts: [{ icon: 'enhancedArrow', text: '🡅' }, { text: ' 30%' }],
       },
     ]);
+  });
+
+  test.each(['text', 'lines'] as const)('PvP brackets respect adjacent tags in %s output', (shape) => {
+    const source = [
+      '<pvp [10] /><pvp <arrow/>20 />',
+      '<pvp [10<arrow/> /><pvp 20] />',
+      '<pvp [10<arrow/>20] />',
+    ].join('\n');
+    const input = {
+      perks: { ...refsInput.perks, 100: perk(100, source) },
+    } as LegacyInput;
+    const chosen = file({}, 'structured', shape);
+    chosen.format.pvpBrackets = { open: '(', close: ')' };
+    const output = text(compile(input, chosen, { catalog }), 100);
+    const rendered =
+      shape === 'text'
+        ? output
+        : (output as Line[]).map((line) =>
+            'parts' in line
+              ? line.parts.map((part) => (part.icon === 'arrow' ? '→' : part.text)).join('')
+              : '',
+          ).join('\n');
+    expect(rendered).toBe('(10)→20\n[10→20]\n(10→20)');
+    const split = parseMarkup(source).lines[2]!.linesContent!;
+    expect(split).toHaveLength(3);
+    expect(split.every((span) => !Object.hasOwn(span, 'pvpTag'))).toBe(true);
   });
 
   test('titles inline, line classes, spacers, and absent symbols', () => {

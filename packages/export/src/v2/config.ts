@@ -52,6 +52,8 @@ const symbolRule = z.discriminatedUnion('mode', [
     after: plain.optional(),
     // Two legacy fields, each up to the string limit, can be combined losslessly.
     text: plainText(2 * configLimits.string).optional(),
+    // Migrated two-sided glyphs retain both old markers for published URLs.
+    legacySplit: z.number().int().min(1).max(configLimits.string).optional(),
   }),
 ]);
 export type SymbolRule = z.infer<typeof symbolRule>;
@@ -72,6 +74,17 @@ const symbolsSchema = z
     for (const key of symbolIds) {
       const rule = symbols[key];
       if (rule?.mode !== 'replace') continue;
+      if (
+        rule.legacySplit !== undefined &&
+        (rule.text === undefined ||
+          rule.text.length <= rule.legacySplit ||
+          rule.text.length - rule.legacySplit > configLimits.string)
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: [key, 'legacySplit'],
+          message: 'The legacy split must divide the replacement into two valid markers',
+        });
       if (rule.text !== undefined) {
         if (!isGlyphSymbol(key) || rule.before !== undefined || rule.after !== undefined)
           ctx.addIssue({
@@ -83,7 +96,11 @@ const symbolsSchema = z
         const before = rule.before ?? '';
         const after = rule.after ?? '';
         symbols[key] = isGlyphSymbol(key)
-          ? { mode: 'replace', text: before + after }
+          ? {
+              mode: 'replace',
+              text: before + after,
+              ...(before && after ? { legacySplit: before.length } : {}),
+            }
           : { mode: 'replace', before, after };
       }
     }

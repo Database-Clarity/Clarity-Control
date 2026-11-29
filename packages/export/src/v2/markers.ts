@@ -86,9 +86,12 @@ export function outputTokens(file: ExportFile): string[] {
   }
   const { symbols, titles, links, pvpBrackets } = file.format;
   return [
-    ...Object.values(symbols).flatMap((rule) =>
-      rule?.mode === 'replace' ? [rule.text ?? rule.before ?? '', rule.after ?? ''] : [],
-    ),
+    ...Object.values(symbols).flatMap((rule) => {
+      if (rule?.mode !== 'replace') return [];
+      const { text, before, after, legacySplit } = rule;
+      if (text === undefined) return [before ?? '', after ?? ''];
+      return legacySplit === undefined ? [text] : [text.slice(0, legacySplit), text.slice(legacySplit)];
+    }),
     ...Object.values(pvpBrackets ?? {}).filter((token) => token !== undefined),
     ...(titles.mode === 'inline' ? titles.pattern : []),
     ...(links.mode === 'replace' ? links.pattern : []),

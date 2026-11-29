@@ -87,14 +87,10 @@ function inlinePvpBrackets(parts: MarkupSpan[], rule: PvpBrackets): MarkupSpan[]
       result.push(part);
       continue;
     }
-    // The parser splits an inline PvP tag around its arrow tokens.
+    // Adjacent PvP tags still have separate identities when arrows split them into spans.
     let last = first;
-    const inlineArrow = (span: MarkupSpan | undefined) =>
-      span?.classNames?.includes('pvp') && span.classNames.includes('arrow');
-    while (inlineArrow(parts[last + 1])) {
-      last++;
-      if (parts[last + 1]?.classNames?.includes('pvp') && !inlineArrow(parts[last + 1])) last++;
-    }
+    const tag = part.pvpTag;
+    while (tag && parts[last + 1]?.pvpTag === tag) last++;
     const run = parts.slice(first, last + 1);
     result.push(...(rebracket(run, rule) ?? run));
     first = last;

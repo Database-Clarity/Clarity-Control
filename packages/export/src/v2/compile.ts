@@ -186,6 +186,7 @@ export function readFormatV2Lines(
 
 function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptions): Plan {
   const { data, format, shape } = file;
+  const groupInlinePvp = format.pvpBrackets !== undefined;
   const notices: Notice[] = [];
   const ran: CompileStage[] = [];
 
@@ -216,6 +217,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
       const markupGlobals: MarkupGlobals = {
         ...globalsForCell(globals, language, cell.englishFallback),
         type: perk.type,
+        groupInlinePvp,
       };
       const lines = readFormatV2Lines(cell.main, markupGlobals, hash, language);
       if (lines.length) rows[language] = lines;
@@ -323,7 +325,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     // Match the same element-tag opt-in as ordinary rows.
     const { lines, diagnostics } = parseMarkup(
       format.elementTags ? showcaseText : lowerConsumerMarkup(showcaseText),
-      showcaseGlobals,
+      { ...showcaseGlobals, groupInlinePvp },
     );
     if (diagnostics.length) throw new Error('Invalid built-in showcase markup');
     showcase = transform(lines, format, shape, notes);

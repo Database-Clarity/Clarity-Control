@@ -118,7 +118,7 @@ function markersPair(parts: readonly string[]): boolean {
  * off (between the icon and its text, or right after the text) join the tinted span, as they
  * stay in the text span of the lowered form; table cells drop whitespace-only spans.
  */
-function spans(line: string, titles: Record<string, MarkupLine[]>): MarkupSpan[] {
+function spans(line: string, titles: Record<string, MarkupLine[]>, groupInlinePvp = false): MarkupSpan[] {
   const parts = markupInlineParts(line, 'preview').map((part) => part.text);
   const tinting = parts.length > 1 && markersPair(parts);
   let tint: string | undefined;
@@ -152,7 +152,7 @@ function spans(line: string, titles: Record<string, MarkupLine[]>): MarkupSpan[]
     }
     const text = part.replace(elementTextMarkers, '');
     if (!text) continue;
-    for (const span of lineSpans(text, titles)) {
+    for (const span of lineSpans(text, titles, groupInlinePvp)) {
       if (tint && span.text !== undefined && !span.classNames) {
         const spaces =
           lead >= 0
@@ -176,21 +176,27 @@ function spans(line: string, titles: Record<string, MarkupLine[]>): MarkupSpan[]
 }
 
 /** One token or plain-text part, as before element tags. */
-function lineSpans(text: string, titles: Record<string, MarkupLine[]>): MarkupSpan[] {
+function lineSpans(
+  text: string,
+  titles: Record<string, MarkupLine[]>,
+  groupInlinePvp: boolean,
+): MarkupSpan[] {
   if (text === '🡅') return [{ text, classNames: ['enhancedArrow'] }];
   const wrapper = text.match(/<\w+/)?.[0].slice(1);
   if (wrapper === undefined) return [{ text }];
   if ([...parserColors, 'background', 'bold'].includes(wrapper)) {
     const inner = text.replace(new RegExp(`^<${wrapper} | />$`, 'g'), '');
-    if (inner.includes('<arrow/>'))
+    if (inner.includes('<arrow/>')) {
+      const pvpTag = groupInlinePvp && wrapper === 'pvp' ? Symbol() : undefined;
       return inner
         .split(/(<arrow\/>)/)
         .filter(Boolean)
         .map((part) =>
           part === '<arrow/>'
-            ? { classNames: [wrapper, 'arrow'] }
-            : { text: part, classNames: [wrapper] },
+            ? { classNames: [wrapper, 'arrow'], ...(pvpTag ? { pvpTag } : {}) }
+            : { text: part, classNames: [wrapper], ...(pvpTag ? { pvpTag } : {}) },
         );
+    }
     return [{ text: text.replace(new RegExp(`<${wrapper} | />`, 'g'), ''), classNames: [wrapper] }];
   }
   if ([...markupIcons, ...markupEmpty].includes(wrapper)) return [{ classNames: [wrapper] }];
@@ -239,7 +245,11 @@ function tableRow(line: string, titles: Record<string, MarkupLine[]>) {
   };
 }
 
-export function parseLines(text: string, titles: Record<string, MarkupLine[]>): MarkupLine[] {
+export function parseLines(
+  text: string,
+  titles: Record<string, MarkupLine[]>,
+  groupInlinePvp = false,
+): MarkupLine[] {
   const blocks = weaponSectionHeadings(text).match(/(< table [^]+?\n<\$>\n?)|(.+\n?|\n)/g) ?? [];
   return blocks.flatMap((block): MarkupLine[] => {
     block = block.trimEnd();
@@ -263,7 +273,11 @@ export function parseLines(text: string, titles: Record<string, MarkupLine[]>): 
     return [
       {
         classNames,
-        linesContent: spans(trimMarked(cleanLine, !block.includes('<breakSpaces/>')), titles),
+        linesContent: spans(
+          trimMarked(cleanLine, !block.includes('<breakSpaces/>')),
+          titles,
+          groupInlinePvp,
+        ),
       },
     ];
   });
