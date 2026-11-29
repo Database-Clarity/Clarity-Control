@@ -14,7 +14,7 @@ import { loadGlobalIdentities } from '../../stores/globalEntries';
 vi.mock('../../services/globalsFlag', () => ({ globalsEnabled: true }));
 vi.mock('../../stores/globalEntries', () => ({ loadGlobalIdentities: vi.fn() }));
 
-it('shows progressive globals without aggregate fallback and keeps an empty category open', async () => {
+it('shows progressive globals without opening the entry picker on category selection', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const originalAuth = useAuthStore.getState();
   const originalIndex = useGlobalIdentities.getState();
@@ -71,9 +71,15 @@ it('shows progressive globals without aggregate fallback and keeps an empty cate
     expect(host.querySelector('[role="option"]')?.textContent).toContain('Damage');
     await pickOption(picker(host, 'Category')!, 'globals-titles');
     expect(host.querySelector('output')?.textContent).toBe('/t/3');
-    expect(host.querySelector('input[role="combobox"]')?.getAttribute('aria-expanded')).toBe(
-      'true',
-    );
+    const field = host.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    expect(field.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => field.click());
+    expect(field.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    });
+    expect(field.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => field.click());
     await act(async () =>
       useGlobalIdentities.setState({
         status: 'ready',

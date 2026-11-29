@@ -37,27 +37,34 @@ export function afterPaint(show: () => void) {
  * HTTP. Nothing waits for it; a missing or failed icon leaves the box empty. A recycled row keeps
  * its shown state, so scrolling and stepping swap the image at once.
  */
-export const FinderIcon = memo(function FinderIcon({ icon }: { icon?: string }) {
+export const FinderIcon = memo(function FinderIcon({
+  icon,
+  immediate = false,
+}: {
+  icon?: string;
+  /** An already visible selection starts loading in the same commit as its label. */
+  immediate?: boolean;
+}) {
   const url = finderIconUrl(icon);
   const [shown, setShown] = useState(false);
   // A failure belongs to its URL: a recycled row that gets another icon shows it again.
   const [failed, setFailed] = useState<string>();
   useEffect(() => {
-    if (shown) return;
+    if (immediate || shown || !url) return;
     let live = true;
     afterPaint(() => live && setShown(true));
     return () => {
       live = false;
     };
-  }, [shown]);
+  }, [immediate, shown, url]);
   return (
     <span className={styles.icon} aria-hidden="true">
-      {shown && url && url !== failed && (
+      {(immediate || shown) && url && url !== failed && (
         <img
           key={url}
           src={url}
           alt=""
-          loading="lazy"
+          loading={immediate ? 'eager' : 'lazy'}
           decoding="async"
           draggable={false}
           onError={() => setFailed(url)}

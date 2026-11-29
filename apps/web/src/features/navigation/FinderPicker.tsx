@@ -75,6 +75,7 @@ export function FinderPickerView({
   icons = false,
   empty,
   columns = false,
+  minListWidth,
   renderMarkers,
 }: {
   renderMarkers?(option: PickerOption): ReactNode;
@@ -90,6 +91,8 @@ export function FinderPickerView({
   empty?: string;
   /** A sectioned list too tall for one column: on a desktop its groups sit in two columns. */
   columns?: boolean;
+  /** Minimum desktop popup width in rem for a list with longer labels. */
+  minListWidth?: number;
 }) {
   const base = useId();
   const phone = useMedia(phoneQuery);
@@ -137,7 +140,9 @@ export function FinderPickerView({
     const input = {
       trigger: rect,
       area,
-      width: row ? row.width : Math.max(own.width, scaledPx(twoColumns ? 30 * 16 : 15 * 16)),
+      width: row
+        ? row.width
+        : Math.max(own.width, scaledPx((minListWidth ?? (twoColumns ? 30 : 15)) * 16)),
       align: 'start' as const,
       gap: 2,
     };
@@ -149,7 +154,7 @@ export function FinderPickerView({
     const natural = Math.min(cap, (list.current?.scrollHeight ?? 0) + 2);
     const placed = natural > below.maxHeight ? placeAnchored({ ...input, height: natural }) : below;
     applyPlacement(element, { ...placed, maxHeight: Math.min(placed.maxHeight, cap) });
-  }, [phone, twoColumns]);
+  }, [phone, twoColumns, minListWidth]);
   useLayoutEffect(() => {
     if (!open) return;
     place();
@@ -336,7 +341,7 @@ export function FinderPickerView({
         onBlur={close}
       >
         {/* The trigger shows an icon only when the value has one (no empty box before "All"). */}
-        {icons && selected?.icon && <FinderIcon icon={selected.icon} />}
+        {icons && selected?.icon && <FinderIcon icon={selected.icon} immediate />}
         <span className={styles.value}>{selected?.label ?? empty ?? ''}</span>
         <span className={styles.chevron} aria-hidden="true" />
       </button>
