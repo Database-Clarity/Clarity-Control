@@ -253,7 +253,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
       <span className={styles.summary} aria-live="polite">
         {summary && (
           <>
-            {summary.count}
+            <span className={styles.changeCount}>{summary.count}</span>
             <span className={styles.vsBase}>{summary.rest}</span>
           </>
         )}

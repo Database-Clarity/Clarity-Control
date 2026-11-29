@@ -154,6 +154,19 @@
 // Beside the versions select a narrow strip has no room for the count; in the narrowest columns
 // the select takes a line of its own instead of being cut off.
 @media (min-width: 701px) {
+  // Let the suffix wrap out of view as a unit when the controls leave room for only the count.
+  .summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    column-gap: 0.25em;
+    max-block-size: 1lh;
+  }
+  .changeCount {
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .bar:has(> .versions) {
     flex-wrap: wrap;
     row-gap: 0.1875rem;
@@ -196,10 +209,11 @@
     }
   }
 }
-// A narrow strip keeps the count and drops " vs Base".
-@container (max-width: 311px) {
-  .vsBase {
-    display: none;
+@include theme.mobile {
+  @container (max-width: 311px) {
+    .vsBase {
+      display: none;
+    }
   }
 }
 .compare {
