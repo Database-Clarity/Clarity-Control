@@ -595,24 +595,23 @@ describe('drafts', () => {
     expect(Object.keys(useDraftStore.getState().drafts)).toEqual(['9']);
   });
 
-  it('closing the popover keeps the save session: its dialog, submitted snapshot and result survive', async () => {
+  it('closes Drafts when Save opens and preserves the draft when Save is dismissed', async () => {
     useAuthStore.setState({ user: person('editor') });
-    useDraftStore.setState({ drafts: { 1: draftFor(1, 'new') } });
+    const drafts = { 1: draftFor(1, 'new') };
+    useDraftStore.setState({ drafts });
     await mount(person('editor'));
     await click(q('[data-drafts-button]'));
+    expect(document.querySelector('[data-shell-overlay="Drafts"]')).not.toBeNull();
     await click(q('[data-drafts-review]'));
-    // The popover closes first; the review dialog belongs to the controller.
-    expect(document.querySelector('[data-shell-overlay]')).toBeNull();
-    expect(q('dialog[open]').getAttribute('aria-label')).toBe('Review save');
-    expect(useSaveState.getState().review?.submitted).toEqual({ 1: draftFor(1, 'new') });
-    // Opening and closing the popover again does not unmount the review.
-    await act(
-      async () => void q('dialog[open]').dispatchEvent(new Event('cancel', { cancelable: true })),
-    );
+    expect(document.querySelector('[data-shell-overlay="Drafts"]')).toBeNull();
+    expect(document.querySelector('[data-shell-overlay="Save changes"]')).not.toBeNull();
+    expect(useSaveState.getState().review?.submitted).toEqual(drafts);
+    await click(q('[data-shell-overlay="Save changes"] button[aria-label="Close"]'));
+    expect(document.querySelector('[data-shell-overlay="Save changes"]')).toBeNull();
     expect(useSaveState.getState().review).toBeNull();
     await click(q('[data-drafts-button]'));
     await key(document.activeElement!, 'Escape');
-    expect(Object.keys(useDraftStore.getState().drafts)).toEqual(['1']);
+    expect(useDraftStore.getState().drafts).toEqual(drafts);
   });
 });
 
