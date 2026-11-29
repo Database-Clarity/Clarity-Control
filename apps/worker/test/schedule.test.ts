@@ -29,7 +29,7 @@ import scheduledConfig from '../../../config/scheduled.json';
 import worker from '../src/index.js';
 import { eventArchivePath, newUlid, switches } from '../src/schedule/store.js';
 import { scheduleTick } from '../src/schedule/lifecycle.js';
-import { Fixture, makePrivateKey, tooltip } from './fixture.js';
+import { config, Fixture, makePrivateKey, tooltip } from './fixture.js';
 
 // Response bodies are read loosely; their shapes are asserted field by field.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -657,7 +657,7 @@ describe('role x route matrix on stored members', () => {
           revision: storedBatch().revision,
           hash: 123,
           base: current,
-          next: { ...proposed, text: { ...proposed.text, en } },
+          next: { ...proposed, text: { ...proposed.text, en, fr: current.text.fr } },
         },
         EDITOR,
       );
@@ -680,17 +680,70 @@ describe('role x route matrix on stored members', () => {
     });
     expect(newer.status).toBe(200);
   });
-  it('rebase and remove: maintainer and editor only', async () => {
+  it('rejects a new French edit from an English-only editor rebasing a batch', async () => {
+    const storedMember = stored(memberPath()) as BatchMember;
+    const current = withText(tooltip(), 'fr', 'courant');
+    f.moveData({ 'tooltips/123.json': current });
+    const result = await call(
+      `/batches/${ID}/rebase`,
+      {
+        revision: storedBatch().revision,
+        hash: 123,
+        base: current,
+        next: withText(storedMember.proposed, 'fr', 'une nouvelle traduction'),
+      },
+      EDITOR,
+    );
+    expect(result.status).toBe(403);
+    expect(stored(memberPath())).toEqual(storedMember);
+  });
+
+  it('preserves previously proposed French when an English-only editor rebases', async () => {
+    const member = stored(memberPath()) as BatchMember;
+    const proposed = withText(member.proposed, 'fr', 'traduction proposée');
+    const current = withText(tooltip(), 'fr', 'traduction actuelle');
+    f.moveData({ [memberPath()]: { ...member, proposed }, 'tooltips/123.json': current });
+    const result = await call(
+      `/batches/${ID}/rebase`,
+      { revision: storedBatch().revision, hash: 123, base: current, next: proposed },
+      EDITOR,
+    );
+    expect(result.status).toBe(200);
+    expect((stored(memberPath()) as BatchMember).proposed.text.fr).toEqual(proposed.text.fr);
+  });
+
+  it.each([false, true])(
+    'protects Current French if the batch kept its original value (had French: %s)',
+    async (hadFrench) => {
+      const member = stored(memberPath()) as BatchMember;
+      const base = hadFrench ? withText(tooltip(), 'fr', 'ancienne') : tooltip();
+      const proposed = { ...member.proposed, text: { ...member.proposed.text } };
+      if (base.text.fr) proposed.text.fr = base.text.fr;
+      const old = { ...member, base, proposed };
+      const current = withText(base, 'fr', 'nouvelle');
+      f.moveData({ [memberPath()]: old, 'tooltips/123.json': current });
+      const result = await call(
+        `/batches/${ID}/rebase`,
+        { revision: storedBatch().revision, hash: 123, base: current, next: proposed },
+        EDITOR,
+      );
+      expect(result.status).toBe(403);
+      expect(stored(memberPath())).toEqual(old);
+    },
+  );
+
+  it('an English-only editor can rebase with inherited Current French and remove the member', async () => {
     const proposed = (stored(memberPath()) as BatchMember).proposed;
-    f.moveData({ 'tooltips/123.json': withText(tooltip(), 'fr', 'courant') });
+    const current = withText(tooltip(), 'fr', 'courant');
+    f.moveData({ 'tooltips/123.json': current });
     const rebase = (id: number) =>
       call(
         `/batches/${ID}/rebase`,
         {
           revision: storedBatch().revision,
           hash: 123,
-          base: withText(tooltip(), 'fr', 'courant'),
-          next: withText(proposed, 'fr', 'courant'),
+          base: current,
+          next: { ...proposed, text: { ...proposed.text, fr: current.text.fr } },
         },
         id,
       );
@@ -698,9 +751,8 @@ describe('role x route matrix on stored members', () => {
     const ok = await rebase(EDITOR);
     expect(ok.status).toBe(200);
     expect(f.subrequests).toBe(6);
-    expect((stored(memberPath()) as BatchMember).base).toEqual(
-      withText(tooltip(), 'fr', 'courant'),
-    );
+    expect((stored(memberPath()) as BatchMember).base).toEqual(current);
+    expect((stored(memberPath()) as BatchMember).proposed.text.fr).toEqual(current.text.fr);
     const remove = (id: number) =>
       call(`/batches/${ID}/remove`, { revision: storedBatch().revision, hashes: [123] }, id);
     for (const id of [TRIAL, TRANSLATOR]) expect((await remove(id)).status).toBe(403);
@@ -1264,11 +1316,15 @@ describe('resolve', () => {
     expect(Date.parse(upcoming.text.de!.sourceUpdatedAt!)).toBeGreaterThan(
       Date.parse(current.text.en!.updatedAt),
     );
-    const result = await call(`/batches/${ID}/resolve`, {
-      hash: 123,
-      expectedCurrent: await contentHash(current),
-      choices: { 'text.en': 'current' },
-    });
+    const result = await call(
+      `/batches/${ID}/resolve`,
+      {
+        hash: 123,
+        expectedCurrent: await contentHash(current),
+        choices: { 'text.en': 'current' },
+      },
+      EDITOR,
+    );
     expect(result.status).toBe(200);
     const written = stored('tooltips/123.json') as Tooltip;
     expect(written.text.en).toEqual(current.text.en);
@@ -1514,6 +1570,11 @@ describe('Worker caps (CPU gate, root option A)', () => {
 
 describe('round-1 review fixes', () => {
   it('never stores a stamp-only difference (scheduled translation save keeps English stamps, I5)', async () => {
+    f.moveData({
+      'config/permissions.json': {
+        users: { ...config.users, [EDITOR]: { ...config.users[EDITOR], languages: ['de'] } },
+      },
+    });
     await schedule();
     const old = stored(memberPath()) as BatchMember;
     const digest = await approvedDigest([old]);

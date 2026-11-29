@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { errorMessage } from '../../../services/http';
-import { fetchTooltipReports, type PaneReport } from './api';
+import { fetchTooltipReports, ReportsHttpError, type PaneReport } from './api';
 
 export interface ReportsEntry {
   reports: PaneReport[] | null;
@@ -64,11 +64,13 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
       })
       .catch((error: unknown) => {
         if (!current()) return;
+        const denied =
+          error instanceof ReportsHttpError && (error.status === 401 || error.status === 403);
         set((state) => ({
           entries: {
             ...state.entries,
             [key]: {
-              reports: state.entries[key]?.reports ?? null,
+              reports: denied ? null : (state.entries[key]?.reports ?? null),
               loading: false,
               error: errorMessage(error),
               indexCount,

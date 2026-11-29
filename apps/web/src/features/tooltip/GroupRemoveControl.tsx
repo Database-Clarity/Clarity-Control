@@ -66,8 +66,8 @@ export function GroupRemoveControl({
   );
   if (shared.length)
     return (
-      <span title={`Another item also uses perk effect ${shared.join(', ')}`}>
-        Can't remove: shared perk effect
+      <span title={`Another item also uses sandbox perk ${shared.join(', ')}`}>
+        Can't remove: shared sandbox perk
       </span>
     );
   const save = async () => {
@@ -120,7 +120,7 @@ export function GroupRemoveControl({
           <strong>Remove {name.trim() || `Tooltip ${hash}`} from the group?</strong>
           <p>
             It becomes its own entry and starts with a copy of the group's text in every language.
-            Its perk effects stay with it. Automatic grouping will not add it back.
+            Its sandbox perks stay with it. Automatic grouping will not add it back.
           </p>
           {error && (
             <p role="alert" className={styles.error}>

@@ -9,12 +9,13 @@ describe('role-aware UI permissions', () => {
       role === 'maintainer' || role === 'editor' || role === 'trial',
     );
     expect(canEditLanguage(user, 'fr')).toBe(role !== null);
+    expect(canEditLanguage({ ...user, languages: [] }, 'fr')).toBe(role === 'maintainer');
     expect(canEditLanguage(user, 'en')).toBe(role !== null && role !== 'translator');
     expect(canPushLive(user)).toBe(role === 'maintainer' || role === 'editor');
   });
   it('fails closed for missing users and translators without assigned languages', () => {
     expect(canEditLanguage(null, 'en')).toBe(false);
     expect(canPushLive(undefined)).toBe(false);
-    expect(canEditLanguage({ id: 1, login: 'x', role: 'translator' }, 'en')).toBe(false);
+    expect(canEditLanguage({ role: 'translator' }, 'en')).toBe(false);
   });
 });

@@ -154,6 +154,8 @@ export const suggestField = StateField.define<SuggestSnapshot | null>({
     let next = value;
     const explicitOpen = transaction.effects.find((effect) => effect.is(openEffect));
     if (transaction.effects.some((effect) => effect.is(closeEffect))) return null;
+    // A click elsewhere in the text dismisses the menu; it never follows the click there.
+    if (next && !explicitOpen && transaction.isUserEvent('select.pointer')) return null;
     if (explicitOpen) {
       next = derive(
         transaction.state,

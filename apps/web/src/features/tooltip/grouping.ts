@@ -141,7 +141,7 @@ export interface UnattachedPerk {
 }
 export interface EntryRow {
   hash: number;
-  kind: 'Item' | 'Keyword' | 'Custom tooltip' | 'Perk effect';
+  kind: 'Item' | 'Keyword' | 'Custom tooltip' | 'Sandbox perk';
   /** Set when the row opens this entry; otherwise `unattached` says why it does not. */
   perk?: GroupedPerk;
   unattached?: UnattachedPerk;
@@ -172,7 +172,7 @@ const textHere = 'Text is here';
 function kindOf(perk: GroupedPerk, data: EditorData | null): EntryRow['kind'] {
   const item = data?.items[perk.hash];
   if (perk.reason === 'sandbox' || item?.definitionType === 'DestinySandboxPerkDefinition')
-    return 'Perk effect';
+    return 'Sandbox perk';
   if (item?.definitionType === 'DestinyTraitDefinition') return 'Keyword';
   return !item && data?.bundle.tooltips[perk.hash]?.custom ? 'Custom tooltip' : 'Item';
 }
@@ -271,7 +271,7 @@ export function entryView(
     for (const side of sides)
       rows[side].push({
         hash,
-        kind: 'Perk effect',
+        kind: 'Sandbox perk',
         unattached: whyUnattached(hash, sides, canonical, data!, conflicts),
       });
   const frames = perks.some((perk) => perk.reason === 'frame') ? ' frames' : '';
@@ -293,7 +293,7 @@ export function entryView(
 
 /** Adds up to the button's count; unattached perk effects come on top. */
 function summarise(rows: readonly EntryRow[], unattached: number) {
-  const kinds = ['Item', 'Keyword', 'Custom tooltip', 'Perk effect'] as const;
+  const kinds = ['Item', 'Keyword', 'Custom tooltip', 'Sandbox perk'] as const;
   const counts = kinds.flatMap((kind) => {
     const count = rows.filter((row) => row.kind === kind).length;
     return count ? `${count} ${kind.toLowerCase()}${count === 1 ? '' : 's'}` : [];
@@ -306,6 +306,6 @@ function summarise(rows: readonly EntryRow[], unattached: number) {
       ? `Only ${counts[0]} uses this text.`
       : `${rows.length} ${together}: ${counts.join(', ')}.`;
   return unattached
-    ? `${grouped} ${unattached} more perk effect${unattached === 1 ? ' is' : 's are'} not attached.`
+    ? `${grouped} ${unattached} more sandbox perk${unattached === 1 ? ' is' : 's are'} not attached.`
     : grouped;
 }
