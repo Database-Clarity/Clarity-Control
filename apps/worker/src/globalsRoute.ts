@@ -64,7 +64,12 @@ function parseRaw(bytes: Uint8Array): unknown {
 export async function observeGlobals(
   github: GitHub,
   user?: Identity,
-): Promise<{ head: string; sources: GlobalSources; access: Access | null }> {
+): Promise<{
+  head: string;
+  sources: GlobalSources;
+  access: Access | null;
+  enhancedRemovalProofs: boolean;
+}> {
   const destination = globalDestinations(github)[0]!;
   let observed: Awaited<ReturnType<GitHub['globalObservation']>>;
   try {

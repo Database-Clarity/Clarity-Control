@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `aa24b53437f49817e380c163d229fa3bf4955e53` (v2).
-Runtime SHA-256: `7f0f1a43393d4b027810dc327f17a7d9822cbb4da8cd9cd79cf990afc9b3dca3`.
+Current template source: `cb0a3047dc69112a3fb99d9f170a72b9e5f5e212` (v2).
+Runtime SHA-256: `35bd8440d84b396ae0c7d327b46c05d5e73ac1f4cb4486aded8d4f2a8e58ca16`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -474,3 +474,15 @@ any unresolved `#{=`. Record `.exports/PIN`, the publisher source SHA, and its r
 The publisher PIN retains every existing capability, including `arrowSymbol` and `inactiveMoves`;
 their installation and rollback preconditions still apply. Root installs after both independent
 reviews and exact-tree CI approve. This source change performs no installation or cut-over.
+
+## Native enhanced symbol rollout
+
+Install the converter engine with native `<enhanced/>` support first, then install this publisher and
+PIN, or install both in the same rollout. Before a LIVE write, the publisher checks that the target's
+`.exports/capabilities.json` names the exact engine and PIN blobs in the candidate's parent tree.
+Keep the capable engine active during rollback until the intermediate is compatible with the older
+engine. The publisher-off `/push-live` route refuses native enhanced symbols.
+
+The `enhancedSymbolV1` publisher checks the exact historical `e` record against saved, published,
+upcoming, and effective LIVE inputs before producing its standard head-bound removal proof.
+Whole-record removal still requires maintainer access and that proof.

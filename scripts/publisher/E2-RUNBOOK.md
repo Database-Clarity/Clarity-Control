@@ -6,6 +6,7 @@ The single release switch is `config/publisher.json` (`enabled: true` checked in
 Vite defines VITE_PUBLISHER_ENABLED from that file, overriding shell/.env values; the Worker
 imports the same file. Rebuild both artifacts from the SAME commit when changing it.
 OFF preserves legacy /push-live and rejects POST /publish and /publish/kick even with a key.
+The fallback /push-live route refuses tooltips containing the native enhanced symbol.
 ON returns 410 for every /push-live request, before authentication/upstream I/O.
 Status/key remain read-only. P1-F adds the remote publishing transport, gated OFF. Enablement
 still requires its independent safety/integration reviews and every gate below. Installed
@@ -61,8 +62,8 @@ Blacksmith is the default runner; workflow_dispatch with ubuntu-latest is the ma
 when a job never starts. Both share editor-data-pipeline concurrency with cancellation disabled.
 No installation, activation, or external data write is authorized by generating this template.
 
-Template source PIN: `aa24b53437f49817e380c163d229fa3bf4955e53`.
-Expected publisher.mjs SHA-256: `7f0f1a43393d4b027810dc327f17a7d9822cbb4da8cd9cd79cf990afc9b3dca3`.
+Template source PIN: `cb0a3047dc69112a3fb99d9f170a72b9e5f5e212`.
+Expected publisher.mjs SHA-256: `35bd8440d84b396ae0c7d327b46c05d5e73ac1f4cb4486aded8d4f2a8e58ca16`.
 
 ### In-place shared text dry run
 

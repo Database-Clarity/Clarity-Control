@@ -7,14 +7,14 @@ Nothing here is installed by this repository. Each step is a production change t
 
 | Source in this repository                                                                                 | Target branch | Target path                                                                            |
 | --------------------------------------------------------------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------- |
-| output of `node packages/export/build.mjs --install <dir> --generator-sha <sha>`                          | `converter`   | `.exports/` (engine.mjs, config.mjs, build-site.mjs, legacy-job.mjs, config.json, PIN) |
+| output of `node packages/export/build.mjs --install <dir> --generator-sha <sha>`                          | `converter`   | `.exports/` (engine.mjs, config.mjs, build-site.mjs, legacy-job.mjs, config.json, PIN, capabilities.json) |
 | `scripts/publisher/template/.github/workflows/build-outputs.yml`                                          | `converter`   | `.github/workflows/build-outputs.yml`                                                  |
 | `packages/export/workflows/converter/.github/workflows/main.yml`                                          | `converter`   | `.github/workflows/main.yml` (replaces today's)                                        |
 | `packages/export/workflows/editor-data/.github/workflows/exports.yml`                                     | `editor-data` | `.github/workflows/exports.yml`                                                        |
 | explicit output of `scripts/publisher/install.mjs` (`--target=test` or owner-gated `--target=production`) | `editor-data` | `.github/workflows/pipeline.yml` and `.github/workflows/publisher-run.yml`, at publisher enable step E |
 
 - `.exports/` is built from a committed tree (the script refuses uncommitted changes in
-  packages/export) and `PIN` names that source SHA; the script prints each file's sha256 for the
+  packages/export and packages/core) and `PIN` names that source SHA; the script prints each file's sha256 for the
   install commit message. `config.json` holds the generator SHA used until the first publish receipt
   on `converter` names one (`--generator-sha`: the generator commit the publisher config pins).
 - `build-outputs.yml` has ONE canonical source: the S2 publisher template above. Do not
@@ -100,3 +100,11 @@ shared `liveDescriptions.json` intermediate; its `arrowSymbol` capability alone
 does not update or verify the downstream converter. An older engine or the held
 npm converter drops the arrow. Keep the Worker's PIN gate closed until both
 components are installed. Installs and cut-over remain owner-gated.
+
+## Native enhanced symbol
+
+Install the A5 `.exports/` engine before activating an `enhancedSymbolV1` publisher, or install both
+as one rollout. The installer writes `.exports/capabilities.json` with the Git blob IDs of
+`engine.mjs` and `PIN`. The publisher requires those exact IDs at the target head if the candidate
+intermediate contains `<enhanced/>`. The older intermediate continues to work with the A5 engine.
+Keep the A5 engine in place during rollback while any stored intermediate contains the native tag.
