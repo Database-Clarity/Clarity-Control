@@ -43,11 +43,21 @@
   }
 }
 
+.finder[data-variant='bar'] .artifactGroup {
+  // The icon and the longest artifact name need more room. Let the entry field
+  // give back its spare width before truncating the artifact label.
+  flex: 0 0.125 17rem;
+}
+
 .combo {
   position: relative;
   flex: 1 1 14rem;
   min-width: 9rem;
   max-width: 22rem;
+
+  .finder[data-variant='bar'] .artifactGroup + & {
+    min-width: 7rem;
+  }
 
   .finder[data-variant='sheet'] & {
     min-width: 0;
@@ -73,6 +83,19 @@
 
 .field {
   position: relative;
+
+  &[data-icon] .input {
+    padding-inline-start: 2.125rem;
+  }
+}
+
+.fieldIcon {
+  position: absolute;
+  inset-inline-start: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  pointer-events: none;
 }
 
 .draftDot {
@@ -225,18 +248,14 @@
 
   // The highlighted option (keyboard or pointer) and the selected one (the open item) differ.
   &[data-active] {
-    background: var(--hover);
+    background: var(--raised-hover);
+    box-shadow: inset 0 0 0 1px var(--accent-ink);
   }
 
   &[data-current] {
     border-left-color: var(--accent-ink);
     font-weight: 700;
     background: var(--sel);
-  }
-
-  &[data-current][data-active] {
-    background: var(--sel);
-    box-shadow: inset 0 0 0 1px var(--accent-ink);
   }
 }
 
