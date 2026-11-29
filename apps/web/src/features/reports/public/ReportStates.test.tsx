@@ -149,7 +149,7 @@ describe('report form states', () => {
     expect(submitted[0]).not.toHaveProperty('seen_lang');
   });
 
-  it('retries an unanswered fallback payload exactly and refuses a new missing-language payload', async () => {
+  it('retries an unchanged fallback payload across a catalog advance and blocks new unavailable reports', async () => {
     vi.stubEnv('VITE_API_URL', 'https://worker.example');
     mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
     const submitted: Record<string, unknown>[] = [];
@@ -167,7 +167,7 @@ describe('report form states', () => {
       lang: 'en',
       seen_lang: 'fr',
       rev: await displayRevision(tooltip.text.en.text),
-      data_commit: commit,
+      data_commit: 'b'.repeat(40),
       category: 'translation',
       note,
       notes: [],

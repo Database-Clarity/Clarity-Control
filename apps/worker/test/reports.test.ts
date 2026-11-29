@@ -120,6 +120,7 @@ beforeEach(async () => {
     [
       'DELETE FROM files',
       'DELETE FROM files_closed',
+      'DELETE FROM file_deletions',
       'DELETE FROM limits',
       "DELETE FROM meta WHERE key='sweep_cursor'",
       "UPDATE meta SET value='0' WHERE key='size_after'",
@@ -313,7 +314,7 @@ describe('reports local D1', () => {
       fixture.env.REPORTS_DB = db;
     },
   );
-  async function uploadRaceCase(operation: 'withdraw' | 'spam' | 'delete') {
+  async function uploadRaceCase(operation: 'withdraw' | 'spam' | 'delete', named = false) {
     const input = payload();
     const response = await call('/reports', 'POST', input, 5),
       { id } = (await response.json()) as { id: string };
@@ -321,14 +322,17 @@ describe('reports local D1', () => {
       { purpose: 'session', id: 5, login: 'user5', exp: Math.floor(Date.now() / 1000) + 3600 },
       fixture.env.SESSION_SECRET,
     );
-    const upload = () =>
+    const screenshot = { key: crypto.randomUUID(), name: 'Evidence', note: '' };
+    const upload = (key = screenshot.key) =>
       worker.fetch(
         new Request(`https://api.example/reports/${id}/files`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'image/jpeg',
-            'X-Report-Request-Id': input.request_id,
+            'X-Report-Request-Id': named
+              ? `${input.request_id};${encodeURIComponent(JSON.stringify({ ...screenshot, key }))}`
+              : input.request_id,
           },
           body: reportJpegFixture(),
         }),
@@ -397,13 +401,124 @@ describe('reports local D1', () => {
       },
     };
   }
+  for (const operation of ['withdraw', 'spam'] as const) {
+    it(`${operation} preserves screenshots when another reviewer wins the version check`, async () => {
+      const race = await uploadRaceCase(operation, true);
+      expect((await race.upload()).status).toBe(201);
+      let responded = false;
+      fixture.env.REPORTS_DB = {
+        prepare: (query) => db.prepare(query),
+        exec: (query) => db.exec(query),
+        async batch(statements) {
+          if (!responded) {
+            responded = true;
+            const result = await call(
+              `/reports/${race.id}/action`,
+              'POST',
+              {
+                action: 'respond',
+                text: 'Checked the evidence.',
+                expected_version: 1,
+              },
+              1,
+            );
+            expect(result.status).toBe(200);
+          }
+          return db.batch(statements);
+        },
+      };
+      expect((await race.close()).status).toBe(409);
+      const photo = await call(`/reports/${race.id}/files/1`, 'GET', undefined, 5);
+      expect(photo.status).toBe(200);
+      expect(photo.headers.get('X-Report-File-Metadata')).toBeTruthy();
+      expect(await files.prepare('SELECT COUNT(*) AS n FROM files_closed').first()).toEqual({
+        n: 0,
+      });
+    });
+  }
+  it('hides withdrawn evidence immediately and completes interrupted cleanup during purge', async () => {
+    const race = await uploadRaceCase('withdraw', true);
+    expect((await race.upload()).status).toBe(201);
+    fixture.env.REPORTS_FILES_DB = {
+      prepare: (query) => files.prepare(query),
+      exec: (query) => files.exec(query),
+      batch: async () => {
+        throw new Error('Binding temporarily unavailable');
+      },
+    };
+    expect((await race.close()).status).toBe(502);
+    expect((await call(`/reports/${race.id}/files/1`, 'GET', undefined, 5)).status).toBe(404);
+    expect(await files.prepare('SELECT COUNT(*) AS n FROM files').first()).toEqual({ n: 1 });
+    fixture.env.REPORTS_FILES_DB = files;
+    await purgeReports(fixture.env);
+    expect(await files.prepare('SELECT COUNT(*) AS n FROM files').first()).toEqual({ n: 0 });
+    expect(await db.prepare('SELECT status,files_cleanup FROM reports').first()).toEqual({
+      status: 'withdrawn',
+      files_cleanup: 0,
+    });
+    expect((await race.close()).status).toBe(200);
+  });
+  it('replays a committed named screenshot deletion once after the report closes', async () => {
+    const race = await uploadRaceCase('withdraw', true);
+    expect((await race.upload()).status).toBe(201);
+    const remove = () => call(`/reports/${race.id}/files/1`, 'DELETE', undefined, 5);
+    beforeCoreWrite('UPDATE reports SET files_count=files_count-(', async () => {
+      throw new Error('Binding temporarily unavailable');
+    });
+    expect((await remove()).status).toBe(502);
+    expect(await files.prepare('SELECT COUNT(*) AS n FROM files').first()).toEqual({ n: 0 });
+    fixture.env.REPORTS_DB = db;
+    expect(
+      (
+        await call(
+          `/reports/${race.id}/action`,
+          'POST',
+          { action: 'close', expected_version: 1 },
+          1,
+        )
+      ).status,
+    ).toBe(200);
+    expect((await remove()).status).toBe(200);
+    expect(await db.prepare('SELECT files_count,files_bytes FROM reports').first()).toEqual({
+      files_count: 0,
+      files_bytes: 0,
+    });
+    expect(await files.prepare('SELECT COUNT(*) AS n FROM file_deletions').first()).toEqual({
+      n: 0,
+    });
+  });
+  it('replays a committed named upload after a verdict without admitting a new upload', async () => {
+    const race = await uploadRaceCase('withdraw', true);
+    beforeCoreWrite('UPDATE reports SET files_count=files_count+1', async () => {
+      throw new Error('Binding temporarily unavailable');
+    });
+    expect((await race.upload()).status).toBe(502);
+    fixture.env.REPORTS_DB = db;
+    expect(
+      (
+        await call(
+          `/reports/${race.id}/action`,
+          'POST',
+          { action: 'close', expected_version: 1 },
+          1,
+        )
+      ).status,
+    ).toBe(200);
+    expect((await race.upload(crypto.randomUUID())).status).toBe(403);
+    expect((await race.upload()).status).toBe(201);
+    expect(await db.prepare('SELECT files_count,files_bytes FROM reports').first()).toEqual({
+      files_count: 1,
+      files_bytes: reportJpegFixture().length,
+    });
+    expect(await files.prepare('SELECT count FROM limits').first()).toEqual({ count: 1 });
+  });
   for (const operation of ['deletion', 'upload'] as const)
     it(`does not apply pending attachment ${operation} bookkeeping across spam Undo`, async () => {
       const race = await uploadRaceCase('spam');
       if (operation === 'deletion') expect((await race.upload()).status).toBe(201);
       let raced = false;
       beforeCoreWrite(
-        `UPDATE reports SET files_count=files_count${operation === 'upload' ? '+' : '-'}1`,
+        `UPDATE reports SET files_count=files_count${operation === 'upload' ? '+1' : '-('}`,
         async () => {
           if (raced) return;
           raced = true;
@@ -442,7 +557,7 @@ describe('reports local D1', () => {
     expect((await race.upload()).status).toBe(201);
     expect((await race.upload()).status).toBe(201);
     let raced = false;
-    beforeCoreWrite('UPDATE reports SET files_count=files_count-1', async () => {
+    beforeCoreWrite('UPDATE reports SET files_count=files_count-(', async () => {
       if (raced) return;
       raced = true;
       expect(
@@ -616,7 +731,7 @@ describe('reports local D1', () => {
     fixture.env.REPORTS_DB = db;
   });
   for (const operation of ['withdraw', 'spam', 'delete'] as const) {
-    it(`${operation} rejects an upload between file removal and report finalisation`, async () => {
+    it(`${operation} rejects an upload between file and report writes`, async () => {
       const race = await uploadRaceCase(operation);
       expect((await race.upload()).status).toBe(201);
       let raced = false;
@@ -633,14 +748,20 @@ describe('reports local D1', () => {
             ? interceptStatement(statement, before)
             : statement;
         },
-        async batch(statements) {
-          await before();
-          return db.batch(statements);
-        },
+        batch: (statements) => db.batch(statements),
         exec(query) {
           return db.exec(query);
         },
       };
+      if (operation !== 'delete')
+        fixture.env.REPORTS_FILES_DB = {
+          prepare: (query) => files.prepare(query),
+          exec: (query) => files.exec(query),
+          async batch(statements) {
+            await before();
+            return files.batch(statements);
+          },
+        };
       expect((await race.close()).status).toBe(200);
       expect(raced).toBe(true);
       expect(await files.prepare('SELECT COUNT(*) AS n FROM files').first()).toEqual({ n: 0 });
@@ -648,6 +769,7 @@ describe('reports local D1', () => {
         report_id: race.id,
       });
       fixture.env.REPORTS_DB = db;
+      fixture.env.REPORTS_FILES_DB = files;
     });
     it(`${operation} fences an upload that passed its open-status read before removal`, async () => {
       const race = await uploadRaceCase(operation);
@@ -1390,7 +1512,7 @@ describe('reports local D1', () => {
       413,
     );
   });
-  it('never deletes report data when the files database deletion fails', async () => {
+  it('keeps a report pending hard deletion when the files database deletion fails', async () => {
     const input = payload(),
       response = await call('/reports', 'POST', input),
       { id } = (await response.json()) as { id: string };
@@ -1400,9 +1522,7 @@ describe('reports local D1', () => {
         throw new Error('files offline');
       },
     };
-    expect(
-      (await call(`/reports/r/${id}/withdraw`, 'POST', { secret: input.withdraw_secret })).status,
-    ).toBe(502);
+    expect((await call(`/reports/${id}`, 'DELETE', undefined, 1)).status).toBe(502);
     expect(await db.prepare('SELECT status FROM reports').first()).toEqual({ status: 'open' });
     expect(await db.prepare('SELECT COUNT(*) AS n FROM notes').first()).toEqual({ n: 1 });
     fixture.env.REPORTS_FILES_DB = files;

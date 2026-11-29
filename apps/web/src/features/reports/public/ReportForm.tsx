@@ -739,17 +739,32 @@ export function ReportForm() {
       ...(src ? { src: src.slice(0, 64) } : {}),
       links: draft.links.map((link) => link.trim()).filter(Boolean),
     } as const;
+    // The catalog may advance while a legacy fallback request is unanswered. A stored
+    // receipt is keyed by the old payload, so compare the unchanged draft at that commit.
+    const pending = draft.pending;
+    let retryBody = body;
+    if (pending && !hasPublishedLanguage(render)) {
+      try {
+        const saved = JSON.parse(pending.payload);
+        if (typeof saved?.data_commit === 'string')
+          retryBody = { ...body, data_commit: saved.data_commit };
+      } catch {
+        // An unreadable draft cannot be retried.
+      }
+    }
     // Same payload as an unanswered attempt → same request id (a retry); otherwise a new report.
     // Older tabs may retain an unanswered request from before mapping fields existed.
     // Retry that exact payload so a stored row can return its original receipt/secret;
     // the Worker refuses missing mapping fields if the request was never stored.
-    const legacySignature = JSON.stringify({ ...body, owner_hash: undefined, variant: undefined });
-    const legacyRetry = draft.pending?.payload === legacySignature;
+    const legacyBody = { ...retryBody, owner_hash: undefined, variant: undefined };
+    const legacyRetry = pending?.payload === JSON.stringify(legacyBody);
     const submissionBody = legacyRetry
-      ? { ...body, owner_hash: undefined, variant: undefined }
-      : body;
+      ? legacyBody
+      : pending?.payload === JSON.stringify(retryBody)
+        ? retryBody
+        : body;
     const signature = JSON.stringify(submissionBody);
-    const retry = draft.pending?.payload === signature ? draft.pending : undefined;
+    const retry = pending?.payload === signature ? pending : undefined;
     if (!retry && !hasPublishedLanguage(render)) {
       setNotice('Choose a language with published text to send a report.');
       return;
