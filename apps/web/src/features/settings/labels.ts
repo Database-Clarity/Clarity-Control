@@ -3,25 +3,23 @@ import type { SettingsState, SyncedKey } from '../../stores/settings';
 import { browserTimeZone } from '../../services/format/date';
 import type { ThemePreference } from '../../ui/theme';
 
-export { browserTimeZone };
-
 export const themeLabels: Record<ThemePreference, string> = {
-  system: 'Match system',
+  system: 'Match device',
   light: 'Light',
   dark: 'Dark',
 };
 
 export const settingLabels: Record<SyncedKey, string> = {
   editorFont: 'Editor font',
-  suggestAccept: 'Accept suggestion chips with',
-  symbolReveal: 'Show symbol markup',
-  finderWheel: 'Finder wheel',
-  worklistStepping: 'Step through the worklist',
+  suggestAccept: 'Key to accept suggestions',
+  symbolReveal: 'How to see a symbol’s code',
+  finderWheel: 'Tooltip list scroll shortcuts',
+  worklistStepping: 'Worklist navigation',
   dateFormat: 'Date format',
   timeDisplay: 'Time display',
   timeZone: 'Time zone',
-  markupToolbar: 'Markup row',
-  englishSource: 'English source shows',
+  markupToolbar: 'Markup tools',
+  englishSource: 'English source view',
 };
 
 const valueLabels: { [K in SyncedKey]: Record<string, string> } = {
@@ -29,31 +27,31 @@ const valueLabels: { [K in SyncedKey]: Record<string, string> } = {
     default: 'Default',
     'fira-code': 'Fira Code',
     'jetbrains-mono': 'JetBrains Mono',
-    system: 'System monospace',
+    system: 'Device fixed-width font',
   },
   suggestAccept: { enter: 'Enter', tab: 'Tab' },
   symbolReveal: {
-    popover: 'In a popover on hover',
-    caret: 'As raw text while the caret is on the symbol',
+    popover: 'Point at the symbol',
+    caret: 'Move the text cursor to it',
   },
   finderWheel: {
-    entries: 'Shift: entries, Alt+Shift: weapons',
-    groups: 'Shift: weapons, Alt+Shift: entries',
+    entries: 'Shift scrolls by tooltip',
+    groups: 'Shift scrolls by group',
   },
-  worklistStepping: { true: 'On', false: 'Off' },
+  worklistStepping: { true: 'Stay in the worklist', false: 'Browse the tooltip list' },
   dateFormat: {
-    auto: 'Browser default',
-    dmy: 'DD Mon YYYY (12 Feb 2023)',
-    iso: 'YYYY-MM-DD (2023-02-12)',
-    mdy: 'MM/DD/YYYY (02/12/2023)',
+    auto: 'Match browser',
+    dmy: '12 Feb 2023',
+    iso: '2023-02-12',
+    mdy: '02/12/2023',
   },
   timeDisplay: {
     date: 'Date only',
     datetime: 'Date and time',
-    relative: 'Relative ("3 days ago"), exact on hover',
+    relative: 'Time ago (3 days ago)',
   },
   timeZone: { UTC: 'UTC' },
-  markupToolbar: { open: 'Open', closed: 'Closed' },
+  markupToolbar: { open: 'Shown', closed: 'Hidden' },
   englishSource: { changes: 'Changes since the translation', current: 'Current English' },
 };
 
@@ -62,24 +60,24 @@ export function valueLabel<K extends SyncedKey>(key: K, value: SyncedSettings[K]
   return valueLabels[key][String(value)] ?? String(value);
 }
 
-export function syncStatusText(state: Pick<SettingsState, 'status' | 'reason' | 'error'>): string {
+export function syncStatusText(state: Pick<SettingsState, 'status' | 'reason'>): string {
   switch (state.status) {
     case 'device':
       return state.reason === 'signed-out'
         ? 'Saved on this device. Sign in to sync dates and editor settings to your account.'
         : state.reason === 'no-role'
-          ? 'Saved on this device only. Syncing needs an editing role.'
-          : 'Saved on this device only (sync is not configured).';
+          ? 'Saved on this device. Only accounts with editing access can sync settings.'
+          : 'Saved on this device. Account sync is unavailable.';
     case 'loading':
-      return 'Saved on this device. Checking your synced settings...';
+      return 'Saved on this device. Checking your account for changes…';
     case 'synced':
       return 'Saved on this device and synced to your account.';
     case 'unsynced':
-      return 'Saved on this device. Syncs to your account when you leave Settings.';
+      return 'Saved on this device. Changes sync to your account when you close Settings.';
     case 'syncing':
-      return 'Saved on this device. Syncing to your account...';
+      return 'Saved on this device. Saving to your account…';
     case 'error':
-      return `Not synced: ${state.error}. Your changes are kept on this device.`;
+      return 'Could not save to your account. Your changes are saved on this device.';
     case 'choice':
       return 'This device and your account have different settings. Choose which to keep.';
   }

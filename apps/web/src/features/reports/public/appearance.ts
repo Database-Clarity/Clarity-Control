@@ -1,4 +1,4 @@
-import { appliedUiScale } from '../../../ui/uiScale';
+import { appliedUiScale, normalizeUiScale } from '../../../ui/uiScale';
 import { applyTheme, watchSystemTheme, type ThemePreference } from '../../../ui/theme';
 /** Public routes need device appearance, not the editor's synced settings machinery. */
 export function reportAppearance() {
@@ -9,8 +9,7 @@ export function reportAppearance() {
     const stored = JSON.parse(localStorage.getItem('clarity-settings:device:v1') ?? '{}');
     if (stored?.theme === 'light' || stored?.theme === 'dark') theme = stored.theme;
     const value = stored?.uiScale ?? (stored?.textSize === 'large' ? 115 : 100);
-    if (typeof value === 'number' && Number.isFinite(value))
-      scale = Math.min(150, Math.max(85, Math.round(value)));
+    scale = normalizeUiScale(value);
     if (stored?.touchSize === 'large') touch = 'large';
   } catch {
     /* Optional storage. */

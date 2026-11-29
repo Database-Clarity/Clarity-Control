@@ -121,7 +121,7 @@ const field = (label: string) =>
     .querySelector('select')!;
 const scaleInput = () =>
   [...document.querySelectorAll('label')]
-    .find((element) => element.textContent?.startsWith('Interface scale'))!
+    .find((element) => element.textContent?.startsWith('Interface size'))!
     .querySelector('input')!;
 async function setScale(value: number) {
   const input = scaleInput();
@@ -192,7 +192,9 @@ describe('Settings popover', () => {
     await choose('Time display', 'relative');
     expect(time.textContent).toMatch(/ago$/);
     expect(time.title).toContain('12 Feb 2023, 20:12 UTC');
-    expect(document.body.textContent).toContain('Syncs to your account when you leave Settings');
+    expect(document.body.textContent).toContain(
+      'Changes sync to your account when you close Settings',
+    );
     expect(holder.server.calls.put).toHaveLength(0);
   });
 
@@ -212,8 +214,8 @@ describe('Settings popover', () => {
     await act(async () => useSettingsStore.getState().activate(editor));
     await render();
     await openSettings();
-    await choose('Markup row', 'open');
-    await choose('English source shows', 'current');
+    await choose('Markup tools', 'open');
+    await choose('English source view', 'current');
     expect(holder.server.calls.put).toHaveLength(0);
     // Choosing a default here also applies it to this device's remembered toggles.
     expect(useSettingsStore.getState().device.remembered).toEqual({
@@ -221,7 +223,7 @@ describe('Settings popover', () => {
       englishSource: 'current',
     });
     expect(document.body.textContent).toContain(
-      'The markup row is open until you hide it. Both choices here are remembered on this device; English source is also the starting value for new devices (synced to your account).',
+      'Both views are remembered on this device. Your English source choice also sets the default on new devices when you sign in.',
     );
     await close();
     expect(popover()).toBeNull();
@@ -276,22 +278,23 @@ describe('Settings popover', () => {
     await render();
     await openSettings();
     const input = scaleInput();
+    expect([input.min, input.max, input.step]).toEqual(['75', '125', '5']);
     await act(async () => {
       input.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     });
-    await setScale(130);
-    await setScale(140);
+    await setScale(120);
+    await setScale(125);
     // Nothing resized under the pointer: the page and the popover are still at 100%.
     expect(useSettingsStore.getState().device.uiScale).toBe(100);
-    expect(document.documentElement.dataset.uiScale).not.toBe('140');
-    expect(scaleInput().value).toBe('140');
-    expect(scaleInput().parentElement!.querySelector('output')!.textContent).toBe('140%');
+    expect(document.documentElement.dataset.uiScale).toBe('100');
+    expect(scaleInput().value).toBe('125');
+    expect(scaleInput().parentElement!.querySelector('output')!.textContent).toBe('125%');
     await act(async () => {
       window.dispatchEvent(new Event('pointerup'));
     });
-    expect(useSettingsStore.getState().device.uiScale).toBe(140);
-    expect(document.documentElement.dataset.uiScale).toBe('140');
-    expect(scaleInput().value).toBe('140');
+    expect(useSettingsStore.getState().device.uiScale).toBe(125);
+    expect(document.documentElement.dataset.uiScale).toBe('125');
+    expect(scaleInput().value).toBe('125');
   });
 
   it('applies keyboard steps of the interface scale one by one, immediately', async () => {
@@ -316,12 +319,10 @@ describe('Settings popover', () => {
     useSettingsStore
       .getState()
       .updateDevice({ panes: { 'editor:left': { width: 400, collapsed: false } } });
-    await act(async () => button('Reset pane widths and Compendium zoom').click());
+    await act(async () => button('Reset panels and sheet zoom').click());
     expect(localStorage.getItem(layoutKey)).toBeNull();
     expect(useSettingsStore.getState().device.panes).toEqual({});
-    expect(popover()!.textContent).toContain(
-      'Pane widths and Compendium zoom reset to their defaults.',
-    );
+    expect(popover()!.textContent).toContain('Panel widths and sheet zoom restored.');
     // Desktop keeps its worded Close (phones show the square ×).
     expect(closeButton().textContent).toBe('Close');
     await act(async () => closeButton().click());
@@ -425,18 +426,18 @@ describe('Settings popover', () => {
     expect(host.textContent).toContain('Settings changed on this device were not synced');
     expect(host.querySelector('td')).toBeNull();
     await act(async () => button('Review in Settings').click());
-    expect(document.body.textContent).toContain('Unsynced settings changes');
+    expect(document.body.textContent).toContain('Settings changes on this device');
     expect(host.textContent).not.toContain('Review in Settings');
     // Each value cell names its column, so the rows still read when stacked on phones.
     expect(
       [...document.querySelectorAll('td')].map((cell) => cell.getAttribute('data-label')),
-    ).toEqual(['This device', 'Synced copy']);
-    expect(document.body.textContent).toContain('YYYY-MM-DD (2023-02-12)');
-    expect(document.body.textContent).toContain('MM/DD/YYYY (02/12/2023)');
+    ).toEqual(['This device', 'Your account']);
+    expect(document.body.textContent).toContain('2023-02-12');
+    expect(document.body.textContent).toContain('02/12/2023');
     expect(holder.server.calls.put).toHaveLength(0);
-    await act(async () => button('Use synced settings').click());
+    await act(async () => button('Use account settings').click());
     expect(useSettingsStore.getState().settings.dateFormat).toBe('mdy');
-    expect(document.body.textContent).not.toContain('Unsynced settings changes');
+    expect(document.body.textContent).not.toContain('Settings changes on this device');
     expect(holder.server.calls.put).toHaveLength(0);
   });
 

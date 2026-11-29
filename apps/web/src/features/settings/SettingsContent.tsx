@@ -5,18 +5,13 @@ import {
   useSettingsStore,
   editorFontSizes,
   editorFonts,
-  uiScaleMax,
-  uiScaleMin,
-  uiScaleStep,
-  type SuggestAccept,
-  type FinderWheel,
-  type SymbolReveal,
   type TouchSize,
 } from '../../stores/settings';
+import { uiScaleMax, uiScaleMin, uiScaleStep } from '../../ui/uiScale';
 import { phoneQuery, touchQuery, useMedia } from '../../ui/useMedia';
 import { themePreferences, type ThemePreference } from '../../ui/theme';
 import { exactDate, formatDate } from '../../services/format/date';
-import { browserTimeZone, syncStatusText, themeLabels, valueLabel } from './labels';
+import { settingLabels, syncStatusText, themeLabels, valueLabel } from './labels';
 import { SettingsChoice } from './SettingsChoice';
 import { useAuthStore } from '../../stores/auth';
 import { MySnippets } from '../snippets/MySnippets';
@@ -78,6 +73,7 @@ export function ScaleControl({
         max={uiScaleMax}
         step={uiScaleStep}
         value={shown}
+        aria-label="Interface size"
         aria-valuetext={`${shown} percent`}
         onPointerDown={() => {
           dragging.current = true;
@@ -94,6 +90,7 @@ export function ScaleControl({
       <output>{shown}%</output>
       <button
         type="button"
+        aria-label="Reset interface size to 100%"
         disabled={shown === 100}
         onClick={() => {
           slider.current?.focus({ preventScroll: true });
@@ -128,7 +125,7 @@ function ZoneSelect({ value, onChange }: { value: string; onChange: (zone: strin
       }}
       onChange={(event) => onChange(event.target.value)}
     >
-      <option value="auto">Browser ({browserTimeZone()})</option>
+      <option value="auto">{valueLabel('timeZone', 'auto')}</option>
       <option value="UTC">UTC</option>
       {shown.map((zone) => (
         <option key={zone} value={zone}>
@@ -191,8 +188,13 @@ export function SettingsContent() {
     observer.observe(page);
     return () => observer.disconnect();
   });
-  const select = <K extends keyof SyncedSettings>(key: K, values: readonly SyncedSettings[K][]) => (
+  const select = <K extends keyof SyncedSettings>(
+    key: K,
+    values: readonly SyncedSettings[K][],
+    title?: string,
+  ) => (
     <select
+      title={title}
       value={String(settings[key])}
       onChange={(event) => {
         const patch = { [key]: event.target.value } as Partial<SyncedSettings>;
@@ -210,11 +212,15 @@ export function SettingsContent() {
   );
   return (
     <div ref={root} className={styles.page}>
-      <p role="status" className={styles.status} title={state.errorDetail || undefined}>
+      <p
+        role="status"
+        className={styles.status}
+        title={state.errorDetail || state.error || undefined}
+      >
         {syncStatusText(state)}{' '}
         {state.status === 'error' && (
           <button type="button" onClick={() => void retry()}>
-            Retry sync
+            Try again
           </button>
         )}
       </p>
@@ -222,34 +228,39 @@ export function SettingsContent() {
       <SettingsChoice />
       <fieldset>
         <legend>Dates and times</legend>
-        <p className={styles.hint}>Synced to your account when signed in.</p>
+        <p className={styles.hint}>These choices follow your account when you sign in.</p>
         <label>
-          Date format
+          {settingLabels.dateFormat}
           {select('dateFormat', dateFormats)}
         </label>
         <label>
-          Time display
-          {select('timeDisplay', timeDisplays)}
+          {settingLabels.timeDisplay}
+          {select(
+            'timeDisplay',
+            timeDisplays,
+            'Point at a time like “3 days ago” to see the exact date and time.',
+          )}
         </label>
         <label>
-          Time zone
+          {settingLabels.timeZone}
           <ZoneSelect value={settings.timeZone} onChange={(timeZone) => update({ timeZone })} />
         </label>
         <p className={styles.example}>
           Example: {formatDate(example, settings)}
           {settings.timeDisplay === 'relative' &&
-            ` (exact: ${exactDate(example, { ...settings, timeDisplay: 'datetime' })})`}
+            ` (${exactDate(example, { ...settings, timeDisplay: 'datetime' })})`}
         </p>
       </fieldset>
       <fieldset>
-        <legend>Editor</legend>
+        <legend>Editor views</legend>
         <p className={styles.hint}>
-          The markup row is open until you hide it. Both choices here are remembered on this device;
-          English source is also the starting value for new devices (synced to your account).
+          Both views are remembered on this device. Your English source choice also sets the default
+          on new devices when you sign in.
         </p>
         <label>
-          Markup row
+          {settingLabels.markupToolbar}
           <select
+            title="Show the row of formatting and symbol buttons in the editor."
             value={device.remembered.markupToolbar ?? 'open'}
             onChange={(event) =>
               remember({ markupToolbar: event.target.value as 'open' | 'closed' })
@@ -260,90 +271,66 @@ export function SettingsContent() {
           </select>
         </label>
         <label>
-          English source shows
+          {settingLabels.englishSource}
           {select('englishSource', ['changes', 'current'] as const)}
         </label>
       </fieldset>
       <fieldset>
-        <legend>Editor preferences</legend>
-        <p className={styles.hint}>Synced to your account when signed in.</p>
+        <legend>Editor and navigation</legend>
+        <p className={styles.hint}>These choices follow your account when you sign in.</p>
         <label>
-          Editor font
-          <select
-            value={settings.editorFont}
-            onChange={(event) =>
-              update({ editorFont: event.target.value as typeof settings.editorFont })
-            }
-          >
-            {editorFonts.map((font) => (
-              <option key={font} value={font}>
-                {
-                  {
-                    default: 'Default',
-                    'fira-code': 'Fira Code',
-                    'jetbrains-mono': 'JetBrains Mono',
-                    system: 'System monospace',
-                  }[font]
-                }
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className={styles.hint}>Ligatures are off so typed symbols stay distinct.</p>
-        <label>
-          Accept suggestion chips with
-          <select
-            value={settings.suggestAccept}
-            onChange={(event) => update({ suggestAccept: event.target.value as SuggestAccept })}
-          >
-            <option value="enter">Enter (Shift+Enter makes a new line)</option>
-            <option value="tab">Tab (Enter always makes a new line)</option>
-          </select>
+          {settingLabels.editorFont}
+          {select('editorFont', editorFonts, 'Characters stay separate in every font.')}
         </label>
         <label>
-          Show symbol markup
-          <select
-            value={settings.symbolReveal}
-            onChange={(event) => update({ symbolReveal: event.target.value as SymbolReveal })}
-          >
-            <option value="popover">In a popover on hover (text never moves)</option>
-            <option value="caret">As raw text while the caret is on the symbol</option>
-          </select>
+          {settingLabels.suggestAccept}
+          {select(
+            'suggestAccept',
+            ['enter', 'tab'],
+            'If Enter accepts suggestions, use Shift+Enter for a new line. If Tab accepts them, Enter always starts a new line.',
+          )}
         </label>
         <label>
-          Finder wheel
-          <select
-            value={settings.finderWheel}
-            onChange={(event) => update({ finderWheel: event.target.value as FinderWheel })}
-          >
-            <option value="entries">Shift: entries, Alt+Shift: weapons</option>
-            <option value="groups">Shift: weapons, Alt+Shift: entries</option>
-          </select>
+          {settingLabels.symbolReveal}
+          {select(
+            'symbolReveal',
+            ['popover', 'caret'],
+            'Pointing at a symbol shows its code in a small box. Moving the text cursor to it shows the code in the editor.',
+          )}
         </label>
         <label>
-          Step through the worklist
+          {settingLabels.finderWheel}
+          {select(
+            'finderWheel',
+            ['entries', 'groups'],
+            'Hold Shift while scrolling to move by tooltip or by group, such as a weapon or activity. Add Alt to switch between the two.',
+          )}
+        </label>
+        <label>
+          {settingLabels.worklistStepping}
           <select
+            title="Choose where the arrow keys and Shift+scroll take you while you work through a list."
             value={settings.worklistStepping ? 'on' : 'off'}
             onChange={(event) => update({ worklistStepping: event.target.value === 'on' })}
           >
-            <option value="on">On (Shift+wheel and arrows stay in the queue)</option>
-            <option value="off">Off (they step the finder&apos;s list)</option>
+            <option value="on">{valueLabel('worklistStepping', true)}</option>
+            <option value="off">{valueLabel('worklistStepping', false)}</option>
           </select>
         </label>
       </fieldset>
       {snippets && (
         <fieldset>
-          <legend>Snippets</legend>
+          <legend>Personal snippets</legend>
           <p className={styles.hint}>
-            Yours only, synced to your account. Ctrl+Space and the menu while typing list them
-            marked Mine; select text and press Ctrl+Space to save it as one.
+            These are private to your account. Look for Mine in suggestions as you type or press
+            Ctrl+Space. To save a snippet, select text and press Ctrl+Space.
           </p>
           <MySnippets />
         </fieldset>
       )}
       <fieldset>
         <legend>This device</legend>
-        <p className={styles.hint}>Kept in this browser only; never synced.</p>
+        <p className={styles.hint}>These choices apply only in this browser.</p>
         <label>
           Theme
           <select
@@ -361,11 +348,12 @@ export function SettingsContent() {
           <label>
             Touch control size
             <select
+              title="Choose Large to make buttons and fields easier to tap."
               value={device.touchSize}
               onChange={(event) => updateDevice({ touchSize: event.target.value as TouchSize })}
             >
-              <option value="compact">Compact (36 px)</option>
-              <option value="large">Large (44 px)</option>
+              <option value="compact">Compact</option>
+              <option value="large">Large</option>
             </select>
           </label>
         )}
@@ -379,7 +367,7 @@ export function SettingsContent() {
               })
             }
           >
-            <option value="">Automatic</option>
+            <option value="">Match interface size</option>
             {editorFontSizes.map((size) => (
               <option key={size} value={size}>
                 {size} px
@@ -388,31 +376,27 @@ export function SettingsContent() {
           </select>
         </label>
         <p className={styles.hint}>
-          Sets the size of the text you edit, on this device only. Automatic follows the interface
-          scale; a size in px ignores it. Touch screens keep at least 16 px so the page does not
-          zoom on focus.
+          A fixed size keeps the text you edit the same size when you change the interface size.
         </p>
         <label>
-          Interface scale
+          Interface size
           <ScaleControl value={device.uiScale} onCommit={(uiScale) => updateDevice({ uiScale })} />
         </label>
         <p className={styles.hint}>
-          Scales the whole interface on this device ({uiScaleMin}–{uiScaleMax}%), on top of the
-          browser&apos;s own zoom. In a narrow window a large scale is limited so the layout keeps
-          fitting.
+          Resize the app from {uiScaleMin}% to {uiScaleMax}%. The app may use a smaller size to fit
+          a narrow window.
         </p>
         <div className={styles.actions}>
           <button
             type="button"
+            title="Restore the editor panel widths and the sheet zoom in the Compendium panel."
             onClick={() => {
               setPanesReset(resetPaneWidths());
             }}
           >
-            Reset pane widths and Compendium zoom
+            Reset panels and sheet zoom
           </button>
-          {panesReset && (
-            <span role="status">Pane widths and Compendium zoom reset to their defaults.</span>
-          )}
+          {panesReset && <span role="status">Panel widths and sheet zoom restored.</span>}
         </div>
       </fieldset>
     </div>
