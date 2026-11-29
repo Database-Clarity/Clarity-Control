@@ -225,7 +225,7 @@ export function ReportForm() {
   useEffect(() => {
     if (!render || !apiUrl) return;
     const controller = new AbortController();
-    publicAnchors(render.item.owner, render.lang, controller.signal).then(
+    publicAnchors(render.item.owner, render.seenLang, controller.signal).then(
       (anchors) => {
         if (!controller.signal.aborted) setExisting(anchors);
       },

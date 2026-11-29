@@ -144,7 +144,8 @@ export function ReportReceipt() {
   };
 
   const link = secret ? receiptLink(id, secret) : null;
-  const lang = detail?.seen_lang ?? detail?.lang ?? sent?.lang;
+  const lang =
+    detail?.lang === 'en' ? (detail.seen_lang ?? detail.lang) : (detail?.lang ?? sent?.lang);
   const notes = detail?.notes.length ?? sent?.notes;
   const owner = detail?.owner_hash ?? sent?.owner;
   const meta = [
@@ -213,7 +214,8 @@ export function ReportReceipt() {
           <h2 className={styles.heading}>Submitted report</h2>
           {detail.seen_lang && detail.seen_lang !== detail.lang && (
             <p className={styles.muted}>
-              Reported for {languageLabel(detail.seen_lang)} · {languageLabel(detail.lang)} fallback
+              Reported for {languageLabel(detail.lang === 'en' ? detail.seen_lang : detail.lang)} ·{' '}
+              {languageLabel(detail.lang === 'en' ? detail.lang : detail.seen_lang)} fallback
             </p>
           )}
           <p className={styles.label}>{categoryLabels[detail.category]}</p>

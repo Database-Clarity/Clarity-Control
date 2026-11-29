@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { reportBudget } from './reportsBudget.js';
 import { reportBudgetCases, mergeBudgetRows } from './reportsBudgetCases.js';
 import { generateKeyPairSync } from 'node:crypto';
+import { stableStringify } from '@clarity/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 import worker from '../src/index.js';
@@ -11,6 +12,7 @@ import {
   type ReportsDatabase,
   type ReportStatement,
   reportIP,
+  reportDigest,
   purgeReports,
 } from '../src/reports.js';
 import { reportImage } from '../src/reportsFiles.js';
@@ -1037,6 +1039,62 @@ describe('reports local D1', () => {
       (await call(`/reports/${id}/action`, 'POST', { action: 'triage', expected_version: 1 }, 4))
         .status,
     ).toBe(200);
+  });
+  it('routes new missing translations to their requested language and keeps legacy receipts stable', async () => {
+    const path = 'config/permissions.json';
+    const permissions = fixture.current()[path] as typeof import('./fixture.js').config;
+    fixture.moveData({
+      [path]: {
+        ...permissions,
+        users: {
+          ...permissions.users,
+          '7': { login: 'french', role: 'translator', languages: ['fr'] },
+        },
+      },
+    });
+    const legacy = { ...payload(), seen_lang: 'fr', category: 'translation' };
+    const { turnstile: _turnstile, ...legacyBody } = legacy;
+    void _turnstile;
+    await db
+      .prepare(
+        `INSERT INTO reports(id,owner_hash,viewed_hash,variant,lang,seen_lang,rev,data_commit,category,note,
+       trust,reporter_id,request_id,payload_hash,created_at,updated_at)
+       VALUES('r-aaaaaaaa',123,123,'base','en','fr',?,?,'translation',?,'role',1,?,?,unixepoch(),unixepoch())`,
+      )
+      .bind(
+        legacy.rev,
+        legacy.data_commit,
+        legacy.note,
+        legacy.request_id,
+        await reportDigest(stableStringify({ ...legacyBody, reporter_id: 1 })),
+      )
+      .run();
+    const file = (input: typeof legacy) => call('/reports', 'POST', input, 1);
+    const retried = await file(legacy);
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toEqual({ id: 'r-aaaaaaaa', status: 'open' });
+    expect((await call('/reports/r/r-aaaaaaaa/view', 'POST', {}, 7)).status).toBe(403);
+    const input = { ...payload(), seen_lang: 'fr' };
+    const created = await file(input);
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const view = (viewer: number) => call(`/reports/r/${id}/view`, 'POST', {}, viewer);
+    expect(await (await view(7)).json()).toMatchObject({
+      lang: 'fr',
+      seen_lang: 'en',
+      category: 'translation',
+      rev: input.rev,
+      notes: [{ exact: input.notes[0]!.anchor.exact }],
+    });
+    expect((await view(4)).status).toBe(403);
+    expect((await view(2)).status).toBe(403);
+    expect(await (await call('/reports/index', 'GET', undefined, 7)).json()).toMatchObject({
+      open: { 123: { fr: 1 } },
+    });
+    expect(await (await file(input)).json()).toEqual({ id, status: 'open' });
+    expect(await (await call('/reports/public?hash=123&lang=fr')).json()).toMatchObject([
+      { rev: input.rev, start: 0, end: 1 },
+    ]);
   });
   it('scopes translation reports and aggregate counts to their reviewers', async () => {
     const path = 'config/permissions.json';
