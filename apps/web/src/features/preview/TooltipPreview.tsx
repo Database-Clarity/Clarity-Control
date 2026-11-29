@@ -189,6 +189,10 @@ function PreviewHeader(
   const { hash, name, piece, pieceIcon, icon, categoryLabel, archiveIcon } =
     urgent || (props.live && identity) || props;
   const manifestHash = hash === props.identityHash ? (props.variantHash ?? hash) : hash;
+  const manifestLabel =
+    manifestHash !== undefined && manifestHash !== hash
+      ? categoryLabel?.replace(/\d+$/, String(manifestHash))
+      : categoryLabel;
   const localised = useLocalisedManifest(props.lang);
   const item = useDataStore((state) => (hash === undefined ? undefined : state.data?.items[hash]));
   const owners = useMemo(() => weaponOwners(item), [item]);
@@ -293,7 +297,7 @@ function PreviewHeader(
         {categoryLabel && (
           <div className={styles.category}>
             {props.identityHash !== undefined && manifestHash !== undefined ? (
-              <PreviewManifest hash={manifestHash} ownerHash={hash} label={categoryLabel} />
+              <PreviewManifest hash={manifestHash} ownerHash={hash} label={manifestLabel} />
             ) : (
               <TitleAnchor
                 part={{ text: categoryLabel, title: [{ linesContent: [{ text: categoryLabel }] }] }}

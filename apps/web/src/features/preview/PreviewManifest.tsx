@@ -96,7 +96,7 @@ export const PreviewManifest = memo(function PreviewManifest({
         href={entryUrl}
         target="_blank"
         rel="noreferrer"
-        aria-label={label ? `${label} — open ${hash} on Manifest` : `Manifest for ${item.name}`}
+        aria-label={label ? `${label} — open on Manifest` : `Manifest for ${item.name}`}
         title={label ?? `Open ${item.name} (${hash}) on manifest.d2clarity.com`}
       >
         {label ?? 'Manifest'}
