@@ -349,7 +349,7 @@ describe('mounted Editor navigation interaction ownership', () => {
   });
 
   it('lands the newest document before typing immediately after a Shift flick stops', async () => {
-    useAuthStore.setState({ user: { id: 1, login: 'local draft', role: 'editor' } });
+    useAuthStore.setState({ user: { id: 1, login: 'local draft', role: 'editor', languages: ['de'] } });
     vi.useFakeTimers();
     try {
       await mount();
@@ -437,7 +437,7 @@ describe('mounted Editor navigation interaction ownership', () => {
     },
   );
   it('catches up before editing a retained document, so the new item owns the input', async () => {
-    useAuthStore.setState({ user: { id: 1, login: 'local draft', role: 'editor' } });
+    useAuthStore.setState({ user: { id: 1, login: 'local draft', role: 'editor', languages: ['de'] } });
     await mount();
     const edit = vi.fn();
     useDraftStore.setState({ edit });
