@@ -32,7 +32,7 @@ import { canPushLive } from '../../auth/permissions';
 import { stampEnglish } from '../../../services/save/enrichers/metadata';
 import { itemFor } from '../../navigation/catalog';
 import { TooltipDiff } from '../../history/TooltipDiff';
-import { BatchLanguageDiff } from '../../history/BatchRenderedDiff';
+import { RawSwitch } from '../../history/DiffView';
 import {
   actor,
   eventLabel,
@@ -82,6 +82,7 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [openMembers, setOpenMembers] = useState<ReadonlySet<number>>(() => new Set());
   // An in-place confirmation approves the revision it was opened on (code review round 2): its
   // write sends that revision, and a newer listed revision drops it with a note.
   const [confirm, setConfirm] = useState<{ action: Action; revision: number } | null>(null);
@@ -129,6 +130,7 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
       <p className={styles.note}>Loading {entry.name}…</p>
     );
   const batch = detail.batch;
+  const anyMemberOpen = views.some(({ member }) => openMembers.has(member.hash));
   const manage = canPushLive(user);
   const stale = views.filter((view) => view.stale.length);
   const first = views.filter((view) => view.first).map((view) => view.member.hash);
@@ -341,10 +343,27 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
         </section>
       )}
       <section aria-label="Changes" className={styles.section}>
-        <h3>
-          Changes ({detail.members.length})
-          {stale.length > 0 && <span className={styles.staleCount}> · {stale.length} stale</span>}
-        </h3>
+        <div className={styles.changesHead}>
+          <h3>
+            Changes ({detail.members.length})
+            {stale.length > 0 && <span className={styles.staleCount}> · {stale.length} stale</span>}
+          </h3>
+          {views.length > 0 && (
+            <div className={styles.changesControls}>
+              <RawSwitch />
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenMembers(
+                    new Set(anyMemberOpen ? [] : views.map(({ member }) => member.hash)),
+                  )
+                }
+              >
+                {anyMemberOpen ? 'Collapse all' : 'Expand all'}
+              </button>
+            </div>
+          )}
+        </div>
         {!views.length && (
           <p className={styles.note}>
             {isOpenStatus(batch.status) ? 'No tooltips in this batch yet.' : 'No tooltips.'}
@@ -359,6 +378,14 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
               manage={manage}
               blocked={blocked}
               name={names(view.member.hash)}
+              open={openMembers.has(view.member.hash)}
+              onToggle={() =>
+                setOpenMembers((previous) => {
+                  const next = new Set(previous);
+                  if (!next.delete(view.member.hash)) next.add(view.member.hash);
+                  return next;
+                })
+              }
               conflicted={detail.conflicts.some((conflict) => conflict.hash === view.member.hash)}
             />
           ))}
@@ -1004,6 +1031,8 @@ function MemberRow({
   manage,
   blocked,
   name,
+  open,
+  onToggle,
   conflicted,
 }: {
   view: MemberView;
@@ -1011,11 +1040,12 @@ function MemberRow({
   manage: boolean;
   blocked: boolean;
   name: string;
+  open: boolean;
+  onToggle(): void;
   /** Current kept fields of this tooltip at activation (Activation conflicts). */
   conflicted: boolean;
 }) {
   const data = useDataStore((state) => state.data);
-  const [open, setOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [choices, setChoices] = useState<Record<string, ActivationChoice>>({});
   const [pending, setPending] = useState(false);
@@ -1076,12 +1106,7 @@ function MemberRow({
       data-stale={stale.length > 0 || undefined}
     >
       <div className={styles.memberHead}>
-        <button
-          type="button"
-          className={styles.toggle}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
+        <button type="button" className={styles.toggle} aria-expanded={open} onClick={onToggle}>
           <span className={styles.chevron} aria-hidden="true" />
           <span className={styles.memberName}>{name}</span>
         </button>
@@ -1194,9 +1219,9 @@ function MemberRow({
             before={current}
             current={view.upcoming}
             item={item}
-            renderLanguage={(comparison) => (
-              <BatchLanguageDiff {...comparison} beforeLabel="Current" afterLabel={batch.name} />
-            )}
+            beforeLabel="Current"
+            afterLabel={`Upcoming · ${batch.name}`}
+            toggle={false}
           />
         </div>
       )}

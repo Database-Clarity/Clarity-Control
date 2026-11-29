@@ -7,6 +7,8 @@ import { useDataStore } from '../../stores/data';
 import { canonicalHash, itemFor, variantHashes } from '../navigation/catalog';
 import { ManifestStatsRow } from './ManifestStatsRow';
 import { PanelRow } from '../../ui/PanelRow';
+import arms from '../../ui/diff/ArmsDiff.module.scss';
+import { diffWords, type WordChange } from '../../ui/diff/diffWords';
 import { INLINE_MAX_SHARE } from '../compendium/compendiumDiffProjection';
 import {
   changedInkShare,
@@ -84,7 +86,7 @@ export function ManifestTextRow({
   };
   const before = description(text, hash),
     after = description(enhancedText, enhancedHash ?? hash);
-  const differences = useMemo(() => manifestWordDiff(before, after), [before, after]);
+  const differences = useMemo(() => diffWords(before, after), [before, after]);
   const translated = useMemo(() => {
     if (text.kind === 'own') {
       return { ...text, description: localised?.descriptions?.[hash]?.trim() || text.description };
@@ -106,9 +108,7 @@ export function ManifestTextRow({
   const summary = manifestSummary(translated);
   const unavailable = text.kind === 'none' && text.perkHashes.length > 0 && sandboxPerkTextFailed();
   const pair = enhancedHash !== undefined;
-  // A pair reads as one text: unchanged words once, base-only struck, enhanced-only marked. When
-  // most of it changed (the Compendium Changes threshold), the old text, then the new one.
-  // Translated text keeps the base text with its English original reveal, and the diff below it.
+  // Localised wording keeps each source's English reveal on its own side.
   const shownTranslated =
     before !== manifestDescription(text) || after !== manifestDescription(enhancedText);
   const merged = pair && !!before && !!after && before !== after && !shownTranslated;
@@ -122,28 +122,35 @@ export function ManifestTextRow({
     return (
       <span key={index}>
         {lead}
-        <Mark className={Mark === 'ins' ? styles.enhanced : undefined}>{core}</Mark>
+        {core && (
+          <Mark
+            className={Mark === 'ins' ? `${arms.enhanced} ${styles.enhanced}` : arms.base}
+            title={Mark === 'ins' ? 'Enhanced only' : 'Base only'}
+          >
+            {core}
+          </Mark>
+        )}
         {trail}
       </span>
     );
   };
-  const diff = (
-    <p className={`${styles.text} ${styles.diff}`}>
-      {differences.map((part, index) =>
-        part.kind === 'equal' ? (
-          <span key={index}>{part.text}</span>
-        ) : (
-          marked(part.kind === 'delete' ? 'del' : 'ins', part.text, index)
-        ),
-      )}
-    </p>
+  const renderParts = (parts: WordChange[]) =>
+    parts.map((part, index) =>
+      part.kind === 'equal' ? (
+        <span key={index}>{part.text}</span>
+      ) : (
+        marked(part.kind === 'delete' ? 'del' : 'ins', part.text, index)
+      ),
+    );
+  const diff = () => (
+    <p className={`${styles.text} ${styles.diff}`}>{renderParts(manifestWordDiff(differences))}</p>
   );
   return (
     <>
       <ManifestStatsRow hash={hash} enhancedHash={enhancedHash} lang={lang} />
       <section
         aria-label={`Manifest text for ${item?.name ? `${item.name}, ` : ''}${hash}`}
-        className={styles.panel}
+        className={`${styles.panel} ${arms.comparison}`}
       >
         <PanelRow
           label="Manifest text"
@@ -183,22 +190,39 @@ export function ManifestTextRow({
                     {text.perks.length === 1 ? 'perk' : 'perks'}:
                   </p>
                 )}
-                <p className={styles.hint} data-legend>
-                  <del>Base only</del> <ins className={styles.enhanced}>Enhanced only</ins>
-                </p>
                 {rewrite ? (
-                  <>
-                    <p className={`${styles.text} ${styles.diff}`}>
-                      <del>{before}</del>
+                  <div className={arms.pair}>
+                    <p className={styles.text} title="Base">
+                      {renderParts(differences.filter(({ kind }) => kind !== 'insert'))}
                     </p>
-                    <p className={`${styles.text} ${styles.diff} ${styles.rewritten}`}>
-                      <ins className={styles.enhanced}>{after}</ins>
+                    <p className={`${styles.text} ${arms.enhancedSide}`} title="Enhanced">
+                      {renderParts(differences.filter(({ kind }) => kind !== 'delete'))}
                     </p>
-                  </>
+                  </div>
                 ) : (
-                  diff
+                  diff()
                 )}
               </>
+            ) : shownTranslated && pair && before && after && before !== after ? (
+              <div className={arms.pair}>
+                <div role="group" aria-label="Base" title="Base">
+                  {base}
+                </div>
+                <div
+                  className={arms.enhancedSide}
+                  role="group"
+                  aria-label="Enhanced"
+                  title="Enhanced"
+                >
+                  <BaseText
+                    text={enhancedText}
+                    hash={enhancedHash}
+                    lang={lang}
+                    unavailable={false}
+                    localised={localised}
+                  />
+                </div>
+              </div>
             ) : (
               <>
                 {base}
@@ -211,7 +235,7 @@ export function ManifestTextRow({
                           ? 'Enhanced'
                           : 'Enhanced: no manifest text'}
                     </p>
-                    {before !== after && after && diff}
+                    {before !== after && after && diff()}
                   </div>
                 )}
               </>

@@ -1,10 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import type { Item } from '../../services/generatorSchema';
-import { diffWords, type WordChange } from '../../ui/diff/diffWords';
+import type { WordChange } from '../../ui/diff/diffWords';
 
 /** Keep replacements readable: whitespace alone must not split a changed phrase. */
-export function manifestWordDiff(before: string, after: string): WordChange[] {
-  const parts = diffWords(before, after);
+export function manifestWordDiff(parts: WordChange[]): WordChange[] {
   const result: WordChange[] = [];
   for (let index = 0; index < parts.length;) {
     if (parts[index].kind === 'equal') {

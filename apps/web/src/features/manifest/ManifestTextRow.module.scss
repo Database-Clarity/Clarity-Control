@@ -53,12 +53,11 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-// Diff marks: spaces at a soft wrap collapse, so no strike or underline hangs past a line end.
+// Spaces at a soft wrap collapse so the underline ends with the text.
 .text.diff {
   white-space: pre-line;
 }
-.enhancedText,
-.text.rewritten {
+.enhancedText {
   margin-top: 0.5rem;
 }
 .summary {
