@@ -97,3 +97,46 @@ it('uses the batch future globals for rendered and markup-only English, includin
     vi.unstubAllGlobals();
   }
 });
+
+it('shows changed catalyst text on both sides of Upcoming English', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const data = guidedFixture().editor;
+  data.categories = [
+    {
+      id: data.items[100]!.categoryId,
+      label: 'Catalysts',
+      group: 'Weapons',
+      order: 1,
+      legacyType: 'Weapon Catalyst Exotic',
+    },
+  ];
+  const previousData = useDataStore.getState().data;
+  const { device } = useSettingsStore.getState();
+  useDataStore.setState({ data });
+  useSettingsStore.setState({
+    device: { ...device, remembered: { ...device.remembered, englishSource: 'changes' } },
+  });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <UpcomingEnglish
+          hash={100}
+          current={'Common.\ncatalyst (\nOld catalyst text.\n)'}
+          upcoming={'Common.\ncatalyst (\nNew catalyst text.\n)'}
+          globals={{ variables: '', titles: '' }}
+          editor
+        />,
+      ),
+    );
+    const rendered = host.querySelector('[data-rendered-body]');
+    expect(rendered?.textContent).toContain('Old catalyst text.');
+    expect(rendered?.textContent).toContain('New catalyst text.');
+  } finally {
+    await act(async () => root.unmount());
+    useSettingsStore.setState({ device });
+    useDataStore.setState({ data: previousData });
+    vi.unstubAllGlobals();
+  }
+});

@@ -21,6 +21,7 @@ import { create } from 'zustand';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import styles from './ShellOverlay.module.scss';
 import { useWorkspaceShortcutOwner } from '../../ui/interaction';
+import { ownsPortaledPopover } from '../../ui/Popover';
 import { overlayPartAttribute } from './FinderPicker';
 
 const focusable =
@@ -64,6 +65,8 @@ export function ShellOverlay({
   restoreFocus = true,
   className,
   desktopClearance,
+  flip = false,
+  placementScroller,
 }: {
   open: boolean;
   onClose(): void;
@@ -87,6 +90,10 @@ export function ShellOverlay({
   className?: string;
   /** A desktop control that needs to stay visible when the panel would cover it. */
   desktopClearance?(): DOMRect | undefined;
+  /** Allow placement above the opener on desktop, too. */
+  flip?: boolean;
+  /** The inner scroller, for panels with pinned controls outside it. */
+  placementScroller?: RefObject<HTMLElement | null>;
 }) {
   const phone = useMedia(phoneQuery);
   /** The phone finder: anchored like the rest, but it fills its side and locks the page. */
@@ -145,13 +152,13 @@ export function ShellOverlay({
     const input = {
       trigger: anchor.getBoundingClientRect(),
       area,
-      width: scaledPx(width),
+      width: phone && flip ? area.width : scaledPx(width),
       align,
-      desktop: !phone,
+      desktop: !phone && !flip,
     };
     // Below first, at the final width, so the content's height is measured as it will wrap.
     const below = placeAnchored(input);
-    if (!phone) {
+    if (input.desktop) {
       const control = desktopClearance?.();
       if (
         control &&
@@ -166,10 +173,13 @@ export function ShellOverlay({
       }
     }
     applyPlacement(element, below);
-    if (!phone) return;
-    const height = naturalHeight(element, element.querySelector<HTMLElement>(`.${styles.content}`));
+    if (input.desktop) return;
+    const height = naturalHeight(
+      element,
+      placementScroller?.current ?? element.querySelector<HTMLElement>(`.${styles.content}`),
+    );
     if (height > below.maxHeight) applyPlacement(element, placeAnchored({ ...input, height }));
-  }, [anchorRef, fill, phone, width, align, desktopClearance]);
+  }, [anchorRef, fill, phone, width, align, desktopClearance, flip, placementScroller]);
   useLayoutEffect(() => {
     if (!open) return;
     reposition();
@@ -205,6 +215,7 @@ export function ShellOverlay({
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (panel.current?.contains(target) || anchorRef.current?.contains(target)) return;
+      if (ownsPortaledPopover(target, panel.current)) return;
       // A list a control inside opened, portalled to the body (the finder's dropdowns).
       if (target instanceof Element && target.closest(`[${overlayPartAttribute}]`)) return;
       if (document.querySelector('dialog[open]')) return;
@@ -249,8 +260,12 @@ export function ShellOverlay({
 
   const keydown = (event: ReactKeyboardEvent) => {
     if (event.key === 'Escape') {
-      // A native dialog above the overlay owns Escape.
-      if (document.querySelector('dialog[open]')) return;
+      // An open child dialog handles the first Escape.
+      if (
+        document.querySelector('dialog[open]') ||
+        panel.current?.querySelector('[aria-haspopup="dialog"][aria-controls]')
+      )
+        return;
       // An open combobox inside closes its own list first.
       if (
         event.target instanceof HTMLElement &&

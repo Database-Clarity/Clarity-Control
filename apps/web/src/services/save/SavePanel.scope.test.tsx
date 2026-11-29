@@ -19,6 +19,9 @@ vi.mock('../api', async (importOriginal) => ({
 }));
 vi.mock('../session', () => ({ sessionToken: () => 'token-a' }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
+vi.mock('../../features/navigation/ShellOverlay', () => ({
+  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}));
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
     createElement('div', null, children, footer),
@@ -30,7 +33,7 @@ let root: Root;
 let host: HTMLDivElement;
 
 const saveButton = () =>
-  [...host.querySelectorAll('button')].find((b) => b.textContent === 'Save changes')!;
+  [...host.querySelectorAll('button')].find((b) => b.hasAttribute('data-save-primary'))!;
 async function open(base: Tooltip, next: Tooltip) {
   await act(async () =>
     useSaveState.setState({
@@ -109,14 +112,14 @@ it('blocks while pending, discards stale completions, and fails closed on errors
   mocks.validate.mockImplementation(() => new Promise((resolve) => completions.push(resolve)));
   await act(async () => root.render(createElement(SaveController)));
   await open(unwritten, { ...unwritten, associated: [30] });
-  expect(host.textContent).toContain('Validating save...');
-  const button = host.querySelector('button')!;
+  expect(host.textContent).toContain('Validating…');
+  const button = saveButton();
   expect(button.disabled).toBe(true);
   await act(async () => button.click());
   expect(mocks.save).not.toHaveBeenCalled();
   await act(async () => useDataStore.setState({ data: editorData() }));
   await act(async () => completions[0]([]));
-  expect(host.textContent).toContain('Validating save...');
+  expect(host.textContent).toContain('Validating…');
   await act(async () =>
     completions[1]([
       { severity: 'error', hash: 123, lang: 'en', message: 'blocked', from: 0, to: 0 },
@@ -129,7 +132,7 @@ it('blocks while pending, discards stale completions, and fails closed on errors
   expect(saveButton().disabled).toBe(true);
   expect(host.textContent).toContain('Worker unavailable');
 });
-it('ignores a completion after cancel and validates a later review', async () => {
+it('ignores a completion after closing and validates a later review', async () => {
   let complete!: (issues: unknown[]) => void;
   mocks.validate.mockImplementationOnce(
     () =>
@@ -139,12 +142,10 @@ it('ignores a completion after cancel and validates a later review', async () =>
   );
   await act(async () => root.render(createElement(SaveController)));
   await open(unwritten, { ...unwritten, associated: [30] });
-  const cancel = [...host.querySelectorAll('button')].find((button) =>
-    button.textContent?.startsWith('Cancel'),
-  )!;
-  await act(async () => cancel.click());
+  const close = host.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  await act(async () => close.click());
   await act(async () => complete([]));
-  expect(host.textContent).not.toContain('Save changes');
+  expect(host.querySelector('[data-save-primary]')).toBeNull();
   await open(unwritten, { ...unwritten, associated: [31] });
   expect(saveButton().disabled).toBe(false);
 });

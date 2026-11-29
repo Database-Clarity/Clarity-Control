@@ -503,6 +503,64 @@ it('keeps an oversized closure as drafts while it lands and retries it intact on
   expect(post).not.toHaveBeenCalled();
 });
 
+it('keeps earlier rows confirmed while a later chunk is uploaded and landed', async () => {
+  const independent = makeTooltip(9_000, 'Independent');
+  const text = 'Existing text. '.repeat(400);
+  const target = makeTooltip(10_001, `export Old (\nText\n)\n${text}`);
+  const importer = makeTooltip(10_002, `import Old from ${target.hash}\n${text}`);
+  const bases = [independent, target, importer];
+  const nextText = [
+    'Independent revised',
+    `export New (\nText\n)\n${text}`,
+    `import New from ${target.hash}\n${text}`,
+  ];
+  const changes = bases.map((base, index) => ({
+    hash: base.hash,
+    base,
+    next: makeTooltip(base.hash, nextText[index]),
+  }));
+  const submitted = Object.fromEntries(changes.map(({ hash, base, next }) => [hash, { base, next }]));
+  const data = loaded();
+  data.bundle.tooltips = Object.fromEntries(bases.map((base) => [base.hash, base]));
+  expect(saveChunks(changes, data, 'Save', false)).toEqual([[changes[0]], changes.slice(1)]);
+  useDataStore.setState({ data });
+  useDraftStore.setState({
+    drafts: submitted,
+    external: false,
+    error: null,
+    retry: () => {},
+    flush: async () => {},
+  });
+  reviewSaveChanges(changes, submitted);
+  post.mockResolvedValue({ kind: 'saved', commit: 'a'.repeat(40), tooltips: [changes[0].next] });
+  const stage = vi.spyOn(staged, 'stageCurrentSave').mockImplementationOnce(
+    async (_id, chunk, _message, _impact, _proceed, progress) => {
+      progress(1);
+      expect(useSaveState.getState().progress).toMatchObject({
+        phase: 'staging',
+        confirmed: [independent.hash],
+      });
+      progress(null);
+      expect(useSaveState.getState().progress).toMatchObject({
+        phase: 'landing',
+        confirmed: [independent.hash],
+      });
+      return { kind: 'saved', commit: 'b'.repeat(40), tooltips: chunk.map(({ next }) => next) };
+    },
+  );
+  const result = await saveCurrent({
+    prepared: changes,
+    data,
+    review: useSaveState.getState().review!,
+    message: 'Save',
+    noTranslationImpact: false,
+    sameSession: () => true,
+    accountChanged: () => false,
+  });
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(result, result.kind === 'failed' ? result.error : undefined).toMatchObject({ kind: 'saved' });
+});
+
 it('stops after a failed later request and resumes with only the unsaved drafts', async () => {
   const changes = realChanges(saveRequestLimits.changes * 2 + 1);
   const data = loaded();

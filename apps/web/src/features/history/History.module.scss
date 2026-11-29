@@ -21,23 +21,10 @@
   src: local('Microsoft YaHei');
   unicode-range: U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+FF00-FFEF;
 }
-// The history lives in the shell's left column (about 300px), where two diff columns do not fit.
-.columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.5rem;
-}
-
-.diff pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: inherit;
-  background: var(--diff-bg);
-  padding: 0.75rem;
-  border: 1px solid var(--diff-edge);
-}
-
 .diff {
+  display: grid;
+  gap: 0.5rem;
+
   // Resolve legacy arrows through the symbol face directly. The generic Windows
   // fallback search otherwise stalls layout on the first revision using them.
   font-family: HistorySymbols, Arial, Helvetica, DestinySymbols, 'Segoe UI Symbol', sans-serif;
@@ -138,64 +125,48 @@
   box-sizing: border-box;
   // The placement effect measures this surface before setting its inline width.
   // Give that first layout the final width and keep its paint out of the list.
-  width: min(30rem, calc(100vw - 16px));
+  width: min(40rem, calc(100vw - 2rem));
   contain: layout paint;
+}
+.revisionActions button {
+  @include controls.button;
+  white-space: nowrap;
+}
+.languageHead {
+  margin: 0 0 0.25rem;
+  font-size: 0.8125rem;
+}
+.revisionNote {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text2);
+}
 
-  button {
-    @include controls.button;
-    min-height: 1.5rem;
-    font-size: 0.75rem;
-    white-space: nowrap;
-  }
-  h4 {
-    margin: 0 0 0.25rem;
-  }
-  button[aria-pressed='true'] {
-    background: var(--sel);
-    border-color: var(--accent-ink);
-  }
+.revision > .revisionScroll {
+  padding: 0;
 }
 
 .revisionBody {
   display: grid;
   gap: 0.5rem;
   line-height: 1.4;
+  padding: 0.5rem;
 }
 
+// This change | Up to your draft … Rendered | Raw: one row.
 .revisionHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.5rem;
-  white-space: nowrap;
-}
-
-.revisionTitle {
-  flex: 1 1 16rem;
-  display: grid;
-  min-width: 0;
-  white-space: normal;
-  font-size: 0.75rem;
-  color: var(--text2);
-
-  strong {
-    font-size: 0.8125rem;
-    color: var(--text);
-  }
 }
 
 .confirmRow {
   display: flex;
-  gap: 0.375rem;
-}
-
-.revisionTitle .author {
   flex-wrap: wrap;
-
-  a {
-    white-space: nowrap;
-  }
+  align-items: center;
+  gap: 0.375rem 0.5rem;
 }
 
 .revisionActions {
@@ -240,7 +211,7 @@
 
 @media (pointer: coarse) {
   .entryButton,
-  .revision button {
+  .revisionActions button {
     min-height: var(--tap);
   }
 }

@@ -486,15 +486,10 @@
   padding-block: 0.625rem 1rem;
 }
 
+// The Rendered | Raw switch (R toggles it) at the detail's top right.
 .rawToggle {
-  @include controls.button;
+  display: flex;
   flex: none;
-  white-space: nowrap;
-
-  &[aria-pressed='true'] {
-    background: var(--sel);
-    border-color: var(--accent-ink);
-  }
 }
 
 .detail {
@@ -566,6 +561,15 @@
 
 .single {
   max-width: 30rem;
+}
+
+// One diff body, capped so pair cells never stretch into empty wash.
+.diffBody {
+  max-width: 46rem;
+}
+.kind {
+  color: var(--text);
+  font-size: 0.875rem;
 }
 
 .columns {

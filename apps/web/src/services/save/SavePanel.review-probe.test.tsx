@@ -27,6 +27,9 @@ vi.mock('./pipeline', () => ({
   prepareChanges: mocks.prepare,
 }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
+vi.mock('../../features/navigation/ShellOverlay', () => ({
+  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}));
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
     createElement('div', null, children, footer),
@@ -47,7 +50,9 @@ async function openAndSave() {
       },
     }),
   );
-  const save = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Save changes');
+  const save = [...host.querySelectorAll('button')].find((b) =>
+    b.hasAttribute('data-save-primary'),
+  );
   if (!save) throw new Error('Save button missing');
   await act(async () => save.click());
 }

@@ -77,6 +77,17 @@
   --ins: #b8efc6;
   --ins-bg: #1d5030;
   --diff-bg: #17171b;
+  // Diff marks (R1128 diff design): washes behind changed words, tints and edges on paired
+  // cells. Removed ink stays AA on its wash and is underlined dotted; added text keeps its colour.
+  --del-wash: #4a2226;
+  --del-ink: #e8b4b4;
+  --del-line: #d25c5c;
+  --del-edge: #a35050;
+  --del-tint: #2b1a1d;
+  --ins-wash: #1f4a2e;
+  --ins-line: #6fcf8f;
+  --ins-edge: #3f9a5f;
+  --ins-tint: #17291e;
   // Editor
   --editor: #1e1e1e;
   --editor-edge: #454545;
@@ -253,6 +264,15 @@
   --ins: #114d2a;
   --ins-bg: #c9ecd6;
   --diff-bg: #f6f9fc;
+  --del-wash: #f7dcdd;
+  --del-ink: #7a2e2e;
+  --del-line: #c03c3c;
+  --del-edge: #c46a6a;
+  --del-tint: #fbecec;
+  --ins-wash: #cdeed9;
+  --ins-line: #2f8a52;
+  --ins-edge: #4f9e6e;
+  --ins-tint: #ebf7ef;
   // Editor
   --editor: #fbfdfe;
   --editor-edge: #8fa6b8;

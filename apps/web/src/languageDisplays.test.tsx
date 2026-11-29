@@ -36,10 +36,17 @@ it('labels validation languages', () => {
     createElement(
       MemoryRouter,
       null,
-      createElement(SaveSummary, { changes: [], issues, data: editorData() }),
+      createElement(SaveSummary, {
+        groups: [],
+        issues,
+        data: editorData(),
+        open: new Set<string>(),
+        onOpen: () => {},
+        rowState: () => undefined,
+      }),
     ),
   );
   const validation = new DOMParser().parseFromString(html, 'text/html');
-  expect(validation.querySelector('a[href="/t/10?lang=de"]')?.textContent).toContain(' / German ');
-  expect(validation.querySelector('a[href="/t/11?lang=xx"]')?.textContent).toContain(' / xx ');
+  expect(validation.querySelector('a[href="/t/10?lang=de"]')?.textContent).toContain(' · German');
+  expect(validation.querySelector('a[href="/t/11?lang=xx"]')?.textContent).toContain(' · xx');
 });
