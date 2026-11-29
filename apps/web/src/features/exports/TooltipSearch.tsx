@@ -1,25 +1,62 @@
 // Tooltip search for the export preview and the partner Tooltips view: the editor finder's search
-// (navigationGroups) as one combobox, plus recent picks. Typing a hash also offers that hash, so
-// aliases and sandbox perks can be picked by number.
+// (navigationGroups) as one combobox, plus recent picks. Sandbox pointers keep their own hash.
+import { resolveAlias } from '@clarity/core';
 import {
   useDeferredValue,
+  useEffect,
   useId,
   useMemo,
   useState,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { useDataStore } from '../../stores/data';
-import { navigationGroups } from '../navigation/catalog';
+import { useDataStore, type EditorData } from '../../stores/data';
+import { editorName, itemFor, navigationGroups } from '../navigation/catalog';
+import type { PreviewClient } from './previewClient';
 import styles from './Exports.module.scss';
 
 export interface Pick {
   hash: string;
   name: string;
   detail?: string;
+  sandbox?: true;
 }
 
 const limit = 40;
+export const unpublishedSandbox =
+  'Not in the published data yet: sandbox pointers arrive with the production refresh at cut-over.';
+
+const namedSandbox = (hash: string, name: string): Pick => ({
+  hash,
+  name,
+  detail: `Sandbox perk · ${hash}`,
+  sandbox: true,
+});
+
+export function sandboxOwner(data: EditorData, hash: string) {
+  if (data.aliases[hash]?.kind === 'sandbox')
+    return itemFor(resolveAlias(Number(hash), data.aliases), data);
+}
+
+/** The editor finder groups by editor identity. Export consumers look up the sandbox hash itself. */
+function sandboxPick(data: EditorData, hash: string): Pick | undefined {
+  const owner = sandboxOwner(data, hash);
+  if (owner) return namedSandbox(hash, data.items[hash]?.name ?? editorName(owner));
+}
+
+const sandboxIndexes = new WeakMap<EditorData, Pick[]>();
+function sandboxPicks(data: EditorData) {
+  let picks = sandboxIndexes.get(data);
+  if (!picks) {
+    picks = [];
+    for (const hash of Object.keys(data.aliases)) {
+      const pick = sandboxPick(data, hash);
+      if (pick) picks.push(pick);
+    }
+    sandboxIndexes.set(data, picks);
+  }
+  return picks;
+}
 
 export function TooltipSearch({
   onPick,
@@ -27,6 +64,7 @@ export function TooltipSearch({
   label = 'Find a perk',
   current,
   lead,
+  client,
 }: {
   onPick(pick: Pick): void;
   recent: readonly Pick[];
@@ -35,46 +73,98 @@ export function TooltipSearch({
   current?: string | null;
   /** A fixed first pick (the feature showcase). */
   lead?: ReactNode;
+  client: PreviewClient | null;
 }) {
   const data = useDataStore((state) => state.data);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [published, setPublished] = useState<{
+    client: PreviewClient;
+    names: Record<string, string>;
+  }>();
   const deferred = useDeferredValue(query);
   const id = useId();
+  const pinned = published?.client === client ? published.names : undefined;
+  useEffect(() => {
+    if (!client || !open || pinned) return;
+    let current = true;
+    void client.sandboxNames().then(
+      (names) => {
+        if (current) setPublished({ client, names });
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, open, pinned]);
   const results = useMemo<Pick[]>(() => {
     const search = deferred.trim();
-    if (!data || !search) return [];
+    if (!search) return [];
     const found: Pick[] = [];
-    if (/^\d{2,10}$/.test(search))
-      found.push({
-        hash: search,
-        name: data.items[search]?.name ?? `Hash ${search}`,
-        detail: search,
-      });
-    for (const group of navigationGroups(data, search))
+    if (/^\d{2,10}$/.test(search)) {
+      const pinnedName = pinned?.[search];
+      found.push(
+        (pinnedName !== undefined
+          ? namedSandbox(search, pinnedName)
+          : data && sandboxPick(data, search)) || {
+          hash: search,
+          name: data?.items[search]?.name ?? `Hash ${search}`,
+          detail: search,
+        },
+      );
+    }
+    const lower = search.toLocaleLowerCase();
+    // Merge exact hash/name matches with the editor finder's richer (owner, category, variant)
+    // matches. Give named sandbox results a slot even when the canonical result list is full.
+    const matches = (hash: string, name: string) =>
+      hash.includes(search) || name.toLocaleLowerCase().includes(lower);
+    const sandbox = Object.entries(pinned ?? {}).flatMap(([hash, name]) =>
+      matches(hash, name) ? [namedSandbox(hash, name)] : [],
+    );
+    // The editor catalog supplies discoverable pointers ahead of the production refresh.
+    if (data) {
+      for (const pick of sandboxPicks(data))
+        if (pinned?.[pick.hash] === undefined && matches(pick.hash, pick.name)) sandbox.push(pick);
+    }
+    const ordinary: Pick[] = [];
+    for (const group of data ? navigationGroups(data, search) : [])
       for (const section of group.sections)
         for (const item of section.items) {
-          if (found.length >= limit) break;
-          if (found.some((pick) => pick.hash === String(item.hash))) continue;
-          found.push({ hash: String(item.hash), name: item.name, detail: section.label });
+          if (ordinary.length >= limit) break;
+          ordinary.push({ hash: String(item.hash), name: item.name, detail: section.label });
         }
+    const seen = new Set(found.map((pick) => pick.hash));
+    for (
+      let index = 0;
+      found.length < limit && index < Math.max(ordinary.length, sandbox.length);
+      index++
+    ) {
+      for (const pick of [ordinary[index], sandbox[index]]) {
+        if (!pick || seen.has(pick.hash) || found.length === limit) continue;
+        seen.add(pick.hash);
+        found.push(pick);
+      }
+    }
     return found;
-  }, [data, deferred]);
+  }, [data, deferred, pinned]);
   const choose = (pick: Pick) => {
     onPick(pick);
     setQuery('');
     setOpen(false);
   };
+  const currentResults = deferred === query && results.length > 0;
+  const showList = open && currentResults;
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown' && results.length) {
+    if (event.key === 'ArrowDown' && currentResults) {
       event.preventDefault();
       setOpen(true);
       setActive((index) => Math.min(results.length - 1, index + 1));
-    } else if (event.key === 'ArrowUp' && results.length) {
+    } else if (event.key === 'ArrowUp' && showList) {
       event.preventDefault();
       setActive((index) => Math.max(0, index - 1));
-    } else if (event.key === 'Enter' && open && results[active]) {
+    } else if (event.key === 'Enter' && showList && results[active]) {
       event.preventDefault();
       choose(results[active]);
     } else if (event.key === 'Escape') {
@@ -82,7 +172,6 @@ export function TooltipSearch({
       setOpen(false);
     }
   };
-  const showList = open && results.length > 0;
   return (
     <div className={styles.search}>
       <input
@@ -94,8 +183,8 @@ export function TooltipSearch({
         aria-controls={`${id}-list`}
         aria-autocomplete="list"
         aria-activedescendant={showList ? `${id}-${active}` : undefined}
-        placeholder={data ? 'Find a perk by name or hash' : 'Loading tooltips…'}
-        disabled={!data}
+        placeholder={data || client ? 'Find a perk by name or hash' : 'Loading tooltips…'}
+        disabled={!data && !client}
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
@@ -139,7 +228,7 @@ export function TooltipSearch({
               title={`${pick.name} (${pick.hash})`}
               onClick={() => onPick(pick)}
             >
-              {pick.name}
+              {pick.sandbox ? `${pick.name} (${pick.hash})` : pick.name}
             </button>
           ))}
         </div>

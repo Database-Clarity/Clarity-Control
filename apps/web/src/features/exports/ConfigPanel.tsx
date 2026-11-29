@@ -1,4 +1,5 @@
 import { SkeletonBoundary } from '../../ui/Skeleton';
+import { hasTooltipText } from '@clarity/core';
 // The config column (spec section 8): the file (id, style, shape), Data (category tree with
 // Item hashes and Sandbox perk hashes columns, languages, files, keys, include flags), and Format
 // (one 28px row per symbol and rule; changed-from-preset markers and Reset per row and section).
@@ -29,6 +30,7 @@ import { useDataStore } from '../../stores/data';
 import { EnhancedArrow } from '../../ui/EnhancedArrow';
 import { When } from '../../ui/When';
 import { classNames } from '../preview/TooltipPreview';
+import { itemFor } from '../navigation/catalog';
 import { languageLabel } from '../../languageLabels';
 import {
   changedRows,
@@ -195,9 +197,25 @@ function FileSection({
     }
     if (!idProblem || leaving) setDraftId(null);
   };
-  const saved = state.saved.files.some((other) => other.uid && other.uid === file.uid);
+  const saved = savedFile(state, file);
+  const removalHelp = useId();
   return (
-    <Section title="File">
+    <Section
+      title="File"
+      aside={
+        <button
+          type="button"
+          className={`${styles.sectionAside} ${styles.button} ${styles.danger}`}
+          aria-describedby={saved ? removalHelp : undefined}
+          onClick={() => {
+            update((current) => removeFile(current, key));
+            onRemoved();
+          }}
+        >
+          {saved ? 'Remove file' : 'Discard new file'}
+        </button>
+      }
+    >
       <div className={styles.formGrid}>
         <label className={styles.formLabel} htmlFor={`file-id-${key}`}>
           File id
@@ -291,22 +309,11 @@ function FileSection({
           </>
         )}
       </div>
-      <div className={styles.fileFoot}>
-        <span className={styles.meta}>
-          Renaming or removing a file keeps its old URL updating for 3 months, then deletes it.
-        </span>
-        <button
-          type="button"
-          className={styles.quiet}
-          onClick={() => {
-            update((current) => removeFile(current, key));
-            onRemoved();
-          }}
-          title={saved ? 'Its URL keeps updating for 3 months after you save (old URL)' : undefined}
-        >
-          Remove file
-        </button>
-      </div>
+      {saved && (
+        <p id={removalHelp} className={styles.fileFoot}>
+          After you save a rename or removal, the old URL keeps updating for 3 months, then expires.
+        </p>
+      )}
     </Section>
   );
 }
@@ -356,7 +363,18 @@ function DataSection({
   projectId: string;
   update: Update;
 }) {
-  const categories = useDataStore((state) => state.data?.categories);
+  const data = useDataStore((state) => state.data);
+  const categories = data?.categories;
+  const emptyCategories = useMemo(() => {
+    const empty = new Set(data?.categories.map((category) => category.id));
+    if (!data) return empty;
+    for (const tooltip of Object.values(data.bundle.tooltips)) {
+      if (!hasTooltipText(tooltip)) continue;
+      const category = itemFor(tooltip.hash, data)?.categoryId;
+      if (category) empty.delete(category);
+    }
+    return empty;
+  }, [data]);
   const tree = useMemo(() => {
     const known = categories ?? [];
     const groups = categoryGroups
@@ -429,6 +447,7 @@ function DataSection({
               name={group.name}
               ids={group.items.map((item) => item.id)}
               labels={group.items.map((item) => item.label)}
+              emptyCategories={emptyCategories}
               categories={file.data.categories}
               sandbox={file.data.sandboxPerks}
               onToggle={toggle}
@@ -623,6 +642,7 @@ const CategoryGroup = memo(function CategoryGroup({
   name,
   ids,
   labels,
+  emptyCategories,
   categories,
   sandbox,
   onToggle,
@@ -630,6 +650,7 @@ const CategoryGroup = memo(function CategoryGroup({
   name: string;
   ids: string[];
   labels: string[];
+  emptyCategories: ReadonlySet<string>;
   categories: readonly string[];
   sandbox: readonly string[];
   onToggle(field: 'categories' | 'sandboxPerks', ids: string[], on: boolean): void;
@@ -680,6 +701,7 @@ const CategoryGroup = memo(function CategoryGroup({
           <tr key={id}>
             <th scope="row" className={styles.leaf} title={id}>
               {labels[index]}
+              {emptyCategories.has(id) && <span className={styles.meta}> · No tooltips</span>}
             </th>
             {(['categories', 'sandboxPerks'] as const).map((field) => {
               const list = field === 'categories' ? categories : sandbox;

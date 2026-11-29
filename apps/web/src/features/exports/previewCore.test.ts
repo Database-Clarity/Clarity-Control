@@ -117,6 +117,29 @@ const siteBuild = (file: ExportFile) =>
   sha(nodeEngine.compile(input as never, file, { catalog, identical }).bytes);
 
 describe('G-PREVIEW', () => {
+  it('samples a published sandbox pointer by its own hash with the item category disabled', async () => {
+    const snapshot = await loadSnapshot(io(), site, status);
+    const hash = '3703856239';
+    const owner = 11612903;
+    const category = snapshot.catalog.items[owner]!.categoryId;
+    snapshot.input.perks[hash] = { hash: Number(hash), aliasKind: 'sandbox', aliasOf: owner };
+    const preview = new Preview(io(), snapshot, { site, liveRaw });
+    expect(preview.sandboxNames()).toHaveProperty(hash, 'Adrenaline Junkie');
+    const file = newStyleFile('sample', 'structured');
+    file.data.categories = [];
+    file.data.sandboxPerks = [category];
+    expect(await preview.sample(file, hash, null)).toMatchObject({
+      kind: 'entry',
+      entry: { hash: Number(hash), descriptions: { en: expect.any(Array) } },
+    });
+    file.data.categories = [category];
+    file.data.sandboxPerks = [];
+    expect(await preview.sample(file, hash, null)).toEqual({
+      kind: 'absent',
+      reason: `Sandbox perks of ${category} are not chosen`,
+    });
+  });
+
   it('loads the previous pinned decoder and waits for a v2 build before compiling v2 previews', async () => {
     const oldIo = {
       ...io(),

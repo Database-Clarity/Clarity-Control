@@ -28,6 +28,7 @@ export type PreviewRequest =
     }
   | { type: 'numbers'; id: number; file: ExportFile; live: LiveRef | null; language: string | null }
   | { type: 'bytes'; id: number; file: ExportFile }
+  | { type: 'sandboxNames'; id: number }
   | { type: 'published'; id: number; language: string };
 
 export type PreviewReply =
@@ -134,6 +135,8 @@ scope.onmessage = (event: MessageEvent<PreviewRequest>) => {
       const bytes = await (await ready).bytes(request.file);
       return { sha256: await io.sha256(bytes), bytes: bytes.byteLength };
     });
+  else if (request.type === 'sandboxNames')
+    void answer(request.id, async () => (await ready).sandboxNames());
   else if (request.type === 'published')
     void answer(request.id, async () => (await ready).published(request.language));
 };

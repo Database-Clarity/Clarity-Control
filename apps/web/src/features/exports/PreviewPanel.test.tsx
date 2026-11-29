@@ -36,6 +36,7 @@ test('the showcase is the default pick, independent of recent picks, and can be 
         <MemoryRouter>
           <PreviewPanel
             projectId="example"
+            maintainer={false}
             state={state}
             file={file}
             pick={pick}
@@ -75,6 +76,7 @@ test('last-edit marks clear when another perk is picked, even one that is not in
       hash === '100'
         ? {
             kind: 'entry',
+            source: 'Plain\n<bold Edited />',
             entry: {
               hash: 100,
               descriptions: {
@@ -106,12 +108,13 @@ test('last-edit marks clear when another perk is picked, even one that is not in
     'a'.repeat(40),
   );
   const lastOutput: { current: LastOutput | null } = { current: null };
-  const render = async (file: StyleFile, pick: string) =>
+  const render = async (file: StyleFile, pick: string, maintainer = false) =>
     act(async () =>
       root.render(
         <MemoryRouter>
           <PreviewPanel
             projectId="example"
+            maintainer={maintainer}
             state={state}
             file={file}
             pick={pick}
@@ -127,6 +130,25 @@ test('last-edit marks clear when another perk is picked, even one that is not in
   try {
     await render(keep, '100');
     expect(marked()).toBe(0);
+    expect(host.textContent).not.toContain('Markup source');
+    await render(keep, '100', true);
+    expect(host.textContent).toContain('Markup source');
+    await render(keep, '100');
+    expect(host.textContent).not.toContain('Markup source');
+    const stringified = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Stringified JSON',
+    )!;
+    await act(async () => stringified.click());
+    const compact = host.querySelector('[aria-label="Stringified entry"]')?.textContent;
+    expect(compact).toBe(
+      JSON.stringify({
+        hash: 100,
+        descriptions: {
+          en: [{ parts: [{ text: 'Plain' }] }, { parts: [{ text: 'Plain', style: ['bold'] }] }],
+        },
+      }),
+    );
+    await act(async () => stringified.click());
     await render(drop, '100');
     expect(marked()).toBe(1);
     expect(host.textContent).toContain('1 line changed by your last edit');

@@ -490,6 +490,7 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
     file && key ? (
       <PreviewPanel
         projectId={id}
+        maintainer={maintainer}
         state={state}
         file={file}
         pick={params.get('pick')}

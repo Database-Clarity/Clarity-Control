@@ -372,6 +372,18 @@ export class Preview {
     }
   }
 
+  /** The sandbox aliases in the pinned input, named by their canonical tooltip. */
+  sandboxNames(): Record<string, string> {
+    const { perks } = this.snapshot.input;
+    const names: Record<string, string> = {};
+    for (const [hash, perk] of Object.entries(perks)) {
+      if (!('aliasOf' in perk) || perk.aliasKind !== 'sandbox') continue;
+      const owner = perks[perk.aliasOf];
+      if (owner && !('aliasOf' in owner)) names[hash] = owner.name;
+    }
+    return names;
+  }
+
   /**
    * Whole-file numbers from an on-demand full build (spec section 8, the strip); for a file
    * split per language, the numbers of the URL that holds `language`.

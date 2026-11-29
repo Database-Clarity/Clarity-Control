@@ -12,7 +12,14 @@ import { classifiedCategory, editorName, itemFor, previewPiece } from '../naviga
 import { previewPieceIcon } from '../navigation/groupIcons';
 import { TooltipPreview } from '../preview';
 import type { Published } from './previewCore';
-import { recentPicks, rememberPick, TooltipSearch, type Pick } from './TooltipSearch';
+import {
+  recentPicks,
+  rememberPick,
+  sandboxOwner,
+  TooltipSearch,
+  unpublishedSandbox,
+  type Pick,
+} from './TooltipSearch';
 import { usePreview, useSiteRefresh, useSiteStore } from './useSite';
 import styles from './Exports.module.scss';
 import { plainError } from '../../services/httpError';
@@ -59,7 +66,8 @@ export function TooltipsPage() {
       return next;
     });
   };
-  const item = data && hash ? itemFor(Number(hash), data) : undefined;
+  const owner = data && hash ? sandboxOwner(data, hash) : undefined;
+  const item = data && hash ? (itemFor(Number(hash), data) ?? owner) : undefined;
   const text = hash && globals ? (published?.value.texts[hash] ?? null) : null;
   // The row's own semantic type, as the export engine renders it (enhanced parts and the like).
   const typed = useMemo(
@@ -109,7 +117,7 @@ export function TooltipsPage() {
       </div>
       <div className={styles.tooltipsBody}>
         <div className={styles.tooltipsFinder}>
-          <TooltipSearch onPick={choose} recent={recent} />
+          <TooltipSearch client={client} onPick={choose} recent={recent} />
         </div>
         <div className={styles.tooltipsPreview}>
           {preview.newer && (
@@ -139,7 +147,11 @@ export function TooltipsPage() {
               <p className={styles.meta}>Find a tooltip to see it as it was published.</p>
             )}
             {globals && hash && text === null && (
-              <p className={styles.meta}>Hash {hash} is not in the published data.</p>
+              <p className={styles.meta}>
+                {hash && data?.aliases[hash]?.kind === 'sandbox'
+                  ? unpublishedSandbox
+                  : `Hash ${hash} is not in the published data.`}
+              </p>
             )}
             {globals && hash && text !== null && (
               <TooltipPreview

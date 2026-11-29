@@ -89,6 +89,7 @@ class Channel {
 export class PreviewClient {
   private samples: Channel;
   private builds: Channel | null = null;
+  private names: Promise<Record<string, string>> | undefined;
   readonly ready: Promise<void>;
 
   constructor(readonly status: BuildStatus) {
@@ -126,6 +127,12 @@ export class PreviewClient {
     return this.ready.then(() =>
       this.samples.request<Published>((id) => ({ type: 'published', id, language })),
     );
+  }
+
+  sandboxNames() {
+    return (this.names ??= this.ready.then(() =>
+      this.samples.request<Record<string, string>>((id) => ({ type: 'sandboxNames', id })),
+    ));
   }
 
   dispose() {
