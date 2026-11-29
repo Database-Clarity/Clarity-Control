@@ -88,6 +88,8 @@ it('shows a blocking error on its row and moves between rows with the arrow keys
   }));
   const { host, root, onOpen, render } = mount(changes, [
     { severity: 'error', message: 'Broken tag.', hash: 901, lang: 'en', from: 0, to: 1 },
+    { severity: 'error', message: 'Broken import.', hash: 901, lang: 'en', from: 2, to: 3 },
+    { severity: 'error', message: 'Dependent tooltip.', hash: 123, lang: 'en', from: 0, to: 1 },
   ]);
   document.body.append(host);
   try {
@@ -97,8 +99,13 @@ it('shows a blocking error on its row and moves between rows with the arrow keys
     expect(rows).toHaveLength(5);
     expect(rows[0].textContent).toContain('Associations changed');
     // The error sits on its own row.
-    expect(rows[1].closest('li')?.querySelector('[data-save-issue]')?.textContent).toBe(
-      'Broken tag.',
+    expect(
+      [...rows[1].closest('li')!.querySelectorAll('[data-save-issue]')].map(
+        (issue) => issue.textContent,
+      ),
+    ).toEqual(['Broken tag.', 'Broken import.']);
+    expect(host.querySelector('[data-save-issue][data-severity="error"]')?.textContent).toContain(
+      'Dependent tooltip.',
     );
     rows[0].focus();
     await act(async () =>
@@ -116,6 +123,66 @@ it('shows a blocking error on its row and moves between rows with the arrow keys
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([true, false])(
+  'shows Compendium %s, associations, and Bungie alongside English edits',
+  async (linkAdded) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const linked = {
+      ...tooltip,
+      compendium: {
+        gid: '1',
+        rowKey: 'Actual sheet row',
+        snapshotAt: '2026-11-29T04:00:00Z',
+        snapshot: { plain: 'Sheet wording', runs: [{ text: 'Sheet wording' }] },
+      },
+    };
+    const base = linkAdded ? tooltip : linked;
+    const next = {
+      ...(linkAdded ? linked : tooltip),
+      associated: [99],
+      text: { en: { ...tooltip.text.en!, text: 'New words' } },
+      bungieSnapshot: { description: 'Visible Bungie update', snapshotAt: '2026-11-29T04:00:00Z' },
+    };
+    const { host, root, render } = mount(
+      [{ hash: 123, base, next }],
+      [],
+      new Set(['en:123', 'other:123']),
+    );
+    try {
+      await act(async () => render());
+      expect(host.textContent).toContain('New words');
+      expect(host.textContent).toContain('Associated tooltips: (none) → 99');
+      expect(host.textContent).toContain(linkAdded ? '(link added)' : '(link removed)');
+      expect(host.textContent).toContain('Actual sheet row');
+      expect(host.textContent).toContain('Sheet wording');
+      expect(host.textContent).toContain('Visible Bungie update');
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it('shows a Bungie snapshot before marking Drift reviewed', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const next = {
+    ...tooltip,
+    bungieSnapshot: { description: 'Visible Bungie update', snapshotAt: '2026-11-29T04:00:00Z' },
+  };
+  const { host, root, render } = mount(
+    [{ hash: 123, base: tooltip, next }],
+    [],
+    new Set(['other:123']),
+  );
+  try {
+    await act(async () => render());
+    expect(host.textContent).toContain('Visible Bungie update');
+  } finally {
+    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });

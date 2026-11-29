@@ -163,7 +163,15 @@ export const HistoryEntry = memo(function HistoryEntry(props: HistoryEntryProps)
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
+      const child =
+        event.target instanceof Element ? event.target.closest('[role="dialog"][id]') : null;
       if (
+        !(
+          child &&
+          [...(surface.current?.querySelectorAll('[aria-controls]') ?? [])].some(
+            (trigger) => trigger.getAttribute('aria-controls') === child.id,
+          )
+        ) &&
         !container.current?.contains(event.target as Node) &&
         !surface.current?.contains(event.target as Node)
       )

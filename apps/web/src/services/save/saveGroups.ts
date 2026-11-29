@@ -1,6 +1,7 @@
 import {
   clearedEnglishMessage,
   languages,
+  stableStringify,
   type Lang,
   type Tooltip,
   type TooltipValidationIssue,
@@ -17,6 +18,8 @@ export interface SaveRow {
   change: Change;
   /** The language this row's diff shows (text and translation groups). */
   lang?: Lang;
+  /** The snapshot evidence appears in this tooltip's staged review row. */
+  reviewed?: boolean;
   /** The plain change word ("Text changed", "Marked as reviewed"). */
   word: string;
 }
@@ -29,30 +32,36 @@ export interface SaveGroup {
 }
 
 const textOf = (tooltip: Tooltip | null | undefined, lang: Lang) => tooltip?.text[lang]?.text ?? '';
-const fieldNames: Record<string, string> = {
+const fieldNames = {
   associated: 'associations',
   archive: 'archive',
   custom: 'identity',
-  compendium: 'Compendium link',
+  compendium: 'Compendium',
+  bungieSnapshot: 'Bungie snapshot',
+  legacy: 'legacy metadata',
 };
-/** Tooltip fields other than text that differ (associations, archive, identity, Compendium). */
-export function changedFields(change: Change): string[] {
+type Field = keyof typeof fieldNames;
+
+/** Tooltip fields other than language text that differ. */
+function changedFields(change: Change): Field[] {
   const { base, next } = change;
-  return Object.keys(fieldNames).filter(
+  return (Object.keys(fieldNames) as Field[]).filter(
     (key) =>
-      JSON.stringify(base?.[key as keyof Tooltip] ?? null) !==
-      JSON.stringify(next[key as keyof Tooltip] ?? null),
+      stableStringify(base?.[key] ?? (key === 'associated' ? [] : null)) !==
+      stableStringify(next[key] ?? null),
   );
 }
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
  * The Save popover's groups, in this order: tooltip text (English), one group per translation
- * language, Compendium marked as reviewed (a change whose only difference is the reviewed
- * Compendium snapshot: a staged "Mark as reviewed"), then other changes. A tooltip with English
- * and German edits is a row in both of those groups.
+ * language, explicitly staged Compendium reviews, then other changes. Mixed changes appear
+ * in each applicable group.
  */
-export function saveGroups(changes: readonly Change[]): SaveGroup[] {
+export function saveGroups(
+  changes: readonly Change[],
+  reviewed?: ReadonlySet<number>,
+): SaveGroup[] {
   const text: SaveRow[] = [];
   const translations = new Map<Lang, SaveRow[]>();
   const review: SaveRow[] = [];
@@ -80,15 +89,17 @@ export function saveGroups(changes: readonly Change[]): SaveGroup[] {
       if (lang === 'en') text.push(row);
       else translations.set(lang, [...(translations.get(lang) ?? []), row]);
     }
-    if (wording) continue;
-    const fields = changedFields(change);
-    if (fields.length === 1 && fields[0] === 'compendium' && base?.compendium && next.compendium)
-      review.push({ key: `review:${hash}`, hash, change, word: 'Marked as reviewed' });
-    else
+    const staged = reviewed?.has(hash);
+    const fields = changedFields(change).filter(
+      (field) => !staged || (field !== 'compendium' && field !== 'bungieSnapshot'),
+    );
+    if (staged) review.push({ key: `review:${hash}`, hash, change, word: 'Marked as reviewed' });
+    if (fields.length || (!wording && !staged))
       other.push({
         key: `other:${hash}`,
         hash,
         change,
+        reviewed: staged,
         word: fields.length
           ? `${capital(fields.map((field) => fieldNames[field]).join(', '))} changed`
           : 'Changed',

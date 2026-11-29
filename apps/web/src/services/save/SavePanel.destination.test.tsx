@@ -236,6 +236,8 @@ describe('Review save destination (scheduled changes)', () => {
       }),
     );
     // 123 is not a member: a scheduled batch refuses adds, so the row names it and Save is off.
+    expect(view.button('Save to batch')).toBeUndefined();
+    await view.click('Batch');
     await view.settle(() => Boolean(host.querySelector('[data-scheduled-refusal]')));
     expect(host.querySelector('[data-scheduled-refusal]')?.textContent).toContain(
       'Perk (123): not in the batch',
@@ -258,6 +260,7 @@ describe('Review save destination (scheduled changes)', () => {
         },
       }),
     );
+    await view.click('Batch');
     await view.settle(() =>
       Boolean(host.querySelector('[data-scheduled-refusal]')?.textContent?.includes('English')),
     );
@@ -285,6 +288,7 @@ describe('Review save destination (scheduled changes)', () => {
       view.useDraftStore.setState({
         drafts: { 200: { base: { ...extra(200), associated: [5] }, next: after } },
       });
+    await view.click('Batch');
     await view.click('Save to batch');
     await view.settle(() => view.useSaveState.getState().review === null);
     const notice = view.useSaveNotice.getState().notice!;
@@ -346,6 +350,9 @@ describe('Review save destination (scheduled changes)', () => {
     await view.settle(() => Boolean(view.button('Batch') && !view.button('Batch')!.disabled));
     await view.click('Batch');
     // Another tab writes to the batch between the two chunks: the second is refused (CAS).
+    const message = () =>
+      host.querySelector<HTMLInputElement>('[aria-label="Commit message (optional)"]')!;
+    await type(message(), 'Audit these translations');
     saveHook = async (count, forward) => {
       if (count === 2)
         await call(`/batches/${batch.id}/save`, {
@@ -361,6 +368,20 @@ describe('Review save destination (scheduled changes)', () => {
     expect(host.textContent).toContain('The batch changed; reload it and retry');
     // Confirmed drafts left; the unconfirmed ones stay exactly as they were.
     expect(Object.keys(view.useDraftStore.getState().drafts).sort()).toEqual(['410', '411']);
+    expect(view.useSaveState.getState().progress.confirmed).toEqual(hashes.slice(0, 10));
+    expect(view.useSaveState.getState().review?.changes.map(({ hash }) => hash)).toEqual([
+      410, 411,
+    ]);
+    const remaining = view.useDraftStore.getState().drafts;
+    expect(message().value).toBe('Audit these translations');
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
+    await view.review(remaining);
+    expect(message().value).toBe('Audit these translations');
+    await view.review({
+      ...remaining,
+      410: { ...remaining[410]!, next: lang(410, 'de', 'Edited again') },
+    });
+    expect(message().value).not.toBe('Audit these translations');
     expect(saves).toBe(2);
   });
 

@@ -47,6 +47,21 @@ const edited = { ...tooltip, associated: [9] };
 let root: Root;
 let host: HTMLDivElement;
 
+const message = () =>
+  host.querySelector<HTMLInputElement>('input[aria-label="Commit message (optional)"]')!;
+const dismiss = () =>
+  act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
+const typeMessage = (value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+      message(),
+      value,
+    );
+    message().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+const open = (next = edited) =>
+  act(async () => reviewSaveChanges([{ hash: 123, base: tooltip, next }]));
+
 async function openAndSave() {
   await act(async () =>
     useSaveState.setState({
@@ -95,6 +110,39 @@ afterEach(async () => {
 
 describe('SaveController save submission', () => {
   const render = () => act(async () => root.render(createElement(SaveController)));
+
+  it('keeps a typed message for the same account and exact changes, including a fresh copy', async () => {
+    await render();
+    await open();
+    await typeMessage('Review note');
+    await dismiss();
+    await open({ ...edited });
+    expect(message().value).toBe('Review note');
+    await dismiss();
+    await open({ ...edited, associated: [10] });
+    expect(message().value).not.toBe('Review note');
+    await dismiss();
+    await open();
+    expect(message().value).not.toBe('Review note');
+  });
+
+  it.each([null, { id: 2, login: 'bob', role: 'editor' as const }])(
+    'clears the previous account message when auth changes before the draft owner (%j)',
+    async (user) => {
+      await render();
+      await open();
+      await typeMessage('Account A private note');
+      expect(message().value).toBe('Account A private note');
+      await dismiss();
+      await act(async () => useAuthStore.setState({ user }));
+      await open();
+      expect(message().value).not.toBe('Account A private note');
+      await act(async () => useAuthStore.setState({ user: alice }));
+      expect(useSaveState.getState().review).toBeNull();
+      await open();
+      expect(message().value).not.toBe('Account A private note');
+    },
+  );
 
   it('carries the response server time through reconciliation into the reload overlay', async () => {
     const savedAt = Date.now() - 10 * 60 * 1000;

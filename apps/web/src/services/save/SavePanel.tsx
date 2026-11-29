@@ -10,9 +10,10 @@ import {
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
+  type MutableRefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { resolveCompendiumLink, type CompendiumData } from '@clarity/core';
+import { resolveCompendiumLink, stableStringify, type CompendiumData } from '@clarity/core';
 import { apiUrl, type User } from '../api';
 import { loadCompendium } from '../compendium';
 import { errorMessage } from '../http';
@@ -71,18 +72,29 @@ const DestinationRow =
  */
 export function SaveController() {
   const review = useSaveState((state) => state.review);
-  const generation = useDraftStore((state) => state.generation);
   const showNotice = useSaveNotice((state) => state.show);
+  const kept = useRef<KeptSave | null>(null);
   // Conflict rows and their saved copy follow the drafts of the signed-in account.
   useEffect(() => useConflictStore.getState().start(), []);
   useEffect(startSaveRecovery, []);
-  useEffect(() => {
-    // A review lists one account's drafts: switching accounts closes it, keeping the drafts.
-    return () => {
-      if (useSaveState.getState().review) useSaveState.getState().close();
+  useLayoutEffect(() => {
+    // Auth can change before the draft store finishes switching to the new owner.
+    const reset = () => {
+      kept.current = null;
+      useSaveState.getState().close();
     };
-  }, [generation]);
-  return review ? <SaveSession review={review} onSaved={showNotice} /> : null;
+    const auth = useAuthStore.subscribe((now, before) => {
+      if (now.user?.id !== before.user?.id) reset();
+    });
+    const drafts = useDraftStore.subscribe((now, before) => {
+      if (now.owner !== before.owner || now.generation !== before.generation) reset();
+    });
+    return () => {
+      auth();
+      drafts();
+    };
+  }, []);
+  return review ? <SaveSession review={review} kept={kept} onSaved={showNotice} /> : null;
 }
 
 function resumeReview() {
@@ -227,20 +239,44 @@ export function conflictNotice(outcome: BeginResult, saved = 0): string {
 
 /**
  * What the Save popover keeps across an accidental close (owner 2026-11-28, Q6): open rows and the
- * scroll position for 10 seconds, the Save-to choice, and a typed message until those changes are
- * saved (or the set of changed tooltips differs).
+ * scroll position for 10 seconds, the Save-to choice, and a typed message. All three belong to
+ * one signed-in draft owner and one exact reviewed change set.
  */
 const VIEW_MEMORY_MS = 10_000;
-const kept = {
-  view: { key: '', at: 0, open: [] as string[], scroll: 0 },
-  destination: { kind: 'current' } as Destination,
-  message: { key: '', text: '' },
-};
-const changeKey = (changes: SaveReview['changes']) =>
-  changes
-    .map(({ hash }) => hash)
-    .sort((a, b) => a - b)
-    .join(',');
+const currentDestination: Destination = { kind: 'current' };
+interface KeptSave {
+  owner: string;
+  key: string;
+  typed: string;
+  destination: Destination;
+  view?: { at: number; open: ReadonlySet<string>; scroll: number };
+}
+function isStagedCompendiumReview(
+  review: SaveReview,
+  { hash, next }: SaveReview['changes'][number],
+) {
+  const draft = review.submitted[hash];
+  // The staging lane stores the intent on the local draft, outside the save payload.
+  return Boolean(
+    draft &&
+    'compendiumReviewAt' in draft &&
+    typeof draft.compendiumReviewAt === 'string' &&
+    draft.compendiumReviewAt === next.compendium?.snapshotAt,
+  );
+}
+
+const changeKey = (review: SaveReview) =>
+  stableStringify(
+    [...review.changes]
+      .sort((a, b) => a.hash - b.hash)
+      .map((change) => [change, isStagedCompendiumReview(review, change)]),
+  );
+
+function signedInDraftOwner() {
+  const { owner } = useDraftStore.getState();
+  const { user } = useAuthStore.getState();
+  return user && owner === String(user.id) ? owner : null;
+}
 
 const accountChanged = (generation: number) => useDraftStore.getState().generation !== generation;
 
@@ -257,9 +293,11 @@ function savedTranslation(changes: SaveReview['changes'], user: User | null) {
 
 function SaveSession({
   review,
+  kept,
   onSaved,
 }: {
   review: SaveReview;
+  kept: MutableRefObject<KeptSave | null>;
   onSaved(message: string, review?: ReturnType<typeof savedTranslation>): void;
 }) {
   const data = useDataStore((state) => state.data);
@@ -267,44 +305,63 @@ function SaveSession({
   const close = useSaveState((state) => state.close);
   const visitingTooltip = useSaveState((state) => state.visitingTooltip);
   const changes = review.changes;
+  const owner = signedInDraftOwner();
+  const generation = useDraftStore.getState().generation;
   const openConflicts = useOpenConflicts();
-  const key = useMemo(() => changeKey(changes), [changes]);
-  const groups = useMemo(() => saveGroups(changes), [changes]);
+  const key = useMemo(() => changeKey(review), [review]);
+  const groups = useMemo(
+    () =>
+      saveGroups(
+        changes,
+        new Set(
+          changes
+            .filter((change) => isStagedCompendiumReview(review, change))
+            .map(({ hash }) => hash),
+        ),
+      ),
+    [changes, review],
+  );
   const auto = useMemo(
     () => (data ? autoMessage(groups, (hash) => tooltipName(hash, data)) : ''),
     [groups, data],
   );
   // A hand-typed message; empty means the automatic one (clearing the field brings it back).
-  const [typed, setTyped] = useState(() => (kept.message.key === key ? kept.message.text : ''));
-  const type = (text: string) => {
-    setTyped(text);
-    kept.message = { key, text };
-  };
-  const commitMessage = typed.trim() || auto || `Update ${changes.length} tooltip(s)`;
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => {
-    const remembered = kept.view.key === key && Date.now() - kept.view.at < VIEW_MEMORY_MS;
-    if (remembered) return new Set(kept.view.open);
+  const restore = () => {
+    const entry =
+      owner && kept.current?.owner === owner && kept.current.key === key ? kept.current : null;
+    const view = entry?.view && Date.now() - entry.view.at < VIEW_MEMORY_MS ? entry.view : null;
     const rows = groups.flatMap((group) => group.rows.map((row) => row.key));
     // Three changes or fewer read open; more start as a one-screen overview.
-    return new Set(rows.length <= 3 ? rows : []);
-  });
-  const toggleRows = useCallback(
-    (keys: readonly string[], value: boolean) =>
-      setOpen((current) => {
-        const next = new Set(current);
-        for (const row of keys) {
-          if (value) next.add(row);
-          else next.delete(row);
-        }
-        return next;
-      }),
-    [],
-  );
+    return {
+      key,
+      typed: entry?.typed ?? '',
+      destination: entry?.destination ?? currentDestination,
+      open: view?.open ?? new Set(rows.length <= 3 ? rows : []),
+      initialScroll: view?.scroll ?? 0,
+    };
+  };
+  const [settings, setSettings] = useState(restore);
+  const active = settings.key === key ? settings : restore();
+  if (active !== settings) setSettings(active);
+  const { typed, destination, open, initialScroll } = active;
+  const commitMessage = typed.trim() || auto || `Update ${changes.length} tooltip(s)`;
+  const toggleRows = useCallback((keys: readonly string[], value: boolean) => {
+    setSettings((current) => {
+      const next = new Set(current.open);
+      for (const row of keys) {
+        if (value) next.add(row);
+        else next.delete(row);
+      }
+      return { ...current, open: next };
+    });
+  }, []);
   const list = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const scroll = useRef(
-    kept.view.key === key && Date.now() - kept.view.at < VIEW_MEMORY_MS ? kept.view.scroll : 0,
-  );
+  const scroll = useRef(initialScroll);
+  useLayoutEffect(() => {
+    if (kept.current?.key !== key) kept.current = null;
+    scroll.current = initialScroll;
+  }, [kept, key, initialScroll]);
   // The popover opens beside the control that opened it (and focus goes back there). Opened from
   // the Drafts popover (which closes), or with the opener gone, it is the header Drafts button.
   // A pane that replaces its button while the review is open leaves a stand-in at its place.
@@ -322,26 +379,40 @@ function SaveSession({
     }),
     [opener, fromPage],
   );
+  const canRemember = () =>
+    owner !== null &&
+    owner === signedInDraftOwner() &&
+    !accountChanged(generation) &&
+    useSaveState.getState().review === review;
   const remember = () => {
-    kept.view = { key, at: Date.now(), open: [...open], scroll: scroll.current };
+    if (owner && canRemember())
+      kept.current = {
+        owner,
+        key,
+        typed,
+        destination,
+        view: { at: Date.now(), open, scroll: scroll.current },
+      };
   };
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = scroll.current;
     // Focus starts in the message field with its text selected, ready to replace.
     field.current?.select();
-  }, [visitingTooltip]);
+  }, [visitingTooltip, key]);
   const [pending, setPending] = useState(false);
+  const rememberRef = useRef(remember);
+  rememberRef.current = remember;
   const visitTooltip = useCallback(
     (event: MouseEvent<HTMLAnchorElement>) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
         return;
       if (pending) event.preventDefault();
       else {
-        kept.view = { key, at: Date.now(), open: [...open], scroll: scroll.current };
+        rememberRef.current();
         visitSaveTooltip();
       }
     },
-    [pending, key, open],
+    [pending],
   );
   const [reloadRequired, setReloadRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -358,12 +429,9 @@ function SaveSession({
             : undefined,
     [confirmed, pending, progress.phase],
   );
-  // Where this save goes: Current, or a batch (maintainers and editors, switch ON only). The
-  // last choice is kept for the next save.
-  const [destination, setDestination] = useState<Destination>(() => kept.destination);
   const chooseDestination = (value: Destination) => {
-    kept.destination = value;
-    setDestination(value);
+    setSettings((current) => ({ ...current, destination: value }));
+    setDestinationBlocked(null);
   };
   // Esc, ✕, or a press outside: closes, keeping the drafts. A save in flight keeps it open.
   const dismiss = () => {
@@ -449,20 +517,42 @@ function SaveSession({
   );
   const disabled = pending || blocked || !data || reloadRequired || needsAcknowledgement;
   async function submit() {
-    if (!data || !user || pending || blocked || reloadRequired) return;
+    if (
+      !data ||
+      !user ||
+      pending ||
+      blocked ||
+      reloadRequired ||
+      accountChanged(generation) ||
+      useSaveState.getState().review !== review
+    )
+      return;
     setPending(true);
     setError(null);
     const drafts = useDraftStore.getState();
-    const generation = drafts.generation;
     let checkedSources = changedSource;
-    let staged: { id: string; confirmed: ReadonlySet<number>; total: number } | undefined;
-    const retainRemainder = (accepted: ReadonlySet<number>) => {
+    let staged: { id: string; done: number; total: number } | undefined;
+    const rememberRemainder = (
+      accepted: ReadonlySet<number>,
+      retryDestination = currentDestination,
+    ) => {
+      const remainder = saveRemainder(review, accepted);
+      if (owner && canRemember()) {
+        kept.current = remainder.changes.length
+          ? { owner, key: changeKey(remainder), typed, destination: retryDestination }
+          : null;
+      }
+      return remainder;
+    };
+    const retainRemainder = (accepted: ReadonlySet<number>, retryDestination?: Destination) => {
       if (!accepted.size) return;
       const remainingSources = checkedSources.filter(({ hash }) => !accepted.has(hash));
       if (acknowledged === sourceKey(checkedSources)) setAcknowledged(sourceKey(remainingSources));
       setChangedSource(remainingSources);
-      useSaveState.setState({ review: saveRemainder(review, accepted) });
+      useSaveState.setState({ review: rememberRemainder(accepted, retryDestination) });
     };
+    const batchConfirmed = new Set<number>();
+    let queued: KeptSave | null = null;
     try {
       await drafts.flush();
       if (accountChanged(generation)) return;
@@ -519,6 +609,19 @@ function SaveSession({
         // the one checked above (settled auth, same user, same token; the draft generation lags
         // a token change while /me loads). Asked before create, after awaits, and per chunk.
         const { saveReviewToBatch } = await destinationChunk();
+        const reviewHashes = new Set(changes.map(({ hash }) => hash));
+        const reportBatch = (total: number, done: number, uploading = false) => {
+          if (!sameSession() || useSaveState.getState().review !== review) return;
+          useSaveState.setState(({ progress: latest }) => ({
+            progress: {
+              phase: uploading ? 'staging' : 'saving',
+              done: progress.done + done,
+              total: progress.done + total,
+              failed: null,
+              confirmed: [...new Set([...(latest.confirmed ?? []), ...batchConfirmed])],
+            },
+          }));
+        };
         const notice = await saveReviewToBatch(
           batchTarget,
           prepared,
@@ -526,23 +629,29 @@ function SaveSession({
           review.submitted,
           sameSession,
           (staged) => prepareChanges(staged, user, data, source),
-          undefined,
+          (members) => {
+            for (const { hash } of members) if (reviewHashes.has(hash)) batchConfirmed.add(hash);
+            if (!staged) reportBatch(changes.length, batchConfirmed.size);
+            // The queued path confirms after this review has closed. Only update the memory
+            // created by this request, and only for the changes still awaiting confirmation.
+            if (queued && kept.current === queued && sameSession()) {
+              const remaining = saveRemainder(review, batchConfirmed);
+              queued = remaining.changes.length
+                ? { ...queued, key: changeKey(remaining), destination: currentDestination }
+                : null;
+              kept.current = queued;
+            }
+          },
           (id, confirmed, total, uploaded) => {
-            staged = { id, confirmed, total };
-            if (sameSession() && useSaveState.getState().review === review)
-              useSaveState.setState({
-                progress: {
-                  phase: uploaded === undefined ? 'saving' : 'staging',
-                  done: progress.done + (uploaded ?? confirmed.size),
-                  total: progress.done + total,
-                  failed: null,
-                },
-              });
+            staged = { id, done: confirmed.size, total };
+            for (const hash of confirmed) if (reviewHashes.has(hash)) batchConfirmed.add(hash);
+            reportBatch(total, uploaded ?? confirmed.size, uploaded !== undefined);
           },
         );
-        if (accountChanged(generation)) return;
+        if (accountChanged(generation) || useSaveState.getState().review !== review) return;
         if (source) useCompendiumStore.setState({ data: source });
-        kept.message = { key: '', text: '' };
+        rememberRemainder(batchConfirmed, batchConfirmed.size ? currentDestination : destination);
+        queued = kept.current;
         onSaved(notice);
         close();
         return;
@@ -566,6 +675,7 @@ function SaveSession({
       if (accountChanged(generation) || useSaveState.getState().review !== review) return;
       const saved = progress.done + result.accepted.size;
       if (result.kind === 'conflicts') {
+        rememberRemainder(result.accepted, result.accepted.size ? currentDestination : destination);
         const outcome = useConflictStore
           .getState()
           .begin(result.result.conflicts, result.kept, result.result.serverAt);
@@ -580,7 +690,7 @@ function SaveSession({
         setError(`${result.error}. ${status}${result.reload ? '' : ' Retry when ready.'}`);
       } else {
         if (source) useCompendiumStore.setState({ data: source });
-        kept.message = { key: '', text: '' };
+        kept.current = null;
         const skipped = result.skippedConfirmations;
         onSaved(
           `Saved ${saved} tooltip(s). Latest commit ${result.commit.slice(0, 8)}.${
@@ -595,17 +705,19 @@ function SaveSession({
     } catch (error) {
       if (!accountChanged(generation) && useSaveState.getState().review === review) {
         const failure = errorMessage(error);
-        if (staged) {
-          retainRemainder(staged.confirmed);
-          setDestination({ kind: 'batch', id: staged.id });
-          useSaveState.setState({
+        if (staged || batchConfirmed.size) {
+          const retryDestination = staged ? { kind: 'batch' as const, id: staged.id } : batchTarget;
+          retainRemainder(batchConfirmed, retryDestination ?? undefined);
+          if (!batchConfirmed.size && retryDestination) chooseDestination(retryDestination);
+          useSaveState.setState(({ progress: latest }) => ({
             progress: {
+              ...latest,
               phase: 'failed',
-              done: progress.done + staged.confirmed.size,
-              total: progress.done + staged.total,
+              done: progress.done + (staged?.done ?? batchConfirmed.size),
+              total: progress.done + (staged?.total ?? changes.length),
               failed: failure,
             },
-          });
+          }));
         }
         setError(failure);
       }
@@ -654,6 +766,8 @@ function SaveSession({
         anchorRef={anchor}
         width={704}
         align="end"
+        flip
+        placementScroller={list}
         className={styles.overlay}
       >
         <div className={styles.save} aria-busy={pending || undefined}>
@@ -797,7 +911,10 @@ function SaveSession({
                 maxLength={500}
                 value={typed || auto}
                 disabled={pending}
-                onChange={(event) => type(event.target.value === auto ? '' : event.target.value)}
+                onChange={(event) => {
+                  const text = event.target.value;
+                  setSettings((current) => ({ ...current, typed: text === auto ? '' : text }));
+                }}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter') return;
                   event.preventDefault();
