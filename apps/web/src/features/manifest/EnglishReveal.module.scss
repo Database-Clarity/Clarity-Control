@@ -20,6 +20,9 @@
     outline-offset: var(--focus-offset, -2px);
   }
 }
+.trigger.nameTrigger {
+  width: fit-content;
+}
 .original {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

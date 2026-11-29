@@ -746,16 +746,17 @@ it.each(['maintainer', 'editor', 'translator'] as const)(
       expect(page.host.querySelector('[data-saved-compendium]')).not.toBeNull();
       expect(page.host.querySelector('[data-editable-compendium]')).toBeNull();
       expect(useDraftStore.getState().drafts).toEqual({});
-      // Leaving the queue restores the existing Current-pane permissions and Current base.
+      // Leaving the queue restores History actions and keeps the translation's saved snapshot.
       await act(async () => page.router.navigate('/t/10?lang=de'));
       await page.settle(() => !!page.host.querySelector('[data-history-readonly="false"]'));
       expect(page.host.querySelector('[data-history-readonly="false"]')).not.toBeNull();
       await act(async () => compendium().click());
       await page.settle();
-      if (role === 'translator') {
-        expect(page.host.querySelector('[data-saved-compendium]')).not.toBeNull();
-        expect(page.host.querySelector('[data-editable-compendium]')).toBeNull();
-      } else {
+      expect(page.host.querySelector('[data-saved-compendium]')).not.toBeNull();
+      expect(page.host.querySelector('[data-editable-compendium]')).toBeNull();
+      if (role !== 'translator') {
+        await act(async () => page.router.navigate('/t/10?lang=en'));
+        await page.settle(() => !!page.host.querySelector('[data-editable-compendium]'));
         expect(
           page.host
             .querySelector('[data-editable-compendium]')

@@ -245,19 +245,6 @@ describe('translator tooltip page', () => {
   });
 
   describe('English source view', () => {
-    it('shows the bundle English for a non-English language', () => {
-      const html = render('/t/10?lang=de');
-      expect(html).toContain('English source');
-      expect(html).toContain('Bundle English');
-    });
-    it('prefers the draft English over the bundle', () => {
-      useDraftStore.setState({
-        drafts: { 10: { base, next: tooltip(10, 'Draft English', 'Deutscher Text') } },
-      });
-      const html = render('/t/10?lang=de');
-      expect(html).toContain('Draft English');
-      expect(html).not.toContain('Bundle English');
-    });
     it('says so when there is no English text', () => {
       useDataStore.setState({
         data: {

@@ -23,8 +23,7 @@ import {
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { isolateHistory } from '@codemirror/commands';
-import { Transaction } from '@codemirror/state';
+import { replaceDraftBody } from '../editor/numbers/englishStructure';
 import { EditorView } from '@codemirror/view';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { translationQueue, type Lang, type MarkupGlobals, type Tooltip } from '@clarity/core';
@@ -73,7 +72,13 @@ import { PanelRow } from '../../ui/PanelRow';
 import { languageLabel } from '../../languageLabels';
 import { editorAccess } from './access';
 import { canEditLanguage, canPushLive } from '../auth/permissions';
-import { DraftLoader, DraftSlot, StartEnglishLoader, WithEditorDraft } from './DraftLoader';
+import {
+  DraftLoader,
+  DraftSlot,
+  similarLanguage,
+  TranslationDraftActions,
+  WithEditorDraft,
+} from './DraftLoader';
 import { defaultLanguage, withLanguage } from './language';
 import { useRememberedWorkspaceLanguage } from './WorkspaceLanguage';
 import { requireEnglish } from './requireEnglish';
@@ -752,18 +757,19 @@ function TooltipWorkspace({
       }
     : undefined;
   const translation = translationQueue([activeBase], [lang], data.aliases)[0];
+  const importLanguage = similarLanguage(lang);
+  const importText = importLanguage ? activeTooltip.text[importLanguage]?.text : undefined;
   const compendiumPane = batchEditing ? (
     // Batch text must never reach Compendium actions that write to Current drafts.
     <SavedCompendiumPane base={activeBase} name={item?.name} />
-  ) : readOnly ? null : user?.role !== 'translator' ? (
+  ) : readOnly ? null : lang !== 'en' ? (
+    <SavedCompendiumPane base={activeBase} name={item?.name} />
+  ) : user?.role !== 'translator' ? (
     <SteppingCompendium
       base={activeBase}
       active={suspended || loading}
       ready={!loading && previewPainted === hash}
     />
-  ) : lang !== 'en' ? (
-    // Translators: read-only, only the snapshot saved with the last English save (no sheet load).
-    <SavedCompendiumPane base={activeBase} name={item?.name} />
   ) : null;
   // Roles that may see reports, in a language they may read, beside another side pane (the tab
   // shares the right pane; it never takes a pane of its own).
@@ -869,12 +875,7 @@ function TooltipWorkspace({
   const loadDraft = (text: string) => {
     const editor = activeEditor();
     if (editor && !editor.state.readOnly) {
-      editor.dispatch({
-        changes: { from: 0, to: editor.state.doc.length, insert: text },
-        selection: { anchor: 0 },
-        annotations: [isolateHistory.of('full'), Transaction.userEvent.of('input.paste')],
-        scrollIntoView: true,
-      });
+      replaceDraftBody(editor, text);
       editor.focus();
     } else edit(activeBase, 'en', text, user?.login ?? 'local draft');
   };
@@ -1009,6 +1010,18 @@ function TooltipWorkspace({
               text={activeTooltip.text.en?.text}
               diff={englishDiffFor(activeBase, lang, translation?.state)}
               enhanced={englishEnhanced}
+              actions={
+                !loading &&
+                access.reason === null && (
+                  <TranslationDraftActions
+                    hash={activeHash}
+                    lang={lang}
+                    english={activeTooltip.text.en?.text}
+                    translation={textOf(activeHash)}
+                    similarText={importText}
+                  />
+                )
+              }
               terms={{
                 lang,
                 enabled: !readOnly && canEditLanguage(user, lang),
@@ -1023,11 +1036,8 @@ function TooltipWorkspace({
             aria-label={`${heading} editor (${languageLabel(lang)})`}
             className={styles.editorSection}
           >
-            {lang !== 'en' && !readOnly && (
+            {lang !== 'en' && !readOnly && (activeBase.text[lang]?.text || revision) && (
               <div className={bannerStyles.row} data-translation-row>
-                {!loading && access.reason === null && !textOf(activeHash) && (
-                  <StartEnglishLoader hash={activeHash} />
-                )}
                 <div className={bannerStyles.status}>
                   {!loading && (
                     <TranslationBanner

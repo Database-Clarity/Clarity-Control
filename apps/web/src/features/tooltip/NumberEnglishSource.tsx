@@ -1,11 +1,18 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Lang } from '@clarity/core';
+import { formatNumbers, writeVariable, type Lang } from '@clarity/core';
 import { ReadingSlots } from '../preview/ReadingTooltip';
 import { TermLayer, type Mark, type SpanSource } from '../terms/TermLayer';
 import { translationView } from '../terms/insert';
 import { useNumberDocument } from '../editor/numbers/documents';
-import { insertSourceNumber } from '../editor/numbers/state';
-import type { NumberSource } from '../editor/numbers/model';
+import { insertSourceNumber, insertSourceVariable } from '../editor/numbers/state';
+import {
+  numberContext,
+  numberVersions,
+  sourceDeclarations,
+  type NumberSource,
+} from '../editor/numbers/model';
+import type { PreviewMode } from '../preview/previewMode';
+import previewStyles from '../preview/TooltipPreview.module.scss';
 import styles from './NumberEnglishSource.module.scss';
 import { useStore } from 'zustand';
 import { createPortal } from 'react-dom';
@@ -39,6 +46,8 @@ export function NumberEnglishSource({
   text,
   raw = false,
   changes = false,
+  hasEnhanced = false,
+  version = 'base',
   children,
 }: {
   hash: number;
@@ -49,6 +58,8 @@ export function NumberEnglishSource({
   text: string;
   raw?: boolean;
   changes?: boolean;
+  hasEnhanced?: boolean;
+  version?: PreviewMode;
   children(renderAfter?: (text: string, offset: number) => ReactNode): ReactNode;
 }) {
   const store = useNumberDocument(hash, lang);
@@ -90,25 +101,70 @@ export function NumberEnglishSource({
   const spanSource: SpanSource = useCallback(
     (element) => {
       if (!source) return [];
-      return [...element.querySelectorAll<HTMLElement>('[data-slot]')]
+      return [...element.querySelectorAll<HTMLElement>('[data-slot], [data-source-variable]')]
         .filter((span) => !span.closest('[role=tooltip]'))
         .flatMap((span): Mark[] => {
-          const slot = source.byId.get(Number(span.dataset.slot));
-          if (!slot) return [];
           const range = document.createRange();
           range.selectNodeContents(span);
+          const variable = span.dataset.sourceVariable;
+          if (variable) {
+            if (!sourceDeclarations(source).some((declaration) => declaration.name === variable))
+              return [];
+            const token = writeVariable(variable);
+            return [
+              {
+                range,
+                term: {
+                  en: variable,
+                  kind: 'number',
+                  official: [token],
+                  insertOnClick: true,
+                  number: {
+                    kind: 'Variable',
+                    context: raw ? token : (span.textContent ?? token),
+                    scope: 'Variable reference',
+                    insert: () => {
+                      const view = translationView(hash);
+                      return !!view && insertSourceVariable(view, variable);
+                    },
+                  },
+                },
+              },
+            ];
+          }
+          const slot = source.byId.get(Number(span.dataset.slot));
+          if (!slot) return [];
+          const variant =
+            raw || changes || !hasEnhanced
+              ? ''
+              : version !== 'compare'
+                ? version === 'enhanced'
+                  ? 'Enhanced'
+                  : 'Base'
+                : span.closest(`.${previewStyles.now}, [data-kind="added"]`)
+                  ? 'Enhanced'
+                  : span.closest(`.${previewStyles.was}, [data-kind="removed"]`)
+                    ? 'Base'
+                    : '';
+          const rendered = !raw && !changes && !span.hasAttribute('data-hidden-number');
+          const value =
+            rendered && span.textContent ? formatNumbers(span.textContent, lang) : slot.display;
           return [
             {
               range,
               term: {
-                en: slot.display,
+                en: value,
                 kind: 'number',
-                official: [slot.display],
+                official: [value],
                 insertOnClick: true,
                 number: {
                   kind: { N: 'Number', S: 'Stacked', M: 'Formula' }[slot.kind],
-                  context: slot.context,
-                  scope: `${slot.breadcrumb} · #${slot.id}`,
+                  context: numberContext(slot, value),
+                  scope: [variant, slot.breadcrumb, `#${slot.id}`].filter(Boolean).join(' · '),
+                  token: `#{=${slot.id}}`,
+                  details: [numberVersions(slot), slot.kind === 'M' ? slot.value : ''].filter(
+                    Boolean,
+                  ),
                   insert: () => {
                     const view = translationView(hash);
                     return !!view && insertSourceNumber(view, slot.id);
@@ -119,18 +175,18 @@ export function NumberEnglishSource({
           ];
         });
     },
-    [source, hash],
+    [source, hash, raw, changes, lang, hasEnhanced, version],
   );
   useLayoutEffect(() => {
     const element = root.current;
     if (!element || !source || stepping || raw) {
-      setHidden([]);
+      setHidden((previous) => (previous.length ? [] : previous));
       return;
     }
     const find = () => {
       setPane(element.querySelector<HTMLElement>('[data-number-source]'));
       if (changes && !element.querySelector('[data-number-source]')) {
-        setHidden([]);
+        setHidden((previous) => (previous.length ? [] : previous));
         return;
       }
       const visible = new Set(
@@ -149,37 +205,30 @@ export function NumberEnglishSource({
 
   // Root-approved §4.5 exception: style existing spans to avoid global Highlight repainting.
   // Element identities stay installed while typing; only changed states write an attribute.
-  const marked = useRef(new Map<HTMLElement, string>());
   useLayoutEffect(() => {
     if (!root.current || stepping || !source) return;
     let pointed: number | undefined;
     let spans: { element: HTMLElement; id: number }[] = [];
-    const clear = () => {
-      for (const { element } of spans) {
-        if (element.dataset.numberState === marked.current.get(element))
-          delete element.dataset.numberState;
-        marked.current.delete(element);
-      }
-    };
     const apply = () => {
       const snapshot = store.getSnapshot();
       for (const { element, id } of spans) {
         const name =
           id === (pointed ?? snapshot.next) ? 'next' : snapshot.used.has(id) ? 'used' : 'todo';
-        const previous = marked.current.get(element);
-        if (name === previous) continue;
-        element.dataset.numberState = name;
-        marked.current.set(element, name);
+        if (element.dataset.numberState !== name) element.dataset.numberState = name;
       }
     };
     const rebuild = () => {
-      clear();
-      spans = [...root.current!.querySelectorAll<HTMLElement>('[data-slot]')]
+      const next = [...root.current!.querySelectorAll<HTMLElement>('[data-slot]')]
         .filter(
           (element) =>
             !element.closest('[role="tooltip"]') && source.byId.has(Number(element.dataset.slot)),
         )
         .map((element) => ({ element, id: Number(element.dataset.slot) }));
+      const retained = new Set(next.map(({ element }) => element));
+      for (const { element } of spans) {
+        if (!retained.has(element)) delete element.dataset.numberState;
+      }
+      spans = next;
       apply();
     };
     rebuild();
@@ -194,14 +243,23 @@ export function NumberEnglishSource({
           ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     };
     window.addEventListener('clarity-number-point', point);
-    const observer = new MutationObserver(rebuild);
-    observer.observe(root.current, { childList: true, subtree: true });
+    // CodeMirror may reuse a span and strip externally applied attributes when
+    // the phone opens its pane again. Restore its state even when the node survives.
+    const observer = new MutationObserver((mutations) => {
+      if (mutations.some((mutation) => mutation.attributeName !== 'data-number-state')) rebuild();
+      else apply();
+    });
+    observer.observe(root.current, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ['data-slot', 'data-number-state'],
+    });
     const unsubscribe = store.subscribe(apply);
     return () => {
       unsubscribe();
       window.removeEventListener('clarity-number-point', point);
       observer.disconnect();
-      clear();
+      for (const { element } of spans) delete element.dataset.numberState;
     };
   }, [source, stepping, spanSource, store, hidden, raw, hash]);
   return (
@@ -210,7 +268,8 @@ export function NumberEnglishSource({
         <TermLayer
           hash={hash}
           lang={lang}
-          enabled={enabled && !changes && !raw}
+          enabled={enabled && !changes}
+          markupSource={raw}
           canInsert={canInsert}
           stepping={stepping}
           spanSource={source ? spanSource : undefined}

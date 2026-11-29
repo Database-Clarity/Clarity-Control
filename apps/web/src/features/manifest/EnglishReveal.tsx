@@ -28,7 +28,7 @@ export function EnglishReveal({
       trigger={<span lang={markupLanguage(lang)}>{translated}</span>}
       triggerLabel={`${translated} — show English original`}
       openOnHover
-      className={styles.trigger}
+      className={showTranslation ? `${styles.trigger} ${styles.nameTrigger}` : styles.trigger}
       width={400}
     >
       {showTranslation && (

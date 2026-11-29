@@ -1,5 +1,6 @@
 import { isolateHistory } from '@codemirror/commands';
 import { insertNumber, numberHost } from '../numbers/state';
+import { variableDefinition } from '../numbers/englishStructure';
 import {
   EditorSelection,
   Facet,
@@ -355,15 +356,30 @@ export function insertItem(
     const refusal = tagInsertionRefusal(source, item, globals, expected);
     if (refusal) return refusal;
   }
+  // The built-in Enhanced section needs a blank before it or the declarations
+  // immediately above it. Keep the guarded replacement range local to the snippet.
+  let blankAt: number | undefined;
+  if (item.id === 'enhanced-block' || item.id === 'snippet:enhanced-block') {
+    const { doc } = view.state;
+    const line = doc.lineAt(item.from).number;
+    const afterLine = item.insert.startsWith('\n');
+    const previous = line - (afterLine ? 0 : 1);
+    let before = previous;
+    while (before > 0 && variableDefinition.test(doc.line(before).text)) before--;
+    if (before === 0 || doc.line(before).text.trim())
+      blankAt = before < previous ? doc.line(before + 1).from : item.from;
+  }
+  const start = item.from + (blankAt === undefined ? 0 : 1);
   const stops = item.stops.map((stop) => ({
-    from: item.from + stop.from,
-    to: item.from + stop.to,
+    from: start + stop.from,
+    to: start + stop.to,
   }));
-  const end = item.from + item.insert.length;
+  const end = start + item.insert.length;
   const keep = target.keepSelection;
   const first = stops[0];
+  const change = { from: item.from, to: item.to, insert: item.insert };
   view.dispatch({
-    changes: { from: item.from, to: item.to, insert: item.insert },
+    changes: blankAt === undefined ? change : [{ from: blankAt, insert: '\n' }, change],
     selection: keep
       ? EditorSelection.range(keep.from + item.insert.length, keep.to + item.insert.length)
       : first

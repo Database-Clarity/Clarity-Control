@@ -1,5 +1,5 @@
 const names: Record<string, string> = {
-  en: 'English', de: 'German', es: 'Spanish', 'es-mx': 'Spanish (Mexico)',
+  en: 'English', de: 'German', es: 'Spanish', 'es-mx': 'Spanish (LATAM)',
   fr: 'French', it: 'Italian', ja: 'Japanese', ko: 'Korean', pl: 'Polish',
   'pt-br': 'Portuguese (Brazil)', ru: 'Russian', 'zh-chs': 'Chinese (Simplified)',
   'zh-cht': 'Chinese (Traditional)',
