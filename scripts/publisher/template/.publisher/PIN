@@ -1,6 +1,6 @@
 {
-  "sourceSha": "cb0a3047dc69112a3fb99d9f170a72b9e5f5e212",
-  "sha256": "35bd8440d84b396ae0c7d327b46c05d5e73ac1f4cb4486aded8d4f2a8e58ca16",
+  "sourceSha": "ab2eb76dc8d558b13e3617cd5d50edd7bb810eb8",
+  "sha256": "2fb74976c3582d8c0842aee5773e02d021c3be77031e0222425995d95c7a260c",
   "verifierSha256": "d960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f",
   "capabilities": [
     "elementTags",
@@ -17,6 +17,7 @@
     "globalsConfigWithoutMarksV1",
     "scheduledGlobalsV1",
     "schedulePreparationV1",
+    "savedChangesAcknowledgementV1",
     "draftBatchStagingV1",
     "scheduledBatchStagingV1",
     "currentSaveStagingV1",
@@ -25,7 +26,6 @@
     "globalsInPlaceV1",
     "translationPublishV1",
     "clearedRemovals",
-    "wholeSelectionV1",
-    "enhancedSymbolV1"
+    "wholeSelectionV1"
   ]
 }

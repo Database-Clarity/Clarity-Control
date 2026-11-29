@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   placeAnchored,
   placeAtPointer,
   POINTER_CLEARANCE,
   POINTER_OFFSET,
+  pointerDrop,
+  TEXT_POINTER_DROP,
   viewportWidth,
   visibleArea,
   type PlacementArea,
@@ -30,6 +32,47 @@ describe('placeAtPointer', () => {
     const p = placeAtPointer({ pointer: { x: 300, y: 200 }, area: desk, width: 240, height: 40 });
     expect([p.side, p.left, p.top]).toEqual(['below', 300, 220]);
     expect(p.maxHeight).toBe(792 - 220);
+  });
+
+  it('sits just below the I-beam over text, which reaches less far below its hotspot', () => {
+    // The element under the pointer: its cursor, and whether it holds text of its own.
+    const shown = (cursor: string, text = '') => {
+      vi.stubGlobal('getComputedStyle', () => ({ cursor }));
+      const childNodes = text ? [{ nodeType: 3, textContent: text }] : [{ nodeType: 1 }];
+      return pointerDrop({ childNodes } as unknown as Element);
+    };
+    expect([
+      shown('auto', 'Weapon Perks'),
+      shown('text'),
+      // An arrow over wrapped content: a default-cursor button, or an icon (auto, no text).
+      shown('default', 'Compare'),
+      shown('auto'),
+      shown('pointer', 'Jolt'),
+    ]).toEqual([
+      TEXT_POINTER_DROP,
+      TEXT_POINTER_DROP,
+      POINTER_OFFSET.y,
+      POINTER_OFFSET.y,
+      POINTER_OFFSET.y,
+    ]);
+    vi.unstubAllGlobals();
+    expect(pointerDrop(null)).toBe(POINTER_OFFSET.y);
+    // At the bottom edge the box flips above, clear of the I-beam's upper half too.
+    const low = placeAtPointer({
+      pointer: { x: 300, y: 770 },
+      area: desk,
+      width: 240,
+      height: 60,
+      drop: TEXT_POINTER_DROP,
+    });
+    expect([low.side, low.bottom]).toEqual(['above', 800 - (770 - TEXT_POINTER_DROP)]);
+    const p = placeAtPointer({
+      pointer: { x: 300, y: 200 },
+      area: desk,
+      width: 240,
+      drop: TEXT_POINTER_DROP,
+    });
+    expect([p.left, p.top]).toEqual([300, 210]);
   });
 
   it('goes left of the pointer at the right edge, above it at the bottom edge', () => {

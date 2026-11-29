@@ -23832,6 +23832,16 @@ function approvalInput(members3) {
 function approvedDigest(members3) {
   return sha256(approvalInput(members3));
 }
+function savedChangesApprovalDigest(batchId, members3, valuesDigest) {
+  return sha256(
+    stableStringify({
+      version: 1,
+      batchId,
+      members: members3.map(({ hash: hash2, fields }) => ({ hash: hash2, fields })),
+      valuesDigest
+    })
+  );
+}
 function batchIntentDigest(value2) {
   return sha256(
     stableStringify({
@@ -23845,7 +23855,8 @@ function batchIntentDigest(value2) {
       contentRevision: value2.contentRevision,
       notBefore: value2.notBefore,
       hashes: [...value2.hashes].sort((a, b) => a - b),
-      approvedDigest: value2.approvedDigest
+      approvedDigest: value2.approvedDigest,
+      ...value2.savedChangesDigest ? { savedChangesDigest: value2.savedChangesDigest } : {}
     })
   );
 }
@@ -23877,6 +23888,7 @@ var init_digest = __esm({
         "Hashes must be sorted and unique"
       ),
       approvedDigest: digestSchema,
+      savedChangesDigest: digestSchema.optional(),
       intentDigest: digestSchema
     }).strict();
   }
@@ -24103,7 +24115,7 @@ async function verifyScheduleRequest(value2, body2, key, target) {
     throw new Error("Schedule request does not match its signed intent");
   return { request, intent };
 }
-var schedulePreparationCapability, draftBatchStagingCapability, scheduledBatchStagingCapability, batchRemoveChunkSize, preparedDraftSave, stagedPartsPrefix, draftStagingInputSchema, scheduleIntentPaths, revision, oid2, digest, scheduledStagingSchema, common, scheduleIntentSchema, scheduleEnvelopeSchema, preparationReasonSchema, scheduleRequestSchema;
+var schedulePreparationCapability, savedChangesAcknowledgementCapability, draftBatchStagingCapability, scheduledBatchStagingCapability, batchRemoveChunkSize, preparedDraftSave, stagedPartsPrefix, draftStagingInputSchema, scheduleIntentPaths, revision, oid2, digest, scheduledStagingSchema, common, scheduleIntentSchema, scheduleEnvelopeSchema, preparationReasonSchema, scheduleRequestSchema;
 var init_intent = __esm({
   "packages/core/src/schedule/intent.ts"() {
     "use strict";
@@ -24113,6 +24125,7 @@ var init_intent = __esm({
     init_schemas3();
     init_schemas4();
     schedulePreparationCapability = "schedulePreparationV1";
+    savedChangesAcknowledgementCapability = "savedChangesAcknowledgementV1";
     draftBatchStagingCapability = "draftBatchStagingV1";
     scheduledBatchStagingCapability = "scheduledBatchStagingV1";
     batchRemoveChunkSize = 4;
@@ -24122,6 +24135,7 @@ var init_intent = __esm({
     scheduleIntentPaths = {
       request: (id) => `schedule/requests/${id}.json`,
       body: (id) => `schedule/requests/${id}.body.json`,
+      savedChanges: (id) => `schedule/requests/${id}.saved-changes.json`,
       publication: (batchId) => `schedule/batches/${batchId}/publication.json`,
       stagedSave: (batchId) => `schedule/batches/${batchId}/staged-save.json`,
       stagedPartsPrefix,
@@ -24163,7 +24177,8 @@ var init_intent = __esm({
         ...common,
         kind: external_exports.literal("schedule"),
         notBefore: notBeforeSchema,
-        zone: external_exports.string().min(1).max(64)
+        zone: external_exports.string().min(1).max(64),
+        savedChangesDigest: digest.optional()
       }).strict(),
       external_exports.object({
         ...common,
@@ -24203,6 +24218,8 @@ var init_intent = __esm({
       updatedAt: timestampSchema,
       retryable: external_exports.boolean().optional(),
       reasons: external_exports.array(preparationReasonSchema).max(100).optional(),
+      /** The preparer's challenge for a new, explicit approval of the listed fields. */
+      savedChangesDigest: digest.optional(),
       workflowUrl: external_exports.string().url().max(2e3).optional(),
       /** Result is set only by the preparer, after its materialization CAS. */
       result: external_exports.object({ revision, contentRevision: revision, status: external_exports.enum(["draft", "scheduled"]) }).strict().optional()
@@ -24262,6 +24279,8 @@ __export(schedule_exports, {
   preparedDraftSave: () => preparedDraftSave,
   reconcileScheduledNumbers: () => reconcileScheduledNumbers,
   resolveActivation: () => resolveActivation,
+  savedChangesAcknowledgementCapability: () => savedChangesAcknowledgementCapability,
+  savedChangesApprovalDigest: () => savedChangesApprovalDigest,
   scheduleBodyDigest: () => scheduleBodyDigest,
   scheduleEnvelopeSchema: () => scheduleEnvelopeSchema,
   scheduleIndexEntry: () => scheduleIndexEntry,
@@ -33918,6 +33937,7 @@ function validateBatchSave({
   own: own2,
   files,
   pushed,
+  checkUnpublished = true,
   pin,
   access,
   now,
@@ -33943,7 +33963,10 @@ function validateBatchSave({
       }
       checkEdit(access, change.base, change.next);
       if (!sameTooltip(change.base, stored.proposed)) {
-        const result = merge3(change.base, stored.proposed, change.next);
+        const currentLink = stored.proposed.compendium;
+        const incomingLink = change.next.compendium;
+        const next = currentLink && incomingLink && currentLink.snapshotAt !== incomingLink.snapshotAt && stableStringify(currentLink) === stableStringify({ ...incomingLink, snapshotAt: currentLink.snapshotAt }) ? { ...change.next, compendium: currentLink } : change.next;
+        const result = merge3(change.base, stored.proposed, next);
         if (!result.ok) {
           conflicts.push({
             ...change,
@@ -34007,7 +34030,7 @@ function validateBatchSave({
           pushed: pushed.has(change.hash)
         });
         if (composed.status === "stale") stale.push({ hash: change.hash, reason: composed.reason });
-        else if (composed.status === "overlay" && composed.unpublished.length)
+        else if (checkUnpublished && composed.status === "overlay" && composed.unpublished.length)
           blocked.push({ hash: change.hash, fields: composed.unpublished });
       }
       before.push(stored);
@@ -34060,7 +34083,7 @@ function validateBatchSave({
 function refuseScheduleMembers(message2, members3) {
   throw new HttpError(409, message2, { members: members3 });
 }
-function validateScheduleMembers(hashes, files, pushed) {
+function validateScheduleMembers(hashes, files, pushed, checkUnpublished = true) {
   const members3 = [];
   const composed = [];
   const snapshots = /* @__PURE__ */ new Map();
@@ -34104,7 +34127,8 @@ function validateScheduleMembers(hashes, files, pushed) {
   if (blocked.length) refuseScheduleMembers("Resolve the batch activation first", blocked);
   if (stale.length)
     refuseScheduleMembers("Current changed under this batch; rebase the listed tooltips", stale);
-  if (unpublished.length) refuseScheduleMembers(unpublishedMessage2, unpublished);
+  if (checkUnpublished && unpublished.length)
+    refuseScheduleMembers(unpublishedMessage2, unpublished);
   return { members: members3, composed, snapshots, first };
 }
 
@@ -34129,8 +34153,16 @@ function verifiedSource(pub, raw) {
     `schedule/batches/${intent.batchId}/tooltips`,
     pub.git.treeModes?.(intent.sourceCommit)
   ) : null;
-  if (batch.id !== intent.batchId || batch.revision !== intent.expectedRevision || batch.contentRevision !== intent.contentRevision || oid5 !== intent.memberTreeOid || batch.claim || (intent.kind === "save" ? batch.status !== intent.returnStatus : !["draft", "scheduled"].includes(batch.status)))
+  if (batch.id !== intent.batchId || batch.revision !== intent.expectedRevision || batch.contentRevision !== intent.contentRevision || oid5 !== intent.memberTreeOid || batch.claim || (intent.kind === "save" ? batch.status !== intent.returnStatus : intent.savedChangesDigest ? batch.status !== "needs_attention" || batch.preparation?.kind !== "schedule" : !["draft", "scheduled"].includes(batch.status)))
     throw new InvalidScheduleIntent("Signed schedule source identity mismatch");
+  if (intent.kind === "schedule" && intent.savedChangesDigest) {
+    const previousId = batch.preparation.requestId;
+    const previous = scheduleRequestSchema.parse(
+      pub.read(tree, scheduleIntentPaths.request(previousId))
+    );
+    if (previous.batchId !== batch.id || previous.requestId !== previousId || previous.status !== "needs_attention" || previous.savedChangesDigest !== intent.savedChangesDigest)
+      throw new InvalidScheduleIntent("Signed acknowledgement has no matching schedule refusal");
+  }
   const stage = activeDraftStaging(batch, Date.parse(intent.createdAt));
   if (stage && (intent.kind !== "save" || intent.draftStaging?.id !== stage.id || intent.requester.id !== stage.ownerId))
     throw new InvalidScheduleIntent("The signed request does not own the unfinished draft save");
@@ -34148,6 +34180,8 @@ function verifiedRequest(pub, tree, path) {
   const input2 = JSON.parse(body2);
   if (input2.requestId !== intent.requestId || input2.revision !== intent.expectedRevision)
     throw new InvalidScheduleIntent("Submitted request identity mismatch");
+  if (intent.kind === "schedule" && input2.savedChangesDigest !== intent.savedChangesDigest)
+    throw new InvalidScheduleIntent("Submitted saved changes acknowledgement mismatch");
   if (intent.kind === "save" && stableStringify(input2.draftStaging ?? null) !== stableStringify(intent.draftStaging ?? null))
     throw new InvalidScheduleIntent("Submitted draft save identity mismatch");
   if (intent.kind === "save" && intent.scheduledParts) {
@@ -34193,7 +34227,8 @@ async function schedulePayload(pub, envelope2) {
     contentRevision: intent.contentRevision,
     notBefore: intent.notBefore,
     hashes: members3.map((m) => m.hash),
-    approvedDigest: await approvedDigest(members3)
+    approvedDigest: await approvedDigest(members3),
+    ...intent.savedChangesDigest ? { savedChangesDigest: intent.savedChangesDigest } : {}
   };
   return batchPublishPayloadSchema.parse({
     ...approval,
@@ -34223,6 +34258,13 @@ var PreparationRejected = class extends Error {
   details;
 };
 var ProposalRejected = class extends PreparationRejected {
+};
+var SavedChangesRejected = class extends PreparationRejected {
+  constructor(message2, details, acknowledgement) {
+    super(message2, details);
+    this.acknowledgement = acknowledgement;
+  }
+  acknowledgement;
 };
 var saveInput = external_exports.object({
   requestId: external_exports.string(),
@@ -34255,7 +34297,7 @@ var SchedulePreparer = class {
     return pin;
   }
   /** Also reused at claim to recheck current save authorization against its signed source. */
-  validateSave(tree, checked) {
+  validateSave(tree, checked, checkUnpublished = true) {
     const { intent, batch, members: members3 } = checked;
     if (intent.kind !== "save") return reject("Expected a signed save");
     const inputResult = saveInput.safeParse(checked.input);
@@ -34303,6 +34345,7 @@ var SchedulePreparer = class {
         input: input2,
         own: own2,
         files,
+        checkUnpublished,
         ...scheduled ? {
           pushed: new Set(
             Object.keys(pushedSchema.parse(this.pub.read(tree, "live/pushed.json"))).map(
@@ -34406,10 +34449,18 @@ var SchedulePreparer = class {
         this.file(tree, `live/tooltips/${m.hash}.json`),
         this.file(tree, schedulePaths.conflict(m.hash))
       ]),
-      pushed
+      pushed,
+      false
+      // The plan checks the exact saved values against the signed acknowledgement.
     );
     const plan = await this.pub.batchPlan(tree, payload, this.pub.aliasesAt(tree));
     if ("failure" in plan) {
+      if (plan.failure.savedChanges !== void 0)
+        throw new SavedChangesRejected(
+          plan.failure.error ?? plan.failure.status,
+          plan.failure.outcomes,
+          plan.failure.savedChanges
+        );
       const Rejection = plan.failure.proposalRejected ? ProposalRejected : plan.failure.retryable ? ConsumerOutputRejected : PreparationRejected;
       throw new Rejection(plan.failure.error ?? plan.failure.status, plan.failure.outcomes);
     }
@@ -34447,7 +34498,19 @@ var SchedulePreparer = class {
     let contentChanged = false;
     let stagedHashes;
     if (intent.kind === "save") {
-      const result = this.validateSave(tree, checked);
+      let checkUnpublished = true;
+      if (intent.returnStatus === "scheduled" && checked.batch.opId) {
+        try {
+          const source2 = this.pub.read(
+            checked.tree,
+            paths2(checked.batch.opId).request
+          );
+          const payload = source2 && JSON.parse(source2.payload);
+          checkUnpublished = typeof payload?.savedChangesDigest !== "string";
+        } catch {
+        }
+      }
+      const result = this.validateSave(tree, checked, checkUnpublished);
       contentChanged = isContentChange(result.before, result.written);
       if (intent.returnStatus === "scheduled" && contentChanged) reject("Unschedule to edit");
       if (staging) stagedHashes = result.written.map(({ hash: hash2 }) => hash2);
@@ -34479,7 +34542,13 @@ var SchedulePreparer = class {
       if (payload.kind !== "batch" || payload.batchId !== batch.id || payload.contentRevision !== batch.contentRevision || payload.notBefore !== batch.notBefore)
         reject("Publication approval identity mismatch");
       tree[paths2(batch.opId).request] = this.pub.writeBlob(json2(envelope2));
-      await this.validatePublication(tree, payload, head);
+      try {
+        await this.validatePublication(tree, payload, head);
+      } catch (error62) {
+        if (intent.kind === "save" && error62 instanceof SavedChangesRejected)
+          throw new ProposalRejected(error62.message, error62.details);
+        throw error62;
+      }
       ready = request.requestId;
     }
     const at = iso(this.pub.options.now());
@@ -34599,8 +34668,14 @@ var SchedulePreparer = class {
       { at, by: checked?.intent.requester ?? batch.createdBy, action: "preparation_failed" }
     );
     tree[schedulePaths.batch(batch.id)] = this.pub.writeBlob(json2(updated));
-    const { result: _result, ...record3 } = request;
+    const { result: _result, savedChangesDigest: _previousDigest, ...record3 } = request;
     void _result;
+    void _previousDigest;
+    const savedChanges = error62 instanceof SavedChangesRejected && error62.acknowledgement && checked?.intent.kind === "schedule" && parsed.success ? { ...error62.acknowledgement, members: parsed.data } : void 0;
+    if (savedChanges)
+      tree[scheduleIntentPaths.savedChanges(request.requestId)] = this.pub.writeBlob(
+        json2(savedChanges)
+      );
     tree[scheduleIntentPaths.request(request.requestId)] = this.pub.writeBlob(
       json2({
         ...record3,
@@ -34608,6 +34683,7 @@ var SchedulePreparer = class {
         retryable: !semantic,
         updatedAt: at,
         reasons,
+        ...savedChanges ? { savedChangesDigest: savedChanges.digest } : {},
         ...this.pub.options.runUrl.startsWith("https://") ? { workflowUrl: this.pub.options.runUrl } : {}
       })
     );
@@ -38333,6 +38409,11 @@ var Publisher = class _Publisher {
     }
     const outcomes = [];
     const tooltips = [];
+    const savedChanges = createHash7("sha256").update(
+      `schedule-saved-changes-v1:${payload.batchId}
+`
+    );
+    const unpublished = [];
     const moves = this.movesAt(tree);
     for (const m of members3) {
       const stored = (path) => {
@@ -38373,19 +38454,45 @@ var Publisher = class _Publisher {
         continue;
       }
       if (composed.status === "overlay" && composed.unpublished.length) {
-        outcomes.push({
+        unpublished.push({
           hash: m.hash,
           status: "unpublished",
           fields: composed.unpublished,
           reason: unpublishedMessage
         });
-        continue;
+        for (const field of composed.unpublished) {
+          savedChanges.update(
+            stableStringify({
+              hash: m.hash,
+              field,
+              base: m.base ? fieldValue(m.base, field) : void 0,
+              published: snapshot ? fieldValue(snapshot, field) : void 0,
+              proposed: fieldValue(m.proposed, field),
+              composed: fieldValue(composed.tooltip, field)
+            }) + "\n"
+          );
+        }
       }
       outcomes.push({ hash: m.hash, status: "accepted" });
       tooltips.push(composed.tooltip);
     }
     if (outcomes.some((o) => o.status !== "accepted"))
       return { failure: { status: "stale", outcomes } };
+    const valuesDigest = savedChanges.digest("hex");
+    const digest6 = unpublished.length ? await savedChangesApprovalDigest(payload.batchId, unpublished, valuesDigest) : void 0;
+    if (digest6 !== payload.savedChangesDigest) {
+      const error62 = payload.savedChangesDigest ? "The saved changes moved. Review the current fields and schedule again." : unpublishedMessage;
+      return {
+        failure: {
+          status: "stale",
+          error: error62,
+          ...digest6 ? {
+            outcomes: unpublished.map((outcome2) => ({ ...outcome2, reason: error62 })),
+            savedChanges: { digest: digest6, valuesDigest }
+          } : { savedChanges: null }
+        }
+      };
+    }
     let inPlace;
     try {
       inPlace = this.inPlaceOptions(tree, payload, live);
@@ -38410,7 +38517,7 @@ var Publisher = class _Publisher {
       entries,
       now: checked.now,
       exported: checked.exported,
-      changed: entries.filter(({ hash: hash2, digest: digest6 }) => pushed[hash2] !== digest6).map(({ hash: hash2 }) => hash2),
+      changed: entries.filter(({ hash: hash2, digest: digest7 }) => pushed[hash2] !== digest7).map(({ hash: hash2 }) => hash2),
       inPlace: checked.inPlace
     };
   }
@@ -38502,7 +38609,11 @@ var Publisher = class _Publisher {
         if (checked.request.status !== "completed" || checked.intent.batchId !== batch.id)
           throw new Error("Preparation result does not authorize this batch");
         if (checked.intent.kind === "save") {
-          const result = new SchedulePreparer(this).validateSave(tree, checked);
+          const result = new SchedulePreparer(this).validateSave(
+            tree,
+            checked,
+            !payload.savedChangesDigest
+          );
           for (const member of result.written) {
             const accepted = this.read(
               tree,
@@ -38532,7 +38643,7 @@ var Publisher = class _Publisher {
     const plan = await this.batchPlan(tree, payload, aliases, live);
     if ("failure" in plan) {
       const { failure: failure2 } = plan;
-      if (claimed && failure2.status === "stale" && failure2.outcomes?.length) {
+      if (claimed && failure2.status === "stale" && failure2.outcomes?.length && failure2.savedChanges === void 0) {
         const affected = failure2.outcomes.filter(({ status }) => status !== "accepted");
         const names = this.partNames(
           this.git.tree(claim2),

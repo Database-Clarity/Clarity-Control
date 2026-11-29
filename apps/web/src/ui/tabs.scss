@@ -33,7 +33,7 @@
   cursor: pointer;
 
   @media (hover: hover) {
-    &:hover:not(:disabled) {
+    &:hover:not(:disabled):not(:where(#{$current}, #{controls.$on-states})) {
       color: var(--text);
       background: transparent;
     }

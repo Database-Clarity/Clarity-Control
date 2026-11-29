@@ -25,6 +25,7 @@ export function ScheduleDialog({
   batch,
   latest,
   firstPublications,
+  savedChangesDigest,
   names,
   onClose,
   onDone,
@@ -35,6 +36,7 @@ export function ScheduleDialog({
   latest: Batch;
   /** Members that were never published (C4): they publish whole. */
   firstPublications: number[];
+  savedChangesDigest?: string;
   names: (hash: number) => string;
   onClose(): void;
   onDone(message: string): void;
@@ -66,6 +68,7 @@ export function ScheduleDialog({
         batch.revision,
         chosen.notBefore,
         zone,
+        savedChangesDigest,
       );
       const when = zonedNotBefore(next.notBefore ?? chosen.notBefore);
       onDone(
@@ -104,6 +107,7 @@ export function ScheduleDialog({
         </>
       }
     >
+      {savedChangesDigest && <p>The saved changes listed in the batch will be included.</p>}
       <div className={styles.when}>
         <label>
           Date

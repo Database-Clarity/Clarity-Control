@@ -53,6 +53,7 @@ it('preserves the current capabilities and declares numberTokens in its PIN', ()
     'globalsConfigWithoutMarksV1',
     'scheduledGlobalsV1',
     'schedulePreparationV1',
+    'savedChangesAcknowledgementV1',
     'draftBatchStagingV1',
     'scheduledBatchStagingV1',
     'currentSaveStagingV1',

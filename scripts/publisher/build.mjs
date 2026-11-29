@@ -82,6 +82,8 @@ for (const marker of [
   'Schedule source is not in data branch history',
   'Draft batch staging changed during preparation',
   'Signed staged-save manifest mismatch',
+  'Signed acknowledgement has no matching schedule refusal',
+  'schedule-saved-changes-v1:',
 ])
   if (!runtime.includes(marker))
     throw new Error(`Publisher runtime lacks schedule preparation (${marker}); refusing its PIN`);
@@ -171,6 +173,7 @@ writeFileSync(
         'globalsConfigWithoutMarksV1',
         'scheduledGlobalsV1',
         'schedulePreparationV1',
+        'savedChangesAcknowledgementV1',
         'draftBatchStagingV1',
         'scheduledBatchStagingV1',
         'currentSaveStagingV1',

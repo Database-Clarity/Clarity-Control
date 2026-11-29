@@ -75,6 +75,7 @@ export function validateBatchSave({
   own,
   files,
   pushed,
+  checkUnpublished = true,
   pin,
   access,
   now,
@@ -87,6 +88,7 @@ export function validateBatchSave({
   own: ReadonlySet<number>;
   files: readonly (RepoFile | null)[];
   pushed?: ReadonlySet<number>;
+  checkUnpublished?: boolean;
   pin?: { value: unknown };
   access: Access;
   now: string;
@@ -115,7 +117,19 @@ export function validateBatchSave({
       // (save.ts:107/:127); the second check is the authoritative one.
       checkEdit(access, change.base, change.next);
       if (!sameTooltip(change.base, stored.proposed)) {
-        const result = merge3(change.base, stored.proposed, change.next);
+        const currentLink = stored.proposed.compendium;
+        const incomingLink = change.next.compendium;
+        // English saves recapture the same Compendium selection with a new timestamp.
+        // Keep the stored review when the link and all captured cells already agree.
+        const next =
+          currentLink &&
+          incomingLink &&
+          currentLink.snapshotAt !== incomingLink.snapshotAt &&
+          stableStringify(currentLink) ===
+            stableStringify({ ...incomingLink, snapshotAt: currentLink.snapshotAt })
+            ? { ...change.next, compendium: currentLink }
+            : change.next;
+        const result = merge3(change.base, stored.proposed, next);
         if (!result.ok) {
           conflicts.push({
             ...change,
@@ -186,7 +200,7 @@ export function validateBatchSave({
           pushed: pushed.has(change.hash),
         });
         if (composed.status === 'stale') stale.push({ hash: change.hash, reason: composed.reason });
-        else if (composed.status === 'overlay' && composed.unpublished.length)
+        else if (checkUnpublished && composed.status === 'overlay' && composed.unpublished.length)
           blocked.push({ hash: change.hash, fields: composed.unpublished });
       }
       before.push(stored);
@@ -256,6 +270,7 @@ export function validateScheduleMembers(
   hashes: readonly number[],
   files: readonly (RepoFile | null)[],
   pushed: ReadonlySet<number>,
+  checkUnpublished = true,
 ) {
   const members: BatchMember[] = [];
   const composed: Tooltip[] = [];
@@ -303,6 +318,7 @@ export function validateScheduleMembers(
   if (blocked.length) refuseScheduleMembers('Resolve the batch activation first', blocked);
   if (stale.length)
     refuseScheduleMembers('Current changed under this batch; rebase the listed tooltips', stale);
-  if (unpublished.length) refuseScheduleMembers(unpublishedMessage, unpublished);
+  if (checkUnpublished && unpublished.length)
+    refuseScheduleMembers(unpublishedMessage, unpublished);
   return { members, composed, snapshots, first };
 }
