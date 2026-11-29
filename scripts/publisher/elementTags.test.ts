@@ -65,6 +65,8 @@ it('preserves the current capabilities and declares numberTokens in its PIN', ()
     'wholeSelectionV1',
     'enhancedSymbolV1',
     'enhancedPairPublishV1',
+    'generatedPublishImpactV1',
+    'stagedPublishV1',
   ]);
 });
 

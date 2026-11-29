@@ -1,6 +1,7 @@
 // Static checks of the prepared (not installed) workflow files: groups, triggers, environment
 // scoping, explicit refs, capped permissions, and no config value in an expression or shell line.
 import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string) =>
@@ -125,13 +126,21 @@ describe('prepared workflows', () => {
     for (const file of [main, exportsYml]) expect(file).toContain('secrets: inherit');
   });
 
-  it('the publish pipeline ignores config-only and Current save staging-only pushes', () => {
-    expect(pipeline).toMatch(
-      /branches: \[editor-data\]\n(?: {4}# .*\n)* {4}paths-ignore:/,
-    );
-    expect(pipeline).toContain(
-      "paths-ignore: ['exports/**', 'glossary/**', 'snippets/**', 'config/marks.json', 'current-saves/**']",
-    );
+  it('ignores config-only and staging-part-only pushes to editor-data', () => {
+    const {
+      on: { push },
+    } = createRequire(import.meta.url)('js-yaml').load(pipeline) as {
+      on: { push: { branches: string[]; 'paths-ignore': string[] } };
+    };
+    expect(push.branches).toEqual(['editor-data']);
+    expect(push['paths-ignore']).toEqual([
+      'exports/**',
+      'glossary/**',
+      'snippets/**',
+      'config/marks.json',
+      'current-saves/**',
+      'publish/selection/**',
+    ]);
   });
 
   it('the legacy bundle workflow ignores entry mark pushes', () => {
