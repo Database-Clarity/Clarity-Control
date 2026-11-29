@@ -2,18 +2,20 @@ import type { MarkupLine, MarkupSpan } from '@clarity/core';
 
 /**
  * Compare view: the Base render and the Enhanced render read as one text. A line that exists in
- * both but differs shows only what changed (struck base value, an enhanced arrow, the enhanced
- * value); a line only the enhanced version has is marked; a line only the base has is struck.
+ * both but differs carries the runs used to compare it and both original renders.
  * This is a working view of two renders the consumer shows separately — it is never the render
  * itself, which is why it can never count as "previewed".
  */
 export type CompareSegment =
-  { kind: 'same'; spans: MarkupSpan[] } | { kind: 'change'; was: MarkupSpan[]; now: MarkupSpan[] };
+  | { kind: 'same'; spans: MarkupSpan[] }
+  | { kind: 'change'; was: MarkupSpan[]; now: MarkupSpan[]; addedArrow: boolean };
 
 export interface CompareLine {
   kind: 'same' | 'changed' | 'added' | 'removed';
   /** The enhanced line, or the base line when it was removed (its classes lay the line out). */
   line: MarkupLine;
+  /** The full base line when this entry matches a changed line in Enhanced. */
+  baseLine?: MarkupLine;
   /** Only for `changed`: the line cut into unchanged runs and changed runs. */
   segments?: CompareSegment[];
 }
@@ -171,7 +173,12 @@ function segmentsOf(before: MarkupLine, after: MarkupLine): CompareSegment[] {
     const shown = now.filter((token) => !token.arrow).map((token) => token.span);
     // Only an arrow added still reads as a change: the enhanced version marks the spot.
     if (!was.length && !now.length) return;
-    segments.push({ kind: 'change', was: was.map((token) => token.span), now: shown });
+    segments.push({
+      kind: 'change',
+      was: was.map((token) => token.span),
+      now: shown,
+      addedArrow: now.some((token) => token.arrow),
+    });
   };
   let i = 0;
   let j = 0;
@@ -265,6 +272,7 @@ export function compareRenders(base: MarkupLine[], enhanced: MarkupLine[]): Comp
         result.push({
           kind: 'changed',
           line: after[j],
+          baseLine: before[i],
           segments: segmentsOf(before[i], after[j]),
         });
       pi = i + 1;

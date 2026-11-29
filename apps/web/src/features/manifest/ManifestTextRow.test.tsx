@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDataStore, type EditorData } from '../../stores/data';
 import type { Item } from '../../services/generatorSchema';
 import { ManifestTextRow } from './ManifestTextRow';
+import { diffWords } from '../../ui/diff/diffWords';
 import { resetNamesForTests, useNamesStore } from '../terms/names';
 import {
   loadSandboxPerkText,
@@ -65,8 +66,11 @@ const items = {
   11: item(11, { baseHash: 1, inGameDescription: 'Another enhanced variant.' }),
   20: item(20, { enhancedHash: 21, inGameDescription: 'Frame text.' }),
   21: item(21, { baseHash: 20, inGameDescription: 'Enhanced frame text.' }),
-  30: item(30, { inGameDescription: 'Reloading grants bonus handling for a short time.' }),
-  31: item(31, { baseHash: 30, inGameDescription: 'Final blows blind nearby combatants.' }),
+  30: item(30, { inGameDescription: 'While airborne, reloading grants bonus handling.' }),
+  31: item(31, {
+    baseHash: 30,
+    inGameDescription: 'While airborne, final blows blind combatants.',
+  }),
   32: item(32, { inGameDescription: 'Base text only.' }),
   33: item(33, { baseHash: 32 }),
 };
@@ -74,8 +78,7 @@ const items = {
 describe('manifestText', () => {
   it('groups changed phrases and separates deletion from insertion', () => {
     const parts = manifestWordDiff(
-      'Reduces recoil deviation for the weapon.',
-      'Greatly improves recoil direction.',
+      diffWords('Reduces recoil deviation for the weapon.', 'Greatly improves recoil direction.'),
     );
     expect(parts.map((part) => part.text).join('')).not.toContain('ReducesGreatly');
     expect(
@@ -188,27 +191,27 @@ describe('ManifestTextRow', () => {
     resetNamesForTests();
   });
   const show = (hash: number) => act(async () => root.render(<ManifestTextRow hash={hash} />));
-  // Diff marks in the text, not the legend's sample marks.
-  const mark = (tag: 'ins' | 'del') => host.querySelector(`p:not([data-legend]) ${tag}`);
+  const mark = (tag: 'ins' | 'del') => host.querySelector(`p ${tag}`);
 
   it('merges a pair into one text, and falls back to old then new for a rewrite', async () => {
     await show(1);
-    const text = () => host.querySelector('p:not([data-legend]):last-of-type')!;
+    const text = () => host.querySelector('p:last-of-type')!;
     // Unchanged words appear once; only the enhanced-only word is marked.
     expect(text().textContent).toBe('Kills grant greatly increased damage.\nStacks 3x.');
     expect(host.textContent!.split('Stacks 3x.')).toHaveLength(2);
     expect(mark('ins')?.textContent?.trim()).toBe('greatly');
     expect(mark('del')).toBeNull();
-    expect(host.querySelector('[data-legend]')?.textContent).toBe('Base only Enhanced only');
+    expect(host.textContent).not.toMatch(/Base only|Enhanced only|↑/);
+    expect(mark('ins')?.getAttribute('title')).toBe('Enhanced only');
     expect(host.textContent).not.toContain('Enhanced:');
     await show(30);
-    const blocks = [...host.querySelectorAll('p:not([data-legend])')];
+    const blocks = [...host.querySelectorAll('p')];
     expect(blocks.map((block) => block.textContent)).toEqual([
-      'Reloading grants bonus handling for a short time.',
-      'Final blows blind nearby combatants.',
+      'While airborne, reloading grants bonus handling.',
+      'While airborne, final blows blind combatants.',
     ]);
-    expect(blocks[0].querySelector('del')?.textContent).toBe(blocks[0].textContent);
-    expect(blocks[1].querySelector('ins')?.textContent).toBe(blocks[1].textContent);
+    expect(blocks[0].querySelector('del')?.textContent).toBe('reloading');
+    expect(blocks[1].querySelector('ins')?.textContent).toBe('final');
   });
 
   it('keeps the base text when the enhanced side has none', async () => {
@@ -291,6 +294,7 @@ describe('ManifestTextRow', () => {
     expect(host.querySelector('p button')?.textContent).toBe(
       'Besiegte Gegner erhöhen den Schaden.',
     );
+    expect(host.textContent!.split('Besiegte Gegner erhöhen den Schaden.')).toHaveLength(2);
     expect(host.querySelector('p button')?.hasAttribute('title')).toBe(false);
     await act(async () => host.querySelector<HTMLButtonElement>('p button')!.focus());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Kills grant');
