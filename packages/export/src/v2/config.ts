@@ -9,11 +9,13 @@ import {
   configSchemaVersion,
   configurableFormatVersion,
   currentFileFormatVersion,
+  currentStyle,
   exportLanguages,
   filePath,
   fileUrls,
   isPerLanguage,
   isLegacyFile,
+  isGlyphSymbol,
   isValidId,
   itemKeys,
   languageFilesModes,
@@ -27,12 +29,13 @@ export * from './vocabulary.js';
 const id = z
   .string()
   .refine(isValidId, 'Use 2-32 of a-z, 0-9, and -, starting with a letter; not a reserved name');
-/** Plain text, at most 64 characters, no control characters. */
-const plain = z
-  .string()
-  .max(configLimits.string)
-  // eslint-disable-next-line no-control-regex
-  .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), 'Control characters are not allowed');
+const plainText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    // eslint-disable-next-line no-control-regex
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), 'Control characters are not allowed');
+const plain = plainText(configLimits.string);
 const categoryId = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
 const uniqueList = <T extends z.ZodType>(item: T, max: number) =>
   z
@@ -45,8 +48,10 @@ const symbolRule = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('drop') }),
   z.strictObject({
     mode: z.literal('replace'),
-    before: plain.default(''),
-    after: plain.default(''),
+    before: plain.optional(),
+    after: plain.optional(),
+    // Two legacy fields, each up to the string limit, can be combined losslessly.
+    text: plainText(2 * configLimits.string).optional(),
   }),
 ]);
 export type SymbolRule = z.infer<typeof symbolRule>;
@@ -62,7 +67,28 @@ const symbolsSchema = z
       Object.keys(value).every((key) => (symbolIds as readonly string[]).includes(key)),
     'Unknown symbol',
   )
-  .pipe(z.partialRecord(z.enum(symbolIds), symbolRule));
+  .pipe(z.partialRecord(z.enum(symbolIds), symbolRule))
+  .transform((symbols, ctx) => {
+    for (const key of symbolIds) {
+      const rule = symbols[key];
+      if (rule?.mode !== 'replace') continue;
+      if (rule.text !== undefined) {
+        if (!isGlyphSymbol(key) || rule.before !== undefined || rule.after !== undefined)
+          ctx.addIssue({
+            code: 'custom',
+            path: [key, 'text'],
+            message: 'Use one replacement string for a symbol or before/after for a text style',
+          });
+      } else {
+        const before = rule.before ?? '';
+        const after = rule.after ?? '';
+        symbols[key] = isGlyphSymbol(key)
+          ? { mode: 'replace', text: before + after }
+          : { mode: 'replace', before, after };
+      }
+    }
+    return symbols;
+  });
 
 const titlesRule = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('keep') }),
@@ -90,10 +116,18 @@ export const dataSchema = z.strictObject({
   /** One file with every language, or one URL per language (`<file>/<lang>.json`). */
   languageFiles: z.enum(languageFilesModes),
   keys: uniqueList(z.enum(itemKeys), itemKeys.length),
-  /** Include tooltips whose English text is exactly Bungie's own description. */
+  /** Compatibility for saved choices. New files omit text identical to Bungie's. */
   bungieIdentical: z.boolean(),
 });
 export type FileData = z.infer<typeof dataSchema>;
+
+const pvpBracketsSchema = z.strictObject({
+  open: plain.optional(),
+  close: plain.optional(),
+  before: plain.optional(),
+  after: plain.optional(),
+});
+export type PvpBrackets = z.infer<typeof pvpBracketsSchema>;
 
 export const formatSchema = z.strictObject({
   symbols: symbolsSchema,
@@ -101,6 +135,7 @@ export const formatSchema = z.strictObject({
   links: linksRule,
   elementTags: z.boolean(),
   spacer: z.enum(['keep', 'drop']),
+  pvpBrackets: pvpBracketsSchema.optional(),
 });
 export type FileFormat = z.infer<typeof formatSchema>;
 
@@ -115,7 +150,7 @@ const fileBase = {
 const styleFile = z.strictObject({
   ...fileBase,
   formatVersion: z.literal(configurableFormatVersion),
-  preset: z.enum(styles),
+  preset: z.enum([...styles, 'discord']).transform(currentStyle),
   shape: z.enum(shapes),
   data: dataSchema,
   format: formatSchema,

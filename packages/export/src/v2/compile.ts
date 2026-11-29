@@ -21,6 +21,7 @@ import {
 import { lowerInput } from '../elementTags.js';
 import { buildLegacy, type LegacyInput } from '../legacy.js';
 import type { ExportFile, StyleFile } from './config.js';
+import { isSandboxItem, type Catalog } from './categories.js';
 import {
   configurableFormatVersion,
   exportLanguages,
@@ -43,15 +44,7 @@ export const compileStages = [
 ] as const;
 export type CompileStage = (typeof compileStages)[number];
 
-/**
- * The generator catalog pinned by the publish receipt: `items.json` and `categories.json` of
- * Description-data-generator templates/v2 as they are (only `categoryId` and `id` are read).
- * Passed in by the caller: the engine never fetches anything.
- */
-export type Catalog = {
-  items: Readonly<Record<string, { categoryId: string } | undefined>>;
-  categories: readonly { id: string }[];
-};
+export type { Catalog } from './categories.js';
 
 export type CompileOptions = {
   catalog: Catalog;
@@ -250,12 +243,18 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     if (alias?.aliasKind === 'frame' && !data.frameAliases) continue;
     // A sandbox perk has no catalog item of its own: it belongs to the item it is a perk of.
     const owner = alias?.aliasKind === 'sandbox' ? String(alias.aliasOf) : hash;
-    const category = options.catalog.items[owner]?.categoryId;
-    if (category === undefined || !knownCategories.has(category)) {
+    const item = options.catalog.items[owner];
+    if (!item || !knownCategories.has(item.categoryId)) {
       uncategorised.push(Number(hash));
       continue;
     }
-    if (!(alias?.aliasKind === 'sandbox' ? sandbox : categories).has(category)) continue;
+    const category = item.categoryId;
+    if (alias?.aliasKind === 'sandbox') {
+      if (!sandbox.has(category)) continue;
+    } else if (!categories.has(category) && !(sandbox.has(category) && isSandboxItem(item))) {
+      // Older configs could select a standalone sandbox definition under Item hashes.
+      continue;
+    }
     const rows = resolve(hash, perk);
     // One file per language holds every perk in every language (English stands in).
     if (

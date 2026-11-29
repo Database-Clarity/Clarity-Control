@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import {
   buildLegacy,
   bungieIdentical,
+  categoryAvailability,
   type InventoryItems,
   compile,
   compileStages,
@@ -454,6 +455,31 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
     expect(none.expanded).not.toHaveProperty('250');
   });
 
+  test('the category census distinguishes real definition types from authored rows', () => {
+    const withSet = {
+      perks: { ...refsInput.perks, 600: perk(600, 'Set bonus') },
+    } as LegacyInput;
+    const withParts: Catalog = {
+      categories: [...catalog.categories, { id: 'armor-set-bonus' }, { id: 'empty' }],
+      items: {
+        ...catalog.items,
+        600: { categoryId: 'armor-set-bonus', definitionType: 'DestinySandboxPerkDefinition' },
+        601: { categoryId: 'empty', sandboxPerkHashes: [602] },
+      },
+    };
+    expect(categoryAvailability(withParts, withSet.perks)).toEqual(
+      expect.arrayContaining([
+        { id: 'weapon-trait', inventoryItems: true, sandboxPerks: true, empty: false },
+        { id: 'armor-set-bonus', inventoryItems: false, sandboxPerks: true, empty: false },
+        { id: 'empty', inventoryItems: true, sandboxPerks: true, empty: true },
+      ]),
+    );
+    for (const [categories, sandboxPerks] of [[[], ['armor-set-bonus']], [['armor-set-bonus'], []]]) {
+      const plan = compile(withSet, file({ categories, sandboxPerks }), { catalog: withParts });
+      expect(Object.keys(plan.expanded!)).toEqual(['600']);
+    }
+  });
+
   test('frame aliases of excluded canonicals are their own items; the toggle removes them', () => {
     const plan = compile(
       refsInput,
@@ -773,14 +799,71 @@ describe('styles and symbol transforms (AC3)', () => {
     ]);
   });
 
-  test('markdown, discord, and plain', () => {
+  test('markdown and plain', () => {
     expect(text(sample('markdown'), 100)).toBe('Exotic [Arc]uses 5 **verbs**');
-    expect(text(sample('discord'), 100)).toBe('Exotic uses 5 **verbs**');
     expect(text(sample('plain'), 100)).toBe('Exotic uses 5 verbs');
-    expect(text(sample('markdown'), 300)).toBe('Frame [Docs](https://x.example) Help');
+    expect(text(sample('markdown'), 300)).toBe('Frame [Docs](<https://x.example>) Help');
     expect(text(sample('plain'), 300)).toBe('Frame Docs Help');
     expect(text(sample('markdown'), 200)).toBe('Trait base [enh]');
     expect(text(sample('plain'), 200)).toBe('Trait base');
+  });
+
+  test('old Discord presets and glyph replacements migrate without changing their bytes', () => {
+    const markdown = file({}, 'markdown');
+    const saved = {
+      ...markdown,
+      preset: 'discord' as const,
+      format: {
+        ...markdown.format,
+        symbols: {
+          ...markdown.format.symbols,
+          arc: { mode: 'replace' as const, before: 'a'.repeat(64), after: 'b'.repeat(64) },
+          enhancedArrow: { mode: 'replace' as const, before: '[', after: 'enh]' },
+          elementText: { mode: 'drop' as const },
+        },
+        links: { mode: 'replace' as const, pattern: ['[', ']', '(', ')'] as [string, string, string, string] },
+      },
+    };
+    const config = migrateConfig({ ...validConfig(), files: [saved] });
+    const migrated = config.files[0] as StyleFile;
+    expect(styles).not.toContain('discord');
+    expect(migrated.preset).toBe('markdown');
+    expect(migrated.format.symbols.arc).toEqual({
+      mode: 'replace',
+      text: 'a'.repeat(64) + 'b'.repeat(64),
+    });
+    expect(migrated.format.links).toEqual(saved.format.links);
+    expect(migrateConfig(config)).toEqual(config);
+    const original = compile(refsInput, { ...saved, preset: 'markdown' }, { catalog });
+    expect(compile(refsInput, migrated, { catalog }).bytes).toEqual(original.bytes);
+  });
+
+  test('PvP brackets apply inside the text wrapper and pass a leading enhanced arrow', () => {
+    const source = [
+      'Damage <pvp [20%] /> here',
+      'Damage <pvp [20%] here />',
+      '<pvp/>🡅 [30%]',
+      '<pvp/>[<bold 10 /> damage]',
+      '<pvp [10<arrow/>20] />',
+      '<pvp/>[20%]<arrow/>',
+    ].join('\n');
+    const parsed = parseMarkup(source, { variables: '', titles: '' }).lines;
+    const format = structuredClone(styleFormats.markdown);
+    format.symbols.pvp = { mode: 'replace', before: '{', after: '}' };
+    expect(transform(parsed, format, 'text', emptyNotes())).toBe(
+      'Damage {[20%]} here\nDamage {[20%] here}\n{[enh] [30%]}\n{[**10** damage]}\n{[10→20]}\n{[20%]→}',
+    );
+    format.pvpBrackets = { open: '(', close: ')', before: 'PvP ', after: '!' };
+    expect(transform(parsed, format, 'text', emptyNotes())).toBe(
+      'Damage {PvP (20%)!} here\nDamage {[20%] here}\n{[enh] PvP (30%)!}\n{PvP (**10** damage)!}\n{PvP (10→20)!}\n{[20%]→}',
+    );
+    const keep = { ...styleFormats.structured, pvpBrackets: { open: '', close: '' } };
+    expect(transform(parsed.slice(2, 3), keep, 'lines', emptyNotes())).toEqual([
+      {
+        style: ['pvp'],
+        parts: [{ icon: 'enhancedArrow', text: '🡅' }, { text: ' 30%' }],
+      },
+    ]);
   });
 
   test('titles inline, line classes, spacers, and absent symbols', () => {

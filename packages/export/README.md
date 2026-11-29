@@ -142,14 +142,19 @@ fileUrls(config.id, file).forEach((url, i) => write(url.path, outputs[i].bytes))
   the remaining URLs keep their original update deadline and are then deleted. Reclaiming one URL never ends another URL as a side effect.
 - **Shape**: `lines` (parts with icons, styles, links, and notes) or `text` (one string per
   language).
-- **Symbols**: each of the 16 icons, the enhanced arrow, bold, Exotic, PvE, PvP, and element
-  text is kept (lines only), dropped (its text stays), or replaced with text before and after.
+- **Symbols**: the 16 icons, arrow, and enhanced arrow can be kept in the lines shape, dropped,
+  or replaced with one string (`text`). Bold, Exotic, PvE, PvP, and element text can keep their
+  style, lose it, or wrap the underlying text with `before` and `after`. Optional
+  `format.pvpBrackets` changes the opening and closing brackets of bracketed PvP text.
+  Use `open` and `close` to replace the brackets, empty strings to remove them, and `before`
+  and `after` to add text just outside them. A leading enhanced arrow is passed over.
   A symbol the file does not name is dropped and listed in a notice, so a symbol added later
   never appears in a file until its owner chooses it. Titles are kept, dropped, or written
-  inline; links are kept, dropped, or written with a pattern such as `[text](url)`; blank-line
+  inline; links are kept, dropped, or written with a pattern such as `[text](<url>)`; blank-line
   spacers are kept or dropped.
-- **Style**: `structured`, `markdown`, `discord`, or `plain` only fill these in for a new file
-  (`newStyleFile`); every row can be changed afterwards. Legacy presets take no choices.
+- **Style**: `structured`, `markdown`, and `plain` seed a new file. Markdown starts with
+  angle-bracketed link addresses and `<u>` wraps for element text. Older Discord files load as
+  Markdown and keep their configured rules. Legacy presets take no choices.
 
 ### How a file is built (`compile`)
 
