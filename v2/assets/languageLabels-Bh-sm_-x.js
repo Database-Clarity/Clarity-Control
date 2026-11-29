@@ -1,0 +1,1 @@
+const a={en:"English",de:"German",es:"Spanish","es-mx":"Spanish (LATAM)",fr:"French",it:"Italian",ja:"Japanese",ko:"Korean",pl:"Polish","pt-br":"Portuguese (Brazil)",ru:"Russian","zh-chs":"Chinese (Simplified)","zh-cht":"Chinese (Traditional)"};function e(n){return Object.hasOwn(a,n)?a[n]:n||"Unknown language"}export{e as l};
