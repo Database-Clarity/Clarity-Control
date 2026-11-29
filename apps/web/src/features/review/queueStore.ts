@@ -57,6 +57,7 @@ interface ReviewQueueState {
   clearSelection(): void;
   removePublished(entries: readonly PendingTooltip[]): void;
   toggleGroup(id: string): void;
+  setGroupsCollapsed(ids: readonly string[], collapsed: boolean): void;
   showLeftovers(): void;
   showTranslations(): void;
 }
@@ -364,14 +365,22 @@ export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
     const sent = new Map(entries.map((entry) => [rowKey(entry), entry.savedVersion]));
     set((state) => retainRows(state, ({ key, version }) => sent.get(key) !== version));
   },
-  toggleGroup: (id) =>
+  toggleGroup: (id) => {
+    const state = get();
+    if (id === markerGroup)
+      return set({ leftovers: state.leftovers === 'open' ? 'collapsed' : 'open' });
+    if (id === translationGroup)
+      return set({ translations: state.translations === 'open' ? 'collapsed' : 'open' });
+    state.setGroupsCollapsed([id], !state.collapsed.has(id));
+  },
+  setGroupsCollapsed: (ids, collapsed) =>
     set((state) => {
-      if (id === markerGroup)
-        return { leftovers: state.leftovers === 'open' ? 'collapsed' : 'open' };
-      if (id === translationGroup)
-        return { translations: state.translations === 'open' ? 'collapsed' : 'open' };
+      if (ids.every((id) => state.collapsed.has(id) === collapsed)) return state;
       const next = new Set(state.collapsed);
-      if (!next.delete(id)) next.add(id);
+      for (const id of ids) {
+        if (collapsed) next.add(id);
+        else next.delete(id);
+      }
       writeCollapsed(next);
       return { collapsed: next };
     }),

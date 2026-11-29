@@ -13,7 +13,13 @@ import { canPush, publishableHashes, type PendingTooltip } from './model';
 import { globalKey } from './globalsPending';
 import { filteredLanguage, inLanguage } from './lanes';
 import { activeGlobals, activeHashes, activeTranslations, usePublishState } from './publishDriver';
-import { matchesFilter, queueView, type RowKinds } from './queueModel';
+import {
+  markerGroup,
+  matchesFilter,
+  queueView,
+  translationGroup,
+  type RowKinds,
+} from './queueModel';
 import { usePublished } from './published';
 import { useReviewQueue } from './queueStore';
 import { ReviewQueue } from './ReviewQueue';
@@ -203,6 +209,15 @@ function SavedSidebar() {
     [shownChanges, inFlight, user],
   );
   const allIncluded = shownPublishable.every((hash) => selected.has(hash));
+  const setGroupsCollapsed = (collapsed: boolean) => {
+    if (!view) return;
+    const ids = view.items.flatMap((item) =>
+      item.kind === 'group' && item.id !== markerGroup && item.id !== translationGroup
+        ? [item.id]
+        : [],
+    );
+    useReviewQueue.getState().setGroupsCollapsed(ids, collapsed);
+  };
   const update = (nextQuery: string, nextKind: string, nextLanguage = language) => {
     const params = new URLSearchParams(searchParams);
     if (nextLanguage) params.set('lang', nextLanguage);
@@ -308,6 +323,16 @@ function SavedSidebar() {
                     : `Include all ${count.format(shownPublishable.length)}`}
                 </button>
               )}
+            </div>
+          )}
+          {!!view?.contentCount && (
+            <div className={styles.groupActions}>
+              <button type="button" onClick={() => setGroupsCollapsed(true)}>
+                Collapse all
+              </button>
+              <button type="button" onClick={() => setGroupsCollapsed(false)}>
+                Expand all
+              </button>
             </div>
           )}
           {view && view.items.length ? (
