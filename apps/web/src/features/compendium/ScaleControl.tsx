@@ -17,6 +17,7 @@ export function ScaleControl() {
       </button>
       <Popover
         label="Cell zoom"
+        triggerLabel={`Cell zoom ${scale}%`}
         trigger={<output onDoubleClick={reset}>{scale}%</output>}
         width={240}
       >

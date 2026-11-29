@@ -135,7 +135,7 @@ export function CompendiumPaneSkeleton({
       )}
       {sourceFetchedAt && (
         <span>
-          Source fetched <When value={sourceFetchedAt} />
+          Content updated <When value={sourceFetchedAt} />
         </span>
       )}
     </p>
