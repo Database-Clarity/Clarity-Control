@@ -31,6 +31,7 @@ import { useLocalisedManifest } from '../manifest/localisedManifest';
 import { EnglishReveal } from '../manifest/EnglishReveal';
 import { previewNumberGlobals } from '../../services/tooltipImports';
 import { weaponOwnerLabel, weaponOwners } from './weaponOwners';
+import { PreviewManifest } from './PreviewManifest';
 export { classNames, Lines, PreviewSpan } from './MarkupRenderer';
 
 export interface TooltipPreviewProps {
@@ -45,6 +46,8 @@ export interface TooltipPreviewProps {
   categoryLabel?: string;
   globals: MarkupGlobals;
   tooltipHash?: number;
+  /** Route identity for the manifest target, independent of the text variant being rendered. */
+  identityHash?: number;
   archiveIcon?: boolean;
   /** Content between the perk header and the description (the column's version switch). */
   bar?: ReactNode;
@@ -82,6 +85,7 @@ export function TooltipPreview({
   categoryLabel,
   globals,
   tooltipHash,
+  identityHash,
   archiveIcon = false,
   bar,
   fill = false,
@@ -118,7 +122,9 @@ export function TooltipPreview({
     >
       <div className={styles.top}>
         <PreviewHeader
-          hash={tooltipHash}
+          hash={identityHash ?? tooltipHash}
+          identityHash={identityHash}
+          variantHash={tooltipHash}
           lang={lang}
           name={name}
           piece={piece}
@@ -154,7 +160,14 @@ function bungieUrl(icon: string | undefined): string | undefined {
   return icon?.startsWith('/common/') ? `https://www.bungie.net${icon}` : icon;
 }
 
-function PreviewHeader(props: PreviewIdentity & { live: boolean; lang: Lang }) {
+function PreviewHeader(
+  props: PreviewIdentity & {
+    live: boolean;
+    lang: Lang;
+    identityHash?: number;
+    variantHash?: number;
+  },
+) {
   const identity = useContext(LivePreviewIdentity);
   // Only tooltip targets carry a hash; a global entry (`/globals/<id>`) keeps its own header.
   const target = useSteppingActivity((state) =>
@@ -174,6 +187,7 @@ function PreviewHeader(props: PreviewIdentity & { live: boolean; lang: Lang }) {
   );
   const { hash, name, piece, pieceIcon, icon, categoryLabel, archiveIcon } =
     urgent || (props.live && identity) || props;
+  const manifestHash = hash === props.identityHash ? (props.variantHash ?? hash) : hash;
   const localised = useLocalisedManifest(props.lang);
   const item = useDataStore((state) => (hash === undefined ? undefined : state.data?.items[hash]));
   const owners = useMemo(() => weaponOwners(item), [item]);
@@ -277,9 +291,13 @@ function PreviewHeader(props: PreviewIdentity & { live: boolean; lang: Lang }) {
         </div>
         {categoryLabel && (
           <div className={styles.category}>
-            <TitleAnchor
-              part={{ text: categoryLabel, title: [{ linesContent: [{ text: categoryLabel }] }] }}
-            />
+            {props.identityHash !== undefined && manifestHash !== undefined ? (
+              <PreviewManifest hash={manifestHash} ownerHash={hash} label={categoryLabel} />
+            ) : (
+              <TitleAnchor
+                part={{ text: categoryLabel, title: [{ linesContent: [{ text: categoryLabel }] }] }}
+              />
+            )}
           </div>
         )}
       </div>
@@ -362,6 +380,7 @@ const AssociatedTooltip = memo(function AssociatedTooltip({
   const item = itemFor(target, data);
   const name = item?.name ?? `Tooltip ${target}`;
   const category = data.categories.find((entry) => entry.id === item?.categoryId);
+  const categoryLabel = classifiedCategory(item, data)?.label;
   const typed = useMemo(
     () => ({ ...globals, type: category?.legacyType }),
     [globals, category?.legacyType],
@@ -373,14 +392,21 @@ const AssociatedTooltip = memo(function AssociatedTooltip({
           text={text}
           lang={lang}
           name={name}
+          identityHash={target}
           icon={item?.icon}
-          categoryLabel={classifiedCategory(item, data)?.label}
+          categoryLabel={categoryLabel}
           globals={typed}
         />
       ) : (
         <p>No {languageLabel(lang)} text yet.</p>
       )}
       <Link to={`/t/${canonicalHash(target, data)}`}>Open {name}</Link>
+      {(text === undefined || !categoryLabel) && (
+        <>
+          {' '}
+          <PreviewManifest hash={target} />
+        </>
+      )}
     </div>
   );
 });

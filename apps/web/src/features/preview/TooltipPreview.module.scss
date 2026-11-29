@@ -256,6 +256,35 @@ $name-floor: $name-size * 0.75;
   opacity: 0.7;
   margin-top: 0.25rem;
 }
+.manifestLabel,
+.manifestTrigger {
+  color: inherit;
+  text-decoration: underline;
+}
+.manifestTrigger {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.manifestLinks {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  a {
+    color: var(--link);
+  }
+}
 // Weapon identities keep three fixed lines even at the phone's larger interface scales.
 .header[data-weapon-owners] .category {
   overflow: hidden;
