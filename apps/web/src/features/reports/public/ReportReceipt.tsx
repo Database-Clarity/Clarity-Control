@@ -151,8 +151,12 @@ export function ReportReceipt() {
     notes !== undefined && `${notes} ${notes === 1 ? 'note' : 'notes'}`,
   ].filter(Boolean);
   const closedNote = detail?.closed_note ?? receipt?.closed_note;
+  const verdict =
+    closedNote && Object.hasOwn(reportRejectReasons, closedNote)
+      ? reportRejectReasons[closedNote as keyof typeof reportRejectReasons]
+      : closedNote;
   const response = detail?.response;
-  const showSubmission = detail && !['withdrawn', 'spam'].includes(detail.status);
+  const showSubmission = detail && detail.status !== 'withdrawn';
 
   return (
     <div className={`${styles.page} ${styles.receipt}`}>
@@ -186,12 +190,12 @@ export function ReportReceipt() {
             {detail.reopened_from && ` · previously ${statusLabel(detail.reopened_from)}`}
           </p>
         )}
-        {closedNote && status !== 'withdrawn' && (
+        {verdict && status !== 'withdrawn' && (
           <p className={styles.closedNote}>
             <span className={styles.label}>
               {status && withdrawable(status) ? 'Previous verdict' : 'Editors’ note'}
             </span>{' '}
-            {reportRejectReasons[closedNote as keyof typeof reportRejectReasons] ?? closedNote}
+            {verdict}
           </p>
         )}
         {response && status !== 'withdrawn' && (
@@ -231,8 +235,8 @@ export function ReportReceipt() {
               <p className={styles.submittedText}>{detail.note}</p>
             </div>
           )}
-          {receiptLinks(detail.links, detail.source_url).map(([label, url]) => (
-            <p key={`${label}:${url}`} className={styles.submittedText}>
+          {receiptLinks(detail.links, detail.source_url).map(([label, url], index) => (
+            <p key={`${label}:${index}`} className={styles.submittedText}>
               {label}
               {' · '}
               <a href={url} target="_blank" rel="noopener noreferrer">
