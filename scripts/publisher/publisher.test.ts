@@ -17,6 +17,7 @@ import {
   setBonusHoldMessage,
   publishIntentDigest,
   publishableHash,
+  legacyPublishableHash,
   inactivePublishableHash,
   inactiveRemovalHash,
   clearedReviewHash,
@@ -1743,6 +1744,96 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
         f.git.tree(f.git.head(D)!),
         paths(id).log,
       )!.result;
+    it('keeps alias-only stamps while previewing and publishing real edits and uncertain history', async () => {
+      const f = await setup();
+      f.tooltip.text.en!.text = '<solar Scorch />';
+      const docs = [123, 124, 125, 126].map((hash) => ({ ...f.tooltip, hash }));
+      const marker = await publishableHash(f.tooltip);
+      const historicalMarker = await legacyPublishableHash(f.tooltip);
+      expect(historicalMarker).not.toBe(marker);
+      const [unchanged, edited, noSnapshot, unknown] = docs;
+      const candidate = {
+        ...edited!,
+        text: { en: { ...edited!.text.en!, text: 'authored edit' } },
+      };
+      f.options.facts = Object.fromEntries(
+        docs.map(({ hash }) => [hash, { name: `Thing ${hash}`, type: 'perk' }]),
+      );
+      f.options.aliases = Object.fromEntries(
+        docs.map(({ hash }) => [hash + 1000, { to: hash, kind: 'sandbox' }]),
+      );
+      const baseline = f.pub.read<LegacyInput>(
+        f.git.tree(f.git.head(L)!),
+        'liveDescriptions.json',
+      )!;
+      const historical = docs.map((doc) => ({
+        ...doc,
+        legacy: { lastUpload: pushTime - 1000, uploadedBy: 'original' },
+      }));
+      f.change(L, {
+        'liveDescriptions.json': {
+          ...baseline,
+          perks: { ...baseline.perks, ...exportLegacy(historical, pushTime, f.options.facts) },
+        },
+      });
+      const pin = f.pub.read<{ capabilities: string[] }>(
+        f.git.tree(f.git.head(D)!),
+        '.publisher/PIN',
+      )!;
+      f.change(D, {
+        '.publisher/PIN': {
+          ...pin,
+          capabilities: [...pin.capabilities, 'elementTags', 'aliasUploadStampV1'],
+        },
+        'live/pushed.json': {
+          123: historicalMarker,
+          124: marker,
+          125: marker,
+          126: 'f'.repeat(64),
+        },
+        'live/tooltips/123.json': unchanged,
+        'live/tooltips/124.json': edited,
+        'tooltips/123.json': unchanged,
+        'tooltips/124.json': candidate,
+        'tooltips/125.json': noSnapshot,
+        'tooltips/126.json': unknown,
+      });
+      const parent = impactEngine(f);
+      const current = [unchanged!, candidate, noSnapshot!, unknown!];
+      const hashes = current.map(({ hash }) => hash);
+      const expected = Object.fromEntries(
+        await Promise.all(
+          current.map(async (doc) => [doc.hash, await publishableHash(doc, f.options.aliases)]),
+        ),
+      );
+
+      const merge = vi.spyOn(f.pub, 'merge');
+      await f.request(A, hashes, expected, { ...whole, impact: 'inspect' });
+      await f.pub.operation(A);
+      expect(f.git.head(L)).toBe(parent);
+      const preview = merge.mock.results.at(-1)?.value.bytes;
+      const { impact } = inspection(f);
+      expect(impact.partial).toBeUndefined();
+      const generated = impact.rows.flatMap((row) => ('hash' in row ? [row.hash] : []));
+      expect(generated).toEqual(expect.arrayContaining([124, 1123, 1124, 1125, 1126]));
+      await f.request(B, hashes, expected, { ...whole, impact: impact.approval });
+      await f.pub.operation(B);
+      f.assertDone(B);
+      const landed = f.git.head(L)!;
+      expect(f.pub.receipt(landed, B)?.changed).toEqual([124, 126]);
+      const bytes = f.git.blob(f.git.tree(landed)['liveDescriptions.json']);
+      expect(bytes).toBe(preview);
+      const { perks } = JSON.parse(bytes);
+      for (const hash of hashes) {
+        expect(perks[hash]).toMatchObject(
+          hash === 123 || hash === 125
+            ? { lastUpload: pushTime - 1000, uploadedBy: 'original' }
+            : { lastUpload: pushTime, uploadedBy: 'alice' },
+        );
+        expect(perks[hash + 1000]).toMatchObject({ aliasOf: hash, aliasKind: 'sandbox' });
+      }
+      expect(perks[124].editor.en.main).toBe('authored edit');
+    });
     it.each([false, true])(
       'inspects without publication and binds confirmation (stale=%s)',
       async (stale) => {
@@ -2046,6 +2137,18 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     });
     it('recovers a landed impact approval after the installed publisher changes', async () => {
       const f = await setup();
+      const base = f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
+      f.change(L, {
+        'liveDescriptions.json': {
+          ...base,
+          perks: { ...base.perks, ...exportLegacy([f.tooltip], pushTime - 1000, f.options.facts) },
+        },
+      });
+      f.change(D, {
+        'live/pushed.json': { 123: await publishableHash(f.tooltip) },
+        'live/tooltips/123.json': f.tooltip,
+      });
+      f.options.aliases = { 456: { to: 123, kind: 'sandbox' } };
       const parent = impactEngine(f);
       await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
       await f.pub.operation(A);
@@ -2059,12 +2162,18 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
         });
       await expect(f.pub.operation(B)).rejects.toThrow('Record interrupted after LIVE landed');
       write.mockRestore();
-      const pin = f.pub.read<{ sourceSha: string; sha256: string }>(
+      const pin = f.pub.read<{ sourceSha: string; sha256: string; capabilities: string[] }>(
         f.git.tree(f.git.head(D)!),
         '.publisher/PIN',
       )!;
       const landed = f.git.head(L);
-      const repin = { ...pin, sourceSha: 'b'.repeat(40), sha256: 'c'.repeat(64) };
+      expect(f.pub.receipt(landed!, B)?.changed).toEqual([123]);
+      const repin = {
+        ...pin,
+        sourceSha: 'b'.repeat(40),
+        sha256: 'c'.repeat(64),
+        capabilities: [...pin.capabilities, 'aliasUploadStampV1'],
+      };
       f.change(D, { '.publisher/PIN': repin });
       await new Publisher(f.git, {
         ...f.options,
