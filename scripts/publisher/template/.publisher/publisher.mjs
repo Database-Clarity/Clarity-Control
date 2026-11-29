@@ -27168,6 +27168,34 @@ async function publishableHash(tooltip, aliases = {}) {
 // packages/core/src/index.ts
 init_publishRequest();
 
+// packages/core/src/enhancedPairPublish.ts
+var enhancedPublishPairs = [
+  {
+    name: "Adhesive Ordnance",
+    base: 3252937884,
+    enhanced: 122204356,
+    movedBlock: "enhanced (\nvar pve = 410\nvar pvp = ?\n)"
+  },
+  {
+    name: "Carrion Munitions",
+    base: 3018257738,
+    enhanced: 843406310,
+    movedBlock: "enhanced (\n//Enhanced Version\n<enhanced/> Insectoid robot damage is increased by ?%\n)"
+  }
+];
+function sharedEnhancedEnglish(pair2, english) {
+  return english?.trim() === `import main from ${pair2.base}`;
+}
+function switchingEnhancedPair(pair2, base, enhanced2, liveEnhanced) {
+  return !sharedEnhancedEnglish(pair2, liveEnhanced) && (sharedEnhancedEnglish(pair2, enhanced2) || !!base?.replaceAll("\r\n", "\n").includes(pair2.movedBlock));
+}
+function splitComposedEnhancedPair(pair2, base, enhanced2, liveBase, liveEnhanced) {
+  const baseMoved = switchingEnhancedPair(pair2, base, void 0, liveEnhanced);
+  const enhancedMoved = switchingEnhancedPair(pair2, void 0, enhanced2, liveEnhanced);
+  return baseMoved !== enhancedMoved || base !== liveBase !== (enhanced2 !== liveEnhanced);
+}
+var enhancedPairPublishMessage = ({ name: name2 }) => `${name2} (base) and ${name2} (enhanced) must publish together.`;
+
 // packages/core/src/publishAccounts.ts
 init_zod();
 init_legacy();
@@ -27202,6 +27230,16 @@ var entrySchema = external_exports.object({
 var publishAccountSchema = external_exports.object({ entries: external_exports.array(entrySchema).max(publishAccountLimit) }).strict();
 function readPublishAccount(raw) {
   return publishAccountSchema.safeParse(raw).data ?? { entries: [] };
+}
+var openPublishEntry = (entry) => entry.status === "pending" || entry.status === "stale" || entry.status === "rejected" || entry.held > 0;
+function admitToPublishAccount(raw, entry) {
+  const entries = readPublishAccount(raw).entries.filter(({ opId }) => opId !== entry.opId);
+  entries.push(entry);
+  while (entries.length > publishAccountLimit) {
+    const settled = entries.findIndex((candidate) => !openPublishEntry(candidate));
+    entries.splice(settled < 0 ? 0 : settled, 1);
+  }
+  return { entries };
 }
 function recordInPublishAccount(raw, opId, outcome2) {
   const index = readPublishAccount(raw);
@@ -29917,38 +29955,8 @@ var isHeldSetBonus = (tooltip, facts) => isSetBonusType(facts ? facts.type : too
 // packages/core/src/reports/schemas.ts
 init_zod();
 init_languages();
-
-// packages/core/src/reports/attachments.ts
-var maxReportFiles = 3;
-var maxReportFileBytes = 512 * 1024;
-var maxReportFilesBytes = maxReportFiles * maxReportFileBytes;
-var maxReportFileName = 120;
-var maxReportFileNote = 500;
-
-// packages/core/src/reports/schemas.ts
 var forbidden = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
 var reportText = (max) => external_exports.string().max(max).refine((s) => !forbidden.test(s), "Control and bidi characters are not allowed");
-var reportFileMetadataSchema = external_exports.object({
-  name: reportText(maxReportFileName).refine((s) => !/[\n\t]/.test(s), "Use a single line"),
-  note: reportText(maxReportFileNote)
-}).strict();
-var reportFileUploadSchema = reportFileMetadataSchema.extend({ key: external_exports.string().uuid() });
-var reportRejectReasons = {
-  "not-an-issue": "Not an issue",
-  "works-as-described": "Works as described",
-  "out-of-scope": "Out of scope",
-  unclear: "Unclear",
-  "false-claim": "Claim is false",
-  "insufficient-evidence": "Insufficient evidence"
-};
-var reportRejectReasonSchema = external_exports.enum(
-  Object.keys(reportRejectReasons)
-);
-var reportResponseSchema = external_exports.object({
-  text: external_exports.string(),
-  by: external_exports.string(),
-  at: external_exports.number()
-});
 var reportCategorySchema = external_exports.enum([
   "wrong-value",
   "outdated",
@@ -30013,15 +30021,12 @@ var reportSubmissionSchema = external_exports.object({
       text: reportText(500),
       anchor: reportAnchorSchema.nullable()
     }).strict()
-  ).max(5),
+  ).min(1).max(5),
   source_url: httpsUrl.optional(),
   src: reportText(64).optional(),
   links: external_exports.array(reportVideoSchema).max(2).default([]),
   turnstile: external_exports.string().max(2048).optional()
-}).strict().refine((r) => r.notes.length > 0 || r.note.trim().length > 0, {
-  path: ["note"],
-  message: "Mark text with a note or write an overall note"
-}).refine(
+}).strict().refine(
   (r) => r.notes.every(
     (n) => n.anchor ? n.text.trim().length > 0 : n.text.trim().length > 0 || r.note.trim().length > 0
   ),
@@ -30043,13 +30048,12 @@ var reportActionSchema = external_exports.object({
     "duplicate",
     "spam",
     "reanchor",
-    "closedNote",
-    "respond"
+    "closedNote"
   ]),
   commit: external_exports.string().regex(/^[a-f0-9]{40}$/).optional(),
   publishable: external_exports.string().regex(/^[a-f0-9]{16,64}$/).optional(),
   of: reportIdSchema.optional(),
-  reason: reportRejectReasonSchema.optional(),
+  reason: external_exports.enum(["not-an-issue", "works-as-described", "out-of-scope", "unclear"]).optional(),
   n: external_exports.number().int().min(1).max(5).optional(),
   anchor: reportAnchorSchema.optional(),
   text: reportText(1e3).optional()
@@ -35577,6 +35581,43 @@ function savedDocuments(reader, tree) {
     }
   });
 }
+function pairEnglish(reader, tree, prefix, hash2) {
+  const tooltip = tooltipSchema.safeParse(reader.read(tree, `${prefix}/${hash2}.json`)).data;
+  return tooltip?.hash === hash2 ? tooltip.text.en?.text : void 0;
+}
+function switchingPair(reader, tree, pair2, proposed = []) {
+  const english = (prefix, hash2) => pairEnglish(reader, tree, prefix, hash2);
+  const live = english("live/tooltips", pair2.enhanced);
+  const proposedEnglish = (hash2) => proposed.find((tooltip) => tooltip.hash === hash2)?.text.en?.text;
+  return switchingEnhancedPair(
+    pair2,
+    english("tooltips", pair2.base),
+    english("tooltips", pair2.enhanced),
+    live
+  ) || switchingEnhancedPair(pair2, proposedEnglish(pair2.base), proposedEnglish(pair2.enhanced), live);
+}
+function splitEnhancedPair(reader, tree, hashes, aliases, proposed) {
+  const selected = new Set(hashes.map((hash2) => resolveAlias(hash2, aliases)));
+  const split = enhancedPublishPairs.find((pair2) => {
+    const hasBase = selected.has(pair2.base);
+    const hasEnhanced = selected.has(pair2.enhanced);
+    if (!hasBase && !hasEnhanced || hasBase && hasEnhanced && !proposed) return false;
+    if (!switchingPair(reader, tree, pair2, proposed)) return false;
+    if (!hasBase || !hasEnhanced) return true;
+    const english = (hash2) => proposed?.find((tooltip) => tooltip.hash === hash2)?.text.en?.text;
+    return splitComposedEnhancedPair(
+      pair2,
+      english(pair2.base),
+      english(pair2.enhanced),
+      pairEnglish(reader, tree, "live/tooltips", pair2.base),
+      pairEnglish(reader, tree, "live/tooltips", pair2.enhanced)
+    );
+  });
+  return split && {
+    message: enhancedPairPublishMessage(split),
+    hash: selected.has(split.base) ? split.base : split.enhanced
+  };
+}
 async function heldRows(inputs, payload) {
   const { reader, tree, aliases, stored, moves, facts } = inputs;
   const held = /* @__PURE__ */ new Map();
@@ -35652,9 +35693,19 @@ async function heldRows(inputs, payload) {
       hold({ hash: root, code: "refused", reason: setBonusHoldMessage });
   }
   const dependencies = selectedDependencies(inputs, roots, saved);
+  const pairs = enhancedPublishPairs.filter(
+    (pair2) => roots.has(pair2.base) && roots.has(pair2.enhanced) && switchingPair(reader, tree, pair2)
+  );
   const close = () => {
     for (let changed = true; changed; ) {
       changed = false;
+      for (const pair2 of pairs) {
+        const { base, enhanced: enhanced2 } = pair2;
+        if (held.has(base) === held.has(enhanced2)) continue;
+        const [hash2, on] = held.has(base) ? [enhanced2, base] : [base, enhanced2];
+        hold({ hash: hash2, code: "dependency", reason: enhancedPairPublishMessage(pair2), on });
+        changed = true;
+      }
       for (const [root, needs] of dependencies) {
         if (held.has(root)) continue;
         const on = needs.find((hash2) => held.has(hash2));
@@ -36548,6 +36599,13 @@ var ConsumerOutputRejected = class extends Error {
 };
 var ProposalOutputRejected = class extends ConsumerOutputRejected {
 };
+var EnhancedPairRefusal = class extends ConsumerOutputRejected {
+  constructor(pair2) {
+    super(pair2.message);
+    this.pair = pair2;
+  }
+  pair;
+};
 var TextlessConsumerOutput = class extends ProposalOutputRejected {
   constructor(message2) {
     super(message2);
@@ -37254,6 +37312,8 @@ var Publisher = class _Publisher {
         "Missing pinned generator facts for the publication receipt"
       );
     const aliases = this.aliasesAt(frozen, options);
+    const pairError = splitEnhancedPair(this, frozen, verified.hashes, aliases);
+    if (pairError) throw new ConsumerOutputRejected(pairError.message);
     let signed = verified;
     if (verified.kind === "push" && verified.selection === "whole") {
       const held = await this.wholeSelectionHeld(
@@ -37291,6 +37351,8 @@ var Publisher = class _Publisher {
     } catch (error62) {
       throw new ConsumerOutputRejected(String(error62));
     }
+    const composedPairError = splitEnhancedPair(this, frozen, signed.hashes, aliases, documents);
+    if (composedPairError) throw new ConsumerOutputRejected(composedPairError.message);
     if (signed.kind === "push") {
       this.assertRequestedDigests(
         this.reviewedEntries(frozen, receipt.entries, documents, moves),
@@ -37534,15 +37596,23 @@ var Publisher = class _Publisher {
     } catch {
       return;
     }
-    if (payload?.selection !== "whole") return;
+    if (!payload || payload.selection !== "whole" && !result?.enhancedPairRefusal) return;
     const path = publishAccountPath(payload.requester.id);
     const status = result ? ["stale", "rejected", "done", "unchanged"].find((s) => s === result.status) ?? "rejected" : receipt?.outcome === "unchanged" ? "unchanged" : "done";
-    const index = recordInPublishAccount(this.read(tree, path), opId, {
+    const previous = this.read(tree, path);
+    const outcome2 = {
       status,
       // Held tooltips and refused shared definitions: whatever of it did not go live.
       held: (result?.held ?? receipt?.held ?? []).length + (receipt?.inPlace?.refusals?.length ?? 0),
       updatedAt: iso(this.options.now())
-    });
+    };
+    const index = recordInPublishAccount(previous, opId, outcome2) ?? (result?.enhancedPairRefusal ? admitToPublishAccount(previous, {
+      opId,
+      createdAt: payload.createdAt,
+      rows: payload.hashes.length,
+      globals: payload.globals?.length ?? 0,
+      ...outcome2
+    }) : void 0);
     if (index) tree[path] = this.git.writeBlob(json6(index));
   }
   async record(opId, receipt, candidate, result, requestBlob, landing, atomicLive, refusalFence) {
@@ -37925,6 +37995,11 @@ var Publisher = class _Publisher {
             code: "selected-rows-changed",
             error: error62.message,
             outcomes: error62.outcomes
+          } : error62 instanceof EnhancedPairRefusal ? {
+            status: "rejected",
+            error: String(error62),
+            enhancedPairRefusal: true,
+            held: [{ hash: error62.pair.hash, code: "refused", reason: error62.message }]
           } : { status: "rejected", error: String(error62) },
           requestBlob,
           void 0,
@@ -38052,6 +38127,8 @@ var Publisher = class _Publisher {
           }
           candidate = this.createCandidate(opId, blob, live, r2, rebuilding?.candidate);
         } else {
+          const pairError = splitEnhancedPair(this, tree, payload.hashes, aliases);
+          if (pairError) throw new EnhancedPairRefusal(pairError);
           let held;
           let push = payload;
           if (push.selection === "whole") {
@@ -38146,6 +38223,8 @@ var Publisher = class _Publisher {
             (hash2) => push.expected[hash2],
             aliases
           );
+          const composedPairError = splitEnhancedPair(this, tree, push.hashes, aliases, tooltips);
+          if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
           const inPlace = this.inPlaceOptions(tree, push, live);
           const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
           const publishable = neutral?.size ? tooltips.filter(({ hash: hash2 }) => !neutral.has(hash2)) : tooltips;
@@ -38396,6 +38475,8 @@ var Publisher = class _Publisher {
       return {
         failure: { status: "rejected", error: "Batch members differ from the signed request" }
       };
+    const pairError = splitEnhancedPair(this, tree, payload.hashes, aliases);
+    if (pairError) return { failure: { status: "rejected", error: pairError.message } };
     if (await approvedDigest(members3) !== payload.approvedDigest)
       return {
         failure: { status: "rejected", error: "Batch content differs from what was approved" }
@@ -38500,6 +38581,9 @@ var Publisher = class _Publisher {
         }
       };
     }
+    const proposedPairError = splitEnhancedPair(this, tree, payload.hashes, aliases, tooltips);
+    if (proposedPairError)
+      return { failure: { status: "rejected", error: proposedPairError.message } };
     let inPlace;
     try {
       inPlace = this.inPlaceOptions(tree, payload, live);

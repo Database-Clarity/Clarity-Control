@@ -1,8 +1,13 @@
 import {
   baseEnhancedPublishMessage,
+  enhancedPairPublishCapability,
+  enhancedPairPublishMessage,
+  enhancedPublishPairs,
   isTextlessDescription,
   markupImports,
   resolveAlias,
+  splitComposedEnhancedPair,
+  switchingEnhancedPair,
   tooltipSchema,
   type Aliases,
   type InactiveMoves,
@@ -13,6 +18,72 @@ import type { GitHub } from './github.js';
 import type { AliasScope } from './catalog.js';
 import { HttpError } from './http.js';
 import { clearedStates } from './inactiveMoves.js';
+
+/** Unrelated requests stay on the same path. Read both sources at the admission head. */
+export async function refuseUnpairedEnhancedPublish(
+  github: GitHub,
+  head: string,
+  hashes: readonly number[],
+  pin: unknown,
+  batch?: {
+    proposed: readonly Tooltip[];
+    snapshots: ReadonlyMap<number, Tooltip | null>;
+  },
+) {
+  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
+  const supported =
+    Array.isArray(capabilities) && capabilities.includes(enhancedPairPublishCapability);
+  const pairs = enhancedPublishPairs.filter(({ base, enhanced }) => {
+    const hasBase = hashes.includes(base);
+    const hasEnhanced = hashes.includes(enhanced);
+    return hasBase !== hasEnhanced || (hasBase && (!supported || !!batch));
+  });
+  if (!pairs.length) return;
+  const files = await github.files(
+    pairs.flatMap(({ base, enhanced }) => [
+      `live/tooltips/${enhanced}.json`,
+      `tooltips/${enhanced}.json`,
+      `tooltips/${base}.json`,
+    ]),
+    head,
+  );
+  for (const [index, pair] of pairs.entries()) {
+    const english = (file: (typeof files)[number] | undefined, hash: number) => {
+      if (!file) return undefined;
+      const tooltip = tooltipSchema.parse(file.value);
+      if (tooltip.hash !== hash) throw new HttpError(502, 'Stored tooltip hash mismatch');
+      return tooltip.text.en?.text;
+    };
+    const live = english(files[index * 3], pair.enhanced);
+    const enhanced = english(files[index * 3 + 1], pair.enhanced);
+    const base = english(files[index * 3 + 2], pair.base);
+    const proposedEnglish = (hash: number) =>
+      batch?.proposed.find((tooltip) => tooltip.hash === hash)?.text.en?.text;
+    if (
+      switchingEnhancedPair(pair, base, enhanced, live) ||
+      switchingEnhancedPair(pair, proposedEnglish(pair.base), proposedEnglish(pair.enhanced), live)
+    ) {
+      if (!hashes.includes(pair.base) || !hashes.includes(pair.enhanced))
+        throw new HttpError(422, enhancedPairPublishMessage(pair));
+      if (!supported)
+        throw new HttpError(
+          409,
+          `Update the installed publisher. ${enhancedPairPublishMessage(pair)}`,
+        );
+      if (
+        batch &&
+        splitComposedEnhancedPair(
+          pair,
+          proposedEnglish(pair.base),
+          proposedEnglish(pair.enhanced),
+          batch.snapshots.get(pair.base)?.text.en?.text,
+          live,
+        )
+      )
+        throw new HttpError(422, enhancedPairPublishMessage(pair));
+    }
+  }
+}
 
 /**
  * A text without English, published with it, reads as having none. `removals` collects the roots
