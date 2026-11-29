@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { lowerConsumerMarkup } from '../../packages/core/src/index.js';
+import { markupFingerprintText } from '../../packages/core/src/index.js';
 import { census, rewriteLegacyArrow } from './rewrite';
 
 describe('rewriteLegacyArrow', () => {
@@ -11,7 +11,7 @@ describe('rewriteLegacyArrow', () => {
       'Base.\nenhanced (\nvar d = 1\n<enhanced/> Faster.\n)\nLasts <enhanced/>${5+#d} s; #element and #e2 stay. {{a}{<enhanced/> b}}',
     );
     expect(result.rewritten).toHaveLength(3);
-    expect(lowerConsumerMarkup(result.text)).toBe(text);
+    expect(markupFingerprintText(result.text)).toBe(text);
   });
   test('leaves comments, URLs, link targets, and words alone, with the reason', () => {
     const text = [
@@ -43,7 +43,7 @@ describe('mixed old and new syntax (code review MUST-2, SHOULD-1)', () => {
     const text = 'var d = 5\n#e #{d}x and #{d}';
     const result = rewriteLegacyArrow(text);
     expect(result.text).toBe('var d = 5\n<enhanced/> #{d}x and #{d}');
-    expect(lowerConsumerMarkup(result.text)).toBe(lowerConsumerMarkup(text));
+    expect(markupFingerprintText(result.text)).toBe(markupFingerprintText(text));
   });
   test('counts equal source lines separately', () => {
     const result = census([

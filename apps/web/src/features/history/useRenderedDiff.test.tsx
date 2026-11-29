@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { RenderedWordDiff } from './RenderedWordDiff';
+import { RawBody, RenderedDiffView } from './DiffView';
 import { compareDiffOutput, presentDiff, variantGlobals, renderedDiff } from './renderedDiff';
 import { editorData, english } from '../../services/save/fixtures.testSupport';
 import { useDataStore } from '../../stores/data';
@@ -14,10 +15,70 @@ const settleWorker = () =>
     await new Promise((resolve) => setTimeout(resolve, 210));
   });
 
+it('puts a Raw deletion in the visible single side and keeps its mark in compact mode', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<RawBody before="Removed text" after="" />));
+    expect(host.querySelector('[data-single] > :first-child')?.hasAttribute('data-empty')).toBe(
+      true,
+    );
+    expect(host.querySelector('[data-single] > :last-child code')?.textContent).toBe(
+      'Removed text',
+    );
+    await act(async () => root.render(<RawBody before="Removed markup" after="" compact />));
+    expect(host.querySelector('[data-single]')).toBeNull();
+    expect(host.querySelector('del')?.textContent).toBe('Removed markup');
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps an Enhanced line even when it repeats the marks on a different Base line', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const before = 'Damage is 10%.\nenhanced (\nBonus is 10%.\n)';
+  const after = 'Damage is 20%.\nenhanced (\nBonus is 20%.\n)';
+  const globals = { variables: '', titles: '', imports: {} };
+  const result = {
+    ...presentDiff(renderedDiff(before, after, globals)),
+    output: compareDiffOutput(before, after, globals),
+    enhanced: presentDiff(renderedDiff(before, after, variantGlobals(globals, true))),
+  };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <RenderedDiffView
+          before={before}
+          after={after}
+          lang="en"
+          hash={3}
+          beforeLabel="Before"
+          afterLabel="After"
+          result={result}
+          busy={false}
+          sourceAnalysis={undefined}
+          sourceUnavailable={false}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain('Enhanced also changes');
+    expect(host.textContent).toContain('Bonus');
+    expect(host.textContent?.match(/Damage is/g)).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([
   ['Same\nvar unused = 1', 'Same\nvar unused = 2', 'variable'],
   ['Same', 'Same\nvar unused = 1', 'variable'],
   ['Same\n// Old comment', 'Same\n// New comment', 'comment'],
+  ['Same heading // Old comment', 'Same heading // New comment', 'comment'],
   ['Same\nenhanced (\nvar d = 1\nExtra\n)', 'Same\nenhanced (\nvar d = 2\nExtra\n)', 'enhanced'],
 ])(
   'locates a source-only %s change without a generic note on ordinary diffs',
@@ -59,28 +120,44 @@ it.each([
       await act(async () =>
         root.render(<RenderedWordDiff before={before} after={after} lang="en" hash={10} />),
       );
-      const marker = [...host.querySelectorAll('[data-source-change]')].find((marker) =>
-        marker.textContent?.toLowerCase().includes(kind.toLowerCase()),
+      // One quiet </> marker; its popover shows the raw change of just that markup.
+      const marker = host.querySelector<HTMLButtonElement>('[data-source-change] button');
+      expect(marker?.textContent).toBe('</>');
+      if (before.startsWith('Same heading')) expect(marker?.closest('[data-same]')).not.toBeNull();
+      expect(host.textContent).toContain('Markup only');
+      await act(async () => marker!.click());
+      const popup = document.body.querySelector('[role="dialog"][aria-label="Markup change"]');
+      expect(popup?.textContent).toContain('Markup changed, the text reads the same');
+      expect(popup?.querySelector('ins, del')).not.toBeNull();
+      expect(popup?.textContent).toContain(kind === 'comment' ? '//' : '=');
+      expect(popup?.textContent).not.toContain('Same heading');
+      await act(async () =>
+        root.render(
+          <RenderedWordDiff
+            before="Old wording // comment before"
+            after="New wording // comment after"
+            lang="en"
+            hash={10}
+          />,
+        ),
       );
-      expect(marker?.textContent).toContain('Source changed');
-      expect(marker?.textContent).toContain(kind === 'enhanced' ? 'lines 2–5' : 'line 2');
-      expect(
-        host.querySelector('[data-source-change] ins, [data-source-change] del'),
-      ).not.toBeNull();
+      await settleWorker();
+      expect(host.querySelector('[data-rendered-body] ins')?.textContent).toBe('New');
+      expect(host.querySelector('[data-source-change]')).toBeNull();
       await act(async () =>
         root.render(<RenderedWordDiff before="Old" after="New" lang="en" hash={10} />),
       );
       await settleWorker();
       expect(host.querySelector('[data-source-change]')).toBeNull();
       await act(async () =>
-        root.render(<RenderedWordDiff before="" after="New" lang="en" hash={10} working />),
+        root.render(
+          <RenderedWordDiff before="" after={'New\n// comment'} lang="en" hash={10} working />,
+        ),
       );
       await settleWorker();
-      expect(host.textContent).toContain('(not present)');
-      expect([...host.querySelectorAll('strong')].map((x) => x.textContent)).toEqual([
-        'Saved',
-        'Unsaved',
-      ]);
+      // One-sided: a single label and the text unmarked.
+      expect(host.textContent).toContain('New in Your edits, not saved');
+      expect(host.querySelector('[data-rendered-body] ins, [data-rendered-body] del')).toBeNull();
       expect(host.querySelector('[data-source-change]')).toBeNull();
     } finally {
       await act(async () => root.unmount());
@@ -150,11 +227,15 @@ it('hides provisional long content, ignores obsolete worker replies, and retains
     await settleWorker();
     expect(requests).toHaveLength(requested + 1);
     expect(host.querySelector('[aria-busy="true"]')).toBeNull();
-    expect(host.querySelector('ins')?.textContent).toBe(after.trimEnd());
+    // One-sided texts read unmarked under a single label.
+    expect(host.querySelector('[data-rendered-body] ins')).toBeNull();
+    expect(host.textContent).toContain('New in After');
+    expect(host.textContent).toContain(after.trimEnd());
     await act(async () => root.render(show(before, '')));
     await settleWorker();
     expect(requests).toHaveLength(requested + 2);
-    expect(host.querySelector('del')?.textContent).toBe(before.trimEnd());
+    expect(host.querySelector('[data-rendered-body] del')).toBeNull();
+    expect(host.textContent).toContain(before.trimEnd());
   } finally {
     await act(async () => root.unmount());
     instances.at(-1)?.onerror?.();
@@ -235,7 +316,7 @@ it('cancels on close, never caches a partial check, and keeps the diff when the 
     await reply({ result: renderedDiff(before, after, { variables: '', titles: '' }) });
     await reply({ sourceFailed: true });
     expect(host.querySelector('[data-source-unchecked]')?.textContent).toContain(
-      'Rendered comparison check unavailable',
+      'Rendered check unavailable',
     );
     expect(host.querySelector('[data-source-unchecked] del')?.textContent).toBe('old');
     expect(host.textContent).toContain('Same');
@@ -277,27 +358,29 @@ it('reveals markup, selects an enhanced-only edit, and opens unchanged context t
     root = createRoot(host);
   try {
     const { before, after } = await import('./fixtures/golden-tricorn.json');
+    const data = editorData();
+    data.bundle.tooltips[2] = {
+      hash: 2,
+      associated: [],
+      text: { en: { ...english, text: 'var e = 🡅' } },
+    };
+    useDataStore.setState({ data });
     await act(async () =>
       root.render(
         <RenderedWordDiff before={before} after={after} lang="en" hash={2610012052} responsive />,
       ),
     );
-    expect(host.textContent).toContain('Markup only: rendered text unchanged (Base and Enhanced)');
-    expect(host.querySelector('[data-source-change] del')?.textContent).toContain('#e');
-    expect(host.querySelector('[data-source-change] ins')?.textContent).toContain('<enhanced/>');
-    expect(host.querySelector('[data-rendered-body] [data-source-change]')).toBeNull();
+    expect(host.textContent).toContain('Markup only');
+    expect(host.querySelector('[data-rendered-body] ins, [data-rendered-body] del')).toBeNull();
+    expect(host.querySelectorAll('[data-source-change]').length).toBeGreaterThan(0);
     const changed = after.replace('8 seconds', '9 seconds');
     await act(async () =>
       root.render(<RenderedWordDiff before={after} after={changed} lang="en" hash={2610012052} />),
     );
     await settleWorker();
-    expect(host.textContent).toContain('Text changed · Enhanced');
-    expect(host.querySelector('button[aria-pressed="true"]')?.textContent).toBe('Enhanced');
+    // Base is unchanged: the body is the Enhanced render, tagged.
+    expect(host.textContent).toContain('Enhanced only');
     expect(host.querySelector('[data-rendered-body] ins')?.textContent).toContain('9');
-    await act(async () =>
-      [...host.querySelectorAll('button')].find((x) => x.textContent === 'Base')!.click(),
-    );
-    expect(host.querySelector('[data-rendered-body] ins')).toBeNull();
     const context = Array.from({ length: 14 }, (_, i) => `Unchanged paragraph ${i}.`).join('\n');
     await act(async () =>
       root.render(
@@ -311,16 +394,15 @@ it('reveals markup, selects an enhanced-only edit, and opens unchanged context t
       ),
     );
     const fold = host.querySelector('details')!;
-    expect(fold.querySelector('summary')?.textContent).toBe('14 unchanged lines');
+    // One unchanged line of context stays beside the change.
+    expect(fold.querySelector('summary')?.textContent).toBe('13 unchanged lines');
     expect(fold.open).toBe(false);
-    await act(async () => {
-      fold.open = true;
-      fold.dispatchEvent(new Event('toggle'));
-    });
-    expect(fold.querySelectorAll('[data-rendered-body]')).toHaveLength(2);
+    expect(fold.textContent).toContain('Unchanged paragraph 0.');
+    expect(host.textContent).toContain('Unchanged paragraph 13.');
     expect(host.querySelector('[data-rendered-body] ins')?.textContent).toBe('New');
   } finally {
     await act(async () => root.unmount());
+    useDataStore.setState({ data: null });
     vi.unstubAllGlobals();
   }
 });

@@ -33,7 +33,12 @@ test('associated tooltips are one line of names until one opens its full descrip
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const data = editorData();
   data.bundle.tooltips[123] = { ...data.bundle.tooltips[123], associated: [321, 322] };
-  data.items[321] = { ...data.items[123], hash: 321, name: 'Associated' };
+  data.items[321] = {
+    ...data.items[123],
+    hash: 321,
+    name: 'Associated',
+    definitionType: 'DestinyTraitDefinition',
+  };
   data.items[322] = { ...data.items[123], hash: 322, name: 'Second' };
   data.bundle.tooltips[321] = {
     hash: 321,
@@ -64,6 +69,7 @@ test('associated tooltips are one line of names until one opens its full descrip
   const root = createRoot(host);
   try {
     await act(async () => root.render(element));
+    expect(host.querySelector('a[href*="manifest.d2clarity.com"]')).toBeNull();
     await toggle(host, 'Associated');
     expect(host.textContent).toContain('Sword');
     expect(host.textContent).toContain('Body');
@@ -73,10 +79,16 @@ test('associated tooltips are one line of names until one opens its full descrip
     expect(
       [...host.querySelectorAll('a')].find((link) => link.textContent === 'Open Associated'),
     ).toBeDefined();
+    expect(
+      host.querySelector('[data-associated="321"] a[target="_blank"]')?.getAttribute('href'),
+    ).toBe('https://manifest.d2clarity.com/#/i/Trait:321');
     // One open at a time.
     await toggle(host, 'Second');
     expect(host.textContent).not.toContain('Body');
     expect(host.textContent).toContain('No German text yet.');
+    expect(
+      host.querySelector('[data-associated="322"] a[target="_blank"]')?.getAttribute('href'),
+    ).toBe('https://manifest.d2clarity.com/#/i/InventoryItem:322');
     await toggle(host, 'Second');
     expect(host.querySelector('[data-associated]')).toBeNull();
     expect(host.querySelector('[aria-expanded="true"]')).toBeNull();

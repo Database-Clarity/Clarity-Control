@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { apiUrl } from '../../services/api';
+import { enhancedPairPublishMessage } from '@clarity/core';
 import { errorMessage } from '../../services/http';
 import { publisherEnabled } from '../../services/publisher/flag';
 import { useAuthStore } from '../../stores/auth';
@@ -20,6 +21,7 @@ import { workspaceShortcutsBlocked } from '../../ui/interaction';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { useAdvanceSetting } from '../compendium/advanceSetting';
 import { useRawDiff } from '../history/diffPreference';
+import { RawSwitch } from '../history/DiffView';
 import { useLeftQueue } from '../queue/useQueue';
 import { canPublishTranslations, publishLanguages } from '../auth/permissions';
 import { languageLabel } from '../../languageLabels';
@@ -61,6 +63,7 @@ import {
   withNeededGlobals,
 } from './publishAction';
 import { publishDriver } from './publisher';
+import { completePairSelection, reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
 import { PushConfirm } from './PushConfirm';
 import { queueView, stepRow, type RowKinds } from './queueModel';
 import { useReviewQueue } from './queueStore';
@@ -284,11 +287,25 @@ export function ReviewPage() {
   const rows = inLanguage(list, filteredLanguage(searchParams, languages));
   // The published text of every waiting change, once, in the background; then the row words.
   const published = usePublished((state) => state.byHash);
+  const pairCandidates = useMemo(() => reviewPairCandidates(list, data), [list, data]);
+  const pairs = useMemo(
+    () => reviewEnhancedPairs(pairCandidates, published),
+    [pairCandidates, published],
+  );
   const classified = useKinds((state) => state.byHash);
   useEffect(() => {
     // A new snapshot (Refresh) also asks again for rows whose last request failed.
-    if (entries && liveAvailable) void loadPublished(publishedRows(entries), true);
-  }, [entries, liveAvailable, user]);
+    if (entries && liveAvailable) {
+      const wanted = publishedRows(entries);
+      void loadPublished(
+        [
+          ...wanted,
+          ...pairCandidates.filter(({ hash }) => !wanted.some((row) => row.hash === hash)),
+        ],
+        true,
+      );
+    }
+  }, [entries, liveAvailable, pairCandidates, user]);
   const comparedEntries = compared?.entries;
   useEffect(() => {
     if (!comparedEntries) return;
@@ -389,11 +406,14 @@ export function ReviewPage() {
 
   const chosen = useMemo(
     () =>
-      publishSelection(selected, list, inFlight).filter(
-        (entry) =>
-          entry.savedVersion !== undefined && versions.get(rowKey(entry)) === entry.savedVersion,
+      completePairSelection(
+        publishSelection(selected, list, inFlight).filter(
+          (entry) =>
+            entry.savedVersion !== undefined && versions.get(rowKey(entry)) === entry.savedVersion,
+        ),
+        pairs,
       ),
-    [selected, versions, list, inFlight],
+    [selected, versions, list, inFlight, pairs],
   );
   const previewSelection = useMemo(() => {
     if (!current || current.part || current.lane || !data?.bundle.globalsPending || !entries)
@@ -415,12 +435,23 @@ export function ReviewPage() {
         true,
       );
   }, [chosen, liveAvailable, publisher]);
-  const included =
-    current?.savedVersion !== undefined &&
-    selected.has(current.tooltip.hash) &&
-    versions.get(rowKey(current)) === current.savedVersion;
+  const pair = pairs.find(
+    ({ base, enhanced }) => current?.tooltip.hash === base || current?.tooltip.hash === enhanced,
+  );
+  const mateHash = pair && (current?.tooltip.hash === pair.base ? pair.enhanced : pair.base);
+  const mate = mateHash === undefined ? undefined : list.find((row) => rowKey(row) === mateHash);
+  const included = pair
+    ? current !== undefined && chosen.includes(current)
+    : current?.savedVersion !== undefined &&
+      selected.has(current.tooltip.hash) &&
+      versions.get(rowKey(current)) === current.savedVersion;
   const locked = current
-    ? pushing || !mayPublish || !!current.unpublishable || inFlight.has(current.tooltip.hash)
+    ? pushing ||
+      !mayPublish ||
+      !!current.unpublishable ||
+      inFlight.has(current.tooltip.hash) ||
+      (mateHash !== undefined &&
+        (mate?.savedVersion === undefined || !!mate.unpublishable || inFlight.has(mateHash)))
     : true;
 
   // ---- Include / Skip / Undo, with the Compendium's auto-advance pause ----
@@ -910,14 +941,9 @@ export function ReviewPage() {
               onRetry={retry}
             />
             {!phone && (
-              <button
-                type="button"
-                className={styles.rawToggle}
-                aria-pressed={raw}
-                onClick={() => setRaw(!raw)}
-              >
-                Raw markup <kbd>R</kbd>
-              </button>
+              <span className={styles.rawToggle} title="Rendered or Raw (R)">
+                <RawSwitch />
+              </span>
             )}
           </div>
           <footer className={styles.bar} aria-label="Decide">
@@ -934,10 +960,11 @@ export function ReviewPage() {
                 type="button"
                 className={styles.include}
                 disabled={locked || !!pause}
-                title={current.unpublishable}
+                title={current.unpublishable ?? (pair && enhancedPairPublishMessage(pair))}
                 onClick={decide}
               >
-                {included ? 'Remove' : 'Include'} <kbd>⏎</kbd>
+                {included ? 'Remove' : 'Include'}
+                {pair && ' both'} <kbd>⏎</kbd>
               </button>
             )}
             <button type="button" disabled={!!pause || next === index} onClick={skip}>

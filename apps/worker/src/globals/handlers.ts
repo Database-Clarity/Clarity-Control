@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { validGlobalName, type GlobalRecord } from '../../../../packages/core/src/globals/model.js';
+import {
+  legacyEnhancedArrowGlobalId,
+  validGlobalName,
+  type GlobalRecord,
+} from '../../../../packages/core/src/globals/model.js';
 import {
   globalsInPlaceFenceSchema,
   globalsInPlacePath,
@@ -9,7 +13,7 @@ import { extractBlocks, extractVariables } from '../../../../packages/core/src/m
 import type { Lang } from '../../../../packages/core/src/languages.js';
 import { blobContent, blobSha, RefRace } from '../github.js';
 import { body, HttpError, json } from '../http.js';
-import type { Access } from '../permissions.js';
+import { canEditLanguage, type Access } from '../permissions.js';
 import type { Identity } from '../types.js';
 import {
   catalogSchema,
@@ -44,6 +48,7 @@ export interface GlobalsContext {
   head: string;
   sources: Sources;
   access: Access;
+  enhancedRemovalProofs?: boolean;
   user: Identity;
   repository: string;
   /** Complete configured publication destinations, freshly observed by S5. */
@@ -177,14 +182,14 @@ function currentProof(proof: { sources: Sources }, ctx: GlobalsContext): void {
 function permit(ctx: GlobalsContext, roles: Access['role'][], lang?: Lang) {
   if (
     !roles.includes(ctx.access.role) ||
-    (ctx.access.role === 'translator' &&
-      lang !== undefined &&
-      (lang === 'en' || !ctx.access.languages?.includes(lang)))
+    (lang !== undefined && !canEditLanguage(ctx.access, lang))
   )
     throw new HttpError(403, 'Permission denied');
 }
 
 function validName(kind: GlobalRecord['kind'], name: string) {
+  if (kind === 'variables' && name === 'e')
+    throw new HttpError(422, 'The legacy enhanced arrow name is reserved');
   if (!validGlobalName(kind, name) || (kind === 'variables' && reservedNamePattern.test(name)))
     throw new HttpError(422, 'Invalid or protected global name');
 }
@@ -350,6 +355,15 @@ async function mutate(ctx: GlobalsContext, mutation: Mutation, sync: SyncState) 
     throw new HttpError(409, 'Global entry is unavailable');
   if (before && mutation.operation !== 'create' && before.revision !== mutation.revision)
     throw new HttpError(409, 'Global revision changed');
+  if (before?.kind === 'variables' && before.name === 'e') {
+    if (mutation.operation !== 'remove' || lang !== undefined || id !== legacyEnhancedArrowGlobalId)
+      throw new HttpError(422, 'The enhanced arrow is protected');
+    if (!ctx.enhancedRemovalProofs)
+      throw new HttpError(
+        503,
+        'Sync pending: install the publisher with enhanced arrow removal proofs',
+      );
+  }
   const next: GlobalRecord =
     mutation.operation === 'create'
       ? {
@@ -368,8 +382,6 @@ async function mutate(ctx: GlobalsContext, mutation: Mutation, sync: SyncState) 
   const files: Record<string, unknown> = {};
   let intentId: string | undefined;
   if (mutation.operation === 'rename') {
-    if (before!.kind === 'variables' && before!.name === 'e')
-      throw new HttpError(422, 'The enhanced arrow is protected');
     if (mutation.name === before!.name) throw new HttpError(422, 'Name is unchanged');
     const locations = await admitName(ctx, next.kind, mutation.name, id, true);
     if (!locations) return requestNameProof(ctx, 'rename', next.kind, mutation.name, before);
@@ -389,8 +401,6 @@ async function mutate(ctx: GlobalsContext, mutation: Mutation, sync: SyncState) 
     };
   } else {
     if (mutation.operation === 'remove') {
-      if (before!.kind === 'variables' && before!.name === 'e')
-        throw new HttpError(422, 'The enhanced arrow is protected');
       if (mutation.lang && !before!.definitions[mutation.lang])
         throw new HttpError(422, 'Language definition is absent');
       if (!localeWithdrawal) {
@@ -517,11 +527,13 @@ export async function globalsHandler(
   try {
     const url = new URL(request.url);
     if (/^\/globals\/g_[a-zA-Z0-9_-]{8,80}\/(?:acknowledge|reviews|retry)$/.test(url.pathname))
-      throw new HttpError(410, 'Reload the editor. Shared changes now publish from Review → Globals.');
-    const route =
-      /^\/globals(?:\/(g_[a-zA-Z0-9_-]{8,80})(?:\/(body|rename|remove))?)?$/.exec(
-        url.pathname,
+      throw new HttpError(
+        410,
+        'Reload the editor. Shared changes now publish from Review → Globals.',
       );
+    const route = /^\/globals(?:\/(g_[a-zA-Z0-9_-]{8,80})(?:\/(body|rename|remove))?)?$/.exec(
+      url.pathname,
+    );
     if (!route) throw new HttpError(404, 'Global route not found');
     // The catalogue ships in the editor-data bundle; only POST (create) uses the bare route.
     if (!route[1] && request.method !== 'POST') throw new HttpError(405, 'Method not allowed');

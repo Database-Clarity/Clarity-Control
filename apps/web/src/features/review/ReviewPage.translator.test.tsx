@@ -389,6 +389,13 @@ it('compares with the published text beside live English, not with an English ch
   await waitFor(() => expect(removed.querySelector('del')?.textContent).toContain('Alt'));
   expect(removed.querySelector('ins')?.textContent).toContain('English');
   expect(host.querySelector('section[aria-label="English comparison"]')).toBeNull();
+  await key('r');
+  expect(removed.querySelectorAll('[data-raw-body]')).toHaveLength(1);
+  expect(removed.querySelector('[data-rendered-body]')).toBeNull();
+  const raw = removed.querySelector('[data-raw-body]')!;
+  expect(raw.textContent).toContain('Alt');
+  expect(raw.textContent).not.toContain('English');
+  await key('r');
 });
 
 it('reports a Still correct save as a row without a text change', async () => {

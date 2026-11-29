@@ -133,6 +133,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('observes the pane header when the batch badge is a direct child on phones', async () => {
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 700px)',
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  const observations: Element[][] = [];
+  class PhoneResizeObserver {
+    private targets: Element[] = [];
+
+    constructor() {
+      observations.push(this.targets);
+    }
+
+    observe(element: Element) {
+      this.targets.push(element);
+    }
+
+    disconnect() {}
+  }
+  vi.stubGlobal('ResizeObserver', PhoneResizeObserver);
+  await seedBatch();
+  const page = await mount('maintainer', '/t/10?lang=de');
+  try {
+    const badge = () => page.host.querySelector('[title^=\'In the open batch "December patch"\']');
+    await page.settle(() => !!badge());
+    const element = badge()!;
+    const header = page.host.querySelector('[role="group"][aria-label="Editor tools"]');
+    expect(element.parentElement).toBe(header);
+    expect(observations.find((targets) => targets.includes(element))).toEqual([header, element]);
+  } finally {
+    await page.dispose();
+  }
+});
+
 async function call(path: string, body: unknown) {
   const response = await fixture.handle(
     new Request(`https://worker.example${path}`, { method: 'POST', body: JSON.stringify(body) }),
@@ -238,7 +274,7 @@ it('hides global inactive moves in both the header and grouped list during a bat
     expect(document.querySelector('button[aria-label="Move to Inactive"]')).toBeNull();
     const grouped = [
       ...document.querySelectorAll<HTMLButtonElement>('[aria-label="Editor tools"] button'),
-    ].find((button) => button.textContent?.startsWith('Items and perk effects'));
+    ].find((button) => button.textContent?.startsWith('Grouped entries'));
     expect(grouped).toBeDefined();
     await act(async () => grouped!.click());
     expect(document.querySelector('[data-grouped]')).not.toBeNull();
@@ -710,16 +746,17 @@ it.each(['maintainer', 'editor', 'translator'] as const)(
       expect(page.host.querySelector('[data-saved-compendium]')).not.toBeNull();
       expect(page.host.querySelector('[data-editable-compendium]')).toBeNull();
       expect(useDraftStore.getState().drafts).toEqual({});
-      // Leaving the queue restores the existing Current-pane permissions and Current base.
+      // Leaving the queue restores History actions and keeps the translation's saved snapshot.
       await act(async () => page.router.navigate('/t/10?lang=de'));
       await page.settle(() => !!page.host.querySelector('[data-history-readonly="false"]'));
       expect(page.host.querySelector('[data-history-readonly="false"]')).not.toBeNull();
       await act(async () => compendium().click());
       await page.settle();
-      if (role === 'translator') {
-        expect(page.host.querySelector('[data-saved-compendium]')).not.toBeNull();
-        expect(page.host.querySelector('[data-editable-compendium]')).toBeNull();
-      } else {
+      expect(page.host.querySelector('[data-saved-compendium]')).not.toBeNull();
+      expect(page.host.querySelector('[data-editable-compendium]')).toBeNull();
+      if (role !== 'translator') {
+        await act(async () => page.router.navigate('/t/10?lang=en'));
+        await page.settle(() => !!page.host.querySelector('[data-editable-compendium]'));
         expect(
           page.host
             .querySelector('[data-editable-compendium]')

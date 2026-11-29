@@ -3,6 +3,7 @@
 // scrolling body; the zoom is a device setting; the diff view moves above the diff in a narrow pane.
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompendiumCell, Tooltip } from '@clarity/core';
 import * as core from '@clarity/core';
@@ -14,7 +15,7 @@ import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useSettingsStore } from '../../stores/settings';
 import { useCompendiumStore } from './store';
-import { CompendiumPanel } from './CompendiumPanel';
+import { CompendiumPanel as RoutedCompendiumPanel } from './CompendiumPanel';
 import * as diffCache from './compendiumDiffCache';
 import { useDisplayMatches } from './useDisplayMatches';
 import { backgroundDecodePaused } from './paneDecodeActivity';
@@ -75,6 +76,10 @@ const linked = {
 } as unknown as Tooltip;
 const roots: Root[] = [];
 let width: number | undefined;
+
+function CompendiumPanel(props: Parameters<typeof RoutedCompendiumPanel>[0]) {
+  return createElement(MemoryRouter, null, createElement(RoutedCompendiumPanel, props));
+}
 
 beforeEach(() => {
   skeletonTiming.enabled = false;
@@ -228,7 +233,8 @@ describe('Compendium pane', () => {
         return serial;
       });
       vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
-      const host = await mount();
+      const base = { ...linked, compendium: undefined };
+      const host = await mount(base);
       const root = roots.at(-1)!;
       const finder = document.createElement('input');
       finder.setAttribute('aria-label', 'Tooltip');
@@ -237,7 +243,7 @@ describe('Compendium pane', () => {
       trigger.setAttribute('data-tooltip-finder', '');
       document.body.prepend(trigger);
       if (mode === 'phone') finder.hidden = true;
-      await act(async () => button(host, 'Pick other row')!.click());
+      await act(async () => button(host, 'Link a row')!.click());
       const pane = host.querySelector('aside');
       const source = host.querySelector('[data-scale]');
       const query = host.querySelector<HTMLInputElement>('[aria-label="Picker query"]')!;
@@ -245,9 +251,7 @@ describe('Compendium pane', () => {
       (focusedControl === 'close' ? button(host, 'Close picker')! : query).focus();
       await act(async () => {
         useSteppingActivity.setState({ active: true });
-        root.render(
-          createElement(CompendiumPanel, { base: { ...linked, hash: 6 }, stepping: true }),
-        );
+        root.render(createElement(CompendiumPanel, { base: { ...base, hash: 6 }, stepping: true }));
       });
       expect(host.querySelector('[data-picker]')).toBeNull();
       expect(host.querySelector('[data-inline-link-picker]')).toBeNull();
@@ -257,14 +261,14 @@ describe('Compendium pane', () => {
       expect(document.activeElement).toBe(mode === 'phone' ? trigger : finder);
       await act(async () => {
         useSteppingActivity.setState({ active: false });
-        root.render(createElement(CompendiumPanel, { base: { ...linked, hash: 6 } }));
+        root.render(createElement(CompendiumPanel, { base: { ...base, hash: 6 } }));
       });
       expect(host.querySelector('[data-picker]')).toBeNull();
       await act(async () => {
         for (const callback of frames.values()) callback(0);
         frames.clear();
       });
-      await act(async () => button(host, 'Pick other row')!.click());
+      await act(async () => button(host, 'Link a row')!.click());
       expect(host.querySelector<HTMLInputElement>('[aria-label="Picker query"]')?.value).toBe(
         'Initial search',
       );
@@ -854,14 +858,10 @@ describe('Compendium pane', () => {
       const host = await mount();
       const root = roots.at(-1)!;
       expect(host.querySelector('aside')!.hasAttribute('aria-busy')).toBe(false);
-      await act(async () => button(host, 'Pick other row')!.click());
-      const picker = host.querySelector('[data-picker]')!;
-      expect(picker.getAttribute('data-readonly')).toBe('false');
       await act(async () => root.render(createElement(CompendiumPanel, { base: intermediate })));
       expect(host.textContent).toContain('Old text');
       expect(host.querySelector('aside')!.getAttribute('aria-busy')).toBe('true');
-      expect(host.querySelector('[data-picker]')).toBe(picker);
-      expect(picker.getAttribute('data-readonly')).toBe('true');
+      expect(button(host, 'Relink')?.getAttribute('aria-disabled')).toBe('true');
       expect((button(host, 'Unlink (local draft)') as HTMLButtonElement).disabled).toBe(true);
       await act(async () => button(host, 'Unlink (local draft)')!.click());
       expect(updateDraft).not.toHaveBeenCalled();
@@ -879,7 +879,7 @@ describe('Compendium pane', () => {
       await act(async () => finalFrame(16));
       expect(host.textContent).toContain('Latest snapshot');
       expect(host.querySelector('aside')!.hasAttribute('aria-busy')).toBe(false);
-      expect(picker.getAttribute('data-readonly')).toBe('false');
+      expect(button(header(host), 'Relink')?.getAttribute('aria-disabled')).toBeNull();
       expect(host.textContent).not.toContain('Intermediate snapshot');
       await act(async () => button(host, 'Unlink (local draft)')!.click());
       expect(updateDraft.mock.calls[0][0]).toBe(latest);
@@ -1019,16 +1019,16 @@ describe('Compendium pane', () => {
     );
     expect(button(host, 'Review & save draft')).toBeTruthy();
   });
-  it('has one header with the title, pick other row and zoom; the body keeps the snapshot', async () => {
+  it('has one header with the title, Relink and zoom; the body keeps the snapshot', async () => {
     const host = await mount();
     expect(header(host).querySelector('h3')?.textContent).toBe('Compendium');
-    expect(button(header(host), 'Pick other row')).toBeTruthy();
+    expect(button(header(host), 'Relink')).toBeTruthy();
     expect(header(host).querySelector('[aria-label="Compendium zoom"] output')?.textContent).toBe(
       '100%',
     );
     expect(host.querySelectorAll('h3')).toHaveLength(1);
     expect(host.textContent).toContain('Old text');
-    expect(host.textContent).toContain('Source fetched');
+    expect(host.textContent).toContain('Content updated');
   });
 
   it('says so when no row is linked, and offers to link one from the header', async () => {
@@ -1038,9 +1038,9 @@ describe('Compendium pane', () => {
   });
 
   it('opens the row picker in the pane from the header and closes it again', async () => {
-    const host = await mount();
+    const host = await mount({ ...linked, compendium: undefined });
     expect(host.querySelector('[data-picker]')).toBeNull();
-    await act(async () => button(host, 'Pick other row')!.click());
+    await act(async () => button(host, 'Link a row')!.click());
     expect(host.querySelector('[data-picker]')).not.toBeNull();
     expect(button(host, 'Close picker')?.getAttribute('aria-pressed')).toBe('true');
     await act(async () => button(host, 'Close picker')!.click());
@@ -1089,10 +1089,27 @@ describe('Compendium pane', () => {
     expect(header(host).querySelector('output')?.textContent).toBe('100%');
   });
 
+  it('opens a slider at the current scale and offers keyboard and pointer reset', async () => {
+    useSettingsStore.getState().updateDevice({ compendiumScale: 130 });
+    const host = await mount();
+    const zoom = button(host, '130%')!;
+    await act(async () => zoom.click());
+    const slider = document.body.querySelector<HTMLInputElement>('input[type="range"]')!;
+    expect(slider.getAttribute('aria-valuetext')).toBe('130%');
+    await act(async () => button(document.body, 'Reset to 100%')!.click());
+    expect(useSettingsStore.getState().device.compendiumScale).toBe(100);
+    expect(document.activeElement).toBe(zoom);
+    await act(async () => button(host, 'Larger')!.click());
+    await act(async () =>
+      zoom.querySelector('output')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })),
+    );
+    expect(useSettingsStore.getState().device.compendiumScale).toBe(100);
+  });
+
   it('hides the pick button without edit rights and still shows the zoom', async () => {
     useAuthStore.setState({ user: null });
     const host = await mount();
-    expect(button(host, 'Pick other row')).toBeUndefined();
+    expect(button(header(host), 'Relink')).toBeUndefined();
     expect(button(host, 'Smaller')).toBeTruthy();
   });
 

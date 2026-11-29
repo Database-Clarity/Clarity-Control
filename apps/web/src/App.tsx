@@ -11,7 +11,7 @@ import { PlaceholderPage } from './ui/PlaceholderPage';
 import { useAuthStore } from './stores/auth';
 import { useEffect } from 'react';
 import { canPublishTranslations } from './features/auth/permissions';
-import { visibleLinks } from './features/navigation/links';
+import { editorStartPath, visibleLinks } from './features/navigation/links';
 import { preloadWorkspaces, workspacePage } from './workspacePreload';
 import { reviewRoute } from './features/review/route';
 
@@ -143,7 +143,7 @@ const globalRoutes: RouteObject[] =
 /**
  * Every route in one place, as plain objects: main.tsx hands them to createHashRouter (a data
  * router, which the leave guard's useBlocker needs) and tests hand them to createMemoryRouter.
- * Paths, the index route, the auth callback outside the Layout and the catch-all are unchanged.
+ * The auth callback lives outside the Layout.
  */
 export const routes: RouteObject[] = [
   { path: 'auth/callback', element: <AuthCallback /> },
@@ -155,6 +155,7 @@ export const routes: RouteObject[] = [
     element: <WorkspaceRouteLayer />,
     children: [
       { index: true, element: <StartPage /> },
+      { path: editorStartPath, element: <StartPage openEditor /> },
       {
         path: 't/:hash',
         element: import.meta.env.VITE_GLOBALS_ENABLED === '1' ? <TooltipRoute /> : <TooltipPage />,
@@ -228,7 +229,7 @@ function CompendiumRoute() {
   );
 }
 
-function StartPage() {
+function StartPage({ openEditor = false }: { openEditor?: boolean }) {
   const data = useDataStore((state) => state.data);
   const { user, loading } = useAuthStore();
   const loadingSkeleton = useSkeletonVisible(loading, 'Loading your workspace...', true);
@@ -236,7 +237,7 @@ function StartPage() {
     return (
       <LoadingSkeleton label="Loading your workspace..." shape="page" visible={loadingSkeleton} />
     );
-  if (user?.role === 'translator') return <Navigate to="/translations" replace />;
+  if (!openEditor && user?.role === 'translator') return <Navigate to="/translations" replace />;
   // Export partners land on their project (spec section 8).
   if (!user?.role && user?.projects?.length) return <Navigate to="/exports" replace />;
   const first = data && navigationGroups(data, '')[0]?.sections[0]?.items[0];

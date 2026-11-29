@@ -24,7 +24,7 @@ copyFileSync(
 for (const marker of ['Claim batch ', 'recordBatch(', 'batchPublishPayloadSchema'])
   if (!runtime.includes(marker))
     throw new Error(`Publisher runtime lacks scheduled batches (${marker}); refusing its PIN`);
-// Likewise `markupBraces` only for a runtime whose exportLegacy lowers `#{d}` and `<enhanced/>`
+// Likewise `markupBraces` only for a runtime whose exportLegacy lowers `#{d}`
 // (core braces.ts lowerConsumerMarkup) and whose unloweredEntry refuses any `#{` left over, so the
 // Worker's save guard (apps/worker/src/elementTags.ts) never trusts a build that would ship them.
 for (const marker of ['lowerConsumerMarkup(', 'text.includes("#{")'])
@@ -42,6 +42,11 @@ for (const marker of ['movesWithCleared(', 'englishChanged'])
     throw new Error(`Publisher runtime lacks cleared removals (${marker}); refusing its PIN`);
 if (!runtime.includes('replaceAll("<arrow/>"'))
   throw new Error('Publisher runtime lacks arrow symbol support; refusing its PIN');
+for (const marker of ['engineSupportsEnhancedSymbol(', 'readsArrow(', 'still uses e.'])
+  if (!runtime.includes(marker))
+    throw new Error(
+      `Publisher runtime lacks native enhanced symbol support (${marker}); refusing its PIN`,
+    );
 if (!runtime.includes('lowerExoticMarkup('))
   throw new Error('Publisher runtime lacks Exotic tag lowering; refusing its PIN');
 // Number tokens must resolve from each tooltip's English map before consumer markup lowers.
@@ -123,6 +128,8 @@ for (const marker of [
     throw new Error(
       `Publisher runtime lacks whole-selection publishes (${marker}); refusing its PIN`,
     );
+if (!runtime.includes('splitEnhancedPair('))
+  throw new Error('Publisher runtime lacks enhanced-pair publication checks; refusing its PIN');
 writeFileSync(
   `${dist}/PIN`,
   JSON.stringify(
@@ -140,7 +147,7 @@ writeFileSync(
       // (apps/worker/src/sandboxPointers.ts refuses saving picks while the PIN lacks it);
       // scheduledBatches = `batch` requests are claimed, published, and activated (scheduled
       // changes P4; the Worker refuses scheduling while the PIN lacks it, spec I6);
-      // markupBraces = exportLegacy lowers `#{d}` and `<enhanced/>` to today's `#d` and `#e`
+      // markupBraces = exportLegacy lowers `#{d}` to `#d` and carries the enhanced arrow marker
       // (the Worker refuses saving them while the PIN lacks it);
       // prismaticTags = exportLegacy lowers `<prismatic Text />` too (elementTags builds from before
       // Prismatic joined do not; the Worker refuses Prismatic tags while the PIN lacks it).
@@ -178,6 +185,8 @@ writeFileSync(
         'translationPublishV1',
         'clearedRemovals',
         'wholeSelectionV1',
+        'enhancedSymbolV1',
+        'enhancedPairPublishV1',
       ],
     },
     null,

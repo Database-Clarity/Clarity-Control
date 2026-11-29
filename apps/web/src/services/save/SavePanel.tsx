@@ -4,11 +4,16 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
+  useLayoutEffect,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type ReactNode,
+  type MutableRefObject,
 } from 'react';
-import { resolveCompendiumLink, type CompendiumData } from '@clarity/core';
+import { createPortal } from 'react-dom';
+import { resolveCompendiumLink, stableStringify, type CompendiumData } from '@clarity/core';
 import { apiUrl, type User } from '../api';
 import { loadCompendium } from '../compendium';
 import { errorMessage } from '../http';
@@ -21,14 +26,14 @@ import {
   usePausedForOtherTab,
   type BeginResult,
 } from '../../stores/conflicts';
-import { useDraftStore } from '../../stores/drafts';
+import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
 import { usePreviewReviewStore } from '../../stores/previewReview';
 import { publishLanguages } from '../../features/auth/permissions';
 import { CompendiumDiff } from '../../features/compendium/CompendiumDiff';
 import { SourceRef } from '../../features/compendium/SourceRef';
 import { linkLocation, matchLocation } from '../../features/compendium/sourceLocation';
 import { useCompendiumStore } from '../../features/compendium/store';
-import { Dialog } from '../../ui/Dialog';
+import { ShellOverlay } from '../../features/navigation/ShellOverlay';
 import styles from './SavePanel.module.scss';
 import { saveCurrent, saveRemainder } from './currentSave';
 import { useSaveNotice } from './notice';
@@ -37,10 +42,22 @@ import { permissionError, prepareChanges } from './pipeline';
 import { requestSaveValidation } from './validationWorker';
 import { liveFallback, noImpactAvailable } from './fallback';
 import type { TooltipValidationIssue } from '@clarity/core';
-import { useSaveProgress, useSaveState, visitSaveTooltip, type SaveReview } from './state';
-import { openDraftSaveReview } from './openReview';
+import {
+  currentOpener,
+  useSaveProgress,
+  useSaveState,
+  visitSaveTooltip,
+  type SaveReview,
+} from './state';
+import {
+  combinedDraftBase,
+  hasRecoveryOnlyDraft,
+  openDraftSaveReview,
+  recoveryOnlySaveMessage,
+} from './openReview';
 import { changedSources, linksCompendium, sourceKey, type ChangedSource } from './compendiumSource';
-import { SaveSummary } from './SaveSummary';
+import { SaveSummary, type RowState } from './SaveSummary';
+import { autoMessage, blocksOrClears, saveGroups, tooltipName } from './saveGroups';
 import type { Destination } from '../../features/review/batches/saveDestination';
 
 // Scheduled changes (P3a): the Destination row and the batch save path. The build-switch test is
@@ -60,18 +77,29 @@ const DestinationRow =
  */
 export function SaveController() {
   const review = useSaveState((state) => state.review);
-  const generation = useDraftStore((state) => state.generation);
   const showNotice = useSaveNotice((state) => state.show);
+  const kept = useRef<KeptSave | null>(null);
   // Conflict rows and their saved copy follow the drafts of the signed-in account.
   useEffect(() => useConflictStore.getState().start(), []);
   useEffect(startSaveRecovery, []);
-  useEffect(() => {
-    // A review lists one account's drafts: switching accounts closes it, keeping the drafts.
-    return () => {
-      if (useSaveState.getState().review) useSaveState.getState().close();
+  useLayoutEffect(() => {
+    // Auth can change before the draft store finishes switching to the new owner.
+    const reset = () => {
+      kept.current = null;
+      useSaveState.getState().close();
     };
-  }, [generation]);
-  return review ? <SaveSession review={review} onSaved={showNotice} /> : null;
+    const auth = useAuthStore.subscribe((now, before) => {
+      if (now.user?.id !== before.user?.id) reset();
+    });
+    const drafts = useDraftStore.subscribe((now, before) => {
+      if (now.owner !== before.owner || now.generation !== before.generation) reset();
+    });
+    return () => {
+      auth();
+      drafts();
+    };
+  }, []);
+  return review ? <SaveSession review={review} kept={kept} onSaved={showNotice} /> : null;
 }
 
 function resumeReview() {
@@ -84,7 +112,7 @@ function resumeReview() {
     const { hash } = change;
     if (!review.submitted[hash]) return [change];
     const draft = drafts[hash];
-    if (!draft) return [];
+    if (!draft || combinedDraftBase(hash, data) !== undefined) return [];
     submitted[hash] = draft;
     return [
       {
@@ -100,6 +128,7 @@ function resumeReview() {
       review: { changes, submitted },
       visitingTooltip: false,
       locked: true,
+      ...currentOpener(),
     });
   else useSaveState.getState().close();
 }
@@ -122,18 +151,33 @@ export function SavePanel({
   children?: ReactNode;
 }) {
   const drafts = useDraftStore((state) => state.drafts);
+  const data = useDataStore((state) => state.data);
   const user = useAuthStore((state) => state.user);
   const review = useSaveState((state) => state.review);
   const visitingTooltip = useSaveState((state) => state.visitingTooltip);
   const notice = useSaveNotice((state) => state.notice);
   const dismiss = useSaveNotice((state) => state.dismiss);
   const count = Object.keys(drafts).length;
-  const conflicts = useOpenConflicts();
+  const recoverOnly = useMemo(
+    () =>
+      new Set(
+        Object.keys(drafts)
+          .map(Number)
+          .filter((hash) => combinedDraftBase(hash, data) !== undefined),
+      ),
+    [drafts, data],
+  );
+  const saveCount = count - recoverOnly.size;
+  const conflicts = useOpenConflicts().filter(({ hash }) => !recoverOnly.has(hash));
   const paused = usePausedForOtherTab();
   const open = conflicts.reduce((sum, conflict) => sum + conflict.total, 0);
   // Edits no Base/Enhanced preview has shown yet. Saving stays allowed: this only says so.
   const unpreviewed = usePreviewReviewStore(
-    (state) => Object.values(state.entries).filter((entry) => entry.dirty > entry.reviewed).length,
+    (state) =>
+      Object.entries(state.entries).filter(
+        ([hash, entry]) =>
+          entry.dirty > entry.reviewed && combinedDraftBase(Number(hash), data) === undefined,
+      ).length,
   );
   const action = visitingTooltip ? (
     <button
@@ -165,14 +209,14 @@ export function SavePanel({
       type="button"
       data-autofocus
       data-drafts-review
-      disabled={!apiUrl || !user?.role || !count || Boolean(review) || paused}
+      disabled={!apiUrl || !user?.role || !saveCount || Boolean(review) || paused}
       onClick={() => {
         dismiss();
         onReview?.();
         openDraftSaveReview();
       }}
     >
-      {count > 1 ? `Review and save ${count} drafts` : 'Review and save draft'}
+      {saveCount > 1 ? `Review and save ${saveCount} drafts` : 'Review and save draft'}
     </button>
   );
   // The count and the one primary action share the pinned head line, above any list, so the
@@ -214,22 +258,43 @@ export function conflictNotice(outcome: BeginResult, saved = 0): string {
 }
 
 /**
- * The chunked-save progress bar, in the pinned review footer above Save. The Save button names the
- * step ("Saving 200 of 415", "Staging ...", "Retry") and the alert line carries a failure, so the
- * bar is only the picture of how far a multi-part save has got.
+ * What the Save popover keeps across an accidental close (owner 2026-11-28, Q6): open rows and the
+ * scroll position for 10 seconds, the Save-to choice, and a typed message. All three belong to
+ * one signed-in draft owner and one exact reviewed change set.
  */
-function SaveProgressBar() {
-  const progress = useSaveState((state) => state.progress);
-  if (progress.total < 2 || (progress.phase !== 'saving' && progress.phase !== 'staging'))
-    return null;
+const VIEW_MEMORY_MS = 10_000;
+const currentDestination: Destination = { kind: 'current' };
+interface KeptSave {
+  owner: string;
+  key: string;
+  typed: string;
+  destination: Destination;
+  view?: { at: number; open: ReadonlySet<string>; scroll: number };
+}
+function isStagedCompendiumReview(
+  review: SaveReview,
+  { hash, next }: SaveReview['changes'][number],
+) {
+  const draft = review.submitted[hash];
+  // Bind the staged snapshot to the link this save actually presents.
+  if (!draft || !stagedCompendiumReview(draft)) return false;
   return (
-    <progress
-      className={styles.progress}
-      max={progress.total}
-      value={progress.done}
-      aria-hidden="true"
-    />
+    draft.next.compendium === next.compendium ||
+    stableStringify(draft.next.compendium ?? null) === stableStringify(next.compendium ?? null)
   );
+}
+
+const changeKey = (review: SaveReview) =>
+  stableStringify(
+    [...review.changes]
+      .sort((a, b) => a.hash - b.hash)
+      .map((change) => [change, isStagedCompendiumReview(review, change)]),
+  );
+
+function signedInDraftOwner() {
+  const { owner } = useDraftStore.getState();
+  const { user } = useAuthStore.getState();
+  return user && owner === String(user.id) ? owner : null;
 }
 
 const accountChanged = (generation: number) => useDraftStore.getState().generation !== generation;
@@ -247,9 +312,11 @@ function savedTranslation(changes: SaveReview['changes'], user: User | null) {
 
 function SaveSession({
   review,
+  kept,
   onSaved,
 }: {
   review: SaveReview;
+  kept: MutableRefObject<KeptSave | null>;
   onSaved(message: string, review?: ReturnType<typeof savedTranslation>): void;
 }) {
   const data = useDataStore((state) => state.data);
@@ -257,23 +324,140 @@ function SaveSession({
   const close = useSaveState((state) => state.close);
   const visitingTooltip = useSaveState((state) => state.visitingTooltip);
   const changes = review.changes;
+  const owner = signedInDraftOwner();
+  const generation = useDraftStore.getState().generation;
   const openConflicts = useOpenConflicts();
-  const [message, setMessage] = useState('');
+  const key = useMemo(() => changeKey(review), [review]);
+  const groups = useMemo(
+    () =>
+      saveGroups(
+        changes,
+        new Set(
+          changes
+            .filter((change) => isStagedCompendiumReview(review, change))
+            .map(({ hash }) => hash),
+        ),
+      ),
+    [changes, review],
+  );
+  const auto = useMemo(
+    () => (data ? autoMessage(groups, (hash) => tooltipName(hash, data)) : ''),
+    [groups, data],
+  );
+  // A hand-typed message; empty means the automatic one (clearing the field brings it back).
+  const restore = () => {
+    const entry =
+      owner && kept.current?.owner === owner && kept.current.key === key ? kept.current : null;
+    const view = entry?.view && Date.now() - entry.view.at < VIEW_MEMORY_MS ? entry.view : null;
+    const rows = groups.flatMap((group) => group.rows.map((row) => row.key));
+    // Three changes or fewer read open; more start as a one-screen overview.
+    return {
+      key,
+      typed: entry?.typed ?? '',
+      destination: entry?.destination ?? currentDestination,
+      open: view?.open ?? new Set(rows.length <= 3 ? rows : []),
+      initialScroll: view?.scroll ?? 0,
+    };
+  };
+  const [settings, setSettings] = useState(restore);
+  const active = settings.key === key ? settings : restore();
+  if (active !== settings) setSettings(active);
+  const { typed, destination, open, initialScroll } = active;
+  const commitMessage = typed.trim() || auto || `Update ${changes.length} tooltip(s)`;
+  const toggleRows = useCallback((keys: readonly string[], value: boolean) => {
+    setSettings((current) => {
+      const next = new Set(current.open);
+      for (const row of keys) {
+        if (value) next.add(row);
+        else next.delete(row);
+      }
+      return { ...current, open: next };
+    });
+  }, []);
+  const list = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const scroll = useRef(initialScroll);
+  useLayoutEffect(() => {
+    if (kept.current?.key !== key) kept.current = null;
+    scroll.current = initialScroll;
+  }, [kept, key, initialScroll]);
+  // The popover opens beside the control that opened it (and focus goes back there). Opened from
+  // the Drafts popover (which closes), or with the opener gone, it is the header Drafts button.
+  // A pane that replaces its button while the review is open leaves a stand-in at its place.
+  const opener = useSaveState((state) => state.opener);
+  const openerRect = useSaveState((state) => state.openerRect);
+  const fromPage = !!opener && !!openerRect && !opener.closest('[data-shell-overlay]');
+  const standIn = useRef<HTMLSpanElement>(null);
+  const anchor = useMemo(
+    () => ({
+      get current(): HTMLElement | null {
+        if (typeof document === 'undefined') return null;
+        if (fromPage) return opener!.isConnected ? opener : standIn.current;
+        return document.querySelector<HTMLElement>('[data-drafts-button]');
+      },
+    }),
+    [opener, fromPage],
+  );
+  const canRemember = () =>
+    owner !== null &&
+    owner === signedInDraftOwner() &&
+    !accountChanged(generation) &&
+    useSaveState.getState().review === review;
+  const remember = () => {
+    if (owner && canRemember())
+      kept.current = {
+        owner,
+        key,
+        typed,
+        destination,
+        view: { at: Date.now(), open, scroll: scroll.current },
+      };
+  };
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = scroll.current;
+    // Focus starts in the message field with its text selected, ready to replace.
+    field.current?.select();
+  }, [visitingTooltip, key]);
   const [pending, setPending] = useState(false);
+  const rememberRef = useRef(remember);
+  rememberRef.current = remember;
   const visitTooltip = useCallback(
     (event: MouseEvent<HTMLAnchorElement>) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
         return;
       if (pending) event.preventDefault();
-      else visitSaveTooltip();
+      else {
+        rememberRef.current();
+        visitSaveTooltip();
+      }
     },
     [pending],
   );
   const [reloadRequired, setReloadRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const progress = useSaveProgress();
-  // Where this save goes: Current, or a batch (maintainers and editors, switch ON only).
-  const [destination, setDestination] = useState<Destination>({ kind: 'current' });
+  const confirmed = useMemo(() => new Set(progress.confirmed ?? []), [progress.confirmed]);
+  const rowState = useCallback(
+    (hash: number): RowState =>
+      confirmed.has(hash)
+        ? 'saved'
+        : pending
+          ? 'saving'
+          : progress.phase === 'failed'
+            ? 'failed'
+            : undefined,
+    [confirmed, pending, progress.phase],
+  );
+  const chooseDestination = (value: Destination) => {
+    setSettings((current) => ({ ...current, destination: value }));
+    setDestinationBlocked(null);
+  };
+  // Esc, ✕, or a press outside: closes, keeping the drafts. A save in flight keeps it open.
+  const dismiss = () => {
+    if (pending) return;
+    remember();
+    close();
+  };
   // A scheduled-batch refusal the Destination row can foresee.
   const [destinationBlocked, setDestinationBlocked] = useState<string | null>(null);
   // Maintainers and editors only (root 2026-11-14: translators get no Destination row until the
@@ -333,7 +517,9 @@ function SaveSession({
       current = false;
     };
   }, [changes, clearing, data, fallback, validationKey]);
-  const denied = permissionError(changes, user);
+  const denied = hasRecoveryOnlyDraft(changes, review.submitted, data)
+    ? recoveryOnlySaveMessage
+    : permissionError(changes, user);
   // Marker blocks are also caught by validation; this covers a conflict's non-text rows.
   const unresolved = openConflicts.some((conflict) =>
     changes.some((change) => change.hash === conflict.hash),
@@ -350,21 +536,44 @@ function SaveSession({
     (batchTarget?.kind === 'new' && !batchTarget.name.trim()) ||
     (batchTarget && destinationBlocked),
   );
+  const disabled = pending || blocked || !data || reloadRequired || needsAcknowledgement;
   async function submit() {
-    if (!data || !user || pending || blocked || reloadRequired) return;
+    if (
+      !data ||
+      !user ||
+      pending ||
+      blocked ||
+      reloadRequired ||
+      accountChanged(generation) ||
+      useSaveState.getState().review !== review
+    )
+      return;
     setPending(true);
     setError(null);
     const drafts = useDraftStore.getState();
-    const generation = drafts.generation;
     let checkedSources = changedSource;
-    let staged: { id: string; confirmed: ReadonlySet<number>; total: number } | undefined;
-    const retainRemainder = (accepted: ReadonlySet<number>) => {
+    let staged: { id: string; done: number; total: number } | undefined;
+    const rememberRemainder = (
+      accepted: ReadonlySet<number>,
+      retryDestination = currentDestination,
+    ) => {
+      const remainder = saveRemainder(review, accepted);
+      if (owner && canRemember()) {
+        kept.current = remainder.changes.length
+          ? { owner, key: changeKey(remainder), typed, destination: retryDestination }
+          : null;
+      }
+      return remainder;
+    };
+    const retainRemainder = (accepted: ReadonlySet<number>, retryDestination?: Destination) => {
       if (!accepted.size) return;
       const remainingSources = checkedSources.filter(({ hash }) => !accepted.has(hash));
       if (acknowledged === sourceKey(checkedSources)) setAcknowledged(sourceKey(remainingSources));
       setChangedSource(remainingSources);
-      useSaveState.setState({ review: saveRemainder(review, accepted) });
+      useSaveState.setState({ review: rememberRemainder(accepted, retryDestination) });
     };
+    const batchConfirmed = new Set<number>();
+    let queued: KeptSave | null = null;
     try {
       await drafts.flush();
       if (accountChanged(generation)) return;
@@ -421,29 +630,58 @@ function SaveSession({
         // the one checked above (settled auth, same user, same token; the draft generation lags
         // a token change while /me loads). Asked before create, after awaits, and per chunk.
         const { saveReviewToBatch } = await destinationChunk();
+        const reviewHashes = new Set(changes.map(({ hash }) => hash));
+        const reportBatch = (total: number, done: number, uploading = false) => {
+          if (!sameSession() || useSaveState.getState().review !== review) return;
+          useSaveState.setState(({ progress: latest }) => ({
+            progress: {
+              phase: uploading ? 'staging' : 'saving',
+              done: progress.done + done,
+              total: progress.done + total,
+              failed: null,
+              confirmed: [...new Set([...(latest.confirmed ?? []), ...batchConfirmed])],
+            },
+          }));
+        };
         const notice = await saveReviewToBatch(
           batchTarget,
           prepared,
-          message.trim() || `Update ${changes.length} tooltip(s)`,
+          commitMessage,
           review.submitted,
           sameSession,
           (staged) => prepareChanges(staged, user, data, source),
-          undefined,
+          (members) => {
+            for (const { hash } of members) if (reviewHashes.has(hash)) batchConfirmed.add(hash);
+            if (!staged) reportBatch(changes.length, batchConfirmed.size);
+            // The queued path confirms after this review has closed. Only update the memory
+            // created by this request, and only for the changes still awaiting confirmation.
+            if (queued && kept.current === queued && sameSession()) {
+              const remaining = saveRemainder(review, batchConfirmed);
+              queued = remaining.changes.length
+                ? { ...queued, key: changeKey(remaining), destination: currentDestination }
+                : null;
+              kept.current = queued;
+            }
+          },
           (id, confirmed, total, uploaded) => {
-            staged = { id, confirmed, total };
-            if (sameSession() && useSaveState.getState().review === review)
-              useSaveState.setState({
-                progress: {
-                  phase: uploaded === undefined ? 'saving' : 'staging',
-                  done: progress.done + (uploaded ?? confirmed.size),
-                  total: progress.done + total,
-                  failed: null,
-                },
-              });
+            staged = { id, done: confirmed.size, total };
+            for (const hash of confirmed) if (reviewHashes.has(hash)) batchConfirmed.add(hash);
+            reportBatch(total, uploaded ?? confirmed.size, uploaded !== undefined);
+          },
+          () => {
+            const current = useDataStore.getState().data;
+            if (hasRecoveryOnlyDraft(changes, review.submitted, current))
+              throw new Error(recoveryOnlySaveMessage);
+            if (current !== data || useSaveState.getState().review !== review)
+              throw new Error(
+                'The save snapshot changed. Review the current validation before saving.',
+              );
           },
         );
-        if (accountChanged(generation)) return;
+        if (accountChanged(generation) || useSaveState.getState().review !== review) return;
         if (source) useCompendiumStore.setState({ data: source });
+        rememberRemainder(batchConfirmed, batchConfirmed.size ? currentDestination : destination);
+        queued = kept.current;
         onSaved(notice);
         close();
         return;
@@ -452,7 +690,7 @@ function SaveSession({
         prepared,
         review,
         data,
-        message: message.trim() || `Update ${progress.total || changes.length} tooltip(s)`,
+        message: commitMessage,
         noTranslationImpact,
         sameSession,
         accountChanged: () => accountChanged(generation),
@@ -467,6 +705,7 @@ function SaveSession({
       if (accountChanged(generation) || useSaveState.getState().review !== review) return;
       const saved = progress.done + result.accepted.size;
       if (result.kind === 'conflicts') {
+        rememberRemainder(result.accepted, result.accepted.size ? currentDestination : destination);
         const outcome = useConflictStore
           .getState()
           .begin(result.result.conflicts, result.kept, result.result.serverAt);
@@ -481,6 +720,7 @@ function SaveSession({
         setError(`${result.error}. ${status}${result.reload ? '' : ' Retry when ready.'}`);
       } else {
         if (source) useCompendiumStore.setState({ data: source });
+        kept.current = null;
         const skipped = result.skippedConfirmations;
         onSaved(
           `Saved ${saved} tooltip(s). Latest commit ${result.commit.slice(0, 8)}.${
@@ -495,17 +735,19 @@ function SaveSession({
     } catch (error) {
       if (!accountChanged(generation) && useSaveState.getState().review === review) {
         const failure = errorMessage(error);
-        if (staged) {
-          retainRemainder(staged.confirmed);
-          setDestination({ kind: 'batch', id: staged.id });
-          useSaveState.setState({
+        if (staged || batchConfirmed.size) {
+          const retryDestination = staged ? { kind: 'batch' as const, id: staged.id } : batchTarget;
+          retainRemainder(batchConfirmed, retryDestination ?? undefined);
+          if (!batchConfirmed.size && retryDestination) chooseDestination(retryDestination);
+          useSaveState.setState(({ progress: latest }) => ({
             progress: {
+              ...latest,
               phase: 'failed',
-              done: progress.done + staged.confirmed.size,
-              total: progress.done + staged.total,
+              done: progress.done + (staged?.done ?? batchConfirmed.size),
+              total: progress.done + (staged?.total ?? changes.length),
               failed: failure,
             },
-          });
+          }));
         }
         setError(failure);
       }
@@ -514,150 +756,225 @@ function SaveSession({
     }
   }
   if (visitingTooltip) return null;
+  const count = changes.length;
+  const errors = validation?.issues.filter(blocksOrClears) ?? [];
+  const blocking = errors.filter((issue) => issue.severity === 'error').length;
+  const label = pending
+    ? progress.phase === 'landing'
+      ? 'Edits are landing (usually about a minute)'
+      : progress.phase === 'staging'
+        ? progress.done === progress.total
+          ? 'Staged edits are still landing'
+          : `Staging ${progress.done} of ${progress.total}…`
+        : progress.phase === 'saving' && progress.total > 1
+          ? `Saving ${progress.done} of ${progress.total}…`
+          : 'Saving…'
+    : !validation && data
+      ? 'Validating…'
+      : progress.phase === 'failed' && !reloadRequired
+        ? 'Retry'
+        : batchTarget
+          ? 'Save to batch'
+          : count === 1
+            ? 'Save 1 change'
+            : `Save ${count} changes`;
   return (
-    <Dialog
-      title="Review save"
-      className={styles.review}
-      busy={pending}
-      onClose={close}
-      footer={
-        <>
-          <SaveProgressBar />
-          <button
-            type="button"
-            disabled={pending || blocked || !data || reloadRequired || needsAcknowledgement}
-            onClick={() => void submit()}
-          >
-            {pending
-              ? progress.phase === 'landing'
-                ? 'Edits are landing (usually about a minute)'
-                : progress.phase === 'staging'
-                  ? progress.done === progress.total
-                    ? 'Staged edits are still landing'
-                    : `Staging ${progress.done} of ${progress.total}`
-                  : progress.phase === 'saving' && progress.total > 1
-                    ? `Saving ${progress.done} of ${progress.total}`
-                    : 'Saving...'
-              : !validation && data
-                ? 'Validating...'
-                : batchTarget
-                  ? progress.phase === 'failed'
-                    ? 'Retry'
-                    : 'Save to batch'
-                  : progress.phase === 'failed' && !reloadRequired
-                    ? 'Retry'
-                    : 'Save changes'}
-          </button>
-          <button type="button" disabled={pending} onClick={close}>
-            Cancel; keep local drafts
-          </button>
-        </>
-      }
-    >
-      {DestinationRow && batchAvailable && (
-        <Suspense fallback={null}>
-          <DestinationRow
-            value={destination}
-            changes={changes}
-            disabled={pending}
-            onChange={setDestination}
-            onBlocked={setDestinationBlocked}
-          />
-        </Suspense>
-      )}
-      {!validation && data && <p role="status">Validating save...</p>}
-      {data && (
-        <SaveSummary
-          changes={changes}
-          issues={validation?.issues ?? []}
-          data={data}
-          onVisit={visitTooltip}
-        />
-      )}
-      {changedSource.length > 0 && data && (
-        <section aria-label="Compendium source changed">
-          <h3>Compendium source changed</h3>
-          <p>
-            The Compendium changed after it was last shown to you. Saving records the new text as
-            reviewed.
-          </p>
-          {changedSource.map(({ hash, shown, fresh }) => {
-            const link = changes.find((change) => change.hash === hash)?.next.compendium;
-            const resolved = link && freshSource && resolveCompendiumLink(link, freshSource);
-            const location =
-              link &&
-              (resolved && 'row' in resolved
-                ? matchLocation(resolved, freshSource)
-                : linkLocation(link, freshSource, { stale: true }));
-            return (
-              <section key={hash} aria-label={`Compendium change for ${hash}`}>
-                <h4>
-                  {data.items[hash]?.name ??
-                    changes.find((c) => c.hash === hash)?.next.custom?.name ??
-                    hash}{' '}
-                  ({hash})
-                </h4>
-                {location && (
-                  <p>
-                    Compendium source: <SourceRef location={location} />
-                  </p>
-                )}
-                <CompendiumDiff before={shown} after={fresh} />
-              </section>
-            );
-          })}
-          <label>
-            <input
-              type="checkbox"
-              checked={!needsAcknowledgement}
+    <>
+      {fromPage &&
+        createPortal(
+          <span
+            ref={standIn}
+            aria-hidden="true"
+            style={{ position: 'fixed', pointerEvents: 'none', ...openerRect }}
+          />,
+          document.body,
+        )}
+      <ShellOverlay
+        open
+        onClose={dismiss}
+        label="Save changes"
+        anchorRef={anchor}
+        width={704}
+        align="end"
+        flip
+        placementScroller={list}
+        className={styles.overlay}
+      >
+        <div className={styles.save} aria-busy={pending || undefined}>
+          <header className={styles.saveHead}>
+            <h2>{count === 1 ? 'Save 1 change' : `Save ${count} changes`}</h2>
+            {DestinationRow && batchAvailable && (
+              <Suspense fallback={null}>
+                <div className={styles.destination}>
+                  <DestinationRow
+                    value={destination}
+                    changes={changes}
+                    disabled={pending}
+                    onChange={chooseDestination}
+                    onBlocked={setDestinationBlocked}
+                  />
+                </div>
+              </Suspense>
+            )}
+            <button
+              type="button"
+              className={styles.close}
+              aria-label="Close"
+              title="Close (drafts stay)"
               disabled={pending}
-              onChange={(event) =>
-                setAcknowledged(event.target.checked ? sourceKey(changedSource) : null)
+              onClick={dismiss}
+            >
+              ✕
+            </button>
+          </header>
+          <div
+            ref={list}
+            className={styles.list}
+            data-save-list
+            onScroll={(event) => (scroll.current = event.currentTarget.scrollTop)}
+          >
+            {data && (
+              <SaveSummary
+                groups={groups}
+                issues={validation?.issues ?? []}
+                data={data}
+                open={open}
+                onOpen={toggleRows}
+                rowState={rowState}
+                onVisit={visitTooltip}
+              />
+            )}
+            {changedSource.length > 0 && data && (
+              <section aria-label="Compendium source changed" className={styles.sourceChanged}>
+                <h3>Compendium changed since it was shown</h3>
+                <p>Saving records the new text as reviewed.</p>
+                {changedSource.map(({ hash, shown, fresh }) => {
+                  const link = changes.find((change) => change.hash === hash)?.next.compendium;
+                  const resolved = link && freshSource && resolveCompendiumLink(link, freshSource);
+                  const location =
+                    link &&
+                    (resolved && 'row' in resolved
+                      ? matchLocation(resolved, freshSource)
+                      : linkLocation(link, freshSource, { stale: true }));
+                  return (
+                    <section key={hash} aria-label={`Compendium change for ${hash}`}>
+                      <h4>
+                        {tooltipName(
+                          hash,
+                          data,
+                          changes.find((change) => change.hash === hash),
+                        )}{' '}
+                        <code>{hash}</code>
+                      </h4>
+                      {location && (
+                        <p>
+                          Compendium source: <SourceRef location={location} />
+                        </p>
+                      )}
+                      <CompendiumDiff before={shown} after={fresh} />
+                    </section>
+                  );
+                })}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!needsAcknowledgement}
+                    disabled={pending}
+                    onChange={(event) =>
+                      setAcknowledged(event.target.checked ? sourceKey(changedSource) : null)
+                    }
+                  />{' '}
+                  I have reviewed these Compendium changes
+                </label>
+              </section>
+            )}
+          </div>
+          {(denied || validation?.error || error || unresolved || paused) && (
+            <div className={styles.alerts}>
+              {(denied || validation?.error || error) && (
+                <p role="alert">{denied || validation?.error || error}</p>
+              )}
+              {unresolved && <p role="alert">Resolve the open conflicts before saving.</p>}
+              {paused && (
+                <p role="alert">
+                  Another tab changed your drafts. Choose Reload or Keep mine first.
+                </p>
+              )}
+            </div>
+          )}
+          {showImpact && (
+            <div className={styles.impact}>
+              <input
+                id="save-no-impact"
+                type="checkbox"
+                checked={noImpact}
+                disabled={pending}
+                aria-describedby="save-no-impact-hint"
+                onChange={(event) => setNoImpact(event.target.checked)}
+              />
+              <label htmlFor="save-no-impact">No translation impact</label>
+              <p id="save-no-impact-hint">
+                For wording fixes that keep the meaning: translations stay current, and this change
+                does not count toward their 90-day English fallback. History marks this save.
+              </p>
+            </div>
+          )}
+          <footer className={styles.foot}>
+            {blocking > 0 && (
+              <button
+                type="button"
+                className={styles.blocked}
+                onClick={() =>
+                  list.current
+                    ?.querySelector('[data-save-issue][data-severity="error"]')
+                    ?.scrollIntoView({ block: 'center' })
+                }
+              >
+                {blocking === 1 ? '1 error blocks saving' : `${blocking} errors block saving`}
+              </button>
+            )}
+            <div className={styles.message}>
+              <input
+                ref={field}
+                data-autofocus
+                aria-label="Commit message (optional)"
+                maxLength={500}
+                value={typed || auto}
+                disabled={pending}
+                onChange={(event) => {
+                  const text = event.target.value;
+                  setSettings((current) => ({ ...current, typed: text === auto ? '' : text }));
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  if (!disabled) void submit();
+                }}
+              />
+              {!typed && (
+                <span className={styles.auto} title="Written from the changes; type to replace it">
+                  Auto
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className={styles.primary}
+              data-save-primary
+              disabled={disabled}
+              data-pending={pending || undefined}
+              style={
+                pending && progress.total > 0
+                  ? ({ '--fill': `${(progress.done / progress.total) * 100}%` } as CSSProperties)
+                  : undefined
               }
-            />{' '}
-            I have reviewed these Compendium changes
-          </label>
-        </section>
-      )}
-      {(denied || validation?.error || error) && (
-        <p role="alert">{denied || validation?.error || error}</p>
-      )}
-      {unresolved && <p role="alert">Resolve the open conflicts before saving.</p>}
-      {paused && (
-        <p role="alert">Another tab changed your drafts. Choose Reload or Keep mine first.</p>
-      )}
-      {validation?.issues.some((issue) => issue.severity === 'warning') && (
-        <p>Warnings do not block saving.</p>
-      )}
-      {showImpact && (
-        <div className={styles.impact}>
-          <input
-            id="save-no-impact"
-            type="checkbox"
-            checked={noImpact}
-            disabled={pending}
-            aria-describedby="save-no-impact-hint"
-            onChange={(event) => setNoImpact(event.target.checked)}
-          />
-          <label htmlFor="save-no-impact">No translation impact</label>
-          <p id="save-no-impact-hint">
-            For wording fixes that keep the meaning: translations stay current, and this change does
-            not count toward their 90-day English fallback. History marks this save.
-          </p>
+              onClick={() => void submit()}
+            >
+              {label}
+            </button>
+          </footer>
         </div>
-      )}
-      <details>
-        <summary>Add commit message</summary>
-        <label>
-          Optional commit message
-          <textarea
-            maxLength={500}
-            value={message}
-            disabled={pending}
-            onChange={(event) => setMessage(event.target.value)}
-          />
-        </label>
-      </details>
-    </Dialog>
+      </ShellOverlay>
+    </>
   );
 }

@@ -10,6 +10,7 @@ import { stageCurrentSave } from './stagedCurrentSave';
 import { requestSaveChunks } from './validationWorker';
 import { useSaveState, type SaveReview } from './state';
 import { translationStateOf, type Lang } from '@clarity/core';
+import { hasRecoveryOnlyDraft, recoveryOnlySaveMessage } from './openReview';
 
 type CurrentResult = { accepted: Set<number> } & (
   | { kind: 'saved'; commit: string; skippedConfirmations?: number }
@@ -56,6 +57,9 @@ export async function saveCurrent({
           done: previous + accepted.size,
           total,
           failed,
+          confirmed: [
+            ...new Set([...(useSaveState.getState().progress.confirmed ?? []), ...accepted]),
+          ],
         },
       });
   };
@@ -68,13 +72,16 @@ export async function saveCurrent({
   let commit: string | undefined;
   let skippedConfirmations = 0;
   let snapshot: EditorData | null = data;
-  const stopped = (): CurrentResult | undefined => {
+  const stopped = (chunk: Change[]): CurrentResult | undefined => {
     if (accountChanged() || useSaveState.getState().review !== review)
       return { kind: 'interrupted', accepted, commit };
     if (!sameSession()) return fail('Your login changed. Close this review and check your role');
     if (useDraftStore.getState().external)
       return fail('Another tab changed your drafts. Choose Reload or Keep mine first');
-    if (useDataStore.getState().data !== snapshot)
+    const current = useDataStore.getState().data;
+    if (hasRecoveryOnlyDraft(chunk, review.submitted, current))
+      return fail(recoveryOnlySaveMessage);
+    if (current !== snapshot)
       return fail('The save snapshot changed. Review the current validation before saving');
   };
   mark();
@@ -84,7 +91,7 @@ export async function saveCurrent({
       : await requestSaveChunks(prepared, data, message, noTranslationImpact);
     while (chunks.length) {
       const chunk = chunks.shift()!;
-      const stop = stopped();
+      const stop = stopped(chunk);
       if (stop) return stop;
       const submitted = Object.fromEntries(
         chunk.flatMap(({ hash }) =>
@@ -104,7 +111,7 @@ export async function saveCurrent({
       };
       if (owner) {
         await writeSaveReceipt(owner, receipt.id, receipt);
-        const stop = stopped();
+        const stop = stopped(chunk);
         if (stop) {
           await writeSaveReceipt(owner, receipt.id);
           return stop;
@@ -129,8 +136,14 @@ export async function saveCurrent({
                   done: previous + accepted.size + (uploaded ?? chunk.length),
                   total,
                   failed: null,
+                  confirmed: useSaveState.getState().progress.confirmed,
                 },
               });
+            },
+            () => {
+              const stop = stopped(chunk);
+              if (stop)
+                throw new Error(stop.kind === 'failed' ? stop.error : 'The save review closed');
             },
           )
         : await save(chunk, message, noTranslationImpact).catch((error: unknown) => {

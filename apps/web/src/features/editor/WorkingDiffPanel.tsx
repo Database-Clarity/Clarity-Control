@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Lang } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { TooltipDiff } from '../history/TooltipDiff';
-import { RawDiffToggle } from '../history/RawDiffToggle';
-import { useRawDiff } from '../history/diffPreference';
+import { RawSwitch } from '../history/DiffView';
+import { When } from '../../ui/When';
 import { Overlay } from './StatusBar';
 import { hasWorkingChanges, inView, type WorkingDiffSource } from './workingDiff';
 import styles from './WorkingDiffPanel.module.scss';
@@ -37,8 +37,6 @@ export function WorkingDiffPanel({
   onClose(): void;
 }) {
   const { saved, current } = source;
-  const [sourceView] = useRawDiff();
-  const openedRaw = useRef(sourceView);
   const [shown, setShown] = useState(source);
   const stale = shown.saved !== saved || shown.current !== current;
   const latest = useRef(source);
@@ -61,9 +59,6 @@ export function WorkingDiffPanel({
   // view never scrolls by itself while you type. A large text is compared in a worker, so wait
   // for that result (aria-busy) before looking for the change.
   useLayoutEffect(() => {
-    // Rendered comparisons open with both side headings visible. Raw keeps the
-    // existing first-change reveal; its source columns are a separate view.
-    if (!openedRaw.current) return;
     const element = body.current;
     const scroller = element?.closest<HTMLElement>('[data-overlay-scroll]');
     if (!element || !scroller) return;
@@ -91,9 +86,9 @@ export function WorkingDiffPanel({
           before={inView(shown.saved, lang)}
           current={inView(shown.current, lang)}
           item={shown.item}
-          raw={false}
-          working
-          responsive
+          toggle={false}
+          beforeLabel={<SavedLabel tooltip={shown.saved} lang={lang} />}
+          afterLabel="Your edits, not saved"
         />
       ) : (
         <p className={styles.none}>No changes since the last save.</p>
@@ -106,13 +101,8 @@ export function WorkingDiffPanel({
       label="Changes since the last save"
       heading={
         <span className={styles.heading}>
-          <span className={styles.caption}>
-            <span className={styles.prefix}>
-              Unsaved <span aria-hidden="true">·</span>{' '}
-            </span>
-            {languageLabel(lang)}
-          </span>
-          <RawDiffToggle />
+          <span className={styles.caption}>Changes · {languageLabel(lang)}</span>
+          <RawSwitch />
         </span>
       }
       onClose={onClose}
@@ -121,5 +111,18 @@ export function WorkingDiffPanel({
         {diff}
       </div>
     </Overlay>
+  );
+}
+
+/** "Saved <date> · <author>" from the saved text's own stamp, when it has one. */
+function SavedLabel({ tooltip, lang }: { tooltip: WorkingDiffSource['saved']; lang: Lang }) {
+  const text = tooltip.text[lang];
+  return text?.updatedAt ? (
+    <>
+      Saved <When value={text.updatedAt} />
+      {text.updatedBy ? ` · ${text.updatedBy}` : ''}
+    </>
+  ) : (
+    <>Saved</>
   );
 }

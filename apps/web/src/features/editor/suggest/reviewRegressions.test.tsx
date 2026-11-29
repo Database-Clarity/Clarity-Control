@@ -130,3 +130,26 @@ test('typing after opening the no-match fallback keeps the requested menu availa
     view.destroy();
   }
 });
+
+test('a click elsewhere in the text dismisses a menu opened on a selection', () => {
+  const view = new EditorView({
+    state: EditorState.create({
+      doc: 'Base Magazine Capacity\nsecond line',
+      selection: { anchor: 0, head: 4 },
+      extensions: [suggestExtension(), suggestConfiguration({ globals })],
+    }),
+  });
+  try {
+    openSuggest(view);
+    expect(suggestState(view.state)?.context.kind).toBe('selection');
+    view.dispatch({ selection: { anchor: 28 }, userEvent: 'select.pointer' });
+    expect(suggestState(view.state)).toBeNull();
+    // Keys still move inside an open menu's text without closing it.
+    view.dispatch({ selection: { anchor: 0, head: 4 } });
+    openSuggest(view);
+    view.dispatch({ selection: { anchor: 0, head: 5 }, userEvent: 'select' });
+    expect(suggestState(view.state)).not.toBeNull();
+  } finally {
+    view.destroy();
+  }
+});

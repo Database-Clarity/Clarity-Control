@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   resolveCompendiumLink,
   snapshotCompendium,
@@ -26,10 +27,10 @@ import { CompendiumPaneSkeleton, rememberPaneSkeleton } from './CompendiumPaneSk
 import { initializeCompendiumDiffWorker, prepareCompendiumDiff } from './compendiumDiffCache';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
-import { useDraftStore } from '../../stores/drafts';
+import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
 import { useSettingsStore } from '../../stores/settings';
 import { apiUrl } from '../../services/api';
-import { reviewSaveChanges, useSaveState } from '../../services/save/state';
+import { useSaveState } from '../../services/save/state';
 import { canonicalHash, itemFor } from '../navigation/catalog';
 import {
   CellScale,
@@ -51,6 +52,7 @@ import { scaledPx } from '../../ui/scale';
 import styles from './Compendium.module.scss';
 import { confirmCompendiumSelection } from './selection';
 import { usePaneMatch } from './usePaneMatch';
+import { mayDraftLink } from './reviewQueue';
 import { useDisplayMatches } from './useDisplayMatches';
 import { preparedDecisions } from './reviewViewCache';
 import { linkLocation, matchLocation } from './sourceLocation';
@@ -58,7 +60,7 @@ import { SourceRef } from './SourceRef';
 import { usePaneStatus } from './paneStatus';
 import { createPaneDecodeGuard } from './paneDecodeActivity';
 import { useSteppingActivity } from '../navigation/steppingActivity';
-import { openDraftSaveReview } from '../../services/save/openReview';
+import { combinedDraftBase, openDraftSaveReview } from '../../services/save/openReview';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
 
@@ -382,6 +384,7 @@ export function CompendiumPanel({
       pendingCell={!stepping ? (comparison?.after ?? incomingMatch?.row.cell) : undefined}
       link={retainedLink.current.value}
       draft={!!draft && !!link}
+      reviewStaged={stagedCompendiumReview(draft)}
       matched={matched}
       excluded={excluded}
       matching={matching}
@@ -406,6 +409,7 @@ const PaneContents = memo(function PaneContents({
   pendingCell,
   link,
   draft,
+  reviewStaged,
   matched,
   excluded,
   matching,
@@ -425,6 +429,7 @@ const PaneContents = memo(function PaneContents({
   pendingCell?: CompendiumCell;
   link: Tooltip['compendium'];
   draft: boolean;
+  reviewStaged: boolean;
   matched: ReturnType<typeof usePaneMatch>;
   /** The entry needs no Compendium row; the pane offers the tab without asking for a review. */
   excluded: boolean;
@@ -438,6 +443,8 @@ const PaneContents = memo(function PaneContents({
   const hydrated = useDraftStore((state) => state.hydrated);
   const user = useAuthStore((state) => state.user);
   const saving = useSaveState((state) => state.locked);
+  const navigate = useNavigate();
+  const location = useLocation();
   const [picking, setPicking] = useState(false);
   const closePickerForStep = useCallback(() => setPicking(false), []);
   // Opening runs the picker's lookups in their own task, then renders it: not in the click.
@@ -466,14 +473,7 @@ const PaneContents = memo(function PaneContents({
   const roomy = !touch && (width === undefined || width >= headerMin + tabsExtra);
   // Disable pending actions in place. Removing them would dirty the old pane's
   // layout during the editor's read frame, defeating the content handoff.
-  const canEdit =
-    !!apiUrl &&
-    hydrated &&
-    !saving &&
-    !!user?.role &&
-    ['maintainer', 'editor', 'trial'].includes(user.role);
-  const canReview =
-    !!apiUrl && hydrated && !saving && !!user?.role && ['maintainer', 'editor'].includes(user.role);
+  const canEdit = mayDraftLink(user?.role, !!apiUrl, hydrated, saving);
   useEffect(() => {
     void load();
   }, [load]);
@@ -510,6 +510,26 @@ const PaneContents = memo(function PaneContents({
     [link, resolution, match, compendium],
   );
   const handoff = `#/compendium?hash=${base.hash}&show=all`;
+  const openRelink = async () => {
+    // An enhanced override may be selected only in editor state. Put it in the
+    // origin URL so the picker and browser both return to the same editor.
+    if (data) {
+      const canonical = canonicalHash(base.hash, data);
+      if (location.pathname === `/t/${canonical}`) {
+        const params = new URLSearchParams(location.search);
+        const variant = canonical === base.hash ? null : String(base.hash);
+        if (params.get('variant') !== variant) {
+          if (variant === null) params.delete('variant');
+          else params.set('variant', variant);
+          await navigate(
+            { pathname: location.pathname, search: params.toString(), hash: location.hash },
+            { replace: true, state: location.state },
+          );
+        }
+      }
+    }
+    navigate(`/compendium?hash=${base.hash}&relink=1`, { state: { relinkFromEditor: true } });
+  };
   const approvalChanged = approved && matched && !sameCell(approved, matched.row.cell);
   const comparisonBefore = link && match ? link.snapshot : !link ? approved : undefined;
   const comparisonAfter = link && match ? match.row.cell : !link ? matched?.row.cell : undefined;
@@ -624,10 +644,14 @@ const PaneContents = memo(function PaneContents({
           type="button"
           className={styles.headerButton}
           aria-disabled={locked || undefined}
-          aria-pressed={picking}
-          aria-label={picking ? 'Close picker' : linked ? 'Pick other row' : 'Link a row'}
+          aria-pressed={linked ? undefined : picking}
+          aria-label={linked ? 'Relink' : picking ? 'Close picker' : 'Link a row'}
           onClick={() => {
             if (locked) return;
+            if (linked) {
+              openRelink();
+              return;
+            }
             // A second click before the picker commits cancels the open, as Close would.
             if (cancelOpen.current) {
               cancelOpen.current();
@@ -701,7 +725,7 @@ const PaneContents = memo(function PaneContents({
                 </span>{' '}
                 {matched.tab.name} / {matched.row.name}{' '}
                 <a className={styles.handoff} href={handoff}>
-                  Compendium →
+                  View in Compendium tab
                 </a>
               </>
             ) : matching ? (
@@ -711,7 +735,7 @@ const PaneContents = memo(function PaneContents({
                 No Compendium row linked yet.{' '}
                 {!excluded && <strong className={styles.needsReview}>Needs review</strong>}{' '}
                 <a className={styles.handoff} href={handoff}>
-                  {excluded ? 'Compendium →' : 'Review in Compendium →'}
+                  {excluded ? 'View in Compendium tab' : 'Review in Compendium →'}
                 </a>
               </>
             ) : null}
@@ -755,7 +779,7 @@ const PaneContents = memo(function PaneContents({
                 </CellScale>
               )}
             </div>
-            {canEdit && (
+            {canEdit && !base.compendium && (
               <div className={styles.actions}>
                 <button
                   type="button"
@@ -777,14 +801,14 @@ const PaneContents = memo(function PaneContents({
           {link && (
             <>
               <span>
-                {draft && !base.compendium ? 'Draft snapshot' : 'Snapshot'}{' '}
+                {reviewStaged || (draft && !base.compendium) ? 'Draft snapshot' : 'Snapshot'}{' '}
                 <When value={link.snapshotAt} />
               </span>{' '}
             </>
           )}
           {compendium && (
             <span>
-              Source fetched <When value={compendium.fetchedAt} />
+              Content updated <When value={compendium.fetchedAt} />
             </span>
           )}
         </p>
@@ -797,7 +821,7 @@ const PaneContents = memo(function PaneContents({
                     ? `Moved to ${match.tab.name} / ${match.row.name}; follows automatically and is saved on the next English save or review.`
                     : match.status === 'changed'
                       ? 'Compendium text or styling has changed.'
-                      : draft && !base.compendium
+                      : reviewStaged || (draft && !base.compendium)
                         ? 'Matches the local draft snapshot.'
                         : 'Matches the saved snapshot.'}
                   {linkedWhere && <SourceRef location={linkedWhere} block />}
@@ -816,28 +840,6 @@ const PaneContents = memo(function PaneContents({
                       <RichCell cell={match.row.cell} />
                     </SheetCell>
                   </CellScale>
-                )}
-                {canReview && (
-                  <div className={styles.actions}>
-                    <button
-                      type="button"
-                      disabled={pending || !!draft || match.status === 'ok'}
-                      onClick={() => {
-                        reviewSaveChanges([
-                          {
-                            hash: base.hash,
-                            base,
-                            next: { ...base, compendium: snapshotCompendium(match) },
-                          },
-                        ]);
-                      }}
-                    >
-                      Mark as reviewed
-                    </button>
-                    {draft && (
-                      <small>Save or discard this tooltip's draft before marking reviewed.</small>
-                    )}
-                  </div>
                 )}
               </>
             )}
@@ -894,7 +896,7 @@ const PaneContents = memo(function PaneContents({
                   ))}
                 </ul>
                 {resolution.status === 'relink-suggested' && canEdit && (
-                  <button type="button" disabled={pending} onClick={() => setPicking(true)}>
+                  <button type="button" disabled={pending} onClick={openRelink}>
                     Choose another
                   </button>
                 )}
@@ -919,9 +921,29 @@ const PaneContents = memo(function PaneContents({
             )}
           </>
         )}
+        {canEdit && (reviewStaged || (base.compendium && match)) && (
+          <div className={styles.actions}>
+            <button
+              type="button"
+              disabled={pending || (!reviewStaged && (draft || match?.status === 'ok'))}
+              onClick={() => {
+                const store = useDraftStore.getState();
+                if (reviewStaged) store.undoCompendiumReview(base.hash);
+                else if (match) store.stageCompendiumReview(base, snapshotCompendium(match));
+              }}
+            >
+              {reviewStaged ? 'Undo' : 'Mark as reviewed'}
+            </button>
+            {reviewStaged ? (
+              <small role="status">Review staged</small>
+            ) : draft ? (
+              <small>Save or discard this tooltip's draft before marking reviewed.</small>
+            ) : null}
+          </div>
+        )}
         {canEdit && link && (
           <div className={styles.actions}>
-            {draft && (
+            {draft && combinedDraftBase(base.hash, data) === undefined && (
               <button type="button" disabled={pending} onClick={openDraftSaveReview}>
                 Review &amp; save draft
               </button>
@@ -1011,7 +1033,7 @@ const PaneContents = memo(function PaneContents({
             mode={diffMode}
             phone={phone}
             canEdit={canEdit}
-            canReview={canReview}
+            canReview={canEdit}
             roomy={roomy}
             diffControl={diffToggle}
           />

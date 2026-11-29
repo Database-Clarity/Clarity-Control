@@ -151,21 +151,21 @@ describe('entryView', () => {
   it('splits items and perk effects by version, with the unattached effect under both', () => {
     const missing = 'Not attached: used by base and enhanced';
     expect(view(60, ancillary())).toEqual({
-      summary: '3 share this text: 2 items, 1 perk effect. 1 more perk effect is not attached.',
+      summary: '3 share this text: 2 items, 1 sandbox perk. 1 more sandbox perk is not attached.',
       blocks: [
         [
           'Base',
           [
             ['Item', 60, 'Text is here'],
-            ['Perk effect', 600, missing],
+            ['Sandbox perk', 600, missing],
           ],
         ],
         [
           'Enhanced',
           [
             ['Item', 61, undefined],
-            ['Perk effect', 610, undefined],
-            ['Perk effect', 600, missing],
+            ['Sandbox perk', 610, undefined],
+            ['Sandbox perk', 600, missing],
           ],
         ],
       ],
@@ -177,20 +177,20 @@ describe('entryView', () => {
     data.aliases = { ...data.aliases, 600: { to: 60, kind: 'sandbox' } };
     data.sandboxConflicts = {};
     expect(view(60, data)).toEqual({
-      summary: '4 share this text: 2 items, 2 perk effects.',
+      summary: '4 share this text: 2 items, 2 sandbox perks.',
       blocks: [
         [
           'Base',
           [
             ['Item', 60, 'Text is here'],
-            ['Perk effect', 600, 'Also used by enhanced'],
+            ['Sandbox perk', 600, 'Also used by enhanced'],
           ],
         ],
         [
           'Enhanced',
           [
             ['Item', 61, undefined],
-            ['Perk effect', 610, undefined],
+            ['Sandbox perk', 610, undefined],
           ],
         ],
       ],
@@ -268,7 +268,7 @@ describe('entryView', () => {
     data.items[20] = item(20, 'Rampage', 'weapon-trait', { sandboxPerkHashes: [700] });
     data.sandboxConflicts = { 700: [10, 20] };
     expect(view(10, data).blocks[0]![1]).toContainEqual([
-      'Perk effect',
+      'Sandbox perk',
       700,
       'Not attached: used by 2 items here',
     ]);

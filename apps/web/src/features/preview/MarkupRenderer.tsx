@@ -138,7 +138,7 @@ function numberText(part: MarkupSpan): ReactNode {
       <span
         key={`${'id' in slot ? slot.id : slot.name}:${slot.from}`}
         data-slot={'id' in slot ? slot.id : undefined}
-        title={'name' in slot ? `Variable ${slot.name}: type #{${slot.name}}` : undefined}
+        data-source-variable={'name' in slot ? slot.name : undefined}
       >
         {part.text.slice(slot.from, slot.to)}
       </span>,

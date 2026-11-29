@@ -4,6 +4,7 @@ import { refuseTaggedEntries } from './elementTags.js';
 import { z } from 'zod';
 import {
   inactivePublishableHash,
+  enhancedArrowMarkup,
   aliasGroupsPath,
   inactiveMovesPath,
   isMovedInactive,
@@ -25,7 +26,7 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import { catalog, type AliasScope } from './catalog.js';
-import { blobsPerQuery, RefRace, type GitHub } from './github.js';
+import { blobContent, blobsPerQuery, RefRace, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
 import { permissions, requireAccess } from './permissions.js';
 import { stampUploads } from './stamp.js';
@@ -319,15 +320,14 @@ export async function pushLive(
     } catch (error) {
       throw new HttpError(422, String(error));
     }
+    const text = blobContent({ ...live, perks });
+    const native = text.includes(enhancedArrowMarkup);
+    if (native && github.remaining < 4 + recordCost)
+      throw new HttpError(503, 'This push needs too many upstream requests; push fewer tooltips');
     try {
-      liveCommit = await github.putLive(
-        file.sha,
-        {
-          ...live,
-          perks,
-        },
-        user,
-      );
+      liveCommit = native
+        ? await github.putNativeLive(liveHead, text, user)
+        : await github.putLive(file.sha, text, user);
       break;
     } catch (error) {
       if (!(error instanceof RefRace)) throw error;

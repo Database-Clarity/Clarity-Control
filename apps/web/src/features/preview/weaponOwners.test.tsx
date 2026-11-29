@@ -82,13 +82,19 @@ it('keeps the perk icon and switches owner identity immediately during deferred 
   const render = (lang: 'en' | 'de') =>
     root.render(
       <LivePreviewIdentity.Provider
-        value={{ hash: shared.hash, name: shared.name, icon: shared.icon }}
+        value={{
+          hash: shared.hash,
+          name: shared.name,
+          icon: shared.icon,
+          categoryLabel: 'Exotic Weapon Perks · 2620589274',
+        }}
       >
         <TooltipPreview
           name="Old body"
           text="Deferred body"
           lang={lang}
           globals={{ variables: '', titles: '' }}
+          identityHash={shared.hash}
           fill
         />
       </LivePreviewIdentity.Provider>,
@@ -99,6 +105,19 @@ it('keeps the perk icon and switches owner identity immediately during deferred 
     expect(header().textContent).toContain('Shared perk · Dead Messenger, Hard Light');
     expect(header().querySelectorAll('img')).toHaveLength(3);
     expect(header().querySelector('img')?.src).toBe('https://www.bungie.net/common/perk.png');
+    const manifest = header().querySelector<HTMLButtonElement>(
+      '[aria-label$="show manifest links"]',
+    )!;
+    await act(async () => manifest.click());
+    const manifestLinks = () =>
+      [...document.querySelectorAll<HTMLAnchorElement>('[aria-label="Manifest links"] a')].map(
+        (link) => link.getAttribute('href'),
+      );
+    expect(manifestLinks()).toEqual(
+      [shared.hash, ...shared.owners!].map(
+        (hash) => `https://manifest.d2clarity.com/#/i/InventoryItem:${hash}`,
+      ),
+    );
     act(() => publishSteppingTarget('/t/20', () => {}));
     expect(header().textContent).toContain('Hard Light');
     expect(header().textContent).not.toContain('Shared perk');
@@ -107,6 +126,9 @@ it('keeps the perk icon and switches owner identity immediately during deferred 
     expect(header().textContent).not.toContain('Hard Light');
     expect(header().textContent).not.toContain('Unowned name');
     expect(header().querySelectorAll('img')).toHaveLength(1);
+    expect(header().querySelector('a')?.getAttribute('href')).toBe(
+      'https://manifest.d2clarity.com/#/i/InventoryItem:21',
+    );
     expect(host.textContent).toContain('Deferred body');
     act(settleStepping);
     await act(async () => render('de'));

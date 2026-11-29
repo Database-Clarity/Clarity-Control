@@ -128,3 +128,18 @@
     text-decoration: none;
   }
 }
+
+.batchRaw {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: inherit;
+    background: var(--diff-bg);
+    padding: 0.75rem;
+    border: 1px solid var(--diff-edge);
+  }
+}

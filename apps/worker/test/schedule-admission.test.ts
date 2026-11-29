@@ -1,5 +1,8 @@
 import { generateKeyPairSync } from 'node:crypto';
 import {
+  enhancedPairPublishCapability,
+  enhancedPairPublishMessage,
+  enhancedPublishPairs,
   globalsInPlaceCapability,
   globalsInPlacePath,
   publishMonth,
@@ -202,6 +205,89 @@ afterEach(() => {
 });
 
 describe('durable asynchronous admission', () => {
+  it.each([true, false])(
+    'refuses a split enhanced pair at schedule admission (preparation %s)',
+    async (prep) => {
+      vi.mocked(switches.preparation).mockReturnValue(prep);
+      const pair = enhancedPublishPairs[1];
+      const { base, enhanced } = pair;
+      const baseTooltip = { ...tooltip(), hash: base };
+      f.moveData({
+        [member]: undefined,
+        [`schedule/batches/${ID}/tooltips/${base}.json`]: {
+          hash: base,
+          base: baseTooltip,
+          baseCommit: f.dataHead,
+          proposed: { ...tooltip(`Upcoming\n\n${pair.movedBlock}`), hash: base },
+          updatedAt: '2026-11-01T00:00:00Z',
+          updatedBy: 'alice',
+        },
+        [`tooltips/${base}.json`]: baseTooltip,
+        [`tooltips/${enhanced}.json`]: { ...tooltip(`import main from ${base}`), hash: enhanced },
+        [`live/tooltips/${enhanced}.json`]: { ...tooltip('separate'), hash: enhanced },
+      });
+      const result = await call(
+        'schedule',
+        prep
+          ? scheduleBody()
+          : {
+              revision: 2,
+              notBefore: scheduleBody().notBefore,
+              zone: 'UTC',
+            },
+      );
+      expect(result.status).toBe(422);
+      expect(result.body.error).toBe(enhancedPairPublishMessage(pair));
+      expect(f.commits).toHaveLength(0);
+    },
+  );
+
+  it('refuses a batch that selects both rows but composes only the new base English', async () => {
+    vi.mocked(switches.preparation).mockReturnValue(false);
+    const pair = enhancedPublishPairs[0];
+    const { base, enhanced } = pair;
+    const liveBase = { ...tooltip('Base'), hash: base };
+    const liveEnhanced = { ...tooltip('Separate enhanced'), hash: enhanced };
+    const savedBase = { ...tooltip(`Base\n\n${pair.movedBlock}`), hash: base };
+    const translated = {
+      ...liveEnhanced,
+      text: { ...liveEnhanced.text, de: { ...liveEnhanced.text.en!, text: 'Probe' } },
+    };
+    const members = [
+      [liveBase, savedBase],
+      [liveEnhanced, translated],
+    ] as const;
+    f.moveData({
+      [member]: undefined,
+      '.publisher/PIN': { capabilities: [...pin.capabilities, enhancedPairPublishCapability] },
+      [`tooltips/${base}.json`]: savedBase,
+      [`tooltips/${enhanced}.json`]: { ...tooltip(`import main from ${base}`), hash: enhanced },
+      [`live/tooltips/${base}.json`]: liveBase,
+      [`live/tooltips/${enhanced}.json`]: liveEnhanced,
+      ...Object.fromEntries(
+        members.map(([before, proposed]) => [
+          `schedule/batches/${ID}/tooltips/${before.hash}.json`,
+          {
+            hash: before.hash,
+            base: before,
+            baseCommit: f.dataHead,
+            proposed,
+            updatedAt: '2026-11-01T00:00:00Z',
+            updatedBy: 'alice',
+          },
+        ]),
+      ),
+    });
+    const result = await call('schedule', {
+      revision: 2,
+      notBefore: scheduleBody().notBefore,
+      zone: 'UTC',
+    });
+    expect(result.status).toBe(422);
+    expect(result.body.error).toBe(enhancedPairPublishMessage(pair));
+    expect(f.commits).toHaveLength(0);
+  });
+
   it('hands an indivisible 109,013-byte draft edit to the Action', async () => {
     const original = saveBody();
     const change = original.changes[0]!;

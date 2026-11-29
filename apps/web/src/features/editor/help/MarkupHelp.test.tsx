@@ -174,16 +174,47 @@ describe('the sheet in the editor', () => {
     return event;
   };
 
-  it.each([true, false])('documents base/enhanced but scopes Insert to eligible categories (%s)', async (allowed) => {
-    const view = await mount('{{10%}{15%}}', false, allowed);
-    act(() => { view.focus(); view.dispatch({ selection: { anchor: 3 } }); });
+  it.each([true, false])(
+    'documents base/enhanced but scopes Insert to eligible categories (%s)',
+    async (allowed) => {
+      const view = await mount('{{10%}{15%}}', false, allowed);
+      act(() => {
+        view.focus();
+        view.dispatch({ selection: { anchor: 3 } });
+      });
+      await press(host.querySelector('.cm-content')!, 'F1');
+      expect(active()).toBe('base-enhanced-pair');
+      expect(
+        [...sheet()!.querySelectorAll('button')].some((button) =>
+          button.textContent?.startsWith('Insert'),
+        ),
+      ).toBe(allowed);
+      if (!allowed) {
+        await press(document.activeElement!, 'Enter');
+        expect(view.state.doc.toString()).toBe('{{10%}{15%}}');
+      }
+    },
+  );
+
+  it('lights an enhanced section as one run, and the formula on its own lines', async () => {
+    const view = await mount('enhanced (\n<enhanced/> More.\n)');
+    act(() => {
+      view.focus();
+      view.dispatch({ selection: { anchor: 3 } });
+    });
     await press(host.querySelector('.cm-content')!, 'F1');
-    expect(active()).toBe('base-enhanced-pair');
-    expect([...sheet()!.querySelectorAll('button')].some((button) => button.textContent?.startsWith('Insert'))).toBe(allowed);
-    if (!allowed) {
-      await press(document.activeElement!, 'Enter');
-      expect(view.state.doc.toString()).toBe('{{10%}{15%}}');
-    }
+    expect(active()).toBe('enhanced-block');
+    const lit = () => [...sheet()!.querySelectorAll('[data-on]')].map((line) => line.textContent);
+    // Drawn as the editor shows it (Raw off): the arrows are symbols, not markup.
+    expect(lit()).toEqual(['enhanced (', 'var d = 1', ' Lasts 1 second longer (78 seconds).', ')']);
+    const drawn = [...sheet()!.querySelectorAll('[data-on] [data-symbol]')];
+    expect(drawn.map((symbol) => symbol.getAttribute('data-symbol'))).toEqual([
+      'enhanced-arrow',
+      'arrow',
+    ]);
+    await press(document.activeElement!, 'ArrowUp');
+    expect(active()).toBe('enhanced-formula');
+    expect(lit()).toEqual(['for ${7+#{d}} seconds', 'var d = 1']);
   });
 
   it('F1 opens on the markup under the caret, F1 closes, and Esc gives focus back', async () => {
@@ -253,6 +284,30 @@ describe('the sheet in the editor', () => {
     other.destroy();
   });
 
+  it('a filter keeps a matching worked example whole, glued, and finds the braced form', async () => {
+    const view = await mount('Deals ');
+    act(() => view.focus());
+    await press(host.querySelector('.cm-content')!, 'F1');
+    const field = document.activeElement as HTMLInputElement;
+    const filter = async (value: string) =>
+      act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        setter.call(field, value);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    await filter('enhanced section');
+    const lines = [...sheet()!.querySelectorAll('pre')].filter((pre) =>
+      /enhanced \(|var d = 1|Lasts 1 second/.test(pre.textContent ?? ''),
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines.every((line) => !line.hasAttribute('data-dim'))).toBe(true);
+    // The arrow stays with both its neighbours ("(7" and "8").
+    const glued = lines[2]!.querySelector('[data-symbol="arrow"]')!.parentElement!;
+    expect(glued.textContent).toBe('(78');
+    await filter('#{zoom}');
+    expect(active()).toBe('decl-var');
+  });
+
   it('a retired name answers in the status and dims nothing it replaces', async () => {
     const view = await mount('Deals ');
     act(() => view.focus());
@@ -275,16 +330,36 @@ describe('the sheet in the editor', () => {
     );
   });
 
-  it('read-only: the same sheet without Insert', async () => {
-    const view = await mount('Deals', true);
+  it('opens help from the focused read-only editor and returns focus on close', async () => {
+    const view = await mount('Deals <exotic Gjallarhorn />', true);
+    const content = view.contentDOM;
+
+    expect((await press(document.body, 'F1')).defaultPrevented).toBe(false);
+    expect(sheet()).toBeNull();
     act(() => view.focus());
-    await press(host.querySelector('.cm-content')!, 'F1');
+    expect(document.activeElement).toBe(content);
+    expect(content.tabIndex).toBe(0);
+    expect(content.getAttribute('contenteditable')).toBe('false');
+    expect(view.state.readOnly).toBe(true);
+    act(() => view.dispatch({ selection: { anchor: 9 } }));
+
+    expect((await press(content, 'F1')).defaultPrevented).toBe(true);
     expect(sheet()).not.toBeNull();
+    expect(active()).toBe('inline:exotic');
     expect(
       [...sheet()!.querySelectorAll('button')].some((b) => /Insert/.test(b.textContent ?? '')),
     ).toBe(false);
     await press(document.activeElement!, 'Enter');
-    expect(view.state.doc.toString()).toBe('Deals');
+    expect(view.state.doc.toString()).toBe('Deals <exotic Gjallarhorn />');
+    await press(document.activeElement!, 'Escape');
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).toBe(content);
+    expect(view.state.selection.main.head).toBe(9);
+
+    await press(content, 'F1');
+    expect((await press(document.activeElement!, 'F1')).defaultPrevented).toBe(true);
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).toBe(content);
   });
 
   it('builds the sheet hidden once the editor is quiet (a key restarts the wait); F1 reveals it', async () => {

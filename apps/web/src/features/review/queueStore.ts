@@ -6,6 +6,9 @@ import { subscribeSavedRows } from '../../stores/savedOverlay';
 import { canPublishTranslations, canPushLive, publishLanguages } from '../auth/permissions';
 import { rowKey, type RowKey } from './globalRows';
 import type { PendingTooltip } from './model';
+import { activeHashes, usePublishState } from './publishDriver';
+import { reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
+import { usePublished } from './published';
 import { markerGroup, translationGroup, type Leftovers } from './queueModel';
 
 interface SavedRow {
@@ -15,6 +18,7 @@ interface SavedRow {
 
 interface Decision extends SavedRow {
   was: boolean;
+  mate?: SavedRow;
 }
 
 interface ReviewMessage extends SavedRow {
@@ -53,6 +57,7 @@ interface ReviewQueueState {
   clearSelection(): void;
   removePublished(entries: readonly PendingTooltip[]): void;
   toggleGroup(id: string): void;
+  setGroupsCollapsed(ids: readonly string[], collapsed: boolean): void;
   showLeftovers(): void;
   showTranslations(): void;
 }
@@ -124,7 +129,21 @@ function retainRows(
   valid: (row: SavedRow) => boolean,
   entries = state.entries,
 ) {
-  const versions = new Map([...state.versions].filter(([key, version]) => valid({ key, version })));
+  const paired = new Set<RowKey>();
+  for (const { base, enhanced } of pickPairs(entries)) {
+    const baseVersion = state.versions.get(base);
+    const enhancedVersion = state.versions.get(enhanced);
+    const keepBase = baseVersion !== undefined && valid({ key: base, version: baseVersion });
+    const keepEnhanced =
+      enhancedVersion !== undefined && valid({ key: enhanced, version: enhancedVersion });
+    if (keepBase !== keepEnhanced) {
+      paired.add(base);
+      paired.add(enhanced);
+    }
+  }
+  const versions = new Map(
+    [...state.versions].filter(([key, version]) => !paired.has(key) && valid({ key, version })),
+  );
   if (versions.size !== state.versions.size) writeVersions(state.account, versions);
   const selected = new Set<number>();
   if (entries && versions.size) {
@@ -137,7 +156,9 @@ function retainRows(
   return {
     versions,
     selected: selected.size ? selected : empty,
-    decisions: state.decisions.filter(valid),
+    decisions: state.decisions.filter(
+      (decision) => valid(decision) && (!decision.mate || valid(decision.mate)),
+    ),
     message: state.message && valid(state.message) ? state.message : undefined,
   };
 }
@@ -168,6 +189,42 @@ const byHash = (entries: PendingTooltip[], hashes: readonly number[]) => {
   const { byHash: index } = indexOf(entries);
   return hashes.flatMap((hash) => index.get(hash) ?? []);
 };
+
+function pickPairs(entries: PendingTooltip[] | null) {
+  return entries
+    ? reviewEnhancedPairs(
+        reviewPairCandidates(entries, useDataStore.getState().data),
+        usePublished.getState().byHash,
+      )
+    : [];
+}
+
+function pickGroup(entries: PendingTooltip[], hashes: readonly number[], include: boolean) {
+  const picked = new Set(hashes);
+  for (const { base, enhanced } of pickPairs(entries)) {
+    if (!picked.has(base) && !picked.has(enhanced)) continue;
+    const rows = byHash(entries, [base, enhanced]);
+    if (include) {
+      const waiting = activeHashes(usePublishState.getState().ops);
+      if (
+        rows.length !== 2 ||
+        rows.some(
+          (entry) =>
+            entry.unpublishable ||
+            entry.savedVersion === undefined ||
+            waiting.has(entry.tooltip.hash),
+        )
+      ) {
+        picked.delete(base);
+        picked.delete(enhanced);
+        continue;
+      }
+    }
+    picked.add(base);
+    picked.add(enhanced);
+  }
+  return byHash(entries, [...picked]);
+}
 
 /** The collapsed category groups, remembered per device like the other view state. */
 const collapsedKey = 'clarity-review-collapsed:v1';
@@ -221,14 +278,32 @@ export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
         indexOf(state.entries).byKey.get(key)?.savedVersion !== version
       )
         return state;
-      const was = state.selected.has(entry.tooltip.hash);
+      const group = pickGroup(state.entries, [entry.tooltip.hash], true);
+      if (!group.length) return state;
+      const was = group.every((row) => state.selected.has(row.tooltip.hash));
+      const mate = group.find((row) => rowKey(row) !== key);
+      const name = mate
+        ? entry.name === mate.name
+          ? `${entry.name} (base and enhanced)`
+          : `${entry.name} and ${mate.name}`
+        : entry.name;
       return {
-        ...updatePicks(state, [entry], !was),
-        decisions: [...state.decisions.slice(-49), { key, version, was }],
+        ...updatePicks(state, group, !was),
+        decisions: [
+          ...state.decisions.slice(-49),
+          {
+            key,
+            version,
+            was,
+            ...(mate ? { mate: { key: rowKey(mate), version: mate.savedVersion! } } : {}),
+          },
+        ],
         message: {
           key,
           version,
-          text: `${entry.name}: ${was ? 'removed from' : 'included in'} the publish.`,
+          text: mate
+            ? `${was ? 'Removed' : 'Included'} ${name} ${was ? 'from' : 'in'} the publish.`
+            : `${name}: ${was ? 'removed from' : 'included in'} the publish.`,
           included: !was,
         },
       };
@@ -238,17 +313,27 @@ export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
     const last = state.decisions.at(-1);
     if (state.account === null || !last || !state.entries) return undefined;
     const entry = indexOf(state.entries).byKey.get(last.key);
+    const mate = last.mate && indexOf(state.entries).byKey.get(last.mate.key);
     if (
       !entry ||
       entry.savedVersion !== last.version ||
       entry.unpublishable ||
-      inFlight.has(entry.tooltip.hash)
+      inFlight.has(entry.tooltip.hash) ||
+      (last.mate &&
+        (!mate ||
+          mate.savedVersion !== last.mate.version ||
+          mate.unpublishable ||
+          inFlight.has(mate.tooltip.hash)))
     )
       return undefined;
     set({
-      ...updatePicks(state, [entry], last.was),
+      ...updatePicks(state, mate ? [entry, mate] : [entry], last.was),
       decisions: state.decisions.slice(0, -1),
-      message: { key: last.key, version: last.version, text: `${entry.name}: undone.` },
+      message: {
+        key: last.key,
+        version: last.version,
+        text: `${mate ? `${entry.name} and ${mate.name}` : entry.name}: undone.`,
+      },
     });
     return last.key;
   },
@@ -262,7 +347,7 @@ export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
         ? state
         : updatePicks(
             state,
-            byHash(state.entries, hashes),
+            pickGroup(state.entries, hashes, !hashes.every((hash) => state.selected.has(hash))),
             !hashes.every((hash) => state.selected.has(hash)),
           ),
     ),
@@ -270,7 +355,7 @@ export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
     set((state) =>
       state.account === null || !state.entries || hashes.every((hash) => state.selected.has(hash))
         ? state
-        : updatePicks(state, byHash(state.entries, hashes), true),
+        : updatePicks(state, pickGroup(state.entries, hashes, true), true),
     ),
   clearSelection: () => {
     writeVersions(get().account, noVersions);
@@ -280,14 +365,22 @@ export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
     const sent = new Map(entries.map((entry) => [rowKey(entry), entry.savedVersion]));
     set((state) => retainRows(state, ({ key, version }) => sent.get(key) !== version));
   },
-  toggleGroup: (id) =>
+  toggleGroup: (id) => {
+    const state = get();
+    if (id === markerGroup)
+      return set({ leftovers: state.leftovers === 'open' ? 'collapsed' : 'open' });
+    if (id === translationGroup)
+      return set({ translations: state.translations === 'open' ? 'collapsed' : 'open' });
+    state.setGroupsCollapsed([id], !state.collapsed.has(id));
+  },
+  setGroupsCollapsed: (ids, collapsed) =>
     set((state) => {
-      if (id === markerGroup)
-        return { leftovers: state.leftovers === 'open' ? 'collapsed' : 'open' };
-      if (id === translationGroup)
-        return { translations: state.translations === 'open' ? 'collapsed' : 'open' };
+      if (ids.every((id) => state.collapsed.has(id) === collapsed)) return state;
       const next = new Set(state.collapsed);
-      if (!next.delete(id)) next.add(id);
+      for (const id of ids) {
+        if (collapsed) next.add(id);
+        else next.delete(id);
+      }
       writeCollapsed(next);
       return { collapsed: next };
     }),
@@ -340,7 +433,7 @@ subscribeSavedRows((saved) => {
   const state = useReviewQueue.getState();
   const tracked = (key: RowKey) =>
     state.versions.has(key) ||
-    state.decisions.some((row) => row.key === key) ||
+    state.decisions.some((row) => row.key === key || row.mate?.key === key) ||
     state.message?.key === key;
   const bundle = useDataStore.getState().data?.bundle;
   // A translator's row stands for its own language of the saved entry.

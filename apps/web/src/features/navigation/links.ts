@@ -6,6 +6,9 @@ export interface NavLink {
   label: string;
 }
 
+/** Explicit Editor entry for tabs without a remembered tooltip or global entry. */
+export const editorStartPath = '/editor';
+
 /** Every workspace page, for titles and lookups. What a user is offered is `workspaceMenu`. */
 export const links: readonly NavLink[] = [
   { to: '/', label: 'Editor' },
@@ -84,6 +87,6 @@ export function visibleLinks(user: MenuUser | null | undefined): NavLink[] {
 export function workspacePath(pathname: string): string {
   if (pathname.startsWith('/t/') || /^\/globals(\/|$)/.test(pathname)) return '/';
   if (pathname.startsWith('/compendium')) return '/compendium';
-  if (pathname === '/') return '/';
+  if (pathname === '/' || pathname === editorStartPath) return '/';
   return `/${pathname.split('/')[1]}`;
 }

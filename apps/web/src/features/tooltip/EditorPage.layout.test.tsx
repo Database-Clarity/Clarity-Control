@@ -190,7 +190,7 @@ let navigateRoute: ReturnType<typeof useNavigate>;
 it('offers only one move action for the open item when its grouped list is open', async () => {
   await render();
   const sheet = await openMore();
-  await act(async () => inSheet(sheet, 'Items and perk effects')!.click());
+  await act(async () => inSheet(sheet, 'Grouped entries')!.click());
   const moves = document.querySelectorAll('button[aria-label="Move to Inactive"]');
   // One header action, then only the other three grouped hashes.
   expect(moves).toHaveLength(4);
@@ -515,7 +515,7 @@ describe('editor page composition', () => {
     const trigger = button('More editor tools')!;
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     const sheet = await openMore();
-    await act(async () => inSheet(sheet, 'Items and perk effects')!.click());
+    await act(async () => inSheet(sheet, 'Grouped entries')!.click());
     const rows = [...sheet.querySelectorAll<HTMLElement>('[data-grouped]')];
     expect(rows.map((row) => row.dataset.grouped)).toEqual(['10', '11', '12', '13']);
     expect(rows[0].textContent).toContain('Text is here');
@@ -527,7 +527,7 @@ describe('editor page composition', () => {
     expect(document.activeElement).toBe(trigger);
     signIn('editor');
     await render();
-    expect(inSheet(await openMore(), 'Items and perk effects')).toBeUndefined();
+    expect(inSheet(await openMore(), 'Grouped entries')).toBeUndefined();
   });
 
   it('gives a translator the same editor and rows, with English and the saved Compendium only', async () => {
@@ -540,10 +540,39 @@ describe('editor page composition', () => {
     expect(button('Compendium')).toBeDefined();
     expect(host.querySelector('[data-associations]')).not.toBeNull();
     expect(host.querySelector('[data-history]')).not.toBeNull();
-    expect(inSheet(await openMore(), 'Items and perk effects')).toBeUndefined();
+    expect(inSheet(await openMore(), 'Grouped entries')).toBeUndefined();
   });
 
-  describe('translator Compendium tab (read-only, saved snapshot only)', () => {
+  it.each([false, true])(
+    'opens the English source in Markup with a draft present: %s',
+    async (draft) => {
+      signIn('translator');
+      const draftEnglish = 'Draft <bold English />';
+      if (draft) {
+        const base = data.bundle.tooltips[10];
+        useDraftStore.setState({
+          drafts: {
+            10: {
+              base,
+              next: { ...base, text: { ...base.text, en: { text: draftEnglish, ...stamp } } },
+            },
+          },
+        });
+      }
+      await render('/t/10?lang=de');
+      const source = host.querySelector('[aria-label="English source"]')!;
+      expect(
+        source
+          .querySelector('[role="switch"][aria-label="English markup"]')
+          ?.getAttribute('aria-checked'),
+      ).toBe('true');
+      expect(source.querySelector('[aria-label="English markup"].cm-content')?.textContent).toBe(
+        draft ? draftEnglish : BASE,
+      );
+    },
+  );
+
+  describe('Compendium tab by role and language', () => {
     const snapshot = {
       gid: '42',
       rowKey: 'Base perk',
@@ -569,9 +598,15 @@ describe('editor page composition', () => {
       await act(async () => button('Compendium')!.click());
       return host.querySelector<HTMLElement>('[data-saved-compendium]')!;
     };
-    // Every write the editors' pane offers; none may render for a translator.
+    // Write actions belong to the live English panel.
     const writeActions =
-      /^(Link|Relink|Close|Confirm|Not needed|Unlink|Choose another|Review & save draft|Use this|Accept)/;
+      /^(Link|Relink|Close|Confirm|Mark reviewed|Not needed|Unlink|Choose another|Review & save draft|Use this|Accept)/;
+    const expectNoWriteActions = (pane: HTMLElement) => {
+      const labels = [...pane.closest('aside')!.querySelectorAll('button')].map(
+        (entry) => entry.textContent?.trim() ?? '',
+      );
+      expect(labels.filter((label) => writeActions.test(label))).toEqual([]);
+    };
     let fetchSpy: { mock: { calls: unknown[][] }; mockRestore(): void };
     let load: ReturnType<typeof vi.fn<(force?: boolean) => Promise<void>>>;
     beforeEach(() => {
@@ -607,11 +642,7 @@ describe('editor page composition', () => {
       expect(source.title).toBe('Open in the sheet: Raid Specific · D12');
       expect(source.href).toContain('gid=42');
       expect(host.querySelector('[data-compendium]')).toBeNull();
-      const aside = pane.closest('aside')!;
-      const labels = [...aside.querySelectorAll('button')].map(
-        (entry) => entry.textContent?.trim() ?? '',
-      );
-      expect(labels.filter((label) => writeActions.test(label))).toEqual([]);
+      expectNoWriteActions(pane);
       expectNoLiveSheet();
     });
 
@@ -632,16 +663,32 @@ describe('editor page composition', () => {
       expect(host.querySelector('[data-saved-compendium]')).toBeNull();
     });
 
-    it('leaves editors and maintainers on the live panel', async () => {
-      withSnapshot(snapshot);
-      for (const role of ['editor', 'maintainer'] as const) {
+    it.each(['editor', 'maintainer'] as const)(
+      'shows a read-only saved snapshot in German for a %s',
+      async (role) => {
+        withSnapshot(snapshot);
         signIn(role);
         await render('/t/10?lang=de');
+        const pane = await openCompendium();
+        expect(pane.dataset.savedCompendium).toBe('saved');
+        expect(pane.textContent).toContain('Saved sheet words');
+        expect(host.querySelector('[data-compendium]')).toBeNull();
+        expectNoWriteActions(pane);
+        expectNoLiveSheet();
+      },
+    );
+
+    it.each(['editor', 'maintainer'] as const)(
+      'shows the live Compendium in English for a %s',
+      async (role) => {
+        withSnapshot(snapshot);
+        signIn(role);
+        await render('/t/10?lang=en');
         await act(async () => button('Compendium')!.click());
         expect(host.querySelector('[data-compendium]')).not.toBeNull();
         expect(host.querySelector('[data-saved-compendium]')).toBeNull();
-      }
-    });
+      },
+    );
   });
 
   it('shows the read-only reason as a header badge when signed out, with no Discard or override action', async () => {

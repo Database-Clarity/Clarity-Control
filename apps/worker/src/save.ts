@@ -27,6 +27,7 @@ import { RefRace, SaveTiming, type GitHub } from './github.js';
 import { consumerAliasScope, withSandboxPointers } from './sandboxPointers.js';
 import { body, HttpError, json } from './http.js';
 import {
+  canEditLanguage,
   clearedSaveMessage,
   checkEdit,
   checkEnglishRevision,
@@ -334,8 +335,8 @@ async function verifyTranslationRevisions(
     if (lang === 'en') continue;
     const proof = revisions[lang];
     if (!proof) continue;
-    if (access.role === 'translator' && !access.languages?.includes(lang))
-      throw new HttpError(403, 'Translators may confirm only their assigned languages');
+    if (!canEditLanguage(access, lang))
+      throw new HttpError(403, 'You may confirm only languages you can edit');
     const before = head?.text[lang];
     const submitted = change.base?.text[lang];
     const after = merged.text[lang];

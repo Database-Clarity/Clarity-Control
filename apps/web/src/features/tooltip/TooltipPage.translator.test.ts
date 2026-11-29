@@ -181,9 +181,10 @@ describe('translator tooltip page', () => {
   });
 
   it.each([
-    ['translator', { ...translator, languages: ['de' as const, 'fr' as const] }],
-    ['editor', editor],
-  ])('redirects an alias to the French workspace for an %s', (_role, user) => {
+    ['translator', { ...translator, languages: ['de' as const, 'fr' as const] }, false],
+    ['editor with a French grant', { ...editor, languages: ['fr' as const] }, false],
+    ['English-only editor', editor, true],
+  ])('redirects an alias to the French workspace for %s', (_role, user, readOnly) => {
     const french = {
       text: 'Texte français',
       updatedAt: '2026-10-27T00:00:00Z',
@@ -208,7 +209,7 @@ describe('translator tooltip page', () => {
     expect(vi.mocked(ClarityEditor).mock.calls[0][0]).toMatchObject({
       lang: 'fr',
       value: 'Texte français',
-      readOnly: false,
+      readOnly,
     });
   });
 
@@ -244,19 +245,6 @@ describe('translator tooltip page', () => {
   });
 
   describe('English source view', () => {
-    it('shows the bundle English for a non-English language', () => {
-      const html = render('/t/10?lang=de');
-      expect(html).toContain('English source');
-      expect(html).toContain('Bundle English');
-    });
-    it('prefers the draft English over the bundle', () => {
-      useDraftStore.setState({
-        drafts: { 10: { base, next: tooltip(10, 'Draft English', 'Deutscher Text') } },
-      });
-      const html = render('/t/10?lang=de');
-      expect(html).toContain('Draft English');
-      expect(html).not.toContain('Bundle English');
-    });
     it('says so when there is no English text', () => {
       useDataStore.setState({
         data: {

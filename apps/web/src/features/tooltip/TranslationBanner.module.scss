@@ -1,7 +1,6 @@
 @use '../../data/variables' as theme;
 
-// Translate mode's line above the editor: the needs-updating banner, or "Start from English" while
-// the translation is empty. It keeps its height when it holds neither, so no text moves.
+// Keep the needs-updating banner's space stable for existing translations while editing.
 .row {
   flex: none;
   box-sizing: border-box;
@@ -10,23 +9,13 @@
   height: 1.5rem;
   margin-bottom: 2px;
   container: translation-row / inline-size;
-  > button {
-    align-self: center;
-  }
   @include theme.mobile-or-coarse {
     height: var(--tap-sm);
-    > button {
-      min-height: var(--tap-sm);
-    }
   }
   @include theme.mobile {
     // The editor box under it runs edge to edge (TooltipPage .panel).
     height: calc(var(--tap-sm) + 0.25rem);
     margin: 0 calc(-1 * var(--page-x));
-    > button {
-      align-self: flex-start;
-      margin-left: var(--page-x);
-    }
   }
 }
 

@@ -134,12 +134,14 @@ it('updates the urgent header leaf while the document component stays retained',
       root.render(
         createElement(
           LivePreviewIdentity.Provider,
-          { value: { name: 'Previous item' } },
+          { value: { name: 'Previous item', icon: 'https://example.com/previous.png' } },
           createElement(RetainedDocument),
         ),
       ),
     );
+    const previousIcon = host.querySelector('header img')!;
     act(() => publishSteppingTarget('/t/20', () => {}));
+    expect(previousIcon.isConnected).toBe(false);
     expect(host.querySelector('header')?.textContent).toContain('Newest item');
     expect(host.querySelector('header img')?.getAttribute('src')).toBe(
       'https://example.com/new.png',
