@@ -82,7 +82,9 @@ export function parityOpen(
   const link = data.bundle.tooltips[hash]?.compendium;
   if (link) return sourceNeedsUpdate(resolveCompendiumLink(link, source));
   return (
-    !shared?.has(hash) && !!retainedApprovalChanges(data, source).get(hash)?.resolution.changed
+    !!shared &&
+    !shared.has(hash) &&
+    !!retainedApprovalChanges(data, source).get(hash)?.resolution.changed
   );
 }
 /**

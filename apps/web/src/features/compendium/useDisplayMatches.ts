@@ -300,13 +300,13 @@ export function useDisplayMatches(
     result?.source === source &&
     result?.evidence === evidence &&
     result?.userId === userId &&
-    result.inputs.key === inputs.key &&
+    result.inputs === inputs &&
     result.revision === revision
       ? result
       : undefined;
   const value = current?.error
     ? undefined
-    : (current?.value ?? (cacheValid ? remembered?.value : undefined));
+    : (current?.value ?? (!import.meta.env.DEV && cacheValid ? remembered?.value : undefined));
   // Factual review evidence remains usable while local decisions or link edits recompute.
   // The review projection separately validates changed local links against the same source.
   // The authoritative matches/decisions above are withheld until the new inputs validate.
@@ -323,7 +323,7 @@ export function useDisplayMatches(
     earlyMatches.source === source &&
     earlyMatches.evidence === evidence &&
     earlyMatches.userId === userId &&
-    earlyMatches.inputs.key === inputs.key &&
+    earlyMatches.inputs === inputs &&
     earlyMatches.revision === revision &&
     earlyMatches.priorityHash === priorityHash
       ? earlyMatches
@@ -333,7 +333,7 @@ export function useDisplayMatches(
     review.source === source &&
     review.evidence === evidence &&
     review.userId === userId &&
-    review.inputs.key === inputs.key &&
+    review.inputs === inputs &&
     review.revision === revision &&
     review.value.hash === reviewHash
       ? review.value
@@ -351,7 +351,8 @@ export function useDisplayMatches(
       const kind = inputs.progress.decisions[tooltip.hash]?.kind;
       return (
         !!inputs.error ||
-        (import.meta.env.DEV && !partial && !current) ||
+        !!current?.error ||
+        (import.meta.env.DEV && !partial && !current?.value) ||
         kind === 'skipped' ||
         kind === 'no-equivalent'
       );

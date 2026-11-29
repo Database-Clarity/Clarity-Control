@@ -27,7 +27,7 @@ import {
   overridesApproval,
   retainedApprovalChanges,
 } from './approvalEvidence';
-import { useSharedDecisions } from './sharedDecisions';
+import { useSharedDecisions, useSharedDecisionSnapshot } from './sharedDecisions';
 import { usePreparedPaneDiff } from './usePreparedPaneDiff';
 import { CompendiumPaneSkeleton, rememberPaneSkeleton } from './CompendiumPaneSkeleton';
 import { initializeCompendiumDiffWorker, prepareCompendiumDiff } from './compendiumDiffCache';
@@ -298,6 +298,7 @@ export function CompendiumPanel({
     blocksRetainedApproval,
   } = useDisplayMatches(editor, source, drafts, userId, base.hash);
   const shared = useSharedDecisions();
+  const sharedSnapshot = useSharedDecisionSnapshot();
   const decisions = preparedDecisions(reviewPrepared);
   const retained = (tooltip: Tooltip) => {
     if (
@@ -305,7 +306,8 @@ export function CompendiumPanel({
       !source ||
       tooltip.compendium ||
       drafts[tooltip.hash]?.next.compendium ||
-      shared.has(tooltip.hash) ||
+      !sharedSnapshot ||
+      sharedSnapshot.has(tooltip.hash) ||
       blocksRetainedApproval?.(tooltip) ||
       ['no-equivalent', 'out-of-scope', 'preserve'].includes(
         decisions.get(tooltip.hash)?.action ?? '',

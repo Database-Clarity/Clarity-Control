@@ -5,7 +5,7 @@ import { Segmented } from '../../ui/RightPane';
 import { useCompendiumQueueStore } from './queueStore';
 import { useCompendiumStore } from './store';
 import { compendiumChanges } from './tracking';
-import { useSharedDecisions } from './sharedDecisions';
+import { useSharedDecisionSnapshot } from './sharedDecisions';
 import styles from './CompendiumQueue.module.scss';
 
 const number = new Intl.NumberFormat('en');
@@ -17,7 +17,7 @@ const counted = (label: string, count: number | undefined) =>
 export function CompendiumViews() {
   const [params, setParams] = useSearchParams();
   const editor = useDataStore((state) => state.data);
-  const shared = useSharedDecisions();
+  const shared = useSharedDecisionSnapshot();
   const source = useCompendiumStore((state) => state.data);
   const open = useCompendiumQueueStore((state) => (state.rows ? state.counts.open : undefined));
   const changes = useMemo(

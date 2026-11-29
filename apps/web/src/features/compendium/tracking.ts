@@ -15,9 +15,13 @@ export function sourceNeedsUpdate(resolution: CompendiumResolution): boolean {
 
 const cache = new WeakMap<
   EditorData,
-  { data: CompendiumData; changes: ReturnType<typeof findChanges> }
+  {
+    data: CompendiumData;
+    saved: ReturnType<typeof findChanges>;
+    all: ReturnType<typeof findChanges>;
+  }
 >();
-/** Saved links and retained owner approvals whose source changed. */
+/** Saved links and, with a known shared snapshot, retained approvals whose source changed. */
 export function compendiumChanges(
   editor: EditorData,
   data: CompendiumData,
@@ -26,11 +30,15 @@ export function compendiumChanges(
   let cached = cache.get(editor);
   if (cached?.data !== data) {
     const changes = withCompendiumMatchingIndex(data, () => findChanges(editor, data));
-    cache.set(editor, (cached = { data, changes }));
+    cache.set(
+      editor,
+      (cached = { data, saved: changes.filter(({ approved }) => !approved), all: changes }),
+    );
   }
-  return shared?.size
-    ? cached.changes.filter(({ hash, approved }) => !approved || !shared.has(hash))
-    : cached.changes;
+  if (!shared) return cached.saved;
+  return shared.size
+    ? cached.all.filter(({ hash, approved }) => !approved || !shared.has(hash))
+    : cached.all;
 }
 
 function findChanges(editor: EditorData, data: CompendiumData) {

@@ -5,7 +5,7 @@ import { Popover } from '../../ui/Popover';
 import { useDataStore } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { useCompendiumStore } from '../compendium/store';
-import { useSharedDecisions } from '../compendium/sharedDecisions';
+import { useSharedDecisionSnapshot } from '../compendium/sharedDecisions';
 import { usePreviewReviewStore } from '../../stores/previewReview';
 import {
   loadWorklist,
@@ -409,7 +409,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
  */
 function ParityWorklist({ onOpen }: { onOpen(items: QueueItem[]): void }) {
   const data = useDataStore((state) => state.data);
-  const shared = useSharedDecisions();
+  const shared = useSharedDecisionSnapshot();
   const loads = useAuthStore((state) => !state.loading && state.user?.role !== 'translator');
   const source = useCompendiumStore((state) => state.data);
   const error = useCompendiumStore((state) => state.error);

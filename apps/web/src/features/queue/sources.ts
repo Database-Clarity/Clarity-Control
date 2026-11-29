@@ -39,6 +39,7 @@ export interface SourceContext {
   decisions: Record<string, string>;
   /** The loaded Compendium sheet; null until it arrives. */
   compendium?: CompendiumData | null;
+  /** Undefined while shared marks are unavailable. */
   sharedCompendiumDecisions?: SharedDecisions;
 }
 

@@ -5,7 +5,7 @@ import { useDataStore, type EditorData } from '../../stores/data';
 import { itemFor } from '../navigation/catalog';
 import { isSetSelector } from './itemClassification';
 import { linkLocation, matchLocation, type SourceLocation } from './sourceLocation';
-import { useSharedDecisions, type SharedDecisions } from './sharedDecisions';
+import { useSharedDecisionSnapshot, type SharedDecisions } from './sharedDecisions';
 import { useCompendiumStore } from './store';
 import { compendiumChanges } from './tracking';
 
@@ -83,7 +83,7 @@ export function filterLinkedSources(rows: LinkedSource[], query: string, categor
 export function useLinkedSources() {
   const editor = useDataStore((state) => state.data);
   const data = useCompendiumStore((state) => state.data);
-  const shared = useSharedDecisions();
+  const shared = useSharedDecisionSnapshot();
   const [params, setParams] = useSearchParams();
   const list: LinkedList = params.get('linkedList') === 'unlinked' ? 'unlinked' : 'changes';
   const query = params.get('linkedQuery') ?? '';
