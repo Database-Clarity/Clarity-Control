@@ -75,7 +75,7 @@ export function checkEdit(
   access: Access,
   base: Tooltip | null,
   next: Tooltip,
-  inherited?: Tooltip['text'],
+  inherited?: { text: Tooltip['text']; changedFields?: readonly string[] },
 ): void {
   if (isTextlessDescription(next) && (base === null || hasTooltipText(base))) {
     if (!['maintainer', 'editor'].includes(access.role))
@@ -133,7 +133,11 @@ export function checkEdit(
       if (
         !canEditLanguage(access, lang) &&
         !sameTranslation(before, after) &&
-        !(inherited && sameTranslation(inherited[lang], after))
+        !(
+          inherited &&
+          (inherited.changedFields?.includes(`text.${lang}`) ?? true) &&
+          sameTranslation(inherited.text[lang], after)
+        )
       ) {
         throw new HttpError(403, `You do not have permission to edit ${lang} text`);
       }

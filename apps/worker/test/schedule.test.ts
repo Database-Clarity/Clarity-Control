@@ -657,7 +657,7 @@ describe('role x route matrix on stored members', () => {
           revision: storedBatch().revision,
           hash: 123,
           base: current,
-          next: { ...proposed, text: { ...proposed.text, en } },
+          next: { ...proposed, text: { ...proposed.text, en, fr: current.text.fr } },
         },
         EDITOR,
       );
@@ -711,6 +711,26 @@ describe('role x route matrix on stored members', () => {
     expect(result.status).toBe(200);
     expect((stored(memberPath()) as BatchMember).proposed.text.fr).toEqual(proposed.text.fr);
   });
+
+  it.each([false, true])(
+    'protects Current French if the batch kept its original value (had French: %s)',
+    async (hadFrench) => {
+      const member = stored(memberPath()) as BatchMember;
+      const base = hadFrench ? withText(tooltip(), 'fr', 'ancienne') : tooltip();
+      const proposed = { ...member.proposed, text: { ...member.proposed.text } };
+      if (base.text.fr) proposed.text.fr = base.text.fr;
+      const old = { ...member, base, proposed };
+      const current = withText(base, 'fr', 'nouvelle');
+      f.moveData({ [memberPath()]: old, 'tooltips/123.json': current });
+      const result = await call(
+        `/batches/${ID}/rebase`,
+        { revision: storedBatch().revision, hash: 123, base: current, next: proposed },
+        EDITOR,
+      );
+      expect(result.status).toBe(403);
+      expect(stored(memberPath())).toEqual(old);
+    },
+  );
 
   it('an English-only editor can rebase with inherited Current French and remove the member', async () => {
     const proposed = (stored(memberPath()) as BatchMember).proposed;
