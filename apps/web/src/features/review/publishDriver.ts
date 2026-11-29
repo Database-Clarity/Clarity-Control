@@ -11,7 +11,12 @@ import type {
   RefusedRow,
   RemoteStatus,
 } from '../../services/publisher/api';
-import { PublishHttpError, publishBody, translationBody } from '../../services/publisher/api';
+import {
+  PublishHttpError,
+  publishBody,
+  translationBody,
+  usesStagedPublish,
+} from '../../services/publisher/api';
 import { translationKey } from '../../services/translationPublish';
 import { isTerminal, type OpStore, type PublishOp } from '../../services/publisher/opStore';
 import { newOpId } from '../../services/publisher/ulid';
@@ -67,15 +72,18 @@ const wholeAttention = (op: PublishOp) =>
     (isTerminal(op.status) && op.status !== 'done' && op.status !== 'unchanged'));
 
 /**
- * Whether a confirmed selection goes as one whole request (the publisher splits nothing): up to
- * the Worker's row limit for one request, tooltips and shared definitions together. A larger
- * selection goes in today's parts.
+ * Whether a legacy caller without an impact approval can send a single inline request.
  */
 export const fitsWhole = (inputs: readonly unknown[], globals = 0) =>
   inputs.length + globals <= wholeSelectionMaxRows;
 
 export interface PublishApi {
-  post(body: PublishBody, switched?: true): Promise<PublishAnswer>;
+  post(
+    body: PublishBody,
+    switched?: true,
+    signal?: AbortSignal,
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<PublishAnswer>;
   postTranslations(body: TranslationPublishBody): Promise<PublishAnswer>;
   status(opId: string): Promise<RemoteStatus | 'unknown'>;
   /** A translators' operation, with the reason of each row that refused it. */
@@ -339,13 +347,15 @@ export class PublishDriver {
     inputs: PublishInput[],
     globals: NonNullable<PublishOp['globals']> = [],
     switched = false,
+    impact?: PublishOp['impact'],
   ): Promise<PublishOp> {
     const userId = this.userId;
     const generation = this.generation;
     if (!userId) throw new Error('Sign in to publish.');
     if (!inputs.length && !globals.length) throw new Error('Nothing to publish.');
     const now = this.deps.now();
-    const whole = this.wholeOp(userId, now, inputs, globals, switched);
+    const whole = this.wholeOp(userId, now, inputs, globals, switched, impact);
+    if (impact && !whole) throw new Error('The installed publisher cannot confirm this selection.');
     const planned = whole ? [] : inputs.length ? publishChunks(inputs) : [[]];
     const groupId = whole?.opId ?? newOpId(now);
     const chunks: PublishOp[] = [];
@@ -422,8 +432,9 @@ export class PublishDriver {
     inputs: readonly PublishInput[],
     globals: NonNullable<PublishOp['globals']>,
     switched: boolean,
+    impact: PublishOp['impact'],
   ): PublishOp | undefined {
-    if (!this.whole || !fitsWhole(inputs, globals.length)) return undefined;
+    if (!this.whole || (!impact && !fitsWhole(inputs, globals.length))) return undefined;
     const op: PublishOp = {
       opId: newOpId(now),
       round: 0,
@@ -442,12 +453,13 @@ export class PublishDriver {
       ...(globals.length ? { globals } : {}),
       ...(switched ? { switched: true as const } : {}),
       whole: true,
+      ...(impact ? { impact } : {}),
       names: Object.fromEntries(inputs.flatMap(({ hash, name }) => (name ? [[hash, name]] : []))),
       status: 'created',
       updatedAt: now,
     };
     const bodyBytes = new TextEncoder().encode(JSON.stringify(publishBody(op))).length;
-    return bodyBytes <= publishTiming.maxBodyBytes ? op : undefined;
+    return impact || bodyBytes <= publishTiming.maxBodyBytes ? op : undefined;
   }
 
   /** A translator's publish: independent rows, sent in parts of the size the Worker takes. */
@@ -1098,6 +1110,13 @@ export class PublishDriver {
         translationBody({ opId: op.opId, translations: op.translations }),
       );
     const body = publishBody(op);
+    if (body.impact && usesStagedPublish(body)) {
+      const generation = this.generation;
+      return this.deps.api.post(body, op.switched, undefined, (completed, total) => {
+        if (generation === this.generation)
+          this.note(op.opId, `Sending ${completed} of ${total} selected rows…`);
+      });
+    }
     return op.switched ? this.deps.api.post(body, true) : this.deps.api.post(body);
   }
 

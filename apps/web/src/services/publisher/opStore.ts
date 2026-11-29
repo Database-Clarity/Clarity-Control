@@ -1,4 +1,4 @@
-import type { TranslationPublishRow } from '@clarity/core';
+import type { PublishImpactApproval, TranslationPublishRow } from '@clarity/core';
 import type { RemoteStatus } from './api';
 
 export type OpStatus = 'created' | 'pending' | RemoteStatus;
@@ -37,6 +37,7 @@ export interface PublishOp {
    * rows that fail a check, with what depends on them, and publishes the rest.
    */
   whole?: true;
+  impact?: PublishImpactApproval;
   /** Display names of a whole request's tooltips, for the rows it held. */
   names?: Record<string, string>;
   /** The rows a finished whole request held back, with why; they wait in Review. */

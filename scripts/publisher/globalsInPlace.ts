@@ -1066,13 +1066,14 @@ export function planInPlaceRelease(
   selection: Selection,
   maintainer: boolean,
   hasTooltipSelection = false,
+  inspectRefusals = false,
 ) {
   const plan = (items: Selection) => selectedRelease(pub, tree, live, items, maintainer);
   const refusals: { id: string; error: string }[] = [];
   try {
     return { ...plan(selection), globals: selection.map(({ id }) => id), refusals };
   } catch (error) {
-    if (selection.length < 2 && !hasTooltipSelection) throw error;
+    if (selection.length < 2 && !hasTooltipSelection && !inspectRefusals) throw error;
     // A failed choice cannot stop independent definitions in the same signed part.
     const accepted: Selection = [];
     let result = plan(accepted);
@@ -1092,7 +1093,7 @@ export function planInPlaceRelease(
       if (retry.length === pending.length) break;
       pending = retry;
     }
-    if (!accepted.length && !hasTooltipSelection) throw error;
+    if (!accepted.length && !hasTooltipSelection && !inspectRefusals) throw error;
     return { ...result, globals: accepted.map(({ id }) => id), refusals };
   }
 }

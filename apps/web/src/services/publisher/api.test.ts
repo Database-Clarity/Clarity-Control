@@ -1,9 +1,66 @@
-import { globalsInPlacePublishContract, translationPublishReasons } from '@clarity/core';
+import {
+  globalsInPlacePublishContract,
+  publishContentDigest,
+  translationPublishReasons,
+} from '@clarity/core';
 import { expect, it, vi } from 'vitest';
 import { apiRequest } from '../api';
 import { getTranslationStatus, postPublish, postTranslations } from './api';
 
 vi.mock('../api', () => ({ apiRequest: vi.fn() }));
+
+it('retries the same large selection upload and queues only its manifest', async () => {
+  const hashes = Array.from({ length: 1001 }, (_, i) => i);
+  const body = {
+    opId: 'op',
+    selection: 'whole' as const,
+    impact: 'inspect' as const,
+    hashes,
+    expected: Object.fromEntries(hashes.map((hash) => [hash, 'a'.repeat(64)])),
+  };
+  const saved = new Map<number, unknown[]>();
+  let sealed: unknown;
+  let lost = false;
+  vi.mocked(apiRequest).mockImplementation(async (_path, options) => {
+    const input = JSON.parse(String(options?.body));
+    if ('part' in input) {
+      if (saved.has(input.part)) expect(input.rows).toEqual(saved.get(input.part));
+      else saved.set(input.part, input.rows);
+      if (input.part === 1 && !lost) {
+        lost = true;
+        return Response.json({}, { status: 503 });
+      }
+      return Response.json({ opId: body.opId, part: input.part }, { status: 202 });
+    }
+    sealed = input;
+    return Response.json({ opId: body.opId, status: 'pending' }, { status: 202 });
+  });
+  const progress = vi.fn();
+  try {
+    await expect(postPublish(body, false, undefined, progress)).rejects.toMatchObject({
+      status: 503,
+    });
+    await expect(postPublish(body, false, undefined, progress)).resolves.toEqual({
+      status: 'pending',
+    });
+    expect([...saved.values()].map((chunk) => chunk.length)).toEqual([500, 500, 1]);
+    expect(sealed).toEqual({
+      opId: body.opId,
+      impact: 'inspect',
+      staged: {
+        parts: 3,
+        root: await publishContentDigest(
+          await Promise.all([...saved.values()].map(publishContentDigest)),
+        ),
+        tooltips: 1001,
+        globals: 0,
+      },
+    });
+    expect(progress).toHaveBeenLastCalledWith(1001, 1001);
+  } finally {
+    vi.mocked(apiRequest).mockReset();
+  }
+});
 
 it('keeps the switched contract on a tooltip-only request and checks its response identity', async () => {
   vi.mocked(apiRequest).mockResolvedValueOnce(

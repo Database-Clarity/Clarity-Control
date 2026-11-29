@@ -29,6 +29,19 @@ import {
   permissionsSchema,
   publishBodySchema,
   publishIntentDigest,
+  publishImpactCapability,
+  publishImpactSchema,
+  publishImpactPagePath,
+  publishImpactProgressPath,
+  publishContentDigest,
+  publishSelectionPartPath,
+  stagedPublishCapability,
+  stagedPublishPayloadSchema,
+  stagedPublishTransportSchema,
+  publishImpactPageDigestsSchema,
+  publishImpactPages,
+  publishImpactRowsDigest,
+  isPublishImpactPage,
   publishMonth,
   inactivePublishableHash,
   inactiveRemovalHash,
@@ -51,6 +64,7 @@ import {
   validatePublishTime,
   type Aliases,
   type PublishPayload,
+  type StagedPublishPayload,
   type Tooltip,
   type TranslationPublishBody,
   type TranslationPublishPayload,
@@ -100,13 +114,26 @@ let signingCache:
 const statusIdsSchema = z.array(publishOpIdSchema).min(1).max(1);
 const resultStatusSchema = z.object({
   status: z.enum(['done', 'unchanged', 'stale', 'rejected', 'failed', 'cancelled']),
+  code: z.string().optional(),
+});
+const impactOwnerSchema = z.object({
+  impact: z.literal('inspect'),
+  opId: publishOpIdSchema,
+  requester: z.object({ id: z.number() }),
+  repo: z.string(),
+  dataBranch: z.string(),
+  liveBranch: z.string(),
+});
+const impactProgressSchema = z.object({
+  pages: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  compared: z.number().int().positive().optional(),
+  request: envelopeSchema,
 });
 const kickSchema = z.object({ opId: publishOpIdSchema }).strict();
-const heldResultSchema = z.object({ held: z.array(heldRowSchema).max(3000) });
+const heldResultSchema = z.object({ held: z.array(heldRowSchema) });
 const refusedGlobalsSchema = z.object({
-  globalRefusals: z
-    .array(z.object({ id: globalIdSchema, error: z.string().max(2000) }).strip())
-    .max(3000),
+  globalRefusals: z.array(z.object({ id: globalIdSchema, error: z.string().max(2000) }).strip()),
 });
 const scopedRowIdentity = { lang: translationLanguageSchema };
 const safeResultRow = z
@@ -158,7 +185,9 @@ function pending(file: RepoFile | null) {
   const raw = JSON.parse(envelopeSchema.parse(file.value).payload);
   return raw?.scope === 'translations'
     ? translationPublishPayloadSchema.parse(raw)
-    : publishPayloadSchema.parse(raw);
+    : raw?.staged
+      ? stagedPublishPayloadSchema.parse(raw)
+      : publishPayloadSchema.parse(raw);
 }
 function logged(file: RepoFile | null) {
   return file ? logSchema.parse(file.value) : undefined;
@@ -207,6 +236,20 @@ function refuseActivationConflicts(
 
 export async function publish(request: Request, github: GitHub, user: Identity) {
   const raw = await body(request, z.unknown(), 300 * 1024);
+  if (new URL(request.url).searchParams.get('upload') === 'selection') {
+    const upload = stagedPublishTransportSchema.safeParse(raw);
+    if (!upload.success) throw new HttpError(400, 'Invalid publish upload', upload.error.issues);
+    if ('part' in upload.data) return stagePublishSelection(request, github, user, upload.data);
+    const intent = {
+      ...upload.data,
+      kind: 'push' as const,
+      repo: `${github.env.GITHUB_OWNER}/${github.env.GITHUB_REPO}`,
+      dataBranch: github.env.DATA_BRANCH,
+      liveBranch: github.env.LIVE_BRANCH,
+      requester: { id: user.id, login: user.login },
+    };
+    return publishWhole(request, github, user, intent, await publishContentDigest(intent));
+  }
   if (raw && typeof raw === 'object' && 'scope' in raw && raw.scope === 'translations') {
     if ('rows' in raw && Array.isArray(raw.rows) && raw.rows.length > translationPartRows)
       throw new HttpError(413, 'Reload Review changes to send this publish in smaller parts.', {
@@ -402,6 +445,62 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
   throw new HttpError(503, 'Publish create unresolved; retry the same opId and body');
 }
 
+async function stagePublishSelection(
+  request: Request,
+  github: GitHub,
+  user: Identity,
+  part: Extract<z.infer<typeof stagedPublishTransportSchema>, { part: number }>,
+) {
+  const path = publishSelectionPartPath(user.id, part.opId, part.part);
+  const closed = opPaths(part.opId);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = await github.publishSnapshot(
+      ['config/permissions.json', path, publisherPinPath, globalsInPlacePath, ...closed],
+      closed,
+    );
+    const [permissions, saved, pin, fence, queued, log] = snapshot.files;
+    requireAccess(permissionsSchema.parse(permissions?.value), user, ['maintainer', 'editor']);
+    if (
+      fence?.value !== undefined &&
+      new URL(request.url).searchParams.get('contract') !== globalsInPlacePublishContract
+    )
+      throw new HttpError(409, 'Reload this page before publishing shared text.');
+    if (saved) {
+      if (stableStringify(saved.value) !== stableStringify(part.rows))
+        throw new HttpError(409, 'This part already contains a different selection.');
+      return json({ opId: part.opId, part: part.part }, 202);
+    }
+    if (queued || log) throw new HttpError(409, 'This selection has already been submitted.');
+    const capabilities = (pin?.value as { capabilities?: unknown } | null)?.capabilities;
+    if (!Array.isArray(capabilities) || !capabilities.includes(stagedPublishCapability))
+      throw new HttpError(409, 'Update the installed publisher before publishing this selection.');
+    inPlaceAdmission(
+      fence?.value,
+      pin?.value,
+      part.rows.flatMap((row) => ('hash' in row ? [row.hash] : [])),
+      github.env.LIVE_BRANCH,
+    );
+    try {
+      validatePublishTime(part.opId, Date.now());
+    } catch {
+      throw new HttpError(400, 'Publish opId outside creation window');
+    }
+    if (attempt === 2) break;
+    try {
+      await github.createPublishRequestFiles(
+        snapshot.head,
+        snapshot.tree,
+        [{ path, value: part.rows }],
+        user,
+      );
+      return json({ opId: part.opId, part: part.part }, 202);
+    } catch {
+      /* Reconcile ambiguous writes at a fresh DATA head. */
+    }
+  }
+  throw new HttpError(503, 'Publish upload unresolved; retry the same part.');
+}
+
 /**
  * A whole confirmed selection in one request. Only transitioning pairs can require a row read.
  * Admission checks access, the shared text
@@ -414,10 +513,16 @@ async function publishWhole(
   request: Request,
   github: GitHub,
   user: Identity,
-  intent: Omit<PublishPayload, 'createdAt' | 'intentDigest'>,
+  intent:
+    | Omit<PublishPayload, 'createdAt' | 'intentDigest'>
+    | Omit<StagedPublishPayload, 'createdAt' | 'intentDigest'>,
   digest: string,
 ) {
-  if (intent.hashes.length + (intent.globals?.length ?? 0) > wholeSelectionMaxRows)
+  const staged = 'staged' in intent;
+  const hashes = staged ? [] : intent.hashes;
+  const rows = staged ? intent.staged.tooltips : hashes.length;
+  const globals = staged ? intent.staged.globals : (intent.globals?.length ?? 0);
+  if (!staged && rows + globals > wholeSelectionMaxRows)
     throw new HttpError(413, 'Publish this selection in parts.', {
       code: 'whole-selection-too-large',
       maxRows: wholeSelectionMaxRows,
@@ -448,7 +553,7 @@ async function publishWhole(
     if (decision.status === 'complete') return json({ opId: intent.opId, result: decision.result });
     if (decision.status === 'pending') return json({ opId: intent.opId, status: 'pending' }, 202);
     if (attempt === 2) break;
-    await refuseUnpairedEnhancedPublish(github, snapshot.head, intent.hashes, pin?.value);
+    if (!staged) await refuseUnpairedEnhancedPublish(github, snapshot.head, hashes, pin?.value);
     try {
       validatePublishTime(intent.opId, Date.now());
     } catch {
@@ -463,27 +568,34 @@ async function publishWhole(
       throw new HttpError(409, 'Update the installed publisher before publishing in one request.', {
         code: 'whole-selection-unavailable',
       });
-    const fence = inPlaceAdmission(fenceFile?.value, pin?.value, intent.hashes, intent.liveBranch);
-    if (!fence && (intent.globals || snapshot.trees[0] != null))
+    if (intent.impact && !capabilities.includes(publishImpactCapability))
+      throw new HttpError(409, 'Generated impact is unavailable until the publisher is updated.');
+    if (staged && !capabilities.includes(stagedPublishCapability))
+      throw new HttpError(409, 'Update the installed publisher before publishing this selection.');
+    const fence = inPlaceAdmission(fenceFile?.value, pin?.value, hashes, intent.liveBranch);
+    if (!fence && (globals || snapshot.trees[0] != null))
       throw new HttpError(409, 'Complete the shared text migration before publishing.');
     const createdAt = new Date().toISOString();
     const envelope = await signRequest(github.env, { ...intent, createdAt, intentDigest: digest });
-    const index = admitToPublishAccount(account?.value, {
-      opId: intent.opId,
-      createdAt,
-      rows: intent.hashes.length,
-      globals: intent.globals?.length ?? 0,
-      status: 'pending',
-      held: 0,
-      updatedAt: createdAt,
-    });
+    const index =
+      intent.impact === 'inspect'
+        ? undefined
+        : admitToPublishAccount(account?.value, {
+            opId: intent.opId,
+            createdAt,
+            rows,
+            globals,
+            status: 'pending',
+            held: 0,
+            updatedAt: createdAt,
+          });
     try {
       await github.createPublishRequestFiles(
         snapshot.head,
         snapshot.tree,
         [
           { path: paths[0], value: envelope },
-          { path: accountPath, value: index },
+          ...(index ? [{ path: accountPath, value: index }] : []),
         ],
         user,
       );
@@ -623,17 +735,31 @@ function safeTranslationResult(raw: unknown, request: TranslationPublishBody) {
 export async function publishStatus(request: Request, github: GitHub, user: Identity) {
   const url = new URL(request.url);
   const scoped = wantsTranslationContract(url);
+  const pageParameter = url.searchParams.get('impactPage');
+  const page = pageParameter === null ? 0 : Number(pageParameter);
+  const pageKeys = url.searchParams.getAll('impactPage');
   const parsed = statusIdsSchema.safeParse(url.searchParams.getAll('opId'));
   if (
     !parsed.success ||
-    [...url.searchParams.keys()].some((k) => k !== 'opId' && !(scoped && k === 'contract'))
+    pageKeys.length > 1 ||
+    (pageParameter !== null &&
+      (scoped || !/^\d+$/.test(pageParameter) || !Number.isSafeInteger(page))) ||
+    [...url.searchParams.keys()].some(
+      (k) => k !== 'opId' && k !== 'impactPage' && !(scoped && k === 'contract'),
+    )
   )
     throw new HttpError(400, 'Supply exactly one opId query parameter');
   const ids = parsed.data;
   // Terminal logs retain per-hash results. A single log per call bounds parse CPU;
   // pending request bodies are never fetched for status.
   const snapshot = await github.publishSnapshot(
-    ['config/permissions.json', ...ids.flatMap(opPaths)],
+    [
+      'config/permissions.json',
+      ...ids.flatMap(opPaths),
+      ...(!scoped
+        ? [page ? publishImpactPagePath(ids[0], page) : publishImpactProgressPath(ids[0])]
+        : []),
+    ],
     ids.map((id) => opPaths(id)[0]),
   );
   const access = requireAccess(permissionsSchema.parse(snapshot.files[0]?.value), user, [
@@ -670,25 +796,78 @@ export async function publishStatus(request: Request, github: GitHub, user: Iden
   // Fixed projection: no signed requests, tooltips, digests, run errors or repository metadata;
   // a whole selection adds its held rows and refused shared definitions with their reasons.
   return json({
-    operations: ids.map((opId, i) => {
-      const log = logged(snapshot.files[2 + i * 2]);
-      const result = resultStatusSchema.safeParse(log?.result);
-      // A whole-selection publish names the rows it held and why (row checks, never text).
-      const held = heldResultSchema.safeParse(log?.result).data?.held;
-      const globalRefusals = refusedGlobalsSchema.safeParse(log?.result).data?.globalRefusals;
-      return {
-        opId,
-        ...(held?.length ? { held } : {}),
-        ...(globalRefusals?.length ? { globalRefusals } : {}),
-        status: log
-          ? result.success
-            ? result.data.status
-            : 'failed'
-          : snapshot.files[1 + i * 2]
-            ? 'pending'
-            : 'unknown',
-      };
-    }),
+    operations: await Promise.all(
+      ids.map(async (opId, i) => {
+        const log = logged(snapshot.files[2 + i * 2]);
+        const result = resultStatusSchema.safeParse(log?.result);
+        // A whole-selection publish names the rows it held and why (row checks, never text).
+        const held = heldResultSchema.safeParse(log?.result).data?.held;
+        const globalRefusals = refusedGlobalsSchema.safeParse(log?.result).data?.globalRefusals;
+        const recorded = log?.result as
+          { impact?: unknown; impactPageDigests?: unknown } | undefined;
+        const first = publishImpactSchema.safeParse(recorded?.impact).data;
+        const pageDigests = publishImpactPageDigestsSchema.safeParse(
+          recorded?.impactPageDigests,
+        ).data;
+        const progress =
+          !page && !log ? impactProgressSchema.safeParse(snapshot.files[3]?.value).data : undefined;
+        const requester =
+          progress?.request ?? (first && envelopeSchema.safeParse(log?.request).data);
+        let inspect: z.infer<typeof impactOwnerSchema> | undefined;
+        if (requester) {
+          try {
+            const signed = impactOwnerSchema.safeParse(JSON.parse(requester.payload)).data;
+            const { env } = github;
+            if (
+              signed?.opId === opId &&
+              signed.repo === `${env.GITHUB_OWNER}/${env.GITHUB_REPO}` &&
+              signed.dataBranch === env.DATA_BRANCH &&
+              signed.liveBranch === env.LIVE_BRANCH &&
+              (await crypto.subtle.verify(
+                'Ed25519',
+                (await signingKey(env)).verificationKey,
+                unbase64(requester.sig),
+                encoder.encode(requester.payload),
+              ))
+            )
+              inspect = signed;
+          } catch {
+            // A malformed log never exposes generated output.
+          }
+        }
+        if ((first || page || progress) && inspect?.requester.id !== user.id)
+          return { opId, status: 'unknown' };
+        const impact = page ? publishImpactSchema.safeParse(snapshot.files[3]?.value).data : first;
+        const bound =
+          first?.approval.opId === opId &&
+          impact &&
+          pageDigests?.length === publishImpactPages(first.total) &&
+          isPublishImpactPage(first, page, impact) &&
+          pageDigests[page] === (await publishImpactRowsDigest(impact.rows));
+        return {
+          opId,
+          ...(bound ? { impact } : {}),
+          ...(progress
+            ? {
+                progress: {
+                  pages: Math.max(0, progress.pages - 1),
+                  total: progress.total,
+                  compared: progress.compared,
+                },
+              }
+            : {}),
+          ...(held?.length ? { held } : {}),
+          ...(globalRefusals?.length ? { globalRefusals } : {}),
+          status: log
+            ? result.success
+              ? result.data.status
+              : 'failed'
+            : snapshot.files[1 + i * 2]
+              ? 'pending'
+              : 'unknown',
+        };
+      }),
+    ),
   });
 }
 

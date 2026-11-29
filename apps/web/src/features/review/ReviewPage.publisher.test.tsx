@@ -56,6 +56,10 @@ let host: HTMLDivElement;
 let calls: { path: string; method: string; body?: unknown }[];
 let statusAnswer: string;
 let postAnswer: () => Response;
+let inspectionIds: Set<string>;
+let inspectionResult: (opId: string, page: number) => Response | Promise<Response>;
+let inspectionAdmissionLost: boolean;
+let inspectionKickConflict: boolean;
 
 it.each(['Removed', 'New'] as const)('shows only authored Raw for a %s entry', async (kind) => {
   const authored = '<bold>Authored text</bold>';
@@ -95,7 +99,13 @@ it.each(['Removed', 'New'] as const)('shows only authored Raw for a %s entry', a
   };
   await act(async () =>
     root.render(
-      <ReviewDetail entry={entry} published={published} classification={{ kind }} raw onRetry={() => {}} />,
+      <ReviewDetail
+        entry={entry}
+        published={published}
+        classification={{ kind }}
+        raw
+        onRetry={() => {}}
+      />,
     ),
   );
   const bodies = host.querySelectorAll('[data-raw-body]');
@@ -154,6 +164,7 @@ async function waitFor(check: () => void) {
   });
 }
 async function click(label: string) {
+  if (/^Publish \d/.test(label)) await waitFor(() => expect(button(label).disabled).toBe(false));
   await act(async () => button(label).click());
   await flush();
 }
@@ -238,6 +249,19 @@ beforeEach(async () => {
   });
   calls = [];
   statusAnswer = 'pending';
+  inspectionIds = new Set();
+  inspectionAdmissionLost = false;
+  inspectionKickConflict = false;
+  inspectionResult = (opId) =>
+    Response.json({
+      operations: [
+        {
+          opId,
+          status: 'done',
+          impact: { approval: { opId, scope: 'b'.repeat(64) }, total: 0, page: 0, rows: [] },
+        },
+      ],
+    });
   postAnswer = () => Response.json({ opId: 'x', status: 'pending' }, { status: 202 });
   vi.stubGlobal(
     'fetch',
@@ -252,12 +276,28 @@ beforeEach(async () => {
         method: init?.method ?? 'GET',
         body: init?.body ? JSON.parse(init.body as string) : undefined,
       });
-      if (path === '/publish') return postAnswer();
+      if (path.split('?')[0] === '/publish' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        if (body.impact === 'inspect') {
+          inspectionIds.add(body.opId);
+          if (inspectionAdmissionLost) {
+            inspectionAdmissionLost = false;
+            return new Response('Missing response', { status: 503 });
+          }
+          return Response.json({ opId: body.opId, status: 'pending' }, { status: 202 });
+        }
+        return postAnswer();
+      }
       if (path.startsWith('/publish/status')) {
         const opId = new URL(url).searchParams.get('opId');
+        if (opId && inspectionIds.has(opId))
+          return inspectionResult(opId, Number(new URL(url).searchParams.get('impactPage') ?? 0));
         return Response.json({ operations: [{ opId, status: statusAnswer }] });
       }
-      if (path === '/publish/kick') return Response.json({ status: 'pending' }, { status: 202 });
+      if (path === '/publish/kick')
+        return inspectionKickConflict
+          ? Response.json({ error: 'Publish already finished' }, { status: 409 })
+          : Response.json({ status: 'pending' }, { status: 202 });
       if (path === '/publish/ack') return Response.json({ acknowledged: true });
       throw Error(`Blocked network: ${url}`);
     }),
@@ -277,7 +317,12 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-const posts = () => calls.filter((c) => c.path === '/publish');
+const posts = () =>
+  calls.filter(
+    (c) =>
+      c.path.split('?')[0] === '/publish' &&
+      (c.body as { impact?: unknown } | undefined)?.impact !== 'inspect',
+  );
 
 it('selects either enhanced transition row as a unit, undoes it, and sends both digests', async () => {
   const { base, enhanced, name, movedBlock } = enhancedPublishPairs[0];
@@ -484,8 +529,12 @@ it('follows one reviewed request through Queued and Published', async () => {
   await waitFor(() => expect(posts()).toHaveLength(1));
   const body = posts()[0]!.body as { opId: string; hashes: number[]; expected: object };
   // One request for the whole confirmed selection.
-  expect(Object.keys(body).sort()).toEqual(['expected', 'hashes', 'opId', 'selection']);
-  expect(body).toMatchObject({ selection: 'whole' });
+  expect(Object.keys(body).sort()).toEqual(['expected', 'hashes', 'impact', 'opId', 'selection']);
+  expect(body).toMatchObject({
+    selection: 'whole',
+    impact: { opId: [...inspectionIds][0], scope: 'b'.repeat(64) },
+  });
+  expect(inspectionIds.size).toBe(1);
   expect(body.hashes).toEqual([10]);
   expect(body.expected).toEqual({ 10: await publishableHash(tooltip) });
   // The legacy path is never used with the flag on.
@@ -574,17 +623,25 @@ it('shows stale and failed outcomes and leaves the tooltips pending', async () =
   expect(useReviewSession.getState().acknowledgments).toEqual({});
 });
 
-it('publishes the rest of a whole selection and keeps a held row pending and selectable', async () => {
+it('recovers an older whole request and keeps its held row pending and selectable', async () => {
   bundle.tooltips[20] = {
     ...structuredClone(tooltip),
     hash: 20,
     custom: { name: 'Second', categoryId: 'other' },
   };
   await mount();
-  await selectAll();
-  await openPublish();
   vi.useFakeTimers({ toFake: ['Date'] });
-  await click('Publish 2');
+  const inputs = await Promise.all(
+    [10, 20].map(async (hash) => ({
+      hash,
+      digest: await publishableHash(bundle.tooltips[hash]!),
+      previous: undefined,
+      name: hash === 20 ? 'Second' : 'Tooltip 10',
+    })),
+  );
+  await act(async () => {
+    await publishDriver.create(inputs);
+  });
   await waitFor(() => expect(posts()).toHaveLength(1));
   statusAnswer = 'done';
   postAnswer = () =>
@@ -626,6 +683,194 @@ it('publishes the rest of a whole selection and keeps a held row pending and sel
       opId: (posts()[0]!.body as { opId: string }).opId,
     }),
   );
+});
+
+it.each(['cancel', 'account'] as const)('ignores inspection arriving after %s', async (change) => {
+  let release: (() => void) | undefined;
+  const ready = inspectionResult;
+  inspectionResult = async (id) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return ready(id, 0);
+  };
+  await mount();
+  await selectAll();
+  await openPublish();
+  await waitFor(() => expect(release).toBeDefined());
+  expect(button('Publish 1').disabled).toBe(true);
+  if (change === 'cancel') await click('Cancel');
+  else await act(async () => useAuthStore.setState({ user: { ...user, id: 2 } }));
+  await act(async () => release?.());
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  expect(posts()).toHaveLength(0);
+});
+
+it('keeps all impact rows reachable for a selection larger than one result page', async () => {
+  inspectionResult = (opId, page) =>
+    Response.json({
+      operations: [
+        {
+          opId,
+          status: 'done',
+          impact: {
+            approval: { opId, scope: 'b'.repeat(64) },
+            total: 81,
+            page,
+            rows: Array.from({ length: page ? 1 : 80 }, (_, index) => ({
+              hash: 100 + page * 80 + index,
+              name: page ? 'Last linked reader' : `Reader ${index}`,
+              dependent: true,
+              descriptions: ['dim'],
+              metadata: [],
+            })),
+          },
+        },
+      ],
+    });
+  await mount();
+  await selectAll();
+  await openPublish();
+  await waitFor(() => expect(host.textContent).toContain('Page 1 of 2'));
+  await click('Next page');
+  await waitFor(() => expect(host.textContent).toContain('Last linked reader'));
+  expect(host.textContent).toContain('Generated output changes for 81 tooltips.');
+  await click('Previous page');
+  await waitFor(() => expect(host.textContent).toContain('Page 1 of 2'));
+  await click('Publish 1');
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.body).toMatchObject({
+    impact: { opId: [...inspectionIds][0], scope: 'b'.repeat(64) },
+  });
+});
+
+it.each([false, true])(
+  'shows exact kept and held rows before confirming (all held=%s)',
+  async (allHeld) => {
+    bundle.tooltips[20] = {
+      ...structuredClone(tooltip),
+      hash: 20,
+      custom: { name: 'Second', categoryId: 'other' },
+    };
+    inspectionResult = (opId) =>
+      Response.json({
+        operations: [
+          {
+            opId,
+            status: 'done',
+            impact: {
+              approval: { opId, scope: 'b'.repeat(64) },
+              total: 2,
+              page: 0,
+              partial: { kept: allHeld ? 0 : 1, held: allHeld ? 2 : 1 },
+              rows: [
+                {
+                  kind: 'tooltip',
+                  id: '20',
+                  name: 'Second',
+                  disposition: 'held',
+                  reason: 'Saved text changed.',
+                },
+                allHeld
+                  ? {
+                      kind: 'tooltip',
+                      id: '10',
+                      name: 'Tooltip 10',
+                      disposition: 'held',
+                      reason: 'Blocked by a dependency.',
+                    }
+                  : { kind: 'tooltip', id: '10', name: 'Tooltip 10', disposition: 'kept' },
+              ],
+            },
+          },
+        ],
+      });
+    await mount();
+    await selectAll();
+    await openPublish();
+    await waitFor(() => expect(host.textContent).toContain('Held · Saved text changed.'));
+    const visible = host.querySelector('[aria-label="Selected rows and output changes"]')!;
+    expect(visible.textContent).toContain('Second');
+    expect(visible.textContent).toContain('Tooltip 10');
+    if (allHeld) {
+      expect(visible.textContent).toContain('Held · Blocked by a dependency.');
+      expect(
+        host.querySelector<HTMLButtonElement>('dialog button[class*="primary"]')?.disabled,
+      ).toBe(true);
+      expect(posts()).toHaveLength(0);
+    } else {
+      expect(visible.textContent).toContain('Included in this publish');
+      await click('Publish 1');
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      const inspected = calls.find(
+        (call) => (call.body as { impact?: string } | undefined)?.impact === 'inspect',
+      )?.body as { hashes: number[] };
+      expect([...inspected.hashes].sort((a, b) => a - b)).toEqual([10, 20]);
+      expect(posts()[0]?.body).toMatchObject({
+        hashes: inspected.hashes,
+        impact: { opId: [...inspectionIds][0], scope: 'b'.repeat(64) },
+      });
+    }
+  },
+);
+
+it('retries the exact inspection ID and kicks it once if the runner stalls', async () => {
+  const pace = vi
+    .spyOn(publishTiming as { pollMs(age: number): number }, 'pollMs')
+    .mockReturnValue(10);
+  try {
+    inspectionAdmissionLost = true;
+    inspectionResult = (opId) => Response.json({ operations: [{ opId, status: 'pending' }] });
+    await mount();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await selectAll();
+    await openPublish();
+    const inspections = () =>
+      calls.filter(
+        (entry) => (entry.body as { impact?: string } | undefined)?.impact === 'inspect',
+      );
+    await waitFor(() => expect(inspections()).toHaveLength(2));
+    expect(inspections()[0].body).toEqual(inspections()[1].body);
+    vi.setSystemTime(Date.now() + publishTiming.waitingMs + 1);
+    await waitFor(() =>
+      expect(calls.filter((entry) => entry.path === '/publish/kick')).toHaveLength(1),
+    );
+    expect(calls.find((entry) => entry.path === '/publish/kick')?.body).toEqual({
+      opId: [...inspectionIds][0],
+    });
+    expect(posts()).toHaveLength(0);
+    await click('Cancel');
+  } finally {
+    pace.mockRestore();
+  }
+});
+it('recovers a completed inspection when its kick returns a conflict', async () => {
+  const pace = vi
+    .spyOn(publishTiming as { pollMs(age: number): number }, 'pollMs')
+    .mockReturnValue(10);
+  try {
+    const ready = inspectionResult;
+    inspectionKickConflict = true;
+    inspectionResult = (opId, page) =>
+      calls.some((call) => call.path === '/publish/kick')
+        ? ready(opId, page)
+        : Response.json({ operations: [{ opId, status: 'pending' }] });
+    await mount();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await selectAll();
+    await openPublish();
+    await waitFor(() => expect(inspectionIds.size).toBe(1));
+    vi.setSystemTime(Date.now() + publishTiming.waitingMs + 1);
+    await waitFor(() =>
+      expect(host.textContent).toContain('No differences in the generated legacy files.'),
+    );
+    await click('Publish 1');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(calls.filter((call) => call.path === '/publish/kick')).toHaveLength(1);
+    expect(inspectionIds.size).toBe(1);
+  } finally {
+    pace.mockRestore();
+  }
 });
 
 it('retains the tick on unchanged text if the Worker refuses the queued publish', async () => {
