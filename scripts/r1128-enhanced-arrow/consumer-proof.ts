@@ -87,8 +87,23 @@ export function proveConsumerBytes(
   };
   const before = candidate(docs('before'));
   const after = candidate(docs('after'));
-  const exportedBefore = JSON.stringify(before);
-  const exportedAfter = JSON.stringify(after);
+  return compareConsumerInputs(
+    inputs,
+    Buffer.from(JSON.stringify(before)),
+    Buffer.from(JSON.stringify(after)),
+  );
+}
+
+/** Render both supplied intermediate byte streams, including all legacy and v2 cases. */
+export function compareConsumerInputs(
+  inputs: string,
+  beforeBytes: Uint8Array,
+  afterBytes: Uint8Array,
+) {
+  const parse = (raw: Uint8Array) => JSON.parse(Buffer.from(raw).toString('utf8')) as LegacyInput;
+  const before = parse(beforeBytes);
+  const after = parse(afterBytes);
+  const source = readInputs(inputs);
   const outputs: Record<string, { before: string; after: string; identical: boolean }> = {};
   const compare = (name: string, old: Uint8Array, next: Uint8Array) => {
     const a = Buffer.from(old);
@@ -99,7 +114,7 @@ export function proveConsumerBytes(
       identical: a.equals(b),
     };
   };
-  compare('liveDescriptions.json', Buffer.from(exportedBefore), Buffer.from(exportedAfter));
+  compare('liveDescriptions.json', beforeBytes, afterBytes);
   const identical = json('packages/export/test/fixtures/legacy-identical.json') as {
     editorData: number[];
   };

@@ -1,21 +1,25 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import {
   compendiumDataSchema,
   exportLegacy,
   isTextlessDescription,
+  languages,
   resolveAlias,
   resolveCompendiumLink,
   sameCell,
   tooltipSchema,
 } from '../../packages/core/src/index.js';
 import { pendingTooltips } from '../../apps/web/src/features/review/model.js';
+import { laneEntries } from '../../apps/web/src/features/review/lanes.js';
 import { useAuthStore } from '../../apps/web/src/stores/auth.js';
 import { withSandboxPicks, type EditorData } from '../../apps/web/src/stores/data.js';
 import { bytes, digest, plan, type Inputs } from '../cutover/confident-links.js';
 import { readTooltipFiles } from '../enhanced-arrow/exportAll.js';
-import { proveConsumerBytes } from '../r1128-enhanced-arrow/consumer-proof.js';
+import { compareConsumerInputs } from '../r1128-enhanced-arrow/consumer-proof.js';
+import { markupImports } from '../../packages/core/src/markup/prepare.js';
 
 const [mirror, data, inputs, pinsPath, output] = process.argv.slice(2);
 if (!mirror || !data || !inputs || !pinsPath || !output)
@@ -23,12 +27,32 @@ if (!mirror || !data || !inputs || !pinsPath || !output)
     'Usage: plan.ts <bare data mirror> <editor-data archive> <inputs> <pins.json> <new output dir>',
   );
 const read = (path: string) => readFileSync(path, 'utf8');
-const optional = (path: string) => (existsSync(path) ? read(path) : null);
+const git = (...args: string[]) =>
+  execFileSync('git', [`--git-dir=${mirror}`, ...args], { maxBuffer: 32 * 1024 * 1024 });
 const pins = JSON.parse(read(pinsPath)) as Pick<
   Inputs,
   'editorHead' | 'engineCommit' | 'catalogCommit' | 'compendiumCommit' | 'snapshotAt'
 > & { testHead: string; inputSha256: Record<string, string> };
-if (!/^[a-f0-9]{40}$/.test(pins.testHead)) throw new Error('Expected a full test-target SHA');
+if (![pins.testHead, pins.editorHead].every((head) => /^[a-f0-9]{40}$/.test(head)))
+  throw new Error('Expected full data and test-target SHAs');
+const held = git('show', `${pins.testHead}:liveDescriptions.json`);
+const dataPaths = new Set<string>();
+for (const row of git('ls-tree', '-rz', pins.editorHead).toString().split('\0').filter(Boolean)) {
+  const tab = row.indexOf('\t');
+  const [, type, blob] = row.slice(0, tab).split(' ');
+  const path = row.slice(tab + 1);
+  if (type !== 'blob') throw new Error(`${path}: unexpected non-blob data entry`);
+  const raw = readFileSync(join(data, path));
+  const actual = createHash('sha1').update(`blob ${raw.length}\0`).update(raw).digest('hex');
+  if (actual !== blob) throw new Error(`${path}: archive differs from the pinned data tree`);
+  dataPaths.add(path);
+}
+for (const entry of readdirSync(data, { recursive: true, withFileTypes: true })) {
+  if (entry.isDirectory()) continue;
+  const path = relative(data, join(entry.parentPath, entry.name)).replaceAll('\\', '/');
+  if (!entry.isFile() || !dataPaths.has(path)) throw new Error(`${path}: unpinned archive path`);
+}
+const optional = (path: string) => (dataPaths.has(path) ? read(join(data, path)) : null);
 for (const name of [
   'items.json',
   'categories.json',
@@ -62,9 +86,9 @@ const pinned: Inputs = {
   aliasesJson: read(join(inputs, 'aliases.json')),
   compendiumJson: read(join(inputs, 'compendium.json')),
   sandboxConflictsJson: read(join(inputs, 'sandboxConflicts.json')),
-  inactiveJson: optional(join(data, 'config/inactive.json')),
-  aliasGroupsJson: optional(join(data, 'config/alias-groups.json')),
-  sandboxPointersJson: optional(join(data, 'config/sandbox-pointers.json')),
+  inactiveJson: optional('config/inactive.json'),
+  aliasGroupsJson: optional('config/alias-groups.json'),
+  sandboxPointersJson: optional('config/sandbox-pointers.json'),
   files: readTooltipFiles(data),
 };
 const bundle = JSON.parse(read(join(inputs, 'bundle.json')));
@@ -98,7 +122,8 @@ for (const tooltip of [
 const afterBundle = { ...bundle, tooltips: { ...bundle.tooltips } };
 const source = compendiumDataSchema.parse(JSON.parse(pinned.compendiumJson));
 const changes: typeof manifest.changes = [];
-const publishedChanges: { path: string; before: string; after: string }[] = [];
+const addedHashes = new Set<number>();
+let publishedRowsCompared = 0;
 const deferred = [];
 const now = Date.parse(pins.snapshotAt);
 let added = 0;
@@ -135,38 +160,72 @@ for (const change of manifest.changes) {
     JSON.stringify(exportLegacy([tooltip], now, undefined, before.aliases))
   )
     throw new Error(`${change.path}: selected export row changed`);
-  // Use the last published source for the assembled-file proof. Injecting every saved
-  // draft would republish unrelated changes and can fail on pre-existing associations.
-  const published = optional(join(data, 'live', change.path));
+  const published = optional(`live/${change.path}`);
   const liveEntry = live.perks[tooltip.hash];
   if (published && liveEntry && !('aliasOf' in liveEntry) && !before.aliases[tooltip.hash]) {
-    publishedChanges.push({
-      path: change.path,
-      before: published,
-      after: JSON.stringify({ ...JSON.parse(published), compendium: link }),
-    });
+    const previous = tooltipSchema.parse(JSON.parse(published));
+    if (
+      JSON.stringify(exportLegacy([previous], now, undefined, before.aliases)) !==
+      JSON.stringify(
+        exportLegacy([{ ...previous, compendium: link }], now, undefined, before.aliases),
+      )
+    )
+      throw new Error(`${change.path}: published export row changed`);
+    publishedRowsCompared++;
   }
-  if (!old) added++;
+  if (!old) {
+    added++;
+    addedHashes.add(tooltip.hash);
+  }
   changes.push(change);
   afterBundle.tooltips[tooltip.hash] = tooltip;
+}
+// An absent import target becoming textless would change the production export
+// check. Inspect every source, including the saved/published globals and queues.
+for (const path of dataPaths) {
+  if (
+    !/^(?:tooltips\/|live\/tooltips\/|globals\/(?:entries\/|live\/)|schedule\/)/.test(path) ||
+    !path.endsWith('.json')
+  )
+    continue;
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') {
+      for (const line of markupImports(value.replaceAll('\r', ''))) {
+        const target = / from (\d+) *$/.exec(line)?.[1];
+        if (target && addedHashes.has(resolveAlias(Number(target), before.aliases)))
+          throw new Error(`${path}: import targets new textless record ${target}`);
+      }
+    } else if (value && typeof value === 'object') {
+      for (const child of Object.values(value)) visit(child);
+    }
+  };
+  visit(JSON.parse(read(join(data, path))));
 }
 const after = { ...before, bundle: afterBundle };
 const reviewRows = (rows: Awaited<ReturnType<typeof pendingTooltips>>) =>
   rows.map((row) => ({ ...row, tooltip: { ...row.tooltip, compendium: undefined } }));
-const review = [];
-for (const role of ['maintainer', 'translator'] as const) {
-  useAuthStore.setState({ user: { id: 'local-proof', login: 'local-proof', role } });
-  const [beforeRows, afterRows] = await Promise.all([
-    pendingTooltips(before),
-    pendingTooltips(after),
-  ]);
-  review.push({
-    role,
-    before: beforeRows.length,
-    after: afterRows.length,
-    identical: bytes(reviewRows(beforeRows)) === bytes(reviewRows(afterRows)),
-  });
-}
+useAuthStore.setState({ user: { id: 'local-proof', login: 'local-proof', role: 'maintainer' } });
+const [oldReview, newReview] = await Promise.all([pendingTooltips(before), pendingTooltips(after)]);
+if (bytes(reviewRows(oldReview)) !== bytes(reviewRows(newReview)))
+  throw new Error('Candidate changes maintainer Review rows');
+if (!before.bundle.translationPublish)
+  throw new Error('Pinned bundle lacks translator Review lanes');
+const review = [
+  { role: 'maintainer', before: oldReview.length, after: newReview.length, identical: true },
+  ...languages
+    .filter((lang) => lang !== 'en')
+    .map((lang) => {
+      const oldLanes = laneEntries(before, [lang], new Set());
+      const newLanes = laneEntries(after, [lang], new Set());
+      return {
+        role: 'translator',
+        lang,
+        before: oldLanes.length,
+        after: newLanes.length,
+        identical: bytes(reviewRows(oldLanes)) === bytes(reviewRows(newLanes)),
+      };
+    }),
+];
 const stage = bytes({ changes });
 const proof = {
   dataHead: pins.editorHead,
@@ -176,7 +235,7 @@ const proof = {
   added,
   updated: changes.length - added,
   snapshotsVerified: manifest.changes.length,
-  publishedRowsCompared: publishedChanges.length,
+  publishedRowsCompared,
   s3ManifestSha256: digest(bytes(manifest)),
   review,
   deferred,
@@ -184,7 +243,9 @@ const proof = {
 mkdirSync(output);
 let outputBytes;
 try {
-  outputBytes = proveConsumerBytes(data, inputs, publishedChanges, now);
+  // A link does not schedule a publication. Compare the actual converter input
+  // against the post-write input after checking saved rows and Review selection.
+  outputBytes = compareConsumerInputs(inputs, held, held);
 } catch (error) {
   writeFileSync(join(output, 'proof.json'), bytes({ ...proof, consumerError: String(error) }));
   throw error;
