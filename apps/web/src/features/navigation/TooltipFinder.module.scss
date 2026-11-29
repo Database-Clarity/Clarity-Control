@@ -46,7 +46,7 @@
 .finder[data-variant='bar'] .artifactGroup {
   // The icon and the longest artifact name need more room. Let the entry field
   // give back its spare width before truncating the artifact label.
-  flex: 0 0.25 17rem;
+  flex: 0 0.125 17rem;
 }
 
 .combo {
@@ -56,7 +56,7 @@
   max-width: 22rem;
 
   .finder[data-variant='bar'] .artifactGroup + & {
-    min-width: 7.5rem;
+    min-width: 7rem;
   }
 
   .finder[data-variant='sheet'] & {
