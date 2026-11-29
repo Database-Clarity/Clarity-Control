@@ -1,19 +1,13 @@
 import type { Lang } from '@clarity/core';
 import type { ReactNode } from 'react';
-import { VersionSwitch } from '../preview/PreviewColumn';
 import { ReadingCompare } from '../preview/ReadingCompare';
 import { ReadingTooltip } from '../preview/ReadingTooltip';
 import type { PreviewMode } from '../preview/previewMode';
 import { NumberEnglishSource } from './NumberEnglishSource';
-import { useNumberDocument } from '../editor/numbers/documents';
-import { translationView } from '../terms/insert';
-import { startFromEnglish } from '../editor/numbers/NumberTools';
-import { useShowEditor } from './VariantWorkspace';
 import { EnglishDiffContent } from '../translations/EnglishDiff';
 import { useSettingsStore } from '../../stores/settings';
-import { RightPane, RightPaneHeader } from '../../ui/RightPane';
+import { RightPane, RightPaneHeader, Segmented } from '../../ui/RightPane';
 import { EnglishRaw } from './EnglishRaw';
-import { TitleAnchor } from '../preview/MarkupRenderer';
 import styles from './TooltipPage.module.scss';
 
 /**
@@ -21,9 +15,8 @@ import styles from './TooltipPage.module.scss';
  * has changed since the translation, what changed. "Shows" picks which; the last pick is kept on
  * this device and Settings gives the default until then.
  *
- * An item with an enhanced version shows Base, Enhanced, or Compare (default: both versions as
- * one text, the enhanced values beside the base ones), the preview's own switch; Markup shows the
- * English markup of the picked version. Both picks are remembered on this device.
+ * Markup shows the source document, including any embedded enhanced section. In the rendered
+ * view, Compare is the default for items with enhanced text. Both picks are device preferences.
  */
 export function TranslationSource({
   text,
@@ -31,6 +24,7 @@ export function TranslationSource({
   hash,
   enhanced,
   terms,
+  actions,
 }: {
   text: string | undefined;
   hash?: number;
@@ -42,15 +36,15 @@ export function TranslationSource({
    * translate (its names file loads lazily), `canInsert` while the translation can be edited.
    */
   terms?: { lang: Lang; enabled: boolean; canInsert: boolean; stepping: boolean };
+  actions?: ReactNode;
 }) {
   const remembered = useSettingsStore((state) => state.device.remembered.englishSource);
   const fallback = useSettingsStore((state) => state.settings.englishSource);
   const chosenVersion = useSettingsStore((state) => state.device.remembered.englishVersion);
-  const raw = useSettingsStore((state) => state.device.remembered.englishRaw) === true;
+  const raw = useSettingsStore((state) => state.device.remembered.englishRaw) ?? true;
   const remember = useSettingsStore((state) => state.remember);
   const showChanges = Boolean(diff) && (remembered ?? fallback) === 'changes';
   const version: PreviewMode = enhanced ? (chosenVersion ?? 'compare') : 'base';
-  const showEditor = useShowEditor();
 
   const rendered = !text ? null : version === 'compare' && enhanced && hash !== undefined ? (
     <ReadingCompare
@@ -69,12 +63,11 @@ export function TranslationSource({
     diff && showChanges ? (
       <EnglishDiffContent {...diff} renderAfter={renderAfter} />
     ) : raw && text ? (
-      <EnglishRaw
-        text={version === 'enhanced' && enhanced ? enhanced.text : text}
-        sourceHash={
-          version === 'enhanced' && enhanced ? (enhanced.sourceHash ?? enhanced.hash) : hash
-        }
-      />
+      version === 'enhanced' && enhanced && enhanced.text !== text ? (
+        <EnglishRaw text={enhanced.text} sourceHash={enhanced.sourceHash ?? enhanced.hash} />
+      ) : (
+        <EnglishRaw text={text} sourceHash={hash} />
+      )
     ) : (
       (rendered ?? <p>This tooltip has no English text yet.</p>)
     );
@@ -104,52 +97,34 @@ export function TranslationSource({
         </RightPaneHeader>
       }
     >
-      {terms && hash !== undefined && (
-        <StartEnglish
-          hash={hash}
-          lang={terms.lang}
-          canInsert={terms.canInsert}
-          onInsert={showEditor}
-        />
-      )}
       {!showChanges && text && (
         // Its own row under the header: the header also holds the pane tabs, and a 384px pane
         // cannot fit both (visual review 2026-11-14).
         <div className={styles.englishBar}>
-          <VersionSwitch
+          <Segmented<PreviewMode>
             label="English version"
             value={version}
-            hasEnhanced={Boolean(enhanced)}
+            disabled={raw}
+            options={[
+              { value: 'base', label: 'Base' },
+              { value: 'enhanced', label: 'Enhanced', disabled: !enhanced },
+              { value: 'compare', label: 'Compare', disabled: !enhanced },
+            ]}
             onChange={(next) => remember({ englishVersion: next })}
           />
-          <TitleAnchor
-            part={{
-              title: [
-                {
-                  linesContent: [
-                    {
-                      text: raw
-                        ? 'Show the English rendered (term marks show there; Ctrl+K, then G lists them)'
-                        : 'Show the English markup, read-only and copyable',
-                    },
-                  ],
-                },
-              ],
-            }}
+          <button
+            type="button"
+            role="switch"
+            aria-label="English markup"
+            aria-checked={raw}
+            className={styles.markupToggle}
+            onClick={() => remember({ englishRaw: !raw })}
           >
-            <button
-              type="button"
-              role="switch"
-              aria-label="English markup"
-              aria-checked={raw}
-              className={styles.markupToggle}
-              onClick={() => remember({ englishRaw: !raw })}
-            >
-              Markup
-            </button>
-          </TitleAnchor>
+            Markup
+          </button>
         </div>
       )}
+      {actions}
       {text && terms && hash !== undefined ? (
         <NumberEnglishSource
           lang={terms.lang}
@@ -159,6 +134,8 @@ export function TranslationSource({
           canInsert={terms.canInsert}
           stepping={terms.stepping}
           raw={raw && !showChanges}
+          hasEnhanced={Boolean(enhanced)}
+          version={version}
           changes={showChanges}
         >
           {content}
@@ -167,39 +144,5 @@ export function TranslationSource({
         content()
       )}
     </RightPane>
-  );
-}
-
-import { useSyncExternalStore } from 'react';
-function StartEnglish({
-  hash,
-  lang,
-  canInsert,
-  onInsert,
-}: {
-  hash: number;
-  lang: Lang;
-  canInsert: boolean;
-  onInsert(): void;
-}) {
-  const store = useNumberDocument(hash, lang);
-  useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  if (!canInsert || typeof document === 'undefined') return null;
-  const view = translationView(hash);
-  if (!view || view.state.doc.length) return null;
-  return (
-    <div className={styles.numberStartBar}>
-      <button
-        type="button"
-        className={styles.ghost}
-        title="Copy English with its numbers as tokens (Ctrl+K, then S)"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => {
-          if (startFromEnglish(view)) onInsert();
-        }}
-      >
-        Start from English
-      </button>
-    </div>
   );
 }

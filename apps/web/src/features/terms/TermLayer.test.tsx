@@ -130,7 +130,7 @@ it('keeps the default popover DOM identical when optional number metadata is abs
 });
 
 it('routes a number through its insertion command and opens its popover on touch', async () => {
-  const insert = vi.fn(() => true);
+  const insert = vi.fn<() => boolean | string>(() => true);
   const spans: SpanSource = (element) => {
     const span = element.querySelector('[data-slot]')!;
     const range = document.createRange();
@@ -223,6 +223,31 @@ it('routes a number through its insertion command and opens its popover on touch
       '[data-term-popover] button[aria-label="Insert at the caret in the translation"]',
     ),
   ).toBeNull();
+
+  const notice = 'Place the caret inside the enhanced section in the translation.';
+  insert.mockReturnValue(notice);
+  await act(async () =>
+    root.render(
+      <TermLayer lang="de" hash={7} enabled={false} canInsert spanSource={spans}>
+        <span data-slot="1">5</span>
+      </TermLayer>,
+    ),
+  );
+  const tap = (touch: boolean) => {
+    down(touch);
+    span.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5, detail: 1 }),
+    );
+  };
+  const status = () => document.querySelector('[data-term-popover] [role="status"]');
+  await act(async () => tap(false));
+  expect(status()?.textContent).toBe(notice);
+  await act(async () => tap(true));
+  expect(status()).toBeNull();
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[data-term-popover] button')!.click(),
+  );
+  expect(status()?.textContent).toBe(notice);
 });
 
 it('keeps the in-game prefix separate from the name and attributes an agreed term in one footer', () => {
