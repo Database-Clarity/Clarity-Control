@@ -19,8 +19,8 @@ export const elementTagNames = [
 ] as const;
 export type ElementTagName = (typeof elementTagNames)[number];
 
-/** The parser's inline token, one line at most (the same pattern `lines.ts` splits on). */
-const inlineTokens = /<.+?\/>/g;
+import { inlineTokenRanges } from './inlineTokens.js';
+
 const taggedToken = new RegExp(`^<(${elementTagNames.join('|')}) ([^<|[\\]\\n]+) />$`);
 
 export interface ElementTag {
@@ -39,9 +39,9 @@ export function elementTagToken(token: string): ElementTag | undefined {
 export function findElementTags(text: string): (ElementTag & { from: number; to: number })[] {
   if (!text.includes(' />')) return [];
   const found: (ElementTag & { from: number; to: number })[] = [];
-  for (const match of text.matchAll(inlineTokens)) {
-    const tag = elementTagToken(match[0]);
-    if (tag) found.push({ ...tag, from: match.index, to: match.index + match[0].length });
+  for (const { from, to } of inlineTokenRanges(text, 'element')) {
+    const tag = elementTagToken(text.slice(from, to));
+    if (tag) found.push({ ...tag, from, to });
   }
   return found;
 }
@@ -71,7 +71,10 @@ function lower(text: string, open: string, close: string): string {
   let lowered = '';
   let at = 0;
   for (const tag of tags) {
-    const [, lead, body, trail] = /^(\s*)([^]*?)(\s*)$/.exec(tag.text)!;
+    const body = tag.text.trim();
+    const start = tag.text.length - tag.text.trimStart().length;
+    const lead = tag.text.slice(0, start);
+    const trail = tag.text.slice(start + body.length);
     const [o, c] = unsafeTint.test(body) ? ['', ''] : [open, close];
     lowered += `${text.slice(at, tag.from)}<${tag.element}/>${lead}${o}${body}${c}${trail}`;
     at = tag.to;
