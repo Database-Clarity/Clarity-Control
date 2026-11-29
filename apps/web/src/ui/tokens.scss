@@ -302,30 +302,29 @@
   // Overlays
   --shadow: 0 8px 24px rgb(15 21 27 / 0.22);
   --scrim: rgb(15 21 27 / 0.4);
-  // Symbol fills: the game's hues, lightness dropped until each is 3:1 on the preview surface.
+  // Symbol fills: game hues with at least 3:1 contrast on the preview surface.
   // Kinetic and primary are white in the game; light gives them one neutral slate.
   --sym-neutral: #5a6775;
-  // Element icons share their tagged text's colour (--el-*), which holds 4.5:1.
-  --sym-arc: var(--el-arc);
-  --sym-stasis: var(--el-stasis);
-  --sym-solar: var(--el-solar);
-  --sym-void: var(--el-void);
-  --sym-strand: var(--el-strand);
+  // Element icons share their tagged text's colour (--el-*), at 4.5:1 or better.
+  --sym-arc: #017b99;
+  --sym-stasis: #164cb8;
+  --sym-solar: #bf4e00;
+  --sym-void: #9455b3;
+  --sym-strand: #038332;
   --sym-prismatic: #a32766;
   --sym-special: #2aa84b;
   --sym-heavy: #8f5fe8;
   --sym-barrier: #b37411;
   --sym-overload: #2f62d9;
   --sym-unstoppable: #d63b37;
-  // Element tints at 4.5:1 or better on the light preview surface (#fdfeff). The element icons
-  // (--sym-*) use the same values, so a tagged word and its icon share one colour.
-  --el-kinetic: #4f5b68;
-  --el-arc: #00708c;
-  --el-solar: #b54300;
-  --el-void: #8a4aab;
-  // The Stasis icon's blue (hue 220); 5.2:1 on the preview and in the editor
-  --el-stasis: #3366d6;
-  --el-strand: #147a33;
+  // Element tints match the icons and hold 4.5:1 on the preview, editor, and raised surfaces.
+  // Stasis is deeper than Arc and Void so the symbols stay distinct side by side.
+  --el-kinetic: #5a6775;
+  --el-arc: #017b99;
+  --el-solar: #bf4e00;
+  --el-void: #9455b3;
+  --el-stasis: #164cb8;
+  --el-strand: #038332;
   // 6.8:1 on the preview and in the editor
   --el-prismatic: #a32766;
   // Compendium review, picker and diff pages; --sheet-* sit on the always-dark sheet, so they keep their dark values
