@@ -1726,7 +1726,10 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
           [exportEnginePinPath]: f.git.writeBlob('a'.repeat(40) + '\n'),
           [exportEnginePath]: f.git.writeBlob(
             count
-              ? `export const buildLegacy = ({ perks }) => Buffer.from(JSON.stringify(perks[123] ? Object.fromEntries(Array.from({ length: ${count} }, (_, i) => [1000 + i, perks[123]])) : {}));`
+              ? `export const buildLegacy = ({ perks }, preset) => {
+                  globalThis.impactFixtureConversions?.push(preset);
+                  return Buffer.from(JSON.stringify(perks[123] ? Object.fromEntries(Array.from({ length: ${count} }, (_, i) => [1000 + i, perks[123]])) : {}));
+                };`
               : 'export const buildLegacy = input => Buffer.from(JSON.stringify(input.perks));',
           ),
         },
@@ -1867,6 +1870,8 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     it('resumes a checkpointed impact with all pages beyond the old bound', async () => {
       const f = await setup();
       const parent = impactEngine(f, 4001);
+      const conversions: string[] = [];
+      vi.stubGlobal('impactFixtureConversions', conversions);
       await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
       const original = f.git.cas.bind(f.git);
       let checkpoints = 0;
@@ -1899,13 +1904,21 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       const comparing = f.git.tree(f.git.head(D)!);
       expect(comparing[paths(A).log]).toBeUndefined();
       expect(f.pub.read(comparing, publishImpactProgressPath(A))).toMatchObject({ compared: 4001 });
-      await expect(f.pub.operation(A)).rejects.toThrow('Interrupted page write');
+      expect(conversions).toEqual(legacyPresets.slice(0, 2).flatMap((preset) => [preset, preset]));
+      const restarted = () =>
+        new Publisher(f.git, { ...f.options, now: () => f.options.now() + 5_000 });
+      await expect(restarted().operation(A)).rejects.toThrow('Interrupted page write');
       const interrupted = f.git.tree(f.git.head(D)!);
       expect(interrupted[paths(A).log]).toBeUndefined();
       expect(interrupted[page]).toBeDefined();
       expect(compared).toBe(8 * 4001);
+      expect(conversions.slice(4)).toEqual(
+        legacyPresets.slice(1).flatMap((preset) => [preset, preset]),
+      );
+      const beforePageRetry = conversions.length;
       fail.mockClear();
-      await f.pub.operation(A);
+      await restarted().operation(A);
+      expect(conversions).toHaveLength(beforePageRetry);
       expect(checkpoints).toBe(3);
       fail.mockRestore();
       const preview = inspection(f);
@@ -1913,6 +1926,9 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       const final = f.git.tree(f.git.head(D)!);
       expect(final[page]).toBe(interrupted[page]);
       expect(final[publishImpactProgressPath(A)]).toBeUndefined();
+      expect(Object.keys(final).some((path) => path.startsWith('publish/impact-work/'))).toBe(
+        false,
+      );
       expect(f.pub.read(final, publishImpactPagePath(A, 50))).toMatchObject({
         rows: [{ hash: 5000 }],
       });
@@ -1921,6 +1937,50 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       await f.request(B, [123], undefined, { ...whole, impact: preview.impact.approval });
       await f.pub.operation(B);
       f.assertDone(B);
+    });
+    it('does not resume impact comparison from a changed authored snapshot', async () => {
+      const f = await setup();
+      const parent = impactEngine(f, 81);
+      const conversions: string[] = [];
+      vi.stubGlobal('impactFixtureConversions', conversions);
+      await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+      const original = f.git.cas.bind(f.git);
+      const fail = vi.spyOn(f.git, 'cas').mockImplementation((ref, old, next) => {
+        if (ref === D && next) {
+          const progress = f.pub.read<{ compared?: number }>(
+            f.git.tree(next),
+            publishImpactProgressPath(A),
+          );
+          if (progress?.compared === 162) throw new Error('Interrupted comparison checkpoint');
+        }
+        return original(ref, old, next);
+      });
+      await expect(f.pub.operation(A)).rejects.toThrow(
+        'Impact comparison checkpoint could not be saved',
+      );
+      fail.mockRestore();
+      const oldProgress = f.pub.read<{ scope: string }>(
+        f.git.tree(f.git.head(D)!),
+        publishImpactProgressPath(A),
+      );
+      f.change(D, { 'notes.json': { changed: true } });
+      const progressScopes: string[] = [];
+      const writes = vi.spyOn(f.git, 'cas').mockImplementation((ref, old, next) => {
+        if (ref === D && next) {
+          const progress = f.pub.read<{ scope: string }>(
+            f.git.tree(next),
+            publishImpactProgressPath(A),
+          );
+          if (progress) progressScopes.push(progress.scope);
+        }
+        return original(ref, old, next);
+      });
+      await new Publisher(f.git, f.options).operation(A);
+      writes.mockRestore();
+      expect(conversions.slice(4)).toEqual(legacyPresets.flatMap((preset) => [preset, preset]));
+      expect(progressScopes[0]).not.toBe(oldProgress?.scope);
+      expect(inspection(f)).toMatchObject({ status: 'done', impact: { total: 81 } });
+      expect(f.git.head(L)).toBe(parent);
     });
     it('assembles a staged selection as a single inspected and approved publish', async () => {
       const f = await setup();

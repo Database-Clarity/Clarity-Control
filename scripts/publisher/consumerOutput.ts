@@ -11,6 +11,7 @@ import {
 import {
   legacyPresets,
   type LegacyInput,
+  type LegacyPreset,
   type buildLegacy,
 } from '../../packages/export/src/legacy.js';
 import type { Repository, Tree } from './git.js';
@@ -94,42 +95,30 @@ export function comparePublishImpact(
   before: LegacyInput,
   after: LegacyInput,
   selected: ReadonlySet<number>,
-  onConsumer?: (compared: number, affected: number) => void,
+  resolveConsumer: (
+    preset: LegacyPreset,
+    compare: () => ConsumerImpact,
+    previouslyCompared: number,
+  ) => ConsumerImpact = (_preset, compare) => compare(),
 ): PublishImpactChange[] {
-  const changed = new Map<string, PublishImpactChange>();
+  const changed = new Map<number, PublishImpactChange>();
   let compared = 0;
   for (const preset of legacyPresets) {
-    const old = JSON.parse(Buffer.from(convert(before, preset)).toString()) as Record<
-      string,
-      ConsumerRow
-    >;
-    const next = JSON.parse(Buffer.from(convert(after, preset)).toString()) as Record<
-      string,
-      ConsumerRow
-    >;
-    for (const { keys, differences } of compareConsumerRows(old, next)) {
-      compared += keys;
-      for (const { key, text, metadata } of differences) {
-        const hash = Number(key);
-        const row = changed.get(key) ?? {
-          hash,
-          name: (
-            next[key]?.name ??
-            old[key]?.name ??
-            after.perks[key]?.name ??
-            before.perks[key]?.name ??
-            `Tooltip ${key}`
-          ).slice(0, 160),
-          dependent: !selected.has(hash),
-          descriptions: [],
-          metadata: [],
-        };
-        if (text) row.descriptions.push(preset);
-        if (metadata) row.metadata.push(preset);
-        changed.set(key, row);
+    const result = resolveConsumer(preset, () => compareConsumer(preset), compared);
+    compared += result.compared;
+    for (const row of result.rows) {
+      const prior = changed.get(row.hash);
+      if (prior) {
+        prior.descriptions.push(...row.descriptions);
+        prior.metadata.push(...row.metadata);
+      } else {
+        changed.set(row.hash, {
+          ...row,
+          descriptions: [...row.descriptions],
+          metadata: [...row.metadata],
+        });
       }
     }
-    onConsumer?.(compared, changed.size);
   }
   // Put unexpected text changes on unselected rows above metadata, even on short displays.
   return [...changed.values()].sort(
@@ -139,6 +128,43 @@ export function comparePublishImpact(
       Number(!!b.descriptions.length) - Number(!!a.descriptions.length) ||
       a.hash - b.hash,
   );
+
+  function compareConsumer(preset: LegacyPreset): ConsumerImpact {
+    const old = JSON.parse(Buffer.from(convert(before, preset)).toString()) as Record<
+      string,
+      ConsumerRow
+    >;
+    const next = JSON.parse(Buffer.from(convert(after, preset)).toString()) as Record<
+      string,
+      ConsumerRow
+    >;
+    const result: ConsumerImpact = { compared: 0, rows: [] };
+    for (const { keys, differences } of compareConsumerRows(old, next)) {
+      result.compared += keys;
+      for (const { key, text, metadata } of differences) {
+        const hash = Number(key);
+        result.rows.push({
+          hash,
+          name: (
+            next[key]?.name ??
+            old[key]?.name ??
+            after.perks[key]?.name ??
+            before.perks[key]?.name ??
+            `Tooltip ${key}`
+          ).slice(0, 160),
+          dependent: !selected.has(hash),
+          descriptions: text ? [preset] : [],
+          metadata: metadata ? [preset] : [],
+        });
+      }
+    }
+    return result;
+  }
+}
+
+export interface ConsumerImpact {
+  compared: number;
+  rows: PublishImpactChange[];
 }
 
 type ConsumerRow = { name?: string; descriptions?: unknown };

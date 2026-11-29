@@ -133,6 +133,7 @@ import { SchedulePreparer } from '../schedule-prepare/prepare.js';
 import { drainCurrentSaves } from './currentSave.js';
 import {
   comparePublishImpact,
+  type ConsumerImpact,
   preservePublishedConsumerData,
   requireEnhancedEngine,
   unloweredEntry,
@@ -305,6 +306,8 @@ export class ConsumerOutputRejected extends Error {
 export class ProposalOutputRejected extends ConsumerOutputRejected {}
 class ImpactCheckpointFailure extends Error {}
 const impactPageCheckpointSize = 32;
+const impactComparisonChunkSize = 512;
+const impactWorkPrefix = (opId: string) => `publish/impact-work/${publishMonth(opId)}/${opId}/`;
 class EnhancedPairRefusal extends ConsumerOutputRejected {
   constructor(readonly pair: NonNullable<ReturnType<typeof splitEnhancedPair>>) {
     super(pair.message);
@@ -1065,46 +1068,17 @@ export class Publisher {
       };
       const before = this.read<LegacyInput>(tree, 'liveDescriptions.json')!;
       const after = JSON.parse(bytes) as LegacyInput;
-      let compareScope: string | undefined;
+      const checkpoints = this.git.tree(r.sourceCommit);
+      const scope = sha256(
+        stableStringify([r.requestBlob, this.impactScope(payload, r, bytes, [])]),
+      );
       for (const row of comparePublishImpact(
         engine.buildLegacy,
         before,
         after,
         new Set(r.entries.map(({ hash }) => hash)),
-        (compared, affected) => {
-          if (affected <= impactPageCheckpointSize * publishImpactPageSize) return;
-          const scope = (compareScope ??= this.impactScope(payload, r, bytes, []));
-          try {
-            this.writeImpactCheckpoint(r.opId, r.requestBlob, (source, path) => {
-              const prior = this.read<{ scope: string; pages: number; compared?: number }>(
-                source,
-                path,
-              );
-              if (
-                (prior?.pages ?? 0) > 0 ||
-                (prior?.scope === scope && (prior?.compared ?? 0) >= compared)
-              )
-                return;
-              return {
-                ...source,
-                [path]: this.git.writeBlob(
-                  json({
-                    scope,
-                    now: r.now,
-                    compared,
-                    pages: 0,
-                    total: 0,
-                    request: this.read(source, paths(r.opId).request),
-                  }),
-                ),
-              };
-            });
-          } catch (cause) {
-            throw new ImpactCheckpointFailure('Impact comparison checkpoint could not be saved', {
-              cause,
-            });
-          }
-        },
+        (preset, compare, previouslyCompared) =>
+          this.impactConsumer(r, checkpoints, scope, preset, compare, previouslyCompared),
       ))
         rows.push(row);
     }
@@ -1127,6 +1101,74 @@ export class Publisher {
       }),
     );
     return { pages, pageDigests };
+  }
+
+  private impactConsumer(
+    r: Receipt,
+    checkpoints: Tree,
+    scope: string,
+    preset: LegacyPreset,
+    compare: () => ConsumerImpact,
+    previouslyCompared: number,
+  ): ConsumerImpact {
+    const prefix = impactWorkPrefix(r.opId) + preset;
+    const manifest = prefix + '.json';
+    const cached = this.read<{ scope: string; compared: number; blobs: string[] }>(
+      checkpoints,
+      manifest,
+    );
+    // The projection scope covers the immutable LIVE parent and converter, frozen DATA inputs,
+    // runtime, receipt disposition and projected bytes. Never resume a different projection.
+    if (
+      cached?.scope === scope &&
+      Number.isSafeInteger(cached.compared) &&
+      cached.compared >= 0 &&
+      Array.isArray(cached.blobs) &&
+      cached.blobs.every(
+        (blob, i) => typeof blob === 'string' && checkpoints[prefix + '-' + i + '.json'] === blob,
+      )
+    ) {
+      const rows: ConsumerImpact['rows'] = [];
+      for (let i = 0; i < cached.blobs.length; i++) {
+        const chunk = this.read<ConsumerImpact['rows']>(checkpoints, prefix + '-' + i + '.json');
+        if (!Array.isArray(chunk) || chunk.length > impactComparisonChunkSize)
+          throw new ConsumerOutputRejected('Invalid impact comparison checkpoint.');
+        for (const row of chunk) rows.push(row);
+      }
+      return { rows, compared: cached.compared };
+    }
+
+    const result = compare();
+    try {
+      this.writeImpactCheckpoint(r.opId, r.requestBlob, (tree, path) => {
+        const next = { ...tree };
+        const blobs: string[] = [];
+        for (let start = 0; start < result.rows.length; start += impactComparisonChunkSize) {
+          const blob = this.git.writeBlob(
+            json(result.rows.slice(start, start + impactComparisonChunkSize)),
+          );
+          next[prefix + '-' + blobs.length + '.json'] = blob;
+          blobs.push(blob);
+        }
+        next[manifest] = this.git.writeBlob(json({ scope, compared: result.compared, blobs }));
+        next[path] = this.git.writeBlob(
+          json({
+            scope,
+            now: r.now,
+            compared: previouslyCompared + result.compared,
+            pages: 0,
+            total: 0,
+            request: this.read(tree, paths(r.opId).request),
+          }),
+        );
+        return next;
+      });
+    } catch (cause) {
+      throw new ImpactCheckpointFailure('Impact comparison checkpoint could not be saved', {
+        cause,
+      });
+    }
+    return result;
   }
 
   private writeImpactCheckpoint(
@@ -1435,6 +1477,9 @@ export class Publisher {
         // Account publish indexes: admissions and RECORDs of other whole-selection publishes.
         /^publish\/accounts\/[1-9]\d*\.json$/.test(path) ||
         /^publish\/impact-progress\/\d{4}-\d{2}\/[0-7][0-9A-HJKMNP-TV-Z]{25}\.json$/.test(path) ||
+        /^publish\/impact-work\/\d{4}-\d{2}\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/[a-zA-Z0-9-]+\.json$/.test(
+          path,
+        ) ||
         /^current-saves\/(?:[0-7][0-9A-HJKMNP-TV-Z]{25}\/(?:\d+|request|conflicts)|requesters\/\d+)\.json$/.test(
           path,
         )
@@ -2311,6 +2356,8 @@ export class Publisher {
       delete statusResult.impactPages;
       delete statusResult.checkpointFiles;
       delete tree[publishImpactProgressPath(opId)];
+      const work = impactWorkPrefix(opId);
+      for (const path of Object.keys(tree)) if (path.startsWith(work)) delete tree[path];
       for (const page of impactPages ?? [])
         tree[publishImpactPagePath(opId, page.page)] = this.git.writeBlob(json(page));
       tree[p.log] = this.git.writeBlob(
