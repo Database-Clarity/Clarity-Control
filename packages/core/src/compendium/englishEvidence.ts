@@ -1,4 +1,4 @@
-import { lowerConsumerMarkup } from '../markup/braces.js';
+import { markupFingerprintText } from '../markup/braces.js';
 import { markupImports } from '../markup/prepare.js';
 
 /**
@@ -12,7 +12,7 @@ import { markupImports } from '../markup/prepare.js';
  * changed, so a real edit still differs.
  */
 export function normaliseEvidenceFormatting(text: string): string {
-  const lowered = lowerConsumerMarkup(text, 'legacy');
+  const lowered = markupFingerprintText(text).replaceAll('<arrow/>', '🠚');
   return lowered
     .replace(/\r\n?/g, '\n')
     .replace(/[\u200b-\u200d\u2060\ufeff]/g, '')

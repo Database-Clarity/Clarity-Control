@@ -6,10 +6,11 @@ import {
   isMarkupOnly,
   lowerConsumerMarkup,
   lowerDelimitedMarkup,
+  markupFingerprintText,
   mergedVariable,
   variableReferences,
 } from '../src/markup/braces.js';
-import { parseMarkup } from '../src/markup/index.js';
+import { parseMarkup, type MarkupLine } from '../src/markup/index.js';
 import { enhancedMarkupType } from '../src/markup/baseEnhanced.js';
 import { validateText } from '../src/validation/index.js';
 
@@ -27,16 +28,16 @@ function legacy(text: string, type = 'Weapon Trait', imports: Record<string, str
     }) as unknown as IntermediatePerk;
   const database: Record<string, IntermediatePerk> = {
     1: perk(1, ''),
-    2: perk(2, lowerDelimitedMarkup(globalsText)),
-    3: perk(3, lowerDelimitedMarkup(titlesText)),
-    42: perk(42, lowerDelimitedMarkup(text), type),
+    2: perk(2, markupFingerprintText(globalsText)),
+    3: perk(3, markupFingerprintText(titlesText)),
+    42: perk(42, markupFingerprintText(text), type),
   };
   for (const [hash, main] of Object.entries(imports))
-    database[hash] = perk(Number(hash), lowerDelimitedMarkup(main));
+    database[hash] = perk(Number(hash), markupFingerprintText(main));
   return JSON.parse(
     JSON.stringify(
       descriptionConverter({
-        descriptionString: lowerDelimitedMarkup(text),
+        descriptionString: markupFingerprintText(text),
         editorType: 'main',
         language: 'en',
         hash: 42,
@@ -59,7 +60,7 @@ function preview(text: string, type?: string, imports: Record<string, string> = 
   );
 }
 
-const plain = (lines: { linesContent?: { text?: string; classNames?: string[] }[] }[]) =>
+const plain = (lines: MarkupLine[]) =>
   lines.map((line) =>
     (line.linesContent ?? [])
       .map((span) => (span.classNames?.includes('enhancedArrow') ? '^' : (span.text ?? '')))
@@ -70,14 +71,15 @@ describe('lowering', () => {
   test('a delimited variable lowers to #name when nothing merges', () => {
     expect(lowerDelimitedMarkup('Deals #{d} damage.')).toBe('Deals #d damage.');
     expect(lowerDelimitedMarkup('${1+#{d}}')).toBe('${1+#d}');
-    expect(lowerDelimitedMarkup('<enhanced/> Lasts longer.')).toBe('#e Lasts longer.');
-    expect(lowerDelimitedMarkup('<enhanced/>${10+#{d}}')).toBe('#e${10+#d}');
+    expect(lowerDelimitedMarkup('<enhanced/> Lasts longer.')).toBe('<enhanced/> Lasts longer.');
+    expect(lowerDelimitedMarkup('<enhanced/>${10+#{d}}')).toBe('<enhanced/>${10+#d}');
   });
   test('letters after a delimited form move into a holder declared on the next line', () => {
     expect(lowerDelimitedMarkup('#{d}x and #{d}px\nnext')).toBe(
       `#d#${holderName('x')} and #d#${holderName('px')}\nvar Zb1wx = x\nvar Zb2wpx = px\nnext`,
     );
-    expect(lowerDelimitedMarkup('<enhanced/>Stronger')).toBe(
+    expect(lowerDelimitedMarkup('<enhanced/>Stronger')).toBe('<enhanced/>Stronger');
+    expect(markupFingerprintText('<enhanced/>Stronger')).toBe(
       '#e#Zb8wStronger\nvar Zb8wStronger = Stronger',
     );
     // `empty` is the converter's empty value, so that word is held in two parts.
@@ -91,7 +93,7 @@ describe('lowering', () => {
     for (const source of ['#{d}x y #{d}', '<enhanced/>Ab\r\nmore #{q}1', 'var x = #{d}y']) {
       const once = lowerDelimitedMarkup(source);
       expect(lowerDelimitedMarkup(once)).toBe(once);
-      expect(once).not.toMatch(/#\{[a-zA-Z0-9]+\}|<enhanced\/>/);
+      expect(once).not.toMatch(/#\{[a-zA-Z0-9]+\}/);
     }
   });
   test('holder names are prefix-free and recognisable', () => {
@@ -179,6 +181,25 @@ describe('preview equals the published converter on the lowered text', () => {
     const text = 'Base text.\nenhanced (\nvar d = 1\n<enhanced/> Faster.\n)';
     expect(plain(preview(text).lines)).toEqual(['Base text.']);
     expect(plain(preview(text, enhancedMarkupType).lines)).toEqual(['Base text.', '^ Faster.']);
+  });
+
+  test('renders an imported enhanced arrow without reading e in a non-English preview', () => {
+    const reads: string[] = [];
+    const globals = {
+      variables: '',
+      titles: '',
+      lang: 'de' as const,
+      type: enhancedMarkupType,
+      imports: { 77: 'export Bonus (\n<enhanced/>7.5%\n)' },
+      onVariable: (name: string) => reads.push(name),
+    };
+    const parsed = parseMarkup('import Bonus from 77', globals);
+    expect(plain(parsed.lines)).toEqual(['^7,5%']);
+    expect(parsed.diagnostics).toEqual([]);
+    expect(reads).toEqual([]);
+    expect(
+      plain(parseMarkup('<enhanced/> Mehr', { ...globals, variables: 'var e = XXX' }).lines),
+    ).toEqual(['^ Mehr']);
   });
 
   test('base/enhanced arms take braces and the symbol', () => {

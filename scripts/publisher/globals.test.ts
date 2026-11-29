@@ -13,6 +13,7 @@ import {
 import { exportLegacy } from '../../packages/core/src/exportLegacy.js';
 import {
   stableStringify,
+  legacyEnhancedArrowGlobalId,
   translationBeforeDigest,
   translationEnglishDigest,
   translationExpectedDigest,
@@ -43,7 +44,7 @@ import {
   type BatchStatus,
 } from '../../packages/core/src/schedule/schemas.js';
 import { GlobalsPublisher, globalTreeOid } from './globals.js';
-import { migrateInPlace } from './globalsInPlace.js';
+import { migrateInPlace, withdrawalIssue } from './globalsInPlace.js';
 import { dryRunGlobalsMigration, restoreGlobalsMigration } from './globalsMigration.js';
 import { Publisher, paths, type Options } from './publisher.js';
 import {
@@ -77,6 +78,35 @@ const tooltip = (hash: number, text: string): Tooltip => ({
   text: { en: cell(text) },
 });
 const encode = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+it('blocks the protected arrow withdrawal while any authored or historical source uses e', () => {
+  const library = tooltip(2, 'var e = 🡅');
+  const store = inventoryGlobals(
+    [library],
+    {
+      repository: 'owner/data',
+      revision: 'initial',
+      locate: () => ({ path: 'tooltips/2.json', selector: ['text', 'en', 'text'] }),
+    },
+    () => legacyEnhancedArrowGlobalId,
+  );
+  const [previous] = store.entries;
+  const selected = { ...previous, tombstone: { by: 'alice', at: '2026-01-02T00:00:00Z' } };
+  const native = tooltip(40, '<enhanced/> Faster.\n// #e');
+  const nativeLive = {
+    perks: exportLegacy([library, native], 0),
+    databaseSettings: {},
+  } as LegacyInput;
+  const issue = (docs: Tooltip[], input = nativeLive) =>
+    withdrawalIssue(selected, previous, store, store, docs, input);
+  expect(issue([native])).toBeUndefined();
+  expect(issue([tooltip(40, '<link #{e} [https://example.test] />')])).toContain('still uses e');
+  const historical = structuredClone(nativeLive);
+  const row = historical.perks[40];
+  if ('aliasOf' in row) throw new Error('Expected the published tooltip');
+  row.editor.en!.secondary = '#e Historical.';
+  expect(issue([native], historical)).toContain('Published tooltip 40 still uses e');
+});
 
 class Memory implements Repository {
   blobs = new Map<string, string>();

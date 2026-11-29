@@ -3,7 +3,7 @@ export { markupCommentContext, removeMarkupComments } from './comments.js';
 import { baseEnhancedMessage, enhancedMarkupType, scanBaseEnhanced } from './baseEnhanced.js';
 import { evaluateMarkupMath } from './arithmetic.js';
 import { formatNumbers } from './numberFormat.js';
-import { lowerDelimitedMarkup } from './braces.js';
+import { enhancedArrowMarkup, lowerDelimitedMarkup, renderEnhancedArrow } from './braces.js';
 import {
   extractBlocks,
   extractVariables,
@@ -90,8 +90,7 @@ function resolveImports(
       const from = line.match(/(?<=from) (\d+|global)/)?.[0].trim() ?? '';
       const raw =
         globals.imports?.[from] ?? (from === 'global' ? globals.imports?.['1'] : undefined);
-      // Each document is read in its legacy form (`#{name}`, `<enhanced/>`; braces.ts), as the
-      // exporters lower every tooltip before the converter extracts an export from it.
+      // Lower delimited variables before extracting the export from the source.
       const source = raw === undefined ? undefined : lowerDelimitedMarkup(raw);
       let imported = source;
       if (name !== 'main' && name !== 'secondary') {
@@ -277,7 +276,7 @@ export function prepareNativeTitle(pieces: NativePiece[], globals: MarkupGlobals
   // Preserve legacy re-preparation for ordinary title text, while resolved nodes
   // stay opaque: a literal # or dollar boundary can never turn into a new lookup.
   return formatNumbers(
-    renderNative(cleanNative(prepareNativePieces(pieces, globals))),
+    renderEnhancedArrow(renderNative(cleanNative(prepareNativePieces(pieces, globals)))),
     globals.lang,
   );
 }
@@ -312,12 +311,11 @@ export function prepareMarkup(
   diagnostics: MarkupDiagnostic[],
   onCondition?: (name: string, block: string) => void,
 ) {
-  // Delimited variables and the arrow symbol are read in their legacy form, exactly as every
-  // consumer receives them (braces.ts). Idempotent, and the same strings when there are none.
+  // Preserve the arrow marker until the enhanced condition has been selected.
   text = lowerDelimitedMarkup(text);
-  if (globals.variables.includes('#{') || globals.variables.includes('<enhanced/>'))
+  if (globals.variables.includes('#{'))
     globals = { ...globals, variables: lowerDelimitedMarkup(globals.variables) };
-  if (globals.titles.includes('#{') || globals.titles.includes('<enhanced/>'))
+  if (globals.titles.includes('#{'))
     globals = { ...globals, titles: lowerDelimitedMarkup(globals.titles) };
   text = resolveImports(text, globals, diagnostics);
   const nativePairs =
@@ -342,7 +340,8 @@ export function prepareMarkup(
         at = match.index + match[0].length;
       }
       text = kept + text.slice(at);
-      if (keyword === 'enhanced') text = text.replaceAll('#e', '');
+      if (keyword === 'enhanced')
+        text = text.replaceAll('#e', '').replaceAll(enhancedArrowMarkup, '');
     }
   }
   let native: ReturnType<typeof prepareNativeDocument> | undefined;
@@ -375,7 +374,7 @@ export function prepareMarkup(
     diagnostics.push({ severity: 'warning', message: `Unknown variable ${variable}.` });
   }
   return {
-    text: formatNumbers(cleanText, globals.lang),
+    text: formatNumbers(renderEnhancedArrow(cleanText), globals.lang),
     nativeTitles: native?.nativeTitles,
     // Title bodies are prepared independently; shared titles still contain unevaluated maths.
     titles: native?.titles ?? {

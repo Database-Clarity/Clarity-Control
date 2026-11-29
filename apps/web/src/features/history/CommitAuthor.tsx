@@ -16,3 +16,13 @@ export function CommitAuthor({ entry, link = true }: { entry: HistoryCommit; lin
     </span>
   );
 }
+
+/** A diff side's label (R4): date · author · short commit. */
+export function CommitLabel({ entry }: { entry: HistoryCommit }) {
+  return (
+    <>
+      <When value={entry.date} fallback="Unknown date" /> ·{' '}
+      {entry.login ?? entry.author ?? 'Unknown author'} · <code>{entry.commit.slice(0, 7)}</code>
+    </>
+  );
+}

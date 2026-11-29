@@ -5,7 +5,7 @@ import { extractBlocks, extractVariables } from '../markup/syntax.js';
 import { removeMarkupComments } from '../markup/prepare.js';
 import { languages } from '../languages.js';
 import type { Tooltip } from '../schemas.js';
-import { globalStoreSchema, type GlobalStore } from './model.js';
+import { globalStoreSchema, legacyEnhancedArrowGlobalId, type GlobalStore } from './model.js';
 import { projectGlobals } from './projection.js';
 import { globalSourceText } from './source.js';
 
@@ -25,14 +25,12 @@ export function assertGlobalTransition(
       throw new Error('Global IDs and kinds are immutable; use tombstones');
     if (old.tombstone && stableStringify(old) !== stableStringify(next))
       throw new Error('Tombstones are immutable');
-    if (old.kind === 'variables' && old.name === 'e' && (next.name !== old.name || next.tombstone))
-      throw new Error('The legacy enhanced arrow identity is protected');
-    if (
-      old.kind === 'variables' &&
-      old.name === 'e' &&
-      Object.keys(old.definitions).some((lang) => !Object.hasOwn(next.definitions, lang))
-    )
-      throw new Error('The legacy enhanced arrow definitions are protected');
+    if (old.kind === 'variables' && old.name === 'e') {
+      if (next.name !== old.name || (next.tombstone && old.id !== legacyEnhancedArrowGlobalId))
+        throw new Error('The legacy enhanced arrow identity is protected');
+      if (stableStringify(old.definitions) !== stableStringify(next.definitions))
+        throw new Error('The legacy enhanced arrow definitions are protected');
+    }
     if (stableStringify(old) !== stableStringify(next) && old.revision === next.revision)
       throw new Error('Changed global requires a new revision');
     if (

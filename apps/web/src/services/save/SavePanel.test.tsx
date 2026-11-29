@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
@@ -7,6 +7,8 @@ import { useSaveNotice } from './notice';
 import { useSaveState } from './state';
 import { useDraftStore } from '../../stores/drafts';
 import { useAuthStore } from '../../stores/auth';
+import { useDataStore, type EditorData } from '../../stores/data';
+import { openDraftSaveReview, saveableDraftCount } from './openReview';
 
 const mockApi = vi.hoisted(() => ({ apiUrl: 'https://api.example' as string | undefined }));
 vi.mock('../api', async (importOriginal) => {
@@ -40,6 +42,9 @@ vi.mock('./notice', async (importOriginal) => {
     ),
   };
 });
+vi.mock('../../features/navigation/ShellOverlay', () => ({
+  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}));
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ title }: { title: string }) => createElement('div', { 'data-dialog': title }),
 }));
@@ -65,6 +70,17 @@ vi.mock('../../stores/auth', async (importOriginal) => {
     ),
   };
 });
+vi.mock('../../stores/data', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../stores/data')>();
+  return {
+    ...actual,
+    useDataStore: Object.assign(
+      (selector: (state: ReturnType<typeof actual.useDataStore.getState>) => unknown) =>
+        selector(actual.useDataStore.getState()),
+      actual.useDataStore,
+    ),
+  };
+});
 
 function tooltip(hash: number, text: string): Tooltip {
   return {
@@ -85,6 +101,7 @@ function buttonDisabled(html: string) {
 describe('SavePanel drafts summary', () => {
   const originalDrafts = useDraftStore.getState();
   const originalAuth = useAuthStore.getState();
+  const originalData = useDataStore.getState();
   beforeEach(() => {
     mockApi.apiUrl = 'https://api.example';
     useSaveState.setState({ locked: false, review: null });
@@ -95,6 +112,7 @@ describe('SavePanel drafts summary', () => {
   afterEach(() => {
     useDraftStore.setState(originalDrafts);
     useAuthStore.setState(originalAuth);
+    useDataStore.setState(originalData);
     useSaveState.setState({ locked: false, review: null });
   });
 
@@ -122,9 +140,7 @@ describe('SavePanel drafts summary', () => {
     expect(buttonDisabled(render())).toBe(true);
     // The dialog is the always-mounted controller's, so closing the popover can never drop it.
     expect(render()).not.toContain('data-dialog');
-    expect(renderToStaticMarkup(createElement(SaveController))).toContain(
-      'data-dialog="Review save"',
-    );
+    expect(renderToStaticMarkup(createElement(SaveController))).toContain('data-save-primary');
   });
 
   it('disables the button without an API URL', () => {
@@ -140,6 +156,57 @@ describe('SavePanel drafts summary', () => {
   it('disables the button with zero drafts', () => {
     useDraftStore.setState({ drafts: {} });
     expect(buttonDisabled(render())).toBe(true);
+  });
+
+  it('keeps recovered enhanced drafts out of the submitted snapshot and saves the rest', () => {
+    const base = tooltip(10, 'Source.\n\nenhanced (\n<enhanced/> Bonus.\n)');
+    const enhanced = tooltip(11, 'import main from 10');
+    const separate = tooltip(12, 'Separately authored enhanced text.');
+    const before = {
+      items: Object.fromEntries(
+        [10, 11, 12].map((hash) => [
+          hash,
+          {
+            hash,
+            categoryId: hash === 10 ? 'weapon-perk' : 'weapon-perk-enhanced',
+            name: 'Perk',
+            icon: '',
+            inGameDescription: '',
+            ...(hash !== 10 && { baseHash: 10 }),
+          },
+        ]),
+      ),
+      aliases: {},
+      categories: [],
+      bundle: {
+        sourceCommit: 'saved',
+        generatedAt: '2026-11-28T00:00:00Z',
+        permissions: { users: {} },
+        pushed: {},
+        tooltips: { 10: base, 11: enhanced, 12: separate },
+      },
+    } satisfies EditorData;
+    useDataStore.setState({ data: before });
+    const recovered = {
+      base: enhanced,
+      next: tooltip(11, '<<<<<<< mine\nOld text\n=======\nOriginal source\n>>>>>>> theirs'),
+    };
+    useDraftStore.setState({ drafts: { 11: recovered } });
+    expect(saveableDraftCount({ 11: recovered }, before)).toBe(0);
+    expect(buttonDisabled(render())).toBe(true);
+    openDraftSaveReview();
+    expect(useSaveState.getState().review).toBeNull();
+
+    const authored = { base: separate, next: tooltip(12, 'Edited enhanced wording.') };
+    const mixed = { 1: draft, 11: recovered, 12: authored };
+    useDraftStore.setState({ drafts: mixed });
+    expect(saveableDraftCount(mixed, before)).toBe(2);
+    expect(render()).toContain('Review and save 2 drafts');
+    expect(buttonDisabled(render())).toBe(false);
+    openDraftSaveReview();
+    expect(useSaveState.getState().review?.changes.map(({ hash }) => hash)).toEqual([1, 12]);
+    expect(useSaveState.getState().review?.submitted).toEqual({ 1: draft, 12: authored });
+    expect(useDraftStore.getState().drafts).toBe(mixed);
   });
 
   it('says "Resolve n conflicts" instead of offering the review while blocks remain', () => {

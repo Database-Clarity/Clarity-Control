@@ -10,7 +10,7 @@ import {
   enhancedArrowMarkup,
   extractVariables,
   legacyArrowPattern,
-  lowerDelimitedMarkup,
+  markupFingerprintText,
   markupCommentContext,
   mergedVariable,
   variableReferences,
@@ -76,7 +76,7 @@ export function rewriteLegacyArrow(text: string): ArrowRewrite {
   const next = out + text.slice(last);
   // Fail closed: the rewrite must lower to exactly what the stored text lowers to (every exporter
   // reads the lowered text, so exports stay byte-identical; stored braces stay as written).
-  if (lowerDelimitedMarkup(next) !== lowerDelimitedMarkup(text))
+  if (markupFingerprintText(next) !== markupFingerprintText(text))
     throw new Error('Rewrite does not lower to the original');
   return { text: next, rewritten, skipped };
 }

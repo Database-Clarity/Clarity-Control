@@ -54,6 +54,7 @@ const data = {
       15: tooltip(15, 'Uses #{Damage}x and #Damage'),
       16: tooltip(16, '<link #Damage [https://example.com] />'),
       17: tooltip(17, '#A'),
+      18: tooltip(18, '#e Legacy arrow'),
       ...chain,
       36: tooltip(36, '#Damage'),
       40: tooltip(40, '/*\nimport main from 10\n*/ Text'),
@@ -113,9 +114,9 @@ describe('global usages, observed from the resolver', () => {
     });
   });
 
-  it('reads the arrow symbol as the global e and global imports as export uses', async () => {
+  it('counts uses of the legacy variable and global export, independently of the arrow symbol', async () => {
     const index = await buildGlobalUsageIndex(data, entries);
-    expect(hashes(index.of('g_arrow00001').tooltips)).toEqual([14]);
+    expect(hashes(index.of('g_arrow00001').tooltips)).toEqual([18]);
     expect(index.of('g_export0001').tooltips).toMatchObject([
       { hash: 14, direct: true, open: { line: 2 } },
     ]);

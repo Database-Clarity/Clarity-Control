@@ -188,6 +188,16 @@ export const MarkupRow = memo(function MarkupRow({
     // ResizeObserver supplies the initial dimensions after layout. Measuring here would
     // force a layout halfway through the editor's document switch.
     const frame = observer ? undefined : requestAnimationFrame(measure);
+    // Number chips can be replaced while the scroller's own dimensions stay fixed.
+    let contentFrame = 0;
+    const content = new MutationObserver(() => {
+      if (contentFrame) return;
+      contentFrame = requestAnimationFrame(() => {
+        contentFrame = 0;
+        measure();
+      });
+    });
+    content.observe(element, { childList: true, subtree: true, characterData: true });
     // The wheel scrolls the row sideways (a vertical wheel has nothing else to do over it).
     const wheel = (event: WheelEvent) => {
       if (element.scrollWidth <= element.clientWidth) return;
@@ -201,6 +211,8 @@ export const MarkupRow = memo(function MarkupRow({
       element.removeEventListener('scroll', measure);
       element.removeEventListener('wheel', wheel);
       observer?.disconnect();
+      content.disconnect();
+      cancelAnimationFrame(contentFrame);
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
   }, [items, showNumbers]);

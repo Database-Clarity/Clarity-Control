@@ -3,6 +3,8 @@ import { act, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MarkupGlobals } from '@clarity/core';
+import { editorData } from '../../services/save/fixtures.testSupport';
+import { useDataStore } from '../../stores/data';
 import {
   PreviewColumn,
   versionLabels,
@@ -79,6 +81,28 @@ const pressed = () =>
     .map((button) => button.textContent);
 
 describe('PreviewColumn', () => {
+  it('shows the Manifest destination hash in each version view', async () => {
+    const original = useDataStore.getState();
+    const data = editorData();
+    data.items[10] = { ...data.items[123], hash: 10 };
+    data.items[11] = { ...data.items[123], hash: 11 };
+    useDataStore.setState({ data });
+    try {
+      for (const mode of ['base', 'enhanced', 'compare'] as const) {
+        await render({ mode });
+        const hash = mode === 'enhanced' ? 11 : 10;
+        const label = `Weapon Trait · ${hash}`;
+        const link = host.querySelector<HTMLAnchorElement>('header a')!;
+        expect(link.textContent).toBe(label);
+        expect(link.title).toBe(label);
+        expect(link.getAttribute('aria-label')).toBe(`${label} — open on Manifest`);
+        expect(link.href).toBe(`https://manifest.d2clarity.com/#/i/InventoryItem:${hash}`);
+      }
+    } finally {
+      await act(async () => useDataStore.setState(original));
+    }
+  });
+
   it('retains visible text and cancels obsolete preview documents while stepping', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) =>
@@ -195,16 +219,63 @@ describe('PreviewColumn', () => {
     expect(host.querySelector('[aria-live]')?.textContent).toBe('3 changes vs Base');
     expect(host.querySelectorAll('[data-kind="changed"]')).toHaveLength(2);
     expect(host.querySelectorAll('[data-kind="added"]')).toHaveLength(1);
-    // Struck base value, an arrow, the enhanced value; the unchanged words stay as they are.
+    // The comparison shows both changed values and leaves the context unmarked.
     const row = host.querySelector('[data-kind="changed"]')!;
     expect(row.textContent).toContain('• Submachine Guns:');
-    expect(row.textContent).toContain('14');
-    expect(row.textContent).toContain('13');
+    const ink = (selector: string) =>
+      [...row.querySelectorAll(selector)]
+        .map((mark) => mark.textContent)
+        .join('')
+        .trim();
+    expect(ink('del[title="Base only"]')).toBe('14');
+    expect(ink('ins[title="Enhanced only"]')).toBe('13');
     expect(
       row.querySelector('[aria-label="becomes"]')?.closest('[class*=iconGlue]')?.textContent,
     ).toContain('1413');
     // Compare is one body under the one header: no second perk header.
     expect(host.querySelectorAll('header')).toHaveLength(1);
+  });
+
+  it('marks a deletion without adding an enhanced arrow or repeating unchanged text', async () => {
+    await render({
+      baseText: 'Grants extra damage for several seconds.',
+      enhanced: [{ ...enhanced, text: 'Grants damage for several seconds.' }],
+    });
+    const body = host.querySelector('[data-compare]')!;
+    expect(body.querySelector('del')?.textContent?.trim()).toBe('extra');
+    expect(body.querySelector('ins, [role="img"]')).toBeNull();
+    expect(body.textContent).toBe('Grants extra damage for several seconds.');
+  });
+
+  it('shows unrelated replacement lines together and keeps common lines once', async () => {
+    await render({
+      baseText:
+        'Shared context.\nHits briefly grant increased handling.\nWhile airborne, reloading increases range.',
+      enhanced: [
+        { ...enhanced, text: 'Shared context.\nWhile airborne, final blows stun combatants.' },
+      ],
+    });
+    const body = host.querySelector('[data-compare]')!;
+    const rewrite = body.querySelector('[data-kind="rewrite"]')!;
+    expect(rewrite.querySelector('[aria-label="Base"]')?.textContent).toBe(
+      'Hits briefly grant increased handling.While airborne, reloading increases range.',
+    );
+    expect(rewrite.querySelector('[aria-label="Enhanced"]')?.textContent).toBe(
+      'While airborne, final blows stun combatants.',
+    );
+    expect(body.textContent!.split('Shared context.')).toHaveLength(2);
+    expect(
+      [...rewrite.querySelectorAll('del')]
+        .map((mark) => mark.textContent)
+        .join('')
+        .trim(),
+    ).toBe('Hits briefly grant increased handling.reloading increases range.');
+    expect(
+      [...rewrite.querySelectorAll('ins')]
+        .map((mark) => mark.textContent)
+        .join('')
+        .trim(),
+    ).toBe('final blows stun combatants.');
   });
 
   it('shows the plain Base or Enhanced render without comparison marks', async () => {

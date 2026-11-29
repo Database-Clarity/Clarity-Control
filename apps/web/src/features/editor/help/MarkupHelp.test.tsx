@@ -330,16 +330,36 @@ describe('the sheet in the editor', () => {
     );
   });
 
-  it('read-only: the same sheet without Insert', async () => {
-    const view = await mount('Deals', true);
+  it('opens help from the focused read-only editor and returns focus on close', async () => {
+    const view = await mount('Deals <exotic Gjallarhorn />', true);
+    const content = view.contentDOM;
+
+    expect((await press(document.body, 'F1')).defaultPrevented).toBe(false);
+    expect(sheet()).toBeNull();
     act(() => view.focus());
-    await press(host.querySelector('.cm-content')!, 'F1');
+    expect(document.activeElement).toBe(content);
+    expect(content.tabIndex).toBe(0);
+    expect(content.getAttribute('contenteditable')).toBe('false');
+    expect(view.state.readOnly).toBe(true);
+    act(() => view.dispatch({ selection: { anchor: 9 } }));
+
+    expect((await press(content, 'F1')).defaultPrevented).toBe(true);
     expect(sheet()).not.toBeNull();
+    expect(active()).toBe('inline:exotic');
     expect(
       [...sheet()!.querySelectorAll('button')].some((b) => /Insert/.test(b.textContent ?? '')),
     ).toBe(false);
     await press(document.activeElement!, 'Enter');
-    expect(view.state.doc.toString()).toBe('Deals');
+    expect(view.state.doc.toString()).toBe('Deals <exotic Gjallarhorn />');
+    await press(document.activeElement!, 'Escape');
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).toBe(content);
+    expect(view.state.selection.main.head).toBe(9);
+
+    await press(content, 'F1');
+    expect((await press(document.activeElement!, 'F1')).defaultPrevented).toBe(true);
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).toBe(content);
   });
 
   it('builds the sheet hidden once the editor is quiet (a key restarts the wait); F1 reveals it', async () => {

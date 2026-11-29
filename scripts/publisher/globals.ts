@@ -25,6 +25,10 @@ import {
 import { rewriteGlobalReferences } from '../../packages/core/src/globals/references.js';
 import { markupDefinitions } from '../../packages/core/src/markup/clashes.js';
 import { extractBlocks } from '../../packages/core/src/markup/syntax.js';
+import {
+  enhancedArrowMarkup,
+  markupFingerprintText,
+} from '../../packages/core/src/markup/braces.js';
 import { languages, type Lang } from '../../packages/core/src/languages.js';
 import { permissionsSchema, tooltipSchema, type Tooltip } from '../../packages/core/src/schemas.js';
 import { stableStringify } from '../../packages/core/src/contentHash.js';
@@ -402,9 +406,12 @@ export class GlobalsPublisher {
       > | null;
       for (const editor of [expectedEditor, actualEditor])
         if (editor && typeof editor === 'object' && !Array.isArray(editor))
-          for (const cell of Object.values(editor))
-            if (cell && typeof cell === 'object' && !Array.isArray(cell))
-              delete (cell as Record<string, unknown>).secondary;
+          for (const cell of Object.values(editor)) {
+            if (!cell || typeof cell !== 'object' || Array.isArray(cell)) continue;
+            delete cell.secondary;
+            if (typeof cell.main === 'string' && cell.main.includes(enhancedArrowMarkup))
+              cell.main = markupFingerprintText(cell.main);
+          }
       if (stableStringify(expectedEditor) !== stableStringify(actualEditor))
         throw new Error('Published snapshots differ from actual live inputs');
     }
@@ -724,6 +731,7 @@ export class GlobalsPublisher {
         captured.saved,
         captured.published,
         removalDocs,
+        liveInput,
       );
       let clear = !issue;
       if (clear) {

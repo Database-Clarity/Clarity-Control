@@ -24,6 +24,10 @@ import {
   globalsInPlacePath,
   globalsInPlacePublishContract,
   exportLegacy,
+  exportEnginePath,
+  exportEnginePinPath,
+  exportEngineCapabilitiesPath,
+  missingEnhancedEngineCapability,
   translationPublishCapability,
   translationPublishIntentDigest,
   type TranslationPublishPayload,
@@ -1540,6 +1544,50 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     f.assertDone();
   });
 
+  it.each(['old-engine', 'stale-capability', 'native-engine'] as const)(
+    'requires native arrow support in the engine at the target head (%s)',
+    async (installed) => {
+      const f = await setup();
+      const tooltip = {
+        ...f.tooltip,
+        text: { en: { ...f.tooltip.text.en!, text: '<enhanced/> Reviewed.' } },
+      };
+      f.change(D, { 'tooltips/123.json': tooltip });
+      await f.request(A, [123], { 123: await publishableHash(tooltip, {}) });
+      const parent = f.git.head(L)!;
+      const pin = f.git.writeBlob(`${'b'.repeat(40)}\n`);
+      const oldEngine = f.git.writeBlob('Pre-A5 engine');
+      const newEngine = f.git.writeBlob('A5 engine');
+      const tree: Tree = {
+        ...f.git.tree(parent),
+        [exportEnginePath]: installed === 'native-engine' ? newEngine : oldEngine,
+        [exportEnginePinPath]: pin,
+      };
+      if (installed !== 'old-engine')
+        tree[exportEngineCapabilitiesPath] = f.git.writeBlob(
+          encode({ version: 1, enhancedSymbol: true, engineOid: newEngine, pinOid: pin }),
+        );
+      const liveBase = f.git.commit(parent, tree, 'Install converter fixture');
+      f.git.cas(L, parent, liveBase);
+
+      if (installed === 'native-engine') {
+        await f.pub.operation(A);
+        f.assertDone();
+        const live = f.git.tree(f.git.head(L)!);
+        expect(f.git.blob(live['liveDescriptions.json'])).toContain('<enhanced/> Reviewed.');
+      } else {
+        const refs = new LocalRepository(f.upstream).git(['show-ref']);
+        await expect(f.pub.operation(A)).rejects.toThrow(missingEnhancedEngineCapability);
+        expect(new LocalRepository(f.upstream).git(['show-ref'])).toBe(refs);
+        expect(f.git.head(L)).toBe(liveBase);
+        expect(f.git.head(paths(A).candidate)).toBeUndefined();
+        const current = f.git.tree(f.git.head(D)!);
+        expect(f.pub.read(current, 'live/pushed.json')).toEqual({});
+        expect(current[paths(A).log]).toBeUndefined();
+      }
+    },
+  );
+
   describe('whole-selection publishes', () => {
     const whole = { selection: 'whole' as const };
     const row = (hash: number, text: string, f: Awaited<ReturnType<typeof setup>>): Tooltip => {
@@ -2207,8 +2255,17 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       }
     },
   );
-  it.each(['test', 'production', 'rejected', 'atomic-failure', 'stale', 'concurrent'])(
-    'cutover handoff: %s',
+  const handoffCases = [
+    'test',
+    'production',
+    'old-engine',
+    'rejected',
+    'atomic-failure',
+    'stale',
+    'concurrent',
+  ] as const;
+  it.each(handoffCases)(
+    'cutover handoff: %s checks the installed converter before publishing',
     async (scenario) => {
       const liveBranch = scenario === 'test' ? 'converter-v2-test' : 'converter';
       const liveRef = `refs/heads/${liveBranch}`;
@@ -2224,6 +2281,8 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       // Production installs its engine separately at G4, before enabling G5.
       if (liveBranch === 'converter') {
         const head = f.git.head(liveRef)!;
+        const pinOid = f.git.writeBlob('c'.repeat(40) + '\n');
+        const engineOid = f.git.writeBlob(engine);
         f.git.cas(
           liveRef,
           head,
@@ -2231,8 +2290,15 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
             head,
             {
               ...f.git.tree(head),
-              '.exports/PIN': f.git.writeBlob('c'.repeat(40) + '\n'),
-              '.exports/engine.mjs': f.git.writeBlob(engine),
+              [exportEnginePinPath]: pinOid,
+              [exportEnginePath]: engineOid,
+              ...(scenario === 'old-engine'
+                ? {}
+                : {
+                    [exportEngineCapabilitiesPath]: f.git.writeBlob(
+                      encode({ version: 1, enhancedSymbol: true, engineOid, pinOid }),
+                    ),
+                  }),
             },
             'Install fixture engine',
           ),
@@ -2268,6 +2334,10 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
           'Install fixture publisher',
         ),
       );
+      if (scenario === 'old-engine' || scenario === 'production') {
+        f.tooltip.text.en!.text = '<enhanced/> Reviewed.';
+        f.change(D, { 'tooltips/123.json': f.tooltip });
+      }
       await f.request(A, [123], scenario === 'rejected' ? { 123: '0'.repeat(64) } : undefined);
       const root = mkdtempSync(join(tmpdir(), 'cutover-handoff-'));
       roots.push(root);
@@ -2319,7 +2389,16 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
         });
       publisherConfig.enabled = true;
       try {
+        const upstream = new LocalRepository(f.upstream);
+        const refs = upstream.git(['show-ref']);
         const task = runPipeline(checkout, config, out, true);
+        if (scenario === 'old-engine') {
+          await expect(task).rejects.toThrow(missingEnhancedEngineCapability);
+          expect(upstream.git(['show-ref'])).toBe(refs);
+          expect(fetch).not.toHaveBeenCalled();
+          expect(existsSync(output)).toBe(false);
+          return;
+        }
         if (scenario === 'atomic-failure') {
           await expect(task).rejects.toThrow();
           expect(existsSync(output)).toBe(false);
@@ -2346,6 +2425,8 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
           enginePin: liveBranch === 'converter' ? 'c'.repeat(40) : null,
         });
         expect(identity.inputBlob).toBe(f.git.tree(identity.commit)['liveDescriptions.json']);
+        if (scenario === 'production')
+          expect(f.git.blob(identity.inputBlob)).toContain('<enhanced/> Reviewed.');
         if (scenario === 'concurrent')
           expect(f.git.tree(identity.commit)['concurrent.json']).toBeDefined();
         if (production) {
@@ -3448,8 +3529,10 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
     // no removals in the config, as here, every byte is the same.
     // Re-pinned for cleared removals: this route refuses a published tooltip whose English was
     // cleared. With no cleared tooltip, as here, every byte is the same.
+    // Re-pinned for the engine check on native enhanced markup. This fixture still exercises
+    // the file-SHA writer and verifies consumer byte parity.
     for (const [path, expected] of [
-      ['apps/worker/src/push.ts', '54acc18bd2eefe0faf4ff6f84bca3121edf6316d'],
+      ['apps/worker/src/push.ts', '987c4aa1c8044b7b939310ef1c1dc878d57d195a'],
       ['apps/worker/src/stamp.ts', 'debdbefc1657c970f27b1304e4c8ea509c54b4a1'],
     ]) {
       const content = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');

@@ -88,6 +88,27 @@ afterEach(async () => {
 });
 
 describe('ShellOverlay', () => {
+  it('dismisses for a portaled dialog only if it belongs to a different opener', async () => {
+    await act(async () => root.render(<Pair />));
+    await click(q('open-a'));
+    q('a-first').setAttribute('aria-controls', 'save-markup-test');
+    const popup = document.createElement('section');
+    popup.id = 'save-markup-test';
+    popup.setAttribute('role', 'dialog');
+    const copy = document.createElement('button');
+    popup.append(copy);
+    document.body.append(popup);
+    try {
+      await act(async () => copy.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+      expect(marker()).toEqual(['Overlay A']);
+      popup.id = 'unrelated-markup-test';
+      await act(async () => copy.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+      expect(marker()).toEqual([]);
+    } finally {
+      popup.remove();
+    }
+  });
+
   it('marks itself, moves focus in, and Escape closes it and returns focus to the anchor', async () => {
     await act(async () => root.render(<Pair />));
     await click(q('open-a'));

@@ -7,6 +7,7 @@ import { removeUnusedText } from './converterFunctions/removeUnusedText.js'
 import { separateTableWeaponType } from './converterFunctions/separateTableWeaponType.js'
 import { DescriptionData, DescriptionLine } from './types.js'
 import { parseMarkup } from '@clarity/core/markup/parse'
+import { renderEnhancedArrow } from '@clarity/core/markup/braces'
 
 // Only provenance-marked English fallbacks retain English number formatting.
 const numberLanguage = ({ database, hash, language }: DescriptionData) =>
@@ -51,7 +52,7 @@ const prepareDescription = (descriptionData: DescriptionData, imported?: string)
   // removes enhanced/exotic perks and catalysts if perk is not enhanced/exotic perk or catalyst
   description = removePerkSpecificText(description, database[hash].type)
 
-  description = loadVariables({ ...descriptionData, descriptionString: description })
+  description = renderEnhancedArrow(loadVariables({ ...descriptionData, descriptionString: description }))
   // Title bodies are prepared separately below; retain dot spelling for their single format pass.
   const titles = extractTitles(removeUnusedText(description, false))
   // Stale or unfreezable fallback text keeps English numbers; real translations use their

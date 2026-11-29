@@ -213,6 +213,101 @@ it('reconciles a confirmed save even when the local preview update fails', async
   expect(s.useDataStore.getState().data!.bundle.tooltips).toBe(s.saved);
 });
 
+it.each(['legacy', 'queued', 'staged draft', 'staged scheduled'])(
+  'rechecks Current drafts before %s batch admission',
+  async (mode) => {
+    const s = await setup();
+    const { saveReviewToBatch } = await import('../review/batches/saveDestination');
+    const { hasRecoveryOnlyDraft, recoveryOnlySaveMessage } =
+      await import('../../services/save/openReview');
+    const { useAuthStore } = await import('../../stores/auth');
+    useAuthStore.setState({
+      user: { ...useAuthStore.getState().user!, schedulePreparation: mode !== 'legacy' },
+    });
+    const data = s.useDataStore.getState().data!;
+    const base = { ...s.current, hash: 124 };
+    data.items = {
+      123: { ...data.items[123]!, categoryId: 'weapon-perk' },
+      124: { ...data.items[123]!, hash: 124, categoryId: 'weapon-perk-enhanced', baseHash: 123 },
+    };
+    const next = { ...base, text: { en: { ...base.text.en!, text: 'Kept local edit.' } } };
+    const submitted = { 124: { base, next } };
+    const changes = [{ hash: 124, base, next }];
+    if (mode === 'staged scheduled') {
+      s.fixture.setUser({ id: 2, login: 'e', role: 'editor' });
+      const schedule = await s.fixture.handle(
+        new Request(`https://worker.example/batches/${s.batch.id}/schedule`, {
+          method: 'POST',
+          body: JSON.stringify({
+            revision: s.fixture.batches.get(s.batch.id)!.revision,
+            notBefore: '2026-12-01T10:00:00.000Z',
+            zone: 'UTC',
+          }),
+        }),
+      );
+      expect(schedule!.status).toBe(202);
+    }
+    if (mode === 'staged draft' || mode === 'staged scheduled') {
+      const { draftSaveParts, saveChunk } = await import('../../services/scheduled/api');
+      const cap = mode === 'staged draft' ? saveChunk.draft : saveChunk.scheduled;
+      for (let i = 0; i < cap; i++) {
+        const hash = 1000 + i;
+        changes.push({ hash, base: { ...base, hash }, next: { ...next, hash } });
+      }
+      expect(draftSaveParts(changes, 'Save', cap)).toHaveLength(2);
+    }
+    s.useDraftStore.setState({ drafts: submitted });
+    s.useDataStore.setState({
+      data: { ...data, bundle: { ...data.bundle, tooltips: { 123: s.current, 124: next } } },
+    });
+    expect(hasRecoveryOnlyDraft(changes, submitted, s.useDataStore.getState().data)).toBe(false);
+    const before = s.fixture.log.length;
+    const refreshToCombined = () =>
+      s.useDataStore.setState({
+        data: { ...data, bundle: { ...data.bundle, tooltips: { 123: s.current, 124: base } } },
+      });
+    const stagedParts: number[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (
+        request.method === 'GET' &&
+        ((mode === 'staged draft' && pathname.endsWith('/status')) ||
+          ((mode === 'legacy' || mode === 'queued') && pathname === '/batches'))
+      ) {
+        refreshToCombined();
+      }
+      if (mode === 'staged scheduled' && request.method === 'POST' && pathname.endsWith('/stage')) {
+        const body = await request.json();
+        expect(body.finish).toBeUndefined();
+        stagedParts.push(body.part);
+        if (stagedParts.length === 2) refreshToCombined();
+        return Response.json({ accepted: body.part });
+      }
+      return s.fixture.fetch(input, init);
+    });
+    await expect(
+      saveReviewToBatch(
+        { kind: 'batch', id: s.batch.id },
+        changes,
+        'Save',
+        submitted,
+        () => true,
+        async (drafts) => drafts,
+        undefined,
+        undefined,
+        () => {
+          if (hasRecoveryOnlyDraft(changes, submitted, s.useDataStore.getState().data))
+            throw new Error(recoveryOnlySaveMessage);
+        },
+      ),
+    ).rejects.toThrow(recoveryOnlySaveMessage);
+    expect(s.fixture.log.slice(before).some(({ method }) => method === 'POST')).toBe(false);
+    expect(stagedParts).toEqual(mode === 'staged scheduled' ? [0, 1] : []);
+    expect(s.useDraftStore.getState().drafts).toBe(submitted);
+  },
+);
+
 it('a queued save keeps its drafts until the preparer lands it, and on failure', async () => {
   // Node environment: the Batches listing timer only needs focus listeners.
   vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} });
