@@ -307,43 +307,67 @@ it('restores a remembered glyph after a pre-uid rename on an older pin', async (
   });
 });
 
-it('keeps remembered glyphs when a save conflict assigns a UID to a renamed file', async () => {
-  const id = 'pre-uid-conflict';
-  const loaded = project(id, id);
-  const file = newStyleFile('a1', 'markdown');
-  file.format.symbols.arc = { mode: 'replace', text: 'AB', legacySplit: 1 };
-  loaded.config.files = [file];
-  await open(`/exports/${id}`);
-  await resolveLoad(0, loaded);
-  const arcMode = (label: string) =>
-    [...q('[aria-label="Arc mode"]')!.querySelectorAll('button')].find(
-      (button) => button.textContent === label,
-    )!;
-  await click(arcMode('Drop'));
-  await typeId('renamed');
-  await key(idField(), 'Enter');
-  await click(saveButton()!);
-  await act(async () => calls.save[0]!.resolve({ kind: 'conflict', message: 'Conflict' }));
-  const migrated = structuredClone(loaded);
-  migrated.config.files[0]!.uid = uid(1);
-  migrated.revision = 'n'.repeat(40);
-  await resolveLoad(1, migrated);
-  expect(tab('a1')).toBeUndefined();
-  expect(location).toBe(`/exports/${id}?file=renamed`);
-  expect(arcMode('Replace').disabled).toBe(false);
-  await click(arcMode('Replace'));
-  await click(saveButton()!);
-  expect(calls.save[1]!.revision).toBe(migrated.revision);
-  const rebased = migrateConfig(calls.save[1]!.config);
-  expect(rebased.files).toMatchObject([
-    {
-      id: 'renamed',
-      uid: uid(1),
-      format: { symbols: { arc: { mode: 'replace', text: 'AB', legacySplit: 1 } } },
-    },
-  ]);
-  expect(immutableChanges(migrated.config, rebased)).toEqual([]);
-});
+it.each(['conflict', 'saved'] as const)(
+  'keeps remembered glyphs after UID assignment (%s)',
+  async (outcome) => {
+    const id = `pre-uid-${outcome}`;
+    const loaded = project(id, id);
+    const file = newStyleFile('a1', 'markdown');
+    file.format.symbols.arc = { mode: 'replace', text: 'AB', legacySplit: 1 };
+    loaded.config.files = [file];
+    await open(`/exports/${id}`);
+    await resolveLoad(0, loaded);
+    const arcMode = (label: string) =>
+      [...q('[aria-label="Arc mode"]')!.querySelectorAll('button')].find(
+        (button) => button.textContent === label,
+      )!;
+    await click(arcMode('Drop'));
+    await typeId('renamed');
+    await key(idField(), 'Enter');
+    await click(saveButton()!);
+    const migrated = structuredClone(loaded);
+    migrated.config.files[0]!.uid = uid(1);
+    migrated.revision = 'n'.repeat(40);
+    if (outcome === 'conflict') {
+      await act(async () => calls.save[0]!.resolve({ kind: 'conflict', message: 'Conflict' }));
+      await resolveLoad(1, migrated);
+    } else {
+      migrated.config = migrateConfig(calls.save[0]!.config);
+      migrated.config.files[0]!.uid = uid(1);
+      await act(async () =>
+        calls.save[0]!.resolve({
+          kind: 'saved',
+          config: migrated.config,
+          revision: migrated.revision,
+          commit: null,
+        } satisfies SaveOutcome),
+      );
+      expect(tab('renamed')!.id).toBe(`file-tab-${uid(1)}`);
+      expect(arcMode('Replace').disabled).toBe(false);
+      await act(async () => navigate('/exports/other'));
+      await act(async () => navigate(`/exports/${id}?file=renamed`));
+      await resolveLoad(
+        calls.load.map((call) => call.id).lastIndexOf(id),
+        migrated,
+      );
+    }
+    expect(tab('a1')).toBeUndefined();
+    expect(location).toBe(`/exports/${id}?file=renamed`);
+    expect(arcMode('Replace').disabled).toBe(false);
+    await click(arcMode('Replace'));
+    await click(saveButton()!);
+    expect(calls.save[1]!.revision).toBe(migrated.revision);
+    const rebased = migrateConfig(calls.save[1]!.config);
+    expect(rebased.files).toMatchObject([
+      {
+        id: 'renamed',
+        uid: uid(1),
+        format: { symbols: { arc: { mode: 'replace', text: 'AB', legacySplit: 1 } } },
+      },
+    ]);
+    expect(immutableChanges(migrated.config, rebased)).toEqual([]);
+  },
+);
 
 it('shows bracket overrides in the Format summary and resets them to their defaults', async () => {
   const id = 'pvp-bracket-reset';

@@ -37,13 +37,26 @@ export interface ProjectState {
   relocatedDrafts?: readonly { from: string; to: string }[];
 }
 
-export const fromConfig = (config: ExportConfig, revision: string): ProjectState => ({
-  saved: config,
-  revision,
-  config,
-  memory: {},
-  savedIds: new Map(config.files.filter((file) => !file.uid).map(({ id }) => [id, id])),
-});
+export function fromConfig(
+  config: ExportConfig,
+  revision: string,
+  previous?: ProjectState | null,
+): ProjectState {
+  let memory = previous?.memory ?? {};
+  for (const file of previous?.config.files ?? []) {
+    const stored = config.files.find((candidate) =>
+      file.uid ? candidate.uid === file.uid : candidate.id === file.id,
+    );
+    memory = moveMemory(memory, fileKey(file), stored && fileKey(stored));
+  }
+  return {
+    saved: config,
+    revision,
+    config,
+    memory,
+    savedIds: new Map(config.files.filter((file) => !file.uid).map(({ id }) => [id, id])),
+  };
+}
 export const toConfig = (state: ProjectState): ExportConfig => state.config;
 export const isDirty = (state: ProjectState) =>
   JSON.stringify(state.config) !== JSON.stringify(state.saved);

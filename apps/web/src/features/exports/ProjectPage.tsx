@@ -63,10 +63,10 @@ function startSave(
     .then((outcome) => {
       pendingSaves.delete(scope);
       if (outcome.kind === 'saved')
-        sessionEdits.set(scope, {
-          ...fromConfig(outcome.config, outcome.revision),
-          memory: sessionEdits.get(scope)?.memory ?? state.memory,
-        });
+        sessionEdits.set(
+          scope,
+          fromConfig(outcome.config, outcome.revision, sessionEdits.get(scope) ?? state),
+        );
       return outcome;
     });
   pendingSaves.set(scope, pending);
@@ -149,7 +149,7 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
           const next =
             keepEdits && held && isDirty(held)
               ? rebase(held, project.config, project.revision)
-              : fromConfig(project.config, project.revision);
+              : fromConfig(project.config, project.revision, held);
           sessionEdits.set(scope, next);
           return next;
         });
