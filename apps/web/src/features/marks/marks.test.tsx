@@ -70,7 +70,7 @@ beforeEach(() => {
           ...state.types[0],
           label: change.label,
           colour: change.colour,
-          scope: change.scope ?? state.types[0].scope,
+          scope: change.scope,
         };
       if (change.action === 'create-type')
         state.types.push({
@@ -251,6 +251,8 @@ it('does not repeat a committed write after its response was lost', async () => 
   ]);
 });
 it('rolls back queued edits and ignores the in-flight response on sign-out', async () => {
+  const warnsBeforeLeaving = () =>
+    !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   const original = vi.mocked(apiRequest).getMockImplementation()!;
@@ -262,8 +264,10 @@ it('rolls back queued edits and ignores the in-flight response on sign-out', asy
   await click('Needs retesting');
   await click('Resolve Needs retesting');
   await click('Undo: restore Needs retesting');
+  expect(warnsBeforeLeaving()).toBe(true);
   await act(async () => useAuthStore.setState({ user: null, token: null }));
   await act(async () => release());
+  expect(warnsBeforeLeaving()).toBe(true);
   expect(apiRequest).toHaveBeenCalledTimes(1);
   expect(useMarksStore.getState()).toMatchObject({ saving: false, syncFailure: null });
   expect(useMarksStore.getState().index.get(42)?.[0].by).toBe(2);
@@ -276,7 +280,9 @@ it('rolls back queued edits and ignores the in-flight response on sign-out', asy
     useAuthStore.setState({ user: { id: 1, login: 'alice', role: 'maintainer' }, token: 'token' }),
   );
   expect(useMarksStore.getState().syncFailure?.edits).toHaveLength(2);
+  expect(warnsBeforeLeaving()).toBe(true);
   await act(async () => useMarksStore.getState().discard());
+  expect(warnsBeforeLeaving()).toBe(false);
 });
 it('keeps the mark and says why when resolving fails', async () => {
   await render();
@@ -396,91 +402,45 @@ it('rolls back a conflicting note and retries the exact draft after loading the 
   await click('Retry mark changes');
   expect(useMarksStore.getState().index.get(42)![0].note).toBe('Test again');
 });
-it('keeps an open draft after Reload, and allows its conflicting retry only on that entry', async () => {
+it.each(['edit', 'resolve'] as const)('refuses every retry of a conflicting %s', async (action) => {
   await render();
   await click('Needs retesting');
-  await click('Edit mark');
-  await act(async () => input(document.querySelector('textarea')!, 'My draft'));
+  revision = 'c'.repeat(40);
   state.entries[42][0].note = 'New note from another tab';
-  revision = 'c'.repeat(40);
-  await click('Reload marks');
-  await click('Save mark');
-  expect(state.entries[42][0].note).toBe('New note from another tab');
-  await act(async () => root.render(<MarksControl hash={43} />));
-  await click('Entry marks');
-  expect(button('Retry mark changes')).toBeUndefined();
-  expect(document.body.textContent).toContain('Open entry 42');
-  await render();
-  await click('Entry marks');
-  await click('Retry mark changes');
-  expect(state.entries[42][0].note).toBe('My draft');
-});
-
-it('preserves a newer scope when a label draft was opened before Reload', async () => {
-  await act(async () => root.render(<MarkTypes />));
-  await click('Edit Needs retesting');
-  await act(async () => input(document.querySelector('input')!, 'My label'));
-  state.types[0].scope = { languages: ['de'] };
-  revision = 'c'.repeat(40);
-  await click('Reload mark types');
-  await click('Save type');
-  expect(state.types[0].label).toBe('Needs retesting');
-  expect(document.body.textContent).toContain('Shown to everyone in German.');
-  await click('Retry mark changes');
-  expect(state.types[0]).toMatchObject({ label: 'My label', scope: { languages: ['de'] } });
-});
-
-it('rebinds an early queued Undo to the note that a retried Resolve removes', async () => {
-  let release!: () => void;
-  const original = vi.mocked(apiRequest).getMockImplementation()!;
-  vi.mocked(apiRequest).mockImplementationOnce(async (path, init) => {
-    await new Promise<void>((resolve) => {
-      release = resolve;
+  if (action === 'edit') {
+    await click('Edit mark');
+    await act(async () => input(document.querySelector('textarea')!, 'My draft'));
+    await click('Save mark');
+    await act(async () => root.render(<MarksControl hash={43} />));
+    await click('Entry marks');
+  } else {
+    let release!: () => void;
+    const original = vi.mocked(apiRequest).getMockImplementation()!;
+    vi.mocked(apiRequest).mockImplementationOnce(async (path, init) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return original(path, init);
     });
-    return original(path, init);
-  });
-  await render();
-  await click('Needs retesting');
-  await click('Resolve Needs retesting');
-  await click('Undo: restore Needs retesting');
-  revision = 'c'.repeat(40);
-  state.entries[42][0].note = 'Concurrent note';
-  await act(async () => release());
+    await click('Resolve Needs retesting');
+    await click('Undo: restore Needs retesting');
+    await act(async () => release());
+  }
   await click('Retry mark changes');
-  expect(document.body.textContent).toContain('Concurrent note');
+  if (action === 'edit')
+    expect(document.body.textContent).not.toContain('New note from another tab');
+  else expect(document.body.textContent).toContain('New note from another tab');
+  expect(document.querySelector('[role=alert]')!.textContent).toContain('changed elsewhere');
   await click('Retry mark changes');
-  expect(state.entries[42]?.[0].note).toBe('Concurrent note');
+  expect(vi.mocked(apiRequest).mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual([
+    'PUT',
+    'GET',
+    'GET',
+  ]);
+  expect(state.entries[42]?.[0].note).toBe('New note from another tab');
+  await click('Discard changes');
+  expect(document.querySelector('[role=alert]')).toBeNull();
 });
-it.each(['edit', 'resolve'] as const)(
-  'shows a concurrent note before retrying a conflicting %s',
-  async (action) => {
-    await render();
-    await click('Needs retesting');
-    revision = 'c'.repeat(40);
-    state.entries[42][0].note = 'New note from another tab';
-    if (action === 'edit') {
-      await click('Edit mark');
-      await act(async () => input(document.querySelector('textarea')!, 'My draft'));
-      await click('Save mark');
-    } else {
-      await click('Resolve Needs retesting');
-    }
-    await click('Retry mark changes');
-    expect(document.body.textContent).toContain('New note from another tab');
-    expect(document.querySelector('[role=alert]')!.textContent).toContain('changed elsewhere');
-    expect(vi.mocked(apiRequest).mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual([
-      'PUT',
-      'GET',
-    ]);
-    await click('Retry mark changes');
-    expect(document.querySelector('[role=alert]')).toBeNull();
-    expect(state.entries[42]?.[0].note).toBe(action === 'edit' ? 'My draft' : undefined);
-    if (action === 'resolve') {
-      await click('Undo: restore Needs retesting');
-      expect(state.entries[42]?.[0].note).toBe('New note from another tab');
-    }
-  },
-);
 it('clears selection when a mark type disappears on reload, and closes on sign-out', async () => {
   await render();
   await click('Needs retesting');

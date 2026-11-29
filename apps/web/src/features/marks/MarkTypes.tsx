@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { languages, type Lang } from '@clarity/core';
 import { markColours, markRoles, type MarkType } from '@clarity/core/marks';
 import { languageLabel } from '../../languageLabels';
@@ -8,7 +8,7 @@ import styles from './marks.module.scss';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
 import { MarkSyncFailure } from './MarkSyncFailure';
-import { markTarget, type MarkEdit } from './optimistic';
+import type { MarkEdit } from './optimistic';
 import { markRoleLabels } from './scope';
 
 function ScopeOptions<T extends string>({
@@ -68,8 +68,6 @@ export function MarkTypes() {
   const [colour, setColour] = useState<MarkType['colour']>('neutral');
   const [scope, setScope] = useState<NonNullable<MarkType['scope']>>({});
   const [removing, setRemoving] = useState<string | null>(null);
-  const editBase = useRef<{ target: string | undefined; scope: MarkType['scope'] }>(undefined);
-  const removalBase = useRef<{ target: string | undefined }>(undefined);
   const allowed = user?.role === 'maintainer';
   useEffect(() => {
     setEditing(null);
@@ -79,17 +77,17 @@ export function MarkTypes() {
     setRemoving(null);
   }, [allowed, user, token]);
   useEffect(() => {
+    if (editing && !marks.types.some((type) => type.id === editing)) {
+      setEditing(null);
+      setLabel('');
+      setColour('neutral');
+      setScope({});
+    }
     if (removing && !marks.types.some((type) => type.id === removing)) setRemoving(null);
-  }, [marks.types, removing]);
+  }, [marks.types, editing, removing]);
   function save(change: MarkEdit) {
     if (!allowed || !writable) return;
-    const expected =
-      change.action === 'edit-type'
-        ? editBase.current
-        : change.action === 'remove-type'
-          ? removalBase.current
-          : undefined;
-    useMarksStore.getState().edit(change, { expected });
+    useMarksStore.getState().edit(change);
     setEditing(null);
     setLabel('');
     setColour('neutral');
@@ -129,15 +127,6 @@ export function MarkTypes() {
             aria-label={`Edit ${type.label}`}
             disabled={!writable}
             onClick={() => {
-              editBase.current = {
-                target: markTarget(marks, {
-                  action: 'edit-type',
-                  id: type.id,
-                  label: type.label,
-                  colour: type.colour,
-                }),
-                scope: type.scope,
-              };
               setEditing(type.id);
               setLabel(type.label);
               setColour(type.colour);
@@ -151,12 +140,7 @@ export function MarkTypes() {
             type="button"
             aria-label={`Remove ${type.label}`}
             disabled={!writable}
-            onClick={() => {
-              removalBase.current = {
-                target: markTarget(marks, { action: 'remove-type', id: type.id }),
-              };
-              setRemoving(type.id);
-            }}
+            onClick={() => setRemoving(type.id)}
           >
             Remove
           </button>
@@ -190,9 +174,10 @@ export function MarkTypes() {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          const scoped = editing
-            ? JSON.stringify(scope) !== JSON.stringify(editBase.current?.scope ?? {})
-            : scope.roles || scope.languages;
+          const scoped =
+            scope.roles ||
+            scope.languages ||
+            marks.types.find((type) => type.id === editing)?.scope;
           const fields = { label, colour, ...(scoped && { scope }) };
           save(
             editing

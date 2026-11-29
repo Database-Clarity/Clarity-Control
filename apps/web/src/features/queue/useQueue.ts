@@ -8,7 +8,7 @@ import { useLostDecisions } from '../lost-text/decisions';
 import { visitOf, type QueueItem, type QueueVisit, type WorkQueue } from './model';
 import { queueSources, type SourceContext } from './sources';
 import { useWorkQueues } from './store';
-import { useMarkedQueueBits, useMarkedQueueScope } from '../marks/queue';
+import { useMarkedQueueBits } from '../marks/queue';
 
 /** The source's context for completion tests and rebuilds, or null before data loads. */
 export function useSourceContext(): SourceContext | null {
@@ -77,8 +77,6 @@ export function useWorkThrough(routeState: unknown, allowPaused = true): WorkThr
   const active = useWorkQueues((state) =>
     allowPaused && state.active ? state.queues[state.active] : undefined,
   );
-  const visible = useMarkedQueueScope(visited ?? active);
-  if (!visible) return null;
   if (visit && visited) return { mode: 'active', queue: visited, visit };
   if (active && !active.finished) return { mode: 'paused', queue: active };
   return null;
