@@ -6,7 +6,7 @@ import {
   variantGlobals,
 } from '../history/renderedDiff';
 import { analyzeSourceOnly } from '../history/sourceOnlyChanges';
-import { RenderedWordDiffView } from '../history/RenderedWordDiff';
+import { RenderedDiffView } from '../history/DiffView';
 import { StatusBarView, type StatusPanel } from '../editor/StatusBar';
 import { SuggestChipView } from '../editor/markupRow/SuggestChip';
 import { SuggestMenuView } from '../editor/suggest/SuggestMenu';
@@ -251,12 +251,13 @@ function DiffDemo({ kind }: { kind: string }) {
         : undefined,
   };
   return (
-    <RenderedWordDiffView
+    <RenderedDiffView
       before={a}
       after={b}
       lang="en"
       hash={1}
-      responsive
+      beforeLabel="2026-10-16 · Stardust · 3eb7841"
+      afterLabel="2026-10-19 · Stardust · 1b1037e"
       result={result}
       busy={kind === 'Loading'}
       sourceUnavailable={kind === 'Unavailable'}
@@ -614,8 +615,8 @@ export const liveEntries: GalleryEntry[] = [
   {
     id: 'rendered-diff',
     group: 'Diffs',
-    title: 'Rendered word diff',
-    from: 'features/history/RenderedWordDiff (RenderedWordDiffView)',
+    title: 'Diff',
+    from: 'features/history/DiffView (RenderedDiffView)',
     note: 'Prepared renderer output; no live tooltip or worker subscription.',
     states: [
       'Changed',

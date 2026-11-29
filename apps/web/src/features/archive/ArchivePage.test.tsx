@@ -420,17 +420,24 @@ it('requires explicit destination review before staging one target draft and the
   await act(async () => button('Current (10)').click());
   expect(host.textContent).toContain('Archived text');
   expect(host.textContent).toContain('Destination current text');
-  const raw = host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Raw diff"]')!;
-  expect(raw.getAttribute('aria-checked')).toBe('false');
-  expect(host.textContent).toContain('Previous / live');
-  await act(async () => raw.click());
+  const raw = () =>
+    [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Diff view"] button')].find(
+      (choice) => choice.textContent === 'Raw',
+    )!;
+  expect(raw().getAttribute('aria-pressed')).toBe('false');
+  expect(host.querySelector('[data-rendered-body]')).not.toBeNull();
+  await act(async () => raw().click());
   expect(localStorage.getItem('clarity-diff-raw:v1')).toBe('true');
-  expect(host.textContent).not.toContain('Previous / live');
+  expect(host.querySelector('[data-rendered-body]')).toBeNull();
   await act(async () => button('Cancel').click());
   await act(async () => button('Associate with new item').click());
   await act(async () => button('Current (10)').click());
-  expect(host.querySelector('[aria-label="Raw diff"]')?.getAttribute('aria-checked')).toBe('true');
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Raw diff"]')!.click());
+  expect(raw().getAttribute('aria-pressed')).toBe('true');
+  await act(async () =>
+    [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Diff view"] button')]
+      .find((choice) => choice.textContent === 'Rendered')!
+      .click(),
+  );
   expect(localStorage.getItem('clarity-diff-raw:v1')).toBe('false');
 
   expect(

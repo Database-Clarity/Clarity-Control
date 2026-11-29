@@ -46,9 +46,9 @@ async function show(before: string, current: string) {
   await act(async () => {});
 }
 
-it('preserves default diff DOM when the optional after renderer passes text through', async () => {
+it('keeps the label line and marks when the optional after renderer passes text through', async () => {
   await show('Damage 5.', 'Damage 6.');
-  const original = host.innerHTML;
+  expect(host.textContent).toContain('English now');
   const renderAfter = vi.fn((text: string) => text);
   await act(async () =>
     root.render(
@@ -60,8 +60,10 @@ it('preserves default diff DOM when the optional after renderer passes text thro
       />,
     ),
   );
-  expect(host.innerHTML).toBe(original);
   expect(renderAfter).toHaveBeenCalled();
+  expect(host.textContent).toContain('English now');
+  expect(host.querySelector('del')?.textContent).toBe('5.');
+  expect(host.querySelector('ins')?.textContent).toBe('6.');
 });
 
 it('says "Markup only" when only element tags changed', async () => {

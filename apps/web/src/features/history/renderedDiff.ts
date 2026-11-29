@@ -6,13 +6,14 @@ import {
   type MarkupSpan,
 } from '@clarity/core';
 import { diffWords } from '../../ui/diff/diffWords';
-import { INLINE_MAX_SHARE } from '../compendium/compendiumDiffProjection';
 
 export interface DiffSpan extends MarkupSpan {
   diffKind?: 'insert' | 'delete';
 }
 /** A line whose structure token (break, spacer, line class, or table) changed. */
 export type DiffLine = MarkupLine & { diffKind?: 'insert' | 'delete' };
+/** One row of the aligned comparison: a previous line, a current line, or both (indexes). */
+export type DiffRow = [before: number | null, after: number | null];
 
 /** The same source can render differently in the preview's Base and Enhanced modes. */
 export function variantGlobals(globals: MarkupGlobals, enhanced: boolean): MarkupGlobals {
@@ -110,9 +111,6 @@ export function renderedDiff(
     // The rendered line of each token and whether it carries ink, for presentDiff's line groups.
     const lineOf: number[] = [];
     const inks: number[] = [];
-    // Structure tokens (one per line), for the one-column merge below.
-    const structure: boolean[] = [];
-    let tables = false;
     let lineIndex = 0;
     const split = (parts: MarkupSpan[], context: unknown): DiffSpan[] =>
       parts.flatMap((part) => {
@@ -123,7 +121,6 @@ export function renderedDiff(
         return words.map((text) => {
           const span = { ...part, text };
           tokens.push(span);
-          structure.push(false);
           lineOf.push(lineIndex);
           inks.push(inkOf(span));
           // One whitespace-free diff token per rendered word, icon, link, or title.
@@ -153,8 +150,6 @@ export function renderedDiff(
       // mark on that line. It carries no classes: a class change already marks
       // every span on its line, and a break change must own its mark alone.
       tokens.push(line);
-      structure.push(true);
-      if (source.table) tables = true;
       lineOf.push(lineIndex++);
       inks.push(0);
       keys.push(
@@ -164,43 +159,19 @@ export function renderedDiff(
       );
       return line;
     });
-    return { lines, tokens, structure, tables, lineOf, inks, keys: keys.join(' ') };
+    return { lines, tokens, lineOf, inks, keys: keys.join(' ') };
   }
   const left = side(before, previous),
     right = side(after, globals);
   let a = 0,
     b = 0;
   // Rendered lines that share an unchanged word, icon, link, or title:
-  // [previous line, current line]. presentDiff groups lines by them.
+  // [previous line, current line]. presentDiff aligns rows by them.
   const links: [number, number][] = [];
-  // One column (Review): the current lines with removed words in place before the added ones.
-  // Tables keep the two columns (a cell has no single place in a merged line).
-  const merging = !left.tables && !right.tables;
-  const merged: DiffLine[] = [];
-  let content: DiffSpan[] = [];
-  const close = (line: DiffLine, diffKind?: DiffLine['diffKind']) => {
-    merged.push({ ...line, linesContent: content, ...(diffKind ? { diffKind } : {}) });
-    content = [];
-  };
   for (const part of diffWords(left.keys, right.keys)) {
     const count = part.text.split(/\s+/).filter(Boolean).length;
     for (let i = 0; i < count; i++) {
       if (part.kind === 'equal' && left.inks[a]) links.push([left.lineOf[a], right.lineOf[b]]);
-      if (merging) {
-        if (part.kind === 'delete') {
-          const token = left.tokens[a];
-          if (!left.structure[a]) content.push({ ...(token as DiffSpan), diffKind: 'delete' });
-          // A removed break joins two lines; a removed line (only removed words) stays its own.
-          else if (!content.length) close(token as DiffLine, 'delete');
-          else if (content.every((span) => span.diffKind === 'delete')) close(token as DiffLine);
-        } else {
-          const token = right.tokens[b];
-          const kind = part.kind === 'insert' ? 'insert' : undefined;
-          if (!right.structure[b])
-            content.push(kind ? { ...(token as DiffSpan), diffKind: kind } : { ...token });
-          else close(token as DiffLine, !content.length ? kind : undefined);
-        }
-      }
       if (part.kind !== 'insert') {
         if (part.kind === 'delete') left.tokens[a].diffKind = 'delete';
         a++;
@@ -211,12 +182,10 @@ export function renderedDiff(
       }
     }
   }
-  if (merging && content.length) close({});
-  for (const line of [...left.lines, ...right.lines, ...merged]) eachRun(line, compact);
-  const result: { before: DiffLine[]; after: DiffLine[]; merged?: DiffLine[] } = {
+  for (const line of [...left.lines, ...right.lines]) eachRun(line, compact);
+  const result: { before: DiffLine[]; after: DiffLine[]; rows?: DiffRow[] } = {
     before: left.lines,
     after: right.lines,
-    ...(merging ? { merged } : {}),
   };
   lineLinks.set(result, links);
   return result;
@@ -261,72 +230,39 @@ function compact(parts: DiffSpan[]): DiffSpan[] {
 }
 
 /**
+ * Rows of the two-column comparison. Lines linked by an unchanged word, icon, link, or title
+ * anchor a row (the first link of each line, in order); the unlinked lines between two anchors
+ * pair up in order, so a rewritten line still sits beside (or above) its replacement.
+ */
+export function alignRows(before: number, after: number, links: [number, number][]): DiffRow[] {
+  const rows: DiffRow[] = [];
+  let a = 0,
+    b = 0;
+  const gap = (toA: number, toB: number) => {
+    while (a < toA || b < toB) rows.push([a < toA ? a++ : null, b < toB ? b++ : null]);
+  };
+  for (const [from, to] of links) {
+    if (from < a || to < b) continue;
+    gap(from, to);
+    rows.push([a++, b++]);
+  }
+  gap(before, after);
+  return rows;
+}
+
+/**
  * Display form of a word diff, applied AFTER source accounting (accountHunks)
  * read it: it only adds marks, so every token a hunk claimed stays marked.
+ * - Rows: previous and current lines aligned (alignRows), for both columns or
+ *   old-above-new pairs.
  * - Runs: whitespace between two changes of one kind joins them, so adjacent
  *   changed words read as one highlight instead of one per word; spaces at a
  *   run's edge stay with the unchanged text beside it.
- * - Rewrites: lines linked by unchanged words form a group (one old line split
- *   into several, or the reverse). When the group's changed ink exceeds the
- *   Compendium Changes threshold (INLINE_MAX_SHARE of (removed + added) /
- *   (unchanged on both sides + removed + added)), its old lines read wholly
- *   removed and its new lines wholly added instead of interleaved fragments.
  */
 export function presentDiff(diff: Diff): Diff {
-  const links = lineLinks.get(diff);
-  if (links) {
-    const offset = diff.before.length,
-      parent = Array.from({ length: offset + diff.after.length }, (_, index) => index);
-    const find = (index: number): number =>
-      parent[index] === index ? index : (parent[index] = find(parent[index]));
-    for (const [from, to] of links) parent[find(from)] = find(offset + to);
-    const totals = new Map<number, { changed: number; total: number }>();
-    const lines = [...diff.before, ...diff.after];
-    lines.forEach((line, index) => {
-      const group = find(index);
-      const total = totals.get(group) ?? { changed: 0, total: 0 };
-      totals.set(group, total);
-      eachRun(line, (parts) => {
-        for (const part of parts) {
-          const ink = inkOf(part);
-          total.total += ink;
-          if (part.diffKind) total.changed += ink;
-        }
-        return parts;
-      });
-    });
-    lines.forEach((line, index) => {
-      const { changed, total } = totals.get(find(index))!;
-      if (!changed || changed / total <= INLINE_MAX_SHARE) return;
-      const kind = index < offset ? 'delete' : 'insert';
-      eachRun(line, (parts) => parts.map((part) => ({ ...part, diffKind: kind })));
-    });
-  }
-  // The one column applies the same threshold per line: a rewritten line reads as the old line,
-  // wholly removed, then the new line, wholly added.
-  if (diff.merged)
-    diff.merged = diff.merged.flatMap((line) => {
-      const parts = line.linesContent ?? [];
-      let changed = 0,
-        total = 0;
-      for (const part of parts as DiffSpan[]) {
-        const ink = inkOf(part);
-        total += ink;
-        if (part.diffKind) changed += ink;
-      }
-      if (!changed || changed / total <= INLINE_MAX_SHARE) return [line];
-      const version = (kind: 'insert' | 'delete'): DiffLine[] => {
-        const kept = (parts as DiffSpan[]).filter(
-          (part) => part.diffKind !== (kind === 'insert' ? 'delete' : 'insert'),
-        );
-        return kept.some((part) => inkOf(part))
-          ? [{ ...line, linesContent: compact(kept.map((part) => ({ ...part, diffKind: kind }))) }]
-          : [];
-      };
-      return [...version('delete'), ...version('insert')];
-    });
+  diff.rows = alignRows(diff.before.length, diff.after.length, lineLinks.get(diff) ?? []);
   const plain = (part: DiffSpan) => part.text !== undefined && !part.link && !part.title;
-  for (const line of [...diff.before, ...diff.after, ...(diff.merged ?? [])])
+  for (const line of [...diff.before, ...diff.after])
     eachRun(line, (parts) => {
       const joined = compact(
         parts.map((part, index) => {

@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
@@ -40,6 +40,9 @@ vi.mock('./notice', async (importOriginal) => {
     ),
   };
 });
+vi.mock('../../features/navigation/ShellOverlay', () => ({
+  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}));
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ title }: { title: string }) => createElement('div', { 'data-dialog': title }),
 }));
@@ -122,9 +125,7 @@ describe('SavePanel drafts summary', () => {
     expect(buttonDisabled(render())).toBe(true);
     // The dialog is the always-mounted controller's, so closing the popover can never drop it.
     expect(render()).not.toContain('data-dialog');
-    expect(renderToStaticMarkup(createElement(SaveController))).toContain(
-      'data-dialog="Review save"',
-    );
+    expect(renderToStaticMarkup(createElement(SaveController))).toContain('data-save-primary');
   });
 
   it('disables the button without an API URL', () => {

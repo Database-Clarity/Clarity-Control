@@ -23,6 +23,20 @@ import {
 import { useWorkspaceShortcutOwner } from './interaction';
 import styles from './Popover.module.scss';
 
+/** A portaled dialog belongs to the surface that contains its controlling trigger. */
+export function ownsPortaledPopover(
+  target: EventTarget | null,
+  host: ParentNode | null | undefined,
+) {
+  const dialog = target instanceof Element ? target.closest('[role="dialog"][id]') : null;
+  return (
+    !!dialog &&
+    [...(host?.querySelectorAll('[aria-controls]') ?? [])].some(
+      (trigger) => trigger.getAttribute('aria-controls') === dialog.id,
+    )
+  );
+}
+
 /**
  * Whether Escape at `target` belongs to a popup nested inside `host` rather than to the host
  * itself: the focused control has its own open tooltip (a term definition, or a disclosure such as
@@ -281,14 +295,8 @@ export function Popover({
       const target = event.target as Node;
       // A child popup is portaled beside its parent. Its owning trigger still lives inside us;
       // treating a click in that child as outside would unmount it before its action can run.
-      const child = target instanceof Element ? target.closest('[role="dialog"][id]') : null;
-      const ownsChild =
-        child &&
-        [...(surface.current?.querySelectorAll('[aria-controls]') ?? [])].some(
-          (trigger) => trigger.getAttribute('aria-controls') === child.id,
-        );
       if (
-        ownsChild ||
+        ownsPortaledPopover(target, surface.current) ||
         surface.current?.contains(target) ||
         button.current?.contains(target) ||
         external.current.anchorElement?.contains(target)

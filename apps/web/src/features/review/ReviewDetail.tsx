@@ -11,20 +11,13 @@ import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { Dialog } from '../../ui/Dialog';
-import { diffWords } from '../../ui/diff';
 import { SkeletonLine, SkeletonRegion } from '../../ui/Skeleton';
 import { CommitAuthor } from '../history/CommitAuthor';
-import { Body, diffGlobals } from '../history/RenderedWordDiff';
-import {
-  presentDiff,
-  renderedDiff,
-  variantGlobals,
-  type DiffLine,
-  type DiffSpan,
-} from '../history/renderedDiff';
+import { Body, DiffView, RawBody, diffGlobals } from '../history/DiffView';
+import { variantGlobals } from '../history/renderedDiff';
+import { When } from '../../ui/When';
 import { revertDraft } from '../history/revert';
 import { CompendiumChanges, FieldChanges } from '../history/TooltipDiff';
-import { useRenderedDiff } from '../history/useRenderedDiff';
 import { itemFor, listName } from '../navigation/catalog';
 import { globalKey, publishedCell, type PendingGlobal } from './globalsPending';
 import {
@@ -357,40 +350,7 @@ function Columns({
   );
 }
 
-const lineChanged = (line: DiffLine) =>
-  !!line.diffKind || !!(line.linesContent as DiffSpan[] | undefined)?.some((span) => span.diffKind);
-
-/** Changed lines with one line of context; the rest folds to "9 unchanged lines". */
-function Folded({ lines, lang }: { lines: DiffLine[]; lang: Lang }) {
-  const keep = lines.map(
-    (line, index) =>
-      lineChanged(line) ||
-      (!!lines[index - 1] && lineChanged(lines[index - 1]!)) ||
-      (!!lines[index + 1] && lineChanged(lines[index + 1]!)),
-  );
-  const parts: ReactNode[] = [];
-  for (let index = 0; index < lines.length;) {
-    let end = index;
-    while (end < lines.length && keep[end] === keep[index]) end++;
-    const run = lines.slice(index, end);
-    parts.push(
-      keep[index] ? (
-        <Body key={index} lines={run} lang={lang} />
-      ) : (
-        <details key={index} className={styles.fold}>
-          <summary>
-            {count.format(run.length)} unchanged {run.length === 1 ? 'line' : 'lines'}
-          </summary>
-          <Body lines={run} lang={lang} />
-        </details>
-      ),
-    );
-    index = end;
-  }
-  return <>{parts}</>;
-}
-
-/** A changed language: removed words struck and added words in place, sized to the change. */
+/** A changed language: the shared diff of the live text and the saved text. */
 export function TextChange({
   before,
   after,
@@ -399,8 +359,11 @@ export function TextChange({
   selected,
   lang,
   hash,
-  classification,
   side = 'next',
+  beforeLabel = 'Live now',
+  afterLabel = 'Saved',
+  lead,
+  raw = false,
 }: {
   before: string;
   after: string;
@@ -409,136 +372,51 @@ export function TextChange({
   selected?: ReadonlySet<number>;
   lang: Lang;
   hash: number;
-  classification: Classification | undefined;
+  /** Kept for callers; the diff finds Base and Enhanced changes itself. */
+  classification?: Classification | undefined;
   /** What the new text renders with: a translation alone goes live beside the LIVE rest. */
   side?: 'live' | 'next';
+  beforeLabel?: ReactNode;
+  afterLabel?: ReactNode;
+  /** The kind word at the start of the label line. */
+  lead?: ReactNode;
+  /** The caller supplies authored strings when showing source. */
+  raw?: boolean;
 }) {
   const data = useDataStore((state) => state.data);
   const globals = useMemo(
-    () => reviewGlobals(data, currentLanguage, hash, side, selected),
-    [data, currentLanguage, hash, side, selected],
+    () => (raw ? undefined : reviewGlobals(data, currentLanguage, hash, side, selected)),
+    [raw, data, currentLanguage, hash, side, selected],
   );
   const previous = useMemo(
     () =>
-      data?.bundle.globalsPending && hash >= 0
+      !raw && data?.bundle.globalsPending && hash >= 0
         ? reviewGlobals(data, previousLanguage, hash, 'live')
         : undefined,
-    [data, previousLanguage, hash],
+    [raw, data, previousLanguage, hash],
   );
-  const { result, busy } = useRenderedDiff(before, after, globals, previous);
-  const variants = classification?.variants;
-  const scope = classification?.scope;
-  const enhanced = useMemo(
-    () =>
-      variants && scope !== 'base'
-        ? (result.enhanced ??
-          presentDiff(
-            renderedDiff(
-              before,
-              after,
-              variantGlobals(globals, true),
-              before.length + after.length <= 4000,
-              previous && variantGlobals(previous, true),
-            ),
-          ))
-        : undefined,
-    [variants, scope, result, before, after, globals, previous],
+  return (
+    <div className={styles.diffBody}>
+      <DiffView
+        before={before}
+        after={after}
+        lang={lang}
+        hash={hash}
+        globals={globals}
+        previous={previous}
+        beforeLabel={beforeLabel}
+        afterLabel={afterLabel}
+        lead={lead}
+        mode={raw ? 'raw' : 'rendered'}
+        toggle={false}
+      />
+    </div>
   );
-  const late = useDelayed(busy);
-  if (busy)
-    return late ? (
-      <div className={styles.single} aria-busy="true">
-        <SkeletonRegion>
-          <SkeletonLine width={90} />
-          <SkeletonLine width={70} />
-        </SkeletonRegion>
-      </div>
-    ) : null;
-  const column = (diff: ReturnType<typeof renderedDiff> | undefined) =>
-    !diff ? undefined : diff.merged ? (
-      <Folded lines={diff.merged} lang={lang} />
-    ) : (
-      // Tables keep the two sides: the live text, then the saved text. A global's language can be
-      // added or removed whole, which has one side.
-      <>
-        {(hash >= 0 || diff.before.length > 0) && <Body lines={diff.before} lang={lang} />}
-        {(hash >= 0 || diff.after.length > 0) && <Body lines={diff.after} lang={lang} />}
-      </>
-    );
-  if (scope === 'enhanced')
-    return <Columns lang={lang} enhanced={column(enhanced)} only="Enhanced" />;
-  if (scope === 'base' && variants)
-    return <Columns lang={lang} base={column(result)} only="Base" />;
-  if (scope === 'both' && enhanced)
-    return <Columns lang={lang} base={column(result)} enhanced={column(enhanced)} />;
-  return <Columns lang={lang} base={column(result)} />;
 }
 
-/** Source lines that changed, with one line of context, line numbers, and changed characters. */
+/** Source lines that changed: the shared raw diff (line numbers, whole markup tokens). */
 export function RawMarkup({ before, after }: { before: string; after: string }) {
-  const a = before.split('\n'),
-    b = after.split('\n');
-  let start = 0,
-    endA = a.length,
-    endB = b.length;
-  while (start < endA && start < endB && a[start] === b[start]) start++;
-  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-    endA--;
-    endB--;
-  }
-  const parts = diffWords(a.slice(start, endA).join('\n'), b.slice(start, endB).join('\n'));
-  // Split the old (equal + deleted) and new (equal + inserted) sides into rows of marked runs.
-  const rows = (side: 'delete' | 'insert', from: number, length: number) => {
-    if (!length) return [];
-    const lines: ReactNode[][] = [[]];
-    for (const [index, part] of parts.entries()) {
-      if (part.kind !== 'equal' && part.kind !== side) continue;
-      part.text.split('\n').forEach((text, piece) => {
-        if (piece) lines.push([]);
-        if (!text) return;
-        const key = `${index}:${piece}`;
-        lines
-          .at(-1)!
-          .push(
-            part.kind === 'equal' ? (
-              <span key={key}>{text}</span>
-            ) : side === 'delete' ? (
-              <del key={key}>{text}</del>
-            ) : (
-              <ins key={key}>{text}</ins>
-            ),
-          );
-      });
-    }
-    return lines.map((content, index) => ({
-      number: from + index + 1,
-      mark: side === 'delete' ? '−' : '+',
-      content,
-    }));
-  };
-  const context = (line: number, text: string | undefined) =>
-    text === undefined ? [] : [{ number: line + 1, mark: '', content: [text] as ReactNode[] }];
-  const all = [
-    ...(start > 0 ? context(start - 1, a[start - 1]) : []),
-    ...rows('delete', start, endA - start),
-    ...rows('insert', start, endB - start),
-    ...context(endB, b[endB]),
-  ];
-  return (
-    <pre className={styles.raw}>
-      {all.map((row, index) => (
-        <span key={index} className={styles.rawLine} data-mark={row.mark || undefined}>
-          <span className={styles.rawNumber} aria-hidden="true">
-            {row.number}
-          </span>
-          <span className={styles.rawMark} aria-hidden="true">
-            {row.mark}
-          </span>
-          <span>{row.content}</span>
-        </span>
-      ))}
-    </pre>
-  );
+  return <RawBody before={before} after={after} />;
 }
 
 /** The open change: one sentence, who saved it, and only the evidence its kind needs. */
@@ -651,14 +529,69 @@ function WholeDetail({
           })
       : null;
   let evidence: ReactNode = null;
-  if ((kind === 'Text changed' || kind === 'Renamed' || (kind === 'On hold' && pending)) && live) {
-    const changed = classification!.languages ?? textLanguages(live, entry.tooltip);
-    evidence = changed.map((lang) => {
-      const before = publishedCell(data, live, lang, 'live');
-      const after = publishedCell(data, entry.tooltip, lang, 'next', selected);
+  // The diff carries its own label line, kind word, and Raw view (R replaces the rendered body).
+  const diffEvidence =
+    !!live &&
+    (kind === 'Text changed' ||
+      kind === 'Renamed' ||
+      kind === 'No visible change' ||
+      (kind === 'On hold' && !!pending));
+  const savedLabel = saved ? (
+    <>
+      Saved <When value={saved.date} /> · {saved.login ?? saved.author ?? 'Unknown author'}
+    </>
+  ) : (
+    'Saved'
+  );
+  const part = entry.part;
+  const rawSource = (side: 'before' | 'after', lang: Lang) =>
+    part
+      ? (part.source[side][lang] ?? '')
+      : ((side === 'before' ? live : entry.tooltip)?.text[lang]?.text ?? '');
+  const sourceReady = !!part || live !== undefined;
+  const rawLanguages = raw && sourceReady
+    ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
+    : [];
+  const effectiveLanguages =
+    classification?.languages ?? (live ? textLanguages(live, entry.tooltip) : []);
+  const languageSignal = effectiveLanguages.some((lang) => lang !== 'en')
+    ? ` in ${list(effectiveLanguages.map((lang) => languageLabel(lang)))}`
+    : '';
+  const comparisons =
+    diffEvidence && live
+      ? (raw ? rawLanguages : effectiveLanguages).flatMap((lang) => {
+          const before = raw
+            ? { text: rawSource('before', lang), language: lang }
+            : publishedCell(data, live, lang, 'live');
+          const after = raw
+            ? { text: rawSource('after', lang), language: lang }
+            : publishedCell(data, entry.tooltip, lang, 'next', selected);
+          // A dormant translation is visible in Raw. Equal fallback text has no
+          // rendered evidence to show for that language.
+          return !raw &&
+            before.language !== lang &&
+            after.language !== lang &&
+            before.text === after.text
+            ? []
+            : [{ lang, before, after }];
+        })
+      : [];
+  const showKindInDiff = kind === 'Text changed' && comparisons.length > 0;
+  const rawEvidence = raw && !diffEvidence && rawLanguages.length > 0 && (
+    <div className={styles.rawBlock} aria-label="Raw markup">
+      {rawLanguages.map((lang) => (
+        <div key={lang}>
+          {(rawLanguages.length > 1 || lang !== 'en') && <h4>{languageLabel(lang)}</h4>}
+          <RawMarkup before={rawSource('before', lang)} after={rawSource('after', lang)} />
+        </div>
+      ))}
+    </div>
+  );
+  if (diffEvidence) {
+    evidence = comparisons.map(({ lang, before, after }, index) => {
       return (
         <section key={lang} lang={lang} aria-label={`${languageLabel(lang)} comparison`}>
-          {(changed.length > 1 || lang !== 'en') && <h4>{languageLabel(lang)}</h4>}
+          {(comparisons.length > 1 || lang !== 'en') && <h4>{languageLabel(lang)}</h4>}
           <TextChange
             before={before.text}
             after={after.text}
@@ -667,7 +600,12 @@ function WholeDetail({
             selected={selected}
             lang={lang}
             hash={entry.tooltip.hash}
-            classification={classification}
+            afterLabel={pending ? 'Saved' : savedLabel}
+            raw={raw}
+            lead={
+              index === 0 &&
+              showKindInDiff && <b className={styles.kind}>Text changed{languageSignal}</b>
+            }
           />
         </section>
       );
@@ -681,34 +619,29 @@ function WholeDetail({
           current={entry.tooltip}
           item={data ? itemFor(entry.tooltip.hash, data) : undefined}
         />
+        {rawEvidence}
       </div>
     );
+  else if (raw && sourceReady) evidence = rawEvidence;
   else if (kind === 'Removed') evidence = savedText(live ?? entry.tooltip, 'live');
-  else if (kind === 'Definition changed')
-    evidence = savedText(entry.tooltip);
+  else if (kind === 'Definition changed') evidence = savedText(entry.tooltip);
   else if (kind === 'New' || kind === 'Restored' || kind === 'On hold' || !kind) {
     // Unknown (loading, failed, signed out): the saved text renders plain so it can be judged.
     if (kind || published?.status !== 'loading') evidence = savedText(entry.tooltip);
   }
-  // Show the original authored text in raw mode.
-  const part = entry.part;
-  const rawSource = (side: 'before' | 'after', lang: Lang) =>
-    part
-      ? (part.source[side][lang] ?? '')
-      : ((side === 'before' ? live : entry.tooltip)?.text[lang]?.text ?? '');
-  const rawLanguages = !live
-    ? []
-    : part
-      ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
-      : textLanguages(live, entry.tooltip);
   return (
     <section aria-label="Selected change" className={styles.detail}>
-      <Sentence
-        entry={entry}
-        published={published}
-        classification={classification}
-        onRetry={onRetry}
-      />
+      {!showKindInDiff && (
+        <Sentence
+          entry={entry}
+          published={published}
+          classification={classification}
+          onRetry={onRetry}
+        />
+      )}
+      {showKindInDiff && classification?.numbers && (
+        <p className={styles.note}>The stored number values changed.</p>
+      )}
       {pending && (
         <>
           {sameTextLanguages(pending).length > 0 && (
@@ -720,7 +653,7 @@ function WholeDetail({
           <UpdatedTooltips pending={pending} />
         </>
       )}
-      {saverLine}
+      {!diffEvidence && saverLine}
       {entry.inactiveAliases?.length ? (
         <p className={styles.note}>
           Publishing this also applies the saved inactive decisions for alias hashes{' '}
@@ -730,20 +663,7 @@ function WholeDetail({
       <div className={styles.evidence} data-global={pending ? '' : undefined}>
         {evidence}
       </div>
-      {raw && live && rawLanguages.length > 0 && (
-        <div className={styles.rawBlock} aria-label="Raw markup">
-          {rawLanguages.map((lang) => (
-            <div key={lang}>
-              {(rawLanguages.length > 1 || lang !== 'en') && <h4>{languageLabel(lang)}</h4>}
-              <RawMarkup before={rawSource('before', lang)} after={rawSource('after', lang)} />
-            </div>
-          ))}
-        </div>
-      )}
-      {raw && live && !rawLanguages.length && <p className={styles.note}>Markup unchanged.</p>}
-      {raw && live === null && (
-        <p className={styles.note}>Raw markup compares with the published text: there is none.</p>
-      )}
+      {raw && sourceReady && !rawLanguages.length && <p className={styles.note}>Markup unchanged.</p>}
     </section>
   );
 }

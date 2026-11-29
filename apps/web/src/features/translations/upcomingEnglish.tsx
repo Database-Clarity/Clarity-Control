@@ -9,7 +9,7 @@ import { useMemo, type ReactNode } from 'react';
 import { isMarkupOnly, type MarkupGlobals } from '@clarity/core';
 import { ReadingGlobals, ReadingTooltip } from '../preview/ReadingTooltip';
 import { useSettingsStore } from '../../stores/settings';
-import { WordDiff } from '../../ui/diff';
+import { DiffView, diffGlobals } from '../history/DiffView';
 import { MarkupOnlyEnglish } from './MarkupOnlyEnglish';
 import styles from './upcoming.module.scss';
 import { RightPane, RightPaneHeader } from '../../ui/RightPane';
@@ -83,13 +83,15 @@ export function UpcomingEnglish({
     const load = batch ? state.loads[batch.id] : undefined;
     return load?.state === 'ready' ? load.upcoming.overlay : undefined;
   });
+  // The current English renders with Current's saved imports. Both sides use the same item type.
+  const currentGlobals = useMemo(() => diffGlobals(data, {}, 'en', hash), [data, hash]);
   const sourceGlobals = useMemo(() => {
-    if (globals) return globals;
+    if (globals) return { ...globals, type: currentGlobals.type ?? globals.type };
     // Read-only Upcoming uses the same future imports as the editor, never Current drafts.
     const imports =
       data && overlay ? tooltipImports(data.bundle.tooltips, overlay, 'en', data.aliases) : {};
-    return { variables: imports[2] ?? '', titles: imports[3] ?? '', imports };
-  }, [data, overlay, globals]);
+    return { variables: imports[2] ?? '', titles: imports[3] ?? '', imports, type: currentGlobals.type };
+  }, [data, overlay, globals, currentGlobals.type]);
   const remembered = useSettingsStore((state) => state.device.remembered.englishSource);
   const fallback = useSettingsStore((state) => state.settings.englishSource);
   const remember = useSettingsStore((state) => state.remember);
@@ -130,11 +132,16 @@ export function UpcomingEnglish({
             <MarkupOnlyEnglish before={current} current={upcoming} hash={hash} />
           ) : (
             <div aria-label="English changes in the batch">
-              <p className={styles.note}>
-                Current English → upcoming English. Removed words are struck through; additions are
-                underlined.
-              </p>
-              <WordDiff before={current} after={upcoming} />
+              <DiffView
+                before={current}
+                after={upcoming}
+                lang="en"
+                hash={hash}
+                globals={sourceGlobals}
+                previous={currentGlobals}
+                beforeLabel="Current"
+                afterLabel="Upcoming"
+              />
             </div>
           )}
         </div>

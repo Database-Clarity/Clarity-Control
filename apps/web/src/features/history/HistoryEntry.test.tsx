@@ -116,6 +116,30 @@ it('waits for click after pointer focus instead of opening twice', async () => {
   expect(entries()[1].getAttribute('aria-expanded')).toBe('true');
 });
 
+it('keeps History open for a press inside an owned portaled dialog', async () => {
+  await act(async () => entries()[0].click());
+  const history = dialog()!;
+  const trigger = document.createElement('button');
+  trigger.setAttribute('aria-controls', 'history-markup-test');
+  history.append(trigger);
+  const popup = document.createElement('section');
+  popup.id = 'history-markup-test';
+  popup.setAttribute('role', 'dialog');
+  const copy = document.createElement('button');
+  popup.append(copy);
+  document.body.append(popup);
+  try {
+    await act(async () => copy.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+    expect(history.isConnected).toBe(true);
+    popup.id = 'unrelated-markup-test';
+    await act(async () => copy.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+    expect(history.isConnected).toBe(false);
+  } finally {
+    popup.remove();
+    trigger.remove();
+  }
+});
+
 it('is keyboard reachable: focus opens it and Esc closes it and keeps focus on the entry', async () => {
   await act(async () => entries()[1].focus());
   await wait(0);
@@ -154,8 +178,8 @@ it('positions from ResizeObserver sizes without synchronously measuring the new 
       observers[0](
         [
           {
-            target: dialog(),
-            borderBoxSize: [{ blockSize: 300.4 }],
+            target: dialog()!.firstElementChild!.firstElementChild,
+            borderBoxSize: [{ blockSize: 298.4 }],
           } as unknown as ResizeObserverEntry,
         ],
         {} as ResizeObserver,
@@ -226,8 +250,8 @@ it('the first revision is shown as all new, and the cache means one request per 
 it('compares with the current draft from inside the popover', async () => {
   await act(async () => entries()[0].click());
   await wait(0);
-  const compare = [...dialog()!.querySelectorAll('button')].find((b) =>
-    b.textContent?.includes('vs current draft'),
+  const compare = [...dialog()!.querySelectorAll('button')].find(
+    (b) => b.textContent === 'Up to your draft',
   )!;
   await act(async () => compare.click());
   expect(compare.getAttribute('aria-pressed')).toBe('true');
@@ -291,8 +315,8 @@ it('shows one popover at a time and keeps links out of the trigger button', asyn
   expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   expect(host.querySelector('ol button a')).toBeNull();
   await wait(0);
-  const compare = [...dialog()!.querySelectorAll('button')].find((b) =>
-    b.textContent?.includes('vs current draft'),
+  const compare = [...dialog()!.querySelectorAll('button')].find(
+    (b) => b.textContent === 'Up to your draft',
   )!;
   expect(compare.getAttribute('aria-pressed')).toBe('false');
 });
@@ -314,9 +338,11 @@ it('shows restored and deleted revisions without retrying immutable file absence
   expect(dialog()!.textContent).not.toContain('Retry');
   await act(async () => entries()[1].click());
   await wait(0);
-  expect(dialog()!.textContent).toContain('Deleted in this revision.');
+  // A deleted revision: one label ("Removed in" this revision) and the old text, unmarked.
+  expect(dialog()!.textContent).toContain('Removed in');
   expect(dialog()!.textContent).not.toContain('Restore this revision');
-  expect(dialog()!.querySelector('del')!.textContent).toContain('one');
+  expect(dialog()!.querySelector('[data-rendered-body]')!.textContent).toContain('one');
+  expect(dialog()!.querySelector('[data-rendered-body] del')).toBeNull();
   await act(async () => entries()[0].click());
   await wait(0);
   expect(getVersion.mock.calls.filter(([, sha]) => sha === id(2))).toHaveLength(1);
@@ -366,8 +392,8 @@ it('never covers its entry when neither side fits: the larger side, height cappe
       observers[0](
         [
           {
-            target: dialog(),
-            borderBoxSize: [{ blockSize: 600 }],
+            target: dialog()!.firstElementChild!.firstElementChild,
+            borderBoxSize: [{ blockSize: 598 }],
           } as unknown as ResizeObserverEntry,
         ],
         {} as ResizeObserver,

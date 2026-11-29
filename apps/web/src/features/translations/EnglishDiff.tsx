@@ -3,6 +3,8 @@ import { isMarkupOnly } from '@clarity/core';
 import { getHistory, getVersion } from '../../services/history';
 import { errorMessage } from '../../services/http';
 import { WordDiff } from '../../ui/diff';
+import { When } from '../../ui/When';
+import { DiffCaption, DiffView } from '../history/DiffView';
 import { findTranslationSource, type TranslationSource } from './source';
 import { MarkupOnlyEnglish } from './MarkupOnlyEnglish';
 import styles from '../drift/Status.module.scss';
@@ -58,6 +60,11 @@ export function EnglishDiffContent({
       });
     return () => controller.abort();
   }, [hash, sourceUpdatedAt, retry]);
+  const whenTranslated = (
+    <>
+      English when translated <When value={sourceUpdatedAt} />
+    </>
+  );
   return (
     <section aria-label="English source changes">
       {!source && !error && <p role="status">Finding the English source in history...</p>}
@@ -73,13 +80,22 @@ export function EnglishDiffContent({
         // English renders, with the newly tagged spans outlined.
         <MarkupOnlyEnglish before={source.text} current={current} hash={hash} />
       ) : source?.kind === 'found' ? (
-        <>
-          <p>
-            English when translated → current English. Removed words are struck through; additions
-            are underlined.
-          </p>
-          <WordDiff before={source.text} after={current} renderAfter={renderAfter} />
-        </>
+        renderAfter ? (
+          // Number tokens decorate the new words, so this keeps the word diff (same marks).
+          <>
+            <DiffCaption beforeLabel={whenTranslated} afterLabel="English now" toggle={false} />
+            <WordDiff before={source.text} after={current} renderAfter={renderAfter} />
+          </>
+        ) : (
+          <DiffView
+            before={source.text}
+            after={current}
+            lang="en"
+            hash={hash}
+            beforeLabel={whenTranslated}
+            afterLabel="English now"
+          />
+        )
       ) : (
         (source || error) && (
           <>

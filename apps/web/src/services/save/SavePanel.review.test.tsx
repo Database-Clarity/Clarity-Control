@@ -22,6 +22,9 @@ vi.mock('./state', async (importOriginal) => {
   };
 });
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => createElement('div', null, 'SUMMARY') }));
+vi.mock('../../features/navigation/ShellOverlay', () => ({
+  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+}));
 // Mirror the slot structure without <dialog>: body children first, footer after.
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
@@ -70,32 +73,23 @@ describe('SaveController review dialog', () => {
     expect(useSaveState.getState().review).toBe(selection);
   });
 
-  it('puts Save and Cancel in the footer slot, not the body', () => {
+  it('closes with ✕ (no Cancel button) and keeps the message beside Save in the foot', () => {
+    useSaveState.setState({
+      review: { changes: [{ hash: tooltip.hash, base: null, next: tooltip }], submitted: {} },
+    });
     const html = render();
-    const split = html.indexOf('data-footer');
-    const footer = html.slice(split);
-    expect(footer).toContain('>Save changes</button>');
-    expect(footer).toContain('>Cancel; keep local drafts</button>');
-    const body = html.slice(html.indexOf('data-body'), split);
-    expect(body).not.toContain('Save changes');
-    expect(body).not.toContain('Cancel; keep local drafts');
+    expect(html).toContain('aria-label="Close"');
+    expect(html).not.toContain('Cancel; keep local drafts');
+    const foot = html.slice(html.indexOf('<footer'));
+    expect(foot).toContain('aria-label="Commit message (optional)"');
+    expect(foot).toContain('data-save-primary');
+    // The message is written from the changes until the user types one.
+    expect(foot).toContain('>Auto</span>');
+    expect(foot).not.toContain('<textarea');
   });
 
-  it('draws the chunked-save progress as a bar in the footer, only for a multi-part save', () => {
-    expect(render()).not.toContain('<progress');
+  it('draws no separate progress bar: progress lives in the Save button', () => {
     useSaveState.setState({ progress: { phase: 'saving', done: 2, total: 5, failed: null } });
-    const footer = render().slice(render().indexOf('data-footer'));
-    expect(footer).toMatch(/<progress[^>]*max="5"[^>]*value="2"/);
-    useSaveState.setState({ progress: { phase: 'failed', done: 2, total: 5, failed: 'x' } });
     expect(render()).not.toContain('<progress');
-  });
-
-  it('keeps the optional commit message inside a collapsed details element', () => {
-    const html = render();
-    expect(html).toMatch(
-      /<details><summary>Add commit message<\/summary><label>Optional commit message<textarea/,
-    );
-    expect(html).not.toMatch(/<details[^>]* open/);
-    expect(html.match(/<textarea/g)).toHaveLength(1);
   });
 });
