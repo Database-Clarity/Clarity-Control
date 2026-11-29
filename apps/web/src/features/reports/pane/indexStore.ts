@@ -4,16 +4,17 @@ import type { User } from '../../../services/api';
 import { apiUrl } from '../../../services/api';
 import { useAuthStore } from '../../../stores/auth';
 import { useDataStore } from '../../../stores/data';
-import { fetchReportsIndex } from './api';
+import { fetchReportsIndex, ReportsHttpError } from './api';
 import { useTooltipReports } from './reportsCache';
 
-/** Revalidate on focus at most this often (the Worker also sends max-age=300). */
+/** Revalidate on focus at most this often. */
 export const revalidateMs = 300_000;
 
 interface IndexState {
   /** owner hash -> lang -> open (open or triaged) reports. Null until the first load. */
   open: Map<number, Record<string, number>> | null;
   etag: string | undefined;
+  scope: string | undefined;
   checkedAt: number;
   /** The session the index belongs to; a different account starts over. */
   owner: string | null;
@@ -32,6 +33,7 @@ function toMap(open: Record<string, Record<string, number>>) {
 export const useReportsIndex = create<IndexState>((set, get) => ({
   open: null,
   etag: undefined,
+  scope: undefined,
   checkedAt: 0,
   owner: null,
   failed: false,
@@ -39,7 +41,15 @@ export const useReportsIndex = create<IndexState>((set, get) => ({
   load(owner, force = false) {
     const state = get();
     if (state.owner !== owner)
-      set({ open: null, etag: undefined, checkedAt: 0, owner, failed: false, loading: null });
+      set({
+        open: null,
+        etag: undefined,
+        scope: undefined,
+        checkedAt: 0,
+        owner,
+        failed: false,
+        loading: null,
+      });
     const current = get();
     if (current.loading) return current.loading;
     if (!force && current.open && Date.now() - current.checkedAt < revalidateMs)
@@ -48,19 +58,30 @@ export const useReportsIndex = create<IndexState>((set, get) => ({
       .then((result) => {
         if (get().owner !== owner) return;
         if (result.unchanged) set({ checkedAt: Date.now(), failed: false });
-        else
+        else {
+          const bodies = useTooltipReports.getState();
+          if (bodies.owner === owner && result.index.scope !== get().scope) bodies.clear();
           set({
             open: toMap(result.index.open),
             etag: result.etag,
+            scope: result.index.scope,
             checkedAt: Date.now(),
             failed: false,
           });
+        }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         // Failure = no markers, even after an earlier success (a 403 means the role is gone):
         // drop the old counts; the next focus or Retry tries again.
-        if (get().owner === owner)
-          set({ open: null, etag: undefined, failed: true, checkedAt: Date.now() });
+        if (get().owner !== owner) return;
+        const bodies = useTooltipReports.getState();
+        if (
+          bodies.owner === owner &&
+          error instanceof ReportsHttpError &&
+          (error.status === 401 || error.status === 403)
+        )
+          bodies.clear();
+        set({ open: null, etag: undefined, failed: true, checkedAt: Date.now() });
       })
       .finally(() => {
         if (get().loading === loading) set({ loading: null });
@@ -69,7 +90,15 @@ export const useReportsIndex = create<IndexState>((set, get) => ({
     return loading;
   },
   reset() {
-    set({ open: null, etag: undefined, checkedAt: 0, owner: null, failed: false, loading: null });
+    set({
+      open: null,
+      etag: undefined,
+      scope: undefined,
+      checkedAt: 0,
+      owner: null,
+      failed: false,
+      loading: null,
+    });
   },
 }));
 

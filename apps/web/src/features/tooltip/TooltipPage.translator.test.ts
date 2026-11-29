@@ -181,9 +181,10 @@ describe('translator tooltip page', () => {
   });
 
   it.each([
-    ['translator', { ...translator, languages: ['de' as const, 'fr' as const] }],
-    ['editor', editor],
-  ])('redirects an alias to the French workspace for an %s', (_role, user) => {
+    ['translator', { ...translator, languages: ['de' as const, 'fr' as const] }, false],
+    ['editor with a French grant', { ...editor, languages: ['fr' as const] }, false],
+    ['English-only editor', editor, true],
+  ])('redirects an alias to the French workspace for %s', (_role, user, readOnly) => {
     const french = {
       text: 'Texte français',
       updatedAt: '2026-10-27T00:00:00Z',
@@ -208,7 +209,7 @@ describe('translator tooltip page', () => {
     expect(vi.mocked(ClarityEditor).mock.calls[0][0]).toMatchObject({
       lang: 'fr',
       value: 'Texte français',
-      readOnly: false,
+      readOnly,
     });
   });
 

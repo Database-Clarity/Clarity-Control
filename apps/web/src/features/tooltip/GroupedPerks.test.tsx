@@ -57,9 +57,9 @@ describe('GroupedPerks', () => {
       host.querySelector(`[data-grouped="${hash}"] [data-name]`)?.textContent;
     expect(name(1888882410)).toBe('Collective Pugilism');
     expect(name(411682304)).toBe('Collective Pugilism');
-    expect(name(5)).toBe('Unnamed perk effect');
+    expect(name(5)).toBe('Unnamed sandbox perk');
     // A blank definition is still a perk effect.
-    expect(name(7)).toBe('Unnamed perk effect');
+    expect(name(7)).toBe('Unnamed sandbox perk');
     expect(name(8)).toBe('Not in the game data');
   });
 
@@ -131,12 +131,16 @@ describe('GroupedPerks', () => {
     expect(missing).toHaveLength(2);
     for (const row of missing) {
       expect(row.textContent).toContain('Not attached: used by base and enhanced');
-      expect(row.querySelector('a')?.getAttribute('href')).toBe('/sandbox-perks?perk=600');
+      expect(row.querySelector('a[aria-label^="Review"]')?.getAttribute('href')).toBe('/sandbox-perks?perk=600');
+      // The hash opens its definition on the manifest explorer, in a new tab.
+      const hash = row.querySelector<HTMLAnchorElement>('a[target="_blank"]');
+      expect(hash?.textContent).toBe('600');
+      expect(hash?.getAttribute('href')).toBe('https://manifest.d2clarity.com/#/i/SandboxPerk:600');
       expect(row.querySelector('button')).toBeNull();
     }
     expect(host.textContent).toContain(
-      '4 share this text: 3 items, 1 perk effect. 1 more perk effect is not attached.',
+      '4 share this text: 3 items, 1 sandbox perk. 1 more sandbox perk is not attached.',
     );
-    expect(host.textContent).not.toMatch(/canonical|alias|pointer|\bvia\b|sandbox|manifest/i);
+    expect(host.textContent).not.toMatch(/canonical|alias|pointer|\bvia\b|perk effect|manifest/i);
   });
 });

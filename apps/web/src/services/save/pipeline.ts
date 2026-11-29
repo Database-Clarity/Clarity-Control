@@ -24,18 +24,20 @@ export function permissionError(changes: Change[], user: Me | null): string | nu
     return 'Only editors and maintainers can create link-only tooltips.';
   if (user.role === 'trial' && changes.some(({ base, next }) => clearsEnglish(base, next)))
     return 'Only editors and maintainers can clear the English text.';
-  if (canEditTooltipFields(user)) return null;
+  if (user.role === 'maintainer') return null;
   for (const change of changes) {
-    if (!change.base) return 'Translators cannot create tooltips.';
-    const { text: beforeText, ...beforeFields } = change.base;
+    const { text: beforeText, ...beforeFields } = change.base ?? { text: undefined };
     const { text: nextText, ...nextFields } = change.next;
-    if (stableStringify(beforeFields) !== stableStringify(nextFields)) {
-      return `Tooltip ${change.hash}: translators can change only their assigned languages. Other fields changed.`;
+    if (!canEditTooltipFields(user)) {
+      if (!change.base) return 'Translators cannot create tooltips.';
+      if (stableStringify(beforeFields) !== stableStringify(nextFields)) {
+        return `Tooltip ${change.hash}: translators can change only their assigned languages. Other fields changed.`;
+      }
     }
     for (const lang of languages) {
       if (
         !canEditLanguage(user, lang) &&
-        (JSON.stringify(beforeText[lang]) !== JSON.stringify(nextText[lang]) ||
+        (JSON.stringify(beforeText?.[lang]) !== JSON.stringify(nextText[lang]) ||
           (lang !== 'en' && change.translationRevisions?.[lang]))
       ) {
         return `Tooltip ${change.hash}: you cannot edit ${languageLabel(lang)}. Your draft was preserved.`;

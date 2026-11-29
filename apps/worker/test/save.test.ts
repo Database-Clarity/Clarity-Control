@@ -62,6 +62,40 @@ describe('whole-number write validation', () => {
 });
 
 describe('save permission matrix', () => {
+  it.each([
+    [1, true, true, false], // Maintainer
+    [2, true, false, false], // Editor
+    [3, true, false, false], // Trial
+    [4, false, true, false], // Translator
+    [6, false, true, false], // Translation manager
+    [2, true, true, true], // Editor with German access
+    [3, true, true, true], // Trial with German access
+  ])('checks the current English/German grants for account %s', async (id, en, de, grant) => {
+    const users = {
+      ...config.users,
+      '6': { login: 'manager', role: 'translator', languages: ['de'], manages: ['de'] },
+    } as Permissions['users'];
+    if (grant) users[id] = { ...users[id], languages: ['de'] };
+    const base = tooltip();
+    base.text.de = {
+      ...base.text.en!,
+      text: 'Deutsch',
+      sourceUpdatedAt: base.text.en!.updatedAt,
+    };
+    for (const [lang, allowed] of [['en', en], ['de', de]] as const) {
+      fixture.moveData({ 'config/permissions.json': { users }, 'tooltips/123.json': base });
+      const next = structuredClone(base);
+      next.text[lang] = {
+        ...next.text[lang]!,
+        text: 'Edited',
+        updatedAt: '2026-10-02T00:00:00Z',
+      };
+      const result = await fixture.request('/save', 'POST', change(base, next), id, users[id].login);
+      expect(result.status).toBe(allowed ? 200 : 403);
+      if (!allowed) expect(fixture.current()['tooltips/123.json']).toEqual(base);
+    }
+  });
+
   it('returns server time after the commit on a non-cacheable cross-origin response', async () => {
     const before = Date.now();
     const response = await fixture.request('/save', 'POST', change());
@@ -825,7 +859,14 @@ describe('No translation impact (TR3)', () => {
     ...change(base, next),
     noTranslationImpact: true,
   });
-  beforeEach(() => fixture.moveData({ 'tooltips/123.json': translated() }));
+  beforeEach(() =>
+    fixture.moveData({
+      'tooltips/123.json': translated(),
+      'config/permissions.json': {
+        users: { ...config.users, '3': { ...config.users['3'], languages: ['de'] } },
+      },
+    }),
+  );
 
   it.each([1, 2])(
     'lets role id %s keep the English revision, with the audit trailer',

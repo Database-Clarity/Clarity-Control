@@ -162,7 +162,7 @@ export function AdminPage() {
           config
             ? Object.values(config.users)
                 .sort((a, b) => a.login.localeCompare(b.login))
-                .map((user) => (user.role === 'translator' ? '9rem' : '3.5rem'))
+                .map((user) => (user.role === 'maintainer' ? '3.5rem' : '9rem'))
             : undefined
         }
         count={config ? Object.keys(config.users).length : 3}
@@ -210,9 +210,7 @@ export function AdminPage() {
                                   update(id, {
                                     login: access.login,
                                     role,
-                                    ...(role === 'translator'
-                                      ? { languages: access.languages ?? [] }
-                                      : {}),
+                                    ...(role === 'translator' ? { languages: [] } : {}),
                                   });
                               }}
                             >
@@ -229,32 +227,35 @@ export function AdminPage() {
                             {last && <small>Last maintainer</small>}
                           </td>
                           <td>
-                            {access.role === 'translator' ? (
+                            {access.role !== 'maintainer' ? (
                               <div className={styles.languages}>
                                 {languages.map((lang) => (
                                   <label key={lang}>
                                     <input
                                       type="checkbox"
                                       aria-label={`${access.login}: ${languageLabel(lang)}`}
-                                      checked={access.languages?.includes(lang) ?? false}
-                                      onChange={(event) =>
+                                      checked={
+                                        (lang === 'en' && access.role !== 'translator') ||
+                                        (access.languages?.includes(lang) ?? false)
+                                      }
+                                      disabled={lang === 'en' && access.role !== 'translator'}
+                                      onChange={(event) => {
+                                        const assigned = access.languages ?? [];
+                                        const next = event.target.checked
+                                          ? [...assigned, lang]
+                                          : assigned.filter((value) => value !== lang);
                                         update(
                                           id,
-                                          translatorAccess(
-                                            access,
-                                            event.target.checked
-                                              ? [...(access.languages ?? []), lang]
-                                              : (access.languages?.filter(
-                                                  (value) => value !== lang,
-                                                ) ?? []),
-                                          ),
-                                        )
-                                      }
+                                          access.role === 'translator'
+                                            ? translatorAccess(access, next)
+                                            : { ...access, languages: next },
+                                        );
+                                      }}
                                     />{' '}
                                     {languageLabel(lang)}
                                   </label>
                                 ))}
-                                {!access.languages?.length && (
+                                {access.role === 'translator' && !access.languages?.length && (
                                   <small>No translation languages assigned</small>
                                 )}
                               </div>

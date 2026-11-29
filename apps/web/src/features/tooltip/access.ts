@@ -41,5 +41,7 @@ export function editorAccess({
       switchTo: firstAssignedLanguage(user),
     };
   }
+  if (user.role === 'editor' || user.role === 'trial')
+    return { reason: `Read-only. Ask a maintainer for access to edit ${languageLabel(lang)}.` };
   return { reason: 'Read-only: your account has no editing role.' };
 }

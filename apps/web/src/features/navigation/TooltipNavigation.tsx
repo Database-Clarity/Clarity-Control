@@ -646,7 +646,6 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const closeSheet = useContext(FinderSheetCloseContext);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  const keepGlobalCategoryOpen = useRef(false);
   const worklists = useFinderWorklists(open);
   const [active, setActive] = useState(0);
   const [draggingScrollbar, setDraggingScrollbar] = useState(false);
@@ -1063,6 +1062,10 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   }, [open, found, allCategories, allGroups, selectedCategory, data, place.all, place.group]);
   const currentItem = itemFor(hash, data);
   const currentLabel = selectedGlobal?.name ?? (currentItem ? listName(currentItem, data) : '');
+  const currentIcon =
+    !open && !selectedCategory?.id.startsWith('globals-') && currentItem
+      ? (exoticArmourRowIcon(currentItem) ?? currentItem.icon)
+      : undefined;
   const sharedLabel = sharedPerkLabel(hash, data, compendiumSource);
   revealActive.current = () => {
     const layout = listLayout.current;
@@ -1151,21 +1154,27 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   }, [open, rowHeight, setViewport, viewportStore]);
 
   // A new route, or leaving the field, restores the current item and an empty query.
-  const restore = () => {
-    keepGlobalCategoryOpen.current = false;
+  const restore = useCallback(() => {
     setOpen(false);
     setQuery('');
     setAllCategories(false);
     setAllGroups(false);
-  };
+  }, []);
+  const sheet = variant === 'sheet';
+  useEffect(() => {
+    if (!open || sheet) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) restore();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    return () => document.removeEventListener('pointerdown', outside, true);
+  }, [open, sheet, restore]);
   // The open phone finder keeps its list: a new category, group, or Previous/Next shows the new
   // place in it (the highlight follows below).
   const keepListRef = useRef(false);
   keepListRef.current = variant === 'sheet' && sheetOpen;
   useEffect(() => {
-    const globalRoute =
-      globalEntryPath.test(location.pathname) || /^\/t\/[23]$/.test(location.pathname);
-    if (!keepListRef.current && !(keepGlobalCategoryOpen.current && globalRoute)) setOpen(false);
+    if (!keepListRef.current) setOpen(false);
     setQuery('');
     setAllCategories(false);
     setAllGroups(false);
@@ -1274,7 +1283,6 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   }, [stepping, wheelStepper]);
   /** True when the navigation went ahead (the guard did not refuse it). */
   function choose(target: number, scopeParam?: string | null, global?: GlobalDefinition): boolean {
-    keepGlobalCategoryOpen.current = false;
     stepping.commit();
     const path = global
       ? declarationPath(global, location.search)
@@ -1600,7 +1608,6 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       )}
     </FinderWorklistScope>
   );
-  const sheet = variant === 'sheet';
   const categorySections = useMemo<PickerSection[]>(
     () =>
       groups.map((group) => ({
@@ -1643,20 +1650,11 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
               id === 'globals-exports' ? 1 : id === 'globals-variables' ? 2 : 3,
               null,
             );
-            keepGlobalCategoryOpen.current = true;
-            setOpen(true);
           }
           return;
         }
         const scope = grouping ? scopeValue(first as Entry, true, grouping.firstGroup) : null;
         chooseRef.current(first.hash, scope, next?.items[0]?.global);
-        if (
-          globalsEnabled &&
-          ['globals-variables', 'globals-titles', 'globals-exports'].includes(id)
-        ) {
-          keepGlobalCategoryOpen.current = true;
-          setOpen(true);
-        }
       }}
     />
   );
@@ -1692,13 +1690,15 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     [grouped, data, markerIndex],
   );
   const groupValue = grouped && !place.all && grouped.byId.has(place.group) ? place.group : 'all';
+  const artifactGroup = grouped?.grouping === 'artifact';
   const groupNode = grouped && (
     <FinderPicker
       label={grouped.groupLabel}
-      className={styles.group}
+      className={artifactGroup ? `${styles.group} ${styles.artifactGroup}` : styles.group}
       sections={groupSections}
       value={groupValue}
-      icons={grouped.grouping === 'weapon'}
+      icons={grouped.grouping === 'weapon' || artifactGroup}
+      minListWidth={artifactGroup ? 19 : undefined}
       onChange={(id) => {
         const target = id === 'all' ? undefined : grouped.byId.get(id)?.entries[0];
         // "All" widens the scope and keeps the item; a group opens its first entry.
@@ -1738,7 +1738,12 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         if (!sheet && !event.currentTarget.contains(event.relatedTarget)) restore();
       }}
     >
-      <div className={styles.field}>
+      <div className={styles.field} data-icon={currentIcon ? '' : undefined}>
+        {currentIcon && (
+          <span className={styles.fieldIcon} aria-hidden="true">
+            <FinderIcon icon={currentIcon} immediate />
+          </span>
+        )}
         <input
           ref={field}
           type="text"

@@ -149,6 +149,8 @@ export async function resolveBatch(
         409,
       );
     const at = new Date().toISOString();
+    if (result.tooltip)
+      checkEdit(state.access, current, result.tooltip, conflict.proposed.text);
     // Choosing upcoming English over a newer current one (per-field choices) would commit an
     // older English revision, so current's translations would show current against other text.
     const tooltip =
@@ -166,7 +168,6 @@ export async function resolveBatch(
             (await withSandboxPointers(github, await loadAliases(github.env, github), picks)),
         );
       }
-      checkEdit(state.access, current, tooltip);
       refuseUnlowerable(tooltip, switches.publisher() ? { value: state.pin } : undefined, 'saved');
     }
     const revisions = { revision: batch.revision + 1, contentRevision: batch.contentRevision };
