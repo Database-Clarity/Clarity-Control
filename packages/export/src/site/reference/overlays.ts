@@ -19,19 +19,28 @@ function placeFlyout(panel, rect, side) {
   panel.style.top = Math.max(INSET, Math.min(rect.top, innerHeight - INSET - panel.offsetHeight)) + 'px';
 }
 
-function placeAnchor(panel, rect, width, side) {
+function placeAnchor(panel, rect, width, side, clearance) {
   const view = document.documentElement.clientWidth;
   width = Math.min(width, view - 2 * INSET);
-  panel.style.left = Math.max(INSET, Math.min(rect.left, view - INSET - width)) + 'px';
+  const left = Math.max(INSET, Math.min(rect.left, view - INSET - width));
+  panel.style.left = left + 'px';
   panel.style.width = width + 'px';
   panel.style.maxHeight = 'none';
   const height = panel.offsetHeight;
-  const below = Math.max(0, innerHeight - INSET - GAP - rect.bottom);
-  const above = Math.max(0, rect.top - GAP - INSET);
+  let belowStart = rect.bottom + GAP, belowEnd = innerHeight - INSET;
+  let aboveStart = INSET, aboveEnd = rect.top - GAP;
+  if (clearance && left < clearance.right && left + width > clearance.left) {
+    if (belowStart >= clearance.top && belowStart < clearance.bottom) belowStart = clearance.bottom;
+    else if (belowStart < clearance.top) belowEnd = Math.min(belowEnd, clearance.top);
+    if (aboveEnd > clearance.top && aboveEnd <= clearance.bottom) aboveEnd = clearance.top;
+    else if (aboveEnd > clearance.bottom) aboveStart = Math.max(aboveStart, clearance.bottom);
+  }
+  const below = Math.max(0, belowEnd - belowStart);
+  const above = Math.max(0, aboveEnd - aboveStart);
   const under = side ? side === 'below' : height <= below || (height > above && below >= above);
-  const top = under ? rect.bottom + GAP : rect.top - GAP - Math.min(height, above);
+  const top = under ? belowStart : aboveEnd - Math.min(height, above);
   panel.style.top = Math.max(INSET, top) + 'px';
-  panel.style.maxHeight = Math.max(0, under ? below : rect.top - GAP - Math.max(INSET, top)) + 'px';
+  panel.style.maxHeight = (under ? below : Math.max(0, aboveEnd - Math.max(INSET, top))) + 'px';
 }
 
 function onViewport(update, options) {
@@ -151,7 +160,8 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     const nextGeometry = [mode, target.x, target.y, target.width, target.height, innerWidth, innerHeight].join('/');
     if (nextGeometry !== geometry) {
       const forced = managed && mode === 'step' ? (tip.dataset.where === 'above' ? 'above' : 'below') : undefined;
-      placeAnchor(panel, target, mode === 'touch' ? 420 : rect.width, forced);
+      const clearance = managed && mode === 'touch' ? perkPopoverClearance(tip) : undefined;
+      placeAnchor(panel, target, mode === 'touch' ? 420 : rect.width, forced, clearance);
       geometry = nextGeometry;
     }
   }
@@ -278,7 +288,7 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
     if (!opener) return;
     const rect = opener.getBoundingClientRect();
     if (!visibleInViewport(rect)) { dismiss(); return; }
-    placeAnchor(panel, rect, 420);
+    placeAnchor(panel, rect, 420, undefined, perkPopoverClearance(host));
   }
   host.addEventListener('pointerdown', event => { pointer = event; }, options);
   terms.forEach(term => {

@@ -120,6 +120,7 @@ function renderPerk(output, id, index, mode, content) {
   trigger.setAttribute('aria-label', content.name);
   trigger.setAttribute('aria-describedby', id + '-hint');
   const label = document.createElement('span');
+  label.className = 'perk-label';
   label.textContent = content.name;
   const tip = demoTip(content, { notes, interactive });
   tip.id = key + '-tip';

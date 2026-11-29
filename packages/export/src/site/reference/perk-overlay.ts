@@ -6,7 +6,23 @@ const KEEP_COLUMN_BY_STACKING = true;
 const OPEN_DELAY = 150, CLOSE_DELAY = 250;
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 
-function placePerk(tip, perk, notch, wantColumn, wantStep) {
+function perkBounds(trigger) {
+  const button = trigger.getBoundingClientRect();
+  const label = trigger.parentElement.querySelector(':scope > .perk-label')?.getBoundingClientRect();
+  return label ? {
+    left: Math.min(button.left, label.left), right: Math.max(button.right, label.right),
+    top: Math.min(button.top, label.top), bottom: Math.max(button.bottom, label.bottom),
+  } : button;
+}
+
+function perkPopoverClearance(tip) {
+  if (!('perkAnchored' in tip.dataset)) return;
+  const box = perkBounds(tip.parentElement.querySelector('.perk-trigger'));
+  // The two-pixel outline is offset by another two pixels.
+  return { left: box.left - 4, right: box.right + 4, top: box.top - 4, bottom: box.bottom + 4 };
+}
+
+function placePerk(tip, perk, bounds, notch, wantColumn, wantStep) {
   const view = document.documentElement.clientWidth;
   const width = view < 480 ? view - INSET * 2 : Math.min(TIP_WIDTH, view - INSET * 2);
   tip.style.width = width + 'px';
@@ -14,8 +30,8 @@ function placePerk(tip, perk, notch, wantColumn, wantStep) {
   const height = body.scrollHeight + header.offsetHeight + 2;
   const centerX = perk.left + perk.width / 2, centerY = perk.top + perk.height / 2;
   const chain = width + GAP + COLUMN_WIDTH;
-  const roomRight = view - INSET - perk.right - PERK_GAP;
-  const roomLeft = perk.left - PERK_GAP - INSET;
+  const roomRight = view - INSET - bounds.right - PERK_GAP;
+  const roomLeft = bounds.left - PERK_GAP - INSET;
   const fitSide = need => roomRight >= need ? 'right' : roomLeft >= need ? 'left' : null;
   const canStack = KEEP_COLUMN_BY_STACKING && wantColumn && view >= chain + INSET * 2;
   let side = fitSide(wantColumn ? chain : width);
@@ -27,20 +43,20 @@ function placePerk(tip, perk, notch, wantColumn, wantStep) {
     where = side;
     const cap = Math.max(0, innerHeight - INSET * 2 - stepRoom);
     const actual = Math.min(height, cap);
-    x = side === 'right' ? perk.right + PERK_GAP : perk.left - PERK_GAP - width;
+    x = side === 'right' ? bounds.right + PERK_GAP : bounds.left - PERK_GAP - width;
     y = clamp(centerY - HEADER_CENTER, INSET, innerHeight - INSET - actual - stepRoom);
     tip.style.maxHeight = cap + 'px';
     pointerX = side === 'right' ? x : x + width;
     pointerY = clamp(centerY, y + 12, y + actual - 12);
   } else {
-    const below = Math.max(0, innerHeight - INSET - PERK_GAP - perk.bottom);
-    const above = Math.max(0, perk.top - PERK_GAP - INSET);
+    const below = Math.max(0, innerHeight - INSET - PERK_GAP - bounds.bottom);
+    const above = Math.max(0, bounds.top - PERK_GAP - INSET);
     const under = height + stepRoom <= below || (height + stepRoom > above && below >= above);
     where = under ? 'below' : 'above';
     const room = under ? below : above;
     const cap = Math.max(0, room - Math.min(stepRoom, room / 3));
     const actual = Math.min(height, cap);
-    y = under ? perk.bottom + PERK_GAP : perk.top - PERK_GAP - actual;
+    y = under ? bounds.bottom + PERK_GAP : bounds.top - PERK_GAP - actual;
     tip.style.maxHeight = cap + 'px';
     const low = Math.max(INSET, centerX + 12 - width);
     const high = Math.min(view - INSET - width, centerX - 12);
@@ -72,7 +88,7 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
   const abort = new AbortController(), options = { signal: abort.signal };
   const notch = overlayNode('span', 'reference-notch');
   notch.setAttribute('aria-hidden', 'true');
-  tip.before(notch);
+  tip.append(notch);
   tip.classList.add('perk-tooltip');
   tip.dataset.perkAnchored = '';
   trigger.setAttribute('aria-controls', tip.id);
@@ -83,7 +99,12 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
     const rect = trigger.getBoundingClientRect();
     if (!visibleInViewport(rect)) { close(); return; }
     const touch = origin === 'touch';
-    placePerk(tip, rect, notch, entries && column, entries && interactive && !touch);
+    const bounds = perkBounds(trigger);
+    const row = area.getBoundingClientRect();
+    placePerk(tip, rect, {
+      left: bounds.left, right: bounds.right,
+      top: Math.min(bounds.top, row.top), bottom: Math.max(bounds.bottom, row.bottom),
+    }, notch, entries && column, entries && interactive && !touch);
     send('position', { touch });
   };
   function cancelOpen() {

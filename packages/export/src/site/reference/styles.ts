@@ -151,7 +151,7 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .tip:has(>.tip-content){padding:0}.tip-content{padding:8px 10px}
 .perk-tooltip{position:fixed;z-index:45;display:flex;flex-direction:column;text-align:start}
 .perk-tooltip>.tip-content{min-height:0;overflow:auto;overscroll-behavior:contain}
-.reference-notch{position:fixed;z-index:46;color:var(--ctl-edge);width:0;height:0;border:6px solid transparent;pointer-events:none}
+.reference-notch{position:fixed;color:var(--ctl-edge);width:0;height:0;border:6px solid transparent;pointer-events:none}
 .reference-notch[data-where=right]{border-right-color:currentColor;transform:translate(-100%,-50%)}
 .reference-notch[data-where=left]{border-left-color:currentColor;transform:translateY(-50%)}
 .reference-notch[data-where=below]{border-bottom-color:currentColor;transform:translate(-50%,-100%)}
