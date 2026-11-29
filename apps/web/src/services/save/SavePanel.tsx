@@ -26,7 +26,7 @@ import {
   usePausedForOtherTab,
   type BeginResult,
 } from '../../stores/conflicts';
-import { useDraftStore } from '../../stores/drafts';
+import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
 import { usePreviewReviewStore } from '../../stores/previewReview';
 import { publishLanguages } from '../../features/auth/permissions';
 import { CompendiumDiff } from '../../features/compendium/CompendiumDiff';
@@ -256,19 +256,11 @@ function isStagedCompendiumReview(
   { hash, next }: SaveReview['changes'][number],
 ) {
   const draft = review.submitted[hash];
-  // The staging lane stores the intent on the local draft, outside the save payload.
-  const link = next.compendium;
-  if (
-    !draft ||
-    !link ||
-    !('compendiumReviewAt' in draft) ||
-    draft.compendiumReviewAt !== link.snapshotAt
-  )
-    return false;
-  const evidence = stableStringify(link);
+  // Bind the staged snapshot to the link this save actually presents.
+  if (!draft || !stagedCompendiumReview(draft)) return false;
   return (
-    stableStringify(draft.next.compendium ?? null) === evidence &&
-    stableStringify(draft.base.compendium ?? null) !== evidence
+    draft.next.compendium === next.compendium ||
+    stableStringify(draft.next.compendium ?? null) === stableStringify(next.compendium ?? null)
   );
 }
 
