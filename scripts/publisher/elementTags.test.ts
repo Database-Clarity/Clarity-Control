@@ -67,6 +67,7 @@ it('preserves the current capabilities and declares numberTokens in its PIN', ()
     'enhancedPairPublishV1',
     'generatedPublishImpactV1',
     'stagedPublishV1',
+    'aliasUploadStampV1',
   ]);
 });
 
