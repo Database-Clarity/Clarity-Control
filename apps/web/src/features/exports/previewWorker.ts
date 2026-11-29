@@ -3,7 +3,7 @@
 // snapshot's engine.mjs as text, verifies its sha256, and imports it from a blob: URL, so every
 // build here uses exactly the engine the data site was built with. Samples coalesce: only the
 // newest sample request is answered (older ones are superseded on the page).
-import type { ExportFile } from '@clarity/export';
+import type { CategoryAvailability, ExportFile } from '@clarity/export';
 import {
   loadSnapshot,
   Preview,
@@ -32,7 +32,7 @@ export type PreviewRequest =
   | { type: 'published'; id: number; language: string };
 
 export type PreviewReply =
-  | { type: 'ready'; buildId: string }
+  | { type: 'ready'; buildId: string; options: CategoryAvailability[] | null }
   | { type: 'init-error'; message: string; mismatch: boolean }
   | { type: 'result'; id: number; result: unknown; ms: number }
   | { type: 'error'; id: number; message: string };
@@ -105,15 +105,17 @@ scope.onmessage = (event: MessageEvent<PreviewRequest>) => {
     preview = loadSnapshot(io, request.site, request.status).then(
       (snapshot) => new Preview(io, snapshot, { site: request.site, liveRaw: request.liveRaw }),
     );
-    preview.then(
-      () => post({ type: 'ready', buildId: request.status.buildId }),
-      (error: unknown) =>
+    preview
+      .then((loaded) =>
+        post({ type: 'ready', buildId: request.status.buildId, options: loaded.options() }),
+      )
+      .catch((error: unknown) =>
         post({
           type: 'init-error',
           message: error instanceof Error ? error.message : String(error),
           mismatch: error instanceof SnapshotMismatch,
         }),
-    );
+      );
     return;
   }
   if (!preview) {

@@ -56,7 +56,7 @@ import {
   unpublishedSandbox,
   type Pick,
 } from './TooltipSearch';
-import { usePreview, useSiteStore } from './useSite';
+import { type usePreview, useSiteStore } from './useSite';
 import styles from './Exports.module.scss';
 
 const showsLive = (file: ExportFile) =>
@@ -100,6 +100,7 @@ const descriptionsOf = (result: SampleResult | null | undefined): Descriptions =
     : {};
 
 export function PreviewPanel({
+  preview,
   projectId,
   maintainer,
   state,
@@ -110,6 +111,7 @@ export function PreviewPanel({
   onLanguage,
   lastOutput,
 }: {
+  preview: ReturnType<typeof usePreview>;
   projectId: string;
   maintainer: boolean;
   state: ProjectState;
@@ -121,7 +123,6 @@ export function PreviewPanel({
   onLanguage(language: string): void;
   lastOutput: MutableRefObject<LastOutput | null>;
 }) {
-  const preview = usePreview();
   const manifest = useSiteStore((site) => site.manifest);
   const siteError = useSiteStore((site) => site.error);
   const data = useDataStore((store) => store.data);

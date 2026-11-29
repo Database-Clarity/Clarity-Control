@@ -6,17 +6,19 @@ import { expect, test, vi } from 'vitest';
 import { newStyleFile, type StyleFile } from '@clarity/export';
 import { fromConfig } from './configModel';
 import { PreviewPanel, type LastOutput } from './PreviewPanel';
+import type { usePreview } from './useSite';
 
 const preview = vi.hoisted(() => ({ state: { kind: 'loading' } as Record<string, unknown> }));
 vi.mock('./useSite', () => {
   const site = { manifest: null, error: null };
   return {
-    usePreview: () => ({ state: preview.state, newer: null }),
     useSiteStore: Object.assign((pick: (value: typeof site) => unknown) => pick(site), {
       getState: () => site,
     }),
   };
 });
+
+const previewProps = () => ({ ...preview, newer: null }) as ReturnType<typeof usePreview>;
 
 test('the showcase is the default pick, independent of recent picks, and can be picked again', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -35,6 +37,7 @@ test('the showcase is the default pick, independent of recent picks, and can be 
       root.render(
         <MemoryRouter>
           <PreviewPanel
+            preview={previewProps()}
             projectId="example"
             maintainer={false}
             state={state}
@@ -113,6 +116,7 @@ test('last-edit marks clear when another perk is picked, even one that is not in
       root.render(
         <MemoryRouter>
           <PreviewPanel
+            preview={previewProps()}
             projectId="example"
             maintainer={maintainer}
             state={state}

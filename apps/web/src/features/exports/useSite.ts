@@ -2,6 +2,7 @@
 // last build), and notices. Read when an export page opens and again when the window comes back
 // into view; a newer build is offered, never swapped in under the person (spec section 3).
 import { useEffect, useState } from 'react';
+import type { CategoryAvailability } from '@clarity/export';
 import { create } from 'zustand';
 import { errorMessage } from '../../services/http';
 import { PreviewClient } from './previewClient';
@@ -65,7 +66,7 @@ export function useSiteRefresh() {
 
 export type PreviewState =
   | { kind: 'loading' }
-  | { kind: 'ready'; client: PreviewClient }
+  | { kind: 'ready'; client: PreviewClient; options: readonly CategoryAvailability[] | null }
   | { kind: 'error'; message: string; mismatch: boolean };
 
 /**
@@ -79,12 +80,15 @@ export function usePreview(enabled = true) {
   const current = buildId ?? status?.buildId ?? null;
   const snapshot = useSnapshotStatus(current, status);
   useEffect(() => {
-    if (!enabled || !snapshot) return;
+    if (!enabled || !snapshot) {
+      setState((previous) => (previous.kind === 'loading' ? previous : { kind: 'loading' }));
+      return;
+    }
     const client = new PreviewClient(snapshot);
     setState({ kind: 'loading' });
     let live = true;
     client.ready.then(
-      () => live && setState({ kind: 'ready', client }),
+      (options) => live && setState({ kind: 'ready', client, options }),
       (error: Error & { mismatch?: boolean }) =>
         live && setState({ kind: 'error', message: error.message, mismatch: !!error.mismatch }),
     );
@@ -97,7 +101,7 @@ export function usePreview(enabled = true) {
     if (buildId === null && status) setBuildId(status.buildId);
   }, [buildId, status]);
   return {
-    state,
+    state: enabled && snapshot ? state : ({ kind: 'loading' } as const),
     buildId: current,
     newer: status && current && status.buildId !== current ? status : null,
     adopt: () => status && setBuildId(status.buildId),

@@ -117,6 +117,42 @@ const siteBuild = (file: ExportFile) =>
   sha(nodeEngine.compile(input as never, file, { catalog, identical }).bytes);
 
 describe('G-PREVIEW', () => {
+  it('derives options from the verified engine and adapts glyph rules for an older pin', async () => {
+    const snapshot = await loadSnapshot(io(), site, status);
+    const file = newStyleFile('sample', 'markdown');
+    const stored = { mode: 'replace', text: 'AB', legacySplit: 1 } as const;
+    file.format.symbols.arc = stored;
+    expect(new Preview(io(), snapshot, { site, liveRaw }).options()).toEqual(
+      snapshot.engine.categoryAvailability?.(snapshot.catalog, snapshot.input.perks),
+    );
+    const old = new Preview(
+      io(),
+      {
+        ...snapshot,
+        engine: {
+          ...snapshot.engine,
+          isGlyphSymbol: undefined,
+          categoryAvailability: undefined,
+          compile(input, received, options) {
+            expect(received).toMatchObject({
+              format: { symbols: { arc: { mode: 'replace', before: 'A', after: 'B' } } },
+            });
+            return nodeEngine.compile(input, received, options);
+          },
+        },
+      },
+      { site, liveRaw },
+    );
+    expect(old.options()).toBeNull();
+    expect(await old.sample(file, '-1', null)).toMatchObject({ kind: 'entry' });
+    expect(file.format.symbols.arc).toEqual(stored);
+    file.format.pvpBrackets = { open: '(' };
+    expect(await old.sample(file, '-1', null)).toEqual({
+      kind: 'error',
+      message: 'PvP brackets require a newer data build',
+    });
+  });
+
   it('samples a published sandbox pointer by its own hash with the item category disabled', async () => {
     const snapshot = await loadSnapshot(io(), site, status);
     const hash = '3703856239';

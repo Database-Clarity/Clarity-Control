@@ -3,11 +3,18 @@ import { hasTooltipText } from '@clarity/core';
 // The config column (spec section 8): the file (id, style, shape), Data (category tree with
 // Item hashes and Sandbox perk hashes columns, languages, files, keys, include flags), and Format
 // (one 28px row per symbol and rule; changed-from-preset markers and Reset per row and section).
-import { deployedLegacyPresets, legacyPresets, styleShapes, type Style } from '@clarity/export';
+import {
+  deployedLegacyPresets,
+  legacyPresets,
+  styleShapes,
+  type CategoryAvailability,
+  type Style,
+} from '@clarity/export';
 import {
   configLimits,
   exportLanguages,
   fileUrls,
+  isGlyphSymbol,
   isLegacyFile,
   isValidId,
   styles as styleNames,
@@ -16,6 +23,7 @@ import {
   type FileData,
   type ItemKey,
   type StyleFile,
+  type SymbolRule,
 } from '@clarity/export/config';
 import {
   memo,
@@ -26,7 +34,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { categoryGroups } from '../../services/categoryLabels';
+import { categoryDisplay, categoryGroups, presentCategories } from '../../services/categoryLabels';
 import { useDataStore } from '../../stores/data';
 import { EnhancedArrow } from '../../ui/EnhancedArrow';
 import { When } from '../../ui/When';
@@ -35,6 +43,8 @@ import { itemFor } from '../navigation/catalog';
 import { languageLabel } from '../../languageLabels';
 import {
   changedRows,
+  bracketDefaults,
+  glyphReplacement,
   legacyLabel,
   removeFile,
   removeRetained,
@@ -49,6 +59,7 @@ import {
   setData,
   setArrowFallback,
   setPreset,
+  setPvpBracket,
   setRow,
   setShape,
   toggleData,
@@ -62,6 +73,7 @@ import styles from './Exports.module.scss';
 type Update = (next: (state: ProjectState) => ProjectState) => void;
 
 export function ConfigPanel({
+  options,
   state,
   file,
   fileKey: key,
@@ -71,6 +83,7 @@ export function ConfigPanel({
   onRemoved,
   onRenamed,
 }: {
+  options?: readonly CategoryAvailability[] | null;
   state: ProjectState;
   file: ExportFile;
   fileKey: string;
@@ -115,13 +128,14 @@ export function ConfigPanel({
       ) : (
         <>
           <DataSection
+            options={options}
             file={file}
             saved={savedFile(state, file)}
             fileKey={key}
             projectId={projectId}
             update={update}
           />
-          <FormatSection file={file} fileKey={key} update={update} />
+          <FormatSection file={file} fileKey={key} update={update} advanced={!!options} />
         </>
       )}
       <RetainedSection
@@ -350,12 +364,14 @@ function LegacyNote({ preset }: { preset: ExportFile['preset'] }) {
 // Data ----------------------------------------------------------------------------------------
 
 function DataSection({
+  options,
   file,
   saved,
   fileKey: key,
   projectId,
   update,
 }: {
+  options?: readonly CategoryAvailability[] | null;
   file: StyleFile;
   /** The file as last saved (none for a new file). */
   saved: ExportFile | undefined;
@@ -364,8 +380,19 @@ function DataSection({
   update: Update;
 }) {
   const data = useDataStore((state) => state.data);
-  const categories = data?.categories;
+  const categories = useMemo(
+    () =>
+      options
+        ? presentCategories(options.map(({ id }) => ({ id, ...categoryDisplay(id) })))
+        : data?.categories,
+    [data?.categories, options],
+  );
+  const available = useMemo(
+    () => (options ? new Map(options.map((category) => [category.id, category])) : null),
+    [options],
+  );
   const emptyCategories = useMemo(() => {
+    if (options) return new Set(options.filter((category) => category.empty).map(({ id }) => id));
     const empty = new Set(data?.categories.map((category) => category.id));
     if (!data) return empty;
     for (const tooltip of Object.values(data.bundle.tooltips)) {
@@ -374,7 +401,21 @@ function DataSection({
       if (category) empty.delete(category);
     }
     return empty;
-  }, [data]);
+  }, [data, options]);
+  const sandboxOnly = useMemo(
+    () =>
+      new Set(
+        options?.filter((row) => row.sandboxPerks && !row.inventoryItems).map(({ id }) => id),
+      ),
+    [options],
+  );
+  const itemSelections = file.data.categories.filter((id) => !sandboxOnly.has(id));
+  const sandboxSelections = [
+    ...new Set([
+      ...file.data.sandboxPerks,
+      ...file.data.categories.filter((id) => sandboxOnly.has(id)),
+    ]),
+  ];
   const tree = useMemo(() => {
     const known = categories ?? [];
     const groups = categoryGroups
@@ -402,10 +443,15 @@ function DataSection({
   }, [categories, file.data.categories, file.data.sandboxPerks]);
   const toggle = useCallback(
     (field: 'categories' | 'sandboxPerks', ids: string[], on: boolean) =>
-      update((current) => toggleData(current, key, field, ids, on)),
-    [update, key],
+      update((current) => {
+        const next = toggleData(current, key, field, ids, on);
+        if (field !== 'sandboxPerks' || on) return next;
+        const oldItems = ids.filter((id) => sandboxOnly.has(id));
+        return oldItems.length ? toggleData(next, key, 'categories', oldItems, false) : next;
+      }),
+    [update, key, sandboxOnly],
   );
-  const chosen = file.data.categories.length;
+  const chosen = itemSelections.length;
   const perLanguage = file.data.languageFiles === 'perLanguage';
   const urls = fileUrls(projectId, file).map((url) => url.path);
   const has = (itemKey: ItemKey) => file.data.keys.includes(itemKey);
@@ -420,12 +466,16 @@ function DataSection({
       about="Which perks the file holds, and what each one carries. A category added later stays out until you tick it."
       aside={
         <span className={styles.meta}>
-          {chosen} {chosen === 1 ? 'category' : 'categories'}, {file.data.sandboxPerks.length} with
+          {chosen} {chosen === 1 ? 'category' : 'categories'}, {sandboxSelections.length} with
           sandbox perks
         </span>
       }
     >
-      <SkeletonBoundary pending={!categories} label="Loading categories…" shape="rows">
+      <SkeletonBoundary
+        pending={options === undefined || !categories}
+        label="Loading categories…"
+        shape="rows"
+      >
         <table className={styles.tree}>
           <thead>
             <tr>
@@ -448,16 +498,18 @@ function DataSection({
               ids={group.items.map((item) => item.id)}
               labels={group.items.map((item) => item.label)}
               emptyCategories={emptyCategories}
-              categories={file.data.categories}
-              sandbox={file.data.sandboxPerks}
+              available={available}
+              categories={itemSelections}
+              sandbox={sandboxSelections}
               onToggle={toggle}
             />
           ))}
         </table>
       </SkeletonBoundary>
       <p className={styles.about}>
-        Item hashes: the category’s perks, each under its item hash. Sandbox perk hashes: the same
-        descriptions again under their sandbox perk hashes, for apps that look perks up that way.
+        {options
+          ? 'Item hashes identify inventory entries. Sandbox perk hashes identify perk definitions, including Armor Set Bonuses.'
+          : 'Item hashes select entries by item hash. Sandbox perk hashes select their sandbox aliases.'}
       </p>
 
       <div className={styles.dataRows}>
@@ -635,6 +687,7 @@ const CategoryGroup = memo(function CategoryGroup({
   ids,
   labels,
   emptyCategories,
+  available,
   categories,
   sandbox,
   onToggle,
@@ -643,15 +696,33 @@ const CategoryGroup = memo(function CategoryGroup({
   ids: string[];
   labels: string[];
   emptyCategories: ReadonlySet<string>;
+  available: ReadonlyMap<string, CategoryAvailability> | null;
   categories: readonly string[];
   sandbox: readonly string[];
   onToggle(field: 'categories' | 'sandboxPerks', ids: string[], on: boolean): void;
 }) {
   // Groups start closed (the Format table stays in reach); the counts say what each holds.
   const [open, setOpen] = useState(false);
-  const all = (list: readonly string[]) => ids.every((id) => list.includes(id));
-  const some = (list: readonly string[]) => ids.some((id) => list.includes(id));
-  const count = (list: readonly string[]) => ids.filter((id) => list.includes(id)).length;
+  const columns = [
+    { field: 'categories', label: 'Item hashes', list: categories, capability: 'inventoryItems' },
+    {
+      field: 'sandboxPerks',
+      label: 'Sandbox perk hashes',
+      list: sandbox,
+      capability: 'sandboxPerks',
+    },
+  ] as const;
+  const columnIds = columns.map(({ list, capability }) =>
+    ids.filter((id) => {
+      if (!available) return true;
+      const entry = available.get(id);
+      return entry ? entry[capability] : list.includes(id);
+    }),
+  );
+  const counts = columns.map(
+    ({ list }, index) => columnIds[index]!.filter((id) => list.includes(id)).length,
+  );
+  const countColumn = columnIds[0]!.length ? 0 : 1;
   return (
     <tbody>
       <tr className={styles.groupRow}>
@@ -663,27 +734,33 @@ const CategoryGroup = memo(function CategoryGroup({
             onClick={() => setOpen(!open)}
           >
             <span aria-hidden="true">{open ? '▾' : '▸'}</span> {name}
-            <span
-              className={styles.groupCount}
-              title={`${count(categories)} of ${ids.length} chosen, ${count(sandbox)} with sandbox perks`}
-            >
-              {count(categories)}/{ids.length}
-            </span>
+            {columnIds[countColumn]!.length > 0 && (
+              <span
+                className={styles.groupCount}
+                title={`${counts[0]} of ${columnIds[0]!.length} item categories chosen, ${counts[1]} of ${columnIds[1]!.length} sandbox categories chosen`}
+              >
+                {counts[countColumn]}/{columnIds[countColumn]!.length}
+              </span>
+            )}
           </button>
         </th>
-        {(['categories', 'sandboxPerks'] as const).map((field) => {
-          const list = field === 'categories' ? categories : sandbox;
+        {columns.map(({ field, label }, index) => {
+          const eligible = columnIds[index]!;
+          const count = counts[index]!;
+          const all = count === eligible.length;
           return (
             <td key={field} className={styles.checkCol}>
-              <input
-                type="checkbox"
-                aria-label={`${field === 'categories' ? 'Item hashes' : 'Sandbox perk hashes'}: all of ${name}`}
-                checked={all(list)}
-                ref={(input) => {
-                  if (input) input.indeterminate = !all(list) && some(list);
-                }}
-                onChange={(event) => onToggle(field, ids, event.target.checked)}
-              />
+              {eligible.length > 0 && (
+                <input
+                  type="checkbox"
+                  aria-label={`${label}: all of ${name}`}
+                  checked={all}
+                  ref={(input) => {
+                    if (input) input.indeterminate = !all && count > 0;
+                  }}
+                  onChange={(event) => onToggle(field, eligible, event.target.checked)}
+                />
+              )}
             </td>
           );
         })}
@@ -695,16 +772,17 @@ const CategoryGroup = memo(function CategoryGroup({
               {labels[index]}
               {emptyCategories.has(id) && <span className={styles.meta}> · No tooltips</span>}
             </th>
-            {(['categories', 'sandboxPerks'] as const).map((field) => {
-              const list = field === 'categories' ? categories : sandbox;
+            {columns.map(({ field, label, list }, column) => {
               return (
                 <td key={field} className={styles.checkCol}>
-                  <input
-                    type="checkbox"
-                    aria-label={`${field === 'categories' ? 'Item hashes' : 'Sandbox perk hashes'}: ${labels[index]}`}
-                    checked={list.includes(id)}
-                    onChange={(event) => onToggle(field, [id], event.target.checked)}
-                  />
+                  {columnIds[column]!.includes(id) && (
+                    <input
+                      type="checkbox"
+                      aria-label={`${label}: ${labels[index]}`}
+                      checked={list.includes(id)}
+                      onChange={(event) => onToggle(field, [id], event.target.checked)}
+                    />
+                  )}
                 </td>
               );
             })}
@@ -764,15 +842,18 @@ function FormatSection({
   file,
   fileKey: key,
   update,
+  advanced,
 }: {
   file: StyleFile;
   fileKey: string;
   update: Update;
+  advanced: boolean;
 }) {
   const symbolsChanged = changedRows(file, symbolIds);
   const iconsChanged = changedRows(file, iconRows);
   const textChanged = changedRows(file, textRows);
   const rulesChanged = changedRows(file, ruleRows);
+  const markdown = file.preset === 'markdown';
   const onSet = useCallback(
     (row: FormatRow, mode: string) =>
       update((current) => {
@@ -820,6 +901,11 @@ function FormatSection({
         </span>
       }
     >
+      {!advanced && (
+        <p className={styles.about}>
+          Glyph replacement and PvP bracket controls need the updated data build.
+        </p>
+      )}
       <div className={styles.symbolTable} role="table" aria-label="Symbols and rules">
         {(
           [
@@ -851,6 +937,8 @@ function FormatSection({
                 row={row}
                 rule={rowValue(file.format, row, file.shape)}
                 shape={file.shape}
+                advanced={advanced}
+                markdown={markdown}
                 changed={rowChanged(file, row)}
                 onSet={onSet}
                 onValue={onValue}
@@ -870,6 +958,8 @@ function FormatSection({
               row={row}
               rule={rowValue(file.format, row, file.shape)}
               shape={file.shape}
+              advanced={advanced}
+              markdown={markdown}
               changed={rowChanged(file, row)}
               onSet={onSet}
               onValue={onValue}
@@ -878,6 +968,39 @@ function FormatSection({
           ))}
         </div>
       </div>
+      {advanced && (
+        <details className={styles.brackets}>
+          <summary>PvP brackets</summary>
+          <p className={styles.about}>
+            Change the brackets around a PvP value such as [15%]. Clear an opening or closing
+            bracket to remove it. Add text before or after the brackets.
+          </p>
+          <div className={styles.bracketFields}>
+            {(
+              [
+                ['open', 'Opening bracket'],
+                ['close', 'Closing bracket'],
+                ['before', 'Before brackets'],
+                ['after', 'After brackets'],
+              ] as const
+            ).map(([field, label]) => (
+              <label key={field}>
+                {label}
+                <input
+                  className={styles.smallField}
+                  spellCheck={false}
+                  maxLength={configLimits.string}
+                  value={file.format.pvpBrackets?.[field] ?? bracketDefaults[field]}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    update((current) => setPvpBracket(current, key, field, value));
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+        </details>
+      )}
     </Section>
   );
 }
@@ -895,7 +1018,7 @@ const ruleAbout: Record<RuleRow, Record<string, string>> = {
   links: {
     keep: 'The part carries the address as link.',
     drop: 'The text stays; the address goes.',
-    replace: 'Text and address wrapped in your text, such as [text](url).',
+    replace: 'Text and address wrapped in your text, such as [text](<url>).',
   },
   elementTags: {
     off: 'Words tagged with an element export as its icon and plain text.',
@@ -923,7 +1046,7 @@ const symbolAbout: Partial<Record<FormatRow, string>> = {
 
 type ModeOption = { value: string; label: string; disabled?: boolean };
 
-function modesOf(row: FormatRow, shape: StyleFile['shape']): ModeOption[] {
+function modesOf(row: FormatRow, shape: StyleFile['shape'], advanced: boolean): ModeOption[] {
   const keep = { value: 'keep', label: 'Keep', disabled: shape === 'text' };
   if (row === 'titles')
     return [keep, { value: 'drop', label: 'Drop' }, { value: 'inline', label: 'Inline' }];
@@ -938,7 +1061,11 @@ function modesOf(row: FormatRow, shape: StyleFile['shape']): ModeOption[] {
       { value: 'keep', label: 'Keep' },
       { value: 'drop', label: 'Drop' },
     ];
-  return [keep, { value: 'drop', label: 'Drop' }, { value: 'replace', label: 'Replace' }];
+  return [
+    keep,
+    { value: 'drop', label: 'Drop' },
+    { value: 'replace', label: 'Replace', disabled: isGlyphSymbol(row) && !advanced },
+  ];
 }
 
 function currentMode(row: FormatRow, rule: unknown): string {
@@ -951,6 +1078,8 @@ const FormatRowView = memo(function FormatRowView({
   row,
   rule,
   shape,
+  advanced,
+  markdown,
   changed,
   onSet,
   onValue,
@@ -959,6 +1088,8 @@ const FormatRowView = memo(function FormatRowView({
   row: FormatRow;
   rule: unknown;
   shape: StyleFile['shape'];
+  advanced: boolean;
+  markdown: boolean;
   changed: boolean;
   onSet(row: FormatRow, mode: string): void;
   onValue(row: FormatRow, value: unknown): void;
@@ -966,25 +1097,41 @@ const FormatRowView = memo(function FormatRowView({
 }) {
   const label = symbolLabels[row] ?? row;
   const mode = currentMode(row, rule);
-  const about =
-    mode === 'unset'
-      ? 'Not chosen yet: the file drops it, keeps the text, and adds a notice.'
-      : (ruleRows as readonly string[]).includes(row)
-        ? ruleAbout[row as RuleRow][mode]
-        : symbolAbout[row];
+  const glyph = isGlyphSymbol(row);
+  let about = symbolAbout[row];
+  if (mode === 'unset')
+    about = 'Not chosen yet: the file drops it, keeps the text, and adds a notice.';
+  else if (markdown && row === 'elementText')
+    about = 'Wrap element-tagged words in Markdown. The preset uses italics.';
+  else if (markdown && row === 'elementTags')
+    about =
+      mode === 'on'
+        ? 'Export element icons and apply the Element text wrapper.'
+        : 'Export element icons with plain words.';
+  else if ((ruleRows as readonly string[]).includes(row)) about = ruleAbout[row as RuleRow][mode];
   const choose = (value: string) => {
     if (row === 'elementTags') onValue(row, value === 'on');
     else if (row === 'spacer') onValue(row, value);
     else onSet(row, value);
   };
   const pattern = (rule as { pattern?: string[] } | undefined)?.pattern;
-  const fields: { name: string; value: string; set(value: string): unknown }[] = [];
-  if (mode === 'replace' && !pattern) {
-    const value = rule as { mode: 'replace'; before?: string; after?: string; text?: string };
+  const fields: { name: string; value: string; limit?: number; set(value: string): unknown }[] = [];
+  if (mode === 'replace' && glyph) {
+    if (advanced) {
+      const value = glyphReplacement(rule as Extract<SymbolRule, { mode: 'replace' }>);
+      fields.push({
+        name: 'Replace with',
+        value,
+        limit: 2 * configLimits.string,
+        set: (text) => ({ mode: 'replace', text }),
+      });
+    }
+  } else if (mode === 'replace' && !pattern) {
+    const value = rule as Extract<SymbolRule, { mode: 'replace' }>;
     const replace = {
       mode,
-      before: value.text?.slice(0, configLimits.string) ?? value.before ?? '',
-      after: value.text?.slice(configLimits.string) ?? value.after ?? '',
+      before: value.before ?? '',
+      after: value.after ?? '',
     };
     fields.push(
       { name: 'Before', value: replace.before, set: (value) => ({ ...replace, before: value }) },
@@ -1023,7 +1170,7 @@ const FormatRowView = memo(function FormatRowView({
         <Segmented
           label={`${label} mode`}
           value={mode === 'unset' ? 'drop' : mode}
-          options={modesOf(row, shape)}
+          options={modesOf(row, shape, advanced)}
           onChange={choose}
         />
       </span>
@@ -1046,17 +1193,24 @@ const FormatRowView = memo(function FormatRowView({
         </span>
       )}
       {fields.length > 0 && (
-        <span className={styles.rowFields} role="cell">
+        <span
+          className={styles.rowFields}
+          role="cell"
+          data-single={fields.length === 1 || undefined}
+        >
           {fields.map((field) => (
             <input
               key={field.name}
               className={styles.smallField}
               value={field.value}
-              maxLength={64}
+              maxLength={field.limit ?? configLimits.string}
               spellCheck={false}
               placeholder={field.name}
               aria-label={`${label}: ${field.name}`}
-              onChange={(event) => onValue(row, field.set(event.target.value))}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                if (value !== field.value) onValue(row, field.set(value));
+              }}
             />
           ))}
         </span>

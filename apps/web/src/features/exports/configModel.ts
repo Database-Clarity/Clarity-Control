@@ -97,12 +97,15 @@ export function rowValue(format: FileFormat, row: FormatRow, shape: Shape = 'lin
   );
 }
 
+export const glyphReplacement = (rule: Extract<SymbolRule, { mode: 'replace' }>) =>
+  rule.text ?? (rule.before ?? '') + (rule.after ?? '');
+
 export function rowChanged(file: StyleFile, row: FormatRow) {
   const comparable = (format: FileFormat) => {
     const value = rowValue(format, row, file.shape);
     if (isGlyphSymbol(row)) {
       const rule = value as SymbolRule | undefined;
-      if (rule?.mode === 'replace') return rule.text ?? (rule.before ?? '') + (rule.after ?? '');
+      if (rule?.mode === 'replace') return glyphReplacement(rule);
     }
     return value;
   };
@@ -197,7 +200,7 @@ export function ruleForMode(
   if (remembered?.mode === mode) return remembered;
   const preset = rowValue(presetFormat(file), row, file.shape) as { mode?: string } | undefined;
   if (preset?.mode === mode) return preset;
-  if (mode === 'replace' && row === 'arrow') return { mode, before: '→', after: '' };
+  if (mode === 'replace' && isGlyphSymbol(row)) return { mode, text: row === 'arrow' ? '→' : '' };
   if (mode === 'replace')
     return row === 'links' ? { mode, pattern: ['', '', '', ''] } : { mode, before: '', after: '' };
   if (mode === 'inline') return { mode, pattern: ['', '', '', ''] };
@@ -212,6 +215,27 @@ export const resetRow = (state: ProjectState, key: string, row: FormatRow) => {
 
 export const resetRows = (state: ProjectState, key: string, rows: readonly FormatRow[]) =>
   rows.reduce((next, row) => resetRow(next, key, row), state);
+
+export const bracketDefaults = { open: '[', close: ']', before: '', after: '' };
+
+export function setPvpBracket(
+  state: ProjectState,
+  key: string,
+  field: keyof typeof bracketDefaults,
+  value: string,
+): ProjectState {
+  return editFile(state, key, (file) =>
+    styleOnly(file, (style) => {
+      const brackets = { ...style.format.pvpBrackets };
+      if (value === bracketDefaults[field]) delete brackets[field];
+      else brackets[field] = value;
+      const format = { ...style.format };
+      if (Object.keys(brackets).length) format.pvpBrackets = brackets;
+      else delete format.pvpBrackets;
+      return { ...style, format };
+    }),
+  );
+}
 
 /** Switches a file's style. A style keeps the data; a legacy preset takes none (frozen). */
 export function setPreset(state: ProjectState, key: string, preset: Preset): ProjectState {
