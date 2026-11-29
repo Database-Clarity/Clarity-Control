@@ -47,6 +47,9 @@ import {
   inactiveMovesPath,
   inactiveMovesSchema,
   inactivePublishableHash,
+  legacyPublishableHash,
+  markupFingerprintText,
+  publishableHashInput,
   hasUnpublishedInactiveMove,
   unreviewedInactiveMessage,
   isMovedInactive,
@@ -345,16 +348,7 @@ class NamedPartRefusal extends ConsumerOutputRejected {
   }
 }
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
-// Reuse the current marker policy in the receipt and in its independent reconstruction.
-function uploadStampHashes(
-  entries: readonly Entry[],
-  pushed: Readonly<Record<string, string>>,
-  neutral?: ReadonlySet<number>,
-): number[] {
-  return entries
-    .filter(({ hash, digest }) => !neutral?.has(hash) && pushed[hash] !== digest)
-    .map(({ hash }) => hash);
-}
+const aliasUploadStampCapability = 'aliasUploadStampV1';
 const removalMarker = (hash: number) => sha256(inactiveRemovalInput(hash));
 
 type EmptyOutputs = Map<LegacyPreset, Set<string>>;
@@ -373,6 +367,91 @@ export class Publisher {
   }
   read<T>(tree: Tree, path: string): T | undefined {
     return tree[path] ? (JSON.parse(this.git.blob(tree[path])) as T) : undefined;
+  }
+
+  /** The stamp decision is shared by inspection, publication, and frozen receipt verification. */
+  private async uploadStampHashes(
+    tree: Tree,
+    entries: readonly Entry[],
+    documents: readonly Tooltip[],
+    baseline: LegacyInput,
+    exported: Receipt['exported'],
+    neutral?: ReadonlySet<number>,
+  ): Promise<number[]> {
+    const pushed = pushedSchema.parse(this.read(tree, 'live/pushed.json'));
+    const changed = entries.filter(
+      ({ hash, digest }) => !neutral?.has(hash) && pushed[hash] !== digest,
+    );
+    const pin = this.read<{ capabilities?: string[] }>(tree, '.publisher/PIN');
+    if (!Array.isArray(pin?.capabilities) || !pin.capabilities.includes(aliasUploadStampCapability))
+      return changed.map(({ hash }) => hash);
+
+    const byHash = new Map(documents.map((tooltip) => [tooltip.hash, tooltip]));
+    let liveAliases: Aliases | undefined;
+    const aliasOnly = async (hash: number, digest: string): Promise<boolean> => {
+      const marker = pushed[hash];
+      const before = baseline.perks[hash];
+      const after = exported[hash];
+      if (
+        !marker ||
+        !before ||
+        !('editor' in before) ||
+        !after ||
+        !('editor' in after) ||
+        digest === removalMarker(hash)
+      )
+        return false;
+      const document = byHash.get(hash)!;
+      const input = publishableHashInput(document);
+      const bare = sha256(input);
+      // A marker that includes the published aliases binds every non-alias field as well.
+      if (marker !== bare) {
+        try {
+          if (
+            marker ===
+            sha256(
+              publishableHashInput(document, (liveAliases ??= liveTranslationAliases(baseline))),
+            )
+          )
+            return true;
+        } catch {
+          // Unsupported historical alias graphs give no proof for alias-bearing markers.
+          liveAliases = {};
+        }
+      }
+      if (digest === bare) return false;
+
+      const path = `live/tooltips/${hash}.json`;
+      let snapshot: Tooltip | undefined;
+      try {
+        if (tree[path]) {
+          snapshot = tooltipSchema.parse(this.read(tree, path));
+          if (snapshot.hash !== hash || publishableHashInput(snapshot) !== input) return false;
+        }
+      } catch {
+        return false;
+      }
+      if (snapshot && marker === bare) return true;
+
+      // Bare markers can predate snapshots, fallback, and number tokens. Corroborate with
+      // LIVE's main text and fallback flags when the old marker alone cannot bind those fields.
+      const main = (editor: typeof before.editor) =>
+        Object.fromEntries(
+          Object.entries(editor).map(([lang, { main, englishFallback }]) => [
+            lang,
+            [markupFingerprintText(main), !!englishFallback],
+          ]),
+        );
+      return (
+        stableStringify(main(before.editor)) === stableStringify(main(after.editor)) &&
+        (marker === bare || (!!snapshot && marker === (await legacyPublishableHash(snapshot))))
+      );
+    };
+    const stamps: number[] = [];
+    for (const { hash, digest } of changed) {
+      if (!(await aliasOnly(hash, digest))) stamps.push(hash);
+    }
+    return stamps;
   }
   writeBlob(bytes: string) {
     return this.git.writeBlob(bytes);
@@ -1874,8 +1953,16 @@ export class Publisher {
       if (
         stableStringify(output.exported) !== stableStringify(receipt.exported) ||
         stableStringify(output.inPlace) !== stableStringify(receipt.inPlace) ||
-        stableStringify(uploadStampHashes(receipt.entries, pushed, neutral)) !==
-          stableStringify(receipt.changed)
+        stableStringify(
+          await verifier.uploadStampHashes(
+            frozen,
+            receipt.entries,
+            documents,
+            inPlace.baseline,
+            output.exported,
+            neutral,
+          ),
+        ) !== stableStringify(receipt.changed)
       )
         throw new Error('Publication receipt export or upload markers differ from its snapshots');
       return inPlace;
@@ -2888,7 +2975,6 @@ export class Publisher {
             );
             return;
           }
-          const pushed = pushedSchema.parse(this.read(tree, 'live/pushed.json'));
           const r: Receipt = {
             opId,
             requestBlob: blob,
@@ -2901,7 +2987,14 @@ export class Publisher {
             outcome: 'published',
             entries,
             exported: checked.exported,
-            changed: uploadStampHashes(entries, pushed, neutral),
+            changed: await this.uploadStampHashes(
+              tree,
+              entries,
+              tooltips,
+              inPlace.baseline,
+              checked.exported,
+              neutral,
+            ),
             requester: push.requester,
             intentDigest: push.intentDigest,
             inPlace: checked.inPlace,
@@ -3360,7 +3453,13 @@ export class Publisher {
       entries,
       now: checked.now,
       exported: checked.exported,
-      changed: uploadStampHashes(entries, pushed),
+      changed: await this.uploadStampHashes(
+        tree,
+        entries,
+        tooltips,
+        inPlace.baseline,
+        checked.exported,
+      ),
       inPlace: checked.inPlace,
     };
   }

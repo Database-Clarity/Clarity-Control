@@ -139,6 +139,8 @@ for (const marker of [
     );
 if (!runtime.includes('splitEnhancedPair('))
   throw new Error('Publisher runtime lacks enhanced-pair publication checks; refusing its PIN');
+if (!runtime.includes('uploadStampHashes(') || !runtime.includes('aliasUploadStampV1'))
+  throw new Error('Publisher runtime lacks alias-only upload stamp checks; refusing its PIN');
 writeFileSync(
   `${dist}/PIN`,
   JSON.stringify(
@@ -198,6 +200,7 @@ writeFileSync(
         'enhancedPairPublishV1',
         'generatedPublishImpactV1',
         'stagedPublishV1',
+        'aliasUploadStampV1',
       ],
     },
     null,

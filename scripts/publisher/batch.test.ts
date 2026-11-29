@@ -1542,6 +1542,54 @@ describe('scheduled batches (simulator)', () => {
     expect(f.read<{ result: { status: string } }>(paths(OP).log)!.result.status).toBe('stale');
   });
 
+  it('recovers an alias-only batch receipt interrupted before RECORD across the stamp upgrade', async () => {
+    const f = await setup();
+    const base = tip({ legacy: { lastUpload: START - 1000, uploadedBy: 'original' } });
+    const previous = f.live();
+    f.change(L, {
+      'liveDescriptions.json': {
+        ...previous,
+        perks: { ...previous.perks, ...exportLegacy([base], START, f.options.facts) },
+      },
+    });
+    f.change(D, { 'tooltips/123.json': base, 'live/tooltips/123.json': base });
+    f.options.aliases = { 456: { to: 123, kind: 'sandbox' } };
+    const proposed = tip({
+      ...base,
+      bungieSnapshot: { description: 'New Bungie snapshot', snapshotAt: DUE },
+    });
+    await f.schedule([{ hash: 123, base, proposed }]);
+
+    const interrupted = vi
+      .spyOn(f.pub, 'record')
+      .mockImplementationOnce(async (_id, receipt, candidate) => {
+        expect(receipt?.batchId).toBe(BATCH);
+        expect(receipt?.changed).toEqual([123]);
+        f.git.cas(L, f.git.head(L), candidate!);
+        throw new Error('Record interrupted after batch LIVE landed');
+      });
+    await expect(f.pub.run()).rejects.toThrow('Record interrupted after batch LIVE landed');
+    interrupted.mockRestore();
+    const landed = f.git.head(L)!;
+    expect(f.read(paths(OP).log)).toBeUndefined();
+    const pin = f.read<{ capabilities: string[] }>('.publisher/PIN')!;
+    const repin = {
+      ...pin,
+      sourceSha: 'd'.repeat(40),
+      sha256: 'e'.repeat(64),
+      capabilities: [...pin.capabilities, 'aliasUploadStampV1'],
+    };
+    f.change(D, { '.publisher/PIN': repin });
+    await new Publisher(f.git, {
+      ...f.options,
+      publisherSha: repin.sourceSha,
+      publisherDigest: repin.sha256,
+    }).operation(OP);
+    assertPublished(f);
+    expect(f.git.head(L)).toBe(landed);
+    expect(f.live().perks[123]).toMatchObject({ lastUpload: f.clock.now, uploadedBy: 'alice' });
+  });
+
   it('R3 + R12: a legacy landed receipt still records and resolves an activation conflict', async () => {
     const f = await setup();
     const base = tip({ text: { en: entry('reviewed'), de: entry('alt') } });
@@ -1859,6 +1907,7 @@ describe('scheduled batches (simulator)', () => {
       'enhancedPairPublishV1',
       'generatedPublishImpactV1',
       'stagedPublishV1',
+      'aliasUploadStampV1',
     ]);
     const f = await setup();
     // The dry-run CLI runs on the real clock: schedule a batch that is long due.
