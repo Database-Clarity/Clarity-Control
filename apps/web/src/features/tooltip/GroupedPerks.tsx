@@ -15,10 +15,22 @@ import { entryView, type EntryRow, type GroupedPerk } from './grouping';
 import pageStyles from './TooltipPage.module.scss';
 import styles from './GroupedPerks.module.scss';
 
-export const groupedLabel = 'Items and perk effects';
-export const groupedTitle = 'Which items and perk effects share this text (maintainers)';
+export const groupedLabel = 'Grouped entries';
+export const groupedTitle = 'Which items and sandbox perks share this text (maintainers)';
 
-/** The maintainers' list: the items and perk effects that share this text, by version. */
+/** The manifest explorer's table for a row's hash; custom tooltips have no definition there. */
+const manifestTable: Partial<Record<EntryRow['kind'], string>> = {
+  Item: 'InventoryItem',
+  Keyword: 'Trait',
+  'Sandbox perk': 'SandboxPerk',
+};
+/** Where the manifest explorer opens one definition (its own share-link form). */
+export const manifestUrl = (kind: EntryRow['kind'], hash: number) => {
+  const table = manifestTable[kind];
+  return table && `https://manifest.d2clarity.com/#/i/${table}:${hash >>> 0}`;
+};
+
+/** The maintainers' list: the items and sandbox perks that share this text, by version. */
 export function GroupedPerks({
   perks,
   currentHash,
@@ -59,8 +71,8 @@ export function GroupedPerks({
     if (sandboxPerkTextFailed()) return <em>Name unavailable</em>;
     const name = sandboxPerkName(hash, sandbox);
     if (name) return name;
-    // Some perk effects have a blank name in the game.
-    return <em>{kind === 'Perk effect' ? 'Unnamed perk effect' : 'Not in the game data'}</em>;
+    // Some sandbox perks have a blank name in the game.
+    return <em>{kind === 'Sandbox perk' ? 'Unnamed sandbox perk' : 'Not in the game data'}</em>;
   };
   return (
     <div className={styles.grouped}>
@@ -80,7 +92,7 @@ export function GroupedPerks({
                 data-unattached={row.unattached ? '' : undefined}
               >
                 <span className={styles.kind}>{row.kind}</span>
-                <code className={styles.hash}>{row.hash}</code>
+                <ManifestHash kind={row.kind} hash={row.hash} />
                 <span className={styles.text}>
                   <span data-name>{nameOf(row)}</span>
                   <Notes row={row} />
@@ -136,5 +148,22 @@ function Notes({ row: { perk, mark, joined, unattached } }: { row: EntryRow }) {
       {shared && <span>Shared by {shared}</span>}
       {unattached && <span title={unattached.others}>{unattached.why}</span>}
     </>
+  );
+}
+
+/** The hash, opening its definition on manifest.d2clarity.com in a new tab where it has one. */
+function ManifestHash({ kind, hash }: Pick<EntryRow, 'kind' | 'hash'>) {
+  const url = manifestUrl(kind, hash);
+  if (!url) return <code className={styles.hash}>{hash}</code>;
+  return (
+    <a
+      className={styles.hash}
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      title={`Open ${hash} on manifest.d2clarity.com`}
+    >
+      {hash}
+    </a>
   );
 }

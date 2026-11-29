@@ -87,6 +87,7 @@ async function failure(response: Response): Promise<never> {
 export const indexSchema = z.object({
   v: z.literal(1),
   rev: z.string(),
+  scope: z.string().optional(),
   open: z.record(z.string(), z.record(z.string(), z.number())),
 });
 export type ReportsIndex = z.infer<typeof indexSchema>;

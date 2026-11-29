@@ -32,6 +32,8 @@ import {
   retiredAnswer,
   type HelpRow,
 } from './reference';
+import { rawMode } from '../symbols';
+import { Drawn } from './Drawn';
 import styles from './MarkupHelp.module.scss';
 
 // The examples are static text: each is parsed once per page, on the first open.
@@ -136,6 +138,8 @@ export const MarkupHelp = memo(function MarkupHelp({
   // The frame the desktop sheet spans: the editor and the pane beside it (never the preview).
   const [frame, setFrame] = useState<HTMLElement | null>(() => frameOf(view.current));
   const [active, setActive] = useState(rows[0]!.id);
+  // Examples follow the editor's Raw toggle (read when the sheet opens; it is open-only state).
+  const raw = view.current?.state.field(rawMode, false) ?? false;
 
   // A phone has no keys to press: its sheet lists markup only, in one column.
   const columns = useMemo(() => (phone ? [phoneGroups] : helpColumns), [phone]);
@@ -155,8 +159,7 @@ export const MarkupHelp = memo(function MarkupHelp({
   const drawn = phone ? matching : listed;
   const current = matching.find((row) => row.id === active) ?? matching[0];
   const entry =
-    readOnly ||
-    (current?.entry !== undefined && !offeredHere(current.entry.id, globals.current))
+    readOnly || (current?.entry !== undefined && !offeredHere(current.entry.id, globals.current))
       ? undefined
       : current?.entry;
   const filtering = query.trim() !== '';
@@ -436,7 +439,9 @@ export const MarkupHelp = memo(function MarkupHelp({
         {item.plain ? (
           <span className={styles.plain}>{item.example}</span>
         ) : (
-          <pre className={styles.syntax}>{item.example}</pre>
+          <pre className={styles.syntax}>
+            <Drawn text={item.example ?? ''} raw={raw} />
+          </pre>
         )}
         <div className={styles.out}>
           {!item.plain && !item.note && item.example && <Render text={item.example} />}
@@ -451,32 +456,36 @@ export const MarkupHelp = memo(function MarkupHelp({
     const example = helpBlocks[name]!;
     const text = example.lines.map((line) => line.text).join('\n');
     const seen = new Set<string>();
+    const blockDim = items.some((item) => match.has(item.id)) ? undefined : '';
+    // A section row (`enhanced (` … `)`) lights every line inside it, so the highlight is one
+    // unbroken run instead of its opening and closing lines with a gap between them.
+    const own = example.lines.flatMap((line, index) => (line.row === current?.id ? [index] : []));
+    const opens = own.find((index) => example.lines[index]!.text.endsWith('('));
+    const on = (index: number) =>
+      opens !== undefined ? index >= opens && index <= own.at(-1)! : own.includes(index);
     return (
       <div key={name} className={`${styles.row} ${styles.block}`}>
         <div className={styles.source}>
           {example.lines.map((line, index) => {
+            // Every line of the example stays, readable as one piece while any of its rows
+            // matches the filter; only the rows listed here are options to pick.
             const item = items.find((candidate) => candidate.id === line.row);
-            if (!item) return null;
-            const first = !seen.has(line.row);
+            const first = !!item && !seen.has(line.row);
             seen.add(line.row);
             return (
               <pre
                 key={index}
                 className={styles.syntax}
-                data-on={item.id === current?.id ? '' : undefined}
-                {...(first
-                  ? option(item)
-                  : { 'data-dim': match.has(item.id) ? undefined : '', ...pick(item) })}
+                {...(item && (first ? option(item) : pick(item)))}
+                data-on={on(index) ? '' : undefined}
+                data-dim={blockDim}
               >
-                {line.text}
+                <Drawn text={line.text} raw={raw} />
               </pre>
             );
           })}
         </div>
-        <div
-          className={styles.out}
-          data-dim={items.some((item) => match.has(item.id)) ? undefined : ''}
-        >
+        <div className={styles.out} data-dim={blockDim}>
           {example.enhanced ? (
             <>
               <span className={styles.tag}>Base</span>
@@ -531,7 +540,7 @@ export const MarkupHelp = memo(function MarkupHelp({
   };
 
   const about = current && (
-    <p className={styles.about} data-about>
+    <p className={styles.about} data-about title={current.about}>
       <b>{current.label}</b> <span>{current.about}</span>
     </p>
   );
@@ -593,7 +602,7 @@ export const MarkupHelp = memo(function MarkupHelp({
               {status}
             </span>
             {!message && !retired && current && (
-              <span className={styles.inline} data-about-inline>
+              <span className={styles.inline} data-about-inline title={current.about}>
                 <b>{current.label}</b>
                 {current.about}
               </span>

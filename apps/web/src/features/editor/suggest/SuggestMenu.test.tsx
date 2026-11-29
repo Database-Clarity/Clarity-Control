@@ -269,9 +269,7 @@ describe('the suggestion menu', () => {
     const index = options().findIndex((option) => option.textContent === 'Enhanced section');
     expect(index).toBeGreaterThan(-1);
     act(() => options()[index]!.click());
-    expect(view.state.doc.toString()).toBe(
-      'Base text.\n\nenhanced (\n<enhanced/> \n)',
-    );
+    expect(view.state.doc.toString()).toBe('Base text.\n\nenhanced (\n<enhanced/> \n)');
   });
 
   it('refuses to insert inside a protected line, says why, and leaves the text alone', () => {

@@ -43,6 +43,7 @@ export interface ReportRow {
   viewed_hash: number;
   variant: string;
   lang: string;
+  category: string;
   status: string;
   version: number;
   files_epoch: number;
@@ -84,12 +85,36 @@ export async function reportRow(db: ReportsDatabase, id: string): Promise<Report
   if (!row) throw new HttpError(404, 'Report not found');
   return row;
 }
-export function reportAccess(access: Access | undefined, lang?: string): void {
+function canReviewTranslation(access: Access): boolean {
+  return access.role === 'maintainer' || access.role === 'translator';
+}
+
+function reportAccess(
+  access: Access | undefined,
+  lang?: string,
+  category?: string,
+): asserts access is Access {
   if (
     !access ||
-    (lang && access.role === 'translator' && !access.languages?.some((l) => l === lang))
+    (lang && access.role === 'translator' && !access.languages?.some((l) => l === lang)) ||
+    (category === 'translation' && !canReviewTranslation(access))
   )
     throw new HttpError(403, 'Permission denied');
+}
+
+/** Also applies to aggregate queries so hidden reports never contribute to counts. */
+function reportScope(access: Access): { condition: string; values: string[] } {
+  if (access.role === 'maintainer') return { condition: '1', values: [] };
+  if (access.role !== 'translator') return { condition: "category<>'translation'", values: [] };
+  const values = access.languages ?? [];
+  if (!values.length) return { condition: '0', values };
+  return { condition: `lang IN (${values.map(() => '?').join(',')})`, values };
+}
+
+// Counts are per report. A mixed report still has visible report-level content, while each
+// translation note inside it is subject to the same language gate as a translation report.
+function noteScope(access: Access): string {
+  return canReviewTranslation(access) ? '' : " AND n.category<>'translation'";
 }
 export function reportMaintainer(access: Access | undefined): void {
   if (access?.role !== 'maintainer') throw new HttpError(403, 'Maintainer role required');
@@ -130,7 +155,7 @@ export function reportCatalogEntry(catalog: Catalog, hash: number): unknown {
     : catalog.items[hash];
 }
 let reportPermissionsCache:
-  { key: string; until: number; users: Record<string, Access> } | undefined;
+  { key: string; head: string; until: number; users: Record<string, Access> } | undefined;
 async function catalog(env: Env) {
   const key = `${env.GITHUB_OWNER}/${env.GITHUB_REPO}`;
   if (catalogCache?.key === key && catalogCache.until > Date.now()) return catalogCache.data;
@@ -430,8 +455,12 @@ export async function reportOwn(
   }
   return false;
 }
-async function detail(db: ReportsDatabase, row: ReportRow) {
-  const notes = await sql(db, 'SELECT * FROM notes WHERE report_id=? ORDER BY n', row.id).all();
+async function detail(db: ReportsDatabase, row: ReportRow, access: Access) {
+  const notes = await sql(
+    db,
+    `SELECT n.* FROM notes n WHERE n.report_id=?${noteScope(access)} ORDER BY n.n`,
+    row.id,
+  ).all();
   const {
     withdraw_hash: _withdraw,
     payload_hash: _payload,
@@ -530,28 +559,24 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     return json(row);
   }
   const user = request.headers.has('Authorization') ? await identity(request, env) : undefined;
-  let access: Access | undefined;
-  const getAccess = async () => {
+  const getAccess = async (admittingReport = false) => {
     if (!user) return undefined;
     const key = `${env.GITHUB_OWNER}/${env.GITHUB_REPO}/${env.DATA_BRANCH}`;
-    if (
-      reportPermissionsCache?.key === key &&
-      reportPermissionsCache.until > Date.now() &&
-      (method === 'GET' || !reportPermissionsCache.users[String(user.id)])
-    )
-      access = reportPermissionsCache.users[String(user.id)];
-    else {
-      const github = new GitHub(env);
-      const config = await permissions(github, await github.head());
-      access = config.users[String(user.id)];
-      // A cached absence can only deny privileges. Every positive write-role
-      // decision still re-reads permissions; anonymous/account admission stays
-      // protected by Turnstile and D1 rather than spending GitHub calls per try.
-      reportPermissionsCache = { key, until: Date.now() + 60_000, users: config.users };
-    }
-    return access;
+    const id = String(user.id);
+    const cached = reportPermissionsCache?.key === key ? reportPermissionsCache : undefined;
+    if (admittingReport && cached && cached.until > Date.now() && !cached.users[id])
+      return undefined;
+    // A cached absence only affects submission trust. Reviewers are authorized against the
+    // current head, so language and role revocations apply on the next request.
+    const github = new GitHub(env);
+    const head = await github.head();
+    if (cached?.head === head && cached.until > Date.now()) return cached.users[id];
+    const { users } = await permissions(github, head);
+    reportPermissionsCache = { key, head, until: Date.now() + 60_000, users };
+    return users[id];
   };
-  if (path === '/reports' && method === 'POST') return submit(request, env, db, user, getAccess);
+  if (path === '/reports' && method === 'POST')
+    return submit(request, env, db, user, () => getAccess(true));
   if (receipt && method === 'POST' && receipt[2]) {
     const input = await body(
       request,
@@ -562,8 +587,9 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     const own = await reportOwn(row, user, input.secret);
     if (receipt[2] === 'view') {
       if (own) return json(await reporterDetail(db, row));
-      reportAccess(await getAccess(), row.lang);
-      return json(await detail(db, row));
+      const viewer = await getAccess();
+      reportAccess(viewer, row.lang, row.category);
+      return json(await detail(db, row, viewer));
     }
     if (!own) throw new HttpError(403, 'Receipt access denied');
     if (!['open', 'triaged', 'withdrawn'].includes(row.status))
@@ -614,7 +640,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     if (!files) throw new HttpError(503, 'Attachments are unavailable');
     const own = row.reporter_id === user.id;
     if (method === 'GET' && attachment[2]) {
-      if (!own) reportAccess(await getAccess(), row.lang);
+      if (!own) reportAccess(await getAccess(), row.lang, row.category);
       if (['spam', 'withdrawn'].includes(row.status))
         throw new HttpError(404, 'Screenshot unavailable');
       const file = await sql(
@@ -634,7 +660,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
       return new Response(bytes, {
         headers: {
           'Content-Type': file.mime,
-          'Cache-Control': 'private, max-age=3600',
+          'Cache-Control': row.category === 'translation' ? 'no-store' : 'private, max-age=3600',
           'X-Content-Type-Options': 'nosniff',
           'Content-Security-Policy': "default-src 'none'; sandbox",
           'Content-Disposition': 'inline',
@@ -740,15 +766,23 @@ export async function reports(request: Request, env: Env): Promise<Response> {
       return json({ uploaded: true }, 201);
     }
   }
-  access = await getAccess();
+  const access = await getAccess();
   reportAccess(access);
+  const scope = reportScope(access);
   if (method === 'GET' && path === '/reports/index') {
     const cached = await db
       .prepare("SELECT value FROM meta WHERE key='marker_rev'")
       .first<{ value: string }>();
+    const scopeTag =
+      access.role === 'maintainer'
+        ? 'all'
+        : access.role === 'translator'
+          ? `assigned:${[...new Set(scope.values)].sort().join(',')}`
+          : 'ordinary';
+    const indexTag = async (rev: string) => `"${await reportDigest(`${rev}:${scopeTag}`)}"`;
     const headers = {
-      ETag: `"${cached!.value}"`,
-      'Cache-Control': 'private, max-age=300',
+      ETag: await indexTag(String(cached!.value)),
+      'Cache-Control': 'private, max-age=0',
       Vary: 'Authorization',
       'Access-Control-Expose-Headers': 'ETag',
     };
@@ -757,16 +791,20 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     // Snapshot revision and counts together: never label an old snapshot with a new revision.
     const result = await db.batch([
       db.prepare("SELECT value FROM meta WHERE key='marker_rev'"),
-      db.prepare('SELECT owner_hash,lang,n FROM open_counts WHERE n>0'),
+      access.role === 'maintainer'
+        ? db.prepare('SELECT owner_hash,lang,n FROM open_counts WHERE n>0')
+        : sql(
+            db,
+            `SELECT owner_hash,lang,SUM(n) AS n FROM report_rollups INDEXED BY rollups_list WHERE status IN ('open','triaged') AND ${scope.condition} GROUP BY owner_hash,lang`,
+            ...scope.values,
+          ),
     ]);
     // D1 batch read results have the same result shape as all().
     const rows = result;
-    const rev = String(rows[0].results[0].value),
-      etag = `"${rev}"`;
-    headers.ETag = etag;
+    headers.ETag = await indexTag(String(rows[0].results[0].value));
     const open: Record<string, Record<string, number>> = {};
     for (const row of rows[1].results) (open[row.owner_hash] ??= {})[row.lang] = Number(row.n);
-    return new Response(JSON.stringify({ v: 1, rev, open }), {
+    return new Response(JSON.stringify({ v: 1, rev: headers.ETag.slice(1, -1), scope: scopeTag, open }), {
       headers: { ...headers, 'Content-Type': 'application/json' },
     });
   }
@@ -774,23 +812,18 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     const hash = hashParam(url.searchParams.get('hash') ?? '');
     const lang = reportLang(url.searchParams.get('lang'));
     reportAccess(access, lang);
-    const rows = await sql(
-      db,
-      'SELECT * FROM reports WHERE owner_hash=? AND lang=? ORDER BY created_at DESC,id DESC LIMIT 200',
-      hash,
-      lang,
-    ).all<ReportRow>();
+    const page = `FROM reports WHERE owner_hash=? AND lang=? AND (${scope.condition}) ORDER BY created_at DESC,id DESC LIMIT 200`;
+    const values = [hash, lang, ...scope.values];
+    const rows = await sql(db, `SELECT * ${page}`, ...values).all<ReportRow>();
     const notes = await sql(
       db,
-      'SELECT n.* FROM notes n WHERE n.report_id IN (SELECT id FROM reports WHERE owner_hash=? AND lang=? ORDER BY created_at DESC,id DESC LIMIT 200) ORDER BY n.n LIMIT 1000',
-      hash,
-      lang,
+      `SELECT n.* FROM notes n WHERE n.report_id IN (SELECT id ${page})${noteScope(access)} ORDER BY n.n LIMIT 1000`,
+      ...values,
     ).all<{ report_id: string }>();
     const histories = await sql(
       db,
-      'SELECT * FROM reporters WHERE id IN (SELECT reporter_id FROM reports WHERE owner_hash=? AND lang=? ORDER BY created_at DESC,id DESC LIMIT 200)',
-      hash,
-      lang,
+      `SELECT * FROM reporters WHERE id IN (SELECT reporter_id ${page})`,
+      ...values,
     ).all<{ id: number }>();
     return json(
       rows.results.map((row) => {
@@ -829,14 +862,8 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     });
   }
   if (method === 'GET' && path === '/reports/list') {
-    const conditions: string[] = [],
-      values: (string | number)[] = [];
-    if (access!.role === 'translator') {
-      const langs = access!.languages ?? [];
-      if (!langs.length) return json({ rows: [], cursor: null });
-      conditions.push(`lang IN (${langs.map(() => '?').join(',')})`);
-      values.push(...langs);
-    }
+    const conditions: string[] = [scope.condition],
+      values: (string | number)[] = [...scope.values];
     for (const key of ['status', 'lang', 'category'] as const) {
       const value = url.searchParams.get(key);
       if (value) {
@@ -931,7 +958,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
   const item = /^\/reports\/(r-[a-z2-7]{8})(?:\/(action))?$/.exec(path);
   if (item) {
     const row = await reportRow(db, item[1]);
-    reportAccess(access, row.lang);
+    reportAccess(access, row.lang, row.category);
     if (method === 'DELETE' && !item[2]) {
       reportMaintainer(access);
       await deleteReportFiles(env, row.id);
@@ -1018,7 +1045,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
       if (input.action === 'duplicate') {
         if (!input.of || input.of === row.id) throw new HttpError(400, 'Duplicate target required');
         const target = await reportRow(db, input.of);
-        reportAccess(access, target.lang);
+        reportAccess(access, target.lang, target.category);
         if (
           target.owner_hash !== row.owner_hash ||
           target.lang !== row.lang ||
@@ -1045,7 +1072,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
         if (!input.n || !input.anchor) throw new HttpError(400, 'Note and anchor required');
         const note = await sql(
           db,
-          'SELECT n FROM notes WHERE report_id=? AND n=?',
+          `SELECT n.n FROM notes n WHERE n.report_id=? AND n.n=?${noteScope(access)}`,
           row.id,
           input.n,
         ).first();

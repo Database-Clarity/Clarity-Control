@@ -184,7 +184,7 @@ it.each(['// #{=1}', '/* #{=1} */'])(
     expect((await save(head, translationEdit(head, comment + '\nText'), 4)).status).toBe(200);
     const next = structuredClone(saved());
     next.text.fr = { ...next.text.de!, text: comment };
-    const response = await save(saved(), next);
+    const response = await save(saved(), next, 1);
     expect(response.status).toBe(422);
     expect((await response.json()).error).toContain(
       'Number #{=1} was removed from English; reload',
@@ -228,7 +228,7 @@ it('refuses tokens in English and global documents', async () => {
   expect((await save(base, englishEdit(base, 'Damage #{=1}.'))).status).toBe(422);
   const global = { ...translated(), hash: 2 };
   f.moveData({ 'tooltips/2.json': global });
-  expect((await save(global, translationEdit(global))).status).toBe(422);
+  expect((await save(global, translationEdit(global), 1)).status).toBe(422);
 });
 
 it('literal-to-token conversion keeps stamps, and refuses forged conversion stamps', async () => {
