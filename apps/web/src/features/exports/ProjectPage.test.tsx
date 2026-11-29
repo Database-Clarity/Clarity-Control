@@ -224,6 +224,106 @@ it('gates advanced controls and applies a sandbox-only category after the new pi
   );
 });
 
+it.each([false, true])(
+  'clears a saved unavailable sandbox category (%s clears the group)',
+  async (group) => {
+    const id = group ? 'unavailable-group' : 'unavailable-category';
+    const loaded = project(id, id);
+    const file = { ...newStyleFile('a1', 'structured'), uid: uid(1) };
+    file.data.sandboxPerks = ['weapon-trait'];
+    loaded.config.files = [file];
+    calls.options = [
+      { id: 'weapon-trait', inventoryItems: true, sandboxPerks: false, empty: false },
+    ];
+    await open(`/exports/${id}`);
+    await resolveLoad(0, loaded);
+    await click(
+      [...host.querySelectorAll('button')].find((button) =>
+        /^▸\s*Weapons/.test(button.textContent ?? ''),
+      )!,
+    );
+    const checkbox = q<HTMLInputElement>(
+      `[aria-label="Sandbox perk hashes: ${group ? 'all of Weapons' : 'Weapon Perks'}"]`,
+    )!;
+    expect(checkbox.checked).toBe(true);
+    await act(async () => checkbox.click());
+    expect(q('[aria-label^="Sandbox perk hashes:"]')).toBeNull();
+    await click(saveButton()!);
+    expect(migrateConfig(calls.save[0]!.config).files[0]).toMatchObject({
+      data: { sandboxPerks: [] },
+    });
+  },
+);
+
+it('keeps the removal warning after repeated renames of a saved pre-uid file', async () => {
+  const id = 'saved-before-uids';
+  const loaded = project(id, id, 1);
+  delete loaded.config.files[0]!.uid;
+  await open(`/exports/${id}`);
+  await resolveLoad(0, loaded);
+  for (const name of ['renamed', 'renamed-again']) {
+    await typeId(name);
+    await key(idField(), 'Enter');
+    expect(tab(name)).toBeDefined();
+    expect(host.textContent).toContain('Remove file');
+    expect(host.textContent).toContain('After you save a rename or removal');
+  }
+  await click(
+    [...host.querySelectorAll('button')].find((button) => button.textContent === 'Remove file')!,
+  );
+  await click(
+    [...host.querySelectorAll('button')].find((button) => button.textContent === '+ File')!,
+  );
+  await typeId('a1');
+  await key(idField(), 'Enter');
+  expect(host.textContent).toContain('Discard new file');
+});
+
+it('restores a custom glyph rule on an older pin while the text field stays gated', async () => {
+  const id = 'restore-old-glyph';
+  const loaded = project(id, id);
+  const file = { ...newStyleFile('a1', 'markdown'), uid: uid(1) };
+  file.format.symbols.arc = { mode: 'replace', text: 'AB', legacySplit: 1 };
+  loaded.config.files = [file];
+  await open(`/exports/${id}`);
+  await resolveLoad(0, loaded);
+  const mode = (label: string) =>
+    [...q('[aria-label="Arc mode"]')!.querySelectorAll('button')].find(
+      (button) => button.textContent === label,
+    )!;
+  await click(mode('Drop'));
+  expect(mode('Replace').disabled).toBe(false);
+  await click(mode('Replace'));
+  expect(mode('Replace').getAttribute('aria-pressed')).toBe('true');
+  expect(q('input[aria-label="Arc: Replace with"]')).toBeNull();
+  await typeId('renamed');
+  await key(idField(), 'Enter');
+  await click(saveButton()!);
+  expect(migrateConfig(calls.save[0]!.config).files[0]).toMatchObject({
+    format: { symbols: { arc: { mode: 'replace', text: 'AB', legacySplit: 1 } } },
+  });
+});
+
+it('shows bracket overrides in the Format summary and resets them to their defaults', async () => {
+  const id = 'pvp-bracket-reset';
+  const loaded = project(id, id);
+  const file = { ...newStyleFile('a1', 'structured'), uid: uid(1) };
+  file.format.pvpBrackets = { open: '', after: '!' };
+  loaded.config.files = [file];
+  calls.options = [];
+  await open(`/exports/${id}`);
+  await resolveLoad(0, loaded);
+  expect(host.textContent).toContain('1 changed from Structured');
+  await click(
+    [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Reset PvP brackets',
+    )!,
+  );
+  expect(host.textContent).toContain('As Structured');
+  await click(saveButton()!);
+  expect(migrateConfig(calls.save[0]!.config).files[0]).not.toHaveProperty('format.pvpBrackets');
+});
+
 describe('ProjectPage state', () => {
   const deletions = [
     {

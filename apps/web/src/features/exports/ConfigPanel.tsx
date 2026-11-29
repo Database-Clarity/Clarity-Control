@@ -46,9 +46,11 @@ import {
   bracketDefaults,
   glyphReplacement,
   legacyLabel,
+  pvpBracketsChanged,
   removeFile,
   removeRetained,
   renameFile,
+  resetPvpBrackets,
   resetRow,
   resetRows,
   ruleForMode,
@@ -135,7 +137,13 @@ export function ConfigPanel({
             projectId={projectId}
             update={update}
           />
-          <FormatSection file={file} fileKey={key} update={update} advanced={!!options} />
+          <FormatSection
+            file={file}
+            fileKey={key}
+            memory={state.memory}
+            update={update}
+            advanced={!!options}
+          />
         </>
       )}
       <RetainedSection
@@ -712,12 +720,11 @@ const CategoryGroup = memo(function CategoryGroup({
       capability: 'sandboxPerks',
     },
   ] as const;
-  const columnIds = columns.map(({ list, capability }) =>
-    ids.filter((id) => {
-      if (!available) return true;
-      const entry = available.get(id);
-      return entry ? entry[capability] : list.includes(id);
-    }),
+  const eligibleIds = columns.map(({ capability }) =>
+    ids.filter((id) => !available || available.get(id)?.[capability]),
+  );
+  const columnIds = columns.map(({ list }, index) =>
+    ids.filter((id) => eligibleIds[index]!.includes(id) || list.includes(id)),
   );
   const counts = columns.map(
     ({ list }, index) => columnIds[index]!.filter((id) => list.includes(id)).length,
@@ -745,12 +752,13 @@ const CategoryGroup = memo(function CategoryGroup({
           </button>
         </th>
         {columns.map(({ field, label }, index) => {
-          const eligible = columnIds[index]!;
+          const eligible = eligibleIds[index]!;
+          const visible = columnIds[index]!;
           const count = counts[index]!;
-          const all = count === eligible.length;
+          const all = count === visible.length;
           return (
             <td key={field} className={styles.checkCol}>
-              {eligible.length > 0 && (
+              {visible.length > 0 && (
                 <input
                   type="checkbox"
                   aria-label={`${label}: all of ${name}`}
@@ -758,7 +766,10 @@ const CategoryGroup = memo(function CategoryGroup({
                   ref={(input) => {
                     if (input) input.indeterminate = !all && count > 0;
                   }}
-                  onChange={(event) => onToggle(field, eligible, event.target.checked)}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    onToggle(field, checked ? eligible : visible, checked);
+                  }}
                 />
               )}
             </td>
@@ -780,6 +791,11 @@ const CategoryGroup = memo(function CategoryGroup({
                       type="checkbox"
                       aria-label={`${label}: ${labels[index]}`}
                       checked={list.includes(id)}
+                      title={
+                        eligibleIds[column]!.includes(id)
+                          ? undefined
+                          : 'Saved selection with no matching hashes in this build'
+                      }
                       onChange={(event) => onToggle(field, [id], event.target.checked)}
                     />
                   )}
@@ -841,11 +857,13 @@ function Glyph({ row }: { row: FormatRow }) {
 function FormatSection({
   file,
   fileKey: key,
+  memory,
   update,
   advanced,
 }: {
   file: StyleFile;
   fileKey: string;
+  memory: ProjectState['memory'];
   update: Update;
   advanced: boolean;
 }) {
@@ -853,6 +871,10 @@ function FormatSection({
   const iconsChanged = changedRows(file, iconRows);
   const textChanged = changedRows(file, textRows);
   const rulesChanged = changedRows(file, ruleRows);
+  const bracketsChanged = advanced && pvpBracketsChanged(file);
+  const totalChanged = symbolsChanged.length + rulesChanged.length + Number(bracketsChanged);
+  const changedGroups =
+    Number(symbolsChanged.length > 0) + Number(rulesChanged.length > 0) + Number(bracketsChanged);
   const markdown = file.preset === 'markdown';
   const onSet = useCallback(
     (row: FormatRow, mode: string) =>
@@ -890,14 +912,24 @@ function FormatSection({
       aside={
         <span className={styles.sectionAside}>
           <span className={styles.meta}>
-            {symbolsChanged.length + rulesChanged.length
-              ? `${symbolsChanged.length + rulesChanged.length} changed from ${styleLabel(file.preset)}`
+            {totalChanged
+              ? `${totalChanged} changed from ${styleLabel(file.preset)}`
               : `As ${styleLabel(file.preset)}`}
           </span>
-          {/* Only when both groups changed: otherwise the group's own Reset is the one. */}
-          {symbolsChanged.length > 0 &&
-            rulesChanged.length > 0 &&
-            reset([...symbolsChanged, ...rulesChanged], 'Reset all')}
+          {changedGroups > 1 && (
+            <button
+              type="button"
+              className={styles.quiet}
+              onClick={() =>
+                update((current) => {
+                  const next = resetRows(current, key, [...symbolsChanged, ...rulesChanged]);
+                  return bracketsChanged ? resetPvpBrackets(next, key) : next;
+                })
+              }
+            >
+              Reset all
+            </button>
+          )}
         </span>
       }
     >
@@ -938,6 +970,9 @@ function FormatSection({
                 rule={rowValue(file.format, row, file.shape)}
                 shape={file.shape}
                 advanced={advanced}
+                restoreReplacement={
+                  (memory[`${key}:${row}`] as SymbolRule | undefined)?.mode === 'replace'
+                }
                 markdown={markdown}
                 changed={rowChanged(file, row)}
                 onSet={onSet}
@@ -959,6 +994,7 @@ function FormatSection({
               rule={rowValue(file.format, row, file.shape)}
               shape={file.shape}
               advanced={advanced}
+              restoreReplacement={false}
               markdown={markdown}
               changed={rowChanged(file, row)}
               onSet={onSet}
@@ -970,7 +1006,10 @@ function FormatSection({
       </div>
       {advanced && (
         <details className={styles.brackets}>
-          <summary>PvP brackets</summary>
+          <summary>
+            PvP brackets
+            {bracketsChanged && <span className={styles.meta}> · Changed</span>}
+          </summary>
           <p className={styles.about}>
             Change the brackets around a PvP value such as [15%]. Clear an opening or closing
             bracket to remove it. Add text before or after the brackets.
@@ -999,6 +1038,15 @@ function FormatSection({
               </label>
             ))}
           </div>
+          {bracketsChanged && (
+            <button
+              type="button"
+              className={`${styles.quiet} ${styles.bracketReset}`}
+              onClick={() => update((current) => resetPvpBrackets(current, key))}
+            >
+              Reset PvP brackets
+            </button>
+          )}
         </details>
       )}
     </Section>
@@ -1079,6 +1127,7 @@ const FormatRowView = memo(function FormatRowView({
   rule,
   shape,
   advanced,
+  restoreReplacement,
   markdown,
   changed,
   onSet,
@@ -1089,6 +1138,7 @@ const FormatRowView = memo(function FormatRowView({
   rule: unknown;
   shape: StyleFile['shape'];
   advanced: boolean;
+  restoreReplacement: boolean;
   markdown: boolean;
   changed: boolean;
   onSet(row: FormatRow, mode: string): void;
@@ -1170,7 +1220,7 @@ const FormatRowView = memo(function FormatRowView({
         <Segmented
           label={`${label} mode`}
           value={mode === 'unset' ? 'drop' : mode}
-          options={modesOf(row, shape, advanced)}
+          options={modesOf(row, shape, advanced || mode === 'replace' || restoreReplacement)}
           onChange={choose}
         />
       </span>

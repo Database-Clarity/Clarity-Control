@@ -31,6 +31,8 @@ export interface ProjectState {
   config: ExportConfig;
   /** Replace values a row had before it switched mode, so switching back restores them. */
   memory: Readonly<Record<string, unknown>>;
+  /** Current id to saved id for files stored before the Worker assigned uids. */
+  savedIds: ReadonlyMap<string, string>;
 }
 
 export const fromConfig = (config: ExportConfig, revision: string): ProjectState => ({
@@ -38,6 +40,7 @@ export const fromConfig = (config: ExportConfig, revision: string): ProjectState
   revision,
   config,
   memory: {},
+  savedIds: new Map(config.files.filter((file) => !file.uid).map(({ id }) => [id, id])),
 });
 export const toConfig = (state: ProjectState): ExportConfig => state.config;
 export const isDirty = (state: ProjectState) =>
@@ -46,10 +49,10 @@ export const isDirty = (state: ProjectState) =>
 /** A file's identity across renames: its uid once saved, else its id. */
 export const fileKey = (file: Pick<ExportFile, 'id' | 'uid'>) => file.uid ?? `new:${file.id}`;
 
-/** The saved version of a file (same uid), for list order and "Live file" checks. */
+/** The saved version of a file, for list order, live-file checks, and removal. */
 export const savedFile = (state: ProjectState, file: ExportFile) =>
   state.saved.files.find((candidate) =>
-    file.uid ? candidate.uid === file.uid : !candidate.uid && candidate.id === file.id,
+    file.uid ? candidate.uid === file.uid : candidate.id === state.savedIds.get(file.id),
   );
 
 /** A style file's languages in the engine's order; none for a legacy file. */
@@ -218,6 +221,21 @@ export const resetRows = (state: ProjectState, key: string, rows: readonly Forma
 
 export const bracketDefaults = { open: '[', close: ']', before: '', after: '' };
 
+export const pvpBracketsChanged = (file: StyleFile) =>
+  (Object.keys(bracketDefaults) as (keyof typeof bracketDefaults)[]).some((field) => {
+    const value = file.format.pvpBrackets?.[field];
+    return value !== undefined && value !== bracketDefaults[field];
+  });
+
+export const resetPvpBrackets = (state: ProjectState, key: string) =>
+  editFile(state, key, (file) =>
+    styleOnly(file, (style) => {
+      const format = { ...style.format };
+      delete format.pvpBrackets;
+      return { ...style, format };
+    }),
+  );
+
 export function setPvpBracket(
   state: ProjectState,
   key: string,
@@ -305,8 +323,17 @@ export function toggleData(
   return setData(state, key, field, next as FileData[typeof field]);
 }
 
-export const renameFile = (state: ProjectState, key: string, id: string) =>
-  editFile(state, key, (file) => ({ ...file, id }));
+export function renameFile(state: ProjectState, key: string, id: string): ProjectState {
+  const file = state.config.files.find((candidate) => fileKey(candidate) === key);
+  if (!file || file.id === id) return state;
+  const savedIds = new Map(state.savedIds);
+  const original = savedIds.get(file.id);
+  if (!file.uid && original !== undefined) {
+    savedIds.delete(file.id);
+    savedIds.set(id, original);
+  }
+  return editFile({ ...state, savedIds }, key, (file) => ({ ...file, id }));
+}
 
 /** A free file id: `descriptions`, then `file-2`, `file-3`. */
 export function newFileId(config: ExportConfig): string {
@@ -323,13 +350,19 @@ export function addFile(state: ProjectState, preset: Style = 'structured'): Proj
   return { ...state, config: { ...state.config, files: [...state.config.files, file] } };
 }
 
-export const removeFile = (state: ProjectState, key: string): ProjectState => ({
-  ...state,
-  config: {
-    ...state.config,
-    files: state.config.files.filter((file) => fileKey(file) !== key),
-  },
-});
+export function removeFile(state: ProjectState, key: string): ProjectState {
+  const savedIds = new Map(state.savedIds);
+  const file = state.config.files.find((candidate) => fileKey(candidate) === key);
+  if (file && !file.uid) savedIds.delete(file.id);
+  return {
+    ...state,
+    savedIds,
+    config: {
+      ...state.config,
+      files: state.config.files.filter((file) => fileKey(file) !== key),
+    },
+  };
+}
 
 /** Maintainers delete a retained URL once its window has ended (spec section 5). */
 export function removeRetained(state: ProjectState, path: string): ProjectState {
@@ -356,7 +389,8 @@ export function rebase(state: ProjectState, stored: ExportConfig, revision: stri
     (fresh) => fresh.uid && !state.saved.files.some((file) => file.uid === fresh.uid),
   );
   for (const file of state.config.files) {
-    const twin = !file.uid && created.find((fresh) => fresh.id === file.id);
+    const savedId = state.savedIds.get(file.id);
+    const twin = !file.uid && created.find((fresh) => fresh.id === (savedId ?? file.id));
     if (twin) {
       const bare = JSON.stringify(twin, (name, value: unknown) =>
         name === 'uid' ? undefined : value,
@@ -364,7 +398,9 @@ export function rebase(state: ProjectState, stored: ExportConfig, revision: stri
       files.push(bare === JSON.stringify(file) ? twin : { ...file, uid: twin.uid });
     } else if (changed(file)) files.push(file);
     else {
-      const fresh = stored.files.find((candidate) => file.uid && candidate.uid === file.uid);
+      const fresh = stored.files.find((candidate) =>
+        file.uid ? candidate.uid === file.uid : candidate.id === savedId,
+      );
       if (fresh) files.push(fresh);
     }
   }
@@ -379,7 +415,13 @@ export function rebase(state: ProjectState, stored: ExportConfig, revision: stri
   const config: ExportConfig = { ...stored, files };
   if (JSON.stringify(state.config.retained) !== JSON.stringify(state.saved.retained))
     config.retained = state.config.retained;
-  return { saved: stored, revision, config, memory: state.memory };
+  const savedIds = new Map<string, string>();
+  for (const file of files) {
+    const original = state.savedIds.get(file.id);
+    if (!file.uid && original !== undefined && stored.files.some((fresh) => fresh.id === original))
+      savedIds.set(file.id, original);
+  }
+  return { saved: stored, revision, config, memory: state.memory, savedIds };
 }
 
 /** The style files' presets without the legacy ones, for the style select. */

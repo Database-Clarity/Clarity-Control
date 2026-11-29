@@ -99,7 +99,10 @@ test('last-edit marks clear when another perk is picked, even one that is not in
         : { kind: 'absent', reason: 'Category weapon-trait is not chosen' },
     live: null,
   }));
-  preview.state = { kind: 'ready', client: { sample } };
+  preview.state = {
+    kind: 'ready',
+    client: { sample, sandboxNames: async () => ({ '100': 'Pinned sandbox perk' }) },
+  };
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -133,6 +136,7 @@ test('last-edit marks clear when another perk is picked, even one that is not in
   const marked = () => host.querySelectorAll('[data-changed]').length;
   try {
     await render(keep, '100');
+    expect(host.textContent).toContain('Pinned sandbox perk');
     expect(marked()).toBe(0);
     expect(host.textContent).not.toContain('Markup source');
     await render(keep, '100', true);

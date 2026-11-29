@@ -18,6 +18,7 @@ import {
   sandboxOwner,
   TooltipSearch,
   unpublishedSandbox,
+  usePinnedSandboxNames,
   type Pick,
 } from './TooltipSearch';
 import { usePreview, useSiteRefresh, useSiteStore } from './useSite';
@@ -68,6 +69,9 @@ export function TooltipsPage() {
   };
   const owner = data && hash ? sandboxOwner(data, hash) : undefined;
   const item = data && hash ? (itemFor(Number(hash), data) ?? owner) : undefined;
+  const recentSandbox = recent.find((entry) => entry.hash === hash && entry.sandbox);
+  const pinnedNames = usePinnedSandboxNames(client, !!hash && !item && !recentSandbox);
+  const pinnedName = hash ? pinnedNames?.[hash] : undefined;
   const text = hash && globals ? (published?.value.texts[hash] ?? null) : null;
   // The row's own semantic type, as the export engine renders it (enhanced parts and the like).
   const typed = useMemo(
@@ -148,7 +152,7 @@ export function TooltipsPage() {
             )}
             {globals && hash && text === null && (
               <p className={styles.meta}>
-                {hash && data?.aliases[hash]?.kind === 'sandbox'
+                {pinnedName || recentSandbox || data?.aliases[hash]?.kind === 'sandbox'
                   ? unpublishedSandbox
                   : `Hash ${hash} is not in the published data.`}
               </p>
@@ -157,7 +161,9 @@ export function TooltipsPage() {
               <TooltipPreview
                 text={text}
                 lang={lang}
-                name={item ? editorName(item) : `Hash ${hash}`}
+                name={
+                  item ? editorName(item) : (pinnedName ?? recentSandbox?.name ?? `Hash ${hash}`)
+                }
                 piece={item ? previewPiece(item) : undefined}
                 pieceIcon={item ? previewPieceIcon(item) : undefined}
                 icon={item?.icon}

@@ -58,6 +58,29 @@ function sandboxPicks(data: EditorData) {
   return picks;
 }
 
+/** Reuse the verified snapshot's index for finder results and unresolved deep links. */
+export function usePinnedSandboxNames(client: PreviewClient | null, needed: boolean) {
+  const [published, setPublished] = useState<{
+    client: PreviewClient;
+    names: Record<string, string>;
+  }>();
+  const pinned = published?.client === client ? published.names : undefined;
+  useEffect(() => {
+    if (!client || !needed || pinned) return;
+    let current = true;
+    void client.sandboxNames().then(
+      (names) => {
+        if (current) setPublished({ client, names });
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, needed, pinned]);
+  return pinned;
+}
+
 export function TooltipSearch({
   onPick,
   recent,
@@ -79,26 +102,9 @@ export function TooltipSearch({
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [published, setPublished] = useState<{
-    client: PreviewClient;
-    names: Record<string, string>;
-  }>();
   const deferred = useDeferredValue(query);
   const id = useId();
-  const pinned = published?.client === client ? published.names : undefined;
-  useEffect(() => {
-    if (!client || !open || pinned) return;
-    let current = true;
-    void client.sandboxNames().then(
-      (names) => {
-        if (current) setPublished({ client, names });
-      },
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [client, open, pinned]);
+  const pinned = usePinnedSandboxNames(client, open);
   const results = useMemo<Pick[]>(() => {
     const search = deferred.trim();
     if (!search) return [];

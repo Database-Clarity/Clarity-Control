@@ -54,6 +54,7 @@ import {
   sandboxOwner,
   TooltipSearch,
   unpublishedSandbox,
+  usePinnedSandboxNames,
   type Pick,
 } from './TooltipSearch';
 import { type usePreview, useSiteStore } from './useSite';
@@ -215,12 +216,16 @@ export function PreviewPanel({
   };
   const owner = data && hash ? sandboxOwner(data, hash) : undefined;
   const item = data && hash && !showcase ? (itemFor(Number(hash), data) ?? owner) : undefined;
+  const recentPick = recent.find((entry) => entry.hash === hash);
+  const pinnedNames = usePinnedSandboxNames(
+    client,
+    !!hash && !showcase && !item && !recentPick?.sandbox,
+  );
+  const pinnedName = hash ? pinnedNames?.[hash] : undefined;
   const name = showcase
     ? showcaseName
     : hash
-      ? (recent.find((entry) => entry.hash === hash)?.name ??
-        (item ? editorName(item) : undefined) ??
-        `Hash ${hash}`)
+      ? (pinnedName ?? recentPick?.name ?? (item ? editorName(item) : undefined) ?? `Hash ${hash}`)
       : null;
   const shown = sample && sample.key === memoryKey ? sample : null;
   const result = shown?.pair.preview;
@@ -361,7 +366,7 @@ export function PreviewPanel({
           {result?.kind === 'absent' && (
             <p className={styles.meta}>
               {hash &&
-              data?.aliases[hash]?.kind === 'sandbox' &&
+              (pinnedName || recentPick?.sandbox || data?.aliases[hash]?.kind === 'sandbox') &&
               result.reason === 'Not in the published data'
                 ? unpublishedSandbox
                 : `Not in this file: ${result.reason}.`}
