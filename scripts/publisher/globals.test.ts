@@ -2004,6 +2004,29 @@ describe('in-place shared text publication', () => {
     expect(live(f).perks[140]).toMatchObject({ editor: { en: { main: 'Independent edit' } } });
   });
 
+  it.each([false, true])(
+    'refreshes the bundle and flags a pending rename when a published snapshot is unreadable (imported=%s)',
+    async (imported) => {
+      const f = await inPlaceFixture();
+      f.change({
+        [f.entryPath]: { ...f.entry, name: 'Magnitude' },
+        ...(imported && { 'tooltips/140.json': tooltip(140, 'import main from 141') }),
+      });
+      const data = f.pub.head(f.options.dataBranch);
+      const path = 'live/tooltips/141.json';
+      const damaged = f.git.commit(data, { ...f.git.tree(data), [path]: f.git.writeBlob('{') });
+      f.git.cas(D, data, damaged);
+
+      expect(pending(f).find(({ id }) => id === f.entry.id)?.refusal).toContain(path);
+      const bundle = f.pub.read<{ sourceCommit: string; globalsReviewImports: object }>(
+        f.git.tree(f.pub.head('editor-data-bundle')),
+        'bundle.json',
+      )!;
+      expect(bundle.sourceCommit).toBe(damaged);
+      expect(bundle.globalsReviewImports).not.toHaveProperty('141');
+    },
+  );
+
   it('falls back and restores the whole importing tooltip with its shared translation', async () => {
     const f = await inPlaceFixture();
     const source = tooltip(140, 'English source\nexport Info (\nEnglish info #Beta\n)');

@@ -49,6 +49,7 @@ import {
   type LegacyEntry,
   type LegacyCatalog,
   type Lang,
+  tooltipSchema,
   type Tooltip,
 } from '../../packages/core/src/index.js';
 import { provesInPlace, type LegacyInput } from '../../packages/export/src/index.js';
@@ -547,14 +548,14 @@ function publishedDocuments(
   pub: Publisher,
   tree: Tree,
   live: LegacyInput,
-  requireSnapshots = true,
+  mode: 'required' | 'optional' | 'review' = 'required',
 ): Tooltip[] {
-  const docs = new GlobalsPublisher(pub).documents(tree, 'live/tooltips');
+  const docs = new GlobalsPublisher(pub).documents(tree, 'live/tooltips', mode === 'review');
   return Object.entries(live.perks).flatMap(([hash, perk]) => {
     if (globalsInPlaceLibraryText(Number(hash)) !== undefined || !('editor' in perk)) return [];
     const doc = docs[hash];
     if (!doc) {
-      if (requireSnapshots) throw new Error(`Missing the published source for tooltip ${hash}.`);
+      if (mode === 'required') throw new Error(`Missing the published source for tooltip ${hash}.`);
       return [];
     }
     return isTextlessDescription(doc) ? [] : [doc];
@@ -1021,7 +1022,7 @@ export function refillImportedTooltips(
   };
   const importers = affectedRows(plan.live, withAuthoredRows, roots);
   // English output can hide a different import in the published translation.
-  for (const document of publishedDocuments(pub, tree, plan.live, false)) {
+  for (const document of publishedDocuments(pub, tree, plan.live, 'optional')) {
     const row = plan.live.perks[document.hash];
     if (
       'editor' in row &&
@@ -1202,8 +1203,13 @@ export function bundleInPlaceReview(
     const row = input.perks[hash];
     if (!row) continue;
     const canonical = 'aliasOf' in row ? row.aliasOf : hash;
-    const document = pub.read<Tooltip>(tree, `live/tooltips/${canonical}.json`);
-    if (document) reviewImports[hash] = document;
+    try {
+      const document = pub.read<Tooltip>(tree, `live/tooltips/${canonical}.json`);
+      if (document?.hash === canonical && tooltipSchema.safeParse(document).success)
+        reviewImports[hash] = document;
+    } catch {
+      // The review can omit an unreadable import. Release planning still refuses it.
+    }
   }
   const pending = pendingEntries(published.store, saved);
   const globalsPending: GlobalsPending = pending.map((entry) => {
@@ -1278,7 +1284,7 @@ export function bundleInPlaceReview(
   const rewritten = new Map<number, Tooltip>();
   const reviewDefinitions: Record<string, Partial<Record<Lang, string>>> = {};
   if (renames.length) {
-    for (const document of publishedDocuments(pub, tree, input, false)) {
+    for (const document of publishedDocuments(pub, tree, input, 'review')) {
       const updated = rewriteTooltip(document, renames);
       // A review of a clear names the published marker itself: its text is never rename-only.
       const saved = current[document.hash];

@@ -1,6 +1,6 @@
 {
-  "sourceSha": "3f159f96dce83c29f45f52c5656a704f83cd5616",
-  "sha256": "67bab34cd29bbe8c06c55ccf407f46146e54ce7501d15bbe64927d61d56e3b79",
+  "sourceSha": "aa24b53437f49817e380c163d229fa3bf4955e53",
+  "sha256": "7f0f1a43393d4b027810dc327f17a7d9822cbb4da8cd9cd79cf990afc9b3dca3",
   "verifierSha256": "d960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f",
   "capabilities": [
     "elementTags",
