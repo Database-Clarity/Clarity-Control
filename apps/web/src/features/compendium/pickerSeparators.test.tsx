@@ -32,14 +32,11 @@ const sheet = (text: string): CompendiumSheet => ({
   rows: [],
   grid: [entry(text)],
 });
-const html = (text: string, first = 1, last = 10) => {
+const html = (text: string, first = 1, last = 20) => {
   const tab = sheet(text),
     host = document.createElement('div');
   host.innerHTML = pickerBands(tab, first, last)
-    .map(
-      (band) =>
-        `<table><tbody>${pickerGridHtml(tab, band.first, band.last, 3, first, last)}</tbody></table>`,
-    )
+    .map((band) => `<table><tbody>${pickerGridHtml(tab, band.first, band.last, 3)}</tbody></table>`)
     .join('');
   return host;
 };
@@ -54,7 +51,7 @@ describe('separator spans do not couple row layout', () => {
       );
       const host = html(text),
         pieces = [...host.querySelectorAll<HTMLTableCellElement>('td[data-separator]')];
-      expect(pieces).toHaveLength(9);
+      expect(pieces).toHaveLength(19);
       expect(
         pieces.every(
           (piece) =>
@@ -76,21 +73,22 @@ describe('separator spans do not couple row layout', () => {
     const host = html(text);
     expect(isPickerSeparator(entry(text).cell)).toBe(false);
     expect(host.querySelectorAll('td[data-separator]')).toHaveLength(0);
-    expect(host.querySelector<HTMLTableCellElement>('[data-cell="2:1"]')?.rowSpan).toBe(9);
+    expect(host.querySelector<HTMLTableCellElement>('[data-cell="2:1"]')?.rowSpan).toBe(19);
   });
-  it('places one label at the native alignment row, including clipped windows', () => {
+  it('places one label at the native alignment row of the whole tab', () => {
     const cell = entry('-');
     expect(pickerSeparatorLabelRow(cell, 1, 21, 'top')).toBe(2);
     expect(pickerSeparatorLabelRow(cell, 1, 21, 'middle')).toBe(11);
     expect(pickerSeparatorLabelRow(cell, 1, 21, 'bottom')).toBe(20);
     expect(pickerSeparatorLabelRow(cell, 5, 15)).toBe(5);
-    expect(html('-', 5, 15).querySelectorAll('[data-multiline]')).toHaveLength(1);
+    expect(html('-', 1, 21).querySelectorAll('[data-multiline]')).toHaveLength(1);
+    expect(html('-', 5, 15).querySelectorAll('[data-multiline]')).toHaveLength(0);
   });
   it('selects every piece using the original identity and relative offset', async () => {
     const tab = sheet('-'),
       rootHost = document.createElement('div'),
       root = createRoot(rootHost),
-      onToggle = vi.fn();
+      onCell = vi.fn();
     tab.grid!.push({ row: 1, col: 0, cell: { plain: 'Anchor', runs: [{ text: 'Anchor' }] } });
     const offsets = [{ dRow: 1, dCol: 1 }];
     const match = {
@@ -108,24 +106,33 @@ describe('separator spans do not couple row layout', () => {
     const savedBefore = confirmCompendiumSelection(match, data);
     expect(savedBefore?.cells).toEqual(offsets);
     const props = {
+      ...{
+        widths: [5, 5, 5],
+        gutter: 2,
+        wide: false,
+        target: { row: 1 },
+        label: 'Sheet',
+        onCursor: vi.fn(),
+        onKey: vi.fn(),
+      },
       tab,
-      firstRow: 1,
-      lastRow: 10,
-      columns: 3,
       anchor: { row: 1, col: 0 },
-      onToggle,
+      onCell,
     };
-    act(() => root.render(createElement(PickerGrid, { ...props, offsets: [] })));
+    // The 17-row window from row 1 (rows 1-17: pieces on rows 2-17) mounts while the view has room.
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1000);
+    act(() => root.render(createElement(PickerGrid, { ...props, cells: [] })));
     await drainBands();
     const buttons = [...rootHost.querySelectorAll<HTMLButtonElement>('[data-separator] button')];
-    expect(buttons).toHaveLength(9);
+    expect(buttons).toHaveLength(16);
     for (const button of buttons) act(() => button.click());
-    expect(onToggle.mock.calls.every(([offset]) => offset.dRow === 1 && offset.dCol === 1)).toBe(
-      true,
-    );
-    act(() =>
-      root.render(createElement(PickerGrid, { ...props, offsets: [{ dRow: 1, dCol: 1 }] })),
-    );
+    expect(onCell).toHaveBeenCalledTimes(16);
+    expect(
+      onCell.mock.calls.every(
+        ([position, kind]) => position.row === 2 && position.col === 1 && kind === 'description',
+      ),
+    ).toBe(true);
+    act(() => root.render(createElement(PickerGrid, { ...props, cells: [{ row: 2, col: 1 }] })));
     expect(buttons.every((button) => button.getAttribute('aria-pressed') === 'true')).toBe(true);
     expect(selectCompendiumCells(tab, props.anchor, [{ dRow: 1, dCol: 1 }])?.plain).toBe('-');
     expect(tab.grid![0].rowSpan).toBe(19);
@@ -133,7 +140,8 @@ describe('separator spans do not couple row layout', () => {
       ...savedBefore,
       snapshotAt: expect.any(String),
     });
-    expect(rootHost.querySelectorAll('[data-separator] strong')).toHaveLength(1);
+    expect(rootHost.querySelectorAll('[data-separator] [data-order]')).toHaveLength(0);
+    height.mockRestore();
     act(() => root.unmount());
   });
 });

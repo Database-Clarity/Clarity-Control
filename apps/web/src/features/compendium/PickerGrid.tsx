@@ -1,256 +1,597 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { flushSync } from 'react-dom';
-import { compendiumCellAt } from '@clarity/core';
-import type { CompendiumCellOffset, CompendiumPosition, CompendiumSheet } from '@clarity/core';
-import { pickerGridHtml } from './pickerGridMarkup';
-import styles from './Compendium.module.scss';
-import gridStyles from './PickerGrid.module.scss';
+import type { CompendiumPosition, CompendiumSheet } from '@clarity/core';
+import { pickerGridHtml, pickerOccupancy } from './pickerGridMarkup';
+import { columnLabel } from './sourceLocation';
+import styles from './PickerGrid.module.scss';
 import { pickerBands, type PickerBand } from './pickerBands';
+import { useCompendiumSurface } from './sheetSurface';
 
 /**
- * Time a fill task may spend on render and layout before it stops growing its step. A
- * Compendium burst allows 10 ms tasks at a 60 ms cadence; a step may overshoot by a row.
+ * Time a fill task may spend on render and layout before it yields. A Compendium burst allows
+ * 10 ms tasks at a 60 ms cadence; a step may overshoot by a band.
  */
 const taskBudgetMs = 6;
+/** Rows above a tall picked row that stay in view (2.5rem). */
+const peekRem = 2.5;
+/** The first paint: the target's band and at most this many bands above and below it. */
+const firstAbove = 2;
+const firstBelow = 3;
+/** The window: this many rows each side of the target (17 rows), as the old picker. */
+const windowRows = 8;
+
+const tabBands = new WeakMap<CompendiumSheet, PickerBand[]>();
+/** The whole tab as independent bands (no band boundary crosses a merged cell), per sheet. */
+export function allBands(tab: CompendiumSheet) {
+  let bands = tabBands.get(tab);
+  if (!bands) {
+    const { firstRow, lastRow } = pickerOccupancy(tab);
+    tabBands.set(tab, (bands = pickerBands(tab, firstRow, lastRow)));
+  }
+  return bands;
+}
+export function bandOf(bands: PickerBand[], row: number) {
+  let low = 0,
+    high = bands.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (bands[middle].last < row) low = middle + 1;
+    else high = middle;
+  }
+  return Math.max(0, low);
+}
+
+function Columns({ widths, gutter }: { widths: number[]; gutter: number }) {
+  return (
+    <colgroup>
+      <col style={{ width: `${gutter}rem` }} />
+      {widths.map((width, col) => (
+        <col key={col} style={{ width: `${width}rem` }} />
+      ))}
+    </colgroup>
+  );
+}
 
 const GridBand = memo(function GridBand({
   tab,
   band,
   columns,
-  firstRow,
-  lastRow,
+  widths,
+  gutter,
+  width,
 }: {
   tab: CompendiumSheet;
   band: PickerBand;
   columns: number;
-  firstRow: number;
-  lastRow: number;
+  widths: number[];
+  gutter: number;
+  width: number;
 }) {
   const markup = useMemo(
-    () => ({ __html: pickerGridHtml(tab, band.first, band.last, columns, firstRow, lastRow) }),
-    [tab, band, columns, firstRow, lastRow],
+    () => ({ __html: pickerGridHtml(tab, band.first, band.last, columns) }),
+    [tab, band, columns],
   );
   return (
-    <div className={gridStyles.band}>
-      <table
-        className={styles.sheet}
-        style={{ tableLayout: 'fixed', width: `${5 + columns * 14}rem` }}
-      >
-        <colgroup>
-          <col style={{ width: '5rem' }} />
-          <col span={columns} style={{ width: '14rem' }} />
-        </colgroup>
+    <div className={styles.band}>
+      <table className={styles.sheet} style={{ width: `${width}rem` }}>
+        <Columns widths={widths} gutter={gutter} />
         <tbody dangerouslySetInnerHTML={markup} />
       </table>
     </div>
   );
 });
 
-/** One immutable insertion; React only owns the selection, not thousands of rich text nodes. */
+/** Where the sheet should bring into view: a row (and its cell), once per request object. */
+export type PickerTarget = { row: number; col?: number };
+export type PickerCellKey = 'pick' | 'description' | 'name' | 'link';
+
+type Window = {
+  request: PickerTarget;
+  tab: CompendiumSheet;
+  lo: number;
+  hi: number;
+  filled: boolean;
+};
+
+/**
+ * The picker's sheet: the whole tab, one scroller. It opens with the target row's band, fills
+ * outward (below, then above) while hidden until the view is full, centres the target, then
+ * reveals; bands beyond the view mount as an edge comes near. Each band is one immutable markup
+ * insertion; selection, the name frame, order badges, and the cursor are attributes on the few
+ * cells involved.
+ */
 export const PickerGrid = memo(function PickerGrid({
   tab,
-  firstRow,
-  lastRow,
-  columns,
+  widths,
+  gutter,
+  wide,
+  target,
   anchor,
-  offsets,
-  onToggle,
+  cells,
+  cursor,
+  label,
+  onCell,
+  onCursor,
+  onKey,
 }: {
   tab: CompendiumSheet;
-  firstRow: number;
-  lastRow: number;
-  columns: number;
-  anchor: CompendiumPosition;
-  offsets: CompendiumCellOffset[];
-  onToggle(offset: CompendiumCellOffset): void;
+  /** Column widths in rem. */
+  widths: number[];
+  /** Row-number gutter width in rem. */
+  gutter: number;
+  /** Wider than the view: the row numbers stay visible while panning sideways. */
+  wide: boolean;
+  /** A new object re-centres the sheet on its row. */
+  target: PickerTarget;
+  anchor?: CompendiumPosition;
+  cells: CompendiumPosition[];
+  cursor?: CompendiumPosition;
+  label: string;
+  onCell(position: CompendiumPosition, kind: PickerCellKey): void;
+  onCursor(position: CompendiumPosition, target?: boolean): void;
+  onKey(kind: PickerCellKey | 'toggle'): void;
 }) {
-  const body = useRef<HTMLDivElement>(null);
+  const [surface] = useCompendiumSurface();
   const viewport = useRef<HTMLDivElement>(null);
-  const bands = useMemo(() => pickerBands(tab, firstRow, lastRow), [tab, firstRow, lastRow]);
-  const [state, setState] = useState({ bands, count: 1, filled: bands.length < 2 });
-  // The height the region had before this window: a new window fills inside it, hidden,
-  // rather than collapsing to one band and growing back while the user watches.
-  const reserved = useRef<number | undefined>(undefined);
-  if (state.bands !== bands) setState({ bands, count: 1, filled: bands.length < 2 });
-  const current = state.bands === bands ? state : { bands, count: 1, filled: bands.length < 2 };
-  const { count, filled } = current;
-  useEffect(() => {
-    if (bands.length < 2) return;
-    let cancelled = false,
-      frame = 0,
-      mounted = 1,
-      filling = true,
-      // Measured render + layout cost per sheet row (a row is hundreds of layout objects); the
-      // first measurement is the first band's layout, which also carries first-use font work.
-      perRow = 0,
-      lastStep = 0,
-      timer: ReturnType<typeof setTimeout> | undefined;
+  const body = useRef<HTMLDivElement>(null);
+  const letters = useRef<HTMLDivElement>(null);
+  const bands = allBands(tab);
+  const columns = widths.length;
+  const width = gutter + widths.reduce((sum, value) => sum + value, 0);
+  const targetBand = bandOf(bands, target.row);
+  // The opening commit mounts no band: it comes with the route into the Compendium tab, whose
+  // layout the stage's showModal forces in the same task. The fill mounts the target's band next.
+  const [state, setState] = useState<Window>(() => ({
+    request: target,
+    tab,
+    lo: targetBand,
+    hi: targetBand - 1,
+    filled: false,
+  }));
+  // The 17-row window around a row, as bands (a band crossing its edge for a merged cell stays
+  // whole). It keeps its length at the tab's ends (nothing picked opens on the first row).
+  const windowOf = (row: number) => {
+    const start = Math.max(
+      bands[0]?.first ?? 1,
+      Math.min(row - windowRows, (bands.at(-1)?.last ?? 1) - 2 * windowRows),
+    );
+    return { first: bandOf(bands, start), last: bandOf(bands, start + 2 * windowRows) };
+  };
+  let current = state;
+  if (state.request !== target || state.tab !== tab) {
+    // A target already on screen scrolls there, keeping only the rows of its own window; any
+    // other mounts a fresh window around it.
+    const mounted =
+      state.tab === tab && state.filled && targetBand >= state.lo && targetBand <= state.hi;
+    const next = windowOf(target.row);
+    current = mounted
+      ? {
+          ...state,
+          request: target,
+          lo: Math.max(state.lo, next.first),
+          hi: Math.min(state.hi, next.last),
+        }
+      : { request: target, tab, lo: targetBand, hi: targetBand, filled: false };
+    setState(current);
+  }
+  const { lo, hi, filled } = current;
+  const { first: firstBand, last: lastBand } = windowOf(current.request.row);
+  const windowBands = useRef({ first: firstBand, last: lastBand });
+  windowBands.current = { first: firstBand, last: lastBand };
+  const [complete, setComplete] = useState(false);
+  const extending = useRef<() => void>();
+
+  // Geometry, in scroller pixels: where an element sits in the scrolled content.
+  const top = (element: Element) =>
+    element.getBoundingClientRect().top -
+    viewport.current!.getBoundingClientRect().top +
+    viewport.current!.scrollTop;
+  const view = () => viewport.current!.clientHeight - (letters.current?.offsetHeight ?? 0);
+  const targetElement = (request: PickerTarget) =>
+    (request.col !== undefined &&
+      body.current?.querySelector(`td[data-cell="${request.row}:${request.col}"]`)) ||
+    body.current?.querySelector(`tr[data-row="${request.row}"]`) ||
+    body.current?.firstElementChild;
+  const rootRem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  /** How far above the target's top the view starts: centred, or a peek for a tall target. */
+  const above = (height: number, room: number, rem: number) =>
+    height > room - peekRem * rem ? peekRem * rem : (room - height) / 2;
+  const centre = (request: PickerTarget) => {
+    const scroller = viewport.current!;
+    const element = targetElement(request);
+    if (!element) return;
+    const rem = rootRem();
+    const height = element.getBoundingClientRect().height;
+    const lettersHeight = letters.current?.offsetHeight ?? 0;
+    const room = view();
+    const offset = above(height, room, rem);
+    scroller.scrollTop = Math.max(0, top(element) - lettersHeight - offset);
+    if (wide && request.col !== undefined)
+      scroller.scrollLeft =
+        widths.slice(0, request.col).reduce((sum, value) => sum + value, 0) * rem;
+  };
+
+  // Space above the first mounted row that keeps the target centred while the rows above it
+  // still mount (px; written to the body directly, outside React's style).
+  const pad = useRef(0);
+  const setPad = (value: number) => {
+    pad.current = value;
+    body.current!.style.paddingTop = value ? `${value}px` : '';
+  };
+
+  // Opening fill, hidden: the target's band and a few around it (about six rows, as the old
+  // picker's first paint), then reveal centred in one task. The rest of the view and half a view
+  // beyond it mount after that paint, in the edge effect below.
+  useLayoutEffect(() => {
+    if (filled) return;
+    setComplete(false);
+    setPad(0);
+    let cancelled = false;
+    let mountedLo = lo,
+      mountedHi = hi;
+    const request = current.request;
     const channel = new MessageChannel();
-    // Hidden steps follow each other at once (the reveal waits on them). Below the region,
-    // steps are timers: they queue behind timers other code set in the meantime (paint
-    // stamps that follow the reveal's frame, for one) instead of starving them.
-    const next = () =>
-      filling ? channel.port2.postMessage(null) : (timer = setTimeout(run, 0));
-    // Lays out what is mounted inside this task, never in the frame.
-    const layout = () => body.current?.getBoundingClientRect().height ?? 0;
-    const rows = (from: number, to: number) => bands[to - 1].last - bands[from].first + 1;
     const run = () => {
-      if (cancelled) return;
+      if (cancelled || !viewport.current || !body.current) return;
       const start = performance.now();
-      // The first task lays out the first band (mounted with the sheet) and nothing else.
-      const first = !perRow;
-      if (first) {
-        layout();
-        perRow = Math.max(performance.now() - start, 0.01) / rows(0, 1);
-      }
-      for (let step = 0; ; step++) {
-        if (filling) {
-          // Hidden until the visible region is full; the reveal paints in its own frame.
-          const height = layout();
-          const available = viewport.current?.clientHeight ?? 0;
-          if (mounted >= bands.length || height > available + 1) {
-            filling = false;
-            flushSync(() => setState({ bands, count: mounted, filled: true }));
-            // Same task as the reveal: only the reservation changed since the last layout.
-            reserved.current = viewport.current?.clientHeight || undefined;
-            // The rest starts after the reveal's frame, registered after this commit's own
-            // observers so work that reacts to the reveal is not queued behind the fill.
-            if (mounted < bands.length)
-              queueMicrotask(() => {
-                if (!cancelled) frame = requestAnimationFrame(next);
-              });
-            return;
-          }
+      const rem = rootRem();
+      for (;;) {
+        const element = targetElement(request);
+        const room = view();
+        const at = element ? top(element) - top(body.current) : 0;
+        const offset = element ? above(element.getBoundingClientRect().height, room, rem) : 0;
+        const below = body.current.offsetHeight - at;
+        const needBelow =
+          mountedHi < targetBand ||
+          (mountedHi < lastBand && below < room - offset && mountedHi - targetBand < firstBelow);
+        const needAbove =
+          mountedLo > firstBand && at < offset && targetBand - mountedLo < firstAbove;
+        if (!needBelow && !needAbove) {
+          flushSync(() =>
+            setState((old) => (old.request === request ? { ...old, filled: true } : old)),
+          );
+          if (mountedLo > firstBand) setPad(Math.max(0, offset - at));
+          centred.current = request;
+          centre(request);
+          extending.current?.();
+          return;
         }
-        if (mounted >= bands.length) return;
-        // Add as many bands as the measured cost fits into this task's budget, so a fast
-        // machine finishes in a task or two. No frame waits between tasks: below the region
-        // nothing shows, and a frame still runs between tasks when one is due.
-        const left = taskBudgetMs - (performance.now() - start);
-        if (first && !step && left < perRow) {
-          // As before budgeting: the first task also mounts the second band; the next task's
-          // height read lays it out (an extra task here is an extra frame before the reveal).
-          lastStep = 1;
-          flushSync(() => setState({ bands, count: ++mounted, filled: false }));
-          return next();
-        }
-        if (step && left < perRow) return next();
-        // Steps keep their unbudgeted sizes (1, then 2 rows while hidden; about 3 rows below
-        // the region), so a slow machine takes no more steps than it did. While hidden, the
-        // budget only packs more steps into a task (each rechecks the height, so the reveal
-        // never waits on rows past the region); below it, steps grow, at most doubling, so
-        // one low measurement cannot mount the window at once.
-        const least = filling ? (lastStep ? 2 : 1) : 3;
-        let end = mounted + 1;
-        while (
-          end < bands.length &&
-          (rows(mounted, end) < least ||
-            (!filling && end - mounted < 2 * lastStep && rows(mounted, end + 1) * perRow <= left))
-        )
-          end++;
-        const added = rows(mounted, end);
-        const begun = performance.now();
-        lastStep = end - mounted;
-        mounted = end;
-        flushSync(() => setState({ bands, count: mounted, filled: !filling }));
-        layout();
-        perRow = Math.max(performance.now() - begun, 0.01) / added;
+        if (needBelow) mountedHi++;
+        else mountedLo--;
+        flushSync(() =>
+          setState((old) =>
+            old.request === request ? { ...old, lo: mountedLo, hi: mountedHi } : old,
+          ),
+        );
+        if (performance.now() - start >= taskBudgetMs) break;
       }
+      channel.port2.postMessage(null);
     };
     channel.port1.onmessage = run;
-    next();
+    channel.port2.postMessage(null);
     return () => {
       cancelled = true;
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
       channel.port1.close();
       channel.port2.close();
     };
-  }, [bands]);
-  const previousSelection = useRef<{ row: number; col: number }[]>([]);
-  const previousLimit = useRef(false);
+    // One fill per request; its own steps advance lo/hi.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current.request, tab, filled]);
+
+  // A target already mounted: scroll to it in the commit that asked.
+  const centred = useRef(current.request);
   useLayoutEffect(() => {
-    const anchorCell = compendiumCellAt(tab, anchor);
-    for (const previous of body.current!.querySelectorAll('[data-anchor="true"]'))
-      previous.removeAttribute('data-anchor');
-    if (anchorCell)
-      body
-        .current!.querySelectorAll(`[data-cell="${anchorCell.row}:${anchorCell.col}"]`)
-        .forEach((piece) => piece.setAttribute('data-anchor', 'true'));
-    const selectedCells = offsets.map((offset) => ({
-      row: anchor.row + offset.dRow,
-      col: anchor.col + offset.dCol,
-    }));
-    const atLimit = offsets.length >= 256;
-    // New markup is already unselected. Touch only the old/new selection unless
-    // crossing the selection limit requires disabling every other cell.
-    const buttons = new Set<HTMLButtonElement>();
-    if (atLimit || previousLimit.current)
-      for (const button of body.current!.querySelectorAll('button')) buttons.add(button);
-    else
-      for (const cell of [...previousSelection.current, ...selectedCells])
-        for (const button of body.current!.querySelectorAll<HTMLButtonElement>(
-          `button[data-row="${cell.row}"][data-col="${cell.col}"]`,
-        ))
-          buttons.add(button);
-    for (const button of buttons) {
-      const row = Number(button.dataset.row),
-        col = Number(button.dataset.col);
-      const selected = offsets.findIndex(
-        (offset) => offset.dRow === row - anchor.row && offset.dCol === col - anchor.col,
-      );
-      const pressed = String(selected >= 0);
-      if (button.getAttribute('aria-pressed') !== pressed)
-        button.setAttribute('aria-pressed', pressed);
-      const disabled = selected < 0 && offsets.length >= 256;
-      if (button.disabled !== disabled) button.disabled = disabled;
-      let order = button.querySelector('strong');
-      if (selected < 0 || button.dataset.separatorLabel === 'false') order?.remove();
-      else {
-        if (!order) {
-          order = document.createElement('strong');
-          button.prepend(order);
+    if (!filled || centred.current === current.request) return;
+    centred.current = current.request;
+    // Rows above the new window were unmounted: no spacer stands in for unmounted rows any more.
+    if (lo <= firstBand) setPad(0);
+    centre(current.request);
+    extending.current?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current.request, filled]);
+
+  // After the reveal: keep half a view of rows mounted beyond each edge of what is shown, in
+  // budgeted timer tasks, so scrolling never meets the end of what is mounted. Rows added
+  // above keep what is on screen still: scrollTop moves by their height in the same task.
+  const position = useRef({ lo, hi });
+  position.current = { lo, hi };
+  useEffect(() => {
+    if (!filled) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+    const step = () => {
+      timer = undefined;
+      const scroller = viewport.current;
+      if (cancelled || !scroller || !body.current) return;
+      const start = performance.now();
+      for (;;) {
+        const { lo: from, hi: to } = position.current;
+        const room = view();
+        // Measured from the first mounted row (below the spacer, while there is one).
+        const bodyTop = top(body.current) + pad.current;
+        const scrolled = scroller.scrollTop - bodyTop;
+        const below = body.current.offsetHeight - pad.current - scrolled - room;
+        const needBelow = to < windowBands.current.last && below < room / 2;
+        const needAbove = from > windowBands.current.first && scrolled < room / 2;
+        if (!needBelow && !needAbove) {
+          setComplete(true);
+          return;
         }
-        const text = `(${selected + 1}) `;
-        if (order.textContent !== text) order.textContent = text;
+        setComplete(false);
+        if (needBelow)
+          flushSync(() => setState((old) => (old.filled ? { ...old, hi: to + 1 } : old)));
+        else {
+          // Rows mounted above take the spacer's place first; only the rest moves the content,
+          // and scrollTop follows it in the same task, so what is on screen stays still.
+          const before = body.current.offsetHeight;
+          const spacer = pad.current;
+          flushSync(() => setState((old) => (old.filled ? { ...old, lo: from - 1 } : old)));
+          const added = body.current.offsetHeight - before;
+          const left = from - 1 > windowBands.current.first ? Math.max(0, spacer - added) : 0;
+          setPad(left);
+          scroller.scrollTop += added - (spacer - left);
+        }
+        if (performance.now() - start >= taskBudgetMs) break;
+      }
+      timer = setTimeout(step, 0);
+    };
+    const schedule = () => {
+      if (timer === undefined && !cancelled) timer = setTimeout(step, 0);
+    };
+    extending.current = schedule;
+    schedule();
+    const scroller = viewport.current!;
+    scroller.addEventListener('scroll', schedule, { passive: true });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      scroller.removeEventListener('scroll', schedule);
+      if (extending.current === schedule) extending.current = undefined;
+    };
+  }, [filled, bands]);
+
+  // Selection, name frame, order badges, and cursor: attributes on the cells involved only.
+  const previous = useRef<Element[]>([]);
+  useLayoutEffect(() => {
+    const root = body.current!;
+    for (const element of previous.current) {
+      element.removeAttribute('data-anchor');
+      element.removeAttribute('data-cursor');
+      if (element.tagName === 'BUTTON') {
+        element.setAttribute('aria-pressed', 'false');
+        element.removeAttribute('data-order');
       }
     }
-    previousSelection.current = selectedCells;
-    previousLimit.current = atLimit;
-  }, [count, bands, tab, anchor, offsets]);
+    const touched: Element[] = [];
+    const occupancy = pickerOccupancy(tab);
+    const cellAt = (position: CompendiumPosition) => occupancy.at(position.row, position.col);
+    const named = anchor && cellAt(anchor);
+    if (named) {
+      for (const piece of root.querySelectorAll(`[data-cell="${named.row}:${named.col}"]`))
+        touched.push(piece);
+      for (const header of root.querySelectorAll(`tr[data-row="${named.row}"] > th`))
+        touched.push(header);
+      touched.forEach((element) => element.setAttribute('data-anchor', 'true'));
+    }
+    cells.forEach((position, index) => {
+      const entry = cellAt(position);
+      if (!entry) return;
+      for (const button of root.querySelectorAll(
+        `button[data-row="${entry.row}"][data-col="${entry.col}"]`,
+      )) {
+        button.setAttribute('aria-pressed', 'true');
+        if (cells.length > 1 && button.getAttribute('data-separator-label') !== 'false')
+          button.setAttribute('data-order', String(index + 1));
+        touched.push(button);
+      }
+    });
+    const pointed = cursor && cellAt(cursor);
+    if (pointed)
+      for (const piece of root.querySelectorAll(`[data-cell="${pointed.row}:${pointed.col}"]`)) {
+        piece.setAttribute('data-cursor', 'true');
+        touched.push(piece);
+      }
+    previous.current = touched;
+  }, [tab, anchor, cells, cursor, lo, hi]);
+
+  // Keyboard: the sheet is one tab stop; the cursor moves over cells (a merged cell is one stop).
+  const occupancy = pickerOccupancy(tab);
+  const move = (event: KeyboardEvent<HTMLDivElement>) => {
+    const scroller = viewport.current!;
+    const from = (cursor && occupancy.at(cursor.row, cursor.col)) ?? undefined;
+    const go = (row: number, col: number) => {
+      const entry = occupancy.at(row, col);
+      if (!entry) return false;
+      const position = { row: entry.row, col: entry.col };
+      const band = bandOf(bands, entry.row);
+      onCursor(position, band < lo || band > hi);
+      if (band >= lo && band <= hi)
+        queueMicrotask(() =>
+          scroller
+            .querySelector(`td[data-cell="${entry.row}:${entry.col}"]`)
+            ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+        );
+      return true;
+    };
+    const firstIn = (row: number, order: 'first' | 'last') => {
+      for (let i = 0; i < columns; i++) {
+        const col = order === 'first' ? i : columns - 1 - i;
+        if (occupancy.at(row, col)) return col;
+      }
+      return undefined;
+    };
+    const rowFrom = (start: number, step: number, col: number) => {
+      for (let row = start; row >= occupancy.firstRow && row <= occupancy.lastRow; row += step)
+        if (occupancy.at(row, col)) return row;
+      return undefined;
+    };
+    const colFrom = (row: number, start: number, step: number) => {
+      for (let col = start; col >= 0 && col < columns; col += step)
+        if (occupancy.at(row, col)) return col;
+      return undefined;
+    };
+    const key = event.key;
+    if (!from && /^(Arrow|Home|End|Page)/.test(key)) {
+      // No cursor yet: the first cell of the row the sheet opened on.
+      const row = rowFrom(target.row, 1, firstIn(target.row, 'first') ?? 0) ?? target.row;
+      const col = firstIn(row, 'first');
+      if (col !== undefined) go(row, col);
+      event.preventDefault();
+      return;
+    }
+    if (from) {
+      const rows = from.rowSpan ?? 1,
+        cols = from.colSpan ?? 1;
+      let handled = true;
+      if (key === 'ArrowRight') {
+        const col = colFrom(cursor!.row, from.col + cols, 1);
+        if (col !== undefined) go(cursor!.row, col);
+      } else if (key === 'ArrowLeft') {
+        const col = colFrom(cursor!.row, from.col - 1, -1);
+        if (col !== undefined) go(cursor!.row, col);
+      } else if (key === 'ArrowDown') {
+        const row = rowFrom(from.row + rows, 1, cursor!.col);
+        if (row !== undefined) go(row, cursor!.col);
+      } else if (key === 'ArrowUp') {
+        const row = rowFrom(from.row - 1, -1, cursor!.col);
+        if (row !== undefined) go(row, cursor!.col);
+      } else if ((key === 'Home' || key === 'End') && !event.ctrlKey) {
+        const col = firstIn(cursor!.row, key === 'Home' ? 'first' : 'last');
+        if (col !== undefined) go(cursor!.row, col);
+      } else if (key === 'Home' || key === 'End') {
+        const row = key === 'Home' ? occupancy.firstRow : occupancy.lastRow;
+        const col = firstIn(row, 'first');
+        if (col !== undefined) go(row, col);
+      } else if (key === 'PageDown' || key === 'PageUp') {
+        const room = view();
+        scroller.scrollTop += key === 'PageDown' ? room : -room;
+        // The cursor follows to the row now at the top of the view, in its column.
+        const box = scroller.getBoundingClientRect();
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        const hit = document
+          .elementFromPoint(
+            box.left + (gutter * rem) / 2,
+            box.top + (letters.current?.offsetHeight ?? 0) + 4,
+          )
+          ?.closest('tr[data-row]');
+        const row = hit ? Number(hit.getAttribute('data-row')) : undefined;
+        const found = row !== undefined ? rowFrom(row, 1, cursor!.col) : undefined;
+        if (found !== undefined) go(found, cursor!.col);
+      } else handled = false;
+      if (handled) {
+        event.preventDefault();
+        return;
+      }
+    }
+    if (key === ' ') {
+      event.preventDefault();
+      onKey(event.shiftKey ? 'description' : 'toggle');
+    } else if ((key === 'n' || key === 'N') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      onKey('name');
+    } else if (key === 'Enter') {
+      event.preventDefault();
+      onKey('link');
+    }
+  };
+
+  const cellOf = (element: EventTarget) => {
+    const target = element as HTMLElement;
+    // The whole cell is the target, not only its text: the button is as tall as its text.
+    const button =
+      target.closest<HTMLButtonElement>('button[data-row]') ??
+      target.closest('td[data-cell]')?.querySelector<HTMLButtonElement>('button[data-row]');
+    return button && body.current?.contains(button)
+      ? { row: Number(button.dataset.row), col: Number(button.dataset.col), button }
+      : undefined;
+  };
+  const lettersRow = useMemo(
+    () => (
+      <table className={styles.sheet} style={{ width: `${width}rem` }}>
+        <Columns widths={widths} gutter={gutter} />
+        <thead>
+          <tr>
+            <th aria-hidden="true" />
+            {widths.map((_, col) => (
+              <th key={col} scope="col">
+                {columnLabel(col)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+      </table>
+    ),
+    [widths, gutter, width],
+  );
   return (
     <div
       ref={viewport}
-      className={styles.sheetScroll}
-      onClick={(event) => {
-        const target = event.target as HTMLElement;
-        const button =
-          target.closest<HTMLButtonElement>('button[data-row]') ??
-          target.closest('td[data-separator]')?.querySelector('button');
-        if (button && !button.disabled && body.current?.contains(button))
-          onToggle({
-            dRow: Number(button.dataset.row) - anchor.row,
-            dCol: Number(button.dataset.col) - anchor.col,
-          });
-      }}
+      className={styles.scroller}
       role="region"
-      aria-label="Sheet cells around the name anchor"
-      data-grid-complete={count === bands.length}
-      data-grid-bands={count}
+      aria-label={label}
+      tabIndex={0}
+      data-picker-sheet=""
+      data-wide={wide || undefined}
+      data-surface={surface}
+      data-grid-complete={filled && complete}
+      data-grid-bands={hi - lo + 1}
       data-grid-filling={!filled}
       aria-busy={!filled}
-      style={filled ? undefined : { visibility: 'hidden', minHeight: reserved.current ?? '36rem' }}
-      tabIndex={0}
+      onKeyDown={move}
+      onFocus={(event) => {
+        // Focus always shows a cursor: the first cell of the row the sheet opened on.
+        if (cursor || event.target !== event.currentTarget) return;
+        for (let row = target.row; row <= occupancy.lastRow; row++)
+          for (let col = 0; col < columns; col++) {
+            const entry = occupancy.at(row, col);
+            if (entry) return onCursor({ row: entry.row, col: entry.col });
+          }
+      }}
+      onMouseDown={(event) => {
+        // Cells never take focus: the sheet keeps it, so its keys and Enter keep working.
+        if (cellOf(event.target)) {
+          event.preventDefault();
+          viewport.current?.focus({ preventScroll: true });
+        }
+      }}
+      onClick={(event) => {
+        const cell = cellOf(event.target);
+        if (!cell) return;
+        const kind: PickerCellKey = event.altKey
+          ? 'name'
+          : event.shiftKey
+            ? 'description'
+            : cell.button.dataset.name === 'true'
+              ? 'pick'
+              : 'description';
+        onCell({ row: cell.row, col: cell.col }, kind);
+      }}
     >
-      <div ref={body} style={{ width: `${5 + columns * 14}rem` }}>
-        {bands.slice(0, count).map((band) => (
+      <div ref={letters} className={styles.letters} style={{ width: `${width}rem` }}>
+        {lettersRow}
+      </div>
+      <div
+        ref={body}
+        className={styles.body}
+        style={{ width: `${width}rem`, visibility: filled ? undefined : 'hidden' }}
+      >
+        {bands.slice(lo, hi + 1).map((band) => (
           <GridBand
             key={band.first}
             tab={tab}
             band={band}
             columns={columns}
-            firstRow={firstRow}
-            lastRow={lastRow}
+            widths={widths}
+            gutter={gutter}
+            width={width}
           />
         ))}
       </div>

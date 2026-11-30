@@ -209,7 +209,7 @@ function RelinkEntry({
   if (loading || !hydrated) return null;
   const canEdit = mayDraftLink(user?.role, !!apiUrl, hydrated, locked);
   return (
-    <section className={styles.emptyState} aria-label={`Relink ${name}`}>
+    <section className={styles.emptyState} aria-label={`${link ? 'Relink' : 'Link'} ${name}`}>
       <Link to={path} state={compendiumPaneState}>
         Return to editor
       </Link>
@@ -217,13 +217,14 @@ function RelinkEntry({
         <p>
           {locked
             ? 'Finish or cancel the open save review first.'
-            : 'Sign in as an editor to relink.'}
+            : `Sign in as an editor to ${link ? 'relink' : 'link'}.`}
         </p>
-      ) : !link || !base ? (
-        <p>This tooltip has no link to replace.</p>
+      ) : !base ? (
+        <p>This tooltip is not in the editor data.</p>
       ) : source ? (
-        <PickerStage open onBack={back} title={`Choose source for ${name}`}>
+        <PickerStage open onBack={back}>
           <StagePicker
+            onBack={back}
             base={base}
             name={name}
             category={category}
@@ -816,6 +817,7 @@ function Workspace({
       hintCategory !== undefined ? (
         <StagePicker
           key={hintHash}
+          onBack={closePicker}
           base={stageBase}
           name={hintName}
           category={hintCategory}
@@ -825,7 +827,17 @@ function Workspace({
           onLinked={onLinked}
         />
       ) : null,
-    [hintHash, stageBase, hintName, hintCategory, hintsFor, canEdit, onBeforeLinked, onLinked],
+    [
+      hintHash,
+      stageBase,
+      hintName,
+      hintCategory,
+      hintsFor,
+      canEdit,
+      onBeforeLinked,
+      onLinked,
+      closePicker,
+    ],
   );
   const steps = model.steps;
   const onStep = useCallback(

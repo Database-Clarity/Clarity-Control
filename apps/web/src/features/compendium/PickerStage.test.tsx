@@ -46,9 +46,7 @@ it('retains a closed picker without rendering intervening entries, then opens th
     });
   try {
     await render(true, 'A');
-    await act(async () =>
-      document.querySelector<HTMLButtonElement>('dialog > div button')!.click(),
-    );
+    await act(async () => document.querySelector<HTMLButtonElement>('dialog button')!.click());
     expect(document.querySelector('dialog')?.textContent).toContain('A: selected');
     rendered.mockClear();
     await render(false, 'B');

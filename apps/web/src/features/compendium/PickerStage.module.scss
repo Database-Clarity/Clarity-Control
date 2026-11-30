@@ -1,15 +1,18 @@
 @use '../../data/variables' as theme;
 @use '../../ui/controls';
 
-// Choose source: the app's shared controls (28px desktop, var(--tap) on touch), a compact title row
-// with Back, and labels above their fields. The sheet grid's own cell buttons keep their look.
+// The picker stage: one title row (Back, title, tab, Find), the sheet filling everything between,
+// and one confirm row. Exactly one thing scrolls: the sheet. Controls are the app's shared ones
+// (28px desktop, var(--tap) on touch).
 .stage {
   // The native dialog is portalled outside the review article's font fallback.
   font-family: Arial, Helvetica, DestinySymbols, 'Segoe UI Symbol', sans-serif;
   font-size: 0.8125rem;
   box-sizing: border-box;
-  width: min(76rem, calc(100vw - 2rem));
+  width: min(96rem, calc(100vw - 2rem));
   max-width: 100%;
+  // A fixed size: it never grows or shrinks with its content.
+  height: calc(var(--app-h) - 2rem);
   max-height: calc(var(--app-h) - 2rem);
   // Centred in what the on-screen keyboard leaves of the window (ui/global.scss).
   bottom: var(--kb-lift);
@@ -19,6 +22,7 @@
   border: 1px solid var(--mr-edge-2);
   border-radius: 0.375rem;
   overflow: hidden;
+  overscroll-behavior: contain;
   &[open] {
     display: flex;
     flex-direction: column;
@@ -26,110 +30,263 @@
   &::backdrop {
     background: var(--mr-stage-scrim);
   }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.375rem 0.75rem;
-    flex: none;
-    border-bottom: 1px solid var(--hair);
-  }
-  h2 {
-    margin: 0;
-    font-size: 0.9375rem;
-    font-weight: 600;
-  }
-  h3 {
-    margin: 0.75rem 0 0.375rem;
-    font-size: 0.8125rem;
-    font-weight: 700;
-  }
-  p {
-    margin: 0.375rem 0;
-  }
-  // Every command button outside the sheet grid (the grid's cells are buttons too).
+  // The sheet's cells are buttons too; they keep the sheet's own look (PickerGrid.module.scss).
   button:not(table button) {
     @include controls.button;
     box-sizing: border-box;
-    max-width: 100%;
-    // A cell button holds a label and the cell's lines: they wrap as a left-aligned block.
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    column-gap: 0.25rem;
-    padding-block: 0.25rem;
-    text-align: left;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
   }
-  input,
-  select {
+  select,
+  input {
     @include controls.field;
     box-sizing: border-box;
-    width: 100%;
     min-width: 0;
   }
-  // A label sits above its field, in the meta tone; fields share one width.
-  label {
-    display: grid;
-    gap: 0.125rem;
-    max-width: 28rem;
-    margin-bottom: 0.375rem;
+  kbd {
+    margin-inline-start: 0.125rem;
+    padding: 0 0.25rem;
+    font: inherit;
+    font-size: 0.6875rem;
+    line-height: 1.2;
     color: var(--text2);
+    border: 1px solid var(--ghost-edge);
+    border-radius: 0.125rem;
+  }
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex: none;
+  min-height: 2.5rem;
+  padding: 0.375rem 0.5rem;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--hair);
+  h2 {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 0;
+  justify-content: flex-end;
+  min-width: 0;
+  select {
+    flex: none;
+    width: auto;
+    max-width: 14rem;
+  }
+}
+
+.find {
+  position: relative;
+  flex: 0 1 22rem;
+  min-width: 8rem;
+  input {
+    width: 100%;
+    padding-inline-end: 1.75rem;
+  }
+  > kbd {
+    position: absolute;
+    top: 50%;
+    right: 0.375rem;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  input:focus + kbd {
+    display: none;
+  }
+}
+
+// The Find list: below the field, inside the stage (the stage is modal; nothing portals out).
+.results {
+  @include controls.overlay-surface;
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 5;
+  box-sizing: border-box;
+  width: max(100%, 26rem);
+  max-width: calc(100vw - 1rem);
+  max-height: min(24rem, calc(var(--app-h) - 8rem));
+  overflow: auto;
+  padding: 0.25rem 0;
+  border-radius: 0.25rem;
+}
+.group {
+  margin: 0;
+  padding: 0.375rem 0.625rem 0.125rem;
+  font-size: 0.75rem;
+  color: var(--text2);
+}
+.result {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  padding: 0.25rem 0.625rem;
+  box-sizing: border-box;
+  cursor: pointer;
+  &[aria-selected='true'] {
+    background: var(--raised-hover);
+  }
+  @include theme.mobile-or-coarse {
+    min-height: var(--tap);
+    align-items: center;
+  }
+}
+.resultLabel {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  u {
+    font-weight: 700;
+  }
+}
+.resultMeta {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: var(--text2);
+}
+.resultAddress {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 0.75rem;
+  color: var(--text2);
+}
+.fetched {
+  margin: 0.25rem 0 0;
+  padding: 0.375rem 0.625rem 0.125rem;
+  font-size: 0.75rem;
+  color: var(--text2);
+  border-top: 1px solid var(--hair);
+}
+
+.noGrid {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 0.75rem;
+}
+
+.confirm {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+  min-height: 2.5rem;
+  padding: 0.375rem 0.5rem;
+  box-sizing: border-box;
+  border-top: 1px solid var(--hair);
+}
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  flex: 1 1 0;
+  min-width: 0;
+  > [role='alert'],
+  > div[class] {
+    flex-basis: 100%;
+  }
+}
+.picked {
+  font-weight: 700;
+}
+.meta {
+  color: var(--text2);
+}
+.tag {
+  font-size: 0.75rem;
+  color: var(--text2);
+  padding: 0 0.25rem;
+  border: 1px solid var(--hair);
+  border-radius: 0.125rem;
+}
+.hint {
+  flex: none;
+  color: var(--text2);
+  @media (max-width: 1000px) {
+    display: none;
+  }
+}
+// An inline text button (Preview, Use B13 as name).
+.stage button.quiet {
+  min-height: 0;
+  padding: 0;
+  color: var(--link);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  @include theme.mobile-or-coarse {
+    min-height: 0;
+  }
+}
+.stage button.primary {
+  font-weight: 600;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+  kbd {
+    color: inherit;
+    border-color: currentColor;
+  }
+  &:disabled {
+    opacity: 0.45;
+  }
+}
+.preview {
+  @include controls.overlay-surface;
+  position: absolute;
+  left: 0.5rem;
+  bottom: calc(100% + 0.25rem);
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(40rem, calc(100% - 1rem));
+  max-height: min(20rem, calc(var(--app-h) - 8rem));
+  overflow: auto;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.25rem;
+  p {
+    margin: 0 0 0.375rem;
     font-size: 0.75rem;
   }
-  details {
-    margin-block: 0.25rem;
-  }
-  summary {
-    @include controls.control-size;
-    display: list-item;
-    line-height: 1.75rem;
-    cursor: pointer;
-    &:focus-visible {
-      @include controls.focus-ring;
-    }
-    @include theme.mobile-or-coarse {
-      line-height: var(--tap);
-    }
-  }
 }
-.content {
-  padding: 0.25rem 0.75rem 0.75rem;
-  overflow: auto;
-  overscroll-behavior: contain;
-  min-width: 0;
-  min-height: 0;
-  overflow-wrap: anywhere;
-  > section > h3:first-child {
-    margin-top: 0.25rem;
-  }
-  // Result lists start on the dialog's text edge, with no extra gap above.
-  ul {
-    margin: 0.25rem 0;
-  }
-  // A result row: its range (body size), then its buttons side by side; a note takes its own line.
-  ul > li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 0.5rem;
-    padding: 0.25rem 0;
-    > small {
-      margin: 0;
-      font-size: inherit;
-    }
-    > p {
-      flex-basis: 100%;
-      margin: 0;
-      color: var(--text2);
-    }
-  }
+// The linked text keeps the always-dark sheet's tones (its run colours are made for them); the
+// label above stays on the themed surface.
+.previewText {
+  padding: 0.375rem 0.5rem;
+  color: var(--sheet-text);
+  background: var(--sheet-bg);
+  border: 1px solid var(--sheet-edge);
+  border-radius: 0.125rem;
+  -webkit-text-stroke-width: 0;
 }
+
 @media (max-width: 700px) {
-  // Phones: a row's buttons stack at one full width.
-  .content ul > li > button {
-    flex: 1 1 100%;
-  }
   .stage {
     width: 100%;
     height: var(--app-h);
@@ -137,5 +294,35 @@
     margin: 0;
     border: 0;
     border-radius: 0;
+  }
+  // Phones: Back and the title on one line, the tab and Find on the next.
+  .title {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    h2 {
+      flex: 1 1 0;
+    }
+  }
+  .back kbd {
+    display: none;
+  }
+  .nav {
+    flex: 1 1 100%;
+    select {
+      max-width: 45%;
+    }
+  }
+  .find {
+    flex: 1 1 0;
+    min-width: 0;
+    > kbd {
+      display: none;
+    }
+  }
+  .results {
+    width: calc(100vw - 1rem);
+  }
+  .primary kbd {
+    display: none;
   }
 }

@@ -84,9 +84,7 @@ describe('picker presentation without per-cell React reconciliation', () => {
     };
     const host = dom(`<table><tbody>${pickerGridHtml(tab, 1, 2, 1)}</tbody></table>`);
     expect(host.querySelector('img,script,a')).toBeNull();
-    expect(host.querySelector('button')?.getAttribute('aria-label')).toBe(
-      `Row 1, column 1: ${malicious.plain}`,
-    );
+    expect(host.querySelector('button')?.getAttribute('aria-label')).toBe(`A1: ${malicious.plain}`);
     expect(host.querySelector('button')?.textContent).toBe(malicious.plain);
     expect(host.innerHTML).not.toContain('background:url');
   });
@@ -108,7 +106,7 @@ describe('picker presentation without per-cell React reconciliation', () => {
       dom(`<table>${pickerGridHtml(tab, 1, 10, 2)}</table>`).querySelectorAll('tr'),
     ).toHaveLength(10);
   });
-  it('delegates rich-run clicks and updates selection order without replacing the grid', () => {
+  it('delegates rich-run clicks and updates selection order without replacing the grid', async () => {
     const tab: CompendiumSheet = {
       gid: '1',
       name: '',
@@ -120,26 +118,48 @@ describe('picker presentation without per-cell React reconciliation', () => {
     };
     const host = document.createElement('div'),
       root = createRoot(host),
-      onToggle = vi.fn();
+      onCell = vi.fn();
+    tab.grid!.push({ row: 1, col: 2, cell: cell('more') });
     const props = {
+      ...{
+        widths: [5, 5, 5],
+        gutter: 2,
+        wide: false,
+        target: { row: 1 },
+        label: 'Sheet',
+        onCursor: vi.fn(),
+        onKey: vi.fn(),
+      },
+      widths: [5, 5, 5],
       tab,
-      firstRow: 1,
-      lastRow: 2,
-      columns: 2,
       anchor: { row: 1, col: 0 },
-      onToggle,
+      onCell,
     };
-    act(() => root.render(createElement(PickerGrid, { ...props, offsets: [] })));
-    const button = host.querySelectorAll('button')[1];
+    act(() => root.render(createElement(PickerGrid, { ...props, cells: [] })));
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const button = host.querySelectorAll('tbody button')[1] as HTMLButtonElement;
     act(() => (button.querySelector('[data-multiline] span') as HTMLElement).click());
-    expect(onToggle).toHaveBeenCalledWith({ dRow: 0, dCol: 1 });
-    act(() =>
-      root.render(createElement(PickerGrid, { ...props, offsets: [{ dRow: 0, dCol: 1 }] })),
-    );
-    expect(host.querySelectorAll('button')[1]).toBe(button);
+    expect(onCell).toHaveBeenCalledWith({ row: 1, col: 1 }, 'description');
+    act(() => root.render(createElement(PickerGrid, { ...props, cells: [{ row: 1, col: 1 }] })));
+    expect(host.querySelectorAll('tbody button')[1]).toBe(button);
     expect(button.getAttribute('aria-pressed')).toBe('true');
-    expect(button.querySelector('strong')?.textContent).toBe('(1) ');
-    expect(button.querySelector('strong')?.hidden).toBe(false);
+    // One cell needs no order; two show theirs from an attribute, with no text node added.
+    expect(button.hasAttribute('data-order')).toBe(false);
+    act(() =>
+      root.render(
+        createElement(PickerGrid, {
+          ...props,
+          cells: [
+            { row: 1, col: 2 },
+            { row: 1, col: 1 },
+          ],
+        }),
+      ),
+    );
+    expect(button.getAttribute('data-order')).toBe('2');
+    expect(button.textContent).toBe('description');
     act(() => root.unmount());
   });
 });

@@ -266,7 +266,10 @@ function ReviewQueue() {
   // The tab publishes its rows from an effect, a commit after this column mounts. Give them
   // the clock's two-frame grace (a warm open lists at once) instead of flashing a skeleton
   // whose 200 ms minimum then held every open of a ready model.
-  const showSkeleton = useSkeletonVisible(rows === null, 'queue', true);
+  // Link and Relink from the editor show only the picker stage over this tab: the queue's rows
+  // are not built then, so it waits quietly instead of loading for as long as the stage is open.
+  const relinking = params.get('relink') === '1';
+  const showSkeleton = useSkeletonVisible(rows === null && !relinking, 'queue', true);
   const error = useCompendiumQueueStore((state) => state.error);
   const selected = useCompendiumQueueStore((state) => state.selected);
   const reinclude = useCompendiumQueueStore((state) => state.reinclude);
@@ -400,7 +403,7 @@ function ReviewQueue() {
       </div>
       {error ? (
         <InlineAlert>{plainError(error)}</InlineAlert>
-      ) : rows === null && !showSkeleton ? (
+      ) : rows === null && (!showSkeleton || relinking) ? (
         <div className={styles.skeleton} />
       ) : rows === null || showSkeleton ? (
         <div className={styles.skeleton} aria-busy="true">

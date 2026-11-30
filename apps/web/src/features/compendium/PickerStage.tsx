@@ -12,17 +12,19 @@ const StageContents = memo(
   (previous, next) => !next.open || previous.children === next.children,
 );
 
-/** A dedicated stage: native modality owns focus and pointer interaction. */
+/**
+ * A dedicated stage: native modality owns focus and pointer interaction. Its contents own the
+ * title row (with Back); Escape goes Back unless an open popup inside takes it first (it listens
+ * for `pickerstage:escape` on the dialog and cancels that event).
+ */
 export function PickerStage({
   children,
   onBack,
   open,
-  title = 'Choose source',
 }: {
   children: ReactNode;
   onBack(): void;
   open: boolean;
-  title?: string;
 }) {
   const [mounted, setMounted] = useState(open);
   useEffect(() => {
@@ -39,13 +41,16 @@ export function PickerStage({
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     dialog.showModal();
-    // Keep the first search/control immediately available, with Back before it.
-    dialog.querySelector<HTMLElement>('input,select')?.focus();
+    // Focus starts in the sheet (Enter links a preselected row), else on the first control.
+    (
+      dialog.querySelector<HTMLElement>('[data-picker-sheet]') ??
+      dialog.querySelector<HTMLElement>('input,select')
+    )?.focus({ preventScroll: true });
     const stop = (event: KeyboardEvent) => {
       if (event.key === 'Tab') {
         const controls = [
           ...dialog.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]',
+            'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]',
           ),
         ].filter((node) => node.getClientRects().length > 0);
         const first = controls[0];
@@ -60,7 +65,10 @@ export function PickerStage({
       } else if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        back.current();
+        // An open list or preview inside the stage closes first; the next Escape goes Back.
+        const inner = new Event('pickerstage:escape', { cancelable: true });
+        dialog.dispatchEvent(inner);
+        if (!inner.defaultPrevented) back.current();
       } else if (event.key.toLowerCase() === 'a' || event.key.toLowerCase() === 's') {
         // Do not prevent text entry; suspend page-level decision shortcuts.
         event.stopImmediatePropagation();
@@ -85,15 +93,7 @@ export function PickerStage({
         onBack();
       }}
     >
-      <header>
-        <button type="button" onClick={onBack}>
-          Back
-        </button>
-        <h2>{title}</h2>
-      </header>
-      <div className={styles.content}>
-        <StageContents open={open}>{children}</StageContents>
-      </div>
+      <StageContents open={open}>{children}</StageContents>
     </dialog>,
     document.body,
   );
