@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CompendiumData, CompendiumSheet, Tooltip } from '@clarity/core';
 import { useAuthStore } from '../../stores/auth';
 import { useDraftStore } from '../../stores/drafts';
+import { useSaveState } from '../../services/save/state';
 import { useCompendiumStore } from './store';
 import { LinkPicker } from './LinkPicker';
 import { confirmCompendiumSelection } from './selection';
@@ -159,4 +160,179 @@ it('lets a signed-out visitor browse without picking', async () => {
   expect(host.querySelector('[data-anchor="true"]')).toBeNull();
   expect(host.textContent).toContain('Sign in as an editor to link.');
   expect(linkButton().disabled).toBe(true);
+});
+
+it('shows a multipart row as the draft links it: both parts selected, located, and previewed', async () => {
+  // One name in two sections (as Adaptive Frame): the resolver links them as one row with two parts.
+  const part = (rowIndex: number, plain: string, section: string) => ({
+    name: 'Mod',
+    section,
+    nameNorm: 'mod',
+    rowIndex,
+    anchor: { row: rowIndex, col: 0 },
+    cell: text(plain),
+  });
+  const multi: CompendiumSheet = {
+    gid: '8',
+    name: 'Cards',
+    rows: [part(2, 'First', 'Intrinsic'), part(4, 'Second', 'Rockets')],
+    grid: [
+      { row: 2, col: 0, cell: text('Mod') },
+      { row: 2, col: 1, cell: text('First') },
+      { row: 3, col: 0, cell: text('Gap') },
+      { row: 4, col: 0, cell: text('Mod') },
+      { row: 4, col: 1, cell: text('Second') },
+    ],
+  };
+  const source: CompendiumData = { fetchedAt: '2026-11-30T00:00:00Z', tabs: [multi] };
+  useCompendiumStore.setState({ data: source } as never);
+  const confirmed = confirmCompendiumSelection({ tab: multi, row: multi.rows[0] }, source)!;
+  expect(confirmed.parts).toHaveLength(2);
+  const opened = await mount({ name: 'Mod' });
+  // Untouched: what is selected, its source, and its preview are the confirmed row's.
+  expect(opened.cell(2, 1).getAttribute('aria-pressed')).toBe('true');
+  expect(opened.cell(4, 1).getAttribute('aria-pressed')).toBe('true');
+  const footer = () => opened.host.querySelector('footer')!.textContent!;
+  expect(footer()).toContain('B2, B4');
+  expect(footer()).toContain('2 cells');
+  await act(async () =>
+    [...opened.host.querySelectorAll<HTMLButtonElement>('footer button')]
+      .find((button) => button.textContent === 'Preview')!
+      .click(),
+  );
+  expect(opened.host.querySelector('[aria-label="Linked text"]')?.textContent).toContain(
+    confirmed.snapshot.plain.split('\n')[0],
+  );
+  // Linking it untouched writes the same row link as before (no cells).
+  await act(async () => opened.linkButton().click());
+  expect(draftLink()).toEqual({ ...confirmed, snapshotAt: expect.any(String) });
+  expect(draftLink()?.cells).toBeUndefined();
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.replaceChildren();
+  // Reopened on the saved link: the same two parts, as the current link.
+  const reopened = await mount({ name: 'Mod', sourceLink: confirmed });
+  expect(reopened.cell(2, 1).getAttribute('aria-pressed')).toBe('true');
+  expect(reopened.cell(4, 1).getAttribute('aria-pressed')).toBe('true');
+  expect(reopened.host.querySelector('footer')!.textContent).toContain('Current link');
+  // Edited: removing the second part links the remaining cell (a cell link, as before).
+  await act(async () =>
+    reopened.cell(4, 1).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })),
+  );
+  expect(reopened.cell(4, 1).getAttribute('aria-pressed')).toBe('false');
+  await act(async () => reopened.linkButton().click());
+  expect(draftLink()?.cells).toEqual([{ dRow: 0, dCol: 1 }]);
+  expect(draftLink()?.snapshot.plain).toBe('First');
+});
+
+it('closes Preview when its cells go, so Escape goes Back again', async () => {
+  // Inside the stage's dialog, where Escape arrives as `pickerstage:escape`.
+  const dialog = document.createElement('dialog');
+  const host = document.createElement('div');
+  dialog.append(host);
+  document.body.append(dialog);
+  const root = createRoot(host);
+  roots.push(root);
+  await act(async () =>
+    root.render(
+      createElement(LinkPicker, {
+        base,
+        name: 'Beta',
+        category: 'other',
+        onLinked: vi.fn(),
+        onBack: vi.fn(),
+      }),
+    ),
+  );
+  await act(async () => {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const button = (label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('footer button')].find(
+      (entry) => entry.textContent === label,
+    )!;
+  const escape = () => {
+    const event = new Event('pickerstage:escape', { cancelable: true });
+    act(() => {
+      dialog.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  await act(async () =>
+    host
+      .querySelector('button[data-row="4"][data-col="1"]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })),
+  );
+  await act(async () => button('Preview').click());
+  expect(host.querySelector('[aria-label="Linked text"]')).not.toBeNull();
+  // Clear removes the cells: the preview goes with them, and Escape is not taken by it.
+  await act(async () => button('Clear').click());
+  expect(host.querySelector('[aria-label="Linked text"]')).toBeNull();
+  expect(escape()).toBe(false);
+  // A later second cell does not bring back a preview nobody asked for.
+  await act(async () =>
+    host
+      .querySelector('button[data-row="4"][data-col="1"]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })),
+  );
+  await act(async () =>
+    host
+      .querySelector('button[data-row="2"][data-col="1"]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })),
+  );
+  expect(host.querySelector('[aria-label="Linked text"]')).toBeNull();
+});
+
+const typeFind = async (host: HTMLElement, value: string) => {
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in sheet"]')!;
+  await act(async () => input.focus());
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  return input;
+};
+const findKey = async (input: HTMLInputElement, key: string) =>
+  act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  });
+
+it('runs a Find result shown before a lock with the current permissions', async () => {
+  const { host, cell } = await mount();
+  const input = await typeFind(host, 'alpha');
+  expect(host.querySelector('[role=option]')?.textContent).toContain('Alpha');
+  // The save review locks while the result is on screen: browse only from then on.
+  await act(async () => useSaveState.setState({ locked: true }));
+  expect(host.textContent).toContain('Finish or cancel the open save review first.');
+  await findKey(input, 'Enter');
+  expect(cell(2, 0).closest('td')?.getAttribute('data-anchor')).toBeNull();
+  expect(cell(2, 1).getAttribute('aria-pressed')).toBe('false');
+  expect(cell(3, 0).closest('td')?.getAttribute('data-anchor')).toBe('true');
+  act(() => useSaveState.setState({ locked: false }));
+});
+
+it('keeps the keyboard-active Find result in view inside the list', async () => {
+  const { host } = await mount();
+  // Layout: 20 px options in a 30 px list (the list scrolls; the page does not).
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const list = this.closest('[role=listbox]') as HTMLElement | null;
+    if (this.getAttribute('role') === 'listbox')
+      return { top: 0, bottom: 30, height: 30 } as DOMRect;
+    if (this.getAttribute('role') === 'option' && list) {
+      const at = [...list.querySelectorAll('[role=option]')].indexOf(this);
+      const top = at * 20 - list.scrollTop;
+      return { top, bottom: top + 20, height: 20 } as DOMRect;
+    }
+    return { top: 0, bottom: 0, height: 0 } as DOMRect;
+  });
+  const input = await typeFind(host, 'text');
+  const list = host.querySelector<HTMLElement>('[role=listbox]')!;
+  const options = list.querySelectorAll('[role=option]');
+  expect(options.length).toBeGreaterThan(2);
+  for (let i = 0; i < options.length - 1; i++) await findKey(input, 'ArrowDown');
+  const last = options.length - 1;
+  expect(input.getAttribute('aria-activedescendant')).toBe(options[last].id);
+  // The active option's bottom (20 px each) sits at the list's bottom edge.
+  expect(list.scrollTop).toBe(last * 20 + 20 - 30);
+  for (let i = 0; i < last; i++) await findKey(input, 'ArrowUp');
+  expect(list.scrollTop).toBe(0);
 });

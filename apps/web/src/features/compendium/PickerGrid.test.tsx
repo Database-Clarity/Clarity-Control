@@ -152,6 +152,33 @@ it('keeps the 17-row window at the tab ends, so a sheet opened on its first row 
   expect(rows().at(-1)).toBe(17);
 }, 20000);
 
+it('keeps repeated jumps to mounted rows inside each new target window of 17 rows', async () => {
+  layout();
+  const { sheet, rows, root, all } = render();
+  await drain();
+  const toEnd = async () => {
+    for (let before = 0; rows().length !== before;) {
+      before = rows().length;
+      sheet.scrollTop = rows().length * 40;
+      await act(async () => sheet.dispatchEvent(new Event('scroll')));
+      await drain();
+    }
+  };
+  await toEnd();
+  for (let jump = 0; jump < 3; jump++) {
+    // Find the last mounted row (in view, so no remount), then browse to the end again.
+    const target = rows().at(-1)!;
+    act(() => root.render(createElement(PickerGrid, { ...all, target: { row: target } })));
+    await drain();
+    await toEnd();
+    const mounted = rows();
+    expect(mounted).toContain(target);
+    expect(mounted[0]).toBeGreaterThanOrEqual(Math.min(target - 8, 40 - 16));
+    expect(mounted.at(-1)).toBeLessThanOrEqual(Math.max(target + 8, 17));
+    expect(mounted.length).toBeLessThanOrEqual(17);
+  }
+}, 30000);
+
 it('re-centres on a new target in view without remounting, and remounts for one far away', async () => {
   layout();
   const { sheet, rows, root, all } = render();
@@ -159,7 +186,8 @@ it('re-centres on a new target in view without remounting, and remounts for one 
   const mounted = rows();
   const near = mounted[2];
   act(() => root.render(createElement(PickerGrid, { ...all, target: { row: near } })));
-  expect(rows()).toEqual(mounted);
+  // No remount: the rows already there stay, less any outside the new target's 17-row window.
+  expect(rows()).toEqual(mounted.filter((row) => row >= near - 8 && row <= near + 8));
   expect(sheet.getAttribute('data-grid-filling')).toBe('false');
   act(() => root.render(createElement(PickerGrid, { ...all, target: { row: 40 } })));
   expect(rows()).toEqual([40]);

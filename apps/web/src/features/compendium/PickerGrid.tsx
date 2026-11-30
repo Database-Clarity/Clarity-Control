@@ -156,24 +156,34 @@ export const PickerGrid = memo(function PickerGrid({
     hi: targetBand - 1,
     filled: false,
   }));
+  // The 17-row window around a row, as bands (a band crossing its edge for a merged cell stays
+  // whole). It keeps its length at the tab's ends (nothing picked opens on the first row).
+  const windowOf = (row: number) => {
+    const start = Math.max(
+      bands[0]?.first ?? 1,
+      Math.min(row - windowRows, (bands.at(-1)?.last ?? 1) - 2 * windowRows),
+    );
+    return { first: bandOf(bands, start), last: bandOf(bands, start + 2 * windowRows) };
+  };
   let current = state;
   if (state.request !== target || state.tab !== tab) {
-    // A target already on screen scrolls there; any other mounts a fresh window around it.
+    // A target already on screen scrolls there, keeping only the rows of its own window; any
+    // other mounts a fresh window around it.
     const mounted =
       state.tab === tab && state.filled && targetBand >= state.lo && targetBand <= state.hi;
+    const next = windowOf(target.row);
     current = mounted
-      ? { ...state, request: target }
+      ? {
+          ...state,
+          request: target,
+          lo: Math.max(state.lo, next.first),
+          hi: Math.min(state.hi, next.last),
+        }
       : { request: target, tab, lo: targetBand, hi: targetBand, filled: false };
     setState(current);
   }
   const { lo, hi, filled } = current;
-  // The 17-row window keeps its length at the tab's ends (nothing picked opens on the first row).
-  const windowStart = Math.max(
-    bands[0]?.first ?? 1,
-    Math.min(current.request.row - windowRows, (bands.at(-1)?.last ?? 1) - 2 * windowRows),
-  );
-  const firstBand = bandOf(bands, windowStart);
-  const lastBand = bandOf(bands, windowStart + 2 * windowRows);
+  const { first: firstBand, last: lastBand } = windowOf(current.request.row);
   const windowBands = useRef({ first: firstBand, last: lastBand });
   windowBands.current = { first: firstBand, last: lastBand };
   const [complete, setComplete] = useState(false);
@@ -281,6 +291,8 @@ export const PickerGrid = memo(function PickerGrid({
   useLayoutEffect(() => {
     if (!filled || centred.current === current.request) return;
     centred.current = current.request;
+    // Rows above the new window were unmounted: no spacer stands in for unmounted rows any more.
+    if (lo <= firstBand) setPad(0);
     centre(current.request);
     extending.current?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps

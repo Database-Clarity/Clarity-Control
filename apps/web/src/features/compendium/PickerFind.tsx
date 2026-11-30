@@ -134,6 +134,10 @@ export function PickerFind({
     };
   }, [data, trimmed]);
 
+  // Results run the picker's current handlers (permissions and locks can change while a list is
+  // shown); the list itself is rebuilt only when what it shows changes.
+  const handlers = useRef({ onName, onCell, onSection, onSuggestion, onCurrent, onTab });
+  handlers.current = { onName, onCell, onSection, onSuggestion, onCurrent, onTab };
   const items = useMemo(() => {
     const list: Item[] = [];
     if (!tab) return list;
@@ -144,7 +148,7 @@ export function PickerFind({
           group: 'Current link',
           label: current.row.name,
           meta: [current.tab.name, sectionLabel(current.row.section)].filter(Boolean).join(' · '),
-          run: onCurrent,
+          run: () => handlers.current.onCurrent(),
         });
       suggestions.forEach((hint, index) => {
         const where = data.tabs.find((entry) => entry.gid === hint.gid);
@@ -155,7 +159,7 @@ export function PickerFind({
             .filter(Boolean)
             .join(' · '),
           meta: hint.rationale,
-          run: () => onSuggestion(hint),
+          run: () => handlers.current.onSuggestion(hint),
         });
       });
       const seen = new Set<string>();
@@ -167,7 +171,7 @@ export function PickerFind({
           group: `Sections in ${tab.name}`,
           label: sectionLabel(row.section),
           address: row.anchor ? `${regionRange({ ...row.anchor, rows: 1, cols: 1 })}` : undefined,
-          run: () => onSection(row),
+          run: () => handlers.current.onSection(row),
         });
       }
       return list.slice(0, shownResults);
@@ -180,7 +184,7 @@ export function PickerFind({
         label: row.name,
         meta: sectionLabel(row.section),
         address: row.anchor ? regionRange({ ...row.anchor, rows: 1, cols: 1 }) : undefined,
-        run: () => onName(row),
+        run: () => handlers.current.onName(row),
       });
     }
     for (const text of textsOf(tab)) {
@@ -191,7 +195,7 @@ export function PickerFind({
         group: 'Text in cells',
         label: matchLine(text.entry.cell.plain, text.lower, trimmed),
         address: addressOf(text.entry),
-        run: () => onCell(text.entry),
+        run: () => handlers.current.onCell(text.entry),
       });
     }
     if (others.query === trimmed)
@@ -202,12 +206,10 @@ export function PickerFind({
           group: 'Other tabs',
           label: data.tabs.find((entry) => entry.gid === gid)?.name,
           address: `${count} ${count === 1 ? 'cell' : 'cells'}`,
-          run: () => onTab(gid),
+          run: () => handlers.current.onTab(gid),
         });
       }
     return list;
-    // The callbacks are stable for the picker's life.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, data, category, query, trimmed, others, suggestions, current]);
   const shown = open && (items.length > 0 || !!trimmed);
   const index = Math.min(active, Math.max(0, items.length - 1));
@@ -228,6 +230,16 @@ export function PickerFind({
     return () => dialog.removeEventListener('pickerstage:escape', escape);
   }, []);
 
+  // A keyboard move keeps the active result in the list's view (the list scrolls, nothing else).
+  const reveal = (at: number) => {
+    const list = document.getElementById(`${id}-list`);
+    const option = document.getElementById(`${id}-${at}`);
+    if (!list || !option) return;
+    const box = list.getBoundingClientRect(),
+      row = option.getBoundingClientRect();
+    if (row.top < box.top) list.scrollTop -= box.top - row.top;
+    else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+  };
   const choose = (item: Item) => {
     // Another tab keeps the query and the list; everything else returns to the sheet.
     if (!item.key.startsWith('tab:')) setOpen(false);
@@ -259,10 +271,14 @@ export function PickerFind({
           if (event.key === 'ArrowDown') {
             event.preventDefault();
             setOpen(true);
-            setActive(Math.min(items.length - 1, index + 1));
+            const next = Math.min(items.length - 1, index + 1);
+            setActive(next);
+            reveal(next);
           } else if (event.key === 'ArrowUp') {
             event.preventDefault();
-            setActive(Math.max(0, index - 1));
+            const next = Math.max(0, index - 1);
+            setActive(next);
+            reveal(next);
           } else if (event.key === 'Enter') {
             event.preventDefault();
             if (shown && items[index]) choose(items[index]);

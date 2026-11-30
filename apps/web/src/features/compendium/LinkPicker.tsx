@@ -6,6 +6,7 @@ import {
   normaliseCompendiumName,
   resolveCompendiumLink,
   selectCompendiumCells,
+  snapshotCompendium,
   type CompendiumData,
   type CompendiumMatch,
   type CompendiumPosition,
@@ -19,7 +20,7 @@ import { useCompendiumStore } from './store';
 import { SourceRef } from './SourceRef';
 import { RichCell } from './RichCell';
 import { cellLocation, descriptionCells, matchLocation, regionRange } from './sourceLocation';
-import { confirmCompendiumSelection } from './selection';
+import { confirmedCompendiumMatch } from './selection';
 import { categorySuggestions, suggestionAnchor, type CompendiumSuggestion } from './suggestions';
 import { mayDraftLink } from './reviewQueue';
 import { useAuthStore } from '../../stores/auth';
@@ -113,14 +114,31 @@ function anchorRow(tab: CompendiumSheet, anchor: CompendiumPosition): Compendium
     : undefined;
 }
 
-function rowPick(tab: CompendiumSheet, row: CompendiumRow): Pick {
-  const cells = row.anchor && descriptionCells(tab, row.anchor, row.cell.plain);
+/**
+ * A row picked by its name: its description cells are those of the row the link resolves to, so a
+ * multipart row (one name in several places) selects every part it links, in the resolver's order.
+ */
+function rowPick(tab: CompendiumSheet, row: CompendiumRow, data: CompendiumData): Pick {
+  const parts = confirmedCompendiumMatch({ tab, row }, data)?.componentRows;
+  const rows =
+    parts?.length &&
+    parts.every((part) =>
+      tab.rows.some(
+        (entry) => entry.rowIndex === part.rowIndex && samePosition(entry.anchor, part.anchor),
+      ),
+    )
+      ? parts
+      : [row];
+  const found = rows.map(
+    (part) => part.anchor && descriptionCells(tab, part.anchor, part.cell.plain),
+  );
+  const located = found.every((cells) => !!cells);
   return {
     anchor: row.anchor,
     row,
-    cells: cells?.map(({ row, col }) => ({ row, col })) ?? [],
+    cells: located ? found.flatMap((cells) => cells!.map(({ row, col }) => ({ row, col }))) : [],
     untouched: true,
-    located: !!cells,
+    located,
   };
 }
 
@@ -267,7 +285,7 @@ export function LinkPicker({
                 untouched: false,
                 located: true,
               }
-            : rowPick(saved.tab, saved.row);
+            : rowPick(saved.tab, saved.row, data);
         return {
           gid: saved.tab.gid,
           pick,
@@ -290,7 +308,7 @@ export function LinkPicker({
     const tab = data.tabs.find((entry) => entry.gid === start.gid);
     return {
       gid: start.gid,
-      pick: tab && start.exact ? rowPick(tab, start.exact) : nothing,
+      pick: tab && start.exact ? rowPick(tab, start.exact, data) : nothing,
       target: start.row?.anchor
         ? { row: start.row.anchor.row, col: start.row.anchor.col }
         : { row: tab ? pickerOccupancy(tab).firstRow : 1 },
@@ -331,7 +349,7 @@ export function LinkPicker({
 
   // What the pick would link, and whether that resolves uniquely.
   const nameRow = tab && pick.anchor ? anchorRow(tab, pick.anchor) : undefined;
-  const { match, accepted } = useMemo(() => {
+  const { match, resolved, accepted } = useMemo(() => {
     if (!tab || !data || !pick.anchor || !nameRow) return {};
     let match: CompendiumMatch | undefined;
     if (pick.untouched && pick.row) match = { tab, row: pick.row };
@@ -343,7 +361,8 @@ export function LinkPicker({
       const cell = selectCompendiumCells(tab, pick.anchor, offsets);
       if (cell) match = { tab, row: { ...nameRow, cell }, cells: offsets };
     }
-    return { match, accepted: match && confirmCompendiumSelection(match, data) };
+    const resolved = match && confirmedCompendiumMatch(match, data);
+    return { match, resolved, accepted: resolved && snapshotCompendium(resolved) };
   }, [tab, data, pick, nameRow]);
   const unchanged = !!accepted && !!sourceLink && sameLink(accepted, sourceLink);
   const canLink = canEdit && !!accepted && !unchanged;
@@ -358,8 +377,8 @@ export function LinkPicker({
   // after showModal (on mount the dialog is still closed, so a focus here only forced a style
   // pass inside the route's commit).
   // Esc closes the linked-text preview before the stage goes Back.
-  const previewRef = useRef(preview);
-  previewRef.current = preview;
+  // Whether the preview is shown (set below, once its cells are known).
+  const previewRef = useRef(false);
   useEffect(() => {
     const dialog = section.current?.closest('dialog');
     if (!dialog) return;
@@ -403,8 +422,8 @@ export function LinkPicker({
     if (!tab) return;
     const parsed = tab.rows.find((row) => samePosition(row.anchor, position));
     setPick(
-      parsed
-        ? rowPick(tab, parsed)
+      parsed && data
+        ? rowPick(tab, parsed, data)
         : { anchor: position, cells: [], untouched: false, located: true },
     );
   };
@@ -439,7 +458,7 @@ export function LinkPicker({
 
   const goTo = (row: CompendiumRow | undefined, picked?: boolean) => {
     if (!tab || !row?.anchor) return;
-    if (picked && canEdit) setPick(rowPick(tab, row));
+    if (picked && canEdit && data) setPick(rowPick(tab, row, data));
     setTarget({ row: row.anchor.row, col: row.anchor.col });
     setCursor(row.anchor);
     focusSheet();
@@ -455,9 +474,10 @@ export function LinkPicker({
 
   if (!data) return null;
   const tabs = data.tabs.filter((entry) => entry.rows.length || entry.grid?.length);
+  // An untouched row shows what its link resolves to (every part of a multipart row).
   const location =
     match && tab
-      ? matchLocation(match, data)
+      ? matchLocation(pick.untouched && resolved ? resolved : match, data)
       : tab && pick.anchor
         ? (() => {
             const cell = compendiumCellAt(tab, pick.anchor!);
@@ -472,17 +492,22 @@ export function LinkPicker({
           })()
         : undefined;
   const count = pick.cells.length;
+  // The linked text is the draft's own snapshot (a multipart row keeps its part headings).
   const previewCell =
     count > 1 && tab && pick.anchor
-      ? selectCompendiumCells(
+      ? (accepted?.snapshot ??
+        selectCompendiumCells(
           tab,
           pick.anchor,
           pick.cells.map((cell) => ({
             dRow: cell.row - pick.anchor!.row,
             dCol: cell.col - pick.anchor!.col,
           })),
-        )
+        ))
       : undefined;
+  // The preview closes when its cells go (Clear, or down to one cell); only a shown one takes Esc.
+  if (preview && !previewCell) setPreview(false);
+  previewRef.current = preview && !!previewCell;
   const duplicates =
     match && !accepted && tab && nameRow
       ? tab.rows.filter(
