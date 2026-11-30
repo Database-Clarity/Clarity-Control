@@ -522,8 +522,11 @@ it('follows one reviewed request through Queued and Published', async () => {
   await openPublish();
   const dialog = host.querySelector('dialog')!;
   expect(dialog.textContent).toContain('Publish to live');
-  expect(dialog.textContent).toContain('1 new tooltip goes live for everyone using Clarity.');
+  expect(dialog.textContent).toContain('1 new tooltip selected for publishing.');
   expect(dialog.textContent).toContain('Tooltip 10');
+  await waitFor(() =>
+    expect(dialog.textContent).toContain('No differences in the generated legacy files.'),
+  );
   vi.useFakeTimers({ toFake: ['Date'] });
   await click('Publish 1');
   await waitFor(() => expect(posts()).toHaveLength(1));
@@ -685,25 +688,57 @@ it('recovers an older whole request and keeps its held row pending and selectabl
   );
 });
 
-it.each(['cancel', 'account'] as const)('ignores inspection arriving after %s', async (change) => {
-  let release: (() => void) | undefined;
-  const ready = inspectionResult;
-  inspectionResult = async (id) => {
-    await new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    return ready(id, 0);
-  };
+it.each(['cancel', 'account', 'publish'] as const)(
+  'ignores inspection arriving after %s',
+  async (change) => {
+    let release: (() => void) | undefined;
+    const ready = inspectionResult;
+    inspectionResult = async (id) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return ready(id, 0);
+    };
+    await mount();
+    await selectAll();
+    await openPublish();
+    await waitFor(() => expect(release).toBeDefined());
+    const releaseOriginal = release;
+    expect(button('Publish 1').disabled).toBe(false);
+    if (change === 'cancel') await click('Cancel');
+    else if (change === 'account')
+      await act(async () => useAuthStore.setState({ user: { ...user, id: 2 } }));
+    else {
+      await act(async () => {
+        const confirm = button('Publish 1');
+        confirm.click();
+        confirm.click();
+      });
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(posts()[0]?.body).not.toHaveProperty('impact');
+    }
+    if (change === 'cancel') await openPublish();
+    await act(async () => releaseOriginal?.());
+    if (change === 'cancel') {
+      expect(host.querySelector('dialog[open]')?.textContent).toContain(
+        'Checking generated publish impact',
+      );
+      expect(host.querySelector('dialog[open]')?.textContent).not.toContain('No differences');
+    } else expect(host.querySelector('dialog[open]')).toBeNull();
+    expect(posts()).toHaveLength(change === 'publish' ? 1 : 0);
+  },
+);
+
+it('publishes the selected rows without approval after inspection fails', async () => {
+  inspectionResult = (opId) => Response.json({ operations: [{ opId, status: 'failed' }] });
   await mount();
   await selectAll();
   await openPublish();
-  await waitFor(() => expect(release).toBeDefined());
-  expect(button('Publish 1').disabled).toBe(true);
-  if (change === 'cancel') await click('Cancel');
-  else await act(async () => useAuthStore.setState({ user: { ...user, id: 2 } }));
-  await act(async () => release?.());
-  expect(host.querySelector('dialog[open]')).toBeNull();
-  expect(posts()).toHaveLength(0);
+  await waitFor(() => expect(host.textContent).toContain('Generated impact unavailable.'));
+  await click('Publish 1');
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.body).toMatchObject({ hashes: [10], selection: 'whole' });
+  expect(posts()[0]?.body).not.toHaveProperty('impact');
 });
 
 it('keeps all impact rows reachable for a selection larger than one result page', async () => {
@@ -794,10 +829,10 @@ it.each([false, true])(
     expect(visible.textContent).toContain('Tooltip 10');
     if (allHeld) {
       expect(visible.textContent).toContain('Held · Blocked by a dependency.');
-      expect(
-        host.querySelector<HTMLButtonElement>('dialog button[class*="primary"]')?.disabled,
-      ).toBe(true);
-      expect(posts()).toHaveLength(0);
+      await click('Publish selection');
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(posts()[0]?.body).toMatchObject({ hashes: [10, 20], selection: 'whole' });
+      expect(posts()[0]?.body).not.toHaveProperty('impact');
     } else {
       expect(visible.textContent).toContain('Included in this publish');
       await click('Publish 1');
