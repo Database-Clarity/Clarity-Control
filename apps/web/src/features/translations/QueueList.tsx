@@ -1,4 +1,3 @@
-import { AddToWorklist } from '../queue/WorklistsMenu';
 import {
   useEffect,
   useLayoutEffect,
@@ -87,8 +86,8 @@ export function QueueList<Row extends ListRow = QueueRow>({
   linkTo(row: Row): { to: string; state: unknown };
   /** A plain click or Enter opens `row` in queue mode: the queue starts here (`top`: the scroll). */
   onOpen?(row: Row, top: number): void;
-  /** The second column (default: the category). */
-  secondary?(row: Row): string;
+  /** The second column (default: the category); null leaves it out (one category shown). */
+  secondary?: ((row: Row) => string) | null;
   /** The state column (default: the Current queue's Missing / Outdated). */
   rowState?(row: Row): RowState;
   /** The row's tooltip text (default: name and hash). */
@@ -255,15 +254,6 @@ export function QueueList<Row extends ListRow = QueueRow>({
 
   return (
     <>
-      {rows[selected] && (
-        <div className={styles.listTools}>
-          <AddToWorklist
-            items={[rows[selected]!]}
-            className={styles.listAdd}
-            label={<span>Add {rows[selected]!.name} to worklist</span>}
-          />
-        </div>
-      )}
       <div
         ref={host}
         className={styles.viewport}
@@ -294,6 +284,7 @@ export function QueueList<Row extends ListRow = QueueRow>({
                 key={row.key}
                 className={styles.row}
                 data-extra={extra ? '' : undefined}
+                data-single={secondary ? undefined : ''}
                 data-index={index}
                 aria-posinset={index + 1}
                 aria-setsize={total}
@@ -321,9 +312,11 @@ export function QueueList<Row extends ListRow = QueueRow>({
                   }}
                 >
                   <span className={styles.name}>{row.name}</span>
-                  <span className={styles.category} title={secondary(row)}>
-                    {secondary(row)}
-                  </span>
+                  {secondary && (
+                    <span className={styles.category} title={secondary(row)}>
+                      {secondary(row)}
+                    </span>
+                  )}
                   <span
                     className={styles.state}
                     data-state={shown.state}

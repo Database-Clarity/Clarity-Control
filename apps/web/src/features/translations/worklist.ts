@@ -30,7 +30,11 @@ export interface QueueContext extends QueueFilters {
 /** The Translations tab showing `context` again (its default language is never written). */
 export function queuePath(context: QueueContext, user: User | null | undefined): string {
   const params = new URLSearchParams();
-  if (context.language !== availableLanguages(user)[0]) params.set('lang', context.language);
+  // With more than one language, `lang` also says "category level" (the left side's languages
+  // list is the page without it).
+  const available = availableLanguages(user);
+  if (available.length > 1 || context.language !== available[0])
+    params.set('lang', context.language);
   if (context.category) params.set('cat', context.category);
   if (context.query) params.set('q', context.query);
   if (context.state) params.set('state', context.state);
