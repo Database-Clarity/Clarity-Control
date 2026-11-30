@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
 import { parseMarkup } from '@clarity/core';
+import { diffParts } from '../history/DiffView';
+import type { DiffSpan } from '../history/renderedDiff';
 import { Lines, MarkupLines, PreviewSpan, TitleAnchor } from './MarkupRenderer';
 
 it('passes optional slot identity without changing the DOM of ordinary spans', async () => {
@@ -164,6 +166,38 @@ it('keeps an icon with the word right after it, and only that word', async () =>
     expect(
       host.querySelector('[aria-label="leads to"]')?.closest('[class*=iconJoin]')?.textContent,
     ).toBe('%4');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it('keeps unchanged text between diff marks in a symbol run', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div'),
+    root = createRoot(host);
+  const linesContent: DiffSpan[] = [
+    { classNames: ['kinetic'], diffKind: 'insert' },
+    { text: 'Kine', diffKind: 'insert' },
+    { text: 't' },
+    { text: 'ic', diffKind: 'insert' },
+    { text: ' weapon' },
+  ];
+  try {
+    await act(async () =>
+      root.render(<MarkupLines lines={[{ linesContent }]} renderParts={diffParts} />),
+    );
+    const glue = host.querySelector('[class*=iconGlue]')!;
+    const [edge, tail, unchanged, last] = glue.children;
+    expect(edge.firstElementChild?.matches('ins')).toBe(true);
+    expect(edge.textContent).toBe('K');
+    expect(tail.matches('ins')).toBe(true);
+    expect(tail.textContent).toBe('ine');
+    expect(unchanged.matches('span')).toBe(true);
+    expect(unchanged.textContent).toBe('t');
+    expect(last.matches('ins')).toBe(true);
+    expect(last.textContent).toBe('ic');
+    expect(glue.textContent).toBe('Kinetic');
+    expect(glue.nextSibling?.textContent).toBe(' weapon');
   } finally {
     await act(async () => root.unmount());
   }

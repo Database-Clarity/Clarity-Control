@@ -202,7 +202,7 @@ function lineKey(line: MarkupLine) {
   }
   return key;
 }
-type RenderParts = (parts: MarkupSpan[]) => ReactNode;
+type RenderParts = (parts: MarkupSpan[], inSymbolRun?: boolean) => ReactNode;
 type MarkupRow = NonNullable<MarkupLine['table']>[number];
 type SlicePart = (source: MarkupSpan, slice: MarkupSpan, start: number) => MarkupSpan;
 type MarkupAttributes = (
@@ -262,7 +262,7 @@ export function renderWrappedParts(
   }));
   const runs = symbolWrapRuns(layout);
   if (!runs.some((run) => run.glued)) return draw(parts);
-  const content = (slices: (typeof runs)[number]['slices']) =>
+  const content = (slices: (typeof runs)[number]['slices'], inSymbolRun?: boolean) =>
     draw(
       slices.map(({ index, from, to }) => {
         const part = parts[index];
@@ -270,6 +270,7 @@ export function renderWrappedParts(
         const slice = textPart(part, from, to);
         return slicePart ? slicePart(part, slice, from) : slice;
       }),
+      inSymbolRun,
     );
   return runs.map(({ glued, slices }, index) =>
     glued ? (
@@ -277,10 +278,10 @@ export function renderWrappedParts(
         {symbolWrapEdges(layout, slices).map((edge, key) =>
           edge.glued ? (
             <span key={key} className={styles.iconJoin}>
-              {content(edge.slices)}
+              {content(edge.slices, true)}
             </span>
           ) : (
-            <Fragment key={key}>{content(edge.slices)}</Fragment>
+            <Fragment key={key}>{content(edge.slices, true)}</Fragment>
           ),
         )}
       </span>

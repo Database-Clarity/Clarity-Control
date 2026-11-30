@@ -440,8 +440,16 @@ interface ComparisonSpan extends MarkupSpan {
   compareSide?: 'base' | 'enhanced';
 }
 
-function compareParts(parts: MarkupSpan[]) {
-  return (parts as ComparisonSpan[]).map((part, index) => {
+function compareParts(parts: MarkupSpan[], inSymbolRun?: boolean) {
+  const groups: ComparisonSpan[][] = [];
+  for (const part of parts as ComparisonSpan[]) {
+    const previous = groups.at(-1);
+    if (inSymbolRun && part.compareSide && previous?.[0].compareSide === part.compareSide)
+      previous.push(part);
+    else groups.push([part]);
+  }
+  return groups.map((group, index) => {
+    const [part] = group;
     if (part.compareSide) {
       const Mark = part.compareSide === 'base' ? 'del' : 'ins';
       return (
@@ -450,7 +458,9 @@ function compareParts(parts: MarkupSpan[]) {
           className={arms[part.compareSide]}
           title={part.compareSide === 'base' ? 'Base only' : 'Enhanced only'}
         >
-          <PreviewSpan part={part} />
+          {group.map((span, key) => (
+            <PreviewSpan key={key} part={span} />
+          ))}
         </Mark>
       );
     }

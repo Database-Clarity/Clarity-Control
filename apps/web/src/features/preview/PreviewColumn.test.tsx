@@ -2,10 +2,12 @@
 import { act, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MarkupGlobals } from '@clarity/core';
+import { parseMarkup, type MarkupGlobals } from '@clarity/core';
 import { editorData } from '../../services/save/fixtures.testSupport';
 import { useDataStore } from '../../stores/data';
+import { compareRenders } from './compare';
 import {
+  CompareLines,
   PreviewColumn,
   versionLabels,
   type EnhancedView,
@@ -80,6 +82,21 @@ const pressed = () =>
   buttons()
     .filter((button) => button.getAttribute('aria-pressed') === 'true')
     .map((button) => button.textContent);
+
+it('groups a changed element icon and its touching grapheme in Compare', async () => {
+  const before = parseMarkup('Hits with weapons deal extra damage.').lines;
+  const after = parseMarkup('Hits with <kinetic Kinetic /> weapons deal extra damage.').lines;
+  await act(async () =>
+    root.render(<CompareLines comparison={compareRenders(before, after)} preview />),
+  );
+  const glue = host.querySelector(`.${styles.iconGlue}`)!;
+  const [head, tail] = glue.querySelectorAll('ins');
+  expect(head.closest(`.${styles.iconJoin}`)).not.toBeNull();
+  expect(head.querySelector(`.${styles.kinetic}:not(.${styles.elementText})`)).not.toBeNull();
+  expect(head.textContent).toBe('K');
+  expect(tail.textContent).toBe('inetic');
+  expect(glue.textContent).toBe('Kinetic');
+});
 
 describe('PreviewColumn', () => {
   it('defaults to the pane width and keeps the cap when the version changes', async () => {
