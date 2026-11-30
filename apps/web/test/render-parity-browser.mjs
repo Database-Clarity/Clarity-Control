@@ -58,7 +58,16 @@ let browser;
 try {
   browser = await chromium.launch({ executablePath, headless: true });
   const page = await browser.newPage();
+  const symbolRequests = new Map();
   page.on('pageerror', (error) => failures.push(error.message));
+  page.on('response', (response) => {
+    if (response.url().startsWith('https://www.bungie.net/common/destiny2_content/icons/'))
+      symbolRequests.set(response.url(), response.status());
+  });
+  page.on('requestfailed', (request) => {
+    if (request.url().startsWith('https://www.bungie.net/common/destiny2_content/icons/'))
+      symbolRequests.set(request.url(), request.failure()?.errorText);
+  });
   await page.route('**/editor-data-bundle/report-items.json', (route) =>
     route.fulfill({ json: { v: 1, sourceCommit: commit, items: { [hash]: item } } }),
   );
@@ -94,6 +103,7 @@ try {
     const lines = page.locator('[data-line]');
     await lines.first().waitFor();
     await page.evaluate(() => document.fonts.ready);
+    await page.waitForLoadState('networkidle');
     const markup = await lines.evaluateAll((rows) => {
       const group = (name) =>
         rows.flatMap((row) => [...row.querySelectorAll(`[class*="_${name}_"]`)]);
@@ -136,7 +146,7 @@ try {
     for (const symbol of [markup.arrow, markup.enhancedArrow, markup.solar]) {
       assert(symbol?.height > 0 && symbol.width > 0, JSON.stringify(markup));
     }
-    const note = page.getByRole('tooltip').filter({ hasText: 'This text is the note' });
+    const note = page.locator('[role="tooltip"]').filter({ hasText: 'This text is the note' });
     const state = { ...markup, note: await note.count() };
     const prefix = `${output}/${theme}-${width}-${scale}`;
     await page.screenshot({ path: `${prefix}.png`, fullPage: true });
@@ -144,6 +154,7 @@ try {
       assert.equal(state.note, 0);
       assert.equal(state.wide, undefined);
     } else {
+      assert.equal(state.note, 1);
       assert.equal(state.wide, 2);
       assert.match(state.right, /_right_/);
       const term = page.locator('[aria-describedby][tabindex="0"]').filter({ hasText: 'Notes' });
@@ -162,6 +173,7 @@ try {
   }
   assert.deepEqual(failures, []);
   assert.notEqual(runs[0].tintColor, runs[3].tintColor);
+  await writeFile(`${output}/symbol-requests.json`, JSON.stringify([...symbolRequests], null, 2));
 } finally {
   await browser?.close();
   await new Promise((done) => server.close(done));

@@ -78,11 +78,28 @@ test('renders the canonical showcase from structured compiler output', async () 
   const host = document.createElement('div');
   const root = createRoot(host);
   const file = newStyleFile('example', 'structured');
+  file.data.includeShowcase = true;
   const state = fromConfig(
     { schema: 1, id: 'example', name: 'Example', files: [file] },
     'a'.repeat(40),
   );
-  const compiled = compile({ perks: {} }, file, { catalog: { items: {}, categories: [] } });
+  const perks = Object.fromEntries(
+    [1, 2, 3].map((hash) => [
+      hash,
+      {
+        hash,
+        name: 'Reserved library',
+        type: 'none' as const,
+        editor: { en: { main: '', secondary: '' } },
+        uploadedBy: '',
+        lastUpload: 0,
+        updateTracker: { descriptions: {} },
+        inLiveDatabase: true,
+        uploadToLive: true,
+      },
+    ]),
+  );
+  const compiled = compile({ perks }, file, { catalog: { items: {}, categories: [] } });
   preview.state = {
     kind: 'ready',
     client: {

@@ -173,7 +173,6 @@ it('keeps the enhanced arrow, table structure, note body, and report display off
   const text = showcaseText + '\n< table wide >\n|b2 Heading\n|c Center |r Right\n<$>';
   const rendered = renderLines(text, showcaseGlobals);
   expect(rendered.text).toBe(displayText(text, showcaseGlobals));
-  const onLineKey = (_line: unknown, _action: unknown) => {};
   await mount(
     <AnnotatedTooltip
       render={{
@@ -199,7 +198,7 @@ it('keeps the enhanced arrow, table structure, note body, and report display off
       existing={[]}
       onTap={noop}
       onSelect={noop}
-      onLineKey={onLineKey}
+      onLineKey={noop}
     />,
   );
   checkShowcase(host, { inertLinks: true });
@@ -218,4 +217,33 @@ it('shows the same markup when switching Translate English out of Markup mode', 
   const control = host.querySelector<HTMLButtonElement>('button[aria-label="English markup"]')!;
   if (control.getAttribute('aria-checked') === 'true') await act(async () => control.click());
   checkShowcase(host);
+});
+
+it('marks the authored element style change and keeps the source spelling in Raw', async () => {
+  const previous = tooltip(showcaseText.replace('<solar Scorch />', '<solar/>Scorch'));
+  const entry = {
+    tooltip: current,
+    name: 'Feature showcase',
+    category: 'Weapon Traits',
+    categoryId: 'traits',
+    categoryOrder: 0,
+    isNew: false,
+    markerOnly: false,
+  };
+  const view = (raw: boolean) => (
+    <ReviewDetail
+      entry={entry}
+      published={{ status: 'ready', tooltip: previous }}
+      classification={{ kind: 'Text changed', variants: true, languages: ['en'] }}
+      raw={raw}
+      onRetry={noop}
+    />
+  );
+  await mount(view(false));
+  const parts = host.querySelectorAll(
+    `[data-rendered-body] ins .${styles.elementText}.${styles.solar}`,
+  );
+  expect([...parts].map((part) => part.textContent).join('')).toContain('Scorch');
+  await mount(view(true));
+  expect(host.querySelector('[data-raw-body]')?.textContent).toContain('<solar Scorch />');
 });
