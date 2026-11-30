@@ -5,7 +5,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { newStyleFile } from '../../src/index.js';
+import { markerSet, newStyleFile, outputTokens } from '../../src/index.js';
 import { planRetained } from '../../../../apps/worker/src/exports.js';
 import { configSchema } from '../../src/config.js';
 import { buildDist, fixturesDir, Harness } from './harness.js';
@@ -342,6 +342,72 @@ describe('pins and the legacy job', () => {
     expect(second.pinId).toBe(`${c1}-500-2`);
     expect(second.manifestVersion).toBe('v-changed');
     expect(readJson(harness.show('export-pins', `pins/${first.liveCommit}.json`))).toEqual(first);
+  }, 180_000);
+
+  it('does not seed new legacy URLs with frozen pre-gate bytes', async () => {
+    harness = new Harness();
+    const prior = legacyFile('prior', 'alpha00001', 'crayon');
+    const input = JSON.parse(fixtureText());
+    const hash = '3005';
+    const text = 'Reduces the cooldown of your grenade.';
+    input.perks[hash].editor.en = { main: text, secondary: text };
+    await harness.seed({
+      input: JSON.stringify(input),
+      projects: { alpha: project('alpha', [prior]) },
+    });
+    const oldEngine = harness.wrapEngine({}, 'pre-gate-engine');
+    oldEngine['.exports/engine.mjs'] = `export * from './real-engine.mjs';
+export const retainedLegacyIncludesBungieIdentical = undefined;
+`;
+    harness.commit('converter', oldEngine);
+    expectOk(harness.legacyRun({ runId: '606' }));
+    expectOk(harness.siteRun());
+    const oldBytes = harness.served('alpha/v1/prior.json')!;
+    expect(readJson(oldBytes)).toHaveProperty(hash);
+    const vocabulary = markerSet(readJson(oldBytes), outputTokens(prior));
+
+    harness.commit('converter', {
+      '.exports/engine.mjs': readFileSync(join(harness.exports, 'engine.mjs')),
+      '.exports/PIN': readFileSync(join(harness.exports, 'PIN')),
+    });
+    const upcoming = configSchema.parse(
+      project('beta', [legacyFile('retiring', 'beta000001', 'crayon')]),
+    );
+    const removed = configSchema.parse(project('beta', []));
+    const retained = planRetained(upcoming, removed, new Date('2026-12-01T00:00:00Z'));
+    expect(retained.problems).toEqual([]);
+    harness.commit('editor-data', {
+      'exports/projects/beta.json': JSON.stringify({ ...removed, retained: retained.retained }),
+      'exports/projects/gamma.json': JSON.stringify(
+        project('gamma', [legacyFile('new', 'gamma00001', 'crayon')]),
+      ),
+    });
+    const editManifest = (manifest: Record<string, Record<string, unknown>>) => {
+      manifest.inventoryItem[hash] = { displayProperties: { description: text } };
+    };
+    expectOk(
+      harness.legacyRun({
+        runId: '606',
+        attempt: '2',
+        editManifest,
+        vocab: { crayon: vocabulary },
+      }),
+    );
+    const pin = readJson(harness.show('export-pins', 'pins/latest.json'));
+    expect(pin.hashes).toContain(Number(hash));
+    expect(pin.files.find((file: { name: string }) => file.name === 'crayon.json')).toMatchObject({
+      outcome: 'frozen',
+    });
+    expectOk(harness.siteRun({ extra: ['--now', '2026-12-02T00:00:00Z'] }));
+    const manifest = harness.servedJson<{
+      files: Record<string, { omitsBungieIdentical?: boolean }>;
+    }>('_build/manifest.json');
+    expect(harness.served('alpha/v1/prior.json')).toEqual(oldBytes);
+    expect(manifest.files['alpha/v1/prior.json']?.omitsBungieIdentical).toBeUndefined();
+    for (const path of ['beta/v1/retiring.json', 'gamma/v1/new.json']) {
+      expect(harness.served(path), path).toBeUndefined();
+      expect(manifest.files[path], path).toBeUndefined();
+    }
   }, 180_000);
 
   it('a set bonus with Bungie sandbox perk text is left out like other Bungie-identical text', async () => {

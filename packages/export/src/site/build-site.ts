@@ -546,21 +546,19 @@ export async function buildSite(options: Record<string, string>) {
         await carryOrDrop(entry, 'build-failed', `live has no pinned ${name} at ${pin.liveCommit}`);
         continue;
       }
-      if (
-        historicalSelection(entry, entry.path) &&
-        engine.retainedLegacyIncludesBungieIdentical?.(entry.file.preset)
-      ) {
-        if (record.outcome === 'built') {
-          builds.push(entry);
-          continue;
-        }
-        if (previous?.files[entry.path]) {
+      if (engine.retainedLegacyIncludesBungieIdentical?.(entry.file.preset)) {
+        // A carried or frozen pin can point to bytes from before this engine's gate.
+        if (record.outcome !== 'built') {
           await carryOrDrop(
             entry,
             record.outcome === 'frozen' ? 'frozen' : 'carried-forward',
-            `${name} is ${record.outcome} at the old URL`,
+            `${name} is ${record.outcome} at the legacy pin`,
             record.outcome === 'frozen',
           );
+          continue;
+        }
+        if (historicalSelection(entry, entry.path)) {
+          builds.push(entry);
           continue;
         }
       }
