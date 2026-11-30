@@ -106,6 +106,7 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
       'generatedPublishImpactV1',
       'stagedPublishV1',
       'aliasUploadStampV1',
+      'testNativeBaseEnhancedV1',
     ],
   });
   expect(

@@ -28,6 +28,10 @@ import {
   isPublishImpactPage,
   exportEnginePath,
   exportEnginePinPath,
+  exportEngineCapabilitiesPath,
+  engineSupportsNativeBaseEnhanced,
+  isNativeBaseEnhancedTestTarget,
+  testNativeBaseEnhancedCapability,
   type PublishImpact,
   type PublishImpactDisposition,
   parsePublishRequestPayload,
@@ -1381,6 +1385,18 @@ export class Publisher {
         ? this.git.blob(tree[translationLivePath])
         : json(merged);
     if (bytes.includes(enhancedArrowMarkup)) requireEnhancedEngine(this.git, tree);
+    if (
+      (bytes.includes('{{') &&
+        Object.values(perks as LegacyInput['perks']).some(
+          (row) =>
+            'editor' in row &&
+            Object.values(row.editor).some(
+              (cell) => cell?.main.includes('{{') || cell?.secondary.includes('{{'),
+            ),
+        ),
+      !this.testNativeBaseEnhancedAt(this.git.tree(r.sourceCommit), parent))
+    )
+      throw new ConsumerOutputRejected(baseEnhancedPublishMessage);
     const { publisherSha, publisherDigest } = this.options;
     const pin = JSON.stringify([publisherSha, publisherDigest]);
     const presets = hasMoves
@@ -1694,6 +1710,7 @@ export class Publisher {
         stored,
         moves,
         facts: publisher.options.facts,
+        testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
         digest: async (document, hash) => {
           const digest = await inactivePublishableHash(document, aliases, moves);
           return this.reviewedEntries(
@@ -1927,10 +1944,10 @@ export class Publisher {
       const exported = exportWithInactiveMoves(
         publishable,
         receipt.now,
-        options.facts,
+        verifier.options.facts,
         aliases,
         selected,
-        { globalsInPlace },
+        { globalsInPlace, testNativeBaseEnhanced: inPlace.testNativeBaseEnhanced },
       );
       if (publishable.length) {
         refillImportedTooltips(
@@ -1951,6 +1968,7 @@ export class Publisher {
           receipt.now,
           exported,
           globalsInPlace,
+          inPlace.testNativeBaseEnhanced,
         );
       }
       const output = this.publicationOutput(inPlace, exported);
@@ -3154,6 +3172,7 @@ export class Publisher {
     // translation fallback can hide raw native markup from publishableHash.
     // Reject it terminally instead of letting exportLegacy wedge the queue.
     if (
+      !inPlace.testNativeBaseEnhanced &&
       active.some((tooltip) =>
         Object.values(tooltip.text).some((translation) => translation?.text.includes('{{')),
       )
@@ -3175,6 +3194,7 @@ export class Publisher {
       assertInPlaceDocuments(active, globalsInPlace);
       exported = exportWithInactiveMoves(tooltips, now, this.options.facts, aliases, moves, {
         globalsInPlace,
+        testNativeBaseEnhanced: inPlace.testNativeBaseEnhanced,
       });
       if (tooltips.length) {
         refillImportedTooltips(
@@ -3195,6 +3215,7 @@ export class Publisher {
           now,
           exported,
           globalsInPlace,
+          inPlace.testNativeBaseEnhanced,
         );
       }
     } catch (error) {
@@ -3216,6 +3237,24 @@ export class Publisher {
       };
     return { now, ...this.publicationOutput(inPlace, exported) };
   }
+  testNativeBaseEnhancedAt(source: Tree, live: string): boolean {
+    const { repo, liveBranch } = this.options;
+    if (!isNativeBaseEnhancedTestTarget(repo, liveBranch)) return false;
+    const pin = this.read<{ capabilities?: unknown }>(source, '.publisher/PIN');
+    if (
+      !Array.isArray(pin?.capabilities) ||
+      !pin.capabilities.includes(testNativeBaseEnhancedCapability)
+    )
+      return false;
+    const tree = this.git.tree(live);
+    const record = tree[exportEngineCapabilitiesPath];
+    return engineSupportsNativeBaseEnhanced(
+      record ? this.git.blob(record) : undefined,
+      tree[exportEnginePath],
+      tree[exportEnginePinPath],
+    );
+  }
+
   private inPlaceOptions(
     tree: Tree,
     payload: PublishRequestPayload,
@@ -3237,6 +3276,7 @@ export class Publisher {
       const role = permissionsSchema.parse(this.read(tree, 'config/permissions.json')).users[
         payload.requester.id
       ]?.role;
+      const testNativeBaseEnhanced = this.testNativeBaseEnhancedAt(tree, live);
       const plan = planInPlaceRelease(
         this,
         tree,
@@ -3245,9 +3285,11 @@ export class Publisher {
         role === 'maintainer',
         payload.hashes.length > 0,
         payload.kind === 'push' && !!payload.impact,
+        testNativeBaseEnhanced,
       );
       return {
         ...plan,
+        testNativeBaseEnhanced,
         baseline: input,
         live: { ...input, perks: { ...input.perks, ...plan.refills } as LegacyInput['perks'] },
       };

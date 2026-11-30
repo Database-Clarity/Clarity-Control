@@ -141,6 +141,8 @@ if (!runtime.includes('splitEnhancedPair('))
   throw new Error('Publisher runtime lacks enhanced-pair publication checks; refusing its PIN');
 if (!runtime.includes('uploadStampHashes(') || !runtime.includes('aliasUploadStampV1'))
   throw new Error('Publisher runtime lacks alias-only upload stamp checks; refusing its PIN');
+if (!runtime.includes('testNativeBaseEnhancedAt(') || !runtime.includes('testNativeBaseEnhancedV1'))
+  throw new Error('Publisher runtime lacks TEST native base/enhanced checks; refusing its PIN');
 writeFileSync(
   `${dist}/PIN`,
   JSON.stringify(
@@ -201,6 +203,7 @@ writeFileSync(
         'generatedPublishImpactV1',
         'stagedPublishV1',
         'aliasUploadStampV1',
+        'testNativeBaseEnhancedV1',
       ],
     },
     null,

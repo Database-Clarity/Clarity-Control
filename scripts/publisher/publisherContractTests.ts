@@ -29,6 +29,7 @@ import {
   exportEnginePinPath,
   exportEngineCapabilitiesPath,
   missingEnhancedEngineCapability,
+  testNativeBaseEnhancedCapability,
   translationPublishCapability,
   translationPublishIntentDigest,
   type TranslationPublishPayload,
@@ -1758,6 +1759,79 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         f.git.tree(f.git.head(D)!),
         paths(id).log,
       )!.result;
+    it('publishes signed native base/enhanced only with a bound TEST release', async () => {
+      const f = await setup();
+      f.options.repo = 'Database-Clarity/Live-Clarity-Database';
+      const installed = f.pub.read<{ capabilities: string[] }>(
+        f.git.tree(f.git.head(D)!),
+        '.publisher/PIN',
+      )!;
+      const source = f.git.tree(f.git.head(D)!);
+      const active = f.git.tree(
+        f.change(D, {
+          '.publisher/PIN': {
+            ...installed,
+            capabilities: [...installed.capabilities, testNativeBaseEnhancedCapability],
+          },
+        }),
+      );
+      const oldLive = f.git.head(L)!;
+      const tree = f.git.tree(oldLive);
+      const engineOid = f.git.writeBlob('export const engine = true;');
+      const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
+      const bound = { version: 1, nativeBaseEnhanced: true, engineOid, pinOid };
+      const withCapability = (engine: string) =>
+        f.git.commit(
+          oldLive,
+          {
+            ...tree,
+            [exportEnginePath]: engine,
+            [exportEnginePinPath]: pinOid,
+            [exportEngineCapabilitiesPath]: f.git.writeBlob(JSON.stringify(bound)),
+          },
+          'TEST native engine capability',
+        );
+      const parent = withCapability(engineOid);
+      expect(f.pub.testNativeBaseEnhancedAt(source, parent)).toBe(false);
+      expect(f.pub.testNativeBaseEnhancedAt(active, oldLive)).toBe(false);
+      expect(
+        f.pub.testNativeBaseEnhancedAt(active, withCapability(f.git.writeBlob('other engine'))),
+      ).toBe(false);
+      expect(
+        new Publisher(f.git, { ...f.options, liveBranch: 'converter' }).testNativeBaseEnhancedAt(
+          active,
+          parent,
+        ),
+      ).toBe(false);
+      expect(
+        new Publisher(f.git, { ...f.options, repo: 'test/local' }).testNativeBaseEnhancedAt(
+          active,
+          parent,
+        ),
+      ).toBe(false);
+      f.git.cas(L, oldLive, parent);
+      const expected = await rows(f, {
+        123: 'Duration: {{10 seconds}{11 seconds}}.',
+        124: 'import main from 123',
+      });
+      f.options.facts[123].type = 'Weapon Trait';
+      f.options.facts[124].type = 'Weapon Trait Enhanced';
+      await f.request(A, [123, 124], expected, whole);
+      await f.pub.operation(A);
+      f.assertDone();
+      const committed = f.git.head(L)!;
+      const receipt = f.pub.receipt(committed, A)!;
+      const mismatched = withCapability(f.git.writeBlob('rolled-back engine'));
+      expect(() => f.pub.merge(mismatched, receipt)).toThrow(baseEnhancedPublishMessage);
+      const result = f.pub.read<LegacyInput>(f.git.tree(committed), 'liveDescriptions.json')!;
+      for (const preset of legacyPresets) {
+        const converted = JSON.parse(new TextDecoder().decode(buildLegacy(result, preset)));
+        expect(JSON.stringify(converted[123].descriptions.en)).toContain('10 seconds');
+        expect(JSON.stringify(converted[123].descriptions.en)).not.toContain('11 seconds');
+        expect(JSON.stringify(converted[124].descriptions.en)).toContain('11 seconds');
+        expect(JSON.stringify(converted[124].descriptions.en)).not.toContain('10 seconds');
+      }
+    });
     it('keeps alias-only stamps while previewing and publishing real edits and uncertain history', async () => {
       const f = await setup();
       f.tooltip.text.en!.text = '<solar Scorch />';

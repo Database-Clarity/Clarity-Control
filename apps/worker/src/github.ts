@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   engineSupportsEnhancedSymbol,
+  engineSupportsNativeBaseEnhanced,
+  isNativeBaseEnhancedTestTarget,
   exportEngineCapabilitiesPath,
   exportEnginePath,
   exportEnginePinPath,
@@ -1363,6 +1365,24 @@ export class GitHub {
       `Push selected tooltips live by ${user.login}`,
       this.credits(user),
       { baseTree: target.tree.oid, rawFiles: { 'liveDescriptions.json': text } },
+    );
+  }
+
+  async supportsTestNativeBaseEnhanced(): Promise<boolean> {
+    const { GITHUB_OWNER, GITHUB_REPO, LIVE_BRANCH } = this.env;
+    if (!isNativeBaseEnhancedTestTarget(`${GITHUB_OWNER}/${GITHUB_REPO}`, LIVE_BRANCH))
+      return false;
+    const oids = [exportEnginePath, exportEnginePinPath];
+    const target = await this.snapshotTarget([exportEngineCapabilitiesPath, ...oids], oids, [], {
+      maxResponseBytes: 8 * 1024,
+      branch: LIVE_BRANCH,
+      oversized: () => new HttpError(422, 'The TEST converter capabilities record is too large.'),
+    });
+    const record = snapshotBlob.safeParse(target.o0).data?.object;
+    return engineSupportsNativeBaseEnhanced(
+      record?.isTruncated ? undefined : (record?.text ?? undefined),
+      snapshotOid.safeParse(target.o1).data?.object.oid,
+      snapshotOid.safeParse(target.o2).data?.object.oid,
     );
   }
 }

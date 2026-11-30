@@ -110,3 +110,15 @@ test publisher and deploying the Worker. Production cut-over requires the same o
 `engine.mjs` and `PIN`. The publisher requires those exact IDs at the target head if the candidate
 intermediate contains `<enhanced/>`. The older intermediate continues to work with the A5 engine.
 Keep the A5 engine in place during rollback while any stored intermediate contains the native tag.
+
+## TEST native base/enhanced syntax
+
+Prepare the ordinary seven-file engine installation first. After the TEST engine and publisher
+gates pass, a separately approved TEST release can build the same source with
+`--test-native-base-enhanced`. This adds `nativeBaseEnhanced: true` to the capability record
+bound to the engine and PIN blobs. The TEST target must also have
+`testNativeBaseEnhancedV1` in its installed publisher PIN.
+
+The release applies to `Database-Clarity/Live-Clarity-Database` on `converter-v2-test`.
+Keep production held through G5. During rollback, pause intake before changing the
+capability and keep an engine compatible with the stored input.

@@ -186,6 +186,8 @@ export interface LegacyExportOptions {
   globalsInPlace?: GlobalsInPlaceOptions;
   /** Review uses the same resolved language and globals, with authored presentation intact. */
   preserveMarkupForPreview?: boolean;
+  /** Set only after the publishing target and its bound TEST engine have been verified. */
+  testNativeBaseEnhanced?: boolean;
   /** The proof uses the same selected source and fallback flag, with shared references intact. */
   preserveGlobalReferencesForProof?: boolean;
   onGlobalsFallback?: (hash: number, fallback: MissingGlobalTranslation) => void;
@@ -204,6 +206,7 @@ export function exportLegacy(
   const entries: Record<string, LegacyExportEntry> = {};
   const canonical: Record<string, LegacyEntry> = {};
   const omitted = new Set<number>();
+  const holdNativeMarkup = !options?.preserveMarkupForPreview && !options?.testNativeBaseEnhanced;
   for (const input of tooltips) {
     const tooltip = tooltipSchema.parse(input);
     const numberIssue = validateNumberTooltip(tooltip)[0];
@@ -214,9 +217,9 @@ export function exportLegacy(
       omitted.add(tooltip.hash);
       continue;
     }
-    // Last consumer boundary: native markup is stored, but cannot reach the old converter.
+    // Native variant publication requires the verified TEST converter.
     if (
-      !options?.preserveMarkupForPreview &&
+      holdNativeMarkup &&
       Object.values(tooltip.text).some((translation) => translation?.text.includes('{{'))
     ) {
       throw new Error(baseEnhancedPublishMessage);
@@ -268,8 +271,7 @@ export function exportLegacy(
               source = resolveGlobalsInPlace(resolved, 'en', globals);
               options?.onGlobalsFallback?.(tooltip.hash, cause);
             }
-            if (!options?.preserveMarkupForPreview && source.includes('{{'))
-              throw new Error(baseEnhancedPublishMessage);
+            if (holdNativeMarkup && source.includes('{{')) throw new Error(baseEnhancedPublishMessage);
             if (options?.preserveGlobalReferencesForProof)
               source = protectCommentedGlobalImports(bindInPlaceLocalVariables(resolved, globals));
           } catch (cause) {

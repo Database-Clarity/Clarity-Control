@@ -54,6 +54,7 @@ export interface HoldInputs {
   /** The stored moves plus the cleared removals of the selected documents. */
   moves: InactiveMoves;
   facts: LegacyCatalog;
+  testNativeBaseEnhanced?: boolean;
   /** The reviewed digest of a saved document, as the ordinary path compares it. */
   digest(tooltip: Tooltip, hash: number): Promise<string | undefined>;
   /**
@@ -220,6 +221,7 @@ export async function heldRows(
       const checked = await refuseBaseEnhanced(github, '', [root], aliases, [], undefined, {
         moves: stored,
         removals: new Map(removals),
+        testNativeBaseEnhanced: async () => inputs.testNativeBaseEnhanced === true,
       });
       for (const checkedDocument of checked.values())
         refuseUnlowerable(checkedDocument, pin, 'published');

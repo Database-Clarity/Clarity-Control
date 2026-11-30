@@ -5,6 +5,7 @@ import {
   enhancedPublishPairs,
   isTextlessDescription,
   markupImports,
+  testNativeBaseEnhancedCapability,
   resolveAlias,
   splitComposedEnhancedPair,
   switchingEnhancedPair,
@@ -93,6 +94,17 @@ export async function refuseUnpairedEnhancedPublish(
 interface Clearing {
   moves: InactiveMoves;
   removals?: Map<number, string>;
+  testNativeBaseEnhanced?: () => Promise<boolean>;
+}
+
+export function testNativeAdmission(github: GitHub, pin: unknown) {
+  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
+  let verified: Promise<boolean> | undefined;
+  return () =>
+    (verified ??=
+      Array.isArray(capabilities) && capabilities.includes(testNativeBaseEnhancedCapability)
+        ? github.supportsTestNativeBaseEnhanced()
+        : Promise.resolve(false));
 }
 
 /** Fail closed, at one immutable data commit, before signing or writing consumer input.
@@ -106,7 +118,7 @@ export async function refuseBaseEnhanced(
   aliases: Aliases,
   loaded: readonly Tooltip[] = [],
   scope?: AliasScope,
-  { moves, removals }: Clearing = { moves: {} },
+  { moves, removals, testNativeBaseEnhanced }: Clearing = { moves: {} },
 ): Promise<ReadonlyMap<number, Tooltip>> {
   const known = new Map(loaded.map((tooltip) => [tooltip.hash, tooltip]));
   const loadMissing = async (hashes: readonly number[]) => {
@@ -162,7 +174,8 @@ export async function refuseBaseEnhanced(
       for (const translation of Object.values(tooltip.text)) {
         if (!translation) continue;
         const text = translation.text;
-        if (text.includes('{{')) throw new HttpError(422, baseEnhancedPublishMessage);
+        if (text.includes('{{') && !(await testNativeBaseEnhanced?.()))
+          throw new HttpError(422, baseEnhancedPublishMessage);
         for (const line of markupImports(text)) {
           const from = line.match(/ from (\d+|global) *$/)?.[1];
           if (from) pending.push(from === 'global' ? 1 : Number(from));
