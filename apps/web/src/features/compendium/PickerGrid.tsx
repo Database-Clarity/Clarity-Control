@@ -22,10 +22,13 @@ import { useCompendiumSurface } from './sheetSurface';
 const taskBudgetMs = 6;
 /** Rows above a tall picked row that stay in view (2.5rem). */
 const peekRem = 2.5;
+/** The first paint: the target's band and at most this many bands above and below it. */
+const firstAbove = 2;
+const firstBelow = 3;
 
 const tabBands = new WeakMap<CompendiumSheet, PickerBand[]>();
 /** The whole tab as independent bands (no band boundary crosses a merged cell), per sheet. */
-function allBands(tab: CompendiumSheet) {
+export function allBands(tab: CompendiumSheet) {
   let bands = tabBands.get(tab);
   if (!bands) {
     const { firstRow, lastRow } = pickerOccupancy(tab);
@@ -33,7 +36,7 @@ function allBands(tab: CompendiumSheet) {
   }
   return bands;
 }
-function bandOf(bands: PickerBand[], row: number) {
+export function bandOf(bands: PickerBand[], row: number) {
   let low = 0,
     high = bands.length - 1;
   while (low < high) {
@@ -193,11 +196,21 @@ export const PickerGrid = memo(function PickerGrid({
         widths.slice(0, request.col).reduce((sum, value) => sum + value, 0) * rem;
   };
 
-  // Opening fill: hidden until the rows of one view around the centred target are mounted, then
-  // reveal in one task.
+  // Space above the first mounted row that keeps the target centred while the rows above it
+  // still mount (px; written to the body directly, outside React's style).
+  const pad = useRef(0);
+  const setPad = (value: number) => {
+    pad.current = value;
+    body.current!.style.paddingTop = value ? `${value}px` : '';
+  };
+
+  // Opening fill, hidden: the target's band and a few around it (about six rows, as the old
+  // picker's first paint), then reveal centred in one task. The rest of the view and half a view
+  // beyond it mount after that paint, in the edge effect below.
   useLayoutEffect(() => {
     if (filled) return;
     setComplete(false);
+    setPad(0);
     let cancelled = false;
     let mountedLo = lo,
       mountedHi = hi;
@@ -213,12 +226,16 @@ export const PickerGrid = memo(function PickerGrid({
         const at = element ? top(element) - top(body.current) : 0;
         const offset = element ? above(element.getBoundingClientRect().height, room, rem) : 0;
         const below = body.current.offsetHeight - at;
-        const needBelow = mountedHi < bands.length - 1 && below < room - offset;
-        const needAbove = mountedLo > 0 && at < offset;
+        const needBelow =
+          mountedHi < bands.length - 1 &&
+          below < room - offset &&
+          mountedHi - targetBand < firstBelow;
+        const needAbove = mountedLo > 0 && at < offset && targetBand - mountedLo < firstAbove;
         if (!needBelow && !needAbove) {
           flushSync(() =>
             setState((old) => (old.request === request ? { ...old, filled: true } : old)),
           );
+          if (mountedLo > 0) setPad(Math.max(0, offset - at));
           centred.current = request;
           centre(request);
           extending.current?.();
@@ -273,9 +290,10 @@ export const PickerGrid = memo(function PickerGrid({
       for (;;) {
         const { lo: from, hi: to } = position.current;
         const room = view();
-        const bodyTop = top(body.current);
+        // Measured from the first mounted row (below the spacer, while there is one).
+        const bodyTop = top(body.current) + pad.current;
         const scrolled = scroller.scrollTop - bodyTop;
-        const below = body.current.offsetHeight - scrolled - room;
+        const below = body.current.offsetHeight - pad.current - scrolled - room;
         const needBelow = to < bands.length - 1 && below < room / 2;
         const needAbove = from > 0 && scrolled < room / 2;
         if (!needBelow && !needAbove) {
@@ -286,9 +304,15 @@ export const PickerGrid = memo(function PickerGrid({
         if (needBelow)
           flushSync(() => setState((old) => (old.filled ? { ...old, hi: to + 1 } : old)));
         else {
+          // Rows mounted above take the spacer's place first; only the rest moves the content,
+          // and scrollTop follows it in the same task, so what is on screen stays still.
           const before = body.current.offsetHeight;
+          const spacer = pad.current;
           flushSync(() => setState((old) => (old.filled ? { ...old, lo: from - 1 } : old)));
-          scroller.scrollTop += body.current.offsetHeight - before;
+          const added = body.current.offsetHeight - before;
+          const left = from - 1 > 0 ? Math.max(0, spacer - added) : 0;
+          setPad(left);
+          scroller.scrollTop += added - (spacer - left);
         }
         if (performance.now() - start >= taskBudgetMs) break;
       }

@@ -114,16 +114,24 @@ export function PickerFind({
   });
   useEffect(() => {
     if (!trimmed) return;
-    const timer = setTimeout(() => {
-      const counts: [string, number][] = [];
-      for (const other of data.tabs) {
-        if (!other.grid?.length) continue;
+    // After the open tab's results paint (the next frame), then one tab per task.
+    const counts: [string, number][] = [];
+    let index = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const step = () => {
+      const other = data.tabs[index++];
+      if (!other) return setOthers({ query: trimmed, counts });
+      if (other.grid?.length) {
         const count = textsOf(other).filter((text) => text.lower.includes(trimmed)).length;
         if (count) counts.push([other.gid, count]);
       }
-      setOthers({ query: trimmed, counts });
-    }, 0);
-    return () => clearTimeout(timer);
+      timer = setTimeout(step, 0);
+    };
+    const frame = requestAnimationFrame(() => (timer = setTimeout(step, 0)));
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
   }, [data, trimmed]);
 
   const items = useMemo(() => {

@@ -28,7 +28,9 @@ import { apiUrl } from '../../services/api';
 import { pickerRowDetail } from './pickerRows';
 import { pickerOccupancy } from './pickerGridMarkup';
 import { pickerColumnWidths, pickerTracks } from './pickerTracks';
-import { PickerGrid, type PickerCellKey, type PickerTarget } from './PickerGrid';
+import { allBands, bandOf, PickerGrid, type PickerCellKey, type PickerTarget } from './PickerGrid';
+import { pickerGridHtml } from './pickerGridMarkup';
+import { pickerIdleScheduler } from './pickerRows';
 import { PickerFind } from './PickerFind';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
@@ -163,6 +165,57 @@ function useSheetRoom(phone: boolean) {
     const stage = phone ? width / rem : Math.min(96, width / rem - 2);
     return { gutter, available: stage - gutter - (phone ? 0 : 1) - 2 / rem };
   }, [width, rem, phone]);
+}
+
+/**
+ * The picker's per-tab work for one entry, done ahead on idle (the input-aware idle scheduler):
+ * where it opens, the tab's cell map, column tracks, bands, and the markup of the bands its first
+ * paint shows. Opening then finds them cached. Returns a cancel function.
+ */
+export function warmLinkPicker(
+  data: CompendiumData,
+  category: string,
+  name: string,
+  link?: Tooltip['compendium'],
+) {
+  const steps: (() => void)[] = [];
+  let tab: CompendiumSheet | undefined;
+  let row = 1;
+  steps.push(() => {
+    const saved = link && resolveCompendiumLink(link, data);
+    if (saved && 'row' in saved) {
+      tab = saved.tab;
+      row = (link?.sourceAnchor ?? saved.row.anchor)?.row ?? saved.row.rowIndex;
+      return;
+    }
+    let remembered: string | null = null;
+    try {
+      remembered = localStorage.getItem(`clarity-compendium-tab:${category}`);
+    } catch {
+      // The picker reports an unreadable preference itself when it opens.
+    }
+    const start = pickerStart(data, category, name, remembered);
+    tab = data.tabs.find((entry) => entry.gid === start.gid);
+    row = start.row?.anchor?.row ?? 1;
+  });
+  steps.push(() => tab?.grid && pickerOccupancy(tab));
+  steps.push(() => tab?.grid && pickerTracks(tab));
+  steps.push(() => tab?.grid && allBands(tab));
+  steps.push(() => {
+    if (!tab?.grid) return;
+    const bands = allBands(tab);
+    const at = bandOf(bands, row);
+    const columns = pickerTracks(tab).columns;
+    for (const band of bands.slice(Math.max(0, at - 3), at + 4))
+      pickerGridHtml(tab, band.first, band.last, columns);
+  });
+  const idle = pickerIdleScheduler(() => {
+    steps.shift()?.();
+    if (steps.length) idle.schedule();
+    else idle.cancel();
+  });
+  idle.schedule();
+  return idle.cancel;
 }
 
 export function LinkPicker({

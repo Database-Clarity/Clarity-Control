@@ -66,6 +66,7 @@ import { useSteppingActivity } from '../navigation/steppingActivity';
 import { combinedDraftBase, openDraftSaveReview } from '../../services/save/openReview';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { warmLinkPicker } from './LinkPicker';
 
 /**
  * Below this pane width (design pixels at 100 % interface scale; scaledPx() follows the scale) the
@@ -485,6 +486,14 @@ const PaneContents = memo(function PaneContents({
   const handoff = retainedSnapshot
     ? `#/compendium?tab=linked&linkedQuery=${base.hash}`
     : `#/compendium?hash=${base.hash}&show=all`;
+  // Link and Relink open the Compendium tab's picker: its per-tab work for this entry is done
+  // ahead, on idle, so the click carries only the route and the stage.
+  const warmCategory = item?.categoryId ?? 'other';
+  const warmName = item?.name ?? base.custom?.name ?? '';
+  useEffect(() => {
+    if (!canEdit || !compendium) return;
+    return warmLinkPicker(compendium, warmCategory, warmName, link);
+  }, [canEdit, compendium, warmCategory, warmName, link]);
   const openRelink = async () => {
     // An enhanced override may be selected only in editor state. Put it in the
     // origin URL so the picker and browser both return to the same editor.
