@@ -91,7 +91,7 @@ it('groups a changed element icon and its touching grapheme in Compare', async (
   );
   const glue = host.querySelector(`.${styles.iconGlue}`)!;
   const [head, tail] = glue.querySelectorAll('ins');
-  expect(head.closest(`.${styles.iconJoin}`)).not.toBeNull();
+  expect(head.parentElement?.parentElement?.matches(`.${styles.iconJoin}`)).toBe(true);
   expect(head.querySelector(`.${styles.kinetic}:not(.${styles.elementText})`)).not.toBeNull();
   expect(head.textContent).toBe('K');
   expect(tail.textContent).toBe('inetic');
