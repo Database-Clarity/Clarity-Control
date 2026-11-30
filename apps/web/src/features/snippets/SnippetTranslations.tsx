@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type { Lang } from '@clarity/core';
 import {
   localizableBuiltIns,
@@ -15,7 +14,6 @@ import {
   saveSnippetTranslation,
   SnippetConflictError,
 } from '../../services/snippets';
-import { Dialog } from '../../ui/Dialog';
 import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
 import { SnippetFields, saveError, type SnippetDraft, type SnippetErrors } from './SnippetFields';
 import { conflictMessage } from './SnippetManager';
@@ -48,30 +46,29 @@ function translationErrors(english: EnglishSnippet, draft: SnippetDraft): Snippe
   return errors;
 }
 
-/**
- * Translations → Snippets: the words of built-in and team snippets in one language (translation
- * managers in their languages, maintainers in any). A translation keeps the English skeleton;
- * one made for an older English text is listed as outdated, and the menus show English until it is
- * saved again.
- */
-export function SnippetTranslationsButton({ lang }: { lang: Lang }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)}>
-        Snippets
-      </button>
-      {open &&
-        // Out of the page's bar, so its control styles never reach the dialog.
-        createPortal(
-          <SnippetTranslations lang={lang} onClose={() => setOpen(false)} />,
-          document.body,
-        )}
-    </>
-  );
+/** A language's snippet totals: the Translations progress row and the Words select's summary. */
+export interface SnippetCounts {
+  current: number;
+  outdated: number;
+  missing: number;
 }
 
-export function SnippetTranslations({ lang, onClose }: { lang: Lang; onClose(): void }) {
+/**
+ * Snippet words in one language (Management → Snippets, Translations → Snippet words): the words
+ * of built-in and team snippets, edited by that language's translation managers and maintainers.
+ * A translation keeps the English skeleton; one made for an older English text is listed as
+ * outdated, and the menus show English until it is saved again.
+ */
+export function SnippetWords({
+  lang,
+  query = '',
+  onCounts,
+}: {
+  lang: Lang;
+  /** Shows only the snippets whose label or text contains it. */
+  query?: string;
+  onCounts?(counts: SnippetCounts | null): void;
+}) {
   const [english, setEnglish] = useState<EnglishSnippet[] | null>(null);
   const [translations, setTranslations] = useState<Record<string, SnippetTranslation>>({});
   const [outdated, setOutdated] = useState<ReadonlySet<string>>(new Set());
@@ -218,168 +215,217 @@ export function SnippetTranslations({ lang, onClose }: { lang: Lang; onClose(): 
   const ordered = [...(english ?? [])].sort(
     (a, b) => Number(outdated.has(b.id)) - Number(outdated.has(a.id)),
   );
+  const needle = query.trim().toLowerCase();
+  const shown = needle
+    ? ordered.filter((snippet) =>
+        [snippet.label, snippet.template, translations[snippet.id]?.label ?? ''].some((text) =>
+          text.toLowerCase().includes(needle),
+        ),
+      )
+    : ordered;
+  const counts = english
+    ? english.reduce(
+        (total, snippet) => {
+          const state = stateOf(snippet.id);
+          total[state === 'translated' ? 'current' : state]++;
+          return total;
+        },
+        { current: 0, outdated: 0, missing: 0 },
+      )
+    : null;
+  const countsKey = JSON.stringify(counts);
+  useEffect(() => {
+    onCounts?.(countsKey === 'null' ? null : (JSON.parse(countsKey) as SnippetCounts));
+  }, [countsKey, onCounts]);
 
   return (
-    <Dialog title={`Snippet translations · ${languageLabel(lang)}`} busy={busy} onClose={onClose}>
-      <div ref={root} className={styles.manager}>
-        <p className={styles.hintText}>
-          While translating into {languageLabel(lang)}, Ctrl+Space and the markup menus use these
-          words; snippets without a current translation show in English, marked EN. Change only the
-          words: tags, fields, references, names, and line breaks stay as in English.
-        </p>
-        {notice &&
-          (notice.kind === 'done' ? (
-            <p className={styles.notice} role="status">
-              {notice.text}
-            </p>
-          ) : (
-            <InlineAlert
-              retryLabel="Reload"
-              onRetry={notice.kind === 'conflict' ? reload : undefined}
-            >
-              {plainError(notice.text)}
-            </InlineAlert>
-          ))}
-        {loadError ? (
-          <InlineAlert onRetry={reload}>{plainError(loadError)}</InlineAlert>
-        ) : !english ? (
-          <p className={styles.muted} role="status">
-            Loading snippet translations…
+    <div ref={root} className={styles.manager} aria-busy={busy || undefined}>
+      <p className={styles.hintText}>
+        While translating into {languageLabel(lang)}, Ctrl+Space and the markup menus use these
+        words; snippets without a current translation show in English, marked EN. Change only the
+        words: tags, fields, references, names, and line breaks stay as in English.
+      </p>
+      {notice &&
+        (notice.kind === 'done' ? (
+          <p className={styles.notice} role="status">
+            {notice.text}
           </p>
         ) : (
-          <>
-            {stale.length > 0 && (
-              <div className={styles.outdated} role="group" aria-label="Outdated">
-                <p>
-                  Outdated ({stale.length}): the English changed after these were translated. The
-                  menus show English until each is saved again.
-                </p>
-              </div>
-            )}
-            <ul className={styles.list} aria-label={`${languageLabel(lang)} snippet words`}>
-              {ordered.map((snippet) => {
-                const state = stateOf(snippet.id);
-                const current = translations[snippet.id];
-                return (
-                  <li key={snippet.id} className={styles.row}>
-                    {editing?.id === snippet.id ? (
-                      <form
-                        className={styles.form}
-                        onSubmit={(event) => void submit(event)}
-                        noValidate
-                      >
-                        <SnippetFields
-                          draft={draft}
-                          errors={errors}
+          <InlineAlert
+            retryLabel="Reload"
+            onRetry={notice.kind === 'conflict' ? reload : undefined}
+          >
+            {plainError(notice.text)}
+          </InlineAlert>
+        ))}
+      {loadError ? (
+        <InlineAlert onRetry={reload}>{plainError(loadError)}</InlineAlert>
+      ) : !english ? (
+        <p className={styles.muted} role="status">
+          Loading snippet translations…
+        </p>
+      ) : (
+        <>
+          {stale.length > 0 && (
+            <div className={styles.outdated} role="group" aria-label="Outdated">
+              <p>
+                Outdated ({stale.length}): the English changed after these were translated. The
+                menus show English until each is saved again.
+              </p>
+            </div>
+          )}
+          <ul className={styles.list} aria-label={`${languageLabel(lang)} snippet words`}>
+            {shown.map((snippet) => {
+              const state = stateOf(snippet.id);
+              const current = translations[snippet.id];
+              return (
+                <li key={snippet.id} className={styles.row}>
+                  {editing?.id === snippet.id ? (
+                    <form
+                      className={styles.form}
+                      onSubmit={(event) => void submit(event)}
+                      noValidate
+                    >
+                      <SnippetFields
+                        draft={draft}
+                        errors={errors}
+                        disabled={busy}
+                        autoFocus
+                        english={{
+                          label: snippet.label,
+                          keywords: snippet.keywords,
+                          template: snippet.template,
+                        }}
+                        onChange={(next) => {
+                          setDraft(next);
+                          if (checked) setErrors(translationErrors(snippet, next));
+                        }}
+                      />
+                      <div className={styles.actions}>
+                        <button type="submit" data-primary data-save disabled={busy}>
+                          {busy ? 'Saving…' : 'Save translation'}
+                        </button>
+                        <button
+                          type="button"
                           disabled={busy}
-                          autoFocus
-                          english={{
-                            label: snippet.label,
-                            keywords: snippet.keywords,
-                            template: snippet.template,
+                          onClick={() => {
+                            setEditing(null);
+                            setFocus(`[data-edit="${snippet.id}"]`);
                           }}
-                          onChange={(next) => {
-                            setDraft(next);
-                            if (checked) setErrors(translationErrors(snippet, next));
-                          }}
-                        />
-                        <div className={styles.actions}>
-                          <button type="submit" data-primary data-save disabled={busy}>
-                            {busy ? 'Saving…' : 'Save translation'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              setEditing(null);
-                              setFocus(`[data-edit="${snippet.id}"]`);
-                            }}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </form>
-                    ) : (
-                      <>
-                        <div className={styles.summary}>
-                          <span className={styles.label}>
-                            {current && state !== 'outdated' ? current.label : snippet.label}
-                          </span>
-                          <code className={styles.text}>
-                            {current && state !== 'outdated' ? current.template : snippet.template}
-                          </code>
-                        </div>
-                        <span className={styles.state} data-state={state}>
-                          {snippet.team ? 'Team · ' : ''}
-                          {state === 'outdated'
-                            ? 'Outdated'
-                            : state === 'translated'
-                              ? 'Current'
-                              : 'Missing'}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className={styles.summary}>
+                        <span className={styles.label}>
+                          {current && state !== 'outdated' ? current.label : snippet.label}
                         </span>
-                        <span className={styles.rowActions}>
-                          <button
-                            type="button"
-                            data-edit={snippet.id}
-                            aria-label={`Translate ${snippet.label}`}
-                            disabled={busy}
-                            onClick={() => start(snippet)}
-                          >
-                            {current ? 'Edit' : 'Translate'}
-                          </button>
-                          {current &&
-                            (removing === snippet.id ? (
-                              <>
-                                <button
-                                  type="button"
-                                  data-confirm
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void write(
-                                      snippet,
-                                      null,
-                                      `Removed the ${languageLabel(lang)} words for “${snippet.label}”.`,
-                                      '[data-confirm]',
-                                    )
-                                  }
-                                >
-                                  Remove translation
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => {
-                                    setRemoving(null);
-                                    setFocus(`[data-remove="${snippet.id}"]`);
-                                  }}
-                                >
-                                  Keep
-                                </button>
-                              </>
-                            ) : (
+                        <code className={styles.text}>
+                          {current && state !== 'outdated' ? current.template : snippet.template}
+                        </code>
+                      </div>
+                      <span className={styles.state} data-state={state}>
+                        {state === 'outdated'
+                          ? 'Outdated · shows English'
+                          : state === 'translated'
+                            ? 'Current'
+                            : 'Missing · shows English'}
+                      </span>
+                      <span className={styles.rowActions}>
+                        <button
+                          type="button"
+                          data-edit={snippet.id}
+                          aria-label={`Translate ${snippet.label}`}
+                          disabled={busy}
+                          onClick={() => start(snippet)}
+                        >
+                          {current ? 'Edit' : 'Translate'}
+                        </button>
+                        {current &&
+                          (removing === snippet.id ? (
+                            <>
                               <button
                                 type="button"
-                                data-remove={snippet.id}
-                                aria-label={`Remove the ${languageLabel(lang)} words for ${snippet.label}`}
+                                data-confirm
+                                disabled={busy}
+                                onClick={() =>
+                                  void write(
+                                    snippet,
+                                    null,
+                                    `Removed the ${languageLabel(lang)} words for “${snippet.label}”.`,
+                                    '[data-confirm]',
+                                  )
+                                }
+                              >
+                                Remove translation
+                              </button>
+                              <button
+                                type="button"
                                 disabled={busy}
                                 onClick={() => {
-                                  setRemoving(snippet.id);
-                                  setFocus('[data-confirm]');
+                                  setRemoving(null);
+                                  setFocus(`[data-remove="${snippet.id}"]`);
                                 }}
                               >
-                                Remove
+                                Keep
                               </button>
-                            ))}
-                        </span>
-                      </>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        )}
-      </div>
-    </Dialog>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              data-remove={snippet.id}
+                              aria-label={`Remove the ${languageLabel(lang)} words for ${snippet.label}`}
+                              disabled={busy}
+                              onClick={() => {
+                                setRemoving(snippet.id);
+                                setFocus('[data-confirm]');
+                              }}
+                            >
+                              Remove
+                            </button>
+                          ))}
+                      </span>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
   );
+}
+
+/**
+ * A language's snippet totals from the same three reads the words view makes, loaded after the
+ * page (the Translations left side's "Snippet words" row). null while loading or not wanted.
+ */
+export function useSnippetCounts(lang: Lang | null): SnippetCounts | null | 'failed' {
+  const [counts, setCounts] = useState<{ lang: Lang; value: SnippetCounts | 'failed' } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!lang) return;
+    let live = true;
+    Promise.all([getTeamSnippets(), getSnippetTranslations(lang), getLocalizedSnippets(lang)])
+      .then(([team, stored, effective]) => {
+        const outdated = new Set(effective.outdated);
+        const value = { current: 0, outdated: 0, missing: 0 };
+        for (const id of [
+          ...localizableBuiltIns.map((snippet) => snippet.id),
+          ...team.team.snippets.map((snippet) => snippet.id),
+        ])
+          value[outdated.has(id) ? 'outdated' : stored.translations[id] ? 'current' : 'missing']++;
+        if (live) setCounts({ lang, value });
+      })
+      .catch(() => live && setCounts({ lang, value: 'failed' }));
+    return () => {
+      live = false;
+    };
+  }, [lang]);
+  return lang && counts?.lang === lang ? counts.value : null;
 }

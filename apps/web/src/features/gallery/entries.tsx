@@ -7,6 +7,7 @@ import { EnhancedArrow, WithArrows, ENHANCED_ARROW_CHAR } from '../../ui/Enhance
 import { PaneDivider } from '../../ui/PaneDivider';
 import { usePaneDivider } from '../../ui/usePaneDivider';
 import { PanelRow } from '../../ui/PanelRow';
+import { CountList, ProgressBar } from '../../ui/CountList';
 import { PlaceholderPage } from '../../ui/PlaceholderPage';
 import { Popover } from '../../ui/Popover';
 import { RightPane, RightPaneHeader, RightPaneTabsContext, Segmented } from '../../ui/RightPane';
@@ -232,6 +233,53 @@ function PaneTabsDemo() {
         </RightPane>
       </div>
     </RightPaneTabsContext.Provider>
+  );
+}
+
+function CountListDemo({ bars = false, isLong = false }) {
+  const [value, setValue] = useState<string>(bars ? 'origin' : 'all');
+  const bar = (translated: number, outdated: number, missing: number) => ({
+    counts: [outdated, missing],
+    bar: <ProgressBar translated={translated} outdated={outdated} missing={missing} />,
+    title: `${translated} translated, ${outdated} outdated, ${missing} missing`,
+  });
+  return (
+    <div className={styles.wide} style={{ maxWidth: '23rem' }}>
+      <CountList
+        label="Demo"
+        value={value}
+        onChange={setValue}
+        columns={2}
+        bar={bars}
+        sections={
+          bars
+            ? [
+                { rows: [{ id: 'all', label: 'All categories', ...bar(412, 31, 1155) }] },
+                {
+                  title: 'Weapons',
+                  captions: ['Outdated', 'Missing'],
+                  rows: [
+                    { id: 'perks', label: isLong ? long.de : 'Weapon Perks', ...bar(54, 4, 170) },
+                    { id: 'origin', label: 'Origin Traits', ...bar(0, 6, 76) },
+                    { id: 'frames', label: 'Weapon Frames', ...bar(61, 0, 0) },
+                  ],
+                },
+              ]
+            : [
+                { rows: [{ id: 'all', label: 'Everyone', counts: [undefined, 97] }] },
+                {
+                  title: 'Language',
+                  captions: ['Managers', 'People'],
+                  rows: [
+                    { id: 'en', label: 'English only', counts: [undefined, 9] },
+                    { id: 'de', label: 'German', counts: [1, 13] },
+                    { id: 'it', label: isLong ? long.pl : 'Italian', counts: [0, 5] },
+                  ],
+                },
+              ]
+        }
+      />
+    </div>
   );
 }
 
@@ -773,6 +821,24 @@ export const entries: readonly GalleryEntry[] = [
     note: 'The one resize handle for two panes. Drag, arrow keys, double-click to reset.',
     covers: ['PaneDivider'],
     states: [s('Default (not saved here)', () => <DividerDemo />)],
+  },
+  {
+    id: 'count-list',
+    group: 'Layout',
+    title: 'Filter list with numbers',
+    from: 'ui/CountList (CountList, ProgressBar)',
+    note: 'The overview that is also the navigation (Team, Translations): one row chosen, numbers right-aligned, zero dimmed, a bar only beside printed numbers.',
+    covers: ['CountList', 'ProgressBar'],
+    states: [
+      s('Team counts', () => <CountListDemo />),
+      s('Progress with bars', () => <CountListDemo bars />),
+      s('Long localized text', () => <CountListDemo bars isLong />),
+      s('Progress bar alone', () => (
+        <div className={styles.wide}>
+          <ProgressBar translated={412} outdated={31} missing={1155} />
+        </div>
+      )),
+    ],
   },
   {
     id: 'virtual-list',

@@ -467,3 +467,31 @@ it('keeps a failed create retryable in the picker without adding an optimistic l
   expect(useSavedWorklists.getState().lists[0]!.name).toBe('New');
   expect(useSavedWorklists.getState().lists[0]!.items[0]!.hash).toBe(1);
 });
+it('shows the shared built-in worklists only to the roles /me allows', async () => {
+  const has = (prefix: string) =>
+    [...host.querySelectorAll('button')].some((entry) => entry.textContent?.startsWith(prefix));
+  // An editor from an older Worker (no `worklists`): the default, all three lists.
+  expect([has('Compendium parity'), has('Drafts'), has('Trial editor changes')]).toEqual([
+    true,
+    true,
+    true,
+  ]);
+  await act(async () =>
+    useAuthStore.setState({
+      user: { id: 3, role: 'trial', login: 'tia', worklists: ['drafts'] } as User,
+    }),
+  );
+  expect([has('Compendium parity'), has('Drafts'), has('Trial editor changes')]).toEqual([
+    false,
+    true,
+    false,
+  ]);
+  await act(async () =>
+    useAuthStore.setState({ user: { id: 4, role: 'translator', login: 'tr' } as User }),
+  );
+  expect([has('Compendium parity'), has('Drafts'), has('Trial editor changes')]).toEqual([
+    false,
+    false,
+    false,
+  ]);
+});

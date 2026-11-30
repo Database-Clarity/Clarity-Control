@@ -249,3 +249,141 @@
     font-size: var(--ctl-text);
   }
 }
+
+// Management → Snippets: the search, Words select, and the list's columns (label, inserted text,
+// search words, Edit); the editor opens in place of the row with Delete inside it.
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 67rem;
+  font-size: 0.8125rem;
+}
+
+.sectionTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+
+  input,
+  select {
+    @include controls.field;
+    min-width: 0;
+  }
+
+  input {
+    flex: 0 1 14rem;
+  }
+}
+
+.table {
+  display: grid;
+  grid-template-columns: minmax(8rem, 15rem) minmax(0, 2fr) minmax(0, 1.2fr) auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tableHead,
+.tableRow,
+.editRow {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: 0.75rem;
+  min-width: 0;
+  padding-inline: 0.5rem;
+  border-bottom: 1px solid var(--hair);
+}
+
+.tableHead {
+  min-height: 1.5rem;
+  font-size: 0.75rem;
+  color: var(--text2);
+  border-bottom-color: var(--line);
+}
+
+.tableRow {
+  min-height: 2rem;
+  padding-block: 0.125rem;
+
+  .text {
+    white-space: pre;
+  }
+}
+
+.keywords {
+  min-width: 0;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
+.rowEnd {
+  justify-self: end;
+
+  button {
+    color: var(--text2);
+    background: transparent;
+    border-color: transparent;
+  }
+}
+
+.editRow {
+  display: block;
+  padding-block: 0.25rem 0.5rem;
+  background: var(--col);
+  border-top: 1px solid var(--line);
+  border-bottom-color: var(--line);
+}
+
+.manager .danger {
+  margin-inline-start: auto;
+  color: var(--bad-ink);
+  background: transparent;
+  border-color: var(--ghost-edge);
+}
+
+span.danger {
+  display: inline-flex;
+  gap: 0.375rem;
+  margin-inline-start: auto;
+}
+
+// Phones: label and Edit on one line, the inserted text and search words under them.
+@include theme.mobile {
+  .table {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .tableHead {
+    display: none;
+  }
+
+  .tableRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'label end'
+      'text text'
+      'words words';
+    padding-block: 0.375rem;
+
+    > .label {
+      grid-area: label;
+    }
+    > .text {
+      grid-area: text;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    > .keywords {
+      grid-area: words;
+      font-size: 0.75rem;
+    }
+    > .rowEnd {
+      grid-area: end;
+    }
+  }
+}

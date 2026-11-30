@@ -1,10 +1,7 @@
-import { WorklistsManager } from '../queue/WorklistsMenu';
-import { SkeletonBoundary } from '../../ui/Skeleton';
-import { LoadingSkeleton, useSkeletonVisible } from '../../ui/Skeleton';
-import { languageLabel } from '../../languageLabels';
-import { useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import { languages, type Permissions } from '@clarity/core';
+import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import type { Permissions } from '@clarity/core';
+import { LoadingSkeleton, SkeletonBoundary, useSkeletonVisible } from '../../ui/Skeleton';
 import { apiUrl } from '../../services/api';
 import { errorMessage } from '../../services/http';
 import { plainError } from '../../services/httpError';
@@ -12,23 +9,35 @@ import { InlineAlert } from '../../ui/InlineAlert';
 import {
   getPermissions,
   putPermissions,
-  resolveGitHubLogin,
   permissionsChangedMessage,
   type LoadedPermissions,
 } from '../../services/permissions';
 import { useAuthStore } from '../../stores/auth';
-import { changeAccess, maintainerCount, roles, translatorAccess, type Access } from './permissions';
-import styles from './Admin.module.scss';
+import { setUnsavedWork } from '../../stores/leaveGuard';
 import { MarkTypes } from '../marks/MarkTypes';
-import { TeamSnippets } from '../snippets/TeamSnippets';
+import { WorklistsManager } from '../queue/WorklistsMenu';
+import { SnippetsSection } from '../snippets/SnippetsSection';
+import { ManagementHeader, sectionOf } from './ManagementHeader';
+import { changeCount } from './permissions';
+import { TeamSection } from './TeamSection';
+import { WorklistsSection } from './WorklistsSection';
+import styles from './Admin.module.scss';
+
+/** The permissions document as loaded and as edited: Team and Worklists share one Save. */
+export interface PermissionsDraft {
+  config: Permissions;
+  original: Permissions;
+  set(next: Permissions): void;
+  busy: boolean;
+}
 
 export function AdminPage() {
   const { user, loading: authLoading } = useAuthStore();
+  const section = sectionOf(useParams().section);
   const [config, setConfig] = useState<Permissions | null>(null);
   const [original, setOriginal] = useState<Permissions | null>(null);
   const [revision, setRevision] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const [login, setLogin] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +66,26 @@ export function AdminPage() {
     return () => controller.abort();
   }, [permitted, user?.id, reload]);
 
+  const changes = config && original ? changeCount(original, config) : 0;
+  // Leaving Management with unsaved permission edits asks first (owner 2026-11-30); its own
+  // sections keep the draft. A tab close or reload gets the browser's prompt.
+  useEffect(() => {
+    if (!changes) return;
+    setUnsavedWork({
+      what: `${changes} unsaved permission ${changes === 1 ? 'change' : 'changes'}`,
+      keeps: (pathname) => /^\/management(\/(team|marks|snippets|worklists))?\/?$/.test(pathname),
+    });
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => {
+      setUnsavedWork(null);
+      window.removeEventListener('beforeunload', beforeUnload);
+    };
+  }, [changes]);
+
   const loadingSkeleton = useSkeletonVisible(authLoading, 'Checking maintainer access...', true);
   if (authLoading || loadingSkeleton)
     return (
@@ -66,49 +95,18 @@ export function AdminPage() {
         visible={loadingSkeleton}
       />
     );
-  if (!permitted)
+  if (!permitted || !apiUrl)
     return (
       <article className={styles.page}>
-        <Heading />
-        <InlineAlert>Maintainer access is required to manage permissions.</InlineAlert>
-      </article>
-    );
-  if (!apiUrl)
-    return (
-      <article className={styles.page}>
-        <Heading />
-        <InlineAlert>The API is not configured. Permissions cannot be edited.</InlineAlert>
+        <ManagementHeader section={section} />
+        <InlineAlert>
+          {!permitted
+            ? 'Maintainer access is required to manage permissions.'
+            : 'The API is not configured. Permissions cannot be edited.'}
+        </InlineAlert>
       </article>
     );
 
-  function update(id: string, access: Access | undefined) {
-    if (!config) return;
-    try {
-      setConfig(changeAccess(config, id, access));
-      setError(null);
-      setNotice(null);
-    } catch (cause) {
-      setError(errorMessage(cause));
-    }
-  }
-  async function add(event: FormEvent) {
-    event.preventDefault();
-    if (!config) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const account = await resolveGitHubLogin(login);
-      if (config.users[String(account.id)])
-        throw new Error(`${account.login} already has access. Edit their existing row.`);
-      setConfig(changeAccess(config, String(account.id), { login: account.login, role: 'trial' }));
-      setLogin('');
-      setNotice('Account resolved. Choose its role and languages, then save permissions.');
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
   async function savePermissions() {
     if (!config || !revision) return;
     setBusy(true);
@@ -130,256 +128,101 @@ export function AdminPage() {
       setBusy(false);
     }
   }
-  const dirty = JSON.stringify(config) !== JSON.stringify(original);
-  return (
-    <article className={styles.page}>
-      <Heading gallery />
-      <details>
-        <summary>My worklists</summary>
-        <WorklistsManager />
-      </details>
 
-      {error && (
-        <InlineAlert onRetry={config ? undefined : () => setReload((value) => value + 1)}>
-          {plainError(error)}
-        </InlineAlert>
-      )}
-      {stale && (
-        <InlineAlert
-          onRetry={() => setReload((value) => value + 1)}
-          retryLabel="Reload permissions"
-        >
-          {permissionsChangedMessage}
-        </InlineAlert>
-      )}
-      {notice && <p role="status">{notice}</p>}
-      <SkeletonBoundary
-        pending={loading}
-        error={!!error}
-        label="Loading current permissions..."
-        shape="permissions"
-        rowHeights={
-          config
-            ? Object.values(config.users)
-                .sort((a, b) => a.login.localeCompare(b.login))
-                .map((user) => (user.role === 'maintainer' ? '3.5rem' : '9rem'))
-            : undefined
-        }
-        count={config ? Object.keys(config.users).length : 3}
+  // Always present (disabled when clean), so the list never moves at the first change.
+  const saveGroup = (
+    <div className={styles.saveGroup}>
+      <span role="status" data-dirty={changes ? '' : undefined}>
+        {notice && !changes
+          ? notice
+          : changes
+            ? `${changes} unsaved ${changes === 1 ? 'change' : 'changes'}`
+            : 'No unsaved changes'}
+      </span>
+      <button
+        type="button"
+        className={styles.button}
+        disabled={!changes || busy}
+        onClick={() => {
+          setConfig(original);
+          setError(null);
+          setNotice('Unsaved permission changes discarded.');
+        }}
       >
-        {config && (
-          <fieldset className={styles.fieldset} disabled={busy || loading}>
-            <legend className="sr-only">Users and access</legend>
-            <div className={styles.tableWrapper}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th scope="col">GitHub account</th>
-                    <th scope="col">Role</th>
-                    <th scope="col">Languages</th>
-                    <th scope="col">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Object.entries(config.users)
-                    .sort((a, b) => a[1].login.localeCompare(b[1].login))
-                    .map(([id, access]) => {
-                      const last = access.role === 'maintainer' && maintainerCount(config) === 1;
-                      return (
-                        <tr key={id}>
-                          <th scope="row">
-                            <a
-                              href={`https://github.com/${encodeURIComponent(access.login)}`}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {access.login}
-                            </a>
-                            <small>ID {id}</small>
-                          </th>
-                          <td>
-                            <select
-                              className={styles.field}
-                              aria-label={`Role for ${access.login}`}
-                              value={access.role}
-                              onChange={(event) => {
-                                const role = roles.find((value) => value === event.target.value);
-                                if (role)
-                                  update(id, {
-                                    login: access.login,
-                                    role,
-                                    ...(role === 'translator' ? { languages: [] } : {}),
-                                  });
-                              }}
-                            >
-                              {roles.map((role) => (
-                                <option
-                                  key={role}
-                                  value={role}
-                                  disabled={last && role !== 'maintainer'}
-                                >
-                                  {role}
-                                </option>
-                              ))}
-                            </select>
-                            {last && <small>Last maintainer</small>}
-                          </td>
-                          <td>
-                            {access.role !== 'maintainer' ? (
-                              <div className={styles.languages}>
-                                {languages.map((lang) => (
-                                  <label key={lang}>
-                                    <input
-                                      type="checkbox"
-                                      aria-label={`${access.login}: ${languageLabel(lang)}`}
-                                      checked={
-                                        (lang === 'en' && access.role !== 'translator') ||
-                                        (access.languages?.includes(lang) ?? false)
-                                      }
-                                      disabled={lang === 'en' && access.role !== 'translator'}
-                                      onChange={(event) => {
-                                        const assigned = access.languages ?? [];
-                                        const next = event.target.checked
-                                          ? [...assigned, lang]
-                                          : assigned.filter((value) => value !== lang);
-                                        update(
-                                          id,
-                                          access.role === 'translator'
-                                            ? translatorAccess(access, next)
-                                            : { ...access, languages: next },
-                                        );
-                                      }}
-                                    />{' '}
-                                    {languageLabel(lang)}
-                                  </label>
-                                ))}
-                                {access.role === 'translator' && !access.languages?.length && (
-                                  <small>No translation languages assigned</small>
-                                )}
-                              </div>
-                            ) : (
-                              'All languages'
-                            )}
-                            {access.role === 'translator' &&
-                              access.languages?.some((lang) => lang !== 'en') && (
-                                <div
-                                  className={styles.manages}
-                                  role="group"
-                                  aria-label={`${access.login}: manages`}
-                                >
-                                  <span>Manages</span>
-                                  <div className={styles.languages}>
-                                    {access.languages
-                                      .filter((lang) => lang !== 'en')
-                                      .map((lang) => (
-                                        <label key={lang}>
-                                          <input
-                                            type="checkbox"
-                                            aria-label={`${access.login} manages ${languageLabel(lang)}`}
-                                            checked={access.manages?.includes(lang) ?? false}
-                                            onChange={(event) =>
-                                              update(
-                                                id,
-                                                translatorAccess(
-                                                  access,
-                                                  access.languages ?? [],
-                                                  event.target.checked
-                                                    ? [...(access.manages ?? []), lang]
-                                                    : (access.manages?.filter(
-                                                        (value) => value !== lang,
-                                                      ) ?? []),
-                                                ),
-                                              )
-                                            }
-                                          />{' '}
-                                          {languageLabel(lang)}
-                                        </label>
-                                      ))}
-                                  </div>
-                                </div>
-                              )}
-                          </td>
-                          <td className={styles.rowActions}>
-                            <button
-                              type="button"
-                              className={styles.remove}
-                              disabled={last}
-                              aria-label={`Remove ${access.login}`}
-                              onClick={() => update(id, undefined)}
-                            >
-                              Remove
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-            <div className={styles.footer}>
-              <form className={styles.add} onSubmit={(event) => void add(event)}>
-                <input
-                  className={styles.field}
-                  required
-                  autoComplete="off"
-                  aria-label="GitHub login"
-                  placeholder="GitHub login"
-                  value={login}
-                  onChange={(event) => setLogin(event.target.value)}
-                />
-                <button type="submit" className={styles.button}>
-                  Add account
-                </button>
-              </form>
-              <div className={styles.actions}>
-                <button
-                  type="button"
-                  className={styles.quiet}
-                  disabled={!dirty}
-                  onClick={() => {
-                    setConfig(original);
-                    setError(null);
-                    setNotice('Unsaved permission changes discarded.');
-                  }}
-                >
-                  Discard changes
-                </button>
-                <button
-                  type="button"
-                  className={styles.primary}
-                  disabled={!dirty || stale}
-                  onClick={() => void savePermissions()}
-                >
-                  {busy ? 'Working...' : 'Save permissions'}
-                </button>
-              </div>
-            </div>
-          </fieldset>
-        )}
-      </SkeletonBoundary>
-      <MarkTypes />
-      <section className={styles.snippets} aria-label="Team snippets">
-        <h2>Team snippets</h2>
-        <p>
-          Shared with everyone who edits; Ctrl+Space and the menu while typing list them marked
-          Team.
-        </p>
-        <TeamSnippets />
-      </section>
-    </article>
+        Discard
+      </button>
+      <button
+        type="button"
+        className={styles.primary}
+        disabled={!changes || stale || busy}
+        onClick={() => void savePermissions()}
+      >
+        {busy ? 'Saving…' : 'Save permissions'}
+      </button>
+    </div>
   );
-}
+  const draft: PermissionsDraft | null =
+    config && original
+      ? {
+          config,
+          original,
+          busy: busy || loading,
+          set: (next) => {
+            setConfig(next);
+            setError(null);
+            setNotice(null);
+          },
+        }
+      : null;
+  const permissions = section === 'team' || section === 'worklists';
 
-/** The page's one heading line: the dense title and what the page does, as on Translations. */
-function Heading({ gallery = false }: { gallery?: boolean }) {
   return (
-    <header className={styles.head}>
-      <h1>Management</h1>
-      <p>Manage editor access by GitHub account. Changes apply only after saving.</p>
-      {/* Maintainers only (this page's gate): every shared element in all its states. */}
-      {gallery && <Link to="/management/ui">UI gallery</Link>}
-    </header>
+    <article className={styles.page} data-section={section}>
+      <ManagementHeader section={section} />
+      {permissions && (
+        <>
+          {error && (
+            <InlineAlert onRetry={config ? undefined : () => setReload((value) => value + 1)}>
+              {plainError(error)}
+            </InlineAlert>
+          )}
+          {stale && (
+            <InlineAlert
+              onRetry={() => setReload((value) => value + 1)}
+              retryLabel="Reload permissions"
+            >
+              {permissionsChangedMessage}
+            </InlineAlert>
+          )}
+          <SkeletonBoundary
+            pending={loading}
+            error={!!error && !config}
+            label="Loading current permissions..."
+            shape="permissions"
+            rowHeights={config ? Object.keys(config.users).map(() => '2rem') : undefined}
+            count={config ? Object.keys(config.users).length : 3}
+          >
+            {draft &&
+              (section === 'team' ? (
+                <TeamSection
+                  draft={draft}
+                  saveGroup={saveGroup}
+                  onError={(message) => setError(message)}
+                />
+              ) : (
+                <WorklistsSection draft={draft} saveGroup={saveGroup} />
+              ))}
+          </SkeletonBoundary>
+        </>
+      )}
+      {section === 'worklists' && (
+        <section className={styles.mine} aria-label="My worklists">
+          <h2>My worklists</h2>
+          <WorklistsManager />
+        </section>
+      )}
+      {section === 'marks' && <MarkTypes />}
+      {section === 'snippets' && <SnippetsSection />}
+    </article>
   );
 }
