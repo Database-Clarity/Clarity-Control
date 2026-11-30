@@ -60,6 +60,7 @@ export async function withSandboxPointers(
   file: RepoFile | null | undefined,
   groupsFile?: RepoFile | null,
   generated?: Awaited<ReturnType<typeof aliasCatalog>>,
+  revision?: string,
 ): Promise<Aliases> {
   const pointers = storedSandboxPointers(file);
   if (groupsFile) {
@@ -69,7 +70,11 @@ export async function withSandboxPointers(
     return consumerAliases(generated.aliases, groups, generated.items, conflicts, pointers);
   }
   if (!hasSandboxTargets(pointers)) return aliases;
-  return mergeSandboxPointers(aliases, await loadSandboxConflicts(github.env, github), pointers);
+  return mergeSandboxPointers(
+    aliases,
+    await loadSandboxConflicts(github.env, github, revision),
+    pointers,
+  );
 }
 
 export function storedAliasGroups(file: RepoFile | null | undefined) {

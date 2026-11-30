@@ -35,9 +35,9 @@ export function CompendiumFreshness({ parityAction }: { parityAction?: ReactNode
             Content updated <When value={data.fetchedAt} />
           </p>
         )}
-        {successfulCheckAt && (
-          <p title="Time the successful refresh run was created.">
-            Last successful check <When value={successfulCheckAt} nativeTitle={false} />
+        {canRefresh && successfulCheckAt && (
+          <p>
+            Last successful check <When value={successfulCheckAt} />
           </p>
         )}
       </div>

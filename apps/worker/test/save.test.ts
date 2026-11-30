@@ -28,6 +28,91 @@ const change = (base = tooltip(), next = tooltip('mine')) => ({
   message: 'Edit tooltip',
 });
 
+describe('atomic Current save', () => {
+  async function plannedParts() {
+    const ids = [123, 124];
+    const set = Buffer.from(
+      await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(ids))),
+    ).toString('base64url');
+    const attempt = crypto.randomUUID();
+    const prior = fixture.dataHead;
+    const parts = await Promise.all(
+      ids.map(async (hash) => {
+        const response = await fixture.request('/save?phase=plan', 'POST', {
+          phase: 'plan',
+          attempt,
+          set,
+          changes: [
+            { hash, base: hash === 123 ? tooltip() : null, next: { ...tooltip('mine'), hash } },
+          ],
+          message: 'Save together',
+        });
+        const result = await response.json();
+        expect(response.status, JSON.stringify(result)).toBe(200);
+        return result as { proof: string; payload: string };
+      }),
+    );
+    expect(fixture.dataHead).toBe(prior);
+    expect(fixture.commits).toHaveLength(0);
+    return parts;
+  }
+
+  it('lands the exact validated bytes together with one authored commit', async () => {
+    const parts = await plannedParts();
+    const response = await fixture.request('/save?phase=land', 'POST', { phase: 'land', parts });
+    const result = await response.json();
+    expect(response.status, JSON.stringify(result)).toBe(200);
+    expect(result.commit).toBe(fixture.dataHead);
+    expect(fixture.commits).toHaveLength(1);
+    expect(fixture.current()['tooltips/123.json']).toEqual(tooltip('mine'));
+    expect(fixture.current()['tooltips/124.json']).toEqual({ ...tooltip('mine'), hash: 124 });
+    expect(fixture.commits[0]).toMatchObject({
+      author: { name: config.users['1'].login },
+      message: 'Save together\n\nClarity-Changed: 123=en;124=en',
+    });
+  });
+
+  it.each(['body', 'order', 'account', 'head', 'generator', 'expiry'])(
+    'rejects a changed %s before any write',
+    async (kind) => {
+      const parts = await plannedParts();
+      if (kind === 'body') parts[0].payload += ' ';
+      if (kind === 'order') parts.reverse();
+      if (kind === 'head') fixture.moveData({ 'tooltips/125.json': { ...tooltip(), hash: 125 } });
+      if (kind === 'generator') fixture.generatorHead = sha(901);
+      const clock =
+        kind === 'expiry' ? vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 121_000) : undefined;
+      const prior = fixture.dataHead;
+      try {
+        const response = await fixture.request(
+          '/save?phase=land',
+          'POST',
+          { phase: 'land', parts },
+          kind === 'account' ? 2 : 1,
+        );
+        expect(response.status).toBe(
+          kind === 'head' || kind === 'generator' ? 409 : kind === 'order' ? 400 : 401,
+        );
+      } finally {
+        clock?.mockRestore();
+      }
+      expect(fixture.dataHead).toBe(prior);
+      expect(fixture.commits).toHaveLength(0);
+    },
+  );
+
+  it('does not land either tooltip if the ref moves after the final checks', async () => {
+    const parts = await plannedParts();
+    const unrelated = { ...tooltip('other editor'), hash: 125 };
+    fixture.beforePatch = () => fixture.moveData({ 'tooltips/125.json': unrelated });
+    const response = await fixture.request('/save?phase=land', 'POST', { phase: 'land', parts });
+    expect(response.status).toBe(409);
+    expect(fixture.current()['tooltips/123.json']).toEqual(tooltip());
+    expect(fixture.current()['tooltips/124.json']).toBeUndefined();
+    expect(fixture.current()['tooltips/125.json']).toEqual(unrelated);
+  });
+});
+
 describe('whole-number write validation', () => {
   it.each([
     ['en', '1.#{g}'],
@@ -82,7 +167,10 @@ describe('save permission matrix', () => {
       text: 'Deutsch',
       sourceUpdatedAt: base.text.en!.updatedAt,
     };
-    for (const [lang, allowed] of [['en', en], ['de', de]] as const) {
+    for (const [lang, allowed] of [
+      ['en', en],
+      ['de', de],
+    ] as const) {
       fixture.moveData({ 'config/permissions.json': { users }, 'tooltips/123.json': base });
       const next = structuredClone(base);
       next.text[lang] = {
@@ -90,7 +178,13 @@ describe('save permission matrix', () => {
         text: 'Edited',
         updatedAt: '2026-10-02T00:00:00Z',
       };
-      const result = await fixture.request('/save', 'POST', change(base, next), id, users[id].login);
+      const result = await fixture.request(
+        '/save',
+        'POST',
+        change(base, next),
+        id,
+        users[id].login,
+      );
       expect(result.status).toBe(allowed ? 200 : 403);
       if (!allowed) expect(fixture.current()['tooltips/123.json']).toEqual(base);
     }

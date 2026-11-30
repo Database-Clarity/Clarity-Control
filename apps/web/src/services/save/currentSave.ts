@@ -5,9 +5,9 @@ import { useDraftStore } from '../../stores/drafts';
 import { writeSaveReceipt } from '../draftStorage';
 import { newOpId } from '../publisher/ulid';
 import { acceptSaved } from './drafts';
-import { fitsSaveRequest, metadataOnly, saveRequestLimits } from './requestSize';
+import { fitsSaveRequest, jsonBytes, planSaveParts, saveRequestLimits } from './requestSize';
+import { atomicSave, SavePartRefusal } from './atomicSave';
 import { stageCurrentSave } from './stagedCurrentSave';
-import { requestSaveChunks } from './validationWorker';
 import { useSaveState, type SaveReview } from './state';
 import { translationStateOf, type Lang } from '@clarity/core';
 import { hasRecoveryOnlyDraft, recoveryOnlySaveMessage } from './openReview';
@@ -15,7 +15,7 @@ import { hasRecoveryOnlyDraft, recoveryOnlySaveMessage } from './openReview';
 type CurrentResult = { accepted: Set<number> } & (
   | { kind: 'saved'; commit: string; skippedConfirmations?: number }
   | { kind: 'interrupted'; commit?: string }
-  | { kind: 'failed'; error: string; reload?: boolean }
+  | { kind: 'failed'; error: string; reload?: boolean; refused?: number }
   | { kind: 'conflicts'; result: Extract<SaveResult, { kind: 'conflicts' }>; kept: Change[] }
 );
 
@@ -71,7 +71,6 @@ export async function saveCurrent({
 
   let commit: string | undefined;
   let skippedConfirmations = 0;
-  let snapshot: EditorData | null = data;
   const stopped = (chunk: Change[]): CurrentResult | undefined => {
     if (accountChanged() || useSaveState.getState().review !== review)
       return { kind: 'interrupted', accepted, commit };
@@ -81,16 +80,16 @@ export async function saveCurrent({
     const current = useDataStore.getState().data;
     if (hasRecoveryOnlyDraft(chunk, review.submitted, current))
       return fail(recoveryOnlySaveMessage);
-    if (current !== snapshot)
+    if (current !== data)
       return fail('The save snapshot changed. Review the current validation before saving');
   };
   mark();
   try {
-    const chunks = fitsSaveRequest(prepared, message, noTranslationImpact)
-      ? [prepared]
-      : await requestSaveChunks(prepared, data, message, noTranslationImpact);
-    while (chunks.length) {
-      const chunk = chunks.shift()!;
+    const chunk = prepared;
+    const parts = fitsSaveRequest(chunk, message, noTranslationImpact)
+      ? [chunk]
+      : planSaveParts(chunk, message, noTranslationImpact);
+    {
       const stop = stopped(chunk);
       if (stop) return stop;
       const submitted = Object.fromEntries(
@@ -98,9 +97,15 @@ export async function saveCurrent({
           review.submitted[hash] ? [[hash, review.submitted[hash]]] : [],
         ),
       );
-      const stageId = fitsSaveRequest(chunk, message, noTranslationImpact, saveRequestLimits.atomic)
-        ? undefined
-        : newOpId();
+      const stageId =
+        parts.length > 6 ||
+        chunk.length > saveRequestLimits.changes ||
+        (parts.length > 1 && jsonBytes(chunk) > 512 * 1024) ||
+        parts.some(
+          (part) => !fitsSaveRequest(part, message, noTranslationImpact, saveRequestLimits.atomic),
+        )
+          ? newOpId()
+          : undefined;
       const receipt = {
         id: owner ? crypto.randomUUID() : '',
         at: Date.now(),
@@ -109,7 +114,7 @@ export async function saveCurrent({
         confirmed: false,
         stageId,
       };
-      if (owner) {
+      if (owner && (stageId || parts.length === 1)) {
         await writeSaveReceipt(owner, receipt.id, receipt);
         const stop = stopped(chunk);
         if (stop) {
@@ -117,6 +122,10 @@ export async function saveCurrent({
           return stop;
         }
       }
+      const beforeWrite = () => {
+        const stop = stopped(chunk);
+        if (stop) throw new Error(stop.kind === 'failed' ? stop.error : 'The save review closed');
+      };
       const result = stageId
         ? await stageCurrentSave(
             stageId,
@@ -140,25 +149,13 @@ export async function saveCurrent({
                 },
               });
             },
-            () => {
-              const stop = stopped(chunk);
-              if (stop)
-                throw new Error(stop.kind === 'failed' ? stop.error : 'The save review closed');
-            },
+            beforeWrite,
           )
-        : await save(chunk, message, noTranslationImpact).catch((error: unknown) => {
-            // A CPU-limited Worker (Cloudflare error 1102) reaches the browser as a network
-            // error, or as a readable 503. Order-free metadata-only parts retry as two halves,
-            // so size never fails a save. The pending receipt stays: this part may have committed.
-            const resources =
-              error instanceof TypeError ||
-              (error instanceof Error && /^API HTTP 503\b[\s\S]*\b1102\b/.test(error.message));
-            if (chunk.length < 2 || !chunk.every(metadataOnly) || !resources) throw error;
-            const half = Math.ceil(chunk.length / 2);
-            chunks.unshift(chunk.slice(0, half), chunk.slice(half));
-            return null;
-          });
-      if (!result) continue;
+        : parts.length > 1
+          ? await atomicSave(parts, message, noTranslationImpact, beforeWrite, async (tooltips) => {
+              if (owner) await writeSaveReceipt(owner, receipt.id, { ...receipt, tooltips });
+            })
+          : await save(chunk, message, noTranslationImpact);
       if (owner && result.kind !== 'saved')
         void writeSaveReceipt(owner, receipt.id).catch(() => {});
       if (accountChanged() && result.kind !== 'saved')
@@ -206,9 +203,7 @@ export async function saveCurrent({
             confirmed: true,
           });
         if (accountChanged()) return { kind: 'interrupted', accepted, commit };
-        const currentData = useDataStore.getState().data;
         acceptSaved(submitted, result.tooltips, commit, [], result.savedAt);
-        if (currentData === snapshot) snapshot = useDataStore.getState().data;
         for (const { hash } of chunk) accepted.add(hash);
         const drafts = useDraftStore.getState();
         await drafts.flush();
@@ -231,6 +226,10 @@ export async function saveCurrent({
       ...(skippedConfirmations && { skippedConfirmations }),
     };
   } catch (error) {
+    if (error instanceof SavePartRefusal) {
+      mark(error.message);
+      return { kind: 'failed', accepted, error: error.message, refused: error.hash };
+    }
     return fail(errorMessage(error));
   }
 }

@@ -36,6 +36,56 @@ it('puts a Raw deletion in the visible single side and keeps its mark in compact
   }
 });
 
+it.each([
+  ['new Enhanced-only text', '', 'enhanced (\nOnly Enhanced\n)', '', 'Only Enhanced'],
+  ['removed Enhanced-only text', 'enhanced (\nOnly Enhanced\n)', '', '', 'Only Enhanced'],
+  ['new paired text', '', '{{Base version}{Enhanced version}}', 'Base version', 'Enhanced version'],
+  [
+    'removed paired text',
+    '{{Base version}{Enhanced version}}',
+    '',
+    'Base version',
+    'Enhanced version',
+  ],
+])(
+  'shows each one-sided variant in its own section for %s',
+  async (_case, before, after, base, enhanced) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const globals = { variables: '', titles: '', imports: {} };
+    const result = {
+      ...presentDiff(renderedDiff(before, after, globals)),
+      output: compareDiffOutput(before, after, globals),
+      enhanced: presentDiff(renderedDiff(before, after, variantGlobals(globals, true))),
+    };
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          <RenderedDiffView
+            before={before}
+            after={after}
+            lang="en"
+            hash={3}
+            beforeLabel="Before"
+            afterLabel="After"
+            result={result}
+            busy={false}
+            sourceAnalysis={undefined}
+            sourceUnavailable={false}
+          />,
+        ),
+      );
+      expect(host.querySelector('[data-rendered-body]')?.textContent).toBe(
+        'Base' + base + 'Enhanced' + enhanced,
+      );
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 it('keeps an Enhanced line even when it repeats the marks on a different Base line', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const before = 'Damage is 10%.\nenhanced (\nBonus is 10%.\n)';
