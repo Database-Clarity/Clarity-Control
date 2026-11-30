@@ -189,14 +189,16 @@ function demoTip(content, { notes, interactive }) {
   }), body);
   return tip;
 }
+// The static column lists what the demo can show: its footnotes and the reference names, never the
+// reference bodies, which open only when asked for. Expand in place opens everything inside the tooltip.
 function showSnapshot(snapshot, content, mode) {
   if (!snapshot) return;
   const details = renderDetails(content.lines, { interactive: false });
-  const written = writtenReferences(content);
-  snapshot.hidden = !details.childElementCount && !written;
+  const names = mode === 'expand' ? [] : Object.entries(content.groups).filter(([, list]) => list.length)
+    .map(([kind, list]) => renderReferences(list, { label: content.labels[kind], manifestForHash: content.manifestForHash }));
+  snapshot.hidden = !details.childElementCount && !names.length;
   const title = document.createElement('strong'); title.textContent = 'Details shown';
-  snapshot.replaceChildren(title, details);
-  if (written) snapshot.append(written);
+  snapshot.replaceChildren(title, details, ...names);
 }
 function renderPerk(output, id, index, mode, content) {
   const [notes, interactive] = rendering[mode];
@@ -282,7 +284,13 @@ function search(text) {
   const term = text.trim().toLowerCase();
   const found = id => !term || (id + ' ' + nameOf(id)).toLowerCase().includes(term);
   const examples = [...sampleChoices.keys(), '-1'].filter(found).map(id => ({ id, group: 'Display examples (example references)' }));
-  const real = Object.keys(perks).filter(id => id !== '-1' && found(id)).map(id => ({ id, group: 'Published perks' }));
+  // Names that start with the text come first, then a word that does, then the hash, then the rest.
+  const rank = id => {
+    const name = (perks[id]?.name || '').toLowerCase();
+    return !term ? 0 : name.startsWith(term) ? 0 : name.split(/[\s\-'’(]+/).some(word => word.startsWith(term)) ? 1 : id.startsWith(term) ? 2 : 3;
+  };
+  const real = Object.keys(perks).filter(id => id !== '-1' && found(id)).map(id => ({ id, group: 'Published perks', rank: rank(id) }))
+    .sort((a, b) => a.rank - b.rank);
   return [...examples, ...real];
 }
 function showStatus() {
@@ -430,6 +438,15 @@ for (const feature of document.querySelectorAll('[data-feature]')) {
   const result = renderDom(lines, { notes: note ? 'expand' : 'inline' });
   feature.replaceChildren(result);
   if (note) result.querySelector('button').click();
+  // The symbols row also draws the whole set, in the order its ids are listed (both part keys, so the
+  // strip survives the symbol rename).
+  const ids = feature.closest('tr')?.querySelectorAll('.symbol-ids code') ?? [];
+  if (ids.length) {
+    const strip = renderDom([{ parts: [...ids].flatMap((id, n) => [...(n ? [{ text: ' ' }] : []), { symbol: id.textContent, icon: id.textContent }]) }]);
+    strip.classList.add('symbol-strip');
+    strip.setAttribute('aria-label', 'All ' + ids.length + ' game symbols');
+    feature.append(strip);
+  }
 }
 for (const button of document.querySelectorAll('[data-copy]')) button.onclick = async () => {
   try {

@@ -138,7 +138,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     return panel;
   });
   if (!expand) tip.append(host);
-  let all, allLabel;
+  let all, allLabel, allItem;
   if (tags.length > 1) {
     all = overlayNode('button', 'reference-all');
     all.type = 'button';
@@ -147,7 +147,13 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     all.append(allLabel);
     if (!touchDemo) all.append(overlayNode('kbd', null, key.toUpperCase()));
     all.onclick = () => setAll(open.size !== tags.length);
-    group.append(all);
+    // One control after the first group's tags, at the end of their line.
+    const first = group.querySelector('ul');
+    if (first) {
+      allItem = overlayNode('li', 'reference-all-item');
+      allItem.append(all);
+      first.append(allItem);
+    } else group.append(all);
   }
   const open = new Set();
   let lastPointer;
@@ -185,7 +191,14 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     if (value) tip.dispatchEvent(new Event('reference-overlay-open'));
     sync();
   }
+  // A fade on the last edge says the panel column scrolls.
+  const more = () => host.classList.toggle('reference-more', host.scrollTop + host.clientHeight < host.scrollHeight - 1);
+  host.addEventListener('scroll', more, options);
   function layout() {
+    place();
+    if (!host.hidden) more();
+  }
+  function place() {
     if (expand) return;
     const rect = tip.getBoundingClientRect();
     // Panels follow their tooltip out of view and come back with it.
@@ -211,7 +224,12 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
     const foot = tip.querySelector(':scope > .reference-footer');
     const full = (header?.offsetHeight ?? 0) + (body?.scrollHeight ?? 0) + (foot?.offsetHeight ?? 0) + 2;
     const room = where === 'below' ? innerHeight - INSET - rect.top : rect.bottom - INSET;
-    const share = Math.min(natural, Math.max(room / 2, room - full - GAP));
+    // The tooltip keeps at least four lines of its text readable; the panels scroll in the rest.
+    const lineHeight = parseFloat(getComputedStyle(body ?? tip).lineHeight) || 18;
+    const pad = body ? parseFloat(getComputedStyle(body).paddingTop) + parseFloat(getComputedStyle(body).paddingBottom) : 0;
+    const readable = (header?.offsetHeight ?? 0) + (foot?.offsetHeight ?? 0) + 2 +
+      Math.min(body?.scrollHeight ?? 0, 4 * lineHeight + pad);
+    const share = Math.max(0, Math.min(natural, Math.max(room / 2, room - full - GAP), room - GAP - readable));
     const cap = Math.max(0, Math.min(full, room - GAP - share));
     tip.style.maxHeight = cap + 'px';
     if (where === 'above') tip.style.top = rect.bottom - cap + 'px';
@@ -269,7 +287,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
   tip.addEventListener('perk-position', layout, options);
   tip.addEventListener('perk-close', () => { open.clear(); tags.forEach((_, n) => mark(n, false)); sync(); }, options);
   const stopViewport = managed ? () => {} : onViewport(layout, options);
-  return () => { stopViewport(); abort.abort(); host.remove(); panels.forEach(panel => panel.remove()); all?.remove(); };
+  return () => { stopViewport(); abort.abort(); host.remove(); panels.forEach(panel => panel.remove()); all?.remove(); allItem?.remove(); };
 }
 
 /** Touch notes and links use one panel beside their term. Link navigation requires a second activation. */

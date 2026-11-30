@@ -88,7 +88,7 @@ ${Object.keys(themeTokens.dark)
 .clarity-note-body>.clarity-tooltip{display:inline}.clarity-note-body{white-space:normal}
 .clarity-expansion{display:block;margin:.35em 0;padding:.35em .6em;border-inline-start:2px solid var(--ctl-edge);background:var(--raised);color:var(--text)}
 .clarity-popover{position:fixed;z-index:50;background:var(--raised);color:var(--text);padding:.6rem;border:1px solid var(--ctl-edge);border-radius:4px;box-sizing:border-box}
-.clarity-popover>.clarity-tooltip{display:block;max-height:calc(100dvh - 40px);overflow:auto}
+.clarity-popover{display:flex;flex-direction:column}.clarity-popover>.clarity-tooltip{display:block;min-height:0;max-height:calc(100dvh - 40px);overflow:auto}
 /* A note's tie points at its word's line. */
 [data-tie]::before{content:'';position:absolute;width:9px;height:9px;box-sizing:border-box;background:inherit;border:1px solid var(--ctl-edge);transform:rotate(45deg);pointer-events:none}
 [data-tie=right]::before{left:-5.5px;top:calc(var(--tie) - 4.5px);border-top-color:transparent;border-right-color:transparent}
@@ -103,23 +103,25 @@ ${Object.keys(themeTokens.dark)
 .clarity-references ul{display:contents;list-style:none;margin:0;padding:0}.clarity-references li{display:contents}
 .clarity-references-label{color:var(--text2);font-weight:normal}
 /* Reference tags: icon and name in a small box, filled while its panel is open. */
-.clarity-reference-name{display:inline-flex;align-items:center;gap:5px;box-sizing:border-box;min-height:22px;max-width:100%;margin:0;padding:1px 7px;border:1px solid var(--line);border-radius:3px;background:transparent;color:var(--tp-text);font:inherit;font-size:13px;line-height:1.25;text-align:start;white-space:normal;overflow-wrap:anywhere}
+.clarity-reference-name{display:inline-flex;align-items:center;gap:5px;box-sizing:border-box;min-height:22px;max-width:100%;margin:0;padding:1px 7px;border:1px solid var(--line);border-radius:3px;background:transparent;color:var(--tp-text);font:inherit;font-size:13px;line-height:1.25;text-align:start;white-space:normal;overflow-wrap:break-word}
 .clarity-reference-name:has(>.clarity-perk-icon){padding-inline-start:2px}.clarity-reference-name>.clarity-perk-icon{width:18px;height:18px;border-radius:2px}
 button.clarity-reference-name{border-color:var(--ctl-edge);background:var(--ctl);cursor:pointer}
 button.clarity-reference-name:hover,.clarity-reference-name.reference-current{border-color:var(--tp-text)}
 button.clarity-reference-name:hover>.clarity-reference-label,.reference-current>.clarity-reference-label{text-decoration:underline;text-underline-offset:.15em}
 .clarity-reference-name[aria-expanded=true],.clarity-reference-name.reference-open{background:var(--tp-text);border-color:var(--tp-text);color:var(--tp-surface)}
-.reference-footer{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 6px;padding:6px 10px 8px;border-top:1px solid var(--line)}
+.reference-footer{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px 6px;padding:6px 10px 8px;border-top:1px solid var(--line)}
 .tip-content>.reference-footer{margin-top:.55em;padding:6px 0 0}
-.reference-footer>.clarity-references{display:contents}.reference-footer .clarity-references-label{grid-column:1;white-space:nowrap}
+.reference-footer>.clarity-references{display:contents}.reference-footer .clarity-references-label{grid-column:1;white-space:nowrap;align-self:start;display:flex;align-items:center;min-height:22px}
 .reference-footer ul{display:flex;flex-wrap:wrap;gap:4px;grid-column:2;min-width:0}.reference-footer li{display:flex;min-width:0;max-width:100%}
+/* Show all ends the first group's tags, on their last line or its own; whole tags wrap before any name does. */
+.reference-footer li.reference-all-item{margin-inline-start:auto}
 .reference-footer .reference-panel{grid-column:1/-1}
-.reference-all{grid-column:3;grid-row:1;align-self:start;display:inline-flex;align-items:center;gap:6px;min-height:22px;margin:0;padding:0 3px 0 7px;font:inherit;font-size:13px;color:var(--tp-text);background:var(--ctl);border:1px solid var(--ctl-edge);border-radius:3px;cursor:pointer;white-space:nowrap}
+.reference-all{display:inline-flex;align-items:center;gap:6px;min-height:22px;margin:0;padding:0 3px 0 7px;font:inherit;font-size:13px;color:var(--tp-text);background:var(--ctl);border:1px solid var(--ctl-edge);border-radius:3px;cursor:pointer;white-space:nowrap}
 .reference-all:not(:has(kbd)){padding-inline-end:7px}.reference-all:hover{border-color:var(--tp-text)}
 .reference-all kbd,.reference-hint kbd{font:inherit;font-size:11px;line-height:1.35;border:1px solid var(--ctl-edge);padding:0 4px;border-radius:3px}
 .reference-hint{grid-column:1/-1;justify-self:end;color:var(--text2);font-size:12px}
 @media (hover:none){.reference-all kbd{display:none}.reference-all{padding-inline-end:7px}}
-@media (pointer:coarse){.clarity-reference-name,.reference-all{min-height:28px}.clarity-reference-name>.clarity-perk-icon{width:22px;height:22px}}
+@media (pointer:coarse){.clarity-reference-name,.reference-all,.reference-footer .clarity-references-label{min-height:28px}.clarity-reference-name>.clarity-perk-icon{width:22px;height:22px}}
 .clarity-header{display:flex;align-items:center;gap:4px;flex:none;padding:7px 10px;border-bottom:1px solid var(--line);background:color-mix(in srgb,currentColor 10%,transparent)}
 .clarity-header-copy{flex:1;min-width:0;overflow-wrap:anywhere}.clarity-header-copy strong{display:block;font-size:14px}
 .clarity-header-type{display:block;font-size:12px;color:var(--text2)}
@@ -139,6 +141,7 @@ button.reference-icon-button{display:grid;place-items:center;flex:none;width:28p
 .reference-touch{background:var(--raised)}
 /* Summoned panels: a 3 px bar on the edge facing the tooltip ties each one to its open tag. */
 .reference-panels{gap:4px;background:transparent;border:0;border-radius:0;overflow:auto;overscroll-behavior:contain}
+.reference-panels.reference-more{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 32px),transparent)}
 .reference-panel{flex:none;background:var(--tp-surface);color:var(--tp-text);border:1px solid var(--line);border-radius:3px;overflow:hidden;font-size:14px;line-height:1.3;text-align:start}
 .reference-panel>.clarity-reference{border:0;border-radius:0}.reference-panel .clarity-header{padding-block:5px;padding-inline-end:5px}
 .reference-panels[data-side=right] .reference-panel{border-left:3px solid var(--tp-text)}.reference-panels[data-side=left] .reference-panel{border-right:3px solid var(--tp-text)}
@@ -176,7 +179,7 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 #perk-list [role=option]{padding:6px 10px;cursor:pointer;overflow-wrap:anywhere}#perk-list [role=option]:hover{background:var(--chrome)}
 #perk-list .combo-active{background:var(--chrome);box-shadow:inset 2px 0 var(--accent-ink)}#perk-list [aria-selected=true]{font-weight:bold}
 .combo-group{padding:6px 10px 2px;color:var(--text2);font-size:12px}.combo-note{padding:6px 10px;color:var(--text2)}
-.part-source{display:block;margin-top:4px}
+.part-source{display:block;margin-top:4px}.symbol-strip{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
 .load-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-height:36px}.load-status p{margin:4px 0}
 .live-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start;margin-bottom:6px}
 .live-grid>*{min-width:0}.live-grid h3{margin-top:0}.live-json{align-self:stretch;display:flex;flex-direction:column;min-height:0}
@@ -212,7 +215,7 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .perk-trigger.perk-pressing::after{content:'';position:absolute;inset:-7px;border-radius:50%;background:conic-gradient(var(--text) calc(var(--press) * 1turn),var(--line) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 3px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 3px));animation:perk-press .5s linear forwards;pointer-events:none}
 @keyframes perk-press{to{--press:1}}
 @media (prefers-reduced-motion:reduce){.perk-trigger.perk-pressing::after{animation-timing-function:steps(4,jump-end)}}
-[data-case^=touch] .clarity-reference-name,[data-case^=touch] .reference-all{min-height:28px}
+[data-case^=touch] .clarity-reference-name,[data-case^=touch] .reference-all,[data-case^=touch] .reference-footer .clarity-references-label{min-height:28px}
 [data-case^=touch] .clarity-reference-name>.clarity-perk-icon{width:22px;height:22px}
 [data-case^=touch] .reference-panel button.reference-icon-button{width:36px;height:36px;min-height:36px}
 pre{font:12px/1.5 Consolas,monospace;background:var(--raised);padding:10px;border:1px solid var(--line);border-radius:3px;white-space:pre;overflow:auto;max-width:100%;margin:8px 0}

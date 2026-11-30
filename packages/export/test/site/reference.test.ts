@@ -425,6 +425,8 @@ test('summoned references: one tag opens one panel, E or Show all opens all, Esc
   // Nothing opens by itself.
   expect(shown()).toEqual([false, false]);
   expect(all.textContent).toBe('Show allE');
+  // It ends the first tag list instead of reserving a column beside every row.
+  expect(group.querySelector('ul > li:last-child > .reference-all')).toBe(all);
   // Pointing at a tag marks only that tag.
   tags[1]!.dispatchEvent(new Event('pointerenter'));
   expect(tags.map((tag) => tag.classList.contains('reference-current'))).toEqual([false, true]);
@@ -515,6 +517,15 @@ test('a note sits beside its term, level with its line, and moves past an open c
   host.append(column);
   term.click();
   expect([note.style.left, note.style.top, note.dataset.tie]).toEqual(['976px', '193px', 'right']);
+  term.click();
+  column.remove();
+  // A phone: no side room, so the note goes outside the tooltip (above it, nearer the term), never
+  // over the tooltip text.
+  viewport.mockReturnValue(390);
+  host.getBoundingClientRect = () => new DOMRect(10, 100, 370, 300);
+  term.getBoundingClientRect = () => new DOMRect(20, 200, 32, 18);
+  term.click();
+  expect([note.style.left, note.style.top, note.dataset.tie]).toEqual(['20px', '92px', 'bottom']);
   viewport.mockRestore();
   cleanup();
   host.remove();
