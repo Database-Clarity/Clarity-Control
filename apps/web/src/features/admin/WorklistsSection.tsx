@@ -10,6 +10,8 @@ const columns: readonly { role: WorklistRole | 'maintainer'; label: string }[] =
   { role: 'trial', label: 'Trial editors' },
   { role: 'translator', label: 'Translators' },
 ];
+/** Root ruling 2026-11-30: why Compendium parity is never a translator's list. */
+const parityReason = 'Translators see only the saved Compendium snapshot, never source changes';
 const lists = [
   {
     id: 'drafts',
@@ -89,7 +91,7 @@ export function WorklistsSection({
                           aria-label={`${list.name}: ${column.label}`}
                           title={
                             list.id === 'parity' && column.role === 'translator'
-                              ? 'Translators never load the live Compendium sheet'
+                              ? parityReason
                               : undefined
                           }
                           checked={
@@ -125,7 +127,7 @@ export function WorklistsSection({
       </table>
       <p className={styles.note}>
         Maintainers always see every built-in worklist. Trial editor changes is always for
-        maintainers and editors; translators never load the live sheet Compendium parity needs.
+        maintainers and editors. Compendium parity: {parityReason.toLowerCase()}.
       </p>
     </section>
   );

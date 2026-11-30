@@ -31,7 +31,10 @@ describe('built-in worklist visibility', () => {
   });
 
   it('follows the stored roles; maintainers always see every list', async () => {
-    const stored: Permissions = { ...config, worklists: { drafts: [], parity: ['trial', 'translator'] } };
+    const stored: Permissions = {
+      ...config,
+      worklists: { drafts: [], parity: ['trial', 'translator'] },
+    };
     fixture.moveData({ 'config/permissions.json': stored });
     expect(await me(1)).toEqual(['drafts', 'parity', 'trial-changes']);
     expect(await me(2)).toEqual(['trial-changes']);
@@ -42,11 +45,14 @@ describe('built-in worklist visibility', () => {
   it('saves the block with the permissions in one PUT, and refuses unknown roles', async () => {
     const loaded = await (await as(1, '/permissions')).json();
     const next = { ...loaded.permissions, worklists: { drafts: ['editor', 'trial'] } };
-    const saved = await as(1, '/permissions', 'PUT', { revision: loaded.revision, permissions: next });
+    const saved = await as(1, '/permissions', 'PUT', {
+      revision: loaded.revision,
+      permissions: next,
+    });
     expect(saved.status).toBe(200);
-    expect(
-      permissionsSchema.parse(fixture.current()['config/permissions.json']).worklists,
-    ).toEqual({ drafts: ['editor', 'trial'] });
+    expect(permissionsSchema.parse(fixture.current()['config/permissions.json']).worklists).toEqual(
+      { drafts: ['editor', 'trial'] },
+    );
     expect(await me(3)).toEqual(['drafts']);
 
     const again = await (await as(1, '/permissions')).json();
@@ -55,6 +61,56 @@ describe('built-in worklist visibility', () => {
       permissions: { ...again.permissions, worklists: { drafts: ['maintainer'] } },
     });
     expect(refused.status).toBe(400);
+  });
+
+  it('keeps stored visibility when an older client saves without the block', async () => {
+    const stored: Permissions = { ...config, worklists: { drafts: ['trial'] } };
+    fixture.moveData({ 'config/permissions.json': stored });
+    const loaded = await (await as(1, '/permissions')).json();
+    // An older web build: users edited, no `worklists` key at all.
+    const old = {
+      users: { ...loaded.permissions.users, 2: { login: 'bob', role: 'trial' } },
+    };
+    const saved = await as(1, '/permissions', 'PUT', {
+      revision: loaded.revision,
+      permissions: old,
+    });
+    expect(saved.status).toBe(200);
+    const body = await saved.json();
+    expect(body.permissions.worklists).toEqual({ drafts: ['trial'] });
+    const file = permissionsSchema.parse(fixture.current()['config/permissions.json']);
+    expect(file.worklists).toEqual({ drafts: ['trial'] });
+    expect(file.users['2']).toEqual({ login: 'bob', role: 'trial' });
+    // An explicit new value replaces it.
+    const next = await as(1, '/permissions', 'PUT', {
+      revision: body.revision,
+      permissions: { ...body.permissions, worklists: { parity: ['editor'] } },
+    });
+    expect(next.status).toBe(200);
+    expect(permissionsSchema.parse(fixture.current()['config/permissions.json']).worklists).toEqual(
+      { parity: ['editor'] },
+    );
+  });
+
+  it('refuses a stale revision and non-maintainers whatever the block says', async () => {
+    const loaded = await (await as(1, '/permissions')).json();
+    const withBlock = { ...loaded.permissions, worklists: { drafts: ['translator'] } };
+    fixture.moveData({ 'config/permissions.json': { ...config, worklists: { drafts: [] } } });
+    const stale = await as(1, '/permissions', 'PUT', {
+      revision: loaded.revision,
+      permissions: withBlock,
+    });
+    expect(stale.status).toBe(409);
+    for (const id of [2, 3, 4]) {
+      const refused = await as(id, '/permissions', 'PUT', {
+        revision: loaded.revision,
+        permissions: withBlock,
+      });
+      expect(refused.status).toBe(403);
+    }
+    expect(permissionsSchema.parse(fixture.current()['config/permissions.json']).worklists).toEqual(
+      { drafts: [] },
+    );
   });
 
   it('is never granted to an account outside the team', () => {
