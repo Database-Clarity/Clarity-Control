@@ -24,6 +24,7 @@ import type { LostText } from '../lost-text/model';
 import { reviewStamp, merged, type QueueItem, type QueueSourceId, type WorkQueue } from './model';
 import type { TopRow } from './WorkThroughBar';
 import { marksQueue } from '../marks/source';
+import { trialChangeDone } from './trialChangesDone';
 import {
   changedSources,
   filterLinkedSources,
@@ -369,10 +370,29 @@ const parity: QueueSource = {
   },
 };
 
+/** Trial editor changes: done once the change is published or someone else saved over it. */
+export interface TrialChangesRestore {
+  login: string;
+}
+const trialChanges: QueueSource = {
+  label: 'Trial editor changes',
+  path: customSource.path,
+  done({ data }, origin) {
+    const login = (origin?.restore as TrialChangesRestore | undefined)?.login ?? '';
+    return (item) => trialChangeDone(data, login, item.hash);
+  },
+  async rebuild(queue, { data }) {
+    const { login } = queue.origin.restore as TrialChangesRestore;
+    const { trialChangeGroups } = await import('./trialChanges');
+    return (await trialChangeGroups(data)).find((group) => group.login === login)?.items ?? [];
+  },
+};
+
 export const queueSources: Record<QueueSourceId, QueueSource> = {
   custom: customSource,
   drafts: draftsSource,
   parity,
+  'trial-changes': trialChanges,
   marks: marksQueue,
   review,
   drift,
