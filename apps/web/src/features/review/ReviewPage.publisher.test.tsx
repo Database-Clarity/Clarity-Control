@@ -8,6 +8,7 @@ import { enhancedPublishPairs, publishableHash, type Tooltip } from '@clarity/co
 import { Layout } from '../navigation/Layout';
 import { ReviewDetail } from './ReviewDetail';
 import { ReviewPage } from './ReviewPage';
+import { PushConfirm } from './PushConfirm';
 import type { PendingTooltip } from './model';
 import { useDataStore } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
@@ -742,6 +743,48 @@ it('publishes the selected rows without approval after inspection fails', async 
   await waitFor(() => expect(posts()).toHaveLength(1));
   expect(posts()[0]?.body).toMatchObject({ hashes: [10], selection: 'whole' });
   expect(posts()[0]?.body).not.toHaveProperty('impact');
+});
+
+it('keeps Cancel as the alternate action when confirming a translation removal', async () => {
+  const onConfirm = vi.fn();
+  const onCancel = vi.fn();
+  const entry: PendingTooltip = {
+    tooltip,
+    name: 'Tooltip 10',
+    category: 'Fixture',
+    categoryId: 'fixture',
+    categoryOrder: 0,
+    markerOnly: false,
+    isNew: false,
+    lane: {
+      key: '10:de',
+      hash: 10,
+      lang: 'de',
+      row: undefined,
+      identity: '10',
+      saved: undefined,
+      editorPath: '/t/10?lang=de',
+    },
+  };
+  await act(async () =>
+    root.render(
+      <PushConfirm
+        entries={[entry]}
+        kinds={new Map()}
+        background
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      />,
+    ),
+  );
+  await click('Publish 1');
+  expect(document.activeElement).toBe(button('Cancel'));
+  expect(onConfirm).not.toHaveBeenCalled();
+  await click('Cancel');
+  expect(onCancel).not.toHaveBeenCalled();
+  await click('Publish 1');
+  await click('Remove and publish 1');
+  expect(onConfirm).toHaveBeenCalledOnce();
 });
 
 it('keeps all impact rows reachable for a selection larger than one result page', async () => {
