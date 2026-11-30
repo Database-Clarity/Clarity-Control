@@ -136,6 +136,13 @@ test('serves scoped App tokens, pinned generator and raw inputs, accounts, and C
   const [result] = (await parsed(fetch, runs, 200)).workflow_runs;
   assert.equal(result.html_url, siteOrigin);
   assert.equal(result.conclusion, 'success');
+  const { jobs } = await parsed(
+    fetch,
+    `${api}/repos/${owner}/${compendium}/actions/runs/${result.id}/jobs?filter=all&per_page=100`,
+    200,
+  );
+  assert.equal(jobs[0].name, 'refresh');
+  assert.ok(Date.parse(jobs[0].completed_at) > Date.parse(result.created_at));
 });
 
 test('reads real Git refs, commits, history, comparisons, raw blobs, and contents listings', async () => {
