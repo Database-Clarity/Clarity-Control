@@ -212,6 +212,35 @@ it('bounds recent attempts to five run lookups before the older success fallback
   expect(calls).toHaveLength(8);
 });
 
+it('skips a secondary run with a null status and still checks valid older runs', async () => {
+  const latest = { ...previous, id: 3 };
+  runs = [
+    { ...latest, run_attempt: 1 },
+    { ...previous, id: 2, status: null, conclusion: null },
+    { ...previous, run_attempt: 2 },
+  ];
+  const rerunCompleted = '2026-10-27T00:07:00Z';
+  jobsByRun.set(3, [refreshJob(completion)]);
+  jobsByRun.set(1, [refreshJob(rerunCompleted)]);
+
+  const response = await fixture.request('/compendium/refresh/status?includeHistory=1');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ run: latest, successfulCheckAt: rerunCompleted });
+  expect(calls).toHaveLength(3);
+  expect(calls.some(({ url }) => url.includes('/runs/2/jobs'))).toBe(false);
+});
+
+it('keeps the latest run status required for history, polling, and dispatch', async () => {
+  runs = [{ ...previous, id: 2, status: null, conclusion: null }, previous];
+  expect((await fixture.request('/compendium/refresh/status?includeHistory=1')).status).toBe(502);
+  expect((await fixture.request('/compendium/refresh/status')).status).toBe(502);
+  expect((await fixture.request('/compendium/refresh', 'POST')).status).toBe(502);
+  expect(calls).toHaveLength(3);
+  expect(calls.every(({ method, url }) => method === 'GET' && url.includes('/workflows/'))).toBe(
+    true,
+  );
+});
+
 it('reads only the latest successful job during refresh polling', async () => {
   runs = [{ ...previous, run_attempt: 1 }];
   jobs = [{ name: 'refresh', conclusion: 'success', completed_at: completion }];

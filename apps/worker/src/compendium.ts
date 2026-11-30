@@ -15,7 +15,7 @@ const workflowRunSchema = runSchema.extend({
   run_attempt: z.number().int().positive().optional().catch(undefined),
 });
 type WorkflowRun = z.infer<typeof workflowRunSchema>;
-const runsSchema = z.object({ workflow_runs: z.array(workflowRunSchema) });
+const runsSchema = z.object({ workflow_runs: z.array(z.unknown()) });
 const jobsSchema = z.object({
   jobs: z.array(
     z.object({
@@ -33,7 +33,15 @@ async function workflowRuns(actions: GitHub, url: string) {
       502,
       `Compendium workflow status failed (${response.status}); check the App installation and Actions permissions`,
     );
-  return runsSchema.parse(await response.json()).workflow_runs;
+  const [latest, ...history] = runsSchema.parse(await response.json()).workflow_runs;
+  if (latest === undefined) return [];
+  // Keep the latest run's status contract. Incomplete historical rows cannot make it unavailable.
+  const current = workflowRunSchema.parse(latest);
+  const older = history.slice(0, historyLimit - 1).flatMap((value) => {
+    const run = workflowRunSchema.safeParse(value);
+    return run.success ? [run.data] : [];
+  });
+  return [current, ...older];
 }
 
 const historyLimit = 5;
