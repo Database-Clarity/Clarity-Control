@@ -79,8 +79,9 @@ describe('receipt page', () => {
     expect(JSON.parse(String(view?.[1].body))).toEqual({
       secret: 'the-secret-value-0000000000000000000',
     });
-    expect(host.querySelector<HTMLTextAreaElement>('#receipt-link')?.value).toContain(
-      '#/report/r/r-abcdefgh?w=the-secret-value',
+    expect(view?.[0]).toBe('https://worker.example/reports/r/r-abcdefgh/view');
+    expect(host.querySelector<HTMLTextAreaElement>('#receipt-link')?.value).toBe(
+      'https://feedback.d2clarity.com/#/feedback/r/r-abcdefgh?w=the-secret-value-0000000000000000000',
     );
     expect(host.textContent).toContain('Withdraw…');
     expect(host.textContent).toContain('1 note');

@@ -157,7 +157,7 @@ describe('report form states', () => {
       await writeWholeNote('Retry this report exactly once.');
       await act(async () => host.querySelector('form')!.requestSubmit());
       await until(
-        () => host.textContent!.includes('Reports are unavailable right now.'),
+        () => host.textContent!.includes('Feedback is unavailable right now.'),
         'the lost response',
       );
       const pending = draftOf().pending;
@@ -288,7 +288,7 @@ describe('report form states', () => {
     await writeWholeNote('Keep this if the source disappears.');
     await act(async () => host.querySelector('form')!.requestSubmit());
     await until(
-      () => host.textContent!.includes('has no Clarity tooltip to report'),
+      () => host.textContent!.includes('has no Clarity tooltip'),
       'the removed item',
     );
     expect(draftOf().notes[0].text).toBe('Keep this if the source disappears.');
@@ -305,7 +305,7 @@ describe('report form states', () => {
     await writeWholeNote('Keep this if publication races Send.');
     await act(async () => host.querySelector('form')!.requestSubmit());
     await until(
-      () => host.textContent!.includes('The report catalog is updating.'),
+      () => host.textContent!.includes('The item list is updating.'),
       'the commit conflict',
     );
     expect(host.querySelector('fieldset')!.disabled).toBe(false);
