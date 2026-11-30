@@ -11,6 +11,7 @@ import { exoticArmourRowIcon, groupIcon } from './src/features/navigation/groupI
 import { presentCategories } from './src/services/categoryLabels';
 import { categorySchema, itemsSchema } from './src/services/generatorSchema';
 import { reportCatalogSchema, reportCatalogUrl } from './src/services/reportCatalog';
+import { pickerEntries } from './src/features/reports/public/feedbackFinderCatalog';
 import type {
   FinderProjection,
   ProjectedSection,
@@ -45,9 +46,8 @@ export async function projectFeedbackFinder(): Promise<FinderProjection> {
     categories: presentCategories(z.array(categorySchema).parse(rawCategories)),
     bundle: { tooltips },
   };
-  for (const [key, item] of Object.entries(report.items)) {
-    const hash = Number(key);
-    if (hash <= 3 || !item.name.trim()) continue;
+  for (const { hash } of pickerEntries(report)) {
+    const item = report.items[hash];
     const target = canonicalHash(Object.hasOwn(items, hash) ? hash : item.owner, data);
     const hasItem = Object.hasOwn(items, target);
     // The classifier only asks whether a tooltip has any authored text. The public catalog
@@ -70,17 +70,19 @@ export async function projectFeedbackFinder(): Promise<FinderProjection> {
   for (const heading of navigationGroups(data, '', [])) {
     for (const section of heading.sections) {
       const grouping = groupedSection(section, data);
-      const common = { id: section.id, label: section.label, heading: heading.name };
+      const common = {
+        id: section.id,
+        label: section.label,
+        heading: heading.name,
+        order: section.order,
+      };
       if (grouping) {
         const groups = grouping.groups.flatMap((group) => {
           const rows = group.entries.flatMap(({ hash }) => {
             const entry = grouping.items.get(hash)!;
             return (reportHashes.get(hash) ?? []).map((viewed) => ({
               hash: viewed,
-              context:
-                grouping.grouping === 'weapon'
-                  ? `${group.label} · ${exoticWeaponKind(entry)}`
-                  : group.label,
+              context: grouping.grouping === 'weapon' ? exoticWeaponKind(entry) : undefined,
             }));
           });
           return rows.length
@@ -95,13 +97,21 @@ export async function projectFeedbackFinder(): Promise<FinderProjection> {
             groups,
           });
       } else {
-        const rows = section.items.flatMap((entry) =>
-          (reportHashes.get(entry.hash) ?? []).map((hash) => ({
-            hash,
-            ...(entry.piece && { name: entry.piece, context: entry.perkName }),
-            icon: exoticArmourRowIcon(entry),
-          })),
-        );
+        // The live catalog already carries ordinary rows. Publish only the editor's
+        // additional naming, artwork, and derived-category information for them.
+        const rows = section.items.flatMap((entry) => {
+          const icon = exoticArmourRowIcon(entry);
+          return (reportHashes.get(entry.hash) ?? [])
+            .filter(
+              (hash) =>
+                section.id !== report.items[hash].category || !!entry.piece || icon !== undefined,
+            )
+            .map((hash) => ({
+              hash,
+              ...(entry.piece && { name: entry.piece, context: entry.perkName }),
+              icon,
+            }));
+        });
         if (rows.length) sections.push({ ...common, rows });
       }
     }

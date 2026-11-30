@@ -84,14 +84,12 @@ export function finderSections(
       id: entry.categoryId,
       label: entry.category,
       heading: info.group,
+      order: info.order,
     };
     (section.rows ??= []).push({ hash: entry.hash });
     sections.set(section.id, section);
   }
   return [...sections.values()].sort(
-    (a, b) =>
-      groupRank(a.heading) - groupRank(b.heading) ||
-      (a.id === 'exotic-weapons' ? 102 : categoryDisplay(a.id).order) -
-        (b.id === 'exotic-weapons' ? 102 : categoryDisplay(b.id).order),
+    (a, b) => groupRank(a.heading) - groupRank(b.heading) || a.order - b.order,
   );
 }

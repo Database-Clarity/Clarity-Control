@@ -122,7 +122,9 @@ export function ReportPicker() {
     const adapt = (row: ProjectedRow, sectionName: string, groupId = ''): Row => {
       const entry = catalog.entries.get(row.hash)!;
       const name = row.name ?? entry.name;
-      const context = row.context ?? sectionName;
+      const context = groupId
+        ? [sectionName, row.context].filter(Boolean).join(' · ')
+        : (row.context ?? sectionName);
       return {
         ...entry,
         id: `${row.hash}:${groupId}`,
@@ -134,12 +136,12 @@ export function ReportPicker() {
     };
     let scoped: Row[];
     if (group) {
-      scoped = group.rows.map((row) => adapt(row, '', group.id));
+      scoped = group.rows.map((row) => adapt(row, group.label, group.id));
     } else {
       scoped = (section ? [section] : catalog.sections).flatMap((item) => [
         ...(item.rows ?? []).map((row) => adapt(row, section ? '' : item.label)),
-        ...(item.groups ?? []).flatMap(({ id, rows }) =>
-          rows.map((row) => adapt(row, item.label, id)),
+        ...(item.groups ?? []).flatMap(({ id, label, rows }) =>
+          rows.map((row) => adapt(row, label, id)),
         ),
       ]);
     }

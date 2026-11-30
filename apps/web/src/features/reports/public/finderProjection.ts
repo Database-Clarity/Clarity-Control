@@ -16,6 +16,7 @@ export interface ProjectedSection {
   id: string;
   label: string;
   heading: string;
+  order: number;
   groupLabel?: string;
   allLabel?: string;
   groups?: ProjectedGroup[];
