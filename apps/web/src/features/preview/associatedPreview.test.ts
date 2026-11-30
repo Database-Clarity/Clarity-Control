@@ -73,7 +73,7 @@ test('associated tooltips are one line of names until one opens its full descrip
   expect(html).toContain('Verweise:');
   expect(html).toContain('Associated');
   expect(html).toContain('Second');
-  expect(html).not.toContain('Dormant');
+  expect(html).toContain('Dormant');
   // Closed: names only, no description.
   expect(html).not.toContain('Body');
   const englishHtml = renderToStaticMarkup(
@@ -122,6 +122,95 @@ test('associated tooltips are one line of names until one opens its full descrip
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+test('Chill Clip previews textless Builds on and References targets alongside written entries', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const chillClip = 2978966579;
+  const slow = 4239423954;
+  const whisper = 3469412969;
+  const freeze = 2968599152;
+  const data = editorData();
+  for (const [hash, name] of [
+    [chillClip, 'Chill Clip'],
+    [slow, 'Slow'],
+    [whisper, 'Whisper of Durance'],
+    [freeze, 'Freeze'],
+  ] as const) {
+    data.items[hash] = { ...data.items[123], hash, name, inGameDescription: 'Manifest fallback' };
+  }
+  const source = { ...data.bundle.tooltips[123], hash: chillClip };
+  const written = { ...english, text: 'Slow you apply to targets lasts longer.' };
+  const freezeSource = { hash: freeze, associated: [], text: { en: written } };
+  data.bundle.tooltips[chillClip] = source;
+  data.bundle.tooltips[whisper] = { hash: whisper, associated: [], text: { en: written } };
+  data.bundle.tooltips[freeze] = freezeSource;
+  shared.data = data;
+  const original = useDraftStore.getState();
+  useDraftStore.setState({
+    drafts: {
+      [chillClip]: {
+        base: source,
+        next: {
+          ...source,
+          associated: [
+            { hash: slow, kind: 'key-context' },
+            { hash: whisper, kind: 'key-context' },
+            { hash: freeze, kind: 'related' },
+          ],
+        },
+      },
+      [freeze]: {
+        base: freezeSource,
+        next: { ...freezeSource, text: { en: { ...english, text: ' \n ' } } },
+      },
+    },
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(
+          MemoryRouter,
+          {},
+          createElement(TooltipPreview, {
+            text: 'Direct Hits apply Slow Stacks, with Whisper of Durance extending the duration.',
+            lang: 'en',
+            name: 'Chill Clip',
+            tooltipHash: chillClip,
+            globals: { variables: '', titles: '' },
+          }),
+        ),
+      ),
+    );
+    const section = host.querySelector('[aria-label="Associated tooltip previews"]')!;
+    expect([...section.querySelectorAll('ul')].map((group) => group.textContent)).toEqual([
+      'Builds on:SlowWhisper of Durance',
+      'References:Freeze',
+    ]);
+    await toggle(host, 'Slow');
+    const slowDetails = section.querySelector(`[data-associated="${slow}"]`)!;
+    expect(slowDetails.textContent).toContain('No English text yet.');
+    expect(slowDetails.querySelector(`a[href="/t/${slow}"]`)?.textContent).toBe('Open Slow');
+    expect(slowDetails.textContent).not.toContain('Manifest fallback');
+
+    await toggle(host, 'Whisper of Durance');
+    expect(section.querySelector(`[data-associated="${whisper}"]`)?.textContent).toContain(
+      written.text,
+    );
+
+    await toggle(host, 'Freeze');
+    const freezeDetails = section.querySelector(`[data-associated="${freeze}"]`)!;
+    expect(freezeDetails.textContent).toContain('No English text yet.');
+    expect(freezeDetails.textContent).not.toContain(written.text);
+    expect(freezeDetails.textContent).not.toContain('Manifest fallback');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    useDraftStore.setState(original);
   }
 });
 
