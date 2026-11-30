@@ -643,8 +643,9 @@ function TooltipWorkspace({
         };
   // Upcoming (read-only): the same views over the batch's future state instead of drafts.
   const previewViews = (() => {
-    if (!future || !futureGlobals || !futureData) return enhancedViews;
+    if (!future) return enhancedViews;
     if (isShowcase) return enhancedViews.map((view) => ({ ...view, text: previewValue }));
+    if (!futureGlobals || !futureData) return enhancedViews;
     const staged = new Set(previewedVariants(hash, futureData));
     const variants = enhancedVariants(hash, data).filter((variant) =>
       future[variant] ? staged.has(variant) : previewed.includes(variant),

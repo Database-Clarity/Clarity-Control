@@ -182,13 +182,7 @@ export async function stageScheduledSave(
     if (stage?.id === id && stage.revision !== batch.revision)
       throw new HttpError(409, 'The accepted schedule changed before these edits landed');
     const hashes = new Set(memberHashes(child(state.trees[0], 'tooltips')));
-    if (
-      ('changes' in input
-        ? input.changes.some(({ hash }) => hash === showcaseTooltipHash)
-        : hashes.has(showcaseTooltipHash)) ||
-      (batch.status === 'scheduled' && hashes.has(showcaseTooltipHash))
-    )
-      requireShowcasePublication(state.access, state.pin);
+    if (hashes.has(showcaseTooltipHash)) requireShowcasePublication(state.access, state.pin);
     requireSharedTextForSchedule(state, github, hashes);
     if (stage && stage.parts > hashes.size)
       throw new HttpError(409, 'The staged save membership changed. Retry after it settles');
@@ -504,6 +498,11 @@ export async function admitBatchRequest(
       throw new HttpError(409, 'This batch cannot be changed');
     const hashes = new Set(memberHashes(child(state.trees[0], 'tooltips')));
     const fence = state.extra.at(-1);
+    if (
+      ((kind === 'schedule' || batch.status === 'scheduled') && hashes.has(showcaseTooltipHash)) ||
+      ('changes' in input && input.changes.some(({ hash }) => hash === showcaseTooltipHash))
+    )
+      requireShowcasePublication(state.access, state.pin);
     if (kind === 'schedule' || batch.status === 'scheduled')
       requireSharedTextForSchedule(state, github, hashes);
     if (fence && 'changes' in input) for (const { next } of input.changes) refuseInPlaceSave(next);
@@ -735,7 +734,7 @@ export async function retryBatchRequest(
     if (batch.preparation.returnStatus === 'scheduled') {
       const hashes = memberHashes(child(state.trees[0], 'tooltips'));
       if (hashes.includes(showcaseTooltipHash)) requireShowcasePublication(state.access, state.pin);
-      requireSharedTextForSchedule(state, github, hashes);
+      requireSharedTextForSchedule(state, github, []);
     }
     if (
       state.access.role === 'translator' &&

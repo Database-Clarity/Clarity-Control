@@ -234,6 +234,16 @@ describe('durable asynchronous admission', () => {
       if (status === 202) {
         expect(storedBatch().status).toBe('preparing');
         expect(f.commits).toHaveLength(1);
+        const accepted = f.dataHead;
+        const retry = { revision: storedBatch().revision, requestId: RID };
+        expect((await call('retry', retry, 2)).status).toBe(403);
+        expect(f.dataHead).toBe(accepted);
+
+        f.moveData({ '.publisher/PIN': pin });
+        const olderPublisher = f.dataHead;
+        expect((await call('retry', retry)).status).toBe(409);
+        expect(f.dataHead).toBe(olderPublisher);
+        expect(f.commits).toHaveLength(1);
       } else {
         expect(f.dataHead).toBe(head);
         expect(f.commits).toHaveLength(0);

@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import {
   exportLegacy,
   publishableHash,
+  showcaseTooltipHash,
   usesEnglishFallback,
   type Permissions,
   type Tooltip,
@@ -144,6 +145,16 @@ describe('whole-number write validation', () => {
     next.text.en!.text = '#{g} 0';
     expect((await fixture.request('/save', 'POST', change(tooltip(), next))).status).toBe(200);
   });
+});
+
+it.each([showcaseTooltipHash, 789])('refuses regular Save importing showcase via %s', async (hash) => {
+  fixture.aliases[789] = { to: showcaseTooltipHash, kind: 'sandbox' };
+  const next = tooltip(`import Showcase from ${hash}\nOrdinary tooltip.`);
+  const before = fixture.dataHead;
+  const response = await fixture.request('/save', 'POST', change(tooltip(), next));
+  expect(response.status, await response.text()).toBe(422);
+  expect(fixture.dataHead).toBe(before);
+  expect(fixture.commits).toHaveLength(0);
 });
 
 describe('save permission matrix', () => {

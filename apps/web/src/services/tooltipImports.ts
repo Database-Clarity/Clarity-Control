@@ -164,7 +164,8 @@ export function tooltipImports(
     const index = aliasIndex(aliases);
     const text: Record<string, string> = {};
     for (const [hash, tooltip] of Object.entries(tooltips)) {
-      if (tooltip.hash !== showcaseTooltipHash && (index.get(hash) ?? Number(hash)) === Number(hash)) {
+      const source = Number(hash);
+      if (source !== showcaseTooltipHash && (index.get(hash) ?? source) === source) {
         text[hash] = tooltip.text[lang]?.text ?? '';
       }
     }
