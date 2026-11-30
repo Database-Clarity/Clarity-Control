@@ -3564,8 +3564,8 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       f.git.cas(L, parent, old);
       await f.request(A, [123], undefined, { selection: 'whole' });
       const atomic = f.git.casMany.bind(f.git);
-      f.git.casMany = (updates) => {
-        if (landed) atomic(updates);
+      f.git.casMany = () => {
+        if (landed) f.git.cas(L, old, f.git.head(paths(A).candidate)!);
         throw new Error('disconnect');
       };
       await expect(f.pub.run()).rejects.toThrow('disconnect');
@@ -3576,7 +3576,9 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         await expect(f.pub.run()).rejects.toMatchObject({
           cause: expect.objectContaining({ message: missingEnhancedOriginEngineCapability }),
         });
-        expect(f.pub.read(f.git.tree(f.git.head(D)!), paths(A).log)).toBeUndefined();
+        const data = f.git.tree(f.git.head(D)!);
+        expect(f.pub.read(data, paths(A).log)).toBeUndefined();
+        expect(f.pub.read(data, 'live/pushed.json')).toEqual({});
       } else {
         await f.pub.run();
         const data = f.git.tree(f.git.head(D)!);
