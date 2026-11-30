@@ -111,7 +111,14 @@ async function route(request: Request, env: Env): Promise<Response> {
     const handled = exportsRoute(request, path, github, user);
     if (handled) return handled;
   }
-  if (request.method === 'POST' && path === '/save') return save(request, github, user);
+  if (request.method === 'POST' && path === '/save') {
+    if (url.search) {
+      const phase = url.searchParams.get('phase');
+      if (phase === 'plan' || phase === 'land')
+        return (await import('./saveParts.js')).saveMultipart(request, github, user, phase);
+    }
+    return save(request, github, user);
+  }
   if (path === '/save/stage') return stageCurrentSave(request, github, user);
   if (request.method === 'POST' && path === '/push-live') return pushLive(request, github, user);
   const worklist = /^\/worklists\/([^/]+)$/.exec(path);

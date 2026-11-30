@@ -376,6 +376,11 @@ export class GitHub {
     }
   }
 
+  // Multipart validation and landing start parallel reads from a cold GitHub instance.
+  async prepareSaveReads(): Promise<void> {
+    await this.installationToken();
+  }
+
   private async mintInstallationToken(cache: ReturnType<typeof context>, key: string) {
     this.spend();
     const jwt = await appJwt(this.env.GITHUB_APP_ID, this.env.GITHUB_PRIVATE_KEY);
