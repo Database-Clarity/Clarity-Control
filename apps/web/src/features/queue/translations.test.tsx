@@ -126,9 +126,14 @@ afterEach(async () => {
 });
 
 describe('Translations queue on the shared model', () => {
-  it.each(['/translations', '/translations?cat=perks', '/translations?q=perk&state=missing'])(
+  // More than one language: the way back names the language (the left side's category level).
+  it.each([
+    ['/translations', '/translations?lang=de'],
+    ['/translations?cat=perks', '/translations?lang=de&cat=perks'],
+    ['/translations?q=perk&state=missing', '/translations?lang=de&q=perk&state=missing'],
+  ])(
     'steps through exactly the rows of the Translations tab, in its order: %s',
-    async (path) => {
+    async (path, back) => {
       await mount(path);
       const listed = rows().map((row) => row.getAttribute('href'));
       expect(listed.length).toBeGreaterThan(1);
@@ -148,7 +153,7 @@ describe('Translations queue on the shared model', () => {
       expect(`${location.pathname}${location.search}`).toBe(listed[0]);
       // The way back restores the same view.
       await click(host.querySelector('[data-queue] a[href^="/translations"]')!);
-      expect(`${location.pathname}${location.search}`).toBe(path);
+      expect(`${location.pathname}${location.search}`).toBe(back);
       expect(rows().map((row) => row.getAttribute('href'))).toEqual(listed);
     },
   );
@@ -188,7 +193,9 @@ describe('Translations queue on the shared model', () => {
     );
     expect(position()).toBe('Queue done');
     expect(host.querySelector('[data-queue] [role=link]')).toBeNull();
-    expect(host.querySelector('[data-queue] a')?.getAttribute('href')).toBe('/translations');
+    expect(host.querySelector('[data-queue] a')?.getAttribute('href')).toBe(
+      '/translations?lang=de',
+    );
   });
 
   it('a reload keeps the queue: a saved entry still reads Done and Next goes on', async () => {

@@ -6,12 +6,10 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
-  type Ref,
 } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { currentCategoryKey, historicalCategoryKey, type Lang } from '@clarity/core';
@@ -20,7 +18,13 @@ import { canonicalHash } from '../navigation/catalog';
 import { useAuthStore } from '../../stores/auth';
 import { managesLanguage } from '../auth/permissions';
 import { TranslatorsButton } from './TranslatorsPanel';
-import { SnippetTranslationsButton } from '../snippets/SnippetTranslations';
+import {
+  SnippetWords,
+  useSnippetCounts,
+  type SnippetCounts,
+} from '../snippets/SnippetTranslations';
+import { CountList, ProgressBar, type CountSection } from '../../ui/CountList';
+import { categoryDisplay } from '../../services/categoryLabels';
 import { useDataStore } from '../../stores/data';
 import {
   SkeletonRegion,
@@ -35,6 +39,7 @@ import {
   filterRows,
   parseStateFilter,
   translationIndex,
+  type Coverage,
   type QueueFilters,
   type QueueRow,
   type TranslationIndex,
@@ -249,158 +254,248 @@ export interface UpcomingPageProps {
   phone: boolean;
   update(changes: Record<string, string | null>, push?: boolean): void;
   onPick(language: Lang): void;
-  coverageOpen: boolean;
-  setCoverageOpen(open: boolean): void;
-  /** The language picker (or the fixed language), as the Current queue shows it. */
-  languageControl: ReactNode;
   sourceSwitch: ReactNode;
-  /** A translation manager's Translators button for the shown language. */
-  managersControl: ReactNode;
+  /** Whether the left side shows (not on narrow frames while the List tab shows). */
+  showSide: boolean;
+  /** A category chosen on the left side (null: all categories). */
+  onCategory(id: string | null): void;
+  /** Narrow frames: Progress | List tabs (null on wider frames). */
+  paneTabs: ReactNode;
+  /** Whether the list is showing (always, except the Progress tab on narrow frames). */
+  showList: boolean;
   /** The filter field, with the view's own Enter handler. */
   filterField(onKeyDown: (event: KeyboardEvent) => void): ReactNode;
   onClickCapture(): void;
   onKeyDown(event: KeyboardEvent): void;
 }
 
-function Coverage({
+/** Maintainers' full category × language table, in the list area ("Compare all ..."). */
+function CoverageMatrix({
   index,
   languages,
-  language,
-  scope,
-  open,
-  onPick,
-  maintainer,
 }: {
   index: TranslationIndex;
   languages: readonly Lang[];
-  language: Lang;
-  /** The category filter, when it names a translatable category: counts cover only it. */
-  scope: { id: string; label: string } | undefined;
-  open: boolean;
-  onPick(language: Lang): void;
-  maintainer: boolean;
 }) {
-  const [table, setTable] = useState(false);
-  const languagesButton = useRef<HTMLButtonElement>(null);
-  const scopeLabel = scope ? `${scope.label} only` : 'All categories';
   return (
     <div
-      id="translation-coverage"
-      className={styles.coverage}
-      data-open={open ? '' : undefined}
-      role="group"
-      aria-label={
-        table
-          ? 'Coverage by category and language, all categories'
-          : `Coverage by language, ${scopeLabel.toLowerCase()}`
-      }
-      data-table={table ? '' : undefined}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && table) {
-          event.stopPropagation();
-          setTable(false);
-          languagesButton.current?.focus();
-        }
-      }}
+      className={styles.tableScroll}
+      tabIndex={0}
+      role="region"
+      aria-label="Category and language coverage"
     >
-      {maintainer && (
-        <div className={styles.coverageMode}>
-          <Segmented
-            label="Coverage view"
-            value={table ? 'table' : 'languages'}
-            onChange={(mode) => setTable(mode === 'table')}
-            options={[
-              {
-                value: 'languages',
-                label: 'Languages',
-                // Escape from the table returns focus here.
-                wrap: (button) =>
-                  cloneElement(button as ReactElement<{ ref?: Ref<HTMLButtonElement> }>, {
-                    ref: languagesButton,
-                  }),
-              },
-              { value: 'table', label: 'Categories × languages' },
-            ]}
-          />
-        </div>
-      )}
-      {table ? (
-        <div
-          className={styles.tableScroll}
-          tabIndex={0}
-          role="region"
-          aria-label="Category and language coverage"
-        >
-          <table>
-            <caption>Translated / outdated / missing</caption>
-            <thead>
-              <tr>
-                <th scope="col">Category</th>
-                {languages.map((lang) => (
-                  <th key={lang} scope="col" title={languageLabel(lang)}>
-                    {languageLabel(lang)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {index.categories.map((category) => (
-                <tr key={category.id}>
-                  <th scope="row">{category.label}</th>
-                  {languages.map((lang) => {
-                    const { translated, outdated, missing } = index.coverage(lang, category.id);
-                    return (
-                      <td
-                        key={lang}
-                        title={`${category.label}, ${languageLabel(lang)}: ${translated} translated, ${outdated} outdated, ${missing} missing`}
-                      >
-                        <span data-zero={translated ? undefined : ''}>{translated}</span> /{' '}
-                        <span data-zero={outdated ? undefined : ''}>{outdated}</span> /{' '}
-                        <span data-zero={missing ? undefined : ''}>{missing}</span>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <>
-          <div className={styles.coverageTop} aria-hidden="true">
-            <div className={styles.coverageScope} title={scopeLabel}>
-              {scopeLabel}
-            </div>
-            <div className={styles.coverageHead}>
-              <span>Language</span>
-              <span>Translated</span>
-              <span>Outdated</span>
-              <span>Missing</span>
-            </div>
-          </div>
-          {languages.map((lang) => {
-            const { translated, outdated, missing } = index.coverage(lang, scope?.id);
-            return (
-              <button
-                key={lang}
-                type="button"
-                data-perf-navigation="true"
-                aria-pressed={lang === language}
-                aria-label={`${languageLabel(lang)}: ${translated} translated, ${outdated} outdated, ${missing} missing`}
-                onClick={() => onPick(lang)}
-              >
-                <span title={languageLabel(lang)}>{languageLabel(lang)}</span>
-                <span>{translated}</span>
-                <span data-zero={outdated ? undefined : ''}>{outdated}</span>
-                <span data-zero={missing ? undefined : ''}>{missing}</span>
-              </button>
-            );
-          })}
-        </>
-      )}
+      <table>
+        <caption>Translated / outdated / missing</caption>
+        <thead>
+          <tr>
+            <th scope="col">Category</th>
+            {languages.map((lang) => (
+              <th key={lang} scope="col" title={languageLabel(lang)}>
+                {languageLabel(lang)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {index.categories.map((category) => (
+            <tr key={category.id}>
+              <th scope="row">{category.label}</th>
+              {languages.map((lang) => {
+                const { translated, outdated, missing } = index.coverage(lang, category.id);
+                return (
+                  <td
+                    key={lang}
+                    title={`${category.label}, ${languageLabel(lang)}: ${translated} translated, ${outdated} outdated, ${missing} missing`}
+                  >
+                    <span data-zero={translated ? undefined : ''}>{translated}</span> /{' '}
+                    <span data-zero={outdated ? undefined : ''}>{outdated}</span> /{' '}
+                    <span data-zero={missing ? undefined : ''}>{missing}</span>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
+
+const count = new Intl.NumberFormat('en');
+const words = ({ translated, outdated, missing }: Coverage) =>
+  `${count.format(translated)} translated, ${count.format(outdated)} outdated, ${count.format(missing)} missing`;
+const percent = ({ translated, outdated, missing }: Coverage) => {
+  const total = translated + outdated + missing;
+  return total ? Math.floor((translated / total) * 100) : 100;
+};
+const coverageRow = (id: string, label: string, coverage: Coverage) => ({
+  id,
+  label,
+  counts: [coverage.outdated, coverage.missing],
+  bar: <ProgressBar {...coverage} />,
+  title: `${label}: ${words(coverage)}`,
+});
+
+/**
+ * The left side (every role): the person's languages, or one language's progress and its
+ * categories. One row is chosen and sets the list beside it.
+ */
+function ProgressSide({
+  index,
+  available,
+  language,
+  level,
+  category,
+  view,
+  manager,
+  maintainer,
+  snippetWords,
+  snippetCounts,
+  translators,
+  selfId,
+  onLanguage,
+  onLanguages,
+  onCategory,
+  onView,
+}: {
+  index: TranslationIndex;
+  available: readonly Lang[];
+  language: Lang;
+  level: 'languages' | 'categories';
+  category: string | null;
+  view: string | null;
+  manager: boolean;
+  maintainer: boolean;
+  snippetWords: boolean;
+  snippetCounts: SnippetCounts | null | 'failed';
+  translators: number;
+  selfId: number | string | undefined;
+  onLanguage(lang: Lang): void;
+  onLanguages(): void;
+  onCategory(id: string | null): void;
+  onView(view: 'snippets' | 'matrix'): void;
+}) {
+  if (level === 'languages')
+    return (
+      <div className={styles.progress} aria-label="Translation progress by language" role="group">
+        <div className={styles.progressHead}>
+          <strong>Languages</strong>
+          <span className={styles.progressNote}>
+            {count.format(index.translatable.length)} tooltips each
+          </span>
+          <p>Pick a language to see its categories.</p>
+        </div>
+        <CountList
+          label="Languages"
+          columns={2}
+          bar
+          value={view === 'matrix' ? null : language}
+          onChange={(lang) => onLanguage(lang as Lang)}
+          sections={[
+            {
+              title: 'Language',
+              captions: ['Outdated', 'Missing'],
+              rows: available.map((lang) =>
+                coverageRow(lang, languageLabel(lang), index.coverage(lang)),
+              ),
+            },
+          ]}
+        />
+        {maintainer && (
+          <button
+            type="button"
+            className={styles.textButton}
+            aria-pressed={view === 'matrix'}
+            onClick={() => onView('matrix')}
+          >
+            Compare all categories and languages
+          </button>
+        )}
+      </div>
+    );
+  const total = index.coverage(language);
+  const groups = new Map<string, { id: string; label: string }[]>();
+  for (const entry of index.categories) {
+    const group = categoryDisplay(entry.id).group;
+    groups.set(group, [...(groups.get(group) ?? []), entry]);
+  }
+  const sections: CountSection[] = [
+    { rows: [coverageRow('', 'All categories', total)] },
+    ...[...groups].map(([group, entries], position) => ({
+      title: group,
+      captions: position === 0 ? ['Outdated', 'Missing'] : undefined,
+      rows: entries.map((entry) =>
+        coverageRow(entry.id, entry.label, index.coverage(language, entry.id)),
+      ),
+    })),
+  ];
+  if (snippetWords)
+    sections.push({
+      title: 'Editor',
+      rows: [
+        {
+          id: 'snippets',
+          label: snippetCounts === 'failed' ? 'Snippet words · Unavailable' : 'Snippet words',
+          counts:
+            snippetCounts && snippetCounts !== 'failed'
+              ? [snippetCounts.outdated, snippetCounts.missing]
+              : [],
+          bar:
+            snippetCounts && snippetCounts !== 'failed' ? (
+              <ProgressBar
+                translated={snippetCounts.current}
+                outdated={snippetCounts.outdated}
+                missing={snippetCounts.missing}
+              />
+            ) : undefined,
+        },
+      ],
+    });
+  return (
+    <div
+      className={styles.progress}
+      role="group"
+      aria-label={`${languageLabel(language)} progress`}
+    >
+      {available.length > 1 && (
+        <button type="button" className={styles.textButton} onClick={onLanguages}>
+          ‹ All languages
+        </button>
+      )}
+      <div className={styles.progressHead}>
+        <strong>{languageLabel(language)}</strong>
+        <span className={styles.progressNote}>{percent(total)}% translated</span>
+        <ProgressBar className={styles.bigBar} {...total} />
+        <p>{words(total)}</p>
+        {manager && selfId !== undefined && (
+          <p className={styles.managers}>
+            {translators} {translators === 1 ? 'translator' : 'translators'}{' '}
+            <TranslatorsButton lang={language} selfId={selfId} trigger="Manage" />
+          </p>
+        )}
+      </div>
+      <CountList
+        label={`${languageLabel(language)} categories`}
+        columns={2}
+        bar
+        value={view === 'snippets' ? 'snippets' : (category ?? '')}
+        onChange={(id) => (id === 'snippets' ? onView('snippets') : onCategory(id || null))}
+        sections={sections}
+      />
+    </div>
+  );
+}
+
+const tabKey = 'clarity-translations-tab:v1';
+function rememberedTab(): 'progress' | 'list' {
+  try {
+    return localStorage.getItem(tabKey) === 'list' ? 'list' : 'progress';
+  } catch {
+    return 'progress';
+  }
+}
+/** Narrow frames: the left side and the list are two tabs (Progress | List). */
+const narrowQuery = '(max-width: 899px)';
 
 export function TranslationsPage() {
   useLeftQueue();
@@ -411,16 +506,29 @@ export function TranslationsPage() {
   const available = useMemo(() => availableLanguages(user), [user]);
   const requested = params.get('lang');
   const language: Lang | undefined = available.find((lang) => lang === requested) ?? available[0];
-  const state = parseStateFilter(params.get('state'));
   const categoryParam = params.get('cat');
   const category = categoryParam === null ? null : historicalCategoryKey(categoryParam);
+  // More than one language: no `lang` or `cat` means the languages level of the left side.
+  const level = available.length > 1 && !requested && !category ? 'languages' : 'categories';
+  const state = parseStateFilter(params.get('state'));
+  const view = params.get('view');
   const query = params.get('q') ?? '';
   const [text, setText] = useState(query);
   const deferredText = useDeferredValue(text);
-  const [coverageOpen, setCoverageOpen] = useState(false);
-  const coverageToggle = useRef<HTMLButtonElement>(null);
   const [refreshOrder, setRefreshOrder] = useState(0);
   const phone = useMedia(phoneQuery);
+  const narrow = useMedia(narrowQuery);
+  const tab =
+    params.get('tab') === 'list' || params.get('tab') === 'progress'
+      ? (params.get('tab') as 'list' | 'progress')
+      : rememberedTab();
+  useEffect(() => {
+    try {
+      localStorage.setItem(tabKey, tab);
+    } catch {
+      // Unavailable storage: the first visit's tab again next time.
+    }
+  }, [tab]);
   // Leave from the editor's queue brings the list's position and selected row back.
   const returned = returnedState<TranslationsRestore>(useLocation().state);
   // The queue a row opens: its id rides in the row link's state, and the queue itself starts in
@@ -519,19 +627,31 @@ export function TranslationsPage() {
     (row: QueueRow, top: number) => startAt(row, shownFilters, shown, top, pendingId),
     [startAt, shownFilters, shown, pendingId],
   );
-  // The state buttons count what the category filter leaves, like the coverage table.
+  // The state switch counts what the category leaves, like the left side.
   const counts = useMemo(
     () => countRows(category ? filterRows(rows, { state: null, category, query: '' }) : rows),
     [rows, category],
+  );
+  const manager = !!user && !!language && managesLanguage(user, language);
+  // Snippet words: that language's managers and maintainers (never English).
+  const snippetWords = !!language && language !== 'en' && (manager || user?.role === 'maintainer');
+  const snippetCounts = useSnippetCounts(snippetWords && level === 'categories' ? language : null);
+  const translators = useMemo(
+    () =>
+      language && data
+        ? Object.values(data.bundle.permissions.users).filter(
+            (access) => access.role === 'translator' && access.languages?.includes(language),
+          ).length
+        : 0,
+    [data, language],
   );
 
   const showSkeleton = useSkeletonVisible(loading || !index, 'queue', false);
   if (loading || !index || showSkeleton) return <Loading />;
 
   const translator = user?.role === 'translator';
-  const coverage = !translator && available.length > 0;
   const signature = `${language}|${state}|${category}|${deferredText}${small ? '|small' : ''}`;
-  const filtered = !!(state || category || query);
+  const filtered = !!(state || query);
   const unavailable = !!requested && requested !== 'all' && requested !== language;
   const openFirst = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
@@ -549,15 +669,22 @@ export function TranslationsPage() {
     const { to, state: visit } = startAt(first, filters, sorted, 0);
     void navigate(to, { state: visit });
   };
+  const workThrough = () => {
+    const first = shown[0];
+    if (!first) return;
+    if (text !== query) commitText();
+    rememberOpenedFirst(signature, first.key);
+    const { to, state: visit } = startAt(first, shownFilters, shown, 0);
+    void navigate(to, { state: visit });
+  };
+  const toList: Record<string, string> = narrow ? { tab: 'list' } : {};
   const pick = (lang: Lang) => {
-    setCoverageOpen(false);
-    update({ lang: lang === available[0] ? null : lang, cat: null }, true);
+    update({ lang, cat: null, view: null, ...toList }, true);
   };
   const chooseSource = (next: TranslationsSource) => {
     if (next === source) return;
     rememberedSource = next;
     setChosenSource(next);
-    setCoverageOpen(false);
     // Each view has its own state filter; the language, category, and text carry over.
     if (params.get('state') || params.get('open')) update({ state: null, open: null });
   };
@@ -565,48 +692,14 @@ export function TranslationsPage() {
   const renderFilter = (onKeyDown: (event: KeyboardEvent) => void) => (
     <input
       type="search"
-      aria-label="Filter by name, hash, or category"
-      placeholder={phone ? 'Filter' : 'Filter name, hash, or category'}
+      aria-label="Filter by name or hash"
+      placeholder={phone ? 'Filter' : 'Filter name or hash'}
       value={text}
       onChange={(event) => setText(event.target.value)}
       onKeyDown={onKeyDown}
     />
   );
   const filterField = renderFilter(openFirst);
-  const languageControl = (
-    <>
-      {language && available.length > 1 && (
-        <label className={styles.languagePicker}>
-          <span className="sr-only">Language</span>
-          <select
-            data-perf-navigation="true"
-            value={language}
-            title={languageLabel(language)}
-            onChange={(event) => pick(event.target.value as Lang)}
-          >
-            {available.map((lang) => (
-              <option key={lang} value={lang}>
-                {languageLabel(lang)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {language && available.length === 1 && (
-        <span className={styles.fixedLanguage}>{languageLabel(language)}</span>
-      )}
-    </>
-  );
-  const manager = !!user && !!language && managesLanguage(user, language);
-  // Snippet words: that language's managers and maintainers (never English).
-  const snippetWords = !!language && language !== 'en' && (manager || user?.role === 'maintainer');
-  const managersControl =
-    manager || snippetWords ? (
-      <>
-        {manager && user && language && <TranslatorsButton lang={language} selfId={user.id} />}
-        {snippetWords && language && <SnippetTranslationsButton lang={language} />}
-      </>
-    ) : null;
   const sourceSwitch = batchesAllowed ? (
     <SourceSwitch source={source} onSource={chooseSource} />
   ) : null;
@@ -614,14 +707,46 @@ export function TranslationsPage() {
     // Opening a row inside the typing debounce must not lose the filter on Back.
     if (text !== query) commitText();
   };
-  const onFrameKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && coverageOpen) {
-      setCoverageOpen(false);
-      coverageToggle.current?.focus();
-    }
-  };
-
-  if (import.meta.env.VITE_SCHEDULED_ENABLED === '1' && source === 'upcoming')
+  const upcoming = import.meta.env.VITE_SCHEDULED_ENABLED === '1' && source === 'upcoming';
+  // Current's progress side; Upcoming builds its own side in the same layout with its own counts
+  // (root ruling 30-11: Ready / Changed / Stale / Needs per language and category).
+  const side = !upcoming && language && (!narrow || tab === 'progress') && (
+    <ProgressSide
+      index={index}
+      available={available}
+      language={language}
+      level={level}
+      category={category}
+      view={view}
+      manager={manager}
+      maintainer={user?.role === 'maintainer'}
+      snippetWords={snippetWords}
+      snippetCounts={snippetCounts}
+      translators={translators}
+      selfId={user?.id}
+      onLanguage={pick}
+      onLanguages={() => update({ lang: null, cat: null, view: null }, true)}
+      onCategory={(id) =>
+        update({ cat: id && currentCategoryKey(id), view: null, ...toList }, true)
+      }
+      onView={(next) => update({ view: next, ...toList }, true)}
+    />
+  );
+  const paneTabs = narrow && language && (
+    <div className={styles.paneTabs} role="group" aria-label="Translations view">
+      {(['progress', 'list'] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={tab === value}
+          onClick={() => update({ tab: value }, true)}
+        >
+          {value === 'progress' ? 'Progress' : 'List'}
+        </button>
+      ))}
+    </div>
+  );
+  if (upcoming)
     return (
       <Suspense fallback={<Loading />}>
         <UpcomingTranslations
@@ -639,23 +764,31 @@ export function TranslationsPage() {
           phone={phone}
           update={update}
           onPick={pick}
-          coverageOpen={coverageOpen}
-          setCoverageOpen={setCoverageOpen}
-          languageControl={languageControl}
           sourceSwitch={sourceSwitch}
-          managersControl={managersControl}
+          showSide={!!language && (!narrow || tab === 'progress')}
+          onCategory={(id) => update({ cat: id && currentCategoryKey(id), ...toList }, true)}
+          paneTabs={paneTabs || null}
+          showList={!narrow || tab === 'list'}
           filterField={renderFilter}
           onClickCapture={onClickCapture}
-          onKeyDown={onFrameKeyDown}
+          onKeyDown={() => {}}
         />
       </Suspense>
     );
 
-  const countLine = (
-    <span className={styles.count} role="status">
-      {filtered ? `${shown.length} of ${rows.length}` : `${rows.length} to translate`}
-    </span>
-  );
+  const categoryName = category
+    ? (index.categories.find((option) => option.id === category)?.label ??
+      categories.find((option) => option.id === category)?.label ??
+      'Unknown category')
+    : null;
+  const title =
+    view === 'snippets'
+      ? 'Snippet words'
+      : view === 'matrix'
+        ? 'All categories and languages'
+        : (categoryName ?? (language ? languageLabel(language) : 'Translations'));
+  const total = counts.outdated + counts.missing;
+  const showsList = view !== 'snippets' && view !== 'matrix';
   const sortControl = (
     <label className={styles.sort}>
       <span className="sr-only">Sort translations</span>
@@ -671,126 +804,75 @@ export function TranslationsPage() {
       </select>
     </label>
   );
-  return (
-    <TranslationsFrame
-      rail={coverage}
-      onClickCapture={onClickCapture}
-      onKeyDown={onFrameKeyDown}
-      bar={
+  const listing = (!narrow || tab === 'list') && (
+    <>
+      {unavailable && (
+        <p className={styles.empty} role="status">
+          {languageLabel(requested)} is not one of your assigned languages. Showing{' '}
+          {language ? languageLabel(language) : 'nothing'}.
+        </p>
+      )}
+      {!language ? (
+        <p className={styles.empty}>
+          {translator
+            ? 'You have no assigned languages, so there is nothing to translate.'
+            : 'No languages to translate.'}
+        </p>
+      ) : (
         <>
-          {sourceSwitch}
-          {languageControl}
-          {language && (
-            <>
-              <label className={styles.categories}>
-                <span className="sr-only">Category</span>
-                <select
-                  data-perf-navigation="true"
-                  title={
-                    category
-                      ? (categories.find((option) => option.id === category)?.label ?? category)
-                      : 'All categories'
-                  }
-                  value={category ?? ''}
-                  onChange={(event) =>
-                    update({ cat: currentCategoryKey(event.target.value) || null })
-                  }
-                >
-                  <option value="">All categories</option>
-                  {category && !categories.some((option) => option.id === category) && (
-                    <option value={category}>Unknown category ({category})</option>
-                  )}
-                  {categories.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label} ({option.count})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {phone ? sortControl : filterField}
-            </>
-          )}
-        </>
-      }
-      summary={
-        language && (
-          <>
-            {phone && filterField}
-            <div role="group" aria-label="Show">
-              {(['outdated', 'missing'] as const).map((value) => (
+          <div className={styles.listHead}>
+            <h2>{title}</h2>
+            {showsList && !phone && (
+              <span className={styles.count} role="status">
+                {filtered ? `${shown.length} of ${total}` : `${count.format(total)} to translate`}
+              </span>
+            )}
+            {showsList && (
+              <button
+                type="button"
+                className={styles.workThrough}
+                data-perf-navigation="true"
+                disabled={!shown.length}
+                title={`Opens these ${shown.length} in the editor one after another, in this order.`}
+                onClick={workThrough}
+              >
+                Work through {count.format(shown.length)}
+              </button>
+            )}
+          </div>
+          {showsList && (
+            <div className={styles.listTools}>
+              <Segmented
+                className={styles.stateSwitch}
+                label="Show"
+                value={state ?? 'all'}
+                onChange={(value) => update({ state: value === 'all' ? null : value })}
+                options={[
+                  { value: 'all', label: `All ${count.format(total)}` },
+                  { value: 'outdated', label: `Outdated ${count.format(counts.outdated)}` },
+                  { value: 'missing', label: `Missing ${count.format(counts.missing)}` },
+                ]}
+              />
+              {sortControl}
+              {small && (
                 <button
-                  key={value}
                   type="button"
-                  data-perf-navigation="true"
-                  aria-pressed={state === value}
-                  onClick={() => update({ state: state === value ? null : value })}
+                  className={styles.refresh}
+                  title="Sort again using the change sizes learned so far"
+                  onClick={() => setRefreshOrder((value) => value + 1)}
                 >
-                  {value === 'outdated' ? 'Outdated' : 'Missing'} {counts[value]}
+                  Refresh order
                 </button>
-              ))}
+              )}
+              {filterField}
             </div>
-            {!phone && sortControl}
-            {small && (
-              <button
-                type="button"
-                title="Sort again using the change sizes learned so far"
-                onClick={() => setRefreshOrder((value) => value + 1)}
-              >
-                Refresh order
-              </button>
-            )}
-            {coverage && (
-              <button
-                type="button"
-                className={styles.coverageToggle}
-                ref={coverageToggle}
-                aria-expanded={coverageOpen}
-                aria-controls="translation-coverage"
-                onClick={() => setCoverageOpen(!coverageOpen)}
-              >
-                Coverage
-              </button>
-            )}
-            {managersControl}
-            {countLine}
-          </>
-        )
-      }
-      coverage={
-        coverage &&
-        language && (
-          <Coverage
-            index={index}
-            languages={available}
-            language={language}
-            scope={
-              category
-                ? (index.categories.find((option) => option.id === category) ?? {
-                    id: category,
-                    label: 'Unknown category',
-                  })
-                : undefined
-            }
-            maintainer={user?.role === 'maintainer'}
-            open={coverageOpen}
-            onPick={pick}
-          />
-        )
-      }
-      listing={
-        <>
-          {unavailable && (
-            <p className={styles.empty} role="status">
-              {languageLabel(requested)} is not one of your assigned languages. Showing{' '}
-              {language ? languageLabel(language) : 'nothing'}.
-            </p>
           )}
-          {!language ? (
-            <p className={styles.empty}>
-              {translator
-                ? 'You have no assigned languages, so there is nothing to translate.'
-                : 'No languages to translate.'}
-            </p>
+          {view === 'snippets' && snippetWords ? (
+            <div className={styles.words}>
+              <SnippetWords lang={language} />
+            </div>
+          ) : view === 'matrix' && user?.role === 'maintainer' ? (
+            <CoverageMatrix index={index} languages={available} />
           ) : shown.length ? (
             <QueueList
               key={signature}
@@ -799,6 +881,7 @@ export function TranslationsPage() {
               linkTo={linkTo}
               onOpen={onOpen}
               onVisible={onVisible}
+              secondary={category ? null : undefined}
               extra={(row) =>
                 row.state === 'outdated' ? (
                   <ChangeCount
@@ -822,13 +905,13 @@ export function TranslationsPage() {
             <p className={styles.empty} role="status">
               {filtered
                 ? 'No tooltips match these filters.'
-                : `Nothing to translate in ${languageLabel(language)}.`}
+                : `Nothing to translate in ${categoryName ?? languageLabel(language)}.`}
               {filtered && (
                 <button
                   type="button"
                   onClick={() => {
                     setText('');
-                    update({ state: null, cat: null, q: null });
+                    update({ state: null, q: null });
                   }}
                 >
                   Clear filters
@@ -837,7 +920,22 @@ export function TranslationsPage() {
             </p>
           )}
         </>
+      )}
+    </>
+  );
+  return (
+    <TranslationsFrame
+      rail={!!side && !narrow}
+      onClickCapture={onClickCapture}
+      bar={
+        <>
+          {sourceSwitch}
+          {paneTabs}
+        </>
       }
+      summary={null}
+      coverage={side}
+      listing={listing}
     />
   );
 }

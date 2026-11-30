@@ -134,7 +134,9 @@ describe('TranslationsPage queue', () => {
     ] as const) {
       await mount('/translations?lang=de', user);
       expect(
-        [...host.querySelectorAll('button')].some((button) => button.textContent === 'Snippets'),
+        [...host.querySelectorAll('button')].some((button) =>
+          button.textContent?.startsWith('Snippet words'),
+        ),
       ).toBe(visible);
     }
   });
@@ -199,12 +201,14 @@ describe('TranslationsPage queue', () => {
     expect(document.activeElement).toBe(host.querySelector('a[data-selected]'));
   });
 
-  it('toggles a maintainer category × language matrix with full labels and category totals', async () => {
-    await mount('/translations?lang=de&cat=mods', person('maintainer'));
-    const toggle = [...host.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Categories × languages',
-    )!;
-    await act(async () => toggle.click());
+  it('opens the maintainer category × language matrix in the list area', async () => {
+    await mount('/translations', person('maintainer'));
+    const compare = () =>
+      [...host.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Compare all categories and languages',
+      );
+    await act(async () => compare()!.click());
+    expect(location.search).toBe('?view=matrix');
     const table = host.querySelector('table')!;
     expect(table.querySelector('caption')?.textContent).toBe('Translated / outdated / missing');
     const perks = [...table.querySelectorAll('tbody tr')].find(
@@ -214,25 +218,14 @@ describe('TranslationsPage queue', () => {
     expect(perks.querySelector('td')?.title).toContain(
       'German: 1 translated, 1 outdated, 1 missing',
     );
-    await press(table, 'Escape');
-    expect(host.querySelector('table')).toBeNull();
-    expect(document.activeElement?.textContent).toBe('Languages');
-    await act(async () => toggle.click());
+    // Picking a language leaves the matrix for that language's list.
     await act(async () =>
-      [...host.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Languages')!
-        .click(),
+      host.querySelector<HTMLButtonElement>('button[aria-label^="German:"]')!.click(),
     );
     expect(host.querySelector('table')).toBeNull();
-    expect(host.querySelector('[aria-label^="German:"] span')?.getAttribute('title')).toBe(
-      'German',
-    );
+    expect(location.search).toBe('?lang=de');
     await mount('/translations', person('editor'));
-    expect(
-      [...host.querySelectorAll('button')].some(
-        (button) => button.textContent === 'Categories × languages',
-      ),
-    ).toBe(false);
+    expect(compare()).toBeUndefined();
   });
 
   it('stores sort in history and restores it after opening a row, Back, and Forward', async () => {
@@ -274,8 +267,10 @@ describe('TranslationsPage queue', () => {
 
   it('scopes a translator to assigned languages and defaults to the first', async () => {
     await mount('/translations', person('translator', ['fr', 'de']));
-    const options = [...host.querySelectorAll('select')[0]!.querySelectorAll('option')];
-    expect(options.map((option) => option.value)).toEqual(['de', 'fr']);
+    const languages = host.querySelector('[role=group][aria-label="Languages"]')!;
+    expect(
+      [...languages.querySelectorAll('button')].map((button) => button.textContent?.slice(0, 6)),
+    ).toEqual(['German', 'French']);
     expect(rows()[0]!.getAttribute('href')).toBe('/t/2?lang=de');
     await mount('/translations?lang=ja', person('translator', ['fr']));
     expect(rows()[0]!.getAttribute('href')).toBe('/t/3?lang=fr');
@@ -288,74 +283,64 @@ describe('TranslationsPage queue', () => {
     expect(rows()).toHaveLength(0);
   });
 
-  it('shows maintainers and editors per-language coverage that picks the language', async () => {
+  it('shows the languages level that picks a language, and goes back to it', async () => {
+    const language = (name: string) =>
+      host.querySelector<HTMLButtonElement>(
+        `[role=group][aria-label="Languages"] button[aria-label^="${name}:"]`,
+      )!;
     for (const role of ['maintainer', 'editor'] as const) {
       await mount('/translations', person(role));
-      const coverage = host.querySelector('[role=group][aria-label^="Coverage by language"]')!;
-      const german = coverage.querySelector<HTMLButtonElement>('button[aria-label^="German"]')!;
-      expect(german.getAttribute('aria-label')).toBe('German: 1 translated, 1 outdated, 2 missing');
-      const french = coverage.querySelector<HTMLButtonElement>('button[aria-label^="French"]')!;
-      expect(french.getAttribute('aria-label')).toBe('French: 0 translated, 0 outdated, 4 missing');
+      expect(host.textContent).toContain('Pick a language to see its categories.');
+      expect(language('German').getAttribute('aria-label')).toBe(
+        'German: 1 translated, 1 outdated, 2 missing',
+      );
+      expect(language('French').getAttribute('aria-label')).toBe(
+        'French: 0 translated, 0 outdated, 4 missing',
+      );
     }
-    const coverage = host.querySelector('[role=group][aria-label^="Coverage by language"]')!;
-    await act(async () =>
-      coverage.querySelector<HTMLButtonElement>('button[aria-label^="French"]')!.click(),
-    );
+    await act(async () => language('French').click());
     expect(location.search).toBe('?lang=fr');
     expect(rows().map((row) => row.getAttribute('href'))).toContain('/t/2?lang=fr');
+    expect(host.textContent).toContain('0% translated');
     await act(async () =>
-      coverage.querySelector<HTMLButtonElement>('button[aria-label^="German"]')!.click(),
+      [...host.querySelectorAll('button')]
+        .find((button) => button.textContent === '‹ All languages')!
+        .click(),
     );
     expect(location.search).toBe('');
+    await act(async () => navigate(-1));
+    expect(location.search).toBe('?lang=fr');
   });
 
-  it('scopes coverage totals to the selected category and follows filter changes', async () => {
-    const label = (lang: string) =>
-      host
-        .querySelector(`[role=group][aria-label^="Coverage"] button[aria-label^="${lang}"]`)!
-        .getAttribute('aria-label');
-    const scope = () =>
-      host.querySelector('[role=group][aria-label^="Coverage"]')!.getAttribute('aria-label');
-    await mount('/translations?lang=de&cat=mods', person('maintainer'));
-    expect(scope()).toBe('Coverage by language, mods only');
-    expect(host.textContent).toContain('Mods only');
-    expect(label('German')).toBe('German: 0 translated, 0 outdated, 1 missing');
-    expect(label('French')).toBe('French: 0 translated, 0 outdated, 1 missing');
-    // The category select changes the totals in the same render, keeping the language.
-    const categories = () =>
-      [...host.querySelectorAll('select')].find((el) =>
-        [...el.options].some((option) => option.value === 'perks'),
+  it('chooses the category on the left, with its totals, and keeps it on Back', async () => {
+    const category = (name: string) =>
+      host.querySelector<HTMLButtonElement>(
+        `[aria-label="German categories"] button[aria-label^="${name}:"]`,
       )!;
-    let categorySelect = categories();
-    await act(async () => {
-      categorySelect.value = 'perks';
-      categorySelect.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await mount('/translations?lang=de&cat=mods', person('maintainer'));
+    expect(category('Mods').getAttribute('aria-pressed')).toBe('true');
+    expect(category('Mods').getAttribute('aria-label')).toBe(
+      'Mods: 0 translated, 0 outdated, 1 missing',
+    );
+    expect(host.querySelector('h2')?.textContent).toBe('Mods');
+    await act(async () => category('Perks').click());
     expect(location.search).toBe('?lang=de&cat=perks');
-    expect(scope()).toBe('Coverage by language, perks only');
-    expect(label('German')).toBe('German: 1 translated, 1 outdated, 1 missing');
+    expect(category('Perks').getAttribute('aria-label')).toBe(
+      'Perks: 1 translated, 1 outdated, 1 missing',
+    );
+    expect(host.textContent).toContain('All 2');
     expect(host.textContent).toContain('Outdated 1');
     expect(host.textContent).toContain('Missing 1');
-    // Row -> editor -> Back keeps the filter and its totals.
+    expect(host.textContent).toContain('Work through 2');
+    // Row -> editor -> Back keeps the category and its totals.
     await act(async () => rows()[0]!.click());
     expect(host.textContent).toContain('Editor');
     await act(async () => navigate(-1));
     expect(location.search).toBe('?lang=de&cat=perks');
-    expect(label('German')).toBe('German: 1 translated, 1 outdated, 1 missing');
-    categorySelect = categories();
-    expect(categorySelect.value).toBe('perks');
-    await act(async () => {
-      categorySelect.value = '';
-      categorySelect.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(scope()).toBe('Coverage by language, all categories');
-    expect(label('German')).toBe('German: 1 translated, 1 outdated, 2 missing');
-    // Picking a language clears the category, so the totals return to every category.
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>('[role=group] button[aria-label^="French"]')!.click(),
-    );
-    expect(location.search).toBe('?lang=fr');
-    expect(scope()).toBe('Coverage by language, all categories');
+    expect(category('Perks').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => category('All categories').click());
+    expect(location.search).toBe('?lang=de');
+    expect(host.textContent).toContain('Work through 3');
   });
 
   it('keeps fully translated and unknown categories scoped', async () => {
@@ -367,31 +352,25 @@ describe('TranslationsPage queue', () => {
       { 3: ['Current Perk', 'perks'], 4: ['Missing Mod', 'mods'] },
     );
     await mount('/translations?lang=de&cat=perks', person('editor'), done);
-    expect(host.textContent).toContain('No tooltips match these filters.');
-    expect(host.querySelector('option[value="perks"]')?.textContent).toBe('Perks (0)');
-    expect(
-      host.querySelector('[role=group] button[aria-label^="German"]')!.getAttribute('aria-label'),
-    ).toBe('German: 1 translated, 0 outdated, 0 missing');
-    await mount('/translations?lang=de&cat=nope', person('editor'), done);
-    expect(
-      host.querySelector('[role=group] button[aria-label^="German"]')!.getAttribute('aria-label'),
-    ).toBe('German: 0 translated, 0 outdated, 0 missing');
-    expect(host.querySelector<HTMLSelectElement>('option[value="nope"]')?.textContent).toBe(
-      'Unknown category (nope)',
+    expect(host.textContent).toContain('Nothing to translate in Perks.');
+    expect(host.querySelector('button[aria-label^="Perks:"]')!.getAttribute('aria-label')).toBe(
+      'Perks: 1 translated, 0 outdated, 0 missing',
     );
+    await mount('/translations?lang=de&cat=nope', person('editor'), done);
+    expect(host.querySelector('h2')?.textContent).toBe('Unknown category');
     expect(names()).toEqual([]);
   });
 
-  it('shows translators no coverage table even with a category filter', async () => {
+  it('gives translators the progress side too', async () => {
     await mount('/translations?cat=perks', person('translator', ['de']));
-    expect(host.querySelector('[role=group][aria-label^="Coverage"]')).toBeNull();
+    expect(host.querySelector('[role=group][aria-label="German progress"]')).not.toBeNull();
     expect(names()).toEqual(['Outdated Perk', 'Missing Perk']);
   });
 
   it('keeps language and filters in the URL and applies them', async () => {
     await mount('/translations?lang=de&state=missing&cat=mods', person('maintainer'));
     expect(names()).toEqual(['Missing Mod']);
-    expect(host.querySelector('[role=status]')!.textContent).toBe('1 of 3');
+    expect(host.querySelector('[role=status]')!.textContent).toBe('1 of 1');
     const pressed = [...host.querySelectorAll('[aria-pressed=true]')].map((b) => b.textContent);
     expect(pressed).toContain('Missing 1');
     expect(host.textContent).toContain('Outdated 0');

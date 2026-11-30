@@ -1,0 +1,19 @@
+import { create } from 'zustand';
+
+/**
+ * A page's unsaved work that leaving would lose (Management's permission edits): the app's one
+ * route blocker (PreviewLeaveGuard) asks it before every in-app navigation and, when it blocks,
+ * offers Stay or Leave. `keeps(to)` names the paths that do not leave the work (the page's own
+ * sections). A tab close or reload gets the browser's own prompt from the page instead.
+ */
+export interface UnsavedWork {
+  /** What would be lost, for the prompt ("3 unsaved permission changes"). */
+  what: string;
+  keeps(pathname: string): boolean;
+}
+
+export const useUnsavedWork = create<{ work: UnsavedWork | null }>(() => ({ work: null }));
+
+export function setUnsavedWork(work: UnsavedWork | null) {
+  useUnsavedWork.setState({ work });
+}

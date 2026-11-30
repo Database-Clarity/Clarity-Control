@@ -195,7 +195,7 @@ describe('Translations Upcoming', () => {
     ]);
     expect(button('To do 1')).toBeDefined();
     expect(button('Ready 2')).toBeDefined();
-    // Maintainer coverage counts the upcoming states per language.
+    // Maintainer coverage counts the upcoming states per language, on Upcoming's own side.
     const german = host.querySelector<HTMLButtonElement>(
       '[aria-label^="Upcoming coverage"] button[aria-label^="German"]',
     )!;
@@ -228,6 +228,32 @@ describe('Translations Upcoming', () => {
     expect(queue.origin.path).toContain('upcoming=1');
     // No write of any kind.
     expect(fixture.log.every((entry) => entry.method === 'GET')).toBe(true);
+  });
+
+  it('filters its own list by the category chosen on the shared progress side', async () => {
+    vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+    await seed();
+    await mount('maintainer', undefined, [{ pathname: '/translations', search: '?lang=de' }]);
+    await act(async () => button('Upcoming')!.click());
+    await settle(() => rows().length > 0);
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="German upcoming categories"] button[aria-label^="Mods:"]',
+        )!
+        .click(),
+    );
+    await settle(() => rows().length === 1);
+    expect(rows()).toEqual(['Charlie Mod | Mods | Ready']);
+    // The language counts follow the chosen category, as the old coverage rail did.
+    expect(
+      host
+        .querySelector(
+          '[aria-label^="Upcoming coverage by language, Mods only"] button[aria-label^="German"]',
+        )
+        ?.getAttribute('aria-label'),
+    ).toBe('German: 1 ready, 0 current changed, 0 stale, 0 need translation');
+    expect(host.querySelector('h2')?.textContent).toBe('Mods');
   });
 
   it('marks rows stale after a batch English edit and current changed after a current edit', async () => {

@@ -124,6 +124,46 @@ export function placeAnchored({
 }
 
 /**
+ * An editor anchored to a list row (opt-in; Management → Team on phones): under the row while at
+ * least `minBelow` px fit there, otherwise above the row, down from the area's top (the app header
+ * kept clear through `clearTop`). The row's width; the chosen side's room is the max-height.
+ */
+export function placeRowAnchored({
+  trigger,
+  area,
+  gap = 4,
+  minBelow,
+}: {
+  trigger: TriggerRect;
+  area: PlacementArea;
+  gap?: number;
+  minBelow: number;
+}): Placement {
+  const left = trigger.left;
+  const width = trigger.right - trigger.left;
+  const belowTop = trigger.bottom + gap;
+  const below = area.bottom - belowTop;
+  const above = trigger.top - gap - area.top;
+  if (below >= minBelow || below >= above)
+    return {
+      side: 'below',
+      left,
+      width,
+      maxHeight: Math.max(0, below),
+      top: belowTop,
+      bottom: 'auto',
+    };
+  return {
+    side: 'above',
+    left,
+    width,
+    maxHeight: Math.max(0, above),
+    top: 'auto',
+    bottom: area.layoutHeight - (trigger.top - gap),
+  };
+}
+
+/**
  * Where a hover popup's corner sits from the pointer's hotspot, as Chrome's native title tooltip
  * on Windows: its left edge at the hotspot, its top just below the arrow (20px under the hotspot).
  */

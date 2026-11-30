@@ -51,3 +51,16 @@ export function canPublishTranslations(user: Publisher | null | undefined): bool
 export function canPushLive(user: User | null | undefined): boolean {
   return user?.role === 'maintainer' || user?.role === 'editor';
 }
+
+/**
+ * The shared built-in worklists `user` sees (Management → Worklists): what the Worker's `/me` says,
+ * or, from an older Worker, the default (maintainers all; editors all three; nobody else).
+ */
+export function canSeeWorklist(
+  user: User | null | undefined,
+  id: 'drafts' | 'parity' | 'trial-changes',
+): boolean {
+  if (!user?.role) return false;
+  if (user.role === 'maintainer') return true;
+  return user.worklists ? user.worklists.includes(id) : user.role === 'editor';
+}

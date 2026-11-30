@@ -1,9 +1,10 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { UNSAFE_DataRouterContext, useBlocker, useLocation } from 'react-router-dom';
 import { Dialog } from '../../ui/Dialog';
 import dialogStyles from '../../ui/Dialog.module.scss';
 import { useDataStore } from '../../stores/data';
 import { usePreviewReviewStore } from '../../stores/previewReview';
+import { useUnsavedWork, type UnsavedWork } from '../../stores/leaveGuard';
 import { canonicalHash, itemFor } from './catalog';
 
 /**
@@ -22,9 +23,19 @@ export function PreviewLeaveGuard() {
 }
 
 function Blocking() {
-  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
-    usePreviewReviewStore.getState().leaveBlocked(currentLocation.pathname, nextLocation.pathname),
-  );
+  // The router has one blocker: it also guards a page's unsaved work (stores/leaveGuard.ts).
+  const unsaved = useRef<UnsavedWork | null>(null);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    const work = useUnsavedWork.getState().work;
+    if (work && !work.keeps(nextLocation.pathname)) {
+      unsaved.current = work;
+      return true;
+    }
+    unsaved.current = null;
+    return usePreviewReviewStore
+      .getState()
+      .leaveBlocked(currentLocation.pathname, nextLocation.pathname);
+  });
   const prompt = usePreviewReviewStore((state) => state.prompt);
   const { pathname } = useLocation();
   const data = useDataStore((state) => state.data);
@@ -46,6 +57,37 @@ function Blocking() {
   }
 
   if (!open) return null;
+  if (blocker.state === 'blocked' && unsaved.current)
+    return (
+      <Dialog
+        title="Leave without saving?"
+        onClose={() => blocker.reset()}
+        compact
+        footer={
+          <>
+            <button
+              type="button"
+              data-primary
+              ref={(button) => button?.setAttribute('autofocus', '')}
+              onClick={() => blocker.reset()}
+            >
+              Stay<kbd className={dialogStyles.hint}>Enter</kbd>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                useUnsavedWork.setState({ work: null });
+                blocker.proceed();
+              }}
+            >
+              Leave and discard
+            </button>
+          </>
+        }
+      >
+        <p>You have {unsaved.current.what}. Leaving discards them.</p>
+      </Dialog>
+    );
   const hash = Number(pathname.split('/')[2]);
   const item = prompt ?? (data && Number.isFinite(hash) ? canonicalHash(hash, data) : undefined);
   const name =

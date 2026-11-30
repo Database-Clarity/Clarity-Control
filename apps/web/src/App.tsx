@@ -183,7 +183,11 @@ export const routes: RouteObject[] = [
         handle: { preload: loadTranslationsPage },
       },
       ...globalRoutes,
-      { path: 'management', element: <AdminPage />, handle: { preload: loadAdminPage } },
+      {
+        path: 'management/:section?',
+        element: <AdminPage />,
+        handle: { preload: loadAdminPage },
+      },
       { path: 'management/ui', element: <GalleryPage /> },
       { path: 'exports', element: <ExportsPage /> },
       { path: 'exports/:project', element: <ExportProjectPage /> },

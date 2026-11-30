@@ -962,6 +962,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       login: 'unknown',
       role: 'partner',
       languages: [],
+      worklists: [],
       projects: ['dim'],
       schedulePreparation: true,
     });
@@ -970,6 +971,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       login: 'bob',
       role: 'editor',
       languages: [],
+      worklists: ['drafts', 'parity', 'trial-changes'],
       schedulePreparation: true,
     });
     expect(await me(NOBODY)).toEqual({
@@ -977,6 +979,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       login: 'unknown',
       role: null,
       languages: [],
+      worklists: [],
       schedulePreparation: true,
     });
     fixture.moveData({
@@ -991,6 +994,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       login: 'bob',
       role: 'editor',
       languages: [],
+      worklists: ['drafts', 'parity', 'trial-changes'],
       projects: ['dim'],
       schedulePreparation: true,
     });
@@ -1000,6 +1004,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       login: 'unknown',
       role: null,
       languages: [],
+      worklists: [],
       schedulePreparation: true,
     });
     expect(await me(MAINTAINER)).toMatchObject({ role: 'maintainer' });

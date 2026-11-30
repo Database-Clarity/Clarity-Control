@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   placeAnchored,
   placeAtPointer,
+  placeRowAnchored,
   POINTER_CLEARANCE,
   POINTER_OFFSET,
   pointerDrop,
@@ -356,5 +357,38 @@ describe('the scrollbar gutter', () => {
       desktop: true,
     });
     expect(placed.left + placed.width).toBe(1265 - 8);
+  });
+});
+
+describe('placeRowAnchored (opt-in row editor)', () => {
+  // A phone list row under a 60px header.
+  const header = { ...area, top: 60 };
+  const row = (top: number) => ({ top, bottom: top + 52, left: 8, right: 382 });
+
+  it('opens under the row, at its width, while the minimum fits below', () => {
+    expect(placeRowAnchored({ trigger: row(400), area: header, minBelow: 272 })).toEqual({
+      side: 'below',
+      left: 8,
+      width: 374,
+      maxHeight: 764 - 456,
+      top: 456,
+      bottom: 'auto',
+    });
+  });
+
+  it('opens above a low row, below the header, with the room above as max-height', () => {
+    expect(placeRowAnchored({ trigger: row(640), area: header, minBelow: 272 })).toEqual({
+      side: 'above',
+      left: 8,
+      width: 374,
+      maxHeight: 636 - 60,
+      top: 'auto',
+      bottom: 772 - 636,
+    });
+  });
+
+  it('stays below when neither side has the minimum but below has more room', () => {
+    const short = { ...header, bottom: 400 };
+    expect(placeRowAnchored({ trigger: row(120), area: short, minBelow: 300 }).side).toBe('below');
   });
 });

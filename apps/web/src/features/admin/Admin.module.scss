@@ -1,25 +1,26 @@
 @use '../../data/variables' as theme;
 @use '../../ui/controls';
+@use '../../ui/tabs';
 
-// Management: the app's dense list-page look (Translations, Review): one heading line, a compact
-// table, and the shared controls (28px on desktop, var(--tap) on phones and coarse pointers).
+// Management: the app's dense list-page look (Translations, Review): one heading line with the
+// section switch, then the section. Team is "a filter list with numbers on the left, one dense
+// list on the right"; the other sections are one dense table each.
 .page {
-  max-width: 64rem;
   min-width: 0;
   font-size: 0.8125rem;
   color: var(--text);
 
   p {
-    margin: 0.5rem 0;
+    margin: 0;
   }
 }
 
 .head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.75rem;
-  margin-bottom: 0.5rem;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
 
   h1 {
     margin: 0;
@@ -28,9 +29,34 @@
     line-height: 1.75rem;
   }
 
-  p {
-    margin: 0;
-    color: var(--text2);
+  // Phones: the header names the workspace; the sections are the text tab strip.
+  @include theme.mobile {
+    margin: -0.5rem calc(-1 * var(--page-x, 0.75rem)) 0.5rem;
+
+    h1 {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+}
+
+// Five unequal labels: widths by label, centred, scrolling only if a large scale needs it.
+.tabs {
+  @include tabs.strip;
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  button {
+    @include tabs.tab('[aria-pressed="true"]');
+    flex: 1 0 auto;
+    min-height: var(--tap, 2.5rem);
+    padding-inline: 0.5rem;
   }
 }
 
@@ -48,18 +74,6 @@
   border-color: var(--accent-ink);
 }
 
-.quiet {
-  @include controls.button;
-  white-space: nowrap;
-  color: var(--text2);
-  background: transparent;
-  border-color: var(--ghost-edge);
-
-  &:hover:not(:disabled) {
-    color: var(--text);
-  }
-}
-
 // Destructive, so never the filled default: danger ink on a ghost button.
 .remove {
   @include controls.button;
@@ -70,6 +84,23 @@
 
   &:hover:not(:disabled) {
     border-color: var(--bad-ink);
+  }
+}
+
+.link {
+  all: unset;
+  color: var(--link, var(--accent-ink));
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:disabled {
+    color: var(--text3);
+    text-decoration: none;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    @include controls.focus-ring;
   }
 }
 
@@ -84,268 +115,485 @@ select.field {
   padding-inline-end: 0.25rem;
 }
 
-.fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
+.muted {
+  color: var(--text2);
 }
 
-.tableWrapper {
-  overflow-x: auto;
+.empty {
+  padding: 0.75rem 0.5rem;
+  color: var(--text2);
 }
 
-.table {
-  width: 100%;
-  // No fixed minimum: at 768px and a large interface scale a 42rem table scrolled Remove out of
-  // view. The languages wrap instead (their cell keeps 13rem).
-  min-width: 0;
-  border-collapse: collapse;
-  overflow-wrap: normal;
+// The save group: always present, so the list never moves at the first change.
+.saveGroup {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.375rem;
+  margin-inline-start: auto;
 
-  th,
-  td {
-    padding: 0.25rem 0.5rem;
-    // Text lines sit on the controls' 28px line, so a row of text and controls shares a baseline.
-    line-height: 1.75rem;
-    text-align: left;
-    vertical-align: top;
-    border-bottom: 1px solid var(--hair);
-  }
-
-  thead th {
-    padding-block: 0;
-    font-size: 0.75rem;
-    font-weight: 600;
+  > span {
+    margin-inline-end: 0.25rem;
     color: var(--text2);
+    white-space: nowrap;
+
+    &[data-dirty] {
+      font-weight: 700;
+      color: var(--warn);
+    }
+  }
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.toolsStart {
+  display: flex;
+  flex: 1 1 22rem;
+  gap: 0.375rem;
+  min-width: 0;
+
+  input {
+    flex: 0 1 16rem;
+    min-width: 0;
+  }
+}
+
+.toolsText {
+  flex: 1 1 20rem;
+  color: var(--text2);
+}
+
+// Team: the filter list beside the people.
+.split {
+  display: grid;
+  grid-template-columns: 19.5rem minmax(0, 1fr);
+  gap: 0 1rem;
+  align-items: start;
+
+  @media (max-width: 999px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.rail {
+  position: sticky;
+  top: 0;
+  padding-inline-end: 0.75rem;
+  border-inline-end: 1px solid var(--hair);
+}
+
+.main {
+  min-width: 0;
+}
+
+// The header and the virtual rows share one column template (they are separate grids).
+.people {
+  // Narrow enough for the row at UI scale 125 (1280 and 768): the Edit column always fits.
+  --person-cols: minmax(8rem, 1.4fr) minmax(5.5rem, 0.7fr) minmax(6rem, 1.3fr) minmax(5rem, 1fr)
+    6rem;
+  min-width: 0;
+}
+
+// The list scrolls inside a bounded window under the tool row (the page itself stays still).
+.peopleList {
+  height: max(16rem, calc(var(--app-h, 100vh) - var(--header-h, 37px) - 13rem));
+}
+
+.personHead,
+.person {
+  display: grid;
+  grid-template-columns: var(--person-cols);
+  align-items: center;
+  column-gap: 0.75rem;
+  padding-inline: 0.5rem;
+  border-bottom: 1px solid var(--hair);
+
+  > * {
+    min-width: 0;
+  }
+}
+
+.personHead {
+  min-height: 1.5rem;
+  font-size: 0.75rem;
+  color: var(--text2);
+  border-bottom-color: var(--line);
+}
+
+.person {
+  box-sizing: border-box;
+  height: 100%;
+  padding-block: 0.125rem;
+  border-inline-start: 2px solid transparent;
+
+  &[data-state] {
+    border-inline-start-color: var(--warn);
   }
 
-  tbody th {
-    font-weight: 400;
+  &[data-state='removed'] .account a {
+    text-decoration: line-through;
+  }
+}
 
-    // A login is one word: never broken at its hyphens while the languages can wrap instead.
-    a {
-      white-space: nowrap;
-    }
+// A login is one word; its ID goes under it when the column is narrow.
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+
+  a {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   small {
-    margin-inline-start: 0.5rem;
     font-size: 0.75rem;
     color: var(--text3);
     white-space: nowrap;
   }
-
-  .rowActions {
-    width: 1%;
-    text-align: right;
-  }
-
-  // Controls keep their own box: the cells' text line-height must not grow them past the selects.
-  button,
-  select {
-    line-height: normal;
-  }
-
-  // "Last maintainer" under the role, flush with the select's left edge.
-  td:first-of-type small {
-    display: block;
-    margin: 0;
-    line-height: 1.25rem;
-  }
-
-  @include theme.mobile-or-coarse {
-    th,
-    td {
-      line-height: var(--tap);
-    }
-  }
 }
 
-.languages {
+.rowEnd {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 0.75rem;
-  min-width: 13rem;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 0.5rem;
+}
 
-  label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    white-space: nowrap;
-  }
+.rowState {
+  color: var(--warn);
+  white-space: nowrap;
+}
 
-  // A plain box, not a padded field: the label row is the tap target.
-  input[type='checkbox'] {
-    width: 1rem;
-    height: 1rem;
-    min-width: 0;
-    min-height: 0;
-    margin: 0;
-    padding: 0;
-  }
+.edit {
+  @include controls.button;
+  color: var(--text2);
+  background: transparent;
+  border-color: transparent;
 
-  // The table's inline note style, on its own line here.
-  small {
-    flex-basis: 100%;
-    margin-inline-start: 0;
+  &:hover:not(:disabled) {
+    color: var(--text);
   }
 }
 
-// Translation manager: the assigned languages this translator also manages, under them. The
-// label leads one line; its checkboxes wrap among themselves (phones: the languages grid below it).
-.manages {
+// Phones: two selects, then search and Add person, then the save group; two-line rows that open
+// the editor.
+.phoneFilters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.375rem;
+  margin-bottom: 0.375rem;
+}
+
+@include theme.mobile {
+  .tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toolsStart input {
+    flex: 1 1 auto;
+  }
+
+  .saveGroup {
+    margin-inline-start: 0;
+
+    > span {
+      margin-inline-end: auto;
+    }
+  }
+
+  .people {
+    border-top: 1px solid var(--hair);
+  }
+}
+
+.personPhone {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
+  border-bottom: 1px solid var(--hair);
+  border-inline-start: 2px solid transparent;
+
+  &[data-state] {
+    border-inline-start-color: var(--warn);
+  }
+
+  &[data-state='removed'] strong {
+    text-decoration: line-through;
+  }
+}
+
+.phoneTrigger,
+.phoneSummary {
+  all: unset;
+  display: grid;
+  gap: 0.125rem;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.375rem 0.25rem;
+  cursor: pointer;
+
+  &:focus-visible {
+    @include controls.focus-ring;
+    outline-offset: -2px;
+  }
+}
+
+.phoneSummary {
+  cursor: default;
+}
+
+.phoneLine {
   display: flex;
-  align-items: baseline;
-  gap: 0 0.75rem;
-  margin-block-start: 0.25rem;
-  padding-block-start: 0.25rem;
-  border-block-start: 1px solid var(--line);
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+
+  strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 
   > span {
     flex: none;
     color: var(--text2);
-    white-space: nowrap;
+  }
+}
+
+.phoneLanguages {
+  color: var(--text2);
+}
+
+// The person editor (a popover next to the row's Edit button).
+.personEditor,
+.addForm {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+
+.editorHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+
+  small {
+    font-size: 0.75rem;
+    color: var(--text3);
   }
 
-  > .languages {
-    flex: 1 1 auto;
-    min-width: 0;
+  a {
+    margin-inline-start: auto;
+  }
+}
+
+// Every option keeps its whole label ("Translator · German"); the switch wraps when it must.
+.roleSwitch {
+  display: flex;
+  flex-wrap: wrap;
+  --segmented-h: 1.75rem;
+
+  // A wrapped switch grows to its rows (the shared Segmented keeps one fixed-height row); each
+  // option keeps the control's height.
+  &[role='group'] {
+    height: auto;
+  }
+
+  > button {
+    flex: 1 0 auto;
+    height: var(--segmented-h);
+    white-space: nowrap;
+  }
+}
+
+.editorNote {
+  color: var(--text2);
+}
+
+.translates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5rem 5rem;
+  align-items: center;
+  max-height: min(24rem, 50vh);
+  overflow-y: auto;
+
+  > span {
+    font-size: 0.75rem;
+    color: var(--text2);
+  }
+}
+
+.translatesRow {
+  display: contents;
+
+  > span {
+    line-height: 1.5rem;
+  }
+}
+
+.translates input,
+.languageGrid input,
+.table input {
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+  margin: 0;
+}
+
+.languageGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 0.75rem;
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.5rem;
   }
 }
 
 @include theme.mobile-or-coarse {
-  .languages label {
+  .translatesRow > span,
+  .languageGrid label {
     min-height: var(--tap);
+    line-height: var(--tap);
   }
 }
 
-// Phones: one block per account instead of a sideways-scrolling table. The account, its role, and
-// Remove share the first line; the languages take the full width under them.
-@include theme.mobile {
-  .table {
-    min-width: 0;
+// Remove and Done stay in view at the bottom of the editor when its body scrolls (phones).
+.editorActions {
+  position: sticky;
+  bottom: -0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: -0.5rem;
+  padding-block: 0.5rem;
+  background: var(--raised);
+  border-top: 1px solid var(--line);
+}
 
-    thead {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
+// Worklists: the built-in visibility table, then My worklists.
+.table {
+  width: 100%;
+  max-width: 67rem;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 0.25rem 0.5rem;
+    line-height: 1.5rem;
+    text-align: left;
+    border-bottom: 1px solid var(--hair);
+  }
+
+  thead th {
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--text2);
+    border-bottom-color: var(--line);
+  }
+
+  tbody th {
+    font-weight: 400;
+    white-space: nowrap;
+  }
+
+  tr[data-state] th {
+    box-shadow: inset 2px 0 var(--warn);
+  }
+
+  .wide {
+    color: var(--text2);
+  }
+
+  .tick {
+    width: 7rem;
+  }
+
+  @include theme.mobile {
+    .wide {
+      display: none;
     }
 
-    tbody tr {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto auto;
-      align-items: start;
-      gap: 0 0.5rem;
-      padding: 0.375rem 0;
+    .tick {
+      width: auto;
+    }
+  }
+}
+
+.note {
+  margin-top: 0.5rem !important;
+  color: var(--text2);
+}
+
+.mine {
+  max-width: 67rem;
+  margin-top: 1.25rem;
+
+  h2 {
+    margin: 0 0 0.375rem;
+    font-size: 0.8125rem;
+    font-weight: 700;
+  }
+}
+
+.tickLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+
+  > span {
+    display: none;
+  }
+}
+
+// Phones: one block per list, its four role boxes labelled and wrapping under the name.
+@include theme.mobile {
+  .table {
+    thead {
+      display: none;
+    }
+
+    tr {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 0.75rem;
+      padding: 0.375rem 0.25rem;
       border-bottom: 1px solid var(--hair);
     }
 
     th,
     td {
-      display: block;
       padding: 0;
       border: 0;
-      min-width: 0;
     }
 
-    // The account: login on the tap line, its ID under it.
     tbody th {
-      line-height: 1.25rem;
-      padding-block: calc((var(--tap) - 1.25rem) / 2) 0;
+      flex: 1 1 100%;
+      font-weight: 600;
+    }
 
-      a {
-        white-space: normal;
-        overflow-wrap: anywhere;
-      }
+    .tickLabel {
+      min-height: var(--tap);
 
-      small {
-        display: block;
-        margin: 0;
+      > span {
+        display: inline;
       }
     }
-
-    // The languages cell: last, full width.
-    td:nth-of-type(2) {
-      order: 1;
-      grid-column: 1 / -1;
-    }
-  }
-
-  .languages {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-    min-width: 0;
-    gap: 0 0.75rem;
-
-    label {
-      white-space: normal;
-    }
-
-    // "No translation languages assigned": its own full-width line under the grid.
-    small {
-      grid-column: 1 / -1;
-    }
-  }
-}
-
-// Under the table: add an account on the left, Discard and Save on the right; wraps on phones.
-.footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  margin-top: 0.75rem;
-}
-
-.add {
-  display: flex;
-  flex: 0 1 22rem;
-  gap: 0.375rem;
-  min-width: 0;
-
-  input {
-    flex: 1 1 auto;
-    width: 0;
-  }
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0.375rem;
-  margin-inline-start: auto;
-}
-
-// Phones: "Manages" on its own line, its checkboxes in the same grid as the languages above.
-@include theme.mobile {
-  .manages {
-    display: block;
-
-    > span {
-      display: block;
-    }
-  }
-}
-
-// Team snippets: the same heading scale as Mark types above it.
-.snippets {
-  grid-template-columns: minmax(0, 1fr);
-  display: grid;
-  gap: 0.5rem;
-  margin-top: 1rem;
-  font-size: 0.8125rem;
-
-  h2 {
-    margin: 0;
-    font-size: 0.875rem;
-  }
-
-  p {
-    margin: 0;
   }
 }

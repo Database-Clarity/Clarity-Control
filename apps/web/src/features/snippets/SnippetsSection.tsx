@@ -1,0 +1,411 @@
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import { languages, type Lang } from '@clarity/core';
+import {
+  teamSnippetSeeds,
+  type CustomSnippet,
+} from '../../../../../packages/core/src/customSnippets';
+import { markupSnippets } from '../../../../../packages/core/src/markup/snippets';
+import { languageLabel } from '../../languageLabels';
+import {
+  copyPersonalSnippetToTeam,
+  getTeamSnippets,
+  saveTeamSnippet,
+  SnippetConflictError,
+} from '../../services/snippets';
+import { plainError } from '../../services/httpError';
+import { InlineAlert } from '../../ui/InlineAlert';
+import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
+import { usePersonalSnippets } from './MySnippets';
+import {
+  SnippetFields,
+  saveError,
+  snippetErrors,
+  type SnippetDraft,
+  type SnippetErrors,
+} from './SnippetFields';
+import { conflictMessage } from './SnippetManager';
+import { SnippetWords, type SnippetCounts } from './SnippetTranslations';
+import styles from './Snippets.module.scss';
+
+const teamId = () => `team:${crypto.randomUUID()}`;
+const blank: SnippetDraft = { label: '', keywords: '', template: '' };
+/** The team set's limit, unchanged until the separate built-in conversion drops it. */
+const teamLimit = 100;
+/** Inserted text on one line: line breaks as a return mark, fields as their defaults' markup. */
+export const oneLine = (template: string) => template.replace(/\r?\n/g, ' ⏎ ');
+
+/**
+ * Management → Snippets: every snippet in one list. Team snippets are edited in place (Delete
+ * inside the editor); the built-ins stay read-only until the separate gated conversion turns them
+ * into team snippets. "Words" shows another language's words of the same list (SnippetWords).
+ */
+export function SnippetsSection() {
+  const [lang, setLang] = useState<Lang>('en');
+  const [query, setQuery] = useState('');
+  const [counts, setCounts] = useState<SnippetCounts | null>(null);
+  const onCounts = useCallback((next: SnippetCounts | null) => setCounts(next), []);
+  const tools = (
+    <>
+      <input
+        type="search"
+        aria-label="Search snippets"
+        placeholder="Search snippets"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <select
+        aria-label="Words"
+        value={lang}
+        onChange={(event) => {
+          setLang(event.target.value as Lang);
+          setCounts(null);
+        }}
+      >
+        {languages.map((value) => (
+          <option key={value} value={value}>
+            Words: {languageLabel(value)}
+          </option>
+        ))}
+      </select>
+      {lang !== 'en' && counts && (
+        <span className={styles.muted} role="status">
+          {counts.current} current, {counts.outdated} outdated, {counts.missing} missing
+        </span>
+      )}
+    </>
+  );
+  return (
+    <section className={styles.section} aria-label="Snippets">
+      {lang === 'en' ? (
+        <TeamList query={query} tools={tools} />
+      ) : (
+        <>
+          <div className={styles.sectionTools}>{tools}</div>
+          <SnippetWords key={lang} lang={lang} query={query} onCounts={onCounts} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
+  const [team, setTeam] = useState<CustomSnippet[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<CustomSnippet | 'new' | null>(null);
+  const [draft, setDraft] = useState<SnippetDraft>(blank);
+  const [errors, setErrors] = useState<SnippetErrors>({});
+  const [checked, setChecked] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{
+    text: string;
+    kind: 'done' | 'conflict' | 'error';
+  } | null>(null);
+  const [source, setSource] = useState('');
+  const mine = usePersonalSnippets(true);
+  const root = useRef<HTMLDivElement>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!focus) return;
+    const target = root.current?.querySelector<HTMLElement>(focus);
+    if (!target || (target as HTMLButtonElement).disabled) return;
+    target.focus();
+    setFocus(null);
+  }, [focus, busy, team]);
+
+  const reload = useCallback(() => {
+    setLoadError(null);
+    setEditing(null);
+    getTeamSnippets()
+      .then((found) => setTeam(found.team.snippets))
+      .catch((error: unknown) => setLoadError(`Team snippets could not load: ${saveError(error)}`));
+  }, []);
+  useEffect(reload, [reload]);
+
+  const list = team ?? [];
+  const full = list.length >= teamLimit;
+  const labels = new Set(list.map((snippet) => snippet.label.toLowerCase()));
+  const ids = new Set(list.map((snippet) => snippet.id));
+  // The starter set (Refills, Enemy Rank): offered while any of it is missing.
+  const missingSeeds = teamSnippetSeeds.filter(
+    (seed) => !ids.has(seed.id) && !labels.has(seed.label.toLowerCase()),
+  );
+  const copyable = (mine.entries ?? []).filter(
+    (entry) => !labels.has(entry.snippet.label.toLowerCase()),
+  );
+  const chosen = copyable.find((entry) => entry.snippet.id === source) ?? copyable[0];
+
+  async function run(action: () => Promise<void>, done: string) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await action();
+      invalidateSnippetCatalogue();
+      setNotice({ text: done, kind: 'done' });
+      return true;
+    } catch (error) {
+      setNotice(
+        error instanceof SnippetConflictError
+          ? { text: conflictMessage, kind: 'conflict' }
+          : { text: saveError(error), kind: 'error' },
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  const write = async (current: CustomSnippet | null, next: CustomSnippet | null) => {
+    const id = (next ?? current)!.id;
+    setTeam((await saveTeamSnippet({ id, base: current, next })).team.snippets);
+  };
+  const others = (except: CustomSnippet | 'new' | null) =>
+    list.filter((snippet) => except === 'new' || snippet.id !== except?.id).map((s) => s.label);
+  function start(target: CustomSnippet | 'new') {
+    setEditing(target);
+    setDraft(
+      target === 'new'
+        ? blank
+        : { label: target.label, keywords: target.keywords ?? '', template: target.template },
+    );
+    setErrors({});
+    setChecked(false);
+    setDeleting(false);
+    setNotice(null);
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!editing || busy) return;
+    const found = snippetErrors(draft, others(editing));
+    setErrors(found);
+    setChecked(true);
+    if (Object.keys(found).length) return;
+    const next: CustomSnippet = {
+      id: editing === 'new' ? teamId() : editing.id,
+      label: draft.label.trim(),
+      template: draft.template,
+      ...(draft.keywords.trim() ? { keywords: draft.keywords.trim() } : {}),
+    };
+    const ok = await run(
+      () => write(editing === 'new' ? null : editing, next),
+      editing === 'new' ? `Saved “${next.label}”.` : `Updated “${next.label}”.`,
+    );
+    if (ok) {
+      setEditing(null);
+      setFocus(`[data-edit="${next.id}"]`);
+    } else setFocus('[data-save]');
+  }
+
+  const needle = query.trim().toLowerCase();
+  const hit = (label: string, template: string, keywords = '') =>
+    !needle || [label, template, keywords].some((text) => text.toLowerCase().includes(needle));
+  const shownTeam = list.filter((snippet) =>
+    hit(snippet.label, snippet.template, snippet.keywords),
+  );
+  const shownBuiltIns = markupSnippets.filter((snippet) =>
+    hit(snippet.label, snippet.template, snippet.keywords),
+  );
+
+  const form = editing && (
+    <li className={styles.editRow}>
+      <form className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
+        <SnippetFields
+          draft={draft}
+          errors={errors}
+          disabled={busy}
+          autoFocus
+          onChange={(next) => {
+            setDraft(next);
+            if (checked) setErrors(snippetErrors(next, others(editing)));
+          }}
+        />
+        <div className={styles.actions}>
+          <button type="submit" data-primary data-save disabled={busy}>
+            {busy ? 'Saving…' : editing === 'new' ? 'Save snippet' : 'Save changes'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setFocus(editing === 'new' ? '[data-new]' : `[data-edit="${editing.id}"]`);
+              setEditing(null);
+            }}
+          >
+            Cancel
+          </button>
+          {editing !== 'new' &&
+            (deleting ? (
+              <span className={styles.danger} role="group" aria-label="Confirm delete">
+                <button
+                  type="button"
+                  data-confirm
+                  aria-label={`Delete “${editing.label}”`}
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() => write(editing, null), `Deleted “${editing.label}”.`).then(
+                      (ok) => {
+                        if (!ok) return;
+                        setEditing(null);
+                        setFocus('[data-new]');
+                      },
+                    )
+                  }
+                >
+                  Delete
+                </button>
+                <button type="button" disabled={busy} onClick={() => setDeleting(false)}>
+                  Keep
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                className={styles.danger}
+                data-delete
+                disabled={busy}
+                onClick={() => {
+                  setDeleting(true);
+                  setFocus('[data-confirm]');
+                }}
+              >
+                Delete snippet
+              </button>
+            ))}
+        </div>
+      </form>
+    </li>
+  );
+
+  return (
+    <div ref={root} className={styles.manager}>
+      <div className={styles.toolbar}>
+        <span className={styles.sectionTools}>{tools}</span>
+        {team && missingSeeds.length > 0 && (
+          <button
+            type="button"
+            disabled={busy || full}
+            onClick={() =>
+              void run(async () => {
+                for (const seed of missingSeeds) await write(null, seed);
+              }, 'Added the starter snippets.')
+            }
+          >
+            Add the starter snippets
+          </button>
+        )}
+        {team && copyable.length > 0 && chosen && (
+          <span className={styles.copy}>
+            <select
+              aria-label="One of my snippets"
+              value={chosen.snippet.id}
+              disabled={busy}
+              onChange={(event) => setSource(event.target.value)}
+            >
+              {copyable.map((entry) => (
+                <option key={entry.snippet.id} value={entry.snippet.id}>
+                  {entry.snippet.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={busy || full}
+              onClick={() =>
+                void run(async () => {
+                  const saved = await copyPersonalSnippetToTeam(
+                    chosen.snippet.id,
+                    chosen.revision,
+                    teamId(),
+                  );
+                  setTeam(saved.team.snippets);
+                }, `Copied “${chosen.snippet.label}” to the team.`)
+              }
+            >
+              Copy from my snippets
+            </button>
+          </span>
+        )}
+        <button
+          type="button"
+          data-new
+          disabled={busy || full || !team || editing === 'new'}
+          title={full ? `The team set holds ${teamLimit} snippets` : undefined}
+          onClick={() => start('new')}
+        >
+          New snippet
+        </button>
+      </div>
+      {notice &&
+        (notice.kind === 'done' ? (
+          <p className={styles.notice} role="status">
+            {notice.text}
+          </p>
+        ) : (
+          <InlineAlert
+            retryLabel="Reload"
+            onRetry={notice.kind === 'conflict' ? reload : undefined}
+          >
+            {plainError(notice.text)}
+          </InlineAlert>
+        ))}
+      {loadError && <InlineAlert onRetry={reload}>{plainError(loadError)}</InlineAlert>}
+      <ul className={styles.table} aria-label="Snippets">
+        <li className={styles.tableHead} aria-hidden="true">
+          <span>Label · {shownTeam.length + shownBuiltIns.length} snippets</span>
+          <span>Inserted text</span>
+          <span>Search words</span>
+          <span />
+        </li>
+        {editing === 'new' && form}
+        {!team && !loadError && (
+          <li className={styles.muted} role="status">
+            Loading team snippets…
+          </li>
+        )}
+        {shownTeam.map((snippet) =>
+          editing !== 'new' && editing?.id === snippet.id ? (
+            <Fragment key={snippet.id}>{form}</Fragment>
+          ) : (
+            <li key={snippet.id} className={styles.tableRow}>
+              <span className={styles.label}>{snippet.label}</span>
+              <code className={styles.text}>{oneLine(snippet.template)}</code>
+              <span className={styles.keywords}>{snippet.keywords}</span>
+              <span className={styles.rowEnd}>
+                <button
+                  type="button"
+                  data-edit={snippet.id}
+                  aria-label={`Edit ${snippet.label}`}
+                  disabled={busy || !!editing}
+                  onClick={() => start(snippet)}
+                >
+                  Edit
+                </button>
+              </span>
+            </li>
+          ),
+        )}
+        {shownBuiltIns.map((snippet) => (
+          <li key={snippet.id} className={styles.tableRow}>
+            <span className={styles.label}>{snippet.label}</span>
+            <code className={styles.text}>{oneLine(snippet.template)}</code>
+            <span className={styles.keywords}>{snippet.keywords}</span>
+            <span
+              className={`${styles.rowEnd} ${styles.muted}`}
+              title="Becomes an editable team snippet with the planned built-in conversion"
+            >
+              Built-in
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

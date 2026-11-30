@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as localizedSnippets from '../../../../../packages/core/src/localizedSnippets';
 import * as api from '../../services/snippets';
-import { SnippetTranslations } from './SnippetTranslations';
+import { SnippetWords } from './SnippetTranslations';
 
 vi.mock('../../services/snippets', async (original) => ({
   ...(await original<typeof api>()),
@@ -52,7 +52,7 @@ afterEach(async () => {
   host.remove();
 });
 async function mount() {
-  await act(async () => root.render(<SnippetTranslations lang="de" onClose={() => {}} />));
+  await act(async () => root.render(<SnippetWords lang="de" />));
 }
 async function click(text: string) {
   const button = [...host.querySelectorAll('button')].find((b) => b.textContent === text)!;
@@ -195,7 +195,7 @@ it('ignores an old language read that completes after a newer read', async () =>
   vi.mocked(api.getSnippetTranslations).mockResolvedValue({
     translations: { [source.id]: { ...base, label: 'Français' } },
   });
-  await act(async () => root.render(<SnippetTranslations lang="fr" onClose={() => {}} />));
+  await act(async () => root.render(<SnippetWords lang="fr" />));
   await act(async () => complete({ translations: { [source.id]: base } }));
   await click('Edit');
   expect(host.querySelector('input')?.value).toBe('Français');

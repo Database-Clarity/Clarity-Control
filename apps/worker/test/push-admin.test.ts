@@ -449,6 +449,7 @@ describe('permissions and history', () => {
       login: 'bob',
       role: 'translator',
       languages: ['ja'],
+      worklists: [],
       schedulePreparation: true,
     });
     const empty = await fixture.request('/permissions', 'PUT', {
@@ -524,6 +525,7 @@ describe('permissions and history', () => {
       login: 'unknown',
       role: null,
       languages: [],
+      worklists: [],
       schedulePreparation: true,
     });
     expect(await (await fixture.request('/me', 'GET', undefined, 4)).json()).toMatchObject({
