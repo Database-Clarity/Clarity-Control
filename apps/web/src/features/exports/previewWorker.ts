@@ -25,6 +25,7 @@ export type PreviewRequest =
       withLive: boolean;
       /** The language shown: a file split per language samples that language's URL. */
       language: string | null;
+      sandboxTarget?: number;
     }
   | { type: 'numbers'; id: number; file: ExportFile; live: LiveRef | null; language: string | null }
   | { type: 'bytes'; id: number; file: ExportFile }
@@ -87,7 +88,13 @@ async function drainSamples() {
       latestSample = null;
       const ready = await preview!;
       await answer(request.id, async () => ({
-        preview: await ready.sample(request.file, request.hash, request.live, request.language),
+        preview: await ready.sample(
+          request.file,
+          request.hash,
+          request.live,
+          request.language,
+          request.sandboxTarget,
+        ),
         live:
           request.withLive && request.live
             ? await ready.liveSample(request.live, request.hash)

@@ -62,6 +62,7 @@ class Channel {
     live: LiveRef | null,
     withLive: boolean,
     language: string | null,
+    sandboxTarget?: number,
   ) {
     this.latestSample?.resolve(null);
     const id = this.next++;
@@ -74,7 +75,7 @@ class Channel {
         },
         reject,
       });
-      this.post({ type: 'sample', id, file, hash, live, withLive, language });
+      this.post({ type: 'sample', id, file, hash, live, withLive, language, sandboxTarget });
     });
   }
 
@@ -103,8 +104,9 @@ export class PreviewClient {
     live: LiveRef | null,
     withLive = false,
     language: string | null = null,
+    sandboxTarget?: number,
   ) {
-    return this.samples.sample(file, hash, live, withLive, language);
+    return this.samples.sample(file, hash, live, withLive, language, sandboxTarget);
   }
 
   /** Whole-file numbers (of the shown language's URL); the build worker starts on first use. */
