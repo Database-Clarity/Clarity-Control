@@ -3,6 +3,7 @@ import { customJsonStringify } from './converter/helpers.js';
 import { databaseConverter } from './converter/publisher.js';
 import { lowerInput } from './elementTags.js';
 import { isSetBonusPerk, withSetBonusType } from './setBonus.js';
+import type { PublishedShowcase } from '@clarity/core';
 
 /** The eight held presets, in the order the held converter builds them. */
 export const legacyPresets = [
@@ -23,7 +24,11 @@ export const deployedLegacyPresets: readonly LegacyPreset[] = legacyPresets.filt
 );
 
 /** The published input: `liveDescriptions.json` (`perks`, plus `databaseSettings`, which is not used). */
-export type LegacyInput = { perks: IntermediatePerks; databaseSettings?: unknown };
+export type LegacyInput = {
+  perks: IntermediatePerks;
+  databaseSettings?: unknown;
+  showcase?: PublishedShowcase;
+};
 
 /** Bungie's manifest items, only the description is read (`DestinyInventoryItemDefinition`). */
 export type InventoryItems = Record<

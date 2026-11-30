@@ -5,6 +5,7 @@ import { usesEnglishFallback } from './exportLegacy.js';
 import { markupFingerprintText } from './markup/braces.js';
 import { tooltipSchema, type Tooltip, type TooltipInput } from './schemas.js';
 import { historicalCategoryKey } from './categoryKeys.js';
+import { showcaseTooltipHash } from './markup/showcase.js';
 
 const customFacts = (custom: Tooltip['custom']) =>
   custom && { ...custom, categoryId: historicalCategoryKey(custom.categoryId) };
@@ -34,7 +35,9 @@ export function publishableHashInput(tooltip: TooltipInput, aliases: Aliases = {
     text: Object.fromEntries(
       Object.entries(parsed.text).map(([language, value]) => [
         language,
-        markupFingerprintText(fallback.includes(language) && english ? english.text : value.text),
+        parsed.hash === showcaseTooltipHash
+          ? value.text
+          : markupFingerprintText(fallback.includes(language) && english ? english.text : value.text),
       ]),
     ),
     associated: projectAssociations(parsed.associated),

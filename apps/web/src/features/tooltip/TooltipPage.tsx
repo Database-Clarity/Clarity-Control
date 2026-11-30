@@ -28,6 +28,9 @@ import { EditorView } from '@codemirror/view';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   categoryMarkupType,
+  showcaseGlobals,
+  showcaseMaintainerMessage,
+  showcaseTooltipHash,
   translationQueue,
   type Lang,
   type MarkupGlobals,
@@ -153,7 +156,10 @@ export function TooltipPage(props: Parameters<typeof TooltipPageContent>[0]) {
   const work = useWorkThrough(state);
   const data = useDataStore((state) => state.data);
   const lists = useSavedWorklists((state) => state.lists);
+  const role = useAuthStore((state) => state.user?.role);
   const entry = Number(search.get('variant') ?? hash);
+  if ((props.hashOverride ?? Number(hash)) === showcaseTooltipHash && role !== 'maintainer')
+    return <p role="status">{showcaseMaintainerMessage}</p>;
   if (
     props.hashOverride === undefined &&
     data &&
@@ -320,7 +326,8 @@ function TooltipWorkspace({
   const phone = useMedia(phoneQuery);
   const markupRow = useMarkupRow();
   const user = useAuthStore((state) => state.user);
-  const lang = defaultLanguage(user, search, remembered);
+  const isShowcase = (hashOverride ?? Number(parameter)) === showcaseTooltipHash;
+  const lang = isShowcase ? 'en' : defaultLanguage(user, search, remembered);
   const batchAllowed = user && ['maintainer', 'editor', 'translator'].includes(user.role ?? '');
   // Queue mode (Translations, Bungie drift, Lost text): active when the history entry names a
   // queue, paused on an ordinary editor visit while the tab works through one. An embedded page
@@ -502,6 +509,8 @@ function TooltipWorkspace({
     typed = typedGlobals,
     numberHash = variant,
   ): ScopedMarkupGlobals => {
+    if (variant === showcaseTooltipHash)
+      return { ...showcaseGlobals, type: 'Weapon Trait', allowBaseEnhanced: true };
     const categoryId = data.items[variant]?.categoryId ?? archivedItemFor(variant, data)?.categoryId;
     const globals = typed(
       categoryMarkupType(data.categories.find((category) => category.id === categoryId)),
@@ -613,7 +622,9 @@ function TooltipWorkspace({
         derived: rendered?.form === 'derived',
       };
     });
-  const enhancedViews = viewsOf(previewed, shown, typedGlobals, () => data);
+  const enhancedViews = isShowcase
+    ? [{ hash, name: nameOf(hash), text: value, globals: showcaseGlobals, derived: true }]
+    : viewsOf(previewed, shown, typedGlobals, () => data);
   // The translate-mode English pane shows the item's first enhanced version too (owner
   // 2026-11-14). Its renders take the text and hash as primitives, so a new object costs nothing.
   const englishVariant = lang !== 'en' && activeHash === hash ? previewed[0] : undefined;
@@ -631,7 +642,7 @@ function TooltipWorkspace({
         };
   // Upcoming (read-only): the same views over the batch's future state instead of drafts.
   const previewViews = (() => {
-    if (!future || !futureGlobals || !futureData) return enhancedViews;
+    if (isShowcase || !future || !futureGlobals || !futureData) return enhancedViews;
     const staged = new Set(previewedVariants(hash, futureData));
     const variants = enhancedVariants(hash, data).filter((variant) =>
       future[variant] ? staged.has(variant) : previewed.includes(variant),
@@ -889,7 +900,7 @@ function TooltipWorkspace({
       {(offer) => (
         <EditorPaneHeader
           lang={lang}
-          onLanguage={changeLanguage}
+          onLanguage={isShowcase ? undefined : changeLanguage}
           draft={!readOnly && Boolean(drafts[activeHash])}
           reserveDraft={!!batchEditing && !!batchAllowed}
           saving={saving}
@@ -928,6 +939,7 @@ function TooltipWorkspace({
                 {!!apiUrl &&
                   !readOnly &&
                   !batchEditing &&
+                  !isShowcase &&
                   (activeHash < 1 || activeHash > 3) &&
                   user.role === 'maintainer' && (
                     <InactiveHeaderControl
@@ -940,7 +952,7 @@ function TooltipWorkspace({
               </>
             ) : undefined
           }
-          inactiveHash={!readOnly && !batchEditing ? activeHash : undefined}
+          inactiveHash={!readOnly && !batchEditing && !isShowcase ? activeHash : undefined}
           markHash={hash}
           draftLoader={
             // A listed draft whose file failed keeps the button's room, hidden.

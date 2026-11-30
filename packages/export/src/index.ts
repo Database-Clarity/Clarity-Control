@@ -65,7 +65,7 @@ export { decodeV2, decodeV2 as decodeV1 } from '../decoder/decode-v2.mjs';
 // For the Exports page: the built-in feature showcase's markup source (`data.includeShowcase`)
 // and the per-language stand-in rule compile uses.
 export { showcaseText } from '@clarity/core/markup/showcase';
-export { standsIn } from './v2/compile.js';
+export { showcaseSource, standsIn } from './v2/compile.js';
 
 // Vocabulary check (spec section 5): marker sets of an output file.
 export { markerChange, markerSet, outputTokens, type MarkerChange } from './v2/markers.js';

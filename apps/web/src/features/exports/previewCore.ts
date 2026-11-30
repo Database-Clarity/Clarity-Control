@@ -30,6 +30,7 @@ export type Engine = Pick<
   supportedFormatVersions?: readonly number[];
   /** The showcase markup the engine builds perk -1 from (engines that export it). */
   showcaseText?: string;
+  showcaseSource?: (typeof EngineModule)['showcaseSource'];
   /** Whether English stands in for a language of a per-language file (engines that export it). */
   standsIn?: (typeof EngineModule)['standsIn'];
   isGlyphSymbol?: (typeof EngineModule)['isGlyphSymbol'];
@@ -391,7 +392,11 @@ export class Preview {
         );
         const entry = (outputFor(plan, language)?.expanded ?? plan.expanded)?.[hash];
         return entry
-          ? { kind: 'entry', entry, source: engine.showcaseText ?? showcaseText }
+          ? {
+              kind: 'entry',
+              entry,
+              source: engine.showcaseSource?.(input).text ?? engine.showcaseText ?? showcaseText,
+            }
           : {
               kind: 'absent',
               reason: 'The pinned engine does not include the feature showcase yet',

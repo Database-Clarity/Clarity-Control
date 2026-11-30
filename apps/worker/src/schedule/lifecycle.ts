@@ -7,6 +7,8 @@ import {
   stableStringify,
   hasUnpublishedInactiveMove,
   unreviewedInactiveMessage,
+  showcaseMaintainerMessage,
+  showcaseTooltipHash,
 } from '@clarity/core';
 import {
   approvedDigest,
@@ -165,6 +167,8 @@ export async function scheduleBatch(
       throw new HttpError(409, 'Finish saving the draft batch before scheduling');
     const hashes = memberHashes(child(state.trees[0], 'tooltips'));
     if (!hashes.length) throw new HttpError(422, 'Add a tooltip to the batch first');
+    if (hashes.includes(showcaseTooltipHash) && state.access.role !== 'maintainer')
+      throw new HttpError(403, showcaseMaintainerMessage);
     refuseGlobalScheduling(state.trees[1] ?? null);
     const rescheduling = batch.status === 'scheduled';
     if (!rescheduling && state.due.entries.length >= scheduleLimits.openBatches)

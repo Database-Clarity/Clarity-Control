@@ -539,12 +539,22 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     [aggregateDefinitions, globalIdentities, globalRole],
   );
   const baseGroups = useMemo(
-    () => navigationGroups(data, '', globalDefinitions, globalsEnabled && !!globalRole),
+    () =>
+      navigationGroups(
+        data,
+        '',
+        globalDefinitions,
+        globalsEnabled && !!globalRole,
+        globalRole === 'maintainer',
+      ),
     [data, globalDefinitions, globalRole],
   );
   const baseFound = useMemo(
-    () => (query.trim() ? navigationGroups(data, query, globalDefinitions) : baseGroups),
-    [data, baseGroups, query, globalDefinitions],
+    () =>
+      query.trim()
+        ? navigationGroups(data, query, globalDefinitions, false, globalRole === 'maintainer')
+        : baseGroups,
+    [data, baseGroups, query, globalDefinitions, globalRole],
   );
   const { groups, found, marksIndex, loadMarkedSection } = useMarkedFinder(
     baseGroups,

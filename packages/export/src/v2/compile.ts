@@ -189,6 +189,10 @@ export function readFormatV2Lines(
   return lines;
 }
 
+export function showcaseSource(input: LegacyInput) {
+  return input.showcase ?? { name: showcaseName, text: showcaseText };
+}
+
 function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptions): Plan {
   const { data, format, shape } = file;
   const groupInlinePvp = format.pvpBrackets !== undefined;
@@ -335,13 +339,14 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     return transformed.get(key)!;
   };
   let showcase: Line[] | string | undefined;
+  const sample = showcaseSource(input);
   if (data.includeShowcase) {
     // Match the same element-tag opt-in as ordinary rows.
     const { lines, diagnostics } = parseMarkup(
-      format.elementTags ? showcaseText : lowerConsumerMarkup(showcaseText),
+      format.elementTags ? sample.text : lowerConsumerMarkup(sample.text),
       { ...showcaseGlobals, groupInlinePvp },
     );
-    if (diagnostics.length) throw new Error('Invalid built-in showcase markup');
+    if (diagnostics.length || !lines.length) throw new Error('Invalid feature showcase markup');
     showcase = transform(lines, format, shape, notes);
   }
   const expand = (outputLanguages: ExportLanguage[]) => {
@@ -375,7 +380,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     if (showcase !== undefined)
       expanded[showcaseId] = {
         hash: Number(showcaseId),
-        ...(keys.has('name') ? { name: showcaseName } : {}),
+        ...(keys.has('name') ? { name: sample.name } : {}),
         descriptions: Object.fromEntries(outputLanguages.map((language) => [language, showcase])),
       };
     return expanded;

@@ -9,6 +9,8 @@ import {
   permissionsSchema,
   clearsEnglish,
   stableStringify,
+  showcaseMaintainerMessage,
+  showcaseTooltipHash,
   type Lang,
   type Permissions,
   type Tooltip,
@@ -81,6 +83,8 @@ export function checkEdit(
   next: Tooltip,
   inherited?: Tooltip['text'],
 ): void {
+  if (next.hash === showcaseTooltipHash && access.role !== 'maintainer')
+    throw new HttpError(403, showcaseMaintainerMessage);
   if (isTextlessDescription(next) && (base === null || hasTooltipText(base))) {
     if (!['maintainer', 'editor'].includes(access.role))
       throw new HttpError(403, 'Only editors and maintainers can create link-only tooltips');
