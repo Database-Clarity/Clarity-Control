@@ -20870,7 +20870,10 @@ var init_schemas3 = __esm({
        */
       worklists: external_exports.object({
         drafts: worklistRolesSchema.optional(),
-        parity: worklistRolesSchema.optional()
+        parity: worklistRolesSchema.refine(
+          (roles) => !roles.includes("translator"),
+          "Translators cannot see Compendium parity"
+        ).optional()
       }).strict().optional()
     }).strict();
     pushedSchema = external_exports.record(
