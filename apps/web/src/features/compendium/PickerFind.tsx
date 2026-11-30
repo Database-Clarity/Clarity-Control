@@ -106,22 +106,25 @@ export function PickerFind({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const trimmed = query.trim().toLowerCase();
-  const [others, setOthers] = useState<{ query: string; gid?: string; counts: [string, number][] }>(
-    { query: '', counts: [] },
-  );
+  // Every tab's count for the query, once per query: switching to another tab with the same
+  // query shows the rest at once, so the list does not shift while it is open.
+  const [others, setOthers] = useState<{ query: string; counts: [string, number][] }>({
+    query: '',
+    counts: [],
+  });
   useEffect(() => {
     if (!trimmed) return;
     const timer = setTimeout(() => {
       const counts: [string, number][] = [];
       for (const other of data.tabs) {
-        if (other.gid === tab?.gid || !other.grid?.length) continue;
+        if (!other.grid?.length) continue;
         const count = textsOf(other).filter((text) => text.lower.includes(trimmed)).length;
         if (count) counts.push([other.gid, count]);
       }
-      setOthers({ query: trimmed, gid: tab?.gid, counts });
+      setOthers({ query: trimmed, counts });
     }, 0);
     return () => clearTimeout(timer);
-  }, [data, tab, trimmed]);
+  }, [data, trimmed]);
 
   const items = useMemo(() => {
     const list: Item[] = [];
@@ -183,8 +186,9 @@ export function PickerFind({
         run: () => onCell(text.entry),
       });
     }
-    if (others.query === trimmed && others.gid === tab.gid)
-      for (const [gid, count] of others.counts)
+    if (others.query === trimmed)
+      for (const [gid, count] of others.counts) {
+        if (gid === tab.gid) continue;
         list.push({
           key: `tab:${gid}`,
           group: 'Other tabs',
@@ -192,6 +196,7 @@ export function PickerFind({
           address: `${count} ${count === 1 ? 'cell' : 'cells'}`,
           run: () => onTab(gid),
         });
+      }
     return list;
     // The callbacks are stable for the picker's life.
     // eslint-disable-next-line react-hooks/exhaustive-deps

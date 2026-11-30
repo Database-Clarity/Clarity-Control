@@ -110,10 +110,11 @@ it('opens hidden with the target band, fills below then above, centres it, then 
   // Centred: the target row's middle sits at the view's middle (220 px under the letters).
   const index = mounted.indexOf(15);
   expect(20 + index * 40 - sheet.scrollTop).toBeCloseTo(20 + (220 - 40) / 2);
-  // About one view stays mounted beyond each edge, then the fill stops.
+  // Half a view (110 px: 3 rows) stays mounted beyond each edge of the view, then it stops.
   expect(sheet.getAttribute('data-grid-complete')).toBe('true');
-  expect(mounted[0]).toBeLessThan(15 - 3);
-  expect(mounted.at(-1)).toBeGreaterThan(15 + 6);
+  expect(mounted[0]).toBeLessThanOrEqual(15 - 5);
+  expect(mounted.at(-1)).toBeGreaterThanOrEqual(15 + 5);
+  expect(mounted.length).toBeLessThan(20);
 });
 
 it('mounts rows as an edge comes near; rows added above keep the view still', async () => {

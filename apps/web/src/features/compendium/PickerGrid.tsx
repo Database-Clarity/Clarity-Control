@@ -174,22 +174,27 @@ export const PickerGrid = memo(function PickerGrid({
       body.current?.querySelector(`td[data-cell="${request.row}:${request.col}"]`)) ||
     body.current?.querySelector(`tr[data-row="${request.row}"]`) ||
     body.current?.firstElementChild;
+  const rootRem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  /** How far above the target's top the view starts: centred, or a peek for a tall target. */
+  const above = (height: number, room: number, rem: number) =>
+    height > room - peekRem * rem ? peekRem * rem : (room - height) / 2;
   const centre = (request: PickerTarget) => {
     const scroller = viewport.current!;
     const element = targetElement(request);
     if (!element) return;
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const rem = rootRem();
     const height = element.getBoundingClientRect().height;
     const lettersHeight = letters.current?.offsetHeight ?? 0;
     const room = view();
-    const offset = height > room - peekRem * rem ? peekRem * rem : (room - height) / 2;
+    const offset = above(height, room, rem);
     scroller.scrollTop = Math.max(0, top(element) - lettersHeight - offset);
     if (wide && request.col !== undefined)
       scroller.scrollLeft =
         widths.slice(0, request.col).reduce((sum, value) => sum + value, 0) * rem;
   };
 
-  // Opening fill: hidden until the target can sit centred, then reveal in one task.
+  // Opening fill: hidden until the rows of one view around the centred target are mounted, then
+  // reveal in one task.
   useLayoutEffect(() => {
     if (filled) return;
     setComplete(false);
@@ -201,13 +206,15 @@ export const PickerGrid = memo(function PickerGrid({
     const run = () => {
       if (cancelled || !viewport.current || !body.current) return;
       const start = performance.now();
+      const rem = rootRem();
       for (;;) {
         const element = targetElement(request);
         const room = view();
         const at = element ? top(element) - top(body.current) : 0;
+        const offset = element ? above(element.getBoundingClientRect().height, room, rem) : 0;
         const below = body.current.offsetHeight - at;
-        const needBelow = mountedHi < bands.length - 1 && below < room;
-        const needAbove = mountedLo > 0 && at < room / 2;
+        const needBelow = mountedHi < bands.length - 1 && below < room - offset;
+        const needAbove = mountedLo > 0 && at < offset;
         if (!needBelow && !needAbove) {
           flushSync(() =>
             setState((old) => (old.request === request ? { ...old, filled: true } : old)),
@@ -249,8 +256,8 @@ export const PickerGrid = memo(function PickerGrid({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current.request, filled]);
 
-  // After the reveal: keep about one view of rows mounted beyond each edge of what is shown,
-  // in budgeted timer tasks, so scrolling never meets the end of what is mounted. Rows added
+  // After the reveal: keep half a view of rows mounted beyond each edge of what is shown, in
+  // budgeted timer tasks, so scrolling never meets the end of what is mounted. Rows added
   // above keep what is on screen still: scrollTop moves by their height in the same task.
   const position = useRef({ lo, hi });
   position.current = { lo, hi };
@@ -269,8 +276,8 @@ export const PickerGrid = memo(function PickerGrid({
         const bodyTop = top(body.current);
         const scrolled = scroller.scrollTop - bodyTop;
         const below = body.current.offsetHeight - scrolled - room;
-        const needBelow = to < bands.length - 1 && below < room;
-        const needAbove = from > 0 && scrolled < room;
+        const needBelow = to < bands.length - 1 && below < room / 2;
+        const needAbove = from > 0 && scrolled < room / 2;
         if (!needBelow && !needAbove) {
           setComplete(true);
           return;
