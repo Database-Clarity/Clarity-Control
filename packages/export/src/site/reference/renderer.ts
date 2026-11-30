@@ -27,6 +27,7 @@ export const rendererSource =
 const styles = new Set(['bold', 'exotic', 'pve', 'pvp']);
 const elements = new Set(['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic']);
 const hasIcon = id => Object.hasOwn(artwork, id);
+const symbolOf = part => part.icon;
 const safeUrl = value => typeof value === 'string' && /^(https?:\/\/|mailto:)/i.test(value.trim()) ? value.trim() : null;
 const key = part => part.note ? 'note:' + JSON.stringify(part.note) : 'link:' + part.link;
 let serial = 0;
@@ -59,20 +60,16 @@ export function renderHeader(name, itemTypeDisplayName, { main = false, controls
   band.append(text, ...controls);
   return band;
 }
-/** Resolve one level of references from a decoded file, in authored order. */
+/** Resolve one level of the perk's References from a decoded file, in authored order. */
 export function references(perks, hash, language, { nameForHash } = {}) {
   return resolveReferences(perks, hash, perks[hash]?.references, language, nameForHash);
 }
 
-/** Both lists are present on new rows. Historical references were ordinary related entries. */
+/** Builds on (context the tooltip relies on) and References (further reading), one level each. */
 export function referenceGroups(perks, hash, language, { nameForHash } = {}) {
   const perk = perks[hash];
-  const split = Array.isArray(perk?.related);
   const resolve = entries => resolveReferences(perks, hash, entries, language, nameForHash);
-  return {
-    keyContext: split ? resolve(perk.references) : [],
-    related: resolve(split ? perk.related : perk?.references),
-  };
+  return { buildsOn: resolve(perk?.buildsOn), references: resolve(perk?.references) };
 }
 
 function resolveReferences(perks, hash, entries, language, nameForHash) {
@@ -83,21 +80,25 @@ function resolveReferences(perks, hash, entries, language, nameForHash) {
     const name = perk.name || nameForHash?.(target);
     const lines = perk.descriptions[language] ?? perk.descriptions.en;
     const hasText = typeof lines === 'string' ? Boolean(lines.trim()) :
-      lines?.some(line => line.parts?.some(part => part.text?.trim() || hasIcon(part.icon)));
+      lines?.some(line => line.parts?.some(part => part.text?.trim() || hasIcon(symbolOf(part))));
     return name && hasText ? [{ hash: target, name, lines, ...(perk.category ? { category: perk.category } : {}) }] : [];
   });
 }
 
-/** The host supplies its translated heading and attaches its chosen interactions. */
-export function renderReferences(entries, { label, interactive = false } = {}) {
+/** Name tags, with the app's manifest icon when supplied. The host adds a translated heading and its interactions. */
+export function renderReferences(entries, { label, interactive = false, manifestForHash } = {}) {
   const group = node('div', null, 'clarity-references');
   if (!entries.length) return group;
   if (label) group.append(node('strong', label, 'clarity-references-label'));
   const list = node('ul');
   for (const entry of entries) {
     const item = node('li');
-    const name = node(interactive ? 'button' : 'span', entry.name, 'clarity-reference-name');
+    const name = node(interactive ? 'button' : 'span', null, 'clarity-reference-name');
     if (interactive) name.type = 'button';
+    const icon = renderPerkIcon(manifestForHash?.(entry.hash)?.icon);
+    if (icon) name.append(icon);
+    name.append(node('span', entry.name, 'clarity-reference-label'));
+    name.dataset.referenceHash = String(entry.hash);
     item.append(name);
     list.append(item);
   }
@@ -135,7 +136,8 @@ export function renderText(lines, options = {}) {
   const entries = details(lines);
   const draw = part => {
     let text = part.text || '';
-    if (part.icon && hasIcon(part.icon)) text = opts.icons === 'drop' ? '' : '[' + part.icon + ']';
+    const symbol = symbolOf(part);
+    if (symbol && hasIcon(symbol)) text = opts.icons === 'drop' ? '' : '[' + symbol + ']';
     if (part.note) {
       if (opts.notes === 'inline') text += ' (' + renderText(part.note, { ...opts, notes: 'inline' }) + ')';
       else if (opts.notes === 'footnotes') text += '[' + entries.find(d => key(d) === key(part)).n + ']';
@@ -162,17 +164,18 @@ export function renderDom(lines, options = {}) {
   const draw = part => {
     const entry = entries.find(d => key(d) === key(part));
     let result = node('span', part.text || '');
-    if (part.icon && hasIcon(part.icon)) {
-      result = node('span', null, 'clarity-icon clarity-icon-' + part.icon);
-      result.setAttribute('role', 'img'); result.setAttribute('aria-label', part.icon);
-      const override = opts.icon?.(part.icon);
+    const symbol = symbolOf(part);
+    if (symbol && hasIcon(symbol)) {
+      result = node('span', null, 'clarity-icon clarity-icon-' + symbol);
+      result.setAttribute('role', 'img'); result.setAttribute('aria-label', symbol);
+      const override = opts.icon?.(symbol);
       if (override) result.append(override);
       else {
-        const arrow = part.icon === 'arrow' || part.icon === 'enhancedArrow';
+        const arrow = symbol === 'arrow' || symbol === 'enhancedArrow';
         const picture = node('picture');
         for (const theme of ['light', 'dark']) {
           const image = node('img', null, 'clarity-art-' + theme);
-          image.alt = ''; image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(artwork[part.icon][theme]);
+          image.alt = ''; image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(artwork[symbol][theme]);
           picture.append(image);
         }
         if (arrow) {
@@ -208,9 +211,12 @@ export function renderDom(lines, options = {}) {
         } else {
           body.classList.add('clarity-popover'); body.setAttribute('role', 'tooltip');
           result.setAttribute('aria-describedby', body.id);
-          let controller, frame;
+          let controller, frame, openTimer, closeTimer, pinned = false;
           const hide = () => {
+            clearTimeout(openTimer); clearTimeout(closeTimer); pinned = false;
+            if (body.hidden) return;
             body.hidden = true;
+            result.classList.remove('clarity-note-open');
             controller?.abort();
             cancelAnimationFrame(frame);
             if (closeNote === hide) closeNote = undefined;
@@ -220,9 +226,12 @@ export function renderDom(lines, options = {}) {
             if (!root.isConnected || !placeNote(body, result, tip)) hide();
           };
           const show = () => {
-            closeNote?.();
+            clearTimeout(openTimer); clearTimeout(closeTimer);
+            if (!body.hidden) return;
+            if (closeNote !== hide) closeNote?.();
             closeNote = hide;
             body.hidden = false;
+            result.classList.add('clarity-note-open');
             controller = new AbortController();
             const options = { signal: controller.signal, capture: true };
             const schedule = event => {
@@ -232,13 +241,24 @@ export function renderDom(lines, options = {}) {
             };
             window.addEventListener('scroll', schedule, options);
             window.addEventListener('resize', schedule, options);
-            root.closest('[data-perk-anchored]')?.addEventListener('perk-close', hide, options);
+            const anchored = root.closest('[data-perk-anchored]');
+            anchored?.addEventListener('perk-close', hide, options);
+            // Esc closes the note before its tooltip.
+            anchored?.addEventListener('perk-escape', event => { event.preventDefault(); hide(); }, options);
             place();
           };
-          wrapper.onpointerenter = event => { if (event.pointerType !== 'touch') show(); };
-          wrapper.onpointerleave = hide; result.onfocus = show; result.onblur = hide;
-          result.onclick = () => { if (body.hidden) show(); else hide(); };
-          result.onkeydown = event => { if (event.key === 'Escape') { event.stopPropagation(); hide(); } };
+          // Pointer: open after a 150 ms rest, close 250 ms after leaving the term and its note. A click pins it.
+          wrapper.onpointerenter = event => {
+            if (event.pointerType === 'touch') return;
+            clearTimeout(closeTimer);
+            if (body.hidden) openTimer = setTimeout(show, 150);
+          };
+          wrapper.onpointerleave = () => { clearTimeout(openTimer); if (!pinned) closeTimer = setTimeout(hide, 250); };
+          result.onfocus = show; result.onblur = hide;
+          result.onclick = () => {
+            if (body.hidden) { show(); pinned = true; } else if (!pinned) pinned = true; else hide();
+          };
+          result.onkeydown = event => { if (event.key === 'Escape' && !body.hidden) { event.stopPropagation(); hide(); } };
         }
         wrapper.append(result);
         if (opts.notes !== 'expand') wrapper.append(body);
@@ -250,7 +270,7 @@ export function renderDom(lines, options = {}) {
       if (opts.interactive && url) { result.href = url; result.rel = 'noreferrer'; }
     }
     if (entry) result.dataset.clarityDetail = String(entry.n);
-    if (entry && opts.notes === 'numbered') result.append(node('sup', '[' + entry.n + ']'));
+    if (entry && opts.notes === 'numbered') result.append(node('sup', '[' + entry.n + ']', 'clarity-marker'));
     decorate(result, part); return result;
   };
   for (const line of lines || []) {
@@ -259,10 +279,10 @@ export function renderDom(lines, options = {}) {
     const row = node(opts.nested ? 'span' : 'div', null, line.spacer ? 'clarity-line clarity-spacer' : 'clarity-line');
     decorate(row, line);
     const parts = line.parts || [];
-    if (parts.some(part => hasIcon(part.icon))) {
+    if (parts.some(part => hasIcon(symbolOf(part)))) {
       const layout = parts.map(part => ({
         text: part.text,
-        symbol: part.icon === 'arrow' ? 'arrow' : hasIcon(part.icon) ? 'icon' : undefined,
+        symbol: symbolOf(part) === 'arrow' ? 'arrow' : hasIcon(symbolOf(part)) ? 'icon' : undefined,
         atomic: Boolean(part.note || part.link),
       }));
       const drawSlice = ({ index, from, to }) => {

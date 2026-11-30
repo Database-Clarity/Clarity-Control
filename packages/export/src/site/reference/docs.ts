@@ -16,29 +16,100 @@ export const languageNames: Record<ExportLanguage, string> = {
   'zh-cht': '繁體中文',
 };
 
-export const referenceLabels: Record<ExportLanguage, { keyContext: string; related: string }> = {
-  en: { keyContext: 'Key context:', related: 'Related:' },
-  de: { keyContext: 'Wichtiger Kontext:', related: 'Verwandt:' },
-  es: { keyContext: 'Contexto clave:', related: 'Relacionados:' },
-  'es-mx': { keyContext: 'Contexto clave:', related: 'Relacionados:' },
-  fr: { keyContext: 'Contexte essentiel :', related: 'Éléments associés :' },
-  it: { keyContext: 'Contesto essenziale:', related: 'Correlati:' },
-  ja: { keyContext: '重要な補足：', related: '関連項目：' },
-  ko: { keyContext: '핵심 맥락:', related: '관련 항목:' },
-  pl: { keyContext: 'Kluczowy kontekst:', related: 'Powiązane:' },
-  'pt-br': { keyContext: 'Contexto essencial:', related: 'Relacionados:' },
-  ru: { keyContext: 'Важный контекст:', related: 'Связанное:' },
-  'zh-chs': { keyContext: '关键背景：', related: '相关条目：' },
-  'zh-cht': { keyContext: '關鍵背景：', related: '相關項目：' },
+export const referenceLabels: Record<ExportLanguage, { buildsOn: string; references: string }> = {
+  en: { buildsOn: 'Builds on:', references: 'References:' },
+  de: { buildsOn: 'Baut auf:', references: 'Verweise:' },
+  es: { buildsOn: 'Se basa en:', references: 'Referencias:' },
+  'es-mx': { buildsOn: 'Se basa en:', references: 'Referencias:' },
+  fr: { buildsOn: 'S’appuie sur :', references: 'Références :' },
+  it: { buildsOn: 'Si basa su:', references: 'Riferimenti:' },
+  ja: { buildsOn: '前提：', references: '参照：' },
+  ko: { buildsOn: '기반:', references: '참조:' },
+  pl: { buildsOn: 'Opiera się na:', references: 'Odniesienia:' },
+  'pt-br': { buildsOn: 'Baseia-se em:', references: 'Referências:' },
+  ru: { buildsOn: 'Основано на:', references: 'Ссылки:' },
+  'zh-chs': { buildsOn: '基于：', references: '参考：' },
+  'zh-cht': { buildsOn: '基於：', references: '參考：' },
 };
 
 export const showcaseName = 'Feature showcase';
 
-// These page-only links illustrate the two association layouts using exact published bodies.
+// These page-only links illustrate both reference groups using exact published bodies.
 export const displayExamples = [
-  { hash: 2817499044, references: [1523832109, 136456835], related: [398661035] },
-  { hash: 968510818, references: [3987942396, 1523832109], related: [398661035] },
+  { hash: 2817499044, buildsOn: [1523832109, 136456835], references: [398661035] },
+  { hash: 968510818, buildsOn: [3987942396, 1523832109], references: [398661035] },
 ];
+
+/**
+ * Format-doc rows: what each part is for, shown with real published lines ([hash, first line,
+ * last line]). A row falls back to its feature-table example when the file lacks those lines.
+ */
+export const partDocs: Record<string, { description: string; lines: [number, number, number?][] }> =
+  {
+    text: {
+      description:
+        'Plain text. Bullets and other typed characters are part of the text. Show it as it is; it never contains HTML.',
+      lines: [[47981717, 1]],
+    },
+    'style-bold': {
+      description: 'Words the tooltip stresses, such as an important exception.',
+      lines: [[745965939, 6]],
+    },
+    'style-exotic': {
+      description: 'The name of an Exotic item mentioned in the text.',
+      lines: [[1167468626, 6]],
+    },
+    'style-pve': {
+      description:
+        'A value that applies in PvE. When the PvP value differs, it follows in brackets; show both so players can tell them apart.',
+      lines: [[25156515, 4]],
+    },
+    'style-pvp': {
+      description: 'A value that applies in PvP, written in brackets after the PvE value.',
+      lines: [[25156515, 4]],
+    },
+    'line-style': {
+      description:
+        'A style on the line applies to every part in it, here a line that only covers PvE.',
+      lines: [[557221067, 5]],
+    },
+    icon: {
+      description:
+        'One of the 16 game symbols (damage types, ammo types, champions, and classes), drawn in place of text. The part has no text: use the symbol id as its accessible name, or write it in brackets when you cannot draw it.',
+      lines: [[23371658, 2]],
+    },
+    'icon-arrow': {
+      description:
+        'Separates a value from the value it changes into, such as a stat before and after the perk.',
+      lines: [[-1, 5]],
+    },
+    'icon-enhanced-arrow': {
+      description:
+        'Marks what the Enhanced version of a perk adds or raises: a whole line only Enhanced perks have, or a single value that is higher on them. It never stands between two values. Its text keeps the original 🡅 glyph for apps that only print text.',
+      lines: [
+        [64866129, 10],
+        [23371658, 0],
+      ],
+    },
+    element: {
+      description:
+        'Tints a word in its element colour. The element symbol before it is a separate part.',
+      lines: [[-1, 17]],
+    },
+    link: {
+      description: 'A word that opens a web page. Open only http, https, and mailto addresses.',
+      lines: [[75282108, 2]],
+    },
+    note: {
+      description:
+        'Extra text for a word, such as what a game term means. Show it on hover or tap, or as a footnote. A note inside a note is written inline.',
+      lines: [[136456835, 0]],
+    },
+    spacer: {
+      description: 'An empty line that separates groups of lines.',
+      lines: [[1523832109, 1, 3]],
+    },
+  };
 
 /** Keep a line per part, including when the parent document is a decoded perk or full file. */
 export function compactJson(value: unknown, depth = 0): string {
@@ -111,16 +182,16 @@ export const fileKeys = [
   ['edited.<lang>.at', 'ISO timestamp', 'Optional', 'Time of the last edit. Omitted when unknown.'],
   ['edited.<lang>.by', 'String', 'Optional', 'Editor name. Omitted when unknown.'],
   [
+    'buildsOn',
+    'Array of hashes',
+    'Optional',
+    'Perks this tooltip relies on, in authored order. Show them under “Builds on:”.',
+  ],
+  [
     'references',
     'Array of hashes',
     'Optional',
-    'Key context in authored order. Historical rows with only references use them as Related.',
-  ],
-  [
-    'related',
-    'Array of hashes',
-    'Optional',
-    'Related perks in authored order. New rows include both arrays when they have associations, even if one array is empty.',
+    'Related perks worth reading next, in authored order. Show them under “References:”.',
   ],
 ];
 
@@ -150,17 +221,17 @@ export const rendererApi = [
   [
     'references(perks, hash, language, options)',
     'nameForHash(hash): optional app name lookup when the file omits name.',
-    'One level of { hash, name, lines, category? } in file order. Missing or nameless targets are omitted.',
+    'One level of the References list as { hash, name, lines, category? } in file order. Missing or nameless targets are omitted.',
   ],
   [
     'referenceGroups(perks, hash, language, options)',
-    'nameForHash(hash): optional app name lookup. Historical reference-only rows go into Related.',
-    'A pair of ordered lists, { keyContext, related }. Both resolve one level.',
+    'nameForHash(hash): optional app name lookup.',
+    'Both ordered lists, { buildsOn, references }, each resolved one level.',
   ],
   [
     'renderReferences(entries, options)',
-    'label: the app’s translation of “Key context:” or “Related:”. interactive: true for buttons.',
-    'A list of names, ready for the host to attach its interactions.',
+    'label: the app’s translation of “Builds on:” or “References:”. interactive: true for buttons. manifestForHash(hash): optional icon lookup for each tag.',
+    'Name tags, ready for the host to attach its interactions.',
   ],
   [
     'renderReference(entry, options)',

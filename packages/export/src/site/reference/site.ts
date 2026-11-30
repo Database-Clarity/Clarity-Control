@@ -20,6 +20,7 @@ import {
   fileKeys,
   fileSample,
   languageNames,
+  partDocs,
   partNames,
   partSample,
   referenceLabels,
@@ -203,21 +204,21 @@ export const proposals = [
     id: 'DI-P1',
     group: 'Desktop, interactive',
     title: 'Popover on hover',
-    hint: 'Hover over or focus a perk, then point at a note or reference, or Tab to it.',
+    hint: 'Hover over or focus a perk, then point at a note. Choose a reference to open it beside the tooltip, or Show all (E).',
     mode: 'popover',
   },
   {
     id: 'DI-P3',
     group: 'Desktop, interactive',
     title: 'Expand in place',
-    hint: 'Activate a note to toggle its text below the line.',
+    hint: 'Activate a note or a reference to open it inside the tooltip, under its line.',
     mode: 'expand',
   },
   {
     id: 'DN-P1',
     group: 'Desktop, non-interactive',
     title: 'Hold a key',
-    hint: 'Hover over or focus a perk and hold D to show details.',
+    hint: 'Hover over or focus a perk and hold E for footnotes and references.',
     mode: 'hold',
   },
   {
@@ -231,21 +232,21 @@ export const proposals = [
     id: 'TI-P1',
     group: 'Touch, interactive',
     title: 'Popover at the tap',
-    hint: 'Tap a perk, then tap an underlined word or reference for details.',
+    hint: 'Tap a perk, then tap an underlined word for its note, or a reference to open it next to the tooltip.',
     mode: 'anchored',
   },
   {
     id: 'TI-P2',
     group: 'Touch, interactive',
     title: 'Expand in place',
-    hint: 'Tap a note to toggle its text below the line.',
+    hint: 'Tap a note or a reference to open it inside the tooltip, under its line.',
     mode: 'expand',
   },
   {
     id: 'TN-P1',
     group: 'Touch, non-interactive',
     title: 'Tap the perk again',
-    hint: 'Tap a perk to open it, then tap it again for details.',
+    hint: 'Tap a perk to open it, then tap it again for notes and references.',
     mode: 'tap',
   },
   {
@@ -259,7 +260,7 @@ export const proposals = [
     id: 'TN-P3',
     group: 'Touch, non-interactive',
     title: 'Long-press',
-    hint: 'Hold the perk for half a second or press Enter to show details.',
+    hint: 'Hold the perk for half a second, or press Enter, for notes and references.',
     mode: 'long',
   },
 ];
@@ -301,7 +302,17 @@ export function referenceSite(
     >
   > = {},
   inventory: ReferenceInventory = {},
+  /**
+   * decodeOptions: decoder options per data file, keyed by the same path `read` takes (for
+   * example `reference/v2/lines/de.json`). Files without an entry use the decoder's default.
+   */
+  { decodeOptions = {} }: { decodeOptions?: Readonly<Record<string, object>> } = {},
 ): Map<string, Uint8Array> {
+  const decodeFile = (file: FormatV2File, path: string) =>
+    (decodeV2 as (file: FormatV2File, options?: object) => ReturnType<typeof decodeV2>)(
+      file,
+      decodeOptions[path],
+    );
   const output = new Map<string, Uint8Array>();
   const put = (path: string, value: unknown) =>
     output.set(path, bytes(typeof value === 'string' ? value : json(value)));
@@ -402,10 +413,10 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
         }
       : undefined;
   };
-  const published = linesFile ? decodeV2(linesFile) : {};
+  const published = linesFile ? decodeFile(linesFile, 'reference/v2/lines/en.json') : {};
   const samplePerks = Object.fromEntries(
-    displayExamples.flatMap(({ hash, references, related }) =>
-      [hash, ...references, ...related].flatMap((id) =>
+    displayExamples.flatMap(({ hash, buildsOn, references }) =>
+      [hash, ...buildsOn, ...references].flatMap((id) =>
         published[id]?.name && Object.hasOwn(published[id].descriptions, 'en')
           ? [[id, published[id]]]
           : [],
@@ -413,6 +424,24 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
     ),
   );
   const availableExamples = displayExamples.filter(({ hash }) => Object.hasOwn(samplePerks, hash));
+  // Real published lines for each format-doc row, with the perk they come from.
+  const docExample = (id: string) => {
+    const picks = (partDocs[id]?.lines ?? []).map(([hash, from, to = from]) => {
+      const lines = (published[hash]?.descriptions as { en?: unknown } | undefined)?.en;
+      return Array.isArray(lines) && lines.length > to
+        ? {
+            name: String(published[hash]!.name ?? hash),
+            lines: lines.slice(from, to + 1) as unknown[],
+          }
+        : undefined;
+    });
+    return picks.length && picks.every(Boolean)
+      ? {
+          lines: picks.flatMap((pick) => pick!.lines),
+          from: [...new Set(picks.map((pick) => pick!.name))],
+        }
+      : undefined;
+  };
   const sampleHashes = new Set(Object.keys(samplePerks));
   const publishedHashes = Object.keys(linesFile?.perks ?? {});
   const manifestHeaders = Object.fromEntries(
@@ -465,7 +494,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'live',
       'Live renderer',
-      `<div class="controls" data-js><label class="search">Search name or hash<input id="query" type="search" placeholder="Perk name or hash"></label><label class="picker">Tooltip<select id="picker"></select></label><label>Language<select id="language">${languageOptions}</select></label></div><div class="load-status" data-js><p id="load-state" role="status" aria-live="polite"></p><button id="retry" hidden>Retry</button></div><div class="live-grid" data-js><div><h3>Selected tooltip</h3><div id="live-summary"></div></div><div class="live-json"><h3>Selected tooltip JSON</h3><pre id="live-json" class="json"></pre></div></div><p data-js>The <a href="#display">display examples</a> use the selected tooltip.</p>`,
+      `<div class="controls" data-js><div class="combo"><label for="query">Tooltip</label><input id="query" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="perk-list" autocomplete="off" spellcheck="false" placeholder="Search by perk name or hash"><ul id="perk-list" role="listbox" aria-label="Tooltips" hidden></ul></div><label>Language<select id="language">${languageOptions}</select></label></div><div class="load-status" data-js><p id="load-state" role="status" aria-live="polite"></p><button id="retry" hidden>Retry</button></div><div class="live-grid" data-js><div><h3>Selected tooltip</h3><div id="live-summary"></div></div><div class="live-json"><h3>Selected tooltip JSON</h3><pre id="live-json" class="json"></pre></div></div><p data-js>The <a href="#display">display examples</a> use the selected tooltip.</p>`,
     ],
     [
       'file',
@@ -484,7 +513,15 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'parts',
       'Parts',
-      `<p>The renderer ignores unknown keys, styles, and element values. An unknown icon falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features.map((f) => `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDescription(f.id, f.description))}</p></th><td>${code(compactPart(partSample(f.id, f.example)))}${f.id === 'icon' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, f.example)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div></td></tr>`).join('')}<tr id="perk-references"><th scope="row">Key context and Related <small><code>references</code>, <code>related</code></small><p>Target perk hashes in authored order.</p></th><td>${code(JSON.stringify({ references: displayExamples[0]!.references, related: displayExamples[0]!.related }))}</td><td><div class="tip" id="references-example"></div></td></tr></tbody></table>`,
+      `<p>Each row shows real published lines. The renderer ignores unknown keys, styles, and element values. An unknown symbol falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features
+        .map((f) => {
+          const real = docExample(f.id);
+          const sample = real?.lines ?? f.example;
+          return `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDocs[f.id]?.description ?? partDescription(f.id, f.description))}</p></th><td>${code(real ? compactJson(real.lines) : compactPart(partSample(f.id, f.example)))}${f.id === 'icon' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, sample)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div>${real ? `<small class="part-source">From ${html(real.from.join(' and '))}</small>` : ''}</td></tr>`;
+        })
+        .join(
+          '',
+        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Perks this tooltip relies on (Builds on) and related perks worth reading next (References), as hashes in authored order. Look them up in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Example links between published perks</small></td></tr></tbody></table>`,
     ],
     [
       'text',
@@ -513,7 +550,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'display',
       'Display options',
-      `<p>These examples use published tooltips with illustrative associations.</p>${displayGroups()}<h3>Use these behaviors in your app</h3><p>Call the function after placing the rendered tooltip. Pass its host element and details panel. The host helpers position the flyout and popovers, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
+      `<p>These examples use published tooltips; the links between them are illustrative. References open only when asked for: one tag at a time, or all of them with Show all or E.</p>${displayGroups()}<h3>Use these behaviors in your app</h3><p>These are ideas to adapt, not a drop-in kit. Call a function after placing the rendered tooltip and pass its host element and details panel. The helpers place reference panels beside the tooltip or on its far edge, keep notes next to their words, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
     ],
     [
       'renderer',
@@ -541,14 +578,14 @@ document.querySelector('#tooltip').replaceChildren(content);`;
   const title = 'Clarity data reference';
   put(
     'reference/index.html',
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-examples">${embedded({ examples: availableExamples, perks: samplePerks })}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="reference-manifest">${embedded(manifestHeaders)}</script><script type="application/json" id="reference-manifest-types">${embedded(manifestTypeNames)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script><script type="module" src="page.js"></script></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-examples">${embedded({ examples: availableExamples, perks: samplePerks })}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="reference-manifest">${embedded(manifestHeaders)}</script><script type="application/json" id="reference-manifest-types">${embedded(manifestTypeNames)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script>${Object.keys(decodeOptions).length ? `<script type="application/json" id="decode-options">${embedded(decodeOptions)}</script>` : ''}<script type="module" src="page.js"></script></body></html>`,
   );
   const markdownTable = (columns: string[], rows: string[][]) =>
     [columns, columns.map(() => '---'), ...rows]
       .map((row) => '| ' + row.join(' | ') + ' |')
       .join('\n');
   const markdownOverrides: Record<string, string> = {
-    live: 'Look up a perk by name or hash in the [live renderer](./#live), or download the [Feature showcase](showcase/lines.json).',
+    live: 'Search for a perk by name or hash in the [live renderer](./#live), or download the [Feature showcase](showcase/lines.json).',
     file:
       markdownTable(
         ['Key', 'Type', 'Presence', 'Meaning'],
@@ -560,13 +597,13 @@ document.querySelector('#tooltip').replaceChildren(content);`;
         [
           ...features.map((f) => [
             partNames[f.id],
-            '`' + JSON.stringify(partSample(f.id, f.example)) + '`',
-            partDescription(f.id, f.description),
+            '`' + JSON.stringify(docExample(f.id)?.lines ?? partSample(f.id, f.example)) + '`',
+            partDocs[f.id]?.description ?? partDescription(f.id, f.description),
           ]),
           [
-            'Key context and Related',
-            '`{"references":[-4,-3],"related":[-7]}`',
-            'Perk-level target hashes in authored order. A historical row with only references uses them as Related. Resolve one level using the same file.',
+            'Builds on and References',
+            '`{"buildsOn":[-4,-3],"references":[-7]}`',
+            'Perks this tooltip relies on (Builds on) and related perks worth reading next (References), as hashes in authored order. Look them up in the same file, one level deep.',
           ],
         ],
       ) +
@@ -638,7 +675,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
       'The header contains format, shape, and languages. Each perk points to an entry in the shared descriptions table.',
       'The lines shape contains parts and spacers. The text shape contains one string per language.',
       'Ignore unknown keys and styles. For unknown icons, keep their text.',
-      'Resolve Key context (references) and Related (related) against the same file, in authored order, one level deep. Historical references-only rows use those hashes as Related.',
+      '`buildsOn` lists context in authored order; `references` lists further reading in authored order. Each target exists in the same file. Show one level.',
       'The edited key is optional. Omit unknown .at and .by fields. In per-language files, English stand-ins carry edited.en when edited or editedBy is selected. The marker can be {} if both fields are unknown. With neither selected, there is no edited key or stand-in marker.',
       'Poll index.json for your file id and language. Fetch the file when sha256 changes.',
       'File status is current, stale, or frozen. Kept URLs include updatesUntil.',

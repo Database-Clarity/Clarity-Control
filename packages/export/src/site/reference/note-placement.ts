@@ -18,8 +18,11 @@ function perkPopoverClearance(tip) {
   return { left: box.left - 4, right: box.right + 4, top: box.top - 4, bottom: box.bottom + 4 };
 }
 
+// A note sits level with its own term: beside the tooltip on the nearer free side (past an open
+// reference column if one is there), else directly under or over the term's line. It never covers
+// the term's line, an open panel, or the marked perk; a tie marks the term's line.
 function placeNote(panel, term, tip) {
-  const inset = 8, gap = 4;
+  const inset = 8, gap = 8;
   const view = document.documentElement.clientWidth, height = window.innerHeight;
   const anchor = term.getBoundingClientRect(), bounds = tip.getBoundingClientRect();
   const clip = term.closest('.tip-content')?.getBoundingClientRect() ?? bounds;
@@ -29,35 +32,38 @@ function placeNote(panel, term, tip) {
     .filter(node => node !== panel && node.getClientRects().length)
     .map(node => node.getBoundingClientRect());
   const clearance = perkPopoverClearance(tip);
-  const occupied = [bounds, ...columns, ...(clearance ? [clearance] : [])];
+  const blocked = [...columns, ...(clearance ? [clearance] : [])];
   const width = Math.min(320, view - 2 * inset);
   panel.style.width = width + 'px';
   panel.style.maxHeight = 'none';
   const size = panel.offsetHeight;
   const align = (value, min, max) => Math.max(min, Math.min(value, max));
+  const middle = anchor.top + anchor.height / 2;
+  const level = align(middle - 16, inset, height - inset - size);
   const left = align(anchor.left, inset, view - inset - width);
-  const top = align(anchor.top, inset, height - inset - size);
-  const edges = {
-    left: Math.min(...occupied.map(rect => rect.left)),
-    right: Math.max(...occupied.map(rect => rect.right)),
-    top: Math.min(...occupied.map(rect => rect.top)),
-    bottom: Math.max(...occupied.map(rect => rect.bottom)),
-  };
+  const outer = side => side === 'right'
+    ? Math.max(bounds.right, ...columns.filter(rect => rect.left >= bounds.right - 1).map(rect => rect.right)) + gap
+    : Math.min(bounds.left, ...columns.filter(rect => rect.right <= bounds.left + 1).map(rect => rect.left)) - gap - width;
+  const center = anchor.left + anchor.width / 2;
+  const sides = center - bounds.left < bounds.right - center ? ['left', 'right'] : ['right', 'left'];
+  // Under or over the line, slid off an open column if needed.
+  const across = [left, ...columns.flatMap(rect => [rect.left - gap - width, rect.right + gap])];
   const slots = [
-    ...columns.map(column => [
-      column.left >= bounds.right ? bounds.right + gap : bounds.left - gap - width,
-      Math.min(top, column.top - gap - size),
-    ]),
-    [bounds.right + gap, top], [bounds.left - gap - width, top],
-    [edges.right + gap, top], [edges.left - gap - width, top],
-    [left, edges.bottom + gap], [left, edges.top - gap - size],
+    ...sides.map(side => [side === 'right' ? bounds.right + gap : bounds.left - gap - width, level, side]),
+    ...sides.map(side => [outer(side), level, side]),
+    ...across.map(x => [x, anchor.bottom + gap, 'top']), ...across.map(x => [x, anchor.top - gap - size, 'bottom']),
   ];
-  const slot = slots.find(([x, y]) => x >= inset && x + width <= view - inset &&
-    y >= inset && y + size <= height - inset && occupied.every(rect =>
-      x + width <= rect.left || x >= rect.right || y + size <= rect.top || y >= rect.bottom));
+  const clear = (x, y, side) => x >= inset && x + width <= view - inset && y >= inset && y + size <= height - inset &&
+    [...blocked, ...(side === 'left' || side === 'right' ? [bounds] : [])].every(rect =>
+      x + width <= rect.left || x >= rect.right || y + size <= rect.top || y >= rect.bottom);
+  const slot = slots.find(slot => clear(...slot));
   if (!slot) return false;
-  panel.style.left = slot[0] + 'px';
-  panel.style.top = slot[1] + 'px';
+  const [x, y, side] = slot;
+  panel.style.left = x + 'px';
+  panel.style.top = y + 'px';
+  panel.dataset.tie = side;
+  panel.style.setProperty('--tie', (side === 'left' || side === 'right'
+    ? align(middle - y, 10, size - 10) : align(anchor.left + Math.min(anchor.width, 24) / 2 - x, 10, width - 10)) + 'px');
   return true;
 }
 `;
