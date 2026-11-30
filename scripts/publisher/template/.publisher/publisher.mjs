@@ -26978,7 +26978,7 @@ function globalsInPlaceLibraryText(hash2) {
   if (hash2 === 1 || hash2 === 3) return "";
   if (hash2 === 2) return "var e = \u{1F845}";
 }
-function withImportedGlobalsFallback(options, source2) {
+function withImportedGlobalsFallback(options, source2, exportOptions) {
   const cache = /* @__PURE__ */ new Map();
   const inspect = (hash2) => {
     const cached2 = cache.get(hash2);
@@ -26991,6 +26991,7 @@ function withImportedGlobalsFallback(options, source2) {
       void 0,
       {},
       {
+        ...exportOptions,
         globalsInPlace: input2.draft ? options : { definitions: options.definitions },
         onGlobalsFallback: (_hash, cause) => causes.set(cause.language, cause)
       }
