@@ -13,6 +13,7 @@ import { deployedLegacyPresets, legacyPresets, newStyleFile, styles } from '@cla
 import type { ExportFile } from '@clarity/export/config';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  entriesOf,
   loadSnapshot,
   Preview,
   SnapshotMismatch,
@@ -48,6 +49,26 @@ const io = (): PreviewIo => ({
     ) as Promise<Engine>,
   sha256: async (bytes) => sha(bytes),
   gzipSize: async () => null,
+});
+
+it('keeps the original symbol key in verified historical export previews', () => {
+  const old = {
+    format: 2,
+    shape: 'lines',
+    languages: ['en'],
+    descriptions: [{ en: [{ parts: [{ icon: 'arc' }] }] }],
+    perks: { 100: { description: 0, references: [101] }, 101: { description: 0 } },
+  };
+  expect(() => entriesOf(nodeEngine, Buffer.from(JSON.stringify(old)))).toThrow(/Part key icon/);
+  expect(entriesOf(nodeEngine, Buffer.from(JSON.stringify(old)), true)[100]).toEqual({
+    hash: 100,
+    references: [101],
+    descriptions: old.descriptions[0],
+  });
+  const held = { ...old, perks: { ...old.perks, 100: { ...old.perks[100], related: [] } } };
+  expect(() => entriesOf(nodeEngine, Buffer.from(JSON.stringify(held)), true)).toThrow(
+    /different format v2 contract/,
+  );
 });
 
 beforeAll(async () => {

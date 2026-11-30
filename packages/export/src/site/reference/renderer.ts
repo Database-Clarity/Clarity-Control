@@ -1,4 +1,4 @@
-import { decodeV2 } from '../../../decoder/decode-v2.mjs';
+import { referenceDecoderSource } from '../../../decoder/decode-v2.mjs';
 import assets from './assets.json';
 import { iconSymbols } from '../../v2/vocabulary.js';
 import { symbolWrapEdges, symbolWrapRuns } from '../../../../core/src/markup/renderWrapping.js';
@@ -21,13 +21,14 @@ const symbols = Object.fromEntries(
 
 // Shipped as one readable, dependency-free ES module. No HTML from the data is interpreted.
 export const rendererSource =
-  `// SPDX-License-Identifier: MIT\n// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport const decode = ${decodeV2.toString()};\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst artwork = ${JSON.stringify(symbols)};\n` +
+  referenceDecoderSource() +
+  `// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport { decodeV2 as decode };\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst artwork = ${JSON.stringify(symbols)};\n` +
   notePlacementSource +
   String.raw`
 const styles = new Set(['bold', 'exotic', 'pve', 'pvp']);
 const elements = new Set(['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic']);
 const hasIcon = id => Object.hasOwn(artwork, id);
-const symbolOf = part => part.icon;
+const symbolOf = part => part.symbol;
 const safeUrl = value => typeof value === 'string' && /^(https?:\/\/|mailto:)/i.test(value.trim()) ? value.trim() : null;
 const key = part => part.note ? 'note:' + JSON.stringify(part.note) : 'link:' + part.link;
 let serial = 0;
@@ -65,14 +66,13 @@ export function references(perks, hash, language, { nameForHash } = {}) {
   return resolveReferences(perks, hash, perks[hash]?.references, language, nameForHash);
 }
 
-/** Both lists are present on new rows. Historical references were ordinary related entries. */
+/** Resolve the two ordered groups from a decoded file. */
 export function referenceGroups(perks, hash, language, { nameForHash } = {}) {
   const perk = perks[hash];
-  const split = Array.isArray(perk?.related);
   const resolve = entries => resolveReferences(perks, hash, entries, language, nameForHash);
   return {
-    keyContext: split ? resolve(perk.references) : [],
-    related: resolve(split ? perk.related : perk?.references),
+    buildsOn: resolve(perk?.buildsOn),
+    references: resolve(perk?.references),
   };
 }
 
@@ -114,7 +114,7 @@ export function renderReference(entry, options = {}) {
   const content = node('div', null, 'clarity-reference');
   const manifest = options.manifestForHash?.(entry.hash);
   content.append(renderHeader(entry.name, manifest?.itemTypeDisplayName, { iconPath: manifest?.icon }),
-    renderDom(entry.lines, { notes: 'inline', interactive: options.interactive !== false, icon: options.icon }));
+    renderDom(entry.lines, { notes: 'inline', interactive: options.interactive !== false, symbol: options.symbol ?? options.icon }));
   return content;
 }
 function decorate(target, value) {
@@ -141,7 +141,7 @@ export function renderText(lines, options = {}) {
   const draw = part => {
     let text = part.text || '';
     const symbol = symbolOf(part);
-    if (symbol && hasIcon(symbol)) text = opts.icons === 'drop' ? '' : '[' + symbol + ']';
+    if (symbol && hasIcon(symbol)) text = (opts.symbols ?? opts.icons) === 'drop' ? '' : '[' + symbol + ']';
     if (part.note) {
       if (opts.notes === 'inline') text += ' (' + renderText(part.note, { ...opts, notes: 'inline' }) + ')';
       else if (opts.notes === 'footnotes') text += '[' + entries.find(d => key(d) === key(part)).n + ']';
@@ -158,7 +158,7 @@ export function renderText(lines, options = {}) {
   if (opts.notes === 'footnotes') text += entries.filter(d => d.note || opts.links !== 'drop').map(d => '\n[' + d.n + '] ' + d.label + ': ' + (d.note ? renderText(d.note, { ...opts, notes: 'inline' }) : safeUrl(d.link) || 'Unsafe link omitted')).join('');
   return text;
 }
-/** Return content, not a tooltip window. icon(id) may replace bundled artwork. */
+/** Render tooltip content. symbol(id) may replace bundled artwork. */
 export function renderDom(lines, options = {}) {
   const opts = { notes: 'popover', interactive: true, ...options };
   const root = node(opts.nested ? 'span' : 'div', null, 'clarity-tooltip');
@@ -172,7 +172,7 @@ export function renderDom(lines, options = {}) {
     if (symbol && hasIcon(symbol)) {
       result = node('span', null, 'clarity-icon clarity-icon-' + symbol);
       result.setAttribute('role', 'img'); result.setAttribute('aria-label', symbol);
-      const override = opts.icon?.(symbol);
+      const override = (opts.symbol ?? opts.icon)?.(symbol);
       if (override) result.append(override);
       else {
         const arrow = symbol === 'arrow' || symbol === 'enhancedArrow';

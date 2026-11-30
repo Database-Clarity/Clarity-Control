@@ -1,5 +1,6 @@
 import { Fragment, memo, useMemo, type ReactNode } from 'react';
 import {
+  categoryMarkupType,
   markupLanguage,
   type Lang,
   type MarkupGlobals,
@@ -38,9 +39,9 @@ export function diffGlobals(
         live: mode === 'live',
       })
     : {};
-  const type = data?.categories.find(
-    (category) => category.id === data.items[hash]?.categoryId,
-  )?.legacyType;
+  const type = categoryMarkupType(
+    data?.categories.find((category) => category.id === data.items[hash]?.categoryId),
+  );
   return variantGlobals(
     { variables: imports[2] ?? '', titles: imports[3] ?? '', imports, type },
     false,
@@ -614,11 +615,17 @@ export function RenderedDiffView({
         aria-label="Changes: removed and added text"
         data-rendered-body
       >
-        {additionalVariant && <p className={styles.enhancedHead}>Base</p>}
+        {additionalVariant && (
+          <p className={styles.enhancedHead}>
+            <span>Base</span>
+          </p>
+        )}
         {sides === 'both' ? body(shown, rows, true, true) : oneSide(shown)}
         {additionalVariant && (
           <>
-            <p className={styles.enhancedHead}>Enhanced</p>
+            <p className={styles.enhancedHead}>
+              <span>Enhanced</span>
+            </p>
             {oneSide(additionalVariant)}
           </>
         )}
@@ -626,7 +633,9 @@ export function RenderedDiffView({
           <>
             <p className={styles.enhancedHead}>
               <span aria-hidden="true">↑ </span>
-              {extra.differently ? 'Enhanced changes differently' : 'Enhanced also changes'}
+              <span>
+                {extra.differently ? 'Enhanced changes differently' : 'Enhanced also changes'}
+              </span>
             </p>
             {body(extra.diff, extra.rows, false, false)}
           </>

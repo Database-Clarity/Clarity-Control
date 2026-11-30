@@ -7,6 +7,7 @@
     "dev": "vite --configLoader runner",
     "build": "tsc --noEmit && vite build --configLoader runner",
     "postbuild": "node ../../scripts/dev-roles/check-production.mjs dist",
+    "build:feedback": "vite build --config vite.feedback.config.ts --configLoader runner && node ../../scripts/dev-roles/check-production.mjs dist-feedback",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },

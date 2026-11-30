@@ -122,8 +122,8 @@ fileUrls(config.id, file).forEach((url, i) => write(url.path, outputs[i].bytes))
   equal to Bungie's own text are included. Nothing is in a file until it is chosen. Keys:
   `name`, `itemHash`, `itemName` (the weapon or armor the perk belongs to), `category` (the
   category id), `edited` (`edited.<lang>.at`, when the text was last edited), `editedBy`
-  (`edited.<lang>.by`, the editor's name; it can be chosen without `edited`), and `references`
-  (perks this one refers to, such as keyword verbs). A new file has `name` and `edited`.
+  (`edited.<lang>.by`, the editor's name), and `references` (enables both association lists in
+  the file). A new file has `name` and `edited`.
 - **Language files** (`data.languageFiles`): `combined` (the default) writes one file with every
   chosen language at `<project>/v2/<file>.json`; `perLanguage` writes one file per language at
   `<project>/v2/<file>/<lang>.json`. A per-language file is complete: a perk without text in that
@@ -140,9 +140,9 @@ fileUrls(config.id, file).forEach((url, i) => write(url.path, outputs[i].bytes))
   A shared language folder belongs to one file uid; its active and retained subsets have distinct URLs.
   If that uid reclaims only some URLs from a format-switch, rename, or removal entry,
   the remaining URLs keep their original update deadline and are then deleted. Reclaiming one URL never ends another URL as a side effect.
-- **Shape**: `lines` (parts with icons, styles, links, and notes) or `text` (one string per
+- **Shape**: `lines` (parts with symbols, styles, links, and notes) or `text` (one string per
   language).
-- **Symbols**: the 16 icons, arrow, and enhanced arrow can be kept in the lines shape, dropped,
+- **Symbols**: the 16 game symbols, arrow, and enhanced arrow can be kept in the lines shape, dropped,
   or replaced with one string (`text`). Bold, Exotic, PvE, PvP, and element text can keep their
   style, lose it, or wrap the underlying text with `before` and `after`. Optional
   `format.pvpBrackets` changes the opening and closing brackets of bracketed PvP text.
@@ -167,7 +167,7 @@ fileUrls(config.id, file).forEach((url, i) => write(url.path, outputs[i].bytes))
    left out: hashes below 50, an empty English text, and a tooltip with nothing visible.
    A tooltip with no catalog item is left out and listed in a notice.
 3. **Keys**: only the chosen ones.
-4. **References**: a `references` hash that is not in the file is removed.
+4. **Associations**: `buildsOn` and `references` keep targets present in the same file, in authored order.
 5. **Symbols**, as chosen above. Tables (retired, none in today's data) are not written.
 6. **Encoding** (format v2, below): one output, or one per language.
 7. **Bytes**: minified JSON, after checking that every reference resolves.
@@ -182,14 +182,32 @@ pairs until the owner decides what the old files show for them.
   "format": 2,
   "shape": "lines",
   "languages": ["en"],
-  "descriptions": [{ "en": [{ "parts": [{ "text": "Picking up a " }, { "icon": "heavy" }] }] }],
+  "descriptions": [
+    {
+      "en": [
+        {
+          "parts": [
+            { "text": "Picking up " },
+            { "symbol": "heavy" },
+            { "text": " ammo grants a bonus." }
+          ]
+        }
+      ]
+    },
+    { "en": [{ "parts": [{ "text": "Heavy ammo comes from purple bricks." }] }] },
+    { "en": [{ "parts": [{ "text": "Picking up ammo reloads the weapon from reserves." }] }] }
+  ],
   "perks": {
     "123": {
       "name": "Perk",
-      "category": "weapon-trait-exotic",
+      "category": "exotic-weapon-trait",
       "edited": { "en": { "at": "2026-01-01T19:29:14.769Z" } },
+      "buildsOn": [124],
+      "references": [125],
       "description": 0
-    }
+    },
+    "124": { "name": "Heavy ammo", "description": 1 },
+    "125": { "name": "Ammo pickup", "description": 2 }
   }
 }
 ```
@@ -198,17 +216,24 @@ The header names the format, the shape, and the languages the file holds. Each d
 description is stored once in `descriptions`; a perk points at its one by index `description`.
 An alias, a sandbox perk, or any tooltip with the same text shares that one entry. In the lines
 shape a description is a list of lines; a line is `{ "spacer": true }` or `{ "parts": [...] }`
-with an optional `style`. A part is one of: `{ "icon": "heavy" }` (the 16 icons, `arrow`, and
+with an optional `style`. A part is one of: `{ "symbol": "heavy" }` (the 16 game symbols, `arrow`, and
 `enhancedArrow`, which keeps its glyph as `text`), or `{ "text": "..." }` with an optional
 `style` (`bold`, `exotic`, `pve`, `pvp`), `element` (`"solar"`, tagged element text), `link`
 (a URL), or `note` (the hover explanation, itself a list of lines). To get the older per-hash
 shape (`{ "123": { "hash": 123, "name": "Perk", "descriptions": { ... } } }`), copy
-`decoder/decode-v2.mjs` (about 25 lines, plain JavaScript) into your app:
+`decoder/decode-v2.mjs` into your app.
 
 ```js
 import { decodeV2 } from './decode-v2.mjs';
-const perks = decodeV2(await (await fetch(url)).json());
+const perks = decodeV2(await (await fetch(url)).json(), { source: 'published-reference' });
 ```
+
+Show `buildsOn` under **Builds on:** for context and `references` under **References:** for
+further reading. Render one level and keep the order of each list. For an explicitly pinned older
+published file, call `decodeV2(file, { source: 'published-legacy' })` to read old symbol parts.
+Its `references` list still points to further reading. The `published-reference` source option
+reads either published symbol vocabulary from the response itself, so it works with live Reference
+URLs that temporarily carry old bytes. Without a source option, the decoder expects current fields.
 
 Apps can poll `/<project>/index.json` (`projectIndex`), about 1 KB, which lists one entry per URL:
 `id`, `format`, `path`, `languages`, `sha256`, `bytes`, `updatedAt`, `status` (`current`;

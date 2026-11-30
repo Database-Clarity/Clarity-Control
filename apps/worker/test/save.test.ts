@@ -335,7 +335,7 @@ describe('save permission matrix', () => {
           updatedAt: '2026-10-02T00:00:00Z',
           updatedBy: 'dan',
         };
-      } else if (field === 'associated') next.associated = [999];
+      } else if (field === 'associated') next.associated = [{ hash: 999, kind: 'related' as const }];
       else if (field === 'compendium')
         next.compendium = {
           gid: '1662574278',
@@ -372,14 +372,14 @@ describe('save concurrency', () => {
     const base = tooltip();
     const head = tooltip();
     head.text.fr = { text: 'bonjour', updatedAt: '2026-10-02T00:00:00Z', updatedBy: 'bob' };
-    head.associated = [77];
+    head.associated = [{ hash: 77, kind: 'related' as const }];
     fixture.moveData({ 'tooltips/123.json': head });
     const next = tooltip('mine');
-    next.associated = [88];
+    next.associated = [{ hash: 88, kind: 'related' as const }];
     const response = await fixture.request('/save', 'POST', change(base, next));
     expect(response.status).toBe(200);
     expect((await response.json()).tooltips[0]).toMatchObject({
-      associated: [88, 77],
+      associated: [{ hash: 88, kind: 'related' as const }, { hash: 77, kind: 'related' as const }],
       text: { en: { text: 'mine' }, fr: { text: 'bonjour' } },
     });
     expect(fixture.commits[0].message).toBe('Edit tooltip\n\nClarity-Changed: 123=en,associations');
@@ -537,7 +537,7 @@ describe('sandbox set-bonus creation follows existing armor permissions', () => 
 describe('save change trailer', () => {
   it('emits one per-tooltip trailer for a mixed-language batch, after user text', async () => {
     const next = tooltip('mine');
-    next.associated = [77];
+    next.associated = [{ hash: 77, kind: 'related' as const }];
     const german: Tooltip = {
       hash: 124,
       associated: [],

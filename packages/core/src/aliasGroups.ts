@@ -3,6 +3,7 @@ import { hashSchema } from './legacy.js';
 import { aliasesSchema, resolveAlias, type Aliases } from './aliases.js';
 import { timestampSchema, tooltipSchema, type Tooltip } from './schemas.js';
 import { stableStringify } from './contentHash.js';
+import { historicalCategoryKey } from './categoryKeys.js';
 import {
   mergeSandboxPointers,
   sandboxConflictsSchema,
@@ -180,7 +181,7 @@ export async function aliasGroupFactsDigest(members: number[], items: AliasItems
       return {
         hash,
         name: item.name,
-        categoryId: item.categoryId,
+        categoryId: historicalCategoryKey(item.categoryId),
         inGameDescription: item.inGameDescription,
         isEnhanced: item.isEnhanced,
         exotic: item.exotic,
@@ -197,15 +198,17 @@ export async function aliasGroupFactsDigest(members: number[], items: AliasItems
 }
 /** Generator-resolved enhanced mod; an absent/ambiguous base is never inferred by name. */
 export function isPairedEnhancedMod(item: Pick<AliasItem, 'categoryId' | 'baseHash'>): boolean {
-  return item.categoryId === 'weapon-mod-enhanced' && item.baseHash !== undefined;
+  return category(item) === 'weapon-mod-enhanced' && item.baseHash !== undefined;
 }
+// Existing pairing rules and rejection digests use the historical aliases as stable identities.
+const category = (item: Pick<AliasItem, 'categoryId'>) => historicalCategoryKey(item.categoryId);
 const enhanced = (item: AliasItem) =>
-  !exotic(item) && (item.isEnhanced ?? item.categoryId.includes('-enhanced'));
-const exotic = (item: AliasItem) => item.exotic ?? item.categoryId.endsWith('-exotic');
+  !exotic(item) && (item.isEnhanced ?? category(item).includes('-enhanced'));
+const exotic = (item: AliasItem) => item.exotic ?? category(item).endsWith('-exotic');
 const name = (item: AliasItem) => item.name.trim().toLowerCase();
 const inScope = (item: AliasItem) =>
-  /^(weapon-(perk|trait|mod)|armor-mod|subclass)(-|$)/.test(item.categoryId);
-const subclass = (item: AliasItem) => /^subclass(-|$)/.test(item.categoryId);
+  /^(weapon-(perk|trait|mod)|armor-mod|subclass)(-|$)/.test(category(item));
+const subclass = (item: AliasItem) => /^subclass(-|$)/.test(category(item));
 const owns = (item: AliasItem, owner: number) =>
   item.itemHash === owner || Boolean(item.owners?.includes(owner));
 const numbered = (item: AliasItem) => / (II|III|IV)$/.test(item.name);
@@ -231,7 +234,7 @@ export function aliasPairedBase(
       name(base) === name(item) &&
       item.plugCategoryHash !== undefined &&
       base.plugCategoryHash === item.plugCategoryHash &&
-      base.categoryId === item.categoryId.replace(/-enhanced$/, ''),
+      category(base) === category(item).replace(/-enhanced$/, ''),
   );
   const targets = new Set(candidates.map((base) => resolveAlias(base.hash, aliases)));
   const target = [...targets][0];
@@ -266,7 +269,7 @@ export function effectiveAliases(
     const exoticFrame = Boolean(
       base &&
       group.kind === 'S' &&
-      base.categoryId === 'weapon-frame-exotic' &&
+      category(base) === 'weapon-frame-exotic' &&
       frameOwner !== undefined &&
       owns(base, frameOwner) &&
       !numbered(base),
@@ -277,7 +280,7 @@ export function effectiveAliases(
     }
     if (
       name(base) !== group.basis.name.trim().toLowerCase() ||
-      base.categoryId !== group.basis.categoryId
+      category(base) !== historicalCategoryKey(group.basis.categoryId)
     ) {
       issues.push({ canonical, reason: 'Canonical no longer satisfies alias group basis' });
       continue;
@@ -294,7 +297,7 @@ export function effectiveAliases(
         !item ||
         (!inScope(item) && !exoticFrame) ||
         (exoticFrame
-          ? item.categoryId !== 'weapon-frame-exotic' ||
+          ? category(item) !== 'weapon-frame-exotic' ||
             !numbered(item) ||
             frameOwner === undefined ||
             !owns(item, frameOwner) ||
@@ -306,7 +309,7 @@ export function effectiveAliases(
         exotic(item) !== exotic(base) ||
         enhanced(item) !== enhanced(base) ||
         (group.kind === 'S' &&
-          (item.categoryId !== base.categoryId ||
+          (category(item) !== category(base) ||
             (!subclass(base) &&
               (item.plugCategoryHash === undefined ||
                 base.plugCategoryHash === undefined ||
@@ -568,7 +571,7 @@ export function enhancedWordingNeeded(
     if (
       !enhanced(item) ||
       item.baseHash === undefined ||
-      item.categoryId === 'weapon-perk-enhanced' ||
+      category(item) === 'weapon-perk-enhanced' ||
       isPairedEnhancedMod(item)
     )
       continue;

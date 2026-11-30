@@ -1,6 +1,11 @@
-import { refuseBaseEnhanced, refuseUnpairedEnhancedPublish } from './baseEnhanced.js';
+import {
+  refuseBaseEnhanced,
+  refuseUnpairedEnhancedPublish,
+  testNativeAdmission,
+} from './baseEnhanced.js';
 import { refuseHeldSetBonuses } from './setBonusHold.js';
 import { publisherPinPath, refuseUnlowerable } from './elementTags.js';
+import { pinProjectsDormantAssociations } from '../../../packages/core/src/associationPublication.js';
 import { loadAliases } from './catalog.js';
 import {
   pinMergesSandboxPointers,
@@ -394,6 +399,8 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
         ? await refuseBaseEnhanced(github, snapshot.head, active, aliases, [], scope, {
             moves,
             removals,
+            testNativeBaseEnhanced: testNativeAdmission(github, pin),
+            projectDormantAssociations: pinProjectsDormantAssociations(pin),
           })
         : new Map<number, Tooltip>();
       aliases = scope?.aliases ?? aliases;

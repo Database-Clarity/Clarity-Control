@@ -1,3 +1,7 @@
+import { scanBaseEnhanced } from './markup/baseEnhanced.js';
+import { removeMarkupComments } from './markup/comments.js';
+import { markupBlocks } from './markup/syntax.js';
+
 /** The two separate enhanced sources switching to shared English before cut-over. */
 export const enhancedPublishPairs = [
   {
@@ -22,6 +26,43 @@ export function sharedEnhancedEnglish(pair: EnhancedPublishPair, english: string
   return english?.trim() === `import main from ${pair.base}`;
 }
 
+/** Detect an authored variant rewrite, even if unrelated main text also changed. */
+export function changedEnhancedVariantSource(
+  base: string | undefined,
+  liveBase: string | undefined,
+) {
+  if (base === undefined || liveBase === undefined) return false;
+  const variants = (english: string) => {
+    const source = removeMarkupComments(english);
+    const native = scanBaseEnhanced(source);
+    if (native.issues.length) return;
+    return [
+      Array.from(markupBlocks(source, /^enhanced \($/gm), ({ from, to }) =>
+        source
+          .slice(from, to)
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .join('\n'),
+      ),
+      native.pairs.map(({ base, enhanced }) => [base.trim(), enhanced.trim()]),
+    ];
+  };
+  const next = variants(base);
+  if (!next?.some((parts) => parts.length)) return false;
+  return JSON.stringify(next) !== JSON.stringify(variants(liveBase));
+}
+
+function hasMovedBlock(pair: EnhancedPublishPair, base: string | undefined) {
+  if (base === undefined) return false;
+  // A source comment can change without changing the enhanced content that moved to the base.
+  const source = removeMarkupComments(base);
+  const moved = removeMarkupComments(pair.movedBlock);
+  for (const { from, to } of markupBlocks(source, /^enhanced \($/gm))
+    if (source.slice(from, to) === moved) return true;
+  return false;
+}
+
 /** The moved block keeps the fence active if the saved enhanced import changes after review. */
 export function switchingEnhancedPair(
   pair: EnhancedPublishPair,
@@ -31,8 +72,7 @@ export function switchingEnhancedPair(
 ) {
   return (
     !sharedEnhancedEnglish(pair, liveEnhanced) &&
-    (sharedEnhancedEnglish(pair, enhanced) ||
-      !!base?.replaceAll('\r\n', '\n').includes(pair.movedBlock))
+    (sharedEnhancedEnglish(pair, enhanced) || hasMovedBlock(pair, base))
   );
 }
 

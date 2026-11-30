@@ -91,10 +91,9 @@ import { interactiveReferences, anchoredDetails, holdReferences, touchReadout, p
 const $ = id => document.getElementById(id);
 const read = id => JSON.parse($(id).textContent);
 document.documentElement.classList.add('js');
-// Decoder options per published file, keyed by its data path; files without one use the default.
-const decodeOptions = $('decode-options') ? read('decode-options') : {};
-const decodeAt = (file, path) => decode(file, decodeOptions['reference/' + path]);
-const showcase = decodeAt(read('showcase-data'), 'v2/lines/en.json');
+// Each response can come from a different deployment or cache entry.
+const decodePublished = file => decode(file, { source: 'published-reference' });
+const showcase = decode(read('showcase-data'));
 const { examples, perks: samples } = read('display-examples'), labels = read('reference-labels');
 const sampleChoices = new Map(examples.map(example => ['example-' + example.hash, example]));
 const [demoHash = '-1', longDemoHash = demoHash] = sampleChoices.keys();
@@ -122,16 +121,13 @@ function contentFor(hash) {
   const perk = (example ? samples : perks)[itemHash];
   const language = Object.hasOwn(perk.descriptions, loadedLanguage) ? loadedLanguage : 'en';
   const manifest = id => manifestForHash(id, language, Boolean(example));
-  // Display examples are written in today's file keys: references (key context) and related.
   const catalog = example
-    ? { ...samples, [itemHash]: { ...perk, references: example.buildsOn, related: example.references } }
+    ? { ...samples, [itemHash]: { ...perk, buildsOn: example.buildsOn, references: example.references } }
     : perks;
-  // Presentation adapter: key context shows under "Builds on:", related perks under "References:".
-  const { keyContext, related } = referenceGroups(catalog, itemHash, language);
   return {
     perk, language, lines: perk.descriptions[language] ?? '', manifest: manifest(itemHash), manifestForHash: manifest,
     name: hash === '-1' ? (perk.name === 'Reference unavailable' ? perk.name : showcaseName) : perk.name || hash,
-    groups: { buildsOn: keyContext, references: related },
+    groups: referenceGroups(catalog, itemHash, language),
     labels: labels[$('language').value],
   };
 }
@@ -407,24 +403,25 @@ list.addEventListener('click', event => {
   const option = event.target.closest('[role=option]');
   if (option) commit(Number(option.dataset.index));
 });
-async function load() {
+async function load(event) {
   request?.abort(); request = new AbortController(); const signal = request.signal;
+  const cache = event?.currentTarget === $('retry') ? 'reload' : 'default';
   const language = $('language').value;
   status = 'loading'; showStatus(); $('retry').hidden = true;
-  const textRequest = fetch('./v2/text/' + language + '.json', { signal }).then(async response => {
+  const textRequest = fetch('./v2/text/' + language + '.json', { signal, cache }).then(async response => {
     if (!response.ok) throw new Error('Text file unavailable');
-    return decodeAt(await response.json(), 'v2/text/' + language + '.json')['-1']?.descriptions[language];
+    return decodePublished(await response.json())['-1']?.descriptions[language];
   }).catch(() => null);
   try {
-    const response = await fetch('./v2/lines/' + language + '.json', { signal });
+    const response = await fetch('./v2/lines/' + language + '.json', { signal, cache });
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const file = await response.json();
     if (signal.aborted) return;
-    perks = decodeAt(file, 'v2/lines/' + language + '.json');
+    perks = decodePublished(file);
     // The showcase remains available when a carried file predates its introduction.
     if (!perks['-1']) perks['-1'] = showcase['-1'];
     loadedLanguage = language; status = 'loaded';
-    $('file-json').textContent = compactJson(fileSample(file));
+    $('file-json').textContent = compactJson(fileSample(file, perks));
     choices();
   } catch {
     if (signal.aborted) return;
@@ -453,11 +450,10 @@ for (const feature of document.querySelectorAll('[data-feature]')) {
   const result = renderDom(lines, { notes: note ? 'expand' : 'inline' });
   feature.replaceChildren(result);
   if (note) result.querySelector('button').click();
-  // The symbols row also draws the whole set, in the order its ids are listed (both part keys, so the
-  // strip survives the symbol rename).
+  // The symbols row draws the whole set in the documented order.
   const ids = feature.closest('tr')?.querySelectorAll('.symbol-ids code') ?? [];
   if (ids.length) {
-    const strip = renderDom([{ parts: [...ids].flatMap((id, n) => [...(n ? [{ text: ' ' }] : []), { symbol: id.textContent, icon: id.textContent }]) }]);
+    const strip = renderDom([{ parts: [...ids].flatMap((id, n) => [...(n ? [{ text: ' ' }] : []), { symbol: id.textContent }]) }]);
     strip.classList.add('symbol-strip');
     strip.setAttribute('aria-label', 'All ' + ids.length + ' game symbols');
     feature.append(strip);

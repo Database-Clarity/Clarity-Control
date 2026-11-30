@@ -25,11 +25,12 @@ function tooltipReads(
     saved: readonly Tooltip[];
     beforeEdit: (source: number, reader: number) => void;
   },
+  readAssociations = true,
 ) {
   for (const tooltip of readers)
-    for (const hash of tooltip.associated) {
-      read(tooltip.hash, hash, resolveAlias(hash, aliases));
-    }
+    if (readAssociations)
+      for (const { hash } of tooltip.associated)
+        read(tooltip.hash, hash, resolveAlias(hash, aliases));
   const saved = new Map(changes?.saved.map((tooltip) => [tooltip.hash, tooltip]));
   for (const lang of languages) {
     const replacements = new Map<number, string>();
@@ -103,6 +104,7 @@ interface PublishDependencyOptions {
   moves?: InactiveMoves;
   /** Ready Review comparisons. A row without a marker has an explicit undefined value. */
   published?: Readonly<Partial<Record<number, Tooltip | null | undefined>>>;
+  projectDormantAssociations?: boolean;
 }
 
 export function publishDependencies(
@@ -110,13 +112,20 @@ export function publishDependencies(
   aliases: Aliases,
   pending: ReadonlySet<number>,
   selected: readonly Tooltip[],
-  { moves = {}, published = {} }: PublishDependencyOptions = {},
+  { moves = {}, published = {}, projectDormantAssociations = false }: PublishDependencyOptions = {},
 ): Map<number, number[]> {
   const result = new Map<number, Set<number>>(selected.map((t) => [t.hash, new Set()]));
   const active = selected.filter((tooltip) => !isMovedInactive(tooltip.hash, moves));
-  tooltipReads(tooltips, aliases, active, (reader, _source, hash) => {
-    if (pending.has(hash)) result.get(reader)!.add(hash);
-  });
+  tooltipReads(
+    tooltips,
+    aliases,
+    active,
+    (reader, _source, hash) => {
+      if (pending.has(hash)) result.get(reader)!.add(hash);
+    },
+    undefined,
+    !projectDormantAssociations,
+  );
   const removedBy = new Map<number, number>();
   for (const key of Object.keys(selectedInactiveMoves(moves, result.keys(), aliases))) {
     const hash = Number(key);

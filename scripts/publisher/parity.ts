@@ -10,6 +10,7 @@ import {
   inactivePublishableHash,
   isMovedInactive,
   selectedInactiveMoves,
+  withEnhancedOriginFacts,
   mergeLivePerks,
   aliasGroupsPath,
   aliasGroupsSchema,
@@ -60,6 +61,7 @@ const config = JSON.parse(readFileSync(configPath, 'utf8')) as Pick<
 >;
 if (config.generatorSha !== receipt.generatorSha)
   throw new Error('Generator pin differs from receipt');
+config.facts = withEnhancedOriginFacts(config.facts, config.aliasFacts?.items);
 const base = read(receipt.liveParent, 'liveDescriptions.json');
 const actual = git('show', `${commit}:liveDescriptions.json`);
 const sourceTree = (source = receipt.sourceCommit): Tree =>
@@ -201,7 +203,12 @@ async function ordinaryParity() {
   const aliases = Publisher.aliasesAt(config, groups, picks);
   const request = read(receipt.sourceCommit, `publish/requests/${receipt.opId}.json`);
   const payload = JSON.parse(request.payload);
-  const source = new Publisher(readOnly, config as Options);
+  const source = new Publisher(readOnly, {
+    ...config,
+    repo: payload.repo,
+    liveBranch: payload.liveBranch,
+  } as Options);
+  const testNativeBaseEnhanced = source.testNativeBaseEnhancedAt(sourceTree(), receipt.liveParent);
   const moves =
     payload.kind === 'push'
       ? source.movesWithCleared(sourceTree(), tooltips)
@@ -233,6 +240,8 @@ async function ordinaryParity() {
         selections,
         role === 'maintainer',
         hashes.length > 0,
+        false,
+        testNativeBaseEnhanced,
       );
       if (
         stableStringify(release.globals) !== stableStringify(receipt.inPlace!.globals) ||
@@ -260,7 +269,17 @@ async function ordinaryParity() {
         ...base,
         perks: { ...base.perks, ...release.refills } as LegacyInput['perks'],
       };
-      return { ...release, options, documents, active, selectedMoves, live, publisher, tree };
+      return {
+        ...release,
+        options,
+        documents,
+        active,
+        selectedMoves,
+        live,
+        publisher,
+        tree,
+        testNativeBaseEnhanced,
+      };
     })();
   const globalsInPlace = plan?.options;
   const publishable = plan?.documents ?? tooltips;
@@ -272,7 +291,7 @@ async function ordinaryParity() {
     config.facts,
     aliases,
     selectedMoves,
-    globalsInPlace && { globalsInPlace },
+    globalsInPlace && { globalsInPlace, testNativeBaseEnhanced },
   );
   if (plan)
     refillImportedTooltips(
@@ -329,6 +348,7 @@ async function ordinaryParity() {
       aliases,
       selectedMoves,
       globalsInPlace,
+      testNativeBaseEnhanced,
     );
     proveInPlaceInputs(
       base,

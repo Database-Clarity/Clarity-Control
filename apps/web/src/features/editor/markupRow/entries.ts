@@ -264,7 +264,7 @@ export function markupEntries(globals: ScopedMarkupGlobals, documentText = ''): 
     }),
     ...iconNames.map((symbol) =>
       viaOption(symbol.id, {
-        group: 'Icons',
+        group: 'Symbols',
         label: symbol.name,
         markup: `<${symbol.name}/>`,
         keys: symbol.keywords,
@@ -276,11 +276,11 @@ export function markupEntries(globals: ScopedMarkupGlobals, documentText = ''): 
     ),
     viaTemplate(snippetById('icon-word'), {
       id: 'icon-word',
-      group: 'Icons',
-      label: 'Element icon and word',
+      group: 'Symbols',
+      label: 'Element symbol and word',
       markup: '<solar Solar />',
       keys: snippetById('icon-word').keywords,
-      glyph: { kind: 'mono', text: '<icon/>Word' },
+      glyph: { kind: 'mono', text: '<arc/>Word' },
       usage: snippetById('icon-word').usage,
       about: snippetById('icon-word').about,
     }),
@@ -483,7 +483,7 @@ export function customEntries(
 export const entryGroups = [
   'Text',
   'Values',
-  'Icons',
+  'Symbols',
   'Enhanced',
   'References',
   'Format',

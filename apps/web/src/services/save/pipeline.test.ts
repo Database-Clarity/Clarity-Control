@@ -65,10 +65,10 @@ describe('validation is scoped to text the change edits', () => {
   const emptyEnglish = { ...tooltip, text: {} };
 
   it('a link-only change on an empty-English tooltip saves', async () => {
-    const change = { hash: 123, base: emptyEnglish, next: { ...emptyEnglish, associated: [30] } };
+    const change = { hash: 123, base: emptyEnglish, next: { ...emptyEnglish, associated: [{ hash: 30, kind: 'related' as const }] } };
     expect(validateChanges([change], editorData())).toEqual([]);
     const prepared = await prepareChanges([change], user, editorData());
-    expect(prepared[0].next.associated).toEqual([30]);
+    expect(prepared[0].next.associated).toEqual([{ hash: 30, kind: 'related' as const }]);
   });
   it('editing English to empty still blocks', async () => {
     const change = { hash: 123, base: tooltip, next: { ...tooltip, text: { en: entry('  ') } } };
@@ -120,7 +120,7 @@ describe('validation is scoped to text the change edits', () => {
   it('an unknown-variable error in unchanged English does not block a link-only change', () => {
     const base = { ...tooltip, text: { en: entry('import main from 999') } };
     const issues = validateChanges(
-      [{ hash: 123, base, next: { ...base, associated: [30] } }],
+      [{ hash: 123, base, next: { ...base, associated: [{ hash: 30, kind: 'related' as const }] } }],
       editorData(),
     );
     expect(errors(issues)).toEqual([]);
@@ -132,7 +132,7 @@ describe('validation is scoped to text the change edits', () => {
     data.bundle.tooltips[124] = second;
     const issues = validateChanges(
       [
-        { hash: 123, base: emptyEnglish, next: { ...emptyEnglish, associated: [30] } },
+        { hash: 123, base: emptyEnglish, next: { ...emptyEnglish, associated: [{ hash: 30, kind: 'related' as const }] } },
         { hash: 124, base: second, next: bad },
       ],
       data,
@@ -157,7 +157,7 @@ describe('validation is scoped to text the change edits', () => {
           text: { en: entry(text) },
         };
       }
-      const changes = [{ hash: 123, base: dependent, next: { ...dependent, associated: [30] } }];
+      const changes = [{ hash: 123, base: dependent, next: { ...dependent, associated: [{ hash: 30, kind: 'related' as const }] } }];
       for (const [hash, before, after] of edits) {
         const base = before === null ? null : { ...tooltip, hash, text: { en: entry(before) } };
         if (base) state.bundle.tooltips[hash] = base;
@@ -383,7 +383,7 @@ describe('save preparation', () => {
     expect(permissionError([{ hash: 123, base: tooltip, next: fr }], translator)).toBeNull();
     expect(
       permissionError(
-        [{ hash: 123, base: tooltip, next: { ...fr, associated: [20] } }],
+        [{ hash: 123, base: tooltip, next: { ...fr, associated: [{ hash: 20, kind: 'related' as const }] } }],
         translator,
       ),
     ).toContain('Other fields');
@@ -552,7 +552,7 @@ describe('reverse dependents outside the batch', () => {
       const changes = [
         { hash: 500, base: donor, next: doc(500, 'English') },
         ...(inBatch
-          ? [{ hash: 123, base: dependent, next: { ...dependent, associated: [30] } }]
+          ? [{ hash: 123, base: dependent, next: { ...dependent, associated: [{ hash: 30, kind: 'related' as const }] } }]
           : []),
       ];
       expect(errors(validateChanges(changes, data))).toContainEqual(
@@ -631,7 +631,7 @@ describe('reverse dependents outside the batch', () => {
               {
                 hash: 123,
                 base: dependent,
-                next: { ...dependent, associated: [30] },
+                next: { ...dependent, associated: [{ hash: 30, kind: 'related' as const }] },
               },
             ],
             data,
@@ -640,7 +640,7 @@ describe('reverse dependents outside the batch', () => {
         const changes = [
           { hash: 2, base: variables, next: doc(2, 'var foo = import y from 9') },
           ...(inBatch
-            ? [{ hash: 123, base: dependent, next: { ...dependent, associated: [30] } }]
+            ? [{ hash: 123, base: dependent, next: { ...dependent, associated: [{ hash: 30, kind: 'related' as const }] } }]
             : []),
         ];
         expect(errors(validateChanges(changes, data))).toContainEqual(
@@ -659,7 +659,7 @@ describe('reverse dependents outside the batch', () => {
     Object.assign(data.bundle.tooltips, { 2: variables, 123: dependent });
     const changes = [
       { hash: 2, base: variables, next: doc(2, 'var used = Fine\nvar unused = Two') },
-      { hash: 123, base: dependent, next: { ...dependent, associated: [30] } },
+      { hash: 123, base: dependent, next: { ...dependent, associated: [{ hash: 30, kind: 'related' as const }] } },
     ];
     expect(errors(validateChanges(changes, data))).toEqual([]);
   });

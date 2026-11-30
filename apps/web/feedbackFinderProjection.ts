@@ -1,0 +1,125 @@
+import { aliasesSchema, historicalCategoryKey, type Tooltip } from '@clarity/core';
+import * as z from 'zod';
+import {
+  canonicalHash,
+  exoticWeaponKind,
+  groupedSection,
+  navigationGroups,
+  type FinderCatalog,
+} from './src/features/navigation/catalog';
+import { exoticArmourRowIcon, groupIcon } from './src/features/navigation/groupIcons';
+import { presentGeneratorCatalog } from './src/services/generatorCatalog';
+import { categorySchema, itemsSchema } from './src/services/generatorSchema';
+import { reportCatalogSchema, reportCatalogUrl } from './src/services/reportCatalog';
+import { pickerEntries } from './src/features/reports/public/feedbackFinderCatalog';
+import type {
+  FinderProjection,
+  ProjectedSection,
+} from './src/features/reports/public/finderProjection';
+
+async function json(url: string): Promise<unknown> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error(`Feedback Finder input ${response.status}: ${url}`);
+  return response.json();
+}
+
+/**
+ * Run the editor's categorization against the exact public generator revision used by the report
+ * catalog. Emit only presentation data for selectable published rows. The browser still uses the
+ * live report catalog for item identity, language, and report submission.
+ */
+export async function projectFeedbackFinder(): Promise<FinderProjection> {
+  const report = reportCatalogSchema.parse(await json(reportCatalogUrl));
+  if (!report.generatorCommit) throw new Error('The report catalog has no generator revision.');
+  const root =
+    `https://raw.githubusercontent.com/Database-Clarity/Description-data-generator/` +
+    `${report.generatorCommit}/templates/v2`;
+  const [rawCategories, rawItems, rawAliases] = await Promise.all(
+    ['categories', 'items', 'aliases'].map((file) => json(`${root}/${file}.json`)),
+  );
+  const { items, categories } = presentGeneratorCatalog(
+    z.array(categorySchema).parse(rawCategories),
+    itemsSchema.parse(rawItems),
+  );
+  const tooltips: FinderCatalog['bundle']['tooltips'] = {};
+  const reportHashes = new Map<number, number[]>();
+  const data: FinderCatalog = {
+    items,
+    aliases: aliasesSchema.parse(rawAliases),
+    categories,
+    bundle: { tooltips },
+  };
+  for (const { hash } of pickerEntries(report)) {
+    const item = report.items[hash];
+    const target = canonicalHash(Object.hasOwn(items, hash) ? hash : item.owner, data);
+    const hasItem = Object.hasOwn(items, target);
+    // The classifier only asks whether a tooltip has any authored text. The public catalog
+    // already answers that, so the build needs no workspace bundle or tooltip bodies.
+    tooltips[target] ??= {
+      hash: target,
+      associated: [],
+      text: {},
+      ...(!hasItem && {
+        custom: { name: item.name, categoryId: historicalCategoryKey(item.category) },
+      }),
+    } satisfies Tooltip;
+    if (item.langs.length)
+      tooltips[target].text.en = { text: 'Published', updatedAt: '', updatedBy: '' };
+    const hashes = reportHashes.get(target) ?? [];
+    hashes.push(hash);
+    reportHashes.set(target, hashes);
+  }
+  const sections: ProjectedSection[] = [];
+  for (const heading of navigationGroups(data, '', [])) {
+    for (const section of heading.sections) {
+      const grouping = groupedSection(section, data);
+      const common = {
+        id: section.id,
+        label: section.label,
+        heading: heading.name,
+        order: section.order,
+      };
+      if (grouping) {
+        const groups = grouping.groups.flatMap((group) => {
+          const rows = group.entries.flatMap(({ hash }) => {
+            const entry = grouping.items.get(hash)!;
+            return (reportHashes.get(hash) ?? []).map((viewed) => ({
+              hash: viewed,
+              context: grouping.grouping === 'weapon' ? exoticWeaponKind(entry) : undefined,
+            }));
+          });
+          return rows.length
+            ? [{ id: group.id, label: group.label, icon: groupIcon(grouping, group.id), rows }]
+            : [];
+        });
+        if (groups.length)
+          sections.push({
+            ...common,
+            groupLabel: grouping.groupLabel,
+            allLabel: grouping.allLabel,
+            groups,
+          });
+      } else {
+        // The live catalog already carries ordinary rows. Publish only the editor's
+        // additional naming, artwork, and derived-category information for them.
+        const rows = section.items.flatMap((entry) => {
+          const icon = exoticArmourRowIcon(entry);
+          return (reportHashes.get(entry.hash) ?? [])
+            .filter(
+              (hash) =>
+                section.id !== historicalCategoryKey(report.items[hash].category) ||
+                !!entry.piece ||
+                icon !== undefined,
+            )
+            .map((hash) => ({
+              hash,
+              ...(entry.piece && { name: entry.piece, context: entry.perkName }),
+              icon,
+            }));
+        });
+        if (rows.length) sections.push({ ...common, rows });
+      }
+    }
+  }
+  return { generatorCommit: report.generatorCommit, sourceCommit: report.sourceCommit, sections };
+}

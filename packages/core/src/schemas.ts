@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { hashSchema, legacyMetadataSchema } from './legacy.js';
 import { langSchema } from './languages.js';
 import { compendiumLinkSchema } from './compendium/types.js';
+import { associationSchema } from './associations.js';
 
 export const timestampSchema = z.string().datetime({ offset: true });
 const numberId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -52,8 +53,11 @@ export const tooltipSchema = z
     custom: z.object({ name: z.string(), categoryId: z.string() }).strict().optional(),
     text: z.partialRecord(langSchema, langTextSchema),
     associated: z
-      .array(hashSchema)
-      .refine((values) => new Set(values).size === values.length, 'Associations must be unique'),
+      .array(associationSchema)
+      .refine(
+        (values) => new Set(values.map(({ hash }) => hash)).size === values.length,
+        'Associations must be unique',
+      ),
     compendium: compendiumLinkSchema.optional(),
     bungieSnapshot: z
       .object({
@@ -149,6 +153,7 @@ export const pushedSchema = z.record(
 );
 export type LangText = z.infer<typeof langTextSchema>;
 export type Tooltip = z.infer<typeof tooltipSchema>;
+export type TooltipInput = z.input<typeof tooltipSchema>;
 /** Metadata-only records stay in editor-data, never in consumer inputs or push queues. */
 export function hasTooltipText(tooltip: Tooltip): boolean {
   return Object.values(tooltip.text).some((entry) => entry?.text.trim());

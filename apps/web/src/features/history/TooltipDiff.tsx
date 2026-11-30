@@ -24,6 +24,7 @@ import {
 } from '../compendium/itemClassification';
 import { archiveChangeLine } from '../archive/archiveFormat';
 import { useSyncedSettings } from '../../stores/settings';
+import { associationKindLabels } from '../associations/associations';
 import styles from './History.module.scss';
 
 const emptyCell = { plain: '', runs: [] };
@@ -212,8 +213,12 @@ export function FieldChanges({
     <>
       {JSON.stringify(before?.associated ?? []) !== JSON.stringify(current.associated) && (
         <p>
-          Associated tooltips: {before?.associated.join(', ') || '(none)'} →{' '}
-          {current.associated.join(', ') || '(none)'}
+          Associated tooltips:{' '}
+          {before?.associated.map(({ hash, kind }) => `${hash} (${associationKindLabels.en[kind]})`).join(', ') ||
+            '(none)'}{' '}
+          →{' '}
+          {current.associated.map(({ hash, kind }) => `${hash} (${associationKindLabels.en[kind]})`).join(', ') ||
+            '(none)'}
         </p>
       )}
       {archiveChangeLine(before?.archive, current.archive, dateSettings) && (

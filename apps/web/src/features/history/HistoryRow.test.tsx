@@ -150,7 +150,7 @@ it('says 30+ when a full page of commits came back', async () => {
 
 it('loads published text into a local draft while preserving current associations', async () => {
   getHistory.mockResolvedValue({ page: 1, commits: [] });
-  const base = { ...tooltip, associated: [99] };
+  const base = { ...tooltip, associated: [{ hash: 99, kind: 'related' as const }] };
   useDataStore.setState({
     data: {
       ...useDataStore.getState().data!,
@@ -185,7 +185,7 @@ it('loads published text into a local draft while preserving current association
   expect(useDraftStore.getState().drafts[10]).toBeUndefined();
   await click('Load as draft');
   expect(useDraftStore.getState().drafts[10].next.text.en?.text).toBe('Published old text');
-  expect(useDraftStore.getState().drafts[10].next.associated).toEqual([99]);
+  expect(useDraftStore.getState().drafts[10].next.associated).toEqual([{ hash: 99, kind: 'related' as const }]);
   expect(useDataStore.getState().data!.bundle.tooltips[10]).toEqual(base);
   expect(host.textContent).toContain('nothing was saved automatically');
 });

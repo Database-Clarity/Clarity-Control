@@ -1,4 +1,5 @@
-import { tooltipSchema, type Tooltip } from './schemas.js';
+import { projectAssociations } from './associations.js';
+import { tooltipSchema, type TooltipInput } from './schemas.js';
 
 export function stableStringify(value: unknown): string {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') {
@@ -14,9 +15,11 @@ export function stableStringify(value: unknown): string {
   throw new TypeError('Expected finite JSON data');
 }
 
-export async function contentHash(tooltip: Tooltip): Promise<string> {
+export async function contentHash(tooltip: TooltipInput): Promise<string> {
   const parsed = tooltipSchema.parse(tooltip);
-  const bytes = new TextEncoder().encode(stableStringify(parsed));
+  const bytes = new TextEncoder().encode(
+    stableStringify({ ...parsed, associated: projectAssociations(parsed.associated) }),
+  );
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }

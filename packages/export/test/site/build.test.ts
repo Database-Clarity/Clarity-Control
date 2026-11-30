@@ -751,15 +751,19 @@ describe('build-site per-file outcomes', () => {
     snapshot.data.categories = ['armor-set-bonus'];
     snapshot.format.symbols.void = { mode: 'replace', before: '<void:', after: ':void>' };
     const path = 'alpha/v2/old.json';
-    const config = project('alpha', [], [
-      {
-        path,
-        uid: snapshot.uid,
-        formatVersion: 2,
-        snapshot,
-        until: '2099-01-01T00:00:00.000Z',
-      },
-    ]);
+    const config = project(
+      'alpha',
+      [],
+      [
+        {
+          path,
+          uid: snapshot.uid,
+          formatVersion: 2,
+          snapshot,
+          until: '2099-01-01T00:00:00.000Z',
+        },
+      ],
+    );
     await harness.seed({ input: fixtureText(), projects: { alpha: config } });
     expectOk(harness.legacyRun());
     expectOk(harness.siteRun());
@@ -769,17 +773,209 @@ describe('build-site per-file outcomes', () => {
         '_build/manifest.json',
       ).files[path]!;
     const expectedTokens = ['token ":void>"', 'token "<void:"'];
-    expect(published().baseline.filter((marker) => marker.startsWith('token '))).toEqual(expectedTokens);
+    expect(published().baseline.filter((marker) => marker.startsWith('token '))).toEqual(
+      expectedTokens,
+    );
     harness.commit('editor-data', {
       'exports/projects/alpha.json': JSON.stringify(configSchema.parse(config)),
     });
-    harness.commit('converter', { 'liveDescriptions.json': edited(fixtureText(), 'Updated', '17188252') });
+    harness.commit('converter', {
+      'liveDescriptions.json': edited(fixtureText(), 'Updated', '17188252'),
+    });
     expectOk(harness.legacyRun());
     expectOk(harness.siteRun());
     expect(harness.served(path)).not.toEqual(old);
     expect(harness.served(path)?.toString()).toContain('Updated');
     expect(published().outcome).toBe('built');
-    expect(published().baseline.filter((marker) => marker.startsWith('token '))).toEqual(expectedTokens);
+    expect(published().baseline.filter((marker) => marker.startsWith('token '))).toEqual(
+      expectedTokens,
+    );
+  }, 180_000);
+
+  it('uses each Reference response’s symbol vocabulary when carrying mixed languages', async () => {
+    harness = new Harness();
+    await harness.seed({ input: fixtureText(), projects: {} });
+    expectOk(harness.legacyRun());
+    const first = harness.siteRun();
+    expectOk(first);
+    const english = 'reference/v2/lines/en.json';
+    const german = 'reference/v2/lines/de.json';
+    const englishBytes = harness.served(english)!;
+    const oldGerman = Buffer.from(
+      harness.served(german)!.toString().replaceAll('"symbol":', '"icon":'),
+    );
+    expect(oldGerman.toString()).toContain('"icon":');
+    const manifestPath = '_build/manifest.json';
+    const manifest = harness.servedJson<{
+      files: Record<string, { sha256: string; bytes: number; markers: string[]; outcome: string }>;
+    }>(manifestPath);
+    const record = manifest.files[german]!;
+    record.sha256 = sha256(oldGerman);
+    record.bytes = oldGerman.byteLength;
+    record.markers = record.markers.map((marker) =>
+      marker.replace('.parts[].symbol', '.parts[].icon'),
+    );
+    const deployment = join(harness.pages, 'deployments', first.deployed!);
+    writeFileSync(join(deployment, german), oldGerman);
+    writeFileSync(join(deployment, manifestPath), JSON.stringify(manifest));
+
+    harness.commit('converter', harness.wrapEngine({ hang: ['lines'] }));
+    expectOk(harness.legacyRun());
+    expectOk(harness.siteRun({ extra: ['--file-timeout', '3000'] }));
+    const current = harness.servedJson<typeof manifest>(manifestPath);
+    expect(current.files[german]!.outcome).toBe('carried');
+    expect(current.files[english]!.outcome).toBe('carried');
+    expect(current.files['reference/v2/text/en.json']!.outcome).toBe('built');
+    expect(harness.served(german)).toEqual(oldGerman);
+    expect(harness.served(english)).toEqual(englishBytes);
+    const page = harness.served('reference/index.html')!.toString();
+    expect(page).not.toContain('id="decode-options"');
+    for (const path of ['reference/decode-v2.mjs', 'reference/clarity-tooltip.js']) {
+      const module = await import(
+        `data:text/javascript;base64,${harness.served(path)!.toString('base64')}`
+      );
+      const decode = module.decode ?? module.decodeV2;
+      const source = { source: 'published-reference' };
+      expect(decode(JSON.parse(oldGerman.toString()), source)).toHaveProperty('-1');
+      expect(decode(JSON.parse(englishBytes.toString()), source)).toHaveProperty('-1');
+      expect(decode(JSON.parse(englishBytes.toString()))).toHaveProperty('-1');
+      expect(() => decode(JSON.parse(oldGerman.toString()))).toThrow(/Part key icon/);
+    }
+  }, 180_000);
+
+  const retainedCategoryPath = 'alpha/v2/old.json';
+  const armorModHash = 644105;
+  async function seedRetainedCategories(harness: Harness) {
+    const snapshot = style('old', 'alpha00009');
+    snapshot.data.categories = ['weapon-trait', 'armor-mod'];
+    snapshot.data.keys = ['name', 'category'];
+    const input = JSON.parse(fixtureText());
+    const row = (hash: number) => ({
+      ...input.perks['17188252'],
+      hash,
+      name: 'Fixture perk',
+      editor: { en: { main: 'Plain text', secondary: 'Plain text' } },
+    });
+    input.perks['11551321'] = row(11551321);
+    await harness.seed({
+      input: JSON.stringify(input),
+      projects: {
+        alpha: project(
+          'alpha',
+          [],
+          [
+            {
+              path: retainedCategoryPath,
+              uid: snapshot.uid,
+              formatVersion: 2,
+              snapshot,
+              until: '2099-01-01T00:00:00.000Z',
+            },
+          ],
+        ),
+      },
+    });
+    return () => {
+      input.perks[armorModHash] = row(armorModHash);
+      harness.commit('converter', { 'liveDescriptions.json': JSON.stringify(input) });
+    };
+  }
+
+  it('retained rows can gain a category while a retained historical spelling still freezes', async () => {
+    harness = new Harness();
+    const path = retainedCategoryPath;
+    const addArmorMod = await seedRetainedCategories(harness);
+    const manifestPath = '_build/manifest.json';
+    const manifest = () =>
+      harness.servedJson<{
+        files: Record<
+          string,
+          { sha256: string; bytes: number; markers: string[]; baseline: string[]; outcome: string }
+        >;
+      }>(manifestPath);
+    expectOk(harness.legacyRun());
+    expectOk(harness.siteRun());
+    const rows = () => readJson(harness.served(path)).perks;
+    expect(rows()['11551321'].category).toBe('weapon-trait');
+    expect(rows()[armorModHash]).toBeUndefined();
+
+    addArmorMod();
+    expectOk(harness.legacyRun());
+    const forward = harness.siteRun();
+    expectOk(forward);
+    expect(manifest().files[path]!.outcome).toBe('built');
+    expect(rows()[armorModHash].category).toBe('armor-mod');
+
+    const deployed = join(harness.pages, 'deployments', forward.deployed!);
+    const historical = Buffer.from(
+      harness.served(path)!.toString().replace('"armor-mod"', '"armor-mod-general"'),
+    );
+    const prior = manifest();
+    const record = prior.files[path]!;
+    record.sha256 = sha256(historical);
+    record.bytes = historical.byteLength;
+    record.markers = record.baseline = record.markers.filter(
+      (marker) => !marker.startsWith('value '),
+    );
+    writeFileSync(join(deployed, path), historical);
+    writeFileSync(join(deployed, manifestPath), JSON.stringify(prior));
+    expectOk(harness.siteRun());
+    expect(manifest().files[path]!.outcome).toBe('frozen');
+    expect(harness.served(path)).toEqual(historical);
+  }, 180_000);
+
+  it('freezes when a category first published after retention changes spelling', async () => {
+    harness = new Harness();
+    const path = retainedCategoryPath;
+    const addArmorMod = await seedRetainedCategories(harness);
+    const historicalEngine = harness.wrapEngine({}, 'harness-historical-category');
+    historicalEngine['.exports/engine.mjs'] = `
+import * as real from './real-engine.mjs';
+export * from './real-engine.mjs';
+export function compile(input, file, options) {
+  const plan = real.compile(input, file, options);
+  if (file.id !== 'old') return plan;
+  return { ...plan, outputs: plan.outputs.map(output => {
+    const parsed = JSON.parse(new TextDecoder().decode(output.bytes));
+    for (const row of Object.values(parsed.perks))
+      if (row.category === 'armor-mod') row.category = 'armor-mod-general';
+    return { ...output, bytes: new TextEncoder().encode(JSON.stringify(parsed)) };
+  }) };
+}
+`;
+    const publish = () => {
+      expectOk(harness.legacyRun());
+      expectOk(harness.siteRun());
+      return harness.servedJson<{
+        files: Record<string, { markers: string[]; baseline: string[]; outcome: string }>;
+      }>('_build/manifest.json').files[path]!;
+    };
+    const armorCategory = () => readJson(harness.served(path)).perks[armorModHash]?.category;
+    const historicalMarker = 'value $.perks.*.category=armor-mod-general';
+
+    harness.commit('converter', historicalEngine);
+    const initial = publish();
+    expect(initial.outcome).toBe('built');
+    expect(armorCategory()).toBeUndefined();
+
+    addArmorMod();
+    const added = publish();
+    expect(added.outcome).toBe('built');
+    expect(armorCategory()).toBe('armor-mod-general');
+    expect(added.baseline).toEqual(initial.baseline);
+    expect(added.baseline).not.toContain(historicalMarker);
+    expect(added.markers).toContain(historicalMarker);
+    const historicalBytes = harness.served(path);
+
+    harness.commit('converter', {
+      '.exports/PIN': 'harness-forward\n',
+      '.exports/engine.mjs': readFileSync(join(harness.exports, 'engine.mjs')),
+    });
+    const promoted = publish();
+    expect(promoted.outcome).toBe('frozen');
+    expect(promoted.baseline).toEqual(initial.baseline);
+    expect(promoted.markers).toEqual(added.markers);
+    expect(harness.served(path)).toEqual(historicalBytes);
   }, 180_000);
 
   it('one project fails or freezes while another updates; a carried file is checked by sha256', async () => {

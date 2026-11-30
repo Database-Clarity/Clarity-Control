@@ -43,7 +43,7 @@ vi.mock('../../ui/Dialog', () => ({
 }));
 
 const alice = { id: 1, login: 'alice', role: 'editor' as const };
-const edited = { ...tooltip, associated: [9] };
+const edited = { ...tooltip, associated: [{ hash: 9, kind: 'related' as const }] };
 let root: Root;
 let host: HTMLDivElement;
 
@@ -157,7 +157,7 @@ describe('SaveController save submission', () => {
     await open({ ...edited });
     expect(message().value).toBe('Review note');
     await dismiss();
-    await open({ ...edited, associated: [10] });
+    await open({ ...edited, associated: [{ hash: 10, kind: 'related' as const }] });
     expect(message().value).not.toBe('Review note');
     await dismiss();
     await open();
@@ -243,7 +243,7 @@ describe('SaveController save submission', () => {
       ...extra,
     });
     const base = withText('top\nshared\nbottom');
-    const head = withText('top\ntheirs\nbottom', { associated: [7] });
+    const head = withText('top\ntheirs\nbottom', { associated: [{ hash: 7, kind: 'related' as const }] });
     const mine = withText('top\nmine\nbottom');
 
     beforeEach(() => {
@@ -291,7 +291,7 @@ describe('SaveController save submission', () => {
       expect(draft.next.text.en!.text).toContain(
         '<<<<<<< mine\nmine\n=======\ntheirs\n>>>>>>> theirs',
       );
-      expect(draft.next.associated).toEqual([7]);
+      expect(draft.next.associated).toEqual([{ hash: 7, kind: 'related' as const }]);
       expect(useDataStore.getState().data!.bundle.tooltips[123]).toEqual(head);
       expect(mocks.save).toHaveBeenCalledTimes(1);
     });
@@ -327,7 +327,7 @@ describe('SaveController save submission', () => {
       // The user resolves the block (in the editor this is an ordinary edit of the draft).
       const resolved = {
         ...useDraftStore.getState().drafts[123]!,
-        next: withText('top\nmine and theirs\nbottom', { associated: [7] }),
+        next: withText('top\nmine and theirs\nbottom', { associated: [{ hash: 7, kind: 'related' as const }] }),
       };
       await act(async () => useDraftStore.setState({ drafts: { 123: resolved } }));
       expect(useConflictStore.getState().open()).toEqual([]);

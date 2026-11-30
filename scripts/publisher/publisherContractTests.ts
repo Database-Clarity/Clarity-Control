@@ -29,6 +29,8 @@ import {
   exportEnginePinPath,
   exportEngineCapabilitiesPath,
   missingEnhancedEngineCapability,
+  missingEnhancedOriginEngineCapability,
+  testNativeBaseEnhancedCapability,
   translationPublishCapability,
   translationPublishIntentDigest,
   type TranslationPublishPayload,
@@ -105,7 +107,12 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       vi.stubGlobal(
         'fetch',
         vi.fn(async () => {
-          latest = f.change(D, { 'tooltips/123.json': { ...f.tooltip, associated: [456] } });
+          latest = f.change(D, {
+            'tooltips/123.json': {
+              ...f.tooltip,
+              associated: [{ hash: 456, kind: 'related' as const }],
+            },
+          });
           return new Response(
             JSON.stringify({
               algorithm: 'Ed25519',
@@ -280,7 +287,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
     async (target) => {
       const f = await setup();
       f.options.aliases = { 456: { to: 125, kind: 'frame' } };
-      const root = { ...f.tooltip, associated: [target] };
+      const root = { ...f.tooltip, associated: [{ hash: target, kind: 'related' as const }] };
       const associated: Tooltip = {
         ...f.tooltip,
         hash: 125,
@@ -295,6 +302,130 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       const tree = f.git.tree(f.git.head(D)!);
       expect(f.pub.read(tree, paths(A).log)).toMatchObject({ result: { status: 'rejected' } });
       expect(f.pub.read(tree, 'live/pushed.json')).toEqual({});
+    },
+  );
+
+  it.each(['later', 'together', 'missing-engine', 'held-target'] as const)(
+    'projects a known dormant reference only with published target text (%s)',
+    async (mode) => {
+      const f = await setup();
+      const pin = f.pub.read<{ capabilities: string[] }>(
+        f.git.tree(f.git.head(D)!),
+        '.publisher/PIN',
+      )!;
+      f.options.facts[125] = { name: 'Reference target', type: 'perk' };
+      f.options.aliases[456] = { to: 125, kind: 'frame' };
+      f.options.facts[456] = { name: 'Reference alias', type: 'perk' };
+      const parent = f.git.head(L)!;
+      const live = f.git.tree(parent);
+      live[exportEnginePath] = f.git.writeBlob('fixture converter runtime');
+      live[exportEnginePinPath] = f.git.writeBlob('fixture converter source');
+      if (mode !== 'missing-engine')
+        live[exportEngineCapabilitiesPath] = f.git.writeBlob(
+          JSON.stringify({
+            version: 1,
+            dormantAssociations: true,
+            engineOid: live[exportEnginePath],
+            pinOid: live[exportEnginePinPath],
+          }),
+        );
+      f.git.cas(L, parent, f.git.commit(parent, live, 'Install reference-capable fixture engine'));
+      f.change(D, {
+        '.publisher/PIN': {
+          ...pin,
+          capabilities: [
+            ...pin.capabilities,
+            translationPublishCapability,
+            'dormantAssociationsV1',
+            'wholeSelectionV1',
+          ],
+        },
+      });
+      await f.request(A);
+      await f.pub.operation(A);
+      f.assertDone(A);
+      const bytes = () => f.git.blob(f.git.tree(f.git.head(L)!)['liveDescriptions.json']!);
+      const before = bytes();
+      const reader: Tooltip = {
+        ...f.tooltip,
+        associated: [
+          { hash: 456, kind: 'key-context' },
+          { hash: 125, kind: 'related' },
+        ],
+      };
+      const target = {
+        ...f.tooltip,
+        hash: 125,
+        text: { en: { ...f.tooltip.text.en!, text: 'New target' } },
+      };
+      f.change(D, { 'tooltips/123.json': reader, 'tooltips/125.json': target });
+      const readerDigest = await publishableHash(reader, f.options.aliases);
+      const targetDigest = await publishableHash(target, f.options.aliases);
+      const stamp = { by: 1, at: '2026-11-14T00:00:00Z' };
+      if (mode === 'later') {
+        f.change(D, { 'config/inactive.json': { 125: stamp } });
+        await f.request(B, [123], { 123: readerDigest });
+        await f.pub.operation(B);
+        f.assertDone(B);
+        expect(bytes()).toBe(before);
+        const savedButUnapproved = { ...reader, associated: [], text: target.text };
+        f.change(D, {
+          'tooltips/123.json': savedButUnapproved,
+          'config/inactive.json': { 125: { ...stamp, inactive: false } },
+        });
+        await f.request(C, [125], { 125: targetDigest });
+      } else if (mode === 'held-target') {
+        const empty = { ...target, text: {} };
+        f.change(D, { 'tooltips/125.json': empty });
+        await f.request(
+          C,
+          [123, 125],
+          {
+            123: readerDigest,
+            125: await publishableHash(empty, f.options.aliases),
+          },
+          { selection: 'whole' },
+        );
+      } else {
+        await f.request(C, [123, 125], { 123: readerDigest, 125: targetDigest });
+      }
+      await f.pub.operation(C);
+      if (mode === 'missing-engine') {
+        expect(bytes()).toBe(before);
+        expect(f.pub.read(f.git.tree(f.git.head(D)!), paths(C).log)).toMatchObject({
+          result: {
+            status: 'rejected',
+            error: expect.stringContaining('compatible export engine'),
+          },
+        });
+        return;
+      }
+      f.assertDone(C);
+      if (mode === 'held-target') {
+        expect(bytes()).toBe(before);
+        expect(f.pub.read(f.git.tree(f.git.head(D)!), paths(C).log)).toMatchObject({
+          result: { held: [{ hash: 125, code: 'refused' }] },
+        });
+        return;
+      }
+      const previous = JSON.parse(before).perks[123];
+      const after = JSON.parse(bytes()).perks;
+      const visible = [{ hash: 125, kind: 'key-context' }];
+      expect(after[123].associated).toEqual(visible);
+      expect(after[123].editor).toEqual(previous.editor);
+      expect(after[123].updateTracker).toEqual(previous.updateTracker);
+      if (mode === 'later') {
+        expect(after[123]).toEqual({ ...previous, associated: visible });
+        f.change(D, { 'config/inactive.json': { 125: stamp } });
+        const removal = A.slice(0, -1) + 'D';
+        await f.request(removal, [125], { 125: await inactiveRemovalHash(125) });
+        await f.pub.operation(removal);
+        expect(f.pub.read(f.git.tree(f.git.head(D)!), paths(removal).log)).toMatchObject({
+          result: { status: 'rejected', error: expect.stringContaining('associates inactive') },
+        });
+        expect(JSON.parse(bytes()).perks[123]).toEqual(after[123]);
+        expect(JSON.parse(bytes()).perks[125]).toEqual(after[125]);
+      }
     },
   );
 
@@ -318,13 +449,13 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
           databaseSettings: {},
         },
       });
-      const root = { ...f.tooltip, associated: [125] };
+      const root = { ...f.tooltip, associated: [{ hash: 125, kind: 'related' as const }] };
       f.change(D, {
         'tooltips/123.json': root,
         'tooltips/125.json': {
           ...f.tooltip,
           hash: 125,
-          associated: mode === 'transitive' ? [126] : [],
+          associated: mode === 'transitive' ? [{ hash: 126, kind: 'related' as const }] : [],
           text: {
             en: {
               ...f.tooltip.text.en!,
@@ -982,7 +1113,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       const { f, first, other } = await clearedSetup();
       const reader: Tooltip =
         kind === 'association'
-          ? { ...other, associated: [123] }
+          ? { ...other, associated: [{ hash: 123, kind: 'related' as const }] }
           : { ...other, text: { en: { ...other.text.en!, text: kind } } };
       const live = f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
       f.change(L, {
@@ -1134,7 +1265,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
     const empty: Tooltip = { ...clear(first), text: { en: clear(first).text.en! } };
     const marker = await inactiveRemovalHash(123);
     f.change(D, {
-      'tooltips/123.json': { ...empty, associated: [124] },
+      'tooltips/123.json': { ...empty, associated: [{ hash: 124, kind: 'related' as const }] },
       'live/tooltips/123.json': empty,
       'live/pushed.json': { 123: await publishableHash(empty) },
     });
@@ -1513,7 +1644,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         liveCommit: string;
         result: { status: string };
       }>(t, paths(id).log)!;
-      expect(log.result.status).toMatch(/done|unchanged/);
+      expect(log.result.status, JSON.stringify(log.result)).toMatch(/done|unchanged/);
       expect(git.ancestor(log.liveCommit, git.head(L)!)).toBe(true);
       const receipt = pub.receipt(log.candidateCommit, id)!;
       expect(receipt.opId).toBe(id);
@@ -1718,20 +1849,34 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       }>(f.git.tree(f.git.head(D)!), paths(id).log)!;
     const live = (f: Awaited<ReturnType<typeof setup>>) =>
       f.pub.read<Record<string, string>>(f.git.tree(f.git.head(D)!), 'live/pushed.json')!;
+    function installMarkupBraces(f: Awaited<ReturnType<typeof setup>>) {
+      const pin = f.pub.read<{ capabilities: string[] }>(
+        f.git.tree(f.git.head(D)!),
+        '.publisher/PIN',
+      )!;
+      f.change(D, {
+        '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, 'markupBraces'] },
+      });
+    }
     function impactEngine(f: Awaited<ReturnType<typeof setup>>, count?: number) {
       const oldLive = f.git.head(L)!;
+      const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
+      const engineOid = f.git.writeBlob(
+        count
+          ? `export const buildLegacy = ({ perks }, preset) => {
+              globalThis.impactFixtureConversions?.push(preset);
+              return Buffer.from(JSON.stringify(perks[123] ? Object.fromEntries(Array.from({ length: ${count} }, (_, i) => [1000 + i, perks[123]])) : {}));
+            };`
+          : 'export const buildLegacy = input => Buffer.from(JSON.stringify(input.perks));',
+      );
       const parent = f.git.commit(
         oldLive,
         {
           ...f.git.tree(oldLive),
-          [exportEnginePinPath]: f.git.writeBlob('a'.repeat(40) + '\n'),
-          [exportEnginePath]: f.git.writeBlob(
-            count
-              ? `export const buildLegacy = ({ perks }, preset) => {
-                  globalThis.impactFixtureConversions?.push(preset);
-                  return Buffer.from(JSON.stringify(perks[123] ? Object.fromEntries(Array.from({ length: ${count} }, (_, i) => [1000 + i, perks[123]])) : {}));
-                };`
-              : 'export const buildLegacy = input => Buffer.from(JSON.stringify(input.perks));',
+          [exportEnginePinPath]: pinOid,
+          [exportEnginePath]: engineOid,
+          [exportEngineCapabilitiesPath]: f.git.writeBlob(
+            encode({ version: 1, enhancedSymbol: true, engineOid, pinOid }),
           ),
         },
         'Install impact fixture converter',
@@ -1744,6 +1889,79 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         f.git.tree(f.git.head(D)!),
         paths(id).log,
       )!.result;
+    it('publishes signed native base/enhanced only with a bound TEST release', async () => {
+      const f = await setup();
+      f.options.repo = 'Database-Clarity/Live-Clarity-Database';
+      const installed = f.pub.read<{ capabilities: string[] }>(
+        f.git.tree(f.git.head(D)!),
+        '.publisher/PIN',
+      )!;
+      const source = f.git.tree(f.git.head(D)!);
+      const active = f.git.tree(
+        f.change(D, {
+          '.publisher/PIN': {
+            ...installed,
+            capabilities: [...installed.capabilities, testNativeBaseEnhancedCapability],
+          },
+        }),
+      );
+      const oldLive = f.git.head(L)!;
+      const tree = f.git.tree(oldLive);
+      const engineOid = f.git.writeBlob('export const engine = true;');
+      const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
+      const bound = { version: 1, nativeBaseEnhanced: true, engineOid, pinOid };
+      const withCapability = (engine: string) =>
+        f.git.commit(
+          oldLive,
+          {
+            ...tree,
+            [exportEnginePath]: engine,
+            [exportEnginePinPath]: pinOid,
+            [exportEngineCapabilitiesPath]: f.git.writeBlob(JSON.stringify(bound)),
+          },
+          'TEST native engine capability',
+        );
+      const parent = withCapability(engineOid);
+      expect(f.pub.testNativeBaseEnhancedAt(source, parent)).toBe(false);
+      expect(f.pub.testNativeBaseEnhancedAt(active, oldLive)).toBe(false);
+      expect(
+        f.pub.testNativeBaseEnhancedAt(active, withCapability(f.git.writeBlob('other engine'))),
+      ).toBe(false);
+      expect(
+        new Publisher(f.git, { ...f.options, liveBranch: 'converter' }).testNativeBaseEnhancedAt(
+          active,
+          parent,
+        ),
+      ).toBe(false);
+      expect(
+        new Publisher(f.git, { ...f.options, repo: 'test/local' }).testNativeBaseEnhancedAt(
+          active,
+          parent,
+        ),
+      ).toBe(false);
+      f.git.cas(L, oldLive, parent);
+      const expected = await rows(f, {
+        123: 'Duration: {{10 seconds}{11 seconds}}.',
+        124: 'import main from 123',
+      });
+      f.options.facts[123].type = 'Weapon Trait';
+      f.options.facts[124].type = 'Weapon Trait Enhanced';
+      await f.request(A, [123, 124], expected, whole);
+      await f.pub.operation(A);
+      f.assertDone();
+      const committed = f.git.head(L)!;
+      const receipt = f.pub.receipt(committed, A)!;
+      const mismatched = withCapability(f.git.writeBlob('rolled-back engine'));
+      expect(() => f.pub.merge(mismatched, receipt)).toThrow(baseEnhancedPublishMessage);
+      const result = f.pub.read<LegacyInput>(f.git.tree(committed), 'liveDescriptions.json')!;
+      for (const preset of legacyPresets) {
+        const converted = JSON.parse(new TextDecoder().decode(buildLegacy(result, preset)));
+        expect(JSON.stringify(converted[123].descriptions.en)).toContain('10 seconds');
+        expect(JSON.stringify(converted[123].descriptions.en)).not.toContain('11 seconds');
+        expect(JSON.stringify(converted[124].descriptions.en)).toContain('11 seconds');
+        expect(JSON.stringify(converted[124].descriptions.en)).not.toContain('10 seconds');
+      }
+    });
     it('keeps alias-only stamps while previewing and publishing real edits and uncertain history', async () => {
       const f = await setup();
       f.tooltip.text.en!.text = '<solar Scorch />';
@@ -2193,11 +2411,13 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       updatedAt: '2026-11-03T12:00:00.000Z',
     });
 
-    it.each(['whole', undefined] as const)(
-      'records an alias-only pair refusal for the initiating account without publishing (%s)',
-      async (selection) => {
+    it.each([
+      ['whole', enhancedPublishPairs[0]],
+      [undefined, enhancedPublishPairs[1]],
+    ] as const)(
+      'records an alias-only pair refusal for the initiating account without publishing (%s, %j)',
+      async (selection, pair) => {
         const f = await setup();
-        const pair = enhancedPublishPairs[0];
         const { base, enhanced } = pair;
         const worker = new Fixture(await makePrivateKey());
         worker.env.PUBLISH_SIGNING_KEY = f.signingKey
@@ -2271,13 +2491,14 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       },
     );
 
-    it('holds the base when the enhanced row changes away from the import after review', async () => {
+    it('holds the base with a comment-edited moved block when the enhanced import changes after review', async () => {
       const f = await setup();
-      const pair = enhancedPublishPairs[0];
+      installMarkupBraces(f);
+      const pair = enhancedPublishPairs[1];
       const { base, enhanced } = pair;
       const expected = await rows(f, {
         123: 'unrelated',
-        [base]: `Base\n\n${pair.movedBlock}`,
+        [base]: `Base\n\n${pair.movedBlock.replace('//Enhanced Version\n', '')}`,
         [enhanced]: `import main from ${base}`,
       });
       f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
@@ -2347,22 +2568,40 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       },
     );
 
-    it('publishes the full switch, then accepts a later base-only edit', async () => {
-      const f = await setup();
-      const { base, enhanced, movedBlock } = enhancedPublishPairs[0];
-      const expected = await rows(f, {
-        [base]: `Base\n\n${movedBlock}`,
-        [enhanced]: `import main from ${base}`,
-      });
-      f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
-      await f.request(A, [base, enhanced], expected, whole);
-      await f.pub.run();
-      f.assertDone(A);
-      const updated = await rows(f, { [base]: `Updated base\n\n${movedBlock}` });
-      await f.request(B, [base], updated, whole);
-      await f.pub.run();
-      f.assertDone(B);
-    });
+    it.each(enhancedPublishPairs)(
+      'inspects and publishes the $name switch, then accepts a later base-only edit',
+      async ({ base, enhanced, movedBlock }) => {
+        const f = await setup();
+        installMarkupBraces(f);
+        const parent = impactEngine(f);
+        const block = movedBlock.replace('//Enhanced Version\n', '');
+        const expected = await rows(f, {
+          [base]: `Base\n\n${block}`,
+          [enhanced]: `import main from ${base}`,
+        });
+        f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
+        await f.request(A, [base, enhanced], expected, { ...whole, impact: 'inspect' });
+        await f.pub.operation(A);
+        const preview = inspection(f);
+        expect(preview).toMatchObject({ status: 'done', impact: { total: 2 } });
+        expect(preview.impact.rows).toEqual(
+          expect.arrayContaining([base, enhanced].map((hash) => expect.objectContaining({ hash }))),
+        );
+        expect(f.git.head(L)).toBe(parent);
+        await f.request(B, [base, enhanced], expected, {
+          ...whole,
+          impact: preview.impact.approval,
+        });
+        await f.pub.operation(B);
+        f.assertDone(B);
+        expect(Object.keys(live(f)).map(Number)).toEqual([base, enhanced].sort((a, b) => a - b));
+        const updated = await rows(f, { [base]: `Updated base\n\n${block}` });
+        const C = A.slice(0, -1) + '3';
+        await f.request(C, [base], updated, whole);
+        await f.pub.operation(C);
+        f.assertDone(C);
+      },
+    );
 
     it('holds a row changed after review with its importer, publishes the rest, and records the account outcome', async () => {
       const f = await setup();
@@ -2514,7 +2753,10 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
     it('holds a row associated with a held row and publishes the unrelated one', async () => {
       const f = await setup();
       const expected = await rows(f, { 123: 'associated source', 456: 'reader', 789: 'unrelated' });
-      const reader = { ...row(456, 'reader', f), associated: [123] };
+      const reader = {
+        ...row(456, 'reader', f),
+        associated: [{ hash: 123, kind: 'related' as const }],
+      };
       f.change(D, { 'tooltips/456.json': reader });
       expected[456] = await publishableHash(reader, f.options.aliases);
       await f.request(A, [123, 456, 789], expected, whole);
@@ -3409,6 +3651,80 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       }
     },
   );
+  it.each([false, true])(
+    'checks existing enhanced origin alias variants after an engine-only LIVE change (landed %s)',
+    async (landed) => {
+      const f = await setup();
+      const parent = f.git.head(L)!;
+      const engineOid = f.git.writeBlob('Fixture engine');
+      const pinOid = f.git.writeBlob('b'.repeat(40) + '\n');
+      const capability = { version: 1, enhancedSymbol: true, engineOid, pinOid };
+      const live = f.pub.read<LegacyInput>(f.git.tree(parent), 'liveDescriptions.json')!;
+      const old = f.git.commit(
+        parent,
+        {
+          ...f.git.tree(parent),
+          [exportEnginePath]: engineOid,
+          [exportEnginePinPath]: pinOid,
+          [exportEngineCapabilitiesPath]: f.git.writeBlob(
+            encode({ ...capability, enhancedOriginVariant: true }),
+          ),
+          'liveDescriptions.json': f.git.writeBlob(
+            encode({
+              ...live,
+              perks: {
+                ...live.perks,
+                998: {
+                  hash: 998,
+                  aliasOf: 999,
+                  aliasKind: 'frame',
+                  type: 'Weapon Trait Origin',
+                  isEnhancedOrigin: true,
+                },
+                999: {
+                  hash: 999,
+                  name: 'Source',
+                  type: 'Weapon Trait Origin',
+                  editor: { en: { main: 'Plain.\n\nenhanced (\nEnhanced.\n)', secondary: '' } },
+                },
+              },
+            }),
+          ),
+        },
+        'Install held fixture converter with a published enhanced origin alias',
+      );
+      f.git.cas(L, parent, old);
+      await f.request(A, [123], undefined, { selection: 'whole' });
+      const atomic = f.git.casMany.bind(f.git);
+      f.git.casMany = () => {
+        if (landed) f.git.cas(L, old, f.git.head(paths(A).candidate)!);
+        throw new Error('disconnect');
+      };
+      await expect(f.pub.run()).rejects.toThrow('disconnect');
+      expect(f.git.head(paths(A).candidate)).toBeTruthy();
+      f.git.casMany = atomic;
+      const rolledBack = f.change(L, { [exportEngineCapabilitiesPath]: capability });
+      if (landed) {
+        await expect(f.pub.run()).rejects.toMatchObject({
+          cause: expect.objectContaining({ message: missingEnhancedOriginEngineCapability }),
+        });
+        const data = f.git.tree(f.git.head(D)!);
+        expect(f.pub.read(data, paths(A).log)).toBeUndefined();
+        expect(f.pub.read(data, 'live/pushed.json')).toEqual({});
+      } else {
+        await f.pub.run();
+        const data = f.git.tree(f.git.head(D)!);
+        expect(f.pub.read(data, paths(A).log)).toMatchObject({
+          result: {
+            status: 'rejected',
+            error: expect.stringContaining(missingEnhancedOriginEngineCapability),
+          },
+        });
+        expect(f.pub.read(data, 'live/pushed.json')).toEqual({});
+      }
+      expect(f.git.head(L)).toBe(rolledBack);
+    },
+  );
   it.each(['ambiguous', 'exists'])('uses persisted candidate: %s', async (mode) => {
     const f = await setup();
     await f.request();
@@ -4106,7 +4422,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
     // Re-pinned for the engine check on native enhanced markup. This fixture still exercises
     // the file-SHA writer and verifies consumer byte parity.
     for (const [path, expected] of [
-      ['apps/worker/src/push.ts', '987c4aa1c8044b7b939310ef1c1dc878d57d195a'],
+      ['apps/worker/src/push.ts', 'ec374d84ac5756295522c08aad2eaf8d15b6a726'],
       ['apps/worker/src/stamp.ts', 'debdbefc1657c970f27b1304e4c8ea509c54b4a1'],
     ]) {
       const content = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');

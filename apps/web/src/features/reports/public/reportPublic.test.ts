@@ -234,9 +234,9 @@ describe('picker', () => {
       'Override Perk',
       'Shared Source',
     ]);
-    expect(entries.find((e) => e.name === 'Base Perk' && e.category === 'Weapon Perks')?.hash).toBe(
-      100,
-    );
+    expect(
+      entries.find((e) => e.name === 'Base Perk' && e.category === 'Weapon Traits')?.hash,
+    ).toBe(100);
     expect(searchEntries(entries, 'source').map((e) => e.name)).toEqual(['Shared Source']);
     expect(searchEntries(entries, 'per').map((e) => e.name)[0]).toBe('Base Perk');
     expect(searchEntries(entries, '  ')).toEqual([]);

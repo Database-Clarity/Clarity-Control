@@ -20,11 +20,14 @@ export function useAuthSession() {
 }
 
 /** What the identity button shows: short, one line, never wider than a name. */
-export function identitySummary(state: {
-  user: { login: string; role: string | null } | null;
-  loading: boolean;
-  error: string | null;
-}): { label: string; detail: string; tone: 'ok' | 'wait' | 'error' | 'out' } {
+export function identitySummary(
+  state: {
+    user: { login: string; role: string | null } | null;
+    loading: boolean;
+    error: string | null;
+  },
+  feedback = false,
+): { label: string; detail: string; tone: 'ok' | 'wait' | 'error' | 'out' } {
   if (!apiUrl) return { label: 'Read-only', detail: 'Read-only: no login service', tone: 'out' };
   if (state.loading) return { label: 'Checking…', detail: 'Checking login', tone: 'wait' };
   if (state.error) return { label: 'Login problem', detail: 'Login unavailable', tone: 'error' };
@@ -34,7 +37,11 @@ export function identitySummary(state: {
       detail: `Signed in as ${state.user.login}, ${state.user.role ?? 'no editing role'}`,
       tone: 'ok',
     };
-  return { label: 'Sign in', detail: 'Signed out, read-only', tone: 'out' };
+  return {
+    label: 'Sign in',
+    detail: feedback ? 'Signed out' : 'Signed out, read-only',
+    tone: 'out',
+  };
 }
 
 /**
@@ -47,12 +54,14 @@ export function IdentityStatus({
   onAction,
   picture,
   accountRows,
+  feedback = false,
 }: {
   onAction?: () => void;
   /** The signed-in account's picture, beside its name and role. */
   picture?: ReactNode;
   /** Rows for the signed-in account, between who and Sign out (My reports). */
   accountRows?: ReactNode;
+  feedback?: boolean;
 }) {
   const { user, loading, error, load, logout } = useAuthStore();
   const location = useLocation();
@@ -100,8 +109,10 @@ export function IdentityStatus({
           <p>
             <strong>{user.login}</strong> <span data-badge>{user.role ?? 'no editing role'}</span>
           </p>
-          {!user.role && <p data-note>Read-only: ask a maintainer for an editing role.</p>}
-          {user.role === 'translator' && (
+          {!feedback && !user.role && (
+            <p data-note>Read-only: ask a maintainer for an editing role.</p>
+          )}
+          {!feedback && user.role === 'translator' && (
             <p data-note>
               Editable languages: {user.languages?.map(languageLabel).join(', ') || 'none'}. Other
               fields are read-only.
@@ -123,7 +134,9 @@ export function IdentityStatus({
   return (
     <>
       <p role="status" data-note>
-        Read-only: sign in to edit.
+        {feedback
+          ? 'Sign in to find feedback you send under your name.'
+          : 'Read-only: sign in to edit.'}
       </p>
       {signInUrl ? (
         <a

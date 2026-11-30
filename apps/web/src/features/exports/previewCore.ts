@@ -2,7 +2,13 @@
 // Node: load the snapshot `/_build/status.json` names, verify every file's sha256, import the
 // snapshot's own engine (never the app's build), then build samples and whole files with it.
 // previewWorker.ts runs this in a Web Worker; full builds only ever run there.
-import { isSetBonusType, showcaseId, showcaseText } from '@clarity/core';
+import {
+  associationHash,
+  currentCategoryKey,
+  isSetBonusType,
+  showcaseId,
+  showcaseText,
+} from '@clarity/core';
 import type * as EngineModule from '@clarity/export';
 import type {
   Catalog,
@@ -36,7 +42,20 @@ const supportsOptions = (
   typeof engine.isGlyphSymbol === 'function' && typeof engine.categoryAvailability === 'function';
 
 /** A newer editor normalises glyph rules even when the last published engine is older. */
-function fileForEngine(engine: Engine, file: StyleFile): StyleFile {
+function fileForEngine(engine: Engine, file: StyleFile, catalog: Catalog): StyleFile {
+  // Use the pinned catalog's spelling when previewing through an older pinned engine.
+  const ids = new Map(catalog.categories.map(({ id }) => [currentCategoryKey(id), id]));
+  const asCatalog = (list: string[]) => [
+    ...new Set(list.map((id) => ids.get(currentCategoryKey(id)) ?? id)),
+  ];
+  file = {
+    ...file,
+    data: {
+      ...file.data,
+      categories: asCatalog(file.data.categories),
+      sandboxPerks: asCatalog(file.data.sandboxPerks),
+    },
+  };
   if (supportsOptions(engine)) return file;
   if (file.format.pvpBrackets !== undefined)
     throw new SnapshotMismatch('PvP brackets require a newer data build');
@@ -129,12 +148,12 @@ export type LiveRef =
   /** A deployed legacy file at the pin's `live` commit (exact-case name). */
   | { kind: 'legacy'; name: string }
   /** A data-site path, checked against the manifest. */
-  | { kind: 'site'; path: string; sha256: string };
+  | { kind: 'site'; path: string; sha256: string; historical?: true };
 
 export type Entries = Record<string, unknown>;
 
 /** A whole file as hash -> entry, using the snapshot's decoder for configurable files. */
-export function entriesOf(engine: Engine, bytes: Uint8Array): Entries {
+export function entriesOf(engine: Engine, bytes: Uint8Array, historical = false): Entries {
   const parsed = JSON.parse(decoder.decode(bytes)) as unknown;
   if (
     parsed &&
@@ -144,7 +163,13 @@ export function entriesOf(engine: Engine, bytes: Uint8Array): Entries {
   ) {
     const decode = engine.decodeV2 ?? engine.decodeV1;
     if (!decode) throw new SnapshotMismatch('The snapshot engine has no export decoder');
-    return decode(parsed as Parameters<typeof decode>[0]);
+    try {
+      return decode(parsed);
+    } catch (error) {
+      if (!historical) throw error;
+      // A carried or frozen URL can contain verified bytes from the earlier published contract.
+      return decode(parsed, { source: 'published-legacy', preserveSymbolKey: true });
+    }
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
     throw new Error('The file is not a JSON object');
@@ -209,20 +234,17 @@ function absentReason(snapshot: Snapshot, file: ExportFile, hash: string): strin
   if (alias?.aliasKind === 'frame' && !file.data.frameAliases) return 'Shared frame hashes are off';
   const item = catalog.items[ownerOf(input, hash)];
   if (!item) return 'No item category: left out of every new file';
-  const category = item.categoryId;
+  const category = currentCategoryKey(item.categoryId);
+  const inItems = file.data.categories.some((id) => currentCategoryKey(id) === category);
+  const inSandbox = file.data.sandboxPerks.some((id) => currentCategoryKey(id) === category);
   const standaloneSandbox =
     supportsOptions(snapshot.engine) &&
     (item.definitionType === 'DestinySandboxPerkDefinition' || isSetBonusType(category));
-  if (
-    alias?.aliasKind === 'sandbox' ||
-    (standaloneSandbox && !file.data.categories.includes(category))
-  )
-    return file.data.sandboxPerks.includes(category)
+  if (alias?.aliasKind === 'sandbox' || (standaloneSandbox && !inItems))
+    return inSandbox
       ? 'No text in the chosen languages'
       : `Sandbox perks of ${category} are not chosen`;
-  return file.data.categories.includes(category)
-    ? 'No text in the chosen languages'
-    : `Category ${category} is not chosen`;
+  return inItems ? 'No text in the chosen languages' : `Category ${category} is not chosen`;
 }
 
 const engineIsLegacy = (snapshot: Snapshot, file: ExportFile) => snapshot.engine.isLegacyFile(file);
@@ -272,7 +294,7 @@ export class Preview {
         const bytes = await bytesOf(this.io, url);
         if ((await this.io.sha256(bytes)) !== expected)
           throw new SnapshotMismatch(`The published ${url} does not match its recorded sha256`);
-        return { bytes, entries: entriesOf(engine, bytes) };
+        return { bytes, entries: entriesOf(engine, bytes, ref.kind === 'site' && ref.historical) };
       })();
       entries.catch(() => this.live.delete(key));
       this.live.set(key, entries);
@@ -288,7 +310,7 @@ export class Preview {
       const { engine, input, catalog, identical } = this.snapshot;
       build = Promise.resolve().then(() => {
         requireFormat(engine, file);
-        const compatible = engine.isLegacyFile(file) ? file : fileForEngine(engine, file);
+        const compatible = engine.isLegacyFile(file) ? file : fileForEngine(engine, file, catalog);
         return engine.compile(input, compatible, { catalog, identical });
       });
       build.catch(() => this.builds.delete(key));
@@ -351,7 +373,7 @@ export class Preview {
           : { kind: 'absent', reason: absentReason(this.snapshot, file, hash) };
       }
       requireFormat(engine, file);
-      const compatible = fileForEngine(engine, file);
+      const compatible = fileForEngine(engine, file, catalog);
       if (hash === showcaseId) {
         const plan = engine.compile(
           input,
@@ -374,7 +396,7 @@ export class Preview {
       const raw = 'aliasOf' in perk ? input.perks[String(perk.aliasOf)] : perk;
       const canonical = raw && !('aliasOf' in raw) ? raw : undefined;
       for (const target of canonical?.associated ?? []) {
-        const owner = ownerOf(input, String(target));
+        const owner = ownerOf(input, String(associationHash(target)));
         items[owner] = catalog.items[owner];
       }
       const plan = engine.compile(input, compatible, {

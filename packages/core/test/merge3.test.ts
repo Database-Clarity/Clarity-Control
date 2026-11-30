@@ -40,21 +40,43 @@ test('association additions union and removals win for existing members', () => 
   const head = { ...base, associated: [2, 3] };
   const next = { ...base, associated: [1, 4] };
   expect(merge3(base, head, next)).toEqual({
-    ok: true, merged: { ...base, associated: [4, 3] },
+    ok: true, merged: { ...base, associated: [{ hash: 4, kind: 'related' as const }, { hash: 3, kind: 'related' as const }] },
   });
 });
 test('association reorder merges with an untouched side in either direction', () => {
   const base = { ...tooltip(), associated: [1, 2, 3] };
-  const reordered = { ...base, associated: [3, 1, 2] };
+  const reordered = {
+    ...base,
+    associated: [3, 1, 2].map((hash) => ({ hash, kind: 'related' as const })),
+  };
   expect(merge3(base, base, reordered)).toEqual({ ok: true, merged: reordered });
   expect(merge3(base, reordered, base)).toEqual({ ok: true, merged: reordered });
+});
+test('a kind edit merges with an independent reorder and conflicts with removal', () => {
+  const base = { ...tooltip(), associated: [1, 2] };
+  const next = { ...base, associated: [{ hash: 1, kind: 'key-context' as const }, 2] };
+  expect(merge3(base, { ...base, associated: [2, 1] }, next)).toEqual({
+    ok: true,
+    merged: {
+      ...base,
+      associated: [{ hash: 2, kind: 'related' }, { hash: 1, kind: 'key-context' }],
+    },
+  });
+  expect(merge3(base, { ...base, associated: [2] }, next)).toMatchObject({
+    ok: false,
+    conflicts: [{ field: 'associated' }],
+  });
+  expect(merge3({ ...base, associated: [] }, base, next)).toMatchObject({
+    ok: false,
+    conflicts: [{ field: 'associated' }],
+  });
 });
 test('association reorder keeps its order and appends the other side additions', () => {
   const base = { ...tooltip(), associated: [1, 2, 3] };
   const head = { ...base, associated: [1, 2, 3, 4, 5] };
   const next = { ...base, associated: [3, 2, 1] };
   expect(merge3(base, head, next)).toEqual({
-    ok: true, merged: { ...base, associated: [3, 2, 1, 4, 5] },
+    ok: true, merged: { ...base, associated: [{ hash: 3, kind: 'related' as const }, { hash: 2, kind: 'related' as const }, { hash: 1, kind: 'related' as const }, { hash: 4, kind: 'related' as const }, { hash: 5, kind: 'related' as const }] },
   });
 });
 test('association reorder on both sides never conflicts and keeps mine', () => {
@@ -62,7 +84,7 @@ test('association reorder on both sides never conflicts and keeps mine', () => {
   const head = { ...base, associated: [2, 3, 1] };
   const next = { ...base, associated: [3, 1, 2] };
   expect(merge3(base, head, next)).toEqual({
-    ok: true, merged: { ...base, associated: [3, 1, 2] },
+    ok: true, merged: { ...base, associated: [{ hash: 3, kind: 'related' as const }, { hash: 1, kind: 'related' as const }, { hash: 2, kind: 'related' as const }] },
   });
 });
 test('association removal merges with a reorder on the other side', () => {
@@ -70,10 +92,10 @@ test('association removal merges with a reorder on the other side', () => {
   const removed = { ...base, associated: [1, 3] };
   const reordered = { ...base, associated: [3, 2, 1] };
   expect(merge3(base, removed, reordered)).toEqual({
-    ok: true, merged: { ...base, associated: [3, 1] },
+    ok: true, merged: { ...base, associated: [{ hash: 3, kind: 'related' as const }, { hash: 1, kind: 'related' as const }] },
   });
   expect(merge3(base, reordered, removed)).toEqual({
-    ok: true, merged: { ...base, associated: [1, 3] },
+    ok: true, merged: { ...base, associated: [{ hash: 1, kind: 'related' as const }, { hash: 3, kind: 'related' as const }] },
   });
 });
 test('deletion merges with unchanged but conflicts with editing the deleted field', () => {

@@ -12,7 +12,6 @@ import { apiRequest, apiUrl } from './apiAuth';
  */
 
 const dataRepo = 'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database';
-export const reportCatalogUrl = `${dataRepo}/editor-data-bundle/report-items.json`;
 
 /** A tooltip file as the public page needs it: text per language, nothing else. */
 const tooltipFileSchema = z.object({
@@ -21,7 +20,8 @@ const tooltipFileSchema = z.object({
 export type ReportTooltipFile = z.infer<typeof tooltipFileSchema>;
 
 export type { ReportCatalog, ReportCatalogItem } from './reportCatalog';
-import { reportCatalogSchema, type ReportCatalog } from './reportCatalog';
+import { reportCatalogSchema, reportCatalogUrl, type ReportCatalog } from './reportCatalog';
+export { reportCatalogUrl } from './reportCatalog';
 export type { MyReport, ReportPayload, ReportReceipt, ReporterDetail } from './reportAccount';
 
 const publicAnchorSchema = z.object({

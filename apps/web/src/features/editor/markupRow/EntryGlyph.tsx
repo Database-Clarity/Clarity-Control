@@ -30,7 +30,7 @@ export function EntryGlyph({ glyph }: { glyph: Glyph }) {
         <span className={styles.pair}>
           <span>B</span>
           <span aria-hidden="true">|</span>
-          <span style={{ color: 'var(--enhanced)' }}>E</span>
+          <span style={{ color: 'var(--enhanced)', backgroundColor: 'var(--enhanced-bg)' }}>E</span>
         </span>
       );
     case 'pve':

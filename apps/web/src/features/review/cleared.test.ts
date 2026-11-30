@@ -72,11 +72,11 @@ it.each([
   ['published empty', data({ saved: textless, marker: empty })],
   [
     'published empty, then associated',
-    data({ saved: { ...textless, associated: [5] }, marker: empty }),
+    data({ saved: { ...textless, associated: [{ hash: 5, kind: 'related' as const }] }, marker: empty }),
   ],
   [
     'published empty, associated in this tab',
-    data({ saved: { ...textless, associated: [5] }, built: textless, marker: empty }),
+    data({ saved: { ...textless, associated: [{ hash: 5, kind: 'related' as const }] }, built: textless, marker: empty }),
   ],
   [
     'published empty, first text not published, cleared again in this tab',

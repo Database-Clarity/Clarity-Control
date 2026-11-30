@@ -9,7 +9,10 @@ import {
 import { useSteppingActivity } from '../navigation/steppingActivity';
 import { nameWidthEm } from './nameFit';
 import { Link } from 'react-router-dom';
+import { useShallow } from 'zustand/react/shallow';
 import {
+  categoryMarkupType,
+  hasTooltipText,
   markupLanguage,
   parseMarkup,
   type Lang,
@@ -33,6 +36,7 @@ import { EnglishReveal } from '../manifest/EnglishReveal';
 import { previewNumberGlobals } from '../../services/tooltipImports';
 import { weaponOwnerLabel, weaponOwners } from './weaponOwners';
 import { PreviewManifest } from './PreviewManifest';
+import { associationKindLabels } from '../associations/associations';
 export { classNames, Lines, PreviewSpan } from './MarkupRenderer';
 
 export interface TooltipPreviewProps {
@@ -334,14 +338,23 @@ function AssociatedTooltips({
   const membership = useDraftStore(
     (state) => (state.drafts[hash]?.next ?? data?.bundle.tooltips[hash])?.associated,
   );
-  const associated = useMemo(
-    () =>
+  const targets = useMemo(() => {
+    const entries = new Map<number, 'key-context' | 'related'>();
+    if (data)
+      for (const entry of membership ?? []) {
+        const target = resolveAlias(entry.hash, data.aliases);
+        if (target !== hash && !entries.has(target)) entries.set(target, entry.kind);
+      }
+    return entries;
+  }, [membership, hash, data]);
+  const associated = useDraftStore(
+    useShallow((state) =>
       data
-        ? [
-            ...new Set((membership ?? []).map((target) => resolveAlias(target, data.aliases))),
-          ].filter((target) => target !== hash)
+        ? [...targets.keys()].filter((target) =>
+            hasTooltipText(state.drafts[target]?.next ?? tooltipFor(target, data)),
+          )
         : [],
-    [membership, hash, data],
+    ),
   );
   // One open at a time; nothing is remembered once it leaves the list.
   const [picked, setPicked] = useState<number | null>(null);
@@ -353,25 +366,32 @@ function AssociatedTooltips({
   // below the line, which links to the tooltip itself.
   return (
     <section className={styles.associated} aria-label="Associated tooltip previews">
-      <ul className={styles.associatedNames}>
-        {associated.map((target) => {
-          const item = itemFor(target, data);
-          const name = item?.name ?? `Tooltip ${target}`;
-          return (
-            <li key={target}>
-              <button
-                type="button"
-                aria-expanded={target === open}
-                title={`${target === open ? 'Hide' : 'Show'} the ${name} preview`}
-                onClick={() => setPicked(target === open ? null : target)}
-              >
-                {item?.icon && <img src={`https://www.bungie.net${item.icon}`} alt="" />}
-                {name}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {(['key-context', 'related'] as const).map((kind) => {
+        const group = associated.filter((target) => targets.get(target) === kind);
+        if (!group.length) return null;
+        return (
+          <ul key={kind} className={styles.associatedNames}>
+            <li>{associationKindLabels[lang][kind]}:</li>
+            {group.map((target) => {
+              const item = itemFor(target, data);
+              const name = item?.name ?? `Tooltip ${target}`;
+              return (
+                <li key={target}>
+                  <button
+                    type="button"
+                    aria-expanded={target === open}
+                    title={`${target === open ? 'Hide' : 'Show'} the ${name} preview`}
+                    onClick={() => setPicked(target === open ? null : target)}
+                  >
+                    {item?.icon && <img src={`https://www.bungie.net${item.icon}`} alt="" />}
+                    {name}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        );
+      })}
       {open !== null && (
         <AssociatedTooltip key={open} target={open} data={data} lang={lang} globals={globals} />
       )}
@@ -397,10 +417,8 @@ const AssociatedTooltip = memo(function AssociatedTooltip({
   const name = item?.name ?? `Tooltip ${target}`;
   const category = data.categories.find((entry) => entry.id === item?.categoryId);
   const categoryLabel = classifiedCategory(item, data)?.label;
-  const typed = useMemo(
-    () => ({ ...globals, type: category?.legacyType }),
-    [globals, category?.legacyType],
-  );
+  const type = categoryMarkupType(category);
+  const typed = useMemo(() => ({ ...globals, type }), [globals, type]);
   const openLink = <Link to={`/t/${canonicalHash(target, data)}`}>Open {name}</Link>;
   return (
     <div className={styles.associatedOpen} data-associated={target}>

@@ -1,10 +1,16 @@
 import { z } from 'zod';
 import {
+  engineSupportsDormantAssociations,
   engineSupportsEnhancedSymbol,
+  engineSupportsEnhancedOriginVariant,
+  engineSupportsNativeBaseEnhanced,
+  isNativeBaseEnhancedTestTarget,
   exportEngineCapabilitiesPath,
   exportEnginePath,
   exportEnginePinPath,
+  missingDormantAssociationsEngineCapability,
   missingEnhancedEngineCapability,
+  missingEnhancedOriginEngineCapability,
 } from '@clarity/core';
 import { appJwt } from './crypto.js';
 import { HttpError, upstreamJson } from './http.js';
@@ -1336,25 +1342,41 @@ export class GitHub {
     return z.object({ commit: shaSchema }).parse(await response.json()).commit.sha;
   }
 
-  async putNativeLive(head: string, text: string, user: Identity): Promise<string> {
+  async putEngineBoundLive(
+    head: string,
+    text: string,
+    user: Identity,
+    required: {
+      enhancedSymbol: boolean;
+      enhancedOriginVariant: boolean;
+      typedAssociations: boolean;
+    },
+  ): Promise<string> {
     const oids = [exportEnginePath, exportEnginePinPath];
     const target = await this.snapshotTarget([exportEngineCapabilitiesPath, ...oids], oids, [], {
       maxResponseBytes: 8 * 1024,
       branch: this.env.LIVE_BRANCH,
-      oversized: () => new HttpError(422, missingEnhancedEngineCapability),
+      oversized: () =>
+        new HttpError(
+          422,
+          required.enhancedOriginVariant
+            ? missingEnhancedOriginEngineCapability
+            : required.enhancedSymbol
+              ? missingEnhancedEngineCapability
+              : missingDormantAssociationsEngineCapability,
+        ),
     });
     if (target.oid !== head) throw new RefRace('Live branch moved');
     const capability = snapshotBlob.safeParse(target.o0).data?.object;
     const engine = snapshotOid.safeParse(target.o1).data?.object.oid;
     const pin = snapshotOid.safeParse(target.o2).data?.object.oid;
-    if (
-      !engineSupportsEnhancedSymbol(
-        capability?.isTruncated ? undefined : (capability?.text ?? undefined),
-        engine,
-        pin,
-      )
-    )
+    const record = capability?.isTruncated ? undefined : (capability?.text ?? undefined);
+    if (required.enhancedOriginVariant && !engineSupportsEnhancedOriginVariant(record, engine, pin))
+      throw new HttpError(422, missingEnhancedOriginEngineCapability);
+    if (required.enhancedSymbol && !engineSupportsEnhancedSymbol(record, engine, pin))
       throw new HttpError(422, missingEnhancedEngineCapability);
+    if (required.typedAssociations && !engineSupportsDormantAssociations(record, engine, pin))
+      throw new HttpError(422, missingDormantAssociationsEngineCapability);
     // A file-SHA-only PUT would allow an engine-only rollback between this check and the write.
     return this.write(
       this.env.LIVE_BRANCH,
@@ -1363,6 +1385,24 @@ export class GitHub {
       `Push selected tooltips live by ${user.login}`,
       this.credits(user),
       { baseTree: target.tree.oid, rawFiles: { 'liveDescriptions.json': text } },
+    );
+  }
+
+  async supportsTestNativeBaseEnhanced(): Promise<boolean> {
+    const { GITHUB_OWNER, GITHUB_REPO, LIVE_BRANCH } = this.env;
+    if (!isNativeBaseEnhancedTestTarget(`${GITHUB_OWNER}/${GITHUB_REPO}`, LIVE_BRANCH))
+      return false;
+    const oids = [exportEnginePath, exportEnginePinPath];
+    const target = await this.snapshotTarget([exportEngineCapabilitiesPath, ...oids], oids, [], {
+      maxResponseBytes: 8 * 1024,
+      branch: LIVE_BRANCH,
+      oversized: () => new HttpError(422, 'The TEST converter capabilities record is too large.'),
+    });
+    const record = snapshotBlob.safeParse(target.o0).data?.object;
+    return engineSupportsNativeBaseEnhanced(
+      record?.isTruncated ? undefined : (record?.text ?? undefined),
+      snapshotOid.safeParse(target.o1).data?.object.oid,
+      snapshotOid.safeParse(target.o2).data?.object.oid,
     );
   }
 }

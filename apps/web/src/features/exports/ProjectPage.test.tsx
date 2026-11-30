@@ -192,11 +192,16 @@ it('gates advanced controls and applies a sandbox-only category after the new pi
   await typeId('renamed');
   await key(idField(), 'Enter');
   expect(q('input[aria-label="Arc: Replace with"]')).not.toBeNull();
-  await click(
-    [...host.querySelectorAll('button')].find((button) =>
+  const armorDisclosure = () =>
+    [...host.querySelectorAll('button[aria-expanded="false"]')].find((button) =>
       /^▸\s*Armor/.test(button.textContent ?? ''),
-    )!,
-  );
+    );
+  // The categories skeleton can finish after the advanced controls appear.
+  await vi.waitFor(async () => {
+    await settle();
+    expect(armorDisclosure()).toBeDefined();
+  });
+  await click(armorDisclosure()!);
   expect(q('input[aria-label="Item hashes: Armor Set Bonuses"]')).toBeNull();
   const sandbox = q<HTMLInputElement>(
     'input[aria-label="Sandbox perk hashes: Armor Set Bonuses"]',
@@ -244,7 +249,7 @@ it.each([false, true])(
       )!,
     );
     const checkbox = q<HTMLInputElement>(
-      `[aria-label="Sandbox perk hashes: ${group ? 'all of Weapons' : 'Weapon Perks'}"]`,
+      `[aria-label="Sandbox perk hashes: ${group ? 'all of Weapons' : 'Weapon Traits'}"]`,
     )!;
     expect(checkbox.checked).toBe(true);
     await act(async () => checkbox.click());
@@ -346,10 +351,7 @@ it.each(['conflict', 'saved'] as const)(
       expect(arcMode('Replace').disabled).toBe(false);
       await act(async () => navigate('/exports/other'));
       await act(async () => navigate(`/exports/${id}?file=renamed`));
-      await resolveLoad(
-        calls.load.map((call) => call.id).lastIndexOf(id),
-        migrated,
-      );
+      await resolveLoad(calls.load.map((call) => call.id).lastIndexOf(id), migrated);
     }
     expect(tab('a1')).toBeUndefined();
     expect(location).toBe(`/exports/${id}?file=renamed`);

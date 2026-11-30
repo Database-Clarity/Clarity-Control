@@ -118,6 +118,7 @@ import {
 } from './suggest/custom';
 import { SaveSnippetDialog } from '../snippets/SaveSnippetDialog';
 import { useAuthStore } from '../../stores/auth';
+import { selectedText } from './selectedText';
 import styles from './ClarityEditor.module.scss';
 
 // The markup help is code only its first open needs. Once the editor has been input-quiet for a
@@ -749,6 +750,7 @@ export function ClarityEditor({
       lineNumbers(),
       highlightActiveLine(),
       drawSelection(),
+      selectedText,
       EditorView.lineWrapping,
       EditorView.domEventHandlers({
         scroll(_event, editor) {

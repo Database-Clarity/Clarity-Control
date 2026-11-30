@@ -1,4 +1,10 @@
 import {
+  enhancedPairPublishMessage,
+  associationHash,
+  projectAssociations,
+  type Association,
+  type AssociationInput,
+  engineSupportsDormantAssociations,
   engineSupportsEnhancedSymbol,
   exportEngineCapabilitiesPath,
   exportEnginePath,
@@ -6,6 +12,10 @@ import {
   findElementTags,
   languages,
   missingEnhancedEngineCapability,
+  sharedEnhancedEnglish,
+  type EnhancedPublishPair,
+  missingDormantAssociationsEngineCapability,
+  type Aliases,
   type PublishImpactChange,
 } from '../../packages/core/src/index.js';
 import {
@@ -15,6 +25,55 @@ import {
   type buildLegacy,
 } from '../../packages/export/src/legacy.js';
 import type { Repository, Tree } from './git.js';
+import { publishedAssociationTarget } from '../../packages/core/src/associationPublication.js';
+
+type Perks = LegacyInput['perks'];
+
+export function projectedAssociations(
+  perks: Perks,
+  source: number,
+  associated: readonly Association[],
+  aliases: Aliases = {},
+): AssociationInput[] {
+  return projectAssociations(
+    associated.flatMap((entry) => {
+      const target = publishedAssociationTarget(perks, entry.hash, aliases);
+      return target === undefined || target === source ? [] : [{ hash: target, kind: entry.kind }];
+    }),
+  );
+}
+
+export function setProjectedAssociations(
+  perks: Perks,
+  hash: number,
+  associated: AssociationInput[],
+): void {
+  const row = perks[hash];
+  if (!row || !('editor' in row)) return;
+  if (sameAssociations(row.associated ?? [], associated)) return;
+  const changed = { ...row };
+  if (associated.length) changed.associated = associated;
+  else delete changed.associated;
+  perks[hash] = changed;
+}
+
+export function sameAssociations(
+  before: readonly AssociationInput[],
+  after: readonly AssociationInput[],
+  compareKind = true,
+): boolean {
+  const kind = (entry: AssociationInput) => (typeof entry === 'number' ? 'related' : entry.kind);
+  return (
+    before.length === after.length &&
+    before.every((entry, index) => {
+      const next = after[index]!;
+      return (
+        associationHash(entry) === associationHash(next) &&
+        (!compareKind || kind(entry) === kind(next))
+      );
+    })
+  );
+}
 
 /**
  * Keep published material which cannot be reconstructed from a saved tooltip alone.
@@ -169,6 +228,47 @@ export interface ConsumerImpact {
 
 type ConsumerRow = { name?: string; descriptions?: unknown };
 
+/** A replacement source must actually supply both variants on the destination's exact engine. */
+export function proveRewrittenEnhancedPairOutputs(
+  convert: typeof buildLegacy,
+  input: LegacyInput,
+  pairs: readonly EnhancedPublishPair[],
+) {
+  const english = (value: unknown) => {
+    if (typeof value === 'string') return value.trim();
+    if (value && typeof value === 'object' && Object.keys(value).length)
+      return JSON.stringify(value);
+    return undefined;
+  };
+  for (const pair of pairs) {
+    const base = input.perks[pair.base];
+    const enhanced = input.perks[pair.enhanced];
+    if (
+      !base ||
+      !('editor' in base) ||
+      !base.editor.en?.main ||
+      !enhanced ||
+      !('editor' in enhanced) ||
+      !sharedEnhancedEnglish(pair, enhanced.editor.en?.main)
+    )
+      throw new Error(enhancedPairPublishMessage(pair));
+  }
+  for (const preset of legacyPresets) {
+    const rows = JSON.parse(new TextDecoder().decode(convert(input, preset))) as Record<
+      number,
+      { descriptions?: { en?: unknown } }
+    >;
+    for (const pair of pairs) {
+      const base = english(rows[pair.base]?.descriptions?.en);
+      const enhanced = english(rows[pair.enhanced]?.descriptions?.en);
+      if (!base || !enhanced || base === enhanced)
+        throw new Error(
+          `${enhancedPairPublishMessage(pair)} Could not prove both versions in ${preset}.`,
+        );
+    }
+  }
+}
+
 function* compareConsumerRows(old: Record<string, ConsumerRow>, next: Record<string, ConsumerRow>) {
   let keys = 0;
   let differences: { key: string; text: boolean; metadata: boolean }[] = [];
@@ -201,6 +301,18 @@ export function requireEnhancedEngine(repo: Pick<Repository, 'blob'>, tree: Tree
     )
   )
     throw new Error(missingEnhancedEngineCapability);
+}
+
+export function requireDormantAssociationsEngine(repo: Pick<Repository, 'blob'>, tree: Tree): void {
+  const record = tree[exportEngineCapabilitiesPath];
+  if (
+    !engineSupportsDormantAssociations(
+      record ? repo.blob(record) : undefined,
+      tree[exportEnginePath],
+      tree[exportEnginePinPath],
+    )
+  )
+    throw new Error(missingDormantAssociationsEngineCapability);
 }
 
 /** Reject authored tokens the legacy consumer cannot render. */

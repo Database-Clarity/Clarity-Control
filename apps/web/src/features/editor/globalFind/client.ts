@@ -7,7 +7,7 @@ import { categoryDisplay } from '../../../services/categoryLabels';
 
 export function entryFor(tooltip: Tooltip, data: EditorData, lang: Lang): FindEntry | undefined {
   const item =
-    data.items[tooltip.hash] ?? tooltip.associated.map((hash) => data.items[hash]).find(Boolean);
+    data.items[tooltip.hash] ?? tooltip.associated.map(({ hash }) => data.items[hash]).find(Boolean);
   const classified = classifiedCategory(item, data);
   const categoryId =
     tooltip.custom?.categoryId ?? classified?.id ?? tooltip.archive?.lastSeen.categoryId ?? '';

@@ -6,6 +6,7 @@ import {
 } from '../../packages/export/src/legacy.js';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import {
+  associationHash,
   activeAliases,
   stableStringify,
   baseEnhancedPublishMessage,
@@ -28,6 +29,13 @@ import {
   isPublishImpactPage,
   exportEnginePath,
   exportEnginePinPath,
+  exportEngineCapabilitiesPath,
+  engineSupportsNativeBaseEnhanced,
+  engineSupportsEnhancedOriginVariant,
+  missingEnhancedOriginEngineCapability,
+  usesEnhancedOriginVariant,
+  isNativeBaseEnhancedTestTarget,
+  testNativeBaseEnhancedCapability,
   type PublishImpact,
   type PublishImpactDisposition,
   parsePublishRequestPayload,
@@ -59,6 +67,7 @@ import {
   withClearedMoves,
   withoutEnglish,
   selectedInactiveMoves,
+  withEnhancedOriginFacts,
   type InactiveMoves,
   mergeLivePerks,
   isTextlessDescription,
@@ -82,6 +91,7 @@ import {
   type ScopedPublishRequestPayload,
   type TranslationPublishPayload,
   type Aliases,
+  type EnhancedPublishPair,
   type SandboxConflicts,
   type LegacyCatalog,
   type Tooltip,
@@ -104,6 +114,11 @@ import {
   type BatchPublishPayload,
 } from '@clarity/core/schedule';
 import { stampUploads } from '../../apps/worker/src/stamp.js';
+import {
+  pinProjectsDormantAssociations,
+  publishedAssociationTarget,
+  hasTypedAssociations,
+} from '../../packages/core/src/associationPublication.js';
 import { nameProofRequestSchema } from '../../apps/worker/src/globals/model.js';
 import { snippetsPath } from '../../packages/core/src/customSnippets.js';
 import { langSchema } from '../../packages/core/src/languages.js';
@@ -138,10 +153,21 @@ import {
   comparePublishImpact,
   type ConsumerImpact,
   preservePublishedConsumerData,
+  proveRewrittenEnhancedPairOutputs,
+  projectedAssociations,
+  requireDormantAssociationsEngine,
   requireEnhancedEngine,
+  sameAssociations,
+  setProjectedAssociations,
   unloweredEntry,
 } from './consumerOutput.js';
-import { heldRows, keptPayload, sameHeld, splitEnhancedPair } from './selection.js';
+import {
+  composedEnhancedPairRewrites,
+  heldRows,
+  keptPayload,
+  sameHeld,
+  splitEnhancedPair,
+} from './selection.js';
 import {
   assertInPlaceDocuments,
   assertScheduledGlobalNames,
@@ -307,6 +333,7 @@ export class ConsumerOutputRejected extends Error {
 }
 /** Only conversion of the merged proposal can attribute an output fault to that proposal. */
 export class ProposalOutputRejected extends ConsumerOutputRejected {}
+class MissingEnhancedOriginEngine extends ConsumerOutputRejected {}
 class ImpactCheckpointFailure extends Error {}
 const impactPageCheckpointSize = 32;
 const impactComparisonChunkSize = 512;
@@ -359,7 +386,10 @@ export class Publisher {
     readonly git: Repository,
     readonly options: Options,
     private readonly translationWork?: TranslationWork,
-  ) {}
+  ) {
+    const facts = withEnhancedOriginFacts(options.facts, options.aliasFacts?.items);
+    if (facts !== options.facts) this.options = { ...options, facts };
+  }
   head(branch: string) {
     const h = this.git.head(dataRef(branch));
     if (!h) throw new Error(`Missing branch ${branch}`);
@@ -639,23 +669,29 @@ export class Publisher {
     tree: Tree,
     tooltips: readonly Tooltip[],
     aliases: Aliases = this.options.aliases,
+    live?: LegacyInput,
   ): void {
     const known = new Map(tooltips.map((tooltip) => [tooltip.hash, tooltip]));
     for (const tooltip of tooltips) {
-      for (const reference of tooltip.associated) {
+      for (const { hash: reference } of tooltip.associated) {
         const hash = resolveAlias(reference, aliases);
+        if (hash === tooltip.hash) continue;
         let target = known.get(hash);
         if (!target) {
           const value = this.read<unknown>(tree, `tooltips/${hash}.json`);
-          if (value === undefined) continue;
-          target = tooltipSchema.parse(value);
-          if (target.hash !== hash) throw new Error('Stored association tooltip hash mismatch');
-          known.set(hash, target);
+          if (value !== undefined) {
+            target = tooltipSchema.parse(value);
+            if (target.hash !== hash) throw new Error('Stored association tooltip hash mismatch');
+            known.set(hash, target);
+          }
         }
-        if (this.clearedStates(tree, [target], this.movesAt(tree)).size)
+        const state = target && this.clearedStates(tree, [target], this.movesAt(tree)).get(hash);
+        if (state === 'removal' || (state && !live))
           throw new Error(`Tooltip ${tooltip.hash} associates cleared tooltip ${hash}`);
-        if (isTextlessDescription(target))
+        if (!live && target && isTextlessDescription(target))
           throw new Error(`Association ${tooltip.hash} -> ${hash} has no text to publish`);
+        if (live && !this.options.facts[hash] && !target?.custom && !live.perks[hash])
+          throw new Error(`Tooltip ${tooltip.hash} associates unknown tooltip ${hash}`);
       }
     }
   }
@@ -974,22 +1010,122 @@ export class Publisher {
     hashes: Iterable<number>,
     moves = this.movesAt(sourceTree),
     publishedParent = live,
+    referenceDocuments?: readonly Tooltip[],
   ) {
     const aliases = this.aliasesAt(sourceTree);
     const raw = this.read<unknown>(sourceTree, aliasGroupsPath);
     const groups = raw === undefined ? undefined : { aliases, catalog: this.options.facts };
     const removed = raw === undefined ? undefined : aliasGroupsSchema.parse(raw).removed;
-    const merged = applyInactiveLive(
-      mergeLivePerks(live, entries, this.pickRecomputeAt(sourceTree), groups, removed),
+    const merged = mergeLivePerks(
+      live,
+      entries,
+      this.pickRecomputeAt(sourceTree),
+      groups,
+      removed,
+    ) as LegacyInput['perks'];
+    const projectSelected = (perks: LegacyInput['perks']) => {
+      const active = activeAliases(aliases, moves);
+      for (const { hash, associated } of referenceDocuments ?? [])
+        if (Object.hasOwn(entries, hash))
+          setProjectedAssociations(
+            perks,
+            hash,
+            projectedAssociations(perks, hash, associated, active),
+          );
+    };
+    // Keep edges to still-live targets through the removal guard. Absent targets do not
+    // turn unrelated moves into removal conflicts.
+    if (referenceDocuments) projectSelected(merged);
+    const candidate = applyInactiveLive(
+      merged,
       moves,
       hashes,
       aliases,
       live,
+    ) as LegacyInput['perks'];
+    if (referenceDocuments && candidate !== merged) projectSelected(candidate);
+    return preservePublishedConsumerData(publishedParent as LegacyInput['perks'], candidate);
+  }
+  private projectPublishedAssociations(
+    source: Tree,
+    parent: string,
+    before: LegacyInput['perks'],
+    after: LegacyInput['perks'],
+    selected: readonly Tooltip[],
+  ): boolean {
+    const snapshot = (hash: number) => {
+      const value = this.read(source, `live/tooltips/${hash}.json`);
+      if (value === undefined) return;
+      const document = tooltipSchema.parse(value);
+      if (document.hash !== hash) throw new Error('Stored published tooltip hash mismatch');
+      return document;
+    };
+    const recorded = this.read<{ destination: string; liveCommit: string }>(
+      source,
+      translationRootsPath,
     );
-    return preservePublishedConsumerData(
-      publishedParent as LegacyInput['perks'],
-      merged as LegacyInput['perks'],
-    );
+    const bound =
+      recorded?.destination === this.options.liveBranch && recorded.liveCommit === parent;
+    let newVisibleReference = false;
+    const selectedHashes = new Set(selected.map(({ hash }) => hash));
+    for (const document of selected) {
+      const { hash, associated } = document;
+      const old = before[hash];
+      const next = after[hash];
+      if (!next || !('editor' in next)) continue;
+      const previousRefs = old && 'editor' in old ? (old.associated ?? []) : [];
+      newVisibleReference ||=
+        next.associated?.some(
+          (target) =>
+            !previousRefs.some((prior) => associationHash(prior) === associationHash(target)),
+        ) ?? false;
+      if (!old || !('editor' in old)) continue;
+      if (!bound || !sameAssociations(old.associated ?? [], next.associated ?? [], false)) continue;
+      const prior = snapshot(hash);
+      if (!prior || sameAssociations(prior.associated, associated)) continue;
+      // A hidden association edit advances the authored digest but does not update the
+      // consumer's edit stamp. Historical row representation may still differ on export.
+      if (
+        stableStringify(prior.text) === stableStringify(document.text) &&
+        stableStringify(prior.custom ?? null) === stableStringify(document.custom ?? null)
+      ) {
+        const unstamped = { ...next, lastUpload: old.lastUpload, uploadedBy: old.uploadedBy };
+        after[hash] = stableStringify(old) === stableStringify(unstamped) ? old : unstamped;
+      }
+    }
+    // Associations can change only when a row's published identity or availability changes.
+    const targets = new Set([...Object.keys(before), ...Object.keys(after)]);
+    if (
+      ![...targets].some(
+        (key) =>
+          publishedAssociationTarget(before, Number(key)) !==
+          publishedAssociationTarget(after, Number(key)),
+      )
+    )
+      return newVisibleReference;
+
+    // The same atomic RECORD that approves the source snapshots records this LIVE tip.
+    for (const [key, row] of Object.entries(after)) {
+      const hash = Number(key);
+      const prior = before[hash];
+      if (selectedHashes.has(hash) || !prior || !('editor' in prior) || !('editor' in row))
+        continue;
+      const associated = snapshot(hash)?.associated;
+      if (!associated?.length) continue;
+      const visible = projectedAssociations(before, hash, associated);
+      if (!sameAssociations(prior.associated ?? [], visible)) continue;
+      const next = projectedAssociations(after, hash, associated);
+      if (sameAssociations(visible, next)) continue;
+      if (!bound)
+        throw new Error(
+          'Published reference snapshots do not match the current publication parent',
+        );
+      setProjectedAssociations(after, hash, next);
+      newVisibleReference ||= next.some(
+        (target) => !visible.some((prior) => associationHash(prior) === associationHash(target)),
+      );
+    }
+    return newVisibleReference;
   }
   private impactScope(
     payload: PublishPayload,
@@ -1129,6 +1265,44 @@ export class Publisher {
     return rows.sort((a, b) => Number(b.disposition === 'held') - Number(a.disposition === 'held'));
   }
 
+  private async installedPublishConverter(tree: Tree) {
+    const installed = tree[exportEnginePath];
+    if (!installed || !tree[exportEnginePinPath])
+      throw new ConsumerOutputRejected('Generated impact is unavailable for this publish target.');
+    const encoded = Buffer.from(this.git.blob(installed)).toString('base64');
+    return (await import(`data:text/javascript;base64,${encoded}`)) as {
+      buildLegacy: typeof buildLegacy;
+    };
+  }
+
+  private reviewedPairRewrites(
+    tree: Tree,
+    live: string,
+    hashes: readonly number[],
+    aliases: Aliases,
+    tooltips: readonly Tooltip[],
+  ) {
+    const rewrites = composedEnhancedPairRewrites(this, tree, hashes, aliases, tooltips);
+    return rewrites.length && this.testNativeBaseEnhancedAt(tree, live) ? rewrites : [];
+  }
+
+  private async provePairRewrites(
+    live: string,
+    bytes: string,
+    pairs: readonly EnhancedPublishPair[],
+  ) {
+    try {
+      const engine = await this.installedPublishConverter(this.git.tree(live));
+      proveRewrittenEnhancedPairOutputs(
+        engine.buildLegacy,
+        JSON.parse(bytes) as LegacyInput,
+        pairs,
+      );
+    } catch (error) {
+      throw new ConsumerOutputRejected(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   private async inspectPublishImpact(payload: PublishPayload, r: Receipt, bytes: string) {
     const tree = this.git.tree(r.liveParent);
     const disposition = this.impactDispositions(payload, r);
@@ -1136,15 +1310,7 @@ export class Publisher {
     const partial = held ? { held, kept: disposition.length - held } : undefined;
     const rows: PublishImpact['rows'] = [...disposition];
     if (partial?.kept !== 0) {
-      const installed = tree[exportEnginePath];
-      if (!installed || !tree[exportEnginePinPath])
-        throw new ConsumerOutputRejected(
-          'Generated impact is unavailable for this publish target.',
-        );
-      const encoded = Buffer.from(this.git.blob(installed)).toString('base64');
-      const engine = (await import(`data:text/javascript;base64,${encoded}`)) as {
-        buildLegacy: typeof buildLegacy;
-      };
+      const engine = await this.installedPublishConverter(tree);
       const before = this.read<LegacyInput>(tree, 'liveDescriptions.json')!;
       const after = JSON.parse(bytes) as LegacyInput;
       const checkpoints = this.git.tree(r.sourceCommit);
@@ -1340,6 +1506,14 @@ export class Publisher {
         throw new Error('Generator revision differs from frozen alias-group receipt');
       // Only a removal has an entry without an export, or with a refill of its published text.
       const stored = this.movesAt(sourceTree);
+      const projectsDormant = pinProjectsDormantAssociations(
+        this.read(sourceTree, '.publisher/PIN'),
+      );
+      const referenceDocuments = projectsDormant
+        ? r.entries.map(({ tooltipBlob }) =>
+            tooltipSchema.parse(JSON.parse(this.git.blob(tooltipBlob))),
+          )
+        : undefined;
       const moves = this.movesWithCleared(
         sourceTree,
         r.entries
@@ -1367,7 +1541,21 @@ export class Publisher {
               r.entries.map((e) => e.hash),
               moves,
               live.perks,
+              referenceDocuments,
             );
+      const openedReferences = Boolean(
+        referenceDocuments?.length &&
+        this.projectPublishedAssociations(
+          sourceTree,
+          parent,
+          live.perks as LegacyInput['perks'],
+          perks as LegacyInput['perks'],
+          referenceDocuments,
+        ),
+      );
+      if (openedReferences || hasTypedAssociations(perks))
+        requireDormantAssociationsEngine(this.git, tree);
+      hasMoves ||= openedReferences;
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
     }
@@ -1377,6 +1565,19 @@ export class Publisher {
         ? this.git.blob(tree[translationLivePath])
         : json(merged);
     if (bytes.includes(enhancedArrowMarkup)) requireEnhancedEngine(this.git, tree);
+    if (usesEnhancedOriginVariant(perks)) this.requireEnhancedOriginEngine(tree);
+    if (
+      bytes.includes('{{') &&
+      Object.values(perks as LegacyInput['perks']).some(
+        (row) =>
+          'editor' in row &&
+          Object.values(row.editor).some(
+            (cell) => cell?.main.includes('{{') || cell?.secondary.includes('{{'),
+          ),
+      ) &&
+      !this.testNativeBaseEnhancedAt(this.git.tree(r.sourceCommit), parent)
+    )
+      throw new ConsumerOutputRejected(baseEnhancedPublishMessage);
     const { publisherSha, publisherDigest } = this.options;
     const pin = JSON.stringify([publisherSha, publisherDigest]);
     const presets = hasMoves
@@ -1460,6 +1661,29 @@ export class Publisher {
       };
     }
     return candidate;
+  }
+
+  private requireEnhancedOriginEngine(tree: Tree) {
+    const record = tree[exportEngineCapabilitiesPath];
+    if (
+      !engineSupportsEnhancedOriginVariant(
+        record ? this.git.blob(record) : undefined,
+        tree[exportEnginePath],
+        tree[exportEnginePinPath],
+      )
+    )
+      throw new MissingEnhancedOriginEngine(missingEnhancedOriginEngineCapability);
+  }
+
+  private verifyEnhancedOriginCandidate(receipt: Receipt, candidate: string) {
+    const tree = this.git.tree(candidate);
+    const output = this.read<LegacyInput>(tree, 'liveDescriptions.json');
+    if (!output || !usesEnhancedOriginVariant(output.perks)) return;
+    const parents = this.git.commitParents(candidate);
+    if (parents.length !== 1 || parents[0] !== receipt.liveParent)
+      throw new ConsumerOutputRejected('Enhanced origin candidate does not match its LIVE parent.');
+    this.requireEnhancedOriginEngine(this.git.tree(receipt.liveParent));
+    this.requireEnhancedOriginEngine(tree);
   }
   private sourceAdvance(source: string, head: string, tree: Tree, opId: string, batch = false) {
     if (!this.git.ancestor(source, head)) return 'blocked';
@@ -1682,6 +1906,9 @@ export class Publisher {
       return parsed.success && parsed.data.hash === hash ? [parsed.data] : [];
     });
     const moves = this.movesWithCleared(tree, documents);
+    const associationParent = pinProjectsDormantAssociations(this.read(tree, '.publisher/PIN'))
+      ? liveGlobalsInput(this, live)
+      : undefined;
     return heldRows(
       {
         reader: this,
@@ -1690,6 +1917,15 @@ export class Publisher {
         stored,
         moves,
         facts: publisher.options.facts,
+        testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
+        ...(associationParent && {
+          checkAssociations: (document: Tooltip) =>
+            publisher.checkAssociatedDescriptions(tree, [document], aliases, associationParent),
+          publishedAssociations: (hash: number) => {
+            const row = associationParent.perks[hash];
+            return row && 'editor' in row ? (row.associated ?? []).map(associationHash) : [];
+          },
+        }),
         digest: async (document, hash) => {
           const digest = await inactivePublishableHash(document, aliases, moves);
           return this.reviewedEntries(
@@ -1821,7 +2057,18 @@ export class Publisher {
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
     }
-    const composedPairError = splitEnhancedPair(this, frozen, signed.hashes, aliases, documents);
+    const rewrites =
+      signed.kind === 'push'
+        ? this.reviewedPairRewrites(frozen, receipt.liveParent, signed.hashes, aliases, documents)
+        : [];
+    const composedPairError = splitEnhancedPair(
+      this,
+      frozen,
+      signed.hashes,
+      aliases,
+      documents,
+      rewrites,
+    );
     if (composedPairError) throw new ConsumerOutputRejected(composedPairError.message);
     if (signed.kind === 'push') {
       this.assertRequestedDigests(
@@ -1923,10 +2170,10 @@ export class Publisher {
       const exported = exportWithInactiveMoves(
         publishable,
         receipt.now,
-        options.facts,
+        verifier.options.facts,
         aliases,
         selected,
-        { globalsInPlace },
+        { globalsInPlace, testNativeBaseEnhanced: inPlace.testNativeBaseEnhanced },
       );
       if (publishable.length) {
         refillImportedTooltips(
@@ -1947,6 +2194,7 @@ export class Publisher {
           receipt.now,
           exported,
           globalsInPlace,
+          inPlace.testNativeBaseEnhanced,
         );
       }
       const output = this.publicationOutput(inPlace, exported);
@@ -1965,6 +2213,13 @@ export class Publisher {
         ) !== stableStringify(receipt.changed)
       )
         throw new Error('Publication receipt export or upload markers differ from its snapshots');
+      if (rewrites.length) {
+        const merged = verifier.merge(receipt.liveParent, receipt).bytes;
+        const stored = candidate && this.git.tree(candidate)['liveDescriptions.json'];
+        if (!stored || this.git.blob(stored) !== merged)
+          throw new Error('Stored candidate differs from its reviewed enhanced pair');
+        await verifier.provePairRewrites(receipt.liveParent, merged, rewrites);
+      }
       return inPlace;
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
@@ -2201,11 +2456,25 @@ export class Publisher {
     const p = paths(opId);
     let inPlace: Awaited<ReturnType<Publisher['verifyReceiptDigests']>> | undefined;
     let scoped: Awaited<ReturnType<Publisher['verifyTranslationReceipt']>> | undefined;
+    let checkedCandidate = false;
     for (let i = 0; i < 5; i++) {
       const h = this.head(this.options.dataBranch),
         tree = this.git.tree(h);
       requireGlobalsMode(this, tree);
       if (tree[p.log]) return;
+      if (receipt && candidate && !checkedCandidate) {
+        this.verifyEnhancedOriginCandidate(receipt, candidate);
+        checkedCandidate = true;
+      }
+      if (receipt && landing?.source === 'observed') {
+        const live = this.head(this.options.liveBranch);
+        if (live !== candidate) {
+          const target = this.git.tree(live);
+          const output = this.read<LegacyInput>(target, 'liveDescriptions.json');
+          if (output && usesEnhancedOriginVariant(output.perks))
+            this.requireEnhancedOriginEngine(target);
+        }
+      }
       if (
         result?.checkpointFiles &&
         Object.entries(result.checkpointFiles).some(([path, blob]) => tree[path] !== blob)
@@ -2945,7 +3214,15 @@ export class Publisher {
             aliases,
           );
           // Check the English that survived review and holds, just as for a composed batch.
-          const composedPairError = splitEnhancedPair(this, tree, push.hashes, aliases, tooltips);
+          const rewrites = this.reviewedPairRewrites(tree, live, push.hashes, aliases, tooltips);
+          const composedPairError = splitEnhancedPair(
+            this,
+            tree,
+            push.hashes,
+            aliases,
+            tooltips,
+            rewrites,
+          );
           if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
           const inPlace = this.inPlaceOptions(tree, push, live);
           const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
@@ -3000,6 +3277,8 @@ export class Publisher {
             inPlace: checked.inPlace,
             ...(held ? { held } : {}),
           };
+          if (rewrites.length)
+            await this.provePairRewrites(live, this.merge(live, r).bytes, rewrites);
           if (push.impact) {
             if (push.impact === 'inspect') {
               let projection: Awaited<ReturnType<Publisher['inspectPublishImpact']>>;
@@ -3013,6 +3292,7 @@ export class Publisher {
                 if (
                   error instanceof RefRace ||
                   error instanceof SourceAdvanced ||
+                  error instanceof MissingEnhancedOriginEngine ||
                   error instanceof ImpactCheckpointFailure
                 )
                   throw error;
@@ -3140,7 +3420,14 @@ export class Publisher {
         proposalRejected: true,
       };
     try {
-      this.checkAssociatedDescriptions(tree, active, aliases);
+      this.checkAssociatedDescriptions(
+        tree,
+        active,
+        aliases,
+        pinProjectsDormantAssociations(this.read(tree, '.publisher/PIN'))
+          ? inPlace.baseline
+          : undefined,
+      );
     } catch (error) {
       return { error: String(error), retryable: true };
     }
@@ -3150,6 +3437,7 @@ export class Publisher {
     // translation fallback can hide raw native markup from publishableHash.
     // Reject it terminally instead of letting exportLegacy wedge the queue.
     if (
+      !inPlace.testNativeBaseEnhanced &&
       active.some((tooltip) =>
         Object.values(tooltip.text).some((translation) => translation?.text.includes('{{')),
       )
@@ -3171,6 +3459,7 @@ export class Publisher {
       assertInPlaceDocuments(active, globalsInPlace);
       exported = exportWithInactiveMoves(tooltips, now, this.options.facts, aliases, moves, {
         globalsInPlace,
+        testNativeBaseEnhanced: inPlace.testNativeBaseEnhanced,
       });
       if (tooltips.length) {
         refillImportedTooltips(
@@ -3191,6 +3480,7 @@ export class Publisher {
           now,
           exported,
           globalsInPlace,
+          inPlace.testNativeBaseEnhanced,
         );
       }
     } catch (error) {
@@ -3212,6 +3502,24 @@ export class Publisher {
       };
     return { now, ...this.publicationOutput(inPlace, exported) };
   }
+  testNativeBaseEnhancedAt(source: Tree, live: string): boolean {
+    const { repo, liveBranch } = this.options;
+    if (!isNativeBaseEnhancedTestTarget(repo, liveBranch)) return false;
+    const pin = this.read<{ capabilities?: unknown }>(source, '.publisher/PIN');
+    if (
+      !Array.isArray(pin?.capabilities) ||
+      !pin.capabilities.includes(testNativeBaseEnhancedCapability)
+    )
+      return false;
+    const tree = this.git.tree(live);
+    const record = tree[exportEngineCapabilitiesPath];
+    return engineSupportsNativeBaseEnhanced(
+      record ? this.git.blob(record) : undefined,
+      tree[exportEnginePath],
+      tree[exportEnginePinPath],
+    );
+  }
+
   private inPlaceOptions(
     tree: Tree,
     payload: PublishRequestPayload,
@@ -3233,6 +3541,7 @@ export class Publisher {
       const role = permissionsSchema.parse(this.read(tree, 'config/permissions.json')).users[
         payload.requester.id
       ]?.role;
+      const testNativeBaseEnhanced = this.testNativeBaseEnhancedAt(tree, live);
       const plan = planInPlaceRelease(
         this,
         tree,
@@ -3241,9 +3550,11 @@ export class Publisher {
         role === 'maintainer',
         payload.hashes.length > 0,
         payload.kind === 'push' && !!payload.impact,
+        testNativeBaseEnhanced,
       );
       return {
         ...plan,
+        testNativeBaseEnhanced,
         baseline: input,
         live: { ...input, perks: { ...input.perks, ...plan.refills } as LegacyInput['perks'] },
       };

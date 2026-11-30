@@ -104,7 +104,9 @@ it('accepts live alias stubs, retains conditional contexts, and refuses malforme
   const source = { repository: 'owner/data', revision: 'r1', path: 'liveDescriptions.json' };
   const input = { perks, databaseSettings: { folders: {}, enhancedPerks: {} } };
   Object.assign(perks[0], { associated: [40] });
-  expect(legacySnapshot(input, source).tooltips[0].associated).toEqual([40]);
+  expect(legacySnapshot(input, source).tooltips[0].associated).toEqual([
+    { hash: 40, kind: 'related' },
+  ]);
   const result = legacyGlobalsCensus(input, source);
   expect(result.resolverComplete).toBe(true);
   expect(result.resolvedConsumerCells).toBe(3);

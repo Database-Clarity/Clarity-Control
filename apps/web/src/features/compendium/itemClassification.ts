@@ -1,4 +1,9 @@
-import { isPairedEnhancedMod, type Tooltip, type InactiveMoves } from '@clarity/core';
+import {
+  historicalCategoryKey,
+  isPairedEnhancedMod,
+  type Tooltip,
+  type InactiveMoves,
+} from '@clarity/core';
 import { inactiveOverride } from './inactiveOverride';
 import type { Item, Category } from '../../services/generator';
 import { loadManifestFacts, type ManifestFacts } from './manifestFacts';
@@ -369,7 +374,7 @@ export function classifyItem(
       'required',
     );
   if (
-    tooltip?.custom?.categoryId === attachmentCategory &&
+    historicalCategoryKey(tooltip?.custom?.categoryId ?? '') === attachmentCategory &&
     result &&
     [attachmentCategory, effectCategory].includes(result.categoryId)
   )
@@ -381,7 +386,7 @@ export function classifyItem(
       'editor',
     );
   if (
-    tooltip?.custom?.categoryId === effectCategory &&
+    historicalCategoryKey(tooltip?.custom?.categoryId ?? '') === effectCategory &&
     result &&
     [attachmentCategory, effectCategory].includes(result.categoryId)
   )
@@ -393,7 +398,10 @@ export function classifyItem(
       'editor',
       'required',
     );
-  if (tooltip?.custom?.categoryId === armorModCategory && result?.categoryId === armorStatCategory)
+  if (
+    historicalCategoryKey(tooltip?.custom?.categoryId ?? '') === armorModCategory &&
+    result?.categoryId === armorStatCategory
+  )
     // An editor move back to Armor Mods changes the listing only; the matching scope stays.
     return { ...result, categoryId: armorModCategory };
   return result;

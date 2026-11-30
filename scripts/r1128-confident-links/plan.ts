@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import {
+  associationHash,
+  associationSchema,
   compendiumDataSchema,
   exportLegacy,
   isTextlessDescription,
@@ -11,6 +13,7 @@ import {
   resolveCompendiumLink,
   sameCell,
   tooltipSchema,
+  type AssociationInput,
 } from '../../packages/core/src/index.js';
 import { pendingTooltips } from '../../apps/web/src/features/review/model.js';
 import { laneEntries } from '../../apps/web/src/features/review/lanes.js';
@@ -110,10 +113,10 @@ const live = JSON.parse(read(join(inputs, 'liveDescriptions.json')));
 const owners = new Map<number, Set<number>>();
 for (const tooltip of [
   ...Object.values(before.bundle.tooltips),
-  ...Object.values(live.perks as Record<string, { hash: number; associated?: number[] }>),
+  ...Object.values(live.perks as Record<string, { hash: number; associated?: AssociationInput[] }>),
 ]) {
   for (const reference of tooltip.associated ?? []) {
-    const hash = resolveAlias(reference, before.aliases);
+    const hash = resolveAlias(associationHash(reference), before.aliases);
     const readers = owners.get(hash) ?? new Set<number>();
     readers.add(tooltip.hash);
     owners.set(hash, readers);
@@ -200,14 +203,13 @@ for (const path of dataPaths) {
         'associated' in value &&
         Array.isArray(value.associated)
       ) {
-        for (const reference of value.associated)
-          if (
-            typeof reference === 'number' &&
-            addedHashes.has(resolveAlias(reference, before.aliases))
-          )
+        for (const reference of value.associated) {
+          const target = associationSchema.safeParse(reference);
+          if (target.success && addedHashes.has(resolveAlias(target.data.hash, before.aliases)))
             throw new Error(
-              `${path}: scheduled association targets new textless record ${reference}`,
+              `${path}: scheduled association targets new textless record ${target.data.hash}`,
             );
+        }
       }
       for (const child of Object.values(value)) visit(child);
     }

@@ -1,8 +1,9 @@
 /**
- * The "enhanced" arrow (DIM-style): a FILLED, narrow upward arrow in the enhanced gold (--enhanced:
- * pale gold on dark, deep gold on light). One drawing for every place that marks an enhanced
- * version, so it is the same shape and colour in the finder, the markup row and the compare view
- * (the preview's mask in TooltipPreview.module.scss uses the same path).
+ * The "enhanced" arrow (DIM-style): a FILLED, narrow upward arrow in the game's enhanced gold
+ * (--enhanced in both themes; light adds the dark --enhanced-edge outline, painted under the fill).
+ * One drawing for every place that marks an enhanced version, so it is the same shape and colour in
+ * the finder, the markup row and the compare view (the CSS arrows' --enhanced-arrow-* tokens in
+ * tokens.scss use the same path).
  */
 export const ENHANCED_ARROW_PATH = 'M6 .75 9.5 5.25H7v6H5v-6H2.5Z';
 
@@ -32,7 +33,14 @@ export function EnhancedArrow({
       aria-hidden={title ? undefined : true}
     >
       {title && <title>{title}</title>}
-      <path d={ENHANCED_ARROW_PATH} />
+      <path
+        d={ENHANCED_ARROW_PATH}
+        // A presentation attribute cannot read a custom property; the style can.
+        style={{ stroke: 'var(--enhanced-edge)' }}
+        strokeWidth={0.9}
+        strokeLinejoin="round"
+        paintOrder="stroke"
+      />
     </svg>
   );
 }

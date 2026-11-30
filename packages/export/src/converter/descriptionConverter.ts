@@ -8,6 +8,7 @@ import { separateTableWeaponType } from './converterFunctions/separateTableWeapo
 import { DescriptionData, DescriptionLine } from './types.js'
 import { parseMarkup } from '@clarity/core/markup/parse'
 import { renderEnhancedArrow } from '@clarity/core/markup/braces'
+import { markupTypeFor } from '@clarity/core'
 
 // Only provenance-marked English fallbacks retain English number formatting.
 const numberLanguage = ({ database, hash, language }: DescriptionData) =>
@@ -35,8 +36,9 @@ const nativeDescription = (descriptionData: DescriptionData, description: string
       return source
     }
   })
+  const { type, isEnhancedOrigin } = database[hash]
   const parsed = parseMarkup(description, {
-    variables, titles, imports, type: database[hash].type,
+    variables, titles, imports, type: markupTypeFor(type, isEnhancedOrigin),
     lang: numberLanguage(descriptionData)
   })
   if (!native) return undefined
@@ -50,7 +52,8 @@ const prepareDescription = (descriptionData: DescriptionData, imported?: string)
   let description = imported ?? loadExports(descriptionData)
 
   // removes enhanced/exotic perks and catalysts if perk is not enhanced/exotic perk or catalyst
-  description = removePerkSpecificText(description, database[hash].type)
+  const { type, isEnhancedOrigin } = database[hash]
+  description = removePerkSpecificText(description, markupTypeFor(type, isEnhancedOrigin))
 
   description = renderEnhancedArrow(loadVariables({ ...descriptionData, descriptionString: description }))
   // Title bodies are prepared separately below; retain dot spelling for their single format pass.

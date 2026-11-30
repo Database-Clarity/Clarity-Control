@@ -14,7 +14,7 @@ it('enforces editor-or-higher category promotion on the server', () => {
   for (const role of ['editor', 'maintainer'] as const)
     expect(() => checkEdit({ login: 'tester', role }, base, promoted)).not.toThrow();
   expect(() =>
-    checkEdit({ login: 'tester', role: 'trial' }, promoted, { ...promoted, associated: [11] }),
+    checkEdit({ login: 'tester', role: 'trial' }, promoted, { ...promoted, associated: [{ hash: 11, kind: 'related' as const }] }),
   ).not.toThrow();
   expect(() => checkEdit({ login: 'tester', role: 'trial' }, promoted, base)).toThrow(
     'editor role or higher',

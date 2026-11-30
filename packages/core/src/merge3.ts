@@ -1,6 +1,6 @@
 import { stableStringify } from './contentHash.js';
 import { languages } from './languages.js';
-import { tooltipSchema, type LangText, type Tooltip } from './schemas.js';
+import { tooltipSchema, type LangText, type Tooltip, type TooltipInput } from './schemas.js';
 import { canCarryNumbers } from './numbers/carry.js';
 
 export interface MergeConflict {
@@ -14,8 +14,14 @@ export type MergeResult = { ok: true; merged: Tooltip } | { ok: false; conflicts
 const equal = (a: unknown, b: unknown) =>
   a === undefined || b === undefined ? a === b : stableStringify(a) === stableStringify(b);
 
-export function merge3(base: Tooltip, head: Tooltip, next: Tooltip): MergeResult {
-  for (const value of [base, head, next]) tooltipSchema.parse(value);
+export function merge3(
+  baseInput: TooltipInput,
+  headInput: TooltipInput,
+  nextInput: TooltipInput,
+): MergeResult {
+  const base = tooltipSchema.parse(baseInput);
+  const head = tooltipSchema.parse(headInput);
+  const next = tooltipSchema.parse(nextInput);
   if (base.hash !== head.hash || base.hash !== next.hash) {
     throw new Error('Cannot merge different tooltip hashes');
   }
@@ -99,24 +105,37 @@ export function merge3(base: Tooltip, head: Tooltip, next: Tooltip): MergeResult
     );
     if (value !== undefined) text[language] = value;
   }
-  const original = new Set(base.associated);
-  const theirs = new Set(head.associated);
-  const mine = new Set(next.associated);
-  const members = new Set(
-    [...original, ...theirs, ...mine].filter((hash) =>
-      original.has(hash) ? theirs.has(hash) && mine.has(hash) : theirs.has(hash) || mine.has(hash),
-    ),
-  );
+  const original = new Map(base.associated.map(({ hash, kind }) => [hash, kind]));
+  const theirs = new Map(head.associated.map(({ hash, kind }) => [hash, kind]));
+  const mine = new Map(next.associated.map(({ hash, kind }) => [hash, kind]));
   const sameOrder = (a: readonly number[], b: readonly number[]) =>
     a.length === b.length && a.every((hash, index) => hash === b[index]);
-  const associated = sameOrder(head.associated, base.associated)
-    ? next.associated.filter((hash) => members.has(hash))
-    : sameOrder(next.associated, base.associated)
-      ? head.associated.filter((hash) => members.has(hash))
-      : [
-          ...next.associated.filter((hash) => members.has(hash)),
-          ...head.associated.filter((hash) => members.has(hash) && !mine.has(hash)),
-        ];
+  const baseOrder = [...original.keys()];
+  const headOrder = [...theirs.keys()];
+  const nextOrder = [...mine.keys()];
+  const order = sameOrder(headOrder, baseOrder)
+    ? nextOrder
+    : sameOrder(nextOrder, baseOrder)
+      ? headOrder
+      : [...nextOrder, ...headOrder.filter((hash) => !mine.has(hash))];
+  const associated: Tooltip['associated'] = [];
+  let associationClash = false;
+  for (const hash of new Set([...order, ...baseOrder])) {
+    const baseKind = original.get(hash);
+    const headKind = theirs.get(hash);
+    const nextKind = mine.get(hash);
+    const kind = headKind === baseKind ? nextKind : headKind;
+    if (headKind !== baseKind && nextKind !== baseKind && headKind !== nextKind)
+      associationClash = true;
+    if (kind !== undefined) associated.push({ hash, kind });
+  }
+  if (associationClash)
+    conflicts.push({
+      field: 'associated',
+      base: base.associated,
+      head: head.associated,
+      next: next.associated,
+    });
   if (conflicts.length) return { ok: false, conflicts };
   return { ok: true, merged: tooltipSchema.parse({ ...merged, text, associated }) };
 }

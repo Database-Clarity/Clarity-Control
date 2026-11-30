@@ -29,6 +29,10 @@
   color: var(--text);
   background: var(--page);
   font-synthesis: none;
+  // Light text carries about a third less visible ink than dark text (antialiased edges fade into a
+  // white ground); a hairline stroke in the text's own colour restores it without moving any glyph.
+  // --text-stroke is 0 in dark. Inherited, so every element's text follows its own colour.
+  -webkit-text-stroke: var(--text-stroke) currentColor;
 }
 
 * {

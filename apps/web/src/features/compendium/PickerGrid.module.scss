@@ -10,6 +10,8 @@
   // Rows mounted above move scrollTop by their own height; native anchoring would add it twice.
   overflow-anchor: none;
   background: var(--sheet-bg);
+  // The always-dark sheet keeps its plain strokes (no light-theme hairline).
+  -webkit-text-stroke-width: 0;
   // The cell cursor is the focus indicator (the sheet sets one on focus); an outline on the
   // scroller would show only in its scrollbar gutter, under the rows.
   &:focus-visible {

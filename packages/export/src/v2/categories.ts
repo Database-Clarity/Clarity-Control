@@ -1,4 +1,5 @@
 import { isSetBonusType } from '@clarity/core/setBonus';
+import { currentCategoryKey, isHistoryOnlyCategory } from '@clarity/core';
 import { isAliasStub, type IntermediatePerks } from '../converter/index.js';
 
 export type CatalogItem = {
@@ -26,14 +27,14 @@ export type CategoryAvailability = {
 
 export function categoryAvailability(catalog: Catalog, perks: IntermediatePerks) {
   const result = new Map<string, CategoryAvailability>(
-    catalog.categories.map(({ id }) => [
-      id,
-      { id, inventoryItems: false, sandboxPerks: false, empty: true },
-    ]),
+    catalog.categories
+      .map(({ id }) => currentCategoryKey(id))
+      .filter((id) => !isHistoryOnlyCategory(id))
+      .map((id) => [id, { id, inventoryItems: false, sandboxPerks: false, empty: true }]),
   );
   for (const item of Object.values(catalog.items)) {
     if (!item) continue;
-    const category = result.get(item.categoryId);
+    const category = result.get(currentCategoryKey(item.categoryId));
     if (!category) continue;
     if (isSandboxItem(item)) category.sandboxPerks = true;
     else {
@@ -47,7 +48,7 @@ export function categoryAvailability(catalog: Catalog, perks: IntermediatePerks)
     const owner = alias?.aliasKind === 'sandbox' ? String(alias.aliasOf) : hash;
     const item = catalog.items[owner];
     if (!item) continue;
-    const category = result.get(item.categoryId);
+    const category = result.get(currentCategoryKey(item.categoryId));
     if (!category) continue;
     if (alias?.aliasKind === 'sandbox') category.sandboxPerks = true;
     const source = alias ? perks[alias.aliasOf] : raw;

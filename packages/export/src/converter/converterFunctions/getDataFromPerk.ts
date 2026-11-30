@@ -25,7 +25,11 @@ export const getDataFromPerk = (perk: IntermediatePerk, filters: DescriptionFilt
 
   return {
     ...newPerk,
+    ...(filters.associated && perk.associated
+      ? { associated: perk.associated.map(associationHash) }
+      : {}),
     editor: filteredDescriptionLanguages,
     updateTracker: filters.updateTracker ? updateTracker : undefined
   }
 }
+import { associationHash } from '@clarity/core'

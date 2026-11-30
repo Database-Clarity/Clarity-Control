@@ -1,5 +1,6 @@
 import { normaliseCompendiumEnglish } from './englishEvidence.js';
 import { resolveAlias, type Aliases } from '../aliases.js';
+import { historicalCategoryKey } from '../categoryKeys.js';
 import type { Tooltip } from '../schemas.js';
 import type { CompendiumItem } from './link.js';
 import { selectCompendiumCells } from './cells.js';
@@ -51,7 +52,7 @@ export function reviewedCompendiumLink(
       !current ||
       current.hash !== Number(hash) ||
       item.name !== expected.name ||
-      item.categoryId !== expected.category ||
+      historicalCategoryKey(item.categoryId) !== historicalCategoryKey(expected.category) ||
       current.text.en?.text === undefined ||
       normaliseCompendiumEnglish(current.text.en.text) !==
         normaliseCompendiumEnglish(expected.template) ||

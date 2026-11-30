@@ -15,5 +15,12 @@ export function ArchiveIcon({ icon }: { icon?: string }) {
         ◇
       </span>
     );
-  return <img src={url} alt="" onError={() => setFailed(icon)} style={{ width: 48, height: 48 }} />;
+  return (
+    <img
+      src={url}
+      alt=""
+      onError={() => setFailed(icon)}
+      style={{ width: 48, height: 48, background: 'var(--icon-tile)' }}
+    />
+  );
 }

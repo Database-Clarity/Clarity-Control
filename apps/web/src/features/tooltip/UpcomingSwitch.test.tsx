@@ -69,7 +69,7 @@ describe('upcomingOf (clean merges beside a conflict)', () => {
   it('keeps a clean association merge when English conflicts', () => {
     const withAssociations = (en: string, associated: number[]): Tooltip => ({
       ...tooltip(en),
-      associated,
+      associated: associated.map((hash) => ({ hash, kind: 'related' })),
     });
     const result = upcomingOf(
       member(withAssociations('Old', [1]), withAssociations('New', [1, 2])),
@@ -77,6 +77,6 @@ describe('upcomingOf (clean merges beside a conflict)', () => {
     );
     expect(result.stale).toEqual(['text.en']);
     expect(result.tooltip.text.en?.text).toBe('New');
-    expect([...result.tooltip.associated].sort()).toEqual([1, 2, 3]);
+    expect(result.tooltip.associated.map(({ hash }) => hash).sort()).toEqual([1, 2, 3]);
   });
 });

@@ -28,7 +28,7 @@ const t = (en: string, extra: Partial<Tooltip> = {}): Tooltip => ({
   ...extra,
 });
 const base = t('top\nshared\nbottom');
-const head = t('top\ntheirs\nbottom', { associated: [7] });
+const head = t('top\ntheirs\nbottom', { associated: [{ hash: 7, kind: 'related' as const }] });
 const mine = t('top\nmine\nbottom');
 const saved = new Map<string, string>();
 const memory = {

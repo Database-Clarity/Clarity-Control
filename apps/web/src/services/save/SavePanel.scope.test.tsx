@@ -79,7 +79,7 @@ describe('save review validates only the text the change edits', () => {
 
   it('does not block a link-only change on a tooltip whose English is empty', async () => {
     await render();
-    await open(unwritten, { ...unwritten, associated: [30] });
+    await open(unwritten, { ...unwritten, associated: [{ hash: 30, kind: 'related' as const }] });
     expect(saveButton().disabled).toBe(false);
     expect(host.textContent).not.toContain('must not be empty');
   });
@@ -111,7 +111,7 @@ it('blocks while pending, discards stale completions, and fails closed on errors
   const completions: ((issues: unknown[]) => void)[] = [];
   mocks.validate.mockImplementation(() => new Promise((resolve) => completions.push(resolve)));
   await act(async () => root.render(createElement(SaveController)));
-  await open(unwritten, { ...unwritten, associated: [30] });
+  await open(unwritten, { ...unwritten, associated: [{ hash: 30, kind: 'related' as const }] });
   expect(host.textContent).toContain('Validating…');
   const button = saveButton();
   expect(button.disabled).toBe(true);
@@ -128,7 +128,7 @@ it('blocks while pending, discards stale completions, and fails closed on errors
   expect(saveButton().disabled).toBe(true);
   // Replacing the review snapshot immediately invalidates the old result.
   mocks.validate.mockRejectedValue(new Error('Worker unavailable'));
-  await open(unwritten, { ...unwritten, associated: [31] });
+  await open(unwritten, { ...unwritten, associated: [{ hash: 31, kind: 'related' as const }] });
   expect(saveButton().disabled).toBe(true);
   expect(host.textContent).toContain('Worker unavailable');
 });
@@ -141,11 +141,11 @@ it('ignores a completion after closing and validates a later review', async () =
       }),
   );
   await act(async () => root.render(createElement(SaveController)));
-  await open(unwritten, { ...unwritten, associated: [30] });
+  await open(unwritten, { ...unwritten, associated: [{ hash: 30, kind: 'related' as const }] });
   const close = host.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
   await act(async () => close.click());
   await act(async () => complete([]));
   expect(host.querySelector('[data-save-primary]')).toBeNull();
-  await open(unwritten, { ...unwritten, associated: [31] });
+  await open(unwritten, { ...unwritten, associated: [{ hash: 31, kind: 'related' as const }] });
   expect(saveButton().disabled).toBe(false);
 });

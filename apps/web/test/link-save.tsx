@@ -123,7 +123,7 @@ window.linkSave = {
   /** 121 gets a link-only draft; 120 drops the block 121 imports (a sibling change in one batch). */
   draftBatchRemovingImport(donorOnly = false) {
     if (!donorOnly)
-      useDraftStore.getState().updateDraft(user, (next) => ({ ...next, associated: [30] }));
+      useDraftStore.getState().updateDraft(user, (next) => ({ ...next, associated: [{ hash: 30, kind: 'related' as const }] }));
     useDraftStore.getState().updateDraft(donor, (next) => ({
       ...next,
       text: text('No export any more'),
@@ -133,7 +133,7 @@ window.linkSave = {
   staleBaseDraft() {
     const empty: Tooltip = { hash: 102, text: {}, associated: [] };
     useDraftStore.setState({
-      drafts: { 102: { base: empty, next: { ...empty, associated: [30] } } },
+      drafts: { 102: { base: empty, next: { ...empty, associated: [{ hash: 30, kind: 'related' as const }] } } },
     });
   },
 };

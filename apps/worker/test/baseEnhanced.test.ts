@@ -1,9 +1,15 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { baseEnhancedPublishMessage } from '@clarity/core';
-import { Fixture, makePrivateKey, tooltip } from './fixture.js';
+import {
+  baseEnhancedPublishMessage,
+  exportEngineCapabilitiesPath,
+  exportEnginePath,
+  exportEnginePinPath,
+  testNativeBaseEnhancedCapability,
+} from '@clarity/core';
+import { blobOid, Fixture, makePrivateKey, tooltip } from './fixture.js';
 import { GitHub } from '../src/github.js';
 import { publish } from '../src/publish.js';
-import { refuseBaseEnhanced } from '../src/baseEnhanced.js';
+import { refuseBaseEnhanced, testNativeAdmission } from '../src/baseEnhanced.js';
 
 // The legacy /push-live exporter (switch OFF) under test; the checked-in switch is ON since
 // PUB-ENABLE, and these paths stay for the publisher rollback.
@@ -101,6 +107,41 @@ it('scans every language, including stale translations', async () => {
   await expect(refuseBaseEnhanced(new GitHub(f.env), f.dataHead, [123], {})).rejects.toThrow(
     baseEnhancedPublishMessage,
   );
+});
+it('admits native import text only for the bound TEST engine and publisher capability', async () => {
+  f.env.GITHUB_OWNER = 'Database-Clarity';
+  f.env.GITHUB_REPO = 'Live-Clarity-Database';
+  f.moveData({
+    'tooltips/123.json': tooltip('import main from 124'),
+    'tooltips/124.json': donor('{{base}{enhanced}}'),
+  });
+  const engine = 'TEST native engine';
+  const pin = 'a'.repeat(40) + '\n';
+  f.moveLive({
+    [exportEnginePath]: engine,
+    [exportEnginePinPath]: pin,
+    [exportEngineCapabilitiesPath]: {
+      version: 1,
+      nativeBaseEnhanced: true,
+      engineOid: blobOid(engine),
+      pinOid: blobOid(pin),
+    },
+  });
+  const publisher = { capabilities: [testNativeBaseEnhancedCapability] };
+  const check = (dataPin: unknown) => {
+    const github = new GitHub(f.env);
+    return refuseBaseEnhanced(github, f.dataHead, [123], {}, [], undefined, {
+      moves: {},
+      testNativeBaseEnhanced: testNativeAdmission(github, dataPin),
+    });
+  };
+  await expect(check({})).rejects.toThrow(baseEnhancedPublishMessage);
+  await expect(check(publisher)).resolves.toHaveProperty('size', 2);
+  f.moveLive({ [exportEnginePath]: 'Different engine' });
+  await expect(check(publisher)).rejects.toThrow(baseEnhancedPublishMessage);
+  f.moveLive({ [exportEnginePath]: engine });
+  f.env.LIVE_BRANCH = 'converter';
+  await expect(check(publisher)).rejects.toThrow(baseEnhancedPublishMessage);
 });
 it('terminates cycles and missing imports without changing pair-free output', async () => {
   f.moveData({

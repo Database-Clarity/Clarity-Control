@@ -29,8 +29,6 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentProps,
-  type ReactNode,
-  type CSSProperties,
   type KeyboardEvent,
   type MutableRefObject,
 } from 'react';
@@ -60,7 +58,6 @@ import {
   type GroupedSection,
 } from './catalog';
 import { enhancedPairs } from '../tooltip/variants';
-import { EnhancedArrow } from '../../ui/EnhancedArrow';
 import {
   categoryPosition,
   createStepping,
@@ -90,10 +87,24 @@ import {
 } from './steppingActivity';
 import { touchQuery, useMedia } from '../../ui/useMedia';
 import { useScaleFactor } from '../../ui/usePaneDivider';
-import { viewportWidth } from '../../ui/anchorPlacement';
 import styles from './TooltipFinder.module.scss';
 import { FinderPicker, type PickerSection } from './FinderPicker';
 import { FinderIcon } from './FinderIcon';
+import {
+  FinderField,
+  FinderFrame,
+  FinderHint,
+  FinderListbox,
+  FinderOptionView,
+  FinderVirtualRows,
+} from './FinderView';
+import { finderRowsWidth, useFinderPopupWidth } from './useFinderPopupWidth';
+import {
+  finderActiveIndex,
+  finderWindow,
+  retainedFinderRows as retainedRowLimit,
+} from './finderWindow';
+export { FinderOptionView } from './FinderView';
 import { FinderMarkers } from './FinderMarkers';
 import {
   markedRouteCategory,
@@ -165,9 +176,6 @@ interface Row {
 
 const noItems: never[] = [];
 const noMarkers: MarkerIndex = new Map();
-// Small lists remain eager; longer lists keep a symmetric, fully laid-out
-// window. Its contents never rely on deferred content-visibility painting.
-const retainedRowLimit = 96;
 
 function FinderDraftIndicator({ hash, data }: { hash: number; data: EditorData }) {
   const dirty = useDraftStore((state) =>
@@ -301,108 +309,6 @@ const FinderOption = memo(function FinderOption({
   );
 });
 
-export function FinderOptionView({
-  id,
-  index,
-  current,
-  active,
-  total,
-  virtual,
-  rowHeight,
-  narrow = false,
-  stacked,
-  title,
-  global,
-  grouped,
-  name,
-  category,
-  perk,
-  allCategories,
-  enhanced,
-  tail,
-  onActive,
-  onCommit,
-  icon,
-  markers,
-}: {
-  id: string;
-  index: number;
-  current: boolean;
-  active: boolean;
-  total: number;
-  virtual: boolean;
-  rowHeight: number;
-  twoLine: boolean;
-  narrow?: boolean;
-  stacked: boolean;
-  title?: string;
-  global: boolean;
-  grouped?: string;
-  name: string;
-  category?: string;
-  perk?: string;
-  allCategories: boolean;
-  enhanced: boolean;
-  tail: string;
-  onActive(index: number): void;
-  onCommit(): void;
-  icon: ReactNode;
-  markers: ReactNode;
-}) {
-  return (
-    <li
-      id={id}
-      style={
-        virtual
-          ? {
-              position: 'absolute',
-              top: 0,
-              transform: `translateY(${index * rowHeight}px)`,
-              left: 0,
-              right: 0,
-            }
-          : undefined
-      }
-      role="option"
-      aria-selected={current}
-      aria-posinset={index + 1}
-      aria-setsize={total}
-      data-active={active || undefined}
-      data-current={current || undefined}
-      title={title}
-      className={styles.option}
-      data-two-line={(!global && (stacked || narrow)) || undefined}
-      data-grouped={grouped || undefined}
-      onMouseDown={(event) => event.preventDefault()}
-      onMouseMove={() => !active && onActive(index)}
-      onClick={() => onCommit()}
-    >
-      <span className={styles.mark} aria-hidden="true"></span>
-      {icon}
-      <span className={styles.name}>{name}</span>
-      {global ? (
-        allCategories && <small>{category}</small>
-      ) : (
-        <small>
-          {enhanced && (
-            <span className={styles.enhanced} title="Has an enhanced version">
-              <EnhancedArrow />
-            </span>
-          )}
-          {!stacked && perk && <span className={styles.perk}>{perk}</span>}
-          {tail && (
-            <span className={styles.tail}>
-              {!stacked && perk && ' · '}
-              {tail}
-            </span>
-          )}
-        </small>
-      )}
-      <span className={styles.markers}>{markers}</span>
-    </li>
-  );
-}
-
 interface FinderOptionsProps extends Omit<
   ComponentProps<typeof FinderOption>,
   'row' | 'index' | 'id' | 'current' | 'active' | 'total' | 'virtual'
@@ -459,7 +365,6 @@ const FinderOptions = memo(function FinderOptions({
   // The synchronous external-store subscription fills the destination on every
   // native scroll notification, including jumps larger than this buffer. Keep
   // half a viewport on either side without laying out several hidden screens.
-  const overscan = Math.max(8, Math.ceil(viewport.height / rowHeight / 2));
   const initialIndex = query.trim()
     ? 0
     : Math.max(
@@ -475,111 +380,23 @@ const FinderOptions = memo(function FinderOptions({
         ? targetTop
         : Math.max(baseTop, targetTop + rowHeight - viewport.height)
       : viewport.top;
-  const windowSize = Math.min(rows.length, Math.ceil(viewport.height / rowHeight) + 2 * overscan);
-  const start = Math.max(
-    0,
-    Math.min(rows.length - windowSize, Math.floor(renderTop / rowHeight) - overscan),
-  );
-  const end = start + windowSize;
+  const {
+    size: windowSize,
+    start,
+    end,
+  } = finderWindow(rows.length, rowHeight, viewport.height, renderTop);
   const indexes = new Set(Array.from({ length: end - start }, (_, i) => start + i));
   if (rows[active]) indexes.add(active);
   return (
-    <li role="presentation" style={{ height: rows.length * rowHeight }}>
-      <ul
-        role="presentation"
-        style={{ position: 'relative', height: '100%', margin: 0, padding: 0, listStyle: 'none' }}
-      >
-        {[...indexes]
-          .sort((a, b) => a - b)
-          .map((index) =>
-            option(
-              rows[index],
-              index,
-              index >= start && index < end ? index % windowSize : 'active',
-            ),
-          )}
-      </ul>
-    </li>
+    <FinderVirtualRows height={rows.length * rowHeight}>
+      {[...indexes]
+        .sort((a, b) => a - b)
+        .map((index) =>
+          option(rows[index], index, index >= start && index < end ? index % windowSize : 'active'),
+        )}
+    </FinderVirtualRows>
   );
 });
-
-/**
- * The whole text of the highlighted row when its name or context is cut off, in the finder's own
- * surface (not a native title). It follows the highlight (pointer or keys) once it has moved in
- * this opening, and hides while the list scrolls. Screen readers already get the whole option.
- */
-function FinderHint({
-  list,
-  activeId,
-}: {
-  list: MutableRefObject<HTMLUListElement | null>;
-  activeId: string | undefined;
-}) {
-  const [hint, setHint] = useState<{
-    name: string;
-    context: string;
-    top: number;
-    above: boolean;
-  }>();
-  const opened = useRef(activeId);
-  useEffect(() => {
-    const element = list.current;
-    const hide = () => setHint(undefined);
-    element?.addEventListener('scroll', hide, { passive: true });
-    return () => element?.removeEventListener('scroll', hide);
-  }, [list]);
-  useEffect(() => {
-    const element = list.current;
-    const row = activeId && activeId !== opened.current ? document.getElementById(activeId) : null;
-    opened.current = undefined;
-    const parts = row?.querySelectorAll<HTMLElement>(
-      `.${styles.name}, small, .${styles.perk}, .${styles.tail}`,
-    );
-    const area = element?.offsetParent;
-    if (!row || !area || ![...parts!].some((part) => part.scrollWidth > part.clientWidth + 1)) {
-      setHint(undefined);
-      return;
-    }
-    const at = row.getBoundingClientRect();
-    const top = area.getBoundingClientRect().top;
-    // Below the row, or above it when the list's end is too close.
-    const above = at.bottom + 3 * at.height > element.getBoundingClientRect().bottom;
-    setHint({
-      name: row.querySelector(`.${styles.name}`)?.textContent ?? '',
-      context: row.querySelector('small')?.textContent ?? '',
-      top: (above ? at.top : at.bottom) - top,
-      above,
-    });
-  }, [list, activeId]);
-  if (!hint) return null;
-  return (
-    <div
-      className={styles.hint}
-      aria-hidden="true"
-      style={{ top: hint.top, transform: hint.above ? 'translateY(-100%)' : undefined }}
-    >
-      {hint.name}
-      {hint.context && <small>{hint.context}</small>}
-    </div>
-  );
-}
-
-/**
- * About the width, in rem, the longest row needs to show whole: its name (0.8125rem text), its
- * context (0.75rem), and the icon, gaps, markers, and scrollbar. Characters average ~0.55em.
- */
-function rowsWidth(rows: Row[], allCategories: boolean): number {
-  let widest = 0;
-  for (const row of rows) {
-    const context =
-      (row.perk?.length ?? 0) +
-      (row.kind?.length ?? 0) +
-      (row.extra?.length ?? 0) +
-      (allCategories ? row.category.length : 0);
-    widest = Math.max(widest, row.name.length * 0.8125 + (context + 9) * 0.75);
-  }
-  return widest * 0.55 + 8.5;
-}
 
 const noRows: Row[] = [];
 const plainRow = (item: CategorySection['items'][number], section: CategorySection): Row => ({
@@ -1377,23 +1194,12 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       }
       return;
     }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const page = Math.max(1, Math.floor((listLayout.current?.height ?? 416) / rowHeight));
+    const next = (value: number) =>
+      finderActiveIndex(event.key, value, rows.length, page, Boolean(query) || event.shiftKey);
+    if (next(active) !== undefined) {
       event.preventDefault();
-      if (rows.length)
-        setActive(
-          (value) => (value + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length,
-        );
-    } else if (event.key === 'PageDown' || event.key === 'PageUp') {
-      event.preventDefault();
-      const page = Math.max(1, Math.floor((listLayout.current?.height ?? 416) / rowHeight));
-      const direction = event.key === 'PageDown' ? 1 : -1;
-      setActive((value) => Math.max(0, Math.min(rows.length - 1, value + direction * page)));
-    } else if (event.key === 'Home' || event.key === 'End') {
-      if (event.shiftKey) return;
-      // Home/End move the highlight only while the query is empty; otherwise they edit the text.
-      if (query) return;
-      event.preventDefault();
-      setActive(event.key === 'Home' ? 0 : Math.max(0, rows.length - 1));
+      setActive((value) => next(value) ?? value);
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (rows.length) commit(rows[active]);
@@ -1417,86 +1223,21 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   // within one opening, so typing does not make it jump. It is sized when the list opens and when
   // its scope changes (category, group, all groups, all categories, or the query emptying), never
   // per keystroke: rows a query filters out of a scope are never wider than the scope's.
-  const sheetList = variant === 'sheet';
-  const emptyQuery = !trimmed;
-  const sizedRows = useRef(rows);
-  sizedRows.current = rows;
-  const widest = useRef(0);
-  const positionPopup = useRef<(() => void) | undefined>(undefined);
-  // Seed the opening estimate before placement, then update it only when the list needs to grow.
-  useLayoutEffect(() => {
-    if (!open || sheetList) {
-      widest.current = 0;
-      return;
-    }
-    const needed = rowsWidth(sizedRows.current, allCategories);
-    if (needed <= widest.current) return;
-    widest.current = needed;
-    positionPopup.current?.();
-  }, [
-    open,
-    sheetList,
-    selectedCategory?.id,
-    place.group,
-    place.all,
-    allGroups,
-    allCategories,
-    emptyQuery,
-  ]);
-  useLayoutEffect(() => {
-    if (!open || sheetList) return;
-    const combo = root.current;
-    const popup = combo?.querySelector<HTMLElement>(`.${styles.popup}`);
-    if (!combo || !popup) return;
-    const html = document.documentElement;
-    let movement: IntersectionObserver | undefined;
-    let closed = false;
-    const placePopup = () => {
-      const rem = parseFloat(getComputedStyle(html).fontSize) || 16;
-      const anchor = combo.getBoundingClientRect();
-      const viewport = viewportWidth();
-      const edge = 0.5 * rem;
-      const width = Math.min(
-        Math.max(anchor.width, 30 * rem, widest.current * rem),
-        viewport - 2 * edge,
-      );
-      // The combo is the popup's containing block. Clamp the border box in viewport coordinates
-      // first, then express its left edge relative to the combo.
-      const left = Math.max(edge, Math.min(anchor.left, viewport - edge - width));
-      popup.style.width = `${width}px`;
-      popup.style.left = `${left - anchor.left}px`;
-
-      // Header content can move a max-width combo without resizing it. Watch its current
-      // horizontal bounds so a position-only change also runs the same placement.
-      movement?.disconnect();
-      if (typeof IntersectionObserver !== 'undefined' && anchor.width > 0) {
-        movement = new IntersectionObserver(
-          ([entry]) => {
-            if (!closed && entry && entry.boundingClientRect.left !== anchor.left) placePopup();
-          },
-          {
-            // Browsers round root margins. Keep the entire initial combo inside the root so
-            // a move can cross the threshold even when the starting bounds are fractional.
-            rootMargin: `0px ${Math.ceil(anchor.right) - viewport}px 0px ${-Math.floor(anchor.left)}px`,
-            threshold: 1,
-          },
-        );
-        movement.observe(combo);
-      }
-    };
-    positionPopup.current = placePopup;
-    placePopup();
-    const resize =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(placePopup);
-    resize?.observe(html);
-    resize?.observe(combo);
-    return () => {
-      closed = true;
-      positionPopup.current = undefined;
-      movement?.disconnect();
-      resize?.disconnect();
-    };
-  }, [open, sheetList]);
+  useFinderPopupWidth(
+    root,
+    open && variant === 'bar',
+    [selectedCategory?.id, place.group, place.all, allGroups, allCategories, !trimmed].join(':'),
+    () =>
+      finderRowsWidth(
+        rows,
+        (row) => row.name.length,
+        (row) =>
+          (row.perk?.length ?? 0) +
+          (row.kind?.length ?? 0) +
+          (row.extra?.length ?? 0) +
+          (allCategories ? row.category.length : 0),
+      ),
+  );
   const listbox = open && (
     <FinderWorklistScope controller={worklists} className={styles.popup} data-variant={variant}>
       {variant === 'bar' && (
@@ -1517,15 +1258,12 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
           onStart={restore}
         />
       )}
-      <ul
-        ref={list}
+      <FinderListbox
+        listRef={list}
         id={listId}
-        role="listbox"
-        aria-label="Tooltips"
-        className={styles.listbox}
-        data-windowed={rows.length > 80 || undefined}
-        data-scrollbar-drag={draggingScrollbar || undefined}
-        data-eager-rows={rows.length <= retainedRowLimit || undefined}
+        count={rows.length}
+        rowHeight={rowHeight}
+        draggingScrollbar={draggingScrollbar}
         onPointerDown={(event) => {
           const element = event.currentTarget;
           if (
@@ -1540,12 +1278,6 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
             setDraggingScrollbar(true);
           }
         }}
-        style={
-          {
-            '--finder-row-height': `${rowHeight}px`,
-            position: rows.length > retainedRowLimit ? 'relative' : undefined,
-          } as CSSProperties
-        }
       >
         <FinderOptions
           rows={rows}
@@ -1569,7 +1301,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
           twoLine={touchRows}
           hashQuery={hashQuery}
         />
-      </ul>
+      </FinderListbox>
       <FinderHint list={list} activeId={rows[active] ? optionId(rows[active]) : undefined} />
       {identitiesStatus === 'loading' && (
         <p role="status" className={styles.empty}>
@@ -1783,40 +1515,26 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         if (!sheet && !event.currentTarget.contains(event.relatedTarget)) restore();
       }}
     >
-      <div className={styles.field} data-icon={currentIcon ? '' : undefined}>
-        {currentIcon && (
-          <span className={styles.fieldIcon} aria-hidden="true">
-            <FinderIcon icon={currentIcon} immediate />
-          </span>
-        )}
-        <input
-          ref={field}
-          type="text"
-          role="combobox"
-          aria-label="Tooltip"
-          aria-expanded={open}
-          aria-controls={open ? listId : undefined}
-          aria-activedescendant={open && rows[active] ? optionId(rows[active]) : undefined}
-          aria-autocomplete="list"
-          aria-haspopup="listbox"
-          aria-describedby="tooltip-stepping-help"
-          autoComplete="off"
-          spellCheck={false}
-          className={styles.input}
-          title={sharedLabel}
-          placeholder={open ? currentLabel : 'Find a tooltip'}
-          value={open ? query : currentLabel}
-          disabled={!items.length && !found.length}
-          onFocus={(event) => event.currentTarget.select()}
-          onClick={() => setOpen(true)}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setOpen(true);
-          }}
-          onKeyDown={onKeyDown}
-        />
-        <FinderDraftIndicator hash={hash} data={data} />
-      </div>
+      <FinderField
+        icon={currentIcon}
+        indicator={<FinderDraftIndicator hash={hash} data={data} />}
+        fieldRef={field}
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && rows[active] ? optionId(rows[active]) : undefined}
+        aria-describedby="tooltip-stepping-help"
+        title={sharedLabel}
+        placeholder={open ? currentLabel : 'Find a tooltip'}
+        value={open ? query : currentLabel}
+        disabled={!items.length && !found.length}
+        onFocus={(event) => event.currentTarget.select()}
+        onClick={() => setOpen(true)}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setOpen(true);
+        }}
+        onKeyDown={onKeyDown}
+      />
       {listbox}
       <span role="status" className="sr-only">
         {open ? `${rows.length} tooltip${rows.length === 1 ? '' : 's'}` : ''}
@@ -1923,14 +1641,6 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     </FinderFrame>
   );
 });
-
-function FinderFrame({ variant, children }: { variant: 'bar' | 'sheet'; children: ReactNode }) {
-  return (
-    <section aria-label="Tooltip navigation" className={styles.finder} data-variant={variant}>
-      {children}
-    </section>
-  );
-}
 
 /** The real finder controls occupy the same slots before their catalogue arrives. */
 export function TooltipNavigation({

@@ -73,6 +73,9 @@ if (install) {
     JSON.stringify({
       version: 1,
       enhancedSymbol: true,
+      enhancedOriginVariant: true,
+      ...(args.includes('--test-native-base-enhanced') ? { nativeBaseEnhanced: true } : {}),
+      dormantAssociations: true,
       engineOid: gitOid('engine.mjs'),
       pinOid: gitOid('PIN'),
     }) + '\n',

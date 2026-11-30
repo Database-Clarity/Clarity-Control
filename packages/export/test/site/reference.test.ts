@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeAll, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement, type ComponentType } from 'react';
 import { parseMarkup, type MarkupLine } from '@clarity/core';
@@ -43,7 +44,7 @@ test.each(['constructor', 'toString', '__proto__'])(
   'inherited name %s is not a documented symbol or a bundled icon',
   (name) => {
     expect(() => featureTable([name])).toThrow('Undocumented symbol');
-    const lines = [{ parts: [{ icon: name, text: 'FALLBACK' }, { text: ' next word' }] }];
+    const lines = [{ parts: [{ symbol: name, text: 'FALLBACK' }, { text: ' next word' }] }];
     const content = renderer.renderDom(lines);
     expect(content.textContent).toBe('FALLBACK next word');
     expect(content.querySelector('img,[role="img"]')).toBeNull();
@@ -82,7 +83,7 @@ test('untrusted data stays text, unsafe links never navigate, and unknown values
     {
       parts: [
         { text: '<img src=x onerror=alert(1)>', style: ['unknown'], element: 'unknown' },
-        { text: 'fallback', icon: 'unknown' },
+        { text: 'fallback', symbol: 'unknown' },
         { text: 'bad', link: 'javascript:alert(1)' },
       ],
     },
@@ -98,14 +99,14 @@ test('DOM symbol runs keep their touching words and leave spaced words outside',
     {
       parts: [
         { text: 'Value 50%' },
-        { icon: 'arrow' },
+        { symbol: 'arrow' },
         { text: '40% and ' },
-        { icon: 'arc' },
+        { symbol: 'arc' },
         { text: 'Ionic', style: ['bold'] },
         { text: 'Traces ' },
-        { icon: 'enhancedArrow' },
+        { symbol: 'enhancedArrow' },
         { text: '10%' },
-        { icon: 'solar' },
+        { symbol: 'solar' },
         { text: ' Scorch' },
       ],
     },
@@ -137,7 +138,7 @@ test('nested notes render inline, strings pass through, and icon overrides work'
   expect(output.querySelector('button').getAttribute('aria-expanded')).toBe('true');
   expect(renderer.renderText('plain <text>')).toBe('plain <text>');
   expect(renderer.renderDom('plain <text>').textContent).toBe('plain <text>');
-  const override = renderer.renderDom([{ parts: [{ icon: 'solar' }] }], {
+  const override = renderer.renderDom([{ parts: [{ symbol: 'solar' }] }], {
     icon: () => document.createElement('svg'),
   });
   expect(override.querySelector('svg')).not.toBeNull();
@@ -205,27 +206,24 @@ test('reference groups retain paired-list semantics and historical related entri
     1: { references: [3, 2, 9, 1] },
     2: { name: 'Second', descriptions: { en: lines }, references: [3] },
     3: { name: 'Third', descriptions: { en: lines } },
-    4: { references: [2, 9], related: [] },
-    5: { references: [], related: [3, 2, 9] },
-    6: { references: [3, 2], related: [2, 3] },
-    7: { references: [], related: [] },
+    4: { buildsOn: [2, 9] },
+    5: { references: [3, 2, 9] },
+    6: { buildsOn: [3], references: [2] },
+    7: {},
     8: {},
     9: { name: 'Empty', descriptions: { en: [{ spacer: true }, { parts: [{ text: ' ' }] }] } },
   };
   const groups = (hash: number) => {
-    const { keyContext, related } = renderer.referenceGroups(perks, hash, 'en');
+    const { buildsOn, references } = renderer.referenceGroups(perks, hash, 'en');
     return [
-      keyContext.map((entry: { hash: number }) => entry.hash),
-      related.map((entry: { hash: number }) => entry.hash),
+      buildsOn.map((entry: { hash: number }) => entry.hash),
+      references.map((entry: { hash: number }) => entry.hash),
     ];
   };
   expect(groups(1)).toEqual([[], [3, 2]]);
   expect(groups(4)).toEqual([[2], []]);
   expect(groups(5)).toEqual([[], [3, 2]]);
-  expect(groups(6)).toEqual([
-    [3, 2],
-    [2, 3],
-  ]);
+  expect(groups(6)).toEqual([[3], [2]]);
   expect(groups(7)).toEqual([[], []]);
   expect(groups(8)).toEqual([[], []]);
   expect(renderer.references(perks, 1, 'en').map((entry: { hash: number }) => entry.hash)).toEqual([
@@ -620,14 +618,10 @@ test('page type lookup is restricted to published hashes and leaves kit bytes un
   }
 });
 
-test('decode options are carried per data path, and the page has one searchable tooltip control', () => {
+test('the page has one searchable tooltip control', () => {
   const read = (path: string) => (path === 'reference/v2/lines/en.json' ? plan.bytes : undefined);
-  const without = referenceSite(read);
-  const decodeOptions = { 'reference/v2/lines/de.json': { source: 'published-legacy' } };
-  const withOptions = referenceSite(read, {}, {}, { decodeOptions });
   const page = document.createElement('div');
-  page.innerHTML = Buffer.from(without.get('reference/index.html')!).toString();
-  expect(page.querySelector('#decode-options')).toBeNull();
+  page.innerHTML = Buffer.from(referenceSite(read).get('reference/index.html')!).toString();
   const query = page.querySelector('#query')!;
   expect([query.getAttribute('role'), query.getAttribute('aria-controls')]).toEqual([
     'combobox',
@@ -635,10 +629,172 @@ test('decode options are carried per data path, and the page has one searchable 
   ]);
   expect(page.querySelector('#perk-list')?.getAttribute('role')).toBe('listbox');
   expect(page.querySelector('#picker')).toBeNull();
-  page.innerHTML = Buffer.from(withOptions.get('reference/index.html')!).toString();
-  expect(JSON.parse(page.querySelector('#decode-options')!.textContent!)).toEqual(decodeOptions);
-  for (const [path, bytes] of withOptions) {
-    if (path !== 'reference/index.html') expect(bytes, path).toEqual(without.get(path));
+});
+
+test('historical English bytes render a current showcase and current format docs', () => {
+  const path = 'reference/v2/lines/en.json';
+  const historical = Buffer.from(
+    Buffer.from(plan.bytes).toString().replaceAll('"symbol":', '"icon":'),
+  );
+  const read = (name: string) => (name === path ? historical : undefined);
+  const artifacts = referenceSite(read);
+  const page = document.createElement('div');
+  page.innerHTML = Buffer.from(artifacts.get('reference/index.html')!).toString();
+  expect(page.querySelector('#part-symbol-enhanced-arrow')).not.toBeNull();
+  expect(page.querySelector('#part-icon-enhanced-arrow')).toBeNull();
+  expect(page.querySelector('#perk-references')!.textContent).toContain('"buildsOn"');
+  expect(page.querySelector('#perk-references')!.textContent).not.toContain('"related"');
+  expect(
+    renderer.decode(JSON.parse(page.querySelector('#showcase-data')!.textContent!))['-1']
+      .descriptions.en,
+  ).toEqual(lines);
+  expect(
+    renderer.decode(
+      JSON.parse(Buffer.from(artifacts.get('reference/showcase/lines.json')!).toString()),
+    )['-1'].descriptions.en,
+  ).toEqual(lines);
+  for (const name of ['reference/reference.md', 'llms.txt']) {
+    const docs = Buffer.from(artifacts.get(name)!).toString();
+    expect(docs).toContain('buildsOn');
+    expect(docs).not.toContain('"related"');
+    expect(docs).not.toContain('"icon":');
+  }
+});
+
+test('the setup example from HTML and Markdown runs against either published English format', async () => {
+  const english = JSON.parse(Buffer.from(plan.bytes).toString());
+  english.perks['2978966579'] = {
+    name: 'Chill Clip',
+    description: english.perks['-1'].description,
+  };
+  const forward = JSON.stringify(english);
+  const historical = forward.replaceAll('"symbol":', '"icon":');
+  english.perks['2978966579'].related = [];
+  const held = JSON.stringify(english);
+  const artifacts = referenceSite((name) =>
+    name === 'reference/v2/lines/en.json' ? Buffer.from(historical) : undefined,
+  );
+  const source = (name: string) => Buffer.from(artifacts.get(`reference/${name}`)!).toString();
+  const page = document.createElement('div');
+  page.innerHTML = source('index.html');
+  const target = document.createElement('div');
+  target.id = 'tooltip';
+  page.append(target);
+  const htmlExample = page.querySelector('#start-code')!.textContent!;
+  const markdownExample = source('reference.md').match(
+    /```\n(import \{ decode, renderDom \}[^`]+)\n```/,
+  )?.[1];
+  expect(markdownExample).toBe(htmlExample);
+  const publishedModule = await import(
+    `data:text/javascript;base64,${Buffer.from(source('clarity-tooltip.js')).toString('base64')}`
+  );
+  expect(htmlExample).toBe(`import { decode, renderDom } from './clarity-tooltip.js';
+const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
+const response = await fetch(url);
+if (!response.ok) throw new Error('Data unavailable');
+const file = await response.json();
+const perks = decode(file, { source: 'published-reference' });
+const perk = perks['2978966579'];
+const lines = perk.descriptions.en;
+const content = renderDom(lines, { notes: 'popover' });
+document.querySelector('#tooltip').replaceChildren(content);`);
+  const run = async (fetch: typeof globalThis.fetch) => {
+    const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Data unavailable');
+    const file = await response.json();
+    const perks = publishedModule.decode(file, { source: 'published-reference' });
+    const perk = perks['2978966579'];
+    const lines = perk.descriptions.en;
+    const content = publishedModule.renderDom(lines, { notes: 'popover' });
+    page.querySelector('#tooltip')!.replaceChildren(content);
+  };
+  for (const response of [historical, forward, held]) {
+    const fetch = vi.fn(async () => new Response(response));
+    const result = run(fetch);
+    if (response === held) await expect(result).rejects.toThrow(/different format v2 contract/);
+    else {
+      await result;
+      const expected = publishedModule.renderDom(lines, { notes: 'popover' });
+      expect(target.textContent).toBe(expected.textContent);
+      expect(target.querySelectorAll('[role="img"]')).toHaveLength(
+        expected.querySelectorAll('[role="img"]').length,
+      );
+    }
+    expect(fetch).toHaveBeenCalledWith('https://data.d2clarity.com/reference/v2/lines/en.json');
+  }
+});
+
+test('the emitted page reads promoted and cached files on language change and Retry', async () => {
+  const path = 'reference/v2/lines/en.json';
+  const forward = Buffer.from(plan.bytes).toString();
+  const historical = forward.replaceAll('"symbol":', '"icon":');
+  const artifacts = referenceSite((name) => (name === path ? Buffer.from(historical) : undefined));
+  const source = (name: string) => Buffer.from(artifacts.get(`reference/${name}`)!).toString();
+  const dataModule = (code: string) =>
+    `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
+  const versioned = (name: string) =>
+    `${name}?v=${createHash('sha256').update(source(name)).digest('hex')}`;
+  const page = document.createElement('div');
+  page.innerHTML = source('index.html');
+  document.body.append(page);
+  const get = (id: string) => page.querySelector<HTMLElement>(`#${id}`)!;
+  const file = (raw: string, language: string, label: string) => {
+    const parsed = JSON.parse(raw.replaceAll('"en"', JSON.stringify(language)));
+    parsed.perks[Object.keys(parsed.perks)[0]!].name = label;
+    return JSON.stringify(parsed);
+  };
+  const available = new Map([
+    ['en', file(historical, 'en', 'Historical English')],
+    ['de', file(forward, 'de', 'Forward German')],
+  ]);
+  const fetch = vi.fn(async (url: string) => {
+    const language = url.match(/\/lines\/(\w+)\.json$/)?.[1];
+    return language ? new Response(available.get(language)) : new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetch);
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  const loaded = () => expect(get('load-state').textContent).toMatch(/perks loaded/);
+  const select = get('language') as HTMLSelectElement;
+  const switchLanguage = (language: string) => {
+    select.value = language;
+    select.dispatchEvent(new Event('change'));
+  };
+  try {
+    expect(page.querySelector('script[type="module"]')?.getAttribute('src')).toBe(
+      versioned('page.js'),
+    );
+    let pageCode = source('page.js');
+    for (const name of ['clarity-tooltip.js', 'display-examples.js']) {
+      expect(pageCode).toContain(versioned(name));
+      pageCode = pageCode.replace(`./${versioned(name)}`, dataModule(source(name)));
+    }
+    await import(dataModule(pageCode));
+    await vi.waitFor(loaded);
+    expect(get('file-json').textContent).toContain('Historical English');
+    switchLanguage('de');
+    await vi.waitFor(loaded);
+    expect(get('file-json').textContent).toContain('Forward German');
+    const held = JSON.parse(forward);
+    held.perks['-1'].related = [];
+    available.set('en', JSON.stringify(held));
+    switchLanguage('en');
+    await vi.waitFor(() => expect(get('retry').hidden).toBe(false));
+    available.set('en', file(forward, 'en', 'Promoted English'));
+    get('retry').click();
+    await vi.waitFor(loaded);
+    expect(get('file-json').textContent).toContain('Promoted English');
+    expect(fetch).toHaveBeenCalledWith(
+      './v2/lines/en.json',
+      expect.objectContaining({ cache: 'reload' }),
+    );
+    available.set('de', file(historical, 'de', 'Cached German'));
+    switchLanguage('de');
+    await vi.waitFor(loaded);
+    expect(get('file-json').textContent).toContain('Cached German');
+  } finally {
+    page.remove();
+    vi.unstubAllGlobals();
   }
 });
 
@@ -707,8 +863,8 @@ test('static docs, examples, machine files, and kit stay complete without script
   expect(page.querySelector('#renderer-code')!.textContent).toContain('36 SVGs');
   expect(page.querySelector('#renderer-code')!.textContent).not.toContain('const artwork');
   expect(Buffer.from(outputs.get('reference/clarity-tooltip.js')!).toString()).toBe(rendererSource);
-  expect(page.querySelector('[data-copy="renderer-code"]')!.getAttribute('data-source')).toBe(
-    'clarity-tooltip.js',
+  expect(page.querySelector('[data-copy="renderer-code"]')!.getAttribute('data-source')).toMatch(
+    /^clarity-tooltip\.js\?v=[\da-f]{64}$/,
   );
   const llms = Buffer.from(outputs.get('llms.txt')!).toString();
   expect(llms).toContain('/reference/v2/lines/en.json');

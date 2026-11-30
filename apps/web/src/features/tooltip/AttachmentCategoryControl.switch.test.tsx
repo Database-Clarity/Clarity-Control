@@ -23,7 +23,7 @@ const demoteTooltip = (t: Tooltip) =>
 const withText: Tooltip = {
   hash: item.hash,
   text: { en: { text: 'Original', updatedAt: '2026-11-02T00:00:00Z', updatedBy: 'a' } },
-  associated: [1],
+  associated: [{ hash: 1, kind: 'related' as const }],
 };
 const empty: Tooltip = { hash: item.hash, text: {}, associated: [] };
 let host: HTMLDivElement, root: Root;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { validateInWorker } from './jsonValidationClient';
+export { errorMessage } from './httpError';
 
 async function parseResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
   if (typeof Worker !== 'undefined') {
@@ -42,13 +43,4 @@ export async function fetchOptionalJson<T>(
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return parseResponse(response, schema);
-}
-
-/** Browsers reject `fetch` with a bare TypeError ("Failed to fetch", "Load failed", ...). */
-const networkFailure = /failed to fetch|networkerror|load failed|network request failed/i;
-
-export function errorMessage(error: unknown): string {
-  if (error instanceof TypeError && networkFailure.test(error.message))
-    return 'Could not reach the server (the connection failed or you may be offline). Check your connection.';
-  return error instanceof Error ? error.message : String(error);
 }

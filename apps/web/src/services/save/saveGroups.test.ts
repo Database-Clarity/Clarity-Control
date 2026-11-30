@@ -35,7 +35,7 @@ it('groups text, translations, staged Compendium reviews, and other changes in o
       base: { ...withText(3, 'Same'), compendium: link('a') },
       next: { ...withText(3, 'Same'), compendium: link('b') },
     },
-    { hash: 4, base: withText(4, 'Same'), next: { ...withText(4, 'Same'), associated: [9] } },
+    { hash: 4, base: withText(4, 'Same'), next: { ...withText(4, 'Same'), associated: [{ hash: 9, kind: 'related' as const }] } },
   ];
   const groups = saveGroups(changes, new Set([3]));
   expect(groups.map((group) => [group.title, group.rows.length])).toEqual([
@@ -75,7 +75,7 @@ it('writes one clause per group, largest first, with the shared name and an Oxfo
     [
       { hash: 3, base: withText(3, 'Old', 'Alt'), next: withText(3, 'New', 'Neu') },
       { hash: 4, base: withText(4, 'Old'), next: withText(4, 'New') },
-      { hash: 5, base: withText(5, 'Same'), next: { ...withText(5, 'Same'), associated: [1] } },
+      { hash: 5, base: withText(5, 'Same'), next: { ...withText(5, 'Same'), associated: [{ hash: 1, kind: 'related' as const }] } },
       {
         hash: 6,
         base: { ...withText(6, 'Same'), compendium: link('a') },
@@ -97,7 +97,7 @@ it('groups a relink as a field change and keeps associations visible alongside a
   expect(saveGroups([change]).map(({ kind }) => kind)).toEqual(['other']);
   expect(
     saveGroups(
-      [{ ...change, next: { ...base, compendium: link('b'), associated: [1] } }],
+      [{ ...change, next: { ...base, compendium: link('b'), associated: [{ hash: 1, kind: 'related' as const }] } }],
       new Set([base.hash]),
     ).map(({ kind, rows }) => [kind, rows[0].word]),
   ).toEqual([

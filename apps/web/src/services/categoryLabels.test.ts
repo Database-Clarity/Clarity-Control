@@ -99,7 +99,7 @@ describe('category registry', () => {
     ]);
     expect(presented).toEqual({
       id: 'weapon-trait',
-      label: 'Weapon Perks',
+      label: 'Weapon Traits',
       group: 'Weapons',
       order: 100,
       legacyType: 'Weapon Trait',

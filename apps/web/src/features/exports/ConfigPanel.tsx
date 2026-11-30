@@ -1,5 +1,5 @@
 import { SkeletonBoundary } from '../../ui/Skeleton';
-import { hasTooltipText } from '@clarity/core';
+import { currentCategoryKey, hasTooltipText, isHistoryOnlyCategory } from '@clarity/core';
 // The config column (spec section 8): the file (id, style, shape), Data (category tree with
 // Item hashes and Sandbox perk hashes columns, languages, files, keys, include flags), and Format
 // (one 28px row per symbol and rule; changed-from-preset markers and Reset per row and section).
@@ -330,8 +330,8 @@ function FileSection({
               />
               <span className={styles.hint}>
                 {file.shape === 'lines'
-                  ? 'Each line is a list of parts (text, icon, link, note), so Keep can pass icons and styles to your app.'
-                  : 'One string per language. Nothing can be kept as an icon or style: drop it or replace it with text.'}
+                  ? 'Each line lists parts (text, symbols, links, and notes). Keep passes symbols and styles to your app.'
+                  : 'One string per language. Choose which symbols and styles to drop or replace with text.'}
               </span>
             </div>
           </>
@@ -348,8 +348,9 @@ function FileSection({
 }
 
 const styleAbout: Record<Style, string> = {
-  structured: 'Lines of parts: your app draws the icons, styles, notes, and links itself.',
-  markdown: 'One Markdown string: **bold**, icons as words like [Arc], links as [text](<url>).',
+  structured: 'Your app draws the symbols, styles, notes, and links from structured lines.',
+  markdown:
+    'One Markdown string with **bold**, symbols as labels like [Arc], and links as [text](<url>).',
   plain: 'One plain string: text only, with → for arrows.',
 };
 
@@ -396,39 +397,54 @@ function DataSection({
   const categories = useMemo(
     () =>
       options
-        ? presentCategories(options.map(({ id }) => ({ id, ...categoryDisplay(id) })))
-        : data?.categories,
+        ? presentCategories(
+            options.map(({ id }) => ({ id: currentCategoryKey(id), ...categoryDisplay(id) })),
+          )
+        : data?.categories.map((category) => ({
+            ...category,
+            id: currentCategoryKey(category.id),
+          })),
     [data?.categories, options],
   );
   const available = useMemo(
-    () => (options ? new Map(options.map((category) => [category.id, category])) : null),
+    () =>
+      options
+        ? new Map(options.map((category) => [currentCategoryKey(category.id), category]))
+        : null,
     [options],
   );
   const emptyCategories = useMemo(() => {
-    if (options) return new Set(options.filter((category) => category.empty).map(({ id }) => id));
-    const empty = new Set(data?.categories.map((category) => category.id));
+    if (options)
+      return new Set(
+        options.filter((category) => category.empty).map(({ id }) => currentCategoryKey(id)),
+      );
+    const empty = new Set(data?.categories.map((category) => currentCategoryKey(category.id)));
     if (!data) return empty;
     for (const tooltip of Object.values(data.bundle.tooltips)) {
       if (!hasTooltipText(tooltip)) continue;
       const category = itemFor(tooltip.hash, data)?.categoryId;
-      if (category) empty.delete(category);
+      if (category) empty.delete(currentCategoryKey(category));
     }
     return empty;
   }, [data, options]);
   const sandboxOnly = useMemo(
     () =>
       new Set(
-        options?.filter((row) => row.sandboxPerks && !row.inventoryItems).map(({ id }) => id),
+        options
+          ?.filter((row) => row.sandboxPerks && !row.inventoryItems)
+          .map(({ id }) => currentCategoryKey(id)),
       ),
     [options],
   );
-  const itemSelections = file.data.categories.filter((id) => !sandboxOnly.has(id));
+  const itemSelections = [...new Set(file.data.categories.map(currentCategoryKey))].filter(
+    (id) => !sandboxOnly.has(id) && !isHistoryOnlyCategory(id),
+  );
   const sandboxSelections = [
     ...new Set([
-      ...file.data.sandboxPerks,
-      ...file.data.categories.filter((id) => sandboxOnly.has(id)),
+      ...file.data.sandboxPerks.map(currentCategoryKey),
+      ...file.data.categories.map(currentCategoryKey).filter((id) => sandboxOnly.has(id)),
     ]),
-  ];
+  ].filter((id) => !isHistoryOnlyCategory(id));
   const tree = useMemo(() => {
     const known = categories ?? [];
     const groups = categoryGroups
@@ -444,9 +460,9 @@ function DataSection({
       })
       .filter((group, index, all) => group.items.length && all.indexOf(group) === index);
     const knownIds = new Set(known.map((category) => category.id));
-    const unknown = [...new Set([...file.data.categories, ...file.data.sandboxPerks])].filter(
-      (id) => !knownIds.has(id),
-    );
+    const unknown = [
+      ...new Set([...file.data.categories, ...file.data.sandboxPerks].map(currentCategoryKey)),
+    ].filter((id) => !knownIds.has(id) && !isHistoryOnlyCategory(id));
     if (unknown.length)
       groups.push({
         name: 'Not in the catalog',
@@ -662,12 +678,12 @@ const keyRows: readonly { key: ItemKey; name: string; about: string }[] = [
   {
     key: 'category',
     name: 'category',
-    about: 'The perk’s category id, such as weapon-trait-exotic',
+    about: 'The perk’s category key, such as exotic-weapon-trait',
   },
   {
     key: 'references',
-    name: 'references',
-    about: 'Hashes of the perks this one refers to, when they are in this file',
+    name: 'buildsOn and references',
+    about: 'Hashes for the Builds on: and References: groups in this file',
   },
 ];
 
@@ -947,11 +963,11 @@ function FormatSection({
         {(
           [
             {
-              title: 'Icons',
+              title: 'Symbols',
               rows: iconRows,
               changed: iconsChanged,
               about:
-                'Keep: a part with the icon’s name, {"icon":"arc"}. Drop: nothing. Replace: your text in its place.',
+                'Keep writes a symbol part such as {"symbol":"arc"}. Drop removes it. Replace inserts your text.',
             },
             {
               title: 'Text styles',
@@ -1074,8 +1090,8 @@ const ruleAbout: Record<RuleRow, Record<string, string>> = {
     replace: 'Text and address wrapped in your text, such as [text](<url>).',
   },
   elementTags: {
-    off: 'Words tagged with an element export as its icon and plain text.',
-    on: 'Words tagged with an element export as its icon, then text with "element":"arc" (see Element text above).',
+    off: 'Words tagged with an element export as its symbol and plain text.',
+    on: 'Words tagged with an element export as its symbol, then text with "element":"arc" (see Element text above).',
   },
   spacer: {
     keep: 'A blank line between paragraphs stays, as a spacer line.',
@@ -1161,8 +1177,8 @@ const FormatRowView = memo(function FormatRowView({
   else if (markdown && row === 'elementTags')
     about =
       mode === 'on'
-        ? 'Export element icons and apply the Element text wrapper.'
-        : 'Export element icons with plain words.';
+        ? 'Export element symbols and apply the Element text wrapper.'
+        : 'Export element symbols with plain words.';
   else if ((ruleRows as readonly string[]).includes(row)) about = ruleAbout[row as RuleRow][mode];
   const choose = (value: string) => {
     if (row === 'elementTags') onValue(row, value === 'on');

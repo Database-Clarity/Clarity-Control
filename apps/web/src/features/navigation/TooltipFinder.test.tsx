@@ -666,7 +666,7 @@ describe('tooltip finder combobox', () => {
 
   it('marks tooltips with a local draft in the list and on the field', async () => {
     const base = { hash: 12, text: {}, associated: [] };
-    useDraftStore.setState({ drafts: { 12: { base, next: { ...base, associated: [1] } } } });
+    useDraftStore.setState({ drafts: { 12: { base, next: { ...base, associated: [{ hash: 1, kind: 'related' as const }] } } } });
     await mount();
     await open();
     const gamma = options().find((o) => o.textContent?.includes('Gamma helm'))!;
@@ -944,7 +944,7 @@ it('aggregate draft remains visible on global rows', async () => {
   } as unknown as EditorData;
   useDraftStore.setState({
     hydrated: true,
-    drafts: { 2: { base, next: { ...base, associated: [10] } } },
+    drafts: { 2: { base, next: { ...base, associated: [{ hash: 10, kind: 'related' as const }] } } },
   });
   await mount('/t/2?global=Alpha', source);
   await open();

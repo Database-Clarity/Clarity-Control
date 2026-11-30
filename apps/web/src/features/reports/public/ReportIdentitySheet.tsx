@@ -4,6 +4,7 @@ import { AccountPicture } from '../../navigation/AccountPicture';
 import { ShellOverlay } from '../../navigation/ShellOverlay';
 import type { User } from '../../../services/api';
 import { MyReportsEntry } from './MyReportsEntry';
+import { feedbackPath, useReportBase } from './feedbackRoutes';
 import styles from '../../navigation/IdentityMenu.module.scss';
 
 /**
@@ -23,6 +24,7 @@ export default function ReportIdentitySheet({
   user: User | null;
   pictured: boolean;
 }) {
+  const standalone = useReportBase() === feedbackPath;
   /**
    * The sheet restores focus itself (the overlay's own restore is off). That restore runs in a
    * passive effect, which Preact (the public build) defers past a paint, so focus sat on the page
@@ -61,6 +63,7 @@ export default function ReportIdentitySheet({
     >
       <div className={styles.menu}>
         <IdentityStatus
+          feedback={standalone}
           onAction={close}
           accountRows={open && user ? <MyReportsEntry onNavigate={close} /> : undefined}
           picture={

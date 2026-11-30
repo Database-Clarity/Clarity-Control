@@ -4,12 +4,13 @@ import { describe, expect, it } from 'vitest';
 // The preview's colours are tokens per theme (dark is the in-game look, light is its own palette).
 // Every text colour must hold 4.5:1 on the surface of its own theme.
 const css = readFileSync('apps/web/src/features/preview/TooltipPreview.module.scss', 'utf8');
+const themeCss = readFileSync('apps/web/src/ui/tokens.scss', 'utf8');
 
-function block(name: string): Record<string, string> {
-  const match = new RegExp(`@mixin ${name} \\{([\\s\\S]*?)\\n\\}`).exec(css);
+function block(name: string, source = css): Record<string, string> {
+  const match = new RegExp(`@mixin ${name} \\{([\\s\\S]*?)\\n\\}`).exec(source);
   if (!match) throw new Error(`no ${name}`);
   return Object.fromEntries(
-    [...match[1].matchAll(/--tp-([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]),
+    [...match[1].matchAll(/--(?:tp-)?([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]),
   );
 }
 
@@ -49,7 +50,6 @@ const onSurface = [
   'yellow',
   'blue',
   'purple',
-  'arrow',
   'was',
   'title',
   'link',
@@ -69,12 +69,29 @@ describe('tooltip preview palette', () => {
     });
   }
 
-  it('draws the enhanced arrow in pale gold, the same gold the app uses (DIM style)', () => {
-    expect(block('dark-values').arrow).toBe('#eade8b');
-    expect(block('light-values').arrow).toBe('#7a6400');
-    // The glyph itself is hidden; the thin arrow is a mask coloured by the token.
+  it('uses the shared game gold with readable enhanced text backgrounds', () => {
+    const dark = block('dark-tokens', themeCss);
+    const light = block('light-tokens', themeCss);
+    expect(block('dark-values').arrow).toBe('var(--enhanced)');
+    expect(block('light-values').arrow).toBe('var(--enhanced)');
+    expect(dark.enhanced).toBe('#f2b90c');
+    expect(light.enhanced).toBe(dark.enhanced);
+    expect(dark['enhanced-bg']).toBe('transparent');
+    expect(light['enhanced-bg']).toBe('var(--icon-tile)');
+    expect(css).toMatch(/\.now \{[^}]*background-color: var\(--enhanced-bg\);/);
+    expect(contrast(dark.enhanced, block('dark-values').surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(light.enhanced, light['icon-tile'])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('draws the enhanced arrow with a gold mask in dark and a dark outline in light', () => {
+    const dark = block('dark-tokens', themeCss);
+    const light = block('light-tokens', themeCss);
+    expect(dark['enhanced-arrow-paint']).toBe('var(--enhanced)');
+    expect(dark['enhanced-arrow-mask']).toMatch(/^url\(/);
+    expect(light['enhanced-arrow-paint']).toContain("fill='%23f2b90c' stroke='%235a3a00'");
+    expect(light['enhanced-arrow-mask']).toBe('none');
     expect(css).toMatch(
-      /\.enhancedArrow > span \{[^}]*font-size: 0;[^}]*\}\s*\.enhancedArrow::before \{[^}]*background-color: var\(--tp-arrow\);[^}]*mask:/s,
+      /\.enhancedArrow > span \{[^}]*font-size: 0;[^}]*\}\s*\.enhancedArrow::before \{[^}]*background: var\(--enhanced-arrow-paint\);[^}]*mask: var\(--enhanced-arrow-mask\);/,
     );
   });
 
