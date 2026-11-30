@@ -67,6 +67,13 @@ const GalleryPage = () => <AppLazyPage load={loadGalleryPage} />;
 const loadGalleryFrame = () =>
   import('./features/gallery/GalleryFrame').then((module) => ({ default: module.GalleryFrame }));
 const GalleryFrame = () => <AppLazyPage load={loadGalleryFrame} />;
+// The Reports page (role holders; spec r1128-reports-list-design): its own lazy chunk, never
+// preloaded, so nothing of it loads with the editor.
+const loadReportsQueuePage = () =>
+  import('./features/reports/queue/ReportsQueuePage').then((module) => ({
+    default: module.ReportsQueuePage,
+  }));
+const ReportsQueuePage = () => <AppLazyPage load={loadReportsQueuePage} />;
 const ReportPage = () => (
   <AppLazyPage load={() => import('./features/reports/public/ReportPublicPage')} />
 );
@@ -172,6 +179,7 @@ export const routes: RouteObject[] = [
       { path: 'archive', element: <ArchivePage />, handle: { preload: loadArchivePage } },
       { path: 'drift', element: <DriftPage />, handle: { preload: loadDriftPage } },
       { path: 'lost-text', element: <LostTextPage /> },
+      { path: 'reports', element: <ReportsQueuePage /> },
       {
         path: 'sandbox-perks',
         element: <SandboxPerksPage />,

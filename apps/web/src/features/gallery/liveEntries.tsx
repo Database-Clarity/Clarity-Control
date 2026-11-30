@@ -464,19 +464,7 @@ function WorkspaceDemo({
   const user = { role: role === 'viewer' ? null : role, projects };
   const menu = useWorkspaceItems(user);
   const phone = useMedia(phoneQuery);
-  const [reportOpen, setReportOpen] = useState(false);
-  const rows = [{ hash: 3640170453, lang: 'en' as const, n: 2, name: 'Chaos Reshaped' }];
-  const reports = {
-    rows,
-    loaded: true,
-    failed: false,
-    onOpen: noop,
-    onRetry: noop,
-    open: reportOpen,
-    onOpenChange: setReportOpen,
-    expanded: reportOpen,
-    onExpandedChange: setReportOpen,
-  };
+  const reports = { to: '/reports', current: false, count: 12, loaded: true, failed: false };
   const badge = (
     <CompendiumBadge count={{ state: 'ready', count: 12 }} className={workspace.badge} />
   );

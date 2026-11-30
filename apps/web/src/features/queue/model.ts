@@ -32,7 +32,8 @@ export type QueueSourceId =
   | 'drafts'
   | 'parity'
   | 'trial-changes'
-  | 'marks';
+  | 'marks'
+  | 'reports';
 
 export type ItemStatus = 'open' | 'done' | 'skipped';
 

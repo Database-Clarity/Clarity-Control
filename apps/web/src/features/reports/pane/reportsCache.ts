@@ -9,6 +9,9 @@ export interface ReportsEntry {
   /** The index's open count when this list was fetched (null: unknown). */
   indexCount?: number | null;
   selectedId?: string;
+  /** More reports past the loaded ones (the Worker's paging); null or absent: all loaded. */
+  cursor?: string | null;
+  loadingMore?: boolean;
 }
 
 interface CacheState {
@@ -20,6 +23,8 @@ interface CacheState {
   generation: number;
   setOwner(owner: string | null): void;
   load(hash: number, lang: string, force?: boolean, indexCount?: number | null): Promise<void>;
+  /** The next page of an entry with a cursor, appended (a tooltip with more than 200 reports). */
+  loadMore(hash: number, lang: string): Promise<void>;
   /** Replace one report after an action (the Worker answered with its new status and version). */
   update(hash: number, lang: string, id: string, patch: Partial<PaneReport>): void;
   remove(hash: number, lang: string, id: string): void;
@@ -60,7 +65,7 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
       },
     }));
     const promise = fetchTooltipReports(hash, lang)
-      .then((reports) => {
+      .then(({ reports, cursor }) => {
         // Signed out, another account, or cleared meanwhile: this body is not for this session.
         if (!current()) return;
         set((state) => {
@@ -81,7 +86,7 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
           return {
             entries: {
               ...state.entries,
-              [key]: { ...latest, reports, loading: false, error: null, indexCount },
+              [key]: { ...latest, reports, cursor, loading: false, error: null, indexCount },
             },
           };
         });
@@ -108,6 +113,37 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
       });
     inflight.set(key, promise);
     return promise;
+  },
+  loadMore(hash, lang) {
+    const key = reportsKey(hash, lang);
+    const generation = get().generation;
+    const entry = get().entries[key];
+    if (!entry?.reports || !entry.cursor || entry.loading || entry.loadingMore)
+      return Promise.resolve();
+    const from = entry.cursor;
+    const patch = (next: Partial<ReportsEntry>) =>
+      set((state) => {
+        const latest = state.entries[key];
+        return latest ? { entries: { ...state.entries, [key]: { ...latest, ...next } } } : state;
+      });
+    patch({ loadingMore: true });
+    return fetchTooltipReports(hash, lang, from)
+      .then(({ reports, cursor }) => {
+        if (get().generation !== generation) return;
+        const latest = get().entries[key];
+        // A reload meanwhile started over: this page belongs to the list it replaced.
+        if (!latest?.reports || latest.cursor !== from) return patch({ loadingMore: false });
+        const known = new Set(latest.reports.map((report) => report.id));
+        patch({
+          reports: [...latest.reports, ...reports.filter((report) => !known.has(report.id))],
+          cursor,
+          loadingMore: false,
+        });
+      })
+      .catch((error: unknown) => {
+        if (get().generation !== generation) return;
+        patch({ loadingMore: false, error: errorMessage(error) });
+      });
   },
   update(hash, lang, id, patch) {
     const key = reportsKey(hash, lang);

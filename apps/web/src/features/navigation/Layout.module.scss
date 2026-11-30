@@ -283,3 +283,11 @@
 .slotHost {
   display: contents;
 }
+
+// The Reports page's list column: the page fills it top to bottom (its list scrolls inside).
+.listHost {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}

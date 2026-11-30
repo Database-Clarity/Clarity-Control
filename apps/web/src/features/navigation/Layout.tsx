@@ -95,11 +95,12 @@ function LayoutContent() {
   const isGlobalEntry = globalsEnabled && /^\/globals(\/|$)/.test(location.pathname);
   const isCompendium = location.pathname.startsWith('/compendium');
   const isReview = location.pathname === '/review';
+  const isReports = location.pathname === '/reports';
   const isTranslations = location.pathname === '/translations';
   const isTooltips = matchPath('/tooltips', location.pathname) !== null;
   // An export project page fills the window like the editor: its two columns scroll on their own.
   const isExportProject = /^\/exports\/[^/]+/.test(location.pathname);
-  const contextual = isCompendium || isReview;
+  const contextual = isCompendium || isReview || isReports;
   // The left column is the editor's preview, or the Compendium / Review queue list. A phone has
   // neither: the preview is a view of the page and the lists live in the Find sheet.
   // A global entry opens in the editor page's own frame: the same preview column and panes.
@@ -158,12 +159,19 @@ function LayoutContent() {
   }, [phone]);
 
   const pane = usePaneDivider({
-    storeKey: editorPage ? 'editor:left' : isCompendium ? 'compendium:list' : 'review:list',
+    storeKey: editorPage
+      ? 'editor:left'
+      : isCompendium
+        ? 'compendium:list'
+        : isReports
+          ? 'reports:list'
+          : 'review:list',
     sizes: 'start',
     min: COLUMN_MIN,
     max: COLUMN_MAX,
     reserve: MAIN_MIN,
-    defaultWidth: laptop ? 304 : 336,
+    // The Reports list is 23.5 rem at 1280 and 18 rem at 768 (its spec).
+    defaultWidth: isReports ? (compact ? 288 : 376) : laptop ? 304 : 336,
     collapsible: previewColumn,
     // Compact windows start with the preview hidden; opening it pushes the page (the editor is
     // never covered). That is not a saved choice, so the desktop widths are left as they were.
@@ -265,7 +273,7 @@ function LayoutContent() {
         id="shell-root"
         ref={layout}
         data-fixed={!phone && (editorPage || isExportProject) ? '' : undefined}
-        className={`${styles.layout} ${isCompendium || isReview || isTranslations || isTooltips ? styles.reviewMode : ''} ${editorPage ? styles.editorMode : ''}`}
+        className={`${styles.layout} ${isCompendium || isReview || isReports || isTranslations || isTooltips ? styles.reviewMode : ''} ${editorPage ? styles.editorMode : ''}`}
       >
         <a
           className={styles.skipLink}
@@ -317,6 +325,8 @@ function LayoutContent() {
                 hidden={columnCollapsed}
               >
                 {previewColumn && <ShellSlotHost name="left" className={styles.leftHost} />}
+                {/* The Reports page (a lazy chunk) publishes its list here. */}
+                {isReports && <ShellSlotHost name="left" className={styles.listHost} />}
                 {isCompendium && <CompendiumQueue />}
                 {isReview && <ReviewSidebarNavigation />}
               </aside>

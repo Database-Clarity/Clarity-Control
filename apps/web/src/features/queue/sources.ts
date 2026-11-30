@@ -32,6 +32,8 @@ import {
 } from '../compendium/linkedSources';
 import type { SharedDecisions } from '../compendium/sharedDecisions';
 import { compendiumChanges } from '../compendium/tracking';
+import { openCount, useReportsIndex } from '../reports/pane/indexStore';
+import { reportsKey, useTooltipReports } from '../reports/pane/reportsCache';
 
 export interface SourceContext {
   data: EditorData;
@@ -388,6 +390,36 @@ const trialChanges: QueueSource = {
   },
 };
 
+// ---- Reports: done once the tooltip has no report left in the lane the run started from
+// (triaged, rejected, marked duplicate, or fixed with a save). The pane's session copy answers;
+// before it has the tooltip's reports, the marker index does for the open lanes. ----
+
+export interface ReportsRestore {
+  lane: 'open' | 'triaged' | 'fixed';
+}
+
+const reports: QueueSource = {
+  label: 'Reports',
+  backText: 'Back to Reports',
+  path: (item) => item.path ?? `/t/${item.hash}?lang=${item.lang ?? 'en'}`,
+  done(_context, origin) {
+    const lane = (origin?.restore as ReportsRestore | undefined)?.lane ?? 'open';
+    const { entries } = useTooltipReports.getState();
+    const { open } = useReportsIndex.getState();
+    return (item) => {
+      const lang = item.lang ?? 'en';
+      const cached = entries[reportsKey(item.hash, lang)]?.reports;
+      if (cached) return !cached.some((report) => report.status === lane);
+      return lane !== 'fixed' && openCount(open, item.hash, lang) === 0;
+    };
+  },
+  async rebuild(queue) {
+    // The page's rows are the list: a run keeps its frozen items (Rebuild asks the page again).
+    const { reportItems } = await import('../reports/queue/workThrough');
+    return merged(queue, reportItems(queue.origin.restore as ReportsRestore) ?? queue.items);
+  },
+};
+
 export const queueSources: Record<QueueSourceId, QueueSource> = {
   custom: customSource,
   drafts: draftsSource,
@@ -399,4 +431,5 @@ export const queueSources: Record<QueueSourceId, QueueSource> = {
   'lost-text': lost,
   archive,
   translations,
+  reports,
 };

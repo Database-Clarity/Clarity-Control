@@ -45,16 +45,13 @@ import { resolveNote } from './previewText';
 import { isActive, reportsKey, useTooltipReports } from './reportsCache';
 import { useReportsTab } from './tabStore';
 import { useReportHighlights, type HighlightTarget, type NoteTarget } from './useReportHighlights';
+import { categoryLabels } from './categories';
+import { create } from 'zustand';
+import { useAdvanceSetting } from '../../compendium/advanceSetting';
 import styles from './ReportsPane.module.scss';
 
-export const categoryLabels: Record<string, string> = {
-  'wrong-value': 'Wrong value',
-  outdated: 'Outdated',
-  wording: 'Typo or wording',
-  translation: 'Translation',
-  missing: 'Missing information',
-  other: 'Other',
-};
+export { categoryLabels };
+
 const rejectReasons = Object.entries(reportRejectReasons) as [RejectReason, string][];
 const statusLabels: Record<PaneReport['status'], string> = {
   open: 'open',
@@ -101,6 +98,68 @@ export interface ReportsPaneProps {
   ready: boolean;
 }
 
+/** A Reports page lane, by the status its reports have. */
+export type PaneLane = 'open' | 'triaged' | 'fixed';
+const paneLanes: readonly string[] = ['open', 'triaged', 'fixed'];
+
+/**
+ * The Reports page around the pane's body: the lane it decides in, and how it moves on. The body
+ * then shows the tooltip beside its reports, lists the lane's reports with the live ones, and
+ * puts the lane's decisions (with their keys) in its bar.
+ */
+export interface PaneQueue {
+  lane: PaneLane;
+  /** Reports this tooltip has in the lane, as the list says: a cached list that disagrees reloads once. */
+  expected: number;
+  /** `n` decided reports left the lane (`to`: the lane they joined). Called after the pause. */
+  onMoved(to: PaneLane | null, n: number): void;
+  /** The next (1) or previous (-1) tooltip in the list, its reports focused. */
+  onStep(delta: 1 | -1): void;
+  onOpenEditor(): void;
+  /** Focus the list (←). */
+  onFocusList(): void;
+  /** Focus the reports once they are there (the page moved here by keyboard or a click). */
+  focus: boolean;
+  /** The reports took the focus asked for. */
+  onFocused(): void;
+}
+
+const noRef = { current: null };
+
+/** The Reports page's open tooltip: the pane's own body, with the page's lane and keys. */
+export function ReportsDetail({
+  hash,
+  lang,
+  user,
+  text,
+  globals,
+  queue,
+}: {
+  hash: number;
+  lang: Lang;
+  user: User;
+  text: string;
+  globals: MarkupGlobals;
+  queue: PaneQueue;
+}) {
+  return (
+    <ReportsBodyMemo
+      key={`${hash}:${lang}`}
+      hash={hash}
+      lang={lang}
+      user={user}
+      text={text}
+      globals={globals}
+      variants={noVariants}
+      previewHost={noRef}
+      suspended={false}
+      ready
+      typing={false}
+      queue={queue}
+    />
+  );
+}
+
 /**
  * The Reports tab: this tooltip's reports in this language, their notes, evidence, and the trust
  * signal, one action bar for the selected report, and highlights on the rendered preview. Mounted
@@ -141,7 +200,21 @@ const sameVariants = (a: readonly PaneVariant[], b: readonly PaneVariant[]) =>
 const quotedHash = (report: PaneReport, base: number) =>
   report.variant === 'base' ? base : report.viewed_hash;
 
-type PaneProps = ReportsPaneProps & { variants: readonly PaneVariant[]; typing: boolean };
+type PaneProps = ReportsPaneProps & {
+  variants: readonly PaneVariant[];
+  typing: boolean;
+  queue?: PaneQueue;
+};
+
+/** The decisions that move a report out of its lane, and so move the queue on. */
+const advancing = new Set<PaneAction['action']>([
+  'triage',
+  'reject',
+  'duplicate',
+  'spam',
+  'close',
+  'reopen',
+]);
 
 const ReportsPaneMemo = memo(function ReportsPaneInner(props: PaneProps) {
   const { hash, lang, suspended } = props;
@@ -205,22 +278,43 @@ function ReportsBody({
   suspended,
   ready,
   typing,
+  queue,
 }: PaneProps) {
   const count = useReportsIndex((state) => openCount(state.open, hash, lang));
   const indexFailed = useReportsIndex((state) => state.failed && !state.open);
   const entry = useTooltipReports((state) => state.entries[reportsKey(hash, lang)]);
   const load = useTooltipReports((state) => state.load);
+  const loadMore = useTooltipReports((state) => state.loadMore);
   const [showResolved, setShowResolved] = useState(false);
   const reports = entry?.reports ?? null;
-  const active = useMemo(() => reports?.filter(isActive) ?? [], [reports]);
-  const resolved = useMemo(() => reports?.filter((report) => !isActive(report)) ?? [], [reports]);
+  const lane = queue?.lane;
+  // On the Reports page a lane's own reports are listed with the live ones (the Fixed lane's are
+  // not live); the rest wait behind "Show resolved" as in the pane.
+  const listed = useCallback(
+    (report: PaneReport) => isActive(report) || report.status === lane,
+    [lane],
+  );
+  const active = useMemo(() => reports?.filter(listed) ?? [], [reports, listed]);
+  const resolved = useMemo(
+    () => reports?.filter((report) => !listed(report)) ?? [],
+    [reports, listed],
+  );
   // The index moved since these reports were fetched and now disagrees with them: fetch again
   // (once per index change; a list the index still disagrees with is kept as it is).
-  const stale =
+  const indexStale =
     reports !== null && count !== null && entry?.indexCount !== count && active.length !== count;
+  // The page's list says how many this lane holds: a session copy that disagrees loads again,
+  // once per visit.
+  const recheck = useRef(Boolean(queue));
+  const laneCount = lane ? (reports?.filter((report) => report.status === lane).length ?? 0) : 0;
+  const stale = queue
+    ? recheck.current && reports !== null && !entry?.loading && laneCount !== queue.expected
+    : indexStale;
   // Recheck a previously fetched list even if the count dropped to zero after access changed.
-  const refreshPending = useReportsTab((state) => state.refreshPending);
+  const tabRefresh = useReportsTab((state) => state.refreshPending);
+  const refreshPending = !queue && tabRefresh;
   const wanted =
+    Boolean(queue) ||
     refreshPending ||
     stale ||
     (count === null ? !indexFailed || showResolved : count > 0 || showResolved);
@@ -236,6 +330,7 @@ function ReportsBody({
           useReportsTab.getState().refreshDone();
           refreshReportsIndex();
         }
+        recheck.current = false;
         void load(hash, lang, stale || refreshPending, count);
       }, 0);
     });
@@ -263,7 +358,31 @@ function ReportsBody({
   );
   const selectedId = entry?.selectedId;
   const setSelected = (id: string) => useTooltipReports.getState().select(hash, lang, id);
-  const selected = shown.find((report) => report.id === selectedId) ?? shown[0] ?? null;
+  const selected =
+    shown.find((report) => report.id === selectedId) ??
+    (lane && shown.find((report) => report.status === lane)) ??
+    shown[0] ??
+    null;
+  // Ticked reports (this tooltip only: the body is keyed per tooltip, so ticks never carry over).
+  const [ticks, setTicks] = useState<ReadonlySet<string>>(() => new Set());
+  const ticked = useMemo(
+    () => shown.filter((report) => ticks.has(report.id) && isDecidable(report, lane)),
+    [shown, ticks, lane],
+  );
+  const toggleTick = useCallback((id: string) => {
+    setTicks((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }, []);
+  const decidable = shown.filter((report) => isDecidable(report, lane));
+  const tickAll = () =>
+    setTicks((previous) =>
+      decidable.every((report) => previous.has(report.id))
+        ? new Set()
+        : new Set(decidable.map((report) => report.id)),
+    );
 
   // Badge numbers: the open reports' notes that sit on today's text of the version they were made
   // on, in list order (a stale or whole-tooltip note has no highlight, so no number). Resolved
@@ -297,7 +416,8 @@ function ReportsBody({
   const previewVisible = usePreviewVisible(previewHost);
   const copy = useRef<HTMLDivElement>(null);
   // The copy is the base text: it carries the base's marks (a variant's show on its own preview).
-  const showCopy = !previewVisible && numbered.some((target) => target.variant === hash);
+  const showCopy =
+    Boolean(queue) || (!previewVisible && numbered.some((target) => target.variant === hash));
   const targets = useCallback(() => {
     const found: HighlightTarget[] = [];
     const host = previewHost.current;
@@ -334,10 +454,19 @@ function ReportsBody({
     rebuild.current();
   }, [showCopy, previewVisible, rebuild]);
 
-  // Alt+R or the header entry: focus the first report once it is there.
-  const focusPending = useReportsTab((state) => state.focusPending);
+  // Alt+R or the header entry: focus the first report once it is there. On the Reports page,
+  // the page asks (it moved here by keyboard).
+  const tabFocus = useReportsTab((state) => state.focusPending);
+  const focusPending = queue ? queue.focus : tabFocus;
   const hasRows = shown.length > 0;
   useEffect(() => {
+    if (queue) {
+      if (focusPending && hasRows) {
+        list.current?.focus({ preventScroll: true });
+        queue.onFocused();
+      }
+      return;
+    }
     if (!focusPending) return;
     if (hasRows) list.current?.focus();
     // Nothing to focus once this tooltip has answered (no reports, or an error): drop the request
@@ -345,65 +474,171 @@ function ReportsBody({
     else if (!wanted || reports || entry?.error) useReportsTab.getState().focusDone();
     else return;
     useReportsTab.getState().focusDone();
-  }, [focusPending, hasRows, wanted, reports, entry?.error]);
+  }, [queue, focusPending, hasRows, wanted, reports, entry?.error]);
 
-  const [message, setMessage] = useState<string>('');
-  const [undo, setUndo] = useState<{ report: PaneReport; version: number; label: string } | null>(
-    null,
-  );
+  // The last decision's line and its Undo, shared with the next tooltip the page moves to.
+  const scope = queue ? 'queue' : reportsKey(hash, lang);
+  const activity = useReportActivity((state) => (state.scope === scope ? state : null));
+  const message = activity?.message ?? '';
+  const undo = activity?.undo ?? null;
+  const setMessage = (text: string) => useReportActivity.getState().show(scope, text, null);
   useEffect(() => {
     if (!undo) return;
-    const timer = setTimeout(() => setUndo(null), 5000);
+    const timer = setTimeout(() => useReportActivity.getState().expire(undo), 5000);
     return () => clearTimeout(timer);
   }, [undo]);
-  const update = useTooltipReports((state) => state.update);
   const remove = useTooltipReports((state) => state.remove);
   const [pending, setPending] = useState<string | null>(null);
-  async function act(report: PaneReport, action: PaneAction, expected = report.version) {
+  const advanceMs = useAdvanceSetting((state) => state.ms);
+  const advanceTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(advanceTimer.current), []);
+  /**
+   * One decision on one or more reports of this tooltip: each sent on its own with the version it
+   * expects, in order. A partial result says which went through and why the others did not.
+   */
+  async function decide(
+    targets: readonly PaneReport[],
+    actionFor: (report: PaneReport) => PaneAction | null,
+    expected?: (report: PaneReport) => number,
+  ): Promise<string | null> {
     const generation = useTooltipReports.getState().generation;
-    setPending(report.id);
+    const jobs = targets.flatMap((report) => {
+      const action = actionFor(report);
+      return action ? [{ report, action }] : [];
+    });
+    if (!jobs.length) return null;
+    setPending(jobs[0]!.report.id);
     setMessage('');
-    try {
-      const result = await postReportAction(report.id, expected, action);
-      if (useTooltipReports.getState().generation !== generation) return 'Report access changed.';
-      const patch: Partial<PaneReport> = { status: result.status, version: result.version };
-      if (action.action === 'claim') patch.claimed_by = user.login;
-      if (action.action === 'reject') patch.closed_note = action.reason;
-      if (result.reopened_at !== undefined) patch.reopened_at = result.reopened_at;
-      if (result.reopened_from !== undefined) patch.reopened_from = result.reopened_from;
-      if (result.response) patch.response = result.response;
-      if (action.action === 'duplicate') patch.duplicate_of = action.of;
-      // Spam deletes the screenshots for good (Undo restores the status only): drop them here
-      // too, which unmounts the thumbnails and revokes their blobs, including reads in flight.
-      if (action.action === 'spam') patch.files_count = 0;
-      update(hash, lang, report.id, patch);
-      setMessage(`${report.id} ${pastTense[action.action] ?? result.status}.`);
-      // Undo is the reverse action with the version it expects; triage and claim have none.
-      if (['reject', 'duplicate', 'close', 'spam'].includes(action.action))
-        setUndo({
+    const done: { before: PaneReport; report: PaneReport; action: PaneAction; version: number }[] =
+      [];
+    let problem: string | null = null;
+    let conflict = false;
+    for (const { report, action } of jobs) {
+      try {
+        const result = await postReportAction(
+          report.id,
+          expected?.(report) ?? report.version,
+          action,
+        );
+        if (useTooltipReports.getState().generation !== generation) return 'Report access changed.';
+        const patch: Partial<PaneReport> = { status: result.status, version: result.version };
+        if (action.action === 'claim') patch.claimed_by = user.login;
+        if (action.action === 'reject') patch.closed_note = action.reason;
+        if (result.reopened_at !== undefined) patch.reopened_at = result.reopened_at;
+        if (result.reopened_from !== undefined) patch.reopened_from = result.reopened_from;
+        if (result.response) patch.response = result.response;
+        if (action.action === 'duplicate') patch.duplicate_of = action.of;
+        // Spam deletes the screenshots for good (Undo restores the status only): drop them here
+        // too, which unmounts the thumbnails and revokes their blobs, including reads in flight.
+        if (action.action === 'spam') patch.files_count = 0;
+        useTooltipReports.getState().update(hash, lang, report.id, patch);
+        done.push({
+          before: report,
           report: { ...report, ...patch },
+          action,
           version: result.version,
-          label:
-            action.action === 'spam'
-              ? `${report.id} marked spam; its screenshots are deleted. Undo restores the status only.`
-              : `${report.id} ${pastTense[action.action]}.`,
         });
-      else setUndo(null);
-      refreshReportsIndex();
-      return null;
-    } catch (error) {
-      if (useTooltipReports.getState().generation !== generation) return 'Report access changed.';
-      if (error instanceof ReportsHttpError && error.status === 409) {
-        setMessage(`${report.id}: ${error.message}. Reloaded.`);
-        void load(hash, lang, true, count);
-        return 'The report changed. Review the latest version and try again.';
+      } catch (error) {
+        if (useTooltipReports.getState().generation !== generation) return 'Report access changed.';
+        conflict = error instanceof ReportsHttpError && error.status === 409;
+        problem = conflict
+          ? `${report.id}: ${(error as Error).message}. Reloaded.`
+          : `${report.id}: ${errorMessage(error)}`;
+        break;
       }
-      const problem = errorMessage(error);
-      setMessage(`${report.id}: ${problem}`);
-      return problem;
-    } finally {
-      setPending(null);
     }
+    setPending(null);
+    if (conflict) void load(hash, lang, true, count);
+    if (done.length) refreshReportsIndex();
+    const verb = pastTense[jobs[0]!.action.action] ?? 'changed';
+    const first = done[0];
+    const summary =
+      jobs.length === 1
+        ? first
+          ? `${first.report.id} ${pastTense[first.action.action] ?? first.report.status}.`
+          : ''
+        : done.length === jobs.length
+          ? `${done.length} reports ${verb}.`
+          : `${done.length} of ${jobs.length} ${verb}; the rest were not changed.`;
+    const text = [summary, problem].filter(Boolean).join(' ');
+    // Undo is the reverse action with the version it expects; triage and claim have none.
+    const undoable = done.filter(({ action }) =>
+      ['reject', 'duplicate', 'close', 'spam'].includes(action.action),
+    );
+    useReportActivity.getState().show(
+      scope,
+      text,
+      undoable.length
+        ? {
+            hash,
+            lang,
+            items: undoable.map(({ report, version }) => ({ report, version })),
+            label:
+              undoable.length === 1 && undoable[0]!.action.action === 'spam'
+                ? `${undoable[0]!.report.id} marked spam; its screenshots are deleted. Undo restores the status only.`
+                : text,
+          }
+        : null,
+    );
+    if (done.length) setTicks(new Set());
+    if (queue) {
+      const leaving = done.filter(
+        ({ before, report, action }) =>
+          before.status === queue.lane &&
+          report.status !== queue.lane &&
+          advancing.has(action.action),
+      );
+      if (leaving.length) moveOn(leaving.map(({ report }) => report));
+    }
+    if (conflict) return 'The report changed. Review the latest version and try again.';
+    return problem;
+  }
+  const act = (report: PaneReport, action: PaneAction, expected = report.version) =>
+    decide(
+      [report],
+      () => action,
+      () => expected,
+    );
+  /**
+   * After a decision on the Reports page: past the pause, the next report this lane still holds
+   * on this tooltip, or (none left) the list moves on as the row leaves.
+   */
+  function moveOn(left: readonly PaneReport[]) {
+    if (!queue) return;
+    const to = left[0]!.status;
+    clearTimeout(advanceTimer.current);
+    advanceTimer.current = setTimeout(() => {
+      const latest = useTooltipReports.getState().entries[reportsKey(hash, lang)]?.reports ?? [];
+      const order = latest.filter(listed);
+      const from = order.findIndex((report) => report.id === left.at(-1)!.id);
+      const next =
+        order.slice(from + 1).find((report) => report.status === queue.lane) ??
+        order.find((report) => report.status === queue.lane);
+      if (next) setSelected(next.id);
+      queue.onMoved(paneLanes.includes(to) ? (to as PaneLane) : null, left.length);
+    }, advanceMs);
+  }
+  function skip() {
+    if (!queue || !selected) return;
+    const from = shown.findIndex((report) => report.id === selected.id);
+    const next = shown.slice(from + 1).find((report) => report.status === queue.lane);
+    if (next) {
+      setSelected(next.id);
+      list.current
+        ?.querySelector<HTMLElement>(`[data-report="${next.id}"]`)
+        ?.scrollIntoView({ block: 'nearest' });
+    } else queue.onStep(1);
+  }
+  function undoLast() {
+    if (!undo) return;
+    void decide(
+      undo.items.map(({ report }) => report),
+      () => ({ action: 'reopen' }),
+      (report) => undo.items.find((item) => item.report.id === report.id)!.version,
+    ).then(() => {
+      // Reopened reports are back in a lane: the list counts them once it revalidates.
+      queue?.onMoved(null, 0);
+    });
   }
   const [confirmDelete, setConfirmDelete] = useState<PaneReport | null>(null);
   async function removeReport(report: PaneReport) {
@@ -414,7 +649,6 @@ function ReportsBody({
       if (useTooltipReports.getState().generation !== generation) return;
       remove(hash, lang, report.id);
       setMessage(`${report.id} deleted.`);
-      setUndo(null);
       refreshReportsIndex();
     } catch (error) {
       setMessage(`${report.id}: ${errorMessage(error)}`);
@@ -442,6 +676,19 @@ function ReportsBody({
             : event.key === 'End' || event.key === 'PageDown'
               ? shown.length - 1
               : -1;
+    // The Reports page: past either end the next or previous tooltip; ← back to the list. Its
+    // letter keys are the page's (they press the bar's buttons).
+    if (queue && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      const edge =
+        (event.key === 'ArrowDown' && at === shown.length - 1) ||
+        (event.key === 'ArrowUp' && at === 0);
+      if (edge || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        if (event.key === 'ArrowLeft') queue.onFocusList();
+        else queue.onStep(event.key === 'ArrowDown' ? 1 : -1);
+        return;
+      }
+    }
     if (to >= 0) {
       event.preventDefault();
       setSelected(shown[to]!.id);
@@ -450,13 +697,16 @@ function ReportsBody({
         ?.scrollIntoView({ block: 'nearest' });
       return;
     }
-    if (event.altKey || event.ctrlKey || event.metaKey || !selected || pending) return;
+    if (queue || event.altKey || event.ctrlKey || event.metaKey || !selected || pending) return;
     if (event.key === 't' && selected.status === 'open') {
       event.preventDefault();
       void act(selected, { action: 'triage' });
     } else if (event.key === 'u' && undo) {
       event.preventDefault();
-      void act(undo.report, { action: 'reopen' }, undo.version);
+      undoLast();
+    } else if (event.key === ' ' && isDecidable(selected, lane)) {
+      event.preventDefault();
+      toggleTick(selected.id);
     }
   }
 
@@ -464,132 +714,176 @@ function ReportsBody({
   const maintainer = user.role === 'maintainer';
   const loadingFirst = wanted && !reports && !entry?.error;
   const reportsSkeleton = useSkeletonVisible(loadingFirst && settled, `${hash}:${lang}`, true);
-  return (
-    <DisplayContext.Provider value={display ? { displays: display, base: hash } : null}>
-      <div className={styles.body}>
-        {showCopy && (
-          <div className={styles.copy} ref={copy}>
-            <MarkupSnippet text={text} lang={lang} globals={globals} />
-          </div>
-        )}
-        {previewVisible && numbered.length > 0 && (
-          <p className={styles.hint}>Highlights in the preview · click one to select its report</p>
-        )}
-        {entry?.error && (
-          <p className={styles.error} role="alert">
-            Cannot load reports: {entry.error}{' '}
-            <button
-              type="button"
-              className={styles.linkButton}
-              onClick={() => void load(hash, lang, true, count)}
-            >
-              Retry
-            </button>
-          </p>
-        )}
-        {indexFailed && count === null && !reports && (
-          <p className={styles.muted}>Report counts are unavailable right now.</p>
-        )}
-        {!entry?.error && ((loadingFirst && settled) || reportsSkeleton) && (
-          <LoadingSkeleton
-            label="Loading reports…"
-            shape="rows"
-            count={count ?? 3}
-            visible={reportsSkeleton}
-          />
-        )}
-        {!settled && !reports && count !== null && count > 0 && (
-          <p className={styles.empty}>
-            {count} open {count === 1 ? 'report' : 'reports'}
-          </p>
-        )}
-        {!loadingFirst && !active.length && !entry?.error && (
-          <p className={styles.empty}>No open reports in {languageLabel(lang)}</p>
-        )}
-        <div
-          ref={list}
-          className={styles.list}
-          role="listbox"
-          aria-label="Reports"
-          aria-activedescendant={selected ? `${listId}-${selected.id}` : undefined}
-          tabIndex={shown.length ? 0 : -1}
-          onKeyDown={onListKey}
-          hidden={!shown.length || (!entry?.error && (loadingFirst || reportsSkeleton))}
-          style={
-            !entry?.error && (loadingFirst || reportsSkeleton) ? { display: 'none' } : undefined
-          }
-        >
-          {shown.map((report, index) => (
-            <ReportRow
-              key={report.id}
-              id={`${listId}-${report.id}`}
-              report={report}
-              selected={report.id === selected?.id}
-              first={index === active.length && index > 0}
-              numberOf={(n) => numberOf(report, n)}
-              onSelect={() => setSelected(report.id)}
-            />
-          ))}
-        </div>
-        {(resolved.length > 0 || (reports === null && !showResolved && count === 0)) && (
+  const copyView = showCopy && (
+    <div className={styles.copy} ref={copy}>
+      {text ? (
+        <MarkupSnippet text={text} lang={lang} globals={globals} />
+      ) : (
+        <p className={styles.muted}>No text in {languageLabel(lang)}.</p>
+      )}
+    </div>
+  );
+  const targets2 = ticked.length > 1 ? ticked : selected ? [selected] : [];
+  const reportsView = (
+    <>
+      {previewVisible && numbered.length > 0 && (
+        <p className={styles.hint}>Highlights in the preview · click one to select its report</p>
+      )}
+      {entry?.error && (
+        <p className={styles.error} role="alert">
+          Cannot load reports: {entry.error}{' '}
           <button
             type="button"
             className={styles.linkButton}
-            onClick={() => setShowResolved((value) => !value)}
+            onClick={() => void load(hash, lang, true, count)}
           >
-            {showResolved
-              ? 'Hide resolved reports'
-              : reports === null
-                ? 'Show resolved reports'
-                : `Show ${resolved.length} resolved`}
+            Retry
           </button>
+        </p>
+      )}
+      {indexFailed && count === null && !reports && (
+        <p className={styles.muted}>Report counts are unavailable right now.</p>
+      )}
+      {!entry?.error && ((loadingFirst && settled) || reportsSkeleton) && (
+        <LoadingSkeleton
+          label="Loading reports…"
+          shape="rows"
+          count={count ?? 3}
+          visible={reportsSkeleton}
+        />
+      )}
+      {!settled && !reports && count !== null && count > 0 && (
+        <p className={styles.empty}>
+          {count} open {count === 1 ? 'report' : 'reports'}
+        </p>
+      )}
+      {!loadingFirst && !active.length && !entry?.error && (
+        <p className={styles.empty}>No open reports in {languageLabel(lang)}</p>
+      )}
+      <div
+        ref={list}
+        className={styles.list}
+        role="listbox"
+        aria-label="Reports"
+        aria-activedescendant={selected ? `${listId}-${selected.id}` : undefined}
+        tabIndex={shown.length ? 0 : -1}
+        onKeyDown={onListKey}
+        hidden={!shown.length || (!entry?.error && (loadingFirst || reportsSkeleton))}
+        style={!entry?.error && (loadingFirst || reportsSkeleton) ? { display: 'none' } : undefined}
+      >
+        {shown.map((report, index) => (
+          <ReportRow
+            key={report.id}
+            id={`${listId}-${report.id}`}
+            report={report}
+            selected={report.id === selected?.id}
+            first={index === active.length && index > 0}
+            numberOf={(n) => numberOf(report, n)}
+            onSelect={() => setSelected(report.id)}
+            tick={
+              isDecidable(report, lane)
+                ? { on: ticks.has(report.id), toggle: () => toggleTick(report.id) }
+                : undefined
+            }
+          />
+        ))}
+        {entry?.cursor && reports && (
+          <LoadMore onVisible={() => void loadMore(hash, lang)} busy={entry.loadingMore} />
         )}
-        <div
-          className={styles.bar}
-          role="group"
-          aria-label="Report actions"
-          // The live region stays mounted for announcements; with nothing in it the bar has no chrome.
-          data-empty={(!selected && !undo && !message) || undefined}
+      </div>
+      {(resolved.length > 0 || (reports === null && !showResolved && count === 0)) && (
+        <button
+          type="button"
+          className={styles.linkButton}
+          onClick={() => setShowResolved((value) => !value)}
         >
-          <p className={styles.status} role="status" aria-live="polite">
-            {undo ? (
-              <>
-                {undo.label}{' '}
-                <button
-                  type="button"
-                  className={styles.linkButton}
-                  disabled={Boolean(pending)}
-                  onClick={() => void act(undo.report, { action: 'reopen' }, undo.version)}
-                >
-                  Undo
-                </button>
-              </>
-            ) : (
-              message
+          {showResolved
+            ? 'Hide resolved reports'
+            : reports === null
+              ? 'Show resolved reports'
+              : `Show ${resolved.length} resolved`}
+        </button>
+      )}
+    </>
+  );
+  const barView = (
+    <div
+      className={styles.bar}
+      role="group"
+      aria-label="Report actions"
+      // The live region stays mounted for announcements; with nothing in it the bar has no chrome.
+      data-empty={(!selected && !undo && !message) || undefined}
+    >
+      <p className={styles.status} role="status" aria-live="polite">
+        {undo ? (
+          <>
+            {undo.label}{' '}
+            {!queue && (
+              <button
+                type="button"
+                className={styles.linkButton}
+                disabled={Boolean(pending)}
+                onClick={undoLast}
+              >
+                Undo
+              </button>
             )}
-          </p>
-          {selected && (
-            <ActionBar
-              key={selected.id}
-              report={selected}
-              others={shown.filter(
-                (report) =>
-                  report.id !== selected.id &&
-                  !['duplicate', 'withdrawn', 'spam'].includes(report.status),
-              )}
-              login={user.login}
-              maintainer={maintainer}
-              busy={pending !== null}
-              onAction={(action) => act(selected, action)}
-              onDelete={() => setConfirmDelete(selected)}
-            />
+          </>
+        ) : (
+          message
+        )}
+      </p>
+      {selected && (
+        <ActionBar
+          key={selected.id}
+          report={selected}
+          targets={targets2}
+          others={shown.filter(
+            (report) =>
+              report.id !== selected.id &&
+              !['duplicate', 'withdrawn', 'spam'].includes(report.status),
           )}
-          {selected && (
-            <p className={styles.keys} aria-hidden="true">
-              ↑↓ select · T triage · U undo · Alt+R opens this tab
-            </p>
-          )}
-        </div>
+          login={user.login}
+          maintainer={maintainer}
+          busy={pending !== null}
+          onAction={(action) => act(selected, action)}
+          onDecide={(actionFor) => decide(targets2, actionFor)}
+          onDelete={() => setConfirmDelete(selected)}
+          onClearTicks={() => setTicks(new Set())}
+          onTickAll={decidable.length > 1 ? tickAll : undefined}
+          queue={
+            queue && {
+              lane: queue.lane,
+              canUndo: Boolean(undo) && !pending,
+              onUndo: undoLast,
+              onSkip: skip,
+              onOpenEditor: queue.onOpenEditor,
+            }
+          }
+        />
+      )}
+      {selected && !queue && (
+        <p className={styles.keys} aria-hidden="true">
+          ↑↓ select · T triage · Space tick · U undo · Alt+R opens this tab
+        </p>
+      )}
+    </div>
+  );
+  return (
+    <DisplayContext.Provider value={display ? { displays: display, base: hash } : null}>
+      <div className={styles.body} data-queue={queue ? '' : undefined}>
+        {queue ? (
+          <div className={styles.columns}>
+            {copyView}
+            <div className={styles.reportsColumn}>{reportsView}</div>
+          </div>
+        ) : (
+          <>
+            {copyView}
+            {reportsView}
+          </>
+        )}
+        {barView}
         {confirmDelete && (
           <Dialog
             title={`Delete ${confirmDelete.id}?`}
@@ -660,7 +954,6 @@ function Trust({ report }: { report: PaneReport }) {
         ○&nbsp;anonymous
       </span>
     );
-  const history = report.reporter_history;
   const login = report.reporter_login ?? 'account';
   if (report.trust === 'role')
     return (
@@ -675,7 +968,6 @@ function Trust({ report }: { report: PaneReport }) {
       title="Signed-in reporter; accepted = fixed or closed"
     >
       ●&nbsp;{login}
-      {history && ` · filed ${history.filed}, accepted ${history.accepted}`}
     </span>
   );
 }
@@ -697,6 +989,7 @@ function ReportRow({
   first,
   numberOf,
   onSelect,
+  tick,
 }: {
   id: string;
   report: PaneReport;
@@ -705,6 +998,8 @@ function ReportRow({
   first: boolean;
   numberOf(n: number): number | undefined;
   onSelect(): void;
+  /** Its tick box (Space), for deciding several at once; absent when it cannot be decided. */
+  tick?: { on: boolean; toggle(): void };
 }) {
   const settings = useSyncedSettings();
   const variant =
@@ -714,6 +1009,12 @@ function ReportRow({
         ? 'Enhanced'
         : 'Tooltip override';
   const source = safeLink(report.source_url);
+  const history = report.status === 'withdrawn' ? null : report.reporter_history;
+  const quiet = [
+    report.claimed_by && `Claimed by ${report.claimed_by}`,
+    report.same_count > 0 && `Same issue ×${report.same_count + 1}`,
+    history && `${history.filed} filed, ${history.accepted} accepted`,
+  ].filter(Boolean);
   return (
     <div
       id={id}
@@ -725,17 +1026,26 @@ function ReportRow({
       onClick={onSelect}
     >
       <div className={styles.reportHead}>
+        {tick && (
+          <input
+            type="checkbox"
+            className={styles.tick}
+            checked={tick.on}
+            tabIndex={-1}
+            aria-label={`Tick ${report.id}`}
+            title="Tick (Space)"
+            data-keys={selected ? 'space' : undefined}
+            onClick={(event) => event.stopPropagation()}
+            onChange={tick.toggle}
+          />
+        )}
         <span className={styles.id}>{report.id}</span>
         <span className={styles.statusText} data-status={report.status}>
           {statusLabels[report.status]}
         </span>
-        {report.claimed_by && <span className={styles.meta}>claimed by {report.claimed_by}</span>}
         <span className={styles.category}>
           {categoryLabels[report.category] ?? report.category}
         </span>
-        {report.same_count > 0 && (
-          <span className={styles.meta}>same issue ×{report.same_count + 1}</span>
-        )}
         {variant && <span className={styles.meta}>{variant}</span>}
         {report.seen_lang && report.seen_lang !== report.lang && (
           <span className={styles.meta}>
@@ -821,6 +1131,7 @@ function ReportRow({
           <p className={styles.noteText}>{report.response.text}</p>
         </div>
       )}
+      {quiet.length > 0 && <p className={styles.quiet}>{quiet.join(' · ')}</p>}
     </div>
   );
 }
@@ -942,133 +1253,223 @@ function useDisplays(contexts: readonly PaneVariant[], enabled: boolean) {
   return value?.source === displays ? value.map : null;
 }
 
+/** The Reports page's part of the bar: its lane, Skip, Undo, and Open in editor. */
+interface BarQueue {
+  lane: PaneLane;
+  canUndo: boolean;
+  onUndo(): void;
+  onSkip(): void;
+  onOpenEditor(): void;
+}
+
+/** A key's letter on its button (the Reports page; every key has a visible button). */
+const Key = ({ k }: { k: string }) => (
+  <kbd className={styles.key} aria-hidden="true">
+    {k}
+  </kbd>
+);
+
 function ActionBar({
   report,
+  targets,
   others,
   login,
   maintainer,
   busy,
   onAction,
+  onDecide,
   onDelete,
+  onClearTicks,
+  onTickAll,
+  queue,
 }: {
   report: PaneReport;
+  /** What the decision buttons act on: the ticked reports (two or more), else the selected one. */
+  targets: readonly PaneReport[];
   others: PaneReport[];
   login: string;
   maintainer: boolean;
   busy: boolean;
   onAction(action: PaneAction): Promise<string | null>;
+  onDecide(actionFor: (report: PaneReport) => PaneAction | null): Promise<string | null>;
   onDelete(): void;
+  onClearTicks(): void;
+  /** Tick (or untick) every report the bar can decide (A); absent with fewer than two. */
+  onTickAll?(): void;
+  queue?: BarQueue;
 }) {
   const [responding, setResponding] = useState(false);
   const [response, setResponse] = useState('');
   const [responseError, setResponseError] = useState<string | null>(null);
   const responseId = useId();
   const live = isActive(report);
-  if (report.status === 'withdrawn') return <p className={styles.scope}>{report.id} · withdrawn</p>;
+  if (report.status === 'withdrawn' && !queue)
+    return <p className={styles.scope}>{report.id} · withdrawn</p>;
+  const many = targets.length > 1;
+  const n = many ? ` ${targets.length}` : '';
+  const lane = queue?.lane;
   const canReopen = !live && (report.status !== 'spam' || maintainer);
+  // The page's solid button (Enter): Triage in To triage, Open in editor in the other lanes.
+  const solidOpens = Boolean(queue && lane !== 'open');
+  const triage = !many
+    ? live && report.status === 'open'
+    : targets.some((t) => t.status === 'open');
+  // To triage keeps Claim in ⋯ (it is not a triage decision); To fix shows it with its key.
+  const claimShown = live && report.claimed_by !== login && !many && (!queue || lane === 'triaged');
   const more: { label: string; run(): void; danger?: boolean }[] = [];
-  if (live || report.status === 'fixed')
-    more.push({ label: 'Close', run: () => void onAction({ action: 'close' }) });
-  if (report.status !== 'spam')
-    more.push({
-      label: 'Respond…',
-      run: () => {
-        setResponseError(null);
-        setResponding(true);
-      },
-    });
-  if (live && maintainer)
-    more.push({ label: 'Spam', run: () => void onAction({ action: 'spam' }), danger: true });
-  if (maintainer) more.push({ label: 'Delete…', run: onDelete, danger: true });
+  if (!many) {
+    if (queue && lane === 'open' && live && report.claimed_by !== login)
+      more.push({ label: 'Claim', run: () => void onAction({ action: 'claim' }) });
+    if (live || report.status === 'fixed')
+      more.push({ label: 'Close', run: () => void onAction({ action: 'close' }) });
+    if (report.status !== 'spam' && report.status !== 'withdrawn')
+      more.push({
+        label: 'Respond…',
+        run: () => {
+          setResponseError(null);
+          setResponding(true);
+        },
+      });
+    if (live && maintainer)
+      more.push({ label: 'Spam', run: () => void onAction({ action: 'spam' }), danger: true });
+    if (maintainer) more.push({ label: 'Delete…', run: onDelete, danger: true });
+  }
+  const duplicateChoices = many ? targets : others;
   return (
     <>
       <p className={styles.scope}>
-        {report.id} · {statusLabels[report.status]}
+        {many ? (
+          <>
+            {targets.length} reports ticked ·{' '}
+            <button type="button" className={styles.linkButton} onClick={onClearTicks}>
+              Clear
+            </button>
+          </>
+        ) : (
+          <>
+            {report.id} · {statusLabels[report.status]}
+          </>
+        )}
       </p>
       <span className={styles.actions}>
-        {live && report.status === 'open' && (
+        {solidOpens && (
           <button
             type="button"
-            className={styles.action}
-            disabled={busy}
-            title="Triage (T)"
-            onClick={() => onAction({ action: 'triage' })}
+            className={`${styles.action} ${styles.solid}`}
+            data-keys="enter e"
+            onClick={queue!.onOpenEditor}
           >
-            Triage
+            Open in editor <Key k="⏎" />
           </button>
         )}
-        {live && report.claimed_by !== login && (
+        {triage && (
+          <button
+            type="button"
+            className={`${styles.action} ${queue && lane === 'open' ? styles.solid : ''}`}
+            disabled={busy}
+            title="Triage (T)"
+            data-keys={queue && lane === 'open' ? 'enter t' : 't'}
+            onClick={() =>
+              void onDecide((target) => (target.status === 'open' ? { action: 'triage' } : null))
+            }
+          >
+            Triage{n}
+            {queue && lane === 'open' && <Key k="⏎" />}
+          </button>
+        )}
+        {claimShown && (
           <button
             type="button"
             className={styles.action}
             disabled={busy}
+            data-keys="c"
             onClick={() => onAction({ action: 'claim' })}
           >
             Claim
+            {queue && <Key k="C" />}
           </button>
         )}
-        {live && (
-          <Popover
-            label="Reject reason"
-            className={styles.action}
-            flush
-            width={208}
-            trigger={
-              <>
-                Reject <span className={styles.caret}>▾</span>
-              </>
-            }
-          >
-            {(close) => (
-              <ul className={styles.menu}>
-                {rejectReasons.map(([reason, label]) => (
-                  <li key={reason}>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        close();
-                        void onAction({ action: 'reject', reason });
-                      }}
-                    >
-                      {label}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Popover>
+        {(many || live) && (
+          <span data-keys="r" className={styles.wrap}>
+            <Popover
+              label="Reject reason"
+              className={styles.action}
+              flush
+              width={208}
+              trigger={
+                <>
+                  Reject{n} {queue && <Key k="R" />}
+                  <span className={styles.caret}>▾</span>
+                </>
+              }
+            >
+              {(close) => (
+                <ul className={styles.menu}>
+                  {rejectReasons.map(([reason, label]) => (
+                    <li key={reason}>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          close();
+                          void onDecide((target) =>
+                            isActive(target) ? { action: 'reject', reason } : null,
+                          );
+                        }}
+                      >
+                        {label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Popover>
+          </span>
         )}
-        {live && others.length > 0 && (
-          <Popover
-            label="Duplicate of"
-            className={styles.action}
-            flush
-            width={288}
-            trigger={<>Duplicate of…</>}
-          >
-            {(close) => (
-              <ul className={styles.menu}>
-                {others.map((other) => (
-                  <li key={other.id}>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        close();
-                        onAction({ action: 'duplicate', of: other.id });
-                      }}
-                    >
-                      <span className={styles.id}>{other.id}</span>{' '}
-                      {categoryLabels[other.category] ?? other.category}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Popover>
+        {(many || live) && duplicateChoices.length > 0 && (
+          <span data-keys="d" className={styles.wrap}>
+            <Popover
+              label={many ? 'Keep which report' : 'Duplicate of'}
+              className={styles.action}
+              flush
+              width={288}
+              trigger={
+                <>
+                  {many ? 'Duplicates of…' : 'Duplicate of…'} {queue && <Key k="D" />}
+                </>
+              }
+            >
+              {(close) => (
+                <ul className={styles.menu}>
+                  {duplicateChoices.map((other) => (
+                    <li key={other.id}>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          close();
+                          // Ticked: keep the chosen report, the other ticked ones are its duplicates.
+                          if (many)
+                            void onDecide((target) =>
+                              target.id !== other.id && isActive(target)
+                                ? { action: 'duplicate', of: other.id }
+                                : null,
+                            );
+                          else void onAction({ action: 'duplicate', of: other.id });
+                        }}
+                      >
+                        {many && 'Keep '}
+                        <span className={styles.id}>{other.id}</span>{' '}
+                        {categoryLabels[other.category] ?? other.category}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Popover>
+          </span>
         )}
-        {canReopen && (
+        {canReopen && !many && (
           <button
             type="button"
             className={styles.action}
@@ -1076,6 +1477,28 @@ function ActionBar({
             onClick={() => onAction({ action: 'reopen' })}
           >
             Reopen
+          </button>
+        )}
+        {onTickAll && !many && (
+          <button type="button" className={styles.action} data-keys="a" onClick={onTickAll}>
+            Tick all
+            {queue && <Key k="A" />}
+          </button>
+        )}
+        {queue && (
+          <button type="button" className={styles.action} data-keys="s" onClick={queue.onSkip}>
+            Skip <Key k="S" />
+          </button>
+        )}
+        {queue && (
+          <button
+            type="button"
+            className={styles.action}
+            data-keys="u"
+            disabled={!queue.canUndo}
+            onClick={queue.onUndo}
+          >
+            Undo <Key k="U" />
           </button>
         )}
         {more.length > 0 && (
@@ -1162,5 +1585,66 @@ function ActionBar({
     </>
   );
 }
+
+/** A report the bar can decide and tick (the Fixed lane has no several-at-once decisions). */
+function isDecidable(report: PaneReport, lane: PaneLane | undefined) {
+  return lane !== 'fixed' && isActive(report);
+}
+
+/** The end of a long list: the next page loads once this comes into view. */
+function LoadMore({ onVisible, busy }: { onVisible(): void; busy?: boolean }) {
+  const element = useRef<HTMLParagraphElement>(null);
+  const latest = useRef(onVisible);
+  latest.current = onVisible;
+  useEffect(() => {
+    const target = element.current;
+    if (!target || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) latest.current();
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [busy]);
+  return (
+    <p ref={element} className={styles.muted}>
+      {busy ? (
+        'Loading more reports…'
+      ) : (
+        <button type="button" className={styles.linkButton} onClick={onVisible}>
+          Load more reports
+        </button>
+      )}
+    </p>
+  );
+}
+
+interface Undo {
+  hash: number;
+  lang: string;
+  items: { report: PaneReport; version: number }[];
+  label: string;
+}
+
+/**
+ * The last decision's line and its Undo. One at a time, named by where it was made (one tooltip
+ * in the pane, or the Reports page as a whole), so the page keeps it while it moves on.
+ */
+export const useReportActivity = create<{
+  scope: string | null;
+  message: string;
+  undo: Undo | null;
+  show(scope: string, message: string, undo: Undo | null): void;
+  expire(undo: Undo): void;
+}>((set, get) => ({
+  scope: null,
+  message: '',
+  undo: null,
+  show(scope, message, undo) {
+    set({ scope, message, undo });
+  },
+  expire(undo) {
+    if (get().undo === undo) set({ undo: null });
+  },
+}));
 
 const ReportsBodyMemo = memo(ReportsBody);

@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const pending = vi.hoisted(() => [] as ((value: unknown[] | Error) => void)[]);
+const pending = vi.hoisted(() => [] as ((value: unknown) => void)[]);
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   fetchTooltipReports: () =>
     new Promise((resolve, reject) => {
-      pending.push((value) => (value instanceof Error ? reject(value) : resolve(value)));
+      pending.push((value) =>
+        value instanceof Error
+          ? reject(value)
+          : resolve(Array.isArray(value) ? { reports: value, cursor: null } : value),
+      );
     }),
 }));
 
@@ -52,5 +56,28 @@ describe('report bodies cache', () => {
       reports: null,
       error: 'Permission denied',
     });
+  });
+});
+
+describe('reports past the first page', () => {
+  it('appends the next page while a cursor remains, and stops when it is gone', async () => {
+    useTooltipReports.getState().setOwner('1:maintainer::a');
+    const load = useTooltipReports.getState().load(42, 'en');
+    pending[0]!({ reports: [{ id: 'r-aaaaaaaa', version: 1 }], cursor: 'c1' });
+    await load;
+    const more = useTooltipReports.getState().loadMore(42, 'en');
+    pending[1]!({
+      reports: [
+        { id: 'r-aaaaaaaa', version: 1 },
+        { id: 'r-bbbbbbbb', version: 1 },
+      ],
+      cursor: null,
+    });
+    await more;
+    const entry = useTooltipReports.getState().entries[reportsKey(42, 'en')];
+    expect(entry?.reports?.map((report) => report.id)).toEqual(['r-aaaaaaaa', 'r-bbbbbbbb']);
+    expect(entry?.cursor).toBeNull();
+    await useTooltipReports.getState().loadMore(42, 'en');
+    expect(pending).toHaveLength(2);
   });
 });

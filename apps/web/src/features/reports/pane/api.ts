@@ -118,11 +118,25 @@ export async function fetchReportsIndex(
   };
 }
 
-export async function fetchTooltipReports(hash: number, lang: string): Promise<PaneReport[]> {
-  const query = new URLSearchParams({ hash: String(hash), lang });
+/**
+ * One page of a tooltip's reports, newest first. `limit` opts into the Worker's paged answer
+ * ({rows, cursor}); a Worker without paging ignores it and answers the newest 200 as a bare array.
+ */
+export async function fetchTooltipReports(
+  hash: number,
+  lang: string,
+  cursor?: string,
+): Promise<{ reports: PaneReport[]; cursor: string | null }> {
+  const query = new URLSearchParams({ hash: String(hash), lang, limit: '200' });
+  if (cursor) query.set('cursor', cursor);
   const response = await apiRequest(`/reports?${query}`);
   if (!response.ok) return failure(response);
-  return z.array(paneReportSchema).parse(await response.json());
+  const body: unknown = await response.json();
+  if (Array.isArray(body)) return { reports: z.array(paneReportSchema).parse(body), cursor: null };
+  const page = z
+    .object({ rows: z.array(paneReportSchema), cursor: z.string().nullable().optional() })
+    .parse(body);
+  return { reports: page.rows, cursor: page.cursor ?? null };
 }
 
 export type PaneAction =
