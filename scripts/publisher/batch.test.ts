@@ -604,9 +604,9 @@ describe.each(['simulator', 'remote'] as const)('%s: scheduled batch core path',
         return;
       }
       assertPublished(f);
-    const input = f.live() as converter.LegacyInput;
+      const input = f.live() as converter.LegacyInput;
       for (const preset of converter.legacyPresets) {
-      const rows = JSON.parse(new TextDecoder().decode(converter.buildLegacy(input, preset)));
+        const rows = JSON.parse(new TextDecoder().decode(converter.buildLegacy(input, preset)));
         expect(JSON.stringify(rows[123].descriptions.en)).toContain('10 seconds');
         expect(JSON.stringify(rows[123].descriptions.en)).not.toContain('11 seconds');
       }

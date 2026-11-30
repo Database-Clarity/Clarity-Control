@@ -187,9 +187,10 @@ describe('push-live lowers #{name} and checks native enhanced symbol support', (
     expect(fixture.writes).toHaveLength(0);
   });
 
-  it.each(['arrow-only', 'held', 'rollback'] as const)(
+  it.each(['arrow-only', 'held', 'production-held', 'rollback'] as const)(
     'binds enhanced origin variant text to the Worker destination parent (%s)',
     async (mode) => {
+      if (mode === 'production-held') fixture.env.LIVE_BRANCH = 'converter';
       fixture.canonicalFacts = { categoryId: 'weapon-trait-origin-enhanced' };
       fixture.extraCategories = [
         { id: 'weapon-trait-origin-enhanced', legacyType: 'Weapon Trait Origin' },
@@ -206,7 +207,7 @@ describe('push-live lowers #{name} and checks native enhanced symbol support', (
         };
       const before = JSON.stringify(fixture.live);
       const response = await fixture.request('/push-live', 'POST', { hashes: [123] });
-      if (mode === 'held') {
+      if (mode === 'held' || mode === 'production-held') {
         expect(response.status).toBe(200);
         expect((fixture.live as Live).perks[123]).toMatchObject({
           type: 'Weapon Trait Origin',
