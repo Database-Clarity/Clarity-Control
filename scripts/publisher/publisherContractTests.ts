@@ -1720,18 +1720,23 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       f.pub.read<Record<string, string>>(f.git.tree(f.git.head(D)!), 'live/pushed.json')!;
     function impactEngine(f: Awaited<ReturnType<typeof setup>>, count?: number) {
       const oldLive = f.git.head(L)!;
+      const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
+      const engineOid = f.git.writeBlob(
+        count
+          ? `export const buildLegacy = ({ perks }, preset) => {
+              globalThis.impactFixtureConversions?.push(preset);
+              return Buffer.from(JSON.stringify(perks[123] ? Object.fromEntries(Array.from({ length: ${count} }, (_, i) => [1000 + i, perks[123]])) : {}));
+            };`
+          : 'export const buildLegacy = input => Buffer.from(JSON.stringify(input.perks));',
+      );
       const parent = f.git.commit(
         oldLive,
         {
           ...f.git.tree(oldLive),
-          [exportEnginePinPath]: f.git.writeBlob('a'.repeat(40) + '\n'),
-          [exportEnginePath]: f.git.writeBlob(
-            count
-              ? `export const buildLegacy = ({ perks }, preset) => {
-                  globalThis.impactFixtureConversions?.push(preset);
-                  return Buffer.from(JSON.stringify(perks[123] ? Object.fromEntries(Array.from({ length: ${count} }, (_, i) => [1000 + i, perks[123]])) : {}));
-                };`
-              : 'export const buildLegacy = input => Buffer.from(JSON.stringify(input.perks));',
+          [exportEnginePinPath]: pinOid,
+          [exportEnginePath]: engineOid,
+          [exportEngineCapabilitiesPath]: f.git.writeBlob(
+            encode({ version: 1, enhancedSymbol: true, engineOid, pinOid }),
           ),
         },
         'Install impact fixture converter',
@@ -2193,11 +2198,13 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       updatedAt: '2026-11-03T12:00:00.000Z',
     });
 
-    it.each(['whole', undefined] as const)(
-      'records an alias-only pair refusal for the initiating account without publishing (%s)',
-      async (selection) => {
+    it.each([
+      ['whole', enhancedPublishPairs[0]],
+      [undefined, enhancedPublishPairs[1]],
+    ] as const)(
+      'records an alias-only pair refusal for the initiating account without publishing (%s, %j)',
+      async (selection, pair) => {
         const f = await setup();
-        const pair = enhancedPublishPairs[0];
         const { base, enhanced } = pair;
         const worker = new Fixture(await makePrivateKey());
         worker.env.PUBLISH_SIGNING_KEY = f.signingKey
@@ -2271,13 +2278,13 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       },
     );
 
-    it('holds the base when the enhanced row changes away from the import after review', async () => {
+    it('holds the base with a comment-edited moved block when the enhanced import changes after review', async () => {
       const f = await setup();
-      const pair = enhancedPublishPairs[0];
+      const pair = enhancedPublishPairs[1];
       const { base, enhanced } = pair;
       const expected = await rows(f, {
         123: 'unrelated',
-        [base]: `Base\n\n${pair.movedBlock}`,
+        [base]: `Base\n\n${pair.movedBlock.replace('//Enhanced Version\n', '')}`,
         [enhanced]: `import main from ${base}`,
       });
       f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
@@ -2347,22 +2354,36 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       },
     );
 
-    it('publishes the full switch, then accepts a later base-only edit', async () => {
-      const f = await setup();
-      const { base, enhanced, movedBlock } = enhancedPublishPairs[0];
-      const expected = await rows(f, {
-        [base]: `Base\n\n${movedBlock}`,
-        [enhanced]: `import main from ${base}`,
-      });
-      f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
-      await f.request(A, [base, enhanced], expected, whole);
-      await f.pub.run();
-      f.assertDone(A);
-      const updated = await rows(f, { [base]: `Updated base\n\n${movedBlock}` });
-      await f.request(B, [base], updated, whole);
-      await f.pub.run();
-      f.assertDone(B);
-    });
+    it.each(enhancedPublishPairs)(
+      'inspects and publishes the $name switch, then accepts a later base-only edit',
+      async ({ base, enhanced, movedBlock }) => {
+        const f = await setup();
+        const parent = impactEngine(f);
+        const block = movedBlock.replace('//Enhanced Version\n', '');
+        const expected = await rows(f, {
+          [base]: `Base\n\n${block}`,
+          [enhanced]: `import main from ${base}`,
+        });
+        f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
+        await f.request(A, [base, enhanced], expected, { ...whole, impact: 'inspect' });
+        await f.pub.operation(A);
+        const preview = inspection(f);
+        expect(preview).toMatchObject({ status: 'done', impact: { total: 2 } });
+        expect(preview.impact.rows).toEqual(
+          expect.arrayContaining([base, enhanced].map((hash) => expect.objectContaining({ hash }))),
+        );
+        expect(f.git.head(L)).toBe(parent);
+        await f.request(B, [base, enhanced], expected, { ...whole, impact: preview.impact.approval });
+        await f.pub.operation(B);
+        f.assertDone(B);
+        expect(Object.keys(live(f)).map(Number)).toEqual([base, enhanced].sort((a, b) => a - b));
+        const updated = await rows(f, { [base]: `Updated base\n\n${block}` });
+        const C = A.slice(0, -1) + '3';
+        await f.request(C, [base], updated, whole);
+        await f.pub.operation(C);
+        f.assertDone(C);
+      },
+    );
 
     it('holds a row changed after review with its importer, publishes the rest, and records the account outcome', async () => {
       const f = await setup();
