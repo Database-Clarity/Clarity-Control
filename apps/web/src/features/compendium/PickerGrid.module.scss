@@ -1,7 +1,40 @@
-.contents {
-  // Fixed table columns already bound inline size. Keep each cell's rich text
-  // layout and paint local, without size containment or estimated row heights.
-  contain: layout style paint;
+// The picker's sheet: one scroller holding the sticky column letters and the row bands. The
+// sheet stays dark in both themes; cell backgrounds are the sheet's own (Sheet colours setting).
+.scroller {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  // The outermost scroller of the stage: it contains the gesture so the page behind never moves.
+  overscroll-behavior: contain;
+  // Rows mounted above move scrollTop by their own height; native anchoring would add it twice.
+  overflow-anchor: none;
+  background: var(--sheet-bg);
+  &:focus-visible {
+    outline: 2px solid var(--sheet-cursor);
+    outline-offset: -2px;
+  }
+}
+
+.letters {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  th {
+    height: 1.25rem;
+    padding: 0;
+    overflow: hidden;
+    font-size: 0.6875rem;
+    font-weight: 400;
+    text-align: center;
+    white-space: nowrap;
+    color: var(--sheet-gutter-text);
+    background: var(--sheet-gutter);
+  }
+}
+
+.body {
+  position: relative;
 }
 
 .band {
@@ -13,9 +46,143 @@
   }
 }
 
+.contents {
+  // Fixed table columns already bound inline size. Keep each cell's rich text
+  // layout and paint local, without size containment or estimated row heights.
+  contain: layout style paint;
+}
+
+.sheet {
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: var(--sheet-ink);
+  background: var(--sheet-bg);
+  font-size: 0.75rem;
+  td,
+  th {
+    border: 1px solid var(--sheet-edge);
+    padding: 0;
+    vertical-align: top;
+  }
+  th[scope='row'] {
+    padding: 0.25rem 0.375rem 0 0;
+    font-size: 0.6875rem;
+    font-weight: 400;
+    text-align: right;
+    color: var(--sheet-gutter-text);
+    background: var(--sheet-gutter);
+    &[data-anchor='true'] {
+      color: var(--sheet-bg);
+      font-weight: 700;
+      background: var(--sheet-anchor);
+    }
+  }
+  // A sheet row with no cells: a thin line in its place.
+  tr[data-spacer='true'] > * {
+    height: 6px;
+    padding: 0;
+    font-size: 0;
+    line-height: 0;
+  }
+  td[data-anchor='true'] {
+    outline: 3px solid var(--sheet-anchor);
+    outline-offset: -3px;
+  }
+  td[data-cursor='true'] {
+    position: relative;
+  }
+  button {
+    position: relative;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 100%;
+    margin: 0;
+    padding: 0.25rem 0.375rem;
+    font: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: left;
+    color: var(--sheet-text);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    cursor: pointer;
+    &:focus {
+      outline: none;
+    }
+  }
+  button[aria-pressed='true'] {
+    background: var(--sheet-on);
+    outline: 2px solid var(--sheet-ins-line);
+    outline-offset: -2px;
+  }
+  // Two or more description cells: each shows its order, from an attribute (no text node, so a
+  // click never re-wraps the cell).
+  button[data-order]::before {
+    content: attr(data-order);
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 0.875rem;
+    padding: 0 0.125rem;
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 0.875rem;
+    text-align: center;
+    color: var(--sheet-bg);
+    background: var(--sheet-ins-line);
+    border-radius: 2px;
+  }
+}
+
+// Hover previews the result: amber on a name cell, green on any other (pointer only).
+@media (hover: hover) {
+  .sheet button:hover {
+    outline: 1px solid var(--sheet-ins-line);
+    outline-offset: -1px;
+  }
+  .sheet button[data-name='true']:hover {
+    outline-color: var(--sheet-anchor);
+  }
+}
+
+// The keyboard cursor, while the sheet has keyboard focus.
+.scroller:focus-visible .sheet td[data-cursor='true']::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  pointer-events: none;
+  border: 2px solid var(--sheet-cursor);
+}
+
+.scroller[data-surface='sheet'] .sheet td {
+  background: var(--cell-bg, transparent);
+}
+
+// Tabs wider than the view keep the row numbers visible while panning sideways.
+.scroller[data-wide] {
+  .sheet th[scope='row'],
+  .letters th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    // A collapsed border sits half outside the cell: cover that edge so nothing panned under the
+    // row numbers shows through it.
+    &::before {
+      content: '';
+      position: absolute;
+      inset-block: 0;
+      left: -2px;
+      width: 2px;
+      background: var(--sheet-gutter);
+    }
+  }
+}
+
 // Each piece keeps the source width and identity, with only the merged cell's
 // outer border. Its hit target must not contribute a new minimum row height.
-table td.separator {
+.sheet td.separator {
   position: relative;
   border-top-width: 0;
   border-bottom-width: 0;
@@ -28,13 +195,10 @@ table td.separator {
   }
   button {
     position: absolute;
-    inset-block-start: 0.3rem;
-    inset-inline-start: 0.3rem;
+    inset-block-start: 0;
+    inset-inline-start: 0;
     min-height: 0;
   }
-}
-
-table td.separator {
   button[data-separator-label='false'][aria-pressed='true'] {
     outline: none;
     background: transparent;

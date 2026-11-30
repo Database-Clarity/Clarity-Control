@@ -89,7 +89,13 @@ function Fixture() {
       <main className={layout.main}>
         <button onClick={() => setOrdinary(!ordinary)}>Toggle ordinary picker</button>
         {ordinary ? (
-          <LinkPicker base={base} name="Sample 100" category="weapon-trait" onLinked={() => {}} />
+          <LinkPicker
+            base={base}
+            name="Sample 100"
+            category="weapon-trait"
+            onLinked={() => {}}
+            onBack={() => setOrdinary(false)}
+          />
         ) : (
           <CompendiumTab />
         )}

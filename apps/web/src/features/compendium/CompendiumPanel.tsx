@@ -9,7 +9,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -47,7 +46,6 @@ import {
 import { RichCell } from './RichCell';
 import { SheetCell, SheetColoursToggle } from './sheetSurface';
 import { ScaleControl } from './ScaleControl';
-import { LinkPicker, openLinkPickerSoon } from './LinkPicker';
 import { useCompendiumStore } from './store';
 import { When } from '../../ui/When';
 import { RightPane, RightPaneHeader, usePaneTabsWidth } from '../../ui/RightPane';
@@ -100,68 +98,6 @@ function reachBurstTarget(burst: Burst, target: number) {
 function steppingTargetHash(target: string | undefined) {
   const hash = target && /^\/t\/(\d+)/.exec(target)?.[1];
   return hash ? Number(hash) : undefined;
-}
-
-/** The retained source stays mounted; its entry-specific picker does not. */
-function InlineLinkPicker({ children, onStep }: { children: ReactNode; onStep(): void }) {
-  const stepping = useSteppingActivity((state) => state.active);
-  const [closed, setClosed] = useState(false);
-  const element = useRef<HTMLDivElement | null>(null);
-  const paneHadFocus = useRef(false);
-  const steppingRef = useRef(stepping);
-  steppingRef.current = stepping;
-  useLayoutEffect(
-    () =>
-      useSteppingActivity.subscribe((state, previous) => {
-        if (!state.active || previous.active) return;
-        // Capture before the commit disables the header toggle and the browser
-        // moves focus to the body. The toggle is outside the picker element.
-        const pane = element.current?.closest('aside');
-        paneHadFocus.current = !!pane?.contains(pane.ownerDocument.activeElement);
-      }),
-    [],
-  );
-  const attach = useCallback((node: HTMLDivElement | null) => {
-    const previous = element.current;
-    element.current = node;
-    if (
-      node ||
-      !steppingRef.current ||
-      !previous ||
-      (!paneHadFocus.current && !previous.contains(previous.ownerDocument.activeElement))
-    )
-      return;
-    const owner = previous.ownerDocument;
-    // Restore focus after the commit. The finder is stable across document
-    // swaps, and its focus handler lands the newest route before more input.
-    queueMicrotask(() => {
-      if (
-        owner.activeElement !== owner.body &&
-        owner.activeElement?.isConnected &&
-        // The header's Link stays painted while the entry is pending, but takes no clicks.
-        !owner.activeElement.matches(':disabled, [aria-disabled="true"]') &&
-        !owner.activeElement.closest('[hidden], [inert]')
-      )
-        return;
-      const finder = owner.querySelector<HTMLInputElement>('input[aria-label="Tooltip"]');
-      const target =
-        finder && !finder.disabled && !finder.closest('[hidden], [inert]')
-          ? finder
-          : owner.querySelector<HTMLButtonElement>('[data-tooltip-finder]');
-      target?.focus({ preventScroll: true });
-    });
-  }, []);
-  useLayoutEffect(() => {
-    if (!stepping) return;
-    setClosed(true);
-    onStep();
-  }, [stepping, onStep]);
-  if (stepping || closed) return null;
-  return (
-    <div ref={attach} className={styles.picker} data-inline-link-picker>
-      {children}
-    </div>
-  );
 }
 
 /**
@@ -486,11 +422,6 @@ const PaneContents = memo(function PaneContents({
   const saving = useSaveState((state) => state.locked);
   const navigate = useNavigate();
   const location = useLocation();
-  const [picking, setPicking] = useState(false);
-  const closePickerForStep = useCallback(() => setPicking(false), []);
-  // Opening runs the picker's lookups in their own task, then renders it: not in the click.
-  const cancelOpen = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => cancelOpen.current?.(), []);
   const scale = useSettingsStore((state) => state.device.compendiumScale);
   const [diffMode, setDiffMode] = useCompendiumDiffMode();
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -688,35 +619,13 @@ const PaneContents = memo(function PaneContents({
           type="button"
           className={styles.headerButton}
           aria-disabled={locked || undefined}
-          aria-pressed={linked ? undefined : picking}
-          aria-label={linked ? 'Relink' : picking ? 'Close picker' : 'Link a row'}
+          aria-label={linked ? 'Relink' : 'Link a row'}
           onClick={() => {
-            if (locked) return;
-            if (linked) {
-              openRelink();
-              return;
-            }
-            // A second click before the picker commits cancels the open, as Close would.
-            if (cancelOpen.current) {
-              cancelOpen.current();
-              cancelOpen.current = undefined;
-            } else if (picking) setPicking(false);
-            else {
-              let opened = false;
-              const cancel = openLinkPickerSoon(
-                item?.categoryId ?? 'other',
-                item?.name ?? base.custom?.name ?? '',
-                () => {
-                  opened = true;
-                  cancelOpen.current = undefined;
-                  setPicking(true);
-                },
-              );
-              if (!opened) cancelOpen.current = cancel;
-            }
+            // Link and Relink both open the Compendium tab's picker and return here.
+            if (!locked) openRelink();
           }}
         >
-          {picking ? 'Close' : linked ? 'Relink' : 'Link'}
+          {linked ? 'Relink' : 'Link'}
         </button>
       )}
       <SheetColoursToggle />
@@ -739,17 +648,6 @@ const PaneContents = memo(function PaneContents({
           matchError ? 'error' : loading || (!link && matching && !matched) ? 'loading' : 'ready'
         }
       >
-        {picking && canEdit && (
-          <InlineLinkPicker onStep={closePickerForStep}>
-            <LinkPicker
-              base={base}
-              name={item?.name ?? base.custom?.name ?? ''}
-              category={item?.categoryId ?? 'other'}
-              readOnly={pending}
-              onLinked={() => setPicking(false)}
-            />
-          </InlineLinkPicker>
-        )}
         {loading && <p role="status">Loading Compendium...</p>}
         {error && <InlineAlert onRetry={() => void load(true)}>{plainError(error)}</InlineAlert>}
         {!link && (
