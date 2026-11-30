@@ -59,7 +59,7 @@ vi.mock('../../config/publisher.json', () => ({ default: { enabled: false } }));
 // Configure before registering the Git subprocess tests (Windows runs exceed 20 seconds).
 vi.setConfig({ testTimeout: 300_000 });
 
-describe.each(['simulator', 'remote'] as const)('%s repository contract', (transport) => {
+export function registerPublisherContractTests(transport: 'simulator' | 'remote') {
   it.each([false, true])(
     'pipeline bundles real heads, isolates publish writes, and catches up (bad key=%s)',
     async (badKey) => {
@@ -4327,4 +4327,4 @@ describe.each(['simulator', 'remote'] as const)('%s repository contract', (trans
       remoteGit.mockRestore();
     }
   });
-});
+}

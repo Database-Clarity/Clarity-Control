@@ -14,13 +14,17 @@ const SLOW_FILES: Record<string, number> = {
   'packages/export/test/site/build.test.ts': 121,
   'apps/web/src/features/exports/previewCore.test.ts': 116,
   'packages/export/test/element-tags.test.ts': 112,
-  'scripts/publisher/publisher.test.ts': 104,
   'packages/export/test/parity-editor-data.test.ts': 85,
   'packages/export/test/parity-live.test.ts': 76,
   'apps/worker/test/reports.test.ts': 18,
-  'scripts/publisher/remote.test.ts': 17,
   'packages/export/test/v2.test.ts': 13,
   'apps/web/src/features/history/HistoryEntry.test.tsx': 11,
+  // Review suite 46317710325 / 46329365400: the serial contracts consumed
+  // the shard budget. Use slow-run timings, including a budget for the remote tail.
+  'scripts/publisher/publisher-simulator.test.ts': 190,
+  'scripts/publisher/publisher-remote.test.ts': 320,
+  'scripts/publisher/batch.test.ts': 85,
+  'scripts/publisher/remote.test.ts': 61,
 };
 
 class WeightedShardSequencer extends BaseSequencer {
