@@ -111,7 +111,7 @@ function reportAccess(
 function reportScope(access: Access): { condition: string; values: string[] } {
   if (access.role === 'maintainer') return { condition: '1', values: [] };
   if (access.role !== 'translator') return { condition: "category<>'translation'", values: [] };
-  const values = access.languages ?? [];
+  const values = [...new Set(access.languages ?? [])];
   if (!values.length) return { condition: '0', values };
   return { condition: `lang IN (${values.map(() => '?').join(',')})`, values };
 }
