@@ -579,7 +579,7 @@ it('refuses signing an empty tooltip even with its exact digest', async () => {
 });
 
 it('refuses signing a written tooltip whose association points at a link-only record', async () => {
-  const next = { ...tooltip(), associated: [125] };
+  const next = { ...tooltip(), associated: [{ hash: 125, kind: 'related' as const }] };
   f.moveData({
     'tooltips/123.json': next,
     'tooltips/125.json': { ...tooltip(), hash: 125, text: {} },
@@ -683,7 +683,7 @@ it.each(['import', 'association'] as const)(
     const reader = {
       ...tooltip(kind === 'import' ? 'import main from 123' : 'Own text'),
       hash: 125,
-      associated: kind === 'association' ? [123] : [],
+      associated: kind === 'association' ? [{ hash: 123, kind: 'related' as const }] : [],
     };
     const input = await clearPublished({ 'tooltips/125.json': reader });
     const expected = { ...input.expected, 125: await publishableHash(reader, f.aliases) };
@@ -726,13 +726,13 @@ it('allows signing an intentionally emptied reserved global library', async () =
 it.each(['native', 'transitive'] as const)(
   'signs a reference without walking the target draft (%s)',
   async (mode) => {
-    const root = { ...tooltip(), associated: [125] };
+    const root = { ...tooltip(), associated: [{ hash: 125, kind: 'related' as const }] };
     f.moveData({
       'tooltips/123.json': root,
       'tooltips/125.json': {
         ...tooltip(mode === 'native' ? '{{base|enhanced}}' : 'Written draft'),
         hash: 125,
-        associated: mode === 'transitive' ? [126] : [],
+        associated: mode === 'transitive' ? [{ hash: 126, kind: 'related' as const }] : [],
       },
       'tooltips/126.json': { ...tooltip(), hash: 126, text: {} },
     });

@@ -44,7 +44,7 @@ it.each<[string, Tooltip, typeof active?]>([
     },
   ],
   ['other language', { ...live, text: { en, fr } }],
-  ['associations', { ...live, associated: [55] }],
+  ['associations', { ...live, associated: [{ hash: 55, kind: 'related' as const }] }],
   [
     'pending Inactive move',
     {
@@ -251,7 +251,7 @@ it('touches only the selected fallback bits and preserves the ordinary next publ
   );
   const current = {
     ...result.tooltip,
-    associated: [55],
+    associated: [{ hash: 55, kind: 'related' as const }],
     text: { fr: { ...fr, text: 'Nouveau' }, de, en: { ...newRevision, text: 'Damage 20%' } },
   };
   expect(result.marker).not.toBe(await publishableHash(current, aliases));

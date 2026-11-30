@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest';
-import { exportLegacy, withEnhancedOriginFacts, type Tooltip } from '@clarity/core';
+import {
+  currentCategoryKey,
+  exportLegacy,
+  withEnhancedOriginFacts,
+  type Tooltip,
+} from '@clarity/core';
 import {
   buildLegacy,
   compile,
@@ -33,10 +38,21 @@ const rawFacts = Object.fromEntries(
   ]),
 );
 const facts = withEnhancedOriginFacts(rawFacts, items);
+
+test('current and historical category keys yield identical variant facts', () => {
+  const renamed = Object.fromEntries(
+    Object.entries(items).map(([hash, item]) => [
+      hash,
+      { ...item, categoryId: currentCategoryKey(item.categoryId) },
+    ]),
+  );
+  expect(withEnhancedOriginFacts(rawFacts, renamed)).toEqual(facts);
+});
+
 const source = () => {
   const docs = [100, 101, 102, 103, 104].map(tooltip);
   const entries = exportLegacy(docs, 0, facts, {
-      105: { kind: 'name', to: 104 }, // Preserve existing pointer until the canonical type is refreshed.
+    105: { kind: 'name', to: 104 }, // Preserve existing pointer until the canonical type is refreshed.
     106: { kind: 'name', to: 101 },
     107: { kind: 'sandbox', to: 101 }, // No item facts, so this inherits the canonical type and variant.
   });
@@ -64,15 +80,15 @@ test.each(legacyPresets)(
     const type = preset === 'dim' || preset === 'lightGG' ? undefined : origin;
     expect(rows[100].type).toBe(type);
     expect(JSON.stringify(rows[100].descriptions.en)).not.toContain('Adds');
-  for (const hash of preset === 'clarityV2' ? [101, 102] : [101, 102, 105]) {
+    for (const hash of preset === 'clarityV2' ? [101, 102] : [101, 102, 105]) {
       expect(rows[hash].type).toBe(type);
       expect(rows[hash].descriptions).toEqual(rows[103].descriptions);
       expect(JSON.stringify(rows[hash].descriptions.en)).toContain('Adds 5% damage.');
     }
     expect(rows[104].descriptions).toEqual(rows[103].descriptions);
     if (preset === 'clarityV2') {
-    expect(rows[104].type).toBe(enhanced);
-    expect(rows[105]).toEqual({ hash: 105, aliasOf: 104 });
+      expect(rows[104].type).toBe(enhanced);
+      expect(rows[105]).toEqual({ hash: 105, aliasOf: 104 });
       expect(rows[106]).toEqual({ hash: 106, aliasOf: 101 });
       expect(rows[107]).toEqual({ hash: 107, aliasOf: 101 });
     } else {
@@ -97,7 +113,7 @@ test('configurable output preserves the generator category and enhanced numeric 
   const { expanded, bytes } = compile(source(), file, {
     catalog: { items, categories: categories.map((id) => ({ id })) },
   });
-  expect(expanded?.[101]?.category).toBe('weapon-trait-origin-enhanced');
+  expect(expanded?.[101]?.category).toBe('enhanced-origin-trait');
   expect(expanded?.[101]?.descriptions).toEqual(expanded?.[103]?.descriptions);
   expect(JSON.stringify(expanded?.[100]?.descriptions)).not.toContain('Adds');
   expect(JSON.stringify(expanded?.[101]?.descriptions)).toContain('Adds 5% damage.');

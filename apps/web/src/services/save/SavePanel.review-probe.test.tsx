@@ -36,7 +36,7 @@ vi.mock('../../ui/Dialog', () => ({
 }));
 
 const alice = { id: 1, login: 'alice', role: 'editor' as const };
-const edited = { ...tooltip, associated: [9] };
+const edited = { ...tooltip, associated: [{ hash: 9, kind: 'related' as const }] };
 let root: Root;
 let host: HTMLDivElement;
 

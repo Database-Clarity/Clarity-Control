@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import type * as Engine from '../index.js';
 import type { ExportFile } from '../v2/config.js';
+import { markerSet } from '../v2/markers.js';
 import { sha256 } from './util.js';
 
 export type ChildInit = {
@@ -103,7 +104,7 @@ export async function childMain() {
           languages: url.languages,
           outPath: `${job.outPath}.${index}`,
           bytes,
-          markers: engine!.markerSet(parsed, engine!.outputTokens(job.file)),
+          markers: markerSet(parsed, engine!.outputTokens(job.file)),
         };
       });
       for (const output of built) writeFileSync(output.outPath, output.bytes);

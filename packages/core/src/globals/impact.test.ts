@@ -77,7 +77,7 @@ it('records actual nested, global-export, aliased, multipart, archived, and cros
     tooltip(52, 'No global here'),
   ]);
   before.aliases = { 51: { to: 50, kind: 'name' }, 60: { to: 42, kind: 'frame' } };
-  before.tooltips[42].associated = [43];
+  before.tooltips[42].associated = [{ hash: 43, kind: 'related' as const }];
   before.types = { ...before.types, 43: 'Armor Mod', 51: 'Weapon Perk', 60: 'Weapon Perk' };
   const after = structuredClone(before);
   after.revision = 'source2';

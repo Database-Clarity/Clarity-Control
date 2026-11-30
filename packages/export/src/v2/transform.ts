@@ -264,12 +264,12 @@ export function renderText(input: readonly OutLine[], separator = '\n'): string 
 }
 
 /**
- * One part of a line in format v2 (spec section 7): an `icon` (the 16 icons, `arrow`, and
+ * One part of a line in format v2 (spec section 7): a `symbol` (the 16 game symbols, `arrow`, and
  * `enhancedArrow`, which keeps its glyph as `text`), or `text` with an optional `style` (bold,
  * exotic, pve, pvp), `element` (tagged element text), `link`, or `note` (the hover explanation).
  */
 export type Part = {
-  icon?: string;
+  symbol?: string;
   text?: string;
   style?: string[];
   element?: string;
@@ -279,7 +279,7 @@ export type Part = {
 /** One line of format v2: its parts and line-wide `style`, or a spacer. */
 export type Line = { spacer: true } | { style?: string[]; parts: Part[] };
 
-const iconNames = new Set<string>(glyphSymbols);
+const glyphNames = new Set<string>(glyphSymbols);
 
 function toPart(span: OutSpan): Part {
   const names = (span.classNames ?? []).filter((name) => name !== 'link' && name !== 'title');
@@ -290,10 +290,10 @@ function toPart(span: OutSpan): Part {
     if ((elementTagNames as readonly string[]).includes(last)) element = names.pop();
     names.splice(names.indexOf('elementText'), 1);
   }
-  const icon = names.find((name) => iconNames.has(name));
-  const style = names.filter((name) => name !== icon);
+  const symbol = names.find((name) => glyphNames.has(name));
+  const style = names.filter((name) => name !== symbol);
   return {
-    ...(icon ? { icon } : {}),
+    ...(symbol ? { symbol } : {}),
     ...(span.text !== undefined ? { text: span.text } : {}),
     ...(style.length ? { style } : {}),
     ...(element ? { element } : {}),
@@ -302,7 +302,7 @@ function toPart(span: OutSpan): Part {
   };
 }
 
-/** The lines shape as format v2 writes it: `parts`, `style`, `icon`, `note`, and `spacer`. */
+/** The lines shape as format v2 writes it: `parts`, `style`, `symbol`, `note`, and `spacer`. */
 export function toLines(input: readonly OutLine[]): Line[] {
   return input.map((line) =>
     line.classNames?.[0] === 'spacer' && !line.linesContent

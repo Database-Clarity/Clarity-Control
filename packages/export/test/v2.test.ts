@@ -16,6 +16,8 @@ import {
   isValidId,
   itemKeys,
   legacyPresets,
+  markerChange,
+  markerSet,
   newStyleFile,
   projectIndex,
   standsIn,
@@ -33,6 +35,8 @@ import {
 import { configSchema, immutableChanges, migrateConfig, unknownCategories } from '../src/config.js';
 import { emptyNotes, transform } from '../src/v2/transform.js';
 import { lowerInput } from '../src/elementTags.js';
+import { featureTable, formatSchema } from '../src/site/reference/features.js';
+import { referenceDecoderSource } from '../decoder/decode-v2.mjs';
 import { editorDataInput, fixtureInput, heldBytes, liveInput, sha256 } from './helpers.js';
 
 // Config edits for the rejection table; the shapes are checked by the schema under test.
@@ -435,14 +439,58 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
 
   test('category-crossing associations are dropped only when their target is not in the file', () => {
     const both = compile(refsInput, file(), { catalog });
-    expect(both.expanded![100].references).toEqual([101, 102]);
+    expect(both.file!.perks[100]).toEqual({
+      name: 'Perk 100',
+      references: [101, 102],
+      description: 0,
+    });
     const only = compile(
       refsInput,
       file({ categories: ['armor-trait-exotic'], sandboxPerks: [] }),
       { catalog },
     );
     expect(only.expanded![100]).not.toHaveProperty('references');
+    expect(only.expanded![100]).not.toHaveProperty('buildsOn');
     expect(Object.keys(only.expanded!)).toEqual(['100']);
+  });
+
+  test('classified rows emit both ordered lists and aliases reuse their canonical lists', () => {
+    const source = refsInput.perks[100];
+    if ('aliasOf' in source) throw new Error('Expected a canonical test row');
+    const classified: LegacyInput = {
+      perks: {
+        ...refsInput.perks,
+        100: {
+          ...source,
+          associated: [{ hash: 102, kind: 'key-context' as const }, 101],
+        },
+        150: { hash: 150, aliasOf: 100, aliasKind: 'frame' },
+      },
+    };
+    const withFrame = { ...catalog, items: { ...catalog.items, 150: catalog.items[100] } };
+    const both = compile(classified, file(), { catalog: withFrame });
+    for (const hash of [100, 150]) {
+      expect(both.file!.perks[hash]).toMatchObject({ buildsOn: [102], references: [101] });
+      expect(both.file!.perks[hash]).not.toHaveProperty('related');
+    }
+    const onlyKey: LegacyInput = {
+      perks: {
+        ...classified.perks,
+        100: { ...source, associated: [{ hash: 102, kind: 'key-context' as const }] },
+      },
+    };
+    const context = compile(onlyKey, file(), { catalog }).file!.perks[100];
+    expect(context.buildsOn).toEqual([102]);
+    expect(context).not.toHaveProperty('references');
+    const textless: LegacyInput = {
+      perks: {
+        ...classified.perks,
+        102: { ...source, hash: 102, associated: undefined, editor: {} },
+      },
+    };
+    const dormant = compile(textless, file(), { catalog }).file!.perks[100];
+    expect(dormant.references).toEqual([101]);
+    expect(dormant).not.toHaveProperty('buildsOn');
   });
 
   test('sandbox perks are selected by their item category even when the canonical is not', () => {
@@ -475,10 +523,45 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
         { id: 'empty', inventoryItems: true, sandboxPerks: true, empty: true },
       ]),
     );
-    for (const [categories, sandboxPerks] of [[[], ['armor-set-bonus']], [['armor-set-bonus'], []]]) {
+    for (const [categories, sandboxPerks] of [
+      [[], ['armor-set-bonus']],
+      [['armor-set-bonus'], []],
+    ]) {
       const plan = compile(withSet, file({ categories, sandboxPerks }), { catalog: withParts });
       expect(Object.keys(plan.expanded!)).toEqual(['600']);
     }
+  });
+
+  test('a retained category vocabulary sees renamed keys without changing selection', () => {
+    const oldFile = file({ categories: ['verbs'], sandboxPerks: [], keys: ['category'] });
+    const currentFile = file({ categories: ['keyword'], sandboxPerks: [], keys: ['category'] });
+    const oldConfig = compile(refsInput, oldFile, { catalog });
+    const currentConfig = compile(refsInput, currentFile, { catalog });
+    expect(oldConfig.bytes).toEqual(currentConfig.bytes);
+    const current = currentConfig.file!;
+    const historical = {
+      ...current,
+      perks: Object.fromEntries(
+        Object.entries(current.perks).map(([hash, row]) => [hash, { ...row, category: 'verbs' }]),
+      ),
+    };
+    expect(markerChange(markerSet(historical), markerSet(current))).toEqual({
+      added: ['value $.perks.*.category=keyword'],
+      removed: ['value $.perks.*.category=verbs'],
+    });
+    const extraCategory = {
+      ...current,
+      perks: {
+        ...current.perks,
+        900000: { ...Object.values(current.perks)[0], category: 'armor-mod' },
+      },
+    };
+    expect(markerChange(markerSet(current), markerSet(extraCategory))).toBeUndefined();
+    expect(markerChange(markerSet(extraCategory), markerSet(current))).toBeUndefined();
+    expect(markerChange(markerSet(current), markerSet(historical))).toEqual({
+      added: ['value $.perks.*.category=verbs'],
+      removed: ['value $.perks.*.category=keyword'],
+    });
   });
 
   test('frame aliases of excluded canonicals are their own items; the toggle removes them', () => {
@@ -524,6 +607,79 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
         perks: { 1: { description: 0, references: [2] } },
       }),
     ).toThrow(/not in the file/);
+  });
+
+  test('historical references keep their meaning and the held typed contract is refused', async () => {
+    const historical = {
+      format: 2,
+      shape: 'lines',
+      languages: ['en'],
+      descriptions: [
+        { en: [{ parts: [{ text: 'Refills', note: [{ parts: [{ icon: 'arc' }] }] }] }] },
+      ],
+      perks: { 100: { description: 0, references: [101] }, 101: { description: 0 } },
+    };
+    const old = { source: 'published-legacy' } as const;
+    const published = { source: 'published-reference' } as const;
+    const decoded = decodeV2(historical, old);
+    const standalone = await import(
+      `data:text/javascript,${encodeURIComponent(referenceDecoderSource())}`
+    );
+    expect(standalone.decodeV2(historical, old)).toEqual(decoded);
+    expect(standalone.decodeV2(historical, published)).toEqual(decoded);
+    expect(decoded[100]).toMatchObject({
+      references: [101],
+      descriptions: { en: [{ parts: [{ note: [{ parts: [{ symbol: 'arc' }] }] }] }] },
+    });
+    expect(decoded[100]).not.toHaveProperty('buildsOn');
+    expect(decoded[100].descriptions).toBe(decoded[101].descriptions);
+    expect(() => decodeV2(historical)).toThrow(/Part key icon/);
+    const held = {
+      ...historical,
+      perks: { ...historical.perks, 100: { description: 0, references: [101], related: [] } },
+    };
+    expect(() => decodeV2(held)).toThrow(/different format v2 contract/);
+    expect(() => decodeV2(held, old)).toThrow(/different format v2 contract/);
+    expect(() => standalone.decodeV2(held, published)).toThrow(/different format v2 contract/);
+    const forward = {
+      ...historical,
+      perks: { ...historical.perks, 100: { description: 0, buildsOn: [101] } },
+    };
+    expect(() => decodeV2(forward, old)).toThrow(/different format v2 contract/);
+    expect(() => decodeV2(forward, published)).toThrow(/different format v2 contract/);
+    const mixed = {
+      ...historical,
+      descriptions: [...historical.descriptions, { en: [{ parts: [{ symbol: 'arc' }] }] }],
+    };
+    expect(() => standalone.decodeV2(mixed, published)).toThrow(/Part key symbol/);
+    const relatedOnly = { ...historical, shape: 'text', descriptions: [{ en: 'Text' }] };
+    expect(decodeV2(relatedOnly)).toEqual(decodeV2(relatedOnly, old));
+    expect(decodeV2(relatedOnly, published)).toEqual(decodeV2(relatedOnly));
+    expect(() => decodeV2({ ...relatedOnly, perks: held.perks }, published)).toThrow(
+      /different format v2 contract/,
+    );
+  });
+
+  test('the format schema, feature examples, and README publish the same association contract', () => {
+    const schema = formatSchema().$defs;
+    expect(schema.perk.additionalProperties).toBe(false);
+    expect(schema.perk.properties).not.toHaveProperty('related');
+    expect(schema.perk.properties.buildsOn.description).toMatch(/context/);
+    expect(schema.perk.properties.references.description).toMatch(/Further reading/);
+    expect(schema.part.properties).not.toHaveProperty('icon');
+    const { keys, parts } = featureTable();
+    expect(parts.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(['symbol', 'symbol-arrow', 'symbol-enhanced-arrow']),
+    );
+    expect(keys.find(({ id }) => id === 'buildsOn')?.example).toEqual([1002]);
+    expect(keys.find(({ id }) => id === 'references')?.example).toEqual([1003]);
+    expect(keys.map(({ id }) => id)).not.toContain('related');
+    const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+    const sample = JSON.parse(readme.match(/### Format v2\s+```json\s+([\s\S]+?)```/)![1]);
+    expect(decodeV2(sample)[123]).toMatchObject({ buildsOn: [124], references: [125] });
+    expect(readme).toMatch(
+      /`buildsOn` under \*\*Builds on:\*\*.*`references` under \*\*References:\*\*/,
+    );
   });
 });
 
@@ -574,7 +730,7 @@ describe('format v2 keys, header, and language files', () => {
     expect(parsed).toMatchObject({ format: 2, shape: 'lines', languages: ['en', 'de'] });
     expect(parsed.perks[100]).toEqual({
       name: 'Perk 100',
-      category: 'armor-trait-exotic',
+      category: 'exotic-armor',
       edited: { en: { at: at(day), by: 'Ann' }, de: { at: at(day + 1000), by: 'Ben' } },
       description: 0,
     });
@@ -782,7 +938,7 @@ describe('styles and symbol transforms (AC3)', () => {
       {
         parts: [
           { text: 'Exotic ' },
-          { icon: 'arc' },
+          { symbol: 'arc' },
           { text: 'uses 5 ' },
           { text: 'verbs', style: ['bold'] },
         ],
@@ -822,7 +978,10 @@ describe('styles and symbol transforms (AC3)', () => {
           enhancedArrow: { mode: 'replace' as const, before: '[', after: 'enh]' },
           elementText: { mode: 'drop' as const },
         },
-        links: { mode: 'replace' as const, pattern: ['[', ']', '(', ')'] as [string, string, string, string] },
+        links: {
+          mode: 'replace' as const,
+          pattern: ['[', ']', '(', ')'] as [string, string, string, string],
+        },
       },
     };
     const config = migrateConfig({ ...validConfig(), files: [saved] });
@@ -879,36 +1038,41 @@ describe('styles and symbol transforms (AC3)', () => {
     expect(transform(parsed.slice(2, 3), keep, 'lines', emptyNotes())).toEqual([
       {
         style: ['pvp'],
-        parts: [{ icon: 'enhancedArrow', text: '🡅' }, { text: ' 30%' }],
+        parts: [{ symbol: 'enhancedArrow', text: '🡅' }, { text: ' 30%' }],
       },
     ]);
   });
 
-  test.each(['text', 'lines'] as const)('PvP brackets respect adjacent tags in %s output', (shape) => {
-    const source = [
-      '<pvp [10] /><pvp <arrow/>20 />',
-      '<pvp [10<arrow/> /><pvp 20] />',
-      '<pvp [10<arrow/>20] />',
-    ].join('\n');
-    const input = {
-      perks: { ...refsInput.perks, 100: perk(100, source) },
-    } as LegacyInput;
-    const chosen = file({}, 'structured', shape);
-    chosen.format.pvpBrackets = { open: '(', close: ')' };
-    const output = text(compile(input, chosen, { catalog }), 100);
-    const rendered =
-      shape === 'text'
-        ? output
-        : (output as Line[]).map((line) =>
-            'parts' in line
-              ? line.parts.map((part) => (part.icon === 'arrow' ? '→' : part.text)).join('')
-              : '',
-          ).join('\n');
-    expect(rendered).toBe('(10)→20\n[10→20]\n(10→20)');
-    const split = parseMarkup(source).lines[2]!.linesContent!;
-    expect(split).toHaveLength(3);
-    expect(split.every((span) => !Object.hasOwn(span, 'pvpTag'))).toBe(true);
-  });
+  test.each(['text', 'lines'] as const)(
+    'PvP brackets respect adjacent tags in %s output',
+    (shape) => {
+      const source = [
+        '<pvp [10] /><pvp <arrow/>20 />',
+        '<pvp [10<arrow/> /><pvp 20] />',
+        '<pvp [10<arrow/>20] />',
+      ].join('\n');
+      const input = {
+        perks: { ...refsInput.perks, 100: perk(100, source) },
+      } as LegacyInput;
+      const chosen = file({}, 'structured', shape);
+      chosen.format.pvpBrackets = { open: '(', close: ')' };
+      const output = text(compile(input, chosen, { catalog }), 100);
+      const rendered =
+        shape === 'text'
+          ? output
+          : (output as Line[])
+              .map((line) =>
+                'parts' in line
+                  ? line.parts.map((part) => (part.symbol === 'arrow' ? '→' : part.text)).join('')
+                  : '',
+              )
+              .join('\n');
+      expect(rendered).toBe('(10)→20\n[10→20]\n(10→20)');
+      const split = parseMarkup(source).lines[2]!.linesContent!;
+      expect(split).toHaveLength(3);
+      expect(split.every((span) => !Object.hasOwn(span, 'pvpTag'))).toBe(true);
+    },
+  );
 
   test('titles inline, line classes, spacers, and absent symbols', () => {
     const base = file({}, 'plain');
@@ -1422,7 +1586,7 @@ describe('review fixes', () => {
       {
         parts: [
           { text: 'Label (Body ' },
-          { icon: 'arc' },
+          { symbol: 'arc' },
           { text: ' plus ' },
           { text: 'strength', style: ['bold'] },
           { text: ' ' },
@@ -1461,7 +1625,7 @@ test('format v2 uses exotic for inline, line, nested-note, and arrow styles and 
     {
       parts: [
         { text: 'Name', style: ['exotic'] },
-        { icon: 'arrow', style: ['exotic'] },
+        { symbol: 'arrow', style: ['exotic'] },
         { text: 'Name', style: ['exotic'] },
         { text: ' ' },
         { text: 'Label', note: [{ style: ['exotic'], parts: [{ text: 'Note' }] }] },

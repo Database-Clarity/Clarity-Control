@@ -249,7 +249,7 @@ it.each([false, true])(
       )!,
     );
     const checkbox = q<HTMLInputElement>(
-      `[aria-label="Sandbox perk hashes: ${group ? 'all of Weapons' : 'Weapon Perks'}"]`,
+      `[aria-label="Sandbox perk hashes: ${group ? 'all of Weapons' : 'Weapon Traits'}"]`,
     )!;
     expect(checkbox.checked).toBe(true);
     await act(async () => checkbox.click());
@@ -351,10 +351,7 @@ it.each(['conflict', 'saved'] as const)(
       expect(arcMode('Replace').disabled).toBe(false);
       await act(async () => navigate('/exports/other'));
       await act(async () => navigate(`/exports/${id}?file=renamed`));
-      await resolveLoad(
-        calls.load.map((call) => call.id).lastIndexOf(id),
-        migrated,
-      );
+      await resolveLoad(calls.load.map((call) => call.id).lastIndexOf(id), migrated);
     }
     expect(tab('a1')).toBeUndefined();
     expect(location).toBe(`/exports/${id}?file=renamed`);

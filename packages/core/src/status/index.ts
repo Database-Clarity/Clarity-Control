@@ -1,4 +1,5 @@
 import { resolveAlias, type Aliases } from '../aliases.js';
+import { historicalCategoryKey } from '../categoryKeys.js';
 import { usesEnglishFallback } from '../exportLegacy.js';
 import { languages, type Lang } from '../languages.js';
 import { numberTokens } from '../numbers/map.js';
@@ -189,7 +190,8 @@ export function removedFromManifest(
   const tracked = tooltips.filter(
     (tooltip) =>
       tooltip.hash > 3 &&
-      (!tooltip.custom || attachmentSwitchCategories.has(tooltip.custom.categoryId)) &&
+      (!tooltip.custom ||
+        attachmentSwitchCategories.has(historicalCategoryKey(tooltip.custom.categoryId))) &&
       !inactiveHashes.has(tooltip.hash) &&
       items[tooltip.hash]?.categoryId !== 'inactive-placeholder' &&
       tooltip.archive?.lastSeen.categoryId !== 'inactive-placeholder',

@@ -84,7 +84,7 @@ it('shows a blocking error on its row and moves between rows with the arrow keys
   const changes = Array.from({ length: 5 }, (_, index) => ({
     hash: 900 + index,
     base: { ...tooltip, hash: 900 + index },
-    next: { ...tooltip, hash: 900 + index, associated: [index + 1] },
+    next: { ...tooltip, hash: 900 + index, associated: [{ hash: index + 1, kind: 'related' as const }] },
   }));
   const { host, root, onOpen, render } = mount(changes, [
     { severity: 'error', message: 'Broken tag.', hash: 901, lang: 'en', from: 0, to: 1 },
@@ -143,7 +143,7 @@ it.each([true, false])(
     const base = linkAdded ? tooltip : linked;
     const next = {
       ...(linkAdded ? linked : tooltip),
-      associated: [99],
+      associated: [{ hash: 99, kind: 'related' as const }],
       text: { en: { ...tooltip.text.en!, text: 'New words' } },
       bungieSnapshot: { description: 'Visible Bungie update', snapshotAt: '2026-11-29T04:00:00Z' },
     };

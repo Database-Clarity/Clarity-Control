@@ -1,9 +1,16 @@
 import { baseEnhancedPublishMessage } from './markup/baseEnhanced.js';
+import { historicalCategoryKey } from './categoryKeys.js';
 import { lowerConsumerMarkup } from './markup/braces.js';
 import { languages } from './languages.js';
 import type { LegacyCatalog, LegacyFacts, LegacyMetadata, LegacyPerk } from './legacy.js';
-import { isTextlessDescription, tooltipSchema, type Tooltip } from './schemas.js';
+import {
+  isTextlessDescription,
+  tooltipSchema,
+  type Tooltip,
+  type TooltipInput,
+} from './schemas.js';
 import { resolveAlias, type Aliases } from './aliases.js';
+import { associationHash, projectAssociations, type AssociationInput } from './associations.js';
 import type { AliasGroups } from './aliasGroups.js';
 import { validateTextWithReads } from './validation/index.js';
 import { numberTokens, numberValues, resolveNumberTokens } from './numbers/map.js';
@@ -53,7 +60,7 @@ export function usesEnglishFallback(tooltip: Tooltip, language: keyof Tooltip['t
 export type LegacyEntry = LegacyMetadata &
   Pick<LegacyPerk, 'hash' | 'editor'> &
   Partial<LegacyFacts> & {
-    associated?: number[];
+    associated?: AssociationInput[];
   };
 /** An alias references its canonical tooltip; it carries only its own catalog facts, if any. */
 export type LegacyAliasStub = Partial<LegacyFacts> & {
@@ -194,7 +201,7 @@ export interface LegacyExportOptions {
 }
 
 export function exportLegacy(
-  tooltips: readonly Tooltip[],
+  tooltips: readonly TooltipInput[],
   now: number,
   catalog?: LegacyCatalog,
   aliases: Aliases = {},
@@ -271,7 +278,8 @@ export function exportLegacy(
               source = resolveGlobalsInPlace(resolved, 'en', globals);
               options?.onGlobalsFallback?.(tooltip.hash, cause);
             }
-            if (holdNativeMarkup && source.includes('{{')) throw new Error(baseEnhancedPublishMessage);
+            if (holdNativeMarkup && source.includes('{{'))
+              throw new Error(baseEnhancedPublishMessage);
             if (options?.preserveGlobalReferencesForProof)
               source = protectCommentedGlobalImports(bindInPlaceLocalVariables(resolved, globals));
           } catch (cause) {
@@ -299,11 +307,14 @@ export function exportLegacy(
     if (libraryText && !editor.en) editor.en = { main: libraryText, secondary: '' };
     const facts =
       catalog?.[tooltip.hash] ??
-      (tooltip.custom ? { name: tooltip.custom.name, type: tooltip.custom.categoryId } : undefined);
+      (tooltip.custom
+        ? { name: tooltip.custom.name, type: historicalCategoryKey(tooltip.custom.categoryId) }
+        : undefined);
     if (catalog && !facts) throw new Error(`Missing manifest facts for tooltip ${tooltip.hash}`);
-    const associated = [
-      ...new Set(tooltip.associated.map((hash) => resolveAlias(hash, aliases))),
-    ].filter((hash) => hash !== tooltip.hash);
+    const associated = projectAssociations(
+      tooltip.associated.filter(({ hash }) => resolveAlias(hash, aliases) !== tooltip.hash),
+      aliases,
+    );
     canonical[tooltip.hash] = entries[tooltip.hash] = {
       ...tooltip.legacy,
       ...exportFacts(facts),
@@ -332,7 +343,7 @@ export function exportLegacy(
         if (canonical[target]) imports[alias] = imports[target] ?? '';
       }
       for (const entry of Object.values(canonical)) {
-        if (entry.associated?.some((hash) => omitted.has(hash)))
+        if (entry.associated?.some((target) => omitted.has(associationHash(target))))
           throw new Error(`Tooltip ${entry.hash} associates an empty tooltip`);
         const text = entry.editor[language]?.main;
         if (text === undefined) continue;

@@ -29,7 +29,7 @@ const source: CompendiumData = {
     },
   ],
 };
-const base: Tooltip = { hash: 100, text: {}, associated: [200] };
+const base: Tooltip = { hash: 100, text: {}, associated: [{ hash: 200, kind: 'related' as const }] };
 const editor: EditorData = {
   categories: [],
   aliases: {},
@@ -84,11 +84,11 @@ describe('rapid review decisions', () => {
     const link = proposalFor(base, editor, source).link!;
     store.getState().updateDraft(base, (next) => ({ ...next, compendium: link }));
     store.getState().edit(base, 'en', 'Later text edit', 'alice');
-    store.getState().updateDraft(base, (next) => ({ ...next, associated: [200, 201] }));
+    store.getState().updateDraft(base, (next) => ({ ...next, associated: [{ hash: 200, kind: 'related' as const }, { hash: 201, kind: 'related' as const }] }));
     store.getState().updateDraft(base, (next) => restoreLink(next, undefined, link)!);
     expect(store.getState().drafts[100].next.compendium).toBeUndefined();
     expect(store.getState().drafts[100].next.text.en?.text).toBe('Later text edit');
-    expect(store.getState().drafts[100].next.associated).toEqual([200, 201]);
+    expect(store.getState().drafts[100].next.associated).toEqual([{ hash: 200, kind: 'related' as const }, { hash: 201, kind: 'related' as const }]);
   });
   it('refuses undo if link metadata has subsequently changed', () => {
     const link = proposalFor(base, editor, source).link!;

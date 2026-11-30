@@ -65,8 +65,8 @@ export type IntermediatePerk = {
   stats?: Stats
   duration?: number[]
   activationCondition?: string
-  /** Canonical hashes of related tooltips, in authored order; only published when the settings ask for it */
-  associated?: number[]
+  /** Canonical targets in authored order. Historical numeric entries are Related. */
+  associated?: AssociationInput[]
   /** Names of the weapon types (weaponTypeNames.ts) this perk is on, never published. Used to specialise weapon type blocks */
   weaponTypes?: string[]
   lastUpload: number
@@ -196,3 +196,4 @@ export type DescriptionLine = {
   /** @deprecated Legacy input-only other-section marker. */
   weaponOther?: boolean
 }
+import type { AssociationInput } from '@clarity/core'

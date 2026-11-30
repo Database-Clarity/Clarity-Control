@@ -40,9 +40,9 @@ describe('save draft reconciliation', () => {
   );
   it('preserves the original dirty base and persists full-tooltip restores', () => {
     replaceDraft(tooltip, next);
-    replaceDraft(next, { ...next, associated: [20] });
+    replaceDraft(next, { ...next, associated: [{ hash: 20, kind: 'related' as const }] });
     expect(useDraftStore.getState().drafts[123].base).toEqual(tooltip);
-    expect(useDraftStore.getState().drafts[123].next.associated).toEqual([20]);
+    expect(useDraftStore.getState().drafts[123].next.associated).toEqual([{ hash: 20, kind: 'related' as const }]);
     expect(retry).toHaveBeenCalledTimes(2);
     replaceDraft(tooltip, tooltip);
     expect(useDraftStore.getState().drafts).toEqual({});
@@ -89,12 +89,12 @@ describe('save draft reconciliation', () => {
     replaceDraft(tooltip, next);
     const submitted = useDraftStore.getState().drafts;
     replaceDraft(tooltip, { ...next, text: { ...next.text, fr: { ...english, text: 'French' } } });
-    const saved = { ...next, associated: [20] };
+    const saved = { ...next, associated: [{ hash: 20, kind: 'related' as const }] };
     acceptSaved(submitted, [saved], 'saved');
     const draft = useDraftStore.getState().drafts[123];
     expect(draft.base).toEqual(saved);
     expect(draft.next.text.fr?.text).toBe('French');
-    expect(draft.next.associated).toEqual([20]);
+    expect(draft.next.associated).toEqual([{ hash: 20, kind: 'related' as const }]);
   });
   it('preserves a staged review when keeping its snapshot in a conflict and drops it when taking theirs', () => {
     const compendium = {

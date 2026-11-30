@@ -28,7 +28,7 @@ it('shares pending/completed verdicts with preparation for exactly the same snap
   const { requestSaveValidation } = await import('./validationWorker');
   const { prepareChanges } = await import('./pipeline');
   const data = editorData();
-  const changes = [{ hash: 123, base: tooltip, next: { ...tooltip, associated: [30] } }];
+  const changes = [{ hash: 123, base: tooltip, next: { ...tooltip, associated: [{ hash: 30, kind: 'related' as const }] } }];
   const first = requestSaveValidation(changes, data);
   expect(requestSaveValidation(structuredClone(changes), data)).toBe(first);
   const worker = FakeWorker.instances[0];
@@ -36,7 +36,7 @@ it('shares pending/completed verdicts with preparation for exactly the same snap
   await first;
   await prepareChanges(changes, { id: 1, login: 'editor', role: 'editor' }, data);
   expect(worker.messages).toHaveLength(1);
-  changes[0].next.associated = [31];
+  changes[0].next.associated = [{ hash: 31, kind: 'related' as const }];
   const changed = requestSaveValidation(changes, data);
   expect(changed).not.toBe(first);
   expect(worker.messages[1].data).toBeUndefined();

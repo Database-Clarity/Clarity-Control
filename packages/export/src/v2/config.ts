@@ -3,6 +3,7 @@
 // site (P4), and build-site (P2) all validate with this schema; `migrateConfig` brings an older
 // stored config up to the current schema first.
 import { z } from 'zod';
+import { currentCategoryKey } from '@clarity/core';
 import { legacyPresets, type LegacyPreset } from '../legacy.js';
 import {
   configLimits,
@@ -450,11 +451,11 @@ export function immutableChanges(
 
 /** Category ids a config names that the catalog lacks: a notice, never a build failure (spec section 5). */
 export function unknownCategories(config: ExportConfig, categoryIds: Iterable<string>): string[] {
-  const known = new Set(categoryIds);
+  const known = new Set(Array.from(categoryIds, currentCategoryKey));
   const named = config.files.flatMap((file) =>
     isLegacyFile(file) ? [] : [...file.data.categories, ...file.data.sandboxPerks],
   );
-  return [...new Set(named)].filter((category) => !known.has(category)).sort();
+  return [...new Set(named)].filter((category) => !known.has(currentCategoryKey(category))).sort();
 }
 
 export type { LegacyPreset };

@@ -332,7 +332,7 @@ export const helpLayout: Readonly<Record<string, readonly string[]>> = {
   Values: ['pair', 'pve', 'pvp'],
   Lists: ['list-dot'],
   Text: ['editor-note', 'inline:bold', 'inline:exotic', 'line:bold'],
-  Icons: ['icon-word', ...icons],
+  Symbols: ['icon-word', ...icons],
   'Comments and spacing': ['comment', 'blank'],
   Enhanced: ['base-enhanced-pair', 'enhanced-formula', 'enhanced-block', 'enhanced-arrow'],
   'Variables and math': ['decl-var', 'var-braces', 'var-empty', 'math'],
@@ -348,7 +348,7 @@ export const helpLayout: Readonly<Record<string, readonly string[]>> = {
 
 /** The sheet's columns: what goes in a line, what is declared around it, and the keys. */
 export const helpColumns: readonly (readonly string[])[] = [
-  ['Values', 'Lists', 'Text', 'Icons', 'Comments and spacing'],
+  ['Values', 'Lists', 'Text', 'Symbols', 'Comments and spacing'],
   ['Enhanced', 'Variables and math', 'References', 'Sharing'],
   ['Keys: write', 'Keys: find and go', 'Keys: view'],
 ];
@@ -358,7 +358,7 @@ export const phoneGroups: readonly string[] = [
   'Values',
   'Lists',
   'Text',
-  'Icons',
+  'Symbols',
   'Enhanced',
   'Variables and math',
   'References',
@@ -367,7 +367,7 @@ export const phoneGroups: readonly string[] = [
 ];
 
 /** Shown at the right of a group's heading. */
-export const groupHints: Readonly<Record<string, string>> = { Icons: '<name/>' };
+export const groupHints: Readonly<Record<string, string>> = { Symbols: '<name/>' };
 
 let built: HelpRow[] | null = null;
 

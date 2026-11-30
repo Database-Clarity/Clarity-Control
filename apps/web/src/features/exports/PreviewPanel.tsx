@@ -79,7 +79,14 @@ export function liveRefFor(
   if (!saved) return null;
   const path = urlFor(projectId, saved, language);
   const published = manifest?.files[path];
-  return published ? { kind: 'site', path, sha256: published.sha256 } : null;
+  return published
+    ? {
+        kind: 'site',
+        path,
+        sha256: published.sha256,
+        ...(published.outcome !== 'built' ? { historical: true } : {}),
+      }
+    : null;
 }
 
 /**

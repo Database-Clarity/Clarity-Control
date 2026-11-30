@@ -55,7 +55,7 @@ function fixture(): EditorData {
         100: {
           hash: 100,
           text: { en: { text: 'English', updatedBy: 'alice', updatedAt: source.fetchedAt } },
-          associated: [200],
+          associated: [{ hash: 200, kind: 'related' as const }],
         },
         103: {
           hash: 103,
@@ -92,7 +92,7 @@ it('round-trips selected relative cells through normal drafts, preserving other 
   await store.getState().hydrate();
   const base = editor.bundle.tooltips[100];
   store.getState().edit(base, 'en', 'Edited English', 'alice');
-  store.getState().updateDraft(base, (next) => ({ ...next, associated: [200, 201] }));
+  store.getState().updateDraft(base, (next) => ({ ...next, associated: [{ hash: 200, kind: 'related' as const }, { hash: 201, kind: 'related' as const }] }));
   const link = confirmCompendiumSelection({ tab, row, cells: [{ dRow: 0, dCol: 2 }] }, source)!;
   expect(link.cells).toEqual([{ dRow: 0, dCol: 2 }]);
   store.getState().updateDraft(base, (next) => ({ ...next, compendium: link }));
@@ -101,7 +101,7 @@ it('round-trips selected relative cells through normal drafts, preserving other 
     status: 'drafted',
     next: {
       text: { en: { text: 'Edited English' } },
-      associated: [200, 201],
+      associated: [{ hash: 200, kind: 'related' as const }, { hash: 201, kind: 'related' as const }],
     },
   });
   const progress = emptyProgress();

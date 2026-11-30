@@ -6,6 +6,7 @@ import { exportLegacy } from '../../packages/core/src/exportLegacy.js';
 import { stableStringify } from '../../packages/core/src/contentHash.js';
 import { z } from 'zod';
 import { aliasesSchema, resolveAlias } from '../../packages/core/src/aliases.js';
+import { associationSchema } from '../../packages/core/src/associations.js';
 import {
   hashSchema,
   legacyDatabaseSchema,
@@ -34,7 +35,7 @@ export function legacySnapshot(
     .object({
       perks: z.record(
         z.string().regex(/^(0|[1-9]\d*)$/),
-        z.union([stub, legacyPerkSchema.extend({ associated: z.array(hashSchema).optional() })]),
+        z.union([stub, legacyPerkSchema.extend({ associated: z.array(associationSchema).optional() })]),
       ),
       databaseSettings: legacyDatabaseSchema.shape.databaseSettings,
     })
@@ -64,7 +65,7 @@ export function legacySnapshot(
       .filter(([, value]) => !('aliasOf' in value))
       .map(([key, value]) => {
         const { associated: _associated, ...perk } = value as z.infer<typeof legacyPerkSchema> & {
-          associated?: number[];
+          associated?: z.output<typeof associationSchema>[];
         };
         void _associated;
         return [key, perk];

@@ -6,6 +6,7 @@ import {
 } from '../../packages/export/src/legacy.js';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import {
+  associationHash,
   activeAliases,
   stableStringify,
   baseEnhancedPublishMessage,
@@ -113,6 +114,11 @@ import {
   type BatchPublishPayload,
 } from '@clarity/core/schedule';
 import { stampUploads } from '../../apps/worker/src/stamp.js';
+import {
+  pinProjectsDormantAssociations,
+  publishedAssociationTarget,
+  hasTypedAssociations,
+} from '../../packages/core/src/associationPublication.js';
 import { nameProofRequestSchema } from '../../apps/worker/src/globals/model.js';
 import { snippetsPath } from '../../packages/core/src/customSnippets.js';
 import { langSchema } from '../../packages/core/src/languages.js';
@@ -148,7 +154,11 @@ import {
   type ConsumerImpact,
   preservePublishedConsumerData,
   proveRewrittenEnhancedPairOutputs,
+  projectedAssociations,
+  requireDormantAssociationsEngine,
   requireEnhancedEngine,
+  sameAssociations,
+  setProjectedAssociations,
   unloweredEntry,
 } from './consumerOutput.js';
 import {
@@ -659,23 +669,29 @@ export class Publisher {
     tree: Tree,
     tooltips: readonly Tooltip[],
     aliases: Aliases = this.options.aliases,
+    live?: LegacyInput,
   ): void {
     const known = new Map(tooltips.map((tooltip) => [tooltip.hash, tooltip]));
     for (const tooltip of tooltips) {
-      for (const reference of tooltip.associated) {
+      for (const { hash: reference } of tooltip.associated) {
         const hash = resolveAlias(reference, aliases);
+        if (hash === tooltip.hash) continue;
         let target = known.get(hash);
         if (!target) {
           const value = this.read<unknown>(tree, `tooltips/${hash}.json`);
-          if (value === undefined) continue;
-          target = tooltipSchema.parse(value);
-          if (target.hash !== hash) throw new Error('Stored association tooltip hash mismatch');
-          known.set(hash, target);
+          if (value !== undefined) {
+            target = tooltipSchema.parse(value);
+            if (target.hash !== hash) throw new Error('Stored association tooltip hash mismatch');
+            known.set(hash, target);
+          }
         }
-        if (this.clearedStates(tree, [target], this.movesAt(tree)).size)
+        const state = target && this.clearedStates(tree, [target], this.movesAt(tree)).get(hash);
+        if (state === 'removal' || (state && !live))
           throw new Error(`Tooltip ${tooltip.hash} associates cleared tooltip ${hash}`);
-        if (isTextlessDescription(target))
+        if (!live && target && isTextlessDescription(target))
           throw new Error(`Association ${tooltip.hash} -> ${hash} has no text to publish`);
+        if (live && !this.options.facts[hash] && !target?.custom && !live.perks[hash])
+          throw new Error(`Tooltip ${tooltip.hash} associates unknown tooltip ${hash}`);
       }
     }
   }
@@ -994,22 +1010,122 @@ export class Publisher {
     hashes: Iterable<number>,
     moves = this.movesAt(sourceTree),
     publishedParent = live,
+    referenceDocuments?: readonly Tooltip[],
   ) {
     const aliases = this.aliasesAt(sourceTree);
     const raw = this.read<unknown>(sourceTree, aliasGroupsPath);
     const groups = raw === undefined ? undefined : { aliases, catalog: this.options.facts };
     const removed = raw === undefined ? undefined : aliasGroupsSchema.parse(raw).removed;
-    const merged = applyInactiveLive(
-      mergeLivePerks(live, entries, this.pickRecomputeAt(sourceTree), groups, removed),
+    const merged = mergeLivePerks(
+      live,
+      entries,
+      this.pickRecomputeAt(sourceTree),
+      groups,
+      removed,
+    ) as LegacyInput['perks'];
+    const projectSelected = (perks: LegacyInput['perks']) => {
+      const active = activeAliases(aliases, moves);
+      for (const { hash, associated } of referenceDocuments ?? [])
+        if (Object.hasOwn(entries, hash))
+          setProjectedAssociations(
+            perks,
+            hash,
+            projectedAssociations(perks, hash, associated, active),
+          );
+    };
+    // Keep edges to still-live targets through the removal guard. Absent targets do not
+    // turn unrelated moves into removal conflicts.
+    if (referenceDocuments) projectSelected(merged);
+    const candidate = applyInactiveLive(
+      merged,
       moves,
       hashes,
       aliases,
       live,
+    ) as LegacyInput['perks'];
+    if (referenceDocuments && candidate !== merged) projectSelected(candidate);
+    return preservePublishedConsumerData(publishedParent as LegacyInput['perks'], candidate);
+  }
+  private projectPublishedAssociations(
+    source: Tree,
+    parent: string,
+    before: LegacyInput['perks'],
+    after: LegacyInput['perks'],
+    selected: readonly Tooltip[],
+  ): boolean {
+    const snapshot = (hash: number) => {
+      const value = this.read(source, `live/tooltips/${hash}.json`);
+      if (value === undefined) return;
+      const document = tooltipSchema.parse(value);
+      if (document.hash !== hash) throw new Error('Stored published tooltip hash mismatch');
+      return document;
+    };
+    const recorded = this.read<{ destination: string; liveCommit: string }>(
+      source,
+      translationRootsPath,
     );
-    return preservePublishedConsumerData(
-      publishedParent as LegacyInput['perks'],
-      merged as LegacyInput['perks'],
-    );
+    const bound =
+      recorded?.destination === this.options.liveBranch && recorded.liveCommit === parent;
+    let newVisibleReference = false;
+    const selectedHashes = new Set(selected.map(({ hash }) => hash));
+    for (const document of selected) {
+      const { hash, associated } = document;
+      const old = before[hash];
+      const next = after[hash];
+      if (!next || !('editor' in next)) continue;
+      const previousRefs = old && 'editor' in old ? (old.associated ?? []) : [];
+      newVisibleReference ||=
+        next.associated?.some(
+          (target) =>
+            !previousRefs.some((prior) => associationHash(prior) === associationHash(target)),
+        ) ?? false;
+      if (!old || !('editor' in old)) continue;
+      if (!bound || !sameAssociations(old.associated ?? [], next.associated ?? [], false)) continue;
+      const prior = snapshot(hash);
+      if (!prior || sameAssociations(prior.associated, associated)) continue;
+      // A hidden association edit advances the authored digest but does not update the
+      // consumer's edit stamp. Historical row representation may still differ on export.
+      if (
+        stableStringify(prior.text) === stableStringify(document.text) &&
+        stableStringify(prior.custom ?? null) === stableStringify(document.custom ?? null)
+      ) {
+        const unstamped = { ...next, lastUpload: old.lastUpload, uploadedBy: old.uploadedBy };
+        after[hash] = stableStringify(old) === stableStringify(unstamped) ? old : unstamped;
+      }
+    }
+    // Associations can change only when a row's published identity or availability changes.
+    const targets = new Set([...Object.keys(before), ...Object.keys(after)]);
+    if (
+      ![...targets].some(
+        (key) =>
+          publishedAssociationTarget(before, Number(key)) !==
+          publishedAssociationTarget(after, Number(key)),
+      )
+    )
+      return newVisibleReference;
+
+    // The same atomic RECORD that approves the source snapshots records this LIVE tip.
+    for (const [key, row] of Object.entries(after)) {
+      const hash = Number(key);
+      const prior = before[hash];
+      if (selectedHashes.has(hash) || !prior || !('editor' in prior) || !('editor' in row))
+        continue;
+      const associated = snapshot(hash)?.associated;
+      if (!associated?.length) continue;
+      const visible = projectedAssociations(before, hash, associated);
+      if (!sameAssociations(prior.associated ?? [], visible)) continue;
+      const next = projectedAssociations(after, hash, associated);
+      if (sameAssociations(visible, next)) continue;
+      if (!bound)
+        throw new Error(
+          'Published reference snapshots do not match the current publication parent',
+        );
+      setProjectedAssociations(after, hash, next);
+      newVisibleReference ||= next.some(
+        (target) => !visible.some((prior) => associationHash(prior) === associationHash(target)),
+      );
+    }
+    return newVisibleReference;
   }
   private impactScope(
     payload: PublishPayload,
@@ -1390,6 +1506,14 @@ export class Publisher {
         throw new Error('Generator revision differs from frozen alias-group receipt');
       // Only a removal has an entry without an export, or with a refill of its published text.
       const stored = this.movesAt(sourceTree);
+      const projectsDormant = pinProjectsDormantAssociations(
+        this.read(sourceTree, '.publisher/PIN'),
+      );
+      const referenceDocuments = projectsDormant
+        ? r.entries.map(({ tooltipBlob }) =>
+            tooltipSchema.parse(JSON.parse(this.git.blob(tooltipBlob))),
+          )
+        : undefined;
       const moves = this.movesWithCleared(
         sourceTree,
         r.entries
@@ -1417,7 +1541,21 @@ export class Publisher {
               r.entries.map((e) => e.hash),
               moves,
               live.perks,
+              referenceDocuments,
             );
+      const openedReferences = Boolean(
+        referenceDocuments?.length &&
+        this.projectPublishedAssociations(
+          sourceTree,
+          parent,
+          live.perks as LegacyInput['perks'],
+          perks as LegacyInput['perks'],
+          referenceDocuments,
+        ),
+      );
+      if (openedReferences || hasTypedAssociations(perks))
+        requireDormantAssociationsEngine(this.git, tree);
+      hasMoves ||= openedReferences;
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
     }
@@ -1768,6 +1906,9 @@ export class Publisher {
       return parsed.success && parsed.data.hash === hash ? [parsed.data] : [];
     });
     const moves = this.movesWithCleared(tree, documents);
+    const associationParent = pinProjectsDormantAssociations(this.read(tree, '.publisher/PIN'))
+      ? liveGlobalsInput(this, live)
+      : undefined;
     return heldRows(
       {
         reader: this,
@@ -1777,6 +1918,14 @@ export class Publisher {
         moves,
         facts: publisher.options.facts,
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
+        ...(associationParent && {
+          checkAssociations: (document: Tooltip) =>
+            publisher.checkAssociatedDescriptions(tree, [document], aliases, associationParent),
+          publishedAssociations: (hash: number) => {
+            const row = associationParent.perks[hash];
+            return row && 'editor' in row ? (row.associated ?? []).map(associationHash) : [];
+          },
+        }),
         digest: async (document, hash) => {
           const digest = await inactivePublishableHash(document, aliases, moves);
           return this.reviewedEntries(
@@ -3271,7 +3420,14 @@ export class Publisher {
         proposalRejected: true,
       };
     try {
-      this.checkAssociatedDescriptions(tree, active, aliases);
+      this.checkAssociatedDescriptions(
+        tree,
+        active,
+        aliases,
+        pinProjectsDormantAssociations(this.read(tree, '.publisher/PIN'))
+          ? inPlace.baseline
+          : undefined,
+      );
     } catch (error) {
       return { error: String(error), retryable: true };
     }

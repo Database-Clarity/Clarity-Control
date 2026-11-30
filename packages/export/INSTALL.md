@@ -131,3 +131,11 @@ bound to the engine and PIN blobs. The TEST target must also have
 The release applies to `Database-Clarity/Live-Clarity-Database` on `converter-v2-test`.
 Keep production held through G5. During rollback, pause intake before changing the
 capability and keep an engine compatible with the stored input.
+
+## References awaiting published text
+
+Install the engine whose `.exports/capabilities.json` declares `dormantAssociations` before
+activating the `dormantAssociationsV1` publisher. It applies each output's row filters to
+references as well. The publisher checks the capability against the engine and PIN blob IDs
+on the candidate's parent before exposing a new reference. Keep the compatible engine
+installed while the published catalogue carries those references.

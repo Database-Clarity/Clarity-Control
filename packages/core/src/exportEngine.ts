@@ -7,6 +7,8 @@ export const isNativeBaseEnhancedTestTarget = (repo: string, branch: string) =>
   repo === 'Database-Clarity/Live-Clarity-Database' && branch === 'converter-v2-test';
 export const missingEnhancedEngineCapability =
   'The target converter is missing the native enhanced symbol engine capability. Install the compatible engine before publishing.';
+export const missingDormantAssociationsEngineCapability =
+  'Install the compatible export engine before publishing references.';
 export const missingEnhancedOriginEngineCapability =
   'The target converter is missing enhanced origin variant support. Install the compatible engine before publishing.';
 
@@ -62,11 +64,20 @@ export function engineSupportsEnhancedOriginVariant(
   return engineSupports(record, engineOid, pinOid, 'enhancedOriginVariant');
 }
 
+export function engineSupportsDormantAssociations(
+  record: string | undefined,
+  engineOid: string | undefined,
+  pinOid: string | undefined,
+): boolean {
+  return engineSupports(record, engineOid, pinOid, 'dormantAssociations');
+}
+
 function engineSupports(
   record: string | undefined,
   engineOid: string | undefined,
   pinOid: string | undefined,
-  feature: 'enhancedSymbol' | 'nativeBaseEnhanced' | 'enhancedOriginVariant',
+  feature:
+    'enhancedSymbol' | 'nativeBaseEnhanced' | 'enhancedOriginVariant' | 'dormantAssociations',
 ): boolean {
   if (!record || record.length > 1024) return false;
   let capability: Record<string, unknown>;

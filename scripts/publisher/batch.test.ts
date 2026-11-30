@@ -1870,7 +1870,7 @@ describe('scheduled batches (simulator)', () => {
         sourceUpdatedAt: new Date(Date.parse(enAt) - days * 86_400_000).toISOString(),
       };
       const base = tip({ text: { en: entry('reviewed', enAt), fr } });
-      const proposed = tip({ text: { en: entry('batch en', enAt), fr }, associated: [124] });
+      const proposed = tip({ text: { en: entry('batch en', enAt), fr }, associated: [{ hash: 124, kind: 'related' as const }] });
       const seed = async (f: Fixture) => {
         f.change(D, {
           'tooltips/123.json': base,

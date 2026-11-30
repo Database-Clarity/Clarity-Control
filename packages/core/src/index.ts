@@ -1,6 +1,7 @@
 export * from './languages.js';
 export * from './legacy.js';
 export * from './schemas.js';
+export * from './associations.js';
 export * from './contentHash.js';
 export * from './publishableHash.js';
 export * from './publishRequest.js';
@@ -28,6 +29,7 @@ export * from './status/index.js';
 export * from './compendium/index.js';
 export * from './settings.js';
 export * from './aliasGroups.js';
+export * from './categoryKeys.js';
 export * from './setBonus.js';
 export * from './reports/index.js';
 export * from './markup/numberSlots.js';

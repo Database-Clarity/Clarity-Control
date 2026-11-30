@@ -132,7 +132,7 @@ describe('migration', () => {
       updatedBy: 'translator',
       sourceUpdatedAt: '2026-10-31T00:00:00Z',
     };
-    existing.tooltips[0].associated = [100];
+    existing.tooltips[0].associated = [{ hash: 100, kind: 'related' }];
     existing.tooltips[0].bungieSnapshot = {
       description: 'reviewed',
       snapshotAt: '2026-10-31T00:00:00Z',

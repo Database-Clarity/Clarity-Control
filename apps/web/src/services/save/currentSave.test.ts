@@ -51,7 +51,7 @@ const realChanges = (count: number): Change[] =>
   Object.values(catalogue)
     .filter(({ hash }) => hash > 3 && hash !== target)
     .slice(0, count)
-    .map((base) => ({ hash: base.hash, base, next: { ...base, associated: [target] } }));
+    .map((base) => ({ hash: base.hash, base, next: { ...base, associated: [{ hash: target, kind: 'related' as const }] } }));
 const loaded = () => ({
   ...editorData(),
   aliases: {},

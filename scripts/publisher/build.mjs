@@ -14,6 +14,9 @@ await build({
   target: 'node24',
 });
 const runtime = readFileSync(`${dist}/publisher.mjs`, 'utf8');
+for (const marker of ['projectPublishedAssociations(', 'projectedAssociations('])
+  if (!runtime.includes(marker))
+    throw new Error(`Publisher runtime lacks dormant reference projection (${marker})`);
 for (const marker of [
   'inspectPublishImpact(',
   'impactScope(',
@@ -204,6 +207,7 @@ writeFileSync(
         'stagedPublishV1',
         'aliasUploadStampV1',
         'testNativeBaseEnhancedV1',
+        'dormantAssociationsV1',
       ],
     },
     null,

@@ -2,7 +2,18 @@
 // tooltip renderer draws them (the Rendered pane), and the entry printed one tooltip line per row
 // (the Output pane), so a row of Output and a line of Rendered read side by side.
 import type { MarkupLine, MarkupSpan } from '@clarity/core';
-import type { Line } from '@clarity/export';
+import type { Line, Part } from '@clarity/export';
+
+// The export preview can display bytes from a pinned engine that predates `symbol`.
+type PreviewLine =
+  | { spacer: true }
+  | {
+      style?: string[];
+      parts: (Omit<Part, 'note'> & {
+        icon?: string;
+        note?: PreviewLine[];
+      })[];
+    };
 
 /** A description as the file holds it: format v2 lines, or one string (the text shape). */
 export type Description = Line[] | string;
@@ -14,13 +25,14 @@ export const isStructuredLines = (text: unknown): text is Line[] =>
   text.every((line) => !!line && typeof line === 'object' && ('parts' in line || 'spacer' in line));
 
 /** One format v2 line as the tooltip renderer reads lines: each part's keys as class names. */
-export function renderLine(line: Line): MarkupLine {
+export function renderLine(line: PreviewLine): MarkupLine {
   if ('spacer' in line) return { classNames: ['spacer'] };
   return {
     ...(line.style ? { classNames: line.style } : {}),
     linesContent: line.parts.map((part): MarkupSpan => {
+      const symbol = part.symbol ?? part.icon;
       const classNames = [
-        ...(part.icon ? [part.icon] : []),
+        ...(symbol ? [symbol] : []),
         ...(part.style ?? []),
         ...(part.link !== undefined ? ['link'] : []),
         ...(part.note ? ['title'] : []),

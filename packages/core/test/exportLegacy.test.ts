@@ -230,7 +230,7 @@ test('associated keeps authored order, deduplicated to first occurrence, and is 
   const value = tooltip();
   expect(exportCanonical([value], 0)['42']).not.toHaveProperty('associated');
   expect(JSON.stringify(exportCanonical([value], 0)['42'])).not.toContain('associated');
-  value.associated = [900, 7, 100, 43, 44, 42];
+  value.associated = [900, 7, 100, 43, 44, 42].map((hash) => ({ hash, kind: 'related' }));
   const aliases = {
     43: { to: 7, kind: 'frame' as const },
     44: { to: 42, kind: 'sandbox' as const },
@@ -240,6 +240,22 @@ test('associated keeps authored order, deduplicated to first occurrence, and is 
     [900, 7, 100],
   );
   expect(exportCanonical([value], 0)['42'].associated).toEqual([900, 7, 100, 43, 44]);
-  value.associated = [44];
+  value.associated = [{ hash: 44, kind: 'related' }];
   expect(exportLegacy([value], 0, undefined, aliases)['42']).not.toHaveProperty('associated');
+});
+test('typed projection keeps the first canonical alias occurrence and its authored kind', () => {
+  const value = {
+    ...tooltip(),
+    associated: [
+      { hash: 43, kind: 'key-context' as const },
+      { hash: 7, kind: 'related' as const },
+      { hash: 900, kind: 'related' as const },
+    ],
+  };
+  expect(
+    exportLegacy([value], 0, undefined, { 43: { to: 7, kind: 'frame' } })[42],
+  ).toHaveProperty('associated', [
+    { hash: 7, kind: 'key-context' },
+    { hash: 900, kind: 'related' },
+  ]);
 });

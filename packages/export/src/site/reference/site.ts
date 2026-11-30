@@ -7,12 +7,13 @@ import {
   symbolIds,
 } from '../../v2/vocabulary.js';
 import { styleFormats } from '../../v2/styles.js';
-import { decodeV2 } from '../../../decoder/decode-v2.mjs';
+import { decodeV2, referenceDecoderSource } from '../../../decoder/decode-v2.mjs';
 import assets from './assets.json';
 import { rendererSource } from './renderer.js';
 import { pageCss, themeTokens, tooltipCss } from './styles.js';
 import { features, featureTable, formatSchema } from './features.js';
 import { behaviorSource, pageSource } from './behaviors.js';
+import { sha256 } from '../util.js';
 import type { ReferenceInventory } from './manifest.js';
 import {
   compactJson,
@@ -51,6 +52,7 @@ const table = (headings: string[], rows: string[][], classes = '') =>
 const inline = (value: string) => `<code>${html(value)}</code>`;
 const copyCode = (value: string, id: string, label: string, source?: string) =>
   `<div class="copy-code"><button data-js data-copy="${id}"${source ? ` data-source="${source}"` : ''} aria-label="${label}">Copy</button>${code(value, id)}</div>`;
+const versioned = (path: string, source: string) => `${path}?v=${sha256(source)}`;
 const partDescription = (id: string, description: string) =>
   id.startsWith('style-') ? partNames[id] + ' on a part or a whole line.' : description;
 const compactPart = (value: unknown) =>
@@ -302,17 +304,7 @@ export function referenceSite(
     >
   > = {},
   inventory: ReferenceInventory = {},
-  /**
-   * decodeOptions: decoder options per data file, keyed by the same path `read` takes (for
-   * example `reference/v2/lines/de.json`). Files without an entry use the decoder's default.
-   */
-  { decodeOptions = {} }: { decodeOptions?: Readonly<Record<string, object>> } = {},
 ): Map<string, Uint8Array> {
-  const decodeFile = (file: FormatV2File, path: string) =>
-    (decodeV2 as (file: FormatV2File, options?: object) => ReturnType<typeof decodeV2>)(
-      file,
-      decodeOptions[path],
-    );
   const output = new Map<string, Uint8Array>();
   const put = (path: string, value: unknown) =>
     output.set(path, bytes(typeof value === 'string' ? value : json(value)));
@@ -322,10 +314,7 @@ export function referenceSite(
     kit.set(name.replace('ClarityCut[wght]', 'ClarityCut-Variable'), Buffer.from(base64, 'base64'));
   kit.set('clarity-tooltip.js', bytes(rendererSource));
   kit.set('clarity-tooltip.css', bytes(tooltipCss));
-  kit.set(
-    'decode-v2.mjs',
-    bytes(`// SPDX-License-Identifier: MIT\nexport const decodeV2 = ${decodeV2.toString()};\n`),
-  );
+  kit.set('decode-v2.mjs', bytes(referenceDecoderSource()));
   kit.set('display-examples.js', bytes(behaviorSource));
   kit.set('LICENSE', bytes(mit));
   kit.set('features.json', bytes(json(featureTable())));
@@ -348,7 +337,7 @@ export function referenceSite(
             ? 'DestinySymbols is the symbol font used by the editor. Find code points in glyph-map.json.'
             : path === 'symbols/LICENSE'
               ? 'MIT licence for the symbol SVGs.'
-              : 'Look up DestinySymbols glyph names by Unicode code point. The map includes control glyphs as well as tooltip icons.'
+              : 'Look up DestinySymbols glyph names by Unicode code point. The map includes control glyphs as well as tooltip symbols.'
         : path.includes('ClarityCut/')
           ? path.endsWith('OFL.txt') || path.endsWith('FONTLOG.md')
             ? 'Keep this file beside every Clarity Cut font you redistribute.'
@@ -371,10 +360,7 @@ export function referenceSite(
   put('reference/kit/contents.json', [...kit.keys()].sort());
   put('reference/clarity-tooltip.js', rendererSource);
   put('reference/clarity-tooltip.css', tooltipCss);
-  put(
-    'reference/decode-v2.mjs',
-    `// SPDX-License-Identifier: MIT\nexport const decodeV2 = ${decodeV2.toString()};\n`,
-  );
+  put('reference/decode-v2.mjs', referenceDecoderSource());
   put('reference/display-examples.js', behaviorSource);
   const fonts = [...kit.keys()].filter((path) => path.startsWith('brand/ClarityCut/')).sort();
   const fontCss = fonts
@@ -385,15 +371,19 @@ export function referenceSite(
     )
     .join('\n');
   put('reference/page.css', pageCss + '\n' + fontCss);
-  put(
-    'reference/page.js',
-    pageSource.replace(
+  const rendererUrl = versioned('clarity-tooltip.js', rendererSource);
+  const behaviorUrl = versioned('display-examples.js', behaviorSource);
+  const pageModule = pageSource
+    .replace('./clarity-tooltip.js', `./${rendererUrl}`)
+    .replace('./display-examples.js', `./${behaviorUrl}`)
+    .replace(
       '/* page helpers */',
       `const compactJson = ${compactJson.toString()};
 const fileSample = ${fileSample.toString()};
 const showcaseName = ${JSON.stringify(showcaseName)};`,
-    ),
-  );
+    );
+  put('reference/page.js', pageModule);
+  const pageUrl = versioned('page.js', pageModule);
   put('reference/LICENSE', mit);
   put('reference/features.json', featureTable());
   put('reference/format-v2.schema.json', formatSchema());
@@ -403,17 +393,20 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
   };
   const linesFile = getFile('lines'),
     textFile = getFile('text');
-  const showcase = (file: FormatV2File | undefined) => {
+  const showcase = (file: FormatV2File | undefined, decoded?: ReturnType<typeof decodeV2>) => {
     const perk = file?.perks['-1'];
     return file && perk
       ? {
           ...file,
-          descriptions: [file.descriptions[perk.description]!],
+          descriptions: [
+            (decoded?.['-1']?.descriptions as FormatV2File['descriptions'][number] | undefined) ??
+              file.descriptions[perk.description]!,
+          ],
           perks: { '-1': { ...perk, description: 0 } },
         }
       : undefined;
   };
-  const published = linesFile ? decodeFile(linesFile, 'reference/v2/lines/en.json') : {};
+  const published = linesFile ? decodeV2(linesFile, { source: 'published-reference' }) : {};
   const samplePerks = Object.fromEntries(
     displayExamples.flatMap(({ hash, buildsOn, references }) =>
       [hash, ...buildsOn, ...references].flatMap((id) =>
@@ -459,7 +452,7 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
       return typeof name === 'string' && name.trim() ? [[hash, name]] : [];
     }),
   );
-  const linesShowcase = showcase(linesFile),
+  const linesShowcase = showcase(linesFile, published),
     textShowcase = showcase(textFile);
   if (linesShowcase) put('reference/showcase/lines.json', linesShowcase);
   if (textShowcase) put('reference/showcase/text.json', textShowcase);
@@ -470,7 +463,15 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
     languages: ['en'],
     descriptions: [
       {
-        en: 'The pinned reference file is unavailable. Retry after the next successful data build.',
+        en: [
+          {
+            parts: [
+              {
+                text: 'The pinned reference file is unavailable. Retry after the next successful data build.',
+              },
+            ],
+          },
+        ],
       },
     ],
     perks: { '-1': { name: 'Reference unavailable', description: 0 } },
@@ -480,7 +481,7 @@ const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
 const response = await fetch(url);
 if (!response.ok) throw new Error('Data unavailable');
 const file = await response.json();
-const perks = decode(file);
+const perks = decode(file, { source: 'published-reference' });
 const perk = perks['2978966579'];
 const lines = perk.descriptions.en;
 const content = renderDom(lines, { notes: 'popover' });
@@ -489,7 +490,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'start',
       'Get started',
-      `<p>Clarity publishes Destiny 2 perk research as format v2 JSON. Download the <a href="clarity-tooltip.js">renderer</a> and optional <a href="clarity-tooltip.css">stylesheet</a>. Replace the URL with your project’s file and use your perk’s hash in place of Chill Clip’s.</p>${copyCode(startCode, 'start-code', 'Copy setup example')}<p>Your app creates and positions the tooltip window. Your app has to supply the item's type name and icon from its manifest.</p>`,
+      `<p>Clarity publishes Destiny 2 perk research as format v2 JSON. Download the <a href="${rendererUrl}">renderer</a> and optional <a href="clarity-tooltip.css">stylesheet</a>. Replace the URL with your project’s file and use your perk’s hash in place of Chill Clip’s.</p>${copyCode(startCode, 'start-code', 'Copy setup example')}<p>Your app creates and positions the tooltip window. Your app has to supply the item's type name and icon from its manifest.</p>`,
     ],
     [
       'live',
@@ -503,7 +504,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
         ['Key', 'Type', 'Presence', 'Meaning'],
         fileKeys.map(([key, ...rest]) => [inline(key), ...rest.map(html)]),
         'file-keys',
-      )}<p>Download the <a href="v2/lines/en.json">complete file</a> for all perks and descriptions.</p>${code(linesFile ? compactJson(fileSample(linesFile)) : 'The first reference build is not available yet.', 'file-json')}`,
+      )}<p>Download the <a href="v2/lines/en.json">complete file</a> for all perks and descriptions.</p>${code(linesFile ? compactJson(fileSample(linesFile, published)) : 'The first reference build is not available yet.', 'file-json')}`,
     ],
     [
       'lines',
@@ -517,11 +518,11 @@ document.querySelector('#tooltip').replaceChildren(content);`;
         .map((f) => {
           const real = docExample(f.id);
           const sample = real?.lines ?? f.example;
-          return `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDocs[f.id]?.description ?? partDescription(f.id, f.description))}</p></th><td>${code(real ? compactJson(real.lines) : compactPart(partSample(f.id, f.example)))}${f.id === 'icon' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, sample)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div>${real ? `<small class="part-source">From ${html(real.from.join(' and '))}</small>` : ''}</td></tr>`;
+          return `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDocs[f.id]?.description ?? partDescription(f.id, f.description))}</p></th><td>${code(real ? compactJson(real.lines) : compactPart(partSample(f.id, f.example)))}${f.id === 'symbol' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, sample)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div>${real ? `<small class="part-source">From ${html(real.from.join(' and '))}</small>` : ''}</td></tr>`;
         })
         .join(
           '',
-        )}<tr id="perk-references"><th scope="row">Key context and Related <small><code>references</code>, <code>related</code></small><p>Target perk hashes in authored order: key context (the perks this tooltip builds on) and related perks (further reading). A historical row with only references uses them as Related. Look them up in the same file, one level deep. This page shows them under “Builds on:” and “References:”.</p></th><td>${code(JSON.stringify({ references: displayExamples[0]!.buildsOn, related: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Example links between published perks</small></td></tr></tbody></table>`,
+        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Each list follows authored order. Builds on adds context. References offers further reading. Look up both in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Example links between published perks</small></td></tr></tbody></table>`,
     ],
     [
       'text',
@@ -562,7 +563,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
           ...rest.map(html),
         ]),
         'renderer-api',
-      )}<p><a href="clarity-tooltip.js" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the kit's source and licence notes.</p><details><summary>Renderer source</summary>${copyCode(rendererView, 'renderer-code', 'Copy full renderer', 'clarity-tooltip.js')}</details>`,
+      )}<p><a href="${rendererUrl}" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the kit's source and licence notes.</p><details><summary>Renderer source</summary>${copyCode(rendererView, 'renderer-code', 'Copy full renderer', rendererUrl)}</details>`,
     ],
     [
       'agents',
@@ -578,7 +579,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
   const title = 'Clarity data reference';
   put(
     'reference/index.html',
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-examples">${embedded({ examples: availableExamples, perks: samplePerks })}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="reference-manifest">${embedded(manifestHeaders)}</script><script type="application/json" id="reference-manifest-types">${embedded(manifestTypeNames)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script>${Object.keys(decodeOptions).length ? `<script type="application/json" id="decode-options">${embedded(decodeOptions)}</script>` : ''}<script type="module" src="page.js"></script></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-examples">${embedded({ examples: availableExamples, perks: samplePerks })}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="reference-manifest">${embedded(manifestHeaders)}</script><script type="application/json" id="reference-manifest-types">${embedded(manifestTypeNames)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script><script type="module" src="${pageUrl}"></script></body></html>`,
   );
   const markdownTable = (columns: string[], rows: string[][]) =>
     [columns, columns.map(() => '---'), ...rows]
@@ -601,9 +602,14 @@ document.querySelector('#tooltip').replaceChildren(content);`;
             partDocs[f.id]?.description ?? partDescription(f.id, f.description),
           ]),
           [
-            'Key context and Related',
-            '`{"references":[-4,-3],"related":[-7]}`',
-            'Perk-level target hashes in authored order. A historical row with only references uses them as Related. Resolve one level using the same file. This page shows key context under “Builds on:” and related perks under “References:”.',
+            'Builds on and References',
+            '`' +
+              JSON.stringify({
+                buildsOn: displayExamples[0]!.buildsOn,
+                references: displayExamples[0]!.references,
+              }) +
+              '`',
+            'Use buildsOn for context and references for further reading. Resolve targets one level deep in the same file, in authored order.',
           ],
         ],
       ) +
@@ -620,7 +626,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
         ['Function', 'Options', 'Returns'],
         rendererApi.map(([fn, ...rest]) => ['`' + fn + '`', ...rest]),
       ) +
-      '\n\n[Renderer source](clarity-tooltip.js) · [Stylesheet](clarity-tooltip.css) · [Decoder](decode-v2.mjs) · [MIT licence](LICENSE)',
+      `\n\n[Renderer source](${rendererUrl}) · [Stylesheet](clarity-tooltip.css) · [Decoder](decode-v2.mjs) · [MIT licence](LICENSE)`,
     kit: '[Partner kit ZIP](partner-kit.zip) · [Contents](kit/contents.json) · [Asset sources and licence notes](kit/usage.json)',
   };
   const markdown =
@@ -674,8 +680,9 @@ document.querySelector('#tooltip').replaceChildren(content);`;
       '',
       'The header contains format, shape, and languages. Each perk points to an entry in the shared descriptions table.',
       'The lines shape contains parts and spacers. The text shape contains one string per language.',
-      'Ignore unknown keys and styles. For unknown icons, keep their text.',
-      'Resolve Key context (references) and Related (related) against the same file, in authored order, one level deep. Historical references-only rows use those hashes as Related.',
+      'Game symbols use the symbol key in a part. That key also carries arrow and enhancedArrow.',
+      'Ignore unknown keys and styles. For unknown symbols, keep their text.',
+      'Use buildsOn for context and references for further reading. Resolve both one level deep in the same file, in authored order.',
       'The edited key is optional. Omit unknown .at and .by fields. In per-language files, English stand-ins carry edited.en when edited or editedBy is selected. The marker can be {} if both fields are unknown. With neither selected, there is no edited key or stand-in marker.',
       'Poll index.json for your file id and language. Fetch the file when sha256 changes.',
       'File status is current, stale, or frozen. Kept URLs include updatesUntil.',

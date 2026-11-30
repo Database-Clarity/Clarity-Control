@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { aliasesSchema, sandboxConflictsFile, sandboxConflictsSchema } from '@clarity/core';
+import {
+  aliasesSchema,
+  historicalCategoryKey,
+  sandboxConflictsFile,
+  sandboxConflictsSchema,
+} from '@clarity/core';
 import { fetchJson } from './http';
 
 export const generatorSource =
@@ -23,8 +28,16 @@ export async function loadGenerator(signal?: AbortSignal) {
     fetchJson(`${source}/aliases.json`, aliasesSchema, { signal }),
   ]);
   return {
-    categories: presentCategories(categories),
-    items,
+    // Matching and saved review state use stable historical identities across generator pins.
+    categories: presentCategories(
+      categories.map((category) => ({ ...category, id: historicalCategoryKey(category.id) })),
+    ),
+    items: Object.fromEntries(
+      Object.entries(items).map(([hash, item]) => {
+        const categoryId = historicalCategoryKey(item.categoryId);
+        return [hash, categoryId === item.categoryId ? item : { ...item, categoryId }];
+      }),
+    ),
     aliases,
   };
 }

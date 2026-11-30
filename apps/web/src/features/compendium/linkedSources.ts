@@ -1,6 +1,11 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { resolveAlias, type CompendiumData } from '@clarity/core';
+import {
+  currentCategoryKey,
+  historicalCategoryKey,
+  resolveAlias,
+  type CompendiumData,
+} from '@clarity/core';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { itemFor } from '../navigation/catalog';
 import { isSetSelector } from './itemClassification';
@@ -87,7 +92,7 @@ export function useLinkedSources() {
   const [params, setParams] = useSearchParams();
   const list: LinkedList = params.get('linkedList') === 'unlinked' ? 'unlinked' : 'changes';
   const query = params.get('linkedQuery') ?? '';
-  const category = params.get('linkedCategory') ?? '';
+  const category = historicalCategoryKey(params.get('linkedCategory') ?? '');
   /** null until the sheet is loaded. */
   const rows = useMemo(
     () =>
@@ -111,7 +116,7 @@ export function useLinkedSources() {
   const shown = category ? searched.filter((row) => row.category === category) : searched;
   const set = (key: 'linkedList' | 'linkedQuery' | 'linkedCategory', value: string) => {
     const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
+    if (value) next.set(key, key === 'linkedCategory' ? currentCategoryKey(value) : value);
     else next.delete(key);
     setParams(next, { replace: true });
   };

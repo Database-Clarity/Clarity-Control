@@ -481,7 +481,7 @@ describe('in the editor', () => {
     act(() => button('icon:solar').click());
     expect(view.state.doc.toString()).toBe('Gain <yellow Scorch /> now<solar/>');
     expect(row().querySelector('[role="status"]')?.textContent).toBe(
-      `Icon inserted at the caret. ${tagRefusals.tag}`,
+      `Symbol inserted at the caret. ${tagRefusals.tag}`,
     );
   });
 

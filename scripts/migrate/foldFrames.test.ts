@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { exportLegacy, type Aliases, type Tooltip } from '@clarity/core';
+import { exportLegacy, type Aliases, type Tooltip, type TooltipInput } from '@clarity/core';
 import { conflictNotes, foldFrames } from './foldFrames.js';
 
 const aliases: Aliases = {
@@ -15,12 +15,19 @@ function tooltip(hash: number, text: string, day: number): Tooltip {
   };
 }
 test('equal texts keep canonical credits, remove aliases/markers, preserve other tooltips', () => {
-  const source = [tooltip(10, 'same', 10), tooltip(20, 'same', 20), tooltip(40, 'other', 15)];
+  const source: TooltipInput[] = [
+    tooltip(10, 'same', 10),
+    tooltip(20, 'same', 20),
+    tooltip(40, 'other', 15),
+  ];
   source[1].associated = [99, 40];
   const result = foldFrames(source, aliases, { 10: 'a'.repeat(64), 20: 'b'.repeat(64) }, {});
   expect(result.tooltips.map((value) => value.hash)).toEqual([10, 40]);
   expect(result.tooltips[0].text.en?.updatedBy).toBe('author10');
-  expect(result.tooltips[0].associated).toEqual([10, 40]);
+  expect(result.tooltips[0].associated).toEqual([
+    { hash: 10, kind: 'related' },
+    { hash: 40, kind: 'related' },
+  ]);
   expect(result.pushed).toEqual({});
   expect(result.conflicts).toEqual([]);
   expect(source[1].associated).toEqual([99, 40]);

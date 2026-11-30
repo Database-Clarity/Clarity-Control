@@ -1,6 +1,7 @@
 import { setBonusCell } from './setBonus.js';
 import { reviewedCompendiumLink, reviewedCompendiumRules } from './reviewed.js';
 import { resolveAlias } from '../aliases.js';
+import { historicalCategoryKey } from '../categoryKeys.js';
 import type { Aliases } from '../aliases.js';
 import type { Tooltip } from '../schemas.js';
 import {
@@ -54,7 +55,9 @@ export function autoLinkCompendium(
 ): AutoLinkResult {
   const item = items[tooltip.hash];
   const name = item?.name ?? tooltip.custom?.name ?? String(tooltip.hash);
-  const category = item?.categoryId ?? tooltip.custom?.categoryId ?? 'unknown';
+  const category = historicalCategoryKey(
+    item?.categoryId ?? tooltip.custom?.categoryId ?? 'unknown',
+  );
   const result = { hash: tooltip.hash, name, category, candidates: [] };
   if (resolveAlias(tooltip.hash, aliases) !== tooltip.hash) return { ...result, reason: 'alias' };
   if (item?.hiddenFromEditor || (category === 'armor-mod-general' && /^Set Bonus:/.test(name)))

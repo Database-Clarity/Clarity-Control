@@ -116,7 +116,7 @@ it.each([undefined, 103])(
   'publishes a selected repair before removal when the old alias now points to %s',
   (newTarget) => {
     const target = t(100, 'Remove me');
-    const oldReader = { ...t(300, 'Reader'), associated: [101] };
+    const oldReader = { ...t(300, 'Reader'), associated: [{ hash: 101, kind: 'related' as const }] };
     const repair = t(300, 'Repaired');
     const filler = Array.from({ length: 50 }, (_, index) => t(200 + index, 'Filler'));
     const selected = [target, ...filler, repair];
@@ -274,7 +274,7 @@ const reviewPlan = (...args: Parameters<typeof reviewInputs>) =>
 it('keeps a possible live reader with a removal even when the saved alias points to a retained row', async () => {
   const rows = Array.from({ length: 60 }, (_, index) => ({
     ...t(1000 + index, 'Reader'),
-    associated: [901],
+    associated: [{ hash: 901, kind: 'related' as const }],
   }));
   const retained = t(900, 'Retained target');
   const aliases = { 901: { to: retained.hash, kind: 'frame' } } as const;
@@ -311,7 +311,7 @@ it.each([true, false])(
   (ambiguous) => {
     const rows = Array.from({ length: 501 }, (_, index) => ({
       ...t(1000 + index, 'Reader'),
-      associated: [ambiguous ? 901 : 1000 + ((index + 1) % 501)],
+      associated: [{ hash: ambiguous ? 901 : 1000 + ((index + 1) % 501), kind: 'related' as const }],
     }));
     const moves = Object.fromEntries(rows.map(({ hash }) => [hash, move]));
     // One whole request needs no split: the group plans as it is.
@@ -329,7 +329,7 @@ it('reports each over-limit group with its own count and names', () => {
   const rows = [1000, 2000].flatMap((start) =>
     Array.from({ length: 501 }, (_, i) => ({
       ...t(start + i, 'Reader'),
-      associated: [start + ((i + 1) % 501)],
+      associated: [{ hash: start + ((i + 1) % 501), kind: 'related' as const }],
     })),
   );
   expect(() => reviewPlan(rows, [], {}, {})).toThrow(
@@ -340,7 +340,7 @@ it('reports each over-limit group with its own count and names', () => {
 it('does not treat archived text for a removed row as live during a restore', () => {
   const target = t(100, 'Remove me');
   const rows = Array.from({ length: 500 }, (_, i) => t(200 + i, 'Restored'));
-  const old = rows.map((tooltip) => ({ ...tooltip, associated: [target.hash] }));
+  const old = rows.map((tooltip) => ({ ...tooltip, associated: [{ hash: target.hash, kind: 'related' as const }] }));
   const moves = { 100: move };
   const selected = [target, ...rows];
   const chunks = reviewPlan(selected, [target, ...old], {}, moves, {
@@ -365,7 +365,7 @@ it('does not treat archived text for a removed row as live during a restore', ()
 });
 
 it('waits for a repair comparison when an active dependency would pull a stub removal ahead', () => {
-  const user = { ...t(10, 'Uses canonical'), associated: [100] };
+  const user = { ...t(10, 'Uses canonical'), associated: [{ hash: 100, kind: 'related' as const }] };
   const owner = t(100, 'Still active');
   const oldReader = t(900, 'import main from 101');
   const repair = t(900, 'Repaired');
@@ -418,7 +418,7 @@ it.each([
       oldHash !== sourceHash ? { [oldHash]: { kind: 'frame', to: sourceHash } } : {};
     const reader = {
       ...t(readerHash, read('New', sourceHash)),
-      associated: [sourceHash, ...filler.map(({ hash }) => hash)],
+      associated: [{ hash: sourceHash, kind: 'related' as const }, ...filler.map(({ hash }) => ({ hash, kind: 'related' as const }))],
     };
     const removal = withRemoval ? [t(300, 'Independent removal')] : [];
     const moves = (withRemoval ? { 300: move } : {}) as InactiveMoves;

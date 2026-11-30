@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  engineSupportsDormantAssociations,
   engineSupportsEnhancedSymbol,
   engineSupportsEnhancedOriginVariant,
   engineSupportsNativeBaseEnhanced,
@@ -7,6 +8,7 @@ import {
   exportEngineCapabilitiesPath,
   exportEnginePath,
   exportEnginePinPath,
+  missingDormantAssociationsEngineCapability,
   missingEnhancedEngineCapability,
   missingEnhancedOriginEngineCapability,
 } from '@clarity/core';
@@ -1344,7 +1346,11 @@ export class GitHub {
     head: string,
     text: string,
     user: Identity,
-    required: { enhancedSymbol: boolean; enhancedOriginVariant: boolean },
+    required: {
+      enhancedSymbol: boolean;
+      enhancedOriginVariant: boolean;
+      typedAssociations: boolean;
+    },
   ): Promise<string> {
     const oids = [exportEnginePath, exportEnginePinPath];
     const target = await this.snapshotTarget([exportEngineCapabilitiesPath, ...oids], oids, [], {
@@ -1355,7 +1361,9 @@ export class GitHub {
           422,
           required.enhancedOriginVariant
             ? missingEnhancedOriginEngineCapability
-            : missingEnhancedEngineCapability,
+            : required.enhancedSymbol
+              ? missingEnhancedEngineCapability
+              : missingDormantAssociationsEngineCapability,
         ),
     });
     if (target.oid !== head) throw new RefRace('Live branch moved');
@@ -1367,6 +1375,8 @@ export class GitHub {
       throw new HttpError(422, missingEnhancedOriginEngineCapability);
     if (required.enhancedSymbol && !engineSupportsEnhancedSymbol(record, engine, pin))
       throw new HttpError(422, missingEnhancedEngineCapability);
+    if (required.typedAssociations && !engineSupportsDormantAssociations(record, engine, pin))
+      throw new HttpError(422, missingDormantAssociationsEngineCapability);
     // A file-SHA-only PUT would allow an engine-only rollback between this check and the write.
     return this.write(
       this.env.LIVE_BRANCH,

@@ -109,7 +109,7 @@ describe('row words from the published text (real renderer)', () => {
 
   it('reads links-only and comment-only edits, and lets a text change win', () => {
     const saved = tooltip('Same');
-    expect(kind(saved, { ...saved, associated: [1596513538] })?.kind).toBe('Links changed');
+    expect(kind(saved, { ...saved, associated: [{ hash: 1596513538, kind: 'related' as const }] })?.kind).toBe('Links changed');
     expect(kind(saved, { ...saved, custom: { categoryId: 'effects' } } as Tooltip)?.kind).toBe(
       'Links changed',
     );
@@ -117,7 +117,7 @@ describe('row words from the published text (real renderer)', () => {
       kind: 'No visible change',
       markupLines: 1,
     });
-    expect(kind(saved, tooltip('Different', { associated: [1] }))?.kind).toBe('Text changed');
+    expect(kind(saved, tooltip('Different', { associated: [{ hash: 1, kind: 'related' as const }] }))?.kind).toBe('Text changed');
     expect(kind(null, saved)?.kind).toBe('New');
   });
 

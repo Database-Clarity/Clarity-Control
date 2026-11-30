@@ -246,7 +246,10 @@ test.each(legacyPresets)(
         row.aliasOf = aliases[row.aliasOf]!;
         retargetedAliases.push(hash);
       } else if (!('aliasOf' in row) && row.associated)
-        row.associated = [...new Set(row.associated.map((hash) => aliases[hash] ?? hash))].filter(
+        row.associated = [...new Set(row.associated.map((entry) => {
+          const hash = typeof entry === 'number' ? entry : entry.hash;
+          return aliases[hash] ?? hash;
+        }))].filter(
           (hash) => hash !== row.hash,
         );
     }

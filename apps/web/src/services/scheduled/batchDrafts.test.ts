@@ -117,7 +117,7 @@ describe('STATE SWEEP: batch drafts (flag ON, real IndexedDB and BroadcastChanne
     editBatchDraft(B, tooltip, 'en', english.text, 'alice', batch);
     updateBatchDrafts(
       A,
-      [{ base: tooltip, update: (next) => ({ ...next, associated: [5] }) }],
+      [{ base: tooltip, update: (next) => ({ ...next, associated: [{ hash: 5, kind: 'related' as const }] }) }],
       batch,
     );
     expect(Object.keys(batch.getState().drafts)).toEqual([batchDraftKey(A, 123)]);
@@ -185,7 +185,7 @@ describe('STATE SWEEP: batch drafts (flag ON, real IndexedDB and BroadcastChanne
     const user = nextAccount();
     const { current, batch, stop } = await tab(user, `keys-${user}`);
     const other = { ...tooltip, hash: 124 };
-    const update = (next: Tooltip) => ({ ...next, associated: [3] });
+    const update = (next: Tooltip) => ({ ...next, associated: [{ hash: 3, kind: 'related' as const }] });
     // A batch key in the Current store, a Current key in the batch store, and keys for another hash.
     expect(() => current.getState().editAt(batchDraftKey(A, 123), tooltip, 'en', 'x', 'a')).toThrow(
       'does not belong',
@@ -332,7 +332,7 @@ describe('STATE SWEEP: saves returning after a destination switch', () => {
     const submitted = { ...batch.getState().drafts };
     updateBatchDrafts(
       id,
-      [{ base: tooltip, update: (next) => ({ ...next, associated: [7] }) }],
+      [{ base: tooltip, update: (next) => ({ ...next, associated: [{ hash: 7, kind: 'related' as const }] }) }],
       batch,
     );
     const saved = await post(fixture, `/batches/${id}/save`, {
@@ -343,7 +343,7 @@ describe('STATE SWEEP: saves returning after a destination switch', () => {
     const draft = batch.getState().drafts[batchDraftKey(id, 123)];
     expect(draft.base).toEqual(fixture.members.get(id)?.get(123)?.proposed);
     expect(draft.next.text.en?.text).toBe('Upcoming');
-    expect(draft.next.associated).toEqual([7]);
+    expect(draft.next.associated).toEqual([{ hash: 7, kind: 'related' as const }]);
   });
 
   it('refuses a response for another batch or one that omits a member, keeping the drafts', () => {
@@ -544,7 +544,7 @@ describe('fixture Worker batch routes', () => {
     expect(removed.body.head).toBe(fixture.head);
     expect((await raw(removed.body.head, 123)).status).toBe(200);
     expect((await raw(removed.body.head, 124)).status).toBe(404);
-    const rebasedNext = { ...next, associated: [9] };
+    const rebasedNext = { ...next, associated: [{ hash: 9, kind: 'related' as const }] };
     const rebased = await post(fixture, `/batches/${id}/rebase`, {
       revision: 4,
       hash: 123,

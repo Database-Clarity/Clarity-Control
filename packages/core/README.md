@@ -119,9 +119,12 @@ npx tsc --noEmit
   that understands stubs has to be published before push-live writes them to the real
   `converter` branch (an older converter would drop frame aliases). Alias tooltips and
   cycles fail explicitly.
-  `associated` lists the tooltip's associations in authored order, resolved to canonical
-  hashes, deduplicated to the first occurrence, without the entry's own hash, and omitted
-  when empty (canonical entries only; stubs carry none).
+  Authored `associated` entries carry `{ hash, kind }`. Numeric and unkinded entries read
+  as `related`, shown under **References:**. Converter input resolves targets to canonical hashes, keeps the first
+  occurrence in authored order, skips the entry's own hash, and omits empty lists.
+  Lists containing only `related` entries use numbers in converter input. Lists with
+  `key-context` entries carry explicit kinds. The editor shows those entries under **Builds on:**.
+  The legacy converter writes numeric hashes when a preset includes them.
   `now` is nonnegative integer epoch milliseconds, used only when no legacy upload
   timestamp exists; export does not manufacture new edit authorship. Main text
   supplies **both** legacy editor fields. A translation with known

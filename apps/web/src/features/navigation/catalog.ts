@@ -8,7 +8,14 @@ import {
   manifestPlug,
 } from '../compendium/itemClassification';
 import { currentArtifactOwners } from '../compendium/artifactIdentity';
-import { aliasPairedBase, resolveAlias, type Tooltip, type CompendiumData } from '@clarity/core';
+import {
+  aliasPairedBase,
+  historicalCategoryKey,
+  isHistoryOnlyCategory,
+  resolveAlias,
+  type Tooltip,
+  type CompendiumData,
+} from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import type { Category, Item } from '../../services/generator';
 import { categoryDisplay, groupRank } from '../../services/categoryLabels';
@@ -82,7 +89,13 @@ export function itemFor(hash: number, data: FinderCatalog): Item | undefined {
   if (item) return item;
   const custom = data.bundle.tooltips[hash]?.custom;
   if (!custom) return undefined;
-  return { hash, ...custom, icon: '', inGameDescription: '' };
+  return {
+    hash,
+    ...custom,
+    categoryId: historicalCategoryKey(custom.categoryId),
+    icon: '',
+    inGameDescription: '',
+  };
 }
 
 /** "Shared perk — used on: A, B" for perks owned by 2+ exotics; undefined otherwise. */
@@ -343,7 +356,8 @@ const groupingLabels: Readonly<Record<Grouping, { all: string; group: string }>>
 
 /** The finder section a category id is listed in. */
 export function finderCategoryId(categoryId: string): string {
-  return categoryId in exoticWeaponKinds ? exoticWeaponsCategory : categoryId;
+  const id = historicalCategoryKey(categoryId);
+  return id in exoticWeaponKinds ? exoticWeaponsCategory : id;
 }
 
 /** Kind label of an exotic weapon entry (Frame, Perk, Catalyst, Part). */
@@ -606,6 +620,7 @@ function itemGroups(data: FinderCatalog, search: string): CategoryGroup[] {
     .filter(
       (item) =>
         ![1, 2, 3].includes(item.hash) &&
+        !isHistoryOnlyCategory(item.categoryId) &&
         !isSetSelector(item) &&
         canonicalHash(item.hash, data) === item.hash &&
         (!search ||

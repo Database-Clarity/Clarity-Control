@@ -17,7 +17,7 @@ const item = fixture.items['2467967826'];
 const base: Tooltip = {
   hash: item.hash,
   text: { en: { text: 'Original', updatedAt: '2026-11-02T00:00:00Z', updatedBy: 'author' } },
-  associated: [1],
+  associated: [{ hash: 1, kind: 'related' as const }],
 };
 let host: HTMLDivElement, root: Root;
 const previousAuth = useAuthStore.getState(),
@@ -51,7 +51,7 @@ it('creates only a normal custom.categoryId draft for editor/maintainer and pres
     expect(original).toBe(base);
     const laterDraft = {
       ...base,
-      associated: [2, 3],
+      associated: [{ hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }],
       text: { ...base.text, en: { ...base.text.en!, text: 'Later unsaved English' } },
     };
     expect(change(laterDraft)).toEqual({

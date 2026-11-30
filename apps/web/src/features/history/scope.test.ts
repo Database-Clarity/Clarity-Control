@@ -15,7 +15,7 @@ import { revertDraft, restoreLegacyText } from './revert';
 const stamp = { updatedAt: '2026-10-01T00:00:00Z', updatedBy: 'a' };
 const current: Tooltip = {
   hash: 1,
-  associated: [2],
+  associated: [{ hash: 2, kind: 'related' as const }],
   text: {
     en: { text: 'Current', ...stamp },
     de: { text: 'Aktuell', ...stamp },

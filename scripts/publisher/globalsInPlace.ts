@@ -62,6 +62,7 @@ import { ZodError } from 'zod';
 import { type Tree } from './git.js';
 import { GlobalsPublisher } from './globals.js';
 import { unloweredEntry } from './consumerOutput.js';
+import { pinProjectsDormantAssociations } from '../../packages/core/src/associationPublication.js';
 import { ConsumerOutputRejected, type Publisher, type Receipt } from './publisher.js';
 
 export function globalsFence(pub: Publisher, tree: Tree): GlobalsInPlaceFence | undefined {
@@ -282,6 +283,9 @@ export function provePublication(
   );
   // `moves` adds the selected cleared removals to the stored ones.
   const allMoves = { ...pub.movesAt(tree), ...moves };
+  const references = pinProjectsDormantAssociations(pub.read(tree, '.publisher/PIN'))
+    ? documents
+    : undefined;
   const merge = (entries: Receipt['exported']) => {
     try {
       return pub.mergePublicationPerks(
@@ -290,6 +294,8 @@ export function provePublication(
         entries,
         hashes,
         allMoves,
+        live.perks,
+        references,
       ) as LegacyInput['perks'];
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));

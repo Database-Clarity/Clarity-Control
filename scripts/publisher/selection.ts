@@ -4,7 +4,7 @@
  * one root at a time and with the Worker's own functions, plus the Action's own attributable
  * guards, and holds what fails instead of refusing the whole selection. A held row takes with it
  * every selected row that depends on it by Review's own dependency rules (publishDependencies:
- * the resolver's real reads, associations, and the live readers of a removal). Everything here
+ * the resolver's real reads and the live readers of a removal). Everything here
  * reads one data snapshot only, so the RECORD-time verification derives the same held rows again.
  */
 import {
@@ -41,6 +41,7 @@ import { clearedStates } from '../../apps/worker/src/inactiveMoves.js';
 import { refuseHeldSetBonuses } from '../../apps/worker/src/setBonusHold.js';
 import type { GitHub, RepoFile } from '../../apps/worker/src/github.js';
 import { publishDependencies } from '../../apps/web/src/features/review/publishDependencies.js';
+import { pinProjectsDormantAssociations } from '../../packages/core/src/associationPublication.js';
 import type { Tree } from './git.js';
 
 interface Reader {
@@ -59,6 +60,8 @@ export interface HoldInputs {
   testNativeBaseEnhanced?: boolean;
   /** The reviewed digest of a saved document, as the ordinary path compares it. */
   digest(tooltip: Tooltip, hash: number): Promise<string | undefined>;
+  checkAssociations?(tooltip: Tooltip): void;
+  publishedAssociations?(hash: number): readonly number[];
   /**
    * The shared-text (in-place globals) check per document for the rows still publishing: a map
    * of refused hash to reason. A failure that names no row is left to the publication itself.
@@ -256,10 +259,18 @@ export async function heldRows(
         moves: stored,
         removals: new Map(removals),
         testNativeBaseEnhanced: async () => inputs.testNativeBaseEnhanced === true,
+        projectDormantAssociations: pinProjectsDormantAssociations(pin.value),
       });
       for (const checkedDocument of checked.values())
         refuseUnlowerable(checkedDocument, pin, 'published');
       const own = checked.get(root);
+      if (own && inputs.checkAssociations) {
+        try {
+          inputs.checkAssociations(own);
+        } catch (error) {
+          throw new HttpError(422, message(error));
+        }
+      }
       refuseHeldSetBonuses(own ? [own] : []);
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
@@ -338,7 +349,7 @@ export async function heldRows(
  * imports. The publication's own consumer checks refuse these for the whole selection.
  */
 function retainedReaders(
-  { tree, aliases, moves }: HoldInputs,
+  { tree, aliases, moves, publishedAssociations }: HoldInputs,
   document: (prefix: string, hash: number) => Tooltip | undefined,
   kept: readonly number[],
   stays: (hash: number) => boolean,
@@ -367,7 +378,8 @@ function retainedReaders(
     if (!Number.isInteger(reader) || !stays(reader)) continue;
     const live = document('live/tooltips', reader);
     if (!live) continue;
-    for (const hash of live.associated) {
+    for (const hash of publishedAssociations?.(reader) ??
+      live.associated.map((entry) => entry.hash)) {
       const target = resolveAlias(hash, aliases);
       if (removals.has(target) && !refused.has(target))
         refused.set(
@@ -430,7 +442,13 @@ function selectedDependencies(
     aliases,
     new Set(roots.keys()),
     selected,
-    { moves, published },
+    {
+      moves,
+      published,
+      projectDormantAssociations: pinProjectsDormantAssociations(
+        reader.read(tree, publisherPinPath),
+      ),
+    },
   );
 }
 

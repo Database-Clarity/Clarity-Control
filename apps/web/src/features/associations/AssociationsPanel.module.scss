@@ -40,7 +40,7 @@
     margin-right: 0.5rem;
   }
 }
-// Up / Down / Remove: the PanelRow action size (22px desktop, var(--tap) on touch).
+// Use the PanelRow action height (22px desktop, var(--tap) on touch).
 .actions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -48,6 +48,13 @@
   margin-left: 0.75rem;
   button {
     @include controls.button;
+  }
+  select {
+    @include controls.field;
+    max-width: 100%;
+  }
+  button,
+  select {
     min-height: 1.375rem;
     padding: 0 0.4375rem;
     font-size: 0.75rem;
@@ -55,6 +62,11 @@
       min-height: var(--tap);
     }
   }
+}
+.kind {
+  margin-left: 0.75rem;
+  color: var(--text2);
+  font-size: 0.75rem;
 }
 // The picker: the shared field at full width, a count line, then dense list rows (name, hash).
 .add {

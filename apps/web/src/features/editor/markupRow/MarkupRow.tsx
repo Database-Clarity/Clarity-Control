@@ -123,7 +123,7 @@ export const MarkupRow = memo(function MarkupRow({
     // A selection that cannot be tagged: the icon went in at the caret as before; say why.
     setMessage(
       refusal && (result === 'inserted' || result === 'context' || result === 'expansion')
-        ? `${result === 'inserted' ? 'Icon inserted at the caret. ' : ''}${refusal}`
+        ? `${result === 'inserted' ? 'Symbol inserted at the caret. ' : ''}${refusal}`
         : entryMessage(result),
     );
     if (result !== 'inserted') editor.focus();

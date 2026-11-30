@@ -161,7 +161,7 @@ describe('working diff (changes since the last save)', () => {
   });
 
   it('counts and lists a field edited in the same view (an association) without a text change', () => {
-    mount({ start: { ...saved, associated: [42] } });
+    mount({ start: { ...saved, associated: [{ hash: 42, kind: 'related' as const }] } });
     expect(changes().disabled).toBe(false);
     act(() => changes().click());
     expect(panel()?.textContent).toContain('Associated tooltips: (none) → 42');

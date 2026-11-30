@@ -37,7 +37,7 @@ const drafts = {
   3: { base: tip(3, { en: 'a' }), next: tip(3, { en: 'b' }, { sheet: 's', row: 1 }) },
   4: {
     base: { ...tip(4, { en: 'a' }), associated: [] },
-    next: { ...tip(4, { en: 'a' }), associated: [7] },
+    next: { ...tip(4, { en: 'a' }), associated: [{ hash: 7, kind: 'related' as const }] },
   },
 };
 

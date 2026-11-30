@@ -63,7 +63,7 @@ describe('review pending content', () => {
     expect(await pendingTooltips(data([metadata], pushed))).toHaveLength(1);
   });
   it('includes association/custom changes and excludes aliases', async () => {
-    const changed = { ...tooltip, associated: [456] };
+    const changed = { ...tooltip, associated: [{ hash: 456, kind: 'related' as const }] };
     const state = data([changed, { ...tooltip, hash: 456 }], {
       123: await publishableHash(tooltip),
     });

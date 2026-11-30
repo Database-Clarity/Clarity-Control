@@ -32,7 +32,13 @@ const toggle = (host: HTMLElement, name: string) =>
 test('associated tooltips are one line of names until one opens its full description', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const data = editorData();
-  data.bundle.tooltips[123] = { ...data.bundle.tooltips[123], associated: [321, 322] };
+  data.bundle.tooltips[123] = {
+    ...data.bundle.tooltips[123],
+    associated: [
+      { hash: 321, kind: 'related' as const },
+      { hash: 322, kind: 'key-context' as const },
+    ],
+  };
   data.items[321] = {
     ...data.items[123],
     hash: 321,
@@ -45,7 +51,10 @@ test('associated tooltips are one line of names until one opens its full descrip
     associated: [],
     text: { de: { ...english, text: '<weapons Sword>\nBody\n</weapons>' } },
   };
-  data.bundle.tooltips[322] = { hash: 322, associated: [], text: {} };
+  data.bundle.tooltips[322] = { hash: 322, associated: [], text: { en: english } };
+  data.bundle.tooltips[123].associated.push({ hash: 323, kind: 'key-context' });
+  data.items[323] = { ...data.items[123], hash: 323, name: 'Dormant' };
+  data.bundle.tooltips[323] = { hash: 323, associated: [], text: {} };
   shared.data = data;
   const element = createElement(
     MemoryRouter,
@@ -60,10 +69,28 @@ test('associated tooltips are one line of names until one opens its full descrip
   );
   const html = renderToStaticMarkup(element);
   expect(html).toContain('Associated tooltip previews');
+  expect(html).toContain('Baut auf:');
+  expect(html).toContain('Verweise:');
   expect(html).toContain('Associated');
   expect(html).toContain('Second');
+  expect(html).not.toContain('Dormant');
   // Closed: names only, no description.
   expect(html).not.toContain('Body');
+  const englishHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      {},
+      createElement(TooltipPreview, {
+        text: 'Main',
+        lang: 'en',
+        name: 'Parent',
+        tooltipHash: 123,
+        globals: { variables: '', titles: '' },
+      }),
+    ),
+  );
+  expect(englishHtml).toMatch(/Builds on:[\s\S]*Second[\s\S]*References:[\s\S]*Associated/);
+  expect(englishHtml).not.toMatch(/Key context:|Related:/);
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -102,7 +129,10 @@ test('typing leaves associated previews alone while their own text and membershi
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const original = useDraftStore.getState();
   const data = editorData();
-  const parent = { ...data.bundle.tooltips[123], associated: [321] };
+  const parent = {
+    ...data.bundle.tooltips[123],
+    associated: [{ hash: 321, kind: 'related' as const }],
+  };
   const related = {
     hash: 321,
     associated: [],
@@ -172,7 +202,10 @@ test('typing leaves associated previews alone while their own text and membershi
       useDraftStore.setState({
         drafts: {
           ...useDraftStore.getState().drafts,
-          123: { base: parent, next: { ...parent, associated: [321] } },
+          123: {
+            base: parent,
+            next: { ...parent, associated: [{ hash: 321, kind: 'related' as const }] },
+          },
         },
       }),
     );

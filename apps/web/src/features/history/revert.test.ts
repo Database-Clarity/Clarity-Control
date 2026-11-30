@@ -11,7 +11,7 @@ const current: Tooltip = {
     de: { text: 'Aktuell', updatedAt: '2026-10-01T00:00:00Z', updatedBy: 'bob' },
     fr: { text: 'Courant', updatedAt: '2026-10-01T00:00:00Z', updatedBy: 'carol' },
   },
-  associated: [456],
+  associated: [{ hash: 456, kind: 'related' as const }],
 };
 const version: Tooltip = {
   hash: 123,
@@ -71,7 +71,7 @@ describe('history draft restoration', () => {
     );
     expect(result).toEqual({ ...version, text: { ...current.text, en: version.text.en } });
     expect(result).not.toBe(version);
-    expect(current.associated).toEqual([456]);
+    expect(current.associated).toEqual([{ hash: 456, kind: 'related' as const }]);
   });
   it('restores only assigned translator languages, including absent historical text', () => {
     const result = revertDraft(

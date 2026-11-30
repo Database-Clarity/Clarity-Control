@@ -3,6 +3,7 @@ import {
   aliasesSchema,
   composeAliases,
   hashSchema,
+  historicalCategoryKey,
   withEnhancedOriginFact,
   type Aliases,
   type AliasItems,
@@ -96,7 +97,7 @@ export async function catalog(
     facts[hash] = withEnhancedOriginFact(
       {
         name: item.name,
-        type: category.legacyType ?? category.id,
+        type: category.legacyType ?? historicalCategoryKey(category.id),
         ...(item.itemHash === undefined ? {} : { itemHash: item.itemHash }),
         ...(item.itemName === undefined ? {} : { itemName: item.itemName }),
       },
@@ -286,7 +287,7 @@ export function scopedAliases(
             scope.facts[hash] = withEnhancedOriginFact(
               {
                 name: item.name,
-                type: category.legacyType ?? category.id,
+                type: category.legacyType ?? historicalCategoryKey(category.id),
                 ...(item.itemHash === undefined ? {} : { itemHash: item.itemHash }),
                 ...(item.itemName === undefined ? {} : { itemName: item.itemName }),
               },

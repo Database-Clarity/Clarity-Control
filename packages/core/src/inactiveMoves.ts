@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { resolveAlias, type Aliases } from './aliases.js';
+import { associationSchema } from './associations.js';
 import { stableStringify } from './contentHash.js';
 import {
   exportLegacy,
@@ -12,7 +13,7 @@ import { languages } from './languages.js';
 import type { LegacyCatalog } from './legacy.js';
 import { lowerConsumerMarkup } from './markup/braces.js';
 import { publishableHash } from './publishableHash.js';
-import type { Tooltip } from './schemas.js';
+import { tooltipSchema, type Tooltip, type TooltipInput } from './schemas.js';
 import { validateTextWithReads } from './validation/index.js';
 
 export const inactiveMovesPath = 'config/inactive.json';
@@ -193,7 +194,7 @@ export function activeAliases(aliases: Aliases, moves: InactiveMoves): Aliases {
  * publisher must apply only its selected rows to the live snapshot before calling this helper.
  */
 export function exportWithInactiveMoves(
-  tooltips: readonly Tooltip[],
+  inputs: readonly TooltipInput[],
   now: number,
   catalog?: LegacyCatalog,
   aliases: Aliases = {},
@@ -201,7 +202,8 @@ export function exportWithInactiveMoves(
   options?: LegacyExportOptions,
 ): Record<string, LegacyExportEntry> {
   if (!Object.keys(moves).some((hash) => isMovedInactive(Number(hash), moves)))
-    return exportLegacy(tooltips, now, catalog, aliases, options);
+    return exportLegacy(inputs, now, catalog, aliases, options);
+  const tooltips = inputs.map((input) => tooltipSchema.parse(input));
   for (const hash of [1, 2, 3])
     if (isMovedInactive(hash, moves))
       throw new Error(
@@ -227,7 +229,7 @@ export function exportWithInactiveMoves(
     for (const alias of Object.keys(aliases))
       imports[alias] = imports[resolveAlias(Number(alias), aliases)] ?? '';
     for (const tooltip of kept) {
-      for (const hash of tooltip.associated)
+      for (const { hash } of tooltip.associated)
         if (isMovedInactive(resolveAlias(hash, aliases), moves))
           throw new Error(
             `Tooltip ${tooltip.hash} associates ${removedKind(hash, moves, aliases)} tooltip ${hash}`,
@@ -329,14 +331,15 @@ export function applyInactiveLive(
       for (const [key, value] of Object.entries(result)) {
         if (!record(value) || 'aliasOf' in value) continue;
         if (Array.isArray(value.associated))
-          for (const hash of value.associated)
-            if (
-              typeof hash === 'number' &&
-              (removed.has(hash) || removed.has(resolveAlias(hash, liveAliases)))
-            )
+          for (const entry of value.associated) {
+            const target = associationSchema.safeParse(entry);
+            if (!target.success) continue;
+            const { hash } = target.data;
+            if (removed.has(hash) || removed.has(resolveAlias(hash, liveAliases)))
               throw new Error(
                 `Tooltip ${key} associates ${removedKind(hash, moves, liveAliases)} tooltip ${hash}`,
               );
+          }
         const text = imports[key];
         if (!text) continue;
         const { reads } = validateTextWithReads(

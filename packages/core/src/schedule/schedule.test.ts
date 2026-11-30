@@ -43,7 +43,7 @@ const user = { id: 1, login: 'alice' };
 const base: Tooltip = {
   hash: 7,
   text: { en: entry('Old'), de: entry('Alt', T0, { sourceUpdatedAt: T0 }) },
-  associated: [1],
+  associated: [{ hash: 1, kind: 'related' as const }],
 };
 const proposed: Tooltip = { ...base, text: { ...base.text, en: entry('New', T1) } };
 const other: Tooltip = { hash: 9, text: { en: entry('Nine') }, associated: [] };
@@ -94,7 +94,8 @@ describe('approvedDigest (I5)', () => {
       ...(
         [
           { text: { ...proposed.text, en: entry('Newer', T1) } },
-          { associated: [1, 2] },
+          { associated: [{ hash: 1, kind: 'key-context' }] },
+          { associated: [{ hash: 1, kind: 'related' as const }, { hash: 2, kind: 'related' as const }] },
           { custom: { name: 'n', categoryId: 'c' } },
           { legacy: { uploadedBy: 'x' } },
           { bungieSnapshot: { description: 'd', snapshotAt: T1 } },
@@ -387,9 +388,9 @@ describe('schemas', () => {
     // Malformed nested tooltips fail without throwing (code F6).
     const current = conflict.currentAtRecord;
     for (const value of [
-      { base: { ...base, associated: [1, 1] } },
-      { proposed: { ...proposed, associated: [1, 1] } },
-      { currentAtRecord: { ...current, associated: [1, 1] } },
+      { base: { ...base, associated: [{ hash: 1, kind: 'related' as const }, { hash: 1, kind: 'related' as const }] } },
+      { proposed: { ...proposed, associated: [{ hash: 1, kind: 'related' as const }, { hash: 1, kind: 'related' as const }] } },
+      { currentAtRecord: { ...current, associated: [{ hash: 1, kind: 'related' as const }, { hash: 1, kind: 'related' as const }] } },
       {
         currentAtRecord: {
           ...current,

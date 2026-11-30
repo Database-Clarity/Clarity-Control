@@ -21,7 +21,7 @@ vi.mock('../../services/api', async (importOriginal) => ({
 }));
 const tip = (hash: number, associated: number[] = []): Tooltip => ({
   hash,
-  associated,
+  associated: associated.map((hash) => ({ hash, kind: 'related' })),
   text: {},
 });
 const item = (hash: number, name: string) => ({
@@ -149,7 +149,7 @@ it('keeps open picker results through text edits and refreshes changed membershi
   await act(async () => useDraftStore.setState({ drafts: { 10: { base, next } } }));
   expect(associationCandidates).not.toHaveBeenCalled();
   await act(async () =>
-    useDraftStore.setState({ drafts: { 10: { base, next: { ...next, associated: [20] } } } }),
+    useDraftStore.setState({ drafts: { 10: { base, next: { ...next, associated: [{ hash: 20, kind: 'related' as const }] } } } }),
   );
   expect(associationCandidates).toHaveBeenCalledTimes(1);
   expect(host.querySelector('[aria-label^="Add Gamma ("]')).not.toBeNull();

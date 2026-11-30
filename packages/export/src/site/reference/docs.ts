@@ -35,7 +35,7 @@ export const referenceLabels: Record<ExportLanguage, { buildsOn: string; referen
 export const showcaseName = 'Feature showcase';
 
 // These page-only links illustrate both reference groups using exact published bodies. buildsOn is
-// written to the file's references key (key context) and references to its related key.
+// represented by the same buildsOn and references keys as a published tooltip.
 export const displayExamples = [
   { hash: 2817499044, buildsOn: [1523832109, 136456835], references: [398661035] },
   { hash: 968510818, buildsOn: [3987942396, 1523832109], references: [398661035] },
@@ -74,17 +74,17 @@ export const partDocs: Record<string, { description: string; lines: [number, num
         'A style on the line applies to every part in it, here a line that only covers PvE.',
       lines: [[557221067, 5]],
     },
-    icon: {
+    symbol: {
       description:
         'One of the 16 game symbols (damage types, ammo types, champions, and classes), drawn in place of text. The part has no text: use the symbol id as its accessible name, or write it in brackets when you cannot draw it.',
       lines: [[23371658, 2]],
     },
-    'icon-arrow': {
+    'symbol-arrow': {
       description:
         'Separates a value from the value it changes into, such as a stat before and after the perk.',
       lines: [[-1, 5]],
     },
-    'icon-enhanced-arrow': {
+    'symbol-enhanced-arrow': {
       description:
         'Marks what the Enhanced version of a perk adds or raises: a whole line only Enhanced perks have, or a single value that is higher on them. It never stands between two values. Its text keeps the original 🡅 glyph for apps that only print text.',
       lines: [
@@ -153,17 +153,35 @@ export function compactJson(value: unknown, depth = 0): string {
 
 export function fileSample<
   T extends { descriptions: unknown[]; perks: Record<string, { description: number }> },
->(file: T) {
+>(file: T, decoded: Record<string, { descriptions: object }>) {
   const entries = Object.entries(file.perks).slice(0, 2);
-  const indexes = [...new Set(entries.map(([, perk]) => perk.description))];
+  const descriptions = new Map(
+    entries.map(([hash, perk]) => [perk.description, decoded[hash]!.descriptions]),
+  );
+  const indexes = [...descriptions.keys()];
   return {
     ...file,
-    descriptions: indexes.map((index) => file.descriptions[index]),
+    descriptions: [...descriptions.values()],
     perks: Object.fromEntries(
-      entries.map(([hash, perk]) => [
-        hash,
-        { ...perk, description: indexes.indexOf(perk.description) },
-      ]),
+      entries.map(([hash, perk]) => {
+        const { buildsOn, references, ...keys } = perk as typeof perk & {
+          buildsOn?: number[];
+          references?: number[];
+        };
+        const context = buildsOn?.filter((target) => entries.some(([id]) => id === String(target)));
+        const further = references?.filter((target) =>
+          entries.some(([id]) => id === String(target)),
+        );
+        return [
+          hash,
+          {
+            ...keys,
+            ...(context?.length ? { buildsOn: context } : {}),
+            ...(further?.length ? { references: further } : {}),
+            description: indexes.indexOf(perk.description),
+          },
+        ];
+      }),
     ),
   };
 }
@@ -183,21 +201,25 @@ export const fileKeys = [
   ['edited.<lang>.at', 'ISO timestamp', 'Optional', 'Time of the last edit. Omitted when unknown.'],
   ['edited.<lang>.by', 'String', 'Optional', 'Editor name. Omitted when unknown.'],
   [
+    'buildsOn',
+    'Array of hashes',
+    'Optional',
+    'Context in authored order. Show these perks under “Builds on:”.',
+  ],
+  [
     'references',
     'Array of hashes',
     'Optional',
-    'Key context in authored order: the perks this tooltip builds on. This page shows them under “Builds on:”. Historical rows with only references use them as Related.',
-  ],
-  [
-    'related',
-    'Array of hashes',
-    'Optional',
-    'Related perks in authored order: further reading. This page shows them under “References:”. New rows include both arrays when they have associations, even if one array is empty.',
+    'Further reading in authored order. Show these perks under “References:”.',
   ],
 ];
 
 export const rendererApi = [
-  ['decode(file)', 'A parsed format v2 file.', 'Perks keyed by hash.'],
+  [
+    'decode(file, options)',
+    'A parsed format v2 file. Use published-reference as the source for live Reference URLs, or published-legacy for a verified historical file with old symbol keys.',
+    'Perks keyed by hash, with normalized symbol parts.',
+  ],
   ['details(lines)', 'A lines description.', 'Numbered notes and links in reading order.'],
   [
     'renderHeader(name, itemTypeDisplayName, options)',
@@ -206,7 +228,7 @@ export const rendererApi = [
   ],
   [
     'renderDom(lines, options)',
-    'notes: popover, numbered, expand, inline, or trigger for host-handled notes. interactive: true or false. icon(id): optional artwork override.',
+    'notes: popover, numbered, expand, inline, or trigger for host-handled notes. interactive: true or false. symbol(id) can provide custom artwork.',
     'Tooltip content as a DOM element.',
   ],
   [
@@ -216,7 +238,7 @@ export const rendererApi = [
   ],
   [
     'renderText(lines, options)',
-    'notes: inline, footnotes, or drop. links: address, markdown, or drop. icons: names or drop. bold: markdown or drop.',
+    'notes: inline, footnotes, or drop. links: address, markdown, or drop. symbols: names or drop. bold: markdown or drop.',
     'Plain text. Text-shape strings pass through unchanged.',
   ],
   [
@@ -226,8 +248,8 @@ export const rendererApi = [
   ],
   [
     'referenceGroups(perks, hash, language, options)',
-    'nameForHash(hash): optional app name lookup. Historical reference-only rows go into Related.',
-    'A pair of ordered lists, { keyContext, related }. Both resolve one level. This page shows keyContext under “Builds on:” and related under “References:”.',
+    'nameForHash(hash): optional app name lookup.',
+    'A pair of ordered lists, { buildsOn, references }. Both resolve one level within the file.',
   ],
   [
     'renderReferences(entries, options)',
@@ -236,7 +258,7 @@ export const rendererApi = [
   ],
   [
     'renderReference(entry, options)',
-    'interactive: false disables links. icon(id): optional symbol artwork override. manifestForHash(hash): optional icon and localized itemTypeDisplayName lookup.',
+    'interactive: false disables links. symbol(id) can provide custom symbol artwork. manifestForHash(hash) can provide the item icon and localized itemTypeDisplayName.',
     'A named tooltip with notes written inline.',
   ],
 ];
@@ -264,9 +286,9 @@ export const partNames: Record<string, string> = {
   'style-pve': 'PvE',
   'style-pvp': 'PvP',
   'line-style': 'Line style',
-  icon: 'Game symbols',
-  'icon-arrow': 'Value arrow',
-  'icon-enhanced-arrow': 'Enhanced arrow',
+  symbol: 'Game symbols',
+  'symbol-arrow': 'Value arrow',
+  'symbol-enhanced-arrow': 'Enhanced arrow',
   element: 'Element tint',
   link: 'Link',
   note: 'Note',
@@ -274,4 +296,4 @@ export const partNames: Record<string, string> = {
 };
 
 export const partSample = (id: string, value: unknown) =>
-  id === 'icon' ? { icon: iconSymbols[0] } : value;
+  id === 'symbol' ? { symbol: iconSymbols[0] } : value;

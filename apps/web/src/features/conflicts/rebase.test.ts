@@ -25,7 +25,7 @@ const conflict = (base: Tooltip, head: Tooltip, next: Tooltip, fields: string[])
 
 describe('rebaseConflict', () => {
   const base = tooltip('top\nshared\nbottom');
-  const head = tooltip('top\ntheirs\nbottom', { associated: [7] });
+  const head = tooltip('top\ntheirs\nbottom', { associated: [{ hash: 7, kind: 'related' as const }] });
   const next = tooltip('top\nmine\nbottom');
 
   it.each([undefined, entry('Other German')])(
@@ -59,7 +59,7 @@ describe('rebaseConflict', () => {
     expect(result.base).toEqual(head);
     expect(result.markers).toBe(1);
     expect(result.markerLanguages).toEqual(['en']);
-    expect(result.next.associated).toEqual([7]);
+    expect(result.next.associated).toEqual([{ hash: 7, kind: 'related' as const }]);
     const text = result.next.text.en!.text;
     expect(findConflictBlocks(text)).toHaveLength(1);
     expect(text).toContain('>>>>>>> theirs (author, 2026-01-01');

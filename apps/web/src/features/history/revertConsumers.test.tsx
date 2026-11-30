@@ -20,7 +20,7 @@ const text = (value: string) => ({
 const tooltip = (label: string): Tooltip => ({
   hash: 10,
   text: { en: text(`${label} en`), de: text(`${label} de`), fr: text(`${label} fr`) },
-  associated: [label.length],
+  associated: [{ hash: label.length, kind: 'related' as const }],
 });
 const saved = tooltip('saved');
 const pushed = tooltip('pushed');

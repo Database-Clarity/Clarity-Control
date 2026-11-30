@@ -1,4 +1,4 @@
-import { previousCategoryLabel } from '../../services/categoryLabels';
+import { categorySearchAliases } from '../../services/categoryLabels';
 import { isFolded, rowKey, type RowKey } from './globalRows';
 import type { Kind } from './kinds';
 import type { PendingTooltip } from './model';
@@ -52,7 +52,7 @@ export function matchesFilter(
   if (!query) return true;
   const { name, category, categoryId, tooltip, lane } = entry;
   const id = lane ? lane.identity : tooltip.hash;
-  return `${name} ${category} ${categoryId} ${previousCategoryLabel(categoryId)} ${id}`
+  return `${name} ${category} ${categoryId} ${categorySearchAliases(categoryId)} ${id}`
     .toLowerCase()
     .includes(query.toLowerCase());
 }

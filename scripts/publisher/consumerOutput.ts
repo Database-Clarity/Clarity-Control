@@ -1,5 +1,10 @@
 import {
   enhancedPairPublishMessage,
+  associationHash,
+  projectAssociations,
+  type Association,
+  type AssociationInput,
+  engineSupportsDormantAssociations,
   engineSupportsEnhancedSymbol,
   exportEngineCapabilitiesPath,
   exportEnginePath,
@@ -9,6 +14,8 @@ import {
   missingEnhancedEngineCapability,
   sharedEnhancedEnglish,
   type EnhancedPublishPair,
+  missingDormantAssociationsEngineCapability,
+  type Aliases,
   type PublishImpactChange,
 } from '../../packages/core/src/index.js';
 import {
@@ -18,6 +25,55 @@ import {
   type buildLegacy,
 } from '../../packages/export/src/legacy.js';
 import type { Repository, Tree } from './git.js';
+import { publishedAssociationTarget } from '../../packages/core/src/associationPublication.js';
+
+type Perks = LegacyInput['perks'];
+
+export function projectedAssociations(
+  perks: Perks,
+  source: number,
+  associated: readonly Association[],
+  aliases: Aliases = {},
+): AssociationInput[] {
+  return projectAssociations(
+    associated.flatMap((entry) => {
+      const target = publishedAssociationTarget(perks, entry.hash, aliases);
+      return target === undefined || target === source ? [] : [{ hash: target, kind: entry.kind }];
+    }),
+  );
+}
+
+export function setProjectedAssociations(
+  perks: Perks,
+  hash: number,
+  associated: AssociationInput[],
+): void {
+  const row = perks[hash];
+  if (!row || !('editor' in row)) return;
+  if (sameAssociations(row.associated ?? [], associated)) return;
+  const changed = { ...row };
+  if (associated.length) changed.associated = associated;
+  else delete changed.associated;
+  perks[hash] = changed;
+}
+
+export function sameAssociations(
+  before: readonly AssociationInput[],
+  after: readonly AssociationInput[],
+  compareKind = true,
+): boolean {
+  const kind = (entry: AssociationInput) => (typeof entry === 'number' ? 'related' : entry.kind);
+  return (
+    before.length === after.length &&
+    before.every((entry, index) => {
+      const next = after[index]!;
+      return (
+        associationHash(entry) === associationHash(next) &&
+        (!compareKind || kind(entry) === kind(next))
+      );
+    })
+  );
+}
 
 /**
  * Keep published material which cannot be reconstructed from a saved tooltip alone.
@@ -245,6 +301,18 @@ export function requireEnhancedEngine(repo: Pick<Repository, 'blob'>, tree: Tree
     )
   )
     throw new Error(missingEnhancedEngineCapability);
+}
+
+export function requireDormantAssociationsEngine(repo: Pick<Repository, 'blob'>, tree: Tree): void {
+  const record = tree[exportEngineCapabilitiesPath];
+  if (
+    !engineSupportsDormantAssociations(
+      record ? repo.blob(record) : undefined,
+      tree[exportEnginePath],
+      tree[exportEnginePinPath],
+    )
+  )
+    throw new Error(missingDormantAssociationsEngineCapability);
 }
 
 /** Reject authored tokens the legacy consumer cannot render. */

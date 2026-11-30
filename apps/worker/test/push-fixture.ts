@@ -32,10 +32,10 @@ export async function reviewed(
 }
 
 export async function seedPushGroups(fixture: Fixture) {
-  const previous: Tooltip = { ...tooltip('previous changed text'), associated: [999] };
+  const previous: Tooltip = { ...tooltip('previous changed text'), associated: [{ hash: 999, kind: 'related' as const }] };
   const changed: Tooltip = {
     ...tooltip('reviewed changed text'),
-    associated: [456, 789, 999],
+    associated: [{ hash: 456, kind: 'related' as const }, { hash: 789, kind: 'related' as const }, { hash: 999, kind: 'related' as const }],
     bungieSnapshot: { description: 'saved manifest text', snapshotAt: '2026-10-01T00:00:00Z' },
   };
   const unchanged: Tooltip = {

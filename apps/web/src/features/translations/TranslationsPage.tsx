@@ -14,7 +14,7 @@ import {
   type Ref,
 } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import type { Lang } from '@clarity/core';
+import { currentCategoryKey, historicalCategoryKey, type Lang } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { canonicalHash } from '../navigation/catalog';
 import { useAuthStore } from '../../stores/auth';
@@ -412,7 +412,8 @@ export function TranslationsPage() {
   const requested = params.get('lang');
   const language: Lang | undefined = available.find((lang) => lang === requested) ?? available[0];
   const state = parseStateFilter(params.get('state'));
-  const category = params.get('cat');
+  const categoryParam = params.get('cat');
+  const category = categoryParam === null ? null : historicalCategoryKey(categoryParam);
   const query = params.get('q') ?? '';
   const [text, setText] = useState(query);
   const deferredText = useDeferredValue(text);
@@ -691,7 +692,9 @@ export function TranslationsPage() {
                       : 'All categories'
                   }
                   value={category ?? ''}
-                  onChange={(event) => update({ cat: event.target.value || null })}
+                  onChange={(event) =>
+                    update({ cat: currentCategoryKey(event.target.value) || null })
+                  }
                 >
                   <option value="">All categories</option>
                   {category && !categories.some((option) => option.id === category) && (

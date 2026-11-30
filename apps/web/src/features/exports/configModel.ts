@@ -1,6 +1,7 @@
 // Page state of a project (spec section 8) and every edit the page makes, as pure functions.
 // The page edits the config itself (G-ROUNDTRIP: config -> page state -> config is identical), and
 // every edit keeps key and list order, so undoing an edit by hand gives back the saved bytes.
+import { currentCategoryKey } from '@clarity/core';
 import {
   exportLanguages,
   fileUrls,
@@ -332,9 +333,15 @@ export function toggleData(
   const file = state.config.files.find((candidate) => fileKey(candidate) === key);
   if (!file || isLegacyFile(file)) return state;
   const current = file.data[field] as readonly string[];
+  const compare =
+    field === 'categories' || field === 'sandboxPerks'
+      ? currentCategoryKey
+      : (value: string) => value;
+  const oldKeys = new Set(current.map(compare));
+  const changedKeys = new Set(values.map(compare));
   const next = on
-    ? [...current, ...values.filter((value) => !current.includes(value))]
-    : current.filter((value) => !values.includes(value));
+    ? [...current, ...[...changedKeys].filter((value) => !oldKeys.has(value))]
+    : current.filter((value) => !changedKeys.has(compare(value)));
   return setData(state, key, field, next as FileData[typeof field]);
 }
 

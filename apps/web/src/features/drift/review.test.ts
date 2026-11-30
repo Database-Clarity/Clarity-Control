@@ -5,7 +5,7 @@ import { reviewedSnapshot } from './review';
 it('changes only the Bungie snapshot, preserving all authored fields and edit metadata', async () => {
   const base: Tooltip = {
     hash: 123,
-    associated: [456],
+    associated: [{ hash: 456, kind: 'related' as const }],
     text: {
       en: { text: 'Authored English', updatedAt: '2026-01-01T00:00:00Z', updatedBy: 'editor' },
       de: {

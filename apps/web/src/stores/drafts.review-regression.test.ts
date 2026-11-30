@@ -11,7 +11,7 @@ it('review regression: preserves unowned copy when an identical account edit fai
     associated: [],
     text: { en: { text: 'Original', updatedAt: '2026-10-01T00:00:00Z', updatedBy: 'owner' } },
   };
-  let unowned: Drafts = { 10: { base, next: { ...base, associated: [3] } } };
+  let unowned: Drafts = { 10: { base, next: { ...base, associated: [{ hash: 3, kind: 'related' as const }] } } };
   let release!: (drafts: Drafts) => void;
   let started!: () => void;
   const reading = new Promise<void>((resolve) => {
@@ -45,7 +45,7 @@ it('review regression: preserves unowned copy when an identical account edit fai
   delayRead = true;
   const adopting = store.getState().adopt();
   await reading;
-  store.getState().updateDraft(base, (next) => ({ ...next, associated: [3] }));
+  store.getState().updateDraft(base, (next) => ({ ...next, associated: [{ hash: 3, kind: 'related' as const }] }));
   await store.getState().flush();
   expect(store.getState().error).toContain('quota');
   release(structuredClone(unowned));
@@ -59,7 +59,7 @@ it.each([false, true])(
   async (fail) => {
     sessionStorage.clear();
     const base: Tooltip = { hash: 10, associated: [], text: {} };
-    let unowned: Drafts = { 10: { base, next: { ...base, associated: [3] } } };
+    let unowned: Drafts = { 10: { base, next: { ...base, associated: [{ hash: 3, kind: 'related' as const }] } } };
     let saved: Drafts = {};
     let releaseRead!: (drafts: Drafts) => void;
     let readStarted!: () => void;
@@ -105,7 +105,7 @@ it.each([false, true])(
     delayRead = true;
     const adopting = store.getState().adopt();
     await reading;
-    store.getState().updateDraft(base, (next) => ({ ...next, associated: [3] }));
+    store.getState().updateDraft(base, (next) => ({ ...next, associated: [{ hash: 3, kind: 'related' as const }] }));
     await writing;
     releaseRead(structuredClone(unowned));
     // Drain microtasks while the account write is still blocked.
@@ -123,7 +123,7 @@ it.each([false, true])(
   async (fail) => {
     sessionStorage.clear();
     const base: Tooltip = { hash: 10, associated: [], text: {} };
-    let unowned: Drafts = { 10: { base, next: { ...base, associated: [3] } } };
+    let unowned: Drafts = { 10: { base, next: { ...base, associated: [{ hash: 3, kind: 'related' as const }] } } };
     const accounts = new Map<string, Drafts>();
     let release!: () => void;
     let started!: () => void;

@@ -8,6 +8,19 @@ test('minimal Tooltip has no manifest facts or silent unknown fields', () => {
     expect(tooltipSchema.safeParse({ ...tooltip(), ...extra }).success).toBe(false);
   }
 });
+test('historical numeric and unkinded entries remain Related and duplicate hashes are rejected', () => {
+  expect(tooltipSchema.parse({
+    ...tooltip(),
+    associated: [9, { hash: 7 }, { hash: 8, kind: 'key-context' }],
+  }).associated).toEqual([
+    { hash: 9, kind: 'related' },
+    { hash: 7, kind: 'related' },
+    { hash: 8, kind: 'key-context' },
+  ]);
+  for (const associated of [[9, { hash: 9, kind: 'key-context' }], [{ hash: 9, kind: 'other' }]]) {
+    expect(tooltipSchema.safeParse({ ...tooltip(), associated }).success).toBe(false);
+  }
+});
 test('validates hashes, associations, timestamps, custom names and snapshots', () => {
   for (const patch of [{ hash: -1 }, { hash: 2 ** 32 }, { associated: [3, 3] }]) {
     expect(tooltipSchema.safeParse({ ...tooltip(), ...patch }).success).toBe(false);

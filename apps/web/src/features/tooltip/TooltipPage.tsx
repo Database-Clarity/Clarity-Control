@@ -722,7 +722,9 @@ function TooltipWorkspace({
       {owner && <NoteRow text={owner} />}
       {shared && <NoteRow text={shared} />}
       <ManifestTextRow hash={activeHash} lang={lang} enhancedHash={shownView?.hash} />
-      {!readOnly && !batchEditing && <AssociationsPanel hash={activeHash} suspended={suspended} />}
+      {!readOnly && !batchEditing && (
+        <AssociationsPanel hash={activeHash} lang={lang} suspended={suspended} />
+      )}
       <HistoryPanel
         language={lang}
         hash={activeHash}

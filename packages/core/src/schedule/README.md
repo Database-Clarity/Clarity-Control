@@ -58,13 +58,13 @@ Checked in this order, `base` null included (a null base changes every field `pr
 
 - `overlay` (C1-C2): pushed and a snapshot at S exists: it, with every batch-changed field taken from
   `proposed` (absent there = removed), except `associated` with a non-null base: the batch's
-  additions and removals apply to the snapshot by merge3's set rule, exactly as activation
-  applies them to current (so live equals a manual publish of the activated tooltip, and
-  base-only associations never leak). This refines spec C2 for associations; root confirms.
+  association edits merge into the snapshot as they do during activation. This keeps
+  base-only associations out of the published output.
   `unpublished` lists the changed fields whose base differed from the snapshot: the batch value
   of such a field also carries saved-but-unpublished work on it, or reverts a field live moved
   past base. P3 shows them to the approver; whether P4 refuses them is OPEN for root.
-- `stale` (C3): pushed but no snapshot; reason `missingSnapshotReason`.
+- `stale` (C3): pushed without a snapshot, or the batch conflicts with association edits in the
+  snapshot. A clash requires rebasing the batch.
 - `whole` (C4): not published (no pushed entry; a snapshot without one is ignored, as for a
   member removed from an alias group): the whole proposal.
 

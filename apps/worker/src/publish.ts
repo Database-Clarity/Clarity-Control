@@ -5,6 +5,7 @@ import {
 } from './baseEnhanced.js';
 import { refuseHeldSetBonuses } from './setBonusHold.js';
 import { publisherPinPath, refuseUnlowerable } from './elementTags.js';
+import { pinProjectsDormantAssociations } from '../../../packages/core/src/associationPublication.js';
 import { loadAliases } from './catalog.js';
 import {
   pinMergesSandboxPointers,
@@ -399,6 +400,7 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
             moves,
             removals,
             testNativeBaseEnhanced: testNativeAdmission(github, pin),
+            projectDormantAssociations: pinProjectsDormantAssociations(pin),
           })
         : new Map<number, Tooltip>();
       aliases = scope?.aliases ?? aliases;
