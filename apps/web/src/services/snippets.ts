@@ -93,14 +93,14 @@ export const copyPersonalSnippetToTeam = (
     { sourceId, sourceRevision, id, base },
     'POST',
   );
-/** A failed load leaves the editor's fixed tools available. Settings uses the throwing APIs. */
+/** Null distinguishes a failed read from an empty list. Settings uses the throwing APIs. */
 export async function loadEditorSnippets() {
   const [mine, team] = await Promise.allSettled([getPersonalSnippets(), getTeamSnippets()]);
   return {
     mine:
       mine.status === 'fulfilled'
         ? mine.value.snippets.flatMap((s) => (s.snippet ? [s.snippet] : []))
-        : [],
-    team: team.status === 'fulfilled' ? team.value.team.snippets : [],
+        : null,
+    team: team.status === 'fulfilled' ? team.value.team.snippets : null,
   };
 }

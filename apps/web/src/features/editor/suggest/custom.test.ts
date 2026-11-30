@@ -255,6 +255,28 @@ describe('custom snippets in the menus', () => {
     expect(requested('').some(({ id }) => id === 'tag:pve')).toBe(true);
   });
 
+  test('a declaration edited into a migrated slot still requires a new line', async () => {
+    services.loadEditorSnippets.mockResolvedValue({
+      mine: [],
+      team: [{ id: 'team:pair', label: 'Declaration', template: 'var {{1:name}} = {{2:10}}' }],
+    });
+    await loadSnippetCatalogue('line:maintainer', 'en');
+    const prose = 'Existing tooltip text.';
+    expect(requested(prose).find(({ id }) => id === 'snippet:pair')?.unavailable).toBe(
+      'Needs an empty line.',
+    );
+    const { establishedSnippets, markupEntries } = await import('../markupRow/entries');
+    const live = establishedSnippets(snippetCatalogue('en'), enhanced);
+    const pair = markupEntries(enhanced, '', live).find(({ id }) => id === 'pair')!;
+    const view = new EditorView({ state: state(prose) });
+    try {
+      expect(pair.run(view, enhanced)).toBe('inserted');
+      expect(view.state.doc.toString()).toBe(`${prose}\nvar name = 10`);
+    } finally {
+      view.destroy();
+    }
+  });
+
   test('translate mode: the language words, English marked EN', () => {
     const items = requested('x ', 'de');
     expect(items.find((item) => item.id === 'snippet:pair')).toMatchObject({
@@ -328,6 +350,7 @@ describe('markup bar and All buttons while translating', () => {
 });
 
 describe('catalogue reads after changes', () => {
+  beforeEach(() => services.loadEditorSnippets.mockReset());
   const deferred = () => {
     let resolve!: (value: unknown) => void;
     const promise = new Promise((done) => (resolve = done));
@@ -336,6 +359,24 @@ describe('catalogue reads after changes', () => {
   const answer = (label: string) => ({
     mine: [{ id: 'me:x', label, template: 'x' }],
     team: [],
+  });
+
+  test('a failed team read preserves Mine and retries when another editor mounts', async () => {
+    const recovered = [migratedRows[0]!];
+    services.loadEditorSnippets
+      .mockResolvedValueOnce({ mine, team: null })
+      .mockResolvedValueOnce({ mine: null, team: recovered });
+    const account = 'retry:editor';
+    await loadSnippetCatalogue(account, 'en');
+    expect(snippetCatalogue('en').mine.map(({ snippet }) => snippet.id)).toEqual(
+      mine.map(({ id }) => id),
+    );
+    expect(snippetCatalogue('en').team).toEqual([]);
+    await loadSnippetCatalogue(account, 'en');
+    expect(snippetCatalogue('en').mine.map(({ snippet }) => snippet.id)).toEqual(
+      mine.map(({ id }) => id),
+    );
+    expect(snippetCatalogue('en').team[0]?.snippet.id).toBe('editor-note');
   });
 
   test('an older read that answers last never replaces a newer one', async () => {
