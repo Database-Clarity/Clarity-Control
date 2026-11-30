@@ -274,6 +274,11 @@
   border-radius: 0.125rem;
   background: var(--ctl);
 }
+// A loaded item icon sits on the icon tile (light only); an empty box keeps the control fill.
+img.icon,
+img.resultIcon {
+  background-image: linear-gradient(var(--icon-tile), var(--icon-tile));
+}
 
 .itemText {
   min-width: 0;

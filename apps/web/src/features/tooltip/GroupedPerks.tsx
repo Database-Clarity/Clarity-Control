@@ -81,7 +81,7 @@ export function GroupedPerks({
         <section key={block.title} aria-label={block.title || groupedLabel}>
           {block.title && (
             <h3 className={block.enhanced ? styles.enhanced : undefined}>
-              {block.enhanced && <EnhancedArrow />} {block.title}
+              {block.enhanced && <EnhancedArrow />} <span>{block.title}</span>
             </h3>
           )}
           <ul>

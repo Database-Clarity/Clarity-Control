@@ -167,6 +167,9 @@
   color: var(--enhanced);
   font-weight: 700;
   // Not an enhanced version: no arrow, no enhanced colour.
+  &:not([data-plain]) > span {
+    background-color: var(--enhanced-bg);
+  }
   &[data-plain] {
     color: var(--text);
   }
