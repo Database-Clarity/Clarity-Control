@@ -873,20 +873,20 @@ it.each([false, true])(
     const visible = host.querySelector('[aria-label="Selected rows and output changes"]')!;
     expect(visible.textContent).toContain('Second');
     expect(visible.textContent).toContain('Tooltip 10');
+    const inspected = calls.find(
+      (call) => (call.body as { impact?: string } | undefined)?.impact === 'inspect',
+    )?.body as { hashes: number[] };
+    expect([...inspected.hashes].sort((a, b) => a - b)).toEqual([10, 20]);
     if (allHeld) {
       expect(visible.textContent).toContain('Held · Blocked by a dependency.');
       await click('Publish selection');
       await waitFor(() => expect(posts()).toHaveLength(1));
-      expect(posts()[0]?.body).toMatchObject({ hashes: [10, 20], selection: 'whole' });
+      expect(posts()[0]?.body).toMatchObject({ hashes: inspected.hashes, selection: 'whole' });
       expect(posts()[0]?.body).not.toHaveProperty('impact');
     } else {
       expect(visible.textContent).toContain('Included in this publish');
       await click('Publish 1');
       await waitFor(() => expect(posts()).toHaveLength(1));
-      const inspected = calls.find(
-        (call) => (call.body as { impact?: string } | undefined)?.impact === 'inspect',
-      )?.body as { hashes: number[] };
-      expect([...inspected.hashes].sort((a, b) => a - b)).toEqual([10, 20]);
       expect(posts()[0]?.body).toMatchObject({
         hashes: inspected.hashes,
         impact: { opId: [...inspectionIds][0], scope: 'b'.repeat(64) },
