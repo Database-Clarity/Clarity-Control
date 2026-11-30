@@ -145,6 +145,39 @@ test('DOM symbol runs keep their touching words and leave spaced words outside',
   expect(output.textContent).toBe('Value 50%40% and IonicTraces 10% Scorch');
 });
 
+test('spaced value arrows keep their adjacent words and punctuation', () => {
+  const output: HTMLElement = renderer.renderDom([
+    {
+      parts: [
+        { text: 'Small Shards: 10%' },
+        { text: ' ', style: ['bold'] },
+        { symbol: 'arrow' },
+        { text: ' 17.5%.' },
+      ],
+    },
+  ]);
+  expect(output.querySelector('.clarity-glue')?.textContent).toBe('10%  17.5%.');
+  expect(output.querySelector('.clarity-join')?.textContent).toBe('%  1');
+  expect(output.textContent).toBe('Small Shards: 10%  17.5%.');
+});
+
+test('line-wrap docs render the published showcase line in the narrow example', () => {
+  const path = 'reference/v2/lines/en.json';
+  const output = plan.outputs!.find(({ languages }) => languages.includes('en'))!;
+  const artifacts = referenceSite((name) => (name === path ? output.bytes : undefined));
+  const page = new DOMParser().parseFromString(
+    Buffer.from(artifacts.get('reference/index.html')!).toString(),
+    'text/html',
+  );
+  const narrow = page.querySelector('#renderer .wrap-example');
+  expect(narrow?.getAttribute('data-feature')).toBe('part-symbol-arrow');
+  expect(narrow?.nextElementSibling?.textContent).toContain('Feature showcase');
+  const sample = JSON.parse(page.querySelector('[data-example="part-symbol-arrow"]')!.textContent!);
+  expect(sample).toEqual([lines[5]]);
+  const markdown = Buffer.from(artifacts.get('reference/reference.md')!).toString();
+  expect(markdown).toContain('[See the narrow example](./#line-wrap)');
+});
+
 test('nested notes render inline, strings pass through, and icon overrides work', () => {
   const nested = [
     {

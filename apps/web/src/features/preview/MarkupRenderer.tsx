@@ -277,7 +277,14 @@ export function renderWrappedParts(
       <span key={index} className={styles.iconGlue}>
         {symbolWrapEdges(layout, slices).map((edge, key) =>
           edge.glued ? (
-            <span key={key} className={styles.iconJoin}>
+            <span
+              key={key}
+              className={
+                edge.slices.some((slice) => slice.space)
+                  ? `${styles.iconJoin} ${styles.spacedJoin}`
+                  : styles.iconJoin
+              }
+            >
               {content(edge.slices, true)}
             </span>
           ) : (

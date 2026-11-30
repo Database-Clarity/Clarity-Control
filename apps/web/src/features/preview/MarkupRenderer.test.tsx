@@ -171,6 +171,28 @@ it('keeps an icon with the word right after it, and only that word', async () =>
   }
 });
 
+it('keeps value arrows with both words across spaces, chained values, and word joiners', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div'),
+    root = createRoot(host);
+  const source = 'Value 10% <arrow/> <pvp 8.5% /> <arrow/> 7%, then (6\u2060<arrow/>\u206012).';
+  try {
+    await act(async () => root.render(<Lines lines={parseMarkup(source).lines} />));
+    expect([...host.querySelectorAll('[class*=iconGlue]')].map((run) => run.textContent)).toEqual([
+      '10%  8.5%  7%,',
+      '(6\u2060\u206012).',
+    ]);
+    expect(
+      [...host.querySelectorAll('[aria-label="leads to"]')].map(
+        (arrow) => arrow.closest('[class*=iconJoin]')?.textContent,
+      ),
+    ).toEqual(['%  8', '%  7', '6\u2060\u20601']);
+    expect(host.textContent).toBe('Value 10%  8.5%  7%, then (6\u2060\u206012).');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it('keeps unchanged text between diff marks in a symbol run', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement('div'),
