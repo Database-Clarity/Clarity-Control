@@ -463,6 +463,9 @@ describe('receipt and My reports scope', () => {
     const { useAuthStore } = await import('../../../stores/auth');
     useAuthStore.setState({ user: null, loading: false });
     const { ReceiptForReport, MyReportsForAccount } = await import('./ReportPublicPage');
+    // The account transition is the subject here. Resolve the lazy view's test-runner
+    // transform before starting the two-second DOM assertion window.
+    await import('./MyReports');
     const router = createMemoryRouter(
       [
         { path: '/report/r/:id', element: <ReceiptForReport /> },
