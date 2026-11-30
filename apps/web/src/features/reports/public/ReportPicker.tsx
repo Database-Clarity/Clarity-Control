@@ -206,11 +206,6 @@ export function ReportPicker() {
   };
   const handleKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
-    if (event.key === 'Escape' && open) {
-      event.preventDefault();
-      setOpen(false);
-      return;
-    }
     if (event.key === 'F4' || (event.altKey && event.key === 'ArrowDown')) {
       event.preventDefault();
       setOpen((value) => event.altKey || !value);
@@ -288,6 +283,14 @@ export function ReportPicker() {
     <div
       className={finder.combo}
       ref={root}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
+        if (event.key === 'Escape' && open) {
+          event.preventDefault();
+          field.current?.focus({ preventScroll: true });
+          setOpen(false);
+        }
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -335,6 +338,7 @@ export function ReportPicker() {
               onClick={() => {
                 restart();
                 update({ group: '' });
+                field.current?.focus({ preventScroll: true });
               }}
             >
               Search {section?.allLabel?.toLowerCase()}
@@ -348,6 +352,7 @@ export function ReportPicker() {
               onClick={() => {
                 restart();
                 update({ category: '', group: '' });
+                field.current?.focus({ preventScroll: true });
               }}
             >
               Search all categories

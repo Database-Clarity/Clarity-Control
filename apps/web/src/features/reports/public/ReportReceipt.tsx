@@ -213,7 +213,10 @@ export function ReportReceipt() {
         )}
         {owner !== undefined &&
           (standalone ? (
-            <Link className={styles.linkButton} to={`${base}/${detail?.viewed_hash ?? owner}`}>
+            <Link
+              className={styles.linkButton}
+              to={`${base}/${detail?.viewed_hash ?? sent?.viewed ?? owner}`}
+            >
               View this tooltip
             </Link>
           ) : (

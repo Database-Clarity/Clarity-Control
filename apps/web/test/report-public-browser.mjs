@@ -263,6 +263,67 @@ try {
       await results.waitFor({ state: 'hidden' });
     }
 
+    // Widening keeps the query and lets the user continue from the Tooltip field.
+    const language = page.getByRole('combobox', { name: 'Language', exact: true });
+    const wideningChecks = [];
+    for (const [section, group, query, label] of [
+      ['Fragments', null, 'Echo', 'Search all categories'],
+      ['Exotic Weapons', 'Outbreak Perfected', 'Outbreak', 'Search all exotic weapons'],
+    ]) {
+      const widen = page.getByRole('button', { name: label, exact: true });
+      const params = (url = new URL(page.url())) => new URLSearchParams(url.hash.split('?')[1]);
+      const prepare = async () => {
+        await page.goto(`http://127.0.0.1:${port}/#/feedback`);
+        await category.click();
+        await page.getByRole('option', { name: section, exact: true }).click();
+        if (group) {
+          await page.getByRole('combobox', { name: 'Weapon', exact: true }).click();
+          await page.getByRole('option', { name: group, exact: true }).click();
+        }
+        await search.fill(query);
+        await widen.waitFor();
+      };
+      const record = async (action, control, expanded) => {
+        const focused = await control.evaluate((element) => element === document.activeElement);
+        const open = (await search.getAttribute('aria-expanded')) === 'true';
+        wideningChecks.push({ label, action, focused, open, passed: focused && open === expanded });
+      };
+      const awaitWidened = async () => {
+        await page.waitForURL((url) => !params(url).has(group ? 'group' : 'category'));
+        assert.equal(params().get('q'), query);
+        assert.equal(params().has('category'), !!group);
+      };
+
+      await prepare();
+      await page.keyboard.press('Tab');
+      await record('Tab to widening button', widen, true);
+      await page.keyboard.press('Escape');
+      await record('Escape from widening button', search, false);
+      await search.press('Alt+ArrowDown');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await awaitWidened();
+      await record('Enter on widening button', search, true);
+
+      await prepare();
+      await widen.click();
+      await awaitWidened();
+      await record('Pointer widening', search, true);
+      await page.locator('header').click({ position: { x: 160, y: 12 } });
+      assert.equal(await results.count(), 0);
+
+      await prepare();
+      await page.keyboard.press('Tab');
+      if (group) await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await record('Tab through widening controls to Language', language, false);
+    }
+    writeFileSync(`${out}/reports-widening.json`, JSON.stringify(wideningChecks, null, 2));
+    assert.deepEqual(
+      wideningChecks.filter((check) => !check.passed),
+      [],
+    );
+
     // A rendered identity must not be submitted after the live catalog remaps it.
     await page.goto(`http://127.0.0.1:${port}/#/feedback/${hash}?lang=en`);
     await page.locator('[data-line]').first().waitFor();
