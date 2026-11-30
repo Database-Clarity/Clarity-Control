@@ -376,8 +376,7 @@ function SavedSidebar() {
           {hiddenLeftovers > 0 && (
             <p>
               {count.format(leftoverCount)} migration{' '}
-              {leftoverCount === 1 ? 'leftover' : 'leftovers'} hidden: their text already matches
-              live.{' '}
+              {leftoverCount === 1 ? 'leftover' : 'leftovers'} hidden.{' '}
               <button
                 type="button"
                 className={styles.textButton}

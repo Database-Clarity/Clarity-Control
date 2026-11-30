@@ -166,8 +166,7 @@ export function Sentence({
     case 'Leftover':
       return (
         <p className={styles.sentence}>
-          <b>Nothing to publish.</b> The saved text already matches live; this entry is listed only
-          because of the alias migration.
+          <b>Available to republish.</b> Include this tooltip individually for the migration.
         </p>
       );
   }
