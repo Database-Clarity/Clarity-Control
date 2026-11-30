@@ -1,4 +1,5 @@
 import { categoryDisplay, groupRank } from '../../../services/categoryLabels';
+import { exoticWeaponsSpec, finderCategoryId } from '../../navigation/finderCategories';
 import type { ReportCatalog } from '../../../services/reportCatalog';
 import type { FinderProjection, ProjectedSection } from './finderProjection';
 
@@ -79,15 +80,16 @@ export function finderSections(
   }
   for (const entry of entries) {
     if (covered.has(entry.hash)) continue;
-    const info = categoryDisplay(entry.categoryId);
-    const section = sections.get(entry.categoryId) ?? {
-      id: entry.categoryId,
-      label: entry.category,
+    const id = finderCategoryId(entry.categoryId);
+    const info = id === exoticWeaponsSpec.id ? exoticWeaponsSpec : categoryDisplay(id);
+    const section = sections.get(id) ?? {
+      id,
+      label: info.label,
       heading: info.group,
       order: info.order,
     };
     (section.rows ??= []).push({ hash: entry.hash });
-    sections.set(section.id, section);
+    sections.set(id, section);
   }
   return [...sections.values()].sort(
     (a, b) => groupRank(a.heading) - groupRank(b.heading) || a.order - b.order,

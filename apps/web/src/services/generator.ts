@@ -1,10 +1,5 @@
 import { z } from 'zod';
-import {
-  aliasesSchema,
-  historicalCategoryKey,
-  sandboxConflictsFile,
-  sandboxConflictsSchema,
-} from '@clarity/core';
+import { aliasesSchema, sandboxConflictsFile, sandboxConflictsSchema } from '@clarity/core';
 import { fetchJson } from './http';
 
 export const generatorSource =
@@ -19,7 +14,7 @@ export {
   type Item,
 } from './generatorSchema';
 import { categorySchema, itemsSchema } from './generatorSchema';
-import { presentCategories } from './categoryLabels';
+import { presentGeneratorCatalog } from './generatorCatalog';
 
 export async function loadGenerator(signal?: AbortSignal) {
   const [categories, items, aliases] = await Promise.all([
@@ -27,19 +22,7 @@ export async function loadGenerator(signal?: AbortSignal) {
     fetchJson(`${source}/items.json`, itemsSchema, { signal }),
     fetchJson(`${source}/aliases.json`, aliasesSchema, { signal }),
   ]);
-  return {
-    // Matching and saved review state use stable historical identities across generator pins.
-    categories: presentCategories(
-      categories.map((category) => ({ ...category, id: historicalCategoryKey(category.id) })),
-    ),
-    items: Object.fromEntries(
-      Object.entries(items).map(([hash, item]) => {
-        const categoryId = historicalCategoryKey(item.categoryId);
-        return [hash, categoryId === item.categoryId ? item : { ...item, categoryId }];
-      }),
-    ),
-    aliases,
-  };
+  return { ...presentGeneratorCatalog(categories, items), aliases };
 }
 
 /**

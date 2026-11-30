@@ -24,6 +24,7 @@ import {
   FinderVirtualRows,
 } from '../../navigation/FinderView';
 import { finderActiveIndex, finderWindow, retainedFinderRows } from '../../navigation/finderWindow';
+import { finderCategoryId } from '../../navigation/finderCategories';
 import { finderRowsWidth, useFinderPopupWidth } from '../../navigation/useFinderPopupWidth';
 import finder from '../../navigation/TooltipFinder.module.scss';
 import { browserLang, recentItems } from './draft';
@@ -87,7 +88,8 @@ export function ReportPicker() {
   const listId = useId();
   const query = params.get('q') ?? '';
   const lang = params.get('lang') ?? browserLang();
-  const section = catalog?.sections.find(({ id }) => id === params.get('category'));
+  const category = finderCategoryId(params.get('category') ?? '');
+  const section = catalog?.sections.find(({ id }) => id === category);
   const group = section?.groups?.find(({ id }) => id === params.get('group'));
   const scope = `${section?.id ?? ''}:${group?.id ?? ''}`;
 

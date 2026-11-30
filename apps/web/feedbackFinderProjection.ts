@@ -1,4 +1,4 @@
-import { aliasesSchema, type Tooltip } from '@clarity/core';
+import { aliasesSchema, historicalCategoryKey, type Tooltip } from '@clarity/core';
 import * as z from 'zod';
 import {
   canonicalHash,
@@ -8,7 +8,7 @@ import {
   type FinderCatalog,
 } from './src/features/navigation/catalog';
 import { exoticArmourRowIcon, groupIcon } from './src/features/navigation/groupIcons';
-import { presentCategories } from './src/services/categoryLabels';
+import { presentGeneratorCatalog } from './src/services/generatorCatalog';
 import { categorySchema, itemsSchema } from './src/services/generatorSchema';
 import { reportCatalogSchema, reportCatalogUrl } from './src/services/reportCatalog';
 import { pickerEntries } from './src/features/reports/public/feedbackFinderCatalog';
@@ -37,13 +37,16 @@ export async function projectFeedbackFinder(): Promise<FinderProjection> {
   const [rawCategories, rawItems, rawAliases] = await Promise.all(
     ['categories', 'items', 'aliases'].map((file) => json(`${root}/${file}.json`)),
   );
-  const items = itemsSchema.parse(rawItems);
+  const { items, categories } = presentGeneratorCatalog(
+    z.array(categorySchema).parse(rawCategories),
+    itemsSchema.parse(rawItems),
+  );
   const tooltips: FinderCatalog['bundle']['tooltips'] = {};
   const reportHashes = new Map<number, number[]>();
   const data: FinderCatalog = {
     items,
     aliases: aliasesSchema.parse(rawAliases),
-    categories: presentCategories(z.array(categorySchema).parse(rawCategories)),
+    categories,
     bundle: { tooltips },
   };
   for (const { hash } of pickerEntries(report)) {
@@ -57,7 +60,7 @@ export async function projectFeedbackFinder(): Promise<FinderProjection> {
       associated: [],
       text: {},
       ...(!hasItem && {
-        custom: { name: item.name, categoryId: item.category },
+        custom: { name: item.name, categoryId: historicalCategoryKey(item.category) },
       }),
     } satisfies Tooltip;
     if (item.langs.length)
@@ -104,7 +107,9 @@ export async function projectFeedbackFinder(): Promise<FinderProjection> {
           return (reportHashes.get(entry.hash) ?? [])
             .filter(
               (hash) =>
-                section.id !== report.items[hash].category || !!entry.piece || icon !== undefined,
+                section.id !== historicalCategoryKey(report.items[hash].category) ||
+                !!entry.piece ||
+                icon !== undefined,
             )
             .map((hash) => ({
               hash,

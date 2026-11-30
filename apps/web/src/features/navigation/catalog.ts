@@ -23,6 +23,14 @@ import { activityDisplay, missingActivity } from '../../services/activityLabels'
 import { artifactOrder, noArtifact, noArtifactLabel } from '../../services/artifactLabels';
 import { entryKey, type Entry } from './stepping';
 import { markedGrouping } from '../marks/finder';
+import {
+  exoticWeaponsCategory,
+  exoticWeaponsSpec,
+  exoticWeaponKinds,
+  finderCategoryId,
+} from './finderCategories';
+
+export { exoticWeaponsCategory, finderCategoryId } from './finderCategories';
 
 /** The data the Finder reads, also usable when projecting published rows at Feedback build time. */
 export type FinderCatalog = Pick<EditorData, 'items' | 'aliases' | 'categories'> & {
@@ -321,25 +329,6 @@ export interface CategoryGroup {
   sections: CategorySection[];
 }
 
-/**
- * The finder's "Exotic Weapons" category: each weapon's perks, frames, catalysts, and parts in one
- * list, grouped by weapon. A presentation category only; the four generator categories keep their
- * ids, their editor labels, and export.
- */
-export const exoticWeaponsCategory = 'exotic-weapons';
-const exoticWeaponsSpec: Category = {
-  id: exoticWeaponsCategory,
-  label: 'Exotic Weapons',
-  group: 'Weapons',
-  order: 102,
-};
-/** Kind order within a weapon: Frame, Perk, Catalyst, Part. */
-const exoticWeaponKinds: Readonly<Record<string, { label: string; rank: number }>> = {
-  'weapon-frame-exotic': { label: 'Frame', rank: 0 },
-  'weapon-trait-exotic': { label: 'Perk', rank: 1 },
-  'weapon-catalyst-exotic': { label: 'Catalyst', rank: 2 },
-  'weapon-perk-exotic': { label: 'Part', rank: 3 },
-};
 const activityModCategory = 'armor-mod-activity';
 const artifactPerkCategory = 'armor-mod-seasonal';
 const groupings: Readonly<Record<string, Grouping>> = {
@@ -353,12 +342,6 @@ const groupingLabels: Readonly<Record<Grouping, { all: string; group: string }>>
   activity: { all: 'All activities', group: 'Activity' },
   artifact: { all: 'All artifacts', group: 'Artifact' },
 };
-
-/** The finder section a category id is listed in. */
-export function finderCategoryId(categoryId: string): string {
-  const id = historicalCategoryKey(categoryId);
-  return id in exoticWeaponKinds ? exoticWeaponsCategory : id;
-}
 
 /** Kind label of an exotic weapon entry (Frame, Perk, Catalyst, Part). */
 export function exoticWeaponKind(item: Pick<Item, 'categoryId'>): string {
