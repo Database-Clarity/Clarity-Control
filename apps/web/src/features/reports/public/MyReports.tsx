@@ -7,14 +7,18 @@ import { ReportApiError } from '../../../services/reports';
 import { useAuthStore } from '../../../stores/auth';
 import { When } from '../../../ui/When';
 import { statusLabel } from './ReportReceipt';
-import { reportCatalog } from './tooltipRender';
+import { reportCatalog } from './catalogCache';
 import { changedSince, markSeen } from './seen';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
+import { feedbackPath, feedbackUrl, useReportBase } from './feedbackRoutes';
 
 /** #/report/mine: the signed-in account's reports, newest first; changed ones carry a dot. */
 export function MyReports() {
+  const base = useReportBase();
+  const standalone = base === feedbackPath;
+  const heading = standalone ? 'My feedback' : 'My reports';
   const user = useAuthStore((state) => state.user);
   const loading = useAuthStore((state) => state.loading);
   const [rows, setRows] = useState<MyReport[] | null>(null);
@@ -35,7 +39,7 @@ export function MyReports() {
       (error: unknown) =>
         !controller.signal.aborted &&
         setProblem(
-          error instanceof ReportApiError ? error.message : 'Your reports could not load.',
+          error instanceof ReportApiError ? error.message : 'Your feedback could not load.',
         ),
     );
     return () => controller.abort();
@@ -70,34 +74,40 @@ export function MyReports() {
   if (!user)
     return (
       <div className={`${styles.page} ${styles.receipt}`}>
-        <h1 className={styles.receiptTitle}>My reports</h1>
+        <h1 className={styles.receiptTitle}>{heading}</h1>
         <p className={styles.muted}>
-          Sign in (top right) to see the reports you sent under your name. Anonymous reports are
-          found through their receipt links.
+          Sign in to see feedback you sent under your name. Use receipt links to find feedback you
+          sent anonymously.
         </p>
       </div>
     );
   return (
     <div className={`${styles.page} ${styles.mine}`}>
       <div className={styles.mineHead}>
-        <h1 className={styles.visuallyHidden}>My reports</h1>
-        <Link className={`${styles.linkButton} ${styles.flush}`} to="/report">
-          Report an issue
-        </Link>
+        <h1 className={styles.visuallyHidden}>{heading}</h1>
+        {standalone ? (
+          <Link className={`${styles.linkButton} ${styles.flush}`} to={base}>
+            Send feedback
+          </Link>
+        ) : (
+          <a className={`${styles.linkButton} ${styles.flush}`} href={feedbackUrl()}>
+            Send feedback
+          </a>
+        )}
       </div>
       {problem && <InlineAlert>{plainError(problem)}</InlineAlert>}
       <SkeletonBoundary
         pending={!rows}
         error={!!problem}
-        label="Loading your reports…"
+        label="Loading your feedback…"
         shape="rows"
       >
-        {rows?.length === 0 && <p className={styles.muted}>You have not sent a report yet.</p>}
+        {rows?.length === 0 && <p className={styles.muted}>You have not sent feedback yet.</p>}
         {rows && rows.length > 0 && (
           <ul className={styles.mineList}>
             {rows.map((row) => (
               <li key={row.id}>
-                <Link className={styles.mineRow} to={`/report/r/${row.id}`}>
+                <Link className={styles.mineRow} to={`${base}/r/${row.id}`}>
                   <span className={styles.mineName}>
                     {changed.has(row.id) && (
                       <span className={styles.mineDot}>

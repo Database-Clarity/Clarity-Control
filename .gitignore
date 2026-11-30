@@ -1,6 +1,7 @@
 node_modules
 .vscode
 dist
+dist-feedback
 coverage
 *.tsbuildinfo
 .agents/

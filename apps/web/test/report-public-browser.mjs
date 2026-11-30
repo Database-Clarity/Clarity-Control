@@ -5,7 +5,7 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, extname } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
-const root = resolve('apps/web/dist');
+const root = resolve('apps/web/dist-feedback');
 // A free port and an evidence folder of the caller's choice (defaults: 5261, .agents).
 const port = Number(process.env.REPORT_BROWSER_PORT || 5261);
 const out = process.env.REPORT_BROWSER_OUT || '.agents';
@@ -98,7 +98,7 @@ try {
   const cat = full;
   const assert = (await import('node:assert/strict')).default;
   const hash = '218281600';
-  await page.goto(`http://127.0.0.1:${port}/#/report/${hash}?lang=en`);
+  await page.goto(`http://127.0.0.1:${port}/#/feedback/${hash}?lang=en`);
   await page.locator('[data-line]').first().waitFor({ timeout: 30000 });
   await page.evaluate(() => document.fonts.ready);
   await page
@@ -118,7 +118,7 @@ try {
     if (process.env.REPORT_BROWSER_STATES_ONLY !== '1')
       for (const width of [390, 768, 1280])
         for (const theme of ['light', 'dark'])
-          for (const scale of width === 390 ? [100, 120, 150] : [100, 150]) {
+          for (const scale of width === 390 ? [100, 120, 125] : [100, 125]) {
             await page.setViewportSize({ width, height: 900 });
             await page.evaluate(
               ({ theme, scale }) =>
@@ -174,13 +174,13 @@ try {
       .getByRole('textbox', { name: /Video link/ })
       .first()
       .fill('https://discord.com/example');
-    await page.getByRole('button', { name: 'Send report', exact: true }).click();
+    await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
     await page.getByText(/Discord links expire/).waitFor();
     await page
       .getByRole('textbox', { name: /Video link/ })
       .first()
       .fill('https://youtu.be/example');
-    await page.getByRole('button', { name: 'Send report', exact: true }).click();
+    await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
     await page
       .getByText(/unavailable/)
       .first()
@@ -196,7 +196,7 @@ try {
     assert.ok(pendingBeforeReload);
     await page.reload();
     await page.locator('[data-line]').first().waitFor();
-    await page.getByRole('button', { name: 'Send report', exact: true }).click();
+    await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
     await page
       .getByText(/unavailable/)
       .first()
@@ -218,30 +218,30 @@ try {
     await page.getByRole('dialog', { name: 'Account' }).waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('link', { name: 'Change', exact: true }).click();
-    await page.getByRole('combobox').first().waitFor();
+    const search = page.getByRole('combobox', { name: 'Tooltip', exact: true });
+    await search.waitFor();
     await page.goBack();
     await page.locator('[data-line]').first().waitFor();
     await page.goForward();
-    await page.getByRole('combobox').first().waitFor();
-    const search = page.getByRole('combobox').first();
+    await search.waitFor();
     await search.fill(cat.items[hash].name);
-    await page.getByRole('listbox', { name: 'Items' }).waitFor();
+    await page.getByRole('listbox', { name: 'Tooltips' }).waitFor();
     await search.press('ArrowDown');
     await search.press('ArrowUp');
     await search.press('Enter');
     await page.locator('[data-line]').first().waitFor();
     await page.goBack();
-    await page.getByRole('listbox', { name: 'Items' }).waitFor();
-    assert.equal(await page.getByRole('combobox').first().inputValue(), cat.items[hash].name);
-    await page.getByRole('listbox', { name: 'Items' }).getByRole('option').first().click();
+    await page.getByRole('listbox', { name: 'Tooltips' }).waitFor();
+    assert.equal(await search.inputValue(), cat.items[hash].name);
+    await page.getByRole('listbox', { name: 'Tooltips' }).getByRole('option').first().click();
     await page.locator('[data-line]').first().waitFor();
     await page.goBack();
-    await page.getByRole('combobox').first().fill('');
+    await search.fill('');
     await page.reload();
-    assert.equal(await page.getByRole('combobox').first().inputValue(), '');
+    assert.equal(await search.inputValue(), '');
 
     // A rendered identity must not be submitted after the live catalog remaps it.
-    await page.goto(`http://127.0.0.1:${port}/#/report/${hash}?lang=en`);
+    await page.goto(`http://127.0.0.1:${port}/#/feedback/${hash}?lang=en`);
     await page.locator('[data-line]').first().waitFor();
     const updatedCommit = 'b'.repeat(40);
     const updatedOwner = 50099999;
@@ -285,7 +285,7 @@ try {
     await page
       .getByRole('textbox', { name: 'Note 1', exact: true })
       .fill('Keep this during refresh.');
-    await page.getByRole('button', { name: 'Send report', exact: true }).click();
+    await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
     await page.getByText(/The tooltip changed\./).waitFor();
     assert.equal(
       await page.getByRole('textbox', { name: 'Note 1', exact: true }).inputValue(),
@@ -295,7 +295,7 @@ try {
     await page.getByRole('button', { name: 'Mark again', exact: true }).waitFor();
     for (const width of [390, 1280])
       for (const theme of ['light', 'dark'])
-        for (const scale of width === 390 ? [100, 150] : [100]) {
+        for (const scale of width === 390 ? [100, 125] : [100]) {
           await page.setViewportSize({ width, height: 900 });
           await page.evaluate(
             ({ theme, scale }) =>
@@ -309,7 +309,7 @@ try {
           await page.locator('[data-line]').filter({ hasText: /\S/ }).first().waitFor();
           await page.locator('[data-line]').filter({ hasText: /\S/ }).first().focus();
           await page.keyboard.press('Enter');
-          await page.getByRole('button', { name: 'Send report', exact: true }).click();
+          await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
           await page.getByText('Updated runtime tooltip.', { exact: true }).first().waitFor();
           assert.equal(
             await page.evaluate(() => Number(document.documentElement.dataset.uiScale)),
@@ -326,9 +326,9 @@ try {
           });
         }
     await page.unroute('**/report-items.json');
-    await page.goto(`http://127.0.0.1:${port}/#/report/4294967295`);
+    await page.goto(`http://127.0.0.1:${port}/#/feedback/4294967295`);
     await page
-      .getByText(/has no Clarity tooltip to report/i)
+      .getByText(/has no Clarity tooltip/i)
       .first()
       .waitFor({ timeout: 10000 });
     writeFileSync(

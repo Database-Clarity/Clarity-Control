@@ -14,10 +14,11 @@ import { useAuthStore } from '../../../stores/auth';
 import { Dialog } from '../../../ui/Dialog';
 import { rememberSecret, storedSecret } from './draft';
 import type { ReceiptState } from './ReportForm';
-import { reportCatalog } from './tooltipRender';
+import { reportCatalog } from './catalogCache';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
+import { feedbackPath, feedbackUrl, useReportBase } from './feedbackRoutes';
 
 export const statusText: Record<string, string> = {
   open: 'Editors see it the next time they work on this tooltip.',
@@ -25,7 +26,7 @@ export const statusText: Record<string, string> = {
   fixed: 'Fixed: the corrected text goes live with the next publish.',
   closed: 'Closed.',
   rejected: 'Closed without a change.',
-  duplicate: 'Closed as a duplicate of another report.',
+  duplicate: 'Closed because someone already sent the same feedback.',
   spam: 'Closed.',
   withdrawn: 'Withdrawn: its text, links, and screenshots were deleted.',
 };
@@ -35,11 +36,13 @@ export const withdrawable = (status: string) => status === 'open' || status === 
 
 /** The canonical receipt link: the only key to an anonymous report. */
 export function receiptLink(id: string, secret: string): string {
-  return `${location.origin}${location.pathname}#/report/r/${id}?w=${encodeURIComponent(secret)}`;
+  return feedbackUrl(`/r/${encodeURIComponent(id)}?w=${encodeURIComponent(secret)}`);
 }
 
 /** #/report/r/<id>: status, the editors' note, the receipt link, Withdraw. */
 export function ReportReceipt() {
+  const base = useReportBase();
+  const standalone = base === feedbackPath;
   const { id = '' } = useParams();
   const [params] = useSearchParams();
   const location = useLocation();
@@ -63,8 +66,8 @@ export function ReportReceipt() {
   useEffect(() => {
     if (!fromLink) return;
     rememberSecret(id, fromLink);
-    navigate({ pathname: `/report/r/${id}`, search: '' }, { replace: true, state: location.state });
-  }, [fromLink, id, navigate, location.state]);
+    navigate({ pathname: `${base}/r/${id}`, search: '' }, { replace: true, state: location.state });
+  }, [base, fromLink, id, navigate, location.state]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -76,10 +79,10 @@ export function ReportReceipt() {
         if (controller.signal.aborted) return;
         setProblem(
           error instanceof ReportApiError && error.status === 404
-            ? `There is no report ${id}. It may have been deleted.`
+            ? `Feedback ${id} could not be found. It may have been deleted.`
             : error instanceof ReportApiError
               ? error.message
-              : 'The report could not load.',
+              : 'Feedback could not load.',
         );
       },
     );
@@ -114,7 +117,7 @@ export function ReportReceipt() {
       setConfirming(false);
     } catch (error) {
       setProblem(
-        error instanceof ReportApiError ? error.message : 'The report could not be withdrawn.',
+        error instanceof ReportApiError ? error.message : 'Feedback could not be withdrawn.',
       );
       setConfirming(false);
     } finally {
@@ -135,7 +138,7 @@ export function ReportReceipt() {
   return (
     <div className={`${styles.page} ${styles.receipt}`}>
       <h1 className={styles.receiptTitle}>
-        Report {id}
+        Feedback {id}
         {sent && status !== 'withdrawn' ? ' sent' : ''}
       </h1>
       {(meta.length > 0 || status) && (
@@ -151,12 +154,7 @@ export function ReportReceipt() {
           )}
         </p>
       )}
-      <SkeletonBoundary
-        pending={!status}
-        error={!!problem}
-        identity={id}
-        label="Loading the report…"
-      >
+      <SkeletonBoundary pending={!status} error={!!problem} identity={id} label="Loading feedback…">
         {status && <p className={styles.muted}>{statusText[status]}</p>}
         {receipt?.closed_note && (
           <p className={styles.closedNote}>
@@ -192,8 +190,8 @@ export function ReportReceipt() {
           {status !== 'withdrawn' && (
             <p className={styles.muted}>
               {user
-                ? 'Keep this link to check or withdraw this report; it is also under My reports.'
-                : 'Keep this link: it is the only way to check or withdraw an anonymous report.'}
+                ? 'Use this link or My feedback to check the status or withdraw your feedback.'
+                : 'Keep this link. It is the only way to check or withdraw anonymous feedback.'}
             </p>
           )}
         </>
@@ -213,11 +211,16 @@ export function ReportReceipt() {
             {copied ? 'Copied' : 'Copy link'}
           </button>
         )}
-        {owner !== undefined && (
-          <Link className={styles.linkButton} to={`/t/${owner}`}>
-            View this tooltip
-          </Link>
-        )}
+        {owner !== undefined &&
+          (standalone ? (
+            <Link className={styles.linkButton} to={`${base}/${detail?.viewed_hash ?? owner}`}>
+              View this tooltip
+            </Link>
+          ) : (
+            <Link className={styles.linkButton} to={`/t/${owner}`}>
+              View this tooltip
+            </Link>
+          ))}
         {own && status && withdrawable(status) && (
           <button type="button" className={styles.dangerText} onClick={() => setConfirming(true)}>
             Withdraw…
@@ -227,18 +230,25 @@ export function ReportReceipt() {
       <p className={styles.muted} hidden={!user && status === 'withdrawn'}>
         {user ? (
           <>
-            Find every report you sent under <Link to="/report/mine">My reports</Link>.
+            Find everything you sent under{' '}
+            <Link to={`${base}/mine`}>{standalone ? 'My feedback' : 'My reports'}</Link>.
           </>
         ) : (
-          'Anonymous reports have no notifications; sign in next time to find your reports under your name.'
+          'Sign in next time to find your feedback under your name and see status changes.'
         )}
       </p>
-      <Link className={`${styles.button} ${styles.another}`} to="/report">
-        Report another issue
-      </Link>
+      {standalone ? (
+        <Link className={`${styles.button} ${styles.another}`} to={base}>
+          Send more feedback
+        </Link>
+      ) : (
+        <a className={`${styles.button} ${styles.another}`} href={feedbackUrl()}>
+          Send more feedback
+        </a>
+      )}
       {confirming && (
         <Dialog
-          title={`Withdraw report ${id}?`}
+          title={`Withdraw feedback ${id}?`}
           compact
           busy={withdrawing}
           onClose={() => setConfirming(false)}
@@ -250,7 +260,7 @@ export function ReportReceipt() {
                 onClick={() => void withdraw()}
                 disabled={withdrawing}
               >
-                {withdrawing ? 'Withdrawing…' : 'Withdraw report'}
+                {withdrawing ? 'Withdrawing…' : 'Withdraw feedback'}
               </button>
               <button type="button" className={styles.button} onClick={() => setConfirming(false)}>
                 Keep it
