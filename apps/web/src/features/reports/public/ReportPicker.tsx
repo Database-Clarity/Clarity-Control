@@ -1,148 +1,410 @@
-import { languages } from '../../../../../../packages/core/src/languages';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { languages } from '../../../../../../packages/core/src/languageCodes';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { languageLabel } from '../../../languageLabels';
-import { categorySpecs } from '../../../services/categoryLabels';
-import type { ReportCatalog } from '../../../services/reports';
-import { browserLang, recentItems } from './draft';
-import { iconUrl } from './ItemIdentity';
-import { reportCatalog } from './tooltipRender';
-import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
+import { phoneQuery, touchQuery, useMedia } from '../../../ui/useMedia';
+import { afterPaint, FinderIcon } from '../../navigation/FinderIcon';
+import { FinderPickerView, type PickerSection } from '../../navigation/FinderPickerView';
+import {
+  FinderField,
+  FinderFrame,
+  FinderHint,
+  FinderListbox,
+  FinderOptionView,
+  FinderVirtualRows,
+} from '../../navigation/FinderView';
+import { finderActiveIndex, finderWindow, retainedFinderRows } from '../../navigation/finderWindow';
+import { finderRowsWidth, useFinderPopupWidth } from '../../navigation/useFinderPopupWidth';
+import finder from '../../navigation/TooltipFinder.module.scss';
+import { browserLang, recentItems } from './draft';
+import { useReportBase } from './feedbackRoutes';
+import {
+  finderSections,
+  fold,
+  pickerEntries,
+  searchEntries,
+  type Entry,
+} from './feedbackFinderCatalog';
+import {
+  finderProjectionAsset,
+  type FinderProjection,
+  type ProjectedRow,
+} from './finderProjection';
+import { reportCatalog } from './catalogCache';
+import styles from './ReportPage.module.scss';
 
-interface Entry {
-  hash: number;
-  name: string;
-  category: string;
-  icon: string;
-  key: string;
+export { pickerEntries, searchEntries } from './feedbackFinderCatalog';
+
+interface Row extends Entry {
+  id: string;
+  context: string;
 }
 
-const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const countFormat = new Intl.NumberFormat('en');
-
-/** One row per item a consumer can show: aliases with the same name and owner collapse. */
-export function pickerEntries(catalog: ReportCatalog): Entry[] {
-  const seen = new Map<string, Entry>();
-  for (const [key, item] of Object.entries(catalog.items)) {
-    const hash = Number(key);
-    if (hash <= 3 || !item.name.trim()) continue;
-    const category = categorySpecs[item.category]?.label ?? item.type;
-    const id = `${item.owner}|${item.variant}|${item.name}|${category}`;
-    const current = seen.get(id);
-    if (current && current.hash === item.owner) continue;
-    seen.set(id, { hash, name: item.name, category, icon: item.icon, key: fold(item.name) });
-  }
-  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+async function loadFinder() {
+  const [catalog, projection] = await Promise.all([
+    reportCatalog(),
+    fetch(`./${finderProjectionAsset}`)
+      .then((response) => {
+        if (response.ok && response.headers.get('content-type')?.includes('application/json'))
+          return response.json() as Promise<FinderProjection>;
+      })
+      .catch(() => undefined),
+  ]);
+  const entries = pickerEntries(catalog);
+  return {
+    entries: new Map(entries.map((entry) => [entry.hash, entry])),
+    sections: finderSections(entries, catalog, projection),
+  };
 }
 
-/** Name prefix first, then a word prefix, then anywhere in the name. */
-export function searchEntries(entries: Entry[], query: string, limit = 50): Entry[] {
-  const q = fold(query.trim());
-  if (!q) return [];
-  const ranked: [number, Entry][] = [];
-  for (const entry of entries) {
-    const at = entry.key.indexOf(q);
-    if (at < 0) continue;
-    const rank = at === 0 ? 0 : /[\s'(-]/.test(entry.key[at - 1]) ? 1 : 2;
-    ranked.push([rank, entry]);
-  }
-  return ranked
-    .sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name))
-    .slice(0, limit)
-    .map(([, entry]) => entry);
-}
-
-/** #/report: find the item by the name the consumer app shows, then open its form. */
 export function ReportPicker() {
+  const base = useReportBase();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof loadFinder>>>();
+  const [failed, setFailed] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [expanded, setOpen] = useState(() => Boolean(params.get('q')));
+  const open = Boolean(catalog) && expanded;
+  const [active, setActive] = useState(0);
+  const [viewport, setViewport] = useState({ top: 0, height: 416, rowHeight: 28 });
+  const phone = useMedia(phoneQuery);
+  const touch = useMedia(touchQuery);
+  const variant = phone ? 'sheet' : 'bar';
+  const root = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const listId = useId();
   const query = params.get('q') ?? '';
   const lang = params.get('lang') ?? browserLang();
-  const [catalog, setCatalog] = useState<ReportCatalog | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const [active, setActive] = useState(0);
-  const listId = useId();
-  const input = useRef<HTMLInputElement>(null);
+  const section = catalog?.sections.find(({ id }) => id === params.get('category'));
+  const group = section?.groups?.find(({ id }) => id === params.get('group'));
+  const scope = `${section?.id ?? ''}:${group?.id ?? ''}`;
 
   useEffect(() => {
     let live = true;
-    reportCatalog().then(
-      (value) => live && setCatalog(value),
-      (error: unknown) => live && setFailed(error instanceof Error ? error.message : String(error)),
-    );
+    afterPaint(() => {
+      if (!live) return;
+      loadFinder().then(
+        (value) => live && setCatalog(value),
+        (error: unknown) => live && setFailed(plainError(error)),
+      );
+    });
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
 
-  const entries = useMemo(() => (catalog ? pickerEntries(catalog) : []), [catalog]);
-  const results = useMemo(() => searchEntries(entries, query), [entries, query]);
-  const recent = useMemo(() => {
-    const byHash = new Map(entries.map((entry) => [entry.hash, entry]));
-    return recentItems()
-      .map((hash) => byHash.get(hash))
-      .filter((entry): entry is Entry => entry !== undefined);
-  }, [entries]);
-  useEffect(() => setActive(0), [query]);
-
-  const target = (hash: number) => `/report/${hash}?lang=${encodeURIComponent(lang)}`;
-  const update = (key: string, value: string) =>
+  const categories = useMemo<PickerSection[]>(() => {
+    const byHeading = new Map<string, PickerSection>();
+    for (const item of catalog?.sections ?? []) {
+      const heading = byHeading.get(item.heading) ?? { label: item.heading, options: [] };
+      heading.options.push({ id: item.id, label: item.label });
+      byHeading.set(item.heading, heading);
+    }
+    return [{ options: [{ id: '', label: 'All categories' }] }, ...byHeading.values()];
+  }, [catalog]);
+  const groups: PickerSection[] = section?.groups
+    ? [{ options: [{ id: '', label: section.allLabel! }, ...section.groups] }]
+    : [];
+  const rows = useMemo(() => {
+    if (!open || !catalog) return [];
+    const adapt = (row: ProjectedRow, sectionName: string, groupId = ''): Row => {
+      const entry = catalog.entries.get(row.hash)!;
+      const name = row.name ?? entry.name;
+      const context = groupId
+        ? [sectionName, row.context].filter(Boolean).join(' · ')
+        : (row.context ?? sectionName);
+      return {
+        ...entry,
+        id: `${row.hash}:${groupId}`,
+        name,
+        icon: row.icon ?? entry.icon,
+        context,
+        key: [fold(name), entry.key, fold(context), String(row.hash)].join(' '),
+      };
+    };
+    let scoped: Row[];
+    if (group) {
+      scoped = group.rows.map((row) => adapt(row, group.label, group.id));
+    } else {
+      scoped = (section ? [section] : catalog.sections).flatMap((item) => [
+        ...(item.rows ?? []).map((row) => adapt(row, section ? '' : item.label)),
+        ...(item.groups ?? []).flatMap(({ id, label, rows }) =>
+          rows.map((row) => adapt(row, label, id)),
+        ),
+      ]);
+    }
+    return query.trim() ? searchEntries(scoped, query) : scoped;
+  }, [open, catalog, section, group, query]);
+  const recent = recentItems().flatMap((hash) => catalog?.entries.get(hash) ?? []);
+  const target = (hash: number) => `${base}/${hash}?lang=${encodeURIComponent(lang)}`;
+  const select = (hash: number) => navigate(target(hash));
+  const optionId = (row: Row) => `${listId}-${row.id}`;
+  const update = (values: Record<string, string>) =>
     setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (value) next.set(key, value);
-        else next.delete(key);
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        for (const [key, value] of Object.entries(values)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
         return next;
       },
       { replace: true },
     );
 
-  const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (!results.length) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      const next = Math.min(
-        results.length - 1,
-        Math.max(0, active + (event.key === 'ArrowDown' ? 1 : -1)),
-      );
-      setActive(next);
-      document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: 'nearest' });
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      navigate(target(results[active].hash));
-    }
+  const measure = () => {
+    const element = list.current;
+    if (!element) return;
+    const rootStyle = getComputedStyle(document.documentElement);
+    const rem = parseFloat(rootStyle.fontSize) || 16;
+    const large = document.documentElement.dataset.touch === 'large';
+    const tap = large ? Math.max(44, 2.75 * rem) : 2.25 * rem;
+    const rowHeight = Math.round((touch ? tap : 1.75 * rem) * 64) / 64;
+    const top = Math.floor(element.scrollTop / rowHeight) * rowHeight;
+    const height = element.clientHeight || 416;
+    setViewport((previous) =>
+      previous.top === top && previous.height === height && previous.rowHeight === rowHeight
+        ? previous
+        : { top, height, rowHeight },
+    );
   };
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(document.documentElement);
+    return () => observer.disconnect();
+    // The observer reads the committed list and the live scale.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, touch]);
+  const onScroll = (element: HTMLUListElement) => {
+    setViewport((previous) => {
+      const top = Math.floor(element.scrollTop / previous.rowHeight) * previous.rowHeight;
+      return previous.top === top ? previous : { ...previous, top };
+    });
+  };
+
+  const restart = () => {
+    setActive(0);
+    if (list.current) list.current.scrollTop = 0;
+    setOpen(true);
+  };
+  const handleKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'F4' || (event.altKey && event.key === 'ArrowDown')) {
+      event.preventDefault();
+      setOpen((value) => event.altKey || !value);
+      return;
+    }
+    if (event.altKey) return;
+    if (event.key === 'Enter' && open && rows[active]) {
+      event.preventDefault();
+      select(rows[active].hash);
+      return;
+    }
+    const page = Math.max(1, Math.floor(viewport.height / viewport.rowHeight));
+    const next = finderActiveIndex(event.key, active, rows.length, page, !!query || event.shiftKey);
+    if (next === undefined && (open || event.key !== 'Enter')) return;
+    event.preventDefault();
+    if (!open) {
+      setOpen(true);
+      return;
+    }
+    if (next === undefined) return;
+    const top = next * viewport.rowHeight;
+    const element = list.current;
+    if (element) {
+      element.scrollTop =
+        top < element.scrollTop
+          ? top
+          : Math.max(element.scrollTop, top + viewport.rowHeight - element.clientHeight);
+      onScroll(element);
+    }
+    setActive(next);
+  };
+  useFinderPopupWidth(root, open && !phone, `${scope}:${!query.trim()}`, () =>
+    finderRowsWidth(
+      rows,
+      (row) => row.name.length,
+      (row) => row.context.length,
+    ),
+  );
+  const virtual = rows.length > retainedFinderRows;
+  const range = virtual
+    ? finderWindow(rows.length, viewport.rowHeight, viewport.height, viewport.top)
+    : { start: 0, end: rows.length };
+  const indexes = Array.from(
+    { length: range.end - range.start },
+    (_, index) => range.start + index,
+  );
+  if (rows[active] && (active < range.start || active >= range.end)) indexes.push(active);
+  const options = indexes.map((index) => {
+    const row = rows[index];
+    return (
+      <FinderOptionView
+        key={row.id}
+        id={optionId(row)}
+        index={index}
+        active={index === active}
+        current={false}
+        total={rows.length}
+        virtual={virtual}
+        rowHeight={viewport.rowHeight}
+        twoLine={phone}
+        narrow={phone && !!row.context}
+        stacked={false}
+        global={false}
+        name={row.name}
+        allCategories={!section}
+        enhanced={false}
+        tail={row.context}
+        onActive={setActive}
+        onCommit={() => select(row.hash)}
+        icon={<FinderIcon icon={row.icon} />}
+      />
+    );
+  });
+  const combo = (
+    <div
+      className={finder.combo}
+      ref={root}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
+        if (event.key === 'Escape' && open) {
+          event.preventDefault();
+          field.current?.focus({ preventScroll: true });
+          setOpen(false);
+        }
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <FinderField
+        fieldRef={field}
+        placeholder="Find a tooltip"
+        disabled={!catalog}
+        value={query}
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && rows[active] ? optionId(rows[active]) : undefined}
+        onClick={() => setOpen(true)}
+        onChange={(event) => {
+          restart();
+          update({ q: event.target.value });
+        }}
+        onKeyDown={handleKey}
+      />
+      {open && (
+        <div className={finder.popup} data-variant={variant}>
+          <FinderListbox
+            listRef={list}
+            id={listId}
+            tabIndex={-1}
+            count={rows.length}
+            rowHeight={viewport.rowHeight}
+            onScroll={(event) => onScroll(event.currentTarget)}
+          >
+            {virtual ? (
+              <FinderVirtualRows height={rows.length * viewport.rowHeight}>
+                {options}
+              </FinderVirtualRows>
+            ) : (
+              options
+            )}
+          </FinderListbox>
+          <FinderHint list={list} activeId={rows[active] && optionId(rows[active])} />
+          {!rows.length && <p className={finder.empty}>No tooltips match “{query.trim()}”.</p>}
+          {group && query.trim() && (
+            <button
+              type="button"
+              className={finder.widen}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                restart();
+                update({ group: '' });
+                field.current?.focus({ preventScroll: true });
+              }}
+            >
+              Search {section?.allLabel?.toLowerCase()}
+            </button>
+          )}
+          {section && query.trim() && (
+            <button
+              type="button"
+              className={finder.widen}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                restart();
+                update({ category: '', group: '' });
+                field.current?.focus({ preventScroll: true });
+              }}
+            >
+              Search all categories
+            </button>
+          )}
+        </div>
+      )}
+      <span role="status" className="sr-only">
+        {open ? `${rows.length} tooltip${rows.length === 1 ? '' : 's'}` : ''}
+      </span>
+    </div>
+  );
 
   return (
     <div className={`${styles.page} ${styles.picker}`}>
-      <label htmlFor={`${listId}-search`} className={styles.label}>
-        Search the perk, fragment, or mod name as your app shows it
-      </label>
-      <input
-        ref={input}
-        id={`${listId}-search`}
-        className={`${styles.input} ${styles.search}`}
-        type="search"
-        role="combobox"
-        aria-expanded={results.length > 0}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={results.length ? `${listId}-${active}` : undefined}
-        autoComplete="off"
-        autoFocus={!('ontouchstart' in window)}
-        value={query}
-        onChange={(event) => update('q', event.target.value)}
-        onKeyDown={keyDown}
-      />
+      <FinderFrame variant={variant} feedback>
+        <FinderPickerView
+          label="Category"
+          className={finder.category}
+          sections={categories}
+          columns={categories.length >= 4}
+          value={section?.id ?? ''}
+          disabled={!catalog}
+          onChange={(category) => {
+            restart();
+            update({ category, group: '', q: '' });
+            field.current?.focus({ preventScroll: true });
+          }}
+        />
+        {section?.groupLabel && (
+          <FinderPickerView
+            label={section.groupLabel}
+            className={finder.group}
+            sections={groups}
+            value={group?.id ?? ''}
+            icons={section.groups?.some(({ icon }) => !!icon)}
+            onChange={(group) => {
+              restart();
+              update({ group, q: '' });
+              field.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
+        {combo}
+      </FinderFrame>
       <div className={styles.pickerMeta}>
         <label className={styles.inline}>
           <span className={styles.label}>Language</span>
           <select
             className={styles.select}
             value={lang}
-            onChange={(event) => update('lang', event.target.value)}
+            onChange={(event) => update({ lang: event.target.value })}
           >
             {languages.map((code) => (
               <option key={code} value={code}>
@@ -151,47 +413,21 @@ export function ReportPicker() {
             ))}
           </select>
         </label>
-        <span className={styles.muted}>
-          {catalog
-            ? `Only items with a Clarity tooltip (${countFormat.format(entries.length)})`
-            : failed
-              ? ''
-              : 'Loading items…'}
-        </span>
+        {!catalog && !failed && (
+          <span className={styles.muted} role="status">
+            Loading items…
+          </span>
+        )}
       </div>
-      {failed && <InlineAlert>The item list could not load: {plainError(failed)}</InlineAlert>}
-      {results.length > 0 && (
-        <ul id={listId} role="listbox" aria-label="Items" className={styles.results}>
-          {results.map((entry, index) => (
-            <li
-              key={entry.hash}
-              id={`${listId}-${index}`}
-              role="option"
-              aria-selected={index === active}
-              className={styles.result}
-              onMouseMove={() => setActive(index)}
-              onClick={() => navigate(target(entry.hash))}
-            >
-              {iconUrl(entry.icon) ? (
-                <img
-                  className={styles.resultIcon}
-                  src={iconUrl(entry.icon)}
-                  alt=""
-                  loading="lazy"
-                />
-              ) : (
-                <span className={styles.resultIcon} aria-hidden="true" />
-              )}
-              <span className={styles.resultName}>{entry.name}</span>
-              <span className={styles.resultCategory}>{entry.category}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {catalog && query.trim() && !results.length && (
-        <p className={styles.muted} role="status">
-          No item with a Clarity tooltip matches “{query.trim()}”.
-        </p>
+      {failed && (
+        <InlineAlert
+          onRetry={() => {
+            setFailed('');
+            setAttempt((value) => value + 1);
+          }}
+        >
+          The item list could not load. {failed}
+        </InlineAlert>
       )}
       {recent.length > 0 && (
         <p className={styles.recent}>

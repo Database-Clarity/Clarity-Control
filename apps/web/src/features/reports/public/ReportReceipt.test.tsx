@@ -79,10 +79,72 @@ describe('receipt page', () => {
     expect(JSON.parse(String(view?.[1].body))).toEqual({
       secret: 'the-secret-value-0000000000000000000',
     });
-    expect(host.querySelector<HTMLTextAreaElement>('#receipt-link')?.value).toContain(
-      '#/report/r/r-abcdefgh?w=the-secret-value',
+    expect(view?.[0]).toBe('https://worker.example/reports/r/r-abcdefgh/view');
+    expect(host.querySelector<HTMLTextAreaElement>('#receipt-link')?.value).toBe(
+      'https://feedback.d2clarity.com/#/feedback/r/r-abcdefgh?w=the-secret-value-0000000000000000000',
     );
     expect(host.textContent).toContain('Withdraw…');
     expect(host.textContent).toContain('1 note');
   });
+
+  it.each([
+    ['/feedback', '/feedback/270582335'],
+    ['/report', '/t/1823011807'],
+  ])(
+    'links to the correct tooltip on %s before and after a detail failure',
+    async (base, target) => {
+      let resolveDetail!: (response: Response) => void;
+      const detail = new Promise<Response>((resolve) => {
+        resolveDetail = resolve;
+      });
+      const fetch = vi.fn(async (url: string) => {
+        if (url.endsWith('/view')) return detail;
+        return json({ status: 'open', closed_note: null });
+      });
+      vi.stubGlobal('fetch', fetch);
+      sessionStorage.setItem('clarity-report-secret:r-abcdefgh', 'fixture-secret');
+      const { useAuthStore } = await import('../../../stores/auth');
+      useAuthStore.setState({ user: null, loading: false });
+      const { ReportReceipt } = await import('./ReportReceipt');
+      const { ReportBase } = await import('./feedbackRoutes');
+      const router = createMemoryRouter(
+        [
+          {
+            path: `${base}/r/:id`,
+            element: (
+              <ReportBase.Provider value={base}>
+                <ReportReceipt />
+              </ReportBase.Provider>
+            ),
+          },
+        ],
+        {
+          initialEntries: [
+            {
+              pathname: `${base}/r/r-abcdefgh`,
+              state: {
+                sent: true,
+                name: 'Noble Deeds',
+                lang: 'en',
+                notes: 1,
+                viewed: 270582335,
+                owner: 1823011807,
+                uploads: [],
+              },
+            },
+          ],
+        },
+      );
+      const targetHref = () =>
+        Array.from(host.querySelectorAll('a'))
+          .find((link) => link.textContent === 'View this tooltip')
+          ?.getAttribute('href');
+
+      await act(async () => root.render(<RouterProvider router={router} />));
+      expect(fetch.mock.calls.some(([url]) => url.endsWith('/view'))).toBe(true);
+      const pending = targetHref();
+      await act(async () => resolveDetail(json({ error: 'Fixture detail failed' }, 503)));
+      expect([pending, targetHref()]).toEqual([target, target]);
+    },
+  );
 });

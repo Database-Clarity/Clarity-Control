@@ -17,8 +17,13 @@ import { artifactOrder, noArtifact, noArtifactLabel } from '../../services/artif
 import { entryKey, type Entry } from './stepping';
 import { markedGrouping } from '../marks/finder';
 
-const canonicalIndexes = new WeakMap<EditorData, Map<number, number>>();
-export function canonicalHash(hash: number, data: EditorData): number {
+/** The data the Finder reads, also usable when projecting published rows at Feedback build time. */
+export type FinderCatalog = Pick<EditorData, 'items' | 'aliases' | 'categories'> & {
+  bundle: Pick<EditorData['bundle'], 'tooltips' | 'aliasGroups' | 'inactiveMoves'>;
+};
+
+const canonicalIndexes = new WeakMap<FinderCatalog, Map<number, number>>();
+export function canonicalHash(hash: number, data: FinderCatalog): number {
   let index = canonicalIndexes.get(data);
   if (!index) canonicalIndexes.set(data, (index = new Map()));
   const cached = index.get(hash);
@@ -54,7 +59,7 @@ export function canonicalHash(hash: number, data: EditorData): number {
  */
 export function classifiedCategory(
   item: Item | null | undefined,
-  data: EditorData,
+  data: FinderCatalog,
 ): Category | undefined {
   if (!item) return undefined;
   const id = listingCategoryId(
@@ -68,11 +73,11 @@ export function classifiedCategory(
   );
 }
 
-export function tooltipFor(hash: number, data: EditorData): Tooltip {
+export function tooltipFor(hash: number, data: FinderCatalog): Tooltip {
   return data.bundle.tooltips[hash] ?? { hash, text: {}, associated: [] };
 }
 
-export function itemFor(hash: number, data: EditorData): Item | undefined {
+export function itemFor(hash: number, data: FinderCatalog): Item | undefined {
   const item = data.items[hash];
   if (item) return item;
   const custom = data.bundle.tooltips[hash]?.custom;
@@ -83,7 +88,7 @@ export function itemFor(hash: number, data: EditorData): Item | undefined {
 /** "Shared perk — used on: A, B" for perks owned by 2+ exotics; undefined otherwise. */
 export function sharedPerkLabel(
   hash: number,
-  data: EditorData,
+  data: FinderCatalog,
   source?: CompendiumData | null,
 ): string | undefined {
   const item = data.items[hash];
@@ -98,7 +103,7 @@ export function sharedPerkLabel(
   return distinct.length > 1 ? `Shared perk — used on: ${distinct.join(', ')}` : undefined;
 }
 
-function ownerName(owner: number, item: Item, data: EditorData): string {
+function ownerName(owner: number, item: Item, data: FinderCatalog): string {
   return (
     data.items[owner]?.name.trim() ||
     data.bundle.tooltips[owner]?.custom?.name.trim() ||
@@ -108,7 +113,7 @@ function ownerName(owner: number, item: Item, data: EditorData): string {
 }
 
 /** Single owning item identity, with catalog and embedded metadata fallbacks. */
-export function singleOwnerLabel(hash: number, data: EditorData): string | undefined {
+export function singleOwnerLabel(hash: number, data: FinderCatalog): string | undefined {
   const item = itemFor(hash, data);
   if (!item) return undefined;
   const owners = item.owners ?? [];
@@ -128,8 +133,8 @@ export function singleOwnerLabel(hash: number, data: EditorData): string | undef
   return `Owner: ${name ? `${name} / ` : ''}${owner}`;
 }
 
-const variants = new WeakMap<EditorData, Map<number, number[]>>();
-export function variantHashes(hash: number, data: EditorData): number[] {
+const variants = new WeakMap<FinderCatalog, Map<number, number[]>>();
+export function variantHashes(hash: number, data: FinderCatalog): number[] {
   let index = variants.get(data);
   if (!index) {
     index = new Map<number, number[]>();
@@ -146,8 +151,8 @@ export function variantHashes(hash: number, data: EditorData): number[] {
   return index.get(hash) ?? [hash];
 }
 
-const frameCounts = new WeakMap<EditorData, Map<number, number>>();
-export function frameGroupSize(hash: number, data: EditorData): number {
+const frameCounts = new WeakMap<FinderCatalog, Map<number, number>>();
+export function frameGroupSize(hash: number, data: FinderCatalog): number {
   let counts = frameCounts.get(data);
   if (!counts) {
     counts = new Map();
@@ -161,7 +166,7 @@ export function frameGroupSize(hash: number, data: EditorData): number {
   return counts.get(hash) ?? 1;
 }
 
-function matchesOwner(item: Item, data: EditorData, search: string): boolean {
+function matchesOwner(item: Item, data: FinderCatalog, search: string): boolean {
   const owners = new Set([
     ...(item.owners ?? []),
     ...(item.itemHash === undefined ? [] : [item.itemHash]),
@@ -185,7 +190,7 @@ export const exoticArmourCategory = 'armor-trait-exotic';
  * carries the editor's sample text and no item, so it is not listed. The tooltip stays in the
  * bundle and in the export; only the finder skips it.
  */
-export function isDefaultPerkPlaceholder(hash: number, data: EditorData): boolean {
+export function isDefaultPerkPlaceholder(hash: number, data: FinderCatalog): boolean {
   const custom = data.bundle.tooltips[hash]?.custom;
   return hash === 0 && !data.items[0] && custom?.name === 'Default perk';
 }
@@ -225,8 +230,8 @@ function joinPieceNames(names: string[]): string {
     : names.join(' / ');
 }
 
-const pieceSiblings = new WeakMap<EditorData, Map<string, number>>();
-function siblingCount(key: string, data: EditorData): number {
+const pieceSiblings = new WeakMap<FinderCatalog, Map<string, number>>();
+function siblingCount(key: string, data: FinderCatalog): number {
   let counts = pieceSiblings.get(data);
   if (!counts) {
     counts = new Map();
@@ -245,7 +250,7 @@ function siblingCount(key: string, data: EditorData): number {
  * carries them (the editor still edits the perk); a perk shared by pieces of one set lists them
  * together, and several perks on the same piece(s) each add their own name.
  */
-export function listedItem(item: Item, data: EditorData): ListedItem {
+export function listedItem(item: Item, data: FinderCatalog): ListedItem {
   if (item.categoryId !== exoticArmourCategory) return item;
   const names = exoticPieceNames(item);
   if (!names.length) return item;
@@ -285,7 +290,7 @@ export function editorName(item: Item): string {
   return piece ? `${piece} · ${item.name}` : item.name;
 }
 
-export function listName(item: Item, data: EditorData): string {
+export function listName(item: Item, data: FinderCatalog): string {
   return listedItem(item, data).name;
 }
 
@@ -373,7 +378,7 @@ export interface GroupedSection {
   groupLabel: string;
 }
 
-function entryOwnerLabel(owner: number, item: Item, data: EditorData): string {
+function entryOwnerLabel(owner: number, item: Item, data: FinderCatalog): string {
   return (
     data.items[owner]?.name.trim() ||
     data.bundle.tooltips[owner]?.custom?.name.trim() ||
@@ -383,12 +388,12 @@ function entryOwnerLabel(owner: number, item: Item, data: EditorData): string {
   );
 }
 
-const ownerIds = new WeakMap<EditorData, Map<string, number>>();
+const ownerIds = new WeakMap<FinderCatalog, Map<string, number>>();
 /**
  * Two definitions of one weapon share a name: they are one group, identified by the lowest hash.
  * Computed over every exotic weapon entry, so a search never renames a group.
  */
-function weaponOwnerIds(data: EditorData): Map<string, number> {
+function weaponOwnerIds(data: FinderCatalog): Map<string, number> {
   let ids = ownerIds.get(data);
   if (!ids) {
     ids = new Map();
@@ -427,7 +432,7 @@ export function sharesAllOwners(items: readonly Item[]): boolean {
 const groupedSections = new WeakMap<CategorySection, GroupedSection | undefined>();
 export function groupedSection(
   section: CategorySection,
-  data: EditorData,
+  data: FinderCatalog,
 ): GroupedSection | undefined {
   if (section.grouping === 'mark') return markedGrouping(section);
   if (!section.grouping) return undefined;
@@ -524,19 +529,19 @@ export function groupedSection(
  * (~125 ms at 4x CPU); the finder remounts with the editor workspace, so a return from Review or
  * Translations would otherwise pay that again for the same data.
  */
-const browseGroups = new WeakMap<EditorData, CategoryGroup[]>();
+const browseGroups = new WeakMap<FinderCatalog, CategoryGroup[]>();
 
 /**
  * Groups `data` for the finder ahead of its first render. The data store calls it in a task of
  * its own before it publishes the data, so the first render of the workspace reuses the groups
  * instead of adding their cost to the same long task.
  */
-export function prepareNavigationGroups(data: EditorData): void {
+export function prepareNavigationGroups(data: FinderCatalog): void {
   if (!browseGroups.has(data)) browseGroups.set(data, itemGroups(data, ''));
 }
 
 export function navigationGroups(
-  data: EditorData,
+  data: FinderCatalog,
   query: string,
   definitions = globalDefinitions(data.bundle.tooltips),
   includeEmptyGlobals = false,
@@ -578,7 +583,7 @@ export function navigationGroups(
 }
 
 /** The item categories (without Globals) whose entries match `search` (lower-cased). */
-function itemGroups(data: EditorData, search: string): CategoryGroup[] {
+function itemGroups(data: FinderCatalog, search: string): CategoryGroup[] {
   const matchingAliases = new Set<number>();
   if (search) {
     for (const alias of Object.keys(data.aliases)) {
