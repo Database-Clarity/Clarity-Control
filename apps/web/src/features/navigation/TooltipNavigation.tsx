@@ -90,6 +90,7 @@ import {
 } from './steppingActivity';
 import { touchQuery, useMedia } from '../../ui/useMedia';
 import { useScaleFactor } from '../../ui/usePaneDivider';
+import { viewportWidth } from '../../ui/anchorPlacement';
 import styles from './TooltipFinder.module.scss';
 import { FinderPicker, type PickerSection } from './FinderPicker';
 import { FinderIcon } from './FinderIcon';
@@ -1421,27 +1422,17 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const sizedRows = useRef(rows);
   sizedRows.current = rows;
   const widest = useRef(0);
+  const positionPopup = useRef<(() => void) | undefined>(undefined);
+  // Seed the opening estimate before placement, then update it only when the list needs to grow.
   useLayoutEffect(() => {
     if (!open || sheetList) {
       widest.current = 0;
       return;
     }
-    const popup = root.current?.querySelector<HTMLElement>(`.${styles.popup}`);
     const needed = rowsWidth(sizedRows.current, allCategories);
-    if (!popup || !root.current || (widest.current && needed <= widest.current)) return;
-    widest.current = Math.max(widest.current, needed);
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const field = root.current.getBoundingClientRect();
-    const viewport = document.documentElement.clientWidth;
-    const edge = 0.5 * rem;
-    const width = Math.min(
-      Math.max(field.width, 30 * rem, widest.current * rem),
-      viewport - 2 * edge,
-    );
-    // Under the field, moved left only as far as the viewport's right edge needs.
-    const left = Math.max(edge - field.left, Math.min(0, viewport - edge - field.left - width));
-    popup.style.width = `${width}px`;
-    popup.style.left = `${left}px`;
+    if (needed <= widest.current) return;
+    widest.current = needed;
+    positionPopup.current?.();
   }, [
     open,
     sheetList,
@@ -1452,6 +1443,60 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     allCategories,
     emptyQuery,
   ]);
+  useLayoutEffect(() => {
+    if (!open || sheetList) return;
+    const combo = root.current;
+    const popup = combo?.querySelector<HTMLElement>(`.${styles.popup}`);
+    if (!combo || !popup) return;
+    const html = document.documentElement;
+    let movement: IntersectionObserver | undefined;
+    let closed = false;
+    const placePopup = () => {
+      const rem = parseFloat(getComputedStyle(html).fontSize) || 16;
+      const anchor = combo.getBoundingClientRect();
+      const viewport = viewportWidth();
+      const edge = 0.5 * rem;
+      const width = Math.min(
+        Math.max(anchor.width, 30 * rem, widest.current * rem),
+        viewport - 2 * edge,
+      );
+      // The combo is the popup's containing block. Clamp the border box in viewport coordinates
+      // first, then express its left edge relative to the combo.
+      const left = Math.max(edge, Math.min(anchor.left, viewport - edge - width));
+      popup.style.width = `${width}px`;
+      popup.style.left = `${left - anchor.left}px`;
+
+      // Header content can move a max-width combo without resizing it. Watch its current
+      // horizontal bounds so a position-only change also runs the same placement.
+      movement?.disconnect();
+      if (typeof IntersectionObserver !== 'undefined' && anchor.width > 0) {
+        movement = new IntersectionObserver(
+          ([entry]) => {
+            if (!closed && entry && entry.boundingClientRect.left !== anchor.left) placePopup();
+          },
+          {
+            // Browsers round root margins. Keep the entire initial combo inside the root so
+            // a move can cross the threshold even when the starting bounds are fractional.
+            rootMargin: `0px ${Math.ceil(anchor.right) - viewport}px 0px ${-Math.floor(anchor.left)}px`,
+            threshold: 1,
+          },
+        );
+        movement.observe(combo);
+      }
+    };
+    positionPopup.current = placePopup;
+    placePopup();
+    const resize =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(placePopup);
+    resize?.observe(html);
+    resize?.observe(combo);
+    return () => {
+      closed = true;
+      positionPopup.current = undefined;
+      movement?.disconnect();
+      resize?.disconnect();
+    };
+  }, [open, sheetList]);
   const listbox = open && (
     <FinderWorklistScope controller={worklists} className={styles.popup} data-variant={variant}>
       {variant === 'bar' && (

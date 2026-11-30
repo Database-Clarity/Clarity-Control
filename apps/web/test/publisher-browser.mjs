@@ -132,8 +132,24 @@ try {
     await page.locator('footer[aria-label="Decide"] button').first().click();
     await page.locator('[data-review-publish]').click();
     await page.waitForSelector('dialog[open]');
-    const publish = page.locator('dialog[open]').getByRole('button', { name: /^Publish \d/ });
-    assert.equal(await publish.isDisabled(), true, 'Waiting for impact blocks confirmation');
+    const confirmation = page.locator('dialog[open]');
+    const publish = confirmation.getByRole('button', { name: /^Publish \d/ });
+    assert.equal(await publish.isEnabled(), true, 'Publish is available before impact arrives');
+    assert.equal(await publish.evaluate((button) => button === document.activeElement), true);
+    assert.equal(await confirmation.getByRole('button', { name: 'Close dialog' }).count(), 0);
+    assert.equal(await confirmation.getByRole('button', { name: 'Cancel' }).count(), 1);
+    await page.keyboard.press('Escape');
+    await confirmation.waitFor({ state: 'detached' });
+    assert.equal(
+      await page
+        .locator('[data-review-publish]')
+        .evaluate((button) => button === document.activeElement),
+      true,
+    );
+    await page.evaluate(() => {
+      window.__releaseImpact = undefined;
+    });
+    await page.locator('[data-review-publish]').click();
     await page.waitForFunction(() => typeof window.__releaseImpact === 'function');
     await page.evaluate(() => window.__releaseImpact());
     await page.getByText('Frenzy Refit (outside selection)', { exact: true }).waitFor();
@@ -184,7 +200,7 @@ try {
       await page.waitForFunction(() => typeof window.__releaseImpact === 'function');
       await page.evaluate(() => window.__releaseImpact());
       await page.locator('dialog[open]').getByText(text, { exact: false }).first().waitFor();
-      assert.equal(await publish.isDisabled(), true);
+      assert.equal(await publish.isEnabled(), true);
       await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
     }
     await page.evaluate(() => {

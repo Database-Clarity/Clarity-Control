@@ -68,7 +68,7 @@ function GeneratedImpact({
         <p className={styles.confirmSummary}>
           {partial.kept
             ? `This publish includes ${partial.kept} selected ${partial.kept === 1 ? 'row' : 'rows'}.`
-            : 'Nothing in this selection can be published.'}{' '}
+            : 'The inspection found no publishable rows. Publishing rechecks the selection.'}{' '}
           {partial.held === 1 ? '1 held row stays' : `${partial.held} held rows stay`} pending.
         </p>
       )}
@@ -181,13 +181,13 @@ export function PushConfirm({
 }) {
   const used = useRef(false);
   const confirm = useRef<HTMLButtonElement>(null);
-  // Dialog's effect (a child) opens it first; only then can focus land on the button, and
-  // showModal would otherwise leave it on the header's Close button.
+  // Dialog's effect (a child) opens it first, so focus can land on the confirm button.
   useEffect(() => {
-    if (!confirm.current?.disabled) confirm.current?.focus();
+    confirm.current?.focus();
   }, []);
   const partial = impact?.value?.partial;
   const count = partial?.kept ?? entries.length;
+  const checkingSelection = impact && !impact.value;
   const kindOf = (entry: PendingTooltip): Kind | undefined => kinds.get(rowKey(entry));
   const translations = entries.filter(isLane);
   const removals = translations.filter(({ lane }) => !lane.saved);
@@ -200,12 +200,16 @@ export function PushConfirm({
   const globals = entries.filter(({ part }) => part?.pending);
   const tooltips = translations.length ? [] : entries.filter(({ part }) => !part?.pending);
   const updated = new Set(globals.flatMap(({ part }) => part!.pending!.affected)).size;
-  const label = background ? `Publish ${count}` : `Push ${count} live`;
-  const awaitingImpact = impact && (!impact.value || !!impact.error || !count);
+  const label = background
+    ? partial?.kept === 0
+      ? 'Publish selection'
+      : `Publish ${count}`
+    : `Push ${count} live`;
   return (
     <Dialog
       title={background ? 'Publish to live' : 'Push to live'}
       onClose={onCancel}
+      hideHeaderClose
       footer={
         <>
           {removing && (
@@ -218,7 +222,6 @@ export function PushConfirm({
           <button
             type="button"
             ref={confirm}
-            disabled={awaitingImpact}
             className={removing ? styles.danger : styles.primary}
             onKeyDown={(event) => {
               // A held Enter that opened this dialog would otherwise confirm it by auto-repeat.
@@ -247,8 +250,10 @@ export function PushConfirm({
       {!partial && tooltips.length > 0 && (
         <p className={styles.confirmSummary}>
           {/* "19 new tooltips and 6 with no visible change go live …" */}
-          {kindCounts(tooltips.map(kindOf))} {tooltips.length === 1 ? 'goes' : 'go'} live for
-          everyone using Clarity.
+          {kindCounts(tooltips.map(kindOf))}{' '}
+          {checkingSelection
+            ? 'selected for publishing.'
+            : `${tooltips.length === 1 ? 'goes' : 'go'} live for everyone using Clarity.`}
         </p>
       )}
       {impact?.error && <p role="alert">Generated impact unavailable. {impact.error}</p>}
@@ -269,9 +274,16 @@ export function PushConfirm({
       )}
       {!partial && globals.length > 0 && (
         <p className={styles.confirmSummary}>
-          {globals.length === 1 ? '1 global goes' : `${globals.length} globals go`} live
+          {globals.length === 1 ? '1 global' : `${globals.length} globals`}{' '}
+          {checkingSelection
+            ? 'selected for publishing'
+            : globals.length === 1
+              ? 'goes live'
+              : 'go live'}
           {updated > 0 &&
-            ` and ${globals.length === 1 ? 'updates' : 'update'} ${updated} published ${updated === 1 ? 'tooltip' : 'tooltips'}`}
+            (checkingSelection
+              ? `, affecting ${updated} published ${updated === 1 ? 'tooltip' : 'tooltips'}`
+              : ` and ${globals.length === 1 ? 'updates' : 'update'} ${updated} published ${updated === 1 ? 'tooltip' : 'tooltips'}`)}
           .
         </p>
       )}
@@ -291,9 +303,11 @@ export function PushConfirm({
           aria-label={
             translations.length
               ? 'Translations going live'
-              : globals.length
-                ? 'Changes going live'
-                : 'Tooltips going live'
+              : checkingSelection
+                ? 'Selected changes'
+                : globals.length
+                  ? 'Changes going live'
+                  : 'Tooltips going live'
           }
           tabIndex={0}
         >

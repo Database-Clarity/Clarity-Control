@@ -124,7 +124,6 @@
   top: calc(100% + 2px);
   left: 0;
   z-index: 40;
-  min-width: 100%;
   width: max(100%, 22rem);
   max-height: min(calc(0.6 * var(--app-h)), 26rem);
   display: flex;

@@ -462,7 +462,7 @@ describe('brand on landing', () => {
     act(() => report!());
     const memory = JSON.parse(localStorage.getItem(memoryKey)!);
     // Tabs plus account end, 400px at 16px; fits adds the lockup, the finder minimum, and what lies outside the bar.
-    expect(memory.exact['100|/']).toEqual({ reserve: 25, fits: 60.25 });
+    expect(memory.exact['100|/']).toEqual({ reserve: 25, fits: 59.875 });
     expect(memory.account).toEqual({ role: 'maintainer', projects: false });
     expect(memory.finder).toEqual({ '/': false });
     expect(memory.outside).toBe(0);

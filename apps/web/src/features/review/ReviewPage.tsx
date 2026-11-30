@@ -215,7 +215,7 @@ export function ReviewPage() {
   const collapsed = useReviewQueue((state) => state.collapsed);
   const leftovers = useReviewQueue((state) => state.leftovers);
   const translations = useReviewQueue((state) => state.translations);
-  // What the confirm dialog lists is exactly what gets pushed, from the snapshot it was opened on.
+  // Confirm the selection from the snapshot the dialog was opened on.
   const [confirming, setConfirming] = useState<{
     entries: PendingTooltip[];
     data: EditorData;
@@ -746,8 +746,10 @@ export function ReviewPage() {
     if (confirmedLanes) {
       await queueTranslations(confirmedLanes, reviewed);
     } else if (inputs) {
-      if (!impact?.value || impact.error || impact.value.partial?.kept === 0) return;
-      await queuePublish(inputs, picked, reviewed, isMounted, impact.value.approval);
+      // The publisher cannot use an all-held inspection as approval.
+      const projection = impact?.error ? undefined : impact?.value;
+      const approval = projection?.partial?.kept === 0 ? undefined : projection?.approval;
+      await queuePublish(inputs, picked, reviewed, isMounted, approval);
     } else {
       await publishReviewed(picked, reviewed, isMounted);
     }
