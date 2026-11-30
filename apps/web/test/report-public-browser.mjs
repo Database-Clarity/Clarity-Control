@@ -240,6 +240,29 @@ try {
     await page.reload();
     assert.equal(await search.inputValue(), '');
 
+    // Auto-opened results need to own focus so Escape and leaving the field dismiss them.
+    const category = page.getByRole('combobox', { name: 'Category', exact: true });
+    const results = page.getByRole('listbox', { name: 'Tooltips', exact: true });
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`http://127.0.0.1:${port}/#/feedback`);
+      await category.click();
+      const categories = page.getByRole('listbox', { name: 'Category', exact: true });
+      await categories.getByRole('option', { name: 'Fragments', exact: true }).click();
+      await results.waitFor();
+      assert.equal(await search.evaluate((field) => field === document.activeElement), true);
+      await page.keyboard.press('Escape');
+      await results.waitFor({ state: 'hidden' });
+      await category.focus();
+      await page.keyboard.press('a');
+      await categories.waitFor();
+      await page.keyboard.press('Enter');
+      await results.waitFor();
+      assert.equal(await search.evaluate((field) => field === document.activeElement), true);
+      await page.keyboard.press('Tab');
+      await results.waitFor({ state: 'hidden' });
+    }
+
     // A rendered identity must not be submitted after the live catalog remaps it.
     await page.goto(`http://127.0.0.1:${port}/#/feedback/${hash}?lang=en`);
     await page.locator('[data-line]').first().waitFor();

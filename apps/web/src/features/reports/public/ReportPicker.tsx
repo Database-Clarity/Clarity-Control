@@ -312,6 +312,7 @@ export function ReportPicker() {
           <FinderListbox
             listRef={list}
             id={listId}
+            tabIndex={-1}
             count={rows.length}
             rowHeight={viewport.rowHeight}
             onScroll={(event) => onScroll(event.currentTarget)}
@@ -373,6 +374,7 @@ export function ReportPicker() {
           onChange={(category) => {
             restart();
             update({ category, group: '', q: '' });
+            field.current?.focus({ preventScroll: true });
           }}
         />
         {section?.groupLabel && (
@@ -385,6 +387,7 @@ export function ReportPicker() {
             onChange={(group) => {
               restart();
               update({ group, q: '' });
+              field.current?.focus({ preventScroll: true });
             }}
           />
         )}
