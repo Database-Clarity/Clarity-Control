@@ -67,6 +67,8 @@ it.each([
             after={after}
             lang="en"
             hash={3}
+            beforeLabel="Before"
+            afterLabel="After"
             result={result}
             busy={false}
             sourceAnalysis={undefined}
