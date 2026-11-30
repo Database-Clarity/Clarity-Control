@@ -1,0 +1,1 @@
+import{j as d}from"./jsx-runtime-CGME_cse.js";import{a as i}from"./DiffView-KrMbDEyO.js";function l({before:r,after:f,lang:o,hash:t,working:e=!1,beforeLabel:a,afterLabel:s}){return d.jsx(i,{before:r,after:f,lang:o,hash:t,mode:"rendered",toggle:!1,beforeLabel:a??(e?"Saved":"Before"),afterLabel:s??(e?"Your edits, not saved":"After")})}export{l as R};
