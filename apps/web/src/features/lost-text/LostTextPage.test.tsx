@@ -86,7 +86,13 @@ it('opens detail, renders old/current text and recovers only into a local draft'
   const fetch = vi.spyOn(globalThis, 'fetch');
   render();
   click('Ricochet Rounds');
-  expect(container.textContent).toContain('Current saved text(blank)');
+  expect(container.textContent).toContain('Current saved text is blank.');
+  const diff = container.querySelector('[data-diff-view]')!;
+  expect(diff.querySelector('[data-rendered-body]')?.textContent).toContain('sharper angles');
+  click('Raw');
+  expect(diff.querySelector('[data-rendered-body]')).toBeNull();
+  expect(diff.querySelector('code')?.textContent).toContain('sharper angles');
+  click('Rendered');
   expect(container.querySelector('a[href*="/commit/"]')).toBeTruthy();
   const page = container.querySelector('article')!;
   page.scrollTop = 200;
@@ -104,6 +110,33 @@ it('dismisses locally and can show dismissed records again', () => {
   const input = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[0];
   act(() => input.click());
   expect(container.textContent).toContain('en · human');
+});
+it('compares a bookmarked record with its restored saved text', () => {
+  useDataStore.setState(({ data }) => ({
+    data: {
+      ...data!,
+      bundle: {
+        ...data!.bundle,
+        tooltips: {
+          [hash]: {
+            ...data!.bundle.tooltips[hash],
+            text: {
+              en: { text: 'Restored text', updatedBy: 'editor', updatedAt: '2026-01-02T00:00:00Z' },
+            },
+          },
+        },
+      },
+    },
+  }));
+  render(`/lost-text?item=${hash}:en`);
+  const diff = container.querySelector('[data-diff-view]')!;
+  expect(diff.textContent).toContain('Last nonempty revision');
+  expect(diff.textContent).toContain('Current saved version');
+  expect(diff.querySelector('[data-rendered-body]')?.textContent).toContain('Restored text');
+  const recover = [...container.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Recover as draft',
+  );
+  expect(recover?.disabled).toBe(true);
 });
 it('shows staleness, empty and storage-error states', () => {
   useDataStore.setState(({ data }) => ({
@@ -138,7 +171,7 @@ it('redirects translators away from a direct checker URL', () => {
 it('explains classes, action consequences and dates before taking an action', () => {
   useSettingsStore.getState().update({ dateFormat: 'dmy', timeZone: 'UTC', timeDisplay: 'date' });
   render('/lost-text?item=1885400500:en');
-  expect(container.textContent).toContain('Historical text (last non-empty)');
+  expect(container.textContent).toContain('Removed in Current saved version');
   expect(container.textContent).not.toContain('Recovered text');
   expect(container.textContent).toContain('Recover creates an unsaved local draft');
   expect(container.textContent).toContain('in this browser only');

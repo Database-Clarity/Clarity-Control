@@ -1,5 +1,4 @@
 import { LoadingSkeleton, useSkeletonVisible } from '../../ui/Skeleton';
-import { ReadingTooltip } from '../preview/ReadingTooltip';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import artifact from './lost-text.json';
@@ -24,6 +23,8 @@ import { returnedState, useRestoredScroll, WorkThroughBar } from '../queue/WorkT
 import bar from '../queue/WorkThroughBar.module.scss';
 import styles from './LostText.module.scss';
 import { useLeftQueue } from '../queue/useQueue';
+import { DiffView } from '../history/DiffView';
+import { FinderIcon } from '../navigation/FinderIcon';
 
 const parsed = artifactSchema.safeParse(artifact);
 /**
@@ -150,6 +151,7 @@ export function LostTextPage() {
   const selectedKey = selected ? recordKey(selected) : undefined;
   const base = selected && data.bundle.tooltips[selected.hash];
   const current = base && (drafts[base.hash]?.next ?? base);
+  const savedText = selected ? (base?.text[selected.lang]?.text ?? '') : '';
   const editable = canRecover(user);
   function dismiss() {
     if (!selected || !editable) return;
@@ -264,7 +266,8 @@ export function LostTextPage() {
           {rows.map((r, index) => {
             const key = recordKey(r);
             const check = index < checks;
-            const name = data.items[r.hash]?.name ?? r.name;
+            const item = data.items[r.hash];
+            const name = item?.name ?? r.name;
             return (
               <div
                 className={check ? styles.rowLine : `${styles.rowLine} ${styles.checkPending}`}
@@ -300,9 +303,14 @@ export function LostTextPage() {
                     setError('');
                   }}
                 >
-                  <strong>{name}</strong>
-                  <span className={styles.meta}>
-                    {r.lang} · {r.classification} · {r.hash}
+                  <FinderIcon
+                    icon={item?.icon || data.bundle.tooltips[r.hash]?.archive?.lastSeen.icon}
+                  />
+                  <span>
+                    <strong>{name}</strong>
+                    <span className={styles.meta}>
+                      {r.lang} · {r.classification} · {r.hash}
+                    </span>
                   </span>
                 </button>
               </div>
@@ -345,22 +353,16 @@ export function LostTextPage() {
                 {selected.lastNonemptyCommit.slice(0, 12)}
               </a>
             </p>
-            <h3>Current saved text</h3>
-            {base?.text[selected.lang]?.text ? (
-              <ReadingTooltip
-                text={base.text[selected.lang]!.text}
-                lang={selected.lang}
-                hash={selected.hash}
-              />
-            ) : (
-              <p>(blank)</p>
-            )}
-            <h3>Historical text (last non-empty)</h3>
-            <ReadingTooltip text={selected.text} lang={selected.lang} hash={selected.hash} />
-            <details>
-              <summary>Historical source text</summary>
-              <pre>{selected.text}</pre>
-            </details>
+            <h3>Saved text comparison</h3>
+            {!savedText.trim() && <p>Current saved text is blank.</p>}
+            <DiffView
+              before={selected.text}
+              after={savedText}
+              beforeLabel="Last nonempty revision"
+              afterLabel="Current saved version"
+              lang={selected.lang}
+              hash={selected.hash}
+            />
             {current?.text[selected.lang]?.text.trim() && (
               <p>A local draft or saved text already exists. Review it in the editor first.</p>
             )}
