@@ -192,11 +192,16 @@ it('gates advanced controls and applies a sandbox-only category after the new pi
   await typeId('renamed');
   await key(idField(), 'Enter');
   expect(q('input[aria-label="Arc: Replace with"]')).not.toBeNull();
-  await click(
-    [...host.querySelectorAll('button')].find((button) =>
+  const armorDisclosure = () =>
+    [...host.querySelectorAll('button[aria-expanded="false"]')].find((button) =>
       /^▸\s*Armor/.test(button.textContent ?? ''),
-    )!,
-  );
+    );
+  // The categories skeleton can finish after the advanced controls appear.
+  await vi.waitFor(async () => {
+    await settle();
+    expect(armorDisclosure()).toBeDefined();
+  });
+  await click(armorDisclosure()!);
   expect(q('input[aria-label="Item hashes: Armor Set Bonuses"]')).toBeNull();
   const sandbox = q<HTMLInputElement>(
     'input[aria-label="Sandbox perk hashes: Armor Set Bonuses"]',
