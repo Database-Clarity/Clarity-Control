@@ -3805,7 +3805,10 @@ export class Publisher {
       return { failure: { status: 'rejected', error: String(error), retryable: true } };
     }
     try {
-      assertScheduledGlobalNames(tooltips, inPlace);
+      assertScheduledGlobalNames(
+        tooltips.filter(({ hash }) => hash !== showcaseTooltipHash),
+        inPlace,
+      );
     } catch (error) {
       return { failure: { status: 'rejected', error: String(error) } };
     }
