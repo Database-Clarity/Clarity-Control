@@ -50,15 +50,10 @@
   border-radius: 2px;
 
   // Bungie icons are drawn for a dark ground (pale, transparent perk glyphs vanish on the light
-  // list): the light theme gives the box the dark tile the game shows them on. An empty box (no
-  // icon, or not yet loaded) draws no tile.
-  :global(:root[data-theme='light']) &:not(:empty) {
-    background: #2b3036;
-  }
-  @media (prefers-color-scheme: light) {
-    :global(:root:not([data-theme])) &:not(:empty) {
-      background: #2b3036;
-    }
+  // list): the light theme gives the box the dark tile the game shows them on (--icon-tile, none in
+  // dark). An empty box (no icon, or not yet loaded) draws no tile.
+  &:not(:empty) {
+    background: var(--icon-tile);
   }
 
   img {

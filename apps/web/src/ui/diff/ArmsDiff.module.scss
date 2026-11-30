@@ -15,10 +15,15 @@
   text-underline-offset: 2px;
 }
 
+// Dark underlines in the gold; light draws the gold over a dark edge instead (--enhanced-underline*).
 .enhanced {
-  text-decoration: underline solid var(--tp-arrow, var(--enhanced));
+  text-decoration: var(--enhanced-underline-line) solid var(--tp-arrow, var(--enhanced));
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
+  background-image: var(--enhanced-underline-image);
+  background-position: 0 100%;
+  background-size: 100% 3px;
+  background-repeat: no-repeat;
 }
 
 .pair {
@@ -43,5 +48,5 @@
 
 .enhancedSide {
   padding-inline-start: 0.375rem;
-  box-shadow: inset 2px 0 var(--tp-arrow, var(--enhanced));
+  box-shadow: var(--enhanced-bar);
 }
