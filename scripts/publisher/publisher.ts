@@ -87,6 +87,7 @@ import {
   type ScopedPublishRequestPayload,
   type TranslationPublishPayload,
   type Aliases,
+  type EnhancedPublishPair,
   type SandboxConflicts,
   type LegacyCatalog,
   type Tooltip,
@@ -143,10 +144,17 @@ import {
   comparePublishImpact,
   type ConsumerImpact,
   preservePublishedConsumerData,
+  proveRewrittenEnhancedPairOutputs,
   requireEnhancedEngine,
   unloweredEntry,
 } from './consumerOutput.js';
-import { heldRows, keptPayload, sameHeld, splitEnhancedPair } from './selection.js';
+import {
+  composedEnhancedPairRewrites,
+  heldRows,
+  keptPayload,
+  sameHeld,
+  splitEnhancedPair,
+} from './selection.js';
 import {
   assertInPlaceDocuments,
   assertScheduledGlobalNames,
@@ -1137,6 +1145,44 @@ export class Publisher {
     return rows.sort((a, b) => Number(b.disposition === 'held') - Number(a.disposition === 'held'));
   }
 
+  private async installedPublishConverter(tree: Tree) {
+    const installed = tree[exportEnginePath];
+    if (!installed || !tree[exportEnginePinPath])
+      throw new ConsumerOutputRejected('Generated impact is unavailable for this publish target.');
+    const encoded = Buffer.from(this.git.blob(installed)).toString('base64');
+    return (await import(`data:text/javascript;base64,${encoded}`)) as {
+      buildLegacy: typeof buildLegacy;
+    };
+  }
+
+  private reviewedPairRewrites(
+    tree: Tree,
+    live: string,
+    hashes: readonly number[],
+    aliases: Aliases,
+    tooltips: readonly Tooltip[],
+  ) {
+    const rewrites = composedEnhancedPairRewrites(this, tree, hashes, aliases, tooltips);
+    return rewrites.length && this.testNativeBaseEnhancedAt(tree, live) ? rewrites : [];
+  }
+
+  private async provePairRewrites(
+    live: string,
+    bytes: string,
+    pairs: readonly EnhancedPublishPair[],
+  ) {
+    try {
+      const engine = await this.installedPublishConverter(this.git.tree(live));
+      proveRewrittenEnhancedPairOutputs(
+        engine.buildLegacy,
+        JSON.parse(bytes) as LegacyInput,
+        pairs,
+      );
+    } catch (error) {
+      throw new ConsumerOutputRejected(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   private async inspectPublishImpact(payload: PublishPayload, r: Receipt, bytes: string) {
     const tree = this.git.tree(r.liveParent);
     const disposition = this.impactDispositions(payload, r);
@@ -1144,15 +1190,7 @@ export class Publisher {
     const partial = held ? { held, kept: disposition.length - held } : undefined;
     const rows: PublishImpact['rows'] = [...disposition];
     if (partial?.kept !== 0) {
-      const installed = tree[exportEnginePath];
-      if (!installed || !tree[exportEnginePinPath])
-        throw new ConsumerOutputRejected(
-          'Generated impact is unavailable for this publish target.',
-        );
-      const encoded = Buffer.from(this.git.blob(installed)).toString('base64');
-      const engine = (await import(`data:text/javascript;base64,${encoded}`)) as {
-        buildLegacy: typeof buildLegacy;
-      };
+      const engine = await this.installedPublishConverter(tree);
       const before = this.read<LegacyInput>(tree, 'liveDescriptions.json')!;
       const after = JSON.parse(bytes) as LegacyInput;
       const checkpoints = this.git.tree(r.sourceCommit);
@@ -1842,7 +1880,18 @@ export class Publisher {
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
     }
-    const composedPairError = splitEnhancedPair(this, frozen, signed.hashes, aliases, documents);
+    const rewrites =
+      signed.kind === 'push'
+        ? this.reviewedPairRewrites(frozen, receipt.liveParent, signed.hashes, aliases, documents)
+        : [];
+    const composedPairError = splitEnhancedPair(
+      this,
+      frozen,
+      signed.hashes,
+      aliases,
+      documents,
+      rewrites,
+    );
     if (composedPairError) throw new ConsumerOutputRejected(composedPairError.message);
     if (signed.kind === 'push') {
       this.assertRequestedDigests(
@@ -1987,6 +2036,13 @@ export class Publisher {
         ) !== stableStringify(receipt.changed)
       )
         throw new Error('Publication receipt export or upload markers differ from its snapshots');
+      if (rewrites.length) {
+        const merged = verifier.merge(receipt.liveParent, receipt).bytes;
+        const stored = candidate && this.git.tree(candidate)['liveDescriptions.json'];
+        if (!stored || this.git.blob(stored) !== merged)
+          throw new Error('Stored candidate differs from its reviewed enhanced pair');
+        await verifier.provePairRewrites(receipt.liveParent, merged, rewrites);
+      }
       return inPlace;
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
@@ -2967,7 +3023,15 @@ export class Publisher {
             aliases,
           );
           // Check the English that survived review and holds, just as for a composed batch.
-          const composedPairError = splitEnhancedPair(this, tree, push.hashes, aliases, tooltips);
+          const rewrites = this.reviewedPairRewrites(tree, live, push.hashes, aliases, tooltips);
+          const composedPairError = splitEnhancedPair(
+            this,
+            tree,
+            push.hashes,
+            aliases,
+            tooltips,
+            rewrites,
+          );
           if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
           const inPlace = this.inPlaceOptions(tree, push, live);
           const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
@@ -3022,6 +3086,8 @@ export class Publisher {
             inPlace: checked.inPlace,
             ...(held ? { held } : {}),
           };
+          if (rewrites.length)
+            await this.provePairRewrites(live, this.merge(live, r).bytes, rewrites);
           if (push.impact) {
             if (push.impact === 'inspect') {
               let projection: Awaited<ReturnType<Publisher['inspectPublishImpact']>>;

@@ -1,4 +1,5 @@
 import {
+  enhancedPairPublishMessage,
   engineSupportsEnhancedSymbol,
   exportEngineCapabilitiesPath,
   exportEnginePath,
@@ -6,6 +7,8 @@ import {
   findElementTags,
   languages,
   missingEnhancedEngineCapability,
+  sharedEnhancedEnglish,
+  type EnhancedPublishPair,
   type PublishImpactChange,
 } from '../../packages/core/src/index.js';
 import {
@@ -168,6 +171,47 @@ export interface ConsumerImpact {
 }
 
 type ConsumerRow = { name?: string; descriptions?: unknown };
+
+/** A replacement source must actually supply both variants on the destination's exact engine. */
+export function proveRewrittenEnhancedPairOutputs(
+  convert: typeof buildLegacy,
+  input: LegacyInput,
+  pairs: readonly EnhancedPublishPair[],
+) {
+  const english = (value: unknown) => {
+    if (typeof value === 'string') return value.trim();
+    if (value && typeof value === 'object' && Object.keys(value).length)
+      return JSON.stringify(value);
+    return undefined;
+  };
+  for (const pair of pairs) {
+    const base = input.perks[pair.base];
+    const enhanced = input.perks[pair.enhanced];
+    if (
+      !base ||
+      !('editor' in base) ||
+      !base.editor.en?.main ||
+      !enhanced ||
+      !('editor' in enhanced) ||
+      !sharedEnhancedEnglish(pair, enhanced.editor.en?.main)
+    )
+      throw new Error(enhancedPairPublishMessage(pair));
+  }
+  for (const preset of legacyPresets) {
+    const rows = JSON.parse(new TextDecoder().decode(convert(input, preset))) as Record<
+      number,
+      { descriptions?: { en?: unknown } }
+    >;
+    for (const pair of pairs) {
+      const base = english(rows[pair.base]?.descriptions?.en);
+      const enhanced = english(rows[pair.enhanced]?.descriptions?.en);
+      if (!base || !enhanced || base === enhanced)
+        throw new Error(
+          `${enhancedPairPublishMessage(pair)} Could not prove both versions in ${preset}.`,
+        );
+    }
+  }
+}
 
 function* compareConsumerRows(old: Record<string, ConsumerRow>, next: Record<string, ConsumerRow>) {
   let keys = 0;

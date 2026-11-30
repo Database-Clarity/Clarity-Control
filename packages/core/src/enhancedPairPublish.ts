@@ -1,3 +1,4 @@
+import { scanBaseEnhanced } from './markup/baseEnhanced.js';
 import { removeMarkupComments } from './markup/comments.js';
 import { markupBlocks } from './markup/syntax.js';
 
@@ -23,6 +24,33 @@ export const enhancedPairPublishCapability = 'enhancedPairPublishV1';
 
 export function sharedEnhancedEnglish(pair: EnhancedPublishPair, english: string | undefined) {
   return english?.trim() === `import main from ${pair.base}`;
+}
+
+/** Detect an authored variant rewrite, even if unrelated main text also changed. */
+export function changedEnhancedVariantSource(
+  base: string | undefined,
+  liveBase: string | undefined,
+) {
+  if (base === undefined || liveBase === undefined) return false;
+  const variants = (english: string) => {
+    const source = removeMarkupComments(english);
+    const native = scanBaseEnhanced(source);
+    if (native.issues.length) return;
+    return [
+      Array.from(markupBlocks(source, /^enhanced \($/gm), ({ from, to }) =>
+        source
+          .slice(from, to)
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .join('\n'),
+      ),
+      native.pairs.map(({ base, enhanced }) => [base.trim(), enhanced.trim()]),
+    ];
+  };
+  const next = variants(base);
+  if (!next?.some((parts) => parts.length)) return false;
+  return JSON.stringify(next) !== JSON.stringify(variants(liveBase));
 }
 
 function hasMovedBlock(pair: EnhancedPublishPair, base: string | undefined) {
