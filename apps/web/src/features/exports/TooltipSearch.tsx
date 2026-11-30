@@ -207,10 +207,6 @@ export function FileTooltipSearch({
     return () => observer.disconnect();
   }, [open, touch]);
 
-  const show = () => {
-    if (!open && index?.entries === null) setLoaded(undefined);
-    setOpen(true);
-  };
   const move = (next: number) => {
     const { height, rowHeight } = viewport;
     const element = list.current;
@@ -229,6 +225,12 @@ export function FileTooltipSearch({
   useLayoutEffect(() => {
     reset();
   }, [scope]);
+  const show = () => {
+    if (open) return;
+    if (index?.entries === null) setLoaded(undefined);
+    reset();
+    setOpen(true);
+  };
   const choose = ({ hash, name, detail, sandbox }: Pick) => {
     onPick({ hash, name, detail, sandbox });
     setQuery('');
@@ -332,8 +334,8 @@ export function FileTooltipSearch({
               onClick={show}
               onChange={(event) => {
                 setQuery(event.target.value);
-                reset();
-                show();
+                if (open) reset();
+                else show();
               }}
               onKeyDown={handleKey}
             />

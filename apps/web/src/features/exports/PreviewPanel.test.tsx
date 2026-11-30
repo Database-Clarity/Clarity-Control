@@ -270,7 +270,10 @@ test('the Finder replaces file membership on a language or format change and kee
   const onPick = vi.fn();
   const english = [{ hash: '100', name: 'English result' }];
   const german = [{ hash: '200', name: 'German result' }];
-  const formatted = [{ hash: '300', name: 'Joined result' }];
+  const formatted = [
+    { hash: '300', name: 'Joined result' },
+    { hash: '400', name: 'Other result' },
+  ];
   let finishGerman!: (entries: typeof german) => void;
   const pending = new Promise<typeof german>((resolve) => {
     finishGerman = resolve;
@@ -324,8 +327,10 @@ test('the Finder replaces file membership on a language or format change and kee
         );
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
-    const press = (key: string) =>
-      act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
+    const press = (key: string, altKey = false) =>
+      act(async () =>
+        input.dispatchEvent(new KeyboardEvent('keydown', { key, altKey, bubbles: true })),
+      );
     await act(async () => input.focus());
     const list = host.querySelector('[role="listbox"]');
     expect(options()).toEqual(['English result100']);
@@ -333,9 +338,9 @@ test('the Finder replaces file membership on a language or format change and kee
     expect(options()).toEqual([]);
     expect(list?.getAttribute('aria-busy')).toBe('true');
     await render(text, 'de');
-    expect(options()).toEqual(['Joined result300']);
+    expect(options()).toEqual(['Joined result300', 'Other result400']);
     await act(async () => finishGerman(german));
-    expect(options()).toEqual(['Joined result300']);
+    expect(options()).toEqual(['Joined result300', 'Other result400']);
     const switcher = host.querySelector('[aria-label="Output view"]');
     await type('100');
     expect(options()).toEqual([]);
@@ -356,6 +361,13 @@ test('the Finder replaces file membership on a language or format change and kee
     expect(input.getAttribute('aria-expanded')).toBe('false');
     await press('ArrowDown');
     expect(input.getAttribute('aria-expanded')).toBe('true');
+    const first = input.getAttribute('aria-activedescendant');
+    await press('End');
+    expect(input.getAttribute('aria-activedescendant')).not.toBe(first);
+    await press('F4');
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    await press('ArrowDown', true);
+    expect(input.getAttribute('aria-activedescendant')).toBe(first);
     await press('Escape');
     expect(input.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(input);

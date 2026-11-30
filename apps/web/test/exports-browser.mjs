@@ -682,6 +682,9 @@ if (!process.argv.includes('--skip-preview')) {
   assert.equal(await listbox.locator(`[id$="-${missingHash}"]`).count(), 0);
   const switcher = page.getByRole('group', { name: 'Output view' });
   const selectorBefore = await switcher.boundingBox();
+  const copy = await page.getByRole('button', { name: 'Copy JSON' }).boundingBox();
+  assert.equal(selectorBefore.height, copy.height);
+  assert.equal(selectorBefore.y, copy.y);
   await search.fill('');
   await search.pressSequentially(nextHash);
   await listbox.getByRole('option').first().waitFor();
@@ -697,6 +700,13 @@ if (!process.argv.includes('--skip-preview')) {
     await listbox.getByRole('option').first().getAttribute('id'),
     new RegExp(`-${nextHash}$`),
   );
+  const first = await search.getAttribute('aria-activedescendant');
+  await search.press('End');
+  assert.notEqual(await search.getAttribute('aria-activedescendant'), first);
+  await search.press('F4');
+  assert.equal(await search.getAttribute('aria-expanded'), 'false');
+  await search.press('Alt+ArrowDown');
+  assert.equal(await search.getAttribute('aria-activedescendant'), first);
   await page.keyboard.press('Escape');
   assert.equal(await search.getAttribute('aria-expanded'), 'false');
   const picked = new URL(page.url().replace('#', '')).searchParams.get('pick');
