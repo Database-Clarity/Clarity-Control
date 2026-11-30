@@ -962,9 +962,6 @@ export function ReportForm() {
             <div className={styles.itemRow}>
               <ItemIdentity item={r.item} category={category} hash={viewed} />
               <span className={styles.itemControls}>
-                <Link className={styles.linkButton} to={`${base}?lang=${r.seenLang}`}>
-                  Change
-                </Link>
                 <label className={styles.langField}>
                   <span className={styles.visuallyHidden}>Language</span>
                   <select

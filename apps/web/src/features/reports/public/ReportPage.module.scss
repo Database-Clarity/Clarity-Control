@@ -665,6 +665,14 @@ img.icon {
   max-width: 44rem;
 }
 
+// Above an item's form: the same column as the form, flush with its first row.
+.entryPicker {
+  padding-bottom: 0;
+  @include theme.mobile {
+    padding-bottom: 0;
+  }
+}
+
 .pickerMeta {
   display: flex;
   flex-wrap: wrap;

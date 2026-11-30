@@ -216,12 +216,15 @@ try {
     await page.getByRole('button', { name: /Account:/ }).click();
     await page.getByRole('dialog', { name: 'Account' }).waitFor();
     await page.keyboard.press('Escape');
-    await page.getByRole('link', { name: 'Change', exact: true }).click();
+    // The picker stays above the form; the lockup returns to the picker page.
     const search = page.getByRole('combobox', { name: 'Tooltip', exact: true });
     await search.waitFor();
+    await page.getByRole('link', { name: 'Feedback home', exact: true }).click();
+    await page.locator('[data-line]').first().waitFor({ state: 'detached' });
     await page.goBack();
     await page.locator('[data-line]').first().waitFor();
     await page.goForward();
+    await page.locator('[data-line]').first().waitFor({ state: 'detached' });
     await search.waitFor();
     await search.fill(cat.items[hash].name);
     await page.getByRole('listbox', { name: 'Tooltips' }).waitFor();
@@ -239,28 +242,73 @@ try {
     await page.reload();
     assert.equal(await search.inputValue(), '');
 
-    // Auto-opened results need to own focus so Escape and leaving the field dismiss them.
+    // Choosing a category or group only scopes the list: it opens when the reader asks for it,
+    // and the picker (with its scope) stays above every entry and comes back with Back.
     const category = page.getByRole('combobox', { name: 'Category', exact: true });
+    const weapon = page.getByRole('combobox', { name: 'Weapon', exact: true });
     const results = page.getByRole('listbox', { name: 'Tooltips', exact: true });
+    const pickerChecks = [];
+    const closed = async (step) => {
+      const open = (await search.getAttribute('aria-expanded')) === 'true';
+      pickerChecks.push({ step, open, passed: !open && (await results.count()) === 0 });
+    };
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`http://127.0.0.1:${port}/#/feedback`);
+      await search.waitFor();
+      await page.waitForFunction(() => !document.querySelector('input[disabled]'));
       await category.click();
       const categories = page.getByRole('listbox', { name: 'Category', exact: true });
       await categories.getByRole('option', { name: 'Fragments', exact: true }).click();
-      await results.waitFor();
-      assert.equal(await search.evaluate((field) => field === document.activeElement), true);
-      await page.keyboard.press('Escape');
-      await results.waitFor({ state: 'hidden' });
+      await closed(`${width} pointer category`);
       await category.focus();
       await page.keyboard.press('a');
       await categories.waitFor();
       await page.keyboard.press('Enter');
+      await closed(`${width} keyboard category`);
+
+      // A multi-entry exotic weapon group: open one entry, switch to another from the same picker.
+      await category.click();
+      await page.getByRole('option', { name: 'Exotic Weapons', exact: true }).click();
+      await weapon.click();
+      await page.getByRole('option', { name: 'Outbreak Perfected', exact: true }).click();
+      await closed(`${width} group`);
+      await search.click();
       await results.waitFor();
-      assert.equal(await search.evaluate((field) => field === document.activeElement), true);
-      await page.keyboard.press('Tab');
-      await results.waitFor({ state: 'hidden' });
+      const names = await results.getByRole('option').allInnerTexts();
+      assert.ok(names.length > 1, 'Outbreak Perfected has several entries');
+      await results.getByRole('option').nth(0).click();
+      await page.locator('[data-line]').first().waitFor();
+      const first = new URL(page.url()).hash;
+      assert.equal(await weapon.textContent().then((t) => t?.includes('Outbreak Perfected')), true);
+      await closed(`${width} entry 1`);
+      await search.click();
+      await results.waitFor();
+      await results.getByRole('option').nth(1).click();
+      await page.waitForURL((url) => url.hash !== first);
+      await page.locator('[data-line]').first().waitFor();
+      assert.equal(await weapon.textContent().then((t) => t?.includes('Outbreak Perfected')), true);
+      await closed(`${width} entry 2`);
+      await page.goBack();
+      await page.waitForURL((url) => url.hash === first);
+      await page.locator('[data-line]').first().waitFor();
+      await page.goBack();
+      await page.locator('[data-line]').first().waitFor({ state: 'detached' });
+      const scope = new URLSearchParams(new URL(page.url()).hash.split('?')[1]);
+      pickerChecks.push({
+        step: `${width} Back to picker keeps scope`,
+        passed:
+          scope.get('category') === 'exotic-weapons' &&
+          !!scope.get('group') &&
+          (await weapon.textContent())?.includes('Outbreak Perfected') === true,
+      });
+      await closed(`${width} Back to picker`);
     }
+    writeFileSync(`${out}/reports-picker-state.json`, JSON.stringify(pickerChecks, null, 2));
+    assert.deepEqual(
+      pickerChecks.filter((check) => !check.passed),
+      [],
+    );
 
     // Widening keeps the query and lets the user continue from the Tooltip field.
     const language = page.getByRole('combobox', { name: 'Language', exact: true });

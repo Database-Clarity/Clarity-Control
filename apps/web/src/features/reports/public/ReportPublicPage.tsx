@@ -9,22 +9,31 @@ import { feedbackPath, feedbackUrl, useReportBase } from './feedbackRoutes';
 const MyReports = lazy(() => import('./MyReports').then((m) => ({ default: m.MyReports })));
 const loadForm = () => import('./ReportForm').then(({ ReportForm }) => ({ default: ReportForm }));
 const ReportForm = lazy(loadForm);
-const ReportPicker = lazy(() =>
-  import('./ReportPicker').then((m) => ({ default: m.ReportPicker })),
-);
+const loadPicker = () => import('./ReportPicker').then((m) => ({ default: m.ReportPicker }));
+const ReportPicker = lazy(loadPicker);
 const ReportReceipt = lazy(() =>
   import('./ReportReceipt').then((m) => ({ default: m.ReportReceipt })),
 );
 import styles from './ReportPage.module.scss';
 
 export function warmFeedbackItemRoute(hash: string) {
-  if (/^#\/feedback\/\d+(?:[/?]|$)/.test(hash)) void loadForm().catch(() => undefined);
+  if (!/^#\/feedback\/\d+(?:[/?]|$)/.test(hash)) return;
+  void loadForm().catch(() => undefined);
+  void loadPicker().catch(() => undefined);
 }
 
-/** A new item gets a fresh form (its own draft, render, and human check). */
+/**
+ * A new item gets a fresh form (its own draft, render, and human check). The picker above it stays
+ * mounted from item to item, so switching entries within a group is one pick.
+ */
 function FormForItem() {
   const { hash } = useParams();
-  return <ReportForm key={hash} />;
+  return (
+    <>
+      <ReportPicker embedded />
+      <ReportForm key={hash} />
+    </>
+  );
 }
 
 /** Receipt and My reports state belongs to one report and one account: either change starts afresh. */
