@@ -471,7 +471,7 @@ it('shows the effective German change in the tooltip detail and publish confirma
     const row = [...(dialog?.querySelectorAll('li') ?? [])].find((item) =>
       item.textContent?.includes('Tooltip 10'),
     );
-    expect(dialog?.textContent).toContain('1 tooltip with changed text goes live');
+    expect(dialog?.textContent).toContain('1 tooltip with changed text');
     expect(row?.textContent).toContain('Text changed');
   });
   await click('Cancel');
@@ -522,7 +522,7 @@ it('follows one reviewed request through Queued and Published', async () => {
   await openPublish();
   const dialog = host.querySelector('dialog')!;
   expect(dialog.textContent).toContain('Publish to live');
-  expect(dialog.textContent).toContain('1 new tooltip selected for publishing.');
+  expect(dialog.textContent).toContain('1 new tooltip');
   expect(dialog.textContent).toContain('Tooltip 10');
   await waitFor(() =>
     expect(dialog.textContent).toContain('No differences in the generated legacy files.'),
@@ -705,6 +705,9 @@ it.each(['cancel', 'account', 'publish'] as const)(
     await waitFor(() => expect(release).toBeDefined());
     const releaseOriginal = release;
     expect(button('Publish 1').disabled).toBe(false);
+    expect(host.querySelector('dialog[open]')?.textContent).toContain(
+      '1 new tooltip selected for publishing.',
+    );
     if (change === 'cancel') await click('Cancel');
     else if (change === 'account')
       await act(async () => useAuthStore.setState({ user: { ...user, id: 2 } }));

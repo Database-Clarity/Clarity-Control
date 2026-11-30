@@ -146,6 +146,9 @@ try {
         .evaluate((button) => button === document.activeElement),
       true,
     );
+    await page.evaluate(() => {
+      window.__releaseImpact = undefined;
+    });
     await page.locator('[data-review-publish]').click();
     await page.waitForFunction(() => typeof window.__releaseImpact === 'function');
     await page.evaluate(() => window.__releaseImpact());
