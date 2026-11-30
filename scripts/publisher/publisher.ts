@@ -1386,15 +1386,15 @@ export class Publisher {
         : json(merged);
     if (bytes.includes(enhancedArrowMarkup)) requireEnhancedEngine(this.git, tree);
     if (
-      (bytes.includes('{{') &&
-        Object.values(perks as LegacyInput['perks']).some(
-          (row) =>
-            'editor' in row &&
-            Object.values(row.editor).some(
-              (cell) => cell?.main.includes('{{') || cell?.secondary.includes('{{'),
-            ),
-        ),
-      !this.testNativeBaseEnhancedAt(this.git.tree(r.sourceCommit), parent))
+      bytes.includes('{{') &&
+      Object.values(perks as LegacyInput['perks']).some(
+        (row) =>
+          'editor' in row &&
+          Object.values(row.editor).some(
+            (cell) => cell?.main.includes('{{') || cell?.secondary.includes('{{'),
+          ),
+      ) &&
+      !this.testNativeBaseEnhancedAt(this.git.tree(r.sourceCommit), parent)
     )
       throw new ConsumerOutputRejected(baseEnhancedPublishMessage);
     const { publisherSha, publisherDigest } = this.options;
