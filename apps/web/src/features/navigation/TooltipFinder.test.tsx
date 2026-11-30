@@ -247,6 +247,62 @@ describe('tooltip finder combobox', () => {
     }
   });
 
+  it('repositions an open popup when only the combo position changes', async () => {
+    await mount();
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    let move: IntersectionObserverCallback;
+    let margin: string | undefined;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit) {
+          move = callback;
+          margin = options.rootMargin;
+        }
+        observe = observe;
+        disconnect = disconnect;
+      },
+    );
+    const html = document.documentElement;
+    const client = vi.spyOn(html, 'clientWidth', 'get').mockReturnValue(600);
+    const usable = vi.spyOn(html, 'offsetWidth', 'get').mockReturnValue(585);
+    const combo = field().parentElement!.parentElement!;
+    const anchor = vi
+      .spyOn(combo, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(200.25, 0, 200, 36));
+    try {
+      await open();
+      const popup = host.querySelector('[role="listbox"]')!.parentElement!;
+      expect(observe).toHaveBeenCalledWith(combo);
+      expect(margin).toBe('0px -184px 0px -200px');
+      expect(popup.style.left).toBe('-103.25px');
+
+      const moved = new DOMRect(224.25, 0, 200, 36);
+      anchor.mockReturnValue(moved);
+      move!(
+        [{ boundingClientRect: moved } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      expect(popup.style.width).toBe('480px');
+      expect(popup.style.left).toBe('-127.25px');
+
+      const beforeClose = disconnect.mock.calls.length;
+      await press('Escape');
+      expect(disconnect).toHaveBeenCalledTimes(beforeClose + 1);
+      move!(
+        [{ boundingClientRect: new DOMRect(200.25, 0, 200, 36) } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      expect(disconnect).toHaveBeenCalledTimes(beforeClose + 1);
+    } finally {
+      anchor.mockRestore();
+      usable.mockRestore();
+      client.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('lets the phone sheet step itself but blocks an unrelated modal before landing', async () => {
     await act(async () =>
       root.render(

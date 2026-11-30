@@ -1432,6 +1432,8 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     if (!combo || !popup) return;
     widest.current = Math.max(widest.current, rowsWidth(sizedRows.current, allCategories));
     const html = document.documentElement;
+    let movement: IntersectionObserver | undefined;
+    let closed = false;
     const placePopup = () => {
       const rem = parseFloat(getComputedStyle(html).fontSize) || 16;
       const anchor = combo.getBoundingClientRect();
@@ -1446,15 +1448,35 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       const left = Math.max(edge, Math.min(anchor.left, viewport - edge - width));
       popup.style.width = `${width}px`;
       popup.style.left = `${left - anchor.left}px`;
+
+      // Header content can move a max-width combo without resizing it. Watch its current
+      // horizontal bounds so a position-only change also runs the same placement.
+      movement?.disconnect();
+      if (typeof IntersectionObserver !== 'undefined' && anchor.width > 0) {
+        movement = new IntersectionObserver(
+          ([entry]) => {
+            if (!closed && entry && entry.boundingClientRect.left !== anchor.left) placePopup();
+          },
+          {
+            // Browsers round root margins. Keep the entire initial combo inside the root so
+            // a move can cross the threshold even when the starting bounds are fractional.
+            rootMargin: `0px ${Math.ceil(anchor.right) - viewport}px 0px ${-Math.floor(anchor.left)}px`,
+            threshold: 1,
+          },
+        );
+        movement.observe(combo);
+      }
     };
     placePopup();
-    // The retained width estimate can stay the same while the viewport, scale, or header flex
-    // layout changes underneath an open list.
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(placePopup);
-    observer.observe(html);
-    observer.observe(combo);
-    return () => observer.disconnect();
+    const resize =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(placePopup);
+    resize?.observe(html);
+    resize?.observe(combo);
+    return () => {
+      closed = true;
+      movement?.disconnect();
+      resize?.disconnect();
+    };
   }, [
     open,
     sheetList,
