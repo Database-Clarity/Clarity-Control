@@ -528,3 +528,49 @@ select.field {
     font-weight: 700;
   }
 }
+
+.tickLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+
+  > span {
+    display: none;
+  }
+}
+
+// Phones: one block per list, its four role boxes labelled and wrapping under the name.
+@include theme.mobile {
+  .table {
+    thead {
+      display: none;
+    }
+
+    tr {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 0.75rem;
+      padding: 0.375rem 0.25rem;
+      border-bottom: 1px solid var(--hair);
+    }
+
+    th,
+    td {
+      padding: 0;
+      border: 0;
+    }
+
+    tbody th {
+      flex: 1 1 100%;
+      font-weight: 600;
+    }
+
+    .tickLabel {
+      min-height: var(--tap);
+
+      > span {
+        display: inline;
+      }
+    }
+  }
+}

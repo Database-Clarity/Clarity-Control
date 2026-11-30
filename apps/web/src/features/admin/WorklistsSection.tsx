@@ -83,34 +83,38 @@ export function WorklistsSection({
                     (list.id === 'parity' && column.role === 'translator');
                   return (
                     <td key={column.role} className={styles.tick}>
-                      <input
-                        type="checkbox"
-                        aria-label={`${list.name}: ${column.label}`}
-                        title={
-                          list.id === 'parity' && column.role === 'translator'
-                            ? 'Translators never load the live Compendium sheet'
-                            : undefined
-                        }
-                        checked={
-                          column.role === 'maintainer' ||
-                          (shown.includes(column.role) &&
-                            !(list.id === 'parity' && column.role === 'translator'))
-                        }
-                        disabled={closed || draft.busy}
-                        onChange={(event) => {
-                          if (closed) return;
-                          const role = column.role;
-                          draft.set(
-                            changeWorklistRoles(
-                              config,
-                              list.id,
-                              event.target.checked
-                                ? ([...shown, role] as WorklistRole[])
-                                : (shown.filter((value) => value !== role) as WorklistRole[]),
-                            ),
-                          );
-                        }}
-                      />
+                      <label className={styles.tickLabel}>
+                        <input
+                          type="checkbox"
+                          aria-label={`${list.name}: ${column.label}`}
+                          title={
+                            list.id === 'parity' && column.role === 'translator'
+                              ? 'Translators never load the live Compendium sheet'
+                              : undefined
+                          }
+                          checked={
+                            column.role === 'maintainer' ||
+                            (shown.includes(column.role) &&
+                              !(list.id === 'parity' && column.role === 'translator'))
+                          }
+                          disabled={closed || draft.busy}
+                          onChange={(event) => {
+                            if (closed) return;
+                            const role = column.role;
+                            draft.set(
+                              changeWorklistRoles(
+                                config,
+                                list.id,
+                                event.target.checked
+                                  ? ([...shown, role] as WorklistRole[])
+                                  : (shown.filter((value) => value !== role) as WorklistRole[]),
+                              ),
+                            );
+                          }}
+                        />
+                        {/* Phones: the role beside its box (no column captions there). */}
+                        <span aria-hidden="true">{column.label}</span>
+                      </label>
                     </td>
                   );
                 })}
