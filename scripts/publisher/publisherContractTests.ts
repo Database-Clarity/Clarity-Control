@@ -29,6 +29,7 @@ import {
   exportEnginePinPath,
   exportEngineCapabilitiesPath,
   missingEnhancedEngineCapability,
+  missingEnhancedOriginEngineCapability,
   testNativeBaseEnhancedCapability,
   translationPublishCapability,
   translationPublishIntentDigest,
@@ -3516,6 +3517,78 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
           result: { status: 'rejected' },
         });
       }
+    },
+  );
+  it.each([false, true])(
+    'checks existing enhanced origin alias variants after an engine-only LIVE change (landed %s)',
+    async (landed) => {
+      const f = await setup();
+      const parent = f.git.head(L)!;
+      const engineOid = f.git.writeBlob('Fixture engine');
+      const pinOid = f.git.writeBlob('b'.repeat(40) + '\n');
+      const capability = { version: 1, enhancedSymbol: true, engineOid, pinOid };
+      const live = f.pub.read<LegacyInput>(f.git.tree(parent), 'liveDescriptions.json')!;
+      const old = f.git.commit(
+        parent,
+        {
+          ...f.git.tree(parent),
+          [exportEnginePath]: engineOid,
+          [exportEnginePinPath]: pinOid,
+          [exportEngineCapabilitiesPath]: f.git.writeBlob(
+            encode({ ...capability, enhancedOriginVariant: true }),
+          ),
+          'liveDescriptions.json': f.git.writeBlob(
+            encode({
+              ...live,
+              perks: {
+                ...live.perks,
+                998: {
+                  hash: 998,
+                  aliasOf: 999,
+                  aliasKind: 'frame',
+                  type: 'Weapon Trait Origin',
+                  isEnhancedOrigin: true,
+                },
+                999: {
+                  hash: 999,
+                  name: 'Source',
+                  type: 'Weapon Trait Origin',
+                  editor: { en: { main: 'Plain.\n\nenhanced (\nEnhanced.\n)', secondary: '' } },
+                },
+              },
+            }),
+          ),
+        },
+        'Install held fixture converter with a published enhanced origin alias',
+      );
+      f.git.cas(L, parent, old);
+      await f.request(A, [123], undefined, { selection: 'whole' });
+      const atomic = f.git.casMany.bind(f.git);
+      f.git.casMany = (updates) => {
+        if (landed) atomic(updates);
+        throw new Error('disconnect');
+      };
+      await expect(f.pub.run()).rejects.toThrow('disconnect');
+      expect(f.git.head(paths(A).candidate)).toBeTruthy();
+      f.git.casMany = atomic;
+      const rolledBack = f.change(L, { [exportEngineCapabilitiesPath]: capability });
+      if (landed) {
+        await expect(f.pub.run()).rejects.toMatchObject({
+          cause: expect.objectContaining({ message: missingEnhancedOriginEngineCapability }),
+        });
+        expect(f.pub.read(f.git.tree(f.git.head(D)!), paths(A).log)).toBeUndefined();
+      } else {
+        await f.pub.run();
+        const data = f.git.tree(f.git.head(D)!);
+        expect(f.pub.read(data, paths(A).log)).toMatchObject({
+          result: {
+            status: 'rejected',
+            error: expect.stringContaining(missingEnhancedOriginEngineCapability),
+          },
+        });
+        expect(f.pub.read(data, 'live/pushed.json')).toEqual({});
+      }
+      expect(f.git.head(L)).toBe(rolledBack);
     },
   );
   it.each(['ambiguous', 'exists'])('uses persisted candidate: %s', async (mode) => {

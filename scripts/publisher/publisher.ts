@@ -30,6 +30,9 @@ import {
   exportEnginePinPath,
   exportEngineCapabilitiesPath,
   engineSupportsNativeBaseEnhanced,
+  engineSupportsEnhancedOriginVariant,
+  missingEnhancedOriginEngineCapability,
+  usesEnhancedOriginVariant,
   isNativeBaseEnhancedTestTarget,
   testNativeBaseEnhancedCapability,
   type PublishImpact,
@@ -320,6 +323,7 @@ export class ConsumerOutputRejected extends Error {
 }
 /** Only conversion of the merged proposal can attribute an output fault to that proposal. */
 export class ProposalOutputRejected extends ConsumerOutputRejected {}
+class MissingEnhancedOriginEngine extends ConsumerOutputRejected {}
 class ImpactCheckpointFailure extends Error {}
 const impactPageCheckpointSize = 32;
 const impactComparisonChunkSize = 512;
@@ -1423,6 +1427,7 @@ export class Publisher {
         ? this.git.blob(tree[translationLivePath])
         : json(merged);
     if (bytes.includes(enhancedArrowMarkup)) requireEnhancedEngine(this.git, tree);
+    if (usesEnhancedOriginVariant(perks)) this.requireEnhancedOriginEngine(tree);
     if (
       bytes.includes('{{') &&
       Object.values(perks as LegacyInput['perks']).some(
@@ -1518,6 +1523,29 @@ export class Publisher {
       };
     }
     return candidate;
+  }
+
+  private requireEnhancedOriginEngine(tree: Tree) {
+    const record = tree[exportEngineCapabilitiesPath];
+    if (
+      !engineSupportsEnhancedOriginVariant(
+        record ? this.git.blob(record) : undefined,
+        tree[exportEnginePath],
+        tree[exportEnginePinPath],
+      )
+    )
+      throw new MissingEnhancedOriginEngine(missingEnhancedOriginEngineCapability);
+  }
+
+  private verifyEnhancedOriginCandidate(receipt: Receipt, candidate: string) {
+    const tree = this.git.tree(candidate);
+    const output = this.read<LegacyInput>(tree, 'liveDescriptions.json');
+    if (!output || !usesEnhancedOriginVariant(output.perks)) return;
+    const parents = this.git.commitParents(candidate);
+    if (parents.length !== 1 || parents[0] !== receipt.liveParent)
+      throw new ConsumerOutputRejected('Enhanced origin candidate does not match its LIVE parent.');
+    this.requireEnhancedOriginEngine(this.git.tree(receipt.liveParent));
+    this.requireEnhancedOriginEngine(tree);
   }
   private sourceAdvance(source: string, head: string, tree: Tree, opId: string, batch = false) {
     if (!this.git.ancestor(source, head)) return 'blocked';
@@ -2279,11 +2307,25 @@ export class Publisher {
     const p = paths(opId);
     let inPlace: Awaited<ReturnType<Publisher['verifyReceiptDigests']>> | undefined;
     let scoped: Awaited<ReturnType<Publisher['verifyTranslationReceipt']>> | undefined;
+    let checkedCandidate = false;
     for (let i = 0; i < 5; i++) {
       const h = this.head(this.options.dataBranch),
         tree = this.git.tree(h);
       requireGlobalsMode(this, tree);
       if (tree[p.log]) return;
+      if (receipt && candidate && !checkedCandidate) {
+        this.verifyEnhancedOriginCandidate(receipt, candidate);
+        checkedCandidate = true;
+      }
+      if (receipt && landing?.source === 'observed') {
+        const live = this.head(this.options.liveBranch);
+        if (live !== candidate) {
+          const target = this.git.tree(live);
+          const output = this.read<LegacyInput>(target, 'liveDescriptions.json');
+          if (output && usesEnhancedOriginVariant(output.perks))
+            this.requireEnhancedOriginEngine(target);
+        }
+      }
       if (
         result?.checkpointFiles &&
         Object.entries(result.checkpointFiles).some(([path, blob]) => tree[path] !== blob)
@@ -3101,6 +3143,7 @@ export class Publisher {
                 if (
                   error instanceof RefRace ||
                   error instanceof SourceAdvanced ||
+                  error instanceof MissingEnhancedOriginEngine ||
                   error instanceof ImpactCheckpointFailure
                 )
                   throw error;

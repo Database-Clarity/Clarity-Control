@@ -7,6 +7,35 @@ export const isNativeBaseEnhancedTestTarget = (repo: string, branch: string) =>
   repo === 'Database-Clarity/Live-Clarity-Database' && branch === 'converter-v2-test';
 export const missingEnhancedEngineCapability =
   'The target converter is missing the native enhanced symbol engine capability. Install the compatible engine before publishing.';
+export const missingEnhancedOriginEngineCapability =
+  'The target converter is missing enhanced origin variant support. Install the compatible engine before publishing.';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** An alias can select the variant from its own facts when it has a concrete text source. */
+export function usesEnhancedOriginVariant(perks: Readonly<Record<string, unknown>>): boolean {
+  return Object.values(perks).some((row) => {
+    if (!isRecord(row) || row.isEnhancedOrigin !== true) return false;
+    const source =
+      'aliasOf' in row
+        ? (typeof row.aliasOf === 'number' || typeof row.aliasOf === 'string') && perks[row.aliasOf]
+        : row;
+    return (
+      isRecord(source) &&
+      !('aliasOf' in source) &&
+      isRecord(source.editor) &&
+      Object.values(source.editor).some(
+        (cell) =>
+          isRecord(cell) &&
+          [cell.main, cell.secondary].some(
+            (text) => typeof text === 'string' && text.trim() !== '',
+          ),
+      )
+    );
+  });
+}
 
 /** The install record is valid only for the engine and source PIN in the same Git tree. */
 export function engineSupportsEnhancedSymbol(
@@ -25,11 +54,19 @@ export function engineSupportsNativeBaseEnhanced(
   return engineSupports(record, engineOid, pinOid, 'nativeBaseEnhanced');
 }
 
+export function engineSupportsEnhancedOriginVariant(
+  record: string | undefined,
+  engineOid: string | undefined,
+  pinOid: string | undefined,
+): boolean {
+  return engineSupports(record, engineOid, pinOid, 'enhancedOriginVariant');
+}
+
 function engineSupports(
   record: string | undefined,
   engineOid: string | undefined,
   pinOid: string | undefined,
-  feature: 'enhancedSymbol' | 'nativeBaseEnhanced',
+  feature: 'enhancedSymbol' | 'nativeBaseEnhanced' | 'enhancedOriginVariant',
 ): boolean {
   if (!record || record.length > 1024) return false;
   let capability: Record<string, unknown>;

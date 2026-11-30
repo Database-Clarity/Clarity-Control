@@ -4,6 +4,7 @@ import {
   exportEnginePath,
   exportEnginePinPath,
   missingEnhancedEngineCapability,
+  missingEnhancedOriginEngineCapability,
   type Tooltip,
 } from '@clarity/core';
 import publisherConfig from '../../../config/publisher.json';
@@ -116,7 +117,7 @@ describe('push-live lowers #{name} and checks native enhanced symbol support', (
   const arrow = 'enhanced (\n<enhanced/> Faster.\n)';
   const engine = 'Compatible fixture engine';
   const enginePin = 'b'.repeat(40) + '\n';
-  const installEngine = (binary: string, capable: boolean) => {
+  const installEngine = (binary: string, capable: boolean, enhancedOriginVariant = false) => {
     fixture.moveLive({
       [exportEnginePath]: binary,
       [exportEnginePinPath]: enginePin,
@@ -124,6 +125,7 @@ describe('push-live lowers #{name} and checks native enhanced symbol support', (
         ? {
             version: 1,
             enhancedSymbol: true,
+            ...(enhancedOriginVariant ? { enhancedOriginVariant: true } : {}),
             engineOid: blobOid(engine),
             pinOid: blobOid(enginePin),
           }
@@ -184,6 +186,63 @@ describe('push-live lowers #{name} and checks native enhanced symbol support', (
     expect(fixture.commits).toHaveLength(0);
     expect(fixture.writes).toHaveLength(0);
   });
+
+  it.each(['arrow-only', 'held', 'rollback'] as const)(
+    'binds enhanced origin variant text to the Worker destination parent (%s)',
+    async (mode) => {
+      fixture.canonicalFacts = { categoryId: 'weapon-trait-origin-enhanced' };
+      fixture.extraCategories = [
+        { id: 'weapon-trait-origin-enhanced', legacyType: 'Weapon Trait Origin' },
+      ];
+      fixture.moveData({
+        'tooltips/123.json': tooltip('Base.\n\nenhanced (\nEnhanced text.\n)'),
+      });
+      installEngine(engine, true, mode !== 'arrow-only');
+      let expectedHead = fixture.liveHead;
+      if (mode === 'rollback')
+        fixture.beforeLive = () => {
+          installEngine(engine, true);
+          expectedHead = fixture.liveHead;
+        };
+      const before = JSON.stringify(fixture.live);
+      const response = await fixture.request('/push-live', 'POST', { hashes: [123] });
+      if (mode === 'held') {
+        expect(response.status).toBe(200);
+        expect((fixture.live as Live).perks[123]).toMatchObject({
+          type: 'Weapon Trait Origin',
+          isEnhancedOrigin: true,
+        });
+        expect(fixture.writes).toHaveLength(0);
+      } else {
+        expect(response.status).toBe(422);
+        expect((await response.json()).error).toBe(missingEnhancedOriginEngineCapability);
+        expect(JSON.stringify(fixture.live)).toBe(before);
+        expect(fixture.liveHead).toBe(expectedHead);
+        expect(fixture.commits).toHaveLength(mode === 'rollback' ? 1 : 0);
+        expect(fixture.current()['live/pushed.json']).toEqual({});
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'checks an existing marked alias with a concrete source (%s)',
+    async (eligible) => {
+      fixture.live = {
+        ...fixture.live,
+        perks: {
+          998: { hash: 998, aliasOf: 999, aliasKind: 'frame', isEnhancedOrigin: true },
+          ...(eligible
+            ? { 999: { hash: 999, editor: { en: { main: 'enhanced (\nEnhanced text.\n)' } } } }
+            : {}),
+        },
+      };
+      installEngine(engine, true);
+      const response = await fixture.request('/push-live', 'POST', { hashes: [123] });
+      expect(response.status).toBe(eligible ? 422 : 200);
+      if (eligible)
+        expect((await response.json()).error).toBe(missingEnhancedOriginEngineCapability);
+    },
+  );
 
   it('refuses stored holder-shaped names in a pushed document and in its imports (code review 2 MUST-1b; checked in refuseBaseEnhanced, since push.ts is source-pinned)', async () => {
     const before = JSON.stringify(fixture.live);
