@@ -297,16 +297,16 @@ const lines = (text: string, perLine: number) => Math.max(1, Math.ceil(text.leng
 function rowRem(row: Row): number {
   const { access, id } = row;
   const needed = Math.max(
-    lines(languageWords(access), 30),
-    lines((access.manages ?? []).map(languageLabel).join(', '), 22),
-    lines(`${access.login} ID ${id}`, 30),
+    lines(languageWords(access), 34),
+    lines((access.manages ?? []).map(languageLabel).join(', '), 26),
+    lines(`${access.login} ID ${id}`, 36),
   );
   return 0.75 + needed * 1.25;
 }
 function phoneRowRem(row: Row): number {
   const manages = (row.access.manages ?? []).map(languageLabel).join(', ');
   const text = languageWords(row.access) + (manages ? ` · manages ${manages}` : '');
-  return 1 + 1.375 + lines(text, 34) * 1.25;
+  return 0.625 + 1.375 + lines(text, 34) * 1.25;
 }
 
 function PersonRow({
