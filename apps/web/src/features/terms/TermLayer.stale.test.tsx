@@ -12,11 +12,11 @@ const list: TermList = {
   terms: [{ en: 'Voltshot', kind: 'name', official: ['Voltschuss'] }],
 };
 const replies: ((matches: TermMatch[]) => void)[] = [];
-const requests: string[] = [];
+const requests: { text: string; markupSource: boolean }[] = [];
 vi.mock('./useTermList', () => ({ useTermList: () => list }));
 vi.mock('../editor/diagnosticWorker', () => ({
-  requestTermMatches: (_list: TermList, text: string) => {
-    requests.push(text);
+  requestTermMatches: (_list: TermList, text: string, markupSource: boolean) => {
+    requests.push({ text, markupSource });
     return new Promise<TermMatch[]>((resolve) => replies.push(resolve));
   },
 }));
@@ -58,7 +58,7 @@ const render = (text: string) =>
 const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 5))));
 const marks = () => host.querySelector('[data-term-marks]')?.getAttribute('data-term-marks');
 
-it('matches only the visible label from English markup, with its original offsets', async () => {
+it('sends English markup to term matching with its original offsets', async () => {
   const raw = 'Gain <title Voltshot [Voltshot] />. // Voltshot';
   await act(async () =>
     root.render(
@@ -69,11 +69,7 @@ it('matches only the visible label from English markup, with its original offset
       </TermLayer>,
     ),
   );
-  const text = requests.at(-1)!;
-  expect(text.length).toBe(raw.length);
-  expect([...text.matchAll(/Voltshot/g)].map(({ index }) => index)).toEqual([
-    raw.indexOf('Voltshot'),
-  ]);
+  expect(requests.at(-1)).toEqual({ text: raw, markupSource: true });
 });
 
 // Code review 2026-11-14: React rewrites the same Text node in place, so an older reply's offsets

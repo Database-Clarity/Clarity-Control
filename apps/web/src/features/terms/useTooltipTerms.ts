@@ -3,7 +3,6 @@ import type { Lang } from '@clarity/core';
 import { requestTermMatches } from '../editor/diagnosticWorker';
 import type { Term, TermList } from './termList';
 import { useTermList } from './useTermList';
-import { glossaryProse } from '../../../../../packages/core/src/glossary/prose';
 import type { GlossaryEntry } from '../../../../../packages/core/src/glossary/schema';
 
 const none: readonly Term[] = [];
@@ -25,7 +24,7 @@ export function useTooltipTerms(lang: Lang, enabled: boolean, english: string | 
   useEffect(() => {
     if (!list || !english) return;
     let current = true;
-    void requestTermMatches(list, glossaryProse(english)).then((matches) => {
+    void requestTermMatches(list, english, true).then((matches) => {
       if (!current) return;
       const terms = [...new Set(matches.map((match) => list.terms[match.entry]!))];
       setFound({
