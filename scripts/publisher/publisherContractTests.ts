@@ -1514,7 +1514,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         liveCommit: string;
         result: { status: string };
       }>(t, paths(id).log)!;
-      expect(log.result.status).toMatch(/done|unchanged/);
+      expect(log.result.status, JSON.stringify(log.result)).toMatch(/done|unchanged/);
       expect(git.ancestor(log.liveCommit, git.head(L)!)).toBe(true);
       const receipt = pub.receipt(log.candidateCommit, id)!;
       expect(receipt.opId).toBe(id);
