@@ -45,7 +45,7 @@ export function CountList({
   bar?: boolean;
   className?: string;
 }) {
-  const template = `minmax(0, 1fr)${bar ? ' var(--count-bar)' : ''}${' 4rem'.repeat(columns)}`;
+  const template = `minmax(0, 1fr)${bar ? ' var(--count-bar)' : ''}${' var(--count-col, 4rem)'.repeat(columns)}`;
   return (
     <div
       className={className ? `${styles.list} ${className}` : styles.list}

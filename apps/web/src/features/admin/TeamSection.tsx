@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { languages, type Lang, type Permissions } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
@@ -8,6 +8,7 @@ import { useDataStore } from '../../stores/data';
 import { CountList, type CountSection } from '../../ui/CountList';
 import { InlineAlert } from '../../ui/InlineAlert';
 import { VirtualList } from '../../ui/VirtualList';
+import { useElementWidth } from '../../ui/useElementWidth';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/RightPane';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
@@ -111,36 +112,71 @@ export function TeamSection({
       .sort((a, b) => a.access.login.localeCompare(b.access.login));
   }, [config, original]);
 
+  const main = useRef<HTMLDivElement>(null);
+  const mainWidth = useElementWidth(main);
+  const heightRem = useMemo(() => {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    // Before the first measure: a 50rem desktop list, a 22rem phone list.
+    const width = mainWidth ? mainWidth / rem : phone ? 22 : 50;
+    return phone ? phoneRowHeights(width) : rowHeights(width);
+  }, [mainWidth, phone]);
   const people = Object.values(config.users);
+  // Accessible names say which number is which ("German: 1 manager, 2 people").
+  const plural = (count: number, one: string, many: string) =>
+    `${count} ${count === 1 ? one : many}`;
+  const peopleCount = (count: number) => plural(count, 'person', 'people');
+  const languageRow = (id: string, label: string, managers: number | undefined, count: number) => ({
+    id,
+    label,
+    counts: [managers, count],
+    title:
+      managers === undefined
+        ? `${label}: ${peopleCount(count)}`
+        : `${label}: ${plural(managers, 'manager', 'managers')}, ${peopleCount(count)}`,
+  });
   const sections: CountSection[] = [
-    { rows: [{ id: 'all', label: 'Everyone', counts: [people.length] }] },
+    {
+      rows: [
+        {
+          id: 'all',
+          label: 'Everyone',
+          counts: [people.length],
+          title: `Everyone: ${peopleCount(people.length)}`,
+        },
+      ],
+    },
     {
       title: 'Role',
       captions: ['People'],
-      rows: roles.map((role) => ({
-        id: `role:${role}`,
-        label: roleGroups[role],
-        counts: [people.filter((access) => access.role === role).length],
-      })),
+      rows: roles.map((role) => {
+        const count = people.filter((access) => access.role === role).length;
+        return {
+          id: `role:${role}`,
+          label: roleGroups[role],
+          counts: [count],
+          title: `${roleGroups[role]}: ${peopleCount(count)}`,
+        };
+      }),
     },
     {
       title: 'Language',
       captions: ['Managers', 'People'],
       rows: [
-        {
-          id: 'english',
-          label: 'English only',
-          // No managers for English: an empty cell, not a dimmed 0.
-          counts: [undefined, people.filter((access) => matches(access, 'english')).length],
-        },
-        ...others.map((lang) => ({
-          id: `lang:${lang}`,
-          label: languageLabel(lang),
-          counts: [
+        // No managers for English: an empty cell, not a dimmed 0.
+        languageRow(
+          'english',
+          'English only',
+          undefined,
+          people.filter((access) => matches(access, 'english')).length,
+        ),
+        ...others.map((lang) =>
+          languageRow(
+            `lang:${lang}`,
+            languageLabel(lang),
             people.filter((access) => access.manages?.includes(lang)).length,
             people.filter((access) => matches(access, `lang:${lang}`)).length,
-          ],
-        })),
+          ),
+        ),
       ],
     },
   ];
@@ -218,7 +254,7 @@ export function TeamSection({
           onChange={(id) => setFilter(id as Filter)}
         />
       )}
-      <div className={styles.main}>
+      <div ref={main} className={styles.main}>
         <div className={styles.tools}>
           <div className={styles.toolsStart}>
             {searchField}
@@ -266,7 +302,7 @@ export function TeamSection({
               label="People"
               items={shown}
               itemKey={(row) => row.id}
-              heightRem={phone ? phoneRowRem : rowRem}
+              heightRem={heightRem}
               reveal={open ? shown.findIndex((row) => row.id === open) : undefined}
               renderItem={(row) => (
                 <PersonRow
@@ -289,24 +325,39 @@ export function TeamSection({
 }
 
 /**
- * Row heights for the virtual list: one 2rem line, or taller when the languages (or the login with
- * its ID) need a second or third line at the columns' width. Text never gets cut: a cell that needs
- * more lines than estimated still has the row's own line budget.
+ * Row heights for the virtual list, from the list's measured width (in rem, so the UI scale is
+ * included): one 2rem line, or taller when a cell's words need more lines at its column's width
+ * (the `--person-cols` template: four fr columns with minimums, a 6rem end column, 0.75rem gaps).
+ * A conservative 2 characters per rem of column keeps wrapped text inside its row.
  */
-const lines = (text: string, perLine: number) => Math.max(1, Math.ceil(text.length / perLine));
-function rowRem(row: Row): number {
-  const { access, id } = row;
-  const needed = Math.max(
-    lines(languageWords(access), 34),
-    lines((access.manages ?? []).map(languageLabel).join(', '), 26),
-    lines(`${access.login} ID ${id}`, 36),
-  );
-  return 0.75 + needed * 1.25;
+const lines = (text: string, perLine: number) =>
+  Math.max(1, Math.ceil(text.length / Math.max(1, perLine)));
+const charsPerRem = 2;
+function rowHeights(widthRem: number) {
+  const columns = [
+    [1.4, 8],
+    [0.7, 5.5],
+    [1.3, 6],
+    [1, 5],
+  ].map(([fr, min]) => Math.max(min!, ((widthRem - 6 - 3 - 1.25) * fr!) / 4.4) * charsPerRem);
+  return (row: Row) => {
+    const { access, id } = row;
+    const needed = Math.max(
+      lines(`${access.login} ID ${id}`, columns[0]!),
+      lines(roleLabels[access.role], columns[1]!),
+      lines(languageWords(access), columns[2]!),
+      lines((access.manages ?? []).map(languageLabel).join(', '), columns[3]!),
+    );
+    return 0.75 + needed * 1.25;
+  };
 }
-function phoneRowRem(row: Row): number {
-  const manages = (row.access.manages ?? []).map(languageLabel).join(', ');
-  const text = languageWords(row.access) + (manages ? ` · manages ${manages}` : '');
-  return 0.625 + 1.375 + lines(text, 34) * 1.25;
+function phoneRowHeights(widthRem: number) {
+  const perLine = (widthRem - 0.75) * charsPerRem;
+  return (row: Row) => {
+    const manages = (row.access.manages ?? []).map(languageLabel).join(', ');
+    const text = languageWords(row.access) + (manages ? ` · manages ${manages}` : '');
+    return 0.625 + 1.375 + lines(text, perLine) * 1.25;
+  };
 }
 
 function PersonRow({
@@ -329,6 +380,7 @@ function PersonRow({
   update(id: string, access: Access | undefined): void;
 }) {
   const { id, access, state } = row;
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const manages = (access.manages ?? []).map(languageLabel).join(', ');
   const stateText =
     state === 'new' ? 'New' : state === 'edited' ? 'Edited' : state === 'removed' ? 'Removed' : '';
@@ -365,15 +417,44 @@ function PersonRow({
             <span className={styles.rowState}>Removed {undo}</span>
           </div>
         ) : (
-          <Popover
-            label={`Edit ${access.login}`}
-            className={styles.phoneTrigger}
-            trigger={<PhoneSummary access={access} manages={manages} state={stateText} />}
-            open={open}
-            onOpenChange={onOpen}
-          >
-            {editor}
-          </Popover>
+          <>
+            {/* Phones: the row is the anchor, so the editor opens directly under it (the
+                popover's anchored mode never flips above the row), spanning the page width. */}
+            <button
+              ref={setAnchor}
+              type="button"
+              className={styles.phoneTrigger}
+              aria-label={`Edit ${access.login}`}
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              onClick={() => onOpen(!open)}
+            >
+              <PhoneSummary access={access} manages={manages} state={stateText} />
+            </button>
+            {anchor && (
+              <Popover
+                label={`Edit ${access.login}`}
+                anchorElement={anchor}
+                open={open}
+                onOpenChange={onOpen}
+              >
+                {(close) => (
+                  <PersonEditor
+                    id={id}
+                    access={access}
+                    last={last}
+                    focusOnOpen
+                    onChange={(next) => update(id, next)}
+                    onRemove={() => {
+                      update(id, undefined);
+                      close();
+                    }}
+                    close={close}
+                  />
+                )}
+              </Popover>
+            )}
+          </>
         )}
       </div>
     );
@@ -443,6 +524,7 @@ function PersonEditor({
   id,
   access,
   last,
+  focusOnOpen = false,
   onChange,
   onRemove,
   close,
@@ -450,6 +532,8 @@ function PersonEditor({
   id: string;
   access: Access;
   last: boolean;
+  /** An anchored (phone) editor takes focus itself: its trigger is the row, not a popover button. */
+  focusOnOpen?: boolean;
   onChange(next: Access): void;
   onRemove(): void;
   close(restoreFocus?: boolean): void;
@@ -459,8 +543,14 @@ function PersonEditor({
     onChange({ login: access.login, role, ...(role === 'translator' ? { languages: [] } : {}) });
   };
   const assigned = access.languages ?? [];
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusOnOpen) root.current?.querySelector<HTMLElement>('[aria-pressed=true]')?.focus();
+    // Once, as the editor opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
-    <div className={styles.personEditor}>
+    <div ref={root} className={styles.personEditor}>
       <div className={styles.editorHead}>
         <strong>{access.login}</strong>
         <small>ID {id}</small>
@@ -642,7 +732,7 @@ function AddPerson({
       label="Add person"
       trigger="Add person"
       className={styles.button}
-      width={340}
+      width={460}
       open={open}
       onOpenChange={(value) => !disabled && setOpen(value)}
     >
@@ -706,7 +796,7 @@ function AddPersonForm({
         onChange={(event) => setLogin(event.target.value)}
       />
       <Segmented<Role>
-        className={styles.roleSwitch}
+        className={`${styles.roleSwitch} ${styles.addRoles}`}
         label="Role"
         value={role ?? ('' as Role)}
         onChange={setRole}

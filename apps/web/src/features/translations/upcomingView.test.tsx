@@ -195,9 +195,19 @@ describe('Translations Upcoming', () => {
     ]);
     expect(button('To do 1')).toBeDefined();
     expect(button('Ready 2')).toBeDefined();
-    // Upcoming keeps its own list beside the same progress side as Current (spec 4.2).
-    expect(host.querySelector('[role=group][aria-label="Languages"]')).not.toBeNull();
-    expect(host.querySelector('[aria-label^="Upcoming coverage"]')).toBeNull();
+    // Maintainer coverage counts the upcoming states per language, on Upcoming's own side.
+    const german = host.querySelector<HTMLButtonElement>(
+      '[aria-label^="Upcoming coverage"] button[aria-label^="German"]',
+    )!;
+    expect(german.getAttribute('aria-label')).toBe(
+      'German: 2 ready, 0 current changed, 0 stale, 1 need translation',
+    );
+    const french = host.querySelector<HTMLButtonElement>(
+      '[aria-label^="Upcoming coverage"] button[aria-label^="French"]',
+    )!;
+    expect(french.getAttribute('aria-label')).toBe(
+      'French: 0 ready, 0 current changed, 0 stale, 3 need translation',
+    );
 
     // A row starts a frozen queue for this batch and opens its shared editor destination.
     await act(async () => host.querySelector<HTMLAnchorElement>('li[data-index] a')!.click());
@@ -229,12 +239,20 @@ describe('Translations Upcoming', () => {
     await act(async () =>
       host
         .querySelector<HTMLButtonElement>(
-          '[aria-label="German categories"] button[aria-label^="Mods:"]',
+          '[aria-label="German upcoming categories"] button[aria-label^="Mods:"]',
         )!
         .click(),
     );
     await settle(() => rows().length === 1);
     expect(rows()).toEqual(['Charlie Mod | Mods | Ready']);
+    // The language counts follow the chosen category, as the old coverage rail did.
+    expect(
+      host
+        .querySelector(
+          '[aria-label^="Upcoming coverage by language, Mods only"] button[aria-label^="German"]',
+        )
+        ?.getAttribute('aria-label'),
+    ).toBe('German: 1 ready, 0 current changed, 0 stale, 0 need translation');
     expect(host.querySelector('h2')?.textContent).toBe('Mods');
   });
 

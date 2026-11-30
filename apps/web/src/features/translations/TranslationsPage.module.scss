@@ -993,3 +993,33 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
   font-weight: 600;
   color: var(--text);
 }
+
+// Upcoming: the language counts, then this language's categories, one list under the other.
+.upcomingCategories {
+  margin-top: 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+// Phones: the list runs edge to edge (.body), so its head keeps the rows' side gutter.
+@include theme.mobile {
+  .listHead,
+  .listing > .listTools,
+  .summary[data-upcoming-head] {
+    padding-inline: var(--page-x);
+  }
+}
+
+// Narrow lists with one category shown: the state goes under the name, left-aligned.
+@container (max-width: 36rem) {
+  .row[data-single] a {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'name'
+      'state';
+  }
+
+  .row[data-single] .state {
+    text-align: start;
+  }
+}

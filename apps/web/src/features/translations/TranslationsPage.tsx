@@ -255,8 +255,10 @@ export interface UpcomingPageProps {
   update(changes: Record<string, string | null>, push?: boolean): void;
   onPick(language: Lang): void;
   sourceSwitch: ReactNode;
-  /** The same progress side as Current (null on narrow frames while the List tab shows). */
-  side: ReactNode;
+  /** Whether the left side shows (not on narrow frames while the List tab shows). */
+  showSide: boolean;
+  /** A category chosen on the left side (null: all categories). */
+  onCategory(id: string | null): void;
   /** Narrow frames: Progress | List tabs (null on wider frames). */
   paneTabs: ReactNode;
   /** Whether the list is showing (always, except the Progress tab on narrow frames). */
@@ -706,19 +708,19 @@ export function TranslationsPage() {
     if (text !== query) commitText();
   };
   const upcoming = import.meta.env.VITE_SCHEDULED_ENABLED === '1' && source === 'upcoming';
-  // Upcoming keeps its own list and gets the same progress side (spec 4.2), without the views
-  // that only Current's list area shows (snippet words, the category × language matrix).
-  const side = language && (!narrow || tab === 'progress') && (
+  // Current's progress side; Upcoming builds its own side in the same layout with its own counts
+  // (root ruling 30-11: Ready / Changed / Stale / Needs per language and category).
+  const side = !upcoming && language && (!narrow || tab === 'progress') && (
     <ProgressSide
       index={index}
       available={available}
       language={language}
       level={level}
-      category={upcoming ? params.get('cat') : category}
-      view={upcoming ? null : view}
+      category={category}
+      view={view}
       manager={manager}
-      maintainer={!upcoming && user?.role === 'maintainer'}
-      snippetWords={!upcoming && snippetWords}
+      maintainer={user?.role === 'maintainer'}
+      snippetWords={snippetWords}
       snippetCounts={snippetCounts}
       translators={translators}
       selfId={user?.id}
@@ -761,7 +763,8 @@ export function TranslationsPage() {
           update={update}
           onPick={pick}
           sourceSwitch={sourceSwitch}
-          side={side || null}
+          showSide={!!language && (!narrow || tab === 'progress')}
+          onCategory={(id) => update({ cat: id, ...toList }, true)}
           paneTabs={paneTabs || null}
           showList={!narrow || tab === 'list'}
           filterField={renderFilter}

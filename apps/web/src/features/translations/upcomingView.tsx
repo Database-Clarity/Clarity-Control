@@ -25,6 +25,7 @@ import {
   filterUpcoming,
   parseUpcomingFilter,
   upcomingCategories,
+  upcomingCoverage,
   upcomingRows,
   upcomingStateText,
   upcomingStateTitle,
@@ -40,6 +41,7 @@ import { returnedState } from '../queue/WorkThroughBar';
 import type { TranslationsRestore } from '../queue/sources';
 import { startUpcomingQueue, upcomingItem } from '../queue/startUpcoming';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { CountList } from '../../ui/CountList';
 
 const noRows: readonly UpcomingRow[] = [];
 
@@ -63,8 +65,100 @@ function rowState(row: UpcomingRow): RowState {
   return { text: upcomingStateText[row.state], state: row.state, title: upcomingStateTitle(row) };
 }
 
+/**
+ * Upcoming's left side, in the shared filter-list layout (root ruling 30-11): the per-language
+ * Ready / Changed / Stale / Needs counts it always had (`upcomingCoverage`, scoped to the chosen
+ * category; maintainers and editors, as before), then this language's categories with the same
+ * counts. Counts show a dash while batches load, never a false 0.
+ */
+function UpcomingSide({
+  rowsFor,
+  loading,
+  languages,
+  language,
+  category,
+  categories,
+  coverage,
+  onPick,
+  onCategory,
+}: {
+  rowsFor(language: Lang): readonly UpcomingRow[];
+  loading: boolean;
+  languages: readonly Lang[];
+  language: Lang;
+  category: string | null;
+  categories: readonly { id: string; label: string }[];
+  /** The per-language counts (not for translators, as before). */
+  coverage: boolean;
+  onPick(language: Lang): void;
+  onCategory(id: string | null): void;
+}) {
+  const captions = ['Ready', 'Changed', 'Stale', 'Needs'];
+  const row = (id: string, label: string, rows: readonly UpcomingRow[], scope?: string | null) => {
+    if (loading) return { id, label, counts: [], title: `${label}: not loaded yet` };
+    const { ready, changed, stale, needs } = upcomingCoverage(rows, scope);
+    return {
+      id,
+      label,
+      counts: [ready, changed, stale, needs],
+      title: `${label}: ${ready} ready, ${changed} current changed, ${stale} stale, ${needs} need translation`,
+    };
+  };
+  const scope = category ? categories.find((option) => option.id === category) : undefined;
+  return (
+    <div
+      className={styles.progress}
+      style={{ ['--count-col' as string]: '3.25rem' }}
+      role="group"
+      aria-label="Upcoming side"
+    >
+      {coverage && (
+        <CountList
+          label={`Upcoming coverage by language, ${scope ? `${scope.label} only` : 'all categories'}`}
+          columns={4}
+          value={language}
+          onChange={(lang) => onPick(lang as Lang)}
+          sections={[
+            {
+              // The scope (all categories or one) is in the list's accessible name and the
+              // chosen category row below; the caption stays short.
+              title: 'Language',
+              captions,
+              rows: languages.map((lang) =>
+                row(lang, languageLabel(lang), rowsFor(lang), category),
+              ),
+            },
+          ]}
+        />
+      )}
+      <CountList
+        className={coverage ? styles.upcomingCategories : undefined}
+        label={`${languageLabel(language)} upcoming categories`}
+        columns={4}
+        value={category ?? ''}
+        onChange={(id) => onCategory(id || null)}
+        sections={[
+          {
+            title: languageLabel(language),
+            captions: coverage ? undefined : captions,
+            rows: [
+              row('', 'All categories', rowsFor(language)),
+              ...categories.map((option) =>
+                row(option.id, option.label, rowsFor(language), option.id),
+              ),
+            ],
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
 export default function UpcomingTranslations({
   language,
+  available,
+  onPick,
+  onCategory,
   translator,
   unavailable,
   category,
@@ -76,7 +170,7 @@ export default function UpcomingTranslations({
   opened,
   update,
   sourceSwitch,
-  side,
+  showSide,
   paneTabs,
   showList,
   filterField,
@@ -264,7 +358,7 @@ export default function UpcomingTranslations({
   return (
     <TranslationsFrame
       upcoming
-      rail={!!side && !paneTabs}
+      rail={showSide && !paneTabs}
       onClickCapture={onClickCapture}
       onKeyDown={onKeyDown}
       bar={
@@ -274,7 +368,22 @@ export default function UpcomingTranslations({
         </>
       }
       summary={null}
-      coverage={side}
+      coverage={
+        showSide &&
+        language && (
+          <UpcomingSide
+            rowsFor={rowsFor}
+            loading={!listingReady}
+            languages={available}
+            language={language}
+            category={category}
+            categories={categories}
+            coverage={!translator && available.length > 0}
+            onPick={onPick}
+            onCategory={onCategory}
+          />
+        )
+      }
       listing={
         showList && (
           <>
