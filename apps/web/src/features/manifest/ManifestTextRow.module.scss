@@ -5,7 +5,8 @@
   [data-empty] {
     font-style: italic;
   }
-  button[aria-haspopup='dialog'] {
+  .summary button[aria-haspopup='dialog'],
+  .text button[aria-haspopup='dialog'] {
     text-decoration: none;
   }
 }
