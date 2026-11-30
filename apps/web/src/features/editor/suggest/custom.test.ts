@@ -4,7 +4,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { Lang, MarkupGlobals } from '@clarity/core';
 import { migratedRows } from './snippetTestSupport';
-import { requestItems, suggestContext, suggestItems } from './source';
+import { requestItems, suggestContext, suggestItems, unavailableReasons } from './source';
 import {
   invalidateSnippetCatalogue,
   loadSnippetCatalogue,
@@ -206,6 +206,48 @@ describe('custom snippets in the menus', () => {
     // No base/enhanced in this category: the enhanced snippet is not offered.
     expect(typed('<bonus', 'en', plain).some((item) => item.id === 'snippet:me:b')).toBe(false);
     expect(typed('<bonus').some((item) => item.id === 'snippet:me:b')).toBe(true);
+  });
+
+  test('the full menu lists enhanced Mine and Team snippets outside their scope without inserting', async () => {
+    services.loadEditorSnippets.mockResolvedValue({
+      mine,
+      team: [
+        { id: 'team:bonus', label: 'Bonus pair', template: '{{10}{20}}' },
+        { id: 'team:enhanced-formula', label: 'Bonus formula', template: '{{1:base}}' },
+      ],
+    });
+    await loadSnippetCatalogue('scoped:editor', 'en');
+
+    const ids = ['snippet:me:b', 'snippet:team:bonus', 'snippet:enhanced-formula'];
+    for (const id of ids.slice(0, 2)) {
+      expect(typed('<Bonus', 'en', plain).some((item) => item.id === id)).toBe(false);
+      expect(typed('<Bonus').some((item) => item.id === id)).toBe(true);
+    }
+    const text = 'Bonus';
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: text,
+        selection: { anchor: text.length },
+        extensions: [suggestExtension(), suggestConfiguration({ globals: plain }, 'en')],
+      }),
+    });
+    try {
+      openSuggest(view);
+      const { items } = suggestState(view.state)!;
+      const available = requested(text);
+      for (const id of ids) {
+        const index = items.findIndex((item) => item.id === id);
+        expect(items[index]).toMatchObject({ unavailable: unavailableReasons.enhanced });
+        expect(items[index]?.pinned).toBeUndefined();
+        expect(acceptSuggestion(view, index)).toBe('unavailable');
+        expect(view.state.doc.toString()).toBe(text);
+        const enabled = available.find((item) => item.id === id);
+        expect(enabled).toBeDefined();
+        expect(enabled?.unavailable).toBeUndefined();
+      }
+    } finally {
+      view.destroy();
+    }
   });
 
   test('preserves the default note and formula slots and the single-value per-line wrap', async () => {

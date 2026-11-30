@@ -134,9 +134,7 @@ describe('the menu opened on request', () => {
     expect(tools(items)).toEqual(suggestionRowOrder);
     const ordinary = { ...globals, allowBaseEnhanced: false };
     expect(tools(requestItems(context, state, ordinary))).toEqual(
-      suggestionRowOrder.filter(
-        (id) => id !== 'icon:enhanced-arrow' && id !== 'snippet:base-enhanced-pair',
-      ),
+      suggestionRowOrder.filter((id) => id !== 'icon:enhanced-arrow'),
     );
   });
 

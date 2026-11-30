@@ -6,6 +6,19 @@ import {
   type CustomSnippet,
 } from '../../../../../../packages/core/src/customSnippets';
 import { getLocalizedSnippets, loadEditorSnippets } from '../../../services/snippets';
+import { baseEnhancedOnly } from '../markupScope';
+
+export const enhancedSnippetNote = 'Only offered in categories with enhanced items';
+
+export function snippetScope({ id, template }: Pick<CustomSnippet, 'id' | 'template'>) {
+  const scope = customSnippetScope(template);
+  const metadata = teamSnippetMetadata.get(id);
+  return {
+    ...scope,
+    enhanced: scope.enhanced || (metadata !== undefined && baseEnhancedOnly.has(metadata.id)),
+    metadata,
+  };
+}
 
 /** Personal and team snippets load per account and language. Fixed tools are available immediately. */
 export interface CustomEntry {
@@ -40,8 +53,7 @@ export const emptyCatalogue: SnippetCatalogue = { mine: [], team: [], local: new
 const never = /(?!)/;
 
 function entry(source: 'mine' | 'team', snippet: CustomSnippet, english = false): CustomEntry {
-  const scope = customSnippetScope(snippet.template);
-  const metadata = source === 'team' ? teamSnippetMetadata.get(snippet.id) : undefined;
+  const { metadata, ...scope } = snippetScope(snippet);
   return {
     source,
     snippet: {

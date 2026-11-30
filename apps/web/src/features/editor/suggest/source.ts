@@ -1,4 +1,4 @@
-import { offeredHere } from '../markupScope';
+import { offeredHere, offersBaseEnhanced } from '../markupScope';
 import type { EditorState } from '@codemirror/state';
 import {
   applicableTransforms,
@@ -28,8 +28,14 @@ import { groupChange, pairAt } from '../iconPairs';
 import { locateBlocks } from '../references';
 import { englishSymbols, subclassSymbol } from './typedSymbols';
 import { numberHost, numbersAllowed, orderedNumbers, usedNumbers } from '../numbers/state';
-import { canSaveSnippets, localSnippet, snippetCatalogue, snippetLang } from './custom';
-import { offersBaseEnhanced } from '../markupScope';
+import {
+  canSaveSnippets,
+  enhancedSnippetNote,
+  localSnippet,
+  snippetCatalogue,
+  snippetLang,
+  type CustomEntry,
+} from './custom';
 import { snippetTemplateIssue } from '../../../../../../packages/core/src/customSnippets';
 import { suggestionRowOrder } from '../markupRow/order';
 
@@ -133,7 +139,8 @@ export const unavailableReasons = {
   line: 'Needs an empty line.',
   noSelection: 'Select the text to transform first.',
   noFit: 'Does not fit the selected text.',
-} as const satisfies Record<Rejection | 'line' | 'noSelection' | 'noFit', string>;
+  enhanced: `${enhancedSnippetNote}.`,
+} as const satisfies Record<Rejection | 'line' | 'noSelection' | 'noFit' | 'enhanced', string>;
 
 const triggers = {
   variable: /#[a-zA-Z0-9]*$/,
@@ -457,11 +464,9 @@ function build(
   };
   const lang = state.facet(snippetLang);
   const catalogue = snippetCatalogue(lang);
-  const addSnippet = (
-    builtIn: Snippet,
-    category: SuggestCategory,
-    custom?: { source: 'mine' | 'team'; link: boolean; english: boolean; established?: true },
-  ) => {
+  const addSnippet = (builtIn: Snippet, category: SuggestCategory, custom?: CustomEntry) => {
+    const outsideScope = custom?.enhanced && !offersBaseEnhanced(globals);
+    if (outsideScope && !every) return;
     // A multi-line declaration needs a line of its own.
     const id = `${category === 'Tags' ? '' : category === 'Symbols' ? 'icon:' : 'snippet:'}${builtIn.id}`;
     if (skip?.has(id)) return;
@@ -487,7 +492,9 @@ function build(
       insert: expanded.text,
       stops: expanded.stops,
       preview: snippet.group === 'Blocks' || noLine ? null : undefined,
-      ...(noLine ? { unavailable: unavailableReasons.line } : {}),
+      ...(outsideScope
+        ? { unavailable: unavailableReasons.enhanced }
+        : noLine && { unavailable: unavailableReasons.line }),
       ...(custom && { source: custom.source }),
       ...((!custom || custom.established) && { usage: snippet.usage }),
       link: custom ? custom.link : snippet.id === 'link-ref' || snippet.id === 'tag:link',
@@ -503,7 +510,6 @@ function build(
     if (!every && !explicit && !query) return;
     for (const found of [...catalogue.mine, ...catalogue.team]) {
       if (found.established) continue;
-      if (found.enhanced && !offersBaseEnhanced(globals)) continue;
       addSnippet(found.snippet, 'Snippets', found);
     }
   };
@@ -545,8 +551,7 @@ function build(
     }
     if (offeredHere(enhancedArrowSnippet.id, globals)) addSnippet(enhancedArrowSnippet, 'Symbols');
     const formula = catalogue.team.find(({ snippet }) => snippet.id === 'enhanced-formula');
-    if (formula && offeredHere(formula.snippet.id, globals))
-      addSnippet(formula.snippet, 'Snippets', formula);
+    if (formula) addSnippet(formula.snippet, 'Snippets', formula);
   }
 
   if (context.kind === 'title-name' && !every) {
@@ -692,9 +697,6 @@ function build(
     for (const found of catalogue.team) {
       if (!found.established) continue;
       const { snippet } = found;
-      // The pair and everything that writes the enhanced arrow share one category gate.
-      if (!offeredHere(snippet.id, globals) || (found.enhanced && !offersBaseEnhanced(globals)))
-        continue;
       if (snippet.id === 'enhanced-formula' && !every) continue;
       // The Tags category carries the single tags (colours, PvE, PvP).
       if (snippet.id === 'pve' || snippet.id === 'pvp') continue;

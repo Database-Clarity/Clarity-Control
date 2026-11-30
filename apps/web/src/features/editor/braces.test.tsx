@@ -9,7 +9,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import { writeVariable } from '@clarity/core';
 import { markupEntries, seedMigratedSnippets } from './suggest/snippetTestSupport';
-import { requestItems, suggestContext, suggestItems } from './suggest/source';
+import { requestItems, suggestContext, suggestItems, unavailableReasons } from './suggest/source';
 import { offeredHere } from './markupScope';
 import { referenceInLine } from './references';
 import { findSymbols } from './symbols';
@@ -48,13 +48,19 @@ describe('enhanced arrow scope', () => {
       expect(offeredHere('pve', globals)).toBe(true);
     },
   );
-  it.each([true, false])('Ctrl+Space follows the same gate (%s)', (allowed) => {
-    const globals = { variables: '', titles: '', allowBaseEnhanced: allowed };
-    const state = EditorState.create({ doc: '' });
-    const ids = requestItems(suggestContext(state, true)!, state, globals).map((item) => item.id);
-    for (const id of ['base-enhanced-pair', 'enhanced-formula', 'enhanced-block'])
-      expect(ids.includes(`snippet:${id}`)).toBe(allowed);
-  });
+  it.each([true, false])(
+    'Ctrl+Space lists scoped team snippets with availability %s',
+    (allowed) => {
+      const globals = { variables: '', titles: '', allowBaseEnhanced: allowed };
+      const state = EditorState.create({ doc: '' });
+      const items = requestItems(suggestContext(state, true)!, state, globals);
+      for (const id of ['base-enhanced-pair', 'enhanced-formula', 'enhanced-block']) {
+        const item = items.find((item) => item.id === `snippet:${id}`);
+        expect(item).toBeDefined();
+        expect(item?.unavailable).toBe(allowed ? undefined : unavailableReasons.enhanced);
+      }
+    },
+  );
   it('writes the symbol, not #e', () => {
     const entries = markupEntries({ variables: '', titles: '', allowBaseEnhanced: true });
     expect(entries.find((entry) => entry.id === 'enhanced-arrow')?.markup).toBe('<enhanced/>');
@@ -68,17 +74,20 @@ describe('the global e is the arrow, never a variable (visual review MUST-1/2)',
   it.each([true, false])('typing #e offers <enhanced/> only behind the gate (%s)', (allowed) => {
     const globals = { variables: 'var e = 🡅\nvar g = 1', titles: '', allowBaseEnhanced: allowed };
     const state = EditorState.create({ doc: 'Up #e', selection: { anchor: 5 } });
-    for (const items of [
-      suggestItems(suggestContext(state, true)!, state, globals),
-      requestItems(suggestContext(state, false)!, state, globals),
-    ]) {
+    const context = suggestContext(state, false)!;
+    const typed = suggestItems(context, state, globals);
+    const requested = requestItems(context, state, globals);
+    for (const items of [typed, requested]) {
       const ids = items.map((item) => item.id);
       expect(ids).not.toContain('var:e');
       expect(ids.includes('icon:enhanced-arrow')).toBe(allowed);
-      expect(ids.includes('snippet:enhanced-formula')).toBe(allowed);
       if (allowed)
         expect(items.find((item) => item.id === 'icon:enhanced-arrow')?.insert).toBe('<enhanced/>');
     }
+    expect(typed.some((item) => item.id === 'snippet:enhanced-formula')).toBe(allowed);
+    const formula = requested.find((item) => item.id === 'snippet:enhanced-formula');
+    expect(formula).toBeDefined();
+    expect(formula?.unavailable).toBe(allowed ? undefined : unavailableReasons.enhanced);
     const entries = markupEntries(globals).map((entry) => entry.id);
     expect(entries).not.toContain('var:e');
     expect(entries).toContain('var:g');
