@@ -25,6 +25,8 @@ const peekRem = 2.5;
 /** The first paint: the target's band and at most this many bands above and below it. */
 const firstAbove = 2;
 const firstBelow = 3;
+/** The window: this many rows each side of the target (17 rows), as the old picker. */
+const windowRows = 8;
 
 const tabBands = new WeakMap<CompendiumSheet, PickerBand[]>();
 /** The whole tab as independent bands (no band boundary crosses a merged cell), per sheet. */
@@ -163,6 +165,10 @@ export const PickerGrid = memo(function PickerGrid({
     setState(current);
   }
   const { lo, hi, filled } = current;
+  const firstBand = bandOf(bands, current.request.row - windowRows);
+  const lastBand = bandOf(bands, current.request.row + windowRows);
+  const windowBands = useRef({ first: firstBand, last: lastBand });
+  windowBands.current = { first: firstBand, last: lastBand };
   const [complete, setComplete] = useState(false);
   const extending = useRef<() => void>();
 
@@ -227,15 +233,14 @@ export const PickerGrid = memo(function PickerGrid({
         const offset = element ? above(element.getBoundingClientRect().height, room, rem) : 0;
         const below = body.current.offsetHeight - at;
         const needBelow =
-          mountedHi < bands.length - 1 &&
-          below < room - offset &&
-          mountedHi - targetBand < firstBelow;
-        const needAbove = mountedLo > 0 && at < offset && targetBand - mountedLo < firstAbove;
+          mountedHi < lastBand && below < room - offset && mountedHi - targetBand < firstBelow;
+        const needAbove =
+          mountedLo > firstBand && at < offset && targetBand - mountedLo < firstAbove;
         if (!needBelow && !needAbove) {
           flushSync(() =>
             setState((old) => (old.request === request ? { ...old, filled: true } : old)),
           );
-          if (mountedLo > 0) setPad(Math.max(0, offset - at));
+          if (mountedLo > firstBand) setPad(Math.max(0, offset - at));
           centred.current = request;
           centre(request);
           extending.current?.();
@@ -294,8 +299,8 @@ export const PickerGrid = memo(function PickerGrid({
         const bodyTop = top(body.current) + pad.current;
         const scrolled = scroller.scrollTop - bodyTop;
         const below = body.current.offsetHeight - pad.current - scrolled - room;
-        const needBelow = to < bands.length - 1 && below < room / 2;
-        const needAbove = from > 0 && scrolled < room / 2;
+        const needBelow = to < windowBands.current.last && below < room / 2;
+        const needAbove = from > windowBands.current.first && scrolled < room / 2;
         if (!needBelow && !needAbove) {
           setComplete(true);
           return;
@@ -310,7 +315,7 @@ export const PickerGrid = memo(function PickerGrid({
           const spacer = pad.current;
           flushSync(() => setState((old) => (old.filled ? { ...old, lo: from - 1 } : old)));
           const added = body.current.offsetHeight - before;
-          const left = from - 1 > 0 ? Math.max(0, spacer - added) : 0;
+          const left = from - 1 > windowBands.current.first ? Math.max(0, spacer - added) : 0;
           setPad(left);
           scroller.scrollTop += added - (spacer - left);
         }

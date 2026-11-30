@@ -115,6 +115,9 @@ it('opens hidden with the target band, fills below then above, centres it, then 
   expect(mounted[0]).toBeLessThanOrEqual(15 - 5);
   expect(mounted.at(-1)).toBeGreaterThanOrEqual(15 + 5);
   expect(mounted.length).toBeLessThan(20);
+  // Never past the 17-row window around the pick.
+  expect(mounted[0]).toBeGreaterThanOrEqual(15 - 8);
+  expect(mounted.at(-1)).toBeLessThanOrEqual(15 + 8);
 });
 
 it('mounts rows as an edge comes near; rows added above keep the view still', async () => {
