@@ -532,7 +532,8 @@ export function createAdapter({ repos, bindings, siteOrigin, onDataWrite = () =>
         third === bindings.COMPENDIUM_REPO &&
         method === 'GET' &&
         run &&
-        path === `actions/runs/${run.workflow.id}/attempts/1/jobs`
+        (path === `actions/runs/${run.workflow.id}/attempts/1/jobs` ||
+          path === `actions/runs/${run.workflow.id}/jobs`)
       ) {
         return json({
           jobs: [{ name: 'refresh', conclusion: 'success', completed_at: run.completedAt }],

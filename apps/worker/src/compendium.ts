@@ -11,52 +11,83 @@ const runSchema = z.object({
   created_at: z.string(),
   html_url: z.string().url(),
 });
-const runsSchema = z.object({
-  workflow_runs: z.array(runSchema.extend({ run_attempt: z.number().int().positive() })),
+const workflowRunSchema = runSchema.extend({
+  run_attempt: z.number().int().positive().optional().catch(undefined),
 });
+type WorkflowRun = z.infer<typeof workflowRunSchema>;
+const runsSchema = z.object({ workflow_runs: z.array(workflowRunSchema) });
 const jobsSchema = z.object({
   jobs: z.array(
     z.object({
       name: z.string(),
       conclusion: z.string().nullable(),
-      completed_at: z.string().datetime({ offset: true }).nullable(),
+      completed_at: z.string().datetime({ offset: true }).nullable().catch(null),
     }),
   ),
 });
 
-async function latestRun(actions: GitHub, url: string) {
+async function workflowRuns(actions: GitHub, url: string) {
   const response = await actions.request(url);
   if (!response.ok)
     throw new HttpError(
       502,
       `Compendium workflow status failed (${response.status}); check the App installation and Actions permissions`,
     );
-  return runsSchema.parse(await response.json()).workflow_runs[0] ?? null;
+  return runsSchema.parse(await response.json()).workflow_runs;
 }
 
-async function successfulCompletion(
-  actions: GitHub,
-  runsUrl: string,
-  latest: Awaited<ReturnType<typeof latestRun>>,
-  includeHistory: boolean,
-) {
-  const run =
-    latest?.status === 'completed' && latest.conclusion === 'success'
-      ? latest
-      : latest && includeHistory
-        ? await latestRun(actions, `${runsUrl}&status=success`)
-        : null;
-  if (!run || run.status !== 'completed' || run.conclusion !== 'success') return null;
-  // The refresh job includes reconciliation and publication. Pin the attempt because
-  // a rerun may start between the workflow list and the job lookup.
-  const response = await actions.request(
-    `/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=1`,
+const historyLimit = 5;
+
+function succeeded(run: WorkflowRun) {
+  return run.status === 'completed' && run.conclusion === 'success';
+}
+
+function latestCompletion(times: (string | null)[]) {
+  return times.reduce<string | null>(
+    (latest, time) => (time && (!latest || Date.parse(time) > Date.parse(latest)) ? time : latest),
+    null,
   );
-  if (!response.ok) return null;
-  const jobs = jobsSchema.parse(await response.json()).jobs;
-  return (
-    jobs.find((job) => job.name === 'refresh' && job.conclusion === 'success')?.completed_at ?? null
+}
+
+async function jobCompletion(actions: GitHub, run: WorkflowRun, allAttempts: boolean) {
+  const path = `/actions/runs/${run.id}`;
+  // History includes successful attempts hidden by a pending or failed rerun.
+  // Progress pins the observed attempt when GitHub supplies it.
+  const jobsPath = allAttempts
+    ? `${path}/jobs?filter=all&per_page=100`
+    : run.run_attempt === undefined
+      ? `${path}/jobs?filter=latest&per_page=1`
+      : `${path}/attempts/${run.run_attempt}/jobs?per_page=1`;
+  try {
+    const response = await actions.request(jobsPath);
+    if (!response.ok) return null;
+    const { jobs } = jobsSchema.parse(await response.json());
+    return latestCompletion(
+      jobs
+        .filter((job) => job.name === 'refresh' && job.conclusion === 'success')
+        .map((job) => job.completed_at),
+    );
+  } catch {
+    // Missing completion metadata must not interrupt progress or a published data reload.
+    return null;
+  }
+}
+
+async function historyCompletion(actions: GitHub, runsUrl: string, runs: WorkflowRun[]) {
+  // Runs arrive in creation order. A rerun of an earlier ID may have completed last.
+  const times = await Promise.all(
+    runs
+      .filter((run) => succeeded(run) || run.run_attempt !== 1)
+      .map((run) => jobCompletion(actions, run, true)),
   );
+  if (runs.length && !runs.some(succeeded)) {
+    // Recover a success beyond the recent window during a longer failure streak.
+    const [prior] = await workflowRuns(actions, `${runsUrl}&per_page=1&status=success`).catch(
+      () => [],
+    );
+    if (prior && succeeded(prior)) times.push(await jobCompletion(actions, prior, true));
+  }
+  return latestCompletion(times);
 }
 
 export async function compendiumRefresh(
@@ -77,18 +108,21 @@ export async function compendiumRefresh(
   const ref = env.COMPENDIUM_REF ?? 'main';
   const workflow = encodeURIComponent(env.COMPENDIUM_WORKFLOW ?? 'compendium.yml');
   const path = `/actions/workflows/${workflow}`;
-  const runsUrl = `${path}/runs?branch=${encodeURIComponent(ref)}&per_page=1`;
-  const latest = await latestRun(actions, runsUrl);
+  const runsUrl = `${path}/runs?branch=${encodeURIComponent(ref)}`;
+  const includeHistory =
+    request.method === 'GET' && new URL(request.url).searchParams.get('includeHistory') === '1';
+  const runs = await workflowRuns(
+    actions,
+    `${runsUrl}&per_page=${includeHistory ? historyLimit : 1}`,
+  );
+  const latest = runs[0];
   if (request.method === 'GET') {
-    // A missing timestamp must not interrupt progress or the reload after a successful run.
-    const includeHistory = new URL(request.url).searchParams.get('includeHistory') === '1';
-    const successfulCheckAt = await successfulCompletion(
-      actions,
-      runsUrl,
-      latest,
-      includeHistory,
-    ).catch(() => null);
-    return json({ run: latest && runSchema.parse(latest), successfulCheckAt });
+    const successfulCheckAt = includeHistory
+      ? await historyCompletion(actions, runsUrl, runs.slice(0, historyLimit))
+      : latest && succeeded(latest)
+        ? await jobCompletion(actions, latest, false)
+        : null;
+    return json({ run: latest ? runSchema.parse(latest) : null, successfulCheckAt });
   }
   if (latest && latest.status !== 'completed') {
     return json({ requestedAt: latest.created_at, runId: latest.id }, 202);
