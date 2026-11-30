@@ -225,6 +225,7 @@ export function PickerFind({
       if (!openRef.current) return;
       event.preventDefault();
       setOpen(false);
+      setActive(0);
     };
     dialog.addEventListener('pickerstage:escape', escape);
     return () => dialog.removeEventListener('pickerstage:escape', escape);
@@ -266,12 +267,15 @@ export function PickerFind({
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onBlur={() => {
+          setOpen(false);
+          setActive(0);
+        }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown') {
             event.preventDefault();
             setOpen(true);
-            const next = Math.min(items.length - 1, index + 1);
+            const next = shown ? Math.min(items.length - 1, index + 1) : 0;
             setActive(next);
             reveal(next);
           } else if (event.key === 'ArrowUp') {

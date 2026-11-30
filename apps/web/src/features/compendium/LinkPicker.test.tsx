@@ -57,9 +57,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(props: Partial<Parameters<typeof LinkPicker>[0]> = {}) {
+async function mount(
+  props: Partial<Parameters<typeof LinkPicker>[0]> = {},
+  parent: HTMLElement = document.body,
+) {
   const host = document.createElement('div');
-  document.body.append(host);
+  parent.append(host);
   const root = createRoot(host);
   roots.push(root);
   const onLinked = vi.fn();
@@ -311,7 +314,9 @@ it('runs a Find result shown before a lock with the current permissions', async 
 });
 
 it('keeps the keyboard-active Find result in view inside the list', async () => {
-  const { host } = await mount();
+  const dialog = document.createElement('dialog');
+  document.body.append(dialog);
+  const { host, cell } = await mount({}, dialog);
   // Layout: 20 px options in a 30 px list (the list scrolls; the page does not).
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const list = this.closest('[role=listbox]') as HTMLElement | null;
@@ -335,4 +340,21 @@ it('keeps the keyboard-active Find result in view inside the list', async () => 
   expect(list.scrollTop).toBe(last * 20 + 20 - 30);
   for (let i = 0; i < last; i++) await findKey(input, 'ArrowUp');
   expect(list.scrollTop).toBe(0);
+
+  for (let i = 0; i < last; i++) await findKey(input, 'ArrowDown');
+  await act(async () => {
+    dialog.dispatchEvent(new Event('pickerstage:escape', { cancelable: true }));
+  });
+  expect(host.querySelector('[role=listbox]')).toBeNull();
+  await findKey(input, 'ArrowDown');
+  expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id);
+  expect(host.querySelector<HTMLElement>('[role=listbox]')?.scrollTop).toBe(0);
+  await findKey(input, 'Enter');
+  expect(cell(2, 1).closest('td')?.getAttribute('data-cursor')).toBe('true');
+
+  await act(async () => input.focus());
+  await findKey(input, 'ArrowDown');
+  await act(async () => input.blur());
+  await act(async () => input.focus());
+  expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id);
 });
