@@ -275,6 +275,16 @@
     font-size: 0.75rem;
   }
 }
+// The linked text keeps the always-dark sheet's tones (its run colours are made for them); the
+// label above stays on the themed surface.
+.previewText {
+  padding: 0.375rem 0.5rem;
+  color: var(--sheet-text);
+  background: var(--sheet-bg);
+  border: 1px solid var(--sheet-edge);
+  border-radius: 0.125rem;
+  -webkit-text-stroke-width: 0;
+}
 
 @media (max-width: 700px) {
   .stage {

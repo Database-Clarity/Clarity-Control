@@ -119,14 +119,14 @@ describe('separator spans do not couple row layout', () => {
       anchor: { row: 1, col: 0 },
       onCell,
     };
-    // The 17-row window around row 1 (rows 1-9) mounts while the view has room.
+    // The 17-row window from row 1 (rows 1-17: pieces on rows 2-17) mounts while the view has room.
     const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1000);
     act(() => root.render(createElement(PickerGrid, { ...props, cells: [] })));
     await drainBands();
     const buttons = [...rootHost.querySelectorAll<HTMLButtonElement>('[data-separator] button')];
-    expect(buttons).toHaveLength(8);
+    expect(buttons).toHaveLength(16);
     for (const button of buttons) act(() => button.click());
-    expect(onCell).toHaveBeenCalledTimes(8);
+    expect(onCell).toHaveBeenCalledTimes(16);
     expect(
       onCell.mock.calls.every(
         ([position, kind]) => position.row === 2 && position.col === 1 && kind === 'description',

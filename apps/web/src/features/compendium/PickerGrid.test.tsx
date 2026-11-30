@@ -137,6 +137,21 @@ it('mounts rows as an edge comes near; rows added above keep the view still', as
   expect(anchorTop()).toBe(before);
 });
 
+it('keeps the 17-row window at the tab ends, so a sheet opened on its first row can be scrolled', async () => {
+  layout();
+  const { sheet, rows } = render({ target: { row: 1 } });
+  await drain();
+  // Scroll to the end of what is mounted until the window stops growing.
+  for (let before = 0; rows().length > before;) {
+    before = rows().length;
+    sheet.scrollTop = rows().length * 40;
+    await act(async () => sheet.dispatchEvent(new Event('scroll')));
+    await drain();
+  }
+  expect(rows()[0]).toBe(1);
+  expect(rows().at(-1)).toBe(17);
+}, 20000);
+
 it('re-centres on a new target in view without remounting, and remounts for one far away', async () => {
   layout();
   const { sheet, rows, root, all } = render();
@@ -199,11 +214,16 @@ it('tells name cells from others on click, and maps keys to cursor moves and act
   act(() => other.click());
   act(() => other.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: true })));
   act(() => name.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })));
+  // The cell's blank part (the cell itself, below its text) is the same target.
+  act(() => name.parentElement!.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  act(() => other.parentElement!.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   expect(handlers.onCell.mock.calls).toEqual([
     [{ row: 15, col: 0 }, 'pick'],
     [{ row: 15, col: 1 }, 'description'],
     [{ row: 15, col: 1 }, 'name'],
     [{ row: 15, col: 0 }, 'description'],
+    [{ row: 15, col: 0 }, 'pick'],
+    [{ row: 15, col: 1 }, 'description'],
   ]);
   Element.prototype.scrollIntoView = vi.fn();
   const key = (key: string, init: KeyboardEventInit = {}) =>

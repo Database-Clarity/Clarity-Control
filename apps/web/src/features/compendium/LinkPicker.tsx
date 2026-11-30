@@ -617,7 +617,9 @@ export function LinkPicker({
               {preview && previewCell && (
                 <div className={styles.preview} role="dialog" aria-label="Linked text">
                   <p className={styles.meta}>Linked text, in the order picked</p>
-                  <RichCell cell={previewCell} links={false} />
+                  <div className={styles.previewText}>
+                    <RichCell cell={previewCell} links={false} />
+                  </div>
                 </div>
               )}
             </>

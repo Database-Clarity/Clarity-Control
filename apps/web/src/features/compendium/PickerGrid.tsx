@@ -167,8 +167,13 @@ export const PickerGrid = memo(function PickerGrid({
     setState(current);
   }
   const { lo, hi, filled } = current;
-  const firstBand = bandOf(bands, current.request.row - windowRows);
-  const lastBand = bandOf(bands, current.request.row + windowRows);
+  // The 17-row window keeps its length at the tab's ends (nothing picked opens on the first row).
+  const windowStart = Math.max(
+    bands[0]?.first ?? 1,
+    Math.min(current.request.row - windowRows, (bands.at(-1)?.last ?? 1) - 2 * windowRows),
+  );
+  const firstBand = bandOf(bands, windowStart);
+  const lastBand = bandOf(bands, windowStart + 2 * windowRows);
   const windowBands = useRef({ first: firstBand, last: lastBand });
   windowBands.current = { first: firstBand, last: lastBand };
   const [complete, setComplete] = useState(false);
@@ -488,9 +493,10 @@ export const PickerGrid = memo(function PickerGrid({
 
   const cellOf = (element: EventTarget) => {
     const target = element as HTMLElement;
+    // The whole cell is the target, not only its text: the button is as tall as its text.
     const button =
       target.closest<HTMLButtonElement>('button[data-row]') ??
-      target.closest('td[data-separator]')?.querySelector<HTMLButtonElement>('button');
+      target.closest('td[data-cell]')?.querySelector<HTMLButtonElement>('button[data-row]');
     return button && body.current?.contains(button)
       ? { row: Number(button.dataset.row), col: Number(button.dataset.col), button }
       : undefined;
