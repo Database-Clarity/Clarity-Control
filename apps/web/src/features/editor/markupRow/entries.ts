@@ -14,7 +14,7 @@ import {
   expandTemplate,
   extractVariables,
   writeVariable,
-  markupSnippets,
+  markupSnippetExamples,
   markupSymbols,
   markupTags,
   type MarkupGlobals,
@@ -68,6 +68,8 @@ export interface MarkupEntry {
   about: string;
   /** Its row in the markup help (help/reference.ts places it); entries without one have none. */
   help?: MarkupHelpExample;
+  /** This slot's insertion is backed by the current team record. */
+  team?: true;
   run(view: EditorView, globals: MarkupGlobals): EntryResult;
 }
 
@@ -195,7 +197,13 @@ function viaTemplate(
       if (blocked) return blocked;
       // Translating: the same words Ctrl+Space offers (the language being written decides).
       const lang = view.state.facet(snippetLang);
-      const local = localSnippet(snippet, snippetCatalogue(lang), lang).snippet;
+      const catalogue = snippetCatalogue(lang);
+      const found = entry.team
+        ? catalogue.team.find((row) => row.snippet.id === entry.id)
+        : undefined;
+      if (entry.team && (!found || (found.enhanced && !offersBaseEnhanced(globals))))
+        return 'context';
+      const local = found?.snippet ?? localSnippet(snippet, catalogue, lang).snippet;
       const item = templateItem(view.state, {
         id: entry.id,
         label: entry.label,
@@ -204,7 +212,9 @@ function viaTemplate(
         plain,
       });
       if (!item) return 'context';
-      const rejection = insertItem(view, item, { typed: item.from === item.to });
+      const rejection = insertItem(view, found ? { ...item, link: found.link } : item, {
+        typed: item.from === item.to,
+      });
       return rejection ?? 'inserted';
     },
   };
@@ -212,11 +222,6 @@ function viaTemplate(
 
 const iconNames = markupSymbols.filter((symbol) => symbol.id.startsWith('icon:'));
 const styleSymbols = markupSymbols.filter((symbol) => symbol.id.startsWith('style:'));
-const snippetById = (id: string) => {
-  const found = markupSnippets.find((snippet) => snippet.id === id);
-  if (!found) throw new Error(`Missing snippet ${id}`);
-  return found;
-};
 const tagById = (id: string) => {
   const found = markupTags.find((tag) => tag.id === id);
   if (!found) throw new Error(`Missing tag ${id}`);
@@ -227,41 +232,43 @@ const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 const colours = ['exotic'] as const;
 
 /** Every markup option the editor offers, grouped as the "All" popover shows them. */
-export function markupEntries(globals: ScopedMarkupGlobals, documentText = ''): MarkupEntry[] {
-  const pair = snippetById('pair');
-  const pve = snippetById('pve');
-  const pvp = snippetById('pvp');
+export function markupEntries(
+  globals: ScopedMarkupGlobals,
+  documentText = '',
+  team: readonly Snippet[] = [],
+): MarkupEntry[] {
+  const teamSlot = (
+    id: string,
+    group: string,
+    glyph?: EntryGlyph,
+    alias?: { stored: string; display: string },
+  ) => {
+    const snippet = team.find((row) => row.id === id);
+    if (!snippet) return [];
+    const label = alias && snippet.label === alias.stored ? alias.display : snippet.label;
+    return [
+      viaTemplate(snippet, {
+        id,
+        group,
+        label,
+        markup: expandTemplate(snippet.template).text,
+        keys: snippet.keywords,
+        glyph: glyph ?? { kind: 'mono', text: label },
+        usage: snippet.usage,
+        about: snippet.about,
+        team: true,
+      }),
+    ];
+  };
   const entries: MarkupEntry[] = [
-    viaTemplate(pair, {
-      id: 'pair',
-      group: 'Values',
-      label: 'PvE and PvP values',
-      markup: pair.template.replace(/\{\{\d+:([^}]*)\}\}/g, '$1'),
-      keys: pair.keywords,
-      glyph: { kind: 'pair' },
-      usage: pair.usage,
-      about: pair.about,
-    }),
-    viaTemplate(pve, {
-      id: 'pve',
-      group: 'Values',
-      label: 'PvE only',
-      markup: '<pve value />',
-      keys: pve.keywords,
-      glyph: { kind: 'pve' },
-      usage: pve.usage,
-      about: pve.about,
-    }),
-    viaTemplate(pvp, {
-      id: 'pvp',
-      group: 'Values',
-      label: 'PvP only',
-      markup: '<pvp [value] />',
-      keys: pvp.keywords,
-      glyph: { kind: 'pvp' },
-      usage: pvp.usage,
-      about: pvp.about,
-    }),
+    ...teamSlot('pair', 'Values', { kind: 'pair' }),
+    ...teamSlot('pve', 'Values', { kind: 'pve' }, { stored: '<pve value />', display: 'PvE only' }),
+    ...teamSlot(
+      'pvp',
+      'Values',
+      { kind: 'pvp' },
+      { stored: '<pvp [value] />', display: 'PvP only' },
+    ),
     ...iconNames.map((symbol) =>
       viaOption(symbol.id, {
         group: 'Symbols',
@@ -274,16 +281,7 @@ export function markupEntries(globals: ScopedMarkupGlobals, documentText = ''): 
         help: { example: symbol.name === 'arrow' ? '30%<arrow/>33%' : `<${symbol.name}/>` },
       }),
     ),
-    viaTemplate(snippetById('icon-word'), {
-      id: 'icon-word',
-      group: 'Symbols',
-      label: 'Element symbol and word',
-      markup: '<solar Solar />',
-      keys: snippetById('icon-word').keywords,
-      glyph: { kind: 'mono', text: '<arc/>Word' },
-      usage: snippetById('icon-word').usage,
-      about: snippetById('icon-word').about,
-    }),
+    ...teamSlot('icon-word', 'Symbols', { kind: 'mono', text: '<arc/>Word' }),
     viaTemplate(arrowSnippet, {
       id: 'enhanced-arrow',
       group: 'Enhanced',
@@ -296,36 +294,9 @@ export function markupEntries(globals: ScopedMarkupGlobals, documentText = ''): 
       help: { block: 'enhanced' },
       plain: true,
     }),
-    viaTemplate(snippetById('base-enhanced-pair'), {
-      id: 'base-enhanced-pair',
-      group: 'Enhanced',
-      label: 'Base and enhanced text',
-      markup: '{{base}{enhanced}}',
-      keys: snippetById('base-enhanced-pair').keywords,
-      glyph: { kind: 'base-enhanced-pair' },
-      usage: snippetById('base-enhanced-pair').usage,
-      about: snippetById('base-enhanced-pair').about,
-    }),
-    viaTemplate(snippetById('enhanced-formula'), {
-      id: 'enhanced-formula',
-      group: 'Enhanced',
-      label: 'Base with enhanced bonus',
-      markup: '<enhanced/>${base+#{d}}',
-      keys: snippetById('enhanced-formula').keywords,
-      glyph: { kind: 'arrow', text: '${X+#{d}}' },
-      usage: snippetById('enhanced-formula').usage,
-      about: snippetById('enhanced-formula').about,
-    }),
-    viaTemplate(snippetById('enhanced-block'), {
-      id: 'enhanced-block',
-      group: 'Enhanced',
-      label: 'Enhanced section',
-      markup: 'enhanced ( … )',
-      keys: snippetById('enhanced-block').keywords,
-      glyph: { kind: 'mono', text: 'enhanced ( … )' },
-      usage: snippetById('enhanced-block').usage,
-      about: snippetById('enhanced-block').about,
-    }),
+    ...teamSlot('base-enhanced-pair', 'Enhanced', { kind: 'base-enhanced-pair' }),
+    ...teamSlot('enhanced-formula', 'Enhanced', { kind: 'arrow', text: '${X+#{d}}' }),
+    ...teamSlot('enhanced-block', 'Enhanced', { kind: 'mono', text: 'enhanced ( … )' }),
     viaOption('link', {
       group: 'References',
       label: 'Link',
@@ -380,20 +351,8 @@ export function markupEntries(globals: ScopedMarkupGlobals, documentText = ''): 
         help: { example: `<${symbol.name}/>In PvP only:` },
       }),
     ),
-    ...(['decl-var', 'decl-title', 'decl-export', 'decl-import', 'editor-note'] as const).map(
-      (id) => {
-        const snippet = snippetById(id);
-        return viaTemplate(snippet, {
-          id,
-          group: 'Declarations',
-          label: snippet.label,
-          markup: snippet.template.replace(/\{\{\d+:([^}]*)\}\}/g, '$1'),
-          keys: snippet.keywords,
-          glyph: { kind: 'mono', text: snippet.label },
-          usage: snippet.usage,
-          about: snippet.about,
-        });
-      },
+    ...['decl-var', 'decl-title', 'decl-export', 'decl-import', 'editor-note'].flatMap((id) =>
+      teamSlot(id, 'Declarations'),
     ),
   ];
   const documentVariables = extractVariables(documentText);
@@ -438,6 +397,17 @@ export function markupEntries(globals: ScopedMarkupGlobals, documentText = ''): 
   return entries.filter((entry) => offeredHere(entry.id, globals));
 }
 
+/** The help's fixed examples keep documenting the markup even when a team row is removed. */
+export function referenceMarkupEntries(globals: ScopedMarkupGlobals): MarkupEntry[] {
+  return markupEntries(globals, '', markupSnippetExamples);
+}
+
+export function establishedSnippets(catalogue: SnippetCatalogue, globals: MarkupGlobals) {
+  return catalogue.team.flatMap((entry) =>
+    entry.established && (!entry.enhanced || offersBaseEnhanced(globals)) ? [entry.snippet] : [],
+  );
+}
+
 /**
  * Team and personal snippets for the "All" popover, in its last two groups. They insert like the
  * built-in templates, under the same rules; the enhanced ones only where base/enhanced is offered.
@@ -447,6 +417,7 @@ export function customEntries(
   globals: ScopedMarkupGlobals,
 ): MarkupEntry[] {
   return [...catalogue.team, ...catalogue.mine].flatMap((found) => {
+    if (found.established) return [];
     if (found.enhanced && !offersBaseEnhanced(globals)) return [];
     const snippet = found.snippet;
     const entry: MarkupEntry = {

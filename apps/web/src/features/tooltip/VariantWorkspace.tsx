@@ -17,6 +17,7 @@ import styles from './TooltipPage.module.scss';
 import { useWorkspaceDivider } from './useWorkspaceDivider';
 import { usePaneStatus } from '../compendium/paneStatus';
 import { useReportsTab } from '../reports/pane/tabStore';
+import reportStyles from '../reports/pane/ReportsPane.module.scss';
 import type { ViewVisit } from '../queue/compendiumVisit';
 
 type Panel = 'source' | 'translation' | 'preview' | 'compendium' | 'reports';
@@ -65,7 +66,14 @@ const sideTabs = [
   { id: 'compendium', label: 'Compendium' },
   { id: 'reports', label: 'Reports' },
 ] as const;
-const reportsLabel = (count: number | null | undefined) => (count ? `Reports ${count}` : 'Reports');
+const reportsLabel = (count: number | null | undefined) =>
+  count ? `Reports, ${count} open` : undefined;
+const reportsBadge = (count: number | null | undefined) =>
+  count ? (
+    <span className={reportStyles.tabCount} aria-hidden="true">
+      {count}
+    </span>
+  ) : null;
 
 /**
  * Lays out the editor with its pane header and what sits beside it. Three modes, by room:
@@ -171,7 +179,11 @@ export function VariantWorkspace({
                 tab.id === 'compendium'
                   ? { ...tab, label: compendiumLabel }
                   : tab.id === 'reports'
-                    ? { ...tab, label: reportsLabel(reportCount) }
+                    ? {
+                        ...tab,
+                        suffix: reportsBadge(reportCount),
+                        accessibleLabel: reportsLabel(reportCount),
+                      }
                     : tab,
               ),
             active: sidePick,
@@ -217,13 +229,7 @@ export function VariantWorkspace({
   // A dot on the Compendium tab: matched or linked text, or an entry that needs a decision.
   const compendiumStatus = usePaneStatus((state) => state.status);
   const visiblePanels = panels
-    .map((panel) =>
-      panel.id === 'compendium'
-        ? { ...panel, label: compendiumLabel }
-        : panel.id === 'reports'
-          ? { ...panel, label: reportsLabel(reportCount) }
-          : panel,
-    )
+    .map((panel) => (panel.id === 'compendium' ? { ...panel, label: compendiumLabel } : panel))
     .filter((panel) => panel.id === 'translation' || present(content[panel.id]));
   // Toggle and phone: the Reports pick (kept across steps, set by Alt+R) shows Reports; leaving
   // it for another view clears the pick.
@@ -301,12 +307,11 @@ export function VariantWorkspace({
             aria-selected={activePanel === id}
             aria-controls={`${prefix}-panel-${id}`}
             tabIndex={activePanel === id ? 0 : -1}
-            aria-label={
-              id === 'reports' && reportCount ? `Reports, ${reportCount} open` : undefined
-            }
+            aria-label={id === 'reports' ? reportsLabel(reportCount) : undefined}
             onClick={() => open(id)}
           >
             <span className={styles.tabLabel}>{label}</span>
+            {id === 'reports' && reportsBadge(reportCount)}
             {id === 'compendium' && compendiumStatus && !unmounted(id) && (
               <span
                 className={styles.statusDot}
@@ -327,9 +332,11 @@ export function VariantWorkspace({
                 key={id}
                 type="button"
                 aria-pressed={activePanel === id}
+                aria-label={id === 'reports' ? reportsLabel(reportCount) : undefined}
                 onClick={() => open(activePanel === id ? 'translation' : id)}
               >
                 {label}
+                {id === 'reports' && reportsBadge(reportCount)}
               </button>
             ))}
           </span>

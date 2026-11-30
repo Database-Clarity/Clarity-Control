@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { unstable_splitSqlQuery } from 'wrangler';
 import { reportBudgetCases, mergeBudgetRows } from './reportsBudgetCases.js';
 const root = process.argv[2] ?? 'http://127.0.0.1:5193';
 const checked = async (path: string, init?: RequestInit) => {
@@ -14,26 +15,16 @@ await checked('/__configure', {
     .toString(),
 });
 for (const name of ['reports', 'files']) {
-  const source = readFileSync(`apps/worker/migrations/${name}/0001_${name}.sql`, 'utf8').replace(
-    /--[^\n]*/g,
-    '',
-  );
-  const at = source.indexOf('CREATE TRIGGER');
-  const statements =
-    at < 0
-      ? source.split(';').filter((s) => s.trim())
-      : [
-          ...source
-            .slice(0, at)
-            .split(';')
-            .filter((s) => s.trim()),
-          ...[...source.slice(at).matchAll(/CREATE TRIGGER[\s\S]+?END;/g)].map((s) => s[0]),
-        ];
-  for (const sql of statements)
-    await checked('/__sql', {
-      method: 'POST',
-      body: JSON.stringify({ sql, files: name === 'files' }),
-    });
+  const dir = `apps/worker/migrations/${name}`;
+  for (const file of readdirSync(dir)
+    .filter((file) => file.endsWith('.sql'))
+    .sort()) {
+    for (const sql of unstable_splitSqlQuery(readFileSync(`${dir}/${file}`, 'utf8')))
+      await checked('/__sql', {
+        method: 'POST',
+        body: JSON.stringify({ sql, files: name === 'files' }),
+      });
+  }
 }
 const tokens = new Map<number, string>();
 for (const id of [1, 5])

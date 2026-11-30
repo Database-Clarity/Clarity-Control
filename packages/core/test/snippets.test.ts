@@ -3,7 +3,7 @@ import {
   applicableTransforms,
   expandSnippet,
   expandTemplate,
-  markupSnippets,
+  markupSnippetExamples,
   markupSymbols,
   markupTags,
   markupTransforms,
@@ -33,7 +33,7 @@ describe('snippet templates', () => {
     expect(expanded.text).toBe('#e${12+#d}');
   });
   test('wrapping snippets wrap each selected line', () => {
-    const wrap = markupSnippets.find((snippet) => snippet.id === 'pve')!;
+    const wrap = markupSnippetExamples.find((snippet) => snippet.id === 'pve')!;
     expect(expandSnippet(wrap, 'one\ntwo').text).toBe('<pve one />\n<pve two />');
   });
 });
@@ -51,11 +51,11 @@ describe('the catalogue', () => {
     ).toBe('<prismatic/>Prismatic');
   });
   test('has separate PvE and PvP tags next to the pair preset, and no tables', () => {
-    const ids = markupSnippets.map((snippet) => snippet.id);
+    const ids = markupSnippetExamples.map((snippet) => snippet.id);
     expect(ids).toEqual(expect.arrayContaining(['pve', 'pvp', 'pair']));
     expect(ids).not.toContain('pvp-override');
     for (const text of [
-      ...markupSnippets.flatMap((snippet) => [snippet.id, snippet.label, snippet.template]),
+      ...markupSnippetExamples.flatMap((snippet) => [snippet.id, snippet.label, snippet.template]),
       ...markupTags.flatMap((tag) => [tag.id, tag.label, tag.template]),
       ...markupSymbols.map((symbol) => symbol.name),
     ]) {
@@ -64,7 +64,7 @@ describe('the catalogue', () => {
   });
 
   test('every snippet expands to markup the parser reads without errors', () => {
-    for (const snippet of markupSnippets) {
+    for (const snippet of markupSnippetExamples) {
       // An import has no source to resolve until the author names one.
       if (snippet.id === 'decl-import') continue;
       const { text } = expandSnippet(snippet);
@@ -84,7 +84,7 @@ describe('the catalogue', () => {
   });
 
   test('every snippet matches its own usage pattern, so the corpus count is meaningful', () => {
-    for (const snippet of markupSnippets) {
+    for (const snippet of markupSnippetExamples) {
       // Blocks begin lines; a fragment is judged inside a sentence.
       const text = expandSnippet(snippet).text;
       expect(snippet.usage.test(snippet.block ? text : `Gains ${text} more`), snippet.id).toBe(
@@ -94,7 +94,9 @@ describe('the catalogue', () => {
   });
 
   test('the enhanced section carries the enhanced arrow and validates in an enhanced tooltip', () => {
-    const block = expandSnippet(markupSnippets.find((snippet) => snippet.id === 'enhanced-block')!);
+    const block = expandSnippet(
+      markupSnippetExamples.find((snippet) => snippet.id === 'enhanced-block')!,
+    );
     expect(block.text).toContain('\n<enhanced/> ');
     const text = `Base text.\n\n${block.text.replace('amount', '1')}`;
     const enhanced = parseMarkup(text, { ...globals, type: 'Weapon Trait Enhanced' });

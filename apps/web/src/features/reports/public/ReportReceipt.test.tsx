@@ -34,58 +34,88 @@ describe('receipt page', () => {
     vi.unstubAllGlobals();
   });
 
-  it('moves the withdraw secret from the location into the tab and sends it in the body', async () => {
-    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/reports/r/r-abcdefgh')) return json({ status: 'open', closed_note: null });
-      if (url.endsWith('/view'))
-        return json({
-          id: 'r-abcdefgh',
-          owner_hash: 5,
-          viewed_hash: 5,
-          variant: 'base',
-          lang: 'en',
-          seen_lang: null,
-          status: 'open',
-          category: 'other',
-          note: '',
-          created_at: 1,
-          updated_at: 1,
-          closed_note: null,
-          files_count: 0,
-          notes: [
-            { n: 1, category: 'other', text: 't', exact: null, start: null, end: null, whole: 1 },
-          ],
-          body: init?.body,
-        });
-      if (url.includes('report-items.json'))
-        return json({ v: 1, sourceCommit: 'a'.repeat(40), items: {} });
-      throw new Error(url);
-    });
-    vi.stubGlobal('fetch', fetch);
-    const { useAuthStore } = await import('../../../stores/auth');
-    useAuthStore.setState({ user: null, loading: false });
-    const { ReportReceipt } = await import('./ReportReceipt');
-    const router = createMemoryRouter([{ path: '/report/r/:id', element: <ReportReceipt /> }], {
-      initialEntries: ['/report/r/r-abcdefgh?w=the-secret-value-0000000000000000000'],
-    });
-    await act(async () => root.render(<RouterProvider router={router} />));
-    await act(async () => {});
-    expect(router.state.location.search).toBe('');
-    expect(sessionStorage.getItem('clarity-report-secret:r-abcdefgh')).toBe(
-      'the-secret-value-0000000000000000000',
-    );
-    const view = fetch.mock.calls.find(([url]) => String(url).endsWith('/view')) as
-      [string, RequestInit] | undefined;
-    expect(JSON.parse(String(view?.[1].body))).toEqual({
-      secret: 'the-secret-value-0000000000000000000',
-    });
-    expect(view?.[0]).toBe('https://worker.example/reports/r/r-abcdefgh/view');
-    expect(host.querySelector<HTMLTextAreaElement>('#receipt-link')?.value).toBe(
-      'https://feedback.d2clarity.com/#/feedback/r/r-abcdefgh?w=the-secret-value-0000000000000000000',
-    );
-    expect(host.textContent).toContain('Withdraw…');
-    expect(host.textContent).toContain('1 note');
-  });
+  it.each([
+    ['/report', false],
+    ['/report', true],
+    ['/feedback', false],
+    ['/feedback', true],
+  ])(
+    'moves the receipt secret into tab storage on %s (already open: %s)',
+    async (base, alreadyOpen) => {
+      const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/reports/r/r-abcdefgh'))
+          return json({ status: 'open', closed_note: null });
+        if (url.endsWith('/view'))
+          return json({
+            id: 'r-abcdefgh',
+            owner_hash: 5,
+            viewed_hash: 5,
+            variant: 'base',
+            lang: 'en',
+            seen_lang: null,
+            status: 'open',
+            category: 'other',
+            note: '',
+            created_at: 1,
+            updated_at: 1,
+            closed_note: null,
+            files_count: 0,
+            notes: [
+              { n: 1, category: 'other', text: 't', exact: null, start: null, end: null, whole: 1 },
+            ],
+            body: init?.body,
+          });
+        if (url.includes('report-items.json'))
+          return json({ v: 1, sourceCommit: 'a'.repeat(40), items: {} });
+        throw new Error(url);
+      });
+      vi.stubGlobal('fetch', fetch);
+      const { useAuthStore } = await import('../../../stores/auth');
+      useAuthStore.setState({ user: null, loading: false });
+      const { ReportReceipt } = await import('./ReportReceipt');
+      const { ReportBase } = await import('./feedbackRoutes');
+      const path = `${base}/r/r-abcdefgh`;
+      const link = `${path}?w=the-secret-value-0000000000000000000`;
+      const router = createMemoryRouter(
+        [
+          {
+            path: `${base}/r/:id`,
+            element: (
+              <ReportBase.Provider value={base}>
+                <ReportReceipt />
+              </ReportBase.Provider>
+            ),
+          },
+        ],
+        {
+          initialEntries: [alreadyOpen ? path : link],
+        },
+      );
+      await act(async () => root.render(<RouterProvider router={router} />));
+      if (alreadyOpen) {
+        expect(fetch.mock.calls.some(([url]) => url.endsWith('/view'))).toBe(false);
+        await act(async () => router.navigate(link));
+      }
+      await act(async () => {});
+      expect(router.state.location.pathname).toBe(path);
+      expect(router.state.location.search).toBe('');
+      expect(sessionStorage.getItem('clarity-report-secret:r-abcdefgh')).toBe(
+        'the-secret-value-0000000000000000000',
+      );
+      const view = fetch.mock.calls.find(([url]) => String(url).endsWith('/view')) as
+        [string, RequestInit] | undefined;
+      expect(JSON.parse(String(view?.[1].body))).toEqual({
+        secret: 'the-secret-value-0000000000000000000',
+      });
+      expect(view?.[0]).toBe('https://worker.example/reports/r/r-abcdefgh/view');
+      expect(host.querySelector<HTMLTextAreaElement>('#receipt-link')?.value).toBe(
+        'https://feedback.d2clarity.com/#/feedback/r/r-abcdefgh?w=the-secret-value-0000000000000000000',
+      );
+      expect(host.textContent).toContain('Withdraw…');
+      expect(host.textContent).toContain('1 note');
+      expect(host.textContent).toContain('Submitted report');
+    },
+  );
 
   it.each([
     ['/feedback', '/feedback/270582335'],

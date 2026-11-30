@@ -1,5 +1,5 @@
 import { SkeletonBoundary } from '../../ui/Skeleton';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Lang } from '@clarity/core';
 import { useLocalisedManifest } from './localisedManifest';
 import { EnglishReveal } from './EnglishReveal';
@@ -8,15 +8,15 @@ import { canonicalHash, itemFor, variantHashes } from '../navigation/catalog';
 import { ManifestStatsRow } from './ManifestStatsRow';
 import { PanelRow } from '../../ui/PanelRow';
 import arms from '../../ui/diff/ArmsDiff.module.scss';
-import { diffWords, type WordChange } from '../../ui/diff/diffWords';
+import type { WordChange } from '../../ui/diff/diffWords';
 import { INLINE_MAX_SHARE } from '../compendium/compendiumDiffProjection';
 import {
   changedInkShare,
+  diffManifestWords,
   loadSandboxPerkText,
   type ManifestText,
   manifestSummary,
   manifestText,
-  manifestDescription,
   manifestWordDiff,
   sandboxPerkTextFailed,
   useSandboxPerkText,
@@ -30,6 +30,24 @@ function stored(): boolean {
   } catch {
     return true;
   }
+}
+
+type LocalisedManifest = ReturnType<typeof useLocalisedManifest>;
+
+function comparisonText(text: ManifestText, hash: number, localised: LocalisedManifest) {
+  const lines =
+    text.kind === 'own'
+      ? ([[text.description, localised?.descriptions?.[hash]]] as const)
+      : text.kind === 'sandbox'
+        ? text.perks.map(
+            (perk) => [perk.description, localised?.sandboxPerks?.[perk.hash]?.[1]] as const,
+          )
+        : [];
+  return {
+    english: lines.map(([english]) => english).join('\n'),
+    shown: lines.map(([english, translated]) => translated?.trim() || english).join('\n'),
+    complete: lines.every(([, translated]) => !!translated?.trim()),
+  };
 }
 
 /**
@@ -75,20 +93,23 @@ export function ManifestTextRow({
       ),
     [data, enhancedHash, perks],
   );
-  const descriptions = (value: typeof text, itemHash: number) => {
-    if (value.kind === 'own')
-      return [localised?.descriptions?.[itemHash]?.trim() || value.description];
-    if (value.kind === 'sandbox')
-      return value.perks.map(
-        (perk) => localised?.sandboxPerks?.[perk.hash]?.[1]?.trim() || perk.description,
-      );
-    return [];
-  };
-  const baseDescriptions = descriptions(text, hash);
-  const enhancedDescriptions = descriptions(enhancedText, enhancedHash ?? hash);
-  const before = baseDescriptions.join('\n');
-  const after = enhancedDescriptions.join('\n');
-  const differences = useMemo(() => diffWords(before, after), [before, after]);
+  const pair = enhancedHash !== undefined;
+  const baseSource = comparisonText(text, hash, localised);
+  const enhancedSource = comparisonText(enhancedText, enhancedHash ?? hash, localised);
+  const before = baseSource.shown;
+  const after = enhancedSource.shown;
+  const shownTranslated = before !== baseSource.english || after !== enhancedSource.english;
+  // Keep the available translation visible alongside its fallback, without a mixed-language diff.
+  const partial =
+    pair &&
+    !!before &&
+    !!after &&
+    shownTranslated &&
+    (!baseSource.complete || !enhancedSource.complete);
+  const differences = useMemo(
+    () => (pair && !partial && before !== after ? diffManifestWords(before, after) : []),
+    [pair, partial, before, after],
+  );
   const translated = useMemo(() => {
     if (text.kind === 'own') {
       return { ...text, description: localised?.descriptions?.[hash]?.trim() || text.description };
@@ -109,12 +130,13 @@ export function ManifestTextRow({
   if (!data) return null;
   const summary = manifestSummary(translated);
   const unavailable = text.kind === 'none' && text.perkHashes.length > 0 && sandboxPerkTextFailed();
-  const pair = enhancedHash !== undefined;
-  // Localised wording keeps each source's English reveal on its own side.
-  const shownTranslated =
-    before !== manifestDescription(text) || after !== manifestDescription(enhancedText);
-  const merged = pair && !!before && !!after && before !== after && !shownTranslated;
-  const rewrite = merged && changedInkShare(differences) > INLINE_MAX_SHARE;
+  const compare =
+    pair &&
+    !!before &&
+    !!after &&
+    !partial &&
+    (before !== after || baseSource.english !== enhancedSource.english);
+  const rewrite = compare && changedInkShare(differences) > INLINE_MAX_SHARE;
   const base = (
     <BaseText text={text} hash={hash} lang={lang} unavailable={unavailable} localised={localised} />
   );
@@ -144,27 +166,6 @@ export function ManifestTextRow({
         marked(part.kind === 'delete' ? 'del' : 'ins', part.text, index)
       ),
     );
-  // A localized side keeps its existing per-description English reveals. Slice its projected
-  // word diff back into exactly those descriptions, omitting the join newlines between perks.
-  const markedDescriptions = (descriptions: string[], omit: 'insert' | 'delete') => {
-    const projected = differences.filter(({ kind }) => kind !== omit);
-    let start = 0;
-    return descriptions.map((description) => {
-      const end = start + description.length;
-      let offset = 0;
-      const parts = projected.flatMap(({ kind, text }) => {
-        const from = Math.max(start - offset, 0);
-        const to = Math.min(end - offset, text.length);
-        offset += text.length;
-        return from < to ? [{ kind, text: text.slice(from, to) }] : [];
-      });
-      start = end + 1;
-      return renderParts(parts);
-    });
-  };
-  const diff = () => (
-    <p className={`${styles.text} ${styles.diff}`}>{renderParts(manifestWordDiff(differences))}</p>
-  );
   return (
     <>
       <ManifestStatsRow hash={hash} enhancedHash={enhancedHash} lang={lang} />
@@ -202,7 +203,7 @@ export function ManifestTextRow({
             identity={pair ? `${hash}:${enhancedHash}` : hash}
             label="Loading sandbox perk text…"
           >
-            {merged ? (
+            {compare ? (
               <>
                 {text.kind === 'sandbox' && (
                   <p className={styles.hint}>
@@ -213,27 +214,43 @@ export function ManifestTextRow({
                 {rewrite ? (
                   <div className={arms.pair}>
                     <p className={styles.text} title="Base">
-                      {renderParts(differences.filter(({ kind }) => kind !== 'insert'))}
+                      <EnglishReveal
+                        english={baseSource.english}
+                        translated={before}
+                        lang={lang}
+                        content={renderParts(differences.filter(({ kind }) => kind !== 'insert'))}
+                      />
                     </p>
                     <p className={`${styles.text} ${arms.enhancedSide}`} title="Enhanced">
-                      {renderParts(differences.filter(({ kind }) => kind !== 'delete'))}
+                      <EnglishReveal
+                        english={enhancedSource.english}
+                        translated={after}
+                        lang={lang}
+                        content={renderParts(differences.filter(({ kind }) => kind !== 'delete'))}
+                      />
                     </p>
                   </div>
                 ) : (
-                  diff()
+                  <p className={`${styles.text} ${styles.diff}`}>
+                    <EnglishReveal
+                      english={baseSource.english}
+                      translated={before}
+                      enhanced={{ english: enhancedSource.english, translated: after }}
+                      lang={lang}
+                      content={
+                        before === after ? before : renderParts(manifestWordDiff(differences))
+                      }
+                    />
+                  </p>
+                )}
+                {before === after && (
+                  <p className={`${styles.hint} ${styles.enhancedText}`}>Enhanced: same text</p>
                 )}
               </>
-            ) : shownTranslated && pair && before && after && before !== after ? (
+            ) : partial ? (
               <div className={arms.pair}>
                 <div role="group" aria-label="Base" title="Base">
-                  <BaseText
-                    text={text}
-                    hash={hash}
-                    lang={lang}
-                    unavailable={unavailable}
-                    localised={localised}
-                    marked={markedDescriptions(baseDescriptions, 'insert')}
-                  />
+                  {base}
                 </div>
                 <div
                   className={arms.enhancedSide}
@@ -247,7 +264,6 @@ export function ManifestTextRow({
                     lang={lang}
                     unavailable={false}
                     localised={localised}
-                    marked={markedDescriptions(enhancedDescriptions, 'delete')}
                   />
                 </div>
               </div>
@@ -263,7 +279,16 @@ export function ManifestTextRow({
                           ? 'Enhanced'
                           : 'Enhanced: no manifest text'}
                     </p>
-                    {before !== after && after && diff()}
+                    {before !== after && after && (
+                      <p className={`${styles.text} ${styles.diff}`}>
+                        <EnglishReveal
+                          english={enhancedSource.english}
+                          translated={after}
+                          lang={lang}
+                          content={renderParts(differences)}
+                        />
+                      </p>
+                    )}
                   </div>
                 )}
               </>
@@ -281,14 +306,12 @@ function BaseText({
   lang,
   unavailable,
   localised,
-  marked,
 }: {
   text: ManifestText;
   hash: number;
   lang: Lang;
   unavailable: boolean;
-  localised: ReturnType<typeof useLocalisedManifest>;
-  marked?: ReactNode[];
+  localised: LocalisedManifest;
 }) {
   return (
     <>
@@ -296,9 +319,8 @@ function BaseText({
         <p className={styles.text}>
           <EnglishReveal
             english={text.description}
-            translated={localised?.descriptions?.[hash]}
+            translated={localised?.descriptions?.[hash]?.trim()}
             lang={lang}
-            content={marked?.[0]}
           />
         </p>
       )}
@@ -309,7 +331,7 @@ function BaseText({
             :
           </p>
           <dl className={styles.perks}>
-            {text.perks.map((perk, index) => (
+            {text.perks.map((perk) => (
               <div key={perk.hash}>
                 <dt>
                   <EnglishReveal
@@ -326,9 +348,8 @@ function BaseText({
                   ) : (
                     <EnglishReveal
                       english={perk.description}
-                      translated={localised?.sandboxPerks?.[perk.hash]?.[1]}
+                      translated={localised?.sandboxPerks?.[perk.hash]?.[1]?.trim()}
                       lang={lang}
-                      content={marked?.[index]}
                     />
                   )}
                 </dd>

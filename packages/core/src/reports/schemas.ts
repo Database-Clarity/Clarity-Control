@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { langSchema } from '../languages.js';
+import { maxReportFileName, maxReportFileNote } from './attachments.js';
 
 // UTF-16 offsets: never normalise reporter text before comparing selectors.
 // Explicitly reject these characters; the control bytes are the intended match.
@@ -10,6 +11,33 @@ export const reportText = (max: number) =>
     .string()
     .max(max)
     .refine((s) => !forbidden.test(s), 'Control and bidi characters are not allowed');
+export const reportFileMetadataSchema = z
+  .object({
+    name: reportText(maxReportFileName).refine((s) => !/[\n\t]/.test(s), 'Use a single line'),
+    note: reportText(maxReportFileNote),
+  })
+  .strict();
+export const reportFileUploadSchema = reportFileMetadataSchema.extend({ key: z.string().uuid() });
+
+export const reportRejectReasons = {
+  'not-an-issue': 'Not an issue',
+  'works-as-described': 'Works as described',
+  'out-of-scope': 'Out of scope',
+  unclear: 'Unclear',
+  'false-claim': 'Claim is false',
+  'insufficient-evidence': 'Insufficient evidence',
+} as const;
+export const reportRejectReasonSchema = z.enum(
+  Object.keys(reportRejectReasons) as [
+    keyof typeof reportRejectReasons,
+    ...(keyof typeof reportRejectReasons)[],
+  ],
+);
+export const reportResponseSchema = z.object({
+  text: z.string(),
+  by: z.string(),
+  at: z.number(),
+});
 export const reportCategorySchema = z.enum([
   'wrong-value',
   'outdated',
@@ -88,7 +116,6 @@ export const reportSubmissionSchema = z
           })
           .strict(),
       )
-      .min(1)
       .max(5),
     source_url: httpsUrl.optional(),
     src: reportText(64).optional(),
@@ -96,6 +123,10 @@ export const reportSubmissionSchema = z
     turnstile: z.string().max(2048).optional(),
   })
   .strict()
+  .refine((r) => r.notes.length > 0 || r.note.trim().length > 0, {
+    path: ['note'],
+    message: 'Mark text with a note or write an overall note',
+  })
   .refine(
     (r) =>
       r.notes.every((n) =>
@@ -123,6 +154,7 @@ export const reportActionSchema = z
       'spam',
       'reanchor',
       'closedNote',
+      'respond',
     ]),
     commit: z
       .string()
@@ -133,7 +165,7 @@ export const reportActionSchema = z
       .regex(/^[a-f0-9]{16,64}$/)
       .optional(),
     of: reportIdSchema.optional(),
-    reason: z.enum(['not-an-issue', 'works-as-described', 'out-of-scope', 'unclear']).optional(),
+    reason: reportRejectReasonSchema.optional(),
     n: z.number().int().min(1).max(5).optional(),
     anchor: reportAnchorSchema.optional(),
     text: reportText(1000).optional(),

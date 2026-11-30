@@ -187,7 +187,7 @@ export async function teamSnippetsRoute(
       request.method === 'GET' ? ['maintainer', 'editor', 'trial', 'translator'] : ['maintainer'],
     );
     const file = await github.file(snippetsPath, head, request.method !== 'GET');
-    // Reads need no repeated markup parsing of up to 100 templates. Clients validate the document.
+    // Clients validate the stored document without reparsing its markup.
     if (request.method === 'GET') return json({ team: file?.value ?? emptyTeamSnippets() });
     const parsed = teamSnippetsSchema.safeParse(file?.value ?? emptyTeamSnippets());
     if (!parsed.success)
@@ -215,12 +215,13 @@ export async function teamSnippetsRoute(
       );
     if (stableStringify(current) === stableStringify(change.next))
       return json({ team: parsed.data });
-    const snippets: CustomSnippet[] = parsed.data.snippets.filter((s) => s.id !== op.id);
+    const snippets: CustomSnippet[] = parsed.data.snippets;
     const nextLabel = change.next?.label.toLowerCase();
-    if (nextLabel && snippets.some((s) => s.label.toLowerCase() === nextLabel))
+    if (nextLabel && snippets.some((s) => s.id !== op.id && s.label.toLowerCase() === nextLabel))
       throw new HttpError(400, 'Duplicate team snippet label');
-    if (change.next) snippets.push(change.next);
-    if (snippets.length > 100) throw new HttpError(400, 'The team can save up to 100 snippets');
+    const index = snippets.findIndex((s) => s.id === op.id);
+    if (index < 0 && op.next) snippets.push(op.next);
+    else if (index >= 0) snippets.splice(index, 1, ...(op.next ? [op.next] : []));
     const team = { v: 1 as const, snippets };
     try {
       const commit = await github.commit(

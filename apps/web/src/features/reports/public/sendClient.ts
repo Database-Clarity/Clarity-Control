@@ -4,6 +4,7 @@
  */
 export {
   reportSubmissionSchema,
+  reportFileMetadataSchema,
   reportVideoHosts,
   reportVideoSchema,
 } from '../../../../../../packages/core/src/reports/schemas';

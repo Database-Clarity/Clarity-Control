@@ -5,7 +5,6 @@ import {
   type CustomSnippet,
   type SnippetChange,
 } from '../../../../packages/core/src/customSnippets';
-import { markupSnippets } from '@clarity/core';
 import { apiRequest, failure } from './apiAuth';
 import {
   effectiveSnippetsResponseSchema,
@@ -94,16 +93,14 @@ export const copyPersonalSnippetToTeam = (
     { sourceId, sourceRevision, id, base },
     'POST',
   );
-/** Editor load failure shows built-ins only; Settings callers use the throwing APIs above. */
+/** Null distinguishes a failed read from an empty list. Settings uses the throwing APIs. */
 export async function loadEditorSnippets() {
-  try {
-    const [mine, team] = await Promise.all([getPersonalSnippets(), getTeamSnippets()]);
-    return {
-      builtIn: markupSnippets,
-      mine: mine.snippets.flatMap((s) => (s.snippet ? [s.snippet] : [])),
-      team: team.team.snippets,
-    };
-  } catch {
-    return { builtIn: markupSnippets, mine: [] as CustomSnippet[], team: [] as CustomSnippet[] };
-  }
+  const [mine, team] = await Promise.allSettled([getPersonalSnippets(), getTeamSnippets()]);
+  return {
+    mine:
+      mine.status === 'fulfilled'
+        ? mine.value.snippets.flatMap((s) => (s.snippet ? [s.snippet] : []))
+        : null,
+    team: team.status === 'fulfilled' ? team.value.team.snippets : null,
+  };
 }

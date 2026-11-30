@@ -121,20 +121,92 @@ async function markFirstLine() {
   });
 }
 
-async function writeWholeNote(text: string) {
-  const whole = [...host.querySelectorAll('button')].find((b) =>
-    b.textContent?.includes('Whole tooltip'),
-  )!;
-  await act(async () => whole.click());
-  const field = host.querySelector<HTMLTextAreaElement>('textarea')!;
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
-  await act(async () => {
-    setter.call(field, text);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+async function writeOverallNote(text: string) {
+  const field = host.querySelector<HTMLTextAreaElement>('textarea[id$="-overall"]')!;
+  await typeInto(field, text);
 }
 
 describe('report form states', () => {
+  it('offers only published languages and sends an ordinary English report from an unavailable locale URL', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://worker.example');
+    mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
+    const submitted: Record<string, unknown>[] = [];
+    stubFetch((_url, init) => {
+      submitted.push(JSON.parse(String(init?.body)));
+      return json({ id: 'r-abcdefgh', status: 'open' });
+    });
+    const router = await renderForm('/report/100?lang=fr');
+    const language = host.querySelector<HTMLSelectElement>('select')!;
+    expect([...language.options].map((option) => option.value)).toEqual(['en', 'de']);
+    expect(language.value).toBe('en');
+    expect(router.state.location.search).toBe('?lang=en');
+    expect(host.textContent).not.toContain('report a missing translation');
+    await writeOverallNote('An English tooltip issue.');
+    await act(async () => host.querySelector('form')!.requestSubmit());
+    await until(() => router.state.location.pathname.startsWith('/report/r/'), 'the receipt');
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toMatchObject({ lang: 'en', category: 'wrong-value' });
+    expect(submitted[0]).not.toHaveProperty('seen_lang');
+  });
+
+  it('retries an unchanged fallback payload across a catalog advance and blocks new unavailable reports', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://worker.example');
+    mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
+    const submitted: Record<string, unknown>[] = [];
+    stubFetch((_url, init) => {
+      submitted.push(JSON.parse(String(init?.body)));
+      return json({ id: 'r-abcdefgh', status: 'open' });
+    });
+    const { displayRevision } = await import('@clarity/core');
+    const { emptyDraft, newCapability } = await import('./draft');
+    const note = 'Retry the previous French request.';
+    const payload = {
+      viewed_hash: 100,
+      owner_hash: 100,
+      variant: 'base',
+      lang: 'en',
+      seen_lang: 'fr',
+      rev: await displayRevision(tooltip.text.en.text),
+      data_commit: 'b'.repeat(40),
+      category: 'translation',
+      note,
+      notes: [],
+      links: [],
+    };
+    const capability = newCapability();
+    sessionStorage.setItem(
+      'clarity-report-draft:100',
+      JSON.stringify({
+        ...emptyDraft('fr'),
+        overall: note,
+        pending: { ...capability, payload: JSON.stringify(payload) },
+      }),
+    );
+    const router = await renderForm('/report/100?lang=fr');
+    expect(host.querySelector('option[value="fr"]')).toBeNull();
+    await writeOverallNote('A different request in an unavailable language.');
+    await act(async () => host.querySelector('form')!.requestSubmit());
+    await until(
+      () => host.textContent!.includes('Choose a language with published text to send a report.'),
+      'the validation notice',
+    );
+    expect(submitted).toEqual([]);
+    await writeOverallNote(note);
+    await act(async () => host.querySelector('form')!.requestSubmit());
+    await until(
+      () => router.state.location.pathname.startsWith('/report/r/'),
+      'the recovered receipt',
+    );
+    expect(submitted).toEqual([
+      {
+        ...payload,
+        request_id: capability.requestId,
+        withdraw_secret: capability.secret,
+        turnstile: 'valid',
+      },
+    ]);
+  });
+
   it.each([false, true])(
     'loads live data before first paint and retries an unanswered send after reload with the same capability (legacy %s)',
     async (legacy) => {
@@ -154,7 +226,7 @@ describe('report form states', () => {
         return original(url, init);
       });
       await renderForm('/report/100?lang=en');
-      await writeWholeNote('Retry this report exactly once.');
+      await writeOverallNote('Retry this report exactly once.');
       await act(async () => host.querySelector('form')!.requestSubmit());
       await until(
         () => host.textContent!.includes('Feedback is unavailable right now.'),
@@ -265,14 +337,14 @@ describe('report form states', () => {
       url.includes('report-items.json') && tooltipShown() ? json({}, 503) : original(url, init),
     );
     await renderForm('/report/100?lang=en');
-    await writeWholeNote('Keep this while the catalog is unavailable.');
+    await writeOverallNote('Keep this while the catalog is unavailable.');
     await act(async () => host.querySelector('form')!.requestSubmit());
     await until(
       () => host.textContent!.includes('Could not check the latest tooltip'),
       'the refresh failure',
     );
     expect(host.querySelector('fieldset')!.disabled).toBe(false);
-    expect(draftOf().notes[0].text).toBe('Keep this while the catalog is unavailable.');
+    expect(draftOf().overall).toBe('Keep this while the catalog is unavailable.');
     expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/reports'))).toHaveLength(0);
   });
 
@@ -285,13 +357,13 @@ describe('report form states', () => {
         : original(url, init),
     );
     await renderForm('/report/100?lang=en');
-    await writeWholeNote('Keep this if the source disappears.');
+    await writeOverallNote('Keep this if the source disappears.');
     await act(async () => host.querySelector('form')!.requestSubmit());
     await until(
       () => host.textContent!.includes('has no Clarity tooltip'),
       'the removed item',
     );
-    expect(draftOf().notes[0].text).toBe('Keep this if the source disappears.');
+    expect(draftOf().overall).toBe('Keep this if the source disappears.');
     expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/reports'))).toHaveLength(0);
   });
 
@@ -302,7 +374,7 @@ describe('report form states', () => {
       json({ error: 'Tooltip data changed; reload before sending' }, 409),
     );
     await renderForm('/report/100?lang=en');
-    await writeWholeNote('Keep this if publication races Send.');
+    await writeOverallNote('Keep this if publication races Send.');
     await act(async () => host.querySelector('form')!.requestSubmit());
     await until(
       () => host.textContent!.includes('The item list is updating.'),
@@ -310,7 +382,7 @@ describe('report form states', () => {
     );
     expect(host.querySelector('fieldset')!.disabled).toBe(false);
     expect(draftOf().pending).toBeUndefined();
-    expect(draftOf().notes[0].text).toBe('Keep this if publication races Send.');
+    expect(draftOf().overall).toBe('Keep this if publication races Send.');
     expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/reports'))).toHaveLength(1);
   });
 
@@ -326,7 +398,7 @@ describe('report form states', () => {
         : original(url, init),
     );
     const router = await renderForm('/report/100?lang=en');
-    await writeWholeNote('Kept while checking the latest catalog.');
+    await writeOverallNote('Kept while checking the latest catalog.');
     await act(async () => host.querySelector('form')!.requestSubmit());
     await until(
       () => fetch.mock.calls.some(([url]) => String(url).includes('report-items.json')),
@@ -338,7 +410,7 @@ describe('report form states', () => {
     await flush();
     expect(router.state.location.pathname).toBe('/report');
     expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/reports'))).toHaveLength(0);
-    expect(draftOf().notes[0].text).toBe('Kept while checking the latest catalog.');
+    expect(draftOf().overall).toBe('Kept while checking the latest catalog.');
   });
 
   it('turns marks into Re-mark notes when the locale changes through the URL', async () => {
@@ -354,6 +426,19 @@ describe('report form states', () => {
     await until(() => host.textContent!.includes('Deutsche Zeile'), 'the German tooltip');
     expect(draftOf()).toMatchObject({ lang: 'de' });
     expect(draftOf().notes[0]).toMatchObject({ mark: null, remark: 'English line one' });
+    await until(
+      () =>
+        host
+          .querySelector('[aria-label="Original English"]')
+          ?.textContent?.includes('English line one') ?? false,
+      'the original English tooltip beside the translation',
+    );
+    expect(host.querySelectorAll('[aria-label="Original English"] [role="button"]')).toHaveLength(
+      0,
+    );
+    await act(async () => router.navigate(-1));
+    await until(() => draftOf()?.lang === 'en' && tooltipShown(), 'the restored English selection');
+    expect(draftOf().notes[0]).toMatchObject({ mark: { start: 0, end: 16 } });
   });
 
   it('reconnects a Re-mark note to the next mark, keeping its text', async () => {
@@ -387,7 +472,7 @@ describe('report form states', () => {
       remove: () => undefined,
     });
     const router = await renderForm('/report/100?lang=en');
-    await writeWholeNote('First version of the note.');
+    await writeOverallNote('First version of the note.');
     await act(async () => host.querySelector('form')!.requestSubmit());
     await until(
       () => fetch.mock.calls.some(([url]) => String(url).endsWith('/reports')),
@@ -400,7 +485,7 @@ describe('report form states', () => {
     await act(async () => answer(json({ id: 'r-abcdefgh', status: 'open' })));
     await flush();
     expect(router.state.location.pathname).toBe('/report/100');
-    expect(draftOf().notes[0].text).toBe('A newer, unsent version.');
+    expect(draftOf().overall).toBe('A newer, unsent version.');
     expect(draftOf().pending).toBeUndefined();
     expect(sessionStorage.getItem('clarity-report-secret:r-abcdefgh')).toBeTruthy();
   });
@@ -423,7 +508,7 @@ describe('report form states', () => {
     // The first mount runs once the human-check loader settles; wait for it rather than assume a tick.
     await until(() => mount.mock.calls.length === 1, 'the first human check');
     expect(mount).toHaveBeenCalledTimes(1);
-    await writeWholeNote('The value is wrong in the current patch.');
+    await writeOverallNote('The value is wrong in the current patch.');
     const form = host.querySelector('form')!;
     await act(async () => form.requestSubmit());
     await until(() => mount.mock.calls.length === 2, 'the human check retry');

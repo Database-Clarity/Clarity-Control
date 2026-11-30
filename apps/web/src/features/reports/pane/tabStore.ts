@@ -10,22 +10,30 @@ interface TabState {
   open: boolean;
   focusToken: number;
   focusPending: boolean;
+  refreshPending: boolean;
   setOpen(open: boolean): void;
   openAndFocus(): void;
   focusDone(): void;
+  refreshDone(): void;
 }
 
 export const useReportsTab = create<TabState>((set) => ({
   open: false,
   focusToken: 0,
   focusPending: false,
+  refreshPending: false,
   setOpen(open) {
-    set((state) => (state.open === open ? state : { open }));
+    set((state) =>
+      open ? { open, refreshPending: true } : state.open ? { open, refreshPending: false } : state,
+    );
   },
   openAndFocus() {
     set((state) => ({ open: true, focusToken: state.focusToken + 1, focusPending: true }));
   },
   focusDone() {
     set((state) => (state.focusPending ? { focusPending: false } : state));
+  },
+  refreshDone() {
+    set((state) => (state.refreshPending ? { refreshPending: false } : state));
   },
 }));

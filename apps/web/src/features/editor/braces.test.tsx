@@ -8,7 +8,7 @@ import { ClarityEditor } from './ClarityEditor';
 import { useSettingsStore } from '../../stores/settings';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import { writeVariable } from '@clarity/core';
-import { markupEntries } from './markupRow/entries';
+import { markupEntries, seedMigratedSnippets } from './suggest/snippetTestSupport';
 import { requestItems, suggestContext, suggestItems } from './suggest/source';
 import { offeredHere } from './markupScope';
 import { referenceInLine } from './references';
@@ -28,6 +28,8 @@ function highlights(text: string) {
   });
   return ranges;
 }
+
+beforeEach(seedMigratedSnippets);
 
 describe('enhanced arrow scope', () => {
   it.each([true, false])(
@@ -75,9 +77,7 @@ describe('the global e is the arrow, never a variable (visual review MUST-1/2)',
       expect(ids.includes('icon:enhanced-arrow')).toBe(allowed);
       expect(ids.includes('snippet:enhanced-formula')).toBe(allowed);
       if (allowed)
-        expect(items.find((item) => item.id === 'icon:enhanced-arrow')?.insert).toBe(
-          '<enhanced/>',
-        );
+        expect(items.find((item) => item.id === 'icon:enhanced-arrow')?.insert).toBe('<enhanced/>');
     }
     const entries = markupEntries(globals).map((entry) => entry.id);
     expect(entries).not.toContain('var:e');

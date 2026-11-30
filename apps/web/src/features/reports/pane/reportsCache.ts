@@ -8,6 +8,7 @@ export interface ReportsEntry {
   error: string | null;
   /** The index's open count when this list was fetched (null: unknown). */
   indexCount?: number | null;
+  selectedId?: string;
 }
 
 interface CacheState {
@@ -22,6 +23,7 @@ interface CacheState {
   /** Replace one report after an action (the Worker answered with its new status and version). */
   update(hash: number, lang: string, id: string, patch: Partial<PaneReport>): void;
   remove(hash: number, lang: string, id: string): void;
+  select(hash: number, lang: string, id: string): void;
   clear(): void;
 }
 
@@ -48,19 +50,41 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
     set((state) => ({
       entries: {
         ...state.entries,
-        [key]: { reports: entry?.reports ?? null, loading: true, error: null, indexCount },
+        [key]: {
+          ...entry,
+          reports: entry?.reports ?? null,
+          loading: true,
+          error: null,
+          indexCount,
+        },
       },
     }));
     const promise = fetchTooltipReports(hash, lang)
       .then((reports) => {
         // Signed out, another account, or cleared meanwhile: this body is not for this session.
         if (!current()) return;
-        set((state) => ({
-          entries: {
-            ...state.entries,
-            [key]: { reports, loading: false, error: null, indexCount },
-          },
-        }));
+        set((state) => {
+          const latest = state.entries[key];
+          const start = entry?.reports;
+          const local = latest?.reports;
+          // A reload can race an action or deletion. Keep locally newer or removed reports.
+          if (start && local && start !== local) {
+            const initialIds = new Set(start.map((report) => report.id));
+            const localById = new Map(local.map((report) => [report.id, report]));
+            reports = reports.flatMap((report) => {
+              const newer = localById.get(report.id);
+              if (newer && newer.version > report.version)
+                return [{ ...newer, notes: report.notes }];
+              return !newer && initialIds.has(report.id) ? [] : [report];
+            });
+          }
+          return {
+            entries: {
+              ...state.entries,
+              [key]: { ...latest, reports, loading: false, error: null, indexCount },
+            },
+          };
+        });
       })
       .catch((error: unknown) => {
         if (!current()) return;
@@ -70,6 +94,7 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
           entries: {
             ...state.entries,
             [key]: {
+              ...state.entries[key],
               reports: denied ? null : (state.entries[key]?.reports ?? null),
               loading: false,
               error: errorMessage(error),
@@ -113,6 +138,14 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
           [key]: { ...entry, reports: entry.reports.filter((report) => report.id !== id) },
         },
       };
+    });
+  },
+  select(hash, lang, id) {
+    const key = reportsKey(hash, lang);
+    set((state) => {
+      const entry = state.entries[key];
+      if (!entry || entry.selectedId === id) return state;
+      return { entries: { ...state.entries, [key]: { ...entry, selectedId: id } } };
     });
   },
   clear() {

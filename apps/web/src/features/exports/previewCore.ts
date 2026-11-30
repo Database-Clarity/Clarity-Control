@@ -189,6 +189,8 @@ export type SampleResult =
       source?: string;
       /** One file per language: the shown language has no text of its own, English stands in. */
       standIn?: boolean;
+      /** The sample uses a current editor pointer that is absent from the pinned input. */
+      editorSandboxPointer?: true;
     }
   | { kind: 'absent'; reason: string }
   | { kind: 'error'; message: string };
@@ -221,8 +223,13 @@ const ownerOf = (input: LegacyInput, hash: string) => {
  * Why a hash is not in a style file, in the order the compiler's row selection checks it.
  * Only called once the build left it out.
  */
-function absentReason(snapshot: Snapshot, file: ExportFile, hash: string): string {
-  const { input, catalog, identical } = snapshot;
+function absentReason(
+  snapshot: Snapshot,
+  file: ExportFile,
+  hash: string,
+  input = snapshot.input,
+): string {
+  const { catalog, identical } = snapshot;
   const perk = input.perks[hash];
   if (!perk) return 'Not in the published data';
   if (Number(hash) < 50) return 'Reserved globals are never exported';
@@ -356,8 +363,10 @@ export class Preview {
     hash: string,
     liveRef: LiveRef | null,
     language: string | null = null,
+    sandboxTarget?: number,
   ): Promise<SampleResult> {
-    const { engine, input, catalog, identical } = this.snapshot;
+    const { engine, catalog, identical } = this.snapshot;
+    let { input } = this.snapshot;
     try {
       if (showsLiveFile(engine, file)) {
         if (liveRef?.kind !== 'legacy') return { kind: 'error', message: 'No live file named' };
@@ -388,7 +397,27 @@ export class Preview {
               reason: 'The pinned engine does not include the feature showcase yet',
             };
       }
-      if (!input.perks[hash]) return { kind: 'absent', reason: 'Not in the published data' };
+      const target = sandboxTarget === undefined ? undefined : input.perks[sandboxTarget];
+      const editorSandboxPointer = !input.perks[hash] && target && !('aliasOf' in target);
+      if (editorSandboxPointer) {
+        // Fill only the requested sandbox row, using the published target's text and the
+        // regular compiler. All whole-file builds and published reads keep the verified input.
+        input = {
+          ...input,
+          perks: {
+            ...input.perks,
+            [hash]: { hash: Number(hash), aliasOf: target.hash, aliasKind: 'sandbox' },
+          },
+        };
+      }
+      if (!input.perks[hash])
+        return {
+          kind: 'absent',
+          reason:
+            sandboxTarget === undefined
+              ? 'Not in the published data'
+              : 'No published tooltip for the editor sandbox pointer',
+        };
       const items: Record<string, { categoryId: string } | undefined> = {};
       const own = ownerOf(input, hash);
       items[own] = catalog.items[own];
@@ -404,7 +433,7 @@ export class Preview {
         identical,
       });
       const entry = (outputFor(plan, language)?.expanded ?? plan.expanded)?.[hash];
-      if (!entry) return { kind: 'absent', reason: absentReason(this.snapshot, file, hash) };
+      if (!entry) return { kind: 'absent', reason: absentReason(this.snapshot, file, hash, input) };
       const editor = canonical?.editor as Record<string, { main: string } | undefined> | undefined;
       const text = language ? editor?.[language] : undefined;
       // The pinned engine's own rule (no text of its own, or the 90-day English fallback); the
@@ -424,6 +453,7 @@ export class Preview {
         entry,
         source: text?.main.trim() && !standIn ? text.main : editor?.en?.main,
         ...(standIn ? { standIn } : {}),
+        ...(editorSandboxPointer ? { editorSandboxPointer: true } : {}),
       };
     } catch (error) {
       return { kind: 'error', message: error instanceof Error ? error.message : String(error) };

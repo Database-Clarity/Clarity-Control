@@ -12,6 +12,7 @@ export interface TermsRequest {
   /** Present the first time this list goes to the worker (or when the worker asks again). */
   entries?: readonly TermEntry[];
   text: string;
+  ignoreNumericTerms?: boolean;
 }
 export type TermsReply = { matches: TermMatch[] } | { unknownList: true };
 
@@ -28,6 +29,6 @@ export function createTermsHandler() {
       if (compiled.size >= listLimit) compiled.delete(compiled.keys().next().value!);
       compiled.set(request.listId, terms);
     }
-    return { matches: matchTerms(request.text, terms) };
+    return { matches: matchTerms(request.text, terms, request.ignoreNumericTerms) };
   };
 }

@@ -122,6 +122,21 @@ describe('glossary matching', () => {
     expect(glossaryTermUsed(glossaryProse('#Aufschrecken // Aufschrecken'), entry)).toBe(false);
     expect(glossaryTermUsed('電撃状態', { term: '電撃' })).toBe(true);
   });
+  it('matches digit-bearing names in visible markup without matching numeric quantities', () => {
+    const source =
+      'Use <title BXR-55 Battler [BXR-55 Battler] /> or 1000 Yard Stare. // BXR-55 Battler\n' +
+      'XBXR-55 Battler, BXR-55 Battler2, Jolt2, 55, 55.5, 5-10, #55, ${55}. Jolt.';
+    const prose = glossaryProse(source, true);
+    const terms = compileTerms(
+      ['BXR-55 Battler', '1000 Yard Stare', '55', '55.5', '5-10', 'Jolt'].map((en) => ({ en })),
+    );
+    expect(prose).toHaveLength(source.length);
+    expect(matchTerms(prose, terms, true).map(({ from, to }) => source.slice(from, to))).toEqual([
+      'BXR-55 Battler',
+      '1000 Yard Stare',
+      'Jolt',
+    ]);
+  });
   it('matches visible wrapper text while masking nested and standalone icons', () => {
     for (const tag of ['yellow', 'background', ...elementTagNames]) {
       const source = `<${tag} Aufschrecken />`;

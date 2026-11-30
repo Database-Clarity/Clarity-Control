@@ -97,7 +97,16 @@ export function rolePlugin({ origin, roles, issue, upstream, dispatch }) {
       return send(res, 404, '{"error":"Unknown local endpoint"}');
     }
     for (const [name, value] of result.headers) {
-      if (['content-type', 'etag', 'date', 'content-disposition', 'retry-after'].includes(name))
+      if (
+        [
+          'content-type',
+          'etag',
+          'date',
+          'content-disposition',
+          'retry-after',
+          'x-report-file-metadata',
+        ].includes(name)
+      )
         res.setHeader(name, value);
     }
     res.writeHead(result.status, { 'Cache-Control': 'no-store' });

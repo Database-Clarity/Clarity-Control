@@ -166,10 +166,9 @@ try {
     );
     while (await page.getByRole('button', { name: 'Remove note', exact: true }).count())
       await page.getByRole('button', { name: 'Remove note', exact: true }).first().click();
-    await page.getByRole('button', { name: '+ Whole tooltip', exact: true }).click();
     await page
-      .getByRole('textbox', { name: 'Note 1', exact: true })
-      .fill('Whole tooltip renderer note.');
+      .getByRole('textbox', { name: 'Overall note', exact: true })
+      .fill('Overall renderer note.');
     await page
       .getByRole('textbox', { name: /Video link/ })
       .first()
@@ -186,8 +185,8 @@ try {
       .first()
       .waitFor();
     assert.equal(
-      await page.getByRole('textbox', { name: 'Note 1', exact: true }).inputValue(),
-      'Whole tooltip renderer note.',
+      await page.getByRole('textbox', { name: 'Overall note', exact: true }).inputValue(),
+      'Overall renderer note.',
     );
     const pendingBeforeReload = await page.evaluate((hash) => {
       const draft = JSON.parse(sessionStorage.getItem(`clarity-report-draft:${hash}`));
@@ -208,7 +207,7 @@ try {
       ),
       pendingBeforeReload,
     );
-    await page.getByRole('button', { name: 'Remove note', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Overall note', exact: true }).fill('');
     await page
       .getByRole('textbox', { name: /Video link/ })
       .first()

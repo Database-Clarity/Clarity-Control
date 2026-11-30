@@ -347,7 +347,15 @@ const lineChanged = (line?: DiffLine) =>
 const keepsInk = (line: DiffLine) =>
   !line.table && spansOf(line).some((span) => !span.diffKind && span.text?.trim());
 
-function Parts({ parts, plain }: { parts: MarkupSpan[]; plain?: boolean }) {
+function Parts({
+  parts,
+  plain,
+  inSymbolRun,
+}: {
+  parts: MarkupSpan[];
+  plain?: boolean;
+  inSymbolRun?: boolean;
+}) {
   const groups: { kind: DiffSpan['diffKind']; parts: MarkupSpan[] }[] = [];
   for (const part of parts) {
     const kind = plain ? undefined : (part as DiffSpan).diffKind;
@@ -358,9 +366,14 @@ function Parts({ parts, plain }: { parts: MarkupSpan[]; plain?: boolean }) {
   return groups.map((group, i) => {
     // Plain text already inherits the preview font and colour. Only semantic
     // spans need PreviewSpan's classes, link policy, and interactive title tree.
+    // Inside a symbol run the adjacent-mark selectors also need to see unchanged text.
     const content = group.parts.map((part, p) =>
       !part.classNames?.length && !part.link && !part.title ? (
-        part.text
+        inSymbolRun && !group.kind && part.text ? (
+          <span key={p}>{part.text}</span>
+        ) : (
+          part.text
+        )
       ) : (
         <PreviewSpan key={p} part={part} />
       ),
@@ -374,7 +387,9 @@ function Parts({ parts, plain }: { parts: MarkupSpan[]; plain?: boolean }) {
     );
   });
 }
-export const diffParts = (parts: MarkupSpan[]) => <Parts parts={parts} />;
+export const diffParts = (parts: MarkupSpan[], inSymbolRun?: boolean) => (
+  <Parts parts={parts} inSymbolRun={inSymbolRun} />
+);
 const plainParts = (parts: MarkupSpan[]) => <Parts parts={parts} plain />;
 
 type Rendered = ReturnType<typeof useRenderedDiff>['result'];

@@ -14,6 +14,10 @@ import { corpusUsage } from './usage';
 import { numberSource } from '../numbers/model';
 import { numberHost, numberExtension } from '../numbers/state';
 
+import { seedMigratedSnippets } from './snippetTestSupport';
+
+beforeEach(seedMigratedSnippets);
+
 // A category with base/enhanced markup, so every option is offered (markupScope.ts).
 const globals: MarkupGlobals & { allowBaseEnhanced: boolean } = {
   allowBaseEnhanced: true,

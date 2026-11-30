@@ -3,10 +3,12 @@ import {
   reportCategorySchema,
   reportIdSchema,
   reportStatusSchema,
+  reportResponseSchema,
   type ReportSubmission,
 } from '../../../../packages/core/src/reports/schemas';
 import { z } from 'zod';
 import { call } from './reports';
+import type { ReportFileMetadata } from '../../../../packages/core/src/reports/attachments';
 
 /**
  * The reporter's own report routes (apps/worker/src/reports.ts): submit, receipt, view, withdraw,
@@ -44,6 +46,11 @@ const reporterDetailSchema = z
     updated_at: z.number(),
     closed_note: z.string().nullable(),
     files_count: z.number().int(),
+    source_url: z.string().nullable().optional(),
+    links: z.string().optional(),
+    reopened_at: z.number().nullable().optional(),
+    reopened_from: reportStatusSchema.nullable().optional(),
+    response: reportResponseSchema.nullable().optional(),
     notes: z.array(reporterNoteSchema),
   })
   .passthrough();
@@ -103,10 +110,16 @@ export function myReports(signal?: AbortSignal) {
 }
 
 /** One re-encoded screenshot for a report this session just filed (upload key = request id). */
-export function uploadScreenshot(id: string, requestId: string, image: Blob) {
+export function uploadScreenshot(
+  id: string,
+  requestId: string,
+  image: Blob,
+  metadata?: ReportFileMetadata & { key: string },
+) {
+  const key = metadata ? `${requestId};${encodeURIComponent(JSON.stringify(metadata))}` : requestId;
   return call(`/reports/${id}/files`, z.object({ uploaded: z.literal(true) }), {
     method: 'POST',
-    headers: { 'Content-Type': image.type, 'X-Report-Request-Id': requestId },
+    headers: { 'Content-Type': image.type, 'X-Report-Request-Id': key },
     body: image,
   });
 }

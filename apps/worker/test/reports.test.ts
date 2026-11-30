@@ -1,9 +1,10 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { reportBudget } from './reportsBudget.js';
 import { reportBudgetCases, mergeBudgetRows } from './reportsBudgetCases.js';
 import { generateKeyPairSync } from 'node:crypto';
+import { stableStringify } from '@clarity/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getPlatformProxy } from 'wrangler';
+import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 import worker from '../src/index.js';
 import { Fixture } from './fixture.js';
 import { signToken } from '../src/crypto.js';
@@ -11,6 +12,7 @@ import {
   type ReportsDatabase,
   type ReportStatement,
   reportIP,
+  reportDigest,
   purgeReports,
 } from '../src/reports.js';
 import { reportImage } from '../src/reportsFiles.js';
@@ -90,21 +92,13 @@ beforeAll(async () => {
     ['reports', db],
     ['files', files],
   ] as const) {
-    const source = readFileSync(`apps/worker/migrations/${name}/0001_${name}.sql`, 'utf8');
-    // exec is line-oriented; use prepare so triggers remain a single statement.
-    const clean = source.replace(/--[^\n]*/g, '');
-    const triggerAt = clean.indexOf('CREATE TRIGGER');
-    const statements =
-      triggerAt < 0
-        ? clean.split(';').filter((s) => s.trim())
-        : [
-            ...clean
-              .slice(0, triggerAt)
-              .split(';')
-              .filter((s) => s.trim()),
-            ...clean.slice(triggerAt).matchAll(/CREATE TRIGGER[\s\S]+?END;/g),
-          ].map((s) => (typeof s === 'string' ? s : s[0]));
-    for (const statement of statements) await database.prepare(statement).run();
+    const dir = `apps/worker/migrations/${name}`;
+    for (const file of readdirSync(dir)
+      .filter((file) => file.endsWith('.sql'))
+      .sort()) {
+      const statements = unstable_splitSqlQuery(readFileSync(`${dir}/${file}`, 'utf8'));
+      await database.batch(statements.map((statement) => database.prepare(statement)));
+    }
   }
 }, 60_000);
 afterAll(async () => {
@@ -126,6 +120,7 @@ beforeEach(async () => {
     [
       'DELETE FROM files',
       'DELETE FROM files_closed',
+      'DELETE FROM file_deletions',
       'DELETE FROM limits',
       "DELETE FROM meta WHERE key='sweep_cursor'",
       "UPDATE meta SET value='0' WHERE key='size_after'",
@@ -319,7 +314,7 @@ describe('reports local D1', () => {
       fixture.env.REPORTS_DB = db;
     },
   );
-  async function uploadRaceCase(operation: 'withdraw' | 'spam' | 'delete') {
+  async function uploadRaceCase(operation: 'withdraw' | 'spam' | 'delete', named = false) {
     const input = payload();
     const response = await call('/reports', 'POST', input, 5),
       { id } = (await response.json()) as { id: string };
@@ -327,14 +322,17 @@ describe('reports local D1', () => {
       { purpose: 'session', id: 5, login: 'user5', exp: Math.floor(Date.now() / 1000) + 3600 },
       fixture.env.SESSION_SECRET,
     );
-    const upload = () =>
+    const screenshot = { key: crypto.randomUUID(), name: 'Evidence', note: '' };
+    const upload = (key = screenshot.key) =>
       worker.fetch(
         new Request(`https://api.example/reports/${id}/files`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'image/jpeg',
-            'X-Report-Request-Id': input.request_id,
+            'X-Report-Request-Id': named
+              ? `${input.request_id};${encodeURIComponent(JSON.stringify({ ...screenshot, key }))}`
+              : input.request_id,
           },
           body: reportJpegFixture(),
         }),
@@ -403,13 +401,124 @@ describe('reports local D1', () => {
       },
     };
   }
+  for (const operation of ['withdraw', 'spam'] as const) {
+    it(`${operation} preserves screenshots when another reviewer wins the version check`, async () => {
+      const race = await uploadRaceCase(operation, true);
+      expect((await race.upload()).status).toBe(201);
+      let responded = false;
+      fixture.env.REPORTS_DB = {
+        prepare: (query) => db.prepare(query),
+        exec: (query) => db.exec(query),
+        async batch(statements) {
+          if (!responded) {
+            responded = true;
+            const result = await call(
+              `/reports/${race.id}/action`,
+              'POST',
+              {
+                action: 'respond',
+                text: 'Checked the evidence.',
+                expected_version: 1,
+              },
+              1,
+            );
+            expect(result.status).toBe(200);
+          }
+          return db.batch(statements);
+        },
+      };
+      expect((await race.close()).status).toBe(409);
+      const photo = await call(`/reports/${race.id}/files/1`, 'GET', undefined, 5);
+      expect(photo.status).toBe(200);
+      expect(photo.headers.get('X-Report-File-Metadata')).toBeTruthy();
+      expect(await files.prepare('SELECT COUNT(*) AS n FROM files_closed').first()).toEqual({
+        n: 0,
+      });
+    });
+  }
+  it('hides withdrawn evidence immediately and completes interrupted cleanup during purge', async () => {
+    const race = await uploadRaceCase('withdraw', true);
+    expect((await race.upload()).status).toBe(201);
+    fixture.env.REPORTS_FILES_DB = {
+      prepare: (query) => files.prepare(query),
+      exec: (query) => files.exec(query),
+      batch: async () => {
+        throw new Error('Binding temporarily unavailable');
+      },
+    };
+    expect((await race.close()).status).toBe(502);
+    expect((await call(`/reports/${race.id}/files/1`, 'GET', undefined, 5)).status).toBe(404);
+    expect(await files.prepare('SELECT COUNT(*) AS n FROM files').first()).toEqual({ n: 1 });
+    fixture.env.REPORTS_FILES_DB = files;
+    await purgeReports(fixture.env);
+    expect(await files.prepare('SELECT COUNT(*) AS n FROM files').first()).toEqual({ n: 0 });
+    expect(await db.prepare('SELECT status,files_cleanup FROM reports').first()).toEqual({
+      status: 'withdrawn',
+      files_cleanup: 0,
+    });
+    expect((await race.close()).status).toBe(200);
+  });
+  it('replays a committed named screenshot deletion once after the report closes', async () => {
+    const race = await uploadRaceCase('withdraw', true);
+    expect((await race.upload()).status).toBe(201);
+    const remove = () => call(`/reports/${race.id}/files/1`, 'DELETE', undefined, 5);
+    beforeCoreWrite('UPDATE reports SET files_count=files_count-(', async () => {
+      throw new Error('Binding temporarily unavailable');
+    });
+    expect((await remove()).status).toBe(502);
+    expect(await files.prepare('SELECT COUNT(*) AS n FROM files').first()).toEqual({ n: 0 });
+    fixture.env.REPORTS_DB = db;
+    expect(
+      (
+        await call(
+          `/reports/${race.id}/action`,
+          'POST',
+          { action: 'close', expected_version: 1 },
+          1,
+        )
+      ).status,
+    ).toBe(200);
+    expect((await remove()).status).toBe(200);
+    expect(await db.prepare('SELECT files_count,files_bytes FROM reports').first()).toEqual({
+      files_count: 0,
+      files_bytes: 0,
+    });
+    expect(await files.prepare('SELECT COUNT(*) AS n FROM file_deletions').first()).toEqual({
+      n: 0,
+    });
+  });
+  it('replays a committed named upload after a verdict without admitting a new upload', async () => {
+    const race = await uploadRaceCase('withdraw', true);
+    beforeCoreWrite('UPDATE reports SET files_count=files_count+1', async () => {
+      throw new Error('Binding temporarily unavailable');
+    });
+    expect((await race.upload()).status).toBe(502);
+    fixture.env.REPORTS_DB = db;
+    expect(
+      (
+        await call(
+          `/reports/${race.id}/action`,
+          'POST',
+          { action: 'close', expected_version: 1 },
+          1,
+        )
+      ).status,
+    ).toBe(200);
+    expect((await race.upload(crypto.randomUUID())).status).toBe(403);
+    expect((await race.upload()).status).toBe(201);
+    expect(await db.prepare('SELECT files_count,files_bytes FROM reports').first()).toEqual({
+      files_count: 1,
+      files_bytes: reportJpegFixture().length,
+    });
+    expect(await files.prepare('SELECT count FROM limits').first()).toEqual({ count: 1 });
+  });
   for (const operation of ['deletion', 'upload'] as const)
     it(`does not apply pending attachment ${operation} bookkeeping across spam Undo`, async () => {
       const race = await uploadRaceCase('spam');
       if (operation === 'deletion') expect((await race.upload()).status).toBe(201);
       let raced = false;
       beforeCoreWrite(
-        `UPDATE reports SET files_count=files_count${operation === 'upload' ? '+' : '-'}1`,
+        `UPDATE reports SET files_count=files_count${operation === 'upload' ? '+1' : '-('}`,
         async () => {
           if (raced) return;
           raced = true;
@@ -448,7 +557,7 @@ describe('reports local D1', () => {
     expect((await race.upload()).status).toBe(201);
     expect((await race.upload()).status).toBe(201);
     let raced = false;
-    beforeCoreWrite('UPDATE reports SET files_count=files_count-1', async () => {
+    beforeCoreWrite('UPDATE reports SET files_count=files_count-(', async () => {
       if (raced) return;
       raced = true;
       expect(
@@ -622,7 +731,7 @@ describe('reports local D1', () => {
     fixture.env.REPORTS_DB = db;
   });
   for (const operation of ['withdraw', 'spam', 'delete'] as const) {
-    it(`${operation} rejects an upload between file removal and report finalisation`, async () => {
+    it(`${operation} rejects an upload between file and report writes`, async () => {
       const race = await uploadRaceCase(operation);
       expect((await race.upload()).status).toBe(201);
       let raced = false;
@@ -639,14 +748,20 @@ describe('reports local D1', () => {
             ? interceptStatement(statement, before)
             : statement;
         },
-        async batch(statements) {
-          await before();
-          return db.batch(statements);
-        },
+        batch: (statements) => db.batch(statements),
         exec(query) {
           return db.exec(query);
         },
       };
+      if (operation !== 'delete')
+        fixture.env.REPORTS_FILES_DB = {
+          prepare: (query) => files.prepare(query),
+          exec: (query) => files.exec(query),
+          async batch(statements) {
+            await before();
+            return files.batch(statements);
+          },
+        };
       expect((await race.close()).status).toBe(200);
       expect(raced).toBe(true);
       expect(await files.prepare('SELECT COUNT(*) AS n FROM files').first()).toEqual({ n: 0 });
@@ -654,6 +769,7 @@ describe('reports local D1', () => {
         report_id: race.id,
       });
       fixture.env.REPORTS_DB = db;
+      fixture.env.REPORTS_FILES_DB = files;
     });
     it(`${operation} fences an upload that passed its open-status read before removal`, async () => {
       const race = await uploadRaceCase(operation);
@@ -787,7 +903,9 @@ describe('reports local D1', () => {
     const response = await call('/reports', 'POST', payload(), 5),
       { id } = (await response.json()) as { id: string };
     await files
-      .prepare("INSERT INTO files VALUES(?,1,5,'image/jpeg',64,'test',0,unhex(?))")
+      .prepare(
+        "INSERT INTO files(report_id,n,reporter_id,mime,size,sha256,created_at,bytes) VALUES(?,1,5,'image/jpeg',64,'test',0,unhex(?))",
+      )
       .bind(id, Buffer.from(reportJpegFixture()).toString('hex'))
       .run();
     await db
@@ -1089,6 +1207,82 @@ describe('reports local D1', () => {
         .status,
     ).toBe(200);
   });
+  it('preserves the original category, scope, and evidence of a legacy fallback retry', async () => {
+    const path = 'config/permissions.json';
+    const permissions = fixture.current()[path] as typeof import('./fixture.js').config;
+    // The Worker may retain permission snapshots from other tests by Git commit.
+    fixture.sequence = 1000;
+    fixture.moveData({
+      [path]: {
+        ...permissions,
+        users: {
+          ...permissions.users,
+          '7': { login: 'french', role: 'translator', languages: ['fr'] },
+        },
+      },
+    });
+    const legacy = { ...payload(), seen_lang: 'fr', category: 'translation' };
+    const { turnstile: _turnstile, ...legacyBody } = legacy;
+    void _turnstile;
+    await db
+      .prepare(
+        `INSERT INTO reports(id,owner_hash,viewed_hash,variant,lang,seen_lang,rev,data_commit,category,note,
+       trust,reporter_id,request_id,payload_hash,created_at,updated_at)
+       VALUES('r-aaaaaaaa',123,123,'base','en','fr',?,?,'translation',?,'role',1,?,?,unixepoch(),unixepoch())`,
+      )
+      .bind(
+        legacy.rev,
+        legacy.data_commit,
+        legacy.note,
+        legacy.request_id,
+        await reportDigest(stableStringify({ ...legacyBody, reporter_id: 1 })),
+      )
+      .run();
+    const anchor = legacy.notes[0]!.anchor;
+    await db
+      .prepare(
+        `INSERT INTO notes(report_id,n,category,text,exact,start,end,whole,rev)
+         VALUES('r-aaaaaaaa',1,?,?,?,?,?,0,?)`,
+      )
+      .bind(
+        legacy.notes[0]!.category,
+        legacy.notes[0]!.text,
+        anchor.exact,
+        anchor.start,
+        anchor.end,
+        anchor.rev,
+      )
+      .run();
+    const file = (input: typeof legacy) => call('/reports', 'POST', input, 1);
+    const retried = await file(legacy);
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toEqual({ id: 'r-aaaaaaaa', status: 'open' });
+    const detail = await call('/reports/r/r-aaaaaaaa/view', 'POST', {}, 1);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({
+      lang: 'en',
+      seen_lang: 'fr',
+      category: legacy.category,
+      notes: [{ category: legacy.notes[0]!.category, exact: anchor.exact, rev: anchor.rev }],
+    });
+    expect((await call('/reports/r/r-aaaaaaaa/view', 'POST', {}, 7)).status).toBe(403);
+    // Old clients can still send the legacy shape through the existing English path.
+    const input = { ...payload(), seen_lang: 'fr' };
+    const created = await file(input);
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const view = (viewer: number) => call(`/reports/r/${id}/view`, 'POST', {}, viewer);
+    expect(await (await view(1)).json()).toMatchObject({
+      lang: 'en',
+      seen_lang: 'fr',
+      category: input.category,
+      rev: input.rev,
+      notes: [{ exact: input.notes[0]!.anchor.exact }],
+    });
+    expect((await view(7)).status).toBe(403);
+    expect(await (await file(input)).json()).toEqual({ id, status: 'open' });
+    expect(await (await call('/reports/public?hash=123&lang=fr')).json()).toEqual([]);
+  });
   it('scopes translation reports and aggregate counts to their reviewers', async () => {
     const path = 'config/permissions.json';
     const permissions = fixture.current()[path] as typeof import('./fixture.js').config;
@@ -1131,7 +1325,13 @@ describe('reports local D1', () => {
       const marker = await index.json();
       expect(marker.open).toEqual(visible ? { 123: { de: visible } } : {});
       expect(marker.scope).toBe(
-        viewer === 1 ? 'all' : viewer === 7 ? 'assigned:fr' : visible === 2 ? 'assigned:de' : 'ordinary',
+        viewer === 1
+          ? 'all'
+          : viewer === 7
+            ? 'assigned:fr'
+            : visible === 2
+              ? 'assigned:de'
+              : 'ordinary',
       );
       const list = await call('/reports/list', 'GET', undefined, viewer);
       expect(await list.json()).toMatchObject({
@@ -1155,7 +1355,11 @@ describe('reports local D1', () => {
       );
     }
     const viewMixed = (viewer: number) => call(`/reports/r/${other.id}/view`, 'POST', {}, viewer);
-    for (const [viewer, visible] of [[2, true], [3, false], [4, true]] as const) {
+    for (const [viewer, visible] of [
+      [2, true],
+      [3, false],
+      [4, true],
+    ] as const) {
       const response = await viewMixed(viewer);
       expect(response.status).toBe(200);
       expect((await response.text()).includes('Private translation details')).toBe(visible);
@@ -1353,7 +1557,7 @@ describe('reports local D1', () => {
       413,
     );
   });
-  it('never deletes report data when the files database deletion fails', async () => {
+  it('keeps a report pending hard deletion when the files database deletion fails', async () => {
     const input = payload(),
       response = await call('/reports', 'POST', input),
       { id } = (await response.json()) as { id: string };
@@ -1363,9 +1567,7 @@ describe('reports local D1', () => {
         throw new Error('files offline');
       },
     };
-    expect(
-      (await call(`/reports/r/${id}/withdraw`, 'POST', { secret: input.withdraw_secret })).status,
-    ).toBe(502);
+    expect((await call(`/reports/${id}`, 'DELETE', undefined, 1)).status).toBe(502);
     expect(await db.prepare('SELECT status FROM reports').first()).toEqual({ status: 'open' });
     expect(await db.prepare('SELECT COUNT(*) AS n FROM notes').first()).toEqual({ n: 1 });
     fixture.env.REPORTS_FILES_DB = files;
@@ -1387,7 +1589,9 @@ describe('reports local D1', () => {
     ).results;
     for (const id of [deleted, withdrawn, moderated])
       await files
-        .prepare("INSERT INTO files VALUES(?,1,5,'image/jpeg',64,'test',0,unhex(?))")
+        .prepare(
+          "INSERT INTO files(report_id,n,reporter_id,mime,size,sha256,created_at,bytes) VALUES(?,1,5,'image/jpeg',64,'test',0,unhex(?))",
+        )
         .bind(id, Buffer.from(reportJpegFixture()).toString('hex'))
         .run();
     expect((await call(`/reports/${deleted}`, 'DELETE', undefined, 1)).status).toBe(200);
@@ -1434,7 +1638,9 @@ describe('reports local D1', () => {
         .run();
     for (const id of [deleted, withdrawn, moderated])
       await files
-        .prepare("INSERT INTO files VALUES(?,1,5,'image/jpeg',64,'test',0,unhex(?))")
+        .prepare(
+          "INSERT INTO files(report_id,n,reporter_id,mime,size,sha256,created_at,bytes) VALUES(?,1,5,'image/jpeg',64,'test',0,unhex(?))",
+        )
         .bind(id, Buffer.from(reportJpegFixture()).toString('hex'))
         .run();
     // Runbook: files first for the union, then tombstone deletes and withdrawal
@@ -1488,7 +1694,9 @@ describe('reports local D1', () => {
     expect(await files.prepare('SELECT COUNT(*) AS n FROM files').first()).toEqual({ n: 0 });
     await expect(
       files
-        .prepare("INSERT INTO files VALUES(?,1,5,'image/jpeg',64,'test',0,unhex(?))")
+        .prepare(
+          "INSERT INTO files(report_id,n,reporter_id,mime,size,sha256,created_at,bytes) VALUES(?,1,5,'image/jpeg',64,'test',0,unhex(?))",
+        )
         .bind(withdrawn, Buffer.from(reportJpegFixture()).toString('hex'))
         .run(),
     ).rejects.toThrow('REPORT_FILES_CLOSED');
@@ -1509,6 +1717,114 @@ describe('reports local D1', () => {
       reporter_id: null,
       reporter_history: null,
     });
+  });
+  it('stores attributed responses in the protected receipt and preserves the verdict after reopening', async () => {
+    const input = { ...payload(), category: 'translation', lang: 'de', notes: [] };
+    expect((await call('/reports', 'POST', { ...input, note: '   ' })).status).toBe(400);
+    const sent = await call('/reports', 'POST', input);
+    expect(sent.status).toBe(201);
+    const { id } = (await sent.json()) as { id: string };
+    const action = (data: object, expected_version: number, viewer = 4) =>
+      call(`/reports/${id}/action`, 'POST', { expected_version, ...data }, viewer);
+    const respond = { action: 'respond', text: ' Checked on the current patch. ' };
+    expect((await action(respond, 1, 2)).status).toBe(403);
+    expect((await action({ ...respond, by: 'forged' }, 1)).status).toBe(400);
+    expect((await action({ ...respond, text: '  ' }, 1)).status).toBe(400);
+    const answer = await action(respond, 1);
+    expect(await answer.json()).toMatchObject({
+      status: 'open',
+      version: 2,
+      response: { by: 'user4', text: 'Checked on the current patch.' },
+    });
+    expect((await action(respond, 1)).status).toBe(409);
+    expect((await action({ action: 'reject', reason: 'false-claim' }, 2)).status).toBe(200);
+    expect((await action({ action: 'reopen' }, 3)).status).toBe(200);
+    const publicStatus = await call(`/reports/r/${id}`);
+    expect(await publicStatus.json()).toEqual({ status: 'open', closed_note: 'false-claim' });
+    const view = (secret?: string) => call(`/reports/r/${id}/view`, 'POST', { secret });
+    expect((await view()).status).toBe(403);
+    expect(await (await view(input.withdraw_secret)).json()).toMatchObject({
+      notes: [],
+      note: input.note,
+      reopened_at: expect.any(Number),
+      closed_note: 'false-claim',
+      response: { by: 'user4', text: 'Checked on the current patch.' },
+    });
+    const reviewed = await call('/reports?hash=123&lang=de', 'GET', undefined, 4);
+    expect(await reviewed.json()).toMatchObject([
+      { id, reopened_at: expect.any(Number), response: { by: 'user4' } },
+    ]);
+  });
+  it('deduplicates concurrent named uploads and scopes image metadata to their viewers', async () => {
+    const input = { ...payload(), lang: 'de', category: 'translation' };
+    const report = await call('/reports', 'POST', input, 5);
+    expect(report.status).toBe(201);
+    const { id } = (await report.json()) as { id: string };
+    const metadata = {
+      key: crypto.randomUUID(),
+      name: '<image> Vergleich',
+      note: 'See row two.\nPatch 10.',
+    };
+    const token = await signToken(
+      { purpose: 'session', id: 5, login: 'user5', exp: Math.floor(Date.now() / 1000) + 3600 },
+      fixture.env.SESSION_SECRET,
+    );
+    const upload = (data = metadata, size = 524288) =>
+      worker.fetch(
+        new Request(`https://api.example/reports/${id}/files`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'image/jpeg',
+            'X-Report-Request-Id': `${input.request_id};${encodeURIComponent(JSON.stringify(data))}`,
+          },
+          body: reportJpegFixture(size),
+        }),
+        fixture.env,
+        { waitUntil() {} },
+      );
+    const duplicated = await Promise.all([upload(), upload()]);
+    expect(duplicated.map((r) => r.status)).toEqual([201, 201]);
+    expect((await upload({ ...metadata, name: 'Different image' })).status).toBe(409);
+    expect(
+      (await upload({ ...metadata, key: crypto.randomUUID(), name: 'x'.repeat(121) })).status,
+    ).toBe(400);
+    expect((await upload({ ...metadata, key: crypto.randomUUID() }, 524289)).status).toBe(413);
+    const more = await Promise.all(
+      Array.from({ length: 3 }, () => upload({ ...metadata, key: crypto.randomUUID() })),
+    );
+    expect(more.map((r) => r.status).sort()).toEqual([201, 201, 429]);
+    expect(await db.prepare('SELECT files_count,files_bytes FROM reports').first()).toEqual({
+      files_count: 3,
+      files_bytes: 3 * 524288,
+    });
+    expect(await files.prepare('SELECT count FROM limits').first()).toEqual({ count: 3 });
+    for (const [viewer, status] of [
+      [undefined, 401],
+      [2, 403],
+      [4, 200],
+      [5, 200],
+    ] as const) {
+      const result = await call(`/reports/${id}/files/1`, 'GET', undefined, viewer);
+      expect(result.status).toBe(status);
+      const header = result.headers.get('X-Report-File-Metadata');
+      if (status === 200)
+        expect(JSON.parse(decodeURIComponent(header!))).toEqual({
+          name: metadata.name,
+          note: metadata.note,
+        });
+      else expect(header).toBeNull();
+      await result.arrayBuffer();
+    }
+    expect((await call(`/reports/${id}/files/1`, 'DELETE', undefined, 5)).status).toBe(200);
+    expect((await upload()).status).toBe(409);
+    expect(await db.prepare('SELECT files_count,files_bytes FROM reports').first()).toEqual({
+      files_count: 2,
+      files_bytes: 2 * 524288,
+    });
+    const withdrawal = await call(`/reports/r/${id}/withdraw`, 'POST', {}, 5);
+    expect(withdrawal.status).toBe(200);
+    expect(await files.prepare('SELECT COUNT(*) AS n FROM files').first()).toEqual({ n: 0 });
   });
   it('serialises concurrent uploads at three, scopes file reads, and removes files on withdrawal', async () => {
     const input = payload(),
@@ -1613,7 +1929,9 @@ describe('reports local D1', () => {
     await purgeReports(fixture.env);
     const marker = scans.filter((s) => s.query.includes('FROM open_counts'));
     const grouped = scans.filter((s) => s.query.includes('FROM report_rollups'));
-    const owner = scans.filter((s) => s.query.startsWith('SELECT * FROM reports WHERE owner_hash'));
+    const owner = scans.filter(
+      (s) => s.query.startsWith('SELECT *,') && s.query.includes('FROM reports WHERE owner_hash'),
+    );
     const noteReads = scans.filter((s) => s.query.startsWith('SELECT n.* FROM notes'));
     const reporterReads = scans.filter((s) => s.query.startsWith('SELECT * FROM reporters'));
     const purge = scans.filter((s) =>

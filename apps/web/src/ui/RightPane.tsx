@@ -52,7 +52,7 @@ export function RightPane({
  */
 export interface RightPaneTabs {
   label: string;
-  tabs: readonly { id: string; label: string }[];
+  tabs: readonly { id: string; label: string; suffix?: ReactNode; accessibleLabel?: string }[];
   active: string;
   onSelect(id: string): void;
 }
@@ -88,7 +88,7 @@ let lastTabsWidth: number | undefined;
  */
 export function usePaneTabsWidth(bodyRef: RefObject<HTMLElement | null>): number {
   const tabs = useContext(RightPaneTabsContext);
-  const key = tabs ? tabs.tabs.map((tab) => tab.label).join('|') : '';
+  const key = tabs ? tabs.tabs.map((tab) => tab.accessibleLabel ?? tab.label).join('|') : '';
   const [width, setWidth] = useState(() => (key ? (tabsWidths.get(key) ?? lastTabsWidth ?? 0) : 0));
   useLayoutEffect(() => {
     const list = key
@@ -144,11 +144,13 @@ function PaneTabs({ label, tabs, active, onSelect }: RightPaneTabs) {
           type="button"
           role="tab"
           data-pane-tab={tab.id}
+          aria-label={tab.accessibleLabel}
           aria-selected={tab.id === active}
           tabIndex={tab.id === active ? 0 : -1}
           onClick={() => onSelect(tab.id)}
         >
           {tab.label}
+          {tab.suffix}
         </button>
       ))}
     </span>

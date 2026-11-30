@@ -4,6 +4,8 @@ import {
   langSchema,
   reportSubmissionSchema,
   reportActionSchema,
+  maxReportFilesBytes,
+  reportFileMetadataHeader,
   stableStringify,
   publishableHash,
   tooltipSchema,
@@ -12,7 +14,7 @@ import {
   type ReportSubmission,
 } from '@clarity/core';
 import { historySchema } from './history.js';
-import { reportImage, reportImageBody } from './reportsFiles.js';
+import { reportFileUpload, reportImage, reportImageBody } from './reportsFiles.js';
 import { identity, siteOrigins } from './auth.js';
 import { GitHub } from './github.js';
 import { body as jsonBody, hashParam, HttpError, json } from './http.js';
@@ -47,6 +49,8 @@ export interface ReportRow {
   status: string;
   version: number;
   files_epoch: number;
+  files_cleanup: number;
+  file_upload_keys: string;
   reporter_id: number | null;
   request_id: string;
   payload_hash: string;
@@ -467,6 +471,8 @@ async function detail(db: ReportsDatabase, row: ReportRow, access: Access) {
     request_id: _request,
     public_anchors: _public,
     files_epoch: _filesEpoch,
+    files_cleanup: _filesCleanup,
+    file_upload_keys: _fileUploadKeys,
     ...safe
   } = row;
   void _withdraw;
@@ -474,6 +480,8 @@ async function detail(db: ReportsDatabase, row: ReportRow, access: Access) {
   void _request;
   void _public;
   void _filesEpoch;
+  void _filesCleanup;
+  void _fileUploadKeys;
   const reporter =
     row.reporter_id === null
       ? null
@@ -484,7 +492,7 @@ async function detail(db: ReportsDatabase, row: ReportRow, access: Access) {
         ).first();
   const events = await sql(
     db,
-    'SELECT at,actor_id,actor_login,action,from_status,to_status,reason FROM events WHERE report_id=? ORDER BY at DESC LIMIT 100',
+    'SELECT at,actor_id,actor_login,action,from_status,to_status,reason FROM events WHERE report_id=? ORDER BY at DESC,rowid DESC LIMIT 100',
     row.id,
   ).all();
   return {
@@ -493,8 +501,32 @@ async function detail(db: ReportsDatabase, row: ReportRow, access: Access) {
     notes: notes.results,
     reporter_history: row.status === 'withdrawn' ? null : reporter,
     events: events.results,
+    ...(await reviewContext(db, row.id)),
   };
 }
+const reviewFields = `
+ (SELECT json_object('at',at,'from',from_status) FROM events WHERE report_id=reports.id AND action='reopen' ORDER BY at DESC,rowid DESC LIMIT 1) AS reopened_json,
+ (SELECT json_object('text',reason,'by',actor_login,'at',at) FROM events WHERE report_id=reports.id AND action='respond' ORDER BY at DESC,rowid DESC LIMIT 1) AS response_json`;
+
+function reviewValues(row: { response_json?: string | null; reopened_json?: string | null }) {
+  const reopened = row.reopened_json
+    ? (JSON.parse(row.reopened_json) as { at: number; from: string })
+    : null;
+  return {
+    reopened_at: reopened?.at ?? null,
+    reopened_from: reopened?.from ?? null,
+    response: row.response_json ? (JSON.parse(row.response_json) as unknown) : null,
+  };
+}
+
+async function reviewContext(db: ReportsDatabase, id: string) {
+  const result = await sql(db, `SELECT ${reviewFields} FROM reports WHERE id=?`, id).first<{
+    response_json: string | null;
+    reopened_json: string | null;
+  }>();
+  return reviewValues(result ?? {});
+}
+
 async function reporterDetail(db: ReportsDatabase, row: ReportRow) {
   const safe = await sql(
     db,
@@ -506,7 +538,7 @@ async function reporterDetail(db: ReportsDatabase, row: ReportRow) {
     'SELECT n,category,text,exact,prefix,suffix,start,end,line,whole,rev FROM notes WHERE report_id=? ORDER BY n',
     row.id,
   ).all();
-  return { ...safe, notes: notes.results };
+  return { ...safe, notes: notes.results, ...(await reviewContext(db, row.id)) };
 }
 
 export async function reports(request: Request, env: Env): Promise<Response> {
@@ -594,11 +626,10 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     if (!own) throw new HttpError(403, 'Receipt access denied');
     if (!['open', 'triaged', 'withdrawn'].includes(row.status))
       throw new HttpError(409, 'Only open reports may be withdrawn');
-    await deleteReportFiles(env, row.id);
     const result = await db.batch([
       sql(
         db,
-        "UPDATE reports SET status='withdrawn',note='',links='[]',source_url=NULL,src=NULL,reporter_login=NULL,closed_note=NULL,files_count=0,files_bytes=0,files_epoch=files_epoch+1,version=version+1,updated_at=? WHERE id=? AND status IN ('open','triaged') AND version=?",
+        "UPDATE reports SET status='withdrawn',note='',links='[]',source_url=NULL,src=NULL,reporter_login=NULL,closed_note=NULL,files_count=0,files_bytes=0,file_upload_keys='[]',files_cleanup=1,files_epoch=files_epoch+1,version=version+1,updated_at=? WHERE id=? AND status IN ('open','triaged') AND version=?",
         now(),
         row.id,
         row.version,
@@ -618,6 +649,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     ]);
     if (!result[0].meta.changes && row.status !== 'withdrawn')
       throw new HttpError(409, 'Report changed; reload');
+    if (result[0].meta.changes || row.files_cleanup) await finishReportFiles(env, db, row.id);
     return json({ id: row.id, status: 'withdrawn' });
   }
   if (method === 'GET' && path === '/reports/mine') {
@@ -645,10 +677,10 @@ export async function reports(request: Request, env: Env): Promise<Response> {
         throw new HttpError(404, 'Screenshot unavailable');
       const file = await sql(
         files,
-        'SELECT mime,hex(bytes) AS hex FROM files WHERE report_id=? AND n=?',
+        'SELECT mime,hex(bytes) AS hex,name,note FROM files WHERE report_id=? AND n=?',
         row.id,
         Number(attachment[2]),
-      ).first<{ mime: string; hex: string }>();
+      ).first<{ mime: string; hex: string; name: string | null; note: string | null }>();
       if (!file) throw new HttpError(404, 'Screenshot unavailable');
       const nativeHex = (
         Uint8Array as typeof Uint8Array & { fromHex?: (text: string) => Uint8Array<ArrayBuffer> }
@@ -660,61 +692,107 @@ export async function reports(request: Request, env: Env): Promise<Response> {
       return new Response(bytes, {
         headers: {
           'Content-Type': file.mime,
-          'Cache-Control': row.category === 'translation' ? 'no-store' : 'private, max-age=3600',
+          'Cache-Control': 'private, no-store',
           'X-Content-Type-Options': 'nosniff',
           'Content-Security-Policy': "default-src 'none'; sandbox",
           'Content-Disposition': 'inline',
           Vary: 'Authorization',
+          ...(file.name || file.note
+            ? {
+                [reportFileMetadataHeader]: encodeURIComponent(
+                  JSON.stringify({ name: file.name ?? '', note: file.note ?? '' }),
+                ),
+                'Access-Control-Expose-Headers': reportFileMetadataHeader,
+              }
+            : {}),
         },
       });
     }
     if (method === 'DELETE' && attachment[2]) {
-      if (!(own && ['open', 'triaged'].includes(row.status))) reportMaintainer(await getAccess());
-      const deleted = await sql(
-        files,
-        'DELETE FROM files WHERE report_id=? AND n=? RETURNING size',
-        row.id,
-        Number(attachment[2]),
-      ).first<{ size: number }>();
-      // Apply only this deletion, never a cross-database totals snapshot that
-      // could overwrite an upload completed while this request was awaiting D1.
-      // Unclamped deltas commute with pending uploads in the same epoch; a
-      // reset advances the epoch so older bookkeeping cannot cross spam Undo.
+      const active = ['open', 'triaged'].includes(row.status);
+      const access = own && active ? undefined : await getAccess();
+      if (!own) reportMaintainer(access);
+      const canDelete = active || access?.role === 'maintainer';
+      const n = Number(attachment[2]);
+      const token = crypto.randomUUID();
+      const [, , journal] = await files.batch([
+        sql(
+          files,
+          `INSERT OR IGNORE INTO file_deletions(report_id,n,token,upload_key,size,epoch)
+           SELECT report_id,n,?,upload_key,size,? FROM files WHERE report_id=? AND n=? AND ?=1`,
+          token,
+          row.files_epoch,
+          row.id,
+          n,
+          Number(canDelete),
+        ),
+        sql(files, 'DELETE FROM files WHERE report_id=? AND n=? AND changes()>0', row.id, n),
+        sql(
+          files,
+          'SELECT token,upload_key,size,epoch FROM file_deletions WHERE report_id=? AND n=?',
+          row.id,
+          n,
+        ),
+      ]);
+      const deleted = journal.results[0];
+      if (!deleted && !canDelete) reportMaintainer(access);
       if (deleted) {
-        await sql(
+        // The file DB owns the journal until the report DB acknowledges the delta. A retry
+        // cannot subtract twice, and an upload still in flight sees its removed key as settled.
+        const recorded = `EXISTS(SELECT 1 FROM json_each(file_upload_keys) WHERE value=?1)`;
+        const counted = `(?2 IS NULL OR EXISTS(SELECT 1 FROM json_each(file_upload_keys) WHERE value=?2))`;
+        const applied = await sql(
           db,
-          "UPDATE reports SET files_count=files_count-1,files_bytes=files_bytes-? WHERE id=? AND files_epoch=? AND status NOT IN ('withdrawn','spam')",
+          `UPDATE reports SET files_count=files_count-(${counted}),
+             files_bytes=files_bytes-CASE WHEN ${counted} THEN ?3 ELSE 0 END,
+             file_upload_keys=CASE WHEN ${counted} THEN json_insert(file_upload_keys,'$[#]',?1)
+                ELSE json_insert(file_upload_keys,'$[#]',?1,'$[#]',?2) END
+             WHERE id=?4 AND files_epoch=?5 AND status NOT IN ('withdrawn','spam') AND NOT ${recorded}`,
+          'deleted:' + deleted.token,
+          deleted.upload_key,
           deleted.size,
           row.id,
-          row.files_epoch,
+          deleted.epoch,
         ).run();
+        if (applied.meta.changes) {
+          await sql(
+            db,
+            "INSERT INTO events(report_id,at,actor_id,actor_login,action) SELECT id,?,?,?,'delete-attachment' FROM reports WHERE id=? AND status<>'withdrawn'",
+            now(),
+            user.id,
+            user.login,
+            row.id,
+          ).run();
+        }
         await sql(
-          db,
-          "INSERT INTO events(report_id,at,actor_id,actor_login,action) SELECT id,?,?,?,'delete-attachment' FROM reports WHERE id=? AND status<>'withdrawn'",
-          now(),
-          user.id,
-          user.login,
+          files,
+          'DELETE FROM file_deletions WHERE report_id=? AND n=? AND token=?',
           row.id,
+          n,
+          deleted.token,
         ).run();
       }
       return json({ deleted: true });
     }
     if (method === 'POST' && !attachment[2]) {
       if (!own) throw new HttpError(403, 'Only the reporter may upload');
-      if (
-        !['open', 'triaged'].includes(row.status) ||
-        now() - row.created_at > 600 ||
-        request.headers.get('X-Report-Request-Id') !== row.request_id
-      )
-        throw new HttpError(403, 'Upload key expired or invalid');
+      if (['withdrawn', 'spam'].includes(row.status))
+        throw new HttpError(409, 'Screenshots were removed from this report; uploads are closed');
+      const upload = reportFileUpload(request.headers.get('X-Report-Request-Id'), row.request_id);
+      const canInsert = ['open', 'triaged'].includes(row.status) && now() - row.created_at <= 600;
+      if (!canInsert && !upload) throw new HttpError(403, 'Upload key expired or invalid');
+      const accounted =
+        upload && (JSON.parse(row.file_upload_keys) as string[]).includes(upload.key);
       const image = reportImage(await reportImageBody(request));
       if (request.headers.get('Content-Type') !== image.mime)
         throw new HttpError(415, 'Screenshot type does not match');
-      const size = await files
-        .prepare("SELECT value FROM meta WHERE key='size_after'")
-        .first<{ value: string }>();
-      if (Number(size?.value ?? 0) > 450_000_000)
-        throw new HttpError(503, 'Attachments are full; link a video instead');
+      if (canInsert && !accounted) {
+        const size = await files
+          .prepare("SELECT value FROM meta WHERE key='size_after'")
+          .first<{ value: string }>();
+        if (Number(size?.value ?? 0) > 450_000_000)
+          throw new HttpError(503, 'Attachments are full; link a video instead');
+      }
       const day = Math.floor(now() / 86400),
         key = `files:${user.id}:${day}`;
       const hash = await crypto.subtle.digest('SHA-256', image.bytes);
@@ -726,41 +804,104 @@ export async function reports(request: Request, env: Env): Promise<Response> {
       const blob = nativeHex
         ? nativeHex.call(image.bytes)
         : Array.from(image.bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      let inserted = false;
       try {
-        const result = await files.batch([
-          sql(
+        const result =
+          canInsert && !accounted
+            ? await files.batch([
+                files
+                  .prepare(
+                    `INSERT INTO files(report_id,n,reporter_id,mime,size,sha256,created_at,upload_key,name,note,bytes)
+               SELECT ?,COALESCE((SELECT n FROM (SELECT 1 n UNION SELECT 2 UNION SELECT 3) WHERE n NOT IN (SELECT n FROM files WHERE report_id=? UNION SELECT n FROM file_deletions WHERE report_id=?) ORDER BY n LIMIT 1),4),?,?,?,?,?,?,?,?,unhex(?)
+               WHERE NOT EXISTS(SELECT 1 FROM files WHERE report_id=? AND upload_key=?)
+                 AND NOT EXISTS(SELECT 1 FROM limits WHERE key=?)
+                 AND ? + COALESCE((SELECT SUM(size) FROM files WHERE report_id=?),0) <= ?`,
+                  )
+                  .bind(
+                    row.id,
+                    row.id,
+                    row.id,
+                    user.id,
+                    image.mime,
+                    image.bytes.length,
+                    sha,
+                    now(),
+                    upload?.key ?? null,
+                    upload?.name ?? null,
+                    upload?.note ?? null,
+                    blob,
+                    row.id,
+                    upload?.key ?? null,
+                    upload ? `removed:${row.id}:${upload.key}` : null,
+                    image.bytes.length,
+                    row.id,
+                    maxReportFilesBytes,
+                  ),
+                sql(
+                  files,
+                  'INSERT INTO limits SELECT ?,1,30,? WHERE changes()>0 ON CONFLICT(key) DO UPDATE SET count=count+1',
+                  key,
+                  (day + 1) * 86400,
+                ),
+              ])
+            : null;
+        inserted = Boolean(result?.[0].meta.changes);
+        if (inserted) {
+          await sql(
             files,
-            'INSERT INTO limits VALUES(?,1,30,?) ON CONFLICT(key) DO UPDATE SET count=count+1',
-            key,
-            (day + 1) * 86400,
-          ),
-          files
-            .prepare(
-              'INSERT INTO files(report_id,n,reporter_id,mime,size,sha256,created_at,bytes) SELECT ?,COALESCE((SELECT n FROM (SELECT 1 n UNION SELECT 2 UNION SELECT 3) WHERE n NOT IN (SELECT n FROM files WHERE report_id=?) ORDER BY n LIMIT 1),4),?,?,?,?,?,unhex(?)',
-            )
-            .bind(row.id, row.id, user.id, image.mime, image.bytes.length, sha, now(), blob),
-        ]);
-        await sql(
-          files,
-          "UPDATE meta SET value=? WHERE key='size_after'",
-          String(result[1].meta.size_after ?? 0),
-        ).run();
+            "UPDATE meta SET value=MAX(CAST(value AS INTEGER),?) WHERE key='size_after'",
+            result?.[0].meta.size_after ?? 0,
+          ).run();
+        } else {
+          const existing =
+            upload &&
+            (await sql(
+              files,
+              'SELECT sha256,name,note FROM files WHERE report_id=? AND upload_key=?',
+              row.id,
+              upload.key,
+            ).first<{ sha256: string; name: string; note: string }>());
+          if (!existing) {
+            if (accounted) throw new HttpError(409, 'Screenshot was removed');
+            if (!canInsert) throw new HttpError(403, 'Upload key expired or invalid');
+            throw new HttpError(429, 'Screenshot limit reached');
+          }
+          if (
+            existing.sha256 !== sha ||
+            existing.name !== upload.name ||
+            existing.note !== upload.note
+          )
+            throw new HttpError(409, 'Upload key belongs to a different screenshot');
+        }
       } catch (error) {
+        if (error instanceof HttpError) throw error;
         if (String(error).includes('REPORT_FILES_CLOSED'))
           throw new HttpError(409, 'Screenshots were removed from this report; uploads are closed');
         if (String(error).includes('CHECK constraint'))
           throw new HttpError(429, 'Screenshot limit reached');
         throw new HttpError(503, 'Attachments are unavailable');
       }
+      const liveUpload = "status NOT IN ('withdrawn','spam')";
       const current = await sql(
         db,
-        "UPDATE reports SET files_count=files_count+1,files_bytes=files_bytes+? WHERE id=? AND files_epoch=? AND status IN ('open','triaged')",
-        image.bytes.length,
-        row.id,
-        row.files_epoch,
+        `UPDATE reports SET files_count=files_count+1,files_bytes=files_bytes+?${upload ? ",file_upload_keys=json_insert(file_upload_keys,'$[#]',?)" : ''}
+         WHERE id=? AND files_epoch=? AND ${liveUpload}${upload ? ' AND NOT EXISTS(SELECT 1 FROM json_each(file_upload_keys) WHERE value=?)' : ''}`,
+        ...(upload
+          ? [image.bytes.length, upload.key, row.id, row.files_epoch, upload.key]
+          : [image.bytes.length, row.id, row.files_epoch]),
       ).run();
       if (!current.meta.changes) {
-        await deleteReportFiles(env, row.id);
+        if (
+          upload &&
+          (await sql(
+            db,
+            `SELECT 1 FROM reports WHERE id=? AND files_epoch=? AND ${liveUpload} AND EXISTS(SELECT 1 FROM json_each(file_upload_keys) WHERE value=?)`,
+            row.id,
+            row.files_epoch,
+            upload.key,
+          ).first())
+        )
+          return json({ uploaded: true }, 201);
         throw new HttpError(409, 'Report is no longer open');
       }
       return json({ uploaded: true }, 201);
@@ -804,9 +945,12 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     headers.ETag = await indexTag(String(rows[0].results[0].value));
     const open: Record<string, Record<string, number>> = {};
     for (const row of rows[1].results) (open[row.owner_hash] ??= {})[row.lang] = Number(row.n);
-    return new Response(JSON.stringify({ v: 1, rev: headers.ETag.slice(1, -1), scope: scopeTag, open }), {
-      headers: { ...headers, 'Content-Type': 'application/json' },
-    });
+    return new Response(
+      JSON.stringify({ v: 1, rev: headers.ETag.slice(1, -1), scope: scopeTag, open }),
+      {
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      },
+    );
   }
   if (method === 'GET' && path === '/reports') {
     const hash = hashParam(url.searchParams.get('hash') ?? '');
@@ -814,7 +958,9 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     reportAccess(access, lang);
     const page = `FROM reports WHERE owner_hash=? AND lang=? AND (${scope.condition}) ORDER BY created_at DESC,id DESC LIMIT 200`;
     const values = [hash, lang, ...scope.values];
-    const rows = await sql(db, `SELECT * ${page}`, ...values).all<ReportRow>();
+    const rows = await sql(db, `SELECT *,${reviewFields} ${page}`, ...values).all<
+      ReportRow & { response_json: string | null; reopened_json: string | null }
+    >();
     const notes = await sql(
       db,
       `SELECT n.* FROM notes n WHERE n.report_id IN (SELECT id ${page})${noteScope(access)} ORDER BY n.n LIMIT 1000`,
@@ -833,6 +979,10 @@ export async function reports(request: Request, env: Env): Promise<Response> {
           request_id: _request,
           public_anchors: _public,
           files_epoch: _filesEpoch,
+          files_cleanup: _filesCleanup,
+          file_upload_keys: _fileUploadKeys,
+          response_json: _responseJson,
+          reopened_json: _reopenedJson,
           ...safe
         } = row;
         void _withdraw;
@@ -840,8 +990,13 @@ export async function reports(request: Request, env: Env): Promise<Response> {
         void _request;
         void _public;
         void _filesEpoch;
+        void _filesCleanup;
+        void _fileUploadKeys;
+        void _responseJson;
+        void _reopenedJson;
         return {
           ...safe,
+          ...reviewValues(row),
           reporter_id: row.status === 'withdrawn' ? null : row.reporter_id,
           notes: notes.results.filter((n) => n.report_id === row.id),
           reporter_history:
@@ -971,6 +1126,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
         throw new HttpError(409, 'Report changed; reload');
       if (row.status === 'withdrawn') throw new HttpError(409, 'Report withdrawn');
       if (row.status === 'spam') reportMaintainer(access);
+      if (row.files_cleanup) await finishReportFiles(env, db, row.id);
       const fields: string[] = [],
         params: (string | number | null)[] = [];
       const set = (key: string, value: string | number | null) => {
@@ -1057,9 +1213,10 @@ export async function reports(request: Request, env: Env): Promise<Response> {
       }
       if (input.action === 'spam') {
         reportMaintainer(access);
-        await deleteReportFiles(env, row.id);
         set('files_count', 0);
         set('files_bytes', 0);
+        set('file_upload_keys', '[]');
+        set('files_cleanup', 1);
         fields.push('files_epoch=files_epoch+1');
         status = 'spam';
       }
@@ -1067,6 +1224,9 @@ export async function reports(request: Request, env: Env): Promise<Response> {
         if (input.text === undefined) throw new HttpError(400, 'Text required');
         set('closed_note', input.text);
       }
+      const responseText = input.action === 'respond' ? input.text?.trim() : undefined;
+      if (input.action === 'respond' && !responseText)
+        throw new HttpError(400, 'Response text required');
       const extra: ReportStatement[] = [];
       if (input.action === 'reanchor') {
         if (!input.n || !input.anchor) throw new HttpError(400, 'Note and anchor required');
@@ -1094,8 +1254,9 @@ export async function reports(request: Request, env: Env): Promise<Response> {
           ),
         );
       }
+      const at = now();
       set('status', status);
-      set('updated_at', now());
+      set('updated_at', at);
       const result = await db.batch([
         sql(
           db,
@@ -1109,17 +1270,24 @@ export async function reports(request: Request, env: Env): Promise<Response> {
           db,
           'INSERT INTO events(report_id,at,actor_id,actor_login,action,from_status,to_status,reason) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0',
           row.id,
-          now(),
+          at,
           user!.id,
           user!.login,
           input.action,
           row.status,
           status,
-          input.reason ?? null,
+          responseText ?? input.reason ?? null,
         ),
       ]);
       if (!result[0].meta.changes) throw new HttpError(409, 'Report changed; reload');
-      return json({ id: row.id, status, version: row.version + 1 });
+      if (input.action === 'spam') await finishReportFiles(env, db, row.id);
+      return json({
+        id: row.id,
+        status,
+        version: row.version + 1,
+        ...(input.action === 'reopen' ? { reopened_at: at, reopened_from: row.status } : {}),
+        ...(responseText ? { response: { text: responseText, by: user!.login, at } } : {}),
+      });
     }
   }
   throw new HttpError(404, 'Endpoint not found');
@@ -1128,10 +1296,15 @@ export async function deleteReportFiles(env: Env, id: string) {
   if (!env.REPORTS_FILES_DB) throw new HttpError(503, 'Attachments are unavailable');
   await env.REPORTS_FILES_DB.batch(closeReportFiles(env.REPORTS_FILES_DB, id));
 }
+async function finishReportFiles(env: Env, db: ReportsDatabase, id: string) {
+  await deleteReportFiles(env, id);
+  await sql(db, 'UPDATE reports SET files_cleanup=0 WHERE id=?', id).run();
+}
 function closeReportFiles(files: ReportsDatabase, id: string): ReportStatement[] {
   return [
     sql(files, 'INSERT OR IGNORE INTO files_closed(report_id) VALUES(?)', id),
     sql(files, 'DELETE FROM files WHERE report_id=?', id),
+    sql(files, 'DELETE FROM file_deletions WHERE report_id=?', id),
   ];
 }
 
@@ -1151,8 +1324,9 @@ export async function purgeReports(env: Env) {
     'duplicate',
     'withdrawn',
   ];
-  const pages = await db.batch(
-    statuses.map((status) =>
+  const [cleanup, ...pages] = await db.batch([
+    db.prepare('SELECT id FROM reports WHERE files_cleanup=1 ORDER BY id LIMIT 64'),
+    ...statuses.map((status) =>
       sql(
         db,
         'SELECT id,status,version,updated_at FROM reports INDEXED BY reports_purge WHERE status=? AND updated_at<? ORDER BY updated_at,id LIMIT 64',
@@ -1160,7 +1334,7 @@ export async function purgeReports(env: Env) {
         time - (['open', 'triaged'].includes(status) ? 365 : status === 'spam' ? 7 : 180) * 86400,
       ),
     ),
-  );
+  ]);
   // At most 8 x 64 covered index entries, regardless of retained history.
   const candidates = {
     results: pages
@@ -1177,10 +1351,13 @@ export async function purgeReports(env: Env) {
   };
   // Stale open reports close now and retain screenshots for the terminal
   // 30-day grace. Physical report deletion is files-first and retryable.
-  const deleting = candidates.results.filter((row) => !['open', 'triaged'].includes(row.status));
-  if (deleting.length)
-    await files.batch(deleting.flatMap((row) => closeReportFiles(files, row.id)));
+  const pending = cleanup.results.map((row) => String(row.id));
+  const deleting = new Set(pending);
+  for (const row of candidates.results)
+    if (!['open', 'triaged'].includes(row.status)) deleting.add(row.id);
+  if (deleting.size) await files.batch([...deleting].flatMap((id) => closeReportFiles(files, id)));
   await db.batch([
+    ...pending.map((id) => sql(db, 'UPDATE reports SET files_cleanup=0 WHERE id=?', id)),
     ...candidates.results.map((row) =>
       ['open', 'triaged'].includes(row.status)
         ? sql(

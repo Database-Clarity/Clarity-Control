@@ -158,11 +158,13 @@ export function PreviewPanel({
   const live = useMemo(() => JSON.parse(liveKey) as LiveRef | null, [liveKey]);
   // Legacy files never carry the showcase: they start with no perk picked.
   const hash = pick ?? (legacy ? null : showcaseId);
+  const owner = data && hash ? sandboxOwner(data, hash) : undefined;
+  const sandboxTarget = legacy ? undefined : owner?.hash;
   const showcase = hash === showcaseId;
   const included = !legacy && !!file.data.includeShowcase;
   const canDiff = !!live && !liveLabel && !(showcase && !included);
   const diffOn = diff && canDiff;
-  const memoryKey = `${fileKey(file)}\n${hash}\n${lang}`;
+  const memoryKey = `${fileKey(file)}\n${hash}\n${lang}\n${sandboxTarget ?? ''}`;
 
   // Every change of the file's config is a new version; the rendered entry names the version it
   // shows, so a measurement can wait for the repaint of exactly that change.
@@ -205,7 +207,7 @@ export function PreviewPanel({
       };
       setSample({ pair, version: asked, key: memoryKey, before });
     };
-    client.sample(JSON.parse(fileJson) as ExportFile, hash, live, diffOn, lang).then(
+    client.sample(JSON.parse(fileJson) as ExportFile, hash, live, diffOn, lang, sandboxTarget).then(
       (pair) => {
         if (pair && current) show(pair);
       },
@@ -215,13 +217,12 @@ export function PreviewPanel({
     return () => {
       current = false;
     };
-  }, [client, fileJson, hash, live, diffOn, lang, memoryKey, lastOutput]);
+  }, [client, fileJson, hash, live, diffOn, lang, sandboxTarget, memoryKey, lastOutput]);
 
   const choose = (next: Pick) => {
     setRecent(rememberPick(projectId, next));
     onPick(next.hash);
   };
-  const owner = data && hash ? sandboxOwner(data, hash) : undefined;
   const item = data && hash && !showcase ? (itemFor(Number(hash), data) ?? owner) : undefined;
   const recentPick = recent.find((entry) => entry.hash === hash);
   const pinnedNames = usePinnedSandboxNames(
@@ -304,6 +305,9 @@ export function PreviewPanel({
           <span className={styles.barNote}>
             {included ? 'In your file as perk -1' : 'Example only, not in your file'}
           </span>
+        )}
+        {result?.kind === 'entry' && result.editorSandboxPointer && (
+          <span className={styles.barNote}>Editor sandbox pointer · preview only</span>
         )}
         {canDiff && (
           <button

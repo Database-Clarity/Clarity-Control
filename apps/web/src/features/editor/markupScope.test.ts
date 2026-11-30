@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { parseMarkup } from '@clarity/core';
-import { markupEntries, rowEntries } from './markupRow/entries';
+import { rowEntries } from './markupRow/entries';
+import { markupEntries, seedMigratedSnippets } from './suggest/snippetTestSupport';
+
+beforeEach(seedMigratedSnippets);
 import { requestItems, suggestContext } from './suggest/source';
 import { helpRows } from './help/reference';
 

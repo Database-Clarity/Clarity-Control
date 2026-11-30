@@ -25748,7 +25748,7 @@ function expandTemplate(template, replacement) {
   found.sort((a, b) => (a.number || 1e9) - (b.number || 1e9));
   return { text, stops: found.map(({ from, to }) => ({ from, to })) };
 }
-var markupSnippets = [
+var markupSnippetExamples = [
   {
     id: "editor-note",
     label: "Editor note",
@@ -25880,6 +25880,12 @@ var markupSnippets = [
     help: { example: "import main from 554409585", note: "Draws its text." }
   }
 ];
+var teamSnippetMetadata = new Map(
+  markupSnippetExamples.map(({ id, group, usage, block, wraps, fromSelection, about, help }) => [
+    `team:${id}`,
+    { id, group, usage, block, wraps, fromSelection, about, help }
+  ])
+);
 var markupTags = [
   {
     id: "tag:pve",
@@ -30331,8 +30337,38 @@ var isHeldSetBonus = (tooltip, facts) => isSetBonusType(facts ? facts.type : too
 // packages/core/src/reports/schemas.ts
 init_zod();
 init_languages();
+
+// packages/core/src/reports/attachments.ts
+var maxReportFiles = 3;
+var maxReportFileBytes = 512 * 1024;
+var maxReportFilesBytes = maxReportFiles * maxReportFileBytes;
+var maxReportFileName = 120;
+var maxReportFileNote = 500;
+
+// packages/core/src/reports/schemas.ts
 var forbidden = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
 var reportText = (max) => external_exports.string().max(max).refine((s) => !forbidden.test(s), "Control and bidi characters are not allowed");
+var reportFileMetadataSchema = external_exports.object({
+  name: reportText(maxReportFileName).refine((s) => !/[\n\t]/.test(s), "Use a single line"),
+  note: reportText(maxReportFileNote)
+}).strict();
+var reportFileUploadSchema = reportFileMetadataSchema.extend({ key: external_exports.string().uuid() });
+var reportRejectReasons = {
+  "not-an-issue": "Not an issue",
+  "works-as-described": "Works as described",
+  "out-of-scope": "Out of scope",
+  unclear: "Unclear",
+  "false-claim": "Claim is false",
+  "insufficient-evidence": "Insufficient evidence"
+};
+var reportRejectReasonSchema = external_exports.enum(
+  Object.keys(reportRejectReasons)
+);
+var reportResponseSchema = external_exports.object({
+  text: external_exports.string(),
+  by: external_exports.string(),
+  at: external_exports.number()
+});
 var reportCategorySchema = external_exports.enum([
   "wrong-value",
   "outdated",
@@ -30397,12 +30433,15 @@ var reportSubmissionSchema = external_exports.object({
       text: reportText(500),
       anchor: reportAnchorSchema.nullable()
     }).strict()
-  ).min(1).max(5),
+  ).max(5),
   source_url: httpsUrl.optional(),
   src: reportText(64).optional(),
   links: external_exports.array(reportVideoSchema).max(2).default([]),
   turnstile: external_exports.string().max(2048).optional()
-}).strict().refine(
+}).strict().refine((r) => r.notes.length > 0 || r.note.trim().length > 0, {
+  path: ["note"],
+  message: "Mark text with a note or write an overall note"
+}).refine(
   (r) => r.notes.every(
     (n) => n.anchor ? n.text.trim().length > 0 : n.text.trim().length > 0 || r.note.trim().length > 0
   ),
@@ -30424,12 +30463,13 @@ var reportActionSchema = external_exports.object({
     "duplicate",
     "spam",
     "reanchor",
-    "closedNote"
+    "closedNote",
+    "respond"
   ]),
   commit: external_exports.string().regex(/^[a-f0-9]{40}$/).optional(),
   publishable: external_exports.string().regex(/^[a-f0-9]{16,64}$/).optional(),
   of: reportIdSchema.optional(),
-  reason: external_exports.enum(["not-an-issue", "works-as-described", "out-of-scope", "unclear"]).optional(),
+  reason: reportRejectReasonSchema.optional(),
   n: external_exports.number().int().min(1).max(5).optional(),
   anchor: reportAnchorSchema.optional(),
   text: reportText(1e3).optional()
@@ -31471,7 +31511,7 @@ init_numberSlots();
 var snippetsPath = "config/snippets.json";
 var personalSnippetIdSchema = external_exports.string().regex(/^me:[a-zA-Z0-9-]{1,64}$/);
 var teamSnippetIdSchema = external_exports.string().regex(/^team:[a-zA-Z0-9-]{1,64}$/);
-var builtInLabels = new Set([...markupSnippets, ...markupTags].map((s) => s.label.toLowerCase()));
+var builtInLabels = new Set(markupTags.map((s) => s.label.toLowerCase()));
 builtInLabels.add(enhancedArrowMarkup);
 function snippetTemplateIssue(template) {
   if ((template.match(/</g)?.length ?? 0) > 100) return "Template allows at most 100 < characters";
@@ -31479,7 +31519,8 @@ function snippetTemplateIssue(template) {
     return "Template allows at most 100 variable references";
   if (/\s{41}/.test(template)) return "Template whitespace runs must be at most 40 characters";
   if (/\{\{(?:[1-9]\d*\}\}|0:)/.test(template)) return "Template fields use {{n:default}} or {{0}}";
-  const text = expandTemplate(template).text.trim();
+  const importSources = /^(import [^\r\n]+? from )\{\{[1-9]\d*:[^{}\r\n]+\}\}( *)$/gm;
+  const text = expandTemplate(template.replace(importSources, "$1global$2")).text.trim();
   if (variableReferences(text).length > 100)
     return "Template allows at most 100 variable references";
   if (/\s{41}/.test(text)) return "Template whitespace runs must be at most 40 characters";
@@ -31570,7 +31611,7 @@ function customSnippetScope(template) {
 }
 var teamSnippetsSchema = external_exports.object({
   v: external_exports.literal(1),
-  snippets: external_exports.array(storedTeamSnippetSchema).max(100).refine(
+  snippets: external_exports.array(storedTeamSnippetSchema).refine(
     (snippets) => new Set(snippets.map((s) => s.id)).size === snippets.length,
     "Duplicate snippet id"
   ).refine(

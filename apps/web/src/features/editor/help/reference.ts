@@ -6,14 +6,13 @@ import {
   markupIcons,
   type MarkupGlobals,
 } from '@clarity/core';
-import { markupEntries, type MarkupEntry } from '../markupRow/entries';
+import { referenceMarkupEntries, type MarkupEntry } from '../markupRow/entries';
 import { previousCategoryLabel } from '../../../services/categoryLabels';
 
 /**
  * The markup help's reference: where each registry entry sits on the sheet, the rows that are not
  * options (math, the empty variable, comments, blank lines), the two worked examples, and the
- * editor's keys. Names, explanations, and examples come from the registry (`markupEntries()` and
- * core `markupSnippets`, their `help` field); nothing here repeats them.
+ * editor's keys. Names, explanations, and examples come from the help registry and its examples.
  */
 
 export interface HelpRow {
@@ -375,7 +374,7 @@ let built: HelpRow[] | null = null;
 export function helpRows(): readonly HelpRow[] {
   if (built) return built;
   const entries = new Map(
-    markupEntries({ ...helpGlobals, allowBaseEnhanced: true })
+    referenceMarkupEntries({ ...helpGlobals, allowBaseEnhanced: true })
       .filter((entry) => entry.help)
       .map((entry) => [entry.id, entry]),
   );

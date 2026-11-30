@@ -31,6 +31,8 @@ export interface DraftNote {
   mark: Mark | null;
   /** A quote whose mark was lost (language switch, or text changed while signing in). */
   remark?: string;
+  /** Quote anchors retained while comparing other languages. */
+  localeAnchors?: Record<string, ReportAnchor>;
 }
 export interface ReportDraft {
   lang: string;
@@ -197,6 +199,43 @@ export function dropMarks(draft: ReportDraft, display: string, lang: string): Re
         ? { ...note, mark: null, remark: display.slice(note.mark.start, note.mark.end) }
         : note,
     ),
+  };
+}
+
+/** Change report language without applying positions from a different tooltip. */
+export function switchDraftLanguage(
+  draft: ReportDraft,
+  render: {
+    seenLang: string;
+    display: string;
+    rev: string;
+  },
+): ReportDraft {
+  return {
+    ...draft,
+    lang: render.seenLang,
+    pending: undefined,
+    anchors: undefined,
+    notes: draft.notes.map((note) => {
+      const outgoing = note.mark ? draft.anchors?.[note.id] : undefined;
+      const localeAnchors = outgoing
+        ? { ...note.localeAnchors, [draft.lang]: outgoing }
+        : note.localeAnchors;
+      const incoming = localeAnchors?.[render.seenLang];
+      const resolved = incoming && resolveReportAnchor(render.display, render.rev, incoming);
+      return {
+        ...note,
+        localeAnchors,
+        mark:
+          resolved && resolved.status !== 'stale'
+            ? { start: resolved.start, end: resolved.end }
+            : null,
+        remark:
+          resolved && resolved.status !== 'stale'
+            ? undefined
+            : (incoming?.exact ?? outgoing?.exact ?? note.remark),
+      };
+    }),
   };
 }
 

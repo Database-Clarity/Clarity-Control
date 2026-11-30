@@ -18,7 +18,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let host: HTMLDivElement;
 let root: Root;
 const { localizableBuiltIns, validateSnippetTranslation } = localizedSnippets;
-const source = localizableBuiltIns[0]!;
+const source = { id: 'team:editor-note', label: 'Editor note', template: '// {{1:note}}' };
 const base = {
   label: 'Notiz',
   keywords: 'Notiz',
@@ -34,7 +34,7 @@ beforeEach(() => {
     this.open = false;
   };
   vi.mocked(api.getTeamSnippets).mockResolvedValue({
-    team: { v: 1, snippets: [] },
+    team: { v: 1, snippets: [source] },
   } as Awaited<ReturnType<typeof api.getTeamSnippets>>);
   vi.mocked(api.getSnippetTranslations).mockResolvedValue({ translations: { [source.id]: base } });
   vi.mocked(api.getLocalizedSnippets).mockResolvedValue({
@@ -75,7 +75,7 @@ it('orders outdated entries first without changing catalogue order within each s
   });
   await mount();
   expect([...host.querySelectorAll('[data-edit]')].map((b) => b.getAttribute('data-edit'))).toEqual(
-    [last.id, ...localizableBuiltIns.filter((s) => s.id !== last.id).map((s) => s.id)],
+    [last.id, source.id, ...localizableBuiltIns.filter((s) => s.id !== last.id).map((s) => s.id)],
   );
 });
 it('shows the exact shared validator message inline and never submits an invalid skeleton', async () => {

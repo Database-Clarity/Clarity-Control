@@ -337,12 +337,14 @@ img.icon {
   color: var(--text2);
 }
 
-// The tooltip at consumer width. The preview sets its text in pixels while its width and symbols
-// follow rem; here the text follows rem too, so at any interface scale the lines break as in the app.
 .tooltip {
   font-family: Arial, Helvetica, ReportSymbols, 'Segoe UI Symbol', sans-serif !important;
-  max-width: 22.5rem !important;
+  max-width: none !important;
   font-size: 0.875rem !important;
+}
+
+.original {
+  margin-top: 0.5rem;
 }
 
 .annotatable {
@@ -355,7 +357,10 @@ img.icon {
 .line {
   position: relative;
   border-radius: 1px;
-  cursor: pointer;
+
+  .annotatable & {
+    cursor: pointer;
+  }
 
   &:focus-visible {
     outline: 2px solid var(--accent-ink);
@@ -495,46 +500,50 @@ img.icon {
 
 .shots {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 0.375rem;
 }
 
+.shot {
+  width: 100%;
+  min-width: 0;
+  border-top: 1px solid var(--hair);
+  padding-top: 0.375rem;
+}
+
+.shotActions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .thumb {
-  position: relative;
   display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
 
   img {
     width: 3.5rem;
     height: 2.25rem;
-    object-fit: cover;
+    object-fit: contain;
     border: 1px solid var(--line);
     border-radius: 0.125rem;
   }
 }
 
-.thumbRemove {
-  position: absolute;
-  top: -0.375rem;
-  right: -0.375rem;
-  display: grid;
-  place-items: center;
-  width: 1.125rem;
-  height: 1.125rem;
-  padding: 0;
-  font-size: 0.75rem;
-  line-height: 1;
-  color: var(--text);
-  background: var(--raised);
-  border: 1px solid var(--ctl-edge);
-  border-radius: 50%;
+.shotFull {
+  display: block;
+  max-width: 100%;
+  max-height: calc(0.65 * var(--app-h));
+  object-fit: contain;
+}
 
-  // A 36px touch target without a bigger glyph.
-  &::after {
-    content: '';
-    position: absolute;
-    inset: -0.5rem;
-  }
+.shotNote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .fieldRow {
@@ -723,6 +732,29 @@ img.icon {
     display: inline;
     margin: 0 0.25rem 0 0;
   }
+}
+
+.submitted {
+  align-self: stretch;
+  min-width: 0;
+  border-block: 1px solid var(--hair);
+  padding-block: 0.5rem;
+  display: grid;
+  gap: 0.375rem;
+
+  ol {
+    margin: 0;
+    padding-inline-start: 1.375rem;
+  }
+  li + li {
+    margin-top: 0.375rem;
+  }
+}
+
+.submittedText {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .receiptLink {

@@ -10,10 +10,8 @@ import { useSaveState } from '../../services/save/state';
 import { apiUrl } from '../../services/api';
 import { TooltipPage } from '../tooltip/TooltipPage';
 import { canonicalHash, tooltipFor } from '../navigation/catalog';
-import { HistoryWordDiff } from '../history/HistoryWordDiff';
-import { RenderedWordDiff } from '../history/RenderedWordDiff';
-import { RawDiffToggle } from '../history/RawDiffToggle';
-import { useRawDiff } from '../history/diffPreference';
+import { FinderIcon } from '../navigation/FinderIcon';
+import { DiffView } from '../history/DiffView';
 import { languageLabel } from '../../languageLabels';
 import { tooltipPath } from '../navigation/stepping';
 import {
@@ -47,7 +45,6 @@ export function ArchivePage() {
 }
 
 function ArchiveContents() {
-  const [rawDiff] = useRawDiff();
   const { data, status, error, load } = useDataStore();
   const user = useAuthStore((state) => state.user);
   const { drafts, hydrated, updateDraft, updateDrafts } = useDraftStore();
@@ -225,19 +222,26 @@ function ArchiveContents() {
             anchor={barAnchor}
           />
         </div>
-        {!entries.length && (
+        {!shown.length && (
           <p>
-            {returned
-              ? 'No archived tooltips have returned.'
-              : 'No tracked tooltips have left the manifest.'}
+            {entries.length
+              ? 'No tooltips match this filter.'
+              : returned
+                ? 'No archived tooltips have returned.'
+                : 'No tracked tooltips have left the manifest.'}
           </p>
         )}
-        <ul>
+        <ul className={styles.entries}>
           {shown.map((tooltip) => {
             const identity = archiveIdentity(tooltip, data);
+            const item = data.items[tooltip.hash];
+            const name =
+              identity.name === `Tooltip ${tooltip.hash}`
+                ? identity.name
+                : `${identity.name} (${tooltip.hash})`;
             return (
-              <li key={tooltip.hash} className={styles.card}>
-                <div className={styles.cardHead}>
+              <li key={tooltip.hash} className={styles.entry}>
+                <div className={styles.entryHead}>
                   <label className={bar.select}>
                     <input
                       type="checkbox"
@@ -256,6 +260,7 @@ function ArchiveContents() {
                   </label>
                   <button
                     type="button"
+                    className={styles.row}
                     onClick={() => {
                       scroll.current = window.scrollY;
                       const next = new URLSearchParams(params);
@@ -263,31 +268,29 @@ function ArchiveContents() {
                       setParams(next);
                     }}
                   >
-                    {identity.name}
-                    {identity.name === `Tooltip ${tooltip.hash}` ? '' : ` (${tooltip.hash})`}
+                    <FinderIcon icon={item?.icon || tooltip.archive?.lastSeen.icon} />
+                    <span>
+                      <strong>{name}</strong>
+                      <span className={styles.meta}>
+                        {archiveCategoryLabel(identity.categoryId, data)} ·{' '}
+                        {tooltip.archive ? (
+                          <>
+                            Confirmed · Removed <When nowrap value={tooltip.archive.removedAt} />
+                          </>
+                        ) : (
+                          'Unconfirmed'
+                        )}
+                        {item && ' · back in manifest'} ·{' '}
+                        {languages
+                          .filter((lang) => tooltip.text[lang]?.text.trim())
+                          .map(languageLabel)
+                          .join(', ') || 'No text'}
+                      </span>
+                    </span>
                   </button>
                 </div>
-                <p>{archiveCategoryLabel(identity.categoryId, data)}</p>
-                <p>
-                  <strong>{tooltip.archive ? 'Confirmed' : 'Unconfirmed'}</strong> ·{' '}
-                  {tooltip.archive ? (
-                    <>
-                      Removed <When nowrap value={tooltip.archive.removedAt} />
-                    </>
-                  ) : (
-                    'removal detected from the current manifest'
-                  )}
-                  {data.items[tooltip.hash] && ' · back in manifest'}
-                </p>
-                <p>
-                  Languages:{' '}
-                  {languages
-                    .filter((lang) => tooltip.text[lang]?.text.trim())
-                    .map(languageLabel)
-                    .join(', ') || 'none'}
-                </p>
                 {tooltip.archive?.successor !== undefined && (
-                  <p>
+                  <p className={styles.successor}>
                     Successor:{' '}
                     <Link to={tooltipPath(tooltip.archive.successor, '')}>
                       {data.items[tooltip.archive.successor]?.name ?? 'Tooltip'} (
@@ -439,12 +442,17 @@ function ArchiveContents() {
                           <li key={item.hash}>
                             <button
                               type="button"
+                              className={styles.row}
+                              aria-pressed={targetHash === item.hash}
                               onClick={() => {
                                 setTargetHash(item.hash);
                                 setReplaceFor(undefined);
                               }}
                             >
-                              {item.name} ({item.hash})
+                              <FinderIcon icon={item.icon} />
+                              <span>
+                                {item.name} ({item.hash})
+                              </span>
                             </button>
                           </li>
                         ))}
@@ -495,24 +503,14 @@ function ArchiveContents() {
                                 )}
                               </div>
                             </div>
-                            <p className={styles.consequence}>
-                              Changes the draft would make to {data.items[target.hash].name} (
-                              {target.hash}), {languageLabel(lang)}:
-                            </p>
-                            <RawDiffToggle />
-                            {rawDiff ? (
-                              <HistoryWordDiff
-                                before={target.text[lang]?.text ?? ''}
-                                after={current.text[lang]?.text ?? ''}
-                              />
-                            ) : (
-                              <RenderedWordDiff
-                                before={target.text[lang]?.text ?? ''}
-                                after={current.text[lang]?.text ?? ''}
-                                lang={lang}
-                                hash={target.hash}
-                              />
-                            )}
+                            <DiffView
+                              before={target.text[lang]?.text ?? ''}
+                              after={current.text[lang]?.text ?? ''}
+                              beforeLabel="Current destination"
+                              afterLabel="Association draft"
+                              lang={lang}
+                              hash={target.hash}
+                            />
                           </section>
                         ))}
                       {targetDraft && (

@@ -8,6 +8,7 @@ import { stickyChromeBottom } from './dock';
 import { EntryGlyph } from './EntryGlyph';
 import {
   customEntries,
+  establishedSnippets,
   entryGroups,
   entryMessage,
   markupEntries,
@@ -41,7 +42,11 @@ function AllList({
   // Variables are read when the popover opens, so the list is the document as it is now.
   const entries = useMemo(
     () => [
-      ...markupEntries(globals, view.current?.state.doc.toString() ?? ''),
+      ...markupEntries(
+        globals,
+        view.current?.state.doc.toString() ?? '',
+        establishedSnippets(catalogue, globals),
+      ),
       ...customEntries(catalogue, globals),
     ],
     [globals, view, catalogue],

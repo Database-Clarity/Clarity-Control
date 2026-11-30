@@ -1,4 +1,23 @@
 import { HttpError } from './http.js';
+import { maxReportFileBytes, reportFileUploadSchema } from '@clarity/core';
+
+/** The existing upload key header also carries optional metadata from newer clients. */
+export function reportFileUpload(header: string | null, requestId: string) {
+  if (header === requestId) return null;
+  if (!header?.startsWith(`${requestId};`))
+    throw new HttpError(403, 'Upload key expired or invalid');
+  if (header.length <= 8192) {
+    try {
+      const raw = JSON.parse(decodeURIComponent(header.slice(requestId.length + 1)));
+      const result = reportFileUploadSchema.safeParse(raw, { jitless: true });
+      if (result.success)
+        return { ...result.data, name: result.data.name.trim(), note: result.data.note.trim() };
+    } catch {
+      // Reject malformed encoding or JSON before reading the image.
+    }
+  }
+  throw new HttpError(400, 'Invalid screenshot name or note');
+}
 
 const bad = (format: string): never => {
   throw new HttpError(400, `Malformed ${format}`);
@@ -211,7 +230,7 @@ export async function reportImageBody(request: Request): Promise<Uint8Array> {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.length;
-      if (total > 524288) {
+      if (total > maxReportFileBytes) {
         await reader.cancel();
         throw new HttpError(413, 'Screenshot exceeds 512 KB');
       }

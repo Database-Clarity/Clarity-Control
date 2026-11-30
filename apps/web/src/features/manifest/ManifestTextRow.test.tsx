@@ -8,6 +8,7 @@ import { ManifestTextRow } from './ManifestTextRow';
 import { diffWords } from '../../ui/diff/diffWords';
 import { resetNamesForTests, useNamesStore } from '../terms/names';
 import {
+  diffManifestWords,
   loadSandboxPerkText,
   manifestSummary,
   manifestText,
@@ -76,6 +77,30 @@ const items = {
 };
 
 describe('manifestText', () => {
+  it('keeps a word shared when only its adjoining punctuation changes', () => {
+    const before = 'Aim down sights.';
+    const after = 'Aim down sights for longer.';
+    const parts = diffManifestWords(before, after);
+    expect(manifestWordDiff(parts)).toEqual([
+      { kind: 'equal', text: 'Aim down ' },
+      { kind: 'equal', text: 'sights' },
+      { kind: 'delete', text: '.' },
+      { kind: 'insert', text: ' for longer.' },
+    ]);
+    expect(
+      parts
+        .filter(({ kind }) => kind !== 'insert')
+        .map(({ text }) => text)
+        .join(''),
+    ).toBe(before);
+    expect(
+      parts
+        .filter(({ kind }) => kind !== 'delete')
+        .map(({ text }) => text)
+        .join(''),
+    ).toBe(after);
+  });
+
   it('groups changed phrases and separates deletion from insertion', () => {
     const parts = manifestWordDiff(
       diffWords('Reduces recoil deviation for the weapon.', 'Greatly improves recoil direction.'),
@@ -285,6 +310,11 @@ describe('ManifestTextRow', () => {
               descriptions: {
                 1: 'Besiegte Gegner erhöhen den Schaden.',
                 8: 'Besiegte Gegner erhöhen den Schaden deutlich.',
+                20: 'Rahmentext.',
+                21: 'Rahmentext.',
+                30: 'In der Luft gewährt Nachladen bessere Handhabung.',
+                31: 'In der Luft blenden Todesstöße deine Gegner.',
+                32: 'Nur Basistext.',
               },
               sandboxPerks: {
                 11: ['Kinetischer Siphon', 'Schnelle Abschüsse erzeugen eine Sphäre.'],
@@ -294,27 +324,49 @@ describe('ManifestTextRow', () => {
         },
       }),
     );
-    expect(host.querySelector('p button')?.textContent).toBe(
-      'Besiegte Gegner erhöhen den Schaden.',
-    );
-    expect(host.textContent!.split('Besiegte Gegner erhöhen den Schaden.')).toHaveLength(2);
-    const enhancedReveal = host.querySelector<HTMLButtonElement>(
-      '[aria-label="Enhanced"] p button',
-    )!;
-    expect(enhancedReveal.querySelector('ins')?.textContent).toContain('deutlich.');
-    expect(enhancedReveal.querySelector('ins')?.textContent).not.toContain('Besiegte Gegner');
-    expect(host.querySelector('del')?.textContent).toBe('Schaden.');
-    expect(host.querySelector('p button')?.hasAttribute('title')).toBe(false);
-    await act(async () => host.querySelector<HTMLButtonElement>('p button')!.focus());
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Kills grant');
+    const reveals = () => [...host.querySelectorAll<HTMLButtonElement>('p button')];
+    const original = () => document.querySelector('[role="dialog"]')?.textContent;
+    expect(reveals()).toHaveLength(1);
+    expect(reveals()[0].textContent).toBe('Besiegte Gegner erhöhen den Schaden. deutlich.');
+    expect(mark('ins')?.textContent).toBe('deutlich.');
+    expect(mark('del')?.textContent).toBe('.');
+    expect(reveals()[0].hasAttribute('title')).toBe(false);
+    await act(async () => reveals()[0].focus());
+    expect(original()).toContain('Base: Kills grant increased damage.');
+    expect(original()).toContain('Enhanced: Kills grant greatly increased damage.');
     await act(async () =>
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
     );
-    await act(async () => enhancedReveal.focus());
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('greatly increased');
-    await act(async () =>
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
-    );
+    expect(original()).toBeUndefined();
+    expect(document.activeElement).toBe(reveals()[0]);
+
+    await act(async () => root.render(<ManifestTextRow hash={1} lang="de" enhancedHash={11} />));
+    expect(reveals()).toHaveLength(1);
+    expect(reveals()[0].textContent).toBe('Besiegte Gegner erhöhen den Schaden.');
+    expect(host.textContent).toContain('Another enhanced variant.');
+    expect(host.querySelector('del, ins')).toBeNull();
+
+    await act(async () => root.render(<ManifestTextRow hash={20} lang="de" />));
+    expect(host.textContent).toBe('Manifest textRahmentext.Enhanced: same text');
+    expect(host.querySelector('del, ins')).toBeNull();
+    await act(async () => reveals()[0].click());
+    expect(original()).toContain('Base: Frame text.');
+    expect(original()).toContain('Enhanced: Enhanced frame text.');
+
+    await act(async () => root.render(<ManifestTextRow hash={30} lang="de" />));
+    expect(original()).toBeUndefined();
+    expect(reveals().map((button) => button.textContent)).toEqual([
+      'In der Luft gewährt Nachladen bessere Handhabung.',
+      'In der Luft blenden Todesstöße deine Gegner.',
+    ]);
+    expect(reveals()[0].querySelector('del')).not.toBeNull();
+    expect(reveals()[1].querySelector('ins')).not.toBeNull();
+
+    await act(async () => root.render(<ManifestTextRow hash={32} lang="de" />));
+    expect(reveals()[0].textContent).toBe('Nur Basistext.');
+    expect(host.textContent).toContain('Enhanced: no manifest text');
+    expect(host.querySelector('del, ins')).toBeNull();
+
     await act(async () => root.render(<ManifestTextRow hash={3} lang="de" />));
     expect(host.textContent).toContain('Kinetischer Siphon');
     expect(host.textContent).toContain('Schnelle Abschüsse');

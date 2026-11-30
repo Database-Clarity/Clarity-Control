@@ -1,4 +1,4 @@
-import { offeredHere } from '../markupScope';
+import { offeredHere, offersBaseEnhanced } from '../markupScope';
 import {
   memo,
   useEffect,
@@ -33,6 +33,7 @@ import {
   type HelpRow,
 } from './reference';
 import { rawMode } from '../symbols';
+import { snippetLang, useSnippetCatalogue } from '../suggest/custom';
 import { Drawn } from './Drawn';
 import styles from './MarkupHelp.module.scss';
 
@@ -158,8 +159,17 @@ export const MarkupHelp = memo(function MarkupHelp({
   // On a desktop every row keeps its place and the others dim; a phone's one column drops them.
   const drawn = phone ? matching : listed;
   const current = matching.find((row) => row.id === active) ?? matching[0];
+  const lang = view.current?.state.facet(snippetLang) ?? 'en';
+  const teamEntry = useSnippetCatalogue((state) =>
+    open && current?.entry?.team
+      ? state.byLang[lang]?.team.find((row) => row.snippet.id === current.id)
+      : undefined,
+  );
   const entry =
-    readOnly || (current?.entry !== undefined && !offeredHere(current.entry.id, globals.current))
+    readOnly ||
+    (current?.entry !== undefined && !offeredHere(current.entry.id, globals.current)) ||
+    (current?.entry?.team &&
+      (!teamEntry || (teamEntry.enhanced && !offersBaseEnhanced(globals.current))))
       ? undefined
       : current?.entry;
   const filtering = query.trim() !== '';
