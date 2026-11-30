@@ -7,6 +7,7 @@ import { resolveGitHubLogin } from '../../services/permissions';
 import { useDataStore } from '../../stores/data';
 import { CountList, type CountSection } from '../../ui/CountList';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { VirtualList } from '../../ui/VirtualList';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/RightPane';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
@@ -257,24 +258,55 @@ export function TeamSection({
                 </span>
               </div>
             )}
-            {shown.map((row) => (
-              <PersonRow
-                key={row.id}
-                row={row}
-                phone={phone}
-                open={open === row.id}
-                onOpen={(value) => setOpen(value ? row.id : null)}
-                last={row.access.role === 'maintainer' && maintainerCount(config) === 1}
-                original={original}
-                busy={draft.busy}
-                update={update}
-              />
-            ))}
+            {/* One fixed-height row per person in a bounded window (VirtualList); the person
+                editor is a popover anchored to its row's button and follows it while scrolling. */}
+            <VirtualList
+              className={styles.peopleList}
+              role="rowgroup"
+              label="People"
+              items={shown}
+              itemKey={(row) => row.id}
+              heightRem={phone ? phoneRowRem : rowRem}
+              reveal={open ? shown.findIndex((row) => row.id === open) : undefined}
+              renderItem={(row) => (
+                <PersonRow
+                  row={row}
+                  phone={phone}
+                  open={open === row.id}
+                  onOpen={(value) => setOpen(value ? row.id : null)}
+                  last={row.access.role === 'maintainer' && maintainerCount(config) === 1}
+                  original={original}
+                  busy={draft.busy}
+                  update={update}
+                />
+              )}
+            />
           </div>
         )}
       </div>
     </div>
   );
+}
+
+/**
+ * Row heights for the virtual list: one 2rem line, or taller when the languages (or the login with
+ * its ID) need a second or third line at the columns' width. Text never gets cut: a cell that needs
+ * more lines than estimated still has the row's own line budget.
+ */
+const lines = (text: string, perLine: number) => Math.max(1, Math.ceil(text.length / perLine));
+function rowRem(row: Row): number {
+  const { access, id } = row;
+  const needed = Math.max(
+    lines(languageWords(access), 30),
+    lines((access.manages ?? []).map(languageLabel).join(', '), 22),
+    lines(`${access.login} ID ${id}`, 30),
+  );
+  return 0.75 + needed * 1.25;
+}
+function phoneRowRem(row: Row): number {
+  const manages = (row.access.manages ?? []).map(languageLabel).join(', ');
+  const text = languageWords(row.access) + (manages ? ` · manages ${manages}` : '');
+  return 1 + 1.375 + lines(text, 34) * 1.25;
 }
 
 function PersonRow({

@@ -193,18 +193,22 @@ select.field {
   min-width: 0;
 }
 
+// The header and the virtual rows share one column template (they are separate grids).
 .people {
-  display: grid;
-  grid-template-columns:
-    minmax(12rem, 1.4fr) minmax(6rem, 0.6fr) minmax(8rem, 1.3fr) minmax(6rem, 1fr)
-    auto;
+  --person-cols: minmax(10rem, 1.4fr) minmax(6rem, 0.6fr) minmax(8rem, 1.3fr) minmax(6rem, 1fr)
+    7.5rem;
+  min-width: 0;
+}
+
+// The list scrolls inside a bounded window under the tool row (the page itself stays still).
+.peopleList {
+  height: max(16rem, calc(var(--app-h, 100vh) - var(--header-h, 37px) - 13rem));
 }
 
 .personHead,
 .person {
   display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
+  grid-template-columns: var(--person-cols);
   align-items: center;
   column-gap: 0.75rem;
   padding-inline: 0.5rem;
@@ -223,7 +227,8 @@ select.field {
 }
 
 .person {
-  min-height: 2rem;
+  box-sizing: border-box;
+  height: 100%;
   padding-block: 0.125rem;
   border-inline-start: 2px solid transparent;
 
@@ -306,12 +311,14 @@ select.field {
   }
 
   .people {
-    grid-template-columns: minmax(0, 1fr);
     border-top: 1px solid var(--hair);
   }
 }
 
 .personPhone {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
   border-bottom: 1px solid var(--hair);
   border-inline-start: 2px solid transparent;
 
