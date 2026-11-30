@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { consumePendingSignIn, setSession } from '../../services/apiAuth';
-import { errorMessage } from '../../services/http';
+import { errorMessage } from '../../services/httpError';
 import { takeReturnPath } from '../../services/returnPath';
 import { useAuthStore } from '../../stores/auth';
 
