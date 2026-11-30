@@ -76,6 +76,8 @@ export function TeamSection({
 }) {
   const { config, original } = draft;
   const phone = useMedia(phoneQuery);
+  // Below 1000px the filter list becomes two selects, so the people keep the width.
+  const compact = useMedia('(max-width: 999px)');
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string | null>(null);
@@ -176,7 +178,7 @@ export function TeamSection({
 
   return (
     <div className={styles.split}>
-      {phone ? (
+      {compact ? (
         <div className={styles.phoneFilters}>
           <select
             className={styles.field}

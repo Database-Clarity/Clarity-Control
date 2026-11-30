@@ -136,7 +136,7 @@ describe('Management', () => {
     // Another section keeps the draft (no prompt).
     await click('Worklists');
     expect(router.state.location.pathname).toBe('/management/worklists');
-    await click('Compendium parity: Translators');
+    await click('Compendium parity: Trial editors');
     expect(status()).toBe('2 unsaved changes');
     // Leaving Management asks first; Stay keeps everything.
     await click('Translations');
@@ -148,7 +148,7 @@ describe('Management', () => {
     expect(permissionsApi.putPermissions).toHaveBeenCalledWith(
       {
         users: { ...team.users, 2: { login: 'ed', role: 'trial' } },
-        worklists: { drafts: ['editor'], parity: ['editor', 'translator'] },
+        worklists: { drafts: ['editor'], parity: ['editor', 'trial'] },
       },
       'a'.repeat(40),
     );

@@ -36,16 +36,19 @@ export function ManagementHeader({
       <h1>Management</h1>
       {phone ? (
         <div className={styles.tabs} role="group" aria-label="Management sections">
-          {sections.map((entry) => (
-            <button
-              key={entry.value}
-              type="button"
-              aria-pressed={entry.value === section}
-              onClick={() => go(entry.value)}
-            >
-              {entry.label}
-            </button>
-          ))}
+          {/* The UI gallery is a desktop tool: it leaves the phone strip (spec 3.1). */}
+          {sections
+            .filter((entry) => entry.value !== 'ui' || section === 'ui')
+            .map((entry) => (
+              <button
+                key={entry.value}
+                type="button"
+                aria-pressed={entry.value === section}
+                onClick={() => go(entry.value)}
+              >
+                {entry.label}
+              </button>
+            ))}
         </div>
       ) : (
         <Segmented label="Management sections" value={section} options={sections} onChange={go} />

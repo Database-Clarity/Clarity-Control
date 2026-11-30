@@ -74,29 +74,46 @@ export function WorklistsSection({
               <tr key={list.id} data-state={changed ? 'edited' : undefined}>
                 <th scope="row">{list.name}</th>
                 <td className={styles.wide}>{list.lists}</td>
-                {columns.map((column) => (
-                  <td key={column.role} className={styles.tick}>
-                    <input
-                      type="checkbox"
-                      aria-label={`${list.name}: ${column.label}`}
-                      checked={column.role === 'maintainer' || shown.includes(column.role)}
-                      disabled={fixed || column.role === 'maintainer' || draft.busy}
-                      onChange={(event) => {
-                        if (fixed || column.role === 'maintainer') return;
-                        const role = column.role;
-                        draft.set(
-                          changeWorklistRoles(
-                            config,
-                            list.id,
-                            event.target.checked
-                              ? ([...shown, role] as WorklistRole[])
-                              : (shown.filter((value) => value !== role) as WorklistRole[]),
-                          ),
-                        );
-                      }}
-                    />
-                  </td>
-                ))}
+                {columns.map((column) => {
+                  // Translators never load the live Compendium sheet (PRODUCT "Archive,
+                  // translators, credits"), so Compendium parity cannot be theirs.
+                  const closed =
+                    fixed ||
+                    column.role === 'maintainer' ||
+                    (list.id === 'parity' && column.role === 'translator');
+                  return (
+                    <td key={column.role} className={styles.tick}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${list.name}: ${column.label}`}
+                        title={
+                          list.id === 'parity' && column.role === 'translator'
+                            ? 'Translators never load the live Compendium sheet'
+                            : undefined
+                        }
+                        checked={
+                          column.role === 'maintainer' ||
+                          (shown.includes(column.role) &&
+                            !(list.id === 'parity' && column.role === 'translator'))
+                        }
+                        disabled={closed || draft.busy}
+                        onChange={(event) => {
+                          if (closed) return;
+                          const role = column.role;
+                          draft.set(
+                            changeWorklistRoles(
+                              config,
+                              list.id,
+                              event.target.checked
+                                ? ([...shown, role] as WorklistRole[])
+                                : (shown.filter((value) => value !== role) as WorklistRole[]),
+                            ),
+                          );
+                        }}
+                      />
+                    </td>
+                  );
+                })}
               </tr>
             );
           })}
@@ -104,7 +121,7 @@ export function WorklistsSection({
       </table>
       <p className={styles.note}>
         Maintainers always see every built-in worklist. Trial editor changes is always for
-        maintainers and editors.
+        maintainers and editors; translators never load the live sheet Compendium parity needs.
       </p>
     </section>
   );

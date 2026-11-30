@@ -794,7 +794,7 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
 // languages; it scrolls on its own when the window is shorter than the list. ----
 .progress {
   flex: none;
-  width: 23rem;
+  width: 25rem;
   overflow: auto;
   overscroll-behavior: contain;
   align-self: stretch;
@@ -803,7 +803,7 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
   font-size: 0.8125rem;
 
   @media (max-width: 899px) {
-    width: auto;
+    width: 100%;
     flex: 1 1 auto;
     padding-inline-end: 0;
     border-inline-end: 0;

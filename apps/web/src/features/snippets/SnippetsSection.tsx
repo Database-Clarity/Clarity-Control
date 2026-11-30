@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from 'react';
 import { languages, type Lang } from '@clarity/core';
 import {
@@ -52,46 +53,51 @@ export function SnippetsSection() {
   const [query, setQuery] = useState('');
   const [counts, setCounts] = useState<SnippetCounts | null>(null);
   const onCounts = useCallback((next: SnippetCounts | null) => setCounts(next), []);
+  const tools = (
+    <>
+      <input
+        type="search"
+        aria-label="Search snippets"
+        placeholder="Search snippets"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <select
+        aria-label="Words"
+        value={lang}
+        onChange={(event) => {
+          setLang(event.target.value as Lang);
+          setCounts(null);
+        }}
+      >
+        {languages.map((value) => (
+          <option key={value} value={value}>
+            Words: {languageLabel(value)}
+          </option>
+        ))}
+      </select>
+      {lang !== 'en' && counts && (
+        <span className={styles.muted} role="status">
+          {counts.current} current, {counts.outdated} outdated, {counts.missing} missing
+        </span>
+      )}
+    </>
+  );
   return (
     <section className={styles.section} aria-label="Snippets">
-      <div className={styles.sectionTools}>
-        <input
-          type="search"
-          aria-label="Search snippets"
-          placeholder="Search snippets"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <select
-          aria-label="Words"
-          value={lang}
-          onChange={(event) => {
-            setLang(event.target.value as Lang);
-            setCounts(null);
-          }}
-        >
-          {languages.map((value) => (
-            <option key={value} value={value}>
-              Words: {languageLabel(value)}
-            </option>
-          ))}
-        </select>
-        {lang !== 'en' && counts && (
-          <span className={styles.muted} role="status">
-            {counts.current} current, {counts.outdated} outdated, {counts.missing} missing
-          </span>
-        )}
-      </div>
       {lang === 'en' ? (
-        <TeamList query={query} />
+        <TeamList query={query} tools={tools} />
       ) : (
-        <SnippetWords key={lang} lang={lang} query={query} onCounts={onCounts} />
+        <>
+          <div className={styles.sectionTools}>{tools}</div>
+          <SnippetWords key={lang} lang={lang} query={query} onCounts={onCounts} />
+        </>
       )}
     </section>
   );
 }
 
-function TeamList({ query }: { query: string }) {
+function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
   const [team, setTeam] = useState<CustomSnippet[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<CustomSnippet | 'new' | null>(null);
@@ -281,6 +287,7 @@ function TeamList({ query }: { query: string }) {
   return (
     <div ref={root} className={styles.manager}>
       <div className={styles.toolbar}>
+        <span className={styles.sectionTools}>{tools}</span>
         {team && missingSeeds.length > 0 && (
           <button
             type="button"

@@ -5,12 +5,17 @@
 // the chosen row on --sel with an accent edge (DESIGN.md: numbers right-aligned, a bar only
 // beside printed numbers).
 .list {
+  --count-bar: 3.25rem;
   display: flex;
   flex-direction: column;
   min-width: 0;
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+
+  @include theme.mobile {
+    --count-bar: 2.5rem;
+  }
 }
 
 .section + .section {
@@ -84,11 +89,11 @@
   }
 }
 
+// Names are never cut: a long one wraps to a second line (the row grows).
 .name {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  padding-block: 0.25rem;
+  overflow-wrap: anywhere;
 }
 
 .bar {
@@ -111,4 +116,9 @@
   > [data-part='outdated'] {
     background: var(--warn);
   }
+}
+
+// Column captions never wrap inside a word ("Managers"); they may reach into the gap.
+.caption > :nth-child(n + 2) {
+  white-space: nowrap;
 }

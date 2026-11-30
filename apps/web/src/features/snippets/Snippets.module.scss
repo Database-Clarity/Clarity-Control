@@ -387,3 +387,9 @@ span.danger {
     }
   }
 }
+
+// English: search and Words lead the list's one tool row; the snippet actions sit at its end.
+.toolbar > .sectionTools {
+  flex: 1 1 auto;
+  min-width: 0;
+}

@@ -127,6 +127,8 @@ select.field {
 // The save group: always present, so the list never moves at the first change.
 .saveGroup {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.375rem;
   margin-inline-start: auto;
@@ -175,7 +177,7 @@ select.field {
   gap: 0 1rem;
   align-items: start;
 
-  @include theme.mobile {
+  @media (max-width: 999px) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -234,13 +236,22 @@ select.field {
   }
 }
 
+// A login is one word; its ID goes under it when the column is narrow.
 .account {
-  white-space: nowrap;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+
+  a {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 
   small {
-    margin-inline-start: 0.5rem;
     font-size: 0.75rem;
     color: var(--text3);
+    white-space: nowrap;
   }
 }
 
