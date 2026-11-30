@@ -3,7 +3,9 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, test, vi } from 'vitest';
-import { newStyleFile, type StyleFile } from '@clarity/export';
+import { compile, newStyleFile, type StyleFile } from '@clarity/export';
+import { showcaseId, showcaseText } from '@clarity/core/markup/showcase';
+import tooltipStyles from '../preview/TooltipPreview.module.scss';
 import { fromConfig } from './configModel';
 import { PreviewPanel, type LastOutput } from './PreviewPanel';
 import type { usePreview } from './useSite';
@@ -68,6 +70,57 @@ test('the showcase is the default pick, independent of recent picks, and can be 
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+test('renders the canonical showcase from structured compiler output', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const file = newStyleFile('example', 'structured');
+  const state = fromConfig(
+    { schema: 1, id: 'example', name: 'Example', files: [file] },
+    'a'.repeat(40),
+  );
+  const compiled = compile({ perks: {} }, file, { catalog: { items: {}, categories: [] } });
+  preview.state = {
+    kind: 'ready',
+    client: {
+      sample: async () => ({
+        preview: { kind: 'entry', entry: compiled.expanded![showcaseId], source: showcaseText },
+        live: null,
+      }),
+    },
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <PreviewPanel
+            preview={previewProps()}
+            projectId="example"
+            maintainer={false}
+            state={state}
+            file={file}
+            pick={null}
+            onPick={() => undefined}
+            language={null}
+            onLanguage={() => undefined}
+            lastOutput={{ current: null }}
+          />
+        </MemoryRouter>,
+      ),
+    );
+    const drawn = host.querySelector('[aria-label="Rendered"]')!;
+    expect(drawn.textContent).toContain('Enhanced perks get this line');
+    expect(drawn.textContent).toContain('3 stacks, 30%, 3x.');
+    for (const name of ['elementText', 'enhancedArrow', 'arrow', 'bold', 'pve', 'pvp', 'spacer'])
+      expect(drawn.getElementsByClassName(tooltipStyles[name]).length, name).toBeGreaterThan(0);
+    expect(drawn.querySelector('a[href="https://d2clarity.com"]')?.textContent).toBe('Links');
+    expect(drawn.querySelector('[role="tooltip"]')?.textContent).toContain('This text is the note');
+  } finally {
+    await act(async () => root.unmount());
+    preview.state = { kind: 'loading' };
   }
 });
 

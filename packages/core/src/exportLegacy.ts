@@ -183,6 +183,8 @@ export function mergeLivePerks(
 
 export interface LegacyExportOptions {
   globalsInPlace?: GlobalsInPlaceOptions;
+  /** Review uses the same resolved language and globals, with authored presentation intact. */
+  preserveMarkupForPreview?: boolean;
   /** The proof uses the same selected source and fallback flag, with shared references intact. */
   preserveGlobalReferencesForProof?: boolean;
   onGlobalsFallback?: (hash: number, fallback: MissingGlobalTranslation) => void;
@@ -212,7 +214,10 @@ export function exportLegacy(
       continue;
     }
     // Last consumer boundary: native markup is stored, but cannot reach the old converter.
-    if (Object.values(tooltip.text).some((translation) => translation?.text.includes('{{'))) {
+    if (
+      !options?.preserveMarkupForPreview &&
+      Object.values(tooltip.text).some((translation) => translation?.text.includes('{{'))
+    ) {
       throw new Error(baseEnhancedPublishMessage);
     }
     if (resolveAlias(tooltip.hash, aliases) !== tooltip.hash) {
@@ -262,7 +267,8 @@ export function exportLegacy(
               source = resolveGlobalsInPlace(resolved, 'en', globals);
               options?.onGlobalsFallback?.(tooltip.hash, cause);
             }
-            if (source.includes('{{')) throw new Error(baseEnhancedPublishMessage);
+            if (!options?.preserveMarkupForPreview && source.includes('{{'))
+              throw new Error(baseEnhancedPublishMessage);
             if (options?.preserveGlobalReferencesForProof)
               source = protectCommentedGlobalImports(bindInPlaceLocalVariables(resolved, globals));
           } catch (cause) {
@@ -270,7 +276,7 @@ export function exportLegacy(
             throw new Error(`Tooltip ${tooltip.hash} (${language}): ${message}`, { cause });
           }
         }
-        const text = lowerConsumerMarkup(source);
+        const text = options?.preserveMarkupForPreview ? source : lowerConsumerMarkup(source);
         editor[language] = {
           main: text,
           secondary: text,

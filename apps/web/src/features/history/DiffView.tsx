@@ -503,12 +503,13 @@ export function RenderedDiffView({
   const enhancedOnly = !!result.enhanced && !!output && !output.base && output.enhanced;
   const shown: Side = enhancedOnly ? result.enhanced! : result;
   const rows = rowsOf(shown);
-  // Enhanced lines whose marks no Base line carries (R7): listed under a gold sub-label.
+  // For a two-sided comparison only Enhanced changes missing from Base need a second view.
   const extra = useMemo(() => {
     const enhanced = result.enhanced;
     if (!enhanced || enhancedOnly || sides !== 'both') return undefined;
     return enhancedChanges(result, enhanced);
   }, [result, enhancedOnly, sides]);
+  const additionalVariant = sides === 'both' ? undefined : result.enhanced;
   const anyMarks = rows.some((row) => rowChanged(shown, row));
   const markupOnly =
     sides === 'both' && before !== after && (output ? !output.base && !output.enhanced : !anyMarks);
@@ -578,6 +579,15 @@ export function RenderedDiffView({
       list.map((row, index) => <Fragment key={index}>{render(row, same(row))}</Fragment>)
     );
   };
+  const oneSide = (diff: Side) => {
+    const lines = sides === 'removed' ? diff.before : diff.after;
+    return body(
+      { after: lines, before: [] },
+      lines.map((_, index) => [null, index]),
+      true,
+      false,
+    );
+  };
   return (
     <SkeletonBoundary
       pending={busy}
@@ -603,21 +613,14 @@ export function RenderedDiffView({
         aria-label="Changes: removed and added text"
         data-rendered-body
       >
-        {sides === 'removed'
-          ? body(
-              { ...shown, after: shown.before },
-              shown.before.map((_, i) => [null, i]),
-              true,
-              false,
-            )
-          : sides === 'new'
-            ? body(
-                shown,
-                shown.after.map((_, i) => [null, i]),
-                true,
-                false,
-              )
-            : body(shown, rows, true, true)}
+        {additionalVariant && <p className={styles.enhancedHead}>Base</p>}
+        {sides === 'both' ? body(shown, rows, true, true) : oneSide(shown)}
+        {additionalVariant && (
+          <>
+            <p className={styles.enhancedHead}>Enhanced</p>
+            {oneSide(additionalVariant)}
+          </>
+        )}
         {extra && (
           <>
             <p className={styles.enhancedHead}>
