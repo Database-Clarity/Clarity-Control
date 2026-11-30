@@ -185,13 +185,64 @@ describe('G-PREVIEW', () => {
     const file = newStyleFile('sample', 'structured');
     file.data.categories = [];
     file.data.sandboxPerks = [category];
-    expect(await preview.sample(file, hash, null)).toMatchObject({
+    const sample = await preview.sample(file, hash, null, null, 123);
+    expect(sample).toMatchObject({
       kind: 'entry',
       entry: { hash: Number(hash), descriptions: { en: expect.any(Array) } },
     });
+    expect(sample).not.toHaveProperty('editorSandboxPointer');
     file.data.categories = [category];
     file.data.sandboxPerks = [];
     expect(await preview.sample(file, hash, null)).toEqual({
+      kind: 'absent',
+      reason: `Sandbox perks of ${category} are not chosen`,
+    });
+  });
+
+  it('uses the editor sandbox pointer only in an exact configurable sample', async () => {
+    const snapshot = await loadSnapshot(io(), site, status);
+    const hash = '3703856239';
+    const owner = 11612903;
+    const category = snapshot.catalog.items[owner]!.categoryId;
+    const preview = new Preview(io(), snapshot, { site, liveRaw });
+    const file = newStyleFile('sample', 'structured');
+    file.data.sandboxPerks = [category];
+
+    expect(snapshot.input.perks[hash]).toBeUndefined();
+    const exact = await preview.sample(file, hash, null, 'en', owner);
+    const withPublishedPointer = new Preview(
+      io(),
+      {
+        ...snapshot,
+        input: {
+          ...snapshot.input,
+          perks: {
+            ...snapshot.input.perks,
+            [hash]: { hash: Number(hash), aliasKind: 'sandbox', aliasOf: owner },
+          },
+        },
+      },
+      { site, liveRaw },
+    );
+    expect(exact).toMatchObject({
+      kind: 'entry',
+      editorSandboxPointer: true,
+      entry: { hash: Number(hash), descriptions: { en: expect.any(Array) } },
+    });
+    expect(exact).toEqual({
+      ...(await withPublishedPointer.sample(file, hash, null, 'en')),
+      editorSandboxPointer: true,
+    });
+    expect(sha(await preview.bytes(file))).toBe(siteBuild(file));
+    expect(preview.published('en').texts).not.toHaveProperty(hash);
+    expect(await preview.sample(file, hash, null, 'en', 4294967295)).toEqual({
+      kind: 'absent',
+      reason: 'No published tooltip for the editor sandbox pointer',
+    });
+
+    file.data.categories = [category];
+    file.data.sandboxPerks = [];
+    expect(await preview.sample(file, hash, null, 'en', owner)).toEqual({
       kind: 'absent',
       reason: `Sandbox perks of ${category} are not chosen`,
     });
