@@ -4,6 +4,7 @@ import {
   isLegacyAliasStub,
   translationMaxAge,
   type LegacyEntry,
+  type LegacyExportOptions,
 } from '../exportLegacy.js';
 import type { Lang } from '../languages.js';
 import { lowerConsumerMarkup, variableReferences } from '../markup/braces.js';
@@ -413,6 +414,7 @@ export function globalsInPlaceLibraryText(hash: number): string | undefined {
 export function withImportedGlobalsFallback(
   options: GlobalsInPlaceOptions,
   source: (hash: number) => { document: Tooltip; draft?: boolean } | undefined,
+  exportOptions?: Pick<LegacyExportOptions, 'preserveMarkupForPreview'>,
 ): GlobalsInPlaceOptions {
   const cache = new Map<
     number,
@@ -431,6 +433,7 @@ export function withImportedGlobalsFallback(
         undefined,
         {},
         {
+          ...exportOptions,
           globalsInPlace: input.draft ? options : { definitions: options.definitions },
           onGlobalsFallback: (_hash, cause) => causes.set(cause.language, cause),
         },

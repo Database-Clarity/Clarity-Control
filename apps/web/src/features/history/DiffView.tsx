@@ -500,7 +500,8 @@ export function RenderedDiffView({
 }: Omit<DiffViewProps, 'globals' | 'previous' | 'mode'> & ReturnType<typeof useRenderedDiff>) {
   const sides = sidesOf(before, after);
   const output = result.output;
-  const enhancedOnly = !!result.enhanced && !!output && !output.base && output.enhanced;
+  const enhancedOnly =
+    sides === 'both' && !!result.enhanced && !!output && !output.base && output.enhanced;
   const shown: Side = enhancedOnly ? result.enhanced! : result;
   const rows = rowsOf(shown);
   // For a two-sided comparison only Enhanced changes missing from Base need a second view.
