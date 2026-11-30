@@ -38,9 +38,21 @@ import {
 import type { Identity } from './types.js';
 import { refuseInPlaceSave } from './globals/inPlace.js';
 import { clearedStates } from './inactiveMoves.js';
-import type { SavePart, SaveTrailers, signSavePart } from './saveParts.js';
 
 export const currentSaveRoles: Access['role'][] = ['maintainer', 'editor', 'trial', 'translator'];
+
+export interface SaveTrailers {
+  kept: number[];
+  changed: string[];
+  carried: string[];
+  marked: string[];
+  restored: string[];
+}
+
+type PrepareSavePart = (
+  plan: { writes: Record<string, Tooltip>; tooltips: Tooltip[]; trailers: SaveTrailers },
+  snapshot: { head: string; tree: string; generator: string },
+) => Promise<{ proof: string; payload: string }>;
 
 const changeSchema = z
   .object({
@@ -155,14 +167,14 @@ export function saveChanges(
   user: Identity,
   input: SaveInput,
   authorize: undefined,
-  part: SavePart,
-): Promise<SaveConflicts | Awaited<ReturnType<typeof signSavePart>>>;
+  preparePart: PrepareSavePart,
+): Promise<SaveConflicts | Awaited<ReturnType<PrepareSavePart>>>;
 export async function saveChanges(
   github: GitHub,
   user: Identity,
   input: SaveInput,
   authorize?: (access: Access) => void,
-  part?: SavePart,
+  preparePart?: PrepareSavePart,
 ) {
   let aliases: Aliases | undefined;
   const proofFiles = new Map<string, Tooltip | null>();
@@ -193,7 +205,7 @@ export async function saveChanges(
     const snapshotRequest = combine
       ? timed(github, 'head_files', () => github.saveSnapshot(saveMetadata, paths))
       : undefined;
-    const partInputs = part
+    const partInputs = preparePart
       ? await Promise.all([snapshotRequest, github.generatorRevision()])
       : undefined;
     const combined = partInputs ? partInputs[0] : await snapshotRequest;
@@ -285,7 +297,13 @@ export async function saveChanges(
       }
       return proofFiles.get(key) ?? null;
     };
-    const trailers = part && { kept: [], changed: [], carried: [], marked: [], restored: [] };
+    const trailers = preparePart && {
+      kept: [],
+      changed: [],
+      carried: [],
+      marked: [],
+      restored: [],
+    };
     const plan = await timed(github, 'validation', async () => {
       const plan = await planSaveChanges(
         input,
@@ -310,31 +328,22 @@ export async function saveChanges(
       );
       for (const { hash } of clears)
         if (cleared.get(hash)?.state !== 'removal')
-          throw new HttpError(422, clearedSaveMessage(hash), part ? { hash } : undefined);
+          throw new HttpError(422, clearedSaveMessage(hash), preparePart ? { hash } : undefined);
       if (snapshot.files[1])
         for (const tooltip of plan.tooltips)
           try {
             refuseInPlaceSave(tooltip);
           } catch (error) {
-            throw partRefusal(error, part ? tooltip.hash : undefined);
+            throw partRefusal(error, preparePart ? tooltip.hash : undefined);
           }
       return plan;
     });
     if ('conflicts' in plan) return plan;
-    if (part && trailers && generator) {
-      const { signSavePart } = await import('./saveParts.js');
-      return signSavePart(
-        github,
-        user,
-        part,
+    if (preparePart && trailers && generator)
+      return preparePart(
         { ...plan, trailers },
-        {
-          head: headCommit,
-          tree: snapshot.tree,
-          generator,
-        },
+        { head: headCommit, tree: snapshot.tree, generator },
       );
-    }
     if (!Object.keys(plan.writes).length)
       return { commit: headCommit, tooltips: plan.tooltips, savedAt: Date.now() };
     try {

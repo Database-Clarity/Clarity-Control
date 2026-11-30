@@ -3,7 +3,7 @@ import { hashSchema, type Tooltip } from '@clarity/core';
 import { base64url, signToken, verifyToken } from './crypto.js';
 import { blobContent, RefRace, SaveTiming, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
-import { savedChangesSchema, saveChanges } from './save.js';
+import { savedChangesSchema, saveChanges, type SaveTrailers } from './save.js';
 import type { Identity } from './types.js';
 
 const oid = z.string().regex(/^[0-9a-f]{40}$/);
@@ -22,7 +22,6 @@ const planSaveSchema = savedChangesSchema.extend({
   attempt,
   set: digest,
 });
-export type SavePart = z.infer<typeof planSaveSchema>;
 
 const landSaveSchema = z.strictObject({
   phase: z.literal('land'),
@@ -36,14 +35,6 @@ const landSaveSchema = z.strictObject({
     .min(2)
     .max(6),
 });
-
-export interface SaveTrailers {
-  kept: number[];
-  changed: string[];
-  carried: string[];
-  marked: string[];
-  restored: string[];
-}
 
 function saveCommitMessage(
   message: string,
@@ -73,7 +64,7 @@ interface PartPayload {
   files: { hash: number; raw: string; write: boolean }[];
 }
 
-export async function signSavePart(
+async function signSavePart(
   github: GitHub,
   user: Identity,
   input: {
@@ -211,7 +202,9 @@ export async function saveMultipart(
     if (phase === 'plan') {
       const input = await body(request, planSaveSchema);
       await github.prepareSaveReads();
-      const result = await saveChanges(github, user, input, undefined, input);
+      const result = await saveChanges(github, user, input, undefined, (plan, snapshot) =>
+        signSavePart(github, user, input, plan, snapshot),
+      );
       response = json(result, 'conflicts' in result ? 409 : 200);
     } else {
       response = json(await landSaveParts(github, user, await body(request, landSaveSchema)));
