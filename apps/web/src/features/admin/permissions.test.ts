@@ -69,10 +69,10 @@ it('counts unsaved people and built-in worklist changes, and stages worklist rol
   const edited = changeWorklistRoles(
     changeAccess(team, '2', { login: 'ed', role: 'trial' }),
     'parity',
-    ['translator', 'editor'],
+    ['trial', 'editor'],
   );
   // Stored in role order, both lists written so the file says what the page showed.
-  expect(edited.worklists).toEqual({ drafts: ['editor'], parity: ['editor', 'translator'] });
+  expect(edited.worklists).toEqual({ drafts: ['editor'], parity: ['editor', 'trial'] });
   expect(changeCount(team, edited)).toBe(2);
   // Ticking back to the default is no change.
   expect(changeCount(team, changeWorklistRoles(team, 'drafts', ['editor']))).toBe(0);
@@ -83,4 +83,15 @@ it('counts unsaved people and built-in worklist changes, and stages worklist rol
     languages: ['de'],
   });
   expect(changeCount(team, swapped)).toBe(2);
+});
+
+it('cannot stage Compendium parity for translators (shared schema)', async () => {
+  const { changeWorklistRoles } = await import('./permissions');
+  const team: Permissions = { users: { 1: { login: 'owner', role: 'maintainer' } } };
+  expect(() => changeWorklistRoles(team, 'parity', ['translator'])).toThrow(
+    'Translators cannot see Compendium parity',
+  );
+  expect(changeWorklistRoles(team, 'drafts', ['translator']).worklists?.drafts).toEqual([
+    'translator',
+  ]);
 });

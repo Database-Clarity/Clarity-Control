@@ -150,7 +150,12 @@ export const permissionsSchema = z
     worklists: z
       .object({
         drafts: worklistRolesSchema.optional(),
-        parity: worklistRolesSchema.optional(),
+        parity: worklistRolesSchema
+          .refine(
+            (roles) => !roles.includes('translator'),
+            'Translators cannot see Compendium parity',
+          )
+          .optional(),
       })
       .strict()
       .optional(),

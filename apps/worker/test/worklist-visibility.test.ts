@@ -33,13 +33,24 @@ describe('built-in worklist visibility', () => {
   it('follows the stored roles; maintainers always see every list', async () => {
     const stored: Permissions = {
       ...config,
-      worklists: { drafts: [], parity: ['trial', 'translator'] },
+      worklists: { drafts: ['translator'], parity: ['trial'] },
     };
     fixture.moveData({ 'config/permissions.json': stored });
     expect(await me(1)).toEqual(['drafts', 'parity', 'trial-changes']);
     expect(await me(2)).toEqual(['trial-changes']);
     expect(await me(3)).toEqual(['parity']);
-    expect(await me(4)).toEqual(['parity']);
+    expect(await me(4)).toEqual(['drafts']);
+  });
+
+  it('rejects granting Compendium parity to translators without changing permissions', async () => {
+    const loaded = await (await as(1, '/permissions')).json();
+    const refused = await as(1, '/permissions', 'PUT', {
+      revision: loaded.revision,
+      permissions: { ...loaded.permissions, worklists: { parity: ['translator'] } },
+    });
+    expect(refused.status).toBe(400);
+    expect(fixture.current()['config/permissions.json']).toEqual(config);
+    expect(await me(4)).toEqual([]);
   });
 
   it('saves the block with the permissions in one PUT, and refuses unknown roles', async () => {
