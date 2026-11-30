@@ -346,7 +346,7 @@ describe('pins and the legacy job', () => {
 
   it('does not seed new legacy URLs with frozen pre-gate bytes', async () => {
     harness = new Harness();
-    const prior = legacyFile('prior', 'alpha00001', 'crayon');
+    const prior = { id: 'prior', uid: 'alpha00001', formatVersion: 1, preset: 'crayon' } as const;
     const input = JSON.parse(fixtureText());
     const hash = '3005';
     const text = 'Reduces the cooldown of your grenade.';
