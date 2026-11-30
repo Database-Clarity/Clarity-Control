@@ -6,12 +6,13 @@ const KEEP_COLUMN_BY_STACKING = true;
 const OPEN_DELAY = 150, CLOSE_DELAY = 250;
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 
-function placePerk(tip, perk, bounds, notch, wantColumn, wantStep) {
+function placePerk(tip, perk, bounds, notch, wantColumn) {
   const view = document.documentElement.clientWidth;
   const width = view < 480 ? view - INSET * 2 : Math.min(TIP_WIDTH, view - INSET * 2);
   tip.style.width = width + 'px';
   const body = tip.querySelector('.tip-content'), header = tip.querySelector('.clarity-header');
-  const height = body.scrollHeight + header.offsetHeight + 2;
+  const footer = tip.querySelector(':scope > .reference-footer:not([hidden])');
+  const height = body.scrollHeight + header.offsetHeight + (footer?.offsetHeight ?? 0) + 2;
   const centerX = perk.left + perk.width / 2, centerY = perk.top + perk.height / 2;
   const chain = width + GAP + COLUMN_WIDTH;
   const roomRight = view - INSET - bounds.right - PERK_GAP;
@@ -22,23 +23,22 @@ function placePerk(tip, perk, bounds, notch, wantColumn, wantStep) {
   let column = wantColumn ? side : null;
   if (!side && !canStack) side = fitSide(width);
   let x, y, pointerX, pointerY, where;
-  const stepRoom = wantStep && !column && !canStack ? 88 : 0;
   if (side) {
     where = side;
-    const cap = Math.max(0, innerHeight - INSET * 2 - stepRoom);
+    const cap = Math.max(0, innerHeight - INSET * 2);
     const actual = Math.min(height, cap);
     x = side === 'right' ? bounds.right + PERK_GAP : bounds.left - PERK_GAP - width;
-    y = clamp(centerY - HEADER_CENTER, INSET, innerHeight - INSET - actual - stepRoom);
+    y = clamp(centerY - HEADER_CENTER, INSET, innerHeight - INSET - actual);
     tip.style.maxHeight = cap + 'px';
     pointerX = side === 'right' ? x : x + width;
     pointerY = clamp(centerY, y + 12, y + actual - 12);
   } else {
     const below = Math.max(0, innerHeight - INSET - PERK_GAP - bounds.bottom);
     const above = Math.max(0, bounds.top - PERK_GAP - INSET);
-    const under = height + stepRoom <= below || (height + stepRoom > above && below >= above);
+    const under = height <= below || (height > above && below >= above);
     where = under ? 'below' : 'above';
     const room = under ? below : above;
-    const cap = Math.max(0, room - Math.min(stepRoom, room / 3));
+    const cap = room;
     const actual = Math.min(height, cap);
     y = under ? bounds.bottom + PERK_GAP : bounds.top - PERK_GAP - actual;
     tip.style.maxHeight = cap + 'px';
@@ -88,7 +88,7 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
     placePerk(tip, rect, {
       left: bounds.left, right: bounds.right,
       top: Math.min(bounds.top, row.top), bottom: Math.max(bounds.bottom, row.bottom),
-    }, notch, entries && column, entries && interactive && !touch);
+    }, notch, entries && column);
     send('position', { touch });
   };
   function cancelOpen() {
@@ -182,7 +182,10 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
     if (event.key === 'Escape' && !tip.hidden && !document.querySelector('.reference-full[open]')) {
       event.preventDefault();
       event.stopPropagation();
-      close(true);
+      // A note, detail, or reference panel listening for perk-escape closes first.
+      const layer = new Event('perk-escape', { cancelable: true });
+      tip.dispatchEvent(layer);
+      if (!layer.defaultPrevented) close(true);
     }
   }, { ...options, capture: true });
   document.addEventListener('pointerdown', event => {

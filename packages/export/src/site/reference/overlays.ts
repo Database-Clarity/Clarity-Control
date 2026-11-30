@@ -72,6 +72,8 @@ const overlayButton = (glyph, label) => {
   return button;
 };
 const visibleInViewport = rect => rect.bottom > INSET && rect.top < innerHeight - INSET;
+const typing = event => event.ctrlKey || event.metaKey || event.altKey ||
+  Boolean(event.target.closest?.('input,select,textarea,[contenteditable]'));
 
 function cloneWithPerkIcons(node) {
   const clone = node.cloneNode(true);
@@ -94,256 +96,207 @@ function makeOverlay() {
   const copy = overlayNode('div', 'clarity-header-copy');
   copy.append(title, type);
   type.hidden = true;
-  const count = overlayNode('span', 'reference-count');
-  const prev = overlayButton('‹', 'Previous reference');
-  const next = overlayButton('›', 'Next reference');
   const close = overlayButton('×', 'Close details');
   const content = overlayNode('div', 'reference-overlay-content');
-  header.append(copy, count, prev, next, close);
+  header.append(copy, close);
   panel.append(header, content);
   panel.hidden = true;
-  return { panel, header, title, type, count, prev, next, close, content };
+  return { panel, header, title, type, close, content };
 }
 
-/** Use a flyout beside the host where it fits, otherwise step through or tap individual names. */
-export function interactiveReferences(tip, group, bodies, { touchDemo = false, managed = false, onDemand = false } = {}) {
-  const buttons = [...group.querySelectorAll('button.clarity-reference-name')];
-  if (!buttons.length) return () => {};
+/**
+ * References are summoned, never opened by the tooltip: each tag opens its own panel, and Show all
+ * (or the key on desktop) opens every one. Panels sit beside the tooltip, away from the perk, or on
+ * its far edge sharing the room; with expand they open in place under their row.
+ */
+export function interactiveReferences(tip, group, bodies, { touchDemo = false, managed = false, expand = false, key = 'e' } = {}) {
+  const tags = [...group.querySelectorAll('button.clarity-reference-name')];
+  if (!tags.length) return () => {};
   const abort = new AbortController(), options = { signal: abort.signal };
-  const { panel, header, title, type, count, prev, next, close, content } = makeOverlay();
-  const column = overlayNode('div', 'reference-overlay reference-flyout');
-  column.id = group.id + '-column'; column.hidden = true;
-  panel.id = group.id + '-overlay';
-  title.id = panel.id + '-title';
-  panel.setAttribute('aria-labelledby', title.id);
-  const names = buttons.map(button => button.textContent);
-  const entryBodies = bodies.map(body => body.querySelector('.clarity-tooltip'));
-  column.append(...bodies);
-  tip.append(column, panel);
-  let source = null, index = 0, mode, lastPointer, anchor, hideTimer;
-  let skipFocus = false, geometry, highlighted = false, perkTouch = false;
+  const area = managed ? tip.parentElement : tip;
+  const host = overlayNode('div', 'reference-overlay reference-panels');
+  host.id = (group.id || tip.id) + '-panels';
+  host.hidden = true;
+  const after = new Map();
+  const panels = bodies.map((body, n) => {
+    const panel = overlayNode('div', 'reference-panel');
+    panel.id = host.id + '-' + n;
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', tags[n].textContent);
+    const close = overlayButton('×', 'Close ' + tags[n].textContent);
+    close.onclick = () => { toggle(n, false); tags[n].focus({ preventScroll: true }); };
+    body.querySelector('.clarity-header')?.append(close);
+    panel.append(body);
+    panel.hidden = true;
+    tags[n].setAttribute('aria-expanded', 'false');
+    tags[n].setAttribute('aria-controls', panel.id);
+    if (expand) {
+      const row = tags[n].closest('ul') || group;
+      (after.get(row) || row).after(panel);
+      after.set(row, panel);
+    } else host.append(panel);
+    return panel;
+  });
+  if (!expand) tip.append(host);
+  let all, allLabel, allItem;
+  if (tags.length > 1) {
+    all = overlayNode('button', 'reference-all');
+    all.type = 'button';
+    all.setAttribute('aria-pressed', 'false');
+    allLabel = overlayNode('span', null, 'Show all');
+    all.append(allLabel);
+    if (!touchDemo) all.append(overlayNode('kbd', null, key.toUpperCase()));
+    all.onclick = () => setAll(open.size !== tags.length);
+    // One control after the first group's tags, at the end of their line.
+    const first = group.querySelector('ul');
+    if (first) {
+      allItem = overlayNode('li', 'reference-all-item');
+      allItem.append(all);
+      first.append(allItem);
+    } else group.append(all);
+  }
+  const open = new Set();
+  let lastPointer;
 
-  function mark(nextIndex, highlight = true, scroll = true) {
-    index = nextIndex;
-    highlighted = highlight;
-    buttons.forEach((button, n) => {
-      const current = highlight && n === index;
-      button.classList.toggle('reference-current', current);
-      bodies[n].classList.toggle('reference-current', current);
-      button.setAttribute('aria-expanded', String(mode === 'flyout' || current && !!mode));
+  function sync() {
+    tags.forEach((tag, n) => {
+      tag.setAttribute('aria-expanded', String(open.has(n)));
+      panels[n].hidden = !open.has(n);
     });
-    if (scroll && highlight && mode === 'flyout') {
-      const block = bodies[index].getBoundingClientRect(), view = column.getBoundingClientRect();
-      if (block.top < view.top) column.scrollTop -= view.top - block.top;
-      else if (block.bottom > view.bottom) column.scrollTop += Math.min(block.top - view.top, block.bottom - view.bottom);
+    if (all) {
+      const every = open.size === tags.length;
+      allLabel.textContent = every ? 'Hide all' : 'Show all';
+      all.setAttribute('aria-pressed', String(every));
     }
+    if (expand) { tip.dispatchEvent(new Event('clarity-expansion-change', { bubbles: true })); return; }
+    host.hidden = !open.size;
+    if (managed) tip.dispatchEvent(new Event('perk-reposition'));
+    else layout();
   }
-  function showEntry() {
-    title.textContent = names[index];
-    copyHeaderIcon(header, bodies[index]);
-    type.textContent = bodies[index].querySelector('.clarity-header-type')?.textContent || '';
-    type.hidden = !type.textContent;
-    count.textContent = (index + 1) + ' of ' + buttons.length;
-    content.replaceChildren(entryBodies[index].cloneNode(true));
-    content.scrollTop = 0;
+  function reveal(n) {
+    const scroller = expand ? tip.querySelector('.tip-content') : host;
+    const panel = panels[n].getBoundingClientRect(), view = scroller?.getBoundingClientRect();
+    if (!view) return;
+    if (panel.bottom > view.bottom) scroller.scrollTop += Math.min(panel.top - view.top, panel.bottom - view.bottom);
+    else if (panel.top < view.top) scroller.scrollTop -= view.top - panel.top;
   }
-  function refresh() {
-    if (!source) return;
+  function toggle(n, value = !open.has(n)) {
+    if (value) open.add(n); else open.delete(n);
+    if (value) tip.dispatchEvent(new Event('reference-overlay-open'));
+    sync();
+    if (value) reveal(n);
+  }
+  function setAll(value) {
+    tags.forEach((_, n) => { if (value) open.add(n); else open.delete(n); });
+    if (value) tip.dispatchEvent(new Event('reference-overlay-open'));
+    sync();
+  }
+  // A fade on the last edge says the panel column scrolls.
+  const more = () => host.classList.toggle('reference-more', host.scrollTop + host.clientHeight < host.scrollHeight - 1);
+  host.addEventListener('scroll', more, options);
+  function layout() {
+    place();
+    if (!host.hidden) more();
+  }
+  function place() {
+    if (expand) return;
     const rect = tip.getBoundingClientRect();
-    if (!visibleInViewport(rect)) { hide(); return; }
-    const side = onDemand ? null : managed ? tip.dataset.column : flyoutSide(rect);
-    if (!onDemand && !side && 'relatedOpen' in tip.dataset && source === 'perk') { hide(); return; }
-    const touch = managed ? perkTouch : touchInput(lastPointer, touchDemo);
-    const nextMode = side ? 'flyout' : touch ? (anchor ? 'touch' : undefined) : 'step';
-    if (!nextMode) { hide(); return; }
-    const changed = mode !== nextMode;
-    mode = nextMode;
-    if (onDemand) tip.dataset.relatedOpen = '';
-    panel.hidden = mode === 'flyout';
-    column.hidden = mode !== 'flyout';
-    const controls = mode === 'flyout' ? column.id : panel.id;
-    buttons.forEach(button => button.setAttribute('aria-controls', controls));
-    if (mode === 'flyout') {
-      placeFlyout(column, rect, side);
-      mark(index, highlighted, changed);
+    // Panels follow their tooltip out of view and come back with it.
+    host.hidden = !open.size || !visibleInViewport(rect);
+    if (host.hidden) return;
+    const side = managed ? tip.dataset.column : flyoutSide(rect);
+    if (side) {
+      host.dataset.side = side;
+      placeFlyout(host, rect, side);
       return;
     }
-    panel.classList.toggle('reference-touch', mode === 'touch');
-    panel.setAttribute('role', mode === 'touch' ? 'region' : 'group');
-    prev.hidden = next.hidden = count.hidden = buttons.length < 2;
-    close.hidden = mode !== 'touch';
-    prev.tabIndex = next.tabIndex = mode === 'touch' ? 0 : -1;
-    if (changed) showEntry();
-    mark(index);
-    const target = mode === 'touch' ? anchor.getBoundingClientRect() : rect;
-    if (mode === 'touch' && !visibleInViewport(target)) { hide(); return; }
-    const nextGeometry = [mode, target.x, target.y, target.width, target.height, innerWidth, innerHeight].join('/');
-    if (nextGeometry !== geometry) {
-      const forced = managed && mode === 'step' && !onDemand
-        ? (tip.dataset.where === 'above' ? 'above' : 'below') : undefined;
-      const clearance = managed && (mode === 'touch' || onDemand) ? perkPopoverClearance(tip) : undefined;
-      placeAnchor(panel, target, mode === 'touch' ? 420 : rect.width, forced, clearance);
-      if (onDemand && mode === 'step' && content.clientHeight < Math.min(content.scrollHeight, 36)) {
-        // A tall tooltip can leave too little room on either edge. Anchor to the active
-        // name instead, still aligned with the tooltip and clear of the marked perk.
-        const name = buttons[index].getBoundingClientRect();
-        placeAnchor(panel, { left: target.left, top: name.top, bottom: name.bottom }, rect.width, undefined, clearance);
-      }
-      geometry = nextGeometry;
-    }
+    // No side room: attach to the edge away from the perk. The panels take up to half the room;
+    // the tooltip text scrolls in the rest while its header and reference line stay in view.
+    const where = managed ? (tip.dataset.where === 'above' ? 'above' : 'below')
+      : innerHeight - rect.bottom >= rect.top ? 'below' : 'above';
+    host.dataset.side = where;
+    if (!managed) { placeAnchor(host, rect, rect.width, where); return; }
+    host.style.left = rect.left + 'px';
+    host.style.width = rect.width + 'px';
+    host.style.maxHeight = 'none';
+    const natural = host.scrollHeight;
+    const header = tip.querySelector(':scope > .clarity-header'), body = tip.querySelector(':scope > .tip-content');
+    const foot = tip.querySelector(':scope > .reference-footer');
+    const full = (header?.offsetHeight ?? 0) + (body?.scrollHeight ?? 0) + (foot?.offsetHeight ?? 0) + 2;
+    const room = where === 'below' ? innerHeight - INSET - rect.top : rect.bottom - INSET;
+    // The tooltip keeps at least four lines of its text readable; the panels scroll in the rest.
+    const lineHeight = parseFloat(getComputedStyle(body ?? tip).lineHeight) || 18;
+    const pad = body ? parseFloat(getComputedStyle(body).paddingTop) + parseFloat(getComputedStyle(body).paddingBottom) : 0;
+    const readable = (header?.offsetHeight ?? 0) + (foot?.offsetHeight ?? 0) + 2 +
+      Math.min(body?.scrollHeight ?? 0, 4 * lineHeight + pad);
+    const share = Math.max(0, Math.min(natural, Math.max(room / 2, room - full - GAP), room - GAP - readable));
+    const cap = Math.max(0, Math.min(full, room - GAP - share));
+    tip.style.maxHeight = cap + 'px';
+    if (where === 'above') tip.style.top = rect.bottom - cap + 'px';
+    host.style.top = (where === 'below' ? rect.top + cap + GAP : rect.bottom - cap - GAP - share) + 'px';
+    host.style.maxHeight = share + 'px';
   }
-  function hide({ restore = false } = {}) {
-    clearTimeout(hideTimer);
-    const opener = anchor ?? buttons[index];
-    source = anchor = mode = geometry = undefined;
-    panel.hidden = column.hidden = true;
-    if (onDemand) delete tip.dataset.relatedOpen;
-    buttons.forEach(button => button.removeAttribute('aria-controls'));
-    mark(0, false);
-    if (restore) {
-      skipFocus = true;
-      opener.focus({ preventScroll: true });
-      skipFocus = false;
-    }
-  }
-  function activate(kind, event) {
-    clearTimeout(hideTimer);
-    if (event?.pointerType) lastPointer = event;
-    source = kind;
-    if (onDemand) tip.dataset.relatedOpen = '';
-    tip.dispatchEvent(new CustomEvent('reference-group-open', { detail: group.id }));
-    refresh();
-  }
-  function choose(n) {
-    mark(n);
-    if (mode === 'step' || mode === 'touch') {
-      showEntry();
-      if (mode === 'step') { geometry = undefined; refresh(); }
-    }
-  }
-
-  buttons.forEach((button, n) => {
-    button.setAttribute('aria-expanded', 'false');
-    button.addEventListener('pointerenter', event => {
-      if (!touchInput(event, touchDemo)) { activate('pointer', event); choose(n); }
-    }, options);
-    button.addEventListener('focus', () => {
-      if (!skipFocus && !anchor && !touchInput(lastPointer, touchDemo)) {
-        activate('focus');
-        choose(n);
-      }
-    }, options);
-    button.addEventListener('click', event => {
-      if (!touchInput(lastPointer, touchDemo) && !touchInput(event, touchDemo)) {
-        activate('focus'); choose(n); return;
-      }
-      if (managed && mode === 'flyout') { mark(n); return; }
-      if (anchor === button) { hide({ restore: true }); return; }
-      tip.dispatchEvent(new Event('reference-overlay-open'));
-      anchor = button;
-      index = n; highlighted = true; geometry = undefined; mode = undefined;
-      activate('tap', event);
-      if (mode === 'touch') close.focus({ preventScroll: true });
-    }, options);
+  const mark = (n, on) => {
+    tags[n].classList.toggle('reference-current', on);
+    panels[n].classList.toggle('reference-current', on);
+  };
+  tags.forEach((tag, n) => {
+    tag.addEventListener('pointerenter', () => mark(n, true), options);
+    tag.addEventListener('pointerleave', () => mark(n, document.activeElement === tag), options);
+    tag.addEventListener('focus', () => mark(n, true), options);
+    tag.addEventListener('blur', () => mark(n, false), options);
+    tag.addEventListener('click', () => toggle(n), options);
+    panels[n].addEventListener('pointerenter', () => mark(n, true), options);
+    panels[n].addEventListener('pointerleave', () => mark(n, false), options);
   });
-  tip.addEventListener('pointerenter', event => {
-    clearTimeout(hideTimer);
-    if (!managed && !onDemand && !touchInput(event, touchDemo)) activate('pointer', event);
+  document.addEventListener('keydown', event => {
+    if (event.key.toLowerCase() !== key || event.repeat || typing(event)) return;
+    if (tip.hidden || !(area.matches(':hover') || area.contains(document.activeElement))) return;
+    event.preventDefault();
+    setAll(open.size !== tags.length);
   }, options);
+  // Esc closes the panels first, then (from the host) the tooltip.
+  const escape = event => {
+    if (!open.size || event.defaultPrevented ||
+        tip.querySelector('.clarity-popover:not([hidden]),.reference-detail:not([hidden])')) return false;
+    event.preventDefault();
+    const inside = panels.findIndex(panel => panel.contains(document.activeElement));
+    setAll(false);
+    if (inside >= 0) tags[inside].focus({ preventScroll: true });
+    return true;
+  };
+  if (managed) tip.addEventListener('perk-escape', escape, options);
+  else tip.addEventListener('keydown', event => { if (event.key === 'Escape' && escape(event)) event.stopPropagation(); }, options);
   tip.addEventListener('pointerdown', event => { lastPointer = event; }, options);
   tip.addEventListener('click', event => {
     if (!event.detail || !touchInput(event.pointerType ? event : lastPointer, touchDemo) ||
-        event.target.closest('a,button,input,select,textarea,.reference-overlay')) return;
-    // The compact inline buttons own their visible boxes. Give unclaimed points
-    // to the nearest name within its 36 px touch band, including wrapped rows.
+        event.target.closest('a,button,input,select,textarea,.reference-panel')) return;
+    // Touch: give unclaimed points to the nearest tag within its 36 px band, including wrapped rows.
     let target, nearest = Infinity;
-    for (const name of tip.querySelectorAll('button.clarity-reference-name')) {
-      const rect = name.getBoundingClientRect();
-      const scroller = name.closest('.tip-content');
-      if (scroller) {
-        const bounds = scroller.getBoundingClientRect();
-        const top = bounds.top + scroller.clientTop;
-        const left = bounds.left + scroller.clientLeft;
-        const bottom = top + scroller.clientHeight;
-        const right = left + scroller.clientWidth;
-        if (rect.bottom <= top || rect.top >= bottom || rect.right <= left || rect.left >= right) continue;
-      }
-      if (event.clientX < rect.left || event.clientX > rect.right) continue;
+    for (const tag of tags) {
+      const rect = tag.getBoundingClientRect();
+      if (!rect.width || event.clientX < rect.left || event.clientX > rect.right) continue;
       const distance = Math.max(rect.top - event.clientY, event.clientY - rect.bottom, 0);
-      if (distance <= Math.max(0, (36 - rect.height) / 2) && distance < nearest) {
-        target = name;
-        nearest = distance;
-      }
+      if (distance <= Math.max(0, (36 - rect.height) / 2) && distance < nearest) { target = tag; nearest = distance; }
     }
-    if (buttons.includes(target)) target.click();
+    target?.click();
   }, options);
-  tip.addEventListener('pointerleave', () => {
-    if (!managed && source === 'pointer' && !tip.contains(document.activeElement)) {
-      hideTimer = setTimeout(() => hide(), 120);
-    }
+  if (!managed) document.addEventListener('pointerdown', event => {
+    if (open.size && touchInput(event, touchDemo) && !area.contains(event.target)) setAll(false);
   }, options);
-  tip.addEventListener('focusin', () => {
-    clearTimeout(hideTimer);
-    if (!managed && !onDemand && !mode && !skipFocus && !touchInput(lastPointer, touchDemo)) activate('focus');
-  }, options);
-  tip.addEventListener('focusout', event => {
-    if (!managed && source !== 'tap' && !tip.contains(event.relatedTarget) && !tip.matches(':hover')) hide();
-  }, options);
-  tip.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && mode) {
-      event.stopPropagation(); hide({ restore: panel.contains(document.activeElement) || column.contains(document.activeElement) });
-    }
-  }, options);
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Tab') lastPointer = undefined;
-  }, { ...options, capture: true });
-  tip.addEventListener('reference-detail-open', () => { if (mode !== 'flyout') hide(); }, options);
-  tip.addEventListener('reference-group-open', event => {
-    if (event.detail !== group.id && mode !== 'flyout') hide();
-  }, options);
-  tip.addEventListener('perk-position', event => {
-    perkTouch = event.detail.touch || touchDemo;
-    if (!onDemand) source ||= 'perk';
-    refresh();
-  }, options);
-  if (onDemand) {
-    for (const area of [group, panel]) {
-      area.addEventListener('pointerenter', () => clearTimeout(hideTimer), options);
-      area.addEventListener('pointerleave', () => {
-        if (source === 'pointer' && !group.contains(document.activeElement) && !panel.contains(document.activeElement)) {
-          hideTimer = setTimeout(() => hide(), 120);
-        }
-      }, options);
-      area.addEventListener('focusout', event => {
-        if (source !== 'tap' && !group.contains(event.relatedTarget) && !panel.contains(event.relatedTarget)) hide();
-      }, options);
-    }
-  }
-  tip.addEventListener('perk-close', () => hide(), options);
-  document.addEventListener('pointerdown', event => {
-    if (source === 'tap' && !panel.contains(event.target) && !group.contains(event.target) &&
-        !column.contains(event.target)) hide();
-  }, options);
-  const step = delta => {
-    choose((index + delta + buttons.length) % buttons.length);
-    if (mode === 'step') buttons[index].focus({ preventScroll: true });
-  };
-  prev.onclick = () => step(-1);
-  next.onclick = () => step(1);
-  close.onclick = () => hide({ restore: true });
-  header.classList.add('reference-step-header');
-  const stopViewport = onViewport(refresh, options);
-  return () => { stopViewport(); hide(); abort.abort(); panel.remove(); column.remove(); };
+  tip.addEventListener('perk-position', layout, options);
+  tip.addEventListener('perk-close', () => { open.clear(); tags.forEach((_, n) => mark(n, false)); sync(); }, options);
+  const stopViewport = managed ? () => {} : onViewport(layout, options);
+  return () => { stopViewport(); abort.abort(); host.remove(); panels.forEach(panel => panel.remove()); all?.remove(); allItem?.remove(); };
 }
 
-/** Touch notes and links use one anchored panel. Link navigation requires a second activation. */
+/** Touch notes and links use one panel beside their term. Link navigation requires a second activation. */
 export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   const abort = new AbortController(), options = { signal: abort.signal };
-  const { panel, header, title, type, close, content, count, prev, next } = makeOverlay();
-  panel.classList.add('reference-touch');
+  const { panel, header, title, type, close, content } = makeOverlay();
+  panel.classList.add('reference-touch', 'reference-detail');
   panel.id = host.id + '-detail-popup';
   panel.setAttribute('role', 'region');
-  count.hidden = prev.hidden = next.hidden = true;
   host.append(panel);
   const lines = host.matches('.clarity-tooltip') ? host : host.querySelector('.clarity-tooltip');
   const terms = lines.querySelectorAll('[data-clarity-detail]');
@@ -352,6 +305,7 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
     const prior = opener;
     opener = undefined;
     panel.hidden = true;
+    delete panel.dataset.tie;
     prior?.setAttribute('aria-expanded', 'false');
     if (restore) prior?.focus({ preventScroll: true });
   }
@@ -362,6 +316,7 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
       const clip = opener.closest('.tip-content')?.getBoundingClientRect();
       if (visibleInViewport(rect) && (!clip || (rect.bottom > clip.top && rect.top < clip.bottom))) {
         placeAnchor(panel, rect, 420, undefined, perkPopoverClearance(host));
+        delete panel.dataset.tie;
         return;
       }
     } else if (placeNote(panel, opener, host)) return;
@@ -377,7 +332,6 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
       const detail = details.querySelector('[data-clarity-detail="' + term.dataset.clarityDetail + '"]');
       if (!detail) return;
       dismiss();
-      host.dispatchEvent(new Event('reference-detail-open'));
       opener = term;
       const body = detail.cloneNode(true);
       body.querySelector('strong')?.remove();
@@ -397,9 +351,11 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
     }, options);
   });
   close.onclick = () => dismiss(true);
-  host.addEventListener('reference-overlay-open', () => dismiss(), options);
   host.addEventListener('perk-close', () => dismiss(), options);
   host.addEventListener('perk-position', place, options);
+  host.addEventListener('perk-escape', event => {
+    if (opener && !event.defaultPrevented) { event.preventDefault(); dismiss(true); }
+  }, options);
   host.querySelector('.tip-content')?.addEventListener('scroll', place, options);
   host.addEventListener('keydown', event => {
     if (event.key === 'Escape' && opener) { event.stopPropagation(); dismiss(true); }
@@ -411,32 +367,42 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   return () => { stopViewport(); dismiss(); abort.abort(); panel.remove(); };
 }
 
-/** Hold D for note details plus a non-interactive column where there is room. */
-export function holdReferences(host, tip, panel, expandedReferences, showNotes = () => {}) {
-  const column = overlayNode('div', 'reference-overlay reference-flyout reference-static-flyout');
+/**
+ * Hold the key for footnotes and both reference groups: read-only panels beside the tooltip where
+ * they fit, otherwise written out inside it. The tags stay; each group appears once.
+ */
+export function holdReferences(host, tip, panel, expandedReferences, showNotes = () => {}, key = 'e') {
+  const column = overlayNode('div', 'reference-overlay reference-panels reference-static-flyout');
   tip.append(column);
   column.hidden = true;
   const abort = new AbortController(), options = { signal: abort.signal };
-  const idleNames = tip.querySelector('[data-reference-kind=keyContext]') ||
-    [...tip.querySelectorAll('.clarity-references:not([data-reference-kind])')].find(group => !panel.contains(group));
-  if (expandedReferences?.querySelector('.clarity-reference'))
-    column.append(cloneWithPerkIcons(expandedReferences));
+  const tags = tip.querySelectorAll('.reference-footer .clarity-reference-name');
+  const footer = tip.querySelector('.reference-footer');
+  for (const entry of expandedReferences?.querySelectorAll('.clarity-reference') ?? []) {
+    const block = overlayNode('div', 'reference-panel');
+    block.append(cloneWithPerkIcons(entry));
+    column.append(block);
+  }
   const update = () => {
     const rect = tip.getBoundingClientRect(), side = 'perkAnchored' in tip.dataset ? tip.dataset.column : flyoutSide(rect);
     column.hidden = panel.hidden || !column.childElementCount || !side || !visibleInViewport(rect);
     if (!column.hidden) {
+      column.dataset.side = side;
       placeFlyout(column, rect, side);
       column.hidden = column.scrollHeight > innerHeight - 2 * INSET;
     }
     if (expandedReferences) expandedReferences.hidden = !column.hidden;
-    if (idleNames) idleNames.hidden = !panel.hidden;
+    // Written out inline, the entries replace the tags; in the column, the tags show as open.
+    const inline = !panel.hidden && expandedReferences && !expandedReferences.hidden;
+    if (footer) footer.hidden = Boolean(inline);
+    for (const tag of tags) tag.classList.toggle('reference-open', !panel.hidden && !column.hidden);
   };
   const stopViewport = onViewport(update, options);
   const cleanup = holdDetails(host, panel, open => {
     showNotes(open);
     update();
     tip.dispatchEvent(new Event('perk-reposition'));
-  }, () => !tip.hidden);
+  }, () => !tip.hidden, key);
   tip.addEventListener('perk-position', update, options);
   tip.addEventListener('perk-close', () => {
     panel.hidden = true;
@@ -454,9 +420,7 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
   header.classList.add('reference-overlay-header');
   const close = overlayButton('×', 'Close details');
   const body = overlayNode('div', 'reference-full-content');
-  const idleNames = tip.querySelector('[data-reference-kind=keyContext]') ||
-    [...tip.querySelectorAll('.clarity-references:not([data-reference-kind])')].find(group => !panel.contains(group));
-  const relatedNames = tip.querySelector('[data-reference-kind=related]');
+  const footer = tip.querySelector('.reference-footer');
   const title = header.querySelector('strong');
   dialog.id = panel.id + '-fullscreen';
   dialog.dataset.perkReadout = tip.id;
@@ -471,14 +435,15 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
   }
   function reset() {
     panel.hidden = true;
-    if (idleNames) idleNames.hidden = false;
+    if (footer) footer.hidden = false;
     expanded(false);
     if (!managed) trigger.setAttribute('aria-controls', panel.id);
     else tip.dispatchEvent(new Event('perk-reposition'));
   }
   function open() {
     if (dialog.open || !panel.hidden) return;
-    if (idleNames) idleNames.hidden = true;
+    // The readout writes both reference groups out, so the tags step aside.
+    if (footer) footer.hidden = true;
     panel.hidden = false;
     expanded(true);
     const naturalHeight = tip.querySelector('.tip-content').scrollHeight +
@@ -489,13 +454,8 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
     }
     const lines = tip.querySelector('.clarity-tooltip');
     body.replaceChildren(lines.cloneNode(true), ...[...panel.children].map(cloneWithPerkIcons));
-    if (relatedNames) {
-      const names = relatedNames.cloneNode(true);
-      names.removeAttribute('id');
-      body.append(names);
-    }
     panel.hidden = true;
-    if (idleNames) idleNames.hidden = false;
+    if (footer) footer.hidden = false;
     if (!managed) trigger.setAttribute('aria-controls', dialog.id);
     dialog.showModal();
     close.focus();
@@ -504,15 +464,18 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
     if (dialog.open) dialog.close();
     reset();
   }
-  function cancel() { clearTimeout(timer); start = undefined; }
+  function cancel() { clearTimeout(timer); start = undefined; trigger.classList.remove('perk-pressing'); }
   function toggle() { if (panel.hidden && !dialog.open) open(); else dismiss(); }
   reset();
   if (long) {
+    // The ring around the perk fills over the 500 ms press (it steps with reduced motion).
     trigger.addEventListener('pointerdown', event => {
       if (event.button !== 0) return;
       cancel();
       start = { x: event.clientX, y: event.clientY };
+      trigger.classList.add('perk-pressing');
       timer = setTimeout(() => {
+        trigger.classList.remove('perk-pressing');
         if (managed) trigger.dispatchEvent(new Event('perk-long-press'));
         else toggle();
       }, 500);
@@ -539,5 +502,32 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
   }, options);
   dialog.addEventListener('close', () => { reset(); trigger.focus({ preventScroll: true }); }, options);
   return () => { cancel(); abort.abort(); dismiss(); dialog.remove(); };
+}
+
+/** Hovering a footnote marker or its footnote marks both. */
+export function markFootnotes(root) {
+  const abort = new AbortController(), options = { signal: abort.signal };
+  let marked = [];
+  // Keyboard users reach both sides too: each marked term and each footnote takes focus.
+  const stops = [
+    ...[...root.querySelectorAll('.clarity-marker')].map(marker => marker.closest('[data-clarity-detail]')),
+    ...root.querySelectorAll('.clarity-details li[data-clarity-detail]'),
+  ].filter(node => node && !node.matches('a,button') && !node.hasAttribute('tabindex'));
+  stops.forEach(node => { node.tabIndex = 0; });
+  const set = target => {
+    marked.forEach(node => node.classList.remove('clarity-marked'));
+    const n = target?.closest?.('[data-clarity-detail]')?.dataset.clarityDetail;
+    const scope = target?.closest?.('.tip,.reference-full-content,.snapshot') || root;
+    // Each written reference numbers its own notes, so stay within the tooltip or reference hovered.
+    const owner = target?.closest?.('.clarity-reference') ?? null;
+    marked = n ? [...scope.querySelectorAll('[data-clarity-detail="' + n + '"]')]
+      .filter(node => node.closest('.clarity-reference') === owner) : [];
+    marked.forEach(node => node.classList.add('clarity-marked'));
+  };
+  root.addEventListener('pointerover', event => set(event.target), options);
+  root.addEventListener('pointerout', event => { if (!root.contains(event.relatedTarget)) set(null); }, options);
+  root.addEventListener('focusin', event => set(event.target), options);
+  root.addEventListener('focusout', () => set(null), options);
+  return () => { set(null); abort.abort(); stops.forEach(node => node.removeAttribute('tabindex')); };
 }
 `;
