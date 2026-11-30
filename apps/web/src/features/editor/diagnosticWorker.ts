@@ -1,6 +1,7 @@
 import { markupImports, type MarkupGlobals } from '@clarity/core';
 import type { DiagnosticInput, DiagnosticResult } from './diagnosticRequest';
 import { compileTerms, matchTerms, type CompiledTerms, type TermMatch } from '../terms/match';
+import { glossaryProse } from '../../../../../packages/core/src/glossary/prose';
 import type { TermsReply, TermsRequest } from '../terms/termsRequest';
 import type { TermList } from '../terms/termList';
 
@@ -144,10 +145,10 @@ function postTerms(request: TermsRequest): Promise<TermsReply> {
 }
 
 /** Without the worker (or after it failed): the same matcher on this thread, compiled once. */
-function matchHere(list: TermList, text: string): TermMatch[] {
+function matchHere(list: TermList, text: string, ignoreNumericTerms: boolean): TermMatch[] {
   let compiled = localLists.get(list);
   if (!compiled) localLists.set(list, (compiled = compileTerms(list.terms)));
-  return matchTerms(text, compiled);
+  return matchTerms(text, compiled, ignoreNumericTerms);
 }
 
 /**
@@ -155,28 +156,33 @@ function matchHere(list: TermList, text: string): TermMatch[] {
  * worker. The list goes to the worker once; later requests send only its id. Results are kept
  * per list and text, so going back to a tooltip is a lookup.
  */
-export function requestTermMatches(list: TermList, text: string): Promise<TermMatch[]> {
-  const key = `${list.id}\u0000${text}`;
+export function requestTermMatches(
+  list: TermList,
+  source: string,
+  markupSource = false,
+): Promise<TermMatch[]> {
+  // Keep the full words in Markup, including digits. Numbers by themselves use the number tools.
+  const text = markupSource ? glossaryProse(source, true) : source;
+  const key = `${list.id}\u0000${markupSource}\u0000${text}`;
   const cached = termResults.get(key);
   if (cached) return cached;
   const run = async (): Promise<TermMatch[]> => {
-    if (!hasDiagnosticWorker()) return matchHere(list, text);
+    if (!hasDiagnosticWorker()) return matchHere(list, text, markupSource);
     const known = sentLists.includes(list.id);
+    const request = { listId: list.id, text, ignoreNumericTerms: markupSource };
     try {
       let reply = await postTerms({
-        listId: list.id,
+        ...request,
         entries: known ? undefined : list.terms,
-        text,
       });
       if (!known) {
         if (sentLists.length >= 4) sentLists.shift();
         sentLists.push(list.id);
       }
-      if ('unknownList' in reply)
-        reply = await postTerms({ listId: list.id, entries: list.terms, text });
-      return 'matches' in reply ? reply.matches : matchHere(list, text);
+      if ('unknownList' in reply) reply = await postTerms({ ...request, entries: list.terms });
+      return 'matches' in reply ? reply.matches : matchHere(list, text, markupSource);
     } catch {
-      return matchHere(list, text);
+      return matchHere(list, text, markupSource);
     }
   };
   const promise = run();

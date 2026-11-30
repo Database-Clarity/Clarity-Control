@@ -31,6 +31,7 @@ interface Pattern {
   seps: string[];
   last: Set<string>;
   matchCase: boolean;
+  hasLetter: boolean;
 }
 export type CompiledTerms = Map<string, Pattern[]>;
 
@@ -92,6 +93,7 @@ export function compileTerms(entries: readonly TermEntry[]): CompiledTerms {
         seps,
         last: englishEndings(tokens.at(-1)!),
         matchCase: entry.matchCase === true,
+        hasLetter: /\p{L}/u.test(form),
       };
       // One-word terms are indexed under every form of the word; longer ones under the first.
       for (const first of tokens.length === 1 ? pattern.last : [lower[0]!]) {
@@ -106,13 +108,18 @@ export function compileTerms(entries: readonly TermEntry[]): CompiledTerms {
 }
 
 /** Every term in `text`, left to right, never overlapping. */
-export function matchTerms(text: string, compiled: CompiledTerms): TermMatch[] {
+export function matchTerms(
+  text: string,
+  compiled: CompiledTerms,
+  ignoreNumericTerms = false,
+): TermMatch[] {
   const tokens = tokensOf(text).map((token) => ({ ...token, lower: token.text.toLowerCase() }));
   const found: TermMatch[] = [];
   for (let i = 0; i < tokens.length; i++) {
     const candidates = compiled.get(tokens[i]!.lower);
     if (!candidates) continue;
     for (const pattern of candidates) {
+      if (ignoreNumericTerms && !pattern.hasLetter) continue;
       const n = pattern.tokens.length;
       if (i + n > tokens.length) continue;
       let ok = true;

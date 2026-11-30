@@ -6,7 +6,7 @@ import { elementTagToken } from '../markup/elementTags.js';
 
 const wrappers = new Set([...markupColors, 'background', 'link', 'title']);
 /** Preserve source offsets and barriers: a tag never joins two halves of a term. */
-export function glossaryProse(source: string): string {
+export function glossaryProse(source: string, keepNumbers = false): string {
   const chars = source.split('');
   const blank = (from: number, to: number) => {
     for (let i = from; i < to; i++) if (chars[i] !== '\n') chars[i] = ' ';
@@ -37,7 +37,8 @@ export function glossaryProse(source: string): string {
       }
       for (const match of line.matchAll(variableReferencePattern))
         blank(offset + match.index, offset + match.index + match[0].length);
-      for (const match of line.matchAll(/\$\{[^}\n]*\}|\d+(?:[.,]\d+)?/g))
+      const hidden = keepNumbers ? /\$\{[^}\n]*\}/g : /\$\{[^}\n]*\}|\d+(?:[.,]\d+)?/g;
+      for (const match of line.matchAll(hidden))
         blank(offset + match.index, offset + match.index + match[0].length);
     }
     offset += line.length + 1;

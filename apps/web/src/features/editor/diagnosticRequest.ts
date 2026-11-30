@@ -68,7 +68,7 @@ export function computeMissingTerms(input: DiagnosticInput): string[] {
     if (glossaryChecks.size >= 32) glossaryChecks.delete(glossaryChecks.keys().next().value!);
     glossaryChecks.set(check.id, check.entries);
   }
-  const prose = check && input.text.trim() ? glossaryProse(maskConflicts(input.text)) : '';
+  const prose = check && input.text.trim() ? glossaryProse(maskConflicts(input.text), true) : '';
   const missingTerms =
     !prose.trim() || !check
       ? []
