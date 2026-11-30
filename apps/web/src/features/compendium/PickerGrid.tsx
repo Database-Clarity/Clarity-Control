@@ -489,6 +489,15 @@ export const PickerGrid = memo(function PickerGrid({
       data-grid-filling={!filled}
       aria-busy={!filled}
       onKeyDown={move}
+      onFocus={(event) => {
+        // Focus always shows a cursor: the first cell of the row the sheet opened on.
+        if (cursor || event.target !== event.currentTarget) return;
+        for (let row = target.row; row <= occupancy.lastRow; row++)
+          for (let col = 0; col < columns; col++) {
+            const entry = occupancy.at(row, col);
+            if (entry) return onCursor({ row: entry.row, col: entry.col });
+          }
+      }}
       onMouseDown={(event) => {
         // Cells never take focus: the sheet keeps it, so its keys and Enter keep working.
         if (cellOf(event.target)) {

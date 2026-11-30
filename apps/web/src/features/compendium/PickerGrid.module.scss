@@ -10,9 +10,10 @@
   // Rows mounted above move scrollTop by their own height; native anchoring would add it twice.
   overflow-anchor: none;
   background: var(--sheet-bg);
+  // The cell cursor is the focus indicator (the sheet sets one on focus); an outline on the
+  // scroller would show only in its scrollbar gutter, under the rows.
   &:focus-visible {
-    outline: 2px solid var(--sheet-cursor);
-    outline-offset: -2px;
+    outline: none;
   }
 }
 
