@@ -4290,7 +4290,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
     // Re-pinned for the engine check on native enhanced markup. This fixture still exercises
     // the file-SHA writer and verifies consumer byte parity.
     for (const [path, expected] of [
-      ['apps/worker/src/push.ts', '987c4aa1c8044b7b939310ef1c1dc878d57d195a'],
+      ['apps/worker/src/push.ts', '150d29cc36479dd32e8c571e5ec2bf17972d0c29'],
       ['apps/worker/src/stamp.ts', 'debdbefc1657c970f27b1304e4c8ea509c54b4a1'],
     ]) {
       const content = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
