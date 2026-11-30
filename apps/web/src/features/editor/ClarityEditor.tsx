@@ -1117,6 +1117,7 @@ export function ClarityEditor({
       {rowShown && (
         <MarkupRow
           key={lang}
+          lang={lang}
           view={view}
           globals={globals}
           usage={usage}

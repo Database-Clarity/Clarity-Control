@@ -1,6 +1,6 @@
 import { stableStringify } from '@clarity/core';
 import {
-  localizableBuiltIns,
+  localizedSnippetSources,
   localizedSnippetLangSchema,
   snippetEnglishHash,
   snippetTranslationChangeSchema,
@@ -57,7 +57,7 @@ export async function localizedSnippetsRoute(
     const stored = snippetTranslationsSchema.safeParse(file?.value ?? {});
     const team = teamSnippetsSchema.safeParse(teamFile?.value ?? emptyTeamSnippets());
     if (!stored.success || !team.success) throw new HttpError(502, 'Invalid stored snippets');
-    const english = [...localizableBuiltIns, ...team.data.snippets];
+    const english = localizedSnippetSources(team.data.snippets);
     const translations = stored.data;
     if (management) return json({ translations });
     if (!write) {

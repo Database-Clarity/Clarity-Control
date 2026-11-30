@@ -6,14 +6,15 @@ import { undo } from '@codemirror/commands';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   markupIcons,
-  markupSnippets,
+  markupSnippetExamples,
   markupSymbols,
   markupTags,
   parseMarkup,
   type MarkupGlobals,
 } from '@clarity/core';
 import { ClarityEditor } from '../ClarityEditor';
-import { markupEntries, rowEntries, rowOrder, rowSeparator } from './entries';
+import { rowEntries, rowOrder, rowSeparator } from './entries';
+import { markupEntries, seedMigratedSnippets } from '../suggest/snippetTestSupport';
 import { useMarkupRow } from './useMarkupRow';
 import { useSettingsStore } from '../../../stores/settings';
 import { acceptSuggestion, suggestState } from '../suggest/state';
@@ -29,6 +30,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  seedMigratedSnippets();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   // jsdom has no layout: the caret is "at" a fixed spot inside a window-sized editor.
   vi.spyOn(EditorView.prototype, 'coordsAtPos').mockReturnValue({
@@ -243,7 +245,7 @@ describe('the markup row catalogue', () => {
       const name = tag.id.replace('tag:', '');
       expect(ids.has(name) || ids.has(`inline:${name}`) || ids.has(name)).toBe(true);
     }
-    expect(markupSnippets.some((snippet) => snippet.id === 'enhanced-block')).toBe(true);
+    expect(markupSnippetExamples.some((snippet) => snippet.id === 'enhanced-block')).toBe(true);
   });
 });
 

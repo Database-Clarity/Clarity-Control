@@ -13,7 +13,6 @@ import {
   teamSnippetSeeds,
   type CustomSnippet,
 } from '../../../../../packages/core/src/customSnippets';
-import { markupSnippets } from '../../../../../packages/core/src/markup/snippets';
 import { languageLabel } from '../../languageLabels';
 import {
   copyPersonalSnippetToTeam,
@@ -38,15 +37,12 @@ import styles from './Snippets.module.scss';
 
 const teamId = () => `team:${crypto.randomUUID()}`;
 const blank: SnippetDraft = { label: '', keywords: '', template: '' };
-/** The team set's limit, unchanged until the separate built-in conversion drops it. */
-const teamLimit = 100;
 /** Inserted text on one line: line breaks as a return mark, fields as their defaults' markup. */
 export const oneLine = (template: string) => template.replace(/\r?\n/g, ' ⏎ ');
 
 /**
  * Management → Snippets: every snippet in one list. Team snippets are edited in place (Delete
- * inside the editor); the built-ins stay read-only until the separate gated conversion turns them
- * into team snippets. "Words" shows another language's words of the same list (SnippetWords).
+ * inside the editor). "Words" shows another language's words for team snippets and fixed tags.
  */
 export function SnippetsSection() {
   const [lang, setLang] = useState<Lang>('en');
@@ -132,7 +128,6 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
   useEffect(reload, [reload]);
 
   const list = team ?? [];
-  const full = list.length >= teamLimit;
   const labels = new Set(list.map((snippet) => snippet.label.toLowerCase()));
   const ids = new Set(list.map((snippet) => snippet.id));
   // The starter set (Refills, Enemy Rank): offered while any of it is missing.
@@ -208,9 +203,6 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
   const hit = (label: string, template: string, keywords = '') =>
     !needle || [label, template, keywords].some((text) => text.toLowerCase().includes(needle));
   const shownTeam = list.filter((snippet) =>
-    hit(snippet.label, snippet.template, snippet.keywords),
-  );
-  const shownBuiltIns = markupSnippets.filter((snippet) =>
     hit(snippet.label, snippet.template, snippet.keywords),
   );
 
@@ -291,7 +283,7 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
         {team && missingSeeds.length > 0 && (
           <button
             type="button"
-            disabled={busy || full}
+            disabled={busy}
             onClick={() =>
               void run(async () => {
                 for (const seed of missingSeeds) await write(null, seed);
@@ -317,7 +309,7 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
             </select>
             <button
               type="button"
-              disabled={busy || full}
+              disabled={busy}
               onClick={() =>
                 void run(async () => {
                   const saved = await copyPersonalSnippetToTeam(
@@ -336,8 +328,7 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
         <button
           type="button"
           data-new
-          disabled={busy || full || !team || editing === 'new'}
-          title={full ? `The team set holds ${teamLimit} snippets` : undefined}
+          disabled={busy || !team || editing === 'new'}
           onClick={() => start('new')}
         >
           New snippet
@@ -359,7 +350,7 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
       {loadError && <InlineAlert onRetry={reload}>{plainError(loadError)}</InlineAlert>}
       <ul className={styles.table} aria-label="Snippets">
         <li className={styles.tableHead} aria-hidden="true">
-          <span>Label · {shownTeam.length + shownBuiltIns.length} snippets</span>
+          <span>Label · {shownTeam.length} snippets</span>
           <span>Inserted text</span>
           <span>Search words</span>
           <span />
@@ -392,19 +383,6 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
             </li>
           ),
         )}
-        {shownBuiltIns.map((snippet) => (
-          <li key={snippet.id} className={styles.tableRow}>
-            <span className={styles.label}>{snippet.label}</span>
-            <code className={styles.text}>{oneLine(snippet.template)}</code>
-            <span className={styles.keywords}>{snippet.keywords}</span>
-            <span
-              className={`${styles.rowEnd} ${styles.muted}`}
-              title="Becomes an editable team snippet with the planned built-in conversion"
-            >
-              Built-in
-            </span>
-          </li>
-        ))}
       </ul>
     </div>
   );

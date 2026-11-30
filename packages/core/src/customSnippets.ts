@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { expandTemplate, markupSnippets, markupTags } from './markup/snippets.js';
+import { expandTemplate, markupTags } from './markup/snippets.js';
 import { validateText } from './validation/index.js';
 import { variableReferences, enhancedArrowMarkup } from './markup/braces.js';
 import { markupColors, markupEmpty, markupIcons, markupLineClasses } from './markup/syntax.js';
@@ -11,7 +11,7 @@ import { numberTargetRanges } from './markup/numberSlots.js';
 export const snippetsPath = 'config/snippets.json';
 export const personalSnippetIdSchema = z.string().regex(/^me:[a-zA-Z0-9-]{1,64}$/);
 export const teamSnippetIdSchema = z.string().regex(/^team:[a-zA-Z0-9-]{1,64}$/);
-const builtInLabels = new Set([...markupSnippets, ...markupTags].map((s) => s.label.toLowerCase()));
+const builtInLabels = new Set(markupTags.map((s) => s.label.toLowerCase()));
 // This built-in is currently declared by the editor beside the core catalogue.
 builtInLabels.add(enhancedArrowMarkup);
 
@@ -26,7 +26,9 @@ export function snippetTemplateIssue(template: string): string | undefined {
     return 'Template allows at most 100 variable references';
   if (/\s{41}/.test(template)) return 'Template whitespace runs must be at most 40 characters';
   if (/\{\{(?:[1-9]\d*\}\}|0:)/.test(template)) return 'Template fields use {{n:default}} or {{0}}';
-  const text = expandTemplate(template).text.trim();
+  // A source field may prompt for a hash. Validate the line with a legal source in that slot.
+  const importSources = /^(import [^\r\n]+? from )\{\{[1-9]\d*:[^{}\r\n]+\}\}( *)$/gm;
+  const text = expandTemplate(template.replace(importSources, '$1global$2')).text.trim();
   if (variableReferences(text).length > 100)
     return 'Template allows at most 100 variable references';
   if (/\s{41}/.test(text)) return 'Template whitespace runs must be at most 40 characters';
@@ -122,8 +124,8 @@ export const customSnippetSchema = snippetContentSchema.extend({
 });
 export const personalSnippetSchema = customSnippetSchema.extend({ id: personalSnippetIdSchema });
 export const teamSnippetSchema = customSnippetSchema.extend({ id: teamSnippetIdSchema });
-/** Bounded storage/read contract: save-time policy applies only to the new entry.
- * Avoid reparsing up to 200,000 characters on every unrelated team write, and retain
+/** Storage/read contract: save-time policy applies only to the new entry.
+ * Avoid reparsing every template on an unrelated team write, and retain
  * old entries if a built-in label is renamed later. Requests still validate new templates.
  */
 export const storedSnippetSchema = z
@@ -156,7 +158,6 @@ export const teamSnippetsSchema = z
     v: z.literal(1),
     snippets: z
       .array(storedTeamSnippetSchema)
-      .max(100)
       .refine(
         (snippets) => new Set(snippets.map((s) => s.id)).size === snippets.length,
         'Duplicate snippet id',

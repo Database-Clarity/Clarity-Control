@@ -5,6 +5,7 @@ import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MarkupGlobals } from '@clarity/core';
 import { ClarityEditor } from '../ClarityEditor';
+import { seedMigratedSnippets } from './snippetTestSupport';
 import { suggestState } from './state';
 
 // A category with base/enhanced markup, so every option is offered (markupScope.ts).
@@ -19,6 +20,7 @@ let root: Root;
 const changes: string[] = [];
 
 beforeEach(() => {
+  seedMigratedSnippets();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   // jsdom has no layout: the caret is "at" a fixed spot on screen.
   vi.spyOn(EditorView.prototype, 'coordsAtPos').mockReturnValue({

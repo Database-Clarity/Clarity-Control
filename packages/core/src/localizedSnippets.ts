@@ -1,10 +1,19 @@
 import { z } from 'zod';
-import { expandTemplate, markupSnippets, markupTags } from './markup/snippets.js';
-import { teamSnippetIdSchema } from './customSnippets.js';
+import { expandTemplate, markupTags, teamSnippetMetadata } from './markup/snippets.js';
+import { teamSnippetIdSchema, type CustomSnippet } from './customSnippets.js';
 import { langSchema } from './languages.js';
 
 export const localizedSnippetLangSchema = langSchema.refine((lang) => lang !== 'en');
-export const localizableBuiltIns = [...markupSnippets, ...markupTags];
+export const localizableBuiltIns = markupTags;
+
+/** Preserve the established Words order while reading the migrated entries from team storage. */
+export function localizedSnippetSources(team: readonly CustomSnippet[]) {
+  return [
+    ...team.filter(({ id }) => teamSnippetMetadata.has(id)),
+    ...localizableBuiltIns,
+    ...team.filter(({ id }) => !teamSnippetMetadata.has(id)),
+  ];
+}
 export const localizedSnippetIdSchema = z.union([
   z.string().refine((id) => localizableBuiltIns.some((s) => s.id === id)),
   teamSnippetIdSchema,

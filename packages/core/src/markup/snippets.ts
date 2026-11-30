@@ -1,10 +1,8 @@
 import { markupEmpty, markupIcons, markupRetiredLineStyles } from './syntax.js';
 
 /**
- * The editor's snippet catalogue. A template is plain markup with tab stops written `{{1:default}}`
- * (`{{0}}` marks where the caret ends). Nothing here changes the grammar: every snippet expands to
- * text the existing parser already understands, and the catalogue is pure data so the suggestion
- * menu, the markup row and the chips can all share it.
+ * A snippet template is plain markup with tab stops written `{{1:default}}`.
+ * `{{0}}` marks where the caret ends.
  */
 
 export type SnippetGroup = 'Values' | 'Enhanced' | 'Symbols' | 'References' | 'Format' | 'Blocks';
@@ -96,7 +94,8 @@ export function expandSnippet(snippet: Snippet, selection = ''): ExpandedTemplat
   return { text, stops: stops.length ? [stops[0]!] : [] };
 }
 
-export const markupSnippets: readonly Snippet[] = [
+/** Fixed documentation examples. The editor gets editable snippet text from the team list. */
+export const markupSnippetExamples: readonly Snippet[] = [
   {
     id: 'editor-note',
     label: 'Editor note',
@@ -228,6 +227,14 @@ export const markupSnippets: readonly Snippet[] = [
     help: { example: 'import main from 554409585', note: 'Draws its text.' },
   },
 ];
+
+/** Keep the editor's established slots, insertion rules, usage, and help IDs for these team IDs. */
+export const teamSnippetMetadata = new Map(
+  markupSnippetExamples.map(({ id, group, usage, block, wraps, fromSelection, about, help }) => [
+    `team:${id}`,
+    { id, group, usage, block, wraps, fromSelection, about, help },
+  ]),
+);
 
 /** The tags that wrap text, as the menu's Tags category lists them. */
 export interface TagEntry {

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import {
-  markupSnippets,
+  markupSnippetExamples,
   markupSymbols,
   markupTags,
   markupTransforms,
@@ -29,6 +29,10 @@ import {
   suggestExtension,
   suggestState,
 } from './state';
+
+import { seedMigratedSnippets } from './snippetTestSupport';
+
+beforeEach(seedMigratedSnippets);
 
 const globals: MarkupGlobals & { allowBaseEnhanced: boolean } = {
   allowBaseEnhanced: true,
@@ -62,7 +66,7 @@ const registry = [
   ...markupTransforms.map((transform) => `transform:${transform.id}`),
   ...markupTags.map((tag) => tag.id),
   ...markupSymbols.map((symbol) => symbol.id),
-  ...markupSnippets.map((snippet) =>
+  ...markupSnippetExamples.map((snippet) =>
     snippet.group === 'Format'
       ? `tag:${snippet.id.replace('wrap:', '')}`
       : snippet.id === 'pve' || snippet.id === 'pvp'

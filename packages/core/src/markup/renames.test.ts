@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { parseMarkup } from './parse.js';
 import { lowerConsumerMarkup } from './braces.js';
-import { expandSnippet, markupSnippets, markupTags } from './snippets.js';
+import { expandSnippet, markupSnippetExamples, markupTags } from './snippets.js';
 import { applyRetiredEdits, findRetiredMarkup, fixAllRetired } from '../validation/retired.js';
 
 test.each([
@@ -35,7 +35,7 @@ test('deprecated aliases offer keyword-only fixes, preserving comments and body 
 });
 
 test('the built-in catalogue follows the owner decisions', () => {
-  const ids = markupSnippets.map((snippet) => snippet.id);
+  const ids = markupSnippetExamples.map((snippet) => snippet.id);
   for (const id of [
     'arrow-values',
     'enhanced-arrow',
@@ -47,7 +47,7 @@ test('the built-in catalogue follows the owner decisions', () => {
   ])
     expect(ids).not.toContain(id);
   const expand = (id: string) =>
-    expandSnippet(markupSnippets.find((snippet) => snippet.id === id)!);
+    expandSnippet(markupSnippetExamples.find((snippet) => snippet.id === id)!);
   const pair = expand('pair');
   expect(pair.text).toBe('<pve ? /> <pvp [?] />');
   expect(pair.stops.map(({ from, to }) => pair.text.slice(from, to))).toEqual(['?', '?']);
