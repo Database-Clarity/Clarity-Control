@@ -66,8 +66,8 @@ export function Header({
   );
 }
 
-/** The lockup's own proportions (viewBox 6005 x 1020) at the header's 1.75rem height. */
-const LOCKUP_ASPECT = 6005 / 1020;
+/** The lockup's own proportions (viewBox 5777 x 1020) at the header's 1.75rem height. */
+const LOCKUP_ASPECT = 5777 / 1020;
 const LOCKUP_HEIGHT_REM = 1.75;
 /**
  * The finder slot holds the category select (12rem) and the field (14rem preferred, 12rem at

@@ -6,6 +6,8 @@
  * Light is the outlined version, not an inversion of dark.
  * 2026-11-04: the Control word was rebuilt at Clarity's own scale (lowercase x-height 413.5, Orbitron 800), with
  * the bar lifted into the i-dot band; the viewBox is 6005 x 1020 (was 5512), so the header lockup is ~9% wider.
+ * 2026-11-30: Control moved 228 units left, so the word gap is 112 (twice the 56-unit letter spacing);
+ * the viewBox is 5777 x 1020.
  */
 import dark from './lockup-k75-dark.svg';
 import light from './lockup-k75-light.svg';
