@@ -46,6 +46,8 @@ export type IntermediatePerk = {
   itemName?: string
   uploadedBy: string
   type: PerkTypes
+  /** Variant context for origin traits, kept out of rendered exports. */
+  isEnhancedOrigin?: true
   importStatsFrom?: number
   updateTracker: {
     stats?: {
@@ -83,6 +85,7 @@ export type AliasStub = {
   aliasKind: 'sandbox' | 'frame' | 'name'
   name?: string
   type?: PerkTypes
+  isEnhancedOrigin?: true
   itemHash?: number
   itemName?: string
   /** Weapon types of the alias, replaces the ones of the original when the stub has any facts */

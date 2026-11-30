@@ -1,6 +1,22 @@
 /** Semantic legacy type used by native markup preparation, never a UI label. */
 export const enhancedMarkupType = 'Weapon Trait Enhanced';
 
+export function isEnhancedOriginCategory(categoryId: string | undefined): boolean {
+  return (
+    categoryId === 'weapon-trait-origin-enhanced' ||
+    categoryId === 'weapon-trait-origin-enhanced-exotic'
+  );
+}
+
+export function categoryMarkupType(category?: { id: string; legacyType?: string }) {
+  return isEnhancedOriginCategory(category?.id) ? enhancedMarkupType : category?.legacyType;
+}
+
+/** Variant selection uses the caller's identity independently of its published type. */
+export function markupTypeFor<T extends string | undefined>(type: T, isEnhancedOrigin?: true) {
+  return isEnhancedOrigin ? enhancedMarkupType : type;
+}
+
 export interface BaseEnhancedPair {
   from: number;
   to: number;

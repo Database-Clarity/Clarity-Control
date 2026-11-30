@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { webcrypto } from 'node:crypto';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -553,6 +554,62 @@ describe('Review save destination (scheduled changes)', () => {
     expect(view.useBatchDraftStore.getState().drafts).toEqual({});
     expect(view.useDraftStore.getState().drafts).toEqual({});
     expect(view.useSaveNotice.getState().notice).toMatch(/^Saved 2 tooltips to Staged;/);
+  });
+
+  it('keeps a refused tooltip as a draft while saving the explicitly selected remainder', async () => {
+    const view = await setup('editor', '0');
+    const storage = await import('../draftStorage');
+    const writeReceipt = vi.spyOn(storage, 'writeSaveReceipt').mockResolvedValue();
+    vi.stubGlobal('crypto', webcrypto);
+    const base = extra(200);
+    const expand = (row: Tooltip, word: string): Tooltip => ({
+      ...row,
+      text: { en: { ...row.text.en!, text: word.repeat(900) } },
+    });
+    const accepted = expand(tooltip, 'Edited');
+    const refused = expand(base, 'Denied');
+    await view.review({
+      123: { base: tooltip, next: accepted },
+      200: { base, next: refused },
+    });
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const phase = new URL(request.url).searchParams.get('phase');
+      if (phase !== 'plan') throw new Error(`Unexpected request: ${request.url}`);
+      requests.push(phase);
+      const { changes } = await request.json();
+      if (changes[0].hash === 200)
+        return Response.json(
+          { error: 'Refused by save validation', details: { hash: 200 } },
+          { status: 422 },
+        );
+      return Response.json({ proof: 'test-proof', payload: '{}' });
+    });
+    try {
+      await view.settle(() => view.button('Save 2 changes')?.disabled === false);
+      await view.click('Save 2 changes');
+      await view.settle(() => Boolean(view.button('Review remaining changes')));
+      expect(host.textContent).toContain('Refused by save validation');
+      expect(requests).toEqual(['plan', 'plan']);
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(Object.keys(view.useDraftStore.getState().drafts)).toEqual(['123', '200']);
+      await view.click('Review remaining changes');
+      expect(view.useSaveState.getState().review?.changes.map(({ hash }) => hash)).toEqual([123]);
+      mocks.save.mockResolvedValue({
+        kind: 'saved',
+        commit: 'saved',
+        tooltips: [accepted],
+        savedAt: Date.now(),
+      });
+      await view.settle(() => view.button('Retry')?.disabled === false);
+      await view.click('Retry');
+      await view.settle(() => view.useSaveState.getState().review === null);
+      expect(mocks.save.mock.calls[0]?.[0]).toEqual([{ hash: 123, base: tooltip, next: accepted }]);
+      expect(view.useDraftStore.getState().drafts).toEqual({ 200: { base, next: refused } });
+    } finally {
+      writeReceipt.mockRestore();
+    }
   });
 
   it('offers no destination to translators, nor with the switch OFF', async () => {

@@ -10,6 +10,7 @@ import {
   showcaseText,
 } from '@clarity/core/markup/showcase';
 import { parseMarkup, type MarkupGlobals, type MarkupLine } from '@clarity/core/markup/parse';
+import { markupTypeFor } from '@clarity/core';
 import { lowerConsumerMarkup } from '@clarity/core/markup/braces';
 import {
   expandAliases,
@@ -216,7 +217,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
       if (cell === undefined) continue;
       const markupGlobals: MarkupGlobals = {
         ...globalsForCell(globals, language, cell.englishFallback),
-        type: perk.type,
+        type: markupTypeFor(perk.type, perk.isEnhancedOrigin),
         groupInlinePvp,
       };
       const lines = readFormatV2Lines(cell.main, markupGlobals, hash, language);

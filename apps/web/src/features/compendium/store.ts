@@ -8,11 +8,8 @@ import {
 } from '../../services/compendium';
 import { errorMessage } from '../../services/http';
 
-type RefreshRun = Awaited<ReturnType<typeof compendiumRefreshStatus>>;
-
-function successfulCheck(run: RefreshRun, previous: string | null) {
-  if (run?.status !== 'completed' || run.conclusion !== 'success') return previous;
-  return !previous || Date.parse(run.created_at) > Date.parse(previous) ? run.created_at : previous;
+function successfulCheck(next: string | null | undefined, previous: string | null) {
+  return next && (!previous || Date.parse(next) > Date.parse(previous)) ? next : previous;
 }
 
 interface CompendiumState {
@@ -47,8 +44,10 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
   async loadCheckStatus() {
     if (get().refreshing) return;
     try {
-      const run = await compendiumRefreshStatus();
-      set((state) => ({ successfulCheckAt: successfulCheck(run, state.successfulCheckAt) }));
+      const { successfulCheckAt } = await compendiumRefreshStatus(true);
+      set((state) => ({
+        successfulCheckAt: successfulCheck(successfulCheckAt, state.successfulCheckAt),
+      }));
     } catch {
       // The published content timestamp is available even when Actions status is unavailable.
     }
@@ -62,7 +61,7 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
       const deadline = Date.now() + 15 * 60_000;
       let nextDataPoll = 0;
       while (Date.now() < deadline) {
-        const run = await compendiumRefreshStatus();
+        const { run, successfulCheckAt } = await compendiumRefreshStatus();
         const requested = run && isRequestedRun(request, run) ? run : null;
         const completed = requested?.status === 'completed';
         if (completed) {
@@ -71,7 +70,7 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
               `Refresh ${requested.conclusion ?? 'failed'}; see ${requested.html_url}`,
             );
           set((state) => ({
-            successfulCheckAt: successfulCheck(requested, state.successfulCheckAt),
+            successfulCheckAt: successfulCheck(successfulCheckAt, state.successfulCheckAt),
           }));
         }
         if (completed || Date.now() >= nextDataPoll) {

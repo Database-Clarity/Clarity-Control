@@ -1,4 +1,5 @@
 import {
+  categoryMarkupType,
   extractVariables,
   languages,
   resolveAlias,
@@ -106,7 +107,7 @@ export function saveDependencies(
       variables: catalog[2] ?? '',
       titles: catalog[3] ?? '',
       imports: catalog,
-      type: data.categories.find((category) => category.id === item?.categoryId)?.legacyType,
+      type: categoryMarkupType(data.categories.find((category) => category.id === item?.categoryId)),
     };
   };
   const changed = new Map<Lang, Map<number, string>>();

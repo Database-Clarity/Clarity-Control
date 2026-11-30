@@ -29,6 +29,8 @@ import {
   exportEnginePinPath,
   exportEngineCapabilitiesPath,
   missingEnhancedEngineCapability,
+  missingEnhancedOriginEngineCapability,
+  testNativeBaseEnhancedCapability,
   translationPublishCapability,
   translationPublishIntentDigest,
   type TranslationPublishPayload,
@@ -1513,7 +1515,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         liveCommit: string;
         result: { status: string };
       }>(t, paths(id).log)!;
-      expect(log.result.status).toMatch(/done|unchanged/);
+      expect(log.result.status, JSON.stringify(log.result)).toMatch(/done|unchanged/);
       expect(git.ancestor(log.liveCommit, git.head(L)!)).toBe(true);
       const receipt = pub.receipt(log.candidateCommit, id)!;
       expect(receipt.opId).toBe(id);
@@ -1718,20 +1720,34 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       }>(f.git.tree(f.git.head(D)!), paths(id).log)!;
     const live = (f: Awaited<ReturnType<typeof setup>>) =>
       f.pub.read<Record<string, string>>(f.git.tree(f.git.head(D)!), 'live/pushed.json')!;
+    function installMarkupBraces(f: Awaited<ReturnType<typeof setup>>) {
+      const pin = f.pub.read<{ capabilities: string[] }>(
+        f.git.tree(f.git.head(D)!),
+        '.publisher/PIN',
+      )!;
+      f.change(D, {
+        '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, 'markupBraces'] },
+      });
+    }
     function impactEngine(f: Awaited<ReturnType<typeof setup>>, count?: number) {
       const oldLive = f.git.head(L)!;
+      const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
+      const engineOid = f.git.writeBlob(
+        count
+          ? `export const buildLegacy = ({ perks }, preset) => {
+              globalThis.impactFixtureConversions?.push(preset);
+              return Buffer.from(JSON.stringify(perks[123] ? Object.fromEntries(Array.from({ length: ${count} }, (_, i) => [1000 + i, perks[123]])) : {}));
+            };`
+          : 'export const buildLegacy = input => Buffer.from(JSON.stringify(input.perks));',
+      );
       const parent = f.git.commit(
         oldLive,
         {
           ...f.git.tree(oldLive),
-          [exportEnginePinPath]: f.git.writeBlob('a'.repeat(40) + '\n'),
-          [exportEnginePath]: f.git.writeBlob(
-            count
-              ? `export const buildLegacy = ({ perks }, preset) => {
-                  globalThis.impactFixtureConversions?.push(preset);
-                  return Buffer.from(JSON.stringify(perks[123] ? Object.fromEntries(Array.from({ length: ${count} }, (_, i) => [1000 + i, perks[123]])) : {}));
-                };`
-              : 'export const buildLegacy = input => Buffer.from(JSON.stringify(input.perks));',
+          [exportEnginePinPath]: pinOid,
+          [exportEnginePath]: engineOid,
+          [exportEngineCapabilitiesPath]: f.git.writeBlob(
+            encode({ version: 1, enhancedSymbol: true, engineOid, pinOid }),
           ),
         },
         'Install impact fixture converter',
@@ -1744,6 +1760,79 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         f.git.tree(f.git.head(D)!),
         paths(id).log,
       )!.result;
+    it('publishes signed native base/enhanced only with a bound TEST release', async () => {
+      const f = await setup();
+      f.options.repo = 'Database-Clarity/Live-Clarity-Database';
+      const installed = f.pub.read<{ capabilities: string[] }>(
+        f.git.tree(f.git.head(D)!),
+        '.publisher/PIN',
+      )!;
+      const source = f.git.tree(f.git.head(D)!);
+      const active = f.git.tree(
+        f.change(D, {
+          '.publisher/PIN': {
+            ...installed,
+            capabilities: [...installed.capabilities, testNativeBaseEnhancedCapability],
+          },
+        }),
+      );
+      const oldLive = f.git.head(L)!;
+      const tree = f.git.tree(oldLive);
+      const engineOid = f.git.writeBlob('export const engine = true;');
+      const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
+      const bound = { version: 1, nativeBaseEnhanced: true, engineOid, pinOid };
+      const withCapability = (engine: string) =>
+        f.git.commit(
+          oldLive,
+          {
+            ...tree,
+            [exportEnginePath]: engine,
+            [exportEnginePinPath]: pinOid,
+            [exportEngineCapabilitiesPath]: f.git.writeBlob(JSON.stringify(bound)),
+          },
+          'TEST native engine capability',
+        );
+      const parent = withCapability(engineOid);
+      expect(f.pub.testNativeBaseEnhancedAt(source, parent)).toBe(false);
+      expect(f.pub.testNativeBaseEnhancedAt(active, oldLive)).toBe(false);
+      expect(
+        f.pub.testNativeBaseEnhancedAt(active, withCapability(f.git.writeBlob('other engine'))),
+      ).toBe(false);
+      expect(
+        new Publisher(f.git, { ...f.options, liveBranch: 'converter' }).testNativeBaseEnhancedAt(
+          active,
+          parent,
+        ),
+      ).toBe(false);
+      expect(
+        new Publisher(f.git, { ...f.options, repo: 'test/local' }).testNativeBaseEnhancedAt(
+          active,
+          parent,
+        ),
+      ).toBe(false);
+      f.git.cas(L, oldLive, parent);
+      const expected = await rows(f, {
+        123: 'Duration: {{10 seconds}{11 seconds}}.',
+        124: 'import main from 123',
+      });
+      f.options.facts[123].type = 'Weapon Trait';
+      f.options.facts[124].type = 'Weapon Trait Enhanced';
+      await f.request(A, [123, 124], expected, whole);
+      await f.pub.operation(A);
+      f.assertDone();
+      const committed = f.git.head(L)!;
+      const receipt = f.pub.receipt(committed, A)!;
+      const mismatched = withCapability(f.git.writeBlob('rolled-back engine'));
+      expect(() => f.pub.merge(mismatched, receipt)).toThrow(baseEnhancedPublishMessage);
+      const result = f.pub.read<LegacyInput>(f.git.tree(committed), 'liveDescriptions.json')!;
+      for (const preset of legacyPresets) {
+        const converted = JSON.parse(new TextDecoder().decode(buildLegacy(result, preset)));
+        expect(JSON.stringify(converted[123].descriptions.en)).toContain('10 seconds');
+        expect(JSON.stringify(converted[123].descriptions.en)).not.toContain('11 seconds');
+        expect(JSON.stringify(converted[124].descriptions.en)).toContain('11 seconds');
+        expect(JSON.stringify(converted[124].descriptions.en)).not.toContain('10 seconds');
+      }
+    });
     it('keeps alias-only stamps while previewing and publishing real edits and uncertain history', async () => {
       const f = await setup();
       f.tooltip.text.en!.text = '<solar Scorch />';
@@ -2193,11 +2282,13 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       updatedAt: '2026-11-03T12:00:00.000Z',
     });
 
-    it.each(['whole', undefined] as const)(
-      'records an alias-only pair refusal for the initiating account without publishing (%s)',
-      async (selection) => {
+    it.each([
+      ['whole', enhancedPublishPairs[0]],
+      [undefined, enhancedPublishPairs[1]],
+    ] as const)(
+      'records an alias-only pair refusal for the initiating account without publishing (%s, %j)',
+      async (selection, pair) => {
         const f = await setup();
-        const pair = enhancedPublishPairs[0];
         const { base, enhanced } = pair;
         const worker = new Fixture(await makePrivateKey());
         worker.env.PUBLISH_SIGNING_KEY = f.signingKey
@@ -2271,13 +2362,14 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       },
     );
 
-    it('holds the base when the enhanced row changes away from the import after review', async () => {
+    it('holds the base with a comment-edited moved block when the enhanced import changes after review', async () => {
       const f = await setup();
-      const pair = enhancedPublishPairs[0];
+      installMarkupBraces(f);
+      const pair = enhancedPublishPairs[1];
       const { base, enhanced } = pair;
       const expected = await rows(f, {
         123: 'unrelated',
-        [base]: `Base\n\n${pair.movedBlock}`,
+        [base]: `Base\n\n${pair.movedBlock.replace('//Enhanced Version\n', '')}`,
         [enhanced]: `import main from ${base}`,
       });
       f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
@@ -2347,22 +2439,40 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       },
     );
 
-    it('publishes the full switch, then accepts a later base-only edit', async () => {
-      const f = await setup();
-      const { base, enhanced, movedBlock } = enhancedPublishPairs[0];
-      const expected = await rows(f, {
-        [base]: `Base\n\n${movedBlock}`,
-        [enhanced]: `import main from ${base}`,
-      });
-      f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
-      await f.request(A, [base, enhanced], expected, whole);
-      await f.pub.run();
-      f.assertDone(A);
-      const updated = await rows(f, { [base]: `Updated base\n\n${movedBlock}` });
-      await f.request(B, [base], updated, whole);
-      await f.pub.run();
-      f.assertDone(B);
-    });
+    it.each(enhancedPublishPairs)(
+      'inspects and publishes the $name switch, then accepts a later base-only edit',
+      async ({ base, enhanced, movedBlock }) => {
+        const f = await setup();
+        installMarkupBraces(f);
+        const parent = impactEngine(f);
+        const block = movedBlock.replace('//Enhanced Version\n', '');
+        const expected = await rows(f, {
+          [base]: `Base\n\n${block}`,
+          [enhanced]: `import main from ${base}`,
+        });
+        f.change(D, { [`live/tooltips/${enhanced}.json`]: row(enhanced, 'separate', f) });
+        await f.request(A, [base, enhanced], expected, { ...whole, impact: 'inspect' });
+        await f.pub.operation(A);
+        const preview = inspection(f);
+        expect(preview).toMatchObject({ status: 'done', impact: { total: 2 } });
+        expect(preview.impact.rows).toEqual(
+          expect.arrayContaining([base, enhanced].map((hash) => expect.objectContaining({ hash }))),
+        );
+        expect(f.git.head(L)).toBe(parent);
+        await f.request(B, [base, enhanced], expected, {
+          ...whole,
+          impact: preview.impact.approval,
+        });
+        await f.pub.operation(B);
+        f.assertDone(B);
+        expect(Object.keys(live(f)).map(Number)).toEqual([base, enhanced].sort((a, b) => a - b));
+        const updated = await rows(f, { [base]: `Updated base\n\n${block}` });
+        const C = A.slice(0, -1) + '3';
+        await f.request(C, [base], updated, whole);
+        await f.pub.operation(C);
+        f.assertDone(C);
+      },
+    );
 
     it('holds a row changed after review with its importer, publishes the rest, and records the account outcome', async () => {
       const f = await setup();
@@ -3409,6 +3519,80 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       }
     },
   );
+  it.each([false, true])(
+    'checks existing enhanced origin alias variants after an engine-only LIVE change (landed %s)',
+    async (landed) => {
+      const f = await setup();
+      const parent = f.git.head(L)!;
+      const engineOid = f.git.writeBlob('Fixture engine');
+      const pinOid = f.git.writeBlob('b'.repeat(40) + '\n');
+      const capability = { version: 1, enhancedSymbol: true, engineOid, pinOid };
+      const live = f.pub.read<LegacyInput>(f.git.tree(parent), 'liveDescriptions.json')!;
+      const old = f.git.commit(
+        parent,
+        {
+          ...f.git.tree(parent),
+          [exportEnginePath]: engineOid,
+          [exportEnginePinPath]: pinOid,
+          [exportEngineCapabilitiesPath]: f.git.writeBlob(
+            encode({ ...capability, enhancedOriginVariant: true }),
+          ),
+          'liveDescriptions.json': f.git.writeBlob(
+            encode({
+              ...live,
+              perks: {
+                ...live.perks,
+                998: {
+                  hash: 998,
+                  aliasOf: 999,
+                  aliasKind: 'frame',
+                  type: 'Weapon Trait Origin',
+                  isEnhancedOrigin: true,
+                },
+                999: {
+                  hash: 999,
+                  name: 'Source',
+                  type: 'Weapon Trait Origin',
+                  editor: { en: { main: 'Plain.\n\nenhanced (\nEnhanced.\n)', secondary: '' } },
+                },
+              },
+            }),
+          ),
+        },
+        'Install held fixture converter with a published enhanced origin alias',
+      );
+      f.git.cas(L, parent, old);
+      await f.request(A, [123], undefined, { selection: 'whole' });
+      const atomic = f.git.casMany.bind(f.git);
+      f.git.casMany = () => {
+        if (landed) f.git.cas(L, old, f.git.head(paths(A).candidate)!);
+        throw new Error('disconnect');
+      };
+      await expect(f.pub.run()).rejects.toThrow('disconnect');
+      expect(f.git.head(paths(A).candidate)).toBeTruthy();
+      f.git.casMany = atomic;
+      const rolledBack = f.change(L, { [exportEngineCapabilitiesPath]: capability });
+      if (landed) {
+        await expect(f.pub.run()).rejects.toMatchObject({
+          cause: expect.objectContaining({ message: missingEnhancedOriginEngineCapability }),
+        });
+        const data = f.git.tree(f.git.head(D)!);
+        expect(f.pub.read(data, paths(A).log)).toBeUndefined();
+        expect(f.pub.read(data, 'live/pushed.json')).toEqual({});
+      } else {
+        await f.pub.run();
+        const data = f.git.tree(f.git.head(D)!);
+        expect(f.pub.read(data, paths(A).log)).toMatchObject({
+          result: {
+            status: 'rejected',
+            error: expect.stringContaining(missingEnhancedOriginEngineCapability),
+          },
+        });
+        expect(f.pub.read(data, 'live/pushed.json')).toEqual({});
+      }
+      expect(f.git.head(L)).toBe(rolledBack);
+    },
+  );
   it.each(['ambiguous', 'exists'])('uses persisted candidate: %s', async (mode) => {
     const f = await setup();
     await f.request();
@@ -4106,7 +4290,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
     // Re-pinned for the engine check on native enhanced markup. This fixture still exercises
     // the file-SHA writer and verifies consumer byte parity.
     for (const [path, expected] of [
-      ['apps/worker/src/push.ts', '987c4aa1c8044b7b939310ef1c1dc878d57d195a'],
+      ['apps/worker/src/push.ts', '150d29cc36479dd32e8c571e5ec2bf17972d0c29'],
       ['apps/worker/src/stamp.ts', 'debdbefc1657c970f27b1304e4c8ea509c54b4a1'],
     ]) {
       const content = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');

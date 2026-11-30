@@ -60,6 +60,7 @@ const putSchema = z.object({ sha: z.string(), content: z.string(), branch: z.str
 export class Fixture {
   env: Env;
   dataHead = sha(1);
+  generatorHead = sha(900);
   /** Head of the synced-settings branch; null until the first sync creates it. */
   settingsHead: string | null = null;
   settingsRaces = 0;
@@ -531,6 +532,11 @@ export class Fixture {
       throw new Error('Repository operation did not use the installation token');
     }
     if (this.upstreamStatus) return this.response({}, this.upstreamStatus);
+    if (
+      url.pathname ===
+      `/repos/${this.env.GENERATOR_OWNER}/${this.env.GENERATOR_REPO}/commits/${this.env.GENERATOR_BRANCH}`
+    )
+      return this.response({ sha: this.generatorHead });
     if (url.pathname === '/graphql' && method === 'POST') return this.graphql(raw);
     const path = url.pathname.replace(
       '/repos/' + this.env.GITHUB_OWNER + '/' + this.env.GITHUB_REPO,

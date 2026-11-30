@@ -1,7 +1,7 @@
 import { DescriptionFilter } from '../converterSettings.js'
 import { AliasStub, ExpandedPerks, IntermediatePerk, IntermediatePerks } from '../types.js'
 
-const factNames = ['name', 'type', 'itemHash', 'itemName'] as const
+const factNames = ['name', 'type', 'itemHash', 'itemName', 'isEnhancedOrigin'] as const
 
 export const isAliasStub = (perk: IntermediatePerk | AliasStub): perk is AliasStub => 'aliasOf' in perk
 

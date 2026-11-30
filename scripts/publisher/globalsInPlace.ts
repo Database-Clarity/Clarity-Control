@@ -251,6 +251,7 @@ export function provePublication(
   now: number,
   exported: Receipt['exported'],
   options: GlobalsInPlaceOptions,
+  testNativeBaseEnhanced = false,
 ) {
   assertInPlaceLibraries(live);
   const hashes = documents.map(({ hash }) => hash);
@@ -270,7 +271,15 @@ export function provePublication(
             `Tooltip ${entry.name || entry.hash} (${lang}) still reads shared text after export.`,
           );
   }
-  const raw = exportGlobalsProof(documents, now, pub.options.facts, aliases, moves, options);
+  const raw = exportGlobalsProof(
+    documents,
+    now,
+    pub.options.facts,
+    aliases,
+    moves,
+    options,
+    testNativeBaseEnhanced,
+  );
   // `moves` adds the selected cleared removals to the stored ones.
   const allMoves = { ...pub.movesAt(tree), ...moves };
   const merge = (entries: Receipt['exported']) => {
@@ -302,10 +311,12 @@ export function exportGlobalsProof(
   aliases: Aliases,
   moves: InactiveMoves,
   globalsInPlace: GlobalsInPlaceOptions,
+  testNativeBaseEnhanced = false,
 ) {
   return exportWithInactiveMoves(documents, now, facts, aliases, moves, {
     globalsInPlace,
     preserveGlobalReferencesForProof: true,
+    testNativeBaseEnhanced,
   });
 }
 
@@ -670,6 +681,7 @@ function selectedRelease(
   live: LegacyInput,
   selection: Selection,
   maintainer: boolean,
+  testNativeBaseEnhanced = false,
 ) {
   const { published, saved } = inPlaceStores(pub, tree);
   if (!selection.length)
@@ -805,9 +817,16 @@ function selectedRelease(
             },
           );
           try {
-            const filled = exportLegacy([doc], 0, undefined, {}, { globalsInPlace: priorOptions })[
-              doc.hash
-            ];
+            const filled = exportLegacy(
+              [doc],
+              0,
+              undefined,
+              {},
+              {
+                globalsInPlace: priorOptions,
+                testNativeBaseEnhanced,
+              },
+            )[doc.hash];
             if (!isLegacyAliasStub(filled) && filled.editor[lang]?.main === cell.main) continue;
           } catch {
             // A source that cannot be reproduced cannot establish where the LIVE title came from.
@@ -911,7 +930,15 @@ function selectedRelease(
     { definitions: options.definitions },
     source,
   );
-  const refills = refillPublishedDocuments(live, live, updatedDocs, oldOptions, publishedOptions);
+  const refills = refillPublishedDocuments(
+    live,
+    live,
+    updatedDocs,
+    oldOptions,
+    publishedOptions,
+    undefined,
+    testNativeBaseEnhanced,
+  );
   return { options, published: { ...published, store: next }, refills, rewritten };
 }
 
@@ -922,16 +949,33 @@ export function refillPublishedDocuments(
   oldOptions: GlobalsInPlaceOptions,
   publishedOptions: GlobalsInPlaceOptions,
   language?: Lang,
+  testNativeBaseEnhanced = false,
 ) {
   const affected: Tooltip[] = [];
   const changedLanguages = new Map<number, Lang[]>();
   const refills: Receipt['exported'] = {};
   const expectedBefore = { ...live, perks: { ...live.perks } };
   for (const doc of documents) {
-    const old = exportLegacy([doc], 0, undefined, {}, { globalsInPlace: oldOptions })[doc.hash];
-    const filled = exportLegacy([doc], 0, undefined, {}, { globalsInPlace: publishedOptions })[
-      doc.hash
-    ];
+    const old = exportLegacy(
+      [doc],
+      0,
+      undefined,
+      {},
+      {
+        globalsInPlace: oldOptions,
+        testNativeBaseEnhanced,
+      },
+    )[doc.hash];
+    const filled = exportLegacy(
+      [doc],
+      0,
+      undefined,
+      {},
+      {
+        globalsInPlace: publishedOptions,
+        testNativeBaseEnhanced,
+      },
+    )[doc.hash];
     if (
       isLegacyAliasStub(old) ||
       isLegacyAliasStub(filled) ||
@@ -966,7 +1010,15 @@ export function refillPublishedDocuments(
     const [drift] = provesInPlace(live, expectedBefore, affectedRows(live, expectedBefore, hashes));
     if (drift) throw new Error(drift.message);
     assertInPlaceDocuments(affected, publishedOptions);
-    const raw = exportGlobalsProof(affected, 0, undefined, {}, {}, publishedOptions);
+    const raw = exportGlobalsProof(
+      affected,
+      0,
+      undefined,
+      {},
+      {},
+      publishedOptions,
+      testNativeBaseEnhanced,
+    );
     const rawPerks = { ...withAuthoredRows.perks };
     for (const { hash } of affected) {
       const existing = rawPerks[hash],
@@ -997,7 +1049,10 @@ export function refillPublishedDocuments(
 export function refillImportedTooltips(
   pub: Publisher,
   tree: Tree,
-  plan: ReturnType<typeof planInPlaceRelease> & { live: LegacyInput },
+  plan: ReturnType<typeof planInPlaceRelease> & {
+    live: LegacyInput;
+    testNativeBaseEnhanced?: boolean;
+  },
   documents: readonly Tooltip[],
   aliases: Aliases,
   exported: Receipt['exported'],
@@ -1054,7 +1109,15 @@ export function refillImportedTooltips(
     documents,
     aliases,
   );
-  const refills = refillPublishedDocuments(plan.live, withAuthoredRows, snapshots, before, after);
+  const refills = refillPublishedDocuments(
+    plan.live,
+    withAuthoredRows,
+    snapshots,
+    before,
+    after,
+    undefined,
+    plan.testNativeBaseEnhanced,
+  );
   Object.assign(plan.refills, refills);
   plan.live = { ...plan.live, perks: { ...plan.live.perks, ...refills } as LegacyInput['perks'] };
 }
@@ -1067,8 +1130,10 @@ export function planInPlaceRelease(
   maintainer: boolean,
   hasTooltipSelection = false,
   inspectRefusals = false,
+  testNativeBaseEnhanced = false,
 ) {
-  const plan = (items: Selection) => selectedRelease(pub, tree, live, items, maintainer);
+  const plan = (items: Selection) =>
+    selectedRelease(pub, tree, live, items, maintainer, testNativeBaseEnhanced);
   const refusals: { id: string; error: string }[] = [];
   try {
     return { ...plan(selection), globals: selection.map(({ id }) => id), refusals };

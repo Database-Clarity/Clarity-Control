@@ -8,6 +8,7 @@
  * reads one data snapshot only, so the RECORD-time verification derives the same held rows again.
  */
 import {
+  changedEnhancedVariantSource,
   enhancedPairPublishMessage,
   enhancedPublishPairs,
   extractBlocks,
@@ -18,6 +19,7 @@ import {
   pushedSchema,
   resolveAlias,
   selectedInactiveMoves,
+  sharedEnhancedEnglish,
   splitComposedEnhancedPair,
   setBonusHoldMessage,
   stableStringify,
@@ -54,6 +56,7 @@ export interface HoldInputs {
   /** The stored moves plus the cleared removals of the selected documents. */
   moves: InactiveMoves;
   facts: LegacyCatalog;
+  testNativeBaseEnhanced?: boolean;
   /** The reviewed digest of a saved document, as the ordinary path compares it. */
   digest(tooltip: Tooltip, hash: number): Promise<string | undefined>;
   /**
@@ -109,17 +112,45 @@ function switchingPair(
 ) {
   const english = (prefix: string, hash: number) => pairEnglish(reader, tree, prefix, hash);
   const live = english('live/tooltips', pair.enhanced);
+  const base = english('tooltips', pair.base);
   const proposedEnglish = (hash: number) =>
     proposed.find((tooltip) => tooltip.hash === hash)?.text.en?.text;
   return (
-    switchingEnhancedPair(
-      pair,
-      english('tooltips', pair.base),
-      english('tooltips', pair.enhanced),
-      live,
-    ) ||
-    switchingEnhancedPair(pair, proposedEnglish(pair.base), proposedEnglish(pair.enhanced), live)
+    switchingEnhancedPair(pair, base, english('tooltips', pair.enhanced), live) ||
+    switchingEnhancedPair(pair, proposedEnglish(pair.base), proposedEnglish(pair.enhanced), live) ||
+    (live !== undefined &&
+      !sharedEnhancedEnglish(pair, live) &&
+      [base, proposedEnglish(pair.base)].some((source) =>
+        changedEnhancedVariantSource(source, english('live/tooltips', pair.base)),
+      ))
   );
+}
+
+/** A rewrite outside the approved literal move must pass the destination converter proof. */
+export function composedEnhancedPairRewrites(
+  reader: Reader,
+  tree: Tree,
+  hashes: readonly number[],
+  aliases: Aliases,
+  proposed: readonly Tooltip[],
+) {
+  const selected = new Set(hashes.map((hash) => resolveAlias(hash, aliases)));
+  const english = (hash: number) =>
+    proposed.find((tooltip) => tooltip.hash === hash)?.text.en?.text;
+  return enhancedPublishPairs.filter((pair) => {
+    if (!selected.has(pair.base) || !selected.has(pair.enhanced)) return false;
+    const base = english(pair.base);
+    const enhanced = english(pair.enhanced);
+    const liveBase = pairEnglish(reader, tree, 'live/tooltips', pair.base);
+    const liveEnhanced = pairEnglish(reader, tree, 'live/tooltips', pair.enhanced);
+    return (
+      liveEnhanced !== undefined &&
+      !sharedEnhancedEnglish(pair, liveEnhanced) &&
+      sharedEnhancedEnglish(pair, enhanced) &&
+      changedEnhancedVariantSource(base, liveBase) &&
+      splitComposedEnhancedPair(pair, base, enhanced, liveBase, liveEnhanced)
+    );
+  });
 }
 
 export function splitEnhancedPair(
@@ -128,6 +159,7 @@ export function splitEnhancedPair(
   hashes: readonly number[],
   aliases: Aliases,
   proposed?: readonly Tooltip[],
+  rewrites: readonly EnhancedPublishPair[] = [],
 ) {
   const selected = new Set(hashes.map((hash) => resolveAlias(hash, aliases)));
   const split = enhancedPublishPairs.find((pair) => {
@@ -138,12 +170,15 @@ export function splitEnhancedPair(
     if (!hasBase || !hasEnhanced) return true;
     const english = (hash: number) =>
       proposed?.find((tooltip) => tooltip.hash === hash)?.text.en?.text;
-    return splitComposedEnhancedPair(
-      pair,
-      english(pair.base),
-      english(pair.enhanced),
-      pairEnglish(reader, tree, 'live/tooltips', pair.base),
-      pairEnglish(reader, tree, 'live/tooltips', pair.enhanced),
+    const base = english(pair.base);
+    const enhanced = english(pair.enhanced);
+    const liveBase = pairEnglish(reader, tree, 'live/tooltips', pair.base);
+    const liveEnhanced = pairEnglish(reader, tree, 'live/tooltips', pair.enhanced);
+    if (base === undefined || enhanced === undefined) return true;
+    if (rewrites.includes(pair)) return false;
+    return (
+      (!sharedEnhancedEnglish(pair, enhanced) && changedEnhancedVariantSource(base, liveBase)) ||
+      splitComposedEnhancedPair(pair, base, enhanced, liveBase, liveEnhanced)
     );
   });
   return (
@@ -220,6 +255,7 @@ export async function heldRows(
       const checked = await refuseBaseEnhanced(github, '', [root], aliases, [], undefined, {
         moves: stored,
         removals: new Map(removals),
+        testNativeBaseEnhanced: async () => inputs.testNativeBaseEnhanced === true,
       });
       for (const checkedDocument of checked.values())
         refuseUnlowerable(checkedDocument, pin, 'published');

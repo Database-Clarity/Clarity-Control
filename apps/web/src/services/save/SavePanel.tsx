@@ -435,6 +435,7 @@ function SaveSession({
   );
   const [reloadRequired, setReloadRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<number | null>(null);
   const progress = useSaveProgress();
   const confirmed = useMemo(() => new Set(progress.confirmed ?? []), [progress.confirmed]);
   const rowState = useCallback(
@@ -550,6 +551,7 @@ function SaveSession({
       return;
     setPending(true);
     setError(null);
+    setRefused(null);
     const drafts = useDraftStore.getState();
     let checkedSources = changedSource;
     let staged: { id: string; done: number; total: number } | undefined;
@@ -713,11 +715,13 @@ function SaveSession({
         close();
       } else if (result.kind === 'failed') {
         retainRemainder(result.accepted);
+        setRefused(result.refused ?? null);
         setReloadRequired(!!result.reload);
         const status = saved
           ? `Saved ${saved} of ${saved + changes.length - result.accepted.size} tooltips. Remaining drafts were kept.`
           : 'Nothing was confirmed saved.';
-        setError(`${result.error}. ${status}${result.reload ? '' : ' Retry when ready.'}`);
+        const name = result.refused === undefined ? '' : `${tooltipName(result.refused, data)}: `;
+        setError(`${name}${result.error}. ${status}${result.reload ? '' : ' Retry when ready.'}`);
       } else {
         if (source) useCompendiumStore.setState({ data: source });
         kept.current = null;
@@ -893,6 +897,26 @@ function SaveSession({
             <div className={styles.alerts}>
               {(denied || validation?.error || error) && (
                 <p role="alert">{denied || validation?.error || error}</p>
+              )}
+              {refused !== null && changes.length > 1 && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => {
+                    const remaining = saveRemainder(review, new Set([refused]));
+                    if (owner && canRemember())
+                      kept.current = { owner, key: changeKey(remaining), typed, destination };
+                    const sources = changedSource.filter(({ hash }) => hash !== refused);
+                    if (acknowledged === sourceKey(changedSource))
+                      setAcknowledged(sourceKey(sources));
+                    setChangedSource(sources);
+                    useSaveState.setState({ review: remaining });
+                    setRefused(null);
+                    setError(null);
+                  }}
+                >
+                  Review remaining changes
+                </button>
               )}
               {unresolved && <p role="alert">Resolve the open conflicts before saving.</p>}
               {paused && (

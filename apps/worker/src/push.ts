@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   inactivePublishableHash,
   enhancedArrowMarkup,
+  usesEnhancedOriginVariant,
   aliasGroupsPath,
   inactiveMovesPath,
   isMovedInactive,
@@ -321,12 +322,17 @@ export async function pushLive(
       throw new HttpError(422, String(error));
     }
     const text = blobContent({ ...live, perks });
-    const native = text.includes(enhancedArrowMarkup);
-    if (native && github.remaining < 4 + recordCost)
+    const enhancedSymbol = text.includes(enhancedArrowMarkup);
+    const enhancedOriginVariant = usesEnhancedOriginVariant(perks);
+    const engineBound = enhancedSymbol || enhancedOriginVariant;
+    if (engineBound && github.remaining < 4 + recordCost)
       throw new HttpError(503, 'This push needs too many upstream requests; push fewer tooltips');
     try {
-      liveCommit = native
-        ? await github.putNativeLive(liveHead, text, user)
+      liveCommit = engineBound
+        ? await github.putEngineBoundLive(liveHead, text, user, {
+            enhancedSymbol,
+            enhancedOriginVariant,
+          })
         : await github.putLive(file.sha, text, user);
       break;
     } catch (error) {

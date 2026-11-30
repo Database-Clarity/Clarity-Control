@@ -383,7 +383,7 @@
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   border-block: 1px solid var(--hair);
   // Only the rendered window contributes layout and paint.
   contain: strict;
@@ -663,7 +663,7 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
   min-height: 0;
   max-width: 100%;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   // Scroll cue: a soft shade on an edge that has more columns past it. The cover layers scroll
   // with the content and hide the shade once that edge is reached.
   background:

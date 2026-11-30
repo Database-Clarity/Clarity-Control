@@ -21,7 +21,11 @@ import {
   schedulePaths,
   type Batch,
 } from '@clarity/core/schedule';
-import { refuseBaseEnhanced, refuseUnpairedEnhancedPublish } from '../baseEnhanced.js';
+import {
+  refuseBaseEnhanced,
+  refuseUnpairedEnhancedPublish,
+  testNativeAdmission,
+} from '../baseEnhanced.js';
 import { loadAliases } from '../catalog.js';
 import { refuseUnlowerable } from '../elementTags.js';
 import { GitHub, RefRace, type RepoFile } from '../github.js';
@@ -230,7 +234,7 @@ export async function scheduleBatch(
           aliases,
           active,
           scope,
-          { moves },
+          { moves, testNativeBaseEnhanced: testNativeAdmission(github, state.pin) },
         )
       : new Map();
     aliases = scope?.aliases ?? aliases;

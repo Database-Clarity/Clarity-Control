@@ -132,9 +132,13 @@
   border-radius: 0.25rem;
   overflow: hidden;
 
-  // The header list's width and offset come from TooltipNavigation (its rows' width, kept inside
+  // The header list's width and offset come from useFinderPopupWidth (its rows' width, kept inside
   // the viewport); this is the width before that runs.
   max-width: calc(100vw - 1rem);
+
+  &[data-variant='bar'] {
+    overscroll-behavior-y: contain;
+  }
 
   &[data-variant='sheet'] {
     position: static;
@@ -153,7 +157,7 @@
   margin: 0;
   padding: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   list-style: none;
 
   &[data-windowed] {
@@ -162,6 +166,14 @@
     height: min(calc(0.6 * var(--app-h)), 26rem);
     contain: strict;
   }
+}
+
+.virtualRows {
+  position: relative;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .option {
@@ -442,6 +454,18 @@
 // (8px + 3px), kept whether or not a row has either, so the context text ends on one edge.
 .option {
   --finder-marker-width: calc(2.5625rem + 11px);
+}
+.option[data-markers='off'] {
+  --finder-marker-width: 0px;
+  column-gap: 0.375rem;
+}
+
+.finder[data-feedback][data-variant='sheet'] {
+  padding: 0;
+
+  .listbox {
+    max-height: min(calc(0.6 * var(--app-h)), 26rem);
+  }
 }
 .option > .markers {
   grid-column: -2;

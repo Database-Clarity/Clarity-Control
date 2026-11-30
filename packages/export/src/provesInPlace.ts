@@ -1,4 +1,4 @@
-import { effectiveSharedNotes, extractBlocks } from '@clarity/core';
+import { effectiveSharedNotes, extractBlocks, markupTypeFor } from '@clarity/core';
 import { descriptionConverter } from './converter/descriptionConverter.js';
 import { expandAliases } from './converter/index.js';
 import { lowerInput } from './elementTags.js';
@@ -44,7 +44,7 @@ function formatV2Lines(input: ReaderInputs, hash: string, language: ExportLangua
     cell.main,
     {
       ...globalsForCell(input.globals, language, cell.englishFallback),
-      type: row.type,
+      type: markupTypeFor(row.type, row.isEnhancedOrigin),
     },
     hash,
     language,
@@ -90,7 +90,7 @@ function refusal(
             ...globals,
             titles,
             imports,
-            type: row.type,
+            type: markupTypeFor(row.type, row.isEnhancedOrigin),
             lang: cell.englishFallback ? 'en' : language,
           },
           names,
@@ -117,7 +117,7 @@ function refusal(
         {
           ...globals,
           titles,
-          type: target.type,
+          type: markupTypeFor(target.type, target.isEnhancedOrigin),
           lang: editor.englishFallback ? 'en' : language,
         },
         names,

@@ -4,7 +4,23 @@ let key: string;
 let fixture: Fixture;
 const calls: { url: string; method: string; body: unknown }[] = [];
 let runs: unknown[];
+let successes: unknown[];
+let jobs: unknown[];
+const jobsByRun = new Map<number, unknown[]>();
 let status: number;
+const previous = {
+  id: 1,
+  status: 'completed',
+  conclusion: 'success',
+  created_at: '2026-10-27T00:00:00Z',
+  html_url: 'https://github.com/test-org/Compendium-data/actions/runs/1',
+};
+const completion = '2026-10-27T00:05:00Z';
+const refreshJob = (completed_at: string) => ({
+  name: 'refresh',
+  conclusion: 'success',
+  completed_at,
+});
 beforeAll(async () => {
   key = await makePrivateKey();
 });
@@ -12,20 +28,31 @@ beforeEach(() => {
   fixture = new Fixture(key);
   calls.length = 0;
   runs = [];
+  successes = [];
+  jobs = [];
+  jobsByRun.clear();
   status = 200;
   const original = fixture.fetch.bind(fixture);
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.pathname.includes('/actions/workflows/')) {
+      if (url.pathname.includes('/actions/')) {
         calls.push({
           url: url.href,
           method: init?.method ?? 'GET',
           body: init?.body ? JSON.parse(String(init.body)) : undefined,
         });
         if (url.pathname.endsWith('/dispatches')) return new Response(null, { status: 204 });
-        return Response.json({ workflow_runs: runs }, { status });
+        const jobRun = /\/actions\/runs\/(\d+)\//.exec(url.pathname);
+        if (jobRun) return Response.json({ jobs: jobsByRun.get(Number(jobRun[1])) ?? jobs });
+        const workflow_runs = url.searchParams.get('status') === 'success' ? successes : runs;
+        return Response.json(
+          {
+            workflow_runs: workflow_runs.slice(0, Number(url.searchParams.get('per_page'))),
+          },
+          { status },
+        );
       }
       return original(input, init);
     }),
@@ -50,6 +77,10 @@ it.each([3, 4, 99])('denies refresh/status for role user %s without dispatching'
   expect((await fixture.request('/compendium/refresh/status', 'GET', undefined, id)).status).toBe(
     403,
   );
+  expect(
+    (await fixture.request('/compendium/refresh/status?includeHistory=1', 'GET', undefined, id))
+      .status,
+  ).toBe(403);
   expect(calls).toHaveLength(0);
 });
 it('returns progress and reuses an already queued/running refresh', async () => {
@@ -60,9 +91,9 @@ it('returns progress and reuses an already queued/running refresh', async () => 
     created_at: '2026-10-27T00:00:00Z',
     html_url: 'https://github.com/test-org/Compendium-data/actions/runs/123',
   };
-  runs = [run];
+  runs = [{ ...run, run_attempt: 1 }];
   const response = await fixture.request('/compendium/refresh/status');
-  expect(await response.json()).toEqual({ run });
+  expect(await response.json()).toEqual({ run, successfulCheckAt: null });
   expect((await fixture.request('/compendium/refresh', 'POST')).status).toBe(202);
   expect(calls.every((call) => call.method === 'GET')).toBe(true);
 });
@@ -70,6 +101,7 @@ it('reports completed, unchanged and failed runs without success-shaped fetch fa
   runs = [
     {
       id: 1,
+      run_attempt: 1,
       status: 'completed',
       conclusion: 'failure',
       created_at: '2026-10-27T00:00:00Z',
@@ -82,4 +114,148 @@ it('reports completed, unchanged and failed runs without success-shaped fetch fa
   status = 404;
   expect((await fixture.request('/compendium/refresh', 'POST')).status).toBe(502);
   expect(calls.every((call) => call.method === 'GET')).toBe(true);
+});
+
+it.each(['pending', 'failed'])('loads the last success behind a newer %s run', async (state) => {
+  const pending = state === 'pending';
+  const run = {
+    ...previous,
+    id: 2,
+    status: pending ? 'queued' : 'completed',
+    conclusion: pending ? null : 'failure',
+  };
+  runs = [{ ...run, run_attempt: 1 }];
+  successes = [{ ...previous, run_attempt: 2 }];
+  jobs = [
+    { name: 'refresh', conclusion: 'success', completed_at: completion, logs_url: 'private' },
+  ];
+  fixture.env.COMPENDIUM_REF = 'configured/ref';
+
+  const response = await fixture.request('/compendium/refresh/status?includeHistory=1');
+  expect(await response.json()).toEqual({ run, successfulCheckAt: completion });
+  expect(calls.map(({ url }) => url.split('/Compendium-data')[1])).toEqual([
+    '/actions/workflows/compendium.yml/runs?branch=configured%2Fref&per_page=5',
+    '/actions/workflows/compendium.yml/runs?branch=configured%2Fref&per_page=1&status=success',
+    '/actions/runs/1/jobs?filter=all&per_page=100',
+  ]);
+});
+
+it.each(['queued', 'completed'])(
+  'recovers the prior successful attempt when a rerun is %s',
+  async (state) => {
+    const run = {
+      ...previous,
+      id: 2,
+      status: state,
+      conclusion: state === 'queued' ? null : 'failure',
+    };
+    runs = [
+      { ...run, run_attempt: 2 },
+      { ...previous, run_attempt: 1 },
+    ];
+    jobsByRun.set(2, [
+      { name: 'refresh', conclusion: run.conclusion, completed_at: '2026-10-27T00:08:00Z' },
+      refreshJob(completion),
+    ]);
+    jobsByRun.set(1, [refreshJob('2026-10-27T00:03:00Z')]);
+
+    const response = await fixture.request('/compendium/refresh/status?includeHistory=1');
+    expect(await response.json()).toEqual({ run, successfulCheckAt: completion });
+    expect(calls.some(({ url }) => url.includes('/runs/2/jobs?filter=all'))).toBe(true);
+  },
+);
+
+it('uses the latest job completion even when it comes from an older workflow run', async () => {
+  const newer = { ...previous, id: 2, created_at: '2026-10-27T00:04:00Z' };
+  runs = [
+    { ...newer, run_attempt: 1 },
+    { ...previous, run_attempt: 2 },
+  ];
+  const rerunCompleted = '2026-10-27T00:07:00Z';
+  jobsByRun.set(2, [refreshJob(completion)]);
+  jobsByRun.set(1, [refreshJob('2026-10-27T00:01:00Z'), refreshJob(rerunCompleted)]);
+
+  const response = await fixture.request('/compendium/refresh/status?includeHistory=1');
+  expect(await response.json()).toEqual({ run: newer, successfulCheckAt: rerunCompleted });
+  expect(calls).toHaveLength(3);
+});
+
+it.each([undefined, 'invalid'])(
+  'preserves status and dispatch with attempt metadata %s',
+  async (attempt) => {
+    runs = [{ ...previous, run_attempt: attempt }];
+    jobs = [refreshJob(completion)];
+    const response = await fixture.request('/compendium/refresh/status');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ run: previous, successfulCheckAt: completion });
+    expect(calls.at(-1)?.url).toContain('/runs/1/jobs?filter=latest&per_page=1');
+    expect((await fixture.request('/compendium/refresh', 'POST')).status).toBe(202);
+    expect(calls.at(-1)?.method).toBe('POST');
+  },
+);
+
+it('bounds recent attempts to five run lookups before the older success fallback', async () => {
+  runs = [7, 6, 5, 4, 3, 2].map((id) => ({
+    ...previous,
+    id,
+    conclusion: 'failure',
+    run_attempt: 2,
+  }));
+  successes = [{ ...previous, run_attempt: 1 }];
+  jobsByRun.set(1, [refreshJob(completion)]);
+  const response = await fixture.request('/compendium/refresh/status?includeHistory=1');
+  expect(await response.json()).toMatchObject({ successfulCheckAt: completion });
+  const jobsCalls = calls.filter(({ url }) => url.includes('/jobs?'));
+  expect(jobsCalls.map(({ url }) => url.split('/actions/runs/')[1])).toEqual(
+    [7, 6, 5, 4, 3, 1].map((id) => `${id}/jobs?filter=all&per_page=100`),
+  );
+  expect(calls).toHaveLength(8);
+});
+
+it('skips a secondary run with a null status and still checks valid older runs', async () => {
+  const latest = { ...previous, id: 3 };
+  runs = [
+    { ...latest, run_attempt: 1 },
+    { ...previous, id: 2, status: null, conclusion: null },
+    { ...previous, run_attempt: 2 },
+  ];
+  const rerunCompleted = '2026-10-27T00:07:00Z';
+  jobsByRun.set(3, [refreshJob(completion)]);
+  jobsByRun.set(1, [refreshJob(rerunCompleted)]);
+
+  const response = await fixture.request('/compendium/refresh/status?includeHistory=1');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ run: latest, successfulCheckAt: rerunCompleted });
+  expect(calls).toHaveLength(3);
+  expect(calls.some(({ url }) => url.includes('/runs/2/jobs'))).toBe(false);
+});
+
+it('keeps the latest run status required for history, polling, and dispatch', async () => {
+  runs = [{ ...previous, id: 2, status: null, conclusion: null }, previous];
+  expect((await fixture.request('/compendium/refresh/status?includeHistory=1')).status).toBe(502);
+  expect((await fixture.request('/compendium/refresh/status')).status).toBe(502);
+  expect((await fixture.request('/compendium/refresh', 'POST')).status).toBe(502);
+  expect(calls).toHaveLength(3);
+  expect(calls.every(({ method, url }) => method === 'GET' && url.includes('/workflows/'))).toBe(
+    true,
+  );
+});
+
+it('reads only the latest successful job during refresh polling', async () => {
+  runs = [{ ...previous, run_attempt: 1 }];
+  jobs = [{ name: 'refresh', conclusion: 'success', completed_at: completion }];
+  const response = await fixture.request('/compendium/refresh/status');
+  expect(await response.json()).toMatchObject({ successfulCheckAt: completion });
+  expect(calls).toHaveLength(2);
+});
+
+it('preserves completed progress when completion metadata cannot be read', async () => {
+  runs = [{ ...previous, run_attempt: 1 }];
+  jobs = [{ name: 'refresh', conclusion: 'success', completed_at: 'invalid' }];
+  const response = await fixture.request('/compendium/refresh/status');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    run: { conclusion: 'success' },
+    successfulCheckAt: null,
+  });
 });

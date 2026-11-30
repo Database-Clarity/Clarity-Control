@@ -26,7 +26,13 @@ import { flushSync } from 'react-dom';
 import { replaceDraftBody } from '../editor/numbers/englishStructure';
 import { EditorView } from '@codemirror/view';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { translationQueue, type Lang, type MarkupGlobals, type Tooltip } from '@clarity/core';
+import {
+  categoryMarkupType,
+  translationQueue,
+  type Lang,
+  type MarkupGlobals,
+  type Tooltip,
+} from '@clarity/core';
 import { apiUrl } from '../../services/api';
 import { importGlobals, previewNumberGlobals } from '../../services/tooltipImports';
 import { tooltipSourceCommit, useDataStore, type EditorData } from '../../stores/data';
@@ -491,19 +497,15 @@ function TooltipWorkspace({
   const pausedOnPhone = phone && pausedForOther;
   const hosted = column !== null;
   const nameOf = (variant: number) => archivedItemFor(variant, data)?.name ?? `Tooltip ${variant}`;
-  const legacyOf = (variant: number) =>
-    data.categories.find((category) => category.id === archivedItemFor(variant, data)?.categoryId)
-      ?.legacyType;
   const globalsFor = (
     variant: number,
     typed = typedGlobals,
     numberHash = variant,
   ): ScopedMarkupGlobals => {
+    const categoryId = data.items[variant]?.categoryId ?? archivedItemFor(variant, data)?.categoryId;
     const globals = typed(
-      legacyOf(variant),
-      categoriesWithEnhanced(data).has(
-        data.items[variant]?.categoryId ?? archivedItemFor(variant, data)?.categoryId ?? '',
-      ),
+      categoryMarkupType(data.categories.find((category) => category.id === categoryId)),
+      categoriesWithEnhanced(data).has(categoryId ?? ''),
     );
     const source = typed === futureGlobals ? future : shown;
     const model = typed === futureGlobals && futureData ? futureData : data;

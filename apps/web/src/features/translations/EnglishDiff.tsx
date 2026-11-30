@@ -5,6 +5,8 @@ import { errorMessage } from '../../services/http';
 import { WordDiff } from '../../ui/diff';
 import { When } from '../../ui/When';
 import { DiffCaption, DiffView } from '../history/DiffView';
+import { useRawDiff } from '../history/diffPreference';
+import { ReadingTooltip } from '../preview/ReadingTooltip';
 import { findTranslationSource, type TranslationSource } from './source';
 import { MarkupOnlyEnglish } from './MarkupOnlyEnglish';
 import styles from '../drift/Status.module.scss';
@@ -45,6 +47,7 @@ export function EnglishDiffContent({
   renderAfter?(text: string, offset: number): ReactNode;
 }) {
   const [source, setSource] = useState<TranslationSource | null>(null);
+  const [raw] = useRawDiff();
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -103,7 +106,11 @@ export function EnglishDiffContent({
               <p className={styles.muted}>{source.reason} Showing current English instead.</p>
             )}
             <h3>Current English (source diff unavailable)</h3>
-            <p className={styles.text}>{renderAfter ? renderAfter(current, 0) : current}</p>
+            {renderAfter || raw ? (
+              <p className={styles.text}>{renderAfter ? renderAfter(current, 0) : current}</p>
+            ) : (
+              <ReadingTooltip text={current} hash={hash} />
+            )}
           </>
         )
       )}

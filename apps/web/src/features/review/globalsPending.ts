@@ -297,9 +297,16 @@ export function publishedCell(
   if (!data?.bundle.globalsPending || !tooltip || tooltip.hash < 0) return { text, language: lang };
   const { options } = reviewImportOptions(data, side, selected);
   try {
-    const exported = exportLegacy([tooltip], 0, undefined, {}, { globalsInPlace: options })[
-      tooltip.hash
-    ];
+    const exported = exportLegacy(
+      [tooltip],
+      0,
+      undefined,
+      {},
+      {
+        globalsInPlace: options,
+        preserveMarkupForPreview: true,
+      },
+    )[tooltip.hash];
     const cell = exported && !isLegacyAliasStub(exported) ? exported.editor[lang] : undefined;
     if (cell) return { text: cell.main, language: cell.englishFallback ? 'en' : lang };
   } catch {
@@ -325,7 +332,10 @@ function reviewImportOptions(
     if (published)
       return { document: renames.length ? rewriteTooltipGlobals(published, renames) : published };
   };
-  return { options: withImportedGlobalsFallback(definitions, source), source };
+  return {
+    options: withImportedGlobalsFallback(definitions, source, { preserveMarkupForPreview: true }),
+    source,
+  };
 }
 
 /** A filled cell and its numeric imports use the same definitions and source selection. */
@@ -353,6 +363,7 @@ export function publishedGlobals(
             {},
             {
               globalsInPlace: input.draft ? options : { ...options, unavailable: undefined },
+              preserveMarkupForPreview: true,
             },
           )[input.document.hash];
         text = row && !isLegacyAliasStub(row) ? row.editor[lang]?.main : undefined;

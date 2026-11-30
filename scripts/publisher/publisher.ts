@@ -28,6 +28,13 @@ import {
   isPublishImpactPage,
   exportEnginePath,
   exportEnginePinPath,
+  exportEngineCapabilitiesPath,
+  engineSupportsNativeBaseEnhanced,
+  engineSupportsEnhancedOriginVariant,
+  missingEnhancedOriginEngineCapability,
+  usesEnhancedOriginVariant,
+  isNativeBaseEnhancedTestTarget,
+  testNativeBaseEnhancedCapability,
   type PublishImpact,
   type PublishImpactDisposition,
   parsePublishRequestPayload,
@@ -59,6 +66,7 @@ import {
   withClearedMoves,
   withoutEnglish,
   selectedInactiveMoves,
+  withEnhancedOriginFacts,
   type InactiveMoves,
   mergeLivePerks,
   isTextlessDescription,
@@ -82,6 +90,7 @@ import {
   type ScopedPublishRequestPayload,
   type TranslationPublishPayload,
   type Aliases,
+  type EnhancedPublishPair,
   type SandboxConflicts,
   type LegacyCatalog,
   type Tooltip,
@@ -138,10 +147,17 @@ import {
   comparePublishImpact,
   type ConsumerImpact,
   preservePublishedConsumerData,
+  proveRewrittenEnhancedPairOutputs,
   requireEnhancedEngine,
   unloweredEntry,
 } from './consumerOutput.js';
-import { heldRows, keptPayload, sameHeld, splitEnhancedPair } from './selection.js';
+import {
+  composedEnhancedPairRewrites,
+  heldRows,
+  keptPayload,
+  sameHeld,
+  splitEnhancedPair,
+} from './selection.js';
 import {
   assertInPlaceDocuments,
   assertScheduledGlobalNames,
@@ -307,6 +323,7 @@ export class ConsumerOutputRejected extends Error {
 }
 /** Only conversion of the merged proposal can attribute an output fault to that proposal. */
 export class ProposalOutputRejected extends ConsumerOutputRejected {}
+class MissingEnhancedOriginEngine extends ConsumerOutputRejected {}
 class ImpactCheckpointFailure extends Error {}
 const impactPageCheckpointSize = 32;
 const impactComparisonChunkSize = 512;
@@ -359,7 +376,10 @@ export class Publisher {
     readonly git: Repository,
     readonly options: Options,
     private readonly translationWork?: TranslationWork,
-  ) {}
+  ) {
+    const facts = withEnhancedOriginFacts(options.facts, options.aliasFacts?.items);
+    if (facts !== options.facts) this.options = { ...options, facts };
+  }
   head(branch: string) {
     const h = this.git.head(dataRef(branch));
     if (!h) throw new Error(`Missing branch ${branch}`);
@@ -1129,6 +1149,44 @@ export class Publisher {
     return rows.sort((a, b) => Number(b.disposition === 'held') - Number(a.disposition === 'held'));
   }
 
+  private async installedPublishConverter(tree: Tree) {
+    const installed = tree[exportEnginePath];
+    if (!installed || !tree[exportEnginePinPath])
+      throw new ConsumerOutputRejected('Generated impact is unavailable for this publish target.');
+    const encoded = Buffer.from(this.git.blob(installed)).toString('base64');
+    return (await import(`data:text/javascript;base64,${encoded}`)) as {
+      buildLegacy: typeof buildLegacy;
+    };
+  }
+
+  private reviewedPairRewrites(
+    tree: Tree,
+    live: string,
+    hashes: readonly number[],
+    aliases: Aliases,
+    tooltips: readonly Tooltip[],
+  ) {
+    const rewrites = composedEnhancedPairRewrites(this, tree, hashes, aliases, tooltips);
+    return rewrites.length && this.testNativeBaseEnhancedAt(tree, live) ? rewrites : [];
+  }
+
+  private async provePairRewrites(
+    live: string,
+    bytes: string,
+    pairs: readonly EnhancedPublishPair[],
+  ) {
+    try {
+      const engine = await this.installedPublishConverter(this.git.tree(live));
+      proveRewrittenEnhancedPairOutputs(
+        engine.buildLegacy,
+        JSON.parse(bytes) as LegacyInput,
+        pairs,
+      );
+    } catch (error) {
+      throw new ConsumerOutputRejected(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   private async inspectPublishImpact(payload: PublishPayload, r: Receipt, bytes: string) {
     const tree = this.git.tree(r.liveParent);
     const disposition = this.impactDispositions(payload, r);
@@ -1136,15 +1194,7 @@ export class Publisher {
     const partial = held ? { held, kept: disposition.length - held } : undefined;
     const rows: PublishImpact['rows'] = [...disposition];
     if (partial?.kept !== 0) {
-      const installed = tree[exportEnginePath];
-      if (!installed || !tree[exportEnginePinPath])
-        throw new ConsumerOutputRejected(
-          'Generated impact is unavailable for this publish target.',
-        );
-      const encoded = Buffer.from(this.git.blob(installed)).toString('base64');
-      const engine = (await import(`data:text/javascript;base64,${encoded}`)) as {
-        buildLegacy: typeof buildLegacy;
-      };
+      const engine = await this.installedPublishConverter(tree);
       const before = this.read<LegacyInput>(tree, 'liveDescriptions.json')!;
       const after = JSON.parse(bytes) as LegacyInput;
       const checkpoints = this.git.tree(r.sourceCommit);
@@ -1377,6 +1427,19 @@ export class Publisher {
         ? this.git.blob(tree[translationLivePath])
         : json(merged);
     if (bytes.includes(enhancedArrowMarkup)) requireEnhancedEngine(this.git, tree);
+    if (usesEnhancedOriginVariant(perks)) this.requireEnhancedOriginEngine(tree);
+    if (
+      bytes.includes('{{') &&
+      Object.values(perks as LegacyInput['perks']).some(
+        (row) =>
+          'editor' in row &&
+          Object.values(row.editor).some(
+            (cell) => cell?.main.includes('{{') || cell?.secondary.includes('{{'),
+          ),
+      ) &&
+      !this.testNativeBaseEnhancedAt(this.git.tree(r.sourceCommit), parent)
+    )
+      throw new ConsumerOutputRejected(baseEnhancedPublishMessage);
     const { publisherSha, publisherDigest } = this.options;
     const pin = JSON.stringify([publisherSha, publisherDigest]);
     const presets = hasMoves
@@ -1460,6 +1523,29 @@ export class Publisher {
       };
     }
     return candidate;
+  }
+
+  private requireEnhancedOriginEngine(tree: Tree) {
+    const record = tree[exportEngineCapabilitiesPath];
+    if (
+      !engineSupportsEnhancedOriginVariant(
+        record ? this.git.blob(record) : undefined,
+        tree[exportEnginePath],
+        tree[exportEnginePinPath],
+      )
+    )
+      throw new MissingEnhancedOriginEngine(missingEnhancedOriginEngineCapability);
+  }
+
+  private verifyEnhancedOriginCandidate(receipt: Receipt, candidate: string) {
+    const tree = this.git.tree(candidate);
+    const output = this.read<LegacyInput>(tree, 'liveDescriptions.json');
+    if (!output || !usesEnhancedOriginVariant(output.perks)) return;
+    const parents = this.git.commitParents(candidate);
+    if (parents.length !== 1 || parents[0] !== receipt.liveParent)
+      throw new ConsumerOutputRejected('Enhanced origin candidate does not match its LIVE parent.');
+    this.requireEnhancedOriginEngine(this.git.tree(receipt.liveParent));
+    this.requireEnhancedOriginEngine(tree);
   }
   private sourceAdvance(source: string, head: string, tree: Tree, opId: string, batch = false) {
     if (!this.git.ancestor(source, head)) return 'blocked';
@@ -1690,6 +1776,7 @@ export class Publisher {
         stored,
         moves,
         facts: publisher.options.facts,
+        testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
         digest: async (document, hash) => {
           const digest = await inactivePublishableHash(document, aliases, moves);
           return this.reviewedEntries(
@@ -1821,7 +1908,18 @@ export class Publisher {
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
     }
-    const composedPairError = splitEnhancedPair(this, frozen, signed.hashes, aliases, documents);
+    const rewrites =
+      signed.kind === 'push'
+        ? this.reviewedPairRewrites(frozen, receipt.liveParent, signed.hashes, aliases, documents)
+        : [];
+    const composedPairError = splitEnhancedPair(
+      this,
+      frozen,
+      signed.hashes,
+      aliases,
+      documents,
+      rewrites,
+    );
     if (composedPairError) throw new ConsumerOutputRejected(composedPairError.message);
     if (signed.kind === 'push') {
       this.assertRequestedDigests(
@@ -1923,10 +2021,10 @@ export class Publisher {
       const exported = exportWithInactiveMoves(
         publishable,
         receipt.now,
-        options.facts,
+        verifier.options.facts,
         aliases,
         selected,
-        { globalsInPlace },
+        { globalsInPlace, testNativeBaseEnhanced: inPlace.testNativeBaseEnhanced },
       );
       if (publishable.length) {
         refillImportedTooltips(
@@ -1947,6 +2045,7 @@ export class Publisher {
           receipt.now,
           exported,
           globalsInPlace,
+          inPlace.testNativeBaseEnhanced,
         );
       }
       const output = this.publicationOutput(inPlace, exported);
@@ -1965,6 +2064,13 @@ export class Publisher {
         ) !== stableStringify(receipt.changed)
       )
         throw new Error('Publication receipt export or upload markers differ from its snapshots');
+      if (rewrites.length) {
+        const merged = verifier.merge(receipt.liveParent, receipt).bytes;
+        const stored = candidate && this.git.tree(candidate)['liveDescriptions.json'];
+        if (!stored || this.git.blob(stored) !== merged)
+          throw new Error('Stored candidate differs from its reviewed enhanced pair');
+        await verifier.provePairRewrites(receipt.liveParent, merged, rewrites);
+      }
       return inPlace;
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
@@ -2201,11 +2307,25 @@ export class Publisher {
     const p = paths(opId);
     let inPlace: Awaited<ReturnType<Publisher['verifyReceiptDigests']>> | undefined;
     let scoped: Awaited<ReturnType<Publisher['verifyTranslationReceipt']>> | undefined;
+    let checkedCandidate = false;
     for (let i = 0; i < 5; i++) {
       const h = this.head(this.options.dataBranch),
         tree = this.git.tree(h);
       requireGlobalsMode(this, tree);
       if (tree[p.log]) return;
+      if (receipt && candidate && !checkedCandidate) {
+        this.verifyEnhancedOriginCandidate(receipt, candidate);
+        checkedCandidate = true;
+      }
+      if (receipt && landing?.source === 'observed') {
+        const live = this.head(this.options.liveBranch);
+        if (live !== candidate) {
+          const target = this.git.tree(live);
+          const output = this.read<LegacyInput>(target, 'liveDescriptions.json');
+          if (output && usesEnhancedOriginVariant(output.perks))
+            this.requireEnhancedOriginEngine(target);
+        }
+      }
       if (
         result?.checkpointFiles &&
         Object.entries(result.checkpointFiles).some(([path, blob]) => tree[path] !== blob)
@@ -2945,7 +3065,15 @@ export class Publisher {
             aliases,
           );
           // Check the English that survived review and holds, just as for a composed batch.
-          const composedPairError = splitEnhancedPair(this, tree, push.hashes, aliases, tooltips);
+          const rewrites = this.reviewedPairRewrites(tree, live, push.hashes, aliases, tooltips);
+          const composedPairError = splitEnhancedPair(
+            this,
+            tree,
+            push.hashes,
+            aliases,
+            tooltips,
+            rewrites,
+          );
           if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
           const inPlace = this.inPlaceOptions(tree, push, live);
           const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
@@ -3000,6 +3128,8 @@ export class Publisher {
             inPlace: checked.inPlace,
             ...(held ? { held } : {}),
           };
+          if (rewrites.length)
+            await this.provePairRewrites(live, this.merge(live, r).bytes, rewrites);
           if (push.impact) {
             if (push.impact === 'inspect') {
               let projection: Awaited<ReturnType<Publisher['inspectPublishImpact']>>;
@@ -3013,6 +3143,7 @@ export class Publisher {
                 if (
                   error instanceof RefRace ||
                   error instanceof SourceAdvanced ||
+                  error instanceof MissingEnhancedOriginEngine ||
                   error instanceof ImpactCheckpointFailure
                 )
                   throw error;
@@ -3150,6 +3281,7 @@ export class Publisher {
     // translation fallback can hide raw native markup from publishableHash.
     // Reject it terminally instead of letting exportLegacy wedge the queue.
     if (
+      !inPlace.testNativeBaseEnhanced &&
       active.some((tooltip) =>
         Object.values(tooltip.text).some((translation) => translation?.text.includes('{{')),
       )
@@ -3171,6 +3303,7 @@ export class Publisher {
       assertInPlaceDocuments(active, globalsInPlace);
       exported = exportWithInactiveMoves(tooltips, now, this.options.facts, aliases, moves, {
         globalsInPlace,
+        testNativeBaseEnhanced: inPlace.testNativeBaseEnhanced,
       });
       if (tooltips.length) {
         refillImportedTooltips(
@@ -3191,6 +3324,7 @@ export class Publisher {
           now,
           exported,
           globalsInPlace,
+          inPlace.testNativeBaseEnhanced,
         );
       }
     } catch (error) {
@@ -3212,6 +3346,24 @@ export class Publisher {
       };
     return { now, ...this.publicationOutput(inPlace, exported) };
   }
+  testNativeBaseEnhancedAt(source: Tree, live: string): boolean {
+    const { repo, liveBranch } = this.options;
+    if (!isNativeBaseEnhancedTestTarget(repo, liveBranch)) return false;
+    const pin = this.read<{ capabilities?: unknown }>(source, '.publisher/PIN');
+    if (
+      !Array.isArray(pin?.capabilities) ||
+      !pin.capabilities.includes(testNativeBaseEnhancedCapability)
+    )
+      return false;
+    const tree = this.git.tree(live);
+    const record = tree[exportEngineCapabilitiesPath];
+    return engineSupportsNativeBaseEnhanced(
+      record ? this.git.blob(record) : undefined,
+      tree[exportEnginePath],
+      tree[exportEnginePinPath],
+    );
+  }
+
   private inPlaceOptions(
     tree: Tree,
     payload: PublishRequestPayload,
@@ -3233,6 +3385,7 @@ export class Publisher {
       const role = permissionsSchema.parse(this.read(tree, 'config/permissions.json')).users[
         payload.requester.id
       ]?.role;
+      const testNativeBaseEnhanced = this.testNativeBaseEnhancedAt(tree, live);
       const plan = planInPlaceRelease(
         this,
         tree,
@@ -3241,9 +3394,11 @@ export class Publisher {
         role === 'maintainer',
         payload.hashes.length > 0,
         payload.kind === 'push' && !!payload.impact,
+        testNativeBaseEnhanced,
       );
       return {
         ...plan,
+        testNativeBaseEnhanced,
         baseline: input,
         live: { ...input, perks: { ...input.perks, ...plan.refills } as LegacyInput['perks'] },
       };

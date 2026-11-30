@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { feedbackPath, useReportBase } from './feedbackRoutes';
 import styles from './MyReportsEntry.module.scss';
 
 /**
@@ -8,6 +9,8 @@ import styles from './MyReportsEntry.module.scss';
  * editor's own bundle carries this link and nothing else.
  */
 export function MyReportsEntry({ onNavigate }: { onNavigate?: () => void }) {
+  const base = useReportBase();
+  const label = base === feedbackPath ? 'My feedback' : 'My reports';
   const [changed, setChanged] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -19,11 +22,11 @@ export function MyReportsEntry({ onNavigate }: { onNavigate?: () => void }) {
   }, []);
   return (
     <Link
-      to="/report/mine"
+      to={`${base}/mine`}
       onClick={onNavigate}
-      aria-label={changed ? 'My reports, updated since your last visit' : undefined}
+      aria-label={changed ? `${label}, updated since your last visit` : undefined}
     >
-      My reports
+      {label}
       {changed && <span className={styles.dot} aria-hidden="true" />}
     </Link>
   );

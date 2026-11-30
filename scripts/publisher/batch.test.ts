@@ -24,6 +24,10 @@ import {
   type ScheduleIndex,
 } from '@clarity/core/schedule';
 import {
+  baseEnhancedPublishMessage,
+  exportEngineCapabilitiesPath,
+  exportEnginePath,
+  exportEnginePinPath,
   exportLegacy,
   parsePublishRequestPayload,
   publishIntentDigest,
@@ -34,6 +38,7 @@ import {
   currentSaveStagePaths,
   currentSaveStagingCapability,
   stableStringify,
+  testNativeBaseEnhancedCapability,
   type PublishPayload,
   type Tooltip,
 } from '../../packages/core/src/index.js';
@@ -552,6 +557,61 @@ describe.each(['simulator', 'remote'] as const)('%s: scheduled batch core path',
     expect(f.git.head(paths(OP).candidate)).toBeUndefined();
     expect(f.receipts(PUSH1)).toHaveLength(1);
   });
+
+  it.each([false, true])(
+    'gates a signed native batch on the bound TEST engine (%s)',
+    async (bound) => {
+      const f = await setup(transport);
+      f.options.repo = 'Database-Clarity/Live-Clarity-Database';
+      const publisher = f.read<{ capabilities: string[] }>('.publisher/PIN')!;
+      f.change(D, {
+        '.publisher/PIN': {
+          ...publisher,
+          capabilities: [...publisher.capabilities, testNativeBaseEnhancedCapability],
+        },
+      });
+      const base = f.git.head(L)!;
+      const engineOid = f.git.writeBlob('export const engine = true;');
+      const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
+      const live = f.git.commit(
+        base,
+        {
+          ...f.git.tree(base),
+          [exportEnginePath]: engineOid,
+          [exportEnginePinPath]: pinOid,
+          [exportEngineCapabilitiesPath]: f.git.writeBlob(
+            JSON.stringify({
+              version: 1,
+              nativeBaseEnhanced: true,
+              engineOid: bound ? engineOid : 'b'.repeat(40),
+              pinOid,
+            }),
+          ),
+        },
+        'Stage TEST converter fixture',
+      );
+      f.git.cas(L, base, live);
+      await f.schedule([
+        { hash: 123, base: tip(), proposed: proposedEn('Duration: {{10 seconds}{11 seconds}}.') },
+      ]);
+      await f.pub.run();
+      if (!bound) {
+        expect(f.git.head(L)).toBe(live);
+        expect(f.batchFile().result).toMatchObject({
+          status: 'rejected',
+          error: baseEnhancedPublishMessage,
+        });
+        return;
+      }
+      assertPublished(f);
+      const input = f.live() as converter.LegacyInput;
+      for (const preset of converter.legacyPresets) {
+        const rows = JSON.parse(new TextDecoder().decode(converter.buildLegacy(input, preset)));
+        expect(JSON.stringify(rows[123].descriptions.en)).toContain('10 seconds');
+        expect(JSON.stringify(rows[123].descriptions.en)).not.toContain('11 seconds');
+      }
+    },
+  );
 
   it('publishes a due batch through the claim, activates it, and records cas landedAt', async () => {
     const f = await setup(transport);
@@ -1908,6 +1968,7 @@ describe('scheduled batches (simulator)', () => {
       'generatedPublishImpactV1',
       'stagedPublishV1',
       'aliasUploadStampV1',
+      'testNativeBaseEnhancedV1',
     ]);
     const f = await setup();
     // The dry-run CLI runs on the real clock: schedule a batch that is long due.

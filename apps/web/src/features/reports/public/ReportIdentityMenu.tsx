@@ -4,6 +4,7 @@ import { identitySummary, useAuthSession } from '../../auth/AuthStatus';
 import { useAuthStore } from '../../../stores/auth';
 import { AccountPicture } from '../../navigation/AccountPicture';
 import styles from '../../navigation/IdentityMenu.module.scss';
+import { feedbackPath, useReportBase } from './feedbackRoutes';
 
 type Sheet = typeof import('./ReportIdentitySheet').default;
 let loadedSheet: Sheet | undefined;
@@ -22,6 +23,7 @@ function loadSheet(): Promise<Sheet> {
 
 export function ReportIdentityMenu() {
   useAuthSession();
+  const standalone = useReportBase() === feedbackPath;
   const { user, loading, error } = useAuthStore();
   /** The sheet loads on first hover, focus, or press, so a direct link's first paint has only the button. */
   const [Sheet, setSheet] = useState<Sheet | undefined>(() => loadedSheet);
@@ -82,7 +84,7 @@ export function ReportIdentityMenu() {
         detail: 'The account menu could not load. Press to try again.',
         tone: 'error' as const,
       }
-    : identitySummary({ user, loading, error });
+    : identitySummary({ user, loading, error }, standalone);
   const pictured = summary.tone === 'ok' && user;
   return (
     <>

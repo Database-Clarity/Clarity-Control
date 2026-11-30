@@ -115,7 +115,7 @@
   margin: 0;
   padding: 0.25rem 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   list-style: none;
   li > a {
     display: flex;
