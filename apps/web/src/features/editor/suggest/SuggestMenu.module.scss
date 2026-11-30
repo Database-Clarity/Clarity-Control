@@ -19,6 +19,7 @@
   max-height: var(--menu-max);
   box-sizing: border-box;
   overflow: hidden;
+  overscroll-behavior-y: contain;
   font-size: 0.75rem;
   line-height: 1.35;
   border-radius: 0.25rem;
@@ -33,7 +34,7 @@
   flex: 0 0 13.5rem;
   min-width: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   // No padding: a line's place in the scrolled list is exactly its place among the lines.
   border-right: 1px solid var(--hair);
 }
@@ -146,7 +147,7 @@
   flex-direction: column;
   gap: 0.25rem;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   padding: 0.375rem 0.5rem;
   p {
     margin: 0;

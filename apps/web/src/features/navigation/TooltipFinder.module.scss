@@ -136,6 +136,10 @@
   // the viewport); this is the width before that runs.
   max-width: calc(100vw - 1rem);
 
+  &[data-variant='bar'] {
+    overscroll-behavior-y: contain;
+  }
+
   &[data-variant='sheet'] {
     position: static;
     flex: 1 1 auto;
@@ -153,7 +157,7 @@
   margin: 0;
   padding: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   list-style: none;
 
   &[data-windowed] {

@@ -125,7 +125,7 @@
   padding: 0;
   max-height: 22rem;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   li {
     display: grid;
     gap: 0.125rem;
@@ -256,11 +256,6 @@
     min-height: 8rem;
     @media (width > theme.$mobile-max-width) {
       max-height: none;
-    }
-    // On the document-scrolling phone layout, keep the list capped and let a gesture
-    // at its edge reach the page if the viewport cuts off part of the list.
-    @include theme.mobile {
-      overscroll-behavior-y: auto;
     }
   }
 }
