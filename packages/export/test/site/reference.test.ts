@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement, type ComponentType } from 'react';
-import { parseMarkup, type MarkupLine } from '@clarity/core';
+import { elementTagNames, parseMarkup, type MarkupLine } from '@clarity/core';
 import { showcaseGlobals, showcaseText } from '@clarity/core/markup/showcase';
 import { compile, exportLanguages, symbolIds } from '../../src/index.js';
 import { configSchema } from '../../src/config.js';
@@ -15,6 +15,7 @@ import { referenceSite } from '../../src/site/reference/site.js';
 import { safeSitePath } from '../../src/site/build-site.js';
 import { behaviorSource } from '../../src/site/reference/behaviors.js';
 import { readReferenceInventory } from '../../src/site/reference/manifest.js';
+import { themeTokens } from '../../src/site/reference/styles.js';
 
 // Import the exact downloadable ES module, including its unchanged exports.
 const renderer = await import(
@@ -39,6 +40,30 @@ test('the generated feature table covers vocabulary and rejects a new undocument
   expect(featureTable().symbols.map((symbol) => symbol.id)).toEqual([...symbolIds]);
   expect(() => featureTable([...symbolIds, 'undocumented'])).toThrow('Undocumented symbol');
 });
+
+test.each(['dark', 'light'] as const)(
+  'matches element tag and bundled icon fills in %s',
+  (theme) => {
+    const artifacts = referenceSite(() => undefined);
+    const css = Buffer.from(artifacts.get('reference/clarity-tooltip.css')!).toString();
+    for (const element of elementTagNames) {
+      const color = themeTokens[theme][`el-${element}`];
+      const output: HTMLElement = renderer.renderDom([
+        { parts: [{ symbol: element }, { text: element, element }] },
+      ]);
+      const image = output.querySelector<HTMLImageElement>(`.clarity-art-${theme}`)!;
+      const svg = decodeURIComponent(image.src.slice(image.src.indexOf(',') + 1));
+      const kitIcon = artifacts.get(`reference/kit/symbols/${theme}/${element}.svg`)!;
+      expect(svg).toBe(Buffer.from(kitIcon).toString());
+      expect(
+        new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement.getAttribute('fill'),
+      ).toBe(color);
+      const tags = output.querySelectorAll(`.clarity-element-${element}`);
+      expect(Array.from(tags, (tag) => tag.textContent).join('')).toBe(element);
+      expect(css).toContain(`.clarity-element-${element}{color:var(--el-${element})}`);
+    }
+  },
+);
 
 test.each(['constructor', 'toString', '__proto__'])(
   'inherited name %s is not a documented symbol or a bundled icon',
