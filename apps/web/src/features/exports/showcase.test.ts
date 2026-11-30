@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   elementTagNames,
-  markupSnippets,
+  markupSnippetExamples,
   markupSymbols,
   markupTags,
   markupTransforms,
@@ -10,7 +10,7 @@ import {
   showcaseText,
   type MarkupTransform,
 } from '@clarity/core';
-import { markupEntries } from '../editor/markupRow/entries';
+import { markupEntries } from '../editor/suggest/snippetTestSupport';
 import { helpRows } from '../editor/help/reference';
 
 const excluded: Record<string, string> = {
@@ -36,7 +36,7 @@ function missing(entries: readonly { id: string; usage?: RegExp }[]) {
 }
 
 const completionEntries = () => [
-  ...markupSnippets,
+  ...markupSnippetExamples,
   ...markupSymbols,
   ...markupTags,
   ...markupTransforms,

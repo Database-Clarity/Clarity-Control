@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MarkupGlobals } from '@clarity/core';
 import { ClarityEditor } from '../ClarityEditor';
 import { keepParagraphInView, paragraphAt } from '../scrollMargins';
-import { leadEntries, markupEntries, rowEntries, rowSeparator, type MarkupEntry } from './entries';
+import { leadEntries, rowEntries, rowSeparator, type MarkupEntry } from './entries';
+import { markupEntries, seedMigratedSnippets } from '../suggest/snippetTestSupport';
 import { useKeyboardFollow, followKeyboard, useKeyboardInset } from '../../../ui/useKeyboardInset';
 
 // A category with base/enhanced markup: the enhanced arrow leads the row (markupScope.ts).
@@ -105,6 +106,7 @@ class FakeViewport extends EventTarget {
 let viewport: FakeViewport;
 
 beforeEach(() => {
+  seedMigratedSnippets();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: phone && /max-width: 700px|pointer: coarse/.test(query),

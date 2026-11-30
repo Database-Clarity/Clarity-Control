@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { Lang } from '@clarity/core';
 import {
   localizableBuiltIns,
+  localizedSnippetSources,
   snippetEnglishHash,
   validateSnippetTranslation,
   type SnippetTranslation,
@@ -26,7 +27,6 @@ interface EnglishSnippet {
   label: string;
   keywords: string;
   template: string;
-  team: boolean;
 }
 
 /** What a translation must keep: the English skeleton (tags, fields, references, names). */
@@ -55,7 +55,7 @@ export interface SnippetCounts {
 
 /**
  * Snippet words in one language (Management → Snippets, Translations → Snippet words): the words
- * of built-in and team snippets, edited by that language's translation managers and maintainers.
+ * of fixed tags and team snippets, edited by that language's translation managers and maintainers.
  * A translation keeps the English skeleton; one made for an older English text is listed as
  * outdated, and the menus show English until it is saved again.
  */
@@ -107,22 +107,12 @@ export function SnippetWords({
     Promise.all([getTeamSnippets(), getSnippetTranslations(lang), getLocalizedSnippets(lang)])
       .then(([team, stored, effective]) => {
         if (version !== loadVersion.current) return;
-        setEnglish([
-          ...localizableBuiltIns.map((snippet) => ({
-            id: snippet.id,
-            label: snippet.label,
-            keywords: snippet.keywords,
-            template: snippet.template,
-            team: false,
-          })),
-          ...team.team.snippets.map((snippet) => ({
-            id: snippet.id,
-            label: snippet.label,
+        setEnglish(
+          localizedSnippetSources(team.team.snippets).map((snippet) => ({
+            ...snippet,
             keywords: snippet.keywords ?? '',
-            template: snippet.template,
-            team: true,
           })),
-        ]);
+        );
         setTranslations(stored.translations);
         setOutdated(new Set(effective.outdated));
       })

@@ -149,7 +149,7 @@ it.each([false, true])('preserves a competing personal write (existing: %s)', as
 });
 it('rejects invalid writes, enforces the atomic cap, and authenticates ciphertext against account/id/revision', async () => {
   for (const value of [
-    { ...snippet, label: 'PvE and PvP values' },
+    { ...snippet, label: '<PVE />' },
     { ...snippet, label: 'x'.repeat(41) },
     { ...snippet, template: '<bad/>' },
     { ...snippet, template: 'x'.repeat(2001) },
@@ -189,7 +189,7 @@ it('allows all editor roles to read team snippets, but only maintainers write an
   await ok(await saveTeam({ ...team, label: 'Updated' }, team));
   await ok(await saveTeam(null, { ...team, label: 'Updated' }));
 });
-it('enforces the team cap, ids, and validation', async () => {
+it('loads and saves 101 team entries, validates inputs, and keeps edits in place', async () => {
   expect((await saveTeam({ ...team, template: '<oops>' })).status).toBe(400);
   expect((await saveTeam({ ...team, id: 'me:one' })).status).toBe(400);
   fixture.moveData({
@@ -202,15 +202,15 @@ it('enforces the team cap, ids, and validation', async () => {
       })),
     },
   });
-  expect((await saveTeam()).status).toBe(400);
-  await ok(
-    await saveTeam(
-      { ...team, id: 'team:0', label: 'Edited' },
-      { ...team, id: 'team:0', label: 'Bonus 0' },
-      1,
-      'team:0',
-    ),
+  expect((await ok(await saveTeam())).team.snippets).toHaveLength(101);
+  const before = (await ok(await fixture.request('/snippets/team', 'GET'))).team.snippets;
+  expect(before).toHaveLength(101);
+  const edited = { ...team, id: 'team:0', label: 'Edited' };
+  const updated = await ok(
+    await saveTeam(edited, { ...team, id: 'team:0', label: 'Bonus 0' }, 1, 'team:0'),
   );
+  expect(updated.team.snippets).toEqual([edited, ...before.slice(1)]);
+  expect((await ok(await fixture.request('/snippets/team', 'GET'))).team).toEqual(updated.team);
 });
 it('denies anonymous and partner-only accounts', async () => {
   fixture.moveData({

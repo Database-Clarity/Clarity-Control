@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { Lang, MarkupGlobals } from '@clarity/core';
+import { migratedRows } from './snippetTestSupport';
 import { requestItems, suggestContext, suggestItems } from './source';
 import {
   invalidateSnippetCatalogue,
@@ -60,11 +61,11 @@ function requested(doc: string, lang: Lang = 'en', anchor?: number, head?: numbe
 
 describe('custom snippets in the menus', () => {
   beforeEach(async () => {
-    services.loadEditorSnippets.mockResolvedValue({ builtIn: [], mine, team });
+    services.loadEditorSnippets.mockResolvedValue({ mine, team: [...team, ...migratedRows] });
     services.getLocalizedSnippets.mockResolvedValue({
       snippets: [
         {
-          id: 'pair',
+          id: 'team:pair',
           label: 'PvE- und PvP-Werte',
           keywords: 'werte',
           template: '<pve {{1:?}} /> <pvp [{{2:?}}] />',
@@ -93,7 +94,7 @@ describe('custom snippets in the menus', () => {
   });
 
   test('the typed menu lists them only on a match, hinted Mine and Team', () => {
-    expect(typed('<').some((item) => item.source)).toBe(false);
+    expect(typed('<').some((item) => /^snippet:(?:me|team):/.test(item.id))).toBe(false);
     const found = typed('<refill');
     const custom = found.filter((item) => item.source);
     expect(custom.map((item) => [item.label, item.hint])).toEqual([
@@ -103,7 +104,7 @@ describe('custom snippets in the menus', () => {
     expect(custom[0]!.insert).toBe('<title reloads [G_refill] />');
   });
 
-  test('empty queries keep built-in order, with custom snippets after them and recent picks first', async () => {
+  test('empty queries keep the established slots first after recent picks', async () => {
     const at = state('x ');
     const context = suggestContext(at, true)!;
     const snippets = (recent: string[] = []) =>
@@ -111,33 +112,33 @@ describe('custom snippets in the menus', () => {
         (item) => item.category === 'Snippets' && item.pinned,
       );
     const withCustom = snippets();
-    expect(withCustom.filter((item) => item.source).map((item) => item.id)).toEqual([
+    const ordinary = (item: { id: string }) => /^snippet:(?:me|team):/.test(item.id);
+    expect(withCustom.filter(ordinary).map((item) => item.id)).toEqual([
       'snippet:me:a',
       'snippet:me:b',
       'snippet:team:r',
     ]);
-    const firstCustom = withCustom.findIndex((item) => item.source);
-    expect(withCustom.slice(0, firstCustom).every((item) => !item.source)).toBe(true);
-    expect(withCustom.slice(firstCustom).every((item) => item.source)).toBe(true);
+    const firstCustom = withCustom.findIndex(ordinary);
+    expect(withCustom.slice(0, firstCustom).every((item) => !ordinary(item))).toBe(true);
+    expect(withCustom.slice(firstCustom).every(ordinary)).toBe(true);
     const recent = ['snippet:team:r', withCustom[0]!.id, 'snippet:me:a'];
     expect(
       snippets(recent)
         .slice(0, 3)
         .map((item) => item.id),
     ).toEqual(recent);
-    services.loadEditorSnippets.mockResolvedValue({ builtIn: [], mine: [], team: [] });
+    services.loadEditorSnippets.mockResolvedValue({ mine: [], team: migratedRows });
     await loadSnippetCatalogue('empty-order:editor', 'en');
-    expect(withCustom.filter((item) => !item.source).map((item) => item.id)).toEqual(
+    expect(withCustom.filter((item) => !ordinary(item)).map((item) => item.id)).toEqual(
       snippets().map((item) => item.id),
     );
   });
 
-  test('typed score ties stay Mine, Team, then built-in, regardless of recent picks', async () => {
+  test('typed score ties put Mine before Team, including migrated rows', async () => {
     const label = 'PvE and PvP values';
     services.loadEditorSnippets.mockResolvedValue({
-      builtIn: [],
       mine: [{ id: 'me:tie', label, template: 'x' }],
-      team: [{ id: 'team:tie', label, template: 'x' }],
+      team: [{ id: 'team:tie', label, template: 'x' }, ...migratedRows],
     });
     await loadSnippetCatalogue('typed-order:editor', 'en');
     const at = state('PvE');
@@ -207,6 +208,53 @@ describe('custom snippets in the menus', () => {
     expect(typed('<bonus').some((item) => item.id === 'snippet:me:b')).toBe(true);
   });
 
+  test('preserves the default note and formula slots and the single-value per-line wrap', async () => {
+    expect(requested('Text ').find((item) => item.id === 'snippet:editor-note')?.unavailable).toBe(
+      'Needs an empty line.',
+    );
+    expect(
+      typed('#e').find((item) => item.id === 'snippet:enhanced-formula')?.usage,
+    ).toBeInstanceOf(RegExp);
+    expect(typed('#e', 'en', plain).some((item) => item.id === 'snippet:enhanced-formula')).toBe(
+      false,
+    );
+    expect(requested('').some((item) => item.id === 'snippet:pve')).toBe(false);
+    expect(requested('').some((item) => item.id === 'tag:pve')).toBe(true);
+
+    const { establishedSnippets, markupEntries } = await import('../markupRow/entries');
+    const live = establishedSnippets(snippetCatalogue('en'), enhanced);
+    const pve = markupEntries(enhanced, '', live).find(({ id }) => id === 'pve')!;
+    const view = new EditorView({ state: state('One\nTwo', 'en', 0, 7) });
+    try {
+      expect(pve.run(view, enhanced)).toBe('inserted');
+      expect(view.state.doc.toString()).toBe('<pve One />\n<pve Two />');
+    } finally {
+      view.destroy();
+    }
+  });
+
+  test('edited team words feed established slots and deleting the record removes the slot', async () => {
+    const patch = {
+      id: 'team:pair',
+      label: 'Edited values',
+      template: '<pve {{1:10}} /> <pvp [{{2:20}}] />',
+    };
+    services.loadEditorSnippets.mockResolvedValue({ mine: [], team: [patch] });
+    await loadSnippetCatalogue('edited:maintainer', 'en');
+    expect(requested('').find(({ id }) => id === 'snippet:pair')).toMatchObject({
+      label: patch.label,
+      insert: '<pve 10 /> <pvp [20] />',
+      stops: [
+        { from: 5, to: 7 },
+        { from: 17, to: 19 },
+      ],
+    });
+    services.loadEditorSnippets.mockResolvedValue({ mine: [], team: [] });
+    await loadSnippetCatalogue('deleted:maintainer', 'en');
+    expect(requested('').some(({ id }) => id === 'snippet:pair')).toBe(false);
+    expect(requested('').some(({ id }) => id === 'tag:pve')).toBe(true);
+  });
+
   test('translate mode: the language words, English marked EN', () => {
     const items = requested('x ', 'de');
     expect(items.find((item) => item.id === 'snippet:pair')).toMatchObject({
@@ -228,23 +276,25 @@ describe('custom snippets in the menus', () => {
     expect(snippets[0]!.hint).toBeUndefined();
   });
 
-  test('a failed load leaves built-ins only', async () => {
-    services.loadEditorSnippets.mockResolvedValue({ builtIn: [], mine: [], team: [] });
+  test('an empty team list leaves the fixed tools available', async () => {
+    services.loadEditorSnippets.mockResolvedValue({ mine: [], team: [] });
     await loadSnippetCatalogue('2:trial', 'en');
     expect(snippetCatalogue('en').mine).toEqual([]);
     expect(typed('<refill').some((item) => item.source)).toBe(false);
+    expect(requested('').some((item) => item.id === 'tag:pve')).toBe(true);
+    expect(requested('').some((item) => item.id === 'snippet:pair')).toBe(false);
   });
 });
 
 describe('markup bar and All buttons while translating', () => {
   test('a template button inserts the language words, as Ctrl+Space does', async () => {
     const { EditorView } = await import('@codemirror/view');
-    const { markupEntries } = await import('../markupRow/entries');
-    services.loadEditorSnippets.mockResolvedValue({ builtIn: [], mine: [], team: [] });
+    const { establishedSnippets, markupEntries } = await import('../markupRow/entries');
+    services.loadEditorSnippets.mockResolvedValue({ mine: [], team: migratedRows });
     services.getLocalizedSnippets.mockResolvedValue({
       snippets: [
         {
-          id: 'icon-word',
+          id: 'team:icon-word',
           label: 'Elementsymbol und Wort',
           keywords: '',
           template: '<{{1:solar}} {{2:Solar}} />',
@@ -254,7 +304,7 @@ describe('markup bar and All buttons while translating', () => {
           outdated: false,
         },
         {
-          id: 'editor-note',
+          id: 'team:editor-note',
           label: 'Notiz',
           keywords: '',
           template: '// {{1:Notiz}}',
@@ -269,7 +319,8 @@ describe('markup bar and All buttons while translating', () => {
     });
     await loadSnippetCatalogue('3:translator', 'de');
     const view = new EditorView({ state: state('', 'de'), parent: document.body });
-    const note = markupEntries(enhanced).find((entry) => entry.id === 'editor-note')!;
+    const live = establishedSnippets(snippetCatalogue('de'), enhanced);
+    const note = markupEntries(enhanced, '', live).find((entry) => entry.id === 'editor-note')!;
     expect(note.run(view, enhanced)).toBe('inserted');
     expect(view.state.doc.toString()).toBe('// Notiz');
     view.destroy();
@@ -283,7 +334,6 @@ describe('catalogue reads after changes', () => {
     return { promise, resolve };
   };
   const answer = (label: string) => ({
-    builtIn: [],
     mine: [{ id: 'me:x', label, template: 'x' }],
     team: [],
   });

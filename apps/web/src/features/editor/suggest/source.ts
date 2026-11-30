@@ -7,7 +7,6 @@ import {
   expandTemplate,
   extractBlocks,
   extractVariables,
-  markupSnippets,
   markupSymbols,
   markupTags,
   markupTransforms,
@@ -175,10 +174,9 @@ export function documentDefinitions(text: string): string {
     else if (/^var [a-zA-Z0-9]+ = .+$/.test(line)) lines.push(line);
   }
   if (section) closeSection();
-  return [
-    ...lines,
-    ...[...locateBlocks(text, 'title').values()].map((found) => found.raw),
-  ].join('\n');
+  return [...lines, ...[...locateBlocks(text, 'title').values()].map((found) => found.raw)].join(
+    '\n',
+  );
 }
 
 /** Whether a line sits inside an `enhanced (` … `)` section (looked for up to 400 lines above). */
@@ -462,7 +460,7 @@ function build(
   const addSnippet = (
     builtIn: Snippet,
     category: SuggestCategory,
-    custom?: { source: 'mine' | 'team'; link: boolean; english: boolean },
+    custom?: { source: 'mine' | 'team'; link: boolean; english: boolean; established?: true },
   ) => {
     // A multi-line declaration needs a line of its own.
     const id = `${category === 'Tags' ? '' : category === 'Symbols' ? 'icon:' : 'snippet:'}${builtIn.id}`;
@@ -477,7 +475,7 @@ function build(
     const expanded = expandSnippet(snippet, noLine ? '' : context.selection);
     if (!every && context.kind === 'selection' && !snippet.wraps && !snippet.fromSelection) return;
     const hints = [
-      custom ? (custom.source === 'mine' ? 'Mine' : 'Team') : '',
+      custom && !custom.established ? (custom.source === 'mine' ? 'Mine' : 'Team') : '',
       local.english ? 'EN' : '',
     ].filter(Boolean);
     push({
@@ -490,9 +488,11 @@ function build(
       stops: expanded.stops,
       preview: snippet.group === 'Blocks' || noLine ? null : undefined,
       ...(noLine ? { unavailable: unavailableReasons.line } : {}),
-      ...(custom ? { source: custom.source } : { usage: snippet.usage }),
+      ...(custom && { source: custom.source }),
+      ...((!custom || custom.established) && { usage: snippet.usage }),
       link: custom ? custom.link : snippet.id === 'link-ref' || snippet.id === 'tag:link',
-      keys: custom ? `${snippet.keywords} ${expanded.text}` : snippet.keywords,
+      keys:
+        custom && !custom.established ? `${snippet.keywords} ${expanded.text}` : snippet.keywords,
     });
   };
   /**
@@ -502,6 +502,7 @@ function build(
   const addCustom = () => {
     if (!every && !explicit && !query) return;
     for (const found of [...catalogue.mine, ...catalogue.team]) {
+      if (found.established) continue;
       if (found.enhanced && !offersBaseEnhanced(globals)) continue;
       addSnippet(found.snippet, 'Snippets', found);
     }
@@ -543,11 +544,9 @@ function build(
       variableItem(name, value);
     }
     if (offeredHere(enhancedArrowSnippet.id, globals)) addSnippet(enhancedArrowSnippet, 'Symbols');
-    if (offeredHere('enhanced-formula', globals))
-      addSnippet(
-        markupSnippets.find((snippet) => snippet.id === 'enhanced-formula')!,
-        'Snippets',
-      );
+    const formula = catalogue.team.find(({ snippet }) => snippet.id === 'enhanced-formula');
+    if (formula && offeredHere(formula.snippet.id, globals))
+      addSnippet(formula.snippet, 'Snippets', formula);
   }
 
   if (context.kind === 'title-name' && !every) {
@@ -690,13 +689,16 @@ function build(
         keys: 'save snippet new mine',
       });
     addCustom();
-    for (const snippet of markupSnippets) {
+    for (const found of catalogue.team) {
+      if (!found.established) continue;
+      const { snippet } = found;
       // The pair and everything that writes the enhanced arrow share one category gate.
-      if (!offeredHere(snippet.id, globals)) continue;
+      if (!offeredHere(snippet.id, globals) || (found.enhanced && !offersBaseEnhanced(globals)))
+        continue;
       if (snippet.id === 'enhanced-formula' && !every) continue;
       // The Tags category carries the single tags (colours, PvE, PvP).
-      if (snippet.group === 'Format' || snippet.id === 'pve' || snippet.id === 'pvp') continue;
-      addSnippet(snippet, 'Snippets');
+      if (snippet.id === 'pve' || snippet.id === 'pvp') continue;
+      addSnippet(snippet, 'Snippets', found);
     }
     if (context.kind !== 'selection' || every) {
       // A title reference for each known title whose name matches what was typed.
@@ -953,7 +955,8 @@ function rank(
           (context.query ? 0 : a.recency - b.recency) ||
           (context.query
             ? sourceRank(a.item) - sourceRank(b.item)
-            : Number(!!a.item.source) - Number(!!b.item.source)) ||
+            : Number(!!a.item.source && !a.item.usage) -
+              Number(!!b.item.source && !b.item.usage)) ||
           a.index - b.index,
       )
       .slice(0, perCategory),

@@ -10,11 +10,12 @@ import {
   type RefObject,
 } from 'react';
 import type { EditorView } from '@codemirror/view';
-import type { MarkupGlobals } from '@clarity/core';
+import type { Lang, MarkupGlobals } from '@clarity/core';
 import { EntryGlyph } from './EntryGlyph';
 import { AllPopover } from './AllPopover';
 import {
   entryMessage,
+  establishedSnippets,
   leadEntries,
   markupEntries,
   rowEntries,
@@ -33,6 +34,7 @@ import type { UsageCorpus } from '../suggest/usage';
 import styles from './MarkupRow.module.scss';
 import { NumberStrip } from '../numbers/NumberTools';
 import type { NumberStore } from '../numbers/state';
+import { emptyCatalogue, useSnippetCatalogue } from '../suggest/custom';
 
 const noSubscription = () => () => {};
 const untagged: TagSelection = { kind: 'none' };
@@ -57,6 +59,7 @@ const numbered = 9;
 export const MarkupRow = memo(function MarkupRow({
   view,
   globals,
+  lang = 'en',
   usage,
   rawView,
   onRawView,
@@ -70,6 +73,7 @@ export const MarkupRow = memo(function MarkupRow({
 }: {
   view: RefObject<EditorView | null>;
   globals: MarkupGlobals;
+  lang?: Lang;
   usage?: UsageCorpus;
   /** Whether the text shows as raw markup; undefined when this editor draws no symbols. */
   rawView?: boolean;
@@ -95,10 +99,11 @@ export const MarkupRow = memo(function MarkupRow({
   // receive the live globals separately; import snapshot edits must not rebuild every entry.
   const variables = globals.variables;
   const allowBaseEnhanced = offersBaseEnhanced(globals);
-  const entries = useMemo(
-    () => markupEntries({ variables, titles: '', allowBaseEnhanced }),
-    [variables, allowBaseEnhanced],
-  );
+  const catalogue = useSnippetCatalogue((state) => state.byLang[lang] ?? emptyCatalogue);
+  const entries = useMemo(() => {
+    const scoped = { variables, titles: '', allowBaseEnhanced };
+    return markupEntries(scoped, '', establishedSnippets(catalogue, scoped));
+  }, [variables, allowBaseEnhanced, catalogue]);
   const lead = docked ? sourceText : undefined;
   const items = useMemo(() => leadEntries(rowEntries(entries), lead), [entries, lead]);
   const buttons = items.filter((item): item is MarkupEntry => item !== rowSeparator);

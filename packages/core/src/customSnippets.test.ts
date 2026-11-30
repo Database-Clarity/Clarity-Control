@@ -4,7 +4,9 @@ import {
   customSnippetScope,
   teamSnippetSeeds,
   snippetTemplateIssue,
+  teamSnippetSchema,
 } from './customSnippets';
+import { markupSnippetExamples } from './markup/snippets';
 
 it('validates seeds and context-dependent references using the real validator', () => {
   for (const seed of teamSnippetSeeds)
@@ -13,6 +15,7 @@ it('validates seeds and context-dependent references using the real validator', 
     '#{missing}',
     '<title {{1:text}} [Unknown] />',
     'import main from {{1:123}}',
+    'import {{1:main}} from {{2:hash}}',
     '{{base}{enhanced}}',
     '<enhanced/> Bonus',
   ])
@@ -33,15 +36,23 @@ it('names invalid templates and label clashes', () => {
     'title Name (\nmissing close',
     'enhanced (\nmissing close',
     'import wrong',
+    'import main from hash',
+    'import main from {{1:hash}} trailing',
     '${#{name}',
   ])
     expect(snippetTemplateIssue(template), template).toBeTruthy();
   for (const value of [
-    { label: 'PVE AND PVP VALUES', template: 'ok' },
+    { label: '<PVE />', template: 'ok' },
     { label: 'x'.repeat(41), template: 'ok' },
     { label: 'Good', template: 'x'.repeat(2001) },
   ])
     expect(customSnippetSchema.safeParse({ id: 'me:1', ...value }).success).toBe(false);
+});
+it('allows every migrated team snippet to be saved with its original label and template', () => {
+  for (const { id, label, template, keywords } of markupSnippetExamples) {
+    const row = { id: `team:${id}`, label, template, keywords };
+    expect(teamSnippetSchema.parse(row)).toEqual(row);
+  }
 });
 it('rejects pathological inputs with named cheap bounds before markup validation', () => {
   expect(snippetTemplateIssue('<'.repeat(101))).toContain('100 <');

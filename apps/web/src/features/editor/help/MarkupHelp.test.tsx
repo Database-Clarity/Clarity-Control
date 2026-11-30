@@ -6,7 +6,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { findRetiredMarkup, parseMarkup, type MarkupGlobals } from '@clarity/core';
 import { ClarityEditor } from '../ClarityEditor';
-import { markupEntries } from '../markupRow/entries';
+import { markupEntries, seedMigratedSnippets } from '../suggest/snippetTestSupport';
 import { moveSuggest, openSuggest, suggestState } from '../suggest/state';
 import {
   editorKeys,
@@ -20,6 +20,8 @@ import {
   retiredAnswer,
 } from './reference';
 import './MarkupHelp';
+
+beforeEach(seedMigratedSnippets);
 
 const globals: MarkupGlobals & { allowBaseEnhanced: boolean } = {
   allowBaseEnhanced: true,

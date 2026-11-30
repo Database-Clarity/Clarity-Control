@@ -1,17 +1,13 @@
 import { create } from 'zustand';
 import { Facet } from '@codemirror/state';
-import { expandTemplate, type Lang, type Snippet } from '@clarity/core';
+import { expandTemplate, teamSnippetMetadata, type Lang, type Snippet } from '@clarity/core';
 import {
   customSnippetScope,
   type CustomSnippet,
 } from '../../../../../../packages/core/src/customSnippets';
 import { getLocalizedSnippets, loadEditorSnippets } from '../../../services/snippets';
 
-/**
- * Personal ("Mine") and team snippets, and the target language's words for built-in and team
- * snippets while translating. Loaded once per account and language; the menus read it without
- * waiting, so a menu opened before it arrives (or after a failed load) lists the built-ins only.
- */
+/** Personal and team snippets load per account and language. Fixed tools are available immediately. */
 export interface CustomEntry {
   source: 'mine' | 'team';
   /** The snippet as the menus insert it, with its derived scope (line start, enhanced, link). */
@@ -20,6 +16,8 @@ export interface CustomEntry {
   link: boolean;
   /** Team snippet shown in English while translating (no current translation). */
   english: boolean;
+  /** This team row has an established editor slot and insertion rules. */
+  established?: true;
 }
 
 export interface LocalWords {
@@ -43,6 +41,7 @@ const never = /(?!)/;
 
 function entry(source: 'mine' | 'team', snippet: CustomSnippet, english = false): CustomEntry {
   const scope = customSnippetScope(snippet.template);
+  const metadata = source === 'team' ? teamSnippetMetadata.get(snippet.id) : undefined;
   return {
     source,
     snippet: {
@@ -57,10 +56,12 @@ function entry(source: 'mine' | 'team', snippet: CustomSnippet, english = false)
       // A selection fills the first field, as with the built-ins that take one.
       fromSelection: expandTemplate(snippet.template).stops.length > 0,
       about: source === 'mine' ? 'One of your snippets.' : 'A team snippet.',
+      ...metadata,
     },
     enhanced: scope.enhanced,
     link: scope.link,
     english,
+    ...(metadata && { established: true }),
   };
 }
 
@@ -132,7 +133,7 @@ export function loadSnippetCatalogue(account: string | null, lang: Lang): Promis
       },
     }));
   })().catch(() => {
-    // Built-ins only, no error in the editor; the next editor mount tries again.
+    // Fixed tools still work. The next editor mount tries again.
     if (loading.get(key) === load) loading.delete(key);
   });
   loading.set(key, load);
@@ -149,8 +150,8 @@ export function invalidateSnippetCatalogue(): void {
 }
 
 /** What the menus offer now for this language (built-ins only until loaded). */
-export function snippetCatalogue(lang: Lang | undefined): SnippetCatalogue {
-  return (lang && useSnippetCatalogue.getState().byLang[lang]) || emptyCatalogue;
+export function snippetCatalogue(lang: Lang = 'en'): SnippetCatalogue {
+  return useSnippetCatalogue.getState().byLang[lang] ?? emptyCatalogue;
 }
 
 /** A built-in snippet with the target language's words, and whether it is shown in English. */
