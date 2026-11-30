@@ -349,32 +349,48 @@ describe('pins and the legacy job', () => {
     const active = style('main', 'alpha00001');
     active.data.categories = ['armor-set-bonus'];
     active.data.bungieIdentical = true;
+    const split = {
+      ...style('split', 'alpha00005'),
+      data: { ...active.data, languages: ['en', 'de'], languageFiles: 'perLanguage' },
+    };
     const until = '2099-01-01T00:00:00.000Z';
     const cataloguedSetBonus = '17188252';
     const cataloguedText = 'Catalogued set bonus text.';
     const input = JSON.parse(fixtureText());
     input.perks[cataloguedSetBonus].editor.en = { main: cataloguedText, secondary: cataloguedText };
-    await harness.seed({
-      input: JSON.stringify(input),
-      projects: {
-        alpha: project('alpha', [active, legacyFile('crayon', 'alpha00002', 'crayon')], [
+    // Keep the output vocabulary present even after the matching row is removed.
+    const differentText = 'Different set bonus text.';
+    input.perks['109046536'] = {
+      ...input.perks[cataloguedSetBonus],
+      hash: 109046536,
+      editor: { en: { main: differentText, secondary: differentText } },
+    };
+    const historical = configSchema.parse(
+      project(
+        'beta',
+        [],
+        [
           {
-            path: 'alpha/v2/old.json',
+            path: 'beta/v2/old.json',
             uid: 'alpha00003',
             formatVersion: 2,
             snapshot: { ...active, id: 'old', uid: 'alpha00003' },
             until,
           },
           {
-            path: 'alpha/v1/oldcrayon.json',
+            path: 'beta/v1/oldcrayon.json',
             uid: 'alpha00004',
             formatVersion: 1,
             snapshot: legacyFile('oldcrayon', 'alpha00004', 'crayon'),
             until,
           },
-        ]),
-      },
-    });
+        ],
+      ),
+    );
+    const current = configSchema.parse(
+      project('alpha', [active, legacyFile('crayon', 'alpha00002', 'crayon'), split]),
+    );
+    await harness.seed({ input: JSON.stringify(input), projects: { beta: historical } });
     // Real set bonuses are no inventory items: their Bungie text is in the sandbox perk table.
     const setBonus = '17188254';
     const noItem = (manifest: Record<string, Record<string, unknown>>) => {
@@ -384,8 +400,33 @@ describe('pins and the legacy job', () => {
       dim: readJson(harness.show('live', 'descriptions/dim.json')),
       crayon: readJson(harness.show('live', 'descriptions/crayon.json')),
     });
-    expectOk(harness.legacyRun({ runId: '600', editManifest: noItem }));
+    // The historical site used its saved flags before the active-output gate existed.
+    const historicalEngine = harness.wrapEngine({}, 'historical-engine');
+    historicalEngine['.exports/engine.mjs'] = `export * from './real-engine.mjs';
+import { compile as currentCompile } from './real-engine.mjs';
+export const retainedLegacyIncludesBungieIdentical = undefined;
+export const compile = (input, file, options) => currentCompile(input, file, { ...options, retained: true });
+`;
+    harness.commit('converter', historicalEngine);
+    expectOk(
+      harness.legacyRun({
+        runId: '600',
+        editManifest: (manifest) => {
+          noItem(manifest);
+          manifest.sandboxPerk = {
+            [cataloguedSetBonus]: { displayProperties: { description: cataloguedText } },
+          };
+        },
+      }),
+    );
     expect(files().dim).toHaveProperty(setBonus);
+    expectOk(harness.siteRun());
+
+    harness.commit('converter', {
+      '.exports/engine.mjs': readFileSync(join(harness.exports, 'engine.mjs')),
+      '.exports/PIN': readFileSync(join(harness.exports, 'PIN')),
+    });
+    harness.commit('editor-data', { 'exports/projects/alpha.json': JSON.stringify(current) });
     expectOk(
       harness.legacyRun({
         runId: '600',
@@ -410,12 +451,63 @@ describe('pins and the legacy job', () => {
     expect(harness.served('alpha/v1/crayon.json')).toEqual(
       harness.show('live', 'descriptions/crayon.json'),
     );
-    expect(harness.servedJson('alpha/v1/oldcrayon.json')).toHaveProperty(setBonus);
+    expect(harness.servedJson('beta/v1/oldcrayon.json')).toHaveProperty(cataloguedSetBonus);
     expect(harness.servedJson('alpha/v2/main.json').perks).not.toHaveProperty(cataloguedSetBonus);
-    expect(harness.servedJson('alpha/v2/old.json').perks).toHaveProperty(cataloguedSetBonus);
+    expect(harness.servedJson('beta/v2/old.json').perks).toHaveProperty(cataloguedSetBonus);
     expect(harness.servedJson(`_build/${site.result!.buildId}/input.json`)).toHaveProperty(
       `perks.${setBonus}`,
     );
+
+    const renamed = {
+      ...current,
+      files: current.files.map((file) => {
+        if (file.id !== 'split' || !('data' in file)) return { ...file, id: `${file.id}-next` };
+        return {
+          ...file,
+          data: { ...file.data, languages: file.data.languages.filter((lang) => lang === 'en') },
+        };
+      }),
+    };
+    const unserved = configSchema.parse({
+      ...historical,
+      files: [{ ...active, id: 'unserved', uid: 'alpha00006' }],
+    });
+    const now = new Date('2026-12-01T00:00:00Z');
+    const planned = planRetained(current, renamed, now);
+    const neverServed = planRetained(unserved, historical, now);
+    expect(planned.problems).toEqual([]);
+    expect(neverServed.problems).toEqual([]);
+    harness.commit('editor-data', {
+      'exports/projects/alpha.json': JSON.stringify({ ...renamed, retained: planned.retained }),
+      'exports/projects/beta.json': JSON.stringify({
+        ...historical,
+        retained: neverServed.retained,
+      }),
+    });
+    expectOk(harness.siteRun({ extra: ['--now', '2026-12-02T00:00:00Z'] }));
+    const manifest = harness.servedJson<{ files: Record<string, { outcome: string }> }>(
+      '_build/manifest.json',
+    );
+    const selected = (path: string) => {
+      expect(manifest.files[path]?.outcome, path).toBe('built');
+      const file = harness.servedJson<Record<string, unknown> & { perks?: object }>(path);
+      return Object.hasOwn(file.perks ?? file, cataloguedSetBonus);
+    };
+    expect({
+      renamedLegacy: selected('alpha/v1/crayon.json'),
+      renamedV2: selected('alpha/v2/main.json'),
+      oldLegacy: selected('beta/v1/oldcrayon.json'),
+      oldV2: selected('beta/v2/old.json'),
+      unserved: selected('beta/v2/unserved.json'),
+      removedLanguage: selected('alpha/v2/split/de.json'),
+    }).toEqual({
+      renamedLegacy: false,
+      renamedV2: false,
+      oldLegacy: true,
+      oldV2: true,
+      unserved: false,
+      removedLanguage: false,
+    });
   }, 180_000);
 
   it('reverse-order legacy runs never restore older files or versions.json', async () => {
