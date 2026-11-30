@@ -25,7 +25,6 @@ import {
   filterUpcoming,
   parseUpcomingFilter,
   upcomingCategories,
-  upcomingCoverage,
   upcomingRows,
   upcomingStateText,
   upcomingStateTitle,
@@ -64,89 +63,8 @@ function rowState(row: UpcomingRow): RowState {
   return { text: upcomingStateText[row.state], state: row.state, title: upcomingStateTitle(row) };
 }
 
-function UpcomingCoverage({
-  rowsFor,
-  loading,
-  languages,
-  language,
-  scope,
-  open,
-  onPick,
-}: {
-  rowsFor(language: Lang): readonly UpcomingRow[];
-  /** Batches are still loading (or the listing failed): counts show a dash, never a false 0. */
-  loading: boolean;
-  languages: readonly Lang[];
-  language: Lang;
-  scope: { id: string; label: string } | undefined;
-  open: boolean;
-  onPick(language: Lang): void;
-}) {
-  const scopeText = scope ? `${scope.label} only` : 'all categories';
-  return (
-    <div
-      id="translation-coverage"
-      className={styles.coverage}
-      data-upcoming=""
-      data-open={open ? '' : undefined}
-      role="group"
-      aria-label={`Upcoming coverage by language, ${scopeText}`}
-    >
-      <div className={styles.coverageTop} aria-hidden="true">
-        <div className={styles.coverageScope} title={`Upcoming, ${scopeText}`}>
-          Upcoming, {scopeText}
-        </div>
-        <div className={styles.coverageHead}>
-          <span>Language</span>
-          <span>Ready</span>
-          <span title="Current changed">Changed</span>
-          <span>Stale</span>
-          <span title="Needs translation">Needs</span>
-        </div>
-      </div>
-      {languages.map((lang) => {
-        if (loading)
-          return (
-            <button
-              key={lang}
-              type="button"
-              data-perf-navigation="true"
-              aria-pressed={lang === language}
-              aria-label={`${languageLabel(lang)}: not loaded yet`}
-              onClick={() => onPick(lang)}
-            >
-              <span>{languageLabel(lang)}</span>
-              <span data-zero="">–</span>
-              <span data-zero="">–</span>
-              <span data-zero="">–</span>
-              <span data-zero="">–</span>
-            </button>
-          );
-        const { ready, changed, stale, needs } = upcomingCoverage(rowsFor(lang), scope?.id);
-        return (
-          <button
-            key={lang}
-            type="button"
-            data-perf-navigation="true"
-            aria-pressed={lang === language}
-            aria-label={`${languageLabel(lang)}: ${ready} ready, ${changed} current changed, ${stale} stale, ${needs} need translation`}
-            onClick={() => onPick(lang)}
-          >
-            <span>{languageLabel(lang)}</span>
-            <span>{ready}</span>
-            <span data-zero={changed ? undefined : ''}>{changed}</span>
-            <span data-zero={stale ? undefined : ''}>{stale}</span>
-            <span data-zero={needs ? undefined : ''}>{needs}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export default function UpcomingTranslations({
   language,
-  available,
   translator,
   unavailable,
   category,
@@ -156,14 +74,11 @@ export default function UpcomingTranslations({
   deferredText,
   stateParam,
   opened,
-  phone,
   update,
-  onPick,
-  coverageOpen,
-  setCoverageOpen,
-  languageControl,
   sourceSwitch,
-  managersControl,
+  side,
+  paneTabs,
+  showList,
   filterField,
   onClickCapture,
   onKeyDown,
@@ -237,7 +152,6 @@ export default function UpcomingTranslations({
 
   const signature = `upcoming|${language}|${state}|${category}|${deferredText}`;
   const filtered = !!(state || category || query);
-  const coverage = !translator && available.length > 0;
   const listingReady = head !== null && !pending.length;
 
   // ---- The read-only batch view of one row. ----
@@ -350,181 +264,141 @@ export default function UpcomingTranslations({
   return (
     <TranslationsFrame
       upcoming
-      rail={coverage}
+      rail={!!side && !paneTabs}
       onClickCapture={onClickCapture}
       onKeyDown={onKeyDown}
       bar={
         <>
           {sourceSwitch}
-          {languageControl}
-          {language && (
-            <>
-              <label className={styles.categories}>
-                <span className="sr-only">Category</span>
-                <select
-                  data-perf-navigation="true"
-                  value={
-                    category && categories.some((option) => option.id === category) ? category : ''
-                  }
-                  onChange={(event) => update({ cat: event.target.value || null })}
-                >
-                  <option value="">All categories</option>
-                  {categories.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label} ({option.count})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {!phone && field}
-            </>
-          )}
+          {paneTabs}
         </>
       }
-      summary={
-        language && (
+      summary={null}
+      coverage={side}
+      listing={
+        showList && (
           <>
-            {phone && field}
-            <div role="group" aria-label="Show">
-              <button
-                type="button"
-                data-perf-navigation="true"
-                aria-pressed={state === 'todo'}
-                title="Needs translation, Stale, and Current changed"
-                onClick={() => setFilter('todo')}
-              >
-                To do{listingReady && ` ${counts.todo}`}
-              </button>
-              <button
-                type="button"
-                data-perf-navigation="true"
-                aria-pressed={state === 'ready'}
-                title="Translated against the batch English"
-                onClick={() => setFilter('ready')}
-              >
-                Ready{listingReady && ` ${counts.ready}`}
-              </button>
-            </div>
-            {coverage && (
-              <button
-                type="button"
-                className={styles.coverageToggle}
-                aria-expanded={coverageOpen}
-                aria-controls="translation-coverage"
-                onClick={() => setCoverageOpen(!coverageOpen)}
-              >
-                Coverage
-              </button>
+            {language && (
+              <div className={styles.summary} data-upcoming-head="">
+                <h2 className={styles.upcomingTitle}>
+                  {category
+                    ? (categories.find((option) => option.id === category)?.label ??
+                      'Unknown category')
+                    : languageLabel(language)}
+                </h2>
+                <div role="group" aria-label="Show">
+                  <button
+                    type="button"
+                    data-perf-navigation="true"
+                    aria-pressed={state === 'todo'}
+                    title="Needs translation, Stale, and Current changed"
+                    onClick={() => setFilter('todo')}
+                  >
+                    To do{listingReady && ` ${counts.todo}`}
+                  </button>
+                  <button
+                    type="button"
+                    data-perf-navigation="true"
+                    aria-pressed={state === 'ready'}
+                    title="Translated against the batch English"
+                    onClick={() => setFilter('ready')}
+                  >
+                    Ready{listingReady && ` ${counts.ready}`}
+                  </button>
+                </div>
+                {field}
+                {countLine}
+              </div>
             )}
-            {managersControl}
-            {countLine}
+            {unavailable && (
+              <p className={styles.empty} role="status">
+                {languageLabel(unavailable)} is not one of your assigned languages. Showing{' '}
+                {language ? languageLabel(language) : 'nothing'}.
+              </p>
+            )}
+            {listFailed && head === null && (
+              <InlineAlert onRetry={() => void refreshBatches()}>
+                Scheduled batches did not load.
+              </InlineAlert>
+            )}
+            {failed.length > 0 && (
+              <InlineAlert
+                onRetry={() => {
+                  for (const batch of failed) ensureBatch(batch.id);
+                }}
+              >
+                {failed.length === 1
+                  ? `"${failed[0]!.name}" did not load.`
+                  : `${failed.length} batches did not load.`}
+              </InlineAlert>
+            )}
+            {!language ? (
+              <p className={styles.empty}>
+                {translator
+                  ? 'You have no assigned languages, so there is nothing to translate.'
+                  : 'No languages to translate.'}
+              </p>
+            ) : shown.length ? (
+              <QueueList<UpcomingRow>
+                key={signature}
+                signature={signature}
+                rows={shown}
+                restored={
+                  returned &&
+                  returned.language === language &&
+                  returned.upcomingState === state &&
+                  returned.category === category &&
+                  returned.query === query
+                    ? { top: returned.top, selected: returned.selectedRow }
+                    : undefined
+                }
+                linkTo={linkTo}
+                onOpen={(row, top) => {
+                  if (data)
+                    startUpcomingQueue(
+                      row,
+                      shown,
+                      data,
+                      `${pathname}${search}`,
+                      shownFilters,
+                      top,
+                      pendingId,
+                    );
+                }}
+                secondary={(row) => (several ? `${row.batchName} · ${row.category}` : row.category)}
+                rowState={rowState}
+                title={(row) => `${row.name} · ${row.hash} · ${row.batchName}`}
+                label={`${languageLabel(language)} upcoming translations`}
+              />
+            ) : !listingReady ? (
+              !listFailed && (
+                <p className={styles.empty} role="status">
+                  Loading scheduled batches…
+                </p>
+              )
+            ) : failed.length && !filtered && !loaded.length ? null : (
+              // Beside a load error, never claim there is nothing to do: speak only for what loaded.
+              <p className={styles.empty} role="status">
+                {filtered
+                  ? 'No upcoming translations match these filters.'
+                  : failed.length
+                    ? 'Nothing to translate in the batches that loaded.'
+                    : 'No open batch changes English that needs translating.'}
+                {filtered && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setText('');
+                      update({ state: null, cat: null, q: null });
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </p>
+            )}
           </>
         )
-      }
-      coverage={
-        coverage &&
-        language && (
-          <UpcomingCoverage
-            rowsFor={rowsFor}
-            loading={!listingReady}
-            languages={available}
-            language={language}
-            scope={category ? categories.find((option) => option.id === category) : undefined}
-            open={coverageOpen}
-            onPick={onPick}
-          />
-        )
-      }
-      listing={
-        <>
-          {unavailable && (
-            <p className={styles.empty} role="status">
-              {languageLabel(unavailable)} is not one of your assigned languages. Showing{' '}
-              {language ? languageLabel(language) : 'nothing'}.
-            </p>
-          )}
-          {listFailed && head === null && (
-            <InlineAlert onRetry={() => void refreshBatches()}>
-              Scheduled batches did not load.
-            </InlineAlert>
-          )}
-          {failed.length > 0 && (
-            <InlineAlert
-              onRetry={() => {
-                for (const batch of failed) ensureBatch(batch.id);
-              }}
-            >
-              {failed.length === 1
-                ? `"${failed[0]!.name}" did not load.`
-                : `${failed.length} batches did not load.`}
-            </InlineAlert>
-          )}
-          {!language ? (
-            <p className={styles.empty}>
-              {translator
-                ? 'You have no assigned languages, so there is nothing to translate.'
-                : 'No languages to translate.'}
-            </p>
-          ) : shown.length ? (
-            <QueueList<UpcomingRow>
-              key={signature}
-              signature={signature}
-              rows={shown}
-              restored={
-                returned &&
-                returned.language === language &&
-                returned.upcomingState === state &&
-                returned.category === category &&
-                returned.query === query
-                  ? { top: returned.top, selected: returned.selectedRow }
-                  : undefined
-              }
-              linkTo={linkTo}
-              onOpen={(row, top) => {
-                if (data)
-                  startUpcomingQueue(
-                    row,
-                    shown,
-                    data,
-                    `${pathname}${search}`,
-                    shownFilters,
-                    top,
-                    pendingId,
-                  );
-              }}
-              secondary={(row) => (several ? `${row.batchName} · ${row.category}` : row.category)}
-              rowState={rowState}
-              title={(row) => `${row.name} · ${row.hash} · ${row.batchName}`}
-              label={`${languageLabel(language)} upcoming translations`}
-            />
-          ) : !listingReady ? (
-            !listFailed && (
-              <p className={styles.empty} role="status">
-                Loading scheduled batches…
-              </p>
-            )
-          ) : failed.length && !filtered && !loaded.length ? null : (
-            // Beside a load error, never claim there is nothing to do: speak only for what loaded.
-            <p className={styles.empty} role="status">
-              {filtered
-                ? 'No upcoming translations match these filters.'
-                : failed.length
-                  ? 'Nothing to translate in the batches that loaded.'
-                  : 'No open batch changes English that needs translating.'}
-              {filtered && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setText('');
-                    update({ state: null, cat: null, q: null });
-                  }}
-                >
-                  Clear filters
-                </button>
-              )}
-            </p>
-          )}
-        </>
       }
     />
   );

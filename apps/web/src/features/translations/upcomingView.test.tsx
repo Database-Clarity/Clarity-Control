@@ -195,19 +195,9 @@ describe('Translations Upcoming', () => {
     ]);
     expect(button('To do 1')).toBeDefined();
     expect(button('Ready 2')).toBeDefined();
-    // Maintainer coverage counts the upcoming states per language.
-    const german = host.querySelector<HTMLButtonElement>(
-      '[aria-label^="Upcoming coverage"] button[aria-label^="German"]',
-    )!;
-    expect(german.getAttribute('aria-label')).toBe(
-      'German: 2 ready, 0 current changed, 0 stale, 1 need translation',
-    );
-    const french = host.querySelector<HTMLButtonElement>(
-      '[aria-label^="Upcoming coverage"] button[aria-label^="French"]',
-    )!;
-    expect(french.getAttribute('aria-label')).toBe(
-      'French: 0 ready, 0 current changed, 0 stale, 3 need translation',
-    );
+    // Upcoming keeps its own list beside the same progress side as Current (spec 4.2).
+    expect(host.querySelector('[role=group][aria-label="Languages"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label^="Upcoming coverage"]')).toBeNull();
 
     // A row starts a frozen queue for this batch and opens its shared editor destination.
     await act(async () => host.querySelector<HTMLAnchorElement>('li[data-index] a')!.click());
@@ -228,6 +218,24 @@ describe('Translations Upcoming', () => {
     expect(queue.origin.path).toContain('upcoming=1');
     // No write of any kind.
     expect(fixture.log.every((entry) => entry.method === 'GET')).toBe(true);
+  });
+
+  it('filters its own list by the category chosen on the shared progress side', async () => {
+    vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+    await seed();
+    await mount('maintainer', undefined, [{ pathname: '/translations', search: '?lang=de' }]);
+    await act(async () => button('Upcoming')!.click());
+    await settle(() => rows().length > 0);
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="German categories"] button[aria-label^="Mods:"]',
+        )!
+        .click(),
+    );
+    await settle(() => rows().length === 1);
+    expect(rows()).toEqual(['Charlie Mod | Mods | Ready']);
+    expect(host.querySelector('h2')?.textContent).toBe('Mods');
   });
 
   it('marks rows stale after a batch English edit and current changed after a current edit', async () => {

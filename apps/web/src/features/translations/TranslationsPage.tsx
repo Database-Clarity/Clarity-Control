@@ -254,13 +254,13 @@ export interface UpcomingPageProps {
   phone: boolean;
   update(changes: Record<string, string | null>, push?: boolean): void;
   onPick(language: Lang): void;
-  coverageOpen: boolean;
-  setCoverageOpen(open: boolean): void;
-  /** The language picker (or the fixed language), as the Current queue shows it. */
-  languageControl: ReactNode;
   sourceSwitch: ReactNode;
-  /** A translation manager's Translators button for the shown language. */
-  managersControl: ReactNode;
+  /** The same progress side as Current (null on narrow frames while the List tab shows). */
+  side: ReactNode;
+  /** Narrow frames: Progress | List tabs (null on wider frames). */
+  paneTabs: ReactNode;
+  /** Whether the list is showing (always, except the Progress tab on narrow frames). */
+  showList: boolean;
   /** The filter field, with the view's own Enter handler. */
   filterField(onKeyDown: (event: KeyboardEvent) => void): ReactNode;
   onClickCapture(): void;
@@ -513,7 +513,6 @@ export function TranslationsPage() {
   const query = params.get('q') ?? '';
   const [text, setText] = useState(query);
   const deferredText = useDeferredValue(text);
-  const [coverageOpen, setCoverageOpen] = useState(false);
   const [refreshOrder, setRefreshOrder] = useState(0);
   const phone = useMedia(phoneQuery);
   const narrow = useMedia(narrowQuery);
@@ -678,14 +677,12 @@ export function TranslationsPage() {
   };
   const toList: Record<string, string> = narrow ? { tab: 'list' } : {};
   const pick = (lang: Lang) => {
-    setCoverageOpen(false);
     update({ lang, cat: null, view: null, ...toList }, true);
   };
   const chooseSource = (next: TranslationsSource) => {
     if (next === source) return;
     rememberedSource = next;
     setChosenSource(next);
-    setCoverageOpen(false);
     // Each view has its own state filter; the language, category, and text carry over.
     if (params.get('state') || params.get('open')) update({ state: null, open: null });
   };
@@ -701,33 +698,6 @@ export function TranslationsPage() {
     />
   );
   const filterField = renderFilter(openFirst);
-  // The Upcoming view still picks its language and category with these.
-  const languageControl = (
-    <>
-      {language && available.length > 1 && (
-        <label className={styles.languagePicker}>
-          <span className="sr-only">Language</span>
-          <select
-            data-perf-navigation="true"
-            value={language}
-            title={languageLabel(language)}
-            onChange={(event) => pick(event.target.value as Lang)}
-          >
-            {available.map((lang) => (
-              <option key={lang} value={lang}>
-                {languageLabel(lang)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {language && available.length === 1 && (
-        <span className={styles.fixedLanguage}>{languageLabel(language)}</span>
-      )}
-    </>
-  );
-  const managersControl =
-    manager && user && language ? <TranslatorsButton lang={language} selfId={user.id} /> : null;
   const sourceSwitch = batchesAllowed ? (
     <SourceSwitch source={source} onSource={chooseSource} />
   ) : null;
@@ -735,8 +705,44 @@ export function TranslationsPage() {
     // Opening a row inside the typing debounce must not lose the filter on Back.
     if (text !== query) commitText();
   };
-
-  if (import.meta.env.VITE_SCHEDULED_ENABLED === '1' && source === 'upcoming')
+  const upcoming = import.meta.env.VITE_SCHEDULED_ENABLED === '1' && source === 'upcoming';
+  // Upcoming keeps its own list and gets the same progress side (spec 4.2), without the views
+  // that only Current's list area shows (snippet words, the category × language matrix).
+  const side = language && (!narrow || tab === 'progress') && (
+    <ProgressSide
+      index={index}
+      available={available}
+      language={language}
+      level={level}
+      category={upcoming ? params.get('cat') : category}
+      view={upcoming ? null : view}
+      manager={manager}
+      maintainer={!upcoming && user?.role === 'maintainer'}
+      snippetWords={!upcoming && snippetWords}
+      snippetCounts={snippetCounts}
+      translators={translators}
+      selfId={user?.id}
+      onLanguage={pick}
+      onLanguages={() => update({ lang: null, cat: null, view: null }, true)}
+      onCategory={(id) => update({ cat: id, view: null, ...toList }, true)}
+      onView={(next) => update({ view: next, ...toList }, true)}
+    />
+  );
+  const paneTabs = narrow && language && (
+    <div className={styles.paneTabs} role="group" aria-label="Translations view">
+      {(['progress', 'list'] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={tab === value}
+          onClick={() => update({ tab: value }, true)}
+        >
+          {value === 'progress' ? 'Progress' : 'List'}
+        </button>
+      ))}
+    </div>
+  );
+  if (upcoming)
     return (
       <Suspense fallback={<Loading />}>
         <UpcomingTranslations
@@ -754,11 +760,10 @@ export function TranslationsPage() {
           phone={phone}
           update={update}
           onPick={pick}
-          coverageOpen={coverageOpen}
-          setCoverageOpen={setCoverageOpen}
-          languageControl={languageControl}
           sourceSwitch={sourceSwitch}
-          managersControl={managersControl}
+          side={side || null}
+          paneTabs={paneTabs || null}
+          showList={!narrow || tab === 'list'}
           filterField={renderFilter}
           onClickCapture={onClickCapture}
           onKeyDown={() => {}}
@@ -793,26 +798,6 @@ export function TranslationsPage() {
         <option value="small">Small changes first</option>
       </select>
     </label>
-  );
-  const side = language && (!narrow || tab === 'progress') && (
-    <ProgressSide
-      index={index}
-      available={available}
-      language={language}
-      level={level}
-      category={category}
-      view={view}
-      manager={manager}
-      maintainer={user?.role === 'maintainer'}
-      snippetWords={snippetWords}
-      snippetCounts={snippetCounts}
-      translators={translators}
-      selfId={user?.id}
-      onLanguage={pick}
-      onLanguages={() => update({ lang: null, cat: null, view: null }, true)}
-      onCategory={(id) => update({ cat: id, view: null, ...toList }, true)}
-      onView={(next) => update({ view: next, ...toList }, true)}
-    />
   );
   const listing = (!narrow || tab === 'list') && (
     <>
@@ -940,20 +925,7 @@ export function TranslationsPage() {
       bar={
         <>
           {sourceSwitch}
-          {narrow && language && (
-            <div className={styles.paneTabs} role="group" aria-label="Translations view">
-              {(['progress', 'list'] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={tab === value}
-                  onClick={() => update({ tab: value }, true)}
-                >
-                  {value === 'progress' ? 'Progress' : 'List'}
-                </button>
-              ))}
-            </div>
-          )}
+          {paneTabs}
         </>
       }
       summary={null}

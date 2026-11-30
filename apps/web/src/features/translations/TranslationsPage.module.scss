@@ -975,3 +975,21 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
 .row[data-single][data-extra] a {
   grid-template-columns: minmax(0, 1fr) 9rem 6.5rem;
 }
+
+// Upcoming: its own list head (title, To do / Ready, filter, count) inside the list column.
+.summary[data-upcoming-head] {
+  padding-bottom: 0.5rem;
+
+  input[type='search'] {
+    @include controls.field;
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+}
+
+.upcomingTitle {
+  margin: 0 0.25rem 0 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text);
+}
