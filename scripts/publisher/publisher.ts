@@ -1523,6 +1523,9 @@ export class Publisher {
     if (!live?.perks || !live.databaseSettings) throw new Error('Invalid live file');
     const entries = structuredClone(r.exported);
     const sample = r.entries.find(({ hash }) => hash === showcaseTooltipHash);
+    const ordinaryEntries = sample
+      ? r.entries.filter(({ hash }) => hash !== showcaseTooltipHash)
+      : r.entries;
     const showcase =
       sample && projectShowcase(tooltipSchema.parse(JSON.parse(this.git.blob(sample.tooltipBlob))));
     if (!r.translations)
@@ -1543,16 +1546,15 @@ export class Publisher {
         this.read(sourceTree, '.publisher/PIN'),
       );
       const referenceDocuments = projectsDormant
-        ? r.entries
-            .filter(({ hash }) => hash !== showcaseTooltipHash)
-            .map(({ tooltipBlob }) => tooltipSchema.parse(JSON.parse(this.git.blob(tooltipBlob))))
+        ? ordinaryEntries.map(({ tooltipBlob }) =>
+            tooltipSchema.parse(JSON.parse(this.git.blob(tooltipBlob))),
+          )
         : undefined;
       const moves = this.movesWithCleared(
         sourceTree,
-        r.entries
+        ordinaryEntries
           .filter(
             ({ hash }) =>
-              hash !== showcaseTooltipHash &&
               (!Object.hasOwn(r.exported, hash) || r.inPlace?.refills.includes(hash)) &&
               !isMovedInactive(hash, stored),
           )
@@ -1566,13 +1568,13 @@ export class Publisher {
       }
       perks = r.translations
         ? { ...live.perks, ...entries }
-        : r.inPlace && !r.entries.length
+        : r.inPlace && !ordinaryEntries.length
           ? base
           : this.mergePublicationPerks(
               sourceTree,
               base,
               entries,
-              r.entries.filter(({ hash }) => hash !== showcaseTooltipHash).map(({ hash }) => hash),
+              ordinaryEntries.map(({ hash }) => hash),
               moves,
               live.perks,
               referenceDocuments,
