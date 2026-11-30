@@ -26978,7 +26978,7 @@ function globalsInPlaceLibraryText(hash2) {
   if (hash2 === 1 || hash2 === 3) return "";
   if (hash2 === 2) return "var e = \u{1F845}";
 }
-function withImportedGlobalsFallback(options, source2) {
+function withImportedGlobalsFallback(options, source2, exportOptions) {
   const cache = /* @__PURE__ */ new Map();
   const inspect = (hash2) => {
     const cached2 = cache.get(hash2);
@@ -26991,6 +26991,7 @@ function withImportedGlobalsFallback(options, source2) {
       void 0,
       {},
       {
+        ...exportOptions,
         globalsInPlace: input2.draft ? options : { definitions: options.definitions },
         onGlobalsFallback: (_hash, cause) => causes.set(cause.language, cause)
       }
@@ -27126,7 +27127,7 @@ function exportLegacy(tooltips, now, catalog, aliases = {}, options) {
       omitted.add(tooltip.hash);
       continue;
     }
-    if (Object.values(tooltip.text).some((translation) => translation?.text.includes("{{"))) {
+    if (!options?.preserveMarkupForPreview && Object.values(tooltip.text).some((translation) => translation?.text.includes("{{"))) {
       throw new Error(baseEnhancedPublishMessage);
     }
     if (resolveAlias(tooltip.hash, aliases) !== tooltip.hash) {
@@ -27165,7 +27166,8 @@ function exportLegacy(tooltips, now, catalog, aliases = {}, options) {
               source2 = resolveGlobalsInPlace(resolved, "en", globals);
               options?.onGlobalsFallback?.(tooltip.hash, cause);
             }
-            if (source2.includes("{{")) throw new Error(baseEnhancedPublishMessage);
+            if (!options?.preserveMarkupForPreview && source2.includes("{{"))
+              throw new Error(baseEnhancedPublishMessage);
             if (options?.preserveGlobalReferencesForProof)
               source2 = protectCommentedGlobalImports(bindInPlaceLocalVariables(resolved, globals));
           } catch (cause) {
@@ -27173,7 +27175,7 @@ function exportLegacy(tooltips, now, catalog, aliases = {}, options) {
             throw new Error(`Tooltip ${tooltip.hash} (${language}): ${message2}`, { cause });
           }
         }
-        const text = lowerConsumerMarkup(source2);
+        const text = options?.preserveMarkupForPreview ? source2 : lowerConsumerMarkup(source2);
         editor[language] = {
           main: text,
           secondary: text,
