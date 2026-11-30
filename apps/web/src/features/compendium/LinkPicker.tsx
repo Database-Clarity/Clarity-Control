@@ -323,6 +323,8 @@ export function LinkPicker({
   const [cursor, setCursor] = useState<CompendiumPosition | undefined>(initial.pick.anchor);
   const [error, setError] = useState<string | null>(initial.error);
   const [preview, setPreview] = useState(false);
+  // Whole tab (opt-in): off on every open, never remembered.
+  const [whole, setWhole] = useState(false);
   if (initialized !== initial) {
     // Reconcile a reopened picker for another entry before committing a stale sheet.
     setInitialized(initial);
@@ -388,7 +390,13 @@ export function LinkPicker({
       setPreview(false);
     };
     dialog.addEventListener('pickerstage:escape', escape);
-    return () => dialog.removeEventListener('pickerstage:escape', escape);
+    // Whole tab is per open: closing the stage turns it off.
+    const closed = () => setWhole(false);
+    dialog.addEventListener('close', closed);
+    return () => {
+      dialog.removeEventListener('pickerstage:escape', escape);
+      dialog.removeEventListener('close', closed);
+    };
   }, []);
 
   function link() {
@@ -546,6 +554,21 @@ export function LinkPicker({
           {sourceLink ? 'Relink' : 'Link'} {name}
         </h2>
         <div className={styles.nav}>
+          <button
+            type="button"
+            aria-pressed={whole}
+            title="Show every row of this tab instead of the rows around the pick"
+            onClick={() => {
+              setWhole((on) => !on);
+              // Off again: back to the rows around the cursor (or the pick).
+              if (whole) {
+                const at = cursor ?? pick.anchor;
+                setTarget(at ? { row: at.row, col: at.col } : { ...target });
+              }
+            }}
+          >
+            Whole tab
+          </button>
           <select
             aria-label="Compendium tab"
             value={gid}
@@ -605,6 +628,7 @@ export function LinkPicker({
           cells={pick.cells}
           cursor={cursor}
           label={`${tab.name} sheet`}
+          whole={whole}
           onCell={onCell}
           onCursor={onCursor}
           onKey={onKey}

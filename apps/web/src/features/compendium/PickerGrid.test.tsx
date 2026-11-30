@@ -276,3 +276,25 @@ it('tells name cells from others on click, and maps keys to cursor moves and act
     'link',
   ]);
 });
+
+it('mounts the whole tab when asked, holding the view still, and a 17-row window again after', async () => {
+  layout();
+  const { sheet, rows, root, all } = render();
+  await drain();
+  expect(rows().length).toBeLessThan(20);
+  const topOf = (row: number) => rows().indexOf(row) * 40 - sheet.scrollTop;
+  const before = topOf(15);
+  act(() => root.render(createElement(PickerGrid, { ...all, whole: true })));
+  await drain();
+  // Every row of the tab, in order, with the pick where it was on screen.
+  expect(rows()).toEqual(Array.from({ length: 40 }, (_, index) => index + 1));
+  expect(topOf(15)).toBe(before);
+  expect(sheet.getAttribute('data-grid-complete')).toBe('true');
+  // Off again with a new target: only the 17 rows around it stay.
+  act(() =>
+    root.render(createElement(PickerGrid, { ...all, whole: false, target: { row: 30, col: 0 } })),
+  );
+  await drain();
+  expect(rows()[0]).toBeGreaterThanOrEqual(30 - 8);
+  expect(rows().at(-1)).toBeLessThanOrEqual(30 + 8);
+});

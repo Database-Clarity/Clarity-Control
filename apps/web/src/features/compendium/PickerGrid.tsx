@@ -118,6 +118,7 @@ export const PickerGrid = memo(function PickerGrid({
   cells,
   cursor,
   label,
+  whole = false,
   onCell,
   onCursor,
   onKey,
@@ -135,6 +136,8 @@ export const PickerGrid = memo(function PickerGrid({
   cells: CompendiumPosition[];
   cursor?: CompendiumPosition;
   label: string;
+  /** Whole tab: every row of the tab instead of the 17-row window (opt-in, per open). */
+  whole?: boolean;
   onCell(position: CompendiumPosition, kind: PickerCellKey): void;
   onCursor(position: CompendiumPosition, target?: boolean): void;
   onKey(kind: PickerCellKey | 'toggle'): void;
@@ -159,6 +162,7 @@ export const PickerGrid = memo(function PickerGrid({
   // The 17-row window around a row, as bands (a band crossing its edge for a merged cell stays
   // whole). It keeps its length at the tab's ends (nothing picked opens on the first row).
   const windowOf = (row: number) => {
+    if (whole) return { first: 0, last: bands.length - 1 };
     const start = Math.max(
       bands[0]?.first ?? 1,
       Math.min(row - windowRows, (bands.at(-1)?.last ?? 1) - 2 * windowRows),
@@ -319,13 +323,17 @@ export const PickerGrid = memo(function PickerGrid({
         const bodyTop = top(body.current) + pad.current;
         const scrolled = scroller.scrollTop - bodyTop;
         const below = body.current.offsetHeight - pad.current - scrolled - room;
-        const needBelow = to < windowBands.current.last && below < room / 2;
-        const needAbove = from > windowBands.current.first && scrolled < room / 2;
-        if (!needBelow && !needAbove) {
-          setComplete(true);
-          return;
-        }
-        setComplete(false);
+        const nearBelow = to < windowBands.current.last && below < room / 2;
+        const nearAbove = from > windowBands.current.first && scrolled < room / 2;
+        // Whole tab: once the rows near the view are in, the rest of the tab follows in the
+        // same budgeted tasks (below first), so the scrollbar ends at the tab's real end.
+        const restBelow = whole && to < windowBands.current.last;
+        const restAbove = whole && from > windowBands.current.first;
+        const needBelow = nearBelow || (!nearAbove && restBelow);
+        const needAbove = nearAbove || (!needBelow && restAbove);
+        if (!nearBelow && !nearAbove) setComplete(true);
+        if (!needBelow && !needAbove) return;
+        if (nearBelow || nearAbove) setComplete(false);
         if (needBelow)
           flushSync(() => setState((old) => (old.filled ? { ...old, hi: to + 1 } : old)));
         else {
@@ -356,7 +364,7 @@ export const PickerGrid = memo(function PickerGrid({
       scroller.removeEventListener('scroll', schedule);
       if (extending.current === schedule) extending.current = undefined;
     };
-  }, [filled, bands]);
+  }, [filled, bands, whole]);
 
   // Selection, name frame, order badges, and cursor: attributes on the cells involved only.
   const previous = useRef<Element[]>([]);
