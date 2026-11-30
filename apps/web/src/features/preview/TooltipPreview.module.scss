@@ -16,7 +16,7 @@ $name-floor: $name-size * 0.75;
   --tp-yellow: hsl(51, 100%, 45%);
   --tp-blue: hsl(180, 100%, 45%);
   --tp-purple: hsl(300, 100%, 81%);
-  --tp-arrow: #eade8b;
+  --tp-arrow: var(--enhanced);
   --tp-was: #8d8d8d;
   --tp-title: hsl(38, 80%, 56%);
   --tp-link: hsl(201, 100%, 65%);

@@ -172,6 +172,13 @@
     color: var(--enhanced);
     background-color: var(--enhanced-bg);
   }
+  // Selected enhanced text: the light backing gives way to the selection colour and the text takes
+  // the selection ink (dark keeps the gold on its own selection). Either nesting of the two marks.
+  :global(.cm-selected-text .cm-enhanced-arm),
+  :global(.cm-enhanced-arm .cm-selected-text) {
+    color: var(--enhanced-sel-ink);
+    background-color: var(--enhanced-sel-bg);
+  }
   :global(.cm-pair-mark) {
     color: var(--var);
   }

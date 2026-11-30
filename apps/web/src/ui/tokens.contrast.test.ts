@@ -145,7 +145,11 @@ describe('light theme tokens (theme design spec §2-§3)', () => {
   // Owner 2026-11-30: the enhanced colour is the game's in both themes; light outlines it.
   it('keeps the game gold in light and makes it readable', () => {
     const dark = block('dark-tokens');
-    expect(light['enhanced']).toBe(dark['enhanced']);
+    // The spec's game gold, one value in both themes (root 2026-11-30).
+    expect([light['enhanced'], dark['enhanced']]).toEqual(['#f2b90c', '#f2b90c']);
+    // Selected enhanced text takes the editor selection and its ink (AA), not gold on the backing.
+    expect(light['enhanced-sel-bg']).toBe(light['editor-sel']);
+    expect(ratio('enhanced-sel-ink', 'enhanced-sel-bg')).toBeGreaterThanOrEqual(4.5);
     // Gold text sits on the icon tile; the arrow's and bar's dark edge holds on gold and on every surface.
     expect(light['enhanced-bg']).toBe(light['icon-tile']);
     expect(ratio('enhanced', 'enhanced-bg')).toBeGreaterThanOrEqual(4.5);
