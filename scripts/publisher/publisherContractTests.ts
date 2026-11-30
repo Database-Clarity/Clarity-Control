@@ -1718,6 +1718,15 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       }>(f.git.tree(f.git.head(D)!), paths(id).log)!;
     const live = (f: Awaited<ReturnType<typeof setup>>) =>
       f.pub.read<Record<string, string>>(f.git.tree(f.git.head(D)!), 'live/pushed.json')!;
+    function installMarkupBraces(f: Awaited<ReturnType<typeof setup>>) {
+      const pin = f.pub.read<{ capabilities: string[] }>(
+        f.git.tree(f.git.head(D)!),
+        '.publisher/PIN',
+      )!;
+      f.change(D, {
+        '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, 'markupBraces'] },
+      });
+    }
     function impactEngine(f: Awaited<ReturnType<typeof setup>>, count?: number) {
       const oldLive = f.git.head(L)!;
       const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
@@ -2280,6 +2289,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
 
     it('holds the base with a comment-edited moved block when the enhanced import changes after review', async () => {
       const f = await setup();
+      installMarkupBraces(f);
       const pair = enhancedPublishPairs[1];
       const { base, enhanced } = pair;
       const expected = await rows(f, {
@@ -2358,6 +2368,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       'inspects and publishes the $name switch, then accepts a later base-only edit',
       async ({ base, enhanced, movedBlock }) => {
         const f = await setup();
+        installMarkupBraces(f);
         const parent = impactEngine(f);
         const block = movedBlock.replace('//Enhanced Version\n', '');
         const expected = await rows(f, {
@@ -2373,7 +2384,10 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
           expect.arrayContaining([base, enhanced].map((hash) => expect.objectContaining({ hash }))),
         );
         expect(f.git.head(L)).toBe(parent);
-        await f.request(B, [base, enhanced], expected, { ...whole, impact: preview.impact.approval });
+        await f.request(B, [base, enhanced], expected, {
+          ...whole,
+          impact: preview.impact.approval,
+        });
         await f.pub.operation(B);
         f.assertDone(B);
         expect(Object.keys(live(f)).map(Number)).toEqual([base, enhanced].sort((a, b) => a - b));
