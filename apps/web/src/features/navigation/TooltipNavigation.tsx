@@ -1422,15 +1422,32 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const sizedRows = useRef(rows);
   sizedRows.current = rows;
   const widest = useRef(0);
+  const positionPopup = useRef<(() => void) | undefined>(undefined);
+  // Seed the opening estimate before placement, then update it only when the list needs to grow.
   useLayoutEffect(() => {
     if (!open || sheetList) {
       widest.current = 0;
       return;
     }
+    const needed = rowsWidth(sizedRows.current, allCategories);
+    if (needed <= widest.current) return;
+    widest.current = needed;
+    positionPopup.current?.();
+  }, [
+    open,
+    sheetList,
+    selectedCategory?.id,
+    place.group,
+    place.all,
+    allGroups,
+    allCategories,
+    emptyQuery,
+  ]);
+  useLayoutEffect(() => {
+    if (!open || sheetList) return;
     const combo = root.current;
     const popup = combo?.querySelector<HTMLElement>(`.${styles.popup}`);
     if (!combo || !popup) return;
-    widest.current = Math.max(widest.current, rowsWidth(sizedRows.current, allCategories));
     const html = document.documentElement;
     let movement: IntersectionObserver | undefined;
     let closed = false;
@@ -1467,6 +1484,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         movement.observe(combo);
       }
     };
+    positionPopup.current = placePopup;
     placePopup();
     const resize =
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(placePopup);
@@ -1474,19 +1492,11 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     resize?.observe(combo);
     return () => {
       closed = true;
+      positionPopup.current = undefined;
       movement?.disconnect();
       resize?.disconnect();
     };
-  }, [
-    open,
-    sheetList,
-    selectedCategory?.id,
-    place.group,
-    place.all,
-    allGroups,
-    allCategories,
-    emptyQuery,
-  ]);
+  }, [open, sheetList]);
   const listbox = open && (
     <FinderWorklistScope controller={worklists} className={styles.popup} data-variant={variant}>
       {variant === 'bar' && (
