@@ -93,6 +93,9 @@ export const tooltipSchema = z
           message: 'Number maps belong only to tooltip English.',
         });
   });
+const worklistRolesSchema = z
+  .array(z.enum(['editor', 'trial', 'translator']))
+  .refine((roles) => new Set(roles).size === roles.length, 'Duplicate role');
 export const permissionsSchema = z
   .object({
     users: z.record(
@@ -138,8 +141,40 @@ export const permissionsSchema = z
           .strict(),
       )
       .optional(),
+    /**
+     * Built-in worklist visibility (PRODUCT "Custom worklists", "Team page design"): the roles
+     * besides maintainers that see each shared built-in worklist. Maintainers always see every
+     * one, so they are never listed. Optional and additive: a file without it, or without a key,
+     * uses `defaultWorklistRoles`. "Trial editor changes" is fixed (maintainers and editors).
+     */
+    worklists: z
+      .object({
+        drafts: worklistRolesSchema.optional(),
+        parity: worklistRolesSchema.optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
+export type BuiltInWorklist = 'drafts' | 'parity' | 'trial-changes';
+export type WorklistRole = z.infer<typeof worklistRolesSchema>[number];
+/** Who sees a shared built-in worklist when the permissions file does not say (maintainers too). */
+export const defaultWorklistRoles: readonly WorklistRole[] = ['editor'];
+/**
+ * The built-in worklists `role` sees under `config`: maintainers every one, editors and maintainers
+ * "Trial editor changes", and the stored (or default) roles each shared list.
+ */
+export function visibleWorklists(
+  config: Pick<Permissions, 'worklists'>,
+  role: Permissions['users'][string]['role'] | 'partner' | null | undefined,
+): BuiltInWorklist[] {
+  if (role === 'maintainer') return ['drafts', 'parity', 'trial-changes'];
+  if (!role || role === 'partner') return [];
+  const shown = (['drafts', 'parity'] as const).filter((id) =>
+    (config.worklists?.[id] ?? defaultWorklistRoles).includes(role),
+  );
+  return role === 'editor' ? [...shown, 'trial-changes'] : shown;
+}
 export const pushedSchema = z.record(
   z
     .string()

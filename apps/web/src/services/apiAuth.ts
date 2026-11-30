@@ -17,6 +17,10 @@ export {
 export const apiUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || undefined;
 /** Core's translationPublishContract, without its zod schemas (asserted equal in the tests). */
 export const translationContract = 'translation-publish-v1';
+/** Core's BuiltInWorklist ids, without importing its schemas here. */
+export type WorklistId = 'drafts' | 'parity' | 'trial-changes';
+const isWorklistId = (id: string): id is WorklistId =>
+  id === 'drafts' || id === 'parity' || id === 'trial-changes';
 const userSchema = z.object({
   id: z.union([z.number(), z.string()]),
   login: z.string(),
@@ -31,6 +35,19 @@ const userSchema = z.object({
   manages: z.optional(z.array(z.enum(languages))),
   /** Export projects this account is a partner of. */
   projects: z.optional(z.array(z.string())),
+  /**
+   * The shared built-in worklists this account sees (Management → Worklists). An older Worker
+   * leaves it out: the web then uses the default (`visibleWorklistsFor`). Unknown ids are dropped.
+   */
+  worklists: z.catch(
+    z.optional(
+      z.pipe(
+        z.array(z.string()),
+        z.transform((ids) => ids.filter(isWorklistId)),
+      ),
+    ),
+    undefined,
+  ),
   schedulePreparation: z.optional(z.boolean()),
   /** The Worker accepts maintainers' Compendium decisions for everyone. */
   compendiumDecisions: z.optional(z.boolean()),

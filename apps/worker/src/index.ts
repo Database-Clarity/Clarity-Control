@@ -1,5 +1,5 @@
 import publisherConfig from '../../../config/publisher.json';
-import { permissionsSchema, translationPublishContract } from '@clarity/core';
+import { permissionsSchema, translationPublishContract, visibleWorklists } from '@clarity/core';
 import { ZodError } from 'zod';
 import { agentGuidance } from './agentGuidance.js';
 import { callback, identity, login, siteOrigins } from './auth.js';
@@ -96,6 +96,8 @@ async function route(request: Request, env: Env): Promise<Response> {
       ...(github.env.COMPENDIUM_DECISION_WRITES === '1' ? { compendiumDecisions: true } : {}),
       languages: config.users[String(user.id)]?.languages ?? [],
       ...(manages.length ? { manages } : {}),
+      // The shared built-in worklists this account sees (maintainers: all of them).
+      worklists: visibleWorklists(config, role),
       ...(projects.length ? { projects } : {}),
       ...(ready
         ? {
