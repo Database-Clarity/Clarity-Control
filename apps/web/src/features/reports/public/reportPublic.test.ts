@@ -32,11 +32,8 @@ describe('render offsets', () => {
     ]) {
       const rendered = renderLines(text, globals);
       expect(rendered.text).toBe(displayText(text, globals));
-      for (const line of rendered.lines)
-        for (const cell of line.cells)
-          for (const part of cell)
-            if (part.kind === 'text')
-              expect(rendered.text.slice(part.start, part.end)).toBe(part.text);
+      for (const [part, start] of rendered.partOffsets)
+        expect(rendered.text.slice(start, start + part.text!.length)).toBe(part.text);
     }
   });
 });

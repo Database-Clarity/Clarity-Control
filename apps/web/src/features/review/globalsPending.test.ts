@@ -37,6 +37,34 @@ const make = (hash: number, text: string): Tooltip => ({
   associated: [],
 });
 
+it('resolves bilingual shared variables with a selected Base/Enhanced import', async () => {
+  const data = await state([
+    {
+      ...row(ids.scaling, 'variables', 'Scaling', 'changed', '3', '5'),
+      languages: { en: { before: '3', after: '5' }, de: { before: '3', after: '5' } },
+    },
+  ]);
+  const importer = make(12, 'English: #{Scaling}\nimport main from 13');
+  importer.text.de = { ...importer.text.en!, text: 'Deutsch: #{Scaling}\nimport main from 13' };
+  const saved = make(13, '{{Base value}{Enhanced value}}');
+  saved.text.de = { ...saved.text.en!, text: '{{Basiswert}{Verbesserter Wert}}' };
+  data.bundle.tooltips[13] = saved;
+  data.bundle.globalsReviewImports = { 13: make(13, 'Published source') };
+  const selected = new Set([12, 13, globalKey(ids.scaling)]);
+
+  expect(publishedCell(data, importer, 'en', 'next', selected)).toEqual({
+    text: 'English: 5\nimport main from 13',
+    language: 'en',
+  });
+  expect(publishedCell(data, importer, 'de', 'next', selected)).toEqual({
+    text: 'Deutsch: 5\nimport main from 13',
+    language: 'de',
+  });
+  expect(
+    publishedGlobals({ variables: '', titles: '' }, data, 'de', 'next', selected).imports?.[13],
+  ).toBe(saved.text.de.text);
+});
+
 it('uses the English import language when a nested tooltip lacks a shared translation', async () => {
   const data = await state([]);
   const cell = (text: string) => ({ text, updatedAt: at, updatedBy: '' });

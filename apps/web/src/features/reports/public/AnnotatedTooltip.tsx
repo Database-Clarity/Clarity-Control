@@ -1,9 +1,6 @@
-import { Fragment, memo, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import {
-  symbolWrapEdges,
-  symbolWrapRuns,
-  type WrapPart,
-} from '../../../../../../packages/core/src/markup/renderWrapping';
+import { memo, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import type { MarkupSpan } from '../../../../../../packages/core/src/markup/types';
+import { MarkupLines, PreviewSpan } from '../../preview/MarkupRenderer';
 import preview from '../../preview/TooltipPreview.module.scss';
 import type { PublicAnchor } from '../../../services/reports';
 import {
@@ -13,11 +10,8 @@ import {
   type Mark,
   type ReportCategory,
 } from './draft';
-import type { RenderLine, RenderPart, ReportRender } from './tooltipRender';
+import type { RenderLine, ReportRender } from './tooltipRender';
 import styles from './ReportPage.module.scss';
-
-const cls = (names?: (string | undefined)[]) =>
-  names?.flatMap((name) => (name && preview[name] ? [preview[name]] : [])).join(' ');
 
 export type LineKey = 'mark' | 'next' | 'prev';
 
@@ -41,6 +35,8 @@ function age(seconds: number): string {
 
 /** The display offset a DOM point stands for, or undefined outside the text. */
 function offsetOf(node: Node, offset: number): number | undefined {
+  const parent = node instanceof Element ? node : node.parentElement;
+  if (parent?.closest('[role="tooltip"]')) return;
   if (node.nodeType === Node.TEXT_NODE) {
     const piece = node.parentElement?.closest<HTMLElement>('[data-o]');
     return piece ? Number(piece.dataset.o) + offset : undefined;
@@ -144,7 +140,9 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
       return;
     }
     if (getSelection()?.isCollapsed === false) return;
-    const line = (event.target as Element).closest<HTMLElement>('[data-line]');
+    const element = event.target as Element;
+    if (element.closest(`.${preview.titleAnchor}`)) return;
+    const line = element.closest<HTMLElement>('[data-line]');
     if (!line) return;
     const target = render.lines[Number(line.dataset.line)];
     const caret = caretAt(event.clientX, event.clientY);
@@ -156,6 +154,7 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
   };
 
   const key = (event: KeyboardEvent<HTMLElement>, line: RenderLine) => {
+    if (event.currentTarget !== event.target) return;
     const all = [...(box.current?.querySelectorAll<HTMLElement>('[data-line]') ?? [])];
     const index = all.indexOf(event.currentTarget);
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -180,15 +179,20 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
       anchor.end > anchor.start,
   );
 
-  const piecesOf = (part: Extract<RenderPart, { kind: 'text' }>) => {
-    const cuts = new Set([part.start, part.end]);
+  const slices = new WeakMap<MarkupSpan, number>();
+  const startOf = (part: MarkupSpan) => slices.get(part) ?? render.partOffsets.get(part);
+  const piecesOf = (part: MarkupSpan) => {
+    const start = startOf(part);
+    if (start === undefined || !part.text) return part.text;
+    const end = start + part.text.length;
+    const cuts = new Set([start, end]);
     for (const { note } of marks) cuts.add(note.mark!.start).add(note.mark!.end);
     for (const anchor of current) cuts.add(anchor.start!).add(anchor.end!);
-    const points = [...cuts].filter((c) => c >= part.start && c <= part.end).sort((a, b) => a - b);
+    const points = [...cuts].filter((c) => c >= start && c <= end).sort((a, b) => a - b);
     const out: ReactNode[] = [];
     for (let i = 0; i < points.length - 1; i++) {
       const [from, to] = [points[i], points[i + 1]];
-      const text = part.text.slice(from - part.start, to - part.start);
+      const text = part.text.slice(from - start, to - start);
       const mark = marks.find(({ note }) => note.mark!.start <= from && note.mark!.end >= to);
       const open = current.filter((anchor) => anchor.start! <= from && anchor.end! >= to);
       const title = open.length
@@ -225,109 +229,6 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
     return out;
   };
 
-  const parts = (cell: RenderPart[]) => {
-    const draw = (part: RenderPart, index: number) =>
-      part.kind === 'icon' ? (
-        <span key={index} className={cls(part.classNames)}>
-          <span />
-        </span>
-      ) : (
-        <span key={index} className={cls(part.classNames)}>
-          {piecesOf(part)}
-        </span>
-      );
-    const layout = cell.map<WrapPart>((part) => ({
-      text: part.kind === 'text' ? part.text : undefined,
-      symbol: part.classNames?.includes('arrow')
-        ? 'arrow'
-        : part.kind === 'icon' || part.classNames?.includes('enhancedArrow')
-          ? 'icon'
-          : undefined,
-    }));
-    const runs = symbolWrapRuns(layout);
-    const content = (slices: (typeof runs)[number]['slices']) =>
-      slices.map(({ index, from, to }) => {
-        const part = cell[index];
-        if (part.kind === 'icon' || (from === 0 && to === part.text.length))
-          return draw(part, index);
-        return draw(
-          {
-            ...part,
-            text: part.text.slice(from, to),
-            start: part.start + from,
-            end: part.start + to,
-          },
-          index,
-        );
-      });
-    return runs.map(({ glued, slices }, index) =>
-      glued ? (
-        <span key={index} className={preview.iconGlue}>
-          {symbolWrapEdges(layout, slices).map((edge, key) =>
-            edge.glued ? (
-              <span className={preview.iconJoin} key={key}>
-                {content(edge.slices)}
-              </span>
-            ) : (
-              <Fragment key={key}>{content(edge.slices)}</Fragment>
-            ),
-          )}
-        </span>
-      ) : (
-        <Fragment key={index}>{content(slices)}</Fragment>
-      ),
-    );
-  };
-
-  const lineMarked = (line: RenderLine) =>
-    marks.some(({ note }) => isWholeLine(render.display, line, note.mark));
-
-  const lineProps = (line: RenderLine) => ({
-    'data-line': line.index,
-    'data-start': line.start,
-    'data-marked': lineMarked(line) || undefined,
-    tabIndex: 0,
-    role: 'button',
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => key(event, line),
-  });
-
-  const rows: ReactNode[] = [];
-  for (let i = 0; i < render.lines.length; i++) {
-    const line = render.lines[i];
-    if (!line.table) {
-      rows.push(
-        <div
-          key={i}
-          className={[cls(line.classNames), styles.line].filter(Boolean).join(' ')}
-          {...lineProps(line)}
-        >
-          {parts(line.cells[0])}
-        </div>,
-      );
-      continue;
-    }
-    const table: RenderLine[] = [];
-    while (i < render.lines.length && render.lines[i].table) table.push(render.lines[i++]);
-    i--;
-    rows.push(
-      <table key={`t${i}`}>
-        <tbody>
-          {table.map((row) => (
-            <tr
-              key={row.index}
-              className={[cls(row.classNames), styles.line].filter(Boolean).join(' ')}
-              {...lineProps(row)}
-            >
-              {row.cells.map((cell, index) => (
-                <td key={index}>{parts(cell)}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>,
-    );
-  }
-
   return (
     <div className={`${preview.preview} ${styles.tooltip}`} lang={render.lang}>
       <div
@@ -340,7 +241,33 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
         onPointerUp={pointerUp}
         onClick={click}
       >
-        {rows}
+        <MarkupLines
+          lines={render.markup}
+          renderParts={(parts) =>
+            parts.map((part, index) => (
+              <PreviewSpan key={index} part={part} renderText={piecesOf} inertLinks />
+            ))
+          }
+          slicePart={(source, slice, from) => {
+            const start = startOf(source);
+            if (start !== undefined) slices.set(slice, start + from);
+            return slice;
+          }}
+          attributes={(block) => {
+            const line = render.blockOffsets.get(block);
+            if (!line) return;
+            return {
+              className: styles.line,
+              'data-line': line.index,
+              'data-start': line.start,
+              'data-marked':
+                marks.some(({ note }) => isWholeLine(render.display, line, note.mark)) || undefined,
+              tabIndex: 0,
+              role: 'button',
+              onKeyDown: (event: KeyboardEvent<HTMLElement>) => key(event, line),
+            };
+          }}
+        />
       </div>
     </div>
   );

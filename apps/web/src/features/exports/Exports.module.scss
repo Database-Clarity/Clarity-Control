@@ -410,7 +410,7 @@ $format-gap: 0.375rem;
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   padding-right: 0.25rem;
 }
 
@@ -424,7 +424,7 @@ $format-gap: 0.375rem;
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
 }
 
 .viewTabs {
@@ -1310,7 +1310,7 @@ $format-gap: 0.375rem;
   .renderedPane {
     min-height: 0;
     overflow: auto;
-    overscroll-behavior: contain;
+    overscroll-behavior-x: contain;
   }
 
   .outputDivider {
@@ -1319,7 +1319,7 @@ $format-gap: 0.375rem;
 
   .output {
     overflow: auto;
-    overscroll-behavior: contain;
+    overscroll-behavior-x: contain;
   }
 }
 
