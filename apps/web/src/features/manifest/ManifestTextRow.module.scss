@@ -5,6 +5,9 @@
   [data-empty] {
     font-style: italic;
   }
+  button[aria-haspopup='dialog'] {
+    text-decoration: none;
+  }
 }
 // Name | value (right-aligned, tabular) | conditional note. Rows share the columns, so values line
 // up; a long name wraps inside its own column.
