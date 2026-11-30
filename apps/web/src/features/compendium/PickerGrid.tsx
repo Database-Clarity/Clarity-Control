@@ -147,11 +147,13 @@ export const PickerGrid = memo(function PickerGrid({
   const columns = widths.length;
   const width = gutter + widths.reduce((sum, value) => sum + value, 0);
   const targetBand = bandOf(bands, target.row);
+  // The opening commit mounts no band: it comes with the route into the Compendium tab, whose
+  // layout the stage's showModal forces in the same task. The fill mounts the target's band next.
   const [state, setState] = useState<Window>(() => ({
     request: target,
     tab,
     lo: targetBand,
-    hi: targetBand,
+    hi: targetBand - 1,
     filled: false,
   }));
   let current = state;
@@ -233,7 +235,8 @@ export const PickerGrid = memo(function PickerGrid({
         const offset = element ? above(element.getBoundingClientRect().height, room, rem) : 0;
         const below = body.current.offsetHeight - at;
         const needBelow =
-          mountedHi < lastBand && below < room - offset && mountedHi - targetBand < firstBelow;
+          mountedHi < targetBand ||
+          (mountedHi < lastBand && below < room - offset && mountedHi - targetBand < firstBelow);
         const needAbove =
           mountedLo > firstBand && at < offset && targetBand - mountedLo < firstAbove;
         if (!needBelow && !needAbove) {

@@ -94,11 +94,12 @@ function render(props: Partial<Parameters<typeof PickerGrid>[0]> = {}) {
   return { host, root, sheet, rows, handlers, all };
 }
 
-it('opens hidden with the target band, fills below then above, centres it, then reveals', async () => {
+it('opens hidden, mounts the target band first, fills below then above, centres it, then reveals', async () => {
   layout();
   const { sheet, rows } = render();
-  // The first commit holds only the target's band, hidden.
-  expect(rows()).toEqual([15]);
+  // The opening commit (the route into the Compendium tab) holds no band; the fill's first task
+  // mounts the target's band, hidden.
+  expect(rows()).toEqual([]);
   expect(sheet.getAttribute('data-grid-filling')).toBe('true');
   expect((sheet.children[1] as HTMLElement).style.visibility).toBe('hidden');
   await drain();

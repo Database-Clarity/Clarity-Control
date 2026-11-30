@@ -354,10 +354,9 @@ export function LinkPicker({
     section.current
       ?.querySelector<HTMLElement>('[data-picker-sheet]')
       ?.focus({ preventScroll: true });
-  // Focus starts in the sheet, so Enter links a preselected row at once.
-  useEffect(() => {
-    focusSheet();
-  }, []);
+  // Focus starts in the sheet, so Enter links a preselected row at once: the stage focuses it
+  // after showModal (on mount the dialog is still closed, so a focus here only forced a style
+  // pass inside the route's commit).
   // Esc closes the linked-text preview before the stage goes Back.
   const previewRef = useRef(preview);
   previewRef.current = preview;

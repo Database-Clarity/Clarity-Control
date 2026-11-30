@@ -44,9 +44,9 @@
   // Appending a band must not invalidate the previous tables' rich layout.
   // A block wrapper supports layout containment; a native table does not.
   contain: layout style;
-  & + & {
-    margin-top: -1px;
-  }
+  // Each band overlaps the next one's top border. Not a sibling rule (`& + &`): inserting a band
+  // under one would restyle every mounted band, each time a band mounts.
+  margin-bottom: -1px;
 }
 
 .contents {
