@@ -1011,12 +1011,29 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
 }
 
 // Narrow lists with one category shown: the state goes under the name, left-aligned.
+// The [data-extra] variants are named so they outrank the wider three-column rule above; a row's
+// word count keeps the space the narrow rules already give `.extra`.
 @container (max-width: 36rem) {
-  .row[data-single] a {
+  .row[data-single] a,
+  .row[data-single][data-extra] a {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       'name'
       'state';
+  }
+
+  .row[data-single][data-extra]:has(> .extra) a {
+    grid-template-columns: minmax(0, 1fr) 5.5rem;
+    grid-template-areas:
+      'name name'
+      'state size';
+
+    @include theme.mobile {
+      grid-template-columns: minmax(0, 1fr) minmax(5.5rem, max-content);
+      grid-template-areas:
+        'name size'
+        'state state';
+    }
   }
 
   .row[data-single] .state {

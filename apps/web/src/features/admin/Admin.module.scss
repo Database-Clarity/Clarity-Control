@@ -405,8 +405,15 @@ select.field {
   flex-wrap: wrap;
   --segmented-h: 1.75rem;
 
+  // A wrapped switch grows to its rows (the shared Segmented keeps one fixed-height row); each
+  // option keeps the control's height.
+  &[role='group'] {
+    height: auto;
+  }
+
   > button {
     flex: 1 0 auto;
+    height: var(--segmented-h);
     white-space: nowrap;
   }
 }

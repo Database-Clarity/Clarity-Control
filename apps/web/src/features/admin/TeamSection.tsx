@@ -328,11 +328,11 @@ export function TeamSection({
  * Row heights for the virtual list, from the list's measured width (in rem, so the UI scale is
  * included): one 2rem line, or taller when a cell's words need more lines at its column's width
  * (the `--person-cols` template: four fr columns with minimums, a 6rem end column, 0.75rem gaps).
- * A conservative 2 characters per rem of column keeps wrapped text inside its row.
+ * About 2.6 characters per rem of column (13px Arial), calibrated on the 100-125 render matrix.
  */
 const lines = (text: string, perLine: number) =>
   Math.max(1, Math.ceil(text.length / Math.max(1, perLine)));
-const charsPerRem = 2;
+const charsPerRem = 2.6;
 function rowHeights(widthRem: number) {
   const columns = [
     [1.4, 8],
@@ -344,11 +344,11 @@ function rowHeights(widthRem: number) {
     const { access, id } = row;
     const needed = Math.max(
       lines(`${access.login} ID ${id}`, columns[0]!),
-      lines(roleLabels[access.role], columns[1]!),
       lines(languageWords(access), columns[2]!),
       lines((access.manages ?? []).map(languageLabel).join(', '), columns[3]!),
     );
-    return 0.75 + needed * 1.25;
+    // One line is the 2rem row; each further line adds the text's own line height (about 1rem).
+    return 2 + (needed - 1);
   };
 }
 function phoneRowHeights(widthRem: number) {
@@ -435,6 +435,8 @@ function PersonRow({
               <Popover
                 label={`Edit ${access.login}`}
                 anchorElement={anchor}
+                rowAnchor={{ minBelow: editorMinBelow() }}
+                clearTop={appHeaderBottom}
                 open={open}
                 onOpenChange={onOpen}
               >
@@ -796,7 +798,7 @@ function AddPersonForm({
         onChange={(event) => setLogin(event.target.value)}
       />
       <Segmented<Role>
-        className={`${styles.roleSwitch} ${styles.addRoles}`}
+        className={styles.roleSwitch}
         label="Role"
         value={role ?? ('' as Role)}
         onChange={setRole}
@@ -817,4 +819,17 @@ function AddPersonForm({
       </div>
     </form>
   );
+}
+
+/**
+ * The phone editor's usable minimum under its row (head, role switch, about three language rows,
+ * and the Remove / Done footer); with less room it opens above the row instead.
+ */
+function editorMinBelow(): number {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return 17 * rem;
+}
+/** The app header's lower edge: an editor above its row never covers it. */
+function appHeaderBottom(): number {
+  return Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0);
 }
