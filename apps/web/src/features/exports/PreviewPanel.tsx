@@ -30,6 +30,7 @@ import { useDataStore } from '../../stores/data';
 import { WordDiff } from '../../ui/diff';
 import { PaneDivider } from '../../ui/PaneDivider';
 import { DIVIDER_TRACK, usePaneDivider } from '../../ui/usePaneDivider';
+import { Segmented } from '../../ui/RightPane';
 import { When } from '../../ui/When';
 import { classifiedCategory, editorName, itemFor, previewPiece } from '../navigation/catalog';
 import { previewPieceIcon } from '../navigation/groupIcons';
@@ -52,7 +53,7 @@ import {
   recentPicks,
   rememberPick,
   sandboxOwner,
-  TooltipSearch,
+  FileTooltipSearch,
   unpublishedSandbox,
   usePinnedSandboxNames,
   type Pick,
@@ -136,7 +137,7 @@ export function PreviewPanel({
   const data = useDataStore((store) => store.data);
   const [recent, setRecent] = useState(() => recentPicks(projectId));
   const [diff, setDiff] = useState(false);
-  const [stringified, setStringified] = useState(false);
+  const [outputMode, setOutputMode] = useState<'raw' | 'formatted'>('formatted');
   const renderedId = useId();
   const languageId = useId();
   const pane = usePaneDivider({
@@ -220,7 +221,7 @@ export function PreviewPanel({
   }, [client, fileJson, hash, live, diffOn, lang, sandboxTarget, memoryKey, lastOutput]);
 
   const choose = (next: Pick) => {
-    setRecent(rememberPick(projectId, next));
+    if (next.hash !== showcaseId) setRecent(rememberPick(projectId, next));
     onPick(next.hash);
   };
   const item = data && hash && !showcase ? (itemFor(Number(hash), data) ?? owner) : undefined;
@@ -265,8 +266,11 @@ export function PreviewPanel({
 
   return (
     <div className={styles.preview}>
-      <TooltipSearch
+      <FileTooltipSearch
         client={client}
+        fileJson={fileJson}
+        live={liveLabel ? live : null}
+        language={perLanguage ? lang : null}
         onPick={choose}
         recent={recent}
         current={hash}
@@ -274,7 +278,7 @@ export function PreviewPanel({
           legacy ? undefined : (
             <button
               type="button"
-              className={styles.recentPick}
+              className={styles.button}
               aria-pressed={showcase}
               title="The built-in example: one line for every formatting option"
               onClick={() => onPick(showcaseId)}
@@ -455,21 +459,19 @@ export function PreviewPanel({
                     {!diffOn && <span className={styles.path}>{path}</span>}
                     <div className={styles.outputActions}>
                       {!diffOn && (
-                        <button
-                          type="button"
-                          className={styles.paneAction}
-                          aria-pressed={stringified}
-                          onClick={() => setStringified(!stringified)}
-                        >
-                          Stringified JSON
-                        </button>
+                        <Segmented<'raw' | 'formatted'>
+                          label="Output view"
+                          value={outputMode}
+                          options={[
+                            { value: 'raw', label: 'Raw' },
+                            { value: 'formatted', label: 'Formatted' },
+                          ]}
+                          onChange={setOutputMode}
+                        />
                       )}
-                      <CopyJson entry={result.entry} compact={stringified && !diffOn} />
+                      <CopyJson entry={result.entry} compact={outputMode === 'raw' && !diffOn} />
                     </div>
                   </div>
-                  {!diffOn && !stringified && (
-                    <p className={styles.outputNote}>Extra line breaks are for readability.</p>
-                  )}
                   {!diffOn && edit && (
                     <span
                       className={styles.lastEdit}
@@ -482,11 +484,11 @@ export function PreviewPanel({
                 </div>
                 {diffOn ? (
                   <DiffView live={shown.pair.live} after={rowsText(rows)} />
-                ) : stringified ? (
+                ) : outputMode === 'raw' ? (
                   <div
                     className={`${styles.output} ${styles.outputString}`}
                     tabIndex={0}
-                    aria-label="Stringified entry"
+                    aria-label="Raw entry"
                   >
                     {JSON.stringify(result.entry)}
                   </div>

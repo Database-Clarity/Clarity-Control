@@ -215,11 +215,15 @@ test('last-edit marks clear when another perk is picked, even one that is not in
     expect(host.textContent).toContain('Markup source');
     await render(keep, '100');
     expect(host.textContent).not.toContain('Markup source');
-    const stringified = [...host.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Stringified JSON',
-    )!;
-    await act(async () => stringified.click());
-    const compact = host.querySelector('[aria-label="Stringified entry"]')?.textContent;
+    const raw = host.querySelector<HTMLButtonElement>('[aria-label="Output view"] button')!;
+    const formatted = raw.nextElementSibling as HTMLButtonElement;
+    expect(raw.textContent).toBe('Raw');
+    expect(formatted.textContent).toBe('Formatted');
+    expect(formatted.getAttribute('aria-pressed')).toBe('true');
+    await act(async () => raw.click());
+    expect(raw.getAttribute('aria-pressed')).toBe('true');
+    expect(formatted.getAttribute('aria-pressed')).toBe('false');
+    const compact = host.querySelector('[aria-label="Raw entry"]')?.textContent;
     expect(compact).toBe(
       JSON.stringify({
         hash: 100,
@@ -228,7 +232,10 @@ test('last-edit marks clear when another perk is picked, even one that is not in
         },
       }),
     );
-    await act(async () => stringified.click());
+    await act(async () => formatted.click());
+    expect(raw.getAttribute('aria-pressed')).toBe('false');
+    expect(host.querySelector('[aria-label="Raw entry"]')).toBeNull();
+    expect(host.textContent).not.toContain('Extra line breaks');
     await render(drop, '100');
     expect(marked()).toBe(1);
     expect(host.textContent).toContain('1 line changed by your last edit');
@@ -240,6 +247,122 @@ test('last-edit marks clear when another perk is picked, even one that is not in
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    preview.state = { kind: 'loading' };
+  }
+});
+
+test('the Finder replaces file membership on a language or format change and keeps its list while typing', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const data = {
+    ...newStyleFile('same', 'structured').data,
+    languages: ['en', 'de'] as ('en' | 'de')[],
+    languageFiles: 'perLanguage' as const,
+  };
+  const lines = newStyleFile('same', 'structured', data);
+  const text = newStyleFile('same', 'markdown', data);
+  const state = fromConfig(
+    { schema: 1, id: 'finder', name: 'Finder', files: [lines] },
+    'a'.repeat(40),
+  );
+  const onPick = vi.fn();
+  const english = [{ hash: '100', name: 'English result' }];
+  const german = [{ hash: '200', name: 'German result' }];
+  const formatted = [{ hash: '300', name: 'Joined result' }];
+  let finishGerman!: (entries: typeof german) => void;
+  const pending = new Promise<typeof german>((resolve) => {
+    finishGerman = resolve;
+  });
+  const fileTooltips = vi.fn((file: StyleFile, _live: unknown, lang: string) =>
+    file.shape === 'text'
+      ? Promise.resolve(formatted)
+      : lang === 'de'
+        ? pending
+        : Promise.resolve(english),
+  );
+  preview.state = {
+    kind: 'ready',
+    client: {
+      fileTooltips,
+      sample: async () => ({
+        preview: { kind: 'entry', entry: { descriptions: { en: 'Preview', de: 'Vorschau' } } },
+        live: null,
+      }),
+    },
+  };
+  const lastOutput = { current: null };
+  const render = (file: StyleFile, language: string) =>
+    act(async () =>
+      root.render(
+        <MemoryRouter>
+          <PreviewPanel
+            preview={previewProps()}
+            projectId="finder"
+            maintainer={false}
+            state={state}
+            file={file}
+            pick={null}
+            onPick={onPick}
+            language={language}
+            onLanguage={() => undefined}
+            lastOutput={lastOutput}
+          />
+        </MemoryRouter>,
+      ),
+    );
+  const options = () => [...host.querySelectorAll('[role="option"]')].map((row) => row.textContent);
+  try {
+    await render(lines, 'en');
+    const input = host.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    const type = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const press = (key: string) =>
+      act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
+    await act(async () => input.focus());
+    const list = host.querySelector('[role="listbox"]');
+    expect(options()).toEqual(['English result100']);
+    await render(lines, 'de');
+    expect(options()).toEqual([]);
+    expect(list?.getAttribute('aria-busy')).toBe('true');
+    await render(text, 'de');
+    expect(options()).toEqual(['Joined result300']);
+    await act(async () => finishGerman(german));
+    expect(options()).toEqual(['Joined result300']);
+    const switcher = host.querySelector('[aria-label="Output view"]');
+    await type('100');
+    expect(options()).toEqual([]);
+    expect(host.textContent).toContain('No matching tooltips in this file.');
+    await type('30');
+    expect(options()).toEqual(['Joined result300']);
+    expect(host.querySelector('[role="listbox"]')).toBe(list);
+    expect(host.querySelector('[aria-label="Output view"]')).toBe(switcher);
+    expect(document.activeElement).toBe(input);
+    expect(fileTooltips.mock.calls.map(([file, , lang]) => [file.shape, lang])).toEqual([
+      ['lines', 'en'],
+      ['lines', 'de'],
+      ['text', 'de'],
+    ]);
+    await press('Enter');
+    expect(onPick).toHaveBeenLastCalledWith('300');
+    expect(input.value).toBe('');
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    await press('ArrowDown');
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    await press('Escape');
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(input);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    globalThis.localStorage?.removeItem('exports:recent:finder');
     preview.state = { kind: 'loading' };
   }
 });

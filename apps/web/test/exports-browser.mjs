@@ -669,14 +669,36 @@ if (!process.argv.includes('--skip-preview')) {
   await page.waitForURL(/file=lines/);
   await page.goto(`${appOrigin}/#/exports/sample?file=lines&pick=${sampleHash}`);
   await sampleShown(page);
-  const search = page.locator('input[role="combobox"]');
-  await search.fill(input.perks[sampleHash].name.slice(0, 6));
-  await ready(page, '[role="option"]');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(
-    () => document.querySelectorAll('[aria-label="Recent picks"] button').length > 0,
+  const search = page.getByRole('combobox', { name: 'Tooltip' });
+  const listbox = page.getByRole('listbox', { name: 'Tooltips' });
+  const emitted = engine.compile(input, projects[1].files[1], { catalog, identical }).expanded;
+  const nextHash = Object.keys(emitted).find((hash) => hash !== sampleHash && Number(hash) > 50);
+  const missingHash = Object.keys(input.perks).find(
+    (hash) => Number(hash) > 50 && !(hash in emitted),
   );
+  assert.ok(nextHash && missingHash);
+  await search.fill(missingHash);
+  await page.locator('[role="listbox"][aria-busy="false"]').waitFor({ state: 'attached' });
+  assert.equal(await listbox.locator(`[id$="-${missingHash}"]`).count(), 0);
+  const switcher = page.getByRole('group', { name: 'Output view' });
+  const selectorBefore = await switcher.boundingBox();
+  await search.fill('');
+  await search.pressSequentially(nextHash);
+  await listbox.getByRole('option').first().waitFor();
+  assert.deepEqual(await switcher.boundingBox(), selectorBefore);
+  assert.match(
+    await listbox.getByRole('option').first().getAttribute('id'),
+    new RegExp(`-${nextHash}$`),
+  );
+  await page.keyboard.press('Enter');
+  await page.waitForURL(new RegExp(`pick=${nextHash}`));
+  await search.click();
+  assert.match(
+    await listbox.getByRole('option').first().getAttribute('id'),
+    new RegExp(`-${nextHash}$`),
+  );
+  await page.keyboard.press('Escape');
+  assert.equal(await search.getAttribute('aria-expanded'), 'false');
   const picked = new URL(page.url().replace('#', '')).searchParams.get('pick');
   await page.goBack();
   await page.waitForFunction((hash) => location.hash.includes(`pick=${hash}`), sampleHash);
