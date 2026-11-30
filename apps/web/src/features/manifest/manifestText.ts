@@ -1,6 +1,32 @@
 import { useSyncExternalStore } from 'react';
 import type { Item } from '../../services/generatorSchema';
-import type { WordChange } from '../../ui/diff/diffWords';
+import { diffWords, type WordChange } from '../../ui/diff/diffWords';
+
+const leadingWord = /^[\p{L}\p{M}\p{N}]+(?:[-'’][\p{L}\p{M}\p{N}]+)*(?=\p{P}*(?:\s|$))/u;
+
+/** Keep a shared word when diffWords sees its trailing punctuation as part of the word. */
+export function diffManifestWords(before: string, after: string): WordChange[] {
+  const parts = diffWords(before, after);
+  const result: WordChange[] = [];
+  for (let index = 0; index < parts.length; index++) {
+    const part = parts[index];
+    const next = parts[index + 1];
+    if (part.kind === 'delete' && next?.kind === 'insert') {
+      const word = leadingWord.exec(part.text)?.[0];
+      if (word && leadingWord.exec(next.text)?.[0] === word) {
+        result.push({ kind: 'equal', text: word });
+        if (part.text.length > word.length)
+          result.push({ kind: 'delete', text: part.text.slice(word.length) });
+        if (next.text.length > word.length)
+          result.push({ kind: 'insert', text: next.text.slice(word.length) });
+        index++;
+        continue;
+      }
+    }
+    result.push(part);
+  }
+  return result;
+}
 
 /** Keep replacements readable: whitespace alone must not split a changed phrase. */
 export function manifestWordDiff(parts: WordChange[]): WordChange[] {
@@ -24,7 +50,15 @@ export function manifestWordDiff(parts: WordChange[]): WordChange[] {
       .map((part) => part.text)
       .join('');
     if (removed) result.push({ kind: 'delete', text: removed });
-    if (removed && added) result.push({ kind: 'equal', text: ' ' });
+    if (
+      removed &&
+      added &&
+      !/\s$/u.test(removed) &&
+      !/^\s/u.test(added) &&
+      !(/^\p{P}/u.test(removed) && /^\p{P}/u.test(added))
+    ) {
+      result.push({ kind: 'equal', text: ' ' });
+    }
     if (added) result.push({ kind: 'insert', text: added });
     index = end;
   }
