@@ -80,11 +80,22 @@
   }
 }
 
+// Whole tab: right-aligned beside the tab select on wide screens; on phones it stays on the
+// Back/title line (the select and Find take the next one).
+.toggle {
+  flex: none;
+  margin-inline-start: auto;
+}
+.stage button.toggle[aria-pressed='true'] {
+  border-color: var(--accent-ink);
+  background: var(--ctl-pressed);
+  color: var(--accent-ink);
+}
 .nav {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  flex: 1 1 0;
+  flex: 0 1 auto;
   justify-content: flex-end;
   min-width: 0;
   select {

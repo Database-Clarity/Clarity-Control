@@ -553,22 +553,23 @@ export function LinkPicker({
         <h2>
           {sourceLink ? 'Relink' : 'Link'} {name}
         </h2>
+        <button
+          type="button"
+          className={styles.toggle}
+          aria-pressed={whole}
+          title="Show every row of this tab instead of the rows around the pick"
+          onClick={() => {
+            setWhole((on) => !on);
+            // Off again: back to the rows around the cursor (or the pick).
+            if (whole) {
+              const at = cursor ?? pick.anchor;
+              setTarget(at ? { row: at.row, col: at.col } : { ...target });
+            }
+          }}
+        >
+          Whole tab
+        </button>
         <div className={styles.nav}>
-          <button
-            type="button"
-            aria-pressed={whole}
-            title="Show every row of this tab instead of the rows around the pick"
-            onClick={() => {
-              setWhole((on) => !on);
-              // Off again: back to the rows around the cursor (or the pick).
-              if (whole) {
-                const at = cursor ?? pick.anchor;
-                setTarget(at ? { row: at.row, col: at.col } : { ...target });
-              }
-            }}
-          >
-            Whole tab
-          </button>
           <select
             aria-label="Compendium tab"
             value={gid}
