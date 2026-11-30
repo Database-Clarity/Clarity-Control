@@ -124,8 +124,11 @@ function rowPick(tab: CompendiumSheet, row: CompendiumRow): Pick {
 
 const samePosition = (a?: CompendiumPosition, b?: CompendiumPosition) =>
   a?.row === b?.row && a?.col === b?.col;
+/** The same place: row links carry no anchor, so the row's key and section count too. */
 const sameLink = (a: NonNullable<Tooltip['compendium']>, b: NonNullable<Tooltip['compendium']>) =>
   a.gid === b.gid &&
+  a.rowKey === b.rowKey &&
+  (a.section ?? '') === (b.section ?? '') &&
   samePosition(a.sourceAnchor, b.sourceAnchor) &&
   JSON.stringify(a.cells ?? []) === JSON.stringify(b.cells ?? []);
 
