@@ -1,4 +1,5 @@
 import { markupImports } from './markup/prepare.js';
+import { resolveAlias, type Aliases } from './aliases.js';
 import { parseMarkup } from './markup/parse.js';
 import {
   showcaseCategory,
@@ -10,6 +11,14 @@ import {
 import type { Tooltip } from './schemas.js';
 
 export type PublishedShowcase = { name: string; text: string };
+
+export function importsShowcase(text: string, aliases: Aliases = {}): boolean {
+  return text.includes('import ') && markupImports(text.replace(/\r/g, '')).some((line) => {
+    const target = / from (\d+) *$/.exec(line)?.[1];
+    return target !== undefined &&
+      (Number(target) === showcaseTooltipHash || resolveAlias(Number(target), aliases) === showcaseTooltipHash);
+  });
+}
 
 export function pinSupportsShowcase(pin: unknown): boolean {
   const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;

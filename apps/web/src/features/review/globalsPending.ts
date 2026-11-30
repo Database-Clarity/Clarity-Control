@@ -329,10 +329,11 @@ function reviewImportOptions(
   const { renames, ...definitions } = reviewDefinitions(data.bundle, side, selected);
   const source = (hash: number) => {
     const canonical = resolveAlias(hash, data.aliases);
+    if (hash === showcaseTooltipHash || canonical === showcaseTooltipHash) return;
     const draft = side === 'next' && selected?.has(canonical) && data.bundle.tooltips[canonical];
     if (draft) return { document: draft, draft: true };
     const published = data.bundle.globalsReviewImports?.[hash];
-    if (published)
+    if (published && published.hash !== showcaseTooltipHash)
       return { document: renames.length ? rewriteTooltipGlobals(published, renames) : published };
   };
   return {

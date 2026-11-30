@@ -11,6 +11,10 @@ import {
   translationExpectedDigest,
   translationPublishCapability,
   translationPublishContract,
+  showcaseCategory,
+  showcaseName,
+  showcasePublicationCapability,
+  showcaseTooltipHash,
 } from '@clarity/core';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -205,6 +209,38 @@ afterEach(() => {
 });
 
 describe('durable asynchronous admission', () => {
+  it.each([[2, true, 403], [1, false, 409], [1, true, 202]] as const)(
+    'authorizes the frozen showcase member before schedule mutation (actor %s, capable %s)',
+    async (actor, capable, status) => {
+      const hash = showcaseTooltipHash;
+      const sample = {
+        ...tooltip('Reviewed example.'), hash,
+        custom: { name: showcaseName, categoryId: showcaseCategory },
+      };
+      f.moveData({
+        [member]: undefined,
+        '.publisher/PIN': {
+          capabilities: [...pin.capabilities, ...(capable ? [showcasePublicationCapability] : [])],
+        },
+        [`tooltips/${hash}.json`]: sample,
+        [`schedule/batches/${ID}/tooltips/${hash}.json`]: {
+          hash, base: sample, baseCommit: f.dataHead,
+          proposed: { ...sample, text: tooltip('Queued example.').text },
+          updatedAt: '2026-11-01T00:00:00Z', updatedBy: 'alice',
+        },
+      });
+      const head = f.dataHead;
+      expect((await call('schedule', scheduleBody(), actor)).status).toBe(status);
+      if (status === 202) {
+        expect(storedBatch().status).toBe('preparing');
+        expect(f.commits).toHaveLength(1);
+      } else {
+        expect(f.dataHead).toBe(head);
+        expect(f.commits).toHaveLength(0);
+        expect(record()).toBeUndefined();
+      }
+    },
+  );
   it.each([true, false])(
     'refuses a split enhanced pair at schedule admission (preparation %s)',
     async (prep) => {

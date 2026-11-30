@@ -499,7 +499,7 @@ export async function planSaveChanges(
           `Tooltip ${change.hash} is an alias; edit canonical tooltip ${canonical}`,
         );
       }
-      checkEdit(access, change.base, change.next);
+      checkEdit(access, change.base, change.next, undefined, saveAliases);
       const file = current[index];
       const head = file ? tooltipSchema.parse(file.value) : null;
       if (head && head.hash !== change.hash)
@@ -552,7 +552,7 @@ export async function planSaveChanges(
         });
         continue;
       }
-      if (rebased) checkEdit(access, head, merged);
+      if (rebased) checkEdit(access, head, merged, undefined, saveAliases);
       // Against the real head, after the merge: what this commit does to the English revision.
       if (
         checkEnglishRevision(access, head, merged, input.noTranslationImpact === true, now) ===

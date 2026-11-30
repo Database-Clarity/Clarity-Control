@@ -32,7 +32,6 @@ import {
   aliasGroupsPath,
   isTextlessDescription,
   permissionsSchema,
-  pinSupportsShowcase,
   showcaseMaintainerMessage,
   showcaseTooltipHash,
   publishBodySchema,
@@ -79,7 +78,7 @@ import {
 } from '@clarity/core';
 import { unbase64 } from './crypto.js';
 import { body, HttpError, json } from './http.js';
-import { requireAccess } from './permissions.js';
+import { requireAccess, requireShowcasePublication } from './permissions.js';
 import type { Access } from './permissions.js';
 import type { GitHub, RepoFile, TreeNode } from './github.js';
 import { scheduleIntentPaths, schedulePaths } from '@clarity/core/schedule';
@@ -244,10 +243,7 @@ function refuseActivationConflicts(
 }
 
 function admitShowcase(hashes: readonly number[], access: Access, pin: unknown) {
-  if (!hashes.includes(showcaseTooltipHash)) return;
-  if (access.role !== 'maintainer') throw new HttpError(403, showcaseMaintainerMessage);
-  if (!pinSupportsShowcase(pin))
-    throw new HttpError(409, 'Update the installed publisher before publishing the Feature showcase.');
+  if (hashes.includes(showcaseTooltipHash)) requireShowcasePublication(access, pin);
 }
 
 export async function publish(request: Request, github: GitHub, user: Identity) {

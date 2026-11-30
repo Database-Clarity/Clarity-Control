@@ -5,6 +5,7 @@ import {
   hashSchema,
   langSchema,
   publishMonth,
+  showcaseTooltipHash,
   validatePublishTime,
 } from '@clarity/core';
 import {
@@ -31,6 +32,7 @@ import { body, HttpError, json } from '../http.js';
 import { signingKey } from '../publish.js';
 import { batchKickPath, cancelledLog, createKick, endSchedule } from './lifecycle.js';
 import type { Identity } from '../types.js';
+import { requireShowcasePublication } from '../permissions.js';
 import { inPlaceAdmission, refuseInPlaceSave } from '../globals/inPlace.js';
 import {
   by,
@@ -180,6 +182,13 @@ export async function stageScheduledSave(
     if (stage?.id === id && stage.revision !== batch.revision)
       throw new HttpError(409, 'The accepted schedule changed before these edits landed');
     const hashes = new Set(memberHashes(child(state.trees[0], 'tooltips')));
+    if (
+      ('changes' in input
+        ? input.changes.some(({ hash }) => hash === showcaseTooltipHash)
+        : hashes.has(showcaseTooltipHash)) ||
+      (batch.status === 'scheduled' && hashes.has(showcaseTooltipHash))
+    )
+      requireShowcasePublication(state.access, state.pin);
     requireSharedTextForSchedule(state, github, hashes);
     if (stage && stage.parts > hashes.size)
       throw new HttpError(409, 'The staged save membership changed. Retry after it settles');
@@ -723,8 +732,11 @@ export async function retryBatchRequest(
     if (!record || batch.preparation?.requestId !== input.requestId)
       throw new HttpError(409, 'This request is no longer outstanding');
     checkedRequest(record, batchId, input.requestId);
-    if (batch.preparation.returnStatus === 'scheduled')
-      requireSharedTextForSchedule(state, github, []);
+    if (batch.preparation.returnStatus === 'scheduled') {
+      const hashes = memberHashes(child(state.trees[0], 'tooltips'));
+      if (hashes.includes(showcaseTooltipHash)) requireShowcasePublication(state.access, state.pin);
+      requireSharedTextForSchedule(state, github, hashes);
+    }
     if (
       state.access.role === 'translator' &&
       (record.requesterId !== user.id || batch.preparation.kind !== 'save')

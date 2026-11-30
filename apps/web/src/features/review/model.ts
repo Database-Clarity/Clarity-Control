@@ -241,6 +241,7 @@ async function computePending(
     const saved = digests[index];
     const matchesMarker = (removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker;
     const arrowLeftover =
+      tooltip.hash !== showcaseTooltipHash &&
       matchesMarker &&
       !removing &&
       arrowMigration &&

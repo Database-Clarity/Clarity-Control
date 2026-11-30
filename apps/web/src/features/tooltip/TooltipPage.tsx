@@ -601,6 +601,7 @@ function TooltipWorkspace({
     access.reason =
       batchEditing.reason ?? 'Read-only: this tooltip is not in the destination batch.';
   const value = previewTextOf(hash);
+  const previewValue = future ? previewTextOf(hash, future) : value;
 
   const viewsOf = (
     variants: number[],
@@ -642,7 +643,8 @@ function TooltipWorkspace({
         };
   // Upcoming (read-only): the same views over the batch's future state instead of drafts.
   const previewViews = (() => {
-    if (isShowcase || !future || !futureGlobals || !futureData) return enhancedViews;
+    if (!future || !futureGlobals || !futureData) return enhancedViews;
+    if (isShowcase) return enhancedViews.map((view) => ({ ...view, text: previewValue }));
     const staged = new Set(previewedVariants(hash, futureData));
     const variants = enhancedVariants(hash, data).filter((variant) =>
       future[variant] ? staged.has(variant) : previewed.includes(variant),
@@ -699,7 +701,7 @@ function TooltipWorkspace({
           : (baseCategory?.label ?? baseEntry?.categoryId)
       }
       archiveIcon={readOnly}
-      baseText={future ? previewTextOf(hash, future) : value}
+      baseText={previewValue}
       baseGlobals={globalsFor(hash, futureGlobals)}
       enhanced={previewViews}
       mode={shownMode}
