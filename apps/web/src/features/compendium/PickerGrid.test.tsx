@@ -55,7 +55,13 @@ function layout() {
   ) {
     const scroller = scrollerOf(this);
     if (scroller && this === scroller.children[0]) return letters;
-    if (scroller && this === bodyOf(this)) return this.querySelectorAll('tr').length * rowHeight;
+    const body = scroller && bodyOf(this);
+    // The body's spacers (Whole tab) are its padding.
+    const padding = (element: HTMLElement) =>
+      (parseFloat(element.style.paddingTop) || 0) + (parseFloat(element.style.paddingBottom) || 0);
+    if (body && this === body)
+      return this.querySelectorAll('tr').length * rowHeight + padding(this);
+    if (body && this.parentElement === body) return this.querySelectorAll('tr').length * rowHeight;
     return 0;
   });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -65,8 +71,9 @@ function layout() {
     const rows = [...body.querySelectorAll('tr')];
     const row = this.closest('tr');
     const index = row ? rows.indexOf(row) : 0;
-    const top = letters + index * rowHeight - scroller.scrollTop;
-    const height = this === body ? rows.length * rowHeight : rowHeight;
+    const spacer = parseFloat(body.style.paddingTop) || 0;
+    const top = letters + (this === body ? 0 : spacer) + index * rowHeight - scroller.scrollTop;
+    const height = this === body ? body.offsetHeight : rowHeight;
     return { top, height } as DOMRect;
   });
 }
@@ -277,24 +284,49 @@ it('tells name cells from others on click, and maps keys to cursor moves and act
   ]);
 });
 
-it('mounts the whole tab when asked, holding the view still, and a 17-row window again after', async () => {
+it('keeps Whole tab virtual: spacers span the tab, mounted rows stay few, both ends reachable', async () => {
   layout();
   const { sheet, rows, root, all } = render();
   await drain();
-  expect(rows().length).toBeLessThan(20);
-  const topOf = (row: number) => rows().indexOf(row) * 40 - sheet.scrollTop;
-  const before = topOf(15);
+  const body = sheet.children[1] as HTMLElement;
+  const onScreen = (row: number) =>
+    20 + (parseFloat(body.style.paddingTop) || 0) + rows().indexOf(row) * 40 - sheet.scrollTop;
+  const before = onScreen(15);
   act(() => root.render(createElement(PickerGrid, { ...all, whole: true })));
   await drain();
-  // Every row of the tab, in order, with the pick where it was on screen.
-  expect(rows()).toEqual(Array.from({ length: 40 }, (_, index) => index + 1));
-  expect(topOf(15)).toBe(before);
-  expect(sheet.getAttribute('data-grid-complete')).toBe('true');
-  // Off again with a new target: only the 17 rows around it stay.
+  // Switching on keeps the pick where it was; spacers and rows together span all 40 rows.
+  expect(onScreen(15)).toBe(before);
+  expect(body.offsetHeight).toBe(40 * 40);
+  expect(rows().length).toBeLessThanOrEqual(15);
+  const scroll = async (to: number) => {
+    sheet.scrollTop = Math.max(0, Math.min(to, 20 + body.offsetHeight - 240));
+    await act(async () => {
+      sheet.dispatchEvent(new Event('scroll'));
+      for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  let most = 0;
+  for (let i = 0; i < 12; i++) {
+    await scroll(sheet.scrollTop + 120);
+    most = Math.max(most, rows().length);
+  }
+  expect(rows()).toContain(40);
+  for (let i = 0; i < 12; i++) {
+    await scroll(sheet.scrollTop - 120);
+    most = Math.max(most, rows().length);
+  }
+  expect(rows()).toContain(1);
+  expect(most).toBeLessThanOrEqual(15);
+  // A scrollbar jump into a spacer restarts the rows there.
+  await scroll(20 * 40);
+  expect(rows()).toContain(21);
+  expect(rows().length).toBeLessThanOrEqual(15);
+  // Off again with a new target: only the 17 rows around it, and no spacers.
   act(() =>
     root.render(createElement(PickerGrid, { ...all, whole: false, target: { row: 30, col: 0 } })),
   );
   await drain();
   expect(rows()[0]).toBeGreaterThanOrEqual(30 - 8);
   expect(rows().at(-1)).toBeLessThanOrEqual(30 + 8);
+  expect(body.style.paddingBottom).toBe('');
 });
