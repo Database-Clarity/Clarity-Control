@@ -506,22 +506,37 @@ export function createAdapter({ repos, bindings, siteOrigin, onDataWrite = () =>
           action === 'runs' &&
           url.searchParams.get('branch') === bindings.COMPENDIUM_REF
         )
-          return json({ workflow_runs: run ? [run] : [] });
+          return json({ workflow_runs: run ? [run.workflow] : [] });
         if (
           method === 'POST' &&
           action === 'dispatches' &&
           (await request.json())?.ref === bindings.COMPENDIUM_REF
         ) {
+          const now = Date.now();
           run = {
-            id: (run?.id ?? 0) + 1,
-            status: 'completed',
-            conclusion: 'success',
-            created_at: new Date().toISOString(),
-            html_url: siteOrigin,
+            workflow: {
+              id: (run?.workflow.id ?? 0) + 1,
+              run_attempt: 1,
+              status: 'completed',
+              conclusion: 'success',
+              created_at: new Date(now - 1000).toISOString(),
+              html_url: siteOrigin,
+            },
+            completedAt: new Date(now).toISOString(),
           };
           return new Response(null, { status: 204 });
         }
         return missing();
+      }
+      if (
+        third === bindings.COMPENDIUM_REPO &&
+        method === 'GET' &&
+        run &&
+        path === `actions/runs/${run.workflow.id}/attempts/1/jobs`
+      ) {
+        return json({
+          jobs: [{ name: 'refresh', conclusion: 'success', completed_at: run.completedAt }],
+        });
       }
       if (third !== bindings.GITHUB_REPO) return missing();
       const input = ['POST', 'PATCH', 'PUT'].includes(method) ? await request.json() : undefined;

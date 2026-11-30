@@ -8,7 +8,7 @@ This package does not deploy as part of the root build.
 ## Endpoints
 
 All errors are JSON `{ error, details? }`. Send `Authorization: Bearer <session>`
-except for OAuth and Compendium requests. CORS allows `SITE_ORIGIN` and
+for protected endpoints, including Compendium refresh and status. CORS allows `SITE_ORIGIN` and
 `http://localhost:5173`; other browser origins are rejected, including on writes.
 Roles always come from `config/permissions.json` on the current data-branch head,
 never from a request or token. Permissions are read on every request and retry
@@ -24,7 +24,7 @@ never from a request or token. Permissions are read on every request and retry
 | `POST /save`                              | `{ changes: [{ hash, base: Tooltip \| null, next: Tooltip }], message }` | `{ commit, tooltips: Tooltip[] }`                                                   |
 | `POST /push-live`                         | `{ hashes: number[] }`                                                   | `{ commit, liveCommit, pushed: { [hash]: publishableHash }, branch }`               |
 | `POST /compendium/refresh`                | Editor/maintainer token                                                  | 202 `{ requestedAt, runId }`                                                        |
-| `GET /compendium/refresh/status`          | Editor/maintainer token                                                  | `{ run: { id, status, conclusion, created_at, html_url } \| null }`                 |
+| `GET /compendium/refresh/status`          | Editor/maintainer token. `?includeHistory=1` looks up the previous success if the latest run is pending or unsuccessful. | `{ run: { id, status, conclusion, created_at, html_url } \| null, successfulCheckAt: string \| null }` |
 | `GET /permissions`                        | Maintainer token                                                         | `{ revision, permissions: { users: { [githubId]: { login, role, languages? } } } }` |
 | `PUT /permissions`                        | `{ revision, permissions }`; maintainer only. 409 if `revision` is stale | `{ commit, revision, permissions }`                                                 |
 | `GET /history/:hash?page=1`               | Authorized member token                                                  | `{ page, commits: [{ commit, author, date, message }] }`, 30 per page               |

@@ -90,6 +90,7 @@ const refreshStatusSchema = z.object({
       html_url: z.string().url(),
     })
     .nullable(),
+  successfulCheckAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 export async function requestCompendiumRefresh() {
   const response = await apiRequest('/compendium/refresh', { method: 'POST' });
@@ -97,15 +98,17 @@ export async function requestCompendiumRefresh() {
     throw requestError('Compendium refresh', response.status, await response.text());
   return refreshRequestSchema.parse(await response.json());
 }
-export async function compendiumRefreshStatus() {
-  const response = await apiRequest('/compendium/refresh/status');
+export async function compendiumRefreshStatus(includeHistory = false) {
+  const response = await apiRequest(
+    `/compendium/refresh/status${includeHistory ? '?includeHistory=1' : ''}`,
+  );
   if (!response.ok)
     throw requestError('Compendium refresh status', response.status, await response.text());
-  return refreshStatusSchema.parse(await response.json()).run;
+  return refreshStatusSchema.parse(await response.json());
 }
 export function isRequestedRun(
   request: z.infer<typeof refreshRequestSchema>,
-  run: NonNullable<Awaited<ReturnType<typeof compendiumRefreshStatus>>>,
+  run: NonNullable<z.infer<typeof refreshStatusSchema>['run']>,
 ) {
   return request.runId !== null
     ? run.id === request.runId
