@@ -10,7 +10,8 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   fixture = new Fixture(key);
-  fixture.env.SITE_ORIGINS = 'https://editor.example,https://control.example';
+  fixture.env.SITE_ORIGINS =
+    'https://editor.example,https://control.example,https://feedback.d2clarity.com';
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -102,39 +103,42 @@ describe('old origin is unchanged by the site allow-list', () => {
   });
 });
 
-describe('second site (control.example)', () => {
-  it('sign-in started there returns there, with the session in the fragment', async () => {
-    const { state, cookie } = await signIn('https://control.example');
-    expect(payload(state)).toMatchObject({ purpose: 'oauth', site: 'https://control.example' });
-    const callback = await get(`/auth/callback?state=${encodeURIComponent(state)}&code=code`, {
-      Cookie: cookie.split(';')[0],
+describe.each(['https://control.example', 'https://feedback.d2clarity.com'])(
+  'sign-in site %s',
+  (site) => {
+    it('sign-in started there returns there, with the session in the fragment', async () => {
+      const { state, cookie } = await signIn(site);
+      expect(payload(state)).toMatchObject({ purpose: 'oauth', site });
+      const callback = await get(`/auth/callback?state=${encodeURIComponent(state)}&code=code`, {
+        Cookie: cookie.split(';')[0],
+      });
+      expect(callback.status).toBe(302);
+      const destination = new URL(callback.headers.get('Location')!);
+      expect(destination.origin + destination.pathname).toBe(`${site}/`);
+      expect(destination.search).toBe('');
+      const token = new URLSearchParams(destination.hash.split('?')[1]).get('session')!;
+      expect(payload(token)).toMatchObject({ id: 1, login: 'alice', purpose: 'session' });
+      const me = await get('/me', { Authorization: `Bearer ${token}` });
+      expect(me.status).toBe(200);
     });
-    expect(callback.status).toBe(302);
-    const destination = new URL(callback.headers.get('Location')!);
-    expect(destination.origin + destination.pathname).toBe('https://control.example/');
-    expect(destination.search).toBe('');
-    const token = new URLSearchParams(destination.hash.split('?')[1]).get('session')!;
-    expect(payload(token)).toMatchObject({ id: 1, login: 'alice', purpose: 'session' });
-    const me = await get('/me', { Authorization: `Bearer ${token}` });
-    expect(me.status).toBe(200);
-  });
 
-  it('is allowed by CORS and echoed; an unlisted origin is still refused', async () => {
-    const allowed = await worker.fetch(
-      new Request('https://api.example/save', {
-        method: 'OPTIONS',
-        headers: { Origin: 'https://control.example' },
-      }),
-      fixture.env,
-      context,
-    );
-    expect(allowed.status).toBe(204);
-    expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe('https://control.example');
-    const refused = await get('/me', { Origin: 'https://control.example.evil' });
-    expect(refused.status).toBe(403);
-    expect(refused.headers.has('Access-Control-Allow-Origin')).toBe(false);
-  });
-});
+    it('is allowed by CORS and echoed; an unlisted origin is still refused', async () => {
+      const allowed = await worker.fetch(
+        new Request('https://api.example/save', {
+          method: 'OPTIONS',
+          headers: { Origin: site },
+        }),
+        fixture.env,
+        context,
+      );
+      expect(allowed.status).toBe(204);
+      expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe(site);
+      const refused = await get('/me', { Origin: `${site}.evil` });
+      expect(refused.status).toBe(403);
+      expect(refused.headers.has('Access-Control-Allow-Origin')).toBe(false);
+    });
+  },
+);
 
 describe('rejected return targets', () => {
   it.each([

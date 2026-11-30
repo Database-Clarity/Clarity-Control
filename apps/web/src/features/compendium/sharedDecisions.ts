@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import { resolveAlias, type Aliases } from '@clarity/core';
 import type { CompendiumDecision, MarkAction, Marks } from '@clarity/core/marks';
@@ -210,6 +211,22 @@ export function useSharedDecisions(): SharedDecisions {
   const { pending } = useUnsaved();
   const aliases = useDataStore((state) => state.data?.aliases);
   return mergeShared(saved, pending, aliases);
+}
+
+/** Only a successful read can establish that a shipped approval has no shared override. */
+export function useSharedDecisionSnapshot(): SharedDecisions | undefined {
+  const ready = useMarksStore((state) => state.ready && !state.error);
+  const saved = useMarksStore((state) => state.marks.compendium);
+  const { pending } = useUnsaved();
+  const aliases = useDataStore((state) => state.data?.aliases);
+  return useMemo(() => {
+    if (!ready) return;
+    // An optimistic decline can hold an approval, but a clear must be acknowledged first.
+    const holds = [...pending.values()].includes(null)
+      ? new Map([...pending].filter(([, decision]) => decision !== null))
+      : pending;
+    return mergeShared(saved, holds, aliases);
+  }, [ready, saved, pending, aliases]);
 }
 
 /** Only maintainers set or clear them, while the Worker accepts it; the Worker enforces the same. */

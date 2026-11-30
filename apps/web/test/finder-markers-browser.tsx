@@ -74,7 +74,7 @@ useCompendiumStore.setState({
 });
 useDraftStore.setState({
   hydrated: true,
-  drafts: { 10: { base, next: { ...base, associated: [11] } } },
+  drafts: { 10: { base, next: { ...base, associated: [{ hash: 11, kind: 'related' as const }] } } },
 });
 upcomingStore().setState({
   memberOf: {

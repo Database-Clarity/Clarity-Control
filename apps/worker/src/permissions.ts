@@ -1,5 +1,6 @@
 import {
   hasTooltipText,
+  historicalCategoryKey,
   gluedNumberIssues,
   isMarkupOnly,
   languages,
@@ -59,7 +60,10 @@ export function roleOf(config: Permissions, user: Identity): Access['role'] | 'p
   );
 }
 
-export function sameTranslation(before: Tooltip['text'][Lang], after: Tooltip['text'][Lang]): boolean {
+export function sameTranslation(
+  before: Tooltip['text'][Lang],
+  after: Tooltip['text'][Lang],
+): boolean {
   return (
     before === after ||
     (before !== undefined &&
@@ -104,9 +108,9 @@ export function checkEdit(
   )
     throw new HttpError(403, 'Archive changes require maintainer role');
   const categoryChanged = base?.custom?.categoryId !== next.custom?.categoryId;
-  const attachmentCategoryChange = [base?.custom?.categoryId, next.custom?.categoryId].some(
-    (category) => category === 'weapon-attachment' || category === 'attachment-effect',
-  );
+  const attachmentCategoryChange = [base?.custom?.categoryId, next.custom?.categoryId]
+    .map((id) => historicalCategoryKey(id ?? ''))
+    .some((category) => category === 'weapon-attachment' || category === 'attachment-effect');
   if (
     categoryChanged &&
     attachmentCategoryChange &&
@@ -117,9 +121,7 @@ export function checkEdit(
     const withoutAllowed = (value: Tooltip) => ({
       ...value,
       text: Object.fromEntries(
-        Object.entries(value.text).filter(
-          ([lang]) => !canEditLanguage(access, lang as Lang),
-        ),
+        Object.entries(value.text).filter(([lang]) => !canEditLanguage(access, lang as Lang)),
       ),
     });
     const original = base!;

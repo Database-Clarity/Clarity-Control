@@ -11,11 +11,15 @@ export const supportedFormatVersions = [1, configurableFormatVersion] as const;
 
 /** Maps a saved configurable format number to the current one. */
 export const currentFileFormatVersion = (preset: unknown, version: number): number =>
-  version === 1 && styles.some((style) => style === preset) ? configurableFormatVersion : version;
+  version === 1 && (preset === 'discord' || styles.some((style) => style === preset))
+    ? configurableFormatVersion
+    : version;
 
-/** The four styles a new file starts from (presets in styles.ts). */
-export const styles = ['structured', 'markdown', 'discord', 'plain'] as const;
+/** Styles offered for new files (presets in styles.ts). */
+export const styles = ['structured', 'markdown', 'plain'] as const;
 export type Style = (typeof styles)[number];
+export const currentStyle = <T extends string>(preset: T): Exclude<T, 'discord'> | 'markdown' =>
+  preset === 'discord' ? 'markdown' : (preset as Exclude<T, 'discord'>);
 
 export const shapes = ['lines', 'text'] as const;
 export type Shape = (typeof shapes)[number];
@@ -40,7 +44,7 @@ export type ExportLanguage = (typeof exportLanguages)[number];
 /**
  * Per-perk keys a file can include (spec section 7). `edited` writes `edited.<lang>.at` (ISO time
  * of the last edit); `editedBy` writes `edited.<lang>.by` (the editor's name), with or without
- * `edited`. `references` lists perks this one refers to. Default: `name` and `edited` (styles.ts
+ * `edited`. The `references` setting enables both `buildsOn` and `references` in the file. Default: `name` and `edited` (styles.ts
  * defaultData).
  */
 export const itemKeys = [
@@ -58,7 +62,7 @@ export type ItemKey = (typeof itemKeys)[number];
 export const languageFilesModes = ['combined', 'perLanguage'] as const;
 export type LanguageFiles = (typeof languageFilesModes)[number];
 
-/** The 16 icons of the v2 markup (core syntax.ts markupIcons), in the editor's order. */
+/** The 16 game symbols of the v2 markup (core syntax.ts markupIcons), in the editor's order. */
 export const iconSymbols = [
   'kinetic',
   'arc',
@@ -77,18 +81,12 @@ export const iconSymbols = [
   'titan',
   'warlock',
 ] as const;
-/** Format v2 symbols (spec section 6): 16 icons, the enhanced arrow, and the text styles. */
-export const symbolIds = [
-  ...iconSymbols,
-  'arrow',
-  'enhancedArrow',
-  'bold',
-  'exotic',
-  'pve',
-  'pvp',
-  'elementText',
-] as const;
+/** Format v2 symbols (spec section 6): 16 game symbols, both arrows, and the text styles. */
+export const glyphSymbols = [...iconSymbols, 'arrow', 'enhancedArrow'] as const;
+export const symbolIds = [...glyphSymbols, 'bold', 'exotic', 'pve', 'pvp', 'elementText'] as const;
 export type SymbolId = (typeof symbolIds)[number];
+export const isGlyphSymbol = (name: string): boolean =>
+  (glyphSymbols as readonly string[]).includes(name);
 
 /** Limits (spec sections 3, 4, and 6). */
 export const configLimits = {

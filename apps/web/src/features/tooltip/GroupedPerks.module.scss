@@ -35,6 +35,9 @@
 }
 .enhanced {
   color: var(--enhanced);
+  > span {
+    background-color: var(--enhanced-bg);
+  }
 }
 .kind {
   grid-area: kind;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { consumePendingSignIn, setSession } from '../../services/api';
-import { errorMessage } from '../../services/http';
+import { consumePendingSignIn, setSession } from '../../services/apiAuth';
+import { errorMessage } from '../../services/httpError';
 import { takeReturnPath } from '../../services/returnPath';
 import { useAuthStore } from '../../stores/auth';
 
@@ -39,7 +39,7 @@ export function completeCallback(
   return { kind: 'signed-in', to: dependencies.takeReturnPath() };
 }
 
-export function AuthCallback() {
+export function AuthCallback({ returnLabel = 'Return to editor', returnTo = '/' } = {}) {
   const { search } = useLocation();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +61,7 @@ export function AuthCallback() {
   }, [search, navigate, load]);
   return error ? (
     <p role="alert">
-      {error} <Link to="/">Return to editor</Link>
+      {error} <Link to={returnTo}>{returnLabel}</Link>
     </p>
   ) : (
     <p role="status">Completing GitHub login...</p>

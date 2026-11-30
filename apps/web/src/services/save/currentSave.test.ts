@@ -2,14 +2,14 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
-import { Fixture, makePrivateKey } from '../../../../worker/test/fixture';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { clearSavedOverlay } from '../../stores/savedOverlay';
 import * as storage from '../draftStorage';
 import type { Change } from '../api';
 import { saveChunks } from './chunks';
-import { saveCurrent, saveRemainder } from './currentSave';
+import { saveCurrent } from './currentSave';
+import { atomicSave } from './atomicSave';
 import { editorData, english } from './fixtures.testSupport';
 import { combinedDraftBase } from './openReview';
 import { fitsSaveRequest, metadataOnly, saveChangeCost, saveRequestLimits } from './requestSize';
@@ -18,6 +18,11 @@ import { reviewSaveChanges, useSaveState } from './state';
 
 const post = vi.hoisted(() => vi.fn());
 vi.mock('../api', () => ({ apiUrl: '', save: post }));
+vi.mock('./atomicSave', async (original) => ({
+  ...(await original<typeof import('./atomicSave')>()),
+  atomicSave: vi.fn(),
+}));
+const atomicPost = vi.mocked(atomicSave);
 vi.mock('../apiAuth', async (original) => ({
   ...(await original<object>()),
   endpoint: (path: string) => `https://worker.test${path}`,
@@ -46,7 +51,7 @@ const realChanges = (count: number): Change[] =>
   Object.values(catalogue)
     .filter(({ hash }) => hash > 3 && hash !== target)
     .slice(0, count)
-    .map((base) => ({ hash: base.hash, base, next: { ...base, associated: [target] } }));
+    .map((base) => ({ hash: base.hash, base, next: { ...base, associated: [{ hash: target, kind: 'related' as const }] } }));
 const loaded = () => ({
   ...editorData(),
   aliases: {},
@@ -57,6 +62,7 @@ afterEach(() => {
   useSaveState.getState().close();
   clearSavedOverlay();
   post.mockReset();
+  atomicPost.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -150,7 +156,7 @@ it.each(['upload', 'admission'])(
   },
 );
 
-it('retains the remaining enhanced draft when an earlier save chunk makes it recovery-only', async () => {
+it('lands the authored Base and Enhanced drafts together without intermediate recovery', async () => {
   const text = 'Existing enhanced description. '.repeat(160);
   const base = makeTooltip(123, 'Old base.');
   const enhanced = makeTooltip(124, text);
@@ -163,31 +169,22 @@ it('retains the remaining enhanced draft when an earlier save chunk makes it rec
     [changes[0]],
     [changes[1]],
   ]);
-  post.mockResolvedValue({ kind: 'saved', commit: 'a'.repeat(40), tooltips: [changes[0]!.next] });
-  expect(await save()).toMatchObject({ kind: 'failed', accepted: new Set([123]) });
-  expect(post).toHaveBeenCalledTimes(1);
-  expect(combinedDraftBase(124, useDataStore.getState().data)).toBe(123);
-  expect(useDraftStore.getState().drafts).toEqual({
-    124: { base: enhanced, next: changes[1]!.next },
+  atomicPost.mockImplementationOnce(async (parts, _message, _impact, beforeWrite) => {
+    expect(parts.flat()).toEqual(changes);
+    beforeWrite();
+    expect(Object.keys(useDraftStore.getState().drafts)).toEqual(['123', '124']);
+    return { kind: 'saved', commit: 'a'.repeat(40), tooltips: changes.map(({ next }) => next) };
   });
+  expect(await save()).toMatchObject({ kind: 'saved', accepted: new Set([123, 124]) });
+  expect(post).not.toHaveBeenCalled();
+  expect(useDraftStore.getState().drafts).toEqual({});
 });
 
 it.each([415, 1000])(
-  'saves %i real tooltip records through sequential bounded requests',
+  'keeps %i real tooltip records together through the staged save',
   async (count) => {
     const changes = realChanges(count);
     expect(changes).toHaveLength(count);
-    const worker = new Fixture(await makePrivateKey());
-    worker.aliases = {};
-    worker.moveData({
-      '.publisher/PIN': JSON.parse(
-        readFileSync(
-          new URL('../../../../../scripts/publisher/template/.publisher/PIN', import.meta.url),
-          'utf8',
-        ),
-      ),
-      ...Object.fromEntries(changes.map(({ hash, base }) => [`tooltips/${hash}.json`, base])),
-    });
     const data = loaded();
     useDataStore.setState({ data });
     const submitted = Object.fromEntries(
@@ -203,15 +200,11 @@ it.each([415, 1000])(
     });
     reviewSaveChanges(changes, submitted);
     const review = useSaveState.getState().review!;
-    post.mockImplementation(async (chunk: Change[], message: string) => {
-      expect(fitsSaveRequest(chunk, message, false)).toBe(true);
-      expect(flush).toHaveBeenCalledTimes(post.mock.calls.length - 1);
-      const previousRequests = worker.subrequests;
-      const response = await worker.request('/save', 'POST', { changes: chunk, message });
-      const saved = await response.json();
-      expect(response.status, JSON.stringify(saved)).toBe(200);
-      expect(worker.subrequests - previousRequests).toBeLessThanOrEqual(50);
-      return { kind: 'saved', ...saved };
+    const stage = vi.spyOn(staged, 'stageCurrentSave').mockImplementation(async (_id, all) => {
+      expect(all).toEqual(changes);
+      expect(flush).not.toHaveBeenCalled();
+      expect(useDraftStore.getState().drafts).toEqual(submitted);
+      return { kind: 'saved', commit: 'a'.repeat(40), tooltips: all.map(({ next }) => next) };
     });
     const result = await saveCurrent({
       prepared: changes,
@@ -226,10 +219,9 @@ it.each([415, 1000])(
     expect(result.accepted.size).toBe(count);
     expect(useSaveState.getState().progress).toMatchObject({ done: count, total: count });
     expect(useDraftStore.getState().drafts).toEqual({});
-    for (const { hash, next } of changes)
-      expect(worker.current()[`tooltips/${hash}.json`]).toEqual(next);
-    // Link-only parts are sized by Worker CPU, not by tooltip bytes: a few requests, not hundreds.
-    expect(post).toHaveBeenCalledTimes(Math.ceil(count / saveRequestLimits.changes));
+    expect(stage).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
+    expect(atomicPost).not.toHaveBeenCalled();
   },
 );
 
@@ -325,7 +317,7 @@ it('reports a conflict in a big link part, keeps every draft, and saves the rema
   });
 });
 
-it('keeps the pending receipt of a split part that may have committed', async () => {
+it('keeps the pending receipt of a direct write that may have committed', async () => {
   vi.stubGlobal('indexedDB', {});
   const write = vi.spyOn(storage, 'writeSaveReceipt').mockResolvedValue(undefined);
   const changes = realChanges(6);
@@ -343,9 +335,7 @@ it('keeps the pending receipt of a split part that may have committed', async ()
     flush: async () => {},
   });
   reviewSaveChanges(changes, submitted);
-  post
-    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-    .mockRejectedValueOnce(new Error('API HTTP 422: Tooltip rejected'));
+  post.mockRejectedValueOnce(new TypeError('Failed to fetch'));
   const result = await saveCurrent({
     prepared: changes,
     data,
@@ -356,13 +346,13 @@ it('keeps the pending receipt of a split part that may have committed', async ()
     accountChanged: () => false,
   });
   expect(result.kind).toBe('failed');
-  expect(post.mock.calls.map(([chunk]) => (chunk as Change[]).length)).toEqual([6, 3]);
+  expect(post.mock.calls.map(([chunk]) => (chunk as Change[]).length)).toEqual([6]);
   const [[, id, pending]] = write.mock.calls;
   expect(pending?.tooltips.map(({ hash }) => hash)).toEqual(changes.map(({ hash }) => hash));
   expect(write.mock.calls.filter((call) => call[1] === id && call.length === 2)).toEqual([]);
 });
 
-it('retries a metadata-only part that fails on Worker CPU or the network as two halves', async () => {
+it('keeps all drafts after a CPU failure and retries together on the next save', async () => {
   const changes = realChanges(9);
   const data = loaded();
   useDataStore.setState({ data });
@@ -377,12 +367,12 @@ it('retries a metadata-only part that fails on Worker CPU or the network as two 
     flush: async () => {},
   });
   reviewSaveChanges(changes, submitted);
-  post.mockImplementation(async (chunk: Change[]) => {
-    if (chunk.length > 5) throw new TypeError('Failed to fetch');
-    if (chunk.length > 4) throw new Error('API HTTP 503: error code: 1102');
-    return { kind: 'saved', tooltips: chunk.map(({ next }) => next), commit: 'c' };
+  post.mockRejectedValueOnce(new Error('API HTTP 503: error code: 1102')).mockResolvedValueOnce({
+    kind: 'saved',
+    tooltips: changes.map(({ next }) => next),
+    commit: 'c',
   });
-  const result = await saveCurrent({
+  const options = {
     prepared: changes,
     data,
     review: useSaveState.getState().review!,
@@ -390,10 +380,11 @@ it('retries a metadata-only part that fails on Worker CPU or the network as two 
     noTranslationImpact: false,
     sameSession: () => true,
     accountChanged: () => false,
-  });
-  expect(result.kind).toBe('saved');
-  expect(post.mock.calls.map(([chunk]) => (chunk as Change[]).length)).toEqual([9, 5, 3, 2, 4]);
-  expect(post.mock.calls.slice(2).flatMap(([chunk]) => chunk)).toEqual(changes);
+  };
+  expect(await saveCurrent(options)).toMatchObject({ kind: 'failed', accepted: new Set() });
+  expect(useDraftStore.getState().drafts).toEqual(submitted);
+  expect(await saveCurrent(options)).toMatchObject({ kind: 'saved' });
+  expect(post.mock.calls.map(([chunk]) => chunk)).toEqual([changes, changes]);
   expect(useDraftStore.getState().drafts).toEqual({});
 });
 
@@ -504,7 +495,9 @@ it('keeps a translation confirmation when planning save parts', () => {
   const sourceUpdatedAt = base.text.en!.updatedAt;
   const next = { ...base, text: { ...base.text, de: { ...base.text.de, sourceUpdatedAt } } };
   const change = {
-    hash: base.hash, base, next,
+    hash: base.hash,
+    base,
+    next,
     translationRevisions: { de: { commit: 'a'.repeat(40), sourceUpdatedAt } },
   };
   const data = loaded();
@@ -555,7 +548,7 @@ it('keeps a simultaneous export rename and importer repair in one bounded reques
 });
 
 it('keeps an oversized closure as drafts while it lands and retries it intact on failure', async () => {
-  const text = 'Existing text. '.repeat(400);
+  const text = 'Existing text. '.repeat(1000);
   const target = makeTooltip(10_001, `export Old (\nText\n)\n${text}`);
   const importer = makeTooltip(10_002, `import Old from ${target.hash}\n${text}`);
   const data = loaded();
@@ -615,9 +608,9 @@ it('keeps an oversized closure as drafts while it lands and retries it intact on
   expect(post).not.toHaveBeenCalled();
 });
 
-it('keeps earlier rows confirmed while a later chunk is uploaded and landed', async () => {
+it('confirms no rows while the whole oversized save is uploading or landing', async () => {
   const independent = makeTooltip(9_000, 'Independent');
-  const text = 'Existing text. '.repeat(400);
+  const text = 'Existing text. '.repeat(1000);
   const target = makeTooltip(10_001, `export Old (\nText\n)\n${text}`);
   const importer = makeTooltip(10_002, `import Old from ${target.hash}\n${text}`);
   const bases = [independent, target, importer];
@@ -631,10 +624,11 @@ it('keeps earlier rows confirmed while a later chunk is uploaded and landed', as
     base,
     next: makeTooltip(base.hash, nextText[index]),
   }));
-  const submitted = Object.fromEntries(changes.map(({ hash, base, next }) => [hash, { base, next }]));
+  const submitted = Object.fromEntries(
+    changes.map(({ hash, base, next }) => [hash, { base, next }]),
+  );
   const data = loaded();
   data.bundle.tooltips = Object.fromEntries(bases.map((base) => [base.hash, base]));
-  expect(saveChunks(changes, data, 'Save', false)).toEqual([[changes[0]], changes.slice(1)]);
   useDataStore.setState({ data });
   useDraftStore.setState({
     drafts: submitted,
@@ -644,22 +638,22 @@ it('keeps earlier rows confirmed while a later chunk is uploaded and landed', as
     flush: async () => {},
   });
   reviewSaveChanges(changes, submitted);
-  post.mockResolvedValue({ kind: 'saved', commit: 'a'.repeat(40), tooltips: [changes[0].next] });
-  const stage = vi.spyOn(staged, 'stageCurrentSave').mockImplementationOnce(
-    async (_id, chunk, _message, _impact, _proceed, progress) => {
+  const stage = vi
+    .spyOn(staged, 'stageCurrentSave')
+    .mockImplementationOnce(async (_id, chunk, _message, _impact, _proceed, progress) => {
+      expect(chunk).toEqual(changes);
       progress(1);
       expect(useSaveState.getState().progress).toMatchObject({
         phase: 'staging',
-        confirmed: [independent.hash],
+        confirmed: [],
       });
       progress(null);
       expect(useSaveState.getState().progress).toMatchObject({
         phase: 'landing',
-        confirmed: [independent.hash],
+        confirmed: [],
       });
       return { kind: 'saved', commit: 'b'.repeat(40), tooltips: chunk.map(({ next }) => next) };
-    },
-  );
+    });
   const result = await saveCurrent({
     prepared: changes,
     data,
@@ -670,17 +664,28 @@ it('keeps earlier rows confirmed while a later chunk is uploaded and landed', as
     accountChanged: () => false,
   });
   expect(stage).toHaveBeenCalledTimes(1);
-  expect(result, result.kind === 'failed' ? result.error : undefined).toMatchObject({ kind: 'saved' });
+  expect(post).not.toHaveBeenCalled();
+  expect(result, result.kind === 'failed' ? result.error : undefined).toMatchObject({
+    kind: 'saved',
+  });
 });
 
-it('stops after a failed later request and resumes with only the unsaved drafts', async () => {
-  const changes = realChanges(saveRequestLimits.changes * 2 + 1);
+it('keeps all drafts and the planned receipt if the atomic landing response is lost', async () => {
+  vi.stubGlobal('indexedDB', {});
+  const write = vi.spyOn(storage, 'writeSaveReceipt').mockResolvedValue(undefined);
+  const long = 'Existing text. '.repeat(300);
+  const changes = [10_101, 10_102].map((hash) => ({
+    hash,
+    base: makeTooltip(hash, long),
+    next: makeTooltip(hash, long + 'Edited.'),
+  }));
   const data = loaded();
   useDataStore.setState({ data });
   const submitted = Object.fromEntries(
     changes.map(({ hash, base, next }) => [hash, { base: base!, next }]),
   );
   useDraftStore.setState({
+    owner: '1',
     drafts: submitted,
     external: false,
     error: null,
@@ -689,15 +694,14 @@ it('stops after a failed later request and resumes with only the unsaved drafts'
   });
   reviewSaveChanges(changes, submitted);
   const review = useSaveState.getState().review!;
-  const send = async (chunk: Change[]) => ({
-    kind: 'saved',
-    tooltips: chunk.map(({ next }) => next),
-    commit: String(post.mock.calls.length),
+  const tooltips = changes.map(({ next }) => next);
+  atomicPost.mockImplementationOnce(async (parts, _message, _impact, beforeWrite, beforeLand) => {
+    expect(parts).toHaveLength(2);
+    beforeWrite();
+    await beforeLand(tooltips);
+    expect(useSaveState.getState().progress.confirmed).toEqual([]);
+    throw new TypeError('Connection lost after sending');
   });
-  post
-    .mockImplementationOnce(send)
-    .mockRejectedValueOnce(new Error('Offline'))
-    .mockImplementation(send);
   const options = {
     message: 'Save',
     noTranslationImpact: false,
@@ -705,25 +709,9 @@ it('stops after a failed later request and resumes with only the unsaved drafts'
     accountChanged: () => false,
   };
   const first = await saveCurrent({ ...options, prepared: changes, review, data });
-  expect(first.kind).toBe('failed');
-  expect(post).toHaveBeenCalledTimes(2);
-  expect(first.accepted.size).toBe((post.mock.calls[0][0] as Change[]).length);
-  expect(first.accepted.size).toBeLessThan(changes.length);
-  const remaining = saveRemainder(review, first.accepted);
-  expect(useDraftStore.getState().drafts).toEqual(remaining.submitted);
-  useSaveState.setState({ review: remaining });
-  const next = await saveCurrent({
-    ...options,
-    prepared: remaining.changes,
-    review: remaining,
-    data: useDataStore.getState().data!,
-  });
-  expect(next.kind).toBe('saved');
-  const sentAfterFailure = post.mock.calls.slice(2).flatMap(([chunk]) => chunk as Change[]);
-  expect(sentAfterFailure.every(({ hash }) => !first.accepted.has(hash))).toBe(true);
-  expect(useSaveState.getState().progress).toMatchObject({
-    done: changes.length,
-    total: changes.length,
-  });
-  expect(useDraftStore.getState().drafts).toEqual({});
+  expect(first).toMatchObject({ kind: 'failed', accepted: new Set() });
+  expect(post).not.toHaveBeenCalled();
+  expect(useDraftStore.getState().drafts).toEqual(submitted);
+  expect(write.mock.calls).toHaveLength(1);
+  expect(write.mock.calls[0][2]).toMatchObject({ tooltips, confirmed: false, submitted });
 });

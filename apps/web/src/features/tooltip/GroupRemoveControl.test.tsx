@@ -151,7 +151,7 @@ it('removes a member after an in-place confirm and shows it as its own entry wit
 });
 
 it('keeps earlier saves and removals of this tab through an in-app reload', () => {
-  const edited: Tooltip = { ...text, associated: [7] };
+  const edited: Tooltip = { ...text, associated: [{ hash: 7, kind: 'related' as const }] };
   rememberSaved([edited]);
   const data = useDataStore.getState().data!;
   useDataStore.setState({

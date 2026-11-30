@@ -17,6 +17,7 @@ import {
   naturalHeight,
   placeAnchored,
   placeAtPointer,
+  placeRowAnchored,
   pointerDrop,
   visibleArea,
 } from './anchorPlacement';
@@ -84,6 +85,7 @@ export function Popover({
   onOpenChange,
   anchorElement,
   width = 560,
+  rowAnchor,
 }: {
   /** Names both the trigger's popup and the surface. */
   label: string;
@@ -120,6 +122,12 @@ export function Popover({
   anchorElement?: HTMLElement;
   /** Desktop surface width (a short menu of actions is narrower than a sheet). */
   width?: number;
+  /**
+   * Opt-in, phones with `anchorElement` only: an editor for a list row. It opens under the row
+   * while `minBelow` px fit there, otherwise above it under the header (see placeRowAnchored);
+   * every other popover, search results included, keeps the default placement.
+   */
+  rowAnchor?: { minBelow: number };
 }) {
   const [internalOpen, setOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -194,6 +202,8 @@ export function Popover({
     }
   }, []);
   const clearTopRef = useRef(clearTop);
+  const rowAnchorRef = useRef(rowAnchor);
+  rowAnchorRef.current = rowAnchor;
   clearTopRef.current = clearTop;
   useLayoutEffect(() => {
     if (!open) return;
@@ -204,6 +214,14 @@ export function Popover({
       const phone = isPhone();
       const area = visibleArea(window, phone ? clearTopRef.current?.() : undefined);
       const rect = anchor.getBoundingClientRect();
+      if (anchorElement && phone && rowAnchorRef.current) {
+        delete element.dataset.anchorCompact;
+        applyPlacement(
+          element,
+          placeRowAnchored({ trigger: rect, area, gap, minBelow: rowAnchorRef.current.minBelow }),
+        );
+        return;
+      }
       if (anchorElement && phone) {
         // Input-owned search results stay below the widget, clear of the keyboard.
         // They may cover the unused markup dock while searching, rather than the header.

@@ -8,11 +8,50 @@ import { useAuthStore } from '../src/stores/auth';
 import { useDataStore, type EditorData } from '../src/stores/data';
 import { useDraftStore } from '../src/stores/drafts';
 import type { PublishOp } from '../src/services/publisher/opStore';
+import { applyTheme } from '../src/ui/theme';
+import { appliedUiScale } from '../src/ui/uiScale';
 import '../src/ui/global.scss';
 
-// Static render fixture: seeds the publish state directly (no driver, no network) so every
-// status line can be looked at and measured at once.
-window.fetch = async () => {
+// Static render fixture. Only read-only inspection requests reach the fake API.
+window.fetch = async (input, init) => {
+  const url = new URL(String(input));
+  if (url.pathname === '/publish' && init?.method === 'POST') {
+    const body = JSON.parse(String(init.body));
+    if (body.impact === 'inspect')
+      return Response.json({ opId: body.opId, status: 'pending' }, { status: 202 });
+  }
+  if (url.pathname === '/publish/status') {
+    const opId = url.searchParams.get('opId');
+    await new Promise<void>((resolve) => {
+      window.__releaseImpact = resolve;
+    });
+    const ready = window.__impactMode !== 'unavailable';
+    return Response.json({
+      operations: [
+        {
+          opId,
+          status: ready ? 'done' : 'rejected',
+          ...(ready
+            ? {
+                impact: {
+                  approval: { opId, scope: 'b'.repeat(64) },
+                  total: window.__impactMode === 'truncated' ? 2 : 1,
+                  rows: [
+                    {
+                      hash: 1266037485,
+                      name: 'Frenzy Refit',
+                      dependent: true,
+                      descriptions: ['dim', 'foundry'],
+                      metadata: [],
+                    },
+                  ],
+                },
+              }
+            : {}),
+        },
+      ],
+    });
+  }
   throw new Error('Network blocked by the publisher render fixture');
 };
 const now = Date.now();
@@ -132,12 +171,25 @@ usePublishState.setState({
 declare global {
   interface Window {
     __setOpStatus?: (index: number, status: PublishOp['status']) => void;
+    __impactMode?: 'unavailable' | 'truncated';
+    __releaseImpact?: () => void;
+    __setPublishAppearance?: (theme: 'light' | 'dark', scale: number) => void;
+    __refreshReview?: () => void;
   }
 }
 window.__setOpStatus = (index, status) =>
   usePublishState.setState((state) => ({
     ops: state.ops.map((entry, i) => (i === index ? { ...entry, status } : entry)),
   }));
+window.__setPublishAppearance = (theme, scale) => {
+  applyTheme(theme);
+  const root = document.documentElement;
+  const applied = appliedUiScale(scale, window.innerWidth);
+  root.style.fontSize = `${applied}%`;
+  root.dataset.uiScale = String(applied);
+  window.dispatchEvent(new Event('clarity-ui-scale'));
+};
+window.__refreshReview = () => useDataStore.setState(({ data }) => ({ data: { ...data! } }));
 createRoot(document.getElementById('root')!).render(
   <MemoryRouter initialEntries={['/review?hash=117']}>
     <Routes>

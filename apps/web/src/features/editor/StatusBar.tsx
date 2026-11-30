@@ -459,7 +459,7 @@ export function StatusBarView({
             data-status-parity
             aria-expanded={panel === 'parity'}
             aria-controls="editor-panel-parity"
-            title="Icons, variables, numbers, or lines the English has and this translation lacks; saving is allowed"
+            title="Symbols, variables, numbers, or lines the English has and this translation lacks; saving is allowed"
             aria-label={`${parityCount} ${parityCount === 1 ? 'difference' : 'differences'} from English`}
             onClick={() => toggle('parity')}
           >

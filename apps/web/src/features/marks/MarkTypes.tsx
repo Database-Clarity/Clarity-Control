@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { languages, type Lang } from '@clarity/core';
 import { markColours, markRoles, type MarkType } from '@clarity/core/marks';
 import { languageLabel } from '../../languageLabels';
 import { useAuthStore } from '../../stores/auth';
+import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { useMarksStore } from './store';
 import styles from './marks.module.scss';
 import { plainError } from '../../services/httpError';
@@ -11,6 +12,29 @@ import { MarkSyncFailure } from './MarkSyncFailure';
 import type { MarkEdit } from './optimistic';
 import { markRoleLabels } from './scope';
 
+const colourNames: Record<MarkType['colour'], string> = {
+  neutral: 'Neutral',
+  blue: 'Blue',
+  green: 'Green',
+  amber: 'Amber',
+  red: 'Red',
+  purple: 'Purple',
+};
+const list = new Intl.ListFormat('en');
+/** describeMarkScope's two halves, as the table's two columns. */
+const shownTo = (scope: MarkType['scope']) =>
+  scope?.roles
+    ? list.format(
+        scope.roles.map((role, index) =>
+          index ? markRoleLabels[role].toLowerCase() : markRoleLabels[role],
+        ),
+      ) || 'No roles'
+    : 'Everyone';
+const inLanguages = (scope: MarkType['scope']) =>
+  scope?.languages
+    ? list.format(scope.languages.map(languageLabel)) || 'No languages'
+    : 'All languages';
+
 function ScopeOptions<T extends string>({
   title,
   all,
@@ -18,6 +42,7 @@ function ScopeOptions<T extends string>({
   label,
   selected,
   onChange,
+  grid = false,
 }: {
   title: string;
   all: string;
@@ -25,28 +50,30 @@ function ScopeOptions<T extends string>({
   label(value: T): string;
   selected: readonly T[] | undefined;
   onChange(value: T[] | undefined): void;
+  grid?: boolean;
 }) {
   return (
-    <fieldset className={styles.scope}>
+    <fieldset className={styles.formRow}>
       <legend>{title}</legend>
-      <label>
-        <input
-          type="checkbox"
-          checked={selected === undefined}
-          onChange={(event) => onChange(event.target.checked ? undefined : [...options])}
-        />
-        {all}
-      </label>
-      {selected !== undefined &&
-        options.map((option) => (
+      <div className={grid ? styles.scopeGrid : styles.scopeLine}>
+        <label className={grid ? styles.scopeAll : undefined}>
+          <input
+            type="checkbox"
+            checked={selected === undefined}
+            onChange={(event) => onChange(event.target.checked ? undefined : [...options])}
+          />
+          {all}
+        </label>
+        {options.map((option) => (
           <label key={option}>
             <input
               type="checkbox"
-              checked={selected.includes(option)}
+              checked={selected === undefined || selected.includes(option)}
+              disabled={selected === undefined}
               onChange={(event) =>
                 onChange(
                   options.filter((item) =>
-                    item === option ? event.target.checked : selected.includes(item),
+                    item === option ? event.target.checked : selected!.includes(item),
                   ),
                 )
               }
@@ -54,199 +81,224 @@ function ScopeOptions<T extends string>({
             {label(option)}
           </label>
         ))}
+      </div>
     </fieldset>
   );
 }
 
+/**
+ * Management → Marks: one line per mark type (who sees it, where, how often it is used); Edit
+ * and New open in place between the rows. Saving is immediate through the marks store.
+ */
 export function MarkTypes() {
   const user = useAuthStore((state) => state.user);
   const token = useAuthStore((state) => state.token);
+  const phone = useMedia(phoneQuery);
   const { marks, ready, saving, syncFailure, error } = useMarksStore();
   const writable = ready && !syncFailure;
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [label, setLabel] = useState('');
   const [colour, setColour] = useState<MarkType['colour']>('neutral');
   const [scope, setScope] = useState<NonNullable<MarkType['scope']>>({});
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
   const allowed = user?.role === 'maintainer';
-  useEffect(() => {
+  const close = () => {
     setEditing(null);
     setLabel('');
     setColour('neutral');
     setScope({});
-    setRemoving(null);
-  }, [allowed, user, token]);
+    setRemoving(false);
+  };
+  useEffect(close, [allowed, user, token]);
   useEffect(() => {
-    if (editing && !marks.types.some((type) => type.id === editing)) {
-      setEditing(null);
-      setLabel('');
-      setColour('neutral');
-      setScope({});
-    }
-    if (removing && !marks.types.some((type) => type.id === removing)) setRemoving(null);
-  }, [marks.types, editing, removing]);
+    if (editing && editing !== 'new' && !marks.types.some((type) => type.id === editing)) close();
+  }, [marks.types, editing]);
   function save(change: MarkEdit) {
     if (!allowed || !writable) return;
     useMarksStore.getState().edit(change);
-    setEditing(null);
-    setLabel('');
-    setColour('neutral');
-    setScope({});
-    setRemoving(null);
+    close();
   }
   if (!allowed) return null;
-  const removed = marks.types.find((type) => type.id === removing);
-  return (
-    <section className={`${styles.panel} ${styles.management}`} aria-label="Mark types">
-      <h2>Mark types</h2>
-      <p>Editors and maintainers can mark entries. Maintainers manage the available types.</p>
-      <p>
-        Role and language settings only filter the display. Marks and notes are stored in a public
-        repository.
-      </p>
-      {error && <InlineAlert>{plainError(error)}</InlineAlert>}
-      <MarkSyncFailure />
-      <div>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => void useMarksStore.getState().reload()}
-        >
-          Reload mark types
-        </button>
-      </div>
-      {!ready && !error && <p role="status">Loading mark types…</p>}
-      {!marks.types.length && ready && <p>No mark types yet.</p>}
-      {marks.types.map((type) => (
-        <div key={type.id} className={styles.typeRow}>
-          <span className={styles.chip} data-colour={type.colour}>
-            {type.label}
-          </span>
-          <button
-            type="button"
-            aria-label={`Edit ${type.label}`}
-            disabled={!writable}
-            onClick={() => {
-              setEditing(type.id);
-              setLabel(type.label);
-              setColour(type.colour);
-              setScope(type.scope ?? {});
-              setRemoving(null);
-            }}
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            aria-label={`Remove ${type.label}`}
-            disabled={!writable}
-            onClick={() => setRemoving(type.id)}
-          >
-            Remove
-          </button>
-        </div>
-      ))}
-      {removed && (
-        <div className={styles.detail} role="group" aria-label="Confirm mark type removal">
-          <p>
-            Remove “{removed.label}” and all its marks? This affects{' '}
-            {
-              Object.values(marks.entries).filter((entries) =>
-                entries.some((entry) => entry.type === removed.id),
-              ).length
-            }{' '}
-            entries.
-          </p>
-          <div className={styles.actions}>
-            <button type="button" onClick={() => setRemoving(null)}>
-              Cancel removal
-            </button>
-            <button
-              type="button"
-              disabled={!writable}
-              onClick={() => save({ action: 'remove-type', id: removed.id, force: true })}
-            >
-              Remove type and marks
-            </button>
-          </div>
-        </div>
-      )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const scoped =
-            scope.roles ||
-            scope.languages ||
-            marks.types.find((type) => type.id === editing)?.scope;
-          const fields = { label, colour, ...(scoped && { scope }) };
-          save(
-            editing
-              ? { action: 'edit-type', id: editing, ...fields }
-              : { action: 'create-type', id: `mark-${crypto.randomUUID()}`, ...fields },
-          );
-        }}
-      >
-        <fieldset disabled={!writable}>
-          <div className={styles.typeRow}>
-            <label>
-              Type name
-              <input
-                required
-                maxLength={64}
-                value={label}
-                onChange={(event) => setLabel(event.target.value)}
-              />
-            </label>
-            <label>
-              Colour
-              <select
-                value={colour}
-                onChange={(event) => setColour(event.target.value as MarkType['colour'])}
-              >
-                {markColours.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <ScopeOptions
-            title="Visible to roles"
-            all="Everyone"
-            options={markRoles}
-            label={(role) => markRoleLabels[role]}
-            selected={scope.roles}
-            onChange={(roles) => setScope({ ...scope, roles })}
+  const used = (id: string) =>
+    Object.values(marks.entries).filter((entries) => entries.some((entry) => entry.type === id))
+      .length;
+  const count = (id: string) =>
+    Object.values(marks.entries).reduce(
+      (total, entries) => total + entries.filter((entry) => entry.type === id).length,
+      0,
+    );
+  const start = (type: MarkType | 'new') => {
+    setEditing(type === 'new' ? 'new' : type.id);
+    setLabel(type === 'new' ? '' : type.label);
+    setColour(type === 'new' ? 'neutral' : type.colour);
+    setScope(type === 'new' ? {} : (type.scope ?? {}));
+    setRemoving(false);
+  };
+
+  const form = (type: MarkType | undefined) => (
+    <form
+      className={styles.band}
+      aria-label={type ? `Edit ${type.label}` : 'New mark type'}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const scoped = scope.roles || scope.languages || type?.scope;
+        const fields = { label, colour, ...(scoped && { scope }) };
+        save(
+          type
+            ? { action: 'edit-type', id: type.id, ...fields }
+            : { action: 'create-type', id: `mark-${crypto.randomUUID()}`, ...fields },
+        );
+      }}
+    >
+      <fieldset disabled={!writable}>
+        <label className={styles.formRow}>
+          <span>Name</span>
+          <input
+            autoFocus
+            required
+            maxLength={64}
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
           />
-          <ScopeOptions<Lang>
-            title="Visible in languages"
-            all="All languages"
-            options={languages}
-            label={languageLabel}
-            selected={scope.languages}
-            onChange={(selected) => setScope({ ...scope, languages: selected })}
-          />
-          <div className={styles.actions}>
-            <button type="submit" disabled={!label.trim()}>
-              {editing ? 'Save type' : 'Create type'}
-            </button>
-            {editing && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditing(null);
-                  setLabel('');
-                  setColour('neutral');
-                  setScope({});
-                }}
-              >
-                Cancel edit
-              </button>
-            )}
+        </label>
+        <fieldset className={styles.formRow}>
+          <legend>Colour</legend>
+          <div className={styles.scopeLine}>
+            {markColours.map((value) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="mark-colour"
+                  value={value}
+                  checked={colour === value}
+                  onChange={() => setColour(value)}
+                />
+                <span className={styles.chip} data-colour={value}>
+                  {colourNames[value]}
+                </span>
+              </label>
+            ))}
           </div>
         </fieldset>
-      </form>
+        <ScopeOptions
+          title="Shown to"
+          all="Everyone"
+          options={markRoles}
+          label={(role) => markRoleLabels[role]}
+          selected={scope.roles}
+          onChange={(roles) => setScope({ ...scope, roles })}
+        />
+        <ScopeOptions<Lang>
+          title="In languages"
+          all="All languages"
+          options={languages}
+          label={languageLabel}
+          selected={scope.languages}
+          onChange={(selected) => setScope({ ...scope, languages: selected })}
+          grid
+        />
+        <div className={styles.bandActions}>
+          <button type="submit" data-primary disabled={!label.trim()}>
+            {type ? 'Save type' : 'Create type'}
+          </button>
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+          {type &&
+            (removing ? (
+              <span className={styles.confirm} role="group" aria-label="Confirm mark type removal">
+                <span>
+                  Remove “{type.label}” and its marks on {used(type.id)}{' '}
+                  {used(type.id) === 1 ? 'entry' : 'entries'}?
+                </span>
+                <button
+                  type="button"
+                  data-danger
+                  onClick={() => save({ action: 'remove-type', id: type.id, force: true })}
+                >
+                  Remove type and marks
+                </button>
+                <button type="button" onClick={() => setRemoving(false)}>
+                  Keep
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-danger
+                className={styles.removeType}
+                onClick={() => setRemoving(true)}
+              >
+                Remove type and its {count(type.id)} {count(type.id) === 1 ? 'mark' : 'marks'}
+              </button>
+            ))}
+        </div>
+      </fieldset>
+    </form>
+  );
+
+  return (
+    <section className={styles.types} aria-label="Mark types">
+      {error && <InlineAlert>{plainError(error)}</InlineAlert>}
+      <MarkSyncFailure />
+      <div className={styles.typesTools}>
+        <button
+          type="button"
+          disabled={!writable || saving || editing === 'new'}
+          onClick={() => start('new')}
+        >
+          New mark type
+        </button>
+        <p>
+          Scope only filters what people see. Marks and notes are stored in a public repository.
+        </p>
+      </div>
+      {editing === 'new' && form(undefined)}
+      {!ready && !error && <p role="status">Loading mark types…</p>}
+      {!marks.types.length && ready && editing !== 'new' && <p>No mark types yet.</p>}
+      {marks.types.length > 0 && (
+        <div className={styles.typeTable} role="table" aria-label="Mark types">
+          {!phone && (
+            <div className={styles.typeHead} role="row">
+              <span role="columnheader">Mark type</span>
+              <span role="columnheader">Shown to</span>
+              <span role="columnheader">In languages</span>
+              <span role="columnheader">Used on</span>
+              <span role="columnheader">
+                <span className="sr-only">Edit</span>
+              </span>
+            </div>
+          )}
+          {marks.types.map((type) => (
+            <Fragment key={type.id}>
+              <div className={styles.typeLine} role="row">
+                <span role="cell">
+                  <span className={styles.chip} data-colour={type.colour}>
+                    {type.label}
+                  </span>
+                </span>
+                <span role="cell">{shownTo(type.scope)}</span>
+                <span role="cell">{inLanguages(type.scope)}</span>
+                <span role="cell" className={styles.used}>
+                  {used(type.id)} {used(type.id) === 1 ? 'entry' : 'entries'}
+                </span>
+                <span role="cell" className={styles.editCell}>
+                  <button
+                    type="button"
+                    aria-label={`Edit ${type.label}`}
+                    aria-expanded={editing === type.id}
+                    disabled={!writable}
+                    onClick={() => (editing === type.id ? close() : start(type))}
+                  >
+                    Edit
+                  </button>
+                </span>
+              </div>
+              {editing === type.id && form(type)}
+            </Fragment>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

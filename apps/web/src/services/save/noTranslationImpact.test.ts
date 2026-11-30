@@ -303,7 +303,7 @@ describe('EXPORT-FALLBACK-VALIDATION: the live English fallback is validated', (
     const t124 = data.bundle.tooltips[124]!;
     expect(
       liveFallback(
-        [{ hash: 124, base: t124, next: { ...t124, associated: [5] } }],
+        [{ hash: 124, base: t124, next: { ...t124, associated: [{ hash: 5, kind: 'related' as const }] } }],
         iso(NOW),
         false,
       ),
@@ -468,7 +468,7 @@ describe('EXPORT-FALLBACK-VALIDATION: the live English fallback is validated', (
   });
   it('a falling-back dependent in the save for a metadata edit is still checked live (F1b)', () => {
     const { data, change, t131 } = dependent();
-    const metadata: Change = { hash: 131, base: t131, next: { ...t131, associated: [130] } };
+    const metadata: Change = { hash: 131, base: t131, next: { ...t131, associated: [{ hash: 130, kind: 'related' as const }] } };
     const fallback = liveFallback([change, metadata], iso(NOW), false);
     expect(fallback).toEqual({ 131: ['de'] });
     expect(errors(validateChanges([change, metadata], data, fallback))).toEqual([
@@ -479,7 +479,7 @@ describe('EXPORT-FALLBACK-VALIDATION: the live English fallback is validated', (
     // 124's live German (its English) fails in German, but reads nothing this save changes.
     const { data } = fixture(91 * DAY);
     const t124 = data.bundle.tooltips[124]!;
-    const change = { hash: 124, base: t124, next: { ...t124, associated: [5] } };
+    const change = { hash: 124, base: t124, next: { ...t124, associated: [{ hash: 5, kind: 'related' as const }] } };
     const fallback = liveFallback([change], iso(NOW), false);
     expect(fallback).toEqual({ 124: ['de'] });
     const issues = validateChanges([change], data, fallback);

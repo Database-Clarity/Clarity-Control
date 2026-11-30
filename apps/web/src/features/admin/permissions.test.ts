@@ -55,3 +55,43 @@ it('keeps managed languages within the assigned ones (translation managers)', ()
   const config = changeAccess(initial, '5', translatorAccess(access, ['fr']));
   expect(config.users[5]).toEqual({ ...plain, languages: ['fr'] });
 });
+
+it('counts unsaved people and built-in worklist changes, and stages worklist roles', async () => {
+  const { changeCount, changeWorklistRoles, worklistRoles } = await import('./permissions');
+  const team: Permissions = {
+    users: {
+      1: { login: 'owner', role: 'maintainer' },
+      2: { login: 'ed', role: 'editor' },
+    },
+  };
+  // A file without the block: editors (and maintainers) see both shared lists.
+  expect(worklistRoles(team, 'drafts')).toEqual(['editor']);
+  const edited = changeWorklistRoles(
+    changeAccess(team, '2', { login: 'ed', role: 'trial' }),
+    'parity',
+    ['trial', 'editor'],
+  );
+  // Stored in role order, both lists written so the file says what the page showed.
+  expect(edited.worklists).toEqual({ drafts: ['editor'], parity: ['editor', 'trial'] });
+  expect(changeCount(team, edited)).toBe(2);
+  // Ticking back to the default is no change.
+  expect(changeCount(team, changeWorklistRoles(team, 'drafts', ['editor']))).toBe(0);
+  // A removed and an added person both count.
+  const swapped = changeAccess(changeAccess(team, '2', undefined), '3', {
+    login: 'new',
+    role: 'translator',
+    languages: ['de'],
+  });
+  expect(changeCount(team, swapped)).toBe(2);
+});
+
+it('cannot stage Compendium parity for translators (shared schema)', async () => {
+  const { changeWorklistRoles } = await import('./permissions');
+  const team: Permissions = { users: { 1: { login: 'owner', role: 'maintainer' } } };
+  expect(() => changeWorklistRoles(team, 'parity', ['translator'])).toThrow(
+    'Translators cannot see Compendium parity',
+  );
+  expect(changeWorklistRoles(team, 'drafts', ['translator']).worklists?.drafts).toEqual([
+    'translator',
+  ]);
+});

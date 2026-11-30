@@ -1,9 +1,11 @@
 // Page state of a project (spec section 8) and every edit the page makes, as pure functions.
 // The page edits the config itself (G-ROUNDTRIP: config -> page state -> config is identical), and
 // every edit keeps key and list order, so undoing an edit by hand gives back the saved bytes.
+import { currentCategoryKey } from '@clarity/core';
 import {
   exportLanguages,
   fileUrls,
+  isGlyphSymbol,
   isLegacyFile,
   styles,
   symbolIds,
@@ -30,14 +32,32 @@ export interface ProjectState {
   config: ExportConfig;
   /** Replace values a row had before it switched mode, so switching back restores them. */
   memory: Readonly<Record<string, unknown>>;
+  /** Current id to saved id for files stored before the Worker assigned uids. */
+  savedIds: ReadonlyMap<string, string>;
+  /** Drafts moved to a free URL during the last conflict reload. */
+  relocatedDrafts?: readonly { from: string; to: string }[];
 }
 
-export const fromConfig = (config: ExportConfig, revision: string): ProjectState => ({
-  saved: config,
-  revision,
-  config,
-  memory: {},
-});
+export function fromConfig(
+  config: ExportConfig,
+  revision: string,
+  previous?: ProjectState | null,
+): ProjectState {
+  let memory = previous?.memory ?? {};
+  for (const file of previous?.config.files ?? []) {
+    const stored = config.files.find((candidate) =>
+      file.uid ? candidate.uid === file.uid : candidate.id === file.id,
+    );
+    memory = moveMemory(memory, fileKey(file), stored && fileKey(stored));
+  }
+  return {
+    saved: config,
+    revision,
+    config,
+    memory,
+    savedIds: new Map(config.files.filter((file) => !file.uid).map(({ id }) => [id, id])),
+  };
+}
 export const toConfig = (state: ProjectState): ExportConfig => state.config;
 export const isDirty = (state: ProjectState) =>
   JSON.stringify(state.config) !== JSON.stringify(state.saved);
@@ -45,10 +65,10 @@ export const isDirty = (state: ProjectState) =>
 /** A file's identity across renames: its uid once saved, else its id. */
 export const fileKey = (file: Pick<ExportFile, 'id' | 'uid'>) => file.uid ?? `new:${file.id}`;
 
-/** The saved version of a file (same uid), for list order and "Live file" checks. */
+/** The saved version of a file, for list order, live-file checks, and removal. */
 export const savedFile = (state: ProjectState, file: ExportFile) =>
   state.saved.files.find((candidate) =>
-    file.uid ? candidate.uid === file.uid : !candidate.uid && candidate.id === file.id,
+    file.uid ? candidate.uid === file.uid : candidate.id === state.savedIds.get(file.id),
   );
 
 /** A style file's languages in the engine's order; none for a legacy file. */
@@ -96,9 +116,20 @@ export function rowValue(format: FileFormat, row: FormatRow, shape: Shape = 'lin
   );
 }
 
-export const rowChanged = (file: StyleFile, row: FormatRow) =>
-  JSON.stringify(rowValue(file.format, row, file.shape)) !==
-  JSON.stringify(rowValue(presetFormat(file), row, file.shape));
+export const glyphReplacement = (rule: Extract<SymbolRule, { mode: 'replace' }>) =>
+  rule.text ?? (rule.before ?? '') + (rule.after ?? '');
+
+export function rowChanged(file: StyleFile, row: FormatRow) {
+  const comparable = (format: FileFormat) => {
+    const value = rowValue(format, row, file.shape);
+    if (isGlyphSymbol(row)) {
+      const rule = value as SymbolRule | undefined;
+      if (rule?.mode === 'replace') return glyphReplacement(rule);
+    }
+    return value;
+  };
+  return JSON.stringify(comparable(file.format)) !== JSON.stringify(comparable(presetFormat(file)));
+}
 
 export const changedRows = (file: StyleFile, rows: readonly FormatRow[] = formatRows) =>
   rows.filter((row) => rowChanged(file, row));
@@ -188,7 +219,7 @@ export function ruleForMode(
   if (remembered?.mode === mode) return remembered;
   const preset = rowValue(presetFormat(file), row, file.shape) as { mode?: string } | undefined;
   if (preset?.mode === mode) return preset;
-  if (mode === 'replace' && row === 'arrow') return { mode, before: '→', after: '' };
+  if (mode === 'replace' && isGlyphSymbol(row)) return { mode, text: row === 'arrow' ? '→' : '' };
   if (mode === 'replace')
     return row === 'links' ? { mode, pattern: ['', '', '', ''] } : { mode, before: '', after: '' };
   if (mode === 'inline') return { mode, pattern: ['', '', '', ''] };
@@ -203,6 +234,42 @@ export const resetRow = (state: ProjectState, key: string, row: FormatRow) => {
 
 export const resetRows = (state: ProjectState, key: string, rows: readonly FormatRow[]) =>
   rows.reduce((next, row) => resetRow(next, key, row), state);
+
+export const bracketDefaults = { open: '[', close: ']', before: '', after: '' };
+
+export const pvpBracketsChanged = (file: StyleFile) =>
+  (Object.keys(bracketDefaults) as (keyof typeof bracketDefaults)[]).some((field) => {
+    const value = file.format.pvpBrackets?.[field];
+    return value !== undefined && value !== bracketDefaults[field];
+  });
+
+export const resetPvpBrackets = (state: ProjectState, key: string) =>
+  editFile(state, key, (file) =>
+    styleOnly(file, (style) => {
+      const format = { ...style.format };
+      delete format.pvpBrackets;
+      return { ...style, format };
+    }),
+  );
+
+export function setPvpBracket(
+  state: ProjectState,
+  key: string,
+  field: keyof typeof bracketDefaults,
+  value: string,
+): ProjectState {
+  return editFile(state, key, (file) =>
+    styleOnly(file, (style) => {
+      const brackets = { ...style.format.pvpBrackets };
+      if (value === bracketDefaults[field]) delete brackets[field];
+      else brackets[field] = value;
+      const format = { ...style.format };
+      if (Object.keys(brackets).length) format.pvpBrackets = brackets;
+      else delete format.pvpBrackets;
+      return { ...style, format };
+    }),
+  );
+}
 
 /** Switches a file's style. A style keeps the data; a legacy preset takes none (frozen). */
 export function setPreset(state: ProjectState, key: string, preset: Preset): ProjectState {
@@ -266,14 +333,52 @@ export function toggleData(
   const file = state.config.files.find((candidate) => fileKey(candidate) === key);
   if (!file || isLegacyFile(file)) return state;
   const current = file.data[field] as readonly string[];
+  const compare =
+    field === 'categories' || field === 'sandboxPerks'
+      ? currentCategoryKey
+      : (value: string) => value;
+  const oldKeys = new Set(current.map(compare));
+  const changedKeys = new Set(values.map(compare));
   const next = on
-    ? [...current, ...values.filter((value) => !current.includes(value))]
-    : current.filter((value) => !values.includes(value));
+    ? [...current, ...[...changedKeys].filter((value) => !oldKeys.has(value))]
+    : current.filter((value) => !changedKeys.has(compare(value)));
   return setData(state, key, field, next as FileData[typeof field]);
 }
 
-export const renameFile = (state: ProjectState, key: string, id: string) =>
-  editFile(state, key, (file) => ({ ...file, id }));
+export function renameFile(state: ProjectState, key: string, id: string): ProjectState {
+  const file = state.config.files.find((candidate) => fileKey(candidate) === key);
+  if (!file || file.id === id) return state;
+  const savedIds = new Map(state.savedIds);
+  const original = savedIds.get(file.id);
+  if (!file.uid && original !== undefined) {
+    savedIds.delete(file.id);
+    savedIds.set(id, original);
+  }
+  const renamed = { ...file, id };
+  return editFile(
+    { ...state, savedIds },
+    key,
+    () => renamed,
+    moveMemory(state.memory, key, fileKey(renamed)),
+  );
+}
+
+/** Move a file's format values when its local key changes, or clear them on removal. */
+function moveMemory(
+  memory: ProjectState['memory'],
+  from: string,
+  to?: string,
+): ProjectState['memory'] {
+  if (from === to) return memory;
+  const prefix = `${from}:`;
+  const next = { ...memory };
+  for (const [key, value] of Object.entries(memory)) {
+    if (!key.startsWith(prefix)) continue;
+    delete next[key];
+    if (to) next[`${to}:${key.slice(prefix.length)}`] = value;
+  }
+  return next;
+}
 
 /** A free file id: `descriptions`, then `file-2`, `file-3`. */
 export function newFileId(config: ExportConfig): string {
@@ -286,17 +391,28 @@ export function newFileId(config: ExportConfig): string {
 }
 
 export function addFile(state: ProjectState, preset: Style = 'structured'): ProjectState {
-  const file = newStyleFile(newFileId(state.config), preset);
+  const id = newFileId({
+    ...state.config,
+    files: [...state.config.files, ...state.saved.files.filter((file) => !file.uid)],
+  });
+  const file = newStyleFile(id, preset);
   return { ...state, config: { ...state.config, files: [...state.config.files, file] } };
 }
 
-export const removeFile = (state: ProjectState, key: string): ProjectState => ({
-  ...state,
-  config: {
-    ...state.config,
-    files: state.config.files.filter((file) => fileKey(file) !== key),
-  },
-});
+export function removeFile(state: ProjectState, key: string): ProjectState {
+  const savedIds = new Map(state.savedIds);
+  const file = state.config.files.find((candidate) => fileKey(candidate) === key);
+  if (file && !file.uid) savedIds.delete(file.id);
+  return {
+    ...state,
+    savedIds,
+    memory: moveMemory(state.memory, key),
+    config: {
+      ...state.config,
+      files: state.config.files.filter((file) => fileKey(file) !== key),
+    },
+  };
+}
 
 /** Maintainers delete a retained URL once its window has ended (spec section 5). */
 export function removeRetained(state: ProjectState, path: string): ProjectState {
@@ -317,36 +433,72 @@ export function rebase(state: ProjectState, stored: ExportConfig, revision: stri
     return !before || JSON.stringify(before) !== JSON.stringify(file);
   };
   const files: ExportFile[] = [];
+  let memory = state.memory;
+  const relocatedDrafts: { from: string; to: string }[] = [];
+  const preUidIds = new Set(state.saved.files.filter((file) => !file.uid).map(({ id }) => id));
   // Files the store has that the page's saved copy does not: created since (by this page's own
   // save, or someone else's). A page file without a uid and the same id is that file.
   const created = stored.files.filter(
-    (fresh) => fresh.uid && !state.saved.files.some((file) => file.uid === fresh.uid),
+    (fresh) =>
+      fresh.uid &&
+      !preUidIds.has(fresh.id) &&
+      !state.saved.files.some((file) => file.uid === fresh.uid),
   );
   for (const file of state.config.files) {
-    const twin = !file.uid && created.find((fresh) => fresh.id === file.id);
+    const savedId = state.savedIds.get(file.id);
+    if (
+      !file.uid &&
+      savedId === undefined &&
+      preUidIds.has(file.id) &&
+      (stored.files.some((fresh) => fresh.id === file.id) ||
+        stored.retained?.some((entry) => entry.snapshot.id === file.id))
+    ) {
+      // The old URL still belongs to the saved file. Keep the draft at a free URL.
+      const id = newFileId({
+        ...stored,
+        files: [...stored.files, ...state.config.files, ...files],
+      });
+      const relocated = { ...file, id };
+      relocatedDrafts.push({ from: file.id, to: id });
+      memory = moveMemory(memory, fileKey(file), fileKey(relocated));
+      files.push(relocated);
+      continue;
+    }
+    const twin =
+      !file.uid &&
+      (savedId === undefined
+        ? created.find((fresh) => fresh.id === file.id)
+        : stored.files.find((fresh) => fresh.uid && fresh.id === savedId));
     if (twin) {
       const bare = JSON.stringify(twin, (name, value: unknown) =>
         name === 'uid' ? undefined : value,
       );
-      files.push(bare === JSON.stringify(file) ? twin : { ...file, uid: twin.uid });
+      const rebased =
+        (savedId !== undefined && !changed(file)) || bare === JSON.stringify(file)
+          ? twin
+          : { ...file, uid: twin.uid };
+      memory = moveMemory(memory, fileKey(file), fileKey(rebased));
+      files.push(rebased);
     } else if (changed(file)) files.push(file);
     else {
-      const fresh = stored.files.find((candidate) => file.uid && candidate.uid === file.uid);
+      const fresh = stored.files.find((candidate) =>
+        file.uid ? candidate.uid === file.uid : candidate.id === savedId,
+      );
       if (fresh) files.push(fresh);
     }
   }
   // Files someone else added stay, unless the page removed them before.
-  for (const fresh of stored.files)
-    if (
-      fresh.uid &&
-      !files.some((file) => file.uid === fresh.uid) &&
-      !state.saved.files.some((file) => file.uid === fresh.uid)
-    )
-      files.push(fresh);
+  for (const fresh of created) if (!files.some((file) => file.uid === fresh.uid)) files.push(fresh);
   const config: ExportConfig = { ...stored, files };
   if (JSON.stringify(state.config.retained) !== JSON.stringify(state.saved.retained))
     config.retained = state.config.retained;
-  return { saved: stored, revision, config, memory: state.memory };
+  const savedIds = new Map<string, string>();
+  for (const file of files) {
+    const original = state.savedIds.get(file.id);
+    if (!file.uid && original !== undefined && stored.files.some((fresh) => fresh.id === original))
+      savedIds.set(file.id, original);
+  }
+  return { saved: stored, revision, config, memory, savedIds, relocatedDrafts };
 }
 
 /** The style files' presets without the legacy ones, for the style select. */

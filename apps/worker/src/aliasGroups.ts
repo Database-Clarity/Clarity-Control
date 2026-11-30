@@ -12,6 +12,7 @@ import {
   composeAliases,
   emptyAliasGroups,
   hashSchema,
+  historicalCategoryKey,
   languages,
   pushedSchema,
   resolveAlias,
@@ -94,7 +95,12 @@ async function generatorFacts(github: GitHub) {
     items,
     generated,
     conflicts,
-    types: new Map(categories.map((category) => [category.id, category.legacyType ?? category.id])),
+    types: new Map(
+      categories.map(({ id, legacyType }) => [
+        historicalCategoryKey(id),
+        legacyType ?? historicalCategoryKey(id),
+      ]),
+    ),
   };
 }
 
@@ -219,7 +225,9 @@ async function checkImports(
           imports,
           variables: imports[2] ?? '',
           titles: imports[3] ?? '',
-          type: types.get(items[value.hash]?.categoryId ?? value.custom?.categoryId ?? ''),
+          type: types.get(
+            historicalCategoryKey(items[value.hash]?.categoryId ?? value.custom?.categoryId ?? ''),
+          ),
           lang,
         },
         false,
@@ -630,7 +638,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
     const base = items[canonical];
     if (!base) throw new HttpError(422, 'Canonical facts are missing');
     const owner =
-      base.categoryId === 'weapon-frame-exotic'
+      historicalCategoryKey(base.categoryId) === 'weapon-frame-exotic'
         ? [base.itemHash, ...(base.owners ?? [])].find(
             (candidate) =>
               candidate !== undefined &&

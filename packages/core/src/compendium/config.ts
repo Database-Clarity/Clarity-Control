@@ -1,3 +1,5 @@
+import { historicalCategoryKey } from '../categoryKeys.js';
+
 export interface CompendiumTabConfig {
   name: string;
   nameColumns?: number[];
@@ -159,14 +161,16 @@ const fragmentTabs: Record<string, string> = {
   'Thread of ': '1870531554',
   'Facet of ': '1918152785',
 };
-export function compendiumPreferredTabs(category: string, name: string): string[] {
+export function compendiumPreferredTabs(categoryId: string, name: string): string[] {
+  const category = historicalCategoryKey(categoryId);
   if (category === 'armor-mod-general' && /^Set Bonus:\s*/.test(name)) return ['1287885342'];
   const fragment =
     category === 'subclass-fragment' &&
     Object.entries(fragmentTabs).find(([prefix]) => name.startsWith(prefix))?.[1];
   return fragment ? [fragment] : (compendiumCategoryTabs[category] ?? []);
 }
-export function compendiumNameVariants(category: string, name: string): string[] {
+export function compendiumNameVariants(categoryId: string, name: string): string[] {
+  const category = historicalCategoryKey(categoryId);
   const names = [name];
   if (category === 'subclass-fragment') {
     const prefix = Object.keys(fragmentTabs).find((prefix) => name.startsWith(prefix));

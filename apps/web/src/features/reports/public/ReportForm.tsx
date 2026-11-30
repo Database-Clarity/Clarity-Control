@@ -51,14 +51,9 @@ import { ItemIdentity } from './ItemIdentity';
 import { Dialog } from '../../../ui/Dialog';
 import { mountHumanCheck, type HumanCheck } from './turnstile';
 import { maxScreenshots, prepareScreenshot, ScreenshotError, type Screenshot } from './screenshots';
-import {
-  lineAt,
-  loadReportRender,
-  reportItemCatalog,
-  reportCatalog,
-  type RenderLine,
-  type ReportRender,
-} from './tooltipRender';
+import { lineAt, loadReportRender, type RenderLine, type ReportRender } from './tooltipRender';
+import { reportCatalog, reportItemCatalog } from './catalogCache';
+import { useReportBase } from './feedbackRoutes';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
@@ -95,11 +90,11 @@ export interface ReceiptState {
 }
 
 const anonymousWeight =
-  'Anonymous reports count for much less than reports from signed-in community members.';
+  'Anonymous feedback carries less weight than feedback from signed-in community members.';
 const burden =
   'The burden of proof is on you: add a screenshot or video link, where you tested, and the patch version.';
 export const privacyLine =
-  'Read by Clarity editors only. No email or IP is stored; your text and screenshots are never shown publicly. Signed-in reports show your GitHub name to editors.';
+  'Only Clarity editors can read your notes and see your screenshots. We store neither email nor IP address. If you sign in, editors also see your GitHub name.';
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const sizeText = (size: number) => `${Math.ceil(size / 1024)} KiB`;
 const hasPublishedLanguage = (render: ReportRender) =>
@@ -115,6 +110,7 @@ const draftAnchors = (draft: ReportDraft, render: ReportRender) =>
 
 /** The form for one tooltip: mark text, write notes, add evidence, send (#/report/<hash>). */
 export function ReportForm() {
+  const base = useReportBase();
   const { hash = '' } = useParams();
   const viewed = Number(hash);
   const [params, setParams] = useSearchParams();
@@ -708,7 +704,7 @@ export function ReportForm() {
         await loadSendClient();
       } catch {
         if (alive.current)
-          setNotice('The report could not be sent. Check your connection and try again.');
+          setNotice('Feedback could not be sent. Check your connection and try again.');
         return;
       } finally {
         waitingForClient.current = false;
@@ -861,7 +857,7 @@ export function ReportForm() {
         owner: render.item.owner,
         uploads,
       };
-      navigate(`/report/r/${result.id}`, { state });
+      navigate(`${base}/r/${result.id}`, { state });
     } catch (error) {
       const refused =
         error instanceof ReportApiError &&
@@ -885,7 +881,7 @@ export function ReportForm() {
         if (await refreshForSend()) {
           setPhase('idle');
           busyRef.current = false;
-          setNotice('The report catalog is updating. Your notes are kept; try again shortly.');
+          setNotice('The item list is updating. Your notes are saved. Try again shortly.');
         }
         return;
       }
@@ -905,8 +901,8 @@ export function ReportForm() {
   const hint = useMemo(
     () =>
       coarse()
-        ? 'Tap the line that is wrong, then tap a word to narrow it. Dashed text already has an open report. Up to 5 notes.'
-        : 'Select the text that is wrong: drag, click a line, or Tab to a line and press Enter (Shift+←/→ narrows). Dashed text already has an open report. Up to 5 notes.',
+        ? 'Tap the line that is wrong, then tap a word to narrow it. Dashed text marks feedback still open. Up to 5 notes.'
+        : 'Select the text that is wrong: drag, click a line, or Tab to a line and press Enter (Shift+←/→ narrows). Dashed text marks feedback still open. Up to 5 notes.',
     [],
   );
 
@@ -924,8 +920,7 @@ export function ReportForm() {
       return (
         <div className={styles.page}>
           <InlineAlert>
-            Item {hash} has no Clarity tooltip to report.{' '}
-            <Link to="/report">Search for it by name</Link>.
+            Item {hash} has no Clarity tooltip. <Link to={base}>Choose a different item</Link>.
           </InlineAlert>
         </div>
       );
@@ -954,7 +949,7 @@ export function ReportForm() {
     return (
       <form
         className={`${styles.page} ${styles.form}`}
-        aria-label={`Report an issue with ${r.item.name}`}
+        aria-label={`Feedback on ${r.item.name}`}
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
@@ -967,7 +962,7 @@ export function ReportForm() {
             <div className={styles.itemRow}>
               <ItemIdentity item={r.item} category={category} hash={viewed} />
               <span className={styles.itemControls}>
-                <Link className={styles.linkButton} to={`/report?lang=${r.seenLang}`}>
+                <Link className={styles.linkButton} to={`${base}?lang=${r.seenLang}`}>
                   Change
                 </Link>
                 <label className={styles.langField}>
@@ -1266,12 +1261,12 @@ export function ReportForm() {
                 'Checking sign-in…'
               ) : user ? (
                 <>
-                  Reporting as <strong>{user.login}</strong>.
+                  Sending as <strong>{user.login}</strong>.
                 </>
               ) : (
                 <>
-                  Reporting as <strong>Anonymous</strong>. Sign in (top right) to use your name;
-                  your notes are kept.
+                  Sending as <strong>Anonymous</strong>. Sign in (top right) to use your name. Your
+                  notes are kept.
                 </>
               )}
             </p>
@@ -1296,7 +1291,7 @@ export function ReportForm() {
                   aria-disabled={busy || undefined}
                   title={busy ? status : undefined}
                 >
-                  {phase === 'check-failed' ? 'Retry send' : 'Send report'}
+                  {phase === 'check-failed' ? 'Retry send' : 'Send feedback'}
                 </button>
               </div>
             </div>
@@ -1321,17 +1316,17 @@ export function ReportForm() {
 }
 
 function sendFailure(error: unknown): string {
-  if (!(error instanceof ReportApiError)) return 'The report could not be sent. Try again.';
+  if (!(error instanceof ReportApiError)) return 'Feedback could not be sent. Try again.';
   const kept = 'Your notes are kept on this device.';
-  if (error.status === 0) return `Reports are unavailable right now. ${kept}`;
+  if (error.status === 0) return `Feedback is unavailable right now. ${kept}`;
   if (error.status === 429) {
     const wait = error.retryAfter ? ` Try again in ${waitText(error.retryAfter)}.` : '';
     const what =
       error.limitKey === 'ipday' || error.limitKey === 'acc'
-        ? 'You have sent the most reports allowed today.'
+        ? 'You have reached today’s limit for sending feedback.'
         : error.limitKey === 'attempt10m'
           ? 'Too many human checks in a short time.'
-          : 'Too many reports in a short time.';
+          : 'Too many submissions in a short time.';
     return `${what}${wait} ${kept}`;
   }
   if (error.status === 503)

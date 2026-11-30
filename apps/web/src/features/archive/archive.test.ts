@@ -18,7 +18,7 @@ const source: Tooltip = {
 const target: Tooltip = {
   hash: 11,
   text: { en: { text: 'Destination', updatedAt: now, updatedBy: 'other' } },
-  associated: [12],
+  associated: [{ hash: 12, kind: 'related' as const }],
 };
 it('stages exactly one destination draft plus successor metadata without changing source text or other target fields', async () => {
   const store = createDraftStore({ read: async () => ({}), write: async () => {} });
@@ -34,7 +34,7 @@ it('stages exactly one destination draft plus successor metadata without changin
   expect(drafts[10].next.archive?.successor).toBe(11);
   expect(drafts[11].next.text.en).toEqual(target.text.en);
   expect(drafts[11].next.text.fr?.text).toBe('French');
-  expect(drafts[11].next.associated).toEqual([12]);
+  expect(drafts[11].next.associated).toEqual([{ hash: 12, kind: 'related' as const }]);
   expect(source.archive?.successor).toBeUndefined();
   expect(target.text.fr).toBeUndefined();
 });

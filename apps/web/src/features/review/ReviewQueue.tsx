@@ -167,7 +167,7 @@ const GroupHeader = memo(function GroupHeader({
         aria-expanded={!group.collapsed}
         title={
           group.id === markerGroup
-            ? 'Saved text already matches live; listed only because of the alias migration.'
+            ? 'Include migration leftovers individually.'
             : marker
               ? 'Only translations wait here; translators publish their own languages.'
               : undefined

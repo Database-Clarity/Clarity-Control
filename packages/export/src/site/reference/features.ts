@@ -6,7 +6,7 @@ import {
   symbolIds,
 } from '../../v2/vocabulary.js';
 
-const iconDescription: Record<string, string> = {
+const symbolDescription: Record<string, string> = {
   kinetic: 'Kinetic damage',
   arc: 'Arc damage',
   solar: 'Solar damage',
@@ -60,21 +60,21 @@ export const features: Feature[] = [
     'A bold line.',
   ),
   feature(
-    'icon',
+    'symbol',
     'The 16 game symbols. Use the accessible name when artwork is unavailable.',
-    { parts: iconSymbols.flatMap((icon) => [{ icon }, { text: icon + ' ' }]) },
-    iconSymbols.map((icon) => '[' + icon + ']').join(' '),
+    { parts: iconSymbols.flatMap((symbol) => [{ symbol }, { text: symbol + ' ' }]) },
+    iconSymbols.map((symbol) => '[' + symbol + ']').join(' '),
   ),
-  feature('icon-arrow', 'A value changes into another value.', { icon: 'arrow' }, '→'),
+  feature('symbol-arrow', 'A value changes into another value.', { symbol: 'arrow' }, '→'),
   feature(
-    'icon-enhanced-arrow',
+    'symbol-enhanced-arrow',
     'An enhanced value. The text keeps its original glyph.',
-    { icon: 'enhancedArrow', text: '🡅' },
+    { symbol: 'enhancedArrow', text: '🡅' },
     '🡅',
   ),
   feature(
     'element',
-    'Element text carries a tint; its icon is a separate preceding part.',
+    'Text carries an element tint. The matching symbol is a separate preceding part.',
     { text: 'Scorch', element: 'solar' },
     'Scorch',
   ),
@@ -94,9 +94,9 @@ export const features: Feature[] = [
 ];
 // Explicit documentation coverage: adding a vocabulary symbol without documenting it fails.
 const documentedSymbols: Record<string, string> = {
-  ...Object.fromEntries(Object.keys(iconDescription).map((id) => [id, '#part-icon'])),
-  arrow: '#part-icon-arrow',
-  enhancedArrow: '#part-icon-enhanced-arrow',
+  ...Object.fromEntries(Object.keys(symbolDescription).map((id) => [id, '#part-symbol'])),
+  arrow: '#part-symbol-arrow',
+  enhancedArrow: '#part-symbol-enhanced-arrow',
   bold: '#part-style-bold',
   exotic: '#part-style-exotic',
   pve: '#part-style-pve',
@@ -113,12 +113,12 @@ export function featureTable(symbols: readonly string[] = symbolIds) {
     symbols: symbols.map((id) => ({
       id,
       anchor: documentedSymbols[id],
-      description: iconDescription[id] || id,
+      description: symbolDescription[id] || id,
       example:
         id === 'elementText'
           ? { text: 'Scorch', element: 'solar' }
-          : iconDescription[id] || id === 'arrow' || id === 'enhancedArrow'
-            ? { icon: id, ...(id === 'enhancedArrow' ? { text: '🡅' } : {}) }
+          : symbolDescription[id] || id === 'arrow' || id === 'enhancedArrow'
+            ? { symbol: id, ...(id === 'enhancedArrow' ? { text: '🡅' } : {}) }
             : { text: '30%', style: [id] },
       fallback:
         id === 'elementText'
@@ -127,7 +127,7 @@ export function featureTable(symbols: readonly string[] = symbolIds) {
             ? '→'
             : id === 'enhancedArrow'
               ? '🡅'
-              : iconDescription[id]
+              : symbolDescription[id]
                 ? '[' + id + ']'
                 : '30%',
     })),
@@ -139,11 +139,13 @@ export function featureTable(symbols: readonly string[] = symbolIds) {
         'descriptions',
         'perks',
         'description',
-        ...itemKeys.filter((key) => key !== 'editedBy'),
+        ...itemKeys.filter((key) => key !== 'editedBy' && key !== 'references'),
+        'buildsOn',
+        'references',
       ].map((key) => [key, '#file']),
       ...['edited.<lang>.at', 'edited.<lang>.by'].map((key) => [key, '#file']),
       ...['parts', 'spacer', 'style'].map((key) => [key, '#lines']),
-      ...['text', 'icon', 'element', 'link', 'note'].map((key) => [key, '#parts']),
+      ...['text', 'symbol', 'element', 'link', 'note'].map((key) => [key, '#parts']),
       ...[
         'project',
         'id',
@@ -208,14 +210,15 @@ const keyExamples: Record<string, unknown> = {
   itemName: 'Example item',
   category: 'weapon-trait',
   edited: { en: { at: '2026-11-18T00:00:00.000Z', by: 'Clarity' } },
-  references: [1002],
+  buildsOn: [1002],
+  references: [1003],
   'edited.<lang>.at': '2026-11-18T00:00:00.000Z',
   'edited.<lang>.by': 'Clarity',
   parts: [{ text: 'Research.' }],
   spacer: true,
   style: ['bold'],
   text: 'Research.',
-  icon: 'solar',
+  symbol: 'solar',
   element: 'solar',
   link: 'https://d2clarity.com',
   note: [{ parts: [{ text: 'A note.' }] }],
@@ -234,6 +237,12 @@ const keyExamples: Record<string, unknown> = {
 export function formatSchema() {
   const ref = (name: string) => ({ $ref: '#/$defs/' + name });
   const string = { type: 'string' };
+  const associatedHashes = {
+    type: 'array',
+    minItems: 1,
+    items: { type: 'integer' },
+    uniqueItems: true,
+  };
   const languageMap = (value: unknown) => ({
     type: 'object',
     properties: Object.fromEntries(exportLanguages.map((lang) => [lang, value])),
@@ -286,10 +295,11 @@ export function formatSchema() {
       },
       part: {
         type: 'object',
-        anyOf: [{ required: ['text'] }, { required: ['icon'] }],
+        anyOf: [{ required: ['text'] }, { required: ['symbol'] }],
+        additionalProperties: false,
         properties: {
           text: string,
-          icon: { enum: [...iconSymbols, 'arrow', 'enhancedArrow'] },
+          symbol: { enum: [...iconSymbols, 'arrow', 'enhancedArrow'] },
           style: ref('style'),
           element: { enum: ['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic'] },
           link: string,
@@ -299,6 +309,7 @@ export function formatSchema() {
       perk: {
         type: 'object',
         required: ['description'],
+        additionalProperties: false,
         properties: {
           description: { type: 'integer', minimum: 0 },
           name: string,
@@ -309,7 +320,8 @@ export function formatSchema() {
             type: 'object',
             properties: { at: { type: 'string', format: 'date-time' }, by: string },
           }),
-          references: { type: 'array', items: { type: 'integer' }, uniqueItems: true },
+          buildsOn: { ...associatedHashes, description: 'Tooltip context in authored order.' },
+          references: { ...associatedHashes, description: 'Further reading in authored order.' },
         },
       },
       index: {

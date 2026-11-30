@@ -40,6 +40,8 @@ export async function createRequest(
         hashes: intent.hashes,
         expected: intent.expected,
         globals: intent.globals,
+        selection: intent.selection,
+        impact: intent.impact,
       },
       now(),
     );

@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 // The project page's state across requests, accounts, and file tabs (EXPORT-P4 code review
 // F1–F5, F7): the real ProjectPage and ConfigPanel with the Worker calls held by the test.
-import type { ExportConfig, ExportSaveConfirmation } from '@clarity/export/config';
+import { newStyleFile, type CategoryAvailability } from '@clarity/export';
+import {
+  immutableChanges,
+  migrateConfig,
+  type ExportConfig,
+  type ExportSaveConfirmation,
+} from '@clarity/export/config';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -12,6 +18,7 @@ import { ExportsError, type LoadedProject, type SaveOutcome } from './api';
 import { ProjectPage } from './ProjectPage';
 
 const calls = vi.hoisted(() => ({
+  options: null as readonly CategoryAvailability[] | null,
   load: [] as { id: string; resolve(value: unknown): void; reject(error: unknown): void }[],
   save: [] as {
     revision: string;
@@ -34,6 +41,7 @@ vi.mock('./api', async (original) => ({
 vi.mock('./useSite', () => {
   const site = { manifest: null, notices: [], refresh: async () => undefined };
   return {
+    usePreview: () => ({ state: { kind: 'ready', options: calls.options } }),
     useSiteRefresh: () => undefined,
     useSiteStore: (pick: (value: typeof site) => unknown) => pick(site),
   };
@@ -95,14 +103,14 @@ const tab = (name: string) =>
     (el) => el.textContent === name,
   );
 const idField = () => q<HTMLInputElement>('input[id^="file-id-"]')!;
-async function typeId(value: string) {
-  const field = idField();
+async function typeInput(field: HTMLInputElement, value: string) {
   await act(async () => {
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     set.call(field, value);
     field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+const typeId = (value: string) => typeInput(idField(), value);
 const key = async (field: HTMLElement, name: string) =>
   act(async () => {
     field.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
@@ -120,11 +128,267 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   calls.load.length = 0;
   calls.save.length = 0;
+  calls.options = null;
   useAuthStore.setState({ user: maintainer });
 });
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+});
+
+it.each([false, true])(
+  'preserves the marker split unless the glyph text is edited (%s)',
+  async (edit) => {
+    calls.options = [];
+    const id = edit ? 'glyph-change' : 'glyph-preserve';
+    const loaded = project(id, id);
+    const file = { ...newStyleFile('a1', 'markdown'), uid: uid(1) };
+    file.format.symbols.arc = { mode: 'replace', text: 'AB', legacySplit: 1 };
+    loaded.config.files = [file];
+    await open(`/exports/${id}`);
+    await resolveLoad(0, loaded);
+    const glyph = q<HTMLInputElement>('input[aria-label="Arc: Replace with"]')!;
+    expect(glyph.value).toBe('AB');
+    expect(glyph.maxLength).toBe(128);
+    expect(q('input[aria-label="Arc: Before"]')).toBeNull();
+    if (edit) await typeInput(glyph, 'Changed');
+    else {
+      await typeId('renamed');
+      await key(idField(), 'Enter');
+    }
+    await click(saveButton()!);
+    const config = migrateConfig(JSON.parse(JSON.stringify(calls.save[0]!.config)));
+    expect(config.files[0]).toMatchObject({
+      format: {
+        symbols: { arc: edit ? { mode: 'replace', text: 'Changed' } : file.format.symbols.arc },
+      },
+    });
+    if (edit)
+      expect((config.files[0] as typeof file).format.symbols.arc).not.toHaveProperty('legacySplit');
+    await act(async () =>
+      calls.save[0]!.resolve({
+        kind: 'saved',
+        config,
+        revision: 'n'.repeat(40),
+        commit: 'c'.repeat(40),
+      }),
+    );
+  },
+);
+
+it('gates advanced controls and applies a sandbox-only category after the new pin is ready', async () => {
+  const id = 'pinned-options';
+  const loaded = project(id, id);
+  const file = { ...newStyleFile('a1', 'markdown'), uid: uid(1) };
+  file.data.categories = ['armor-set-bonus'];
+  loaded.config.files = [file];
+  await open(`/exports/${id}`);
+  await resolveLoad(0, loaded);
+  expect(q('input[aria-label="Arc: Replace with"]')).toBeNull();
+  expect(host.textContent).not.toContain('PvP brackets');
+  calls.options = [
+    { id: 'armor-set-bonus', inventoryItems: false, sandboxPerks: true, empty: true },
+  ];
+  await typeId('renamed');
+  await key(idField(), 'Enter');
+  expect(q('input[aria-label="Arc: Replace with"]')).not.toBeNull();
+  const armorDisclosure = () =>
+    [...host.querySelectorAll('button[aria-expanded="false"]')].find((button) =>
+      /^▸\s*Armor/.test(button.textContent ?? ''),
+    );
+  // The categories skeleton can finish after the advanced controls appear.
+  await vi.waitFor(async () => {
+    await settle();
+    expect(armorDisclosure()).toBeDefined();
+  });
+  await click(armorDisclosure()!);
+  expect(q('input[aria-label="Item hashes: Armor Set Bonuses"]')).toBeNull();
+  const sandbox = q<HTMLInputElement>(
+    'input[aria-label="Sandbox perk hashes: Armor Set Bonuses"]',
+  )!;
+  expect(sandbox.checked).toBe(true);
+  expect(host.textContent).toContain('No tooltips');
+  await act(async () => sandbox.click());
+  const openBracket = [...host.querySelectorAll('input')].find(
+    (el) => el.labels?.[0]?.textContent === 'Opening bracket',
+  )!;
+  expect(openBracket.value).toBe('[');
+  await typeInput(openBracket, '');
+  await click(saveButton()!);
+  const config = migrateConfig(calls.save[0]!.config);
+  expect(config.files[0]).toMatchObject({
+    data: { categories: [], sandboxPerks: [] },
+    format: { pvpBrackets: { open: '' } },
+  });
+  await act(async () =>
+    calls.save[0]!.resolve({
+      kind: 'saved',
+      config,
+      revision: 'n'.repeat(40),
+      commit: 'c'.repeat(40),
+    }),
+  );
+});
+
+it.each([false, true])(
+  'clears a saved unavailable sandbox category (%s clears the group)',
+  async (group) => {
+    const id = group ? 'unavailable-group' : 'unavailable-category';
+    const loaded = project(id, id);
+    const file = { ...newStyleFile('a1', 'structured'), uid: uid(1) };
+    file.data.sandboxPerks = ['weapon-trait'];
+    loaded.config.files = [file];
+    calls.options = [
+      { id: 'weapon-trait', inventoryItems: true, sandboxPerks: false, empty: false },
+    ];
+    await open(`/exports/${id}`);
+    await resolveLoad(0, loaded);
+    await click(
+      [...host.querySelectorAll('button')].find((button) =>
+        /^▸\s*Weapons/.test(button.textContent ?? ''),
+      )!,
+    );
+    const checkbox = q<HTMLInputElement>(
+      `[aria-label="Sandbox perk hashes: ${group ? 'all of Weapons' : 'Weapon Traits'}"]`,
+    )!;
+    expect(checkbox.checked).toBe(true);
+    await act(async () => checkbox.click());
+    expect(q('[aria-label^="Sandbox perk hashes:"]')).toBeNull();
+    await click(saveButton()!);
+    expect(migrateConfig(calls.save[0]!.config).files[0]).toMatchObject({
+      data: { sandboxPerks: [] },
+    });
+  },
+);
+
+it('keeps the removal warning after repeated renames of a saved pre-uid file', async () => {
+  const id = 'saved-before-uids';
+  const loaded = project(id, id, 1);
+  delete loaded.config.files[0]!.uid;
+  await open(`/exports/${id}`);
+  await resolveLoad(0, loaded);
+  for (const name of ['renamed', 'renamed-again']) {
+    await typeId(name);
+    await key(idField(), 'Enter');
+    expect(tab(name)).toBeDefined();
+    expect(host.textContent).toContain('Remove file');
+    expect(host.textContent).toContain('After you save a rename or removal');
+  }
+  await click(
+    [...host.querySelectorAll('button')].find((button) => button.textContent === 'Remove file')!,
+  );
+  await click(
+    [...host.querySelectorAll('button')].find((button) => button.textContent === '+ File')!,
+  );
+  await typeId('a1');
+  await key(idField(), 'Enter');
+  expect(tab('a1')).toBeUndefined();
+  expect(host.textContent).toContain('The old URL belongs to a saved file');
+  expect(host.textContent).toContain('Discard new file');
+});
+
+it('restores a remembered glyph after a pre-uid rename on an older pin', async () => {
+  const id = 'restore-old-glyph';
+  const loaded = project(id, id);
+  const file = newStyleFile('a1', 'markdown');
+  file.format.symbols.arc = { mode: 'replace', text: 'AB', legacySplit: 1 };
+  loaded.config.files = [file];
+  await open(`/exports/${id}`);
+  await resolveLoad(0, loaded);
+  const mode = (label: string) =>
+    [...q('[aria-label="Arc mode"]')!.querySelectorAll('button')].find(
+      (button) => button.textContent === label,
+    )!;
+  await click(mode('Drop'));
+  await typeId('renamed');
+  await key(idField(), 'Enter');
+  expect(mode('Replace').disabled).toBe(false);
+  await click(mode('Replace'));
+  expect(mode('Replace').getAttribute('aria-pressed')).toBe('true');
+  expect(q('input[aria-label="Arc: Replace with"]')).toBeNull();
+  await click(saveButton()!);
+  expect(migrateConfig(calls.save[0]!.config).files[0]).toMatchObject({
+    format: { symbols: { arc: { mode: 'replace', text: 'AB', legacySplit: 1 } } },
+  });
+});
+
+it.each(['conflict', 'saved'] as const)(
+  'keeps remembered glyphs after UID assignment (%s)',
+  async (outcome) => {
+    const id = `pre-uid-${outcome}`;
+    const loaded = project(id, id);
+    const file = newStyleFile('a1', 'markdown');
+    file.format.symbols.arc = { mode: 'replace', text: 'AB', legacySplit: 1 };
+    loaded.config.files = [file];
+    await open(`/exports/${id}`);
+    await resolveLoad(0, loaded);
+    const arcMode = (label: string) =>
+      [...q('[aria-label="Arc mode"]')!.querySelectorAll('button')].find(
+        (button) => button.textContent === label,
+      )!;
+    await click(arcMode('Drop'));
+    await typeId('renamed');
+    await key(idField(), 'Enter');
+    await click(saveButton()!);
+    const migrated = structuredClone(loaded);
+    migrated.config.files[0]!.uid = uid(1);
+    migrated.revision = 'n'.repeat(40);
+    if (outcome === 'conflict') {
+      await act(async () => calls.save[0]!.resolve({ kind: 'conflict', message: 'Conflict' }));
+      await resolveLoad(1, migrated);
+    } else {
+      migrated.config = migrateConfig(calls.save[0]!.config);
+      migrated.config.files[0]!.uid = uid(1);
+      await act(async () =>
+        calls.save[0]!.resolve({
+          kind: 'saved',
+          config: migrated.config,
+          revision: migrated.revision,
+          commit: null,
+        } satisfies SaveOutcome),
+      );
+      expect(tab('renamed')!.id).toBe(`file-tab-${uid(1)}`);
+      expect(arcMode('Replace').disabled).toBe(false);
+      await act(async () => navigate('/exports/other'));
+      await act(async () => navigate(`/exports/${id}?file=renamed`));
+      await resolveLoad(calls.load.map((call) => call.id).lastIndexOf(id), migrated);
+    }
+    expect(tab('a1')).toBeUndefined();
+    expect(location).toBe(`/exports/${id}?file=renamed`);
+    expect(arcMode('Replace').disabled).toBe(false);
+    await click(arcMode('Replace'));
+    await click(saveButton()!);
+    expect(calls.save[1]!.revision).toBe(migrated.revision);
+    const rebased = migrateConfig(calls.save[1]!.config);
+    expect(rebased.files).toMatchObject([
+      {
+        id: 'renamed',
+        uid: uid(1),
+        format: { symbols: { arc: { mode: 'replace', text: 'AB', legacySplit: 1 } } },
+      },
+    ]);
+    expect(immutableChanges(migrated.config, rebased)).toEqual([]);
+  },
+);
+
+it('shows bracket overrides in the Format summary and resets them to their defaults', async () => {
+  const id = 'pvp-bracket-reset';
+  const loaded = project(id, id);
+  const file = { ...newStyleFile('a1', 'structured'), uid: uid(1) };
+  file.format.pvpBrackets = { open: '', after: '!' };
+  loaded.config.files = [file];
+  calls.options = [];
+  await open(`/exports/${id}`);
+  await resolveLoad(0, loaded);
+  expect(host.textContent).toContain('1 changed from Structured');
+  await click(
+    [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Reset PvP brackets',
+    )!,
+  );
+  expect(host.textContent).toContain('As Structured');
+  await click(saveButton()!);
+  expect(migrateConfig(calls.save[0]!.config).files[0]).not.toHaveProperty('format.pvpBrackets');
 });
 
 describe('ProjectPage state', () => {

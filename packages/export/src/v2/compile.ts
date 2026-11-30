@@ -10,7 +10,10 @@ import {
   showcaseText,
 } from '@clarity/core/markup/showcase';
 import { parseMarkup, type MarkupGlobals, type MarkupLine } from '@clarity/core/markup/parse';
+import { markupTypeFor } from '@clarity/core';
 import { lowerConsumerMarkup } from '@clarity/core/markup/braces';
+import { associationHash, currentCategoryKey, isHistoryOnlyCategory } from '@clarity/core';
+import { validateV2 } from '../../decoder/decode-v2.mjs';
 import {
   expandAliases,
   isAliasStub,
@@ -21,6 +24,7 @@ import {
 import { lowerInput } from '../elementTags.js';
 import { buildLegacy, type LegacyInput } from '../legacy.js';
 import type { ExportFile, StyleFile } from './config.js';
+import { isSandboxItem, type Catalog } from './categories.js';
 import {
   configurableFormatVersion,
   exportLanguages,
@@ -43,15 +47,7 @@ export const compileStages = [
 ] as const;
 export type CompileStage = (typeof compileStages)[number];
 
-/**
- * The generator catalog pinned by the publish receipt: `items.json` and `categories.json` of
- * Description-data-generator templates/v2 as they are (only `categoryId` and `id` are read).
- * Passed in by the caller: the engine never fetches anything.
- */
-export type Catalog = {
-  items: Readonly<Record<string, { categoryId: string } | undefined>>;
-  categories: readonly { id: string }[];
-};
+export type { Catalog } from './categories.js';
 
 export type CompileOptions = {
   catalog: Catalog;
@@ -67,10 +63,12 @@ export type PerkKeys = {
   name?: string;
   itemHash?: number;
   itemName?: string;
-  /** The generator category id, as the config names it. */
+  /** The current category key. */
   category?: string;
   edited?: Edited;
-  /** Perks this one refers to (keyword verbs and the like) that are in the same file. */
+  /** Ordered hashes that provide context for this tooltip. */
+  buildsOn?: number[];
+  /** Ordered hashes for further reading. */
   references?: number[];
 };
 /** A perk of the expanded (per-hash) form, before encoding. */
@@ -193,6 +191,7 @@ export function readFormatV2Lines(
 
 function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptions): Plan {
   const { data, format, shape } = file;
+  const groupInlinePvp = format.pvpBrackets !== undefined;
   const notices: Notice[] = [];
   const ran: CompileStage[] = [];
 
@@ -222,7 +221,8 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
       if (cell === undefined) continue;
       const markupGlobals: MarkupGlobals = {
         ...globalsForCell(globals, language, cell.englishFallback),
-        type: perk.type,
+        type: markupTypeFor(perk.type, perk.isEnhancedOrigin),
+        groupInlinePvp,
       };
       const lines = readFormatV2Lines(cell.main, markupGlobals, hash, language);
       if (lines.length) rows[language] = lines;
@@ -235,9 +235,11 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
   // 2 row selection: categories, sandbox perks per category, frame aliases, Bungie-identical,
   // languages; always: hash < 50, empty English text.
   const identical = new Set([...(options.identical ?? [])].map(String));
-  const knownCategories = new Set(options.catalog.categories.map((category) => category.id));
-  const categories = new Set(data.categories);
-  const sandbox = new Set(data.sandboxPerks);
+  const knownCategories = new Set(
+    options.catalog.categories.map(({ id }) => currentCategoryKey(id)),
+  );
+  const categories = new Set(data.categories.map(currentCategoryKey));
+  const sandbox = new Set(data.sandboxPerks.map(currentCategoryKey));
   const uncategorised: number[] = [];
   const selected: string[] = [];
   const categoryOf = new Map<string, string>();
@@ -250,12 +252,19 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     if (alias?.aliasKind === 'frame' && !data.frameAliases) continue;
     // A sandbox perk has no catalog item of its own: it belongs to the item it is a perk of.
     const owner = alias?.aliasKind === 'sandbox' ? String(alias.aliasOf) : hash;
-    const category = options.catalog.items[owner]?.categoryId;
-    if (category === undefined || !knownCategories.has(category)) {
+    const item = options.catalog.items[owner];
+    const category = item && currentCategoryKey(item.categoryId);
+    if (category && isHistoryOnlyCategory(category)) continue;
+    if (!item || !category || !knownCategories.has(category)) {
       uncategorised.push(Number(hash));
       continue;
     }
-    if (!(alias?.aliasKind === 'sandbox' ? sandbox : categories).has(category)) continue;
+    if (alias?.aliasKind === 'sandbox') {
+      if (!sandbox.has(category)) continue;
+    } else if (!categories.has(category) && !(sandbox.has(category) && isSandboxItem(item))) {
+      // Older configs could select a standalone sandbox definition under Item hashes.
+      continue;
+    }
     const rows = resolve(hash, perk);
     // One file per language holds every perk in every language (English stands in).
     if (
@@ -281,7 +290,6 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     if (keys.has('itemHash') && perk.itemHash !== undefined) item.itemHash = perk.itemHash;
     if (keys.has('itemName') && perk.itemName) item.itemName = perk.itemName;
     if (keys.has('category')) item.category = categoryOf.get(hash);
-    if (keys.has('references') && perk.associated?.length) item.references = [...perk.associated];
     picked.set(hash, item);
   }
   /** `edited.<lang>` of a perk whose text in `language` was last edited in `source`. */
@@ -300,12 +308,19 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
   // selected row, canonical or alias, is its own item. Every
   // output holds every selected perk, so this holds for each of them.
   const inFile = new Set(selected.map(Number));
-  for (const item of picked.values()) {
-    if (!item.references) continue;
-    const kept = item.references.filter((target) => inFile.has(target));
-    if (kept.length) item.references = kept;
-    else delete item.references;
-  }
+  if (keys.has('references'))
+    for (const [hash, item] of picked) {
+      const buildsOn: number[] = [];
+      const references: number[] = [];
+      for (const entry of lookup[hash].associated ?? []) {
+        const target = associationHash(entry);
+        if (!inFile.has(target)) continue;
+        if (typeof entry !== 'number' && entry.kind === 'key-context') buildsOn.push(target);
+        else references.push(target);
+      }
+      if (buildsOn.length) item.buildsOn = buildsOn;
+      if (references.length) item.references = references;
+    }
   ran.push('references');
 
   // 5 symbol transforms for the file's shape, then one expanded form per output: the whole file,
@@ -324,7 +339,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     // Match the same element-tag opt-in as ordinary rows.
     const { lines, diagnostics } = parseMarkup(
       format.elementTags ? showcaseText : lowerConsumerMarkup(showcaseText),
-      showcaseGlobals,
+      { ...showcaseGlobals, groupInlinePvp },
     );
     if (diagnostics.length) throw new Error('Invalid built-in showcase markup');
     showcase = transform(lines, format, shape, notes);
@@ -346,11 +361,12 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
         if (edit) edited[source] = edit;
         else if (englishStandIn && (keys.has('edited') || keys.has('editedBy'))) edited.en = {};
       }
-      const { references, ...item } = picked.get(hash)!;
+      const { buildsOn, references, ...item } = picked.get(hash)!;
       expanded[hash] = {
         hash: Number(hash),
         ...item,
         ...(Object.keys(edited).length ? { edited } : {}),
+        ...(buildsOn ? { buildsOn } : {}),
         ...(references ? { references } : {}),
         descriptions,
       };
@@ -433,20 +449,4 @@ export function encodeV2(
   };
 }
 
-/** Checks the header, that every perk's `description` is stored, and that every referenced perk is
- * in the file (spec section 3). */
-export function validateV2(file: FormatV2File): void {
-  if (file.format !== configurableFormatVersion || !Array.isArray(file.descriptions) || !file.perks)
-    throw new Error('Not a format v2 file');
-  for (const [hash, perk] of Object.entries(file.perks)) {
-    if (
-      !Number.isInteger(perk.description) ||
-      perk.description < 0 ||
-      perk.description >= file.descriptions.length
-    )
-      throw new Error(`Perk ${hash} points at missing description ${perk.description}`);
-    for (const target of perk.references ?? [])
-      if (!Object.hasOwn(file.perks, String(target)))
-        throw new Error(`Perk ${hash} refers to ${target}, which is not in the file`);
-  }
-}
+export { validateV2 };

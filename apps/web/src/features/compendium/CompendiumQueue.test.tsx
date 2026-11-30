@@ -186,3 +186,21 @@ it('brings the selection into view with it or the filters, and stays put when a 
   await publish(100, 'all');
   expect(tree.scrollTop).toBe(0);
 });
+
+it('waits quietly behind the Link and Relink stage, where its rows are not built', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'Date'] });
+  const loading = async (path: string) => {
+    useCompendiumQueueStore.setState({ rows: null });
+    await mount(path);
+    await act(async () => {
+      for (let i = 0; i < 5; i++) vi.advanceTimersByTime(100);
+    });
+    return host.textContent?.includes('Loading the review queue');
+  };
+  expect(await loading('/compendium')).toBe(true);
+  // A fresh router at the stage's route (MemoryRouter reads its entries once).
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  expect(await loading('/compendium?hash=5&relink=1')).toBe(false);
+  expect(host.querySelector('[aria-busy="true"]')).toBeNull();
+});

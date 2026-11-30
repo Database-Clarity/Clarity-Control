@@ -1,4 +1,10 @@
-import { permissionsSchema, type Permissions } from '@clarity/core';
+import {
+  defaultWorklistRoles,
+  permissionsSchema,
+  type Lang,
+  type Permissions,
+  type WorklistRole,
+} from '@clarity/core';
 
 export type Access = Permissions['users'][string];
 export const roles: Access['role'][] = ['maintainer', 'editor', 'trial', 'translator'];
@@ -34,4 +40,57 @@ export function changeAccess(
   const next = permissionsSchema.parse({ ...permissions, users });
   if (!maintainerCount(next)) throw new Error('At least one maintainer must remain.');
   return next;
+}
+
+/** How many people and built-in worklists differ between the loaded and the edited document. */
+export function changeCount(original: Permissions, edited: Permissions): number {
+  const ids = new Set([...Object.keys(original.users), ...Object.keys(edited.users)]);
+  let count = 0;
+  for (const id of ids)
+    if (JSON.stringify(original.users[id]) !== JSON.stringify(edited.users[id])) count++;
+  for (const list of ['drafts', 'parity'] as const)
+    if (
+      JSON.stringify(worklistRoles(original, list)) !== JSON.stringify(worklistRoles(edited, list))
+    )
+      count++;
+  return count;
+}
+
+/** The roles besides maintainers that see a shared built-in worklist (stored or default). */
+export function worklistRoles(
+  permissions: Permissions,
+  list: 'drafts' | 'parity',
+): readonly WorklistRole[] {
+  const roles = permissions.worklists?.[list] ?? defaultWorklistRoles;
+  return workRoles.filter((role) => roles.includes(role));
+}
+const workRoles: readonly WorklistRole[] = ['editor', 'trial', 'translator'];
+
+/** The document with `list` shown to `roles` (maintainers always); kept as a stored block. */
+export function changeWorklistRoles(
+  permissions: Permissions,
+  list: 'drafts' | 'parity',
+  roles: readonly WorklistRole[],
+): Permissions {
+  return permissionsSchema.parse({
+    ...permissions,
+    worklists: {
+      drafts: [...worklistRoles(permissions, 'drafts')],
+      parity: [...worklistRoles(permissions, 'parity')],
+      [list]: workRoles.filter((role) => roles.includes(role)),
+    },
+  });
+}
+
+/** The non-English languages a person works in (maintainers: none listed, they have all). */
+export function extraLanguages(access: Access): Lang[] {
+  if (access.role === 'maintainer') return [];
+  return (access.languages ?? []).filter((lang) => lang !== 'en');
+}
+
+/** Whether a person edits or translates English (editors and trials always; translators if set). */
+export function worksInEnglish(access: Access): boolean {
+  return access.role === 'maintainer' || access.role !== 'translator'
+    ? true
+    : (access.languages ?? []).includes('en');
 }

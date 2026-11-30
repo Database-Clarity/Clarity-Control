@@ -24,6 +24,10 @@ import {
   type ScheduleIndex,
 } from '@clarity/core/schedule';
 import {
+  baseEnhancedPublishMessage,
+  exportEngineCapabilitiesPath,
+  exportEnginePath,
+  exportEnginePinPath,
   exportLegacy,
   parsePublishRequestPayload,
   publishIntentDigest,
@@ -34,6 +38,7 @@ import {
   currentSaveStagePaths,
   currentSaveStagingCapability,
   stableStringify,
+  testNativeBaseEnhancedCapability,
   type PublishPayload,
   type Tooltip,
 } from '../../packages/core/src/index.js';
@@ -552,6 +557,61 @@ describe.each(['simulator', 'remote'] as const)('%s: scheduled batch core path',
     expect(f.git.head(paths(OP).candidate)).toBeUndefined();
     expect(f.receipts(PUSH1)).toHaveLength(1);
   });
+
+  it.each([false, true])(
+    'gates a signed native batch on the bound TEST engine (%s)',
+    async (bound) => {
+      const f = await setup(transport);
+      f.options.repo = 'Database-Clarity/Live-Clarity-Database';
+      const publisher = f.read<{ capabilities: string[] }>('.publisher/PIN')!;
+      f.change(D, {
+        '.publisher/PIN': {
+          ...publisher,
+          capabilities: [...publisher.capabilities, testNativeBaseEnhancedCapability],
+        },
+      });
+      const base = f.git.head(L)!;
+      const engineOid = f.git.writeBlob('export const engine = true;');
+      const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
+      const live = f.git.commit(
+        base,
+        {
+          ...f.git.tree(base),
+          [exportEnginePath]: engineOid,
+          [exportEnginePinPath]: pinOid,
+          [exportEngineCapabilitiesPath]: f.git.writeBlob(
+            JSON.stringify({
+              version: 1,
+              nativeBaseEnhanced: true,
+              engineOid: bound ? engineOid : 'b'.repeat(40),
+              pinOid,
+            }),
+          ),
+        },
+        'Stage TEST converter fixture',
+      );
+      f.git.cas(L, base, live);
+      await f.schedule([
+        { hash: 123, base: tip(), proposed: proposedEn('Duration: {{10 seconds}{11 seconds}}.') },
+      ]);
+      await f.pub.run();
+      if (!bound) {
+        expect(f.git.head(L)).toBe(live);
+        expect(f.batchFile().result).toMatchObject({
+          status: 'rejected',
+          error: baseEnhancedPublishMessage,
+        });
+        return;
+      }
+      assertPublished(f);
+      const input = f.live() as converter.LegacyInput;
+      for (const preset of converter.legacyPresets) {
+        const rows = JSON.parse(new TextDecoder().decode(converter.buildLegacy(input, preset)));
+        expect(JSON.stringify(rows[123].descriptions.en)).toContain('10 seconds');
+        expect(JSON.stringify(rows[123].descriptions.en)).not.toContain('11 seconds');
+      }
+    },
+  );
 
   it('publishes a due batch through the claim, activates it, and records cas landedAt', async () => {
     const f = await setup(transport);
@@ -1542,6 +1602,54 @@ describe('scheduled batches (simulator)', () => {
     expect(f.read<{ result: { status: string } }>(paths(OP).log)!.result.status).toBe('stale');
   });
 
+  it('recovers an alias-only batch receipt interrupted before RECORD across the stamp upgrade', async () => {
+    const f = await setup();
+    const base = tip({ legacy: { lastUpload: START - 1000, uploadedBy: 'original' } });
+    const previous = f.live();
+    f.change(L, {
+      'liveDescriptions.json': {
+        ...previous,
+        perks: { ...previous.perks, ...exportLegacy([base], START, f.options.facts) },
+      },
+    });
+    f.change(D, { 'tooltips/123.json': base, 'live/tooltips/123.json': base });
+    f.options.aliases = { 456: { to: 123, kind: 'sandbox' } };
+    const proposed = tip({
+      ...base,
+      bungieSnapshot: { description: 'New Bungie snapshot', snapshotAt: DUE },
+    });
+    await f.schedule([{ hash: 123, base, proposed }]);
+
+    const interrupted = vi
+      .spyOn(f.pub, 'record')
+      .mockImplementationOnce(async (_id, receipt, candidate) => {
+        expect(receipt?.batchId).toBe(BATCH);
+        expect(receipt?.changed).toEqual([123]);
+        f.git.cas(L, f.git.head(L), candidate!);
+        throw new Error('Record interrupted after batch LIVE landed');
+      });
+    await expect(f.pub.run()).rejects.toThrow('Record interrupted after batch LIVE landed');
+    interrupted.mockRestore();
+    const landed = f.git.head(L)!;
+    expect(f.read(paths(OP).log)).toBeUndefined();
+    const pin = f.read<{ capabilities: string[] }>('.publisher/PIN')!;
+    const repin = {
+      ...pin,
+      sourceSha: 'd'.repeat(40),
+      sha256: 'e'.repeat(64),
+      capabilities: [...pin.capabilities, 'aliasUploadStampV1'],
+    };
+    f.change(D, { '.publisher/PIN': repin });
+    await new Publisher(f.git, {
+      ...f.options,
+      publisherSha: repin.sourceSha,
+      publisherDigest: repin.sha256,
+    }).operation(OP);
+    assertPublished(f);
+    expect(f.git.head(L)).toBe(landed);
+    expect(f.live().perks[123]).toMatchObject({ lastUpload: f.clock.now, uploadedBy: 'alice' });
+  });
+
   it('R3 + R12: a legacy landed receipt still records and resolves an activation conflict', async () => {
     const f = await setup();
     const base = tip({ text: { en: entry('reviewed'), de: entry('alt') } });
@@ -1762,7 +1870,7 @@ describe('scheduled batches (simulator)', () => {
         sourceUpdatedAt: new Date(Date.parse(enAt) - days * 86_400_000).toISOString(),
       };
       const base = tip({ text: { en: entry('reviewed', enAt), fr } });
-      const proposed = tip({ text: { en: entry('batch en', enAt), fr }, associated: [124] });
+      const proposed = tip({ text: { en: entry('batch en', enAt), fr }, associated: [{ hash: 124, kind: 'related' as const }] });
       const seed = async (f: Fixture) => {
         f.change(D, {
           'tooltips/123.json': base,
@@ -1857,6 +1965,11 @@ describe('scheduled batches (simulator)', () => {
       'wholeSelectionV1',
       'enhancedSymbolV1',
       'enhancedPairPublishV1',
+      'generatedPublishImpactV1',
+      'stagedPublishV1',
+      'aliasUploadStampV1',
+      'testNativeBaseEnhancedV1',
+      'dormantAssociationsV1',
     ]);
     const f = await setup();
     // The dry-run CLI runs on the real clock: schedule a batch that is long due.

@@ -7,7 +7,7 @@ import { markupEmpty, markupIcons, markupRetiredLineStyles } from './syntax.js';
  * menu, the markup row and the chips can all share it.
  */
 
-export type SnippetGroup = 'Values' | 'Enhanced' | 'Icons' | 'References' | 'Format' | 'Blocks';
+export type SnippetGroup = 'Values' | 'Enhanced' | 'Symbols' | 'References' | 'Format' | 'Blocks';
 
 export interface Snippet {
   /** Stable; used for the recently-used list and the usage-count cache. */
@@ -175,12 +175,12 @@ export const markupSnippets: readonly Snippet[] = [
   },
   {
     id: 'icon-word',
-    label: 'Element icon and word',
-    group: 'Icons',
+    label: 'Element symbol and word',
+    group: 'Symbols',
     template: '<{{1:solar}} {{2:Solar}} />',
     keywords: 'element icon word arc solar void stasis strand prismatic kinetic',
     usage: /<(?:kinetic|arc|solar|void|stasis|strand|prismatic) /,
-    about: 'An element icon with text tagged in its element.',
+    about: 'An element symbol with text tagged in its element.',
     help: { example: 'Applies <arc Jolt />.' },
   },
   {

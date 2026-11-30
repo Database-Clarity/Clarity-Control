@@ -19,8 +19,8 @@ export interface ComposeInput {
 export type ComposeResult =
   /**
    * C1-C2: the published snapshot with every batch-changed field taken from the proposal, except
-   * `associated` (non-null base), which applies the batch's additions and removals to the
-   * snapshot with merge3's set rule, exactly as activation applies them to current.
+   * `associated` (non-null base), which merges the batch's association edits into the snapshot
+   * the same way activation merges them into current.
    * `unpublished`: changed fields whose base (current saved at add or rebase) differed from the
    * snapshot, so the batch value also carries saved-but-unpublished work on that field, or
    * reverts a field live moved past base. P3 shows them to the approver; whether P4 refuses
@@ -29,19 +29,17 @@ export type ComposeResult =
   | { status: 'overlay'; tooltip: Tooltip; changed: string[]; unpublished: string[] }
   /** C4: not published (no pushed entry): the whole proposal publishes. */
   | { status: 'whole'; tooltip: Tooltip; changed: string[] }
-  /** C3: pushed but no snapshot; refuse so saved-unpublished work never leaks (I3). */
+  /** C3: pushed without a snapshot, or the proposal conflicts with the published snapshot. */
   | { status: 'stale'; reason: string };
 
-/** merge3's association set merge (it never conflicts) of base → proposed onto `onto`. */
-function mergeAssociations(base: Tooltip, onto: Tooltip, proposed: Tooltip): number[] {
+/** Merge base → proposed onto the published snapshot, preserving independent changes. */
+function mergeAssociations(base: Tooltip, onto: Tooltip, proposed: Tooltip) {
   const only = (tooltip: Tooltip): Tooltip => ({
     hash: tooltip.hash,
     text: {},
     associated: tooltip.associated,
   });
-  const result = merge3(only(base), only(onto), only(proposed));
-  if (!result.ok) throw new Error('Association merge cannot conflict');
-  return result.merged.associated;
+  return merge3(only(base), only(onto), only(proposed));
 }
 
 export const missingSnapshotReason = 'No published snapshot; publish it manually first or rebase';
@@ -52,10 +50,15 @@ export const missingSnapshotReason = 'No published snapshot; publish it manually
  * The publisher defers source bounding until it has selected the final English stamps.
  */
 export function compose(input: ComposeInput, boundSources = true): ComposeResult {
-  for (const tooltip of [input.base, input.proposed, input.snapshot])
-    if (tooltip && tooltipSchema.parse(tooltip).hash !== input.hash)
-      throw new Error(`Tooltip does not belong to member ${input.hash}`);
-  return composeParsed(input, boundSources);
+  return composeParsed(
+    {
+      ...input,
+      base: input.base && tooltipSchema.parse(input.base),
+      proposed: tooltipSchema.parse(input.proposed),
+      snapshot: input.snapshot && tooltipSchema.parse(input.snapshot),
+    },
+    boundSources,
+  );
 }
 
 /** Same composition for inputs already checked by tooltipSchema at the request's head. */
@@ -72,11 +75,17 @@ export function composeParsed(input: ComposeInput, boundSources = true): Compose
   let unpublished: string[] = [];
   if (snapshot) {
     tooltip = snapshot;
-    for (const field of changed)
-      tooltip =
-        field === 'associated' && base
-          ? { ...tooltip, associated: mergeAssociations(base, snapshot, proposed) }
-          : withField(tooltip, proposed, field);
+    for (const field of changed) {
+      if (field === 'associated' && base) {
+        const result = mergeAssociations(base, snapshot, proposed);
+        if (!result.ok)
+          return {
+            status: 'stale',
+            reason: `Tooltip ${hash} has conflicting association edits. Rebase the batch.`,
+          };
+        tooltip = { ...tooltip, associated: result.merged.associated };
+      } else tooltip = withField(tooltip, proposed, field);
+    }
     unpublished = changed.filter(
       (field) =>
         !(field === 'associated' && base) &&

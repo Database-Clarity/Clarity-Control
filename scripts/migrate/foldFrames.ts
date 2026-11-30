@@ -1,6 +1,8 @@
 import {
   aliasesSchema,
+  associationSchema,
   languages,
+  projectAssociations,
   resolveAlias,
   tooltipSchema,
   type Aliases,
@@ -8,6 +10,7 @@ import {
   type LangText,
   type Pushed,
   type Tooltip,
+  type TooltipInput,
 } from '@clarity/core';
 
 export interface ReplacedText {
@@ -19,7 +22,7 @@ export interface ReplacedText {
 }
 
 export function foldFrames(
-  input: readonly Tooltip[],
+  input: readonly TooltipInput[],
   inputAliases: Aliases,
   pushed: Pushed,
   names: Record<string, { name: string }>,
@@ -83,7 +86,7 @@ export function foldFrames(
         }
       }
     }
-    next.associated = [...new Set(members.flatMap((member) => member.associated))];
+    next.associated = members.flatMap((member) => member.associated);
     tooltips.set(canonical, next);
     // Every group needs publishing once so existing live member entries are refreshed.
     delete nextPushed[canonical];
@@ -94,9 +97,9 @@ export function foldFrames(
     }
   }
   for (const tooltip of tooltips.values()) {
-    tooltip.associated = [
-      ...new Set(tooltip.associated.map((hash) => resolveAlias(hash, aliases))),
-    ];
+    tooltip.associated = projectAssociations(tooltip.associated, aliases).map((entry) =>
+      associationSchema.parse(entry),
+    );
     tooltipSchema.parse(tooltip);
   }
   return {

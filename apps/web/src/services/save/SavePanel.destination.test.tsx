@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { webcrypto } from 'node:crypto';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -202,7 +203,7 @@ describe('Review save destination (scheduled changes)', () => {
     const { batch } = await call('/batches', { name: 'December patch' });
     await call(`/batches/${batch.id}/save`, {
       revision: batch.revision,
-      changes: [{ hash: 200, base: extra(200), next: { ...extra(200), associated: [5] } }],
+      changes: [{ hash: 200, base: extra(200), next: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] } }],
     });
     await call(`/batches/${batch.id}/schedule`, {
       revision: 2,
@@ -248,15 +249,15 @@ describe('Review save destination (scheduled changes)', () => {
     // An English edit of a member is content too: named by field, Save stays off.
     const english: Tooltip = {
       ...extra(200),
-      associated: [5],
+      associated: [{ hash: 5, kind: 'related' as const }],
       text: { ...extra(200).text, en: { ...extra(200).text.en!, text: 'New English' } },
     };
     await act(async () =>
       view.useSaveState.setState({
         locked: true,
         review: {
-          changes: [{ hash: 200, base: { ...extra(200), associated: [5] }, next: english }],
-          submitted: { 200: { base: { ...extra(200), associated: [5] }, next: english } },
+          changes: [{ hash: 200, base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: english }],
+          submitted: { 200: { base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: english } },
         },
       }),
     );
@@ -268,7 +269,7 @@ describe('Review save destination (scheduled changes)', () => {
     // A member's translation: saved, and a draft edited meanwhile stays in Current.
     const member: Tooltip = {
       ...extra(200),
-      associated: [5],
+      associated: [{ hash: 5, kind: 'related' as const }],
       text: { ...extra(200).text, de: german.text.de },
     };
     const after = { ...member, text: { ...member.text, fr: german.text.de } };
@@ -276,17 +277,17 @@ describe('Review save destination (scheduled changes)', () => {
       view.useSaveState.setState({
         locked: true,
         review: {
-          changes: [{ hash: 200, base: { ...extra(200), associated: [5] }, next: member }],
-          submitted: { 200: { base: { ...extra(200), associated: [5] }, next: member } },
+          changes: [{ hash: 200, base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: member }],
+          submitted: { 200: { base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: member } },
         },
       }),
     );
     view.useDraftStore.setState({
-      drafts: { 200: { base: { ...extra(200), associated: [5] }, next: member } },
+      drafts: { 200: { base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: member } },
     });
     onSave = () =>
       view.useDraftStore.setState({
-        drafts: { 200: { base: { ...extra(200), associated: [5] }, next: after } },
+        drafts: { 200: { base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: after } },
       });
     await view.click('Batch');
     await view.click('Save to batch');
@@ -307,7 +308,7 @@ describe('Review save destination (scheduled changes)', () => {
       changes: hashes.map((hash) => ({
         hash,
         base: extra(hash),
-        next: { ...extra(hash), associated: [1] },
+        next: { ...extra(hash), associated: [{ hash: 1, kind: 'related' as const }] },
       })),
     });
     const view = await setup('editor');
@@ -323,7 +324,7 @@ describe('Review save destination (scheduled changes)', () => {
     // A batch of 12, scheduled: translation saves go 10 per request.
     const hashes = Array.from({ length: 12 }, (_, i) => 400 + i);
     for (const hash of hashes) fixture.setCurrent(hash, extra(hash));
-    const staged = (hash: number): Tooltip => ({ ...extra(hash), associated: [1] });
+    const staged = (hash: number): Tooltip => ({ ...extra(hash), associated: [{ hash: 1, kind: 'related' as const }] });
     const { batch } = await call('/batches', { name: 'Twelve' });
     await call(`/batches/${batch.id}/save`, {
       revision: batch.revision,
@@ -388,7 +389,7 @@ describe('Review save destination (scheduled changes)', () => {
   it('stops sending chunks when the signed-in account changes mid-save (code review round 1)', async () => {
     const hashes = Array.from({ length: 12 }, (_, i) => 500 + i);
     for (const hash of hashes) fixture.setCurrent(hash, extra(hash));
-    const staged = (hash: number): Tooltip => ({ ...extra(hash), associated: [1] });
+    const staged = (hash: number): Tooltip => ({ ...extra(hash), associated: [{ hash: 1, kind: 'related' as const }] });
     const { batch } = await call('/batches', { name: 'Switch' });
     await call(`/batches/${batch.id}/save`, {
       revision: batch.revision,
@@ -430,7 +431,7 @@ describe('Review save destination (scheduled changes)', () => {
   it('stops sending chunks when the session token changes while /me reloads (code review round 2)', async () => {
     const hashes = Array.from({ length: 12 }, (_, i) => 600 + i);
     for (const hash of hashes) fixture.setCurrent(hash, extra(hash));
-    const staged = (hash: number): Tooltip => ({ ...extra(hash), associated: [1] });
+    const staged = (hash: number): Tooltip => ({ ...extra(hash), associated: [{ hash: 1, kind: 'related' as const }] });
     const { batch } = await call('/batches', { name: 'Token' });
     await call(`/batches/${batch.id}/save`, {
       revision: batch.revision,
@@ -527,13 +528,13 @@ describe('Review save destination (scheduled changes)', () => {
 
   it('saves the staged drafts of the batch in the same request and reconciles them', async () => {
     const { batch } = await call('/batches', { name: 'Staged' });
-    const proposal = { ...extra(200), associated: [2] };
+    const proposal = { ...extra(200), associated: [{ hash: 2, kind: 'related' as const }] };
     await call(`/batches/${batch.id}/save`, {
       revision: batch.revision,
       changes: [{ hash: 200, base: extra(200), next: proposal }],
     });
     const view = await setup('editor');
-    const more = { ...proposal, associated: [2, 3] };
+    const more = { ...proposal, associated: [{ hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }] };
     view.useBatchDraftStore.setState({
       drafts: { [`batch:${batch.id}:200`]: { base: proposal, next: more } },
       hydrated: true,
@@ -548,11 +549,67 @@ describe('Review save destination (scheduled changes)', () => {
     await view.click('Save to batch');
     await view.settle(() => view.useSaveState.getState().review === null);
     expect(saves).toBe(1);
-    expect(fixture.members.get(batch.id)?.get(200)?.proposed.associated).toEqual([2, 3]);
+    expect(fixture.members.get(batch.id)?.get(200)?.proposed.associated).toEqual([{ hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }]);
     expect(fixture.members.get(batch.id)?.get(123)?.proposed.text.en?.text).toBe('Batch English');
     expect(view.useBatchDraftStore.getState().drafts).toEqual({});
     expect(view.useDraftStore.getState().drafts).toEqual({});
     expect(view.useSaveNotice.getState().notice).toMatch(/^Saved 2 tooltips to Staged;/);
+  });
+
+  it('keeps a refused tooltip as a draft while saving the explicitly selected remainder', async () => {
+    const view = await setup('editor', '0');
+    const storage = await import('../draftStorage');
+    const writeReceipt = vi.spyOn(storage, 'writeSaveReceipt').mockResolvedValue();
+    vi.stubGlobal('crypto', webcrypto);
+    const base = extra(200);
+    const expand = (row: Tooltip, word: string): Tooltip => ({
+      ...row,
+      text: { en: { ...row.text.en!, text: word.repeat(900) } },
+    });
+    const accepted = expand(tooltip, 'Edited');
+    const refused = expand(base, 'Denied');
+    await view.review({
+      123: { base: tooltip, next: accepted },
+      200: { base, next: refused },
+    });
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const phase = new URL(request.url).searchParams.get('phase');
+      if (phase !== 'plan') throw new Error(`Unexpected request: ${request.url}`);
+      requests.push(phase);
+      const { changes } = await request.json();
+      if (changes[0].hash === 200)
+        return Response.json(
+          { error: 'Refused by save validation', details: { hash: 200 } },
+          { status: 422 },
+        );
+      return Response.json({ proof: 'test-proof', payload: '{}' });
+    });
+    try {
+      await view.settle(() => view.button('Save 2 changes')?.disabled === false);
+      await view.click('Save 2 changes');
+      await view.settle(() => Boolean(view.button('Review remaining changes')));
+      expect(host.textContent).toContain('Refused by save validation');
+      expect(requests).toEqual(['plan', 'plan']);
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(Object.keys(view.useDraftStore.getState().drafts)).toEqual(['123', '200']);
+      await view.click('Review remaining changes');
+      expect(view.useSaveState.getState().review?.changes.map(({ hash }) => hash)).toEqual([123]);
+      mocks.save.mockResolvedValue({
+        kind: 'saved',
+        commit: 'saved',
+        tooltips: [accepted],
+        savedAt: Date.now(),
+      });
+      await view.settle(() => view.button('Retry')?.disabled === false);
+      await view.click('Retry');
+      await view.settle(() => view.useSaveState.getState().review === null);
+      expect(mocks.save.mock.calls[0]?.[0]).toEqual([{ hash: 123, base: tooltip, next: accepted }]);
+      expect(view.useDraftStore.getState().drafts).toEqual({ 200: { base, next: refused } });
+    } finally {
+      writeReceipt.mockRestore();
+    }
   });
 
   it('offers no destination to translators, nor with the switch OFF', async () => {

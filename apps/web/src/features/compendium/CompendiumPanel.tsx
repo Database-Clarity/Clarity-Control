@@ -9,7 +9,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -19,9 +18,15 @@ import {
   sameCell,
   type Tooltip,
   type CompendiumCell,
+  type CompendiumMatch,
 } from '@clarity/core';
-import { approvalEvidence, mayHaveApprovalEvidence } from './approvalEvidence';
-import { useSharedDecisions } from './sharedDecisions';
+import {
+  approvalEvidence,
+  mayHaveApprovalEvidence,
+  overridesApproval,
+  retainedApprovalChanges,
+} from './approvalEvidence';
+import { useSharedDecisions, useSharedDecisionSnapshot } from './sharedDecisions';
 import { usePreparedPaneDiff } from './usePreparedPaneDiff';
 import { CompendiumPaneSkeleton, rememberPaneSkeleton } from './CompendiumPaneSkeleton';
 import { initializeCompendiumDiffWorker, prepareCompendiumDiff } from './compendiumDiffCache';
@@ -41,7 +46,6 @@ import {
 import { RichCell } from './RichCell';
 import { SheetCell, SheetColoursToggle } from './sheetSurface';
 import { ScaleControl } from './ScaleControl';
-import { LinkPicker, openLinkPickerSoon } from './LinkPicker';
 import { useCompendiumStore } from './store';
 import { When } from '../../ui/When';
 import { RightPane, RightPaneHeader, usePaneTabsWidth } from '../../ui/RightPane';
@@ -51,7 +55,6 @@ import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { scaledPx } from '../../ui/scale';
 import styles from './Compendium.module.scss';
 import { confirmCompendiumSelection } from './selection';
-import { usePaneMatch } from './usePaneMatch';
 import { mayDraftLink } from './reviewQueue';
 import { useDisplayMatches } from './useDisplayMatches';
 import { preparedDecisions } from './reviewViewCache';
@@ -63,6 +66,7 @@ import { useSteppingActivity } from '../navigation/steppingActivity';
 import { combinedDraftBase, openDraftSaveReview } from '../../services/save/openReview';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { warmLinkPicker } from './LinkPicker';
 
 /**
  * Below this pane width (design pixels at 100 % interface scale; scaledPx() follows the scale) the
@@ -95,68 +99,6 @@ function reachBurstTarget(burst: Burst, target: number) {
 function steppingTargetHash(target: string | undefined) {
   const hash = target && /^\/t\/(\d+)/.exec(target)?.[1];
   return hash ? Number(hash) : undefined;
-}
-
-/** The retained source stays mounted; its entry-specific picker does not. */
-function InlineLinkPicker({ children, onStep }: { children: ReactNode; onStep(): void }) {
-  const stepping = useSteppingActivity((state) => state.active);
-  const [closed, setClosed] = useState(false);
-  const element = useRef<HTMLDivElement | null>(null);
-  const paneHadFocus = useRef(false);
-  const steppingRef = useRef(stepping);
-  steppingRef.current = stepping;
-  useLayoutEffect(
-    () =>
-      useSteppingActivity.subscribe((state, previous) => {
-        if (!state.active || previous.active) return;
-        // Capture before the commit disables the header toggle and the browser
-        // moves focus to the body. The toggle is outside the picker element.
-        const pane = element.current?.closest('aside');
-        paneHadFocus.current = !!pane?.contains(pane.ownerDocument.activeElement);
-      }),
-    [],
-  );
-  const attach = useCallback((node: HTMLDivElement | null) => {
-    const previous = element.current;
-    element.current = node;
-    if (
-      node ||
-      !steppingRef.current ||
-      !previous ||
-      (!paneHadFocus.current && !previous.contains(previous.ownerDocument.activeElement))
-    )
-      return;
-    const owner = previous.ownerDocument;
-    // Restore focus after the commit. The finder is stable across document
-    // swaps, and its focus handler lands the newest route before more input.
-    queueMicrotask(() => {
-      if (
-        owner.activeElement !== owner.body &&
-        owner.activeElement?.isConnected &&
-        // The header's Link stays painted while the entry is pending, but takes no clicks.
-        !owner.activeElement.matches(':disabled, [aria-disabled="true"]') &&
-        !owner.activeElement.closest('[hidden], [inert]')
-      )
-        return;
-      const finder = owner.querySelector<HTMLInputElement>('input[aria-label="Tooltip"]');
-      const target =
-        finder && !finder.disabled && !finder.closest('[hidden], [inert]')
-          ? finder
-          : owner.querySelector<HTMLButtonElement>('[data-tooltip-finder]');
-      target?.focus({ preventScroll: true });
-    });
-  }, []);
-  useLayoutEffect(() => {
-    if (!stepping) return;
-    setClosed(true);
-    onStep();
-  }, [stepping, onStep]);
-  if (stepping || closed) return null;
-  return (
-    <div ref={attach} className={styles.picker} data-inline-link-picker>
-      {children}
-    </div>
-  );
 }
 
 /**
@@ -289,9 +231,34 @@ export function CompendiumPanel({
     loading: matching,
     error: matchError,
     reviewPrepared,
+    local,
+    blocksRetainedApproval,
   } = useDisplayMatches(editor, source, drafts, userId, base.hash);
+  const shared = useSharedDecisions();
+  const sharedSnapshot = useSharedDecisionSnapshot();
+  const decisions = preparedDecisions(reviewPrepared);
+  const retained = (tooltip: Tooltip) => {
+    if (
+      !editor ||
+      !source ||
+      tooltip.compendium ||
+      drafts[tooltip.hash]?.next.compendium ||
+      !sharedSnapshot ||
+      sharedSnapshot.has(tooltip.hash) ||
+      blocksRetainedApproval?.(tooltip) ||
+      ['no-equivalent', 'out-of-scope', 'preserve'].includes(
+        decisions.get(tooltip.hash)?.action ?? '',
+      )
+    )
+      return undefined;
+    const candidate = retainedApprovalChanges(editor, source).get(tooltip.hash);
+    if (candidate && !overridesApproval(local, candidate)) return candidate;
+  };
+  const incomingApproval = retained(base);
   const incomingMatch =
-    base.compendium || drafts[base.hash]?.next.compendium ? undefined : matches?.get(base.hash);
+    base.compendium || drafts[base.hash]?.next.compendium
+      ? undefined
+      : (matches?.get(base.hash) ?? incomingApproval?.resolution);
   const awaitingMatch =
     !base.compendium && !drafts[base.hash]?.next.compendium && !incomingMatch && matching;
   const incomingDraft = drafts[base.hash];
@@ -311,10 +278,12 @@ export function CompendiumPanel({
     } else if (incomingMatch && editor) {
       const item = itemFor(base.hash, editor);
       const approved =
-        item && approvalEvidence(base.hash, item.name, item.categoryId, incomingMatch);
+        incomingMatch === incomingApproval?.resolution
+          ? incomingApproval.link.snapshot
+          : item && approvalEvidence(base.hash, item.name, item.categoryId, incomingMatch);
       if (approved) return { before: approved, after: incomingMatch.row.cell };
     }
-  }, [base, incomingLink, source, incomingMatch, editor, stepping]);
+  }, [base, incomingLink, source, incomingMatch, incomingApproval, editor, stepping]);
   const prepare = useCallback(
     (signal: AbortSignal) => {
       // Keep the old pane until the incoming row can be prepared. Committing an
@@ -344,19 +313,21 @@ export function CompendiumPanel({
   const linkKey = JSON.stringify(link);
   const retainedLink = useRef({ key: linkKey, value: link });
   if (retainedLink.current.key !== linkKey) retainedLink.current = { key: linkKey, value: link };
+  const displayedApproval = displayed === base ? incomingApproval : retained(displayed);
   const currentMatch =
     displayed.compendium || drafts[displayed.hash]?.next.compendium
       ? undefined
-      : matches?.get(displayed.hash);
+      : (matches?.get(displayed.hash) ?? displayedApproval?.resolution);
   // A priority reply may contain only the incoming row. Preserve the visible
   // row until the handoff commits.
   const previousMatch = useRef({ base: displayed, value: currentMatch });
   const navigating = displayed !== base;
   // Entries the shipped decisions rule out need no Compendium row: the pane then offers the tab, not a review.
-  const decisionAction = preparedDecisions(reviewPrepared).get(displayed.hash)?.action;
-  const shared = useSharedDecisions().has(displayed.hash);
+  const decisionAction = decisions.get(displayed.hash)?.action;
   const excluded =
-    shared || decisionAction === 'out-of-scope' || decisionAction === 'no-equivalent';
+    shared.has(displayed.hash) ||
+    decisionAction === 'out-of-scope' ||
+    decisionAction === 'no-equivalent';
   const matched =
     navigating && previousMatch.current.base === displayed
       ? previousMatch.current.value
@@ -386,6 +357,11 @@ export function CompendiumPanel({
       draft={!!draft && !!link}
       reviewStaged={stagedCompendiumReview(draft)}
       matched={matched}
+      retainedSnapshot={
+        matched && matched === displayedApproval?.resolution
+          ? displayedApproval.link.snapshot
+          : undefined
+      }
       excluded={excluded}
       matching={matching}
       matchError={matchError}
@@ -411,6 +387,7 @@ const PaneContents = memo(function PaneContents({
   draft,
   reviewStaged,
   matched,
+  retainedSnapshot,
   excluded,
   matching,
   matchError,
@@ -430,7 +407,8 @@ const PaneContents = memo(function PaneContents({
   link: Tooltip['compendium'];
   draft: boolean;
   reviewStaged: boolean;
-  matched: ReturnType<typeof usePaneMatch>;
+  matched: CompendiumMatch | undefined;
+  retainedSnapshot?: CompendiumCell;
   /** The entry needs no Compendium row; the pane offers the tab without asking for a review. */
   excluded: boolean;
   matching: boolean;
@@ -445,11 +423,6 @@ const PaneContents = memo(function PaneContents({
   const saving = useSaveState((state) => state.locked);
   const navigate = useNavigate();
   const location = useLocation();
-  const [picking, setPicking] = useState(false);
-  const closePickerForStep = useCallback(() => setPicking(false), []);
-  // Opening runs the picker's lookups in their own task, then renders it: not in the click.
-  const cancelOpen = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => cancelOpen.current?.(), []);
   const scale = useSettingsStore((state) => state.device.compendiumScale);
   const [diffMode, setDiffMode] = useCompendiumDiffMode();
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -488,10 +461,11 @@ const PaneContents = memo(function PaneContents({
   const item = data && itemFor(base.hash, data);
   const approved = useMemo(
     () =>
-      !link && matched && item
+      retainedSnapshot ??
+      (!link && matched && item
         ? approvalEvidence(base.hash, item.name, item.categoryId, matched)
-        : undefined,
-    [link, matched, item, base.hash],
+        : undefined),
+    [link, matched, item, base.hash, retainedSnapshot],
   );
   // Opens the tab on this entry; a plain hash link, so Back returns to the editor where it was.
   const matchedWhere = useMemo(
@@ -509,7 +483,17 @@ const PaneContents = memo(function PaneContents({
       link && !match ? linkLocation(link, compendium, { stale: !!resolution }) : undefined,
     [link, resolution, match, compendium],
   );
-  const handoff = `#/compendium?hash=${base.hash}&show=all`;
+  const handoff = retainedSnapshot
+    ? `#/compendium?tab=linked&linkedQuery=${base.hash}`
+    : `#/compendium?hash=${base.hash}&show=all`;
+  // Link and Relink open the Compendium tab's picker: its per-tab work for this entry is done
+  // ahead, on idle, so the click carries only the route and the stage.
+  const warmCategory = item?.categoryId ?? 'other';
+  const warmName = item?.name ?? base.custom?.name ?? '';
+  useEffect(() => {
+    if (!canEdit || !compendium) return;
+    return warmLinkPicker(compendium, warmCategory, warmName, link);
+  }, [canEdit, compendium, warmCategory, warmName, link]);
   const openRelink = async () => {
     // An enhanced override may be selected only in editor state. Put it in the
     // origin URL so the picker and browser both return to the same editor.
@@ -644,35 +628,13 @@ const PaneContents = memo(function PaneContents({
           type="button"
           className={styles.headerButton}
           aria-disabled={locked || undefined}
-          aria-pressed={linked ? undefined : picking}
-          aria-label={linked ? 'Relink' : picking ? 'Close picker' : 'Link a row'}
+          aria-label={linked ? 'Relink' : 'Link a row'}
           onClick={() => {
-            if (locked) return;
-            if (linked) {
-              openRelink();
-              return;
-            }
-            // A second click before the picker commits cancels the open, as Close would.
-            if (cancelOpen.current) {
-              cancelOpen.current();
-              cancelOpen.current = undefined;
-            } else if (picking) setPicking(false);
-            else {
-              let opened = false;
-              const cancel = openLinkPickerSoon(
-                item?.categoryId ?? 'other',
-                item?.name ?? base.custom?.name ?? '',
-                () => {
-                  opened = true;
-                  cancelOpen.current = undefined;
-                  setPicking(true);
-                },
-              );
-              if (!opened) cancelOpen.current = cancel;
-            }
+            // Link and Relink both open the Compendium tab's picker and return here.
+            if (!locked) openRelink();
           }}
         >
-          {picking ? 'Close' : linked ? 'Relink' : 'Link'}
+          {linked ? 'Relink' : 'Link'}
         </button>
       )}
       <SheetColoursToggle />
@@ -695,17 +657,6 @@ const PaneContents = memo(function PaneContents({
           matchError ? 'error' : loading || (!link && matching && !matched) ? 'loading' : 'ready'
         }
       >
-        {picking && canEdit && (
-          <InlineLinkPicker onStep={closePickerForStep}>
-            <LinkPicker
-              base={base}
-              name={item?.name ?? base.custom?.name ?? ''}
-              category={item?.categoryId ?? 'other'}
-              readOnly={pending}
-              onLinked={() => setPicking(false)}
-            />
-          </InlineLinkPicker>
-        )}
         {loading && <p role="status">Loading Compendium...</p>}
         {error && <InlineAlert onRetry={() => void load(true)}>{plainError(error)}</InlineAlert>}
         {!link && (
@@ -718,14 +669,16 @@ const PaneContents = memo(function PaneContents({
               <>
                 <span
                   className={styles.matched}
-                  title="Matched automatically — not saved"
+                  title={
+                    retainedSnapshot ? 'Owner-approved source' : 'Matched automatically — not saved'
+                  }
                   tabIndex={0}
                 >
-                  Matched
+                  {retainedSnapshot ? 'Approved link' : 'Matched'}
                 </span>{' '}
                 {matched.tab.name} / {matched.row.name}{' '}
                 <a className={styles.handoff} href={handoff}>
-                  View in Compendium tab
+                  {retainedSnapshot ? 'View in Source changes' : 'View in Compendium tab'}
                 </a>
               </>
             ) : matching ? (
@@ -791,7 +744,9 @@ const PaneContents = memo(function PaneContents({
                     updateDraft(base, (current) => ({ ...current, compendium: confirmed }));
                   }}
                 >
-                  Accept match (local draft)
+                  {retainedSnapshot
+                    ? 'Stage approved link (local draft)'
+                    : 'Accept match (local draft)'}
                 </button>
               </div>
             )}

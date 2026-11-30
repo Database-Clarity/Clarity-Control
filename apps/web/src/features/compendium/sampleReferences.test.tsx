@@ -160,9 +160,11 @@ it('keeps ordinary linking gated for signed-out users while the reference picker
       name: entry.name,
       category: entry.category,
       onLinked: vi.fn(),
+      onBack: vi.fn(),
     }),
   );
-  expect(ordinary).toContain('Linking creates a local draft; save it normally.');
+  expect(ordinary).toContain('Linking drafts a link. Save as usual.');
+  expect(ordinary).toContain('Sign in as an editor to link.');
   expect(mayDraftLink(undefined, true, true, false)).toBe(false);
   const referencePicker = renderToStaticMarkup(
     createElement(LinkPicker, {
@@ -170,11 +172,12 @@ it('keeps ordinary linking gated for signed-out users while the reference picker
       name: entry.name,
       category: entry.category,
       onLinked: vi.fn(),
+      onBack: vi.fn(),
       onReference: vi.fn(),
     }),
   );
-  expect(referencePicker).not.toMatch(/<button type="button" disabled="">/);
-  expect(referencePicker).toContain('local reference only');
+  expect(referencePicker).not.toContain('Sign in as an editor');
+  expect(referencePicker).toContain('Records a local reference only.');
   expect(useDraftStore.getState().drafts).toBe(drafts);
 });
 it('validates reference identity and decision/source consistency while accepting legacy comment-only documents', () => {

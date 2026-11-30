@@ -20,11 +20,19 @@ import { InlineAlert } from '../../ui/InlineAlert';
  * beside the queue's filters. Managers add a translator by GitHub login and remove one; the Worker
  * refuses everything else (other roles, other managers, themselves).
  */
-export function TranslatorsButton({ lang, selfId }: { lang: Lang; selfId: number | string }) {
+export function TranslatorsButton({
+  lang,
+  selfId,
+  trigger = 'Translators',
+}: {
+  lang: Lang;
+  selfId: number | string;
+  trigger?: string;
+}) {
   return (
     <Popover
       label={`${languageLabel(lang)} translators`}
-      trigger="Translators"
+      trigger={trigger}
       // Scales with the interface, like its content.
       width={scaledPx(320)}
     >

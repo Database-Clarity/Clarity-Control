@@ -229,7 +229,7 @@ describe('report form states', () => {
       await writeOverallNote('Retry this report exactly once.');
       await act(async () => host.querySelector('form')!.requestSubmit());
       await until(
-        () => host.textContent!.includes('Reports are unavailable right now.'),
+        () => host.textContent!.includes('Feedback is unavailable right now.'),
         'the lost response',
       );
       const pending = draftOf().pending;
@@ -360,7 +360,7 @@ describe('report form states', () => {
     await writeOverallNote('Keep this if the source disappears.');
     await act(async () => host.querySelector('form')!.requestSubmit());
     await until(
-      () => host.textContent!.includes('has no Clarity tooltip to report'),
+      () => host.textContent!.includes('has no Clarity tooltip'),
       'the removed item',
     );
     expect(draftOf().overall).toBe('Keep this if the source disappears.');
@@ -377,7 +377,7 @@ describe('report form states', () => {
     await writeOverallNote('Keep this if publication races Send.');
     await act(async () => host.querySelector('form')!.requestSubmit());
     await until(
-      () => host.textContent!.includes('The report catalog is updating.'),
+      () => host.textContent!.includes('The item list is updating.'),
       'the commit conflict',
     );
     expect(host.querySelector('fieldset')!.disabled).toBe(false);
@@ -548,6 +548,9 @@ describe('receipt and My reports scope', () => {
     const { useAuthStore } = await import('../../../stores/auth');
     useAuthStore.setState({ user: null, loading: false });
     const { ReceiptForReport, MyReportsForAccount } = await import('./ReportPublicPage');
+    // The account transition is the subject here. Resolve the lazy view's test-runner
+    // transform before starting the two-second DOM assertion window.
+    await import('./MyReports');
     const router = createMemoryRouter(
       [
         { path: '/report/r/:id', element: <ReceiptForReport /> },

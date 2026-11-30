@@ -92,9 +92,7 @@ it('lists groups with counts; leftovers are one quiet line until Show adds their
   expect(rows()).toEqual([1, 2, 4]);
   expect(header('a').textContent).toBe('Label a2');
   expect(header('~marker-only')).toBeNull();
-  expect(host.textContent).toContain(
-    '2 migration leftovers hidden: their text already matches live.',
-  );
+  expect(host.textContent).toContain('2 migration leftovers hidden.');
   expect(host.querySelector('a[aria-current="page"]')?.getAttribute('data-review-hash')).toBe('1');
   // Each row says what it is without a visit.
   expect(host.querySelector('a[data-review-hash="1"] small')?.textContent).toBe('New');

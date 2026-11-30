@@ -1,3 +1,4 @@
+import { currentCategoryKey, historicalCategoryKey, isHistoryOnlyCategory } from '@clarity/core';
 import type { Category } from './generatorSchema';
 
 /**
@@ -5,9 +6,9 @@ import type { Category } from './generatorSchema';
  * Labels only: category ids, legacy types, and export are unchanged. The generator still ships its
  * older labels; they are overridden here when the catalog loads, so every list reads one registry.
  *
- * Rules: always plural, modifier before the noun, "Perks" for the trait column, "Parts" for
+ * Rules: always plural, modifier before the noun, "Traits" for the trait column, "Parts" for
  * barrels/magazines/scopes/stocks; family order base, Enhanced, Exotic; families in the order
- * Perks, Origin Traits, Frames, Catalysts, Mods, Parts. Group order: Weapons, Armor, Artifact,
+ * Traits, Origin Traits, Frames, Catalysts, Mods, Parts. Group order: Weapons, Armor, Artifact,
  * Ghost, Subclasses, Other (Artifact Perks have their own group, owner 2026-11-09).
  */
 export const categoryGroups = [
@@ -35,9 +36,9 @@ const spec = (
 ): CategorySpec => ({ group, order, label, was });
 
 export const categorySpecs: Readonly<Record<string, CategorySpec>> = {
-  'weapon-trait': spec('Weapons', 100, 'Weapon Perks', 'Weapon Trait'),
-  'weapon-trait-enhanced': spec('Weapons', 101, 'Enhanced Weapon Perks', 'Weapon Trait Enhanced'),
-  'weapon-trait-exotic': spec('Weapons', 102, 'Exotic Weapon Perks', 'Weapon Trait Exotic'),
+  'weapon-trait': spec('Weapons', 100, 'Weapon Traits', 'Weapon Trait'),
+  'weapon-trait-enhanced': spec('Weapons', 101, 'Enhanced Weapon Traits', 'Weapon Trait Enhanced'),
+  'weapon-trait-exotic': spec('Weapons', 102, 'Exotic Weapon Traits', 'Weapon Trait Exotic'),
   'weapon-trait-enhanced-exotic': spec(
     'Weapons',
     103,
@@ -116,7 +117,7 @@ export const categorySpecs: Readonly<Record<string, CategorySpec>> = {
   'subclass-fragment': spec('Subclasses', 400, 'Fragments', 'Subclass Fragment'),
   'subclass-aspect': spec('Subclasses', 410, 'Aspects', 'Subclass Aspect'),
   'subclass-super': spec('Subclasses', 420, 'Supers', 'Subclass Super'),
-  'subclass-grenade': spec('Subclasses', 430, 'Grenades', 'Subclass Grenade'),
+  'subclass-grenade': spec('Subclasses', 430, 'Grenade Abilities', 'Subclass Grenade'),
   'subclass-melee': spec('Subclasses', 440, 'Melee Abilities', 'Subclass Melee'),
   'subclass-class': spec('Subclasses', 450, 'Class Abilities', 'Subclass Class'),
   'subclass-movement': spec('Subclasses', 460, 'Movement Abilities', 'Subclass Movement'),
@@ -134,7 +135,7 @@ export const categorySpecs: Readonly<Record<string, CategorySpec>> = {
 export const unknownCategoryLabel = (id: string) => `Other: ${id}`;
 
 export function categoryDisplay(id: string): Pick<Category, 'label' | 'group' | 'order'> {
-  const known = categorySpecs[id];
+  const known = categorySpecs[historicalCategoryKey(id)];
   return known
     ? { label: known.label, group: known.group, order: known.order }
     : { label: unknownCategoryLabel(id), group: 'Other', order: 9999 };
@@ -148,13 +149,26 @@ export function presentCategory<T extends Category>(category: T): T {
 /** All categories, presented and in the editor's group and category order (not the generator's). */
 export function presentCategories<T extends Category>(categories: readonly T[]): T[] {
   return categories
+    .filter(({ id }) => !isHistoryOnlyCategory(id))
     .map(presentCategory)
     .sort((a, b) => groupRank(a.group) - groupRank(b.group) || a.order - b.order);
 }
 
 /** Earlier name of a category, so searches typed from habit still find it. */
 export function previousCategoryLabel(id: string): string {
-  return categorySpecs[id]?.was ?? '';
+  return categorySpecs[historicalCategoryKey(id)]?.was ?? '';
+}
+
+const formerEditorLabels = new Map([
+  ['weapon-trait', 'Weapon Perks'],
+  ['enhanced-weapon-trait', 'Enhanced Weapon Perks'],
+  ['exotic-weapon-trait', 'Exotic Weapon Perks'],
+  ['grenade-ability', 'Grenades'],
+]);
+
+export function categorySearchAliases(id: string): string {
+  const current = currentCategoryKey(id);
+  return `${current} ${previousCategoryLabel(id)} ${formerEditorLabels.get(current) ?? ''}`;
 }
 
 export function groupRank(group: string): number {
@@ -178,5 +192,7 @@ export function nonEmptyCategories<T extends { id: string }>(data: {
     populated.set(data.items, ids);
   }
   const used = ids;
-  return data.categories.filter((category) => used.has(category.id));
+  return data.categories.filter(
+    (category) => used.has(category.id) && !isHistoryOnlyCategory(category.id),
+  );
 }

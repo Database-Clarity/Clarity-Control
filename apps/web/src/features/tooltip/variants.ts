@@ -1,4 +1,10 @@
-import { languages, parseMarkup, type Lang, type MarkupGlobals } from '@clarity/core';
+import {
+  categoryMarkupType,
+  languages,
+  parseMarkup,
+  type Lang,
+  type MarkupGlobals,
+} from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import type { Drafts } from '../../services/draftStorage';
 import { tooltipImports } from '../../services/tooltipImports';
@@ -19,9 +25,9 @@ export function enhancedVariants(hash: number, data: EditorData): number[] {
   return variantHashes(base, data).filter((variant) => variant !== base);
 }
 
-function legacyTypeOf(variant: number, data: EditorData): string | undefined {
+function categoryOf(variant: number, data: EditorData) {
   const categoryId = data.items[variant]?.categoryId;
-  return data.categories.find((category) => category.id === categoryId)?.legacyType;
+  return data.categories.find((category) => category.id === categoryId);
 }
 
 const importCatalogs = new WeakMap<EditorData, Map<Lang, Record<string, string>>>();
@@ -42,7 +48,7 @@ function globalsFor(variant: number, lang: Lang, data: EditorData): MarkupGlobal
     variables: imports[2] ?? '',
     titles: imports[3] ?? '',
     imports,
-    type: legacyTypeOf(variant, data),
+    type: categoryMarkupType(categoryOf(variant, data)),
   };
 }
 
@@ -138,7 +144,7 @@ export function enhancedRender(
       (drafts[hash]?.next ?? tooltipFor(hash, data)).text[lang]?.text ?? '';
     result = {
       text: form === 'derived' ? textOf(base) : textOf(variant),
-      type: legacyTypeOf(variant, data),
+      type: categoryMarkupType(categoryOf(variant, data)),
       form,
     };
     cache.set(key, result);
@@ -148,19 +154,18 @@ export function enhancedRender(
 
 /**
  * A real base -> enhanced pair: the variant's category is its base's category plus " Enhanced"
- * ("Weapon Trait" -> "Weapon Trait Enhanced"). Weapon-perk copies, exotic frames and origin traits
- * are variants too, but they are not enhanced versions of anything and carry no enhanced mark.
+ * ("Weapon Trait" -> "Weapon Trait Enhanced") or the generator supplies an explicit category pair.
  */
 export function isEnhancedPair(base: number, variant: number, data: EditorData): boolean {
   if (isEnhancedCategoryPair(base, variant, data)) return true;
-  const type = legacyTypeOf(variant, data);
-  const baseType = legacyTypeOf(base, data);
+  const type = categoryOf(variant, data)?.legacyType;
+  const baseType = categoryOf(base, data)?.legacyType;
   return Boolean(type && baseType && type === `${baseType} Enhanced`);
 }
 
 /**
- * Enhanced parts, origin traits, and mods share the "Weapon Trait Enhanced" export type.
- * Use their generator-linked base categories instead (mods can belong to parts too).
+ * Enhanced parts, origin traits, and mods use the generator-linked base categories
+ * (mods can belong to parts too).
  * The generator resolves name, plug category, and socket-context ambiguity; never infer a link here.
  */
 const enhancedCategoryPairs: Readonly<Record<string, readonly string[]>> = {

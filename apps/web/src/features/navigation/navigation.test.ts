@@ -259,7 +259,9 @@ describe('tooltip catalog', () => {
     expect(markup.match(/<button[^>]*role="combobox"[^>]*aria-label="Category"/g)).toHaveLength(1);
     expect(markup).not.toContain('<details');
     // The combobox shows the current item and keeps its list closed until asked.
-    expect(markup).toMatch(/<input[^>]*role="combobox"[^>]*aria-expanded="false"[^>]*value="Base"/);
+    const combobox = markup.match(/<input[^>]*\srole="combobox"[^>]*>/)?.[0];
+    expect(combobox).toContain(' aria-expanded="false"');
+    expect(combobox).toContain(' value="Base"');
     expect(markup).not.toContain('role="listbox"');
     expect(markup).not.toContain('Step within category');
     expect(markup.match(/<button/g)).toHaveLength(1);

@@ -3,20 +3,25 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, test, vi } from 'vitest';
-import { newStyleFile, type StyleFile } from '@clarity/export';
+import { compile, newStyleFile, type StyleFile } from '@clarity/export';
+import { showcaseId, showcaseText } from '@clarity/core/markup/showcase';
+import resolvedShowcase from '../../../../../packages/export/test/fixtures/showcase-structured.json';
+import tooltipStyles from '../preview/TooltipPreview.module.scss';
 import { fromConfig } from './configModel';
 import { PreviewPanel, type LastOutput } from './PreviewPanel';
+import type { usePreview } from './useSite';
 
 const preview = vi.hoisted(() => ({ state: { kind: 'loading' } as Record<string, unknown> }));
 vi.mock('./useSite', () => {
   const site = { manifest: null, error: null };
   return {
-    usePreview: () => ({ state: preview.state, newer: null }),
     useSiteStore: Object.assign((pick: (value: typeof site) => unknown) => pick(site), {
       getState: () => site,
     }),
   };
 });
+
+const previewProps = () => ({ ...preview, newer: null }) as ReturnType<typeof usePreview>;
 
 test('the showcase is the default pick, independent of recent picks, and can be picked again', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -35,7 +40,9 @@ test('the showcase is the default pick, independent of recent picks, and can be 
       root.render(
         <MemoryRouter>
           <PreviewPanel
+            preview={previewProps()}
             projectId="example"
+            maintainer={false}
             state={state}
             file={file}
             pick={pick}
@@ -67,6 +74,75 @@ test('the showcase is the default pick, independent of recent picks, and can be 
   }
 });
 
+test('renders the canonical showcase from structured compiler output', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const file = newStyleFile('example', 'structured');
+  file.data.includeShowcase = true;
+  const state = fromConfig(
+    { schema: 1, id: 'example', name: 'Example', files: [file] },
+    'a'.repeat(40),
+  );
+  const perks = Object.fromEntries(
+    [1, 2, 3].map((hash) => [
+      hash,
+      {
+        hash,
+        name: 'Reserved library',
+        type: 'none' as const,
+        editor: { en: { main: '', secondary: '' } },
+        uploadedBy: '',
+        lastUpload: 0,
+        updateTracker: { descriptions: {} },
+        inLiveDatabase: true,
+        uploadToLive: true,
+      },
+    ]),
+  );
+  const compiled = compile({ perks }, file, { catalog: { items: {}, categories: [] } });
+  expect(compiled.file).toEqual(resolvedShowcase);
+  preview.state = {
+    kind: 'ready',
+    client: {
+      sample: async () => ({
+        preview: { kind: 'entry', entry: compiled.expanded![showcaseId], source: showcaseText },
+        live: null,
+      }),
+    },
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <PreviewPanel
+            preview={previewProps()}
+            projectId="example"
+            maintainer={false}
+            state={state}
+            file={file}
+            pick={null}
+            onPick={() => undefined}
+            language={null}
+            onLanguage={() => undefined}
+            lastOutput={{ current: null }}
+          />
+        </MemoryRouter>,
+      ),
+    );
+    const drawn = host.querySelector('[aria-label="Rendered"]')!;
+    expect(drawn.textContent).toContain('Enhanced perks get this line');
+    expect(drawn.textContent).toContain('3 stacks, 30%, 3x.');
+    for (const name of ['elementText', 'enhancedArrow', 'arrow', 'bold', 'pve', 'pvp', 'spacer'])
+      expect(drawn.getElementsByClassName(tooltipStyles[name]).length, name).toBeGreaterThan(0);
+    expect(drawn.querySelector('a[href="https://d2clarity.com"]')?.textContent).toBe('Links');
+    expect(drawn.querySelector('[role="tooltip"]')?.textContent).toContain('This text is the note');
+  } finally {
+    await act(async () => root.unmount());
+    preview.state = { kind: 'loading' };
+  }
+});
+
 test('last-edit marks clear when another perk is picked, even one that is not in the file', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   // Perk 100 has two lines; the second is bold unless the file drops bold. Perk 200 is absent.
@@ -75,6 +151,7 @@ test('last-edit marks clear when another perk is picked, even one that is not in
       hash === '100'
         ? {
             kind: 'entry',
+            source: 'Plain\n<bold Edited />',
             entry: {
               hash: 100,
               descriptions: {
@@ -94,7 +171,10 @@ test('last-edit marks clear when another perk is picked, even one that is not in
         : { kind: 'absent', reason: 'Category weapon-trait is not chosen' },
     live: null,
   }));
-  preview.state = { kind: 'ready', client: { sample } };
+  preview.state = {
+    kind: 'ready',
+    client: { sample, sandboxNames: async () => ({ '100': 'Pinned sandbox perk' }) },
+  };
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -106,12 +186,14 @@ test('last-edit marks clear when another perk is picked, even one that is not in
     'a'.repeat(40),
   );
   const lastOutput: { current: LastOutput | null } = { current: null };
-  const render = async (file: StyleFile, pick: string) =>
+  const render = async (file: StyleFile, pick: string, maintainer = false) =>
     act(async () =>
       root.render(
         <MemoryRouter>
           <PreviewPanel
+            preview={previewProps()}
             projectId="example"
+            maintainer={maintainer}
             state={state}
             file={file}
             pick={pick}
@@ -126,7 +208,27 @@ test('last-edit marks clear when another perk is picked, even one that is not in
   const marked = () => host.querySelectorAll('[data-changed]').length;
   try {
     await render(keep, '100');
+    expect(host.textContent).toContain('Pinned sandbox perk');
     expect(marked()).toBe(0);
+    expect(host.textContent).not.toContain('Markup source');
+    await render(keep, '100', true);
+    expect(host.textContent).toContain('Markup source');
+    await render(keep, '100');
+    expect(host.textContent).not.toContain('Markup source');
+    const stringified = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Stringified JSON',
+    )!;
+    await act(async () => stringified.click());
+    const compact = host.querySelector('[aria-label="Stringified entry"]')?.textContent;
+    expect(compact).toBe(
+      JSON.stringify({
+        hash: 100,
+        descriptions: {
+          en: [{ parts: [{ text: 'Plain' }] }, { parts: [{ text: 'Plain', style: ['bold'] }] }],
+        },
+      }),
+    );
+    await act(async () => stringified.click());
     await render(drop, '100');
     expect(marked()).toBe(1);
     expect(host.textContent).toContain('1 line changed by your last edit');

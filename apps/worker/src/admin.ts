@@ -30,7 +30,12 @@ export async function managePermissions(
     if (input.revision !== file.sha) {
       throw new HttpError(409, 'Permissions changed since they were loaded; reload and retry');
     }
-    const next = input.permissions;
+    // An older client's save has no `worklists` block (built-in worklist visibility): it keeps the
+    // stored block rather than erasing it. A client that sends the block replaces it.
+    const next =
+      input.permissions.worklists === undefined && current.worklists !== undefined
+        ? { ...input.permissions, worklists: current.worklists }
+        : input.permissions;
     // Partner membership changes only through PUT /exports/projects/:id/partners (logins resolved
     // to ids there). A client that drops or edits `partners` here (an older bundle) is refused.
     if (stableStringify(next.partners ?? null) !== stableStringify(current.partners ?? null)) {

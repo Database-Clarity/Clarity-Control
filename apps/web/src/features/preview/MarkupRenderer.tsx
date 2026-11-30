@@ -5,6 +5,7 @@ import {
   useId,
   useMemo,
   useRef,
+  type HTMLAttributes,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
@@ -34,10 +35,12 @@ export function TitleAnchor({
   part,
   id: suppliedId,
   children,
+  inertLinks,
 }: {
   part: MarkupSpan;
   id?: string;
   children?: ReactNode;
+  inertLinks?: boolean;
 }) {
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
@@ -120,7 +123,10 @@ export function TitleAnchor({
         role="tooltip"
         id={id}
       >
-        <Lines lines={part.title ?? []} />
+        <MarkupLines
+          lines={part.title ?? []}
+          renderParts={inertLinks ? inertLinkParts : undefined}
+        />
       </span>
     </span>
   );
@@ -148,7 +154,15 @@ function numberText(part: MarkupSpan): ReactNode {
   if (at < part.text.length) out.push(part.text.slice(at));
   return out;
 }
-export function PreviewSpan({ part }: { part: MarkupSpan }) {
+export function PreviewSpan({
+  part,
+  renderText = numberText,
+  inertLinks = false,
+}: {
+  part: MarkupSpan;
+  renderText?: (part: MarkupSpan) => ReactNode;
+  inertLinks?: boolean;
+}) {
   const id = useId();
   const link = part.link ? linkUrl(part.link) : undefined;
   if (part.classNames?.includes('arrow'))
@@ -156,20 +170,20 @@ export function PreviewSpan({ part }: { part: MarkupSpan }) {
   return (
     <span className={classNames(part.classNames)}>
       {part.title ? (
-        <TitleAnchor part={part} id={id}>
-          {numberText(part)}
+        <TitleAnchor part={part} id={id} inertLinks={inertLinks}>
+          {renderText(part)}
         </TitleAnchor>
-      ) : link ? (
+      ) : link && !inertLinks ? (
         <a href={link} target="_blank" rel="noreferrer">
-          {numberText(part)}
+          {renderText(part)}
         </a>
-      ) : part.link ? (
+      ) : part.link && !inertLinks ? (
         <TitleAnchor
           part={{ text: part.text, title: [{ linesContent: [{ text: 'Unsafe link omitted' }] }] }}
           id={id}
         />
       ) : (
-        <span>{numberText(part)}</span>
+        <span>{renderText(part)}</span>
       )}
     </span>
   );
@@ -189,6 +203,11 @@ function lineKey(line: MarkupLine) {
   return key;
 }
 type RenderParts = (parts: MarkupSpan[]) => ReactNode;
+type MarkupRow = NonNullable<MarkupLine['table']>[number];
+type SlicePart = (source: MarkupSpan, slice: MarkupSpan, start: number) => MarkupSpan;
+type MarkupAttributes = (
+  block: MarkupLine | MarkupRow,
+) => HTMLAttributes<HTMLDivElement | HTMLTableRowElement> | undefined;
 function previewSymbol(part: MarkupSpan): WrapPart['symbol'] {
   if (part.classNames?.includes('arrow')) return 'arrow';
   if (
@@ -223,8 +242,14 @@ function textPart(part: MarkupSpan, from: number, to = part.text!.length): Marku
 }
 const normalParts: RenderParts = (parts) =>
   parts.map((part, index) => <PreviewSpan key={index} part={part} />);
+const inertLinkParts: RenderParts = (parts) =>
+  parts.map((part, index) => <PreviewSpan key={index} part={part} inertLinks />);
 
-export function renderWrappedParts(parts: MarkupSpan[], draw: RenderParts = normalParts) {
+export function renderWrappedParts(
+  parts: MarkupSpan[],
+  draw: RenderParts = normalParts,
+  slicePart?: SlicePart,
+) {
   if (!parts.some(previewSymbol)) return draw(parts);
   const layout = parts.map((part) => ({
     text: part.text,
@@ -241,7 +266,9 @@ export function renderWrappedParts(parts: MarkupSpan[], draw: RenderParts = norm
     draw(
       slices.map(({ index, from, to }) => {
         const part = parts[index];
-        return from === 0 && to === (part.text?.length ?? 0) ? part : textPart(part, from, to);
+        if (from === 0 && to === (part.text?.length ?? 0)) return part;
+        const slice = textPart(part, from, to);
+        return slicePart ? slicePart(part, slice, from) : slice;
       }),
     );
   return runs.map(({ glued, slices }, index) =>
@@ -267,10 +294,14 @@ const PreviewLine = memo(
     line,
     renderParts = normalParts,
     extraClass,
+    attributes,
+    slicePart,
   }: {
     line: MarkupLine;
     renderParts?: RenderParts;
     extraClass?: string;
+    attributes?: MarkupAttributes;
+    slicePart?: SlicePart;
   }) {
     // Without a decoration the preview's DOM stays exactly as before.
     const className = extraClass
@@ -280,7 +311,7 @@ const PreviewLine = memo(
       <table className={className}>
         <tbody>
           {line.table.map((row, rowIndex) => (
-            <tr key={rowIndex} className={classNames(row.classNames)}>
+            <tr key={rowIndex} {...blockProps(row)}>
               {row.rowContent?.map((cell, cellIndex) => (
                 <td
                   key={cellIndex}
@@ -288,7 +319,7 @@ const PreviewLine = memo(
                   rowSpan={cell.rowSpan}
                   className={classNames(cell.classNames)}
                 >
-                  {renderWrappedParts(cell.cellContent, renderParts)}
+                  {renderWrappedParts(cell.cellContent, renderParts, slicePart)}
                 </td>
               ))}
             </tr>
@@ -296,12 +327,23 @@ const PreviewLine = memo(
         </tbody>
       </table>
     ) : (
-      <div className={className}>{renderWrappedParts(line.linesContent ?? [], renderParts)}</div>
+      <div {...blockProps(line, className)}>
+        {renderWrappedParts(line.linesContent ?? [], renderParts, slicePart)}
+      </div>
     );
+
+    function blockProps(block: MarkupLine | MarkupRow, names = classNames(block.classNames)) {
+      const props = attributes?.(block);
+      return props?.className
+        ? { ...props, className: names ? `${names} ${props.className}` : props.className }
+        : { ...props, className: names };
+    }
   },
   (previous, next) =>
     previous.renderParts === next.renderParts &&
     previous.extraClass === next.extraClass &&
+    previous.attributes === next.attributes &&
+    previous.slicePart === next.slicePart &&
     (previous.line === next.line || lineKey(previous.line) === lineKey(next.line)),
 );
 
@@ -316,19 +358,31 @@ export function MarkupLines({
   beforeLine,
   afterLines,
   lineClass,
+  attributes,
+  slicePart,
 }: {
   lines: MarkupLine[];
   renderParts?: RenderParts;
   beforeLine?: (index: number) => ReactNode;
   afterLines?: ReactNode;
   lineClass?: (line: MarkupLine) => string | undefined;
+  /** Reading surfaces can attach controls to display lines, including individual table rows. */
+  attributes?: MarkupAttributes;
+  /** Preserve a caller's annotation position when a symbol wrap splits a span. */
+  slicePart?: SlicePart;
 }) {
   return (
     <>
       {lines.map((line, index) => (
         <Fragment key={index}>
           {beforeLine?.(index)}
-          <PreviewLine line={line} renderParts={renderParts} extraClass={lineClass?.(line)} />
+          <PreviewLine
+            line={line}
+            renderParts={renderParts}
+            extraClass={lineClass?.(line)}
+            attributes={attributes}
+            slicePart={slicePart}
+          />
         </Fragment>
       ))}
       {afterLines}

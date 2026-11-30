@@ -121,9 +121,9 @@ describe('save enrichers', () => {
     ).rejects.toThrow('English source');
   });
   it('runs extensions sequentially and propagates errors rather than saving partial enrichment', async () => {
-    const first = vi.fn(async ({ next }: { next: Tooltip }) => ({ ...next, associated: [20] }));
+    const first = vi.fn(async ({ next }: { next: Tooltip }) => ({ ...next, associated: [{ hash: 20, kind: 'related' as const }] }));
     const second = vi.fn(async ({ next }: { next: Tooltip }) => {
-      expect(next.associated).toEqual([20]);
+      expect(next.associated).toEqual([{ hash: 20, kind: 'related' as const }]);
       throw new Error('snapshot unavailable');
     });
     saveEnrichers.push(first, second);

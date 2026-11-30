@@ -75,7 +75,10 @@ describe('rerun safeguards', () => {
     const before = await inventory(root);
     await writeMigration(root, initial);
     expect(await inventory(root)).toEqual(before);
-    const next = { ...initial, tooltips: [{ ...tooltip, associated: [123] }] };
+    const next = {
+      ...initial,
+      tooltips: [{ ...tooltip, associated: [{ hash: 123, kind: 'related' as const }] }],
+    };
     const plan = await planMigration(root, next);
     expect(plan).toHaveLength(1);
     await commitFiles(root, plan, { approvedPlan: dataDiff(plan) });
@@ -98,7 +101,10 @@ describe('rerun safeguards', () => {
     }
     await writeFile(join(root, 'other.txt'), 'unmanaged authored object');
     const before = await inventory(root);
-    const next = { ...initial, tooltips: [{ ...tooltip, associated: [123] }] };
+    const next = {
+      ...initial,
+      tooltips: [{ ...tooltip, associated: [{ hash: 123, kind: 'related' as const }] }],
+    };
     const plan = await planMigration(root, next);
     expect(dataDiff(plan).map(({ operation }) => operation)).toEqual([
       'modify',
@@ -446,7 +452,7 @@ describe('rerun safeguards', () => {
     const root = await fixture();
     const plan = await planMigration(root, {
       ...initial,
-      tooltips: [{ ...tooltip, associated: [99] }],
+      tooltips: [{ ...tooltip, associated: [{ hash: 99, kind: 'related' }] }],
     });
     await expect(commitFiles(root, plan, { approvedPlan: [] })).rejects.toThrow('Approved diff');
     await writeFile(join(root, 'tooltips', '10.json'), 'concurrent authored bytes');

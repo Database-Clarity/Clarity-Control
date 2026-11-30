@@ -1,10 +1,16 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { resolveAlias, type CompendiumData } from '@clarity/core';
+import {
+  currentCategoryKey,
+  historicalCategoryKey,
+  resolveAlias,
+  type CompendiumData,
+} from '@clarity/core';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { itemFor } from '../navigation/catalog';
 import { isSetSelector } from './itemClassification';
 import { linkLocation, matchLocation, type SourceLocation } from './sourceLocation';
+import { useSharedDecisionSnapshot, type SharedDecisions } from './sharedDecisions';
 import { useCompendiumStore } from './store';
 import { compendiumChanges } from './tracking';
 
@@ -18,13 +24,17 @@ export interface LinkedSource {
   location?: SourceLocation;
 }
 
-/** Saved links whose source is no longer as it was saved, newest snapshot first. */
-function changedSources(editor: EditorData, data: CompendiumData): LinkedSource[] {
-  return compendiumChanges(editor.bundle.tooltips, data).map(({ tooltip, resolution }) => {
-    const item = itemFor(tooltip.hash, editor);
+/** Links whose source changed, newest snapshot first. */
+export function changedSources(
+  editor: EditorData,
+  data: CompendiumData,
+  shared?: SharedDecisions,
+): LinkedSource[] {
+  return compendiumChanges(editor, data, shared).map(({ hash, link, resolution }) => {
+    const item = itemFor(hash, editor);
     return {
-      hash: tooltip.hash,
-      name: item?.name ?? String(tooltip.hash),
+      hash,
+      name: item?.name ?? String(hash),
       category: item?.categoryId ?? 'other',
       status:
         'row' in resolution
@@ -32,11 +42,11 @@ function changedSources(editor: EditorData, data: CompendiumData): LinkedSource[
             ? 'Moved'
             : 'Changed'
           : 'Needs relink',
-      snapshotAt: tooltip.compendium!.snapshotAt,
+      snapshotAt: link.snapshotAt,
       location:
         'row' in resolution
           ? matchLocation(resolution, data)
-          : linkLocation(tooltip.compendium!, data, { stale: true }),
+          : linkLocation(link, data, { stale: true }),
     };
   });
 }
@@ -65,14 +75,24 @@ function withoutLinks(editor: EditorData): LinkedSource[] {
 
 export type LinkedList = 'changes' | 'unlinked';
 
+export function filterLinkedSources(rows: LinkedSource[], query: string, category = '') {
+  const search = query.trim().toLowerCase();
+  return rows.filter(
+    (row) =>
+      (!category || row.category === category) &&
+      (!search || `${row.name} ${row.hash}`.toLowerCase().includes(search)),
+  );
+}
+
 /** The Source changes view: its list and the filters, which live in the URL. */
 export function useLinkedSources() {
   const editor = useDataStore((state) => state.data);
   const data = useCompendiumStore((state) => state.data);
+  const shared = useSharedDecisionSnapshot();
   const [params, setParams] = useSearchParams();
   const list: LinkedList = params.get('linkedList') === 'unlinked' ? 'unlinked' : 'changes';
   const query = params.get('linkedQuery') ?? '';
-  const category = params.get('linkedCategory') ?? '';
+  const category = historicalCategoryKey(params.get('linkedCategory') ?? '');
   /** null until the sheet is loaded. */
   const rows = useMemo(
     () =>
@@ -80,15 +100,10 @@ export function useLinkedSources() {
         ? null
         : list === 'unlinked'
           ? withoutLinks(editor)
-          : data && changedSources(editor, data),
-    [editor, data, list],
+          : data && changedSources(editor, data, shared),
+    [editor, data, list, shared],
   );
-  const searched = useMemo(() => {
-    const search = query.trim().toLowerCase();
-    return (rows ?? []).filter(
-      (row) => !search || `${row.name} ${row.hash}`.toLowerCase().includes(search),
-    );
-  }, [rows, query]);
+  const searched = useMemo(() => filterLinkedSources(rows ?? [], query), [rows, query]);
   /** Categories with matching rows, in catalog order. */
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -101,9 +116,9 @@ export function useLinkedSources() {
   const shown = category ? searched.filter((row) => row.category === category) : searched;
   const set = (key: 'linkedList' | 'linkedQuery' | 'linkedCategory', value: string) => {
     const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
+    if (value) next.set(key, key === 'linkedCategory' ? currentCategoryKey(value) : value);
     else next.delete(key);
     setParams(next, { replace: true });
   };
-  return { editor, list, query, category, rows, searched, categories, shown, set };
+  return { editor, list, query, category, rows, searched, categories, shown, shared, set };
 }

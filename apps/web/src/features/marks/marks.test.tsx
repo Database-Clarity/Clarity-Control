@@ -465,12 +465,13 @@ it('fails closed on malformed reloads while retaining read-only display', async 
 });
 it('requires an in-page confirmation before removing a type and all its marks', async () => {
   await act(async () => root.render(<MarkTypes />));
-  await click('Remove Needs retesting');
+  await click('Edit Needs retesting');
+  await click('Remove type and its 1 mark');
   expect(apiRequest).not.toHaveBeenCalled();
-  expect(document.body.textContent).toContain('1 entries');
-  await click('Cancel removal');
+  expect(document.body.textContent).toContain('its marks on 1 entry');
+  await click('Keep');
   expect(document.querySelector('[aria-label="Confirm mark type removal"]')).toBeNull();
-  await click('Remove Needs retesting');
+  await click('Remove type and its 1 mark');
   await click('Remove type and marks');
   expect(useMarksStore.getState().marks).toEqual({ types: [], entries: {} });
   expect(JSON.parse(vi.mocked(apiRequest).mock.calls.at(-1)![1]!.body as string).change).toEqual({
@@ -479,18 +480,20 @@ it('requires an in-page confirmation before removing a type and all its marks', 
     force: true,
   });
 });
-it('renames and recolours a type, and supports canceling an edit', async () => {
+it('lists each type with its scope and use, and renames and recolours one in place', async () => {
   await act(async () => root.render(<MarkTypes />));
+  const line = document.querySelector('[role=row]:not(:first-child)')!;
+  expect(line.textContent).toContain('Everyone');
+  expect(line.textContent).toContain('All languages');
+  expect(line.textContent).toContain('1 entry');
   await click('Edit Needs retesting');
-  await click('Cancel edit');
-  expect((document.querySelector('input') as HTMLInputElement).value).toBe('');
+  await click('Cancel');
+  expect(document.querySelector('form')).toBeNull();
   await click('Edit Needs retesting');
-  await act(async () => input(document.querySelector('input')!, 'Retest'));
-  await act(async () => {
-    const select = document.querySelector('select')!;
-    select.value = 'red';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  await act(async () => input(document.querySelector('form input')!, 'Retest'));
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[type=radio][value=red]')!.click(),
+  );
   await act(async () =>
     document
       .querySelector('form')!
@@ -503,9 +506,19 @@ it('renames and recolours a type, and supports canceling an edit', async () => {
     at,
   });
 });
-it('creates a new mark type with an optional colour', async () => {
+it('creates a new mark type with an optional colour and scope', async () => {
   await act(async () => root.render(<MarkTypes />));
-  await act(async () => input(document.querySelector('input')!, 'Needs testing'));
+  await click('New mark type');
+  await act(async () => input(document.querySelector('form input')!, 'Needs testing'));
+  // Unticking Everyone lists the roles, all ticked; take translators out.
+  const everyone = [...document.querySelectorAll('label')].find(
+    (label) => label.textContent === 'Everyone',
+  )!;
+  await act(async () => everyone.querySelector('input')!.click());
+  const translators = [...document.querySelectorAll('label')].find(
+    (label) => label.textContent === 'Translators',
+  )!;
+  await act(async () => translators.querySelector('input')!.click());
   await act(async () =>
     document
       .querySelector('form')!
@@ -515,6 +528,7 @@ it('creates a new mark type with an optional colour', async () => {
   expect(useMarksStore.getState().marks.types[1]).toMatchObject({
     label: 'Needs testing',
     colour: 'neutral',
+    scope: { roles: ['maintainer', 'editor', 'trial'] },
     by: 1,
   });
 });

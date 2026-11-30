@@ -145,6 +145,43 @@ describe('GET /exports/projects', () => {
     expect((await get('?project=dim', PARTNER)).status).toBe(502);
   });
 
+  it('serves a saved Discord file as Markdown with its own formatting', async () => {
+    const file = styleFile('descriptions');
+    fixture.moveData({
+      'exports/projects/dim.json': {
+        ...dimConfig(),
+        files: [
+          {
+            ...file,
+            preset: 'discord',
+            formatVersion: 1,
+            format: {
+              ...file.format,
+              symbols: { arc: { mode: 'replace', before: '<', after: '>' } },
+            },
+          },
+        ],
+      },
+    });
+    expect(await body(await get('', PARTNER))).toMatchObject({
+      projects: [{ files: [{ id: file.id, preset: 'markdown', formatVersion: 2 }] }],
+    });
+    expect(await body(await get('?project=dim', PARTNER))).toMatchObject({
+      config: {
+        files: [
+          {
+            preset: 'markdown',
+            formatVersion: 2,
+            format: {
+              links: file.format.links,
+              symbols: { arc: { mode: 'replace', text: '<>' } },
+            },
+          },
+        ],
+      },
+    });
+  });
+
   it('refuses every other role and lists an invalid stored config without serving it', async () => {
     for (const id of [EDITOR, TRIAL, TRANSLATOR, NOBODY])
       expect((await get('', id)).status).toBe(403);
@@ -925,6 +962,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       login: 'unknown',
       role: 'partner',
       languages: [],
+      worklists: [],
       projects: ['dim'],
       schedulePreparation: true,
     });
@@ -933,6 +971,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       login: 'bob',
       role: 'editor',
       languages: [],
+      worklists: ['drafts', 'parity', 'trial-changes'],
       schedulePreparation: true,
     });
     expect(await me(NOBODY)).toEqual({
@@ -940,6 +979,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       login: 'unknown',
       role: null,
       languages: [],
+      worklists: [],
       schedulePreparation: true,
     });
     fixture.moveData({
@@ -954,6 +994,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       login: 'bob',
       role: 'editor',
       languages: [],
+      worklists: ['drafts', 'parity', 'trial-changes'],
       projects: ['dim'],
       schedulePreparation: true,
     });
@@ -963,6 +1004,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       login: 'unknown',
       role: null,
       languages: [],
+      worklists: [],
       schedulePreparation: true,
     });
     expect(await me(MAINTAINER)).toMatchObject({ role: 'maintainer' });

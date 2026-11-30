@@ -1,4 +1,4 @@
-// The four styles a new file starts from (spec section 6). A style is only a starting point: the
+// The styles a new file starts from (spec section 6). A style is only a starting point: the
 // page copies its format into the file's config, where every row can be changed. The compiler
 // reads the config alone, so a symbol added to the engine later stays out of every existing file
 // until its owner chooses it ("nothing new", owner 2026-11-11).
@@ -14,7 +14,8 @@ import {
 
 const keep: SymbolRule = { mode: 'keep' };
 const drop: SymbolRule = { mode: 'drop' };
-const replace = (before: string, after = ''): SymbolRule => ({ mode: 'replace', before, after });
+const replace = (text: string): SymbolRule => ({ mode: 'replace', text });
+const wrap = (before: string, after: string): SymbolRule => ({ mode: 'replace', before, after });
 
 const iconWords: Record<(typeof iconSymbols)[number], string> = {
   kinetic: '[Kinetic]',
@@ -41,20 +42,25 @@ const every = (rule: (symbol: SymbolId) => SymbolRule) =>
     SymbolRule
   >;
 
-const markdownSymbols = (icons: 'words' | 'drop') =>
-  every((symbol) => {
-    if ((iconSymbols as readonly string[]).includes(symbol))
-      return icons === 'words' ? replace(iconWords[symbol as keyof typeof iconWords]) : drop;
+const markdown: FileFormat = {
+  symbols: every((symbol) => {
+    if (Object.hasOwn(iconWords, symbol))
+      return replace(iconWords[symbol as keyof typeof iconWords]);
     if (symbol === 'arrow') return replace('→');
-    if (symbol === 'bold') return replace('**', '**');
+    if (symbol === 'bold') return wrap('**', '**');
     if (symbol === 'enhancedArrow') return replace('[enh]');
+    if (symbol === 'elementText') return wrap('*', '*');
     return drop;
-  });
+  }),
+  titles: { mode: 'drop' },
+  links: { mode: 'replace', pattern: ['[', ']', '(<', '>)'] },
+  elementTags: true,
+  spacer: 'keep',
+};
 
 export const styleShapes: Record<Style, Shape> = {
   structured: 'lines',
   markdown: 'text',
-  discord: 'text',
   plain: 'text',
 };
 
@@ -66,20 +72,7 @@ export const styleFormats: Record<Style, FileFormat> = {
     elementTags: true,
     spacer: 'keep',
   },
-  markdown: {
-    symbols: markdownSymbols('words'),
-    titles: { mode: 'drop' },
-    links: { mode: 'replace', pattern: ['[', ']', '(', ')'] },
-    elementTags: true,
-    spacer: 'keep',
-  },
-  discord: {
-    symbols: markdownSymbols('drop'),
-    titles: { mode: 'drop' },
-    links: { mode: 'replace', pattern: ['[', ']', '(', ')'] },
-    elementTags: true,
-    spacer: 'keep',
-  },
+  markdown,
   plain: {
     symbols: { ...every(() => drop), arrow: replace('→') },
     titles: { mode: 'drop' },

@@ -83,7 +83,10 @@ describe('push-live', () => {
     expect((await fixture.request('/push-live', 'POST', { hashes: [123] })).status).toBe(200);
     expect(fixture.live).toMatchObject({ databaseSettings: settings });
   });
-  it('writes associations as a sorted canonical list and omits it otherwise', async () => {
+  it('writes published associations in authored order and omits an empty list', async () => {
+    const live = fixture.live as { perks: Record<string, unknown> };
+    for (const hash of [900, 200, 456])
+      live.perks[hash] = { hash, editor: { en: { main: 'Published', secondary: 'Published' } } };
     fixture.moveData({ 'tooltips/123.json': { ...tooltip(), associated: [900, 200, 456] } });
     expect((await fixture.request('/push-live', 'POST', { hashes: [123] })).status).toBe(200);
     expect(fixture.live).toMatchObject({ perks: { 123: { associated: [900, 200, 456] } } });
@@ -446,6 +449,7 @@ describe('permissions and history', () => {
       login: 'bob',
       role: 'translator',
       languages: ['ja'],
+      worklists: [],
       schedulePreparation: true,
     });
     const empty = await fixture.request('/permissions', 'PUT', {
@@ -521,6 +525,7 @@ describe('permissions and history', () => {
       login: 'unknown',
       role: null,
       languages: [],
+      worklists: [],
       schedulePreparation: true,
     });
     expect(await (await fixture.request('/me', 'GET', undefined, 4)).json()).toMatchObject({
@@ -580,6 +585,26 @@ it.each([125, 456])(
     expect(fixture.commits).toHaveLength(0);
   },
 );
+
+it('requires the signed publisher for a new reference to catalogue text missing from live', async () => {
+  fixture.extraItems = { 125: { hash: 125, name: 'Target', categoryId: 'perk' } };
+  fixture.moveData({ 'tooltips/123.json': { ...tooltip(), associated: [125] } });
+  const before = structuredClone(fixture.live);
+  const refuse = async () => {
+    const response = await fixture.request('/push-live', 'POST', { hashes: [123] });
+    expect(response.status).toBe(422);
+    expect(await response.text()).toContain(
+      'Tooltip 123 references tooltip 125 without published text',
+    );
+    expect(fixture.live).toEqual(before);
+    expect(fixture.commits).toHaveLength(0);
+  };
+  await refuse();
+  fixture.moveData({ 'tooltips/125.json': { ...tooltip('Saved target'), hash: 125 } });
+  await refuse();
+  expect((await fixture.request('/push-live', 'POST', { hashes: [123, 125] })).status).toBe(200);
+  expect(fixture.live).toMatchObject({ perks: { 123: { associated: [125] }, 125: { hash: 125 } } });
+});
 
 it('allows an intentionally emptied reserved global library to be pushed', async () => {
   const global = {

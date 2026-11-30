@@ -74,6 +74,10 @@ export async function save(
       ...(noTranslationImpact ? { noTranslationImpact } : {}),
     }),
   });
+  return readSaveResult(response);
+}
+
+export async function readSaveResult(response: Response): Promise<SaveResult> {
   if (response.status === 409) {
     const data = z
       .union([z.object({ conflicts: z.array(conflictSchema) }), z.object({ error: z.string() })])

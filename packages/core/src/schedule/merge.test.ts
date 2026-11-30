@@ -33,7 +33,7 @@ const live: Tooltip = {
     de: entry('Alt', T0, { sourceUpdatedAt: T0 }),
     fr: entry('Vieux', T0, { sourceUpdatedAt: T0 }),
   },
-  associated: [1, 2],
+  associated: [{ hash: 1, kind: 'related' as const }, { hash: 2, kind: 'related' as const }],
 };
 /** Current saved = live + unpublished saved work (custom name, Italian). */
 const current: Tooltip = {
@@ -45,7 +45,7 @@ const current: Tooltip = {
 const proposed: Tooltip = {
   ...current,
   text: { ...current.text, en: entry('New', T1), de: entry('Neu', T1, { sourceUpdatedAt: T1 }) },
-  associated: [1, 2, 3],
+  associated: [{ hash: 1, kind: 'related' as const }, { hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }],
 };
 
 describe('changed-field set (R17)', () => {
@@ -78,7 +78,7 @@ describe('changed-field set (R17)', () => {
       changedFields(snapA, { ...snapA, bungieSnapshot: { description: 'y', snapshotAt: T0 } }),
     ).toEqual(['bungieSnapshot']);
     expect(changedFields(current, { ...current, legacy: { uploadedBy: 'x' } })).toEqual(['legacy']);
-    expect(changedFields(current, { ...current, associated: [2, 1] })).toEqual(['associated']);
+    expect(changedFields(current, { ...current, associated: [{ hash: 2, kind: 'related' as const }, { hash: 1, kind: 'related' as const }] })).toEqual(['associated']);
     const withoutFr = omit(current.text, 'fr');
     expect(changedFields(current, { ...current, text: withoutFr })).toEqual(['text.fr']);
     expect(changedFields(null, { hash: 7, text: { en: entry('A') }, associated: [] })).toEqual([
@@ -278,7 +278,7 @@ describe('composition C1-C4', () => {
           de: entry('Neu', T1, { sourceUpdatedAt: T1 }),
           fr: live.text.fr,
         },
-        associated: [1, 2, 3],
+        associated: [{ hash: 1, kind: 'related' as const }, { hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }],
       },
     });
     // I3: the saved-but-unpublished custom name and Italian never publish through the batch.
@@ -331,18 +331,18 @@ describe('composition C1-C4', () => {
     const saved: Tooltip = {
       ...live,
       text: { ...live.text, en: entry('Saved', T1) },
-      associated: [1, 2],
+      associated: [{ hash: 1, kind: 'related' as const }, { hash: 2, kind: 'related' as const }],
     };
     const next: Tooltip = {
       ...saved,
       text: { ...saved.text, en: entry('Batch', T2) },
-      associated: [1, 2, 3],
+      associated: [{ hash: 1, kind: 'related' as const }, { hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }],
     };
     const result = compose({
       hash: 7,
       base: saved,
       proposed: next,
-      snapshot: { ...live, associated: [1] },
+      snapshot: { ...live, associated: [{ hash: 1, kind: 'related' as const }] },
       pushed: true,
     });
     // Base-only association 2 stays out of live: the batch adds 3 to the snapshot (sec r2 MUST 1).
@@ -350,31 +350,31 @@ describe('composition C1-C4', () => {
       status: 'overlay',
       changed: ['text.en', 'associated'],
       unpublished: ['text.en'],
-      tooltip: { associated: [1, 3] },
+      tooltip: { associated: [{ hash: 1, kind: 'related' as const }, { hash: 3, kind: 'related' as const }] },
     });
   });
   it('composes associations exactly as activation merges them (sec r2 MUST 1)', () => {
     // Association 5 was added and published after the batch's base; the batch adds 6.
-    const base: Tooltip = { ...live, associated: [1] };
-    const published: Tooltip = { ...live, associated: [1, 5] };
-    const next: Tooltip = { ...base, associated: [1, 6] };
+    const base: Tooltip = { ...live, associated: [{ hash: 1, kind: 'related' as const }] };
+    const published: Tooltip = { ...live, associated: [{ hash: 1, kind: 'related' as const }, { hash: 5, kind: 'related' as const }] };
+    const next: Tooltip = { ...base, associated: [{ hash: 1, kind: 'related' as const }, { hash: 6, kind: 'related' as const }] };
     const composed = compose({ hash: 7, base, proposed: next, snapshot: published, pushed: true });
     const activated = activate({ base, current: published, proposed: next });
     expect(composed).toMatchObject({
       status: 'overlay',
       unpublished: [],
-      tooltip: { associated: [1, 6, 5] },
+      tooltip: { associated: [{ hash: 1, kind: 'related' as const }, { hash: 6, kind: 'related' as const }, { hash: 5, kind: 'related' as const }] },
     });
-    expect(activated.ok && activated.tooltip.associated).toEqual([1, 6, 5]);
+    expect(activated.ok && activated.tooltip.associated).toEqual([{ hash: 1, kind: 'related' as const }, { hash: 6, kind: 'related' as const }, { hash: 5, kind: 'related' as const }]);
     // A batch removal applies to live, too.
     const removal = compose({
       hash: 7,
       base: published,
-      proposed: { ...published, associated: [5] },
-      snapshot: { ...live, associated: [1, 5, 8] },
+      proposed: { ...published, associated: [{ hash: 5, kind: 'related' as const }] },
+      snapshot: { ...live, associated: [{ hash: 1, kind: 'related' as const }, { hash: 5, kind: 'related' as const }, { hash: 8, kind: 'related' as const }] },
       pushed: true,
     });
-    expect(removal.status === 'overlay' && removal.tooltip.associated).toEqual([5, 8]);
+    expect(removal.status === 'overlay' && removal.tooltip.associated).toEqual([{ hash: 5, kind: 'related' as const }, { hash: 8, kind: 'related' as const }]);
   });
   it('base null consults publication history first (code F1)', () => {
     const created: Tooltip = { hash: 7, text: { en: entry('Brand new') }, associated: [] };
@@ -504,9 +504,9 @@ describe('activation (I4, Q4, R14, R17)', () => {
     expect(result.ok && result.tooltip.text.en).toEqual(proposed.text.en);
   });
   it('merges associations with merge3 rules', () => {
-    const later: Tooltip = { ...current, associated: [2, 1, 4] };
+    const later: Tooltip = { ...current, associated: [{ hash: 2, kind: 'related' as const }, { hash: 1, kind: 'related' as const }, { hash: 4, kind: 'related' as const }] };
     const result = activate({ base: current, current: later, proposed });
-    expect(result.ok && result.tooltip.associated).toEqual([1, 2, 3, 4]);
+    expect(result.ok && result.tooltip.associated).toEqual([{ hash: 1, kind: 'related' as const }, { hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }, { hash: 4, kind: 'related' as const }]);
   });
   it('legacy and bungieSnapshot follow merge3 (R17)', () => {
     const base: Tooltip = { ...current, bungieSnapshot: { description: 'd', snapshotAt: T0 } };
@@ -580,7 +580,7 @@ describe('resolution (R4, R12)', () => {
     });
     expect(result).toEqual({
       ok: true,
-      tooltip: { ...later, text: { ...later.text, de: proposed.text.de }, associated: [1, 2, 3] },
+      tooltip: { ...later, text: { ...later.text, de: proposed.text.de }, associated: [{ hash: 1, kind: 'related' as const }, { hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }] },
     });
     const upcoming = resolveActivation({
       base: current,
@@ -608,14 +608,14 @@ describe('resolution (R4, R12)', () => {
     });
     expect(result).toEqual({ ok: false, missing: ['custom'] });
     // Associations never conflict: merge3 merges them as sets.
-    const edited: Tooltip = { ...later, associated: [2] };
+    const edited: Tooltip = { ...later, associated: [{ hash: 2, kind: 'related' as const }] };
     const merged = resolveActivation({
       base: current,
       current: edited,
       proposed,
       choices: { 'text.en': 'current' },
     });
-    expect(merged.ok && merged.tooltip?.associated).toEqual([2, 3]);
+    expect(merged.ok && merged.tooltip?.associated).toEqual([{ hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }]);
   });
   it('several non-language changes', () => {
     const next: Tooltip = {
@@ -648,7 +648,7 @@ describe('resolution (R4, R12)', () => {
       hash: 9,
       custom: { name: 'Theirs', categoryId: 'c' },
       text: { en: entry('Someone else'), de: entry('Jemand', T0, { sourceUpdatedAt: T0 }) },
-      associated: [4],
+      associated: [{ hash: 4, kind: 'related' as const }],
     };
     // Base null with a current: merge against an empty base; current-only fields stay (sec MUST 1).
     expect(

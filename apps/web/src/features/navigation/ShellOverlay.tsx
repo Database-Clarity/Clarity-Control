@@ -22,7 +22,7 @@ import { phoneQuery, useMedia } from '../../ui/useMedia';
 import styles from './ShellOverlay.module.scss';
 import { useWorkspaceShortcutOwner } from '../../ui/interaction';
 import { ownsPortaledPopover } from '../../ui/Popover';
-import { overlayPartAttribute } from './FinderPicker';
+import { overlayPartAttribute } from './FinderPickerView';
 
 const focusable =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';

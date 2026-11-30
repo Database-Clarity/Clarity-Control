@@ -1,7 +1,8 @@
-import { decodeV2 } from '../../../decoder/decode-v2.mjs';
+import { referenceDecoderSource } from '../../../decoder/decode-v2.mjs';
 import assets from './assets.json';
 import { iconSymbols } from '../../v2/vocabulary.js';
 import { symbolWrapEdges, symbolWrapRuns } from '../../../../core/src/markup/renderWrapping.js';
+import { notePlacementSource } from './note-placement.js';
 
 const symbols = Object.fromEntries(
   [...iconSymbols, 'arrow', 'enhancedArrow'].map((id) => [
@@ -20,20 +21,102 @@ const symbols = Object.fromEntries(
 
 // Shipped as one readable, dependency-free ES module. No HTML from the data is interpreted.
 export const rendererSource =
-  `// SPDX-License-Identifier: MIT\n// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport const decode = ${decodeV2.toString()};\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst artwork = ${JSON.stringify(symbols)};\n` +
+  referenceDecoderSource() +
+  `// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport { decodeV2 as decode };\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst artwork = ${JSON.stringify(symbols)};\n` +
+  notePlacementSource +
   String.raw`
 const styles = new Set(['bold', 'exotic', 'pve', 'pvp']);
 const elements = new Set(['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic']);
 const hasIcon = id => Object.hasOwn(artwork, id);
+const symbolOf = part => part.symbol;
 const safeUrl = value => typeof value === 'string' && /^(https?:\/\/|mailto:)/i.test(value.trim()) ? value.trim() : null;
 const key = part => part.note ? 'note:' + JSON.stringify(part.note) : 'link:' + part.link;
 let serial = 0;
+let closeNote;
 const node = (tag, text, classes) => {
   const result = document.createElement(tag);
   if (text != null) result.textContent = text;
   if (classes) result.className = classes;
   return result;
 };
+/** Render a decorative icon from an app's existing Bungie manifest path. */
+export function renderPerkIcon(path) {
+  if (typeof path !== 'string' || !/^\/common\/destiny2_content\/icons\/[a-z0-9_.-]+\.(png|jpe?g|webp)$/i.test(path)) return null;
+  const image = node('img', null, 'clarity-perk-icon');
+  image.alt = '';
+  image.loading = 'lazy';
+  image.addEventListener('error', () => image.remove(), { once: true });
+  image.src = 'https://www.bungie.net' + path;
+  return image;
+}
+
+export function renderHeader(name, itemTypeDisplayName, { main = false, controls = [], iconPath } = {}) {
+  const band = node('div', null, 'clarity-header' + (main ? ' clarity-header-main' : ''));
+  const text = node('div', null, 'clarity-header-copy');
+  text.append(node('strong', name));
+  if (typeof itemTypeDisplayName === 'string' && itemTypeDisplayName.trim())
+    text.append(node('span', itemTypeDisplayName, 'clarity-header-type'));
+  const icon = renderPerkIcon(iconPath);
+  if (icon) band.append(icon);
+  band.append(text, ...controls);
+  return band;
+}
+/** Resolve one level of references from a decoded file, in authored order. */
+export function references(perks, hash, language, { nameForHash } = {}) {
+  return resolveReferences(perks, hash, perks[hash]?.references, language, nameForHash);
+}
+
+/** Resolve the two ordered groups from a decoded file. */
+export function referenceGroups(perks, hash, language, { nameForHash } = {}) {
+  const perk = perks[hash];
+  const resolve = entries => resolveReferences(perks, hash, entries, language, nameForHash);
+  return {
+    buildsOn: resolve(perk?.buildsOn),
+    references: resolve(perk?.references),
+  };
+}
+
+function resolveReferences(perks, hash, entries, language, nameForHash) {
+  if (!Array.isArray(entries)) return [];
+  return entries.flatMap(target => {
+    if (target === Number(hash) || !Object.hasOwn(perks, target)) return [];
+    const perk = perks[target];
+    const name = perk.name || nameForHash?.(target);
+    const lines = perk.descriptions[language] ?? perk.descriptions.en;
+    const hasText = typeof lines === 'string' ? Boolean(lines.trim()) :
+      lines?.some(line => line.parts?.some(part => part.text?.trim() || hasIcon(symbolOf(part))));
+    return name && hasText ? [{ hash: target, name, lines, ...(perk.category ? { category: perk.category } : {}) }] : [];
+  });
+}
+
+/** Name tags, with the app's manifest icon when supplied. The host adds a translated heading and its interactions. */
+export function renderReferences(entries, { label, interactive = false, manifestForHash } = {}) {
+  const group = node('div', null, 'clarity-references');
+  if (!entries.length) return group;
+  if (label) group.append(node('strong', label, 'clarity-references-label'));
+  const list = node('ul');
+  for (const entry of entries) {
+    const item = node('li');
+    const name = node(interactive ? 'button' : 'span', null, 'clarity-reference-name');
+    if (interactive) name.type = 'button';
+    const icon = renderPerkIcon(manifestForHash?.(entry.hash)?.icon);
+    if (icon) name.append(icon);
+    name.append(node('span', entry.name, 'clarity-reference-label'));
+    name.dataset.referenceHash = String(entry.hash);
+    item.append(name);
+    list.append(item);
+  }
+  group.append(list);
+  return group;
+}
+
+export function renderReference(entry, options = {}) {
+  const content = node('div', null, 'clarity-reference');
+  const manifest = options.manifestForHash?.(entry.hash);
+  content.append(renderHeader(entry.name, manifest?.itemTypeDisplayName, { iconPath: manifest?.icon }),
+    renderDom(entry.lines, { notes: 'inline', interactive: options.interactive !== false, symbol: options.symbol ?? options.icon }));
+  return content;
+}
 function decorate(target, value) {
   for (const style of value.style || []) if (styles.has(style)) target.classList.add('clarity-' + style);
   if (elements.has(value.element)) target.classList.add('clarity-element-' + value.element);
@@ -57,7 +140,8 @@ export function renderText(lines, options = {}) {
   const entries = details(lines);
   const draw = part => {
     let text = part.text || '';
-    if (part.icon && hasIcon(part.icon)) text = opts.icons === 'drop' ? '' : '[' + part.icon + ']';
+    const symbol = symbolOf(part);
+    if (symbol && hasIcon(symbol)) text = (opts.symbols ?? opts.icons) === 'drop' ? '' : '[' + symbol + ']';
     if (part.note) {
       if (opts.notes === 'inline') text += ' (' + renderText(part.note, { ...opts, notes: 'inline' }) + ')';
       else if (opts.notes === 'footnotes') text += '[' + entries.find(d => key(d) === key(part)).n + ']';
@@ -74,7 +158,7 @@ export function renderText(lines, options = {}) {
   if (opts.notes === 'footnotes') text += entries.filter(d => d.note || opts.links !== 'drop').map(d => '\n[' + d.n + '] ' + d.label + ': ' + (d.note ? renderText(d.note, { ...opts, notes: 'inline' }) : safeUrl(d.link) || 'Unsafe link omitted')).join('');
   return text;
 }
-/** Return content, not a tooltip window. icon(id) may replace bundled artwork. */
+/** Render tooltip content. symbol(id) may replace bundled artwork. */
 export function renderDom(lines, options = {}) {
   const opts = { notes: 'popover', interactive: true, ...options };
   const root = node(opts.nested ? 'span' : 'div', null, 'clarity-tooltip');
@@ -84,17 +168,18 @@ export function renderDom(lines, options = {}) {
   const draw = part => {
     const entry = entries.find(d => key(d) === key(part));
     let result = node('span', part.text || '');
-    if (part.icon && hasIcon(part.icon)) {
-      result = node('span', null, 'clarity-icon clarity-icon-' + part.icon);
-      result.setAttribute('role', 'img'); result.setAttribute('aria-label', part.icon);
-      const override = opts.icon?.(part.icon);
+    const symbol = symbolOf(part);
+    if (symbol && hasIcon(symbol)) {
+      result = node('span', null, 'clarity-icon clarity-icon-' + symbol);
+      result.setAttribute('role', 'img'); result.setAttribute('aria-label', symbol);
+      const override = (opts.symbol ?? opts.icon)?.(symbol);
       if (override) result.append(override);
       else {
-        const arrow = part.icon === 'arrow' || part.icon === 'enhancedArrow';
+        const arrow = symbol === 'arrow' || symbol === 'enhancedArrow';
         const picture = node('picture');
         for (const theme of ['light', 'dark']) {
           const image = node('img', null, 'clarity-art-' + theme);
-          image.alt = ''; image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(artwork[part.icon][theme]);
+          image.alt = ''; image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(artwork[symbol][theme]);
           picture.append(image);
         }
         if (arrow) {
@@ -107,6 +192,9 @@ export function renderDom(lines, options = {}) {
     } else if (part.note) {
       if (opts.notes === 'inline' || opts.nested) {
         result.append(document.createTextNode(' ('), renderDom(part.note, { ...opts, notes: 'inline', nested: true, interactive: false }), document.createTextNode(')'));
+      } else if (opts.interactive && opts.notes === 'trigger') {
+        result = node('button', part.text || '', 'clarity-note');
+        result.type = 'button';
       } else if (opts.interactive && opts.notes !== 'numbered') {
         const wrapper = node('span', null, 'clarity-term');
         result = node('button', part.text || '', 'clarity-note'); result.type = 'button';
@@ -119,23 +207,62 @@ export function renderDom(lines, options = {}) {
           body.classList.add('clarity-expansion');
           expansions.push(body);
           result.setAttribute('aria-expanded', 'false');
-          result.onclick = () => { body.hidden = !body.hidden; result.setAttribute('aria-expanded', String(!body.hidden)); };
+          result.onclick = () => {
+            body.hidden = !body.hidden;
+            result.setAttribute('aria-expanded', String(!body.hidden));
+            result.dispatchEvent(new Event('clarity-expansion-change', { bubbles: true }));
+          };
         } else {
           body.classList.add('clarity-popover'); body.setAttribute('role', 'tooltip');
           result.setAttribute('aria-describedby', body.id);
-          const hide = () => { body.hidden = true; };
-          const show = () => {
-            body.hidden = false;
-            const rect = result.getBoundingClientRect();
-            const width = Math.min(320, document.documentElement.clientWidth - 16);
-            body.style.width = width + 'px';
-            body.style.left = Math.max(8, Math.min(rect.left, document.documentElement.clientWidth - width - 8)) + 'px';
-            body.style.top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - body.offsetHeight - 8)) + 'px';
+          let controller, frame, openTimer, closeTimer, pinned = false;
+          const hide = () => {
+            clearTimeout(openTimer); clearTimeout(closeTimer); pinned = false;
+            if (body.hidden) return;
+            body.hidden = true;
+            result.classList.remove('clarity-note-open');
+            controller?.abort();
+            cancelAnimationFrame(frame);
+            if (closeNote === hide) closeNote = undefined;
           };
-          wrapper.onpointerenter = event => { if (event.pointerType !== 'touch') show(); };
-          wrapper.onpointerleave = hide; result.onfocus = show; result.onblur = hide;
-          result.onclick = () => { if (body.hidden) show(); else hide(); };
-          result.onkeydown = event => { if (event.key === 'Escape') { event.stopPropagation(); hide(); } };
+          const place = () => {
+            const tip = root.closest('[data-perk-anchored],.tip') || root;
+            if (!root.isConnected || !placeNote(body, result, tip)) hide();
+          };
+          const show = () => {
+            clearTimeout(openTimer); clearTimeout(closeTimer);
+            if (!body.hidden) return;
+            if (closeNote !== hide) closeNote?.();
+            closeNote = hide;
+            body.hidden = false;
+            result.classList.add('clarity-note-open');
+            controller = new AbortController();
+            const options = { signal: controller.signal, capture: true };
+            const schedule = event => {
+              if (event.target instanceof Node && body.contains(event.target)) return;
+              cancelAnimationFrame(frame);
+              frame = requestAnimationFrame(place);
+            };
+            window.addEventListener('scroll', schedule, options);
+            window.addEventListener('resize', schedule, options);
+            const anchored = root.closest('[data-perk-anchored]');
+            anchored?.addEventListener('perk-close', hide, options);
+            // Esc closes the note before its tooltip.
+            anchored?.addEventListener('perk-escape', event => { event.preventDefault(); hide(); }, options);
+            place();
+          };
+          // Pointer: open after a 150 ms rest, close 250 ms after leaving the term and its note. A click pins it.
+          wrapper.onpointerenter = event => {
+            if (event.pointerType === 'touch') return;
+            clearTimeout(closeTimer);
+            if (body.hidden) openTimer = setTimeout(show, 150);
+          };
+          wrapper.onpointerleave = () => { clearTimeout(openTimer); if (!pinned) closeTimer = setTimeout(hide, 250); };
+          result.onfocus = show; result.onblur = hide;
+          result.onclick = () => {
+            if (body.hidden) { show(); pinned = true; } else if (!pinned) pinned = true; else hide();
+          };
+          result.onkeydown = event => { if (event.key === 'Escape' && !body.hidden) { event.stopPropagation(); hide(); } };
         }
         wrapper.append(result);
         if (opts.notes !== 'expand') wrapper.append(body);
@@ -147,7 +274,7 @@ export function renderDom(lines, options = {}) {
       if (opts.interactive && url) { result.href = url; result.rel = 'noreferrer'; }
     }
     if (entry) result.dataset.clarityDetail = String(entry.n);
-    if (entry && opts.notes === 'numbered') result.append(node('sup', '[' + entry.n + ']'));
+    if (entry && opts.notes === 'numbered') result.append(node('sup', '[' + entry.n + ']', 'clarity-marker'));
     decorate(result, part); return result;
   };
   for (const line of lines || []) {
@@ -156,10 +283,10 @@ export function renderDom(lines, options = {}) {
     const row = node(opts.nested ? 'span' : 'div', null, line.spacer ? 'clarity-line clarity-spacer' : 'clarity-line');
     decorate(row, line);
     const parts = line.parts || [];
-    if (parts.some(part => hasIcon(part.icon))) {
+    if (parts.some(part => hasIcon(symbolOf(part)))) {
       const layout = parts.map(part => ({
         text: part.text,
-        symbol: part.icon === 'arrow' ? 'arrow' : hasIcon(part.icon) ? 'icon' : undefined,
+        symbol: symbolOf(part) === 'arrow' ? 'arrow' : hasIcon(symbolOf(part)) ? 'icon' : undefined,
         atomic: Boolean(part.note || part.link),
       }));
       const drawSlice = ({ index, from, to }) => {

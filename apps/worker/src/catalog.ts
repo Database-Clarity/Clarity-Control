@@ -3,6 +3,8 @@ import {
   aliasesSchema,
   composeAliases,
   hashSchema,
+  historicalCategoryKey,
+  withEnhancedOriginFact,
   type Aliases,
   type AliasItems,
   type AliasGroups,
@@ -92,12 +94,15 @@ export async function catalog(
     if (Number(hash) !== item.hash) throw new HttpError(502, 'Generator item hash mismatch');
     const category = categoriesById.get(item.categoryId);
     if (!category) throw new HttpError(502, `Generator category is missing: ${item.categoryId}`);
-    facts[hash] = {
-      name: item.name,
-      type: category.legacyType ?? category.id,
-      ...(item.itemHash === undefined ? {} : { itemHash: item.itemHash }),
-      ...(item.itemName === undefined ? {} : { itemName: item.itemName }),
-    };
+    facts[hash] = withEnhancedOriginFact(
+      {
+        name: item.name,
+        type: category.legacyType ?? historicalCategoryKey(category.id),
+        ...(item.itemHash === undefined ? {} : { itemHash: item.itemHash }),
+        ...(item.itemName === undefined ? {} : { itemName: item.itemName }),
+      },
+      item.categoryId,
+    );
   }
   return {
     facts,
@@ -132,10 +137,10 @@ let cachedAliasInputs:
 export async function aliasInputs(
   github: GitHub,
   includeCategories = false,
-  { cachePinnedInputs = false } = {},
+  { cachePinnedInputs = false, revision }: { cachePinnedInputs?: boolean; revision?: string } = {},
 ): Promise<PinnedAliasInputs> {
   const env = github.env;
-  const sha = await github.generatorRevision();
+  const sha = revision ?? (await github.generatorRevision());
   if (
     cachePinnedInputs &&
     cachedAliasInputs?.env === env &&
@@ -279,12 +284,15 @@ export function scopedAliases(
             const category = categories.get(item.categoryId);
             if (!category)
               throw new HttpError(502, `Generator category is missing: ${item.categoryId}`);
-            scope.facts[hash] = {
-              name: item.name,
-              type: category.legacyType ?? category.id,
-              ...(item.itemHash === undefined ? {} : { itemHash: item.itemHash }),
-              ...(item.itemName === undefined ? {} : { itemName: item.itemName }),
-            };
+            scope.facts[hash] = withEnhancedOriginFact(
+              {
+                name: item.name,
+                type: category.legacyType ?? historicalCategoryKey(category.id),
+                ...(item.itemHash === undefined ? {} : { itemHash: item.itemHash }),
+                ...(item.itemName === undefined ? {} : { itemName: item.itemName }),
+              },
+              item.categoryId,
+            );
           }
         }
         if (Object.hasOwn(input.aliases, String(hash)))

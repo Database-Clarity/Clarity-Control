@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { projectAssociations } from '../associations.js';
 import { stableStringify } from '../contentHash.js';
 import { hashSchema } from '../legacy.js';
 import { publishOpIdSchema, publishPayloadSchema } from '../publishRequest.js';
@@ -46,12 +47,16 @@ export function approvalInput(members: readonly DigestMember[]): string {
     if (member.proposed.hash !== member.hash || (member.base && member.base.hash !== member.hash))
       throw new Error(`Member ${member.hash} carries another hash`);
   }
+  const digestTooltip = (tooltip: Tooltip) => ({
+    ...tooltip,
+    associated: projectAssociations(tooltip.associated),
+  });
   return stableStringify({
     v: 1,
     members: sorted.map((member) => ({
       hash: member.hash,
-      base: member.base,
-      proposed: approvedProposal(member),
+      base: member.base && digestTooltip(member.base),
+      proposed: digestTooltip(approvedProposal(member)),
     })),
   });
 }

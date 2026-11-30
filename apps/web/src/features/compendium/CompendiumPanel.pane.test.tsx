@@ -3,7 +3,7 @@
 // scrolling body; the zoom is a device setting; the diff view moves above the diff in a narrow pane.
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompendiumCell, Tooltip } from '@clarity/core';
 import * as core from '@clarity/core';
@@ -45,19 +45,6 @@ vi.mock('./useDisplayMatches', () => ({
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 vi.mock('../../services/api', () => ({ apiUrl: 'https://api.test' }));
-vi.mock('./LinkPicker', () => ({
-  // The real open runs in later tasks; here it opens at once.
-  openLinkPickerSoon: (_category: string, _name: string, open: () => void) => {
-    open();
-    return () => {};
-  },
-  LinkPicker: ({ readOnly }: { readOnly?: boolean }) =>
-    createElement(
-      'div',
-      { 'data-picker': true, 'data-readonly': String(!!readOnly) },
-      createElement('input', { 'aria-label': 'Picker query', defaultValue: 'Initial search' }),
-    ),
-}));
 
 const cell = (text: string): CompendiumCell => ({ plain: text, runs: [{ text }] });
 const row = { name: 'Name', nameNorm: 'name', section: '', rowIndex: 1, cell: cell('New text') };
@@ -218,62 +205,6 @@ describe('Compendium pane', () => {
     expect(backgroundDecodePaused()).toBe(false);
   });
 
-  it.each([
-    ['desktop', 'query'],
-    ['phone', 'query'],
-    ['desktop', 'close'],
-    ['phone', 'close'],
-  ])(
-    'discards the inline picker and restores %s focus from its %s control on stepping',
-    async (mode, focusedControl) => {
-      const frames = new Map<number, FrameRequestCallback>();
-      let serial = 0;
-      vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-        frames.set(++serial, callback);
-        return serial;
-      });
-      vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
-      const base = { ...linked, compendium: undefined };
-      const host = await mount(base);
-      const root = roots.at(-1)!;
-      const finder = document.createElement('input');
-      finder.setAttribute('aria-label', 'Tooltip');
-      document.body.prepend(finder);
-      const trigger = document.createElement('button');
-      trigger.setAttribute('data-tooltip-finder', '');
-      document.body.prepend(trigger);
-      if (mode === 'phone') finder.hidden = true;
-      await act(async () => button(host, 'Link a row')!.click());
-      const pane = host.querySelector('aside');
-      const source = host.querySelector('[data-scale]');
-      const query = host.querySelector<HTMLInputElement>('[aria-label="Picker query"]')!;
-      query.value = 'Old picker state';
-      (focusedControl === 'close' ? button(host, 'Close picker')! : query).focus();
-      await act(async () => {
-        useSteppingActivity.setState({ active: true });
-        root.render(createElement(CompendiumPanel, { base: { ...base, hash: 6 }, stepping: true }));
-      });
-      expect(host.querySelector('[data-picker]')).toBeNull();
-      expect(host.querySelector('[data-inline-link-picker]')).toBeNull();
-      expect(query.isConnected).toBe(false);
-      expect(host.querySelector('aside')).toBe(pane);
-      expect(host.querySelector('[data-scale]')).toBe(source);
-      expect(document.activeElement).toBe(mode === 'phone' ? trigger : finder);
-      await act(async () => {
-        useSteppingActivity.setState({ active: false });
-        root.render(createElement(CompendiumPanel, { base: { ...base, hash: 6 } }));
-      });
-      expect(host.querySelector('[data-picker]')).toBeNull();
-      await act(async () => {
-        for (const callback of frames.values()) callback(0);
-        frames.clear();
-      });
-      await act(async () => button(host, 'Link a row')!.click());
-      expect(host.querySelector<HTMLInputElement>('[aria-label="Picker query"]')?.value).toBe(
-        'Initial search',
-      );
-    },
-  );
   it('reveals data-sized skeletons after two frames and reuses their shimmer regions', async () => {
     skeletonTiming.enabled = true;
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
@@ -1037,14 +968,30 @@ describe('Compendium pane', () => {
     expect(button(header(host), 'Link a row')).toBeTruthy();
   });
 
-  it('opens the row picker in the pane from the header and closes it again', async () => {
-    const host = await mount({ ...linked, compendium: undefined });
-    expect(host.querySelector('[data-picker]')).toBeNull();
+  it('opens the Compendium tab picker from Link, as Relink does, with no picker in the pane', async () => {
+    let at = '';
+    function Where() {
+      const location = useLocation();
+      at = location.pathname + location.search;
+      return null;
+    }
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    await act(async () =>
+      root.render(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(RoutedCompendiumPanel, { base: { ...linked, compendium: undefined } }),
+          createElement(Where),
+        ),
+      ),
+    );
     await act(async () => button(host, 'Link a row')!.click());
-    expect(host.querySelector('[data-picker]')).not.toBeNull();
-    expect(button(host, 'Close picker')?.getAttribute('aria-pressed')).toBe('true');
-    await act(async () => button(host, 'Close picker')!.click());
-    expect(host.querySelector('[data-picker]')).toBeNull();
+    expect(at).toBe('/compendium?hash=5&relink=1');
+    expect(host.querySelector('section[aria-label="Link a Compendium row"]')).toBeNull();
   });
 
   it('steps the cell scale 70 to 150, clamps at both ends, and keeps it on this device', async () => {

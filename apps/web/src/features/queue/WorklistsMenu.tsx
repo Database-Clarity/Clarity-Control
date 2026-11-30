@@ -5,6 +5,7 @@ import { Popover } from '../../ui/Popover';
 import { useDataStore } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { useCompendiumStore } from '../compendium/store';
+import { useSharedDecisionSnapshot } from '../compendium/sharedDecisions';
 import { usePreviewReviewStore } from '../../stores/previewReview';
 import {
   loadWorklist,
@@ -30,6 +31,8 @@ import type {
   WorklistIndexEntry,
 } from '../../../../../packages/core/src/worklists';
 import styles from './WorklistsMenu.module.scss';
+import { canSeeWorklist } from '../auth/permissions';
+import type { TrialGroup } from './trialChanges';
 
 export function WorklistsMenu() {
   return (
@@ -232,8 +235,8 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
   );
   const run = async (
     items: QueueItem[],
-    source: 'custom' | 'drafts' | 'parity',
-    restore: { worklistId?: string; category?: string } = {},
+    source: 'custom' | 'drafts' | 'parity' | 'trial-changes',
+    restore: { worklistId?: string; category?: string; login?: string } = {},
   ) => {
     const id = restore.worklistId;
     const attempt = ++openRequest.current;
@@ -281,8 +284,21 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
   };
   return (
     <div className={styles.content}>
-      <ParityWorklist onOpen={(items) => void run(items, 'parity')} />
-      <DraftWorklists onOpen={(group) => void run(group.items, 'drafts', { category: group.id })} />
+      {canSeeWorklist(user, 'parity') && (
+        <ParityWorklist onOpen={(items) => void run(items, 'parity')} />
+      )}
+      {canSeeWorklist(user, 'drafts') && (
+        <DraftWorklists
+          onOpen={(group) => void run(group.items, 'drafts', { category: group.id })}
+        />
+      )}
+      {canSeeWorklist(user, 'trial-changes') && (
+        <TrialChangeWorklists
+          onOpen={(group) =>
+            void run(group.items, 'trial-changes', { login: group.login })
+          }
+        />
+      )}
       {!user && <p>Sign in to create and sync saved worklists.</p>}
       {lists.map((list) => (
         <details
@@ -408,6 +424,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
  */
 function ParityWorklist({ onOpen }: { onOpen(items: QueueItem[]): void }) {
   const data = useDataStore((state) => state.data);
+  const shared = useSharedDecisionSnapshot();
   const loads = useAuthStore((state) => !state.loading && state.user?.role !== 'translator');
   const source = useCompendiumStore((state) => state.data);
   const error = useCompendiumStore((state) => state.error);
@@ -415,7 +432,10 @@ function ParityWorklist({ onOpen }: { onOpen(items: QueueItem[]): void }) {
   useEffect(() => {
     if (loads) void load();
   }, [loads, load]);
-  const items = useMemo(() => (data && source ? parityItems(data, source) : null), [data, source]);
+  const items = useMemo(
+    () => (data && source ? parityItems(data, source, shared) : null),
+    [data, source, shared],
+  );
   if (!loads) return null;
   return <ParityWorklistView items={items} failed={!!error} onOpen={onOpen} />;
 }
@@ -702,6 +722,66 @@ function WorklistSaveStatus({ show = () => true }: { show?(save: Save): boolean 
           </button>
         </p>
       ))}
+    </>
+  );
+}
+
+/**
+ * The built-in "Trial editor changes" worklists (editors and maintainers): one per trial editor
+ * with saved, unpublished changes, from Review's pending list (loaded with Review's code).
+ */
+function TrialChangeWorklists({ onOpen }: { onOpen(group: TrialGroup): void }) {
+  const data = useDataStore((state) => state.data);
+  const [groups, setGroups] = useState<TrialGroup[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!data) return;
+    let live = true;
+    setFailed(false);
+    void import('./trialChanges')
+      .then(({ trialChangeGroups }) => trialChangeGroups(data))
+      .then(
+        (found) => live && setGroups(found),
+        () => live && setFailed(true),
+      );
+    return () => {
+      live = false;
+    };
+  }, [data]);
+  return <TrialChangeWorklistsView groups={groups} failed={failed} onOpen={onOpen} />;
+}
+
+export function TrialChangeWorklistsView({
+  groups,
+  failed = false,
+  onOpen,
+}: {
+  groups: TrialGroup[] | null;
+  failed?: boolean;
+  onOpen(group: TrialGroup): void;
+}) {
+  const shown = groups?.filter((group) => group.items.length) ?? [];
+  return (
+    <>
+      {!shown.length ? (
+        <button type="button" className={styles.choice} disabled>
+          <span>Trial editor changes</span>
+          <span>{groups ? 0 : failed ? 'Unavailable' : 'Loading…'}</span>
+        </button>
+      ) : (
+        shown.map((group) => (
+          <button
+            key={group.id}
+            type="button"
+            className={styles.choice}
+            onClick={() => onOpen(group)}
+          >
+            <span>Trial editor changes · {group.login}</span>
+            <span>{group.items.length}</span>
+          </button>
+        ))
+      )}
+      <p>Saved, unpublished changes by each trial editor. Publishing a change finishes it.</p>
     </>
   );
 }

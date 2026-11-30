@@ -3,8 +3,10 @@ import {
   withCompendiumMatchingIndex,
   type CompendiumData,
   type CompendiumResolution,
-  type Tooltip,
 } from '@clarity/core';
+import type { EditorData } from '../../stores/data';
+import { retainedApprovalChanges } from './approvalEvidence';
+import type { SharedDecisions } from './sharedDecisions';
 
 /** The linked text changed or the link needs relinking; a moved row with the same text does not. */
 export function sourceNeedsUpdate(resolution: CompendiumResolution): boolean {
@@ -12,28 +14,43 @@ export function sourceNeedsUpdate(resolution: CompendiumResolution): boolean {
 }
 
 const cache = new WeakMap<
-  Record<string, Tooltip>,
-  { data: CompendiumData; changes: ReturnType<typeof findChanges> }
+  EditorData,
+  {
+    data: CompendiumData;
+    saved: ReturnType<typeof findChanges>;
+    all: ReturnType<typeof findChanges>;
+  }
 >();
-/** Every saved link whose source is not as it was saved; kept per data set for all its readers. */
-export function compendiumChanges(tooltips: Record<string, Tooltip>, data: CompendiumData) {
-  const cached = cache.get(tooltips);
-  if (cached?.data === data) return cached.changes;
-  const changes = withCompendiumMatchingIndex(data, () => findChanges(tooltips, data));
-  cache.set(tooltips, { data, changes });
-  return changes;
+/** Saved links and, with a known shared snapshot, retained approvals whose source changed. */
+export function compendiumChanges(
+  editor: EditorData,
+  data: CompendiumData,
+  shared?: SharedDecisions,
+) {
+  let cached = cache.get(editor);
+  if (cached?.data !== data) {
+    const changes = withCompendiumMatchingIndex(data, () => findChanges(editor, data));
+    cache.set(
+      editor,
+      (cached = { data, saved: changes.filter(({ approved }) => !approved), all: changes }),
+    );
+  }
+  if (!shared) return cached.saved;
+  return shared.size
+    ? cached.all.filter(({ hash, approved }) => !approved || !shared.has(hash))
+    : cached.all;
 }
 
-function findChanges(tooltips: Record<string, Tooltip>, data: CompendiumData) {
-  return Object.values(tooltips)
-    .flatMap((tooltip) => {
-      if (!tooltip.compendium) return [];
-      const resolution = resolveCompendiumLink(tooltip.compendium, data);
-      return resolution.status === 'ok' ? [] : [{ tooltip, resolution }];
-    })
-    .sort(
-      (a, b) =>
-        b.tooltip.compendium!.snapshotAt.localeCompare(a.tooltip.compendium!.snapshotAt) ||
-        a.tooltip.hash - b.tooltip.hash,
-    );
+function findChanges(editor: EditorData, data: CompendiumData) {
+  const saved = Object.values(editor.bundle.tooltips).flatMap(({ hash, compendium: link }) => {
+    if (!link) return [];
+    const resolution = resolveCompendiumLink(link, data);
+    return resolution.status === 'ok' ? [] : [{ hash, link, resolution, approved: false }];
+  });
+  const approved = [...retainedApprovalChanges(editor, data).values()].map(
+    ({ hash, link, resolution }) => ({ hash, link, resolution, approved: true }),
+  );
+  return [...saved, ...approved].sort(
+    (a, b) => b.link.snapshotAt.localeCompare(a.link.snapshotAt) || a.hash - b.hash,
+  );
 }

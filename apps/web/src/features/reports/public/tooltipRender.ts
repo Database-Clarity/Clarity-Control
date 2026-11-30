@@ -5,54 +5,31 @@ import {
 } from '../../../../../../packages/core/src/reports/displayText';
 import { markupImports } from '../../../../../../packages/core/src/markup/prepare';
 import { parseMarkup } from '../../../../../../packages/core/src/markup/parse';
-import type { MarkupGlobals, MarkupSpan } from '../../../../../../packages/core/src/markup/types';
+import type {
+  MarkupGlobals,
+  MarkupLine,
+  MarkupSpan,
+} from '../../../../../../packages/core/src/markup/types';
 import {
-  loadReportCatalog,
   loadReportTooltip,
   type ReportCatalog,
   type ReportCatalogItem,
   type ReportTooltipFile,
 } from '../../../services/reports';
 
-/** The catalog is fetched once per page load; the picker, the form, and My reports share it. */
-let catalogPromise: Promise<ReportCatalog> | undefined;
-export function reportCatalog(fresh = false): Promise<ReportCatalog> {
-  if (!catalogPromise || fresh) {
-    const current = loadReportCatalog().catch((error: unknown) => {
-      if (catalogPromise === current) catalogPromise = undefined;
-      throw error;
-    });
-    catalogPromise = current;
-  }
-  return catalogPromise;
-}
-
-/** Direct links resolve their identity from the live catalog before first paint. */
-export async function reportItemCatalog(viewed: number): Promise<ReportCatalog> {
-  if (!Number.isInteger(viewed) || viewed <= 3 || viewed > 0xffffffff)
-    return { v: 1, sourceCommit: '0'.repeat(40), items: {} };
-  return reportCatalog(true);
-}
-
 /** The global documents every tooltip may read: exports (1), variables (2), titles (3). */
 const globalHashes = [1, 2, 3];
 
-/** One piece of a rendered line: text with its display offsets, or an icon (no offsets). */
-export type RenderPart =
-  | { kind: 'text'; start: number; end: number; text: string; classNames?: (string | undefined)[] }
-  | { kind: 'icon'; classNames?: (string | undefined)[] };
 /** One display line (a paragraph, or one table row whose cells are joined by a tab). */
 export interface RenderLine {
   index: number;
   start: number;
   end: number;
-  classNames?: (string | undefined)[];
-  /** Table rows: the cells, each with its parts; plain lines: one cell. */
-  cells: RenderPart[][];
-  table: boolean;
 }
 
-export interface ReportRender {
+type RenderOffsets = Omit<ReturnType<typeof indexMarkup>, 'text'>;
+
+export interface ReportRender extends RenderOffsets {
   viewed: number;
   item: ReportCatalogItem;
   /** The language whose text is shown (English when the chosen one has none). */
@@ -62,7 +39,6 @@ export interface ReportRender {
   fallback: boolean;
   display: string;
   rev: string;
-  lines: RenderLine[];
   dataCommit: string;
 }
 
@@ -141,7 +117,11 @@ export async function loadReportRender(
     type: item.type,
   };
   const display = displayText(text, markupGlobals);
-  const lines = renderLines(text, markupGlobals);
+  const rendered = renderLines(text, markupGlobals);
+  const view =
+    rendered.text === display
+      ? rendered
+      : indexMarkup(display.split('\n').map((text) => ({ linesContent: [{ text }] })));
   return {
     viewed,
     item,
@@ -150,7 +130,10 @@ export async function loadReportRender(
     fallback,
     display,
     rev: await displayRevision(display),
-    lines: lines.text === display ? lines.lines : plainLines(display),
+    markup: view.markup,
+    lines: view.lines,
+    blockOffsets: view.blockOffsets,
+    partOffsets: view.partOffsets,
     dataCommit: commit,
   };
 }
@@ -167,71 +150,48 @@ function importedHashes(text: string, catalog: ReportCatalog): number[] {
  * joined by "\n", table cells by "\t", title popovers excluded); the caller checks the joined text
  * against `displayText` and falls back to plain lines if they ever disagree.
  */
-export function renderLines(
-  text: string,
-  globals: MarkupGlobals,
-): { text: string; lines: RenderLine[] } {
-  const parsed = parseMarkup(text, globals);
+export function renderLines(text: string, globals: MarkupGlobals) {
+  return indexMarkup(parseMarkup(text, globals).lines);
+}
+
+function indexMarkup(markup: MarkupLine[]) {
   let offset = 0;
   let joined = '';
   const lines: RenderLine[] = [];
-  const parts = (spans: MarkupSpan[] = []): RenderPart[] =>
-    spans.map((span) => {
-      const value = span.text ?? '';
-      if (!value) return { kind: 'icon', classNames: span.classNames };
-      const part: RenderPart = {
-        kind: 'text',
-        start: offset,
-        end: offset + value.length,
-        text: value,
-        classNames: span.classNames,
-      };
-      offset += value.length;
-      joined += value;
-      return part;
-    });
-  const push = (cells: MarkupSpan[][], table: boolean, classNames?: (string | undefined)[]) => {
+  const partOffsets = new Map<MarkupSpan, number>();
+  const blockOffsets = new Map<object, RenderLine>();
+  const push = (block: object, cells: MarkupSpan[][]) => {
     if (lines.length) {
       offset += 1;
       joined += '\n';
     }
     const start = offset;
-    const built = cells.map((cell, index) => {
+    cells.forEach((cell, index) => {
       if (index > 0) {
         offset += 1;
         joined += '\t';
       }
-      return parts(cell);
+      for (const span of cell) {
+        if (!span.text) continue;
+        partOffsets.set(span, offset);
+        offset += span.text.length;
+        joined += span.text;
+      }
     });
-    lines.push({ index: lines.length, start, end: offset, classNames, cells: built, table });
+    const range = { index: lines.length, start, end: offset };
+    lines.push(range);
+    blockOffsets.set(block, range);
   };
-  for (const line of parsed.lines) {
+  for (const line of markup) {
     if (line.table)
       for (const row of line.table)
         push(
+          row,
           (row.rowContent ?? []).map((cell) => cell.cellContent),
-          true,
-          row.classNames,
         );
-    else push([line.linesContent ?? []], false, line.classNames);
+    else push(line, [line.linesContent ?? []]);
   }
-  return { text: joined, lines };
-}
-
-/** Unstyled lines straight from the display text (only if the structured render disagreed). */
-function plainLines(display: string): RenderLine[] {
-  let start = 0;
-  return display.split('\n').map((value, index) => {
-    const line: RenderLine = {
-      index,
-      start,
-      end: start + value.length,
-      cells: [value ? [{ kind: 'text', start, end: start + value.length, text: value }] : []],
-      table: false,
-    };
-    start += value.length + 1;
-    return line;
-  });
+  return { text: joined, markup, lines, blockOffsets, partOffsets };
 }
 
 /** The display line holding offset `at`. */

@@ -393,7 +393,7 @@ describe('the All popover', () => {
       node.getAttribute('aria-label'),
     );
     expect(titles).toEqual(
-      expect.arrayContaining(['Markup tools', 'Icons', 'Enhanced', 'Line styles']),
+      expect.arrayContaining(['Markup tools', 'Symbols', 'Enhanced', 'Line styles']),
     );
     expect(popover.textContent?.toLowerCase()).not.toContain('table');
     const all = popover.querySelectorAll('[data-all-button]');
@@ -417,7 +417,7 @@ describe('the All popover', () => {
       node.getAttribute('aria-label'),
     );
     expect(filtered).not.toContain('Markup tools');
-    expect(filtered).toContain('Icons');
+    expect(filtered).toContain('Symbols');
   });
 
   it('is compact: icon chips carry no label text, the name sits in the tooltip', () => {

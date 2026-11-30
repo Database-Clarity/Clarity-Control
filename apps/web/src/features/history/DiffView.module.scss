@@ -178,6 +178,9 @@
   margin: 0.375rem 0 0.125rem;
   font-size: 0.75rem;
   color: var(--tp-arrow);
+  > span {
+    background-color: var(--enhanced-bg);
+  }
   &::after {
     content: '';
     flex: 1;

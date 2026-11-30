@@ -95,41 +95,65 @@ try {
         };
       });
     const before = await measure();
-    assert.ok(before.docWidth <= width, `${width}: horizontal overflow ${before.docWidth}`);
-    assert.deepEqual(before.clipped, [], `${width}: chips clipped`);
-    assert.deepEqual(before.wrapped, [], `${width}: wrapped controls`);
-    assert.deepEqual(before.tallControls, [], `${width}: tall controls`);
-    // An unread receipt with every part finished: its real state, never a Retry that does nothing.
-    assert.deepEqual(
-      before.rows.filter((r) => r.chip === 'Checking…').map((r) => r.action),
-      [''],
-      `${width}: combining row`,
-    );
-    // A refused group names ten tooltips per part, then its reason and the safety sentence, in
-    // the line and its hover text alike.
-    const refused = before.rows.find((r) => r.text.includes('Publish incomplete'));
-    for (const shown of [refused.text, refused.title]) {
-      assert.match(shown, /3000000009 and 40 more: Missing export "Charge"/, `${width}: reason`);
-      assert.ok(shown.endsWith('Check live status before publishing again.'), `${width}: ending`);
-    }
-    assert.ok(Math.max(...before.rows.map((r) => r.text.length)) < 600, `${width}: long reason`);
     const heights = new Set(before.rows.map((r) => r.h));
-    assert.equal(heights.size, 1, `${width}: row heights differ ${JSON.stringify(before.rows)}`);
-    if (shots)
-      await page.screenshot({ path: join(shots, `activity-${width}.png`), fullPage: false });
-    // A status change must not move or resize anything.
-    await page.evaluate(() => {
-      window.__setOpStatus(1, 'done');
-      window.__setOpStatus(2, 'failed');
-    });
-    const after = await measure();
-    assert.equal(after.height, before.height, `${width}: strip height changed on status change`);
-    assert.equal(after.top, before.top, `${width}: strip moved on status change`);
-    assert.ok(after.docWidth <= width);
+    if (!process.env.PUBLISHER_CONFIRM_ONLY) {
+      assert.ok(before.docWidth <= width, `${width}: horizontal overflow ${before.docWidth}`);
+      assert.deepEqual(before.clipped, [], `${width}: chips clipped`);
+      assert.deepEqual(before.wrapped, [], `${width}: wrapped controls`);
+      assert.deepEqual(before.tallControls, [], `${width}: tall controls`);
+      // An unread receipt with every part finished: its real state, never a Retry that does nothing.
+      assert.deepEqual(
+        before.rows.filter((r) => r.chip === 'Checking…').map((r) => r.action),
+        [''],
+        `${width}: combining row`,
+      );
+      // A refused group names ten tooltips per part, then its reason and the safety sentence, in
+      // the line and its hover text alike.
+      const refused = before.rows.find((r) => r.text.includes('Publish incomplete'));
+      for (const shown of [refused.text, refused.title]) {
+        assert.match(shown, /3000000009 and 40 more: Missing export "Charge"/, `${width}: reason`);
+        assert.ok(shown.endsWith('Check live status before publishing again.'), `${width}: ending`);
+      }
+      assert.ok(Math.max(...before.rows.map((r) => r.text.length)) < 600, `${width}: long reason`);
+      assert.equal(heights.size, 1, `${width}: row heights differ ${JSON.stringify(before.rows)}`);
+      if (shots)
+        await page.screenshot({ path: join(shots, `activity-${width}.png`), fullPage: false });
+      // A status change must not move or resize anything.
+      await page.evaluate(() => {
+        window.__setOpStatus(1, 'done');
+        window.__setOpStatus(2, 'failed');
+      });
+      const after = await measure();
+      assert.equal(after.height, before.height, `${width}: strip height changed on status change`);
+      assert.equal(after.top, before.top, `${width}: strip moved on status change`);
+      assert.ok(after.docWidth <= width);
+    }
     // Confirm dialog wording (publisher flow) renders without overflow too.
     await page.locator('footer[aria-label="Decide"] button').first().click();
     await page.locator('[data-review-publish]').click();
     await page.waitForSelector('dialog[open]');
+    const confirmation = page.locator('dialog[open]');
+    const publish = confirmation.getByRole('button', { name: /^Publish \d/ });
+    assert.equal(await publish.isEnabled(), true, 'Publish is available before impact arrives');
+    assert.equal(await publish.evaluate((button) => button === document.activeElement), true);
+    assert.equal(await confirmation.getByRole('button', { name: 'Close dialog' }).count(), 0);
+    assert.equal(await confirmation.getByRole('button', { name: 'Cancel' }).count(), 1);
+    await page.keyboard.press('Escape');
+    await confirmation.waitFor({ state: 'detached' });
+    assert.equal(
+      await page
+        .locator('[data-review-publish]')
+        .evaluate((button) => button === document.activeElement),
+      true,
+    );
+    await page.evaluate(() => {
+      window.__releaseImpact = undefined;
+    });
+    await page.locator('[data-review-publish]').click();
+    await page.waitForFunction(() => typeof window.__releaseImpact === 'function');
+    await page.evaluate(() => window.__releaseImpact());
+    await page.getByText('Frenzy Refit (outside selection)', { exact: true }).waitFor();
+    assert.equal(await publish.isEnabled(), true);
     const dialog = await page.evaluate(() => ({
       text: document.querySelector('dialog[open]').textContent,
       docWidth: document.documentElement.scrollWidth,
@@ -140,7 +164,57 @@ try {
     assert.match(dialog.text, /Publish to live/);
     assert.match(dialog.text, /runs in the background/);
     assert.ok(!dialog.over && dialog.docWidth <= width, `${width}: dialog overflow`);
+    for (const theme of ['light', 'dark']) {
+      for (const scale of [100, 125]) {
+        const geometry = await page.evaluate(
+          async ({ theme, scale }) => {
+            window.__setPublishAppearance(theme, scale);
+            await new Promise((resolve) => window.requestAnimationFrame(resolve));
+            const root = document.documentElement;
+            const dialog = document.querySelector('dialog[open]');
+            return {
+              outer: root.scrollWidth,
+              inner: dialog.scrollWidth,
+              available: dialog.clientWidth,
+            };
+          },
+          { theme, scale },
+        );
+        assert.ok(
+          geometry.outer <= width && geometry.inner <= geometry.available + 1,
+          `${width}/${theme}/${scale}: dialog overflow ${JSON.stringify(geometry)}`,
+        );
+      }
+    }
     if (shots) await page.screenshot({ path: join(shots, `confirm-${width}.png`) });
+    await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+    for (const [mode, text] of [
+      ['unavailable', 'Generated impact unavailable.'],
+      ['truncated', 'Generated impact unavailable.'],
+    ]) {
+      await page.evaluate((mode) => {
+        window.__impactMode = mode;
+        window.__releaseImpact = undefined;
+      }, mode);
+      await page.locator('[data-review-publish]').click();
+      await page.waitForFunction(() => typeof window.__releaseImpact === 'function');
+      await page.evaluate(() => window.__releaseImpact());
+      await page.locator('dialog[open]').getByText(text, { exact: false }).first().waitFor();
+      assert.equal(await publish.isEnabled(), true);
+      await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+    }
+    await page.evaluate(() => {
+      window.__impactMode = undefined;
+      window.__releaseImpact = undefined;
+    });
+    await page.locator('[data-review-publish]').click();
+    await page.waitForFunction(() => typeof window.__releaseImpact === 'function');
+    await page.evaluate(() => {
+      window.__refreshReview();
+      window.__releaseImpact();
+    });
+    await page.locator('dialog[open]').waitFor({ state: 'detached' });
+    await page.getByText('The list changed while the publish was being confirmed.').waitFor();
     assert.deepEqual(errors, [], `${width}: page errors`);
     results.push({
       width,

@@ -142,7 +142,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   padding: 0 0.75rem 0.5rem;
   background: var(--raised);
   scrollbar-width: thin;

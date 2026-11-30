@@ -41,6 +41,19 @@ import { clearedStates } from './inactiveMoves.js';
 
 export const currentSaveRoles: Access['role'][] = ['maintainer', 'editor', 'trial', 'translator'];
 
+export interface SaveTrailers {
+  kept: number[];
+  changed: string[];
+  carried: string[];
+  marked: string[];
+  restored: string[];
+}
+
+type PrepareSavePart = (
+  plan: { writes: Record<string, Tooltip>; tooltips: Tooltip[]; trailers: SaveTrailers },
+  snapshot: { head: string; tree: string; generator: string },
+) => Promise<{ proof: string; payload: string }>;
+
 const changeSchema = z
   .object({
     hash: hashSchema,
@@ -70,7 +83,6 @@ export const savedChangesSchema = z
 const saveSchema = savedChangesSchema.extend({
   changes: savedChangesSchema.shape.changes.max(100),
 });
-
 export async function save(request: Request, github: GitHub, user: Identity): Promise<Response> {
   const timing = new SaveTiming();
   github.saveTiming = timing;
@@ -144,12 +156,26 @@ function createdContent(tooltip: Tooltip): string {
  * The /save pipeline (merge, every write check, server-owned maps, CAS commit authored by `user`).
  * `authorize` adds a caller's own rule against the access read at each attempt's head (rollback).
  */
+export function saveChanges(
+  github: GitHub,
+  user: Identity,
+  input: SaveInput,
+  authorize?: (access: Access) => void,
+): Promise<SaveResult>;
+export function saveChanges(
+  github: GitHub,
+  user: Identity,
+  input: SaveInput,
+  authorize: undefined,
+  preparePart: PrepareSavePart,
+): Promise<SaveConflicts | Awaited<ReturnType<PrepareSavePart>>>;
 export async function saveChanges(
   github: GitHub,
   user: Identity,
   input: SaveInput,
   authorize?: (access: Access) => void,
-): Promise<SaveResult> {
+  preparePart?: PrepareSavePart,
+) {
   let aliases: Aliases | undefined;
   const proofFiles = new Map<string, Tooltip | null>();
   const verifiedCommits = new Set<string>();
@@ -176,9 +202,14 @@ export async function saveChanges(
         (hash >= 1 && hash <= 3) || translationRevisions !== undefined,
     );
   for (let attempt = 0; attempt < 3; attempt++) {
-    const combined = combine
-      ? await timed(github, 'head_files', () => github.saveSnapshot(saveMetadata, paths))
+    const snapshotRequest = combine
+      ? timed(github, 'head_files', () => github.saveSnapshot(saveMetadata, paths))
       : undefined;
+    const partInputs = preparePart
+      ? await Promise.all([snapshotRequest, github.generatorRevision()])
+      : undefined;
+    const combined = partInputs ? partInputs[0] : await snapshotRequest;
+    const generator = partInputs?.[1];
     if (!combined) combine = false;
     const snapshot =
       combined ?? (await timed(github, 'head', () => github.publishSnapshot(saveMetadata)));
@@ -205,10 +236,11 @@ export async function saveChanges(
       if (groups)
         return (await consumerAliasScope(github, groups, pointersFile, hashes, false, {
           cachePinnedInputs: combine,
+          revision: generator,
         }))!.aliases;
       // Both legacy reads use the moving generator branch. Preserve their order.
-      aliases ??= await loadAliases(github.env, github);
-      return withSandboxPointers(github, aliases, pointersFile);
+      aliases ??= await loadAliases(github.env, github, generator);
+      return withSandboxPointers(github, aliases, pointersFile, undefined, undefined, generator);
     });
     let pin: { value: unknown } | undefined = readsPin
       ? { value: current[input.changes.length]?.value }
@@ -265,6 +297,13 @@ export async function saveChanges(
       }
       return proofFiles.get(key) ?? null;
     };
+    const trailers = preparePart && {
+      kept: [],
+      changed: [],
+      carried: [],
+      marked: [],
+      restored: [],
+    };
     const plan = await timed(github, 'validation', async () => {
       const plan = await planSaveChanges(
         input,
@@ -278,6 +317,7 @@ export async function saveChanges(
           headCommit,
           read: readRevision,
         },
+        trailers,
       );
       if ('conflicts' in plan) return plan;
       const cleared = await clearedStates(
@@ -288,11 +328,22 @@ export async function saveChanges(
       );
       for (const { hash } of clears)
         if (cleared.get(hash)?.state !== 'removal')
-          throw new HttpError(422, clearedSaveMessage(hash));
-      if (snapshot.files[1]) for (const tooltip of plan.tooltips) refuseInPlaceSave(tooltip);
+          throw new HttpError(422, clearedSaveMessage(hash), preparePart ? { hash } : undefined);
+      if (snapshot.files[1])
+        for (const tooltip of plan.tooltips)
+          try {
+            refuseInPlaceSave(tooltip);
+          } catch (error) {
+            throw partRefusal(error, preparePart ? tooltip.hash : undefined);
+          }
       return plan;
     });
     if ('conflicts' in plan) return plan;
+    if (preparePart && trailers && generator)
+      return preparePart(
+        { ...plan, trailers },
+        { head: headCommit, tree: snapshot.tree, generator },
+      );
     if (!Object.keys(plan.writes).length)
       return { commit: headCommit, tooltips: plan.tooltips, savedAt: Date.now() };
     try {
@@ -312,6 +363,12 @@ interface RevisionHistory {
   login: string;
   headCommit: string;
   read(commit: string, hash: number): Promise<Tooltip | null> | Tooltip | null;
+}
+
+function partRefusal(error: unknown, hash: number | undefined): unknown {
+  return hash !== undefined && error instanceof HttpError && [403, 422].includes(error.status)
+    ? new HttpError(error.status, error.message, { hash })
+    : error;
 }
 
 /** Stamp-only requests must name a real revision of this exact translation in data history. */
@@ -420,6 +477,7 @@ export async function planSaveChanges(
   ) => { value: unknown } | undefined | Promise<{ value: unknown } | undefined>,
   now = Date.now(),
   revisionHistory?: RevisionHistory,
+  partTrailers?: SaveTrailers,
 ): Promise<SavePlan> {
   const conflicts: SaveConflicts['conflicts'] = [];
   const tooltips: Tooltip[] = [];
@@ -429,137 +487,151 @@ export async function planSaveChanges(
   const kept: number[] = [];
   const marked: string[] = [];
   const restored: string[] = [];
-  for (const [index, change] of input.changes.entries()) {
-    const canonical = resolveAlias(change.hash, saveAliases);
-    if (canonical !== change.hash) {
-      throw new HttpError(
-        422,
-        `Tooltip ${change.hash} is an alias; edit canonical tooltip ${canonical}`,
-      );
-    }
-    checkEdit(access, change.base, change.next);
-    const file = current[index];
-    const head = file ? tooltipSchema.parse(file.value) : null;
-    if (head && head.hash !== change.hash) throw new HttpError(502, 'Stored tooltip hash mismatch');
-    // Maps are server-owned. Preserve the submitted base's map for the merge, so a stale
-    // client map cannot turn an otherwise untouched English entry into a competing edit.
-    const next = structuredClone(change.next);
-    if (next.text.en) {
-      delete next.text.en.numbers;
-      if (change.base?.text.en?.numbers) next.text.en.numbers = change.base.text.en.numbers;
-    }
-    let merged = next;
-    let rebased = false;
-    if (head && change.base) {
-      // Both inputs were already validated. Byte equality also avoids hashing and
-      // reparsing the same tooltip twice solely to decide whether a merge is needed.
-      rebased = stableStringify(head) !== stableStringify(change.base);
-      if (
-        rebased &&
-        next.compendium &&
-        head.compendium &&
-        head.compendium.snapshotAt !== change.base.compendium?.snapshotAt &&
-        stableStringify(compendiumContent(head.compendium)) ===
-          stableStringify(compendiumContent(next.compendium))
-      )
-        next.compendium = head.compendium;
-      const result = rebased
-        ? merge3(change.base, head, next)
-        : { ok: true as const, merged: next };
-      if (!result.ok) {
+  let reviewingHash: number | undefined;
+  try {
+    for (const [index, change] of input.changes.entries()) {
+      if (partTrailers) reviewingHash = change.hash;
+      const canonical = resolveAlias(change.hash, saveAliases);
+      if (canonical !== change.hash) {
+        throw new HttpError(
+          422,
+          `Tooltip ${change.hash} is an alias; edit canonical tooltip ${canonical}`,
+        );
+      }
+      checkEdit(access, change.base, change.next);
+      const file = current[index];
+      const head = file ? tooltipSchema.parse(file.value) : null;
+      if (head && head.hash !== change.hash)
+        throw new HttpError(502, 'Stored tooltip hash mismatch');
+      // Maps are server-owned. Preserve the submitted base's map for the merge, so a stale
+      // client map cannot turn an otherwise untouched English entry into a competing edit.
+      const next = structuredClone(change.next);
+      if (next.text.en) {
+        delete next.text.en.numbers;
+        if (change.base?.text.en?.numbers) next.text.en.numbers = change.base.text.en.numbers;
+      }
+      let merged = next;
+      let rebased = false;
+      if (head && change.base) {
+        // Both inputs were already validated. Byte equality also avoids hashing and
+        // reparsing the same tooltip twice solely to decide whether a merge is needed.
+        rebased = stableStringify(head) !== stableStringify(change.base);
+        if (
+          rebased &&
+          next.compendium &&
+          head.compendium &&
+          head.compendium.snapshotAt !== change.base.compendium?.snapshotAt &&
+          stableStringify(compendiumContent(head.compendium)) ===
+            stableStringify(compendiumContent(next.compendium))
+        )
+          next.compendium = head.compendium;
+        const result = rebased
+          ? merge3(change.base, head, next)
+          : { ok: true as const, merged: next };
+        if (!result.ok) {
+          conflicts.push({
+            ...change,
+            head,
+            fields: result.conflicts.map(({ field }) => field),
+            ...(revisionHistory && { headCommit: revisionHistory.headCommit }),
+          });
+          continue;
+        }
+        merged = result.merged;
+      } else if (head && createdContent(head) === createdContent(next)) {
+        // A new tooltip may have landed even when the browser never received its response.
+        tooltips.push(head);
+        continue;
+      } else if (head || change.base) {
         conflicts.push({
           ...change,
           head,
-          fields: result.conflicts.map(({ field }) => field),
-          ...(revisionHistory && { headCommit: revisionHistory.headCommit }),
+          fields: ['$exists'],
+          ...(head && revisionHistory && { headCommit: revisionHistory.headCommit }),
         });
         continue;
       }
-      merged = result.merged;
-    } else if (head && createdContent(head) === createdContent(next)) {
-      // A new tooltip may have landed even when the browser never received its response.
-      tooltips.push(head);
-      continue;
-    } else if (head || change.base) {
-      conflicts.push({
-        ...change,
+      if (rebased) checkEdit(access, head, merged);
+      // Against the real head, after the merge: what this commit does to the English revision.
+      if (
+        checkEnglishRevision(access, head, merged, input.noTranslationImpact === true, now) ===
+        'kept'
+      )
+        kept.push(merged.hash);
+      const english = merged.text.en;
+      if (english) {
+        const numbers =
+          head?.text.en?.text === english.text
+            ? structuredClone(head.text.en.numbers)
+            : reconcileNumberMap(head?.text.en, english, merged);
+        delete english.numbers;
+        if (numbers) english.numbers = numbers;
+      }
+      // Authorization above covers the submitted edits, before server-owned map changes.
+      for (const lang of languages)
+        if (lang !== 'en' && merged.text[lang]?.text !== head?.text[lang]?.text)
+          refreshNumberFallbacks(merged, lang);
+      const revisions = await verifyTranslationRevisions(
+        change,
         head,
-        fields: ['$exists'],
-        ...(head && revisionHistory && { headCommit: revisionHistory.headCommit }),
-      });
-      continue;
-    }
-    if (rebased) checkEdit(access, head, merged);
-    // Against the real head, after the merge: what this commit does to the English revision.
-    if (
-      checkEnglishRevision(access, head, merged, input.noTranslationImpact === true, now) === 'kept'
-    )
-      kept.push(merged.hash);
-    const english = merged.text.en;
-    if (english) {
-      const numbers =
-        head?.text.en?.text === english.text
-          ? structuredClone(head.text.en.numbers)
-          : reconcileNumberMap(head?.text.en, english, merged);
-      delete english.numbers;
-      if (numbers) english.numbers = numbers;
-    }
-    // Authorization above covers the submitted edits, before server-owned map changes.
-    for (const lang of languages)
-      if (lang !== 'en' && merged.text[lang]?.text !== head?.text[lang]?.text)
-        refreshNumberFallbacks(merged, lang);
-    const revisions = await verifyTranslationRevisions(
-      change,
-      head,
-      merged,
-      access,
-      now,
-      revisionHistory,
-    );
-    checkTranslationStamps(head, merged, merged.text.en, revisions.verified);
-    if (change.translationRevisions && head && stableStringify(head) === stableStringify(merged)) {
+        merged,
+        access,
+        now,
+        revisionHistory,
+      );
+      checkTranslationStamps(head, merged, merged.text.en, revisions.verified);
+      if (
+        change.translationRevisions &&
+        head &&
+        stableStringify(head) === stableStringify(merged)
+      ) {
+        tooltips.push(merged);
+        continue;
+      }
+      if (revisions.marked.length) marked.push(`${merged.hash}=${revisions.marked.join(',')}`);
+      if (revisions.restored.length)
+        restored.push(`${merged.hash}=${revisions.restored.join(',')}`);
+      refuseUnlowerable(merged, await exporterPin(merged), 'saved', head);
+      if (
+        head &&
+        head.text.en?.text !== merged.text.en?.text &&
+        Object.keys(merged.text).some((lang) => lang !== 'en')
+      ) {
+        const result = carryNumberTranslations(head, merged, revisions.verified);
+        merged = result.tooltip;
+        if (result.carried.length) carried.push(`${merged.hash}=${result.carried.join(',')}`);
+      }
       tooltips.push(merged);
-      continue;
+      // Per-tooltip hints avoid attributing another item in a batch to this file.
+      // Display only: permissions and the committed payload are unchanged.
+      const fields = [
+        ...languages.filter(
+          (language) =>
+            JSON.stringify(head?.text[language]) !== JSON.stringify(merged.text[language]),
+        ),
+        ...(['associated', 'custom', 'archive', 'compendium'] as const)
+          .filter(
+            (field) =>
+              JSON.stringify(head?.[field] ?? (field === 'associated' ? [] : null)) !==
+              JSON.stringify(merged[field] ?? (field === 'associated' ? [] : null)),
+          )
+          .map((field) => (field === 'associated' ? 'associations' : field)),
+      ];
+      if (
+        (rebased || change.translationRevisions) &&
+        !fields.length &&
+        head &&
+        stableStringify(head) === stableStringify(merged)
+      )
+        continue;
+      writes[`tooltips/${merged.hash}.json`] = merged;
+      changed.push(`${merged.hash}=${fields.join(',') || 'none'}`);
     }
-    if (revisions.marked.length) marked.push(`${merged.hash}=${revisions.marked.join(',')}`);
-    if (revisions.restored.length) restored.push(`${merged.hash}=${revisions.restored.join(',')}`);
-    refuseUnlowerable(merged, await exporterPin(merged), 'saved', head);
-    if (
-      head &&
-      head.text.en?.text !== merged.text.en?.text &&
-      Object.keys(merged.text).some((lang) => lang !== 'en')
-    ) {
-      const result = carryNumberTranslations(head, merged, revisions.verified);
-      merged = result.tooltip;
-      if (result.carried.length) carried.push(`${merged.hash}=${result.carried.join(',')}`);
-    }
-    tooltips.push(merged);
-    // Per-tooltip hints avoid attributing another item in a batch to this file.
-    // Display only: permissions and the committed payload are unchanged.
-    const fields = [
-      ...languages.filter(
-        (language) =>
-          JSON.stringify(head?.text[language]) !== JSON.stringify(merged.text[language]),
-      ),
-      ...(['associated', 'custom', 'archive', 'compendium'] as const)
-        .filter(
-          (field) =>
-            JSON.stringify(head?.[field] ?? (field === 'associated' ? [] : null)) !==
-            JSON.stringify(merged[field] ?? (field === 'associated' ? [] : null)),
-        )
-        .map((field) => (field === 'associated' ? 'associations' : field)),
-    ];
-    if (
-      (rebased || change.translationRevisions) &&
-      !fields.length &&
-      head &&
-      stableStringify(head) === stableStringify(merged)
-    )
-      continue;
-    writes[`tooltips/${merged.hash}.json`] = merged;
-    changed.push(`${merged.hash}=${fields.join(',') || 'none'}`);
+  } catch (error) {
+    throw partRefusal(error, reviewingHash);
   }
   if (conflicts.length) return { conflicts };
+  if (partTrailers) Object.assign(partTrailers, { kept, changed, carried, marked, restored });
   return {
     writes,
     tooltips,

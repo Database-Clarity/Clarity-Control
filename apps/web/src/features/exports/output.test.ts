@@ -8,7 +8,7 @@ test('Exotic output uses the themed yellow colour for lines, text, and arrows', 
     style: ['exotic'],
     parts: [
       { text: 'Name', style: ['exotic'] },
-      { icon: 'arrow', style: ['exotic'] },
+      { symbol: 'arrow', style: ['exotic'] },
     ],
   });
   const css = compile(

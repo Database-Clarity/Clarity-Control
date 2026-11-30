@@ -12,14 +12,24 @@ import { SkeletonBoundary } from '../../ui/Skeleton';
 // "Rendered" draws the output itself (what an app that draws every part it receives shows),
 // "Output" prints the entry exactly as the file has it, one tooltip line per row. After a config
 // change, the rows it changed are marked in both until the next change. Under the tooltip,
-// "Markup source" shows what the editors wrote. The Feature showcase is always offered: the file's
+// "Markup source" shows maintainers what the editors wrote. The Feature showcase is always offered: the file's
 // include flag only decides whether the published file carries it.
 import { deployedLegacyPresets } from '@clarity/export';
 import { isLegacyFile, type ExportFile } from '@clarity/export/config';
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MutableRefObject,
+} from 'react';
 import { languageLabel } from '../../languageLabels';
 import { useDataStore } from '../../stores/data';
 import { WordDiff } from '../../ui/diff';
+import { PaneDivider } from '../../ui/PaneDivider';
+import { DIVIDER_TRACK, usePaneDivider } from '../../ui/usePaneDivider';
 import { When } from '../../ui/When';
 import { classifiedCategory, editorName, itemFor, previewPiece } from '../navigation/catalog';
 import { previewPieceIcon } from '../navigation/groupIcons';
@@ -38,8 +48,16 @@ import {
 } from './output';
 import type { FileNumbers, LiveRef, SampleResult } from './previewCore';
 import type { SamplePair } from './previewClient';
-import { recentPicks, rememberPick, TooltipSearch, type Pick } from './TooltipSearch';
-import { usePreview, useSiteStore } from './useSite';
+import {
+  recentPicks,
+  rememberPick,
+  sandboxOwner,
+  TooltipSearch,
+  unpublishedSandbox,
+  usePinnedSandboxNames,
+  type Pick,
+} from './TooltipSearch';
+import { type usePreview, useSiteStore } from './useSite';
 import styles from './Exports.module.scss';
 
 const showsLive = (file: ExportFile) =>
@@ -61,7 +79,14 @@ export function liveRefFor(
   if (!saved) return null;
   const path = urlFor(projectId, saved, language);
   const published = manifest?.files[path];
-  return published ? { kind: 'site', path, sha256: published.sha256 } : null;
+  return published
+    ? {
+        kind: 'site',
+        path,
+        sha256: published.sha256,
+        ...(published.outcome !== 'built' ? { historical: true } : {}),
+      }
+    : null;
 }
 
 /**
@@ -83,7 +108,9 @@ const descriptionsOf = (result: SampleResult | null | undefined): Descriptions =
     : {};
 
 export function PreviewPanel({
+  preview,
   projectId,
+  maintainer,
   state,
   file,
   pick,
@@ -92,7 +119,9 @@ export function PreviewPanel({
   onLanguage,
   lastOutput,
 }: {
+  preview: ReturnType<typeof usePreview>;
   projectId: string;
+  maintainer: boolean;
   state: ProjectState;
   file: ExportFile;
   pick: string | null;
@@ -102,12 +131,22 @@ export function PreviewPanel({
   onLanguage(language: string): void;
   lastOutput: MutableRefObject<LastOutput | null>;
 }) {
-  const preview = usePreview();
   const manifest = useSiteStore((site) => site.manifest);
   const siteError = useSiteStore((site) => site.error);
   const data = useDataStore((store) => store.data);
   const [recent, setRecent] = useState(() => recentPicks(projectId));
   const [diff, setDiff] = useState(false);
+  const [stringified, setStringified] = useState(false);
+  const renderedId = useId();
+  const languageId = useId();
+  const pane = usePaneDivider({
+    storeKey: 'exports:rendered',
+    sizes: 'start',
+    min: 224,
+    max: Infinity,
+    reserve: 256,
+    defaultWidth: 320,
+  });
   const legacy = isLegacyFile(file);
   const perLanguage = !legacy && file.data.languageFiles === 'perLanguage';
   const liveLabel = showsLive(file);
@@ -182,24 +221,23 @@ export function PreviewPanel({
     setRecent(rememberPick(projectId, next));
     onPick(next.hash);
   };
-  const item = data && hash && !showcase ? itemFor(Number(hash), data) : undefined;
+  const owner = data && hash ? sandboxOwner(data, hash) : undefined;
+  const item = data && hash && !showcase ? (itemFor(Number(hash), data) ?? owner) : undefined;
+  const recentPick = recent.find((entry) => entry.hash === hash);
+  const pinnedNames = usePinnedSandboxNames(
+    client,
+    !!hash && !showcase && !item && !recentPick?.sandbox,
+  );
+  const pinnedName = hash ? pinnedNames?.[hash] : undefined;
   const name = showcase
     ? showcaseName
     : hash
-      ? (recent.find((entry) => entry.hash === hash)?.name ??
-        (item ? editorName(item) : undefined) ??
-        `Hash ${hash}`)
+      ? (pinnedName ?? recentPick?.name ?? (item ? editorName(item) : undefined) ?? `Hash ${hash}`)
       : null;
   const shown = sample && sample.key === memoryKey ? sample : null;
   const result = shown?.pair.preview;
   const descriptions = descriptionsOf(result);
-  // Legacy files have no language list: they offer the languages the entry carries.
-  const options = legacy ? Object.keys(descriptions) : languages;
-  const rendered = legacy
-    ? picked !== null && options.includes(picked)
-      ? picked
-      : (options[0] ?? 'en')
-    : (lang ?? 'en');
+  const rendered = lang ?? 'en';
 
   // Rendered draws format v2 output only: legacy files keep their own shapes, and an engine
   // older than this page (before its install) writes the old lines.
@@ -227,6 +265,7 @@ export function PreviewPanel({
   return (
     <div className={styles.preview}>
       <TooltipSearch
+        client={client}
         onPick={choose}
         recent={recent}
         current={hash}
@@ -266,24 +305,6 @@ export function PreviewPanel({
             {included ? 'In your file as perk -1' : 'Example only, not in your file'}
           </span>
         )}
-        {options.length > 1 && (
-          <label className={styles.inlineLabel}>
-            <span className={styles.visuallyHidden}>
-              {perLanguage ? 'Language file' : 'Rendered language'}
-            </span>
-            <select
-              className={styles.select}
-              value={rendered}
-              onChange={(event) => onLanguage(event.target.value)}
-            >
-              {options.map((code) => (
-                <option key={code} value={code}>
-                  {languageLabel(code as Lang)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         {canDiff && (
           <button
             type="button"
@@ -294,6 +315,25 @@ export function PreviewPanel({
           >
             Diff vs live file
           </button>
+        )}
+        {languages.length > 1 && (
+          <div className={styles.inlineLabel}>
+            <label className={styles.meta} htmlFor={languageId}>
+              {perLanguage ? 'Language file' : 'Preview language'}
+            </label>
+            <select
+              id={languageId}
+              className={styles.select}
+              value={rendered}
+              onChange={(event) => onLanguage(event.target.value)}
+            >
+              {languages.map((code) => (
+                <option key={code} value={code}>
+                  {languageLabel(code as Lang)}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
       </div>
       <div
@@ -331,7 +371,13 @@ export function PreviewPanel({
             </p>
           )}
           {result?.kind === 'absent' && (
-            <p className={styles.meta}>Not in this file: {result.reason}.</p>
+            <p className={styles.meta}>
+              {hash &&
+              (pinnedName || recentPick?.sandbox || data?.aliases[hash]?.kind === 'sandbox') &&
+              result.reason === 'Not in the published data'
+                ? unpublishedSandbox
+                : `Not in this file: ${result.reason}.`}
+            </p>
           )}
           {shown && result?.kind === 'entry' && olderEngine && (
             <p className={styles.meta}>
@@ -341,12 +387,21 @@ export function PreviewPanel({
           )}
           {shown && result?.kind === 'entry' && (
             <div
+              ref={pane.containerRef}
               className={styles.panes}
               data-stale={shown.version !== version.current || undefined}
               data-single={!drawn || undefined}
+              style={
+                drawn
+                  ? ({
+                      '--rendered-width': `${pane.width}px`,
+                      '--divider-width': `${DIVIDER_TRACK * pane.scale}px`,
+                    } as CSSProperties)
+                  : undefined
+              }
             >
               {drawn && (
-                <section className={styles.pane} aria-label="Rendered">
+                <section id={renderedId} className={styles.renderedPane} aria-label="Rendered">
                   <h3 className={styles.paneHeading}>
                     Rendered
                     <span className={styles.meta}>
@@ -376,13 +431,41 @@ export function PreviewPanel({
                       No {languageLabel(rendered as Lang)} text yet: the English text stands in.
                     </p>
                   )}
-                  {result.source !== undefined && <MarkupSource text={result.source} />}
+                  {maintainer && result.source !== undefined && (
+                    <MarkupSource text={result.source} />
+                  )}
                 </section>
               )}
+              {drawn && (
+                <PaneDivider
+                  {...pane.divider}
+                  className={styles.outputDivider}
+                  controls={renderedId}
+                  label="Resize rendered preview and output"
+                />
+              )}
               <section className={styles.pane} aria-label="Output">
-                <h3 className={styles.paneHeading}>
-                  {diffOn ? 'Output, changes against the live file' : 'Output'}
-                  {!diffOn && <span className={styles.path}>{path}</span>}
+                <div>
+                  <div className={styles.paneHeading}>
+                    <h3>{diffOn ? 'Output, changes against the live file' : 'Output'}</h3>
+                    {!diffOn && <span className={styles.path}>{path}</span>}
+                    <div className={styles.outputActions}>
+                      {!diffOn && (
+                        <button
+                          type="button"
+                          className={styles.paneAction}
+                          aria-pressed={stringified}
+                          onClick={() => setStringified(!stringified)}
+                        >
+                          Stringified JSON
+                        </button>
+                      )}
+                      <CopyJson entry={result.entry} compact={stringified && !diffOn} />
+                    </div>
+                  </div>
+                  {!diffOn && !stringified && (
+                    <p className={styles.outputNote}>Extra line breaks are for readability.</p>
+                  )}
                   {!diffOn && edit && (
                     <span
                       className={styles.lastEdit}
@@ -392,10 +475,17 @@ export function PreviewPanel({
                       {edit.message}
                     </span>
                   )}
-                  <CopyJson entry={result.entry} />
-                </h3>
+                </div>
                 {diffOn ? (
                   <DiffView live={shown.pair.live} after={rowsText(rows)} />
+                ) : stringified ? (
+                  <div
+                    className={`${styles.output} ${styles.outputString}`}
+                    tabIndex={0}
+                    aria-label="Stringified entry"
+                  >
+                    {JSON.stringify(result.entry)}
+                  </div>
                 ) : (
                   <OutputView rows={rows} changed={edit?.changed ?? null} />
                 )}
@@ -508,7 +598,7 @@ function DiffView({ live, after }: { live: SampleResult | null; after: string })
   );
 }
 
-function CopyJson({ entry }: { entry: unknown }) {
+function CopyJson({ entry, compact }: { entry: unknown; compact: boolean }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -520,10 +610,12 @@ function CopyJson({ entry }: { entry: unknown }) {
       type="button"
       className={styles.paneAction}
       onClick={() =>
-        void navigator.clipboard?.writeText(JSON.stringify(entry, null, 2)).then(
-          () => setCopied(true),
-          () => undefined,
-        )
+        void navigator.clipboard
+          ?.writeText(JSON.stringify(entry, null, compact ? undefined : 2))
+          .then(
+            () => setCopied(true),
+            () => undefined,
+          )
       }
     >
       {copied ? 'Copied' : 'Copy JSON'}
@@ -554,7 +646,6 @@ function MarkupSource({ text }: { text: string }) {
     <div className={styles.source}>
       <button type="button" className={styles.disclosure} aria-expanded={open} onClick={toggle}>
         <span aria-hidden="true">{open ? '▾' : '▸'}</span> Markup source
-        <span className={styles.groupCount}>what the editors wrote, before export</span>
       </button>
       {open && <pre className={styles.sourceText}>{text}</pre>}
     </div>

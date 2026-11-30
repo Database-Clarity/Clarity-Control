@@ -273,15 +273,17 @@ describe('CUTOVER-PRISMATIC', () => {
   test.each(styles)('%s: tagged text never repeats the standalone icon replacement', (style) => {
     const input = inputOf('Before <prismatic Facet /> after');
     const file = custom(style);
+    file.format.elementTags = false;
     const normal = compile(input, file, { catalog });
     file.format.elementTags = true;
     const tagged = compile(input, file, { catalog });
     if (style === 'structured') {
       const lines = tagged.expanded![100].descriptions.en;
       expect(JSON.stringify(lines)).toContain('"text":"Facet","element":"prismatic"');
+    } else if (style === 'markdown') {
+      expect(normal.expanded![100].descriptions.en).toBe('Before [Prismatic]Facet after');
+      expect(tagged.expanded![100].descriptions.en).toBe('Before [Prismatic]*Facet* after');
     } else expect(tagged.bytes).toEqual(normal.bytes);
-    if (style === 'markdown')
-      expect(tagged.expanded![100].descriptions.en).toBe('Before [Prismatic]Facet after');
   });
 });
 

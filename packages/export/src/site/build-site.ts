@@ -4,6 +4,7 @@
 //   build-site.mjs locate --out <state.json> (--pages-project <name> | --pages-sim <dir>)
 //   build-site.mjs build  --state <state.json> --converter <dir> --live <dir> --pins <dir>
 //                         --exports <dir> --generator <dir> --out <dir> [--result <file>]
+//                         [--manifest-file <cached-pinned-Bungie-manifest.json>]
 //   build-site.mjs child  (internal: one build process of the pool)
 //
 // Configs are data only: they are read from files by Node and never reach a shell, a workflow
@@ -15,12 +16,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type * as Engine from '../index.js';
 import type * as ConfigModule from '../config.js';
 import type { ExportConfig, ExportFile } from '../v2/config.js';
+import { isCategoryValueMarker, markerChange, markerSet } from '../v2/markers.js';
 import { configurableFormatVersion } from '../v2/vocabulary.js';
 import { locatePages, locateSim, type SiteState } from './pages.js';
 import { effectivePin, isPinId, type Pin } from './pins.js';
 import { BuildPool, childMain, type BuildJob, type BuildResult } from './pool.js';
 import { referenceProject } from './reference/project.js';
 import { referenceSite } from './reference/site.js';
+import { readReferenceInventory } from './reference/manifest.js';
 import {
   ensureCommit,
   fetchBytes,
@@ -712,7 +715,27 @@ export async function buildSite(options: Record<string, string>) {
       let baseline: string[] | undefined;
       if (entry.kind === 'retained') {
         baseline = old?.baseline ?? old?.markers ?? output.markers;
-        const change = engine.markerChange(baseline, output.markers);
+        // Earlier manifests tracked the category field's shape only. Recover its exact vocabulary
+        // from the verified bytes before comparing a retained URL to the new compiler.
+        if (
+          old &&
+          baseline.includes('$.perks.*.category:string') &&
+          !baseline.some(isCategoryValueMarker) &&
+          output.markers.some(isCategoryValueMarker)
+        ) {
+          const retained = JSON.parse(
+            new TextDecoder('utf-8', { fatal: true }).decode(await carried(output.path)),
+          );
+          baseline = [...baseline, ...markerSet(retained).filter(isCategoryValueMarker)].sort();
+        }
+        // A category can first appear after retention begins. Protect the spelling
+        // currently served while retaining the original structural baseline.
+        const change =
+          markerChange(baseline, output.markers) ??
+          markerChange(
+            (old?.markers ?? []).filter(isCategoryValueMarker),
+            output.markers.filter(isCategoryValueMarker),
+          );
         if (change) {
           await carryOrDrop(
             { ...entry, path: output.path },
@@ -807,10 +830,20 @@ export async function buildSite(options: Record<string, string>) {
     }
 
   // Docs, artwork, and examples travel with the script installed at the publish pin.
-  for (const [path, bytes] of referenceSite((path) => {
-    const outcome = outcomes.get(path);
-    return outcome ? (outcome.bytes ?? readFileSync(outcome.from!)) : undefined;
-  }))
+  const hasEnglishReference = outcomes.has('reference/v2/lines/en.json');
+  const inventory = hasEnglishReference
+    ? await readReferenceInventory(pin.manifestVersion, options['manifest-file'])
+    : undefined;
+  if (hasEnglishReference && !inventory)
+    console.log('Pinned English inventory unavailable for the reference demo type labels');
+  for (const [path, bytes] of referenceSite(
+    (path) => {
+      const outcome = outcomes.get(path);
+      return outcome ? (outcome.bytes ?? readFileSync(outcome.from!)) : undefined;
+    },
+    catalog.items as Record<string, { icon?: string }>,
+    inventory,
+  ))
     record(path, bytes);
 
   const changelogPath = join(exportsDir, 'changelog.json');

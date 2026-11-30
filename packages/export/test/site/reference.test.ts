@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { beforeAll, expect, test } from 'vitest';
+import { beforeAll, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement, type ComponentType } from 'react';
 import { parseMarkup, type MarkupLine } from '@clarity/core';
@@ -13,6 +14,7 @@ import { features, featureTable } from '../../src/site/reference/features.js';
 import { referenceSite } from '../../src/site/reference/site.js';
 import { safeSitePath } from '../../src/site/build-site.js';
 import { behaviorSource } from '../../src/site/reference/behaviors.js';
+import { readReferenceInventory } from '../../src/site/reference/manifest.js';
 
 // Import the exact downloadable ES module, including its unchanged exports.
 const renderer = await import(
@@ -42,7 +44,7 @@ test.each(['constructor', 'toString', '__proto__'])(
   'inherited name %s is not a documented symbol or a bundled icon',
   (name) => {
     expect(() => featureTable([name])).toThrow('Undocumented symbol');
-    const lines = [{ parts: [{ icon: name, text: 'FALLBACK' }, { text: ' next word' }] }];
+    const lines = [{ parts: [{ symbol: name, text: 'FALLBACK' }, { text: ' next word' }] }];
     const content = renderer.renderDom(lines);
     expect(content.textContent).toBe('FALLBACK next word');
     expect(content.querySelector('img,[role="img"]')).toBeNull();
@@ -81,7 +83,7 @@ test('untrusted data stays text, unsafe links never navigate, and unknown values
     {
       parts: [
         { text: '<img src=x onerror=alert(1)>', style: ['unknown'], element: 'unknown' },
-        { text: 'fallback', icon: 'unknown' },
+        { text: 'fallback', symbol: 'unknown' },
         { text: 'bad', link: 'javascript:alert(1)' },
       ],
     },
@@ -97,14 +99,14 @@ test('DOM symbol runs keep their touching words and leave spaced words outside',
     {
       parts: [
         { text: 'Value 50%' },
-        { icon: 'arrow' },
+        { symbol: 'arrow' },
         { text: '40% and ' },
-        { icon: 'arc' },
+        { symbol: 'arc' },
         { text: 'Ionic', style: ['bold'] },
         { text: 'Traces ' },
-        { icon: 'enhancedArrow' },
+        { symbol: 'enhancedArrow' },
         { text: '10%' },
-        { icon: 'solar' },
+        { symbol: 'solar' },
         { text: ' Scorch' },
       ],
     },
@@ -136,7 +138,7 @@ test('nested notes render inline, strings pass through, and icon overrides work'
   expect(output.querySelector('button').getAttribute('aria-expanded')).toBe('true');
   expect(renderer.renderText('plain <text>')).toBe('plain <text>');
   expect(renderer.renderDom('plain <text>').textContent).toBe('plain <text>');
-  const override = renderer.renderDom([{ parts: [{ icon: 'solar' }] }], {
+  const override = renderer.renderDom([{ parts: [{ symbol: 'solar' }] }], {
     icon: () => document.createElement('svg'),
   });
   expect(override.querySelector('svg')).not.toBeNull();
@@ -164,8 +166,127 @@ test('inline notes contain no block rows, and expansion bodies follow the intact
   expect(expand.lastElementChild.hidden).toBe(false);
 });
 
-test('a sheet shows only the tapped detail and offers an explicit link action', async () => {
-  const { sheetDetails } = await import(
+test('references retain authored order and names and render just one level', () => {
+  const targetLines = [
+    {
+      parts: [
+        { text: 'Source', link: 'https://example.com' },
+        { text: ' refills', note: [{ parts: [{ text: 'From reserves.' }] }] },
+      ],
+    },
+  ];
+  const perks = {
+    1: { name: 'Parent', references: [4, 3, 9, 2, 1] },
+    2: { descriptions: { en: targetLines } },
+    3: { name: 'Third', descriptions: { en: targetLines } },
+    4: { name: 'Fourth', descriptions: { en: targetLines }, references: [3] },
+  };
+  const entries = renderer.references(perks, '1', 'de', {
+    nameForHash: (hash: number) => (hash === 2 ? 'Local name' : 'Other name'),
+  });
+  expect(entries.map((entry: { name: string }) => entry.name)).toEqual([
+    'Fourth',
+    'Third',
+    'Local name',
+  ]);
+  const list = renderer.renderReferences(entries, { label: 'Verweise:' });
+  expect(list.querySelector('.clarity-references-label').textContent).toBe('Verweise:');
+  expect(list.querySelector('button,a')).toBeNull();
+  const content = renderer.renderReference(entries[0], { interactive: false });
+  expect(content.textContent).toBe('FourthSource refills (From reserves.)');
+  expect(content.querySelector('button,a,.clarity-references')).toBeNull();
+  expect(renderer.renderReference(entries[0]).querySelector('a')?.href).toBe(
+    'https://example.com/',
+  );
+});
+
+test('reference groups retain paired-list semantics and historical related entries', () => {
+  const lines = [{ parts: [{ text: 'Body' }] }];
+  const perks = {
+    1: { references: [3, 2, 9, 1] },
+    2: { name: 'Second', descriptions: { en: lines }, references: [3] },
+    3: { name: 'Third', descriptions: { en: lines } },
+    4: { buildsOn: [2, 9] },
+    5: { references: [3, 2, 9] },
+    6: { buildsOn: [3], references: [2] },
+    7: {},
+    8: {},
+    9: { name: 'Empty', descriptions: { en: [{ spacer: true }, { parts: [{ text: ' ' }] }] } },
+  };
+  const groups = (hash: number) => {
+    const { buildsOn, references } = renderer.referenceGroups(perks, hash, 'en');
+    return [
+      buildsOn.map((entry: { hash: number }) => entry.hash),
+      references.map((entry: { hash: number }) => entry.hash),
+    ];
+  };
+  expect(groups(1)).toEqual([[], [3, 2]]);
+  expect(groups(4)).toEqual([[2], []]);
+  expect(groups(5)).toEqual([[], [3, 2]]);
+  expect(groups(6)).toEqual([[3], [2]]);
+  expect(groups(7)).toEqual([[], []]);
+  expect(groups(8)).toEqual([[], []]);
+  expect(renderer.references(perks, 1, 'en').map((entry: { hash: number }) => entry.hash)).toEqual([
+    3, 2,
+  ]);
+});
+
+test('reference tags carry their hash, an optional icon, and buttons only when interactive', () => {
+  const entries = [
+    { hash: 10, name: 'Reconstruction', lines: [] },
+    { hash: 11, name: 'Reversal of Fortune', lines: [] },
+  ];
+  const manifestForHash = (hash: number) =>
+    hash === 10 ? { icon: '/common/destiny2_content/icons/reconstruction.png' } : undefined;
+  const tags = renderer.renderReferences(entries, {
+    label: 'Builds on:',
+    interactive: true,
+    manifestForHash,
+  });
+  expect(tags.querySelector('.clarity-references-label').textContent).toBe('Builds on:');
+  const buttons = [...tags.querySelectorAll('button.clarity-reference-name')];
+  expect(buttons.map((button) => button.getAttribute('data-reference-hash'))).toEqual(['10', '11']);
+  expect(
+    buttons.map((button) => button.querySelector('.clarity-reference-label').textContent),
+  ).toEqual(['Reconstruction', 'Reversal of Fortune']);
+  expect(buttons[0]!.querySelector('img')?.getAttribute('alt')).toBe('');
+  expect(buttons[1]!.querySelector('img')).toBeNull();
+  const quiet = renderer.renderReferences(entries, { label: 'References:' });
+  expect(quiet.querySelector('button')).toBeNull();
+  expect(quiet.querySelectorAll('.clarity-reference-name')).toHaveLength(2);
+});
+
+test('tooltip bands show same-hash manifest icon and localized type when supplied', () => {
+  const control = document.createElement('button');
+  const header = renderer.renderHeader('Incandescent', 'Enhanced Trait', {
+    main: true,
+    controls: [control],
+    iconPath: '/common/destiny2_content/icons/incandescent.png',
+  });
+  expect(header.classList.contains('clarity-header-main')).toBe(true);
+  expect(header.querySelector('strong').textContent).toBe('Incandescent');
+  expect(header.querySelector('.clarity-header-type').textContent).toBe('Enhanced Trait');
+  const image = header.querySelector('img');
+  expect(image.getAttribute('alt')).toBe('');
+  expect(image.src).toBe('https://www.bungie.net/common/destiny2_content/icons/incandescent.png');
+  image.dispatchEvent(new Event('error'));
+  expect(header.querySelector('img')).toBeNull();
+  expect(header.querySelector('strong').textContent).toBe('Incandescent');
+  expect(header.lastChild).toBe(control);
+  const local = renderer.renderReference(
+    { hash: 10, name: 'Ember of Char', lines: [] },
+    {
+      manifestForHash: (hash: number) =>
+        hash === 10 ? { itemTypeDisplayName: 'Fragmento' } : undefined,
+    },
+  );
+  expect(local.querySelector('.clarity-header-type').textContent).toBe('Fragmento');
+  expect(renderer.renderHeader('Feature showcase', undefined).querySelector('span')).toBeNull();
+  expect(renderer.renderPerkIcon('//example.org/perk.png')).toBeNull();
+});
+
+test('anchored details show the tapped note or an explicit link action and restore focus', async () => {
+  const { anchoredDetails } = await import(
     `data:text/javascript;base64,${Buffer.from(behaviorSource).toString('base64')}`
   );
   const content = [
@@ -176,25 +297,246 @@ test('a sheet shows only the tapped detail and offers an explicit link action', 
       ],
     },
   ];
-  const host = renderer.renderDom(content, { notes: 'expand' });
+  const host = renderer.renderDom(content, { notes: 'trigger' });
+  host.id = 'touch-example';
   const panel = renderer.renderDetails(content);
-  const dialog = document.createElement('dialog');
-  dialog.innerHTML = '<h3>Details</h3><div data-body></div>';
-  dialog.showModal = () => {
-    dialog.open = true;
-  };
-  document.body.append(host, dialog);
-  const cleanup = sheetDetails(host, panel, dialog);
-  host.querySelector('button').click();
-  expect(dialog.querySelector('[data-body]')!.textContent).toBe('From reserves.');
-  expect(dialog.querySelector('h3')!.textContent).toBe('refills');
-  expect(dialog.querySelector('.sheet-open-link')).toBeNull();
-  host.querySelector('a').click();
-  expect(dialog.querySelector('[data-body]')!.textContent).not.toContain('From reserves.');
-  expect(dialog.querySelector('.sheet-open-link')?.textContent).toBe('Open link');
+  host.getBoundingClientRect = () => ({
+    top: 60,
+    bottom: 80,
+    left: 10,
+    right: 380,
+    width: 370,
+    height: 20,
+  });
+  document.body.append(host);
+  const viewport = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(390);
+  const cleanup = anchoredDetails(host, panel, { touchDemo: true });
+  const note = host.querySelector('.clarity-note');
+  note.getBoundingClientRect = host.getBoundingClientRect;
+  note.getClientRects = () => [note.getBoundingClientRect()];
+  note.click();
+  expect(host.querySelector('.reference-overlay-content')!.textContent).toBe('From reserves.');
+  expect(host.querySelector('.reference-overlay-header strong')!.textContent).toBe('refills');
+  const link = host.querySelector('a');
+  link.getBoundingClientRect = host.getBoundingClientRect;
+  link.getClientRects = () => [link.getBoundingClientRect()];
+  link.click();
+  expect(host.querySelector('.reference-overlay-content')!.textContent).not.toContain(
+    'From reserves.',
+  );
+  expect(host.querySelector('.reference-overlay-content a')?.textContent).toMatch(/^Open link/);
+  host.querySelector('[aria-label="Close details"]').click();
+  expect(document.activeElement).toBe(link);
+  expect(host.querySelector('.reference-overlay').hidden).toBe(true);
+  viewport.mockRestore();
   cleanup();
   host.remove();
-  dialog.remove();
+});
+
+const behaviors = async () =>
+  import(`data:text/javascript;base64,${Buffer.from(behaviorSource).toString('base64')}`);
+
+test('Hold E shows both groups once: a column with filled tags, or written inline without tags', async () => {
+  const { holdReferences } = await behaviors();
+  const host = document.createElement('div');
+  host.innerHTML = `<button>Perk</button><div data-perk-anchored data-column="right">
+    <div class="tip-content"><div id="details" hidden><ol class="clarity-details"><li>Note</li></ol>
+      <div class="reference-written">
+        <div class="clarity-references"><strong class="clarity-references-label">Builds on:</strong>
+          <div class="clarity-reference">First</div><div class="clarity-reference">Second</div></div>
+        <div class="clarity-references"><strong class="clarity-references-label">References:</strong>
+          <div class="clarity-reference">Third</div></div>
+      </div></div></div>
+    <div class="reference-footer"><span class="clarity-reference-name">First</span>
+      <span class="clarity-reference-name">Second</span><span class="clarity-reference-name">Third</span>
+      <span class="reference-hint">Hold E for details</span></div>
+  </div>`;
+  document.body.append(host);
+  const tip = host.querySelector<HTMLElement>('[data-perk-anchored]')!;
+  vi.spyOn(tip, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 40, 100, 100));
+  const panel = host.querySelector<HTMLElement>('#details')!;
+  const written = host.querySelector<HTMLElement>('.reference-written')!;
+  const footer = host.querySelector<HTMLElement>('.reference-footer')!;
+  const cleanup = holdReferences(host, tip, panel, written);
+  const column = tip.querySelector<HTMLElement>('.reference-static-flyout')!;
+  const filled = () => tip.querySelectorAll('.reference-footer .reference-open').length;
+  host.querySelector('button')!.focus();
+  // D no longer holds; E does.
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+  expect(panel.hidden).toBe(true);
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' }));
+  expect([panel.hidden, column.hidden, written.hidden, footer.hidden]).toEqual([
+    false,
+    false,
+    true,
+    false,
+  ]);
+  expect(
+    Array.from(column.querySelectorAll('.reference-panel'), (node) => node.textContent),
+  ).toEqual(['First', 'Second', 'Third']);
+  expect(filled()).toBe(3);
+  // Too tall for a column: written out inline once, and the tags step aside.
+  const height = vi.spyOn(column, 'scrollHeight', 'get').mockReturnValue(innerHeight);
+  tip.dispatchEvent(new Event('perk-position'));
+  expect([column.hidden, written.hidden, footer.hidden, filled()]).toEqual([true, false, true, 0]);
+  height.mockRestore();
+  // No side room at all: inline too.
+  tip.dataset.column = '';
+  tip.dispatchEvent(new Event('perk-position'));
+  expect([column.hidden, written.hidden, footer.hidden]).toEqual([true, false, true]);
+  document.dispatchEvent(new KeyboardEvent('keyup', { key: 'e' }));
+  expect([panel.hidden, column.hidden, footer.hidden, filled()]).toEqual([true, true, false, 0]);
+  cleanup();
+  host.remove();
+});
+
+test('summoned references: one tag opens one panel, E or Show all opens all, Esc closes panels first', async () => {
+  const { interactiveReferences } = await behaviors();
+  const tip = document.createElement('div');
+  tip.id = 'tip';
+  tip.tabIndex = -1;
+  const group = renderer.renderReferences(
+    [
+      { hash: 1, name: 'First', lines: [] },
+      { hash: 2, name: 'Second', lines: [] },
+    ],
+    { label: 'Builds on:', interactive: true },
+  );
+  tip.append(group);
+  document.body.append(tip);
+  vi.spyOn(tip, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 40, 300, 200));
+  const bodies = ['First', 'Second'].map((name) =>
+    renderer.renderReference({ hash: 0, name, lines: [{ parts: [{ text: name + ' body' }] }] }),
+  );
+  const cleanup = interactiveReferences(tip, group, bodies);
+  const tags: HTMLButtonElement[] = Array.from(
+    group.querySelectorAll('button.clarity-reference-name'),
+  );
+  const panels = Array.from(tip.querySelectorAll<HTMLElement>('.reference-panel'));
+  const all: HTMLButtonElement = group.querySelector('.reference-all');
+  const shown = () => panels.map((panel) => !panel.hidden);
+  // Nothing opens by itself.
+  expect(shown()).toEqual([false, false]);
+  expect(all.textContent).toBe('Show allE');
+  // It ends the first tag list instead of reserving a column beside every row.
+  expect(group.querySelector('ul > li:last-child > .reference-all')).toBe(all);
+  // Pointing at a tag marks only that tag.
+  tags[1]!.dispatchEvent(new Event('pointerenter'));
+  expect(tags.map((tag) => tag.classList.contains('reference-current'))).toEqual([false, true]);
+  tags[1]!.dispatchEvent(new Event('pointerleave'));
+  tags[1]!.click();
+  expect(shown()).toEqual([false, true]);
+  expect(tags.map((tag) => tag.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
+  // E toggles every panel while the tooltip has focus.
+  tags[1]!.focus();
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' }));
+  expect(shown()).toEqual([true, true]);
+  expect(all.getAttribute('aria-pressed')).toBe('true');
+  // A panel's close button restores focus to its tag.
+  panels[0]!.querySelector<HTMLButtonElement>('button.reference-icon-button')!.click();
+  expect(shown()).toEqual([false, true]);
+  expect(document.activeElement).toBe(tags[0]);
+  // Esc closes the panels and is consumed; the next Esc reaches the host.
+  const outer = vi.fn();
+  document.addEventListener('keydown', outer);
+  tags[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(shown()).toEqual([false, false]);
+  expect(outer).not.toHaveBeenCalled();
+  tags[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(outer).toHaveBeenCalledTimes(1);
+  document.removeEventListener('keydown', outer);
+  all.click();
+  expect(shown()).toEqual([true, true]);
+  all.click();
+  expect(shown()).toEqual([false, false]);
+  cleanup();
+  expect(tip.querySelector('.reference-panel,.reference-all')).toBeNull();
+  tip.remove();
+});
+
+test('a footnote marker and its footnote mark each other, within one tooltip or reference', async () => {
+  const { markFootnotes } = await behaviors();
+  const content = [
+    { parts: [{ text: 'refills', note: [{ parts: [{ text: 'From reserves.' }] }] }] },
+  ];
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  const body = renderer.renderDom(content, { notes: 'numbered', interactive: false });
+  const footnotes = renderer.renderDetails(content, { interactive: false });
+  const reference = renderer.renderReference(
+    { hash: 2, name: 'Other', lines: content },
+    { interactive: false },
+  );
+  tip.append(body, footnotes, reference);
+  document.body.append(tip);
+  const cleanup = markFootnotes(tip);
+  const marker = body.querySelector('sup.clarity-marker')!;
+  expect(marker.textContent).toBe('[1]');
+  marker.dispatchEvent(new Event('pointerover', { bubbles: true }));
+  const marked = () => Array.from(tip.querySelectorAll('.clarity-marked'));
+  expect(marked()).toHaveLength(2);
+  expect(marked().every((node) => !node.closest('.clarity-reference'))).toBe(true);
+  footnotes.querySelector('li')!.dispatchEvent(new Event('pointerover', { bubbles: true }));
+  expect(marked()).toHaveLength(2);
+  marker.dispatchEvent(new Event('pointerout', { bubbles: true }));
+  // Keyboard: the marked term and its footnote both take focus, and either focus marks both.
+  const term: HTMLElement = marker.closest('[data-clarity-detail]');
+  const item = footnotes.querySelector('li')!;
+  expect([term.tabIndex, item.tabIndex]).toEqual([0, 0]);
+  expect(reference.querySelector('[tabindex]')).toBeNull();
+  term.focus();
+  expect(document.activeElement).toBe(term);
+  expect(marked()).toEqual([term, item]);
+  item.focus();
+  expect(document.activeElement).toBe(item);
+  expect(marked()).toEqual([term, item]);
+  item.blur();
+  expect(marked()).toHaveLength(0);
+  cleanup();
+  expect(marked()).toHaveLength(0);
+  expect([term.hasAttribute('tabindex'), item.hasAttribute('tabindex')]).toEqual([false, false]);
+  tip.remove();
+});
+
+test('a note sits beside its term, level with its line, and moves past an open column', async () => {
+  const { anchoredDetails } = await behaviors();
+  const content = [
+    { parts: [{ text: 'refills', note: [{ parts: [{ text: 'From reserves.' }] }] }] },
+  ];
+  const host = renderer.renderDom(content, { notes: 'trigger' });
+  host.id = 'note-host';
+  document.body.append(host);
+  const viewport = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1400);
+  host.getBoundingClientRect = () => new DOMRect(300, 100, 340, 300);
+  const cleanup = anchoredDetails(host, renderer.renderDetails(content), { touchDemo: true });
+  const term: HTMLElement = host.querySelector('.clarity-note');
+  term.getBoundingClientRect = () => new DOMRect(580, 200, 32, 18);
+  term.getClientRects = () => [term.getBoundingClientRect()] as unknown as DOMRectList;
+  const note: HTMLElement = host.querySelector('.reference-detail');
+  term.click();
+  // Right of the tooltip (the nearer side), level with the term, with a tie on the facing edge.
+  expect([note.style.left, note.style.top, note.dataset.tie]).toEqual(['648px', '193px', 'right']);
+  term.click();
+  // An open reference column on the right: the note goes past it, still level with the term.
+  const column = document.createElement('div');
+  column.className = 'reference-overlay';
+  column.getBoundingClientRect = () => new DOMRect(648, 100, 320, 500);
+  column.getClientRects = () => [column.getBoundingClientRect()] as unknown as DOMRectList;
+  host.append(column);
+  term.click();
+  expect([note.style.left, note.style.top, note.dataset.tie]).toEqual(['976px', '193px', 'right']);
+  term.click();
+  column.remove();
+  // A phone: no side room, so the note goes outside the tooltip (above it, nearer the term), never
+  // over the tooltip text.
+  viewport.mockReturnValue(390);
+  host.getBoundingClientRect = () => new DOMRect(10, 100, 370, 300);
+  term.getBoundingClientRect = () => new DOMRect(20, 200, 32, 18);
+  term.click();
+  expect([note.style.left, note.style.top, note.dataset.tie]).toEqual(['20px', '92px', 'bottom']);
+  viewport.mockRestore();
+  cleanup();
+  host.remove();
 });
 
 let preview: ComponentType<{ lines: MarkupLine[] }>;
@@ -250,6 +592,245 @@ test('the showcase matches the editor preview text, styles, icon sequence, and n
     expect(actual.querySelector('.clarity-' + style)).not.toBeNull();
 });
 
+test('page type lookup is restricted to published hashes and leaves kit bytes unchanged', () => {
+  const published = JSON.parse(Buffer.from(plan.bytes).toString());
+  published.perks['1001'] = { name: 'Published', description: 0 };
+  published.perks['1002'] = { name: 'Missing type', description: 0 };
+  const inputBytes = Buffer.from(JSON.stringify(published));
+  const read = (path: string) => (path === 'reference/v2/lines/en.json' ? inputBytes : undefined);
+  const without = referenceSite(read);
+  const withTypes = referenceSite(
+    read,
+    {},
+    {
+      1001: { itemTypeDisplayName: 'Origin Trait' },
+      1002: { itemTypeDisplayName: '' },
+      2001: { itemTypeDisplayName: 'Unpublished' },
+    },
+  );
+  const page = document.createElement('div');
+  page.innerHTML = Buffer.from(withTypes.get('reference/index.html')!).toString();
+  expect(JSON.parse(page.querySelector('#reference-manifest-types')!.textContent!)).toEqual({
+    1001: 'Origin Trait',
+  });
+  for (const [path, bytes] of withTypes) {
+    if (path !== 'reference/index.html') expect(bytes, path).toEqual(without.get(path));
+  }
+});
+
+test('the page has one searchable tooltip control', () => {
+  const read = (path: string) => (path === 'reference/v2/lines/en.json' ? plan.bytes : undefined);
+  const page = document.createElement('div');
+  page.innerHTML = Buffer.from(referenceSite(read).get('reference/index.html')!).toString();
+  const query = page.querySelector('#query')!;
+  expect([query.getAttribute('role'), query.getAttribute('aria-controls')]).toEqual([
+    'combobox',
+    'perk-list',
+  ]);
+  expect(page.querySelector('#perk-list')?.getAttribute('role')).toBe('listbox');
+  expect(page.querySelector('#picker')).toBeNull();
+});
+
+test('historical English bytes render a current showcase and current format docs', () => {
+  const path = 'reference/v2/lines/en.json';
+  const historical = Buffer.from(
+    Buffer.from(plan.bytes).toString().replaceAll('"symbol":', '"icon":'),
+  );
+  const read = (name: string) => (name === path ? historical : undefined);
+  const artifacts = referenceSite(read);
+  const page = document.createElement('div');
+  page.innerHTML = Buffer.from(artifacts.get('reference/index.html')!).toString();
+  expect(page.querySelector('#part-symbol-enhanced-arrow')).not.toBeNull();
+  expect(page.querySelector('#part-icon-enhanced-arrow')).toBeNull();
+  expect(page.querySelector('#perk-references')!.textContent).toContain('"buildsOn"');
+  expect(page.querySelector('#perk-references')!.textContent).not.toContain('"related"');
+  expect(
+    renderer.decode(JSON.parse(page.querySelector('#showcase-data')!.textContent!))['-1']
+      .descriptions.en,
+  ).toEqual(lines);
+  expect(
+    renderer.decode(
+      JSON.parse(Buffer.from(artifacts.get('reference/showcase/lines.json')!).toString()),
+    )['-1'].descriptions.en,
+  ).toEqual(lines);
+  for (const name of ['reference/reference.md', 'llms.txt']) {
+    const docs = Buffer.from(artifacts.get(name)!).toString();
+    expect(docs).toContain('buildsOn');
+    expect(docs).not.toContain('"related"');
+    expect(docs).not.toContain('"icon":');
+  }
+});
+
+test('the setup example from HTML and Markdown runs against either published English format', async () => {
+  const english = JSON.parse(Buffer.from(plan.bytes).toString());
+  english.perks['2978966579'] = {
+    name: 'Chill Clip',
+    description: english.perks['-1'].description,
+  };
+  const forward = JSON.stringify(english);
+  const historical = forward.replaceAll('"symbol":', '"icon":');
+  english.perks['2978966579'].related = [];
+  const held = JSON.stringify(english);
+  const artifacts = referenceSite((name) =>
+    name === 'reference/v2/lines/en.json' ? Buffer.from(historical) : undefined,
+  );
+  const source = (name: string) => Buffer.from(artifacts.get(`reference/${name}`)!).toString();
+  const page = document.createElement('div');
+  page.innerHTML = source('index.html');
+  const target = document.createElement('div');
+  target.id = 'tooltip';
+  page.append(target);
+  const htmlExample = page.querySelector('#start-code')!.textContent!;
+  const markdownExample = source('reference.md').match(
+    /```\n(import \{ decode, renderDom \}[^`]+)\n```/,
+  )?.[1];
+  expect(markdownExample).toBe(htmlExample);
+  const publishedModule = await import(
+    `data:text/javascript;base64,${Buffer.from(source('clarity-tooltip.js')).toString('base64')}`
+  );
+  expect(htmlExample).toBe(`import { decode, renderDom } from './clarity-tooltip.js';
+const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
+const response = await fetch(url);
+if (!response.ok) throw new Error('Data unavailable');
+const file = await response.json();
+const perks = decode(file, { source: 'published-reference' });
+const perk = perks['2978966579'];
+const lines = perk.descriptions.en;
+const content = renderDom(lines, { notes: 'popover' });
+document.querySelector('#tooltip').replaceChildren(content);`);
+  const run = async (fetch: typeof globalThis.fetch) => {
+    const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Data unavailable');
+    const file = await response.json();
+    const perks = publishedModule.decode(file, { source: 'published-reference' });
+    const perk = perks['2978966579'];
+    const lines = perk.descriptions.en;
+    const content = publishedModule.renderDom(lines, { notes: 'popover' });
+    page.querySelector('#tooltip')!.replaceChildren(content);
+  };
+  for (const response of [historical, forward, held]) {
+    const fetch = vi.fn(async () => new Response(response));
+    const result = run(fetch);
+    if (response === held) await expect(result).rejects.toThrow(/different format v2 contract/);
+    else {
+      await result;
+      const expected = publishedModule.renderDom(lines, { notes: 'popover' });
+      expect(target.textContent).toBe(expected.textContent);
+      expect(target.querySelectorAll('[role="img"]')).toHaveLength(
+        expected.querySelectorAll('[role="img"]').length,
+      );
+    }
+    expect(fetch).toHaveBeenCalledWith('https://data.d2clarity.com/reference/v2/lines/en.json');
+  }
+});
+
+test('the emitted page reads promoted and cached files on language change and Retry', async () => {
+  const path = 'reference/v2/lines/en.json';
+  const forward = Buffer.from(plan.bytes).toString();
+  const historical = forward.replaceAll('"symbol":', '"icon":');
+  const artifacts = referenceSite((name) => (name === path ? Buffer.from(historical) : undefined));
+  const source = (name: string) => Buffer.from(artifacts.get(`reference/${name}`)!).toString();
+  const dataModule = (code: string) =>
+    `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
+  const versioned = (name: string) =>
+    `${name}?v=${createHash('sha256').update(source(name)).digest('hex')}`;
+  const page = document.createElement('div');
+  page.innerHTML = source('index.html');
+  document.body.append(page);
+  const get = (id: string) => page.querySelector<HTMLElement>(`#${id}`)!;
+  const file = (raw: string, language: string, label: string) => {
+    const parsed = JSON.parse(raw.replaceAll('"en"', JSON.stringify(language)));
+    parsed.perks[Object.keys(parsed.perks)[0]!].name = label;
+    return JSON.stringify(parsed);
+  };
+  const available = new Map([
+    ['en', file(historical, 'en', 'Historical English')],
+    ['de', file(forward, 'de', 'Forward German')],
+  ]);
+  const fetch = vi.fn(async (url: string) => {
+    const language = url.match(/\/lines\/(\w+)\.json$/)?.[1];
+    return language ? new Response(available.get(language)) : new Response(null, { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetch);
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  const loaded = () => expect(get('load-state').textContent).toMatch(/perks loaded/);
+  const select = get('language') as HTMLSelectElement;
+  const switchLanguage = (language: string) => {
+    select.value = language;
+    select.dispatchEvent(new Event('change'));
+  };
+  try {
+    expect(page.querySelector('script[type="module"]')?.getAttribute('src')).toBe(
+      versioned('page.js'),
+    );
+    let pageCode = source('page.js');
+    for (const name of ['clarity-tooltip.js', 'display-examples.js']) {
+      expect(pageCode).toContain(versioned(name));
+      pageCode = pageCode.replace(`./${versioned(name)}`, dataModule(source(name)));
+    }
+    await import(dataModule(pageCode));
+    await vi.waitFor(loaded);
+    expect(get('file-json').textContent).toContain('Historical English');
+    switchLanguage('de');
+    await vi.waitFor(loaded);
+    expect(get('file-json').textContent).toContain('Forward German');
+    const held = JSON.parse(forward);
+    held.perks['-1'].related = [];
+    available.set('en', JSON.stringify(held));
+    switchLanguage('en');
+    await vi.waitFor(() => expect(get('retry').hidden).toBe(false));
+    available.set('en', file(forward, 'en', 'Promoted English'));
+    get('retry').click();
+    await vi.waitFor(loaded);
+    expect(get('file-json').textContent).toContain('Promoted English');
+    expect(fetch).toHaveBeenCalledWith(
+      './v2/lines/en.json',
+      expect.objectContaining({ cache: 'reload' }),
+    );
+    available.set('de', file(historical, 'de', 'Cached German'));
+    switchLanguage('de');
+    await vi.waitFor(loaded);
+    expect(get('file-json').textContent).toContain('Cached German');
+  } finally {
+    page.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+test('the reference demo inventory only fetches the English table for a matching manifest pin', async () => {
+  const table = { 1001: { itemTypeDisplayName: 'Origin Trait' } };
+  const fetch = vi.fn((url: string) =>
+    Promise.resolve(
+      Response.json(
+        url.endsWith('/Manifest/')
+          ? {
+              Response: {
+                version: 'pinned',
+                jsonWorldComponentContentPaths: {
+                  en: { DestinyInventoryItemDefinition: '/common/english.json' },
+                },
+              },
+            }
+          : table,
+      ),
+    ),
+  );
+  vi.stubGlobal('fetch', fetch);
+  try {
+    expect(await readReferenceInventory('old')).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await readReferenceInventory('pinned')).toEqual(table);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      'https://www.bungie.net/Platform/Destiny2/Manifest/',
+      'https://www.bungie.net/Platform/Destiny2/Manifest/',
+      'https://www.bungie.net/common/english.json',
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test('static docs, examples, machine files, and kit stay complete without scripts', () => {
   const outputs = referenceSite((path) => (path.includes('/lines/') ? plan.bytes : undefined));
   for (const path of outputs.keys()) expect(safeSitePath(path), path).toBe(true);
@@ -275,6 +856,16 @@ test('static docs, examples, machine files, and kit stay complete without script
   expect(page.querySelectorAll('script[data-example]')).toHaveLength(features.length);
   expect(page.querySelectorAll('noscript')).toHaveLength(1);
   expect(page.querySelector('main')!.firstElementChild!.tagName).toBe('NOSCRIPT');
+  const markdown = Buffer.from(outputs.get('reference/reference.md')!);
+  expect(markdown.byteLength).toBeLessThan(20_000);
+  expect(markdown.toString()).toContain('| Part | JSON | Meaning |');
+  expect(markdown.toString()).not.toContain('const artwork');
+  expect(page.querySelector('#renderer-code')!.textContent).toContain('36 SVGs');
+  expect(page.querySelector('#renderer-code')!.textContent).not.toContain('const artwork');
+  expect(Buffer.from(outputs.get('reference/clarity-tooltip.js')!).toString()).toBe(rendererSource);
+  expect(page.querySelector('[data-copy="renderer-code"]')!.getAttribute('data-source')).toMatch(
+    /^clarity-tooltip\.js\?v=[\da-f]{64}$/,
+  );
   const llms = Buffer.from(outputs.get('llms.txt')!).toString();
   expect(llms).toContain('/reference/v2/lines/en.json');
   expect(llms).not.toContain('partnerships');

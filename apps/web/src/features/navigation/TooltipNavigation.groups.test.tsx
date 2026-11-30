@@ -71,7 +71,7 @@ function Echo() {
   back = () => navigate(-1);
   return <output data-route="">{`${location.pathname}${location.search}`}</output>;
 }
-async function mount(path: string, sheet = false) {
+async function mount(path: string, sheet = false, source = data) {
   await act(async () =>
     root.render(
       <MemoryRouter key={path} initialEntries={[path]}>
@@ -82,7 +82,7 @@ async function mount(path: string, sheet = false) {
               <>
                 <div data-shell-overlay={sheet ? 'Find' : undefined}>
                   <FinderSheetContext.Provider value={sheet}>
-                    <TooltipNavigation data={data} variant={sheet ? 'sheet' : 'bar'} />
+                    <TooltipNavigation data={source} variant={sheet ? 'sheet' : 'bar'} />
                   </FinderSheetContext.Provider>
                 </div>
                 <Echo />
@@ -386,6 +386,33 @@ describe('Exotic Weapons list', () => {
     expect(buttons()).toEqual(['Search all exotic weapons', 'Search all categories', 'Clear']);
     await act(async () => empty().querySelectorAll('button')[0].click());
     expect(rows().map(finderRowText)).toEqual(['Hard LightLight Frame · Frame']);
+  });
+
+  it('grows the open popup for a wider search scope and keeps that width until close', async () => {
+    const name = 'Ordinary Mod with a long label found only when searching all categories';
+    await mount('/t/100', false, {
+      ...data,
+      items: { ...data.items, 12: { ...data.items[12], name } },
+    });
+    await act(async () => field().click());
+    const popup = host.querySelector('[role="listbox"]')!.parentElement!;
+    const width = () => parseFloat(popup.style.width);
+    const initial = width();
+    await type('ordinary mod');
+    expect(width()).toBe(initial);
+    const widen = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Search all categories',
+    )!;
+    await act(async () => widen.click());
+    expect(rows().map(finderRowText)[0]).toContain(name);
+    const widened = width();
+    expect(widened).toBeGreaterThan(initial);
+    await type('zzz');
+    expect(width()).toBe(widened);
+    await press('Escape');
+    await act(async () => field().click());
+    const reopened = host.querySelector('[role="listbox"]')!.parentElement!;
+    expect(parseFloat(reopened.style.width)).toBe(initial);
   });
 
   it('Enter on an empty list widens one level at a time, and Clear or Escape restore the scope', async () => {

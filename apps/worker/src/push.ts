@@ -3,8 +3,10 @@ import { refuseHeldSetBonuses } from './setBonusHold.js';
 import { refuseTaggedEntries } from './elementTags.js';
 import { z } from 'zod';
 import {
+  associationHash,
   inactivePublishableHash,
   enhancedArrowMarkup,
+  usesEnhancedOriginVariant,
   aliasGroupsPath,
   inactiveMovesPath,
   isMovedInactive,
@@ -13,6 +15,7 @@ import {
   applyInactiveLive,
   type InactiveMoves,
   isTextlessDescription,
+  isLegacyAliasStub,
   mergeLivePerks,
   hashSchema,
   pushedSchema,
@@ -37,6 +40,10 @@ import {
   storedSandboxPointers,
 } from './sandboxPointers.js';
 import { clearedStates, storedInactiveMoves } from './inactiveMoves.js';
+import {
+  hasTypedAssociations,
+  publishedAssociationTarget,
+} from '../../../packages/core/src/associationPublication.js';
 import type { Identity } from './types.js';
 
 /**
@@ -320,13 +327,38 @@ export async function pushLive(
     } catch (error) {
       throw new HttpError(422, String(error));
     }
+    // The compatibility writer commits the live file before recording the source snapshot.
+    // A dormant approval needs the signed publisher's atomic record, even if bytes are unchanged.
+    for (const hash of canonicalHashes) {
+      const entry = entries[hash];
+      if (!entry || isLegacyAliasStub(entry)) continue;
+      const old = live.perks[hash] as typeof entry | undefined;
+      for (const reference of entry.associated ?? []) {
+        const target = associationHash(reference);
+        if (
+          !old?.associated?.some((entry) => associationHash(entry) === target) &&
+          publishedAssociationTarget(perks, target) === undefined
+        )
+          throw new HttpError(
+            422,
+            `Tooltip ${hash} references tooltip ${target} without published text. Use the signed publisher.`,
+          );
+      }
+    }
     const text = blobContent({ ...live, perks });
-    const native = text.includes(enhancedArrowMarkup);
-    if (native && github.remaining < 4 + recordCost)
+    const enhancedSymbol = text.includes(enhancedArrowMarkup);
+    const enhancedOriginVariant = usesEnhancedOriginVariant(perks);
+    const typedAssociations = hasTypedAssociations(perks);
+    const engineBound = enhancedSymbol || enhancedOriginVariant || typedAssociations;
+    if (engineBound && github.remaining < 4 + recordCost)
       throw new HttpError(503, 'This push needs too many upstream requests; push fewer tooltips');
     try {
-      liveCommit = native
-        ? await github.putNativeLive(liveHead, text, user)
+      liveCommit = engineBound
+        ? await github.putEngineBoundLive(liveHead, text, user, {
+            enhancedSymbol,
+            enhancedOriginVariant,
+            typedAssociations,
+          })
         : await github.putLive(file.sha, text, user);
       break;
     } catch (error) {

@@ -46,7 +46,23 @@
   // Accent and focus
   --accent: #24ec54;
   --accent-ink: #24ec54;
-  --enhanced: #eade8b;
+  --enhanced: #f2b90c;
+  // The enhanced gold is the game's in both themes (owner 2026-11-30). Dark draws it plainly: no
+  // edge, no backing, a 2px bar, and the arrow as a mask in --enhanced. Light (below) outlines it.
+  --enhanced-edge: transparent;
+  --enhanced-bg: transparent;
+  --enhanced-sel-bg: transparent;
+  --enhanced-sel-ink: var(--enhanced);
+  --enhanced-bar: inset 2px 0 var(--enhanced);
+  --enhanced-underline-line: underline;
+  --enhanced-underline-image: none;
+  --enhanced-arrow-paint: var(--enhanced);
+  --enhanced-arrow-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 .75 9.5 5.25H7v6H5v-6H2.5Z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  // The tile behind every manifest item icon (light only: the icons are white glyphs).
+  --icon-tile: transparent;
+  // The hairline that gives light text the visible weight dark text has (global.scss); none in dark.
+  --text-stroke: 0;
   // Tag colours as the game draws them (the preview's palette), for buttons that show a tag
   --tag-pve: hsl(220, 100%, 75%);
   --tag-pvp: hsl(0, 100%, 80%);
@@ -195,46 +211,68 @@
   --sheet-edge: #657080;
   --sheet-anchor: #ffd98b;
   --sheet-on: #245a40;
+  --sheet-cursor: #ffffff;
+  --sheet-gutter: #262a3d;
+  --sheet-gutter-text: #aab3c2;
   --sheet-ink: currentColor;
 }
 
 @mixin light-tokens {
   // Surfaces
   --page: #d7e1ea;
-  --chrome: #c3d3df;
-  --col: #e2eaf0;
+  --chrome: #b7c9d7;
+  --col: #d7e1ea;
   --raised: #f6f9fc;
-  --strip: #cfe3da;
-  --decision: #c3d3df;
-  --hover: #c9d9e5;
-  --raised-hover: #c9d9e5;
+  --strip: #c7d6e2;
+  --decision: #b7c9d7;
+  --hover: #c2d4e2;
+  --raised-hover: #c2d4e2;
   --sel: #a9d3e6;
   // Text and glyphs
   --text: #0f151b;
-  --text2: #3e4c5a;
-  --text3: #4b5a68;
-  --tab: #2b3845;
-  --glyph: #3e4c5a;
-  --link: #09647a;
+  --text2: #2a3744;
+  --text3: #3b4957;
+  --tab: #1c2733;
+  --glyph: #2a3744;
+  --link: #08528f;
   // Lines
-  --line: #8fa6b8;
-  --hair: #b4c6d3;
-  --pop-edge: #6f8799;
-  --ghost-edge: #8fa6b8;
+  --line: #748da1;
+  --hair: #a2b6c5;
+  --pop-edge: #556f85;
+  --ghost-edge: #748da1;
   --skel: var(--hair);
   --skel-shine: color-mix(in srgb, var(--hair), var(--raised) 65%);
   // Controls and fields
   --ctl: #f6f9fc;
-  --ctl-edge: #5c7488;
+  --ctl-edge: #4a6379;
   --ctl-hover: #e2eaf0;
-  --ctl-hover-edge: #46617a;
-  --ctl-pressed: #c9d9e5;
-  --fld: #ffffff;
-  --fld-edge: #5c7488;
+  --ctl-hover-edge: #324b61;
+  --ctl-pressed: #c2d4e2;
+  --fld: #fbfdfe;
+  --fld-edge: #4a6379;
   // Accent and focus
   --accent: #24ec54;
   --accent-ink: #0a6b2a;
-  --enhanced: #6e5a00;
+  // The game's enhanced gold (R1128 theme spec), as in dark (owner 2026-11-30: "Enhanced colour should
+  // always match the game's colour choice in either mode"). It is too light to stand on light surfaces alone, so light
+  // outlines it: the arrow is gold with a dark edge, gold text sits on the dark icon tile (8.1:1),
+  // the underline is gold over a dark edge, and the bar is gold between two dark edges. The arrow
+  // image bakes the two colours in.
+  --enhanced: #f2b90c;
+  --enhanced-edge: #5a3a00;
+  --enhanced-bg: var(--icon-tile);
+  // Selected enhanced text in the editor: the backing gives way to the selection (selectedText.ts).
+  --enhanced-sel-bg: var(--editor-sel);
+  --enhanced-sel-ink: var(--editor-sel-ink);
+  --enhanced-bar:
+    inset 1px 0 var(--enhanced-edge), inset 3px 0 var(--enhanced), inset 4px 0 var(--enhanced-edge);
+  --enhanced-underline-line: none;
+  --enhanced-underline-image: linear-gradient(var(--enhanced) 0 2px, var(--enhanced-edge) 2px 3px);
+  --enhanced-arrow-paint: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 .75 9.5 5.25H7v6H5v-6H2.5Z' fill='%23f2b90c' stroke='%235a3a00' stroke-width='.9' stroke-linejoin='round' paint-order='stroke'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  --enhanced-arrow-mask: none;
+  --icon-tile: #222a33;
+  --text-stroke: 0.25px;
   --tag-pve: #1f4fd1;
   --tag-pvp: #b0211c;
   --tag-yellow: #7d5d00;
@@ -247,23 +285,23 @@
   --cyan: #1cdcfc;
   --cyan-edge: #09647a;
   // Status
-  --warn: #6e4a00;
-  --warn-bg: #f6e3a8;
-  --warn-edge: #cfae4e;
-  --danger: #a32020;
-  --danger2: #a32020;
-  --alert-bg: #f6cfcf;
-  --alert-edge: #d98a8a;
-  --stasis: #c6daf5;
-  --stasis-text: #1b3a66;
-  --stasis-edge: #6f9ad8;
-  --mark: #b7d2f2;
+  --warn: #8f4500;
+  --warn-bg: #ffd866;
+  --warn-edge: #a85a00;
+  --danger: #b3141a;
+  --danger2: #b3141a;
+  --alert-bg: #ffcfc9;
+  --alert-edge: #c2453f;
+  --stasis: #bcd4fa;
+  --stasis-text: #14336b;
+  --stasis-edge: #3a6fc0;
+  --mark: #a9c8f5;
   // Diff
   --del-text: #7a1f1f;
   --del-bg: #f3cfd0;
   --ins: #114d2a;
   --ins-bg: #c9ecd6;
-  --diff-bg: #f6f9fc;
+  --diff-bg: #fbfdfe;
   --del-wash: #f7dcdd;
   --del-ink: #7a2e2e;
   --del-line: #c03c3c;
@@ -275,11 +313,11 @@
   --ins-tint: #ebf7ef;
   // Editor
   --editor: #fbfdfe;
-  --editor-edge: #8fa6b8;
+  --editor-edge: #748da1;
   --editor-text: #0f151b;
-  --editor-text2: #5a6775;
-  --gutter: #5a6775;
-  --gutter-tint: #2b3845;
+  --editor-text2: #465462;
+  --gutter: #465462;
+  --gutter-tint: #1c2733;
   --var: #0e7a55;
   --var-tint: #085e3f;
   --cf-text: #14171b;
@@ -293,34 +331,34 @@
   --syn-number: #7a5c00;
   --syn-string: #0b6178;
   --diag-error: #b3261e;
-  --diag-warn: #7a5200;
+  --diag-warn: #8f5f00;
   // Inline conflicts: mine green, theirs blue (Stasis), markers a quiet neutral
   --conflict-mine: #d6f0de;
   --conflict-theirs: #d1e2f9;
   --conflict-marker: #e6ebef;
   // Decision and tables
-  --decision-edge: #8fa6b8;
-  --decision-text: #3e4c5a;
+  --decision-edge: #748da1;
+  --decision-text: #2a3744;
   --grid-bg: #f6f9fc;
-  --grid-edge: #8fa6b8;
+  --grid-edge: #748da1;
   --grid-on: #a9d3e6;
   --grid-text: #1f2a35;
   // The default (no-colour) sheet cell on the light editor; the sheet's own cell colours are untouched
   --sheet-bg: #353a55;
   --sheet-text: #dfe4ee;
   // Plain boxes, muted text and found-text marks on the pages that do not have their own tokens
-  --box-edge: #8fa6b8;
+  --box-edge: #748da1;
   --box-bg: #f6f9fc;
-  --muted: #3e4c5a;
-  --meta: #3e4c5a;
-  --bad-ink: #a32020;
-  --badge-edge: #5c7488;
-  --status-edge: #5c7488;
-  --diff-edge: #8fa6b8;
-  --found-bg: #f6e3a8;
+  --muted: #2a3744;
+  --meta: #2a3744;
+  --bad-ink: #b3141a;
+  --badge-edge: #4a6379;
+  --status-edge: #4a6379;
+  --diff-edge: #748da1;
+  --found-bg: #ffd866;
   --found-text: #0f151b;
   // Overlays
-  --shadow: 0 8px 24px rgb(15 21 27 / 0.22);
+  --shadow: 0 2px 6px rgb(15 21 27 / 0.16), 0 10px 28px rgb(15 21 27 / 0.26);
   --scrim: rgb(15 21 27 / 0.4);
   // Symbol fills: game hues with at least 3:1 contrast on the preview surface.
   // Kinetic and primary are white in the game; light gives them one neutral slate.
@@ -332,7 +370,7 @@
   --sym-void: #9455b3;
   --sym-strand: #038332;
   --sym-prismatic: #a32766;
-  --sym-special: #2aa84b;
+  --sym-special: #259f46;
   --sym-heavy: #8f5fe8;
   --sym-barrier: #b37411;
   --sym-overload: #2f62d9;
@@ -380,6 +418,9 @@
   --sheet-edge: #657080;
   --sheet-anchor: #ffd98b;
   --sheet-on: #245a40;
+  --sheet-cursor: #ffffff;
+  --sheet-gutter: #262a3d;
+  --sheet-gutter-text: #aab3c2;
   --sheet-ink: var(--sheet-text);
 }
 

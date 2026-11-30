@@ -14,7 +14,7 @@ export {
   type Item,
 } from './generatorSchema';
 import { categorySchema, itemsSchema } from './generatorSchema';
-import { presentCategories } from './categoryLabels';
+import { presentGeneratorCatalog } from './generatorCatalog';
 
 export async function loadGenerator(signal?: AbortSignal) {
   const [categories, items, aliases] = await Promise.all([
@@ -22,11 +22,7 @@ export async function loadGenerator(signal?: AbortSignal) {
     fetchJson(`${source}/items.json`, itemsSchema, { signal }),
     fetchJson(`${source}/aliases.json`, aliasesSchema, { signal }),
   ]);
-  return {
-    categories: presentCategories(categories),
-    items,
-    aliases,
-  };
+  return { ...presentGeneratorCatalog(categories, items), aliases };
 }
 
 /**

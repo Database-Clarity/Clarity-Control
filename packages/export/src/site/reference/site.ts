@@ -2,16 +2,33 @@ import type { FormatV2File } from '../../v2/compile.js';
 import {
   configurableFormatVersion,
   exportLanguages,
+  iconSymbols,
   styles,
   symbolIds,
 } from '../../v2/vocabulary.js';
 import { styleFormats } from '../../v2/styles.js';
-import { decodeV2 } from '../../../decoder/decode-v2.mjs';
+import { decodeV2, referenceDecoderSource } from '../../../decoder/decode-v2.mjs';
 import assets from './assets.json';
 import { rendererSource } from './renderer.js';
 import { pageCss, themeTokens, tooltipCss } from './styles.js';
 import { features, featureTable, formatSchema } from './features.js';
 import { behaviorSource, pageSource } from './behaviors.js';
+import { sha256 } from '../util.js';
+import type { ReferenceInventory } from './manifest.js';
+import {
+  compactJson,
+  displayExamples,
+  fileKeys,
+  fileSample,
+  languageNames,
+  partDocs,
+  partNames,
+  partSample,
+  referenceLabels,
+  rendererApi,
+  showcaseName,
+  textStyles,
+} from './docs.js';
 
 const bytes = (value: string) => Buffer.from(value, 'utf8');
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
@@ -30,11 +47,28 @@ const bungiePolicy = 'https://www.bungie.net/7/en/Legal/IntellectualPropertyTrad
 const bungieCredit =
   "Destiny symbols (the symbol SVGs and DestinySymbols font) are (c) Bungie, Inc. and used under Bungie's fan content policy";
 const bungieCreditNote = `${bungieCredit}: ${bungiePolicy}.`;
-function compactExample(value: unknown) {
-  const line = value as { parts?: unknown[]; style?: string[] };
-  if (!line.parts) return JSON.stringify(value);
-  return `{\n${line.style ? '  "style": ' + JSON.stringify(line.style) + ',\n' : ''}  "parts": [\n    ${line.parts.map((part) => JSON.stringify(part)).join(',\n    ')}\n  ]\n}`;
-}
+const table = (headings: string[], rows: string[][], classes = '') =>
+  `<div class="table-wrap"><table class="${classes}"><thead><tr>${headings.map((heading) => `<th scope="col">${heading}</th>`).join('')}</tr></thead><tbody>${rows.map(([name, ...cells]) => `<tr><th scope="row">${name}</th>${cells.map((cell, index) => `<td data-label="${headings[index + 1]}">${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const inline = (value: string) => `<code>${html(value)}</code>`;
+const copyCode = (value: string, id: string, label: string, source?: string) =>
+  `<div class="copy-code"><button data-js data-copy="${id}"${source ? ` data-source="${source}"` : ''} aria-label="${label}">Copy</button>${code(value, id)}</div>`;
+const versioned = (path: string, source: string) => `${path}?v=${sha256(source)}`;
+const partDescription = (id: string, description: string) =>
+  id.startsWith('style-') ? partNames[id] + ' on a part or a whole line.' : description;
+const compactPart = (value: unknown) =>
+  value && typeof value === 'object' && 'parts' in value
+    ? compactJson(value)
+    : JSON.stringify(value);
+const rendererView = rendererSource.replace(
+  /^const artwork = .*;$/m,
+  '// artwork bundles 36 SVGs in the downloaded module.',
+);
+const languageOptions = exportLanguages
+  .map((lang) => `<option value="${lang}">${html(languageNames[lang])}</option>`)
+  .join('');
+const languageList = exportLanguages
+  .map((lang) => `<li>${inline(lang)} ${html(languageNames[lang])}</li>`)
+  .join('');
 function symbolRulesTable() {
   return `<div class="table-wrap"><table class="symbol-rules"><thead><tr><th>Symbol</th>${styles.map((style) => `<th>${style}</th>`).join('')}</tr></thead><tbody>${symbolIds
     .map(
@@ -42,7 +76,7 @@ function symbolRulesTable() {
         `<tr><th>${symbol}</th>${styles
           .map((style) => {
             const rule = styleFormats[style].symbols[symbol];
-            return `<td>${rule?.mode === 'replace' ? `<code>${html(rule.before + (rule.after ? '…' + rule.after : ''))}</code>` : rule?.mode === 'keep' ? 'Kept' : 'Dropped'}</td>`;
+            return `<td>${rule?.mode === 'replace' ? `<code>${html(rule.text ?? `${rule.before ?? ''}…${rule.after ?? ''}`)}</code>` : rule?.mode === 'keep' ? 'Kept' : 'Dropped'}</td>`;
           })
           .join('')}</tr>`,
     )
@@ -76,7 +110,23 @@ function assetDownloads(kit: ReadonlyMap<string, Uint8Array>) {
     .map(([title, prefix, note]) => {
       const paths = [...remaining].filter((path) => path.startsWith(prefix)).sort();
       paths.forEach((path) => remaining.delete(path));
-      return `<h3>${title}</h3><p>${note}</p><ul class="asset-list">${paths.map((path) => `<li><a href="kit/${encodeURI(path)}" download>${html(path.slice(prefix.length))}</a></li>`).join('')}</ul>`;
+      const previews: string[] = [];
+      const downloads: string[] = [];
+      for (const [index, path] of paths.entries()) {
+        const url = 'kit/' + encodeURI(path);
+        const name = html(path.slice(prefix.length));
+        const visual =
+          path === 'brand/clarity-icon.svg'
+            ? `<span class="asset-dual"><span class="asset-thumb asset-light"><img src="${url}" alt="" loading="lazy"></span><span class="asset-thumb asset-dark"><img src="${url}" alt="" loading="lazy"></span></span>`
+            : path.endsWith('.svg')
+              ? `<span class="asset-thumb ${path.includes('/dark/') || path.endsWith('-dark.svg') ? 'asset-dark' : 'asset-light'}"><img src="${url}" alt="" loading="lazy"></span>`
+              : /\.(woff2|ttf)$/.test(path) && path.includes('ClarityCut/')
+                ? `<span class="asset-specimen" style="font-family:kit-${index}">Clarity 0123</span>`
+                : '';
+        const list = visual ? previews : downloads;
+        list.push(`<li><a href="${url}" download>${visual}<span>${name}</span></a></li>`);
+      }
+      return `<h3>${title}</h3><p>${note}</p>${previews.length ? `<ul class="asset-list asset-grid">${previews.join('')}</ul>` : ''}${downloads.length ? `<ul class="asset-list">${downloads.join('')}</ul>` : ''}`;
     })
     .join('');
 }
@@ -156,70 +206,104 @@ export const proposals = [
     id: 'DI-P1',
     group: 'Desktop, interactive',
     title: 'Popover on hover',
-    hint: 'Hover over a note or focus it to show details. Press Escape to close them. Links open as usual.',
+    hint: 'Hover over or focus a perk, then point at a note. Choose a reference to open it beside the tooltip, or Show all (E).',
     mode: 'popover',
   },
   {
     id: 'DI-P3',
     group: 'Desktop, interactive',
     title: 'Expand in place',
-    hint: 'Activate a note to show its text below the line. Activate it again to hide the text.',
+    hint: 'Activate a note or a reference to open it inside the tooltip, under its line.',
     mode: 'expand',
   },
   {
     id: 'DN-P1',
     group: 'Desktop, non-interactive',
     title: 'Hold a key',
-    hint: 'Hover over this example or focus it, then hold D to show details. Release D to hide them. Use footnotes if your app cannot read key presses.',
+    hint: 'Hover over or focus a perk and hold E for footnotes and references.',
     mode: 'hold',
   },
   {
     id: 'DN-P2',
     group: 'Desktop, non-interactive',
     title: 'Footnotes',
-    hint: 'Details stay below the text. Nothing inside the tooltip takes focus.',
+    hint: 'Footnotes stay visible below the text.',
     mode: 'footnotes',
   },
   {
     id: 'TI-P1',
     group: 'Touch, interactive',
-    title: 'Bottom sheet',
-    hint: 'Tap an underlined word to open its details in a sheet. Close the sheet or press Escape to return focus to the word.',
-    mode: 'sheet',
+    title: 'Popover at the tap',
+    hint: 'Tap a perk, then tap an underlined word for its note, or a reference to open it next to the tooltip.',
+    mode: 'anchored',
   },
   {
     id: 'TI-P2',
     group: 'Touch, interactive',
     title: 'Expand in place',
-    hint: 'Tap a note to show its text below the line. Tap it again to hide the text.',
+    hint: 'Tap a note or a reference to open it inside the tooltip, under its line.',
     mode: 'expand',
   },
   {
     id: 'TN-P1',
     group: 'Touch, non-interactive',
     title: 'Tap the perk again',
-    hint: 'With the tooltip open, tap its perk button again to show or hide details. The button stays outside the tooltip content.',
+    hint: 'Tap a perk to open it, then tap it again for notes and references.',
     mode: 'tap',
   },
   {
     id: 'TN-P2',
     group: 'Touch, non-interactive',
     title: 'Footnotes',
-    hint: 'Details stay below the tooltip. Links show their full addresses.',
+    hint: 'Footnotes show notes and full link addresses.',
     mode: 'footnotes',
   },
   {
     id: 'TN-P3',
     group: 'Touch, non-interactive',
     title: 'Long-press',
-    hint: 'Hold the perk button for half a second to show details. Moving your pointer cancels the hold. Press Enter to show details or Escape to hide them.',
+    hint: 'Hold the perk for half a second, or press Enter, for notes and references.',
     mode: 'long',
   },
 ];
 
+const navLabel: Record<string, string> = {
+  text: 'Text shape',
+  versions: 'Versions',
+  display: 'Display',
+  renderer: 'Renderer',
+  agents: 'For agents',
+};
+
+function displayGroups() {
+  return [...new Set(proposals.map((proposal) => proposal.group))]
+    .map(
+      (group) =>
+        `<div class="display-group"><h3>${group}</h3><div class="concepts">${proposals
+          .filter((p) => p.group === group)
+          .map((p) => {
+            const snapshot =
+              p.mode === 'footnotes' ? '' : '<div class="snapshot" data-snapshot></div>';
+            return `<article id="${p.id}" aria-labelledby="${p.id}-title" data-case="${p.group.toLowerCase().replaceAll(', ', '-')}"><h4 id="${p.id}-title">${p.title}</h4><p class="muted concept-hint" id="${p.id}-hint">${p.hint}</p><div class="concept-body" data-js><div class="concept-live"><div class="perk-row" data-render></div></div>${snapshot}</div></article>`;
+          })
+          .join('')}</div></div>`,
+    )
+    .join('');
+}
+
 /** Built by the installed build-site bundle, using the actual bytes built by its pinned engine. */
 export function referenceSite(
   read: (path: string) => Uint8Array | undefined,
+  catalogItems: Readonly<
+    Record<
+      string,
+      {
+        icon?: string;
+        itemTypeDisplayName?: string | Partial<Record<(typeof exportLanguages)[number], string>>;
+      }
+    >
+  > = {},
+  inventory: ReferenceInventory = {},
 ): Map<string, Uint8Array> {
   const output = new Map<string, Uint8Array>();
   const put = (path: string, value: unknown) =>
@@ -230,10 +314,7 @@ export function referenceSite(
     kit.set(name.replace('ClarityCut[wght]', 'ClarityCut-Variable'), Buffer.from(base64, 'base64'));
   kit.set('clarity-tooltip.js', bytes(rendererSource));
   kit.set('clarity-tooltip.css', bytes(tooltipCss));
-  kit.set(
-    'decode-v2.mjs',
-    bytes(`// SPDX-License-Identifier: MIT\nexport const decodeV2 = ${decodeV2.toString()};\n`),
-  );
+  kit.set('decode-v2.mjs', bytes(referenceDecoderSource()));
   kit.set('display-examples.js', bytes(behaviorSource));
   kit.set('LICENSE', bytes(mit));
   kit.set('features.json', bytes(json(featureTable())));
@@ -256,7 +337,7 @@ export function referenceSite(
             ? 'DestinySymbols is the symbol font used by the editor. Find code points in glyph-map.json.'
             : path === 'symbols/LICENSE'
               ? 'MIT licence for the symbol SVGs.'
-              : 'Look up DestinySymbols glyph names by Unicode code point. The map includes control glyphs as well as tooltip icons.'
+              : 'Look up DestinySymbols glyph names by Unicode code point. The map includes control glyphs as well as tooltip symbols.'
         : path.includes('ClarityCut/')
           ? path.endsWith('OFL.txt') || path.endsWith('FONTLOG.md')
             ? 'Keep this file beside every Clarity Cut font you redistribute.'
@@ -279,13 +360,30 @@ export function referenceSite(
   put('reference/kit/contents.json', [...kit.keys()].sort());
   put('reference/clarity-tooltip.js', rendererSource);
   put('reference/clarity-tooltip.css', tooltipCss);
-  put(
-    'reference/decode-v2.mjs',
-    `// SPDX-License-Identifier: MIT\nexport const decodeV2 = ${decodeV2.toString()};\n`,
-  );
+  put('reference/decode-v2.mjs', referenceDecoderSource());
   put('reference/display-examples.js', behaviorSource);
-  put('reference/page.js', pageSource);
-  put('reference/page.css', pageCss);
+  const fonts = [...kit.keys()].filter((path) => path.startsWith('brand/ClarityCut/')).sort();
+  const fontCss = fonts
+    .map((path, index) =>
+      /\.(woff2|ttf)$/.test(path)
+        ? `@font-face{font-family:kit-${index};src:url("kit/${encodeURI(path)}");font-display:swap}`
+        : '',
+    )
+    .join('\n');
+  put('reference/page.css', pageCss + '\n' + fontCss);
+  const rendererUrl = versioned('clarity-tooltip.js', rendererSource);
+  const behaviorUrl = versioned('display-examples.js', behaviorSource);
+  const pageModule = pageSource
+    .replace('./clarity-tooltip.js', `./${rendererUrl}`)
+    .replace('./display-examples.js', `./${behaviorUrl}`)
+    .replace(
+      '/* page helpers */',
+      `const compactJson = ${compactJson.toString()};
+const fileSample = ${fileSample.toString()};
+const showcaseName = ${JSON.stringify(showcaseName)};`,
+    );
+  put('reference/page.js', pageModule);
+  const pageUrl = versioned('page.js', pageModule);
   put('reference/LICENSE', mit);
   put('reference/features.json', featureTable());
   put('reference/format-v2.schema.json', formatSchema());
@@ -295,17 +393,66 @@ export function referenceSite(
   };
   const linesFile = getFile('lines'),
     textFile = getFile('text');
-  const showcase = (file: FormatV2File | undefined) => {
+  const showcase = (file: FormatV2File | undefined, decoded?: ReturnType<typeof decodeV2>) => {
     const perk = file?.perks['-1'];
     return file && perk
       ? {
           ...file,
-          descriptions: [file.descriptions[perk.description]!],
+          descriptions: [
+            (decoded?.['-1']?.descriptions as FormatV2File['descriptions'][number] | undefined) ??
+              file.descriptions[perk.description]!,
+          ],
           perks: { '-1': { ...perk, description: 0 } },
         }
       : undefined;
   };
-  const linesShowcase = showcase(linesFile),
+  const published = linesFile ? decodeV2(linesFile, { source: 'published-reference' }) : {};
+  const samplePerks = Object.fromEntries(
+    displayExamples.flatMap(({ hash, buildsOn, references }) =>
+      [hash, ...buildsOn, ...references].flatMap((id) =>
+        published[id]?.name && Object.hasOwn(published[id].descriptions, 'en')
+          ? [[id, published[id]]]
+          : [],
+      ),
+    ),
+  );
+  const availableExamples = displayExamples.filter(({ hash }) => Object.hasOwn(samplePerks, hash));
+  // Real published lines for each format-doc row, with the perk they come from.
+  const docExample = (id: string) => {
+    const picks = (partDocs[id]?.lines ?? []).map(([hash, from, to = from]) => {
+      const lines = (published[hash]?.descriptions as { en?: unknown } | undefined)?.en;
+      return Array.isArray(lines) && lines.length > to
+        ? {
+            name: String(published[hash]!.name ?? hash),
+            lines: lines.slice(from, to + 1) as unknown[],
+          }
+        : undefined;
+    });
+    return picks.length && picks.every(Boolean)
+      ? {
+          lines: picks.flatMap((pick) => pick!.lines),
+          from: [...new Set(picks.map((pick) => pick!.name))],
+        }
+      : undefined;
+  };
+  const sampleHashes = new Set(Object.keys(samplePerks));
+  const publishedHashes = Object.keys(linesFile?.perks ?? {});
+  const manifestHeaders = Object.fromEntries(
+    publishedHashes.flatMap((hash) => {
+      const item = catalogItems[hash];
+      const ownIcon = sampleHashes.has(hash) ? inventory[hash]?.displayProperties?.icon : undefined;
+      const icon = typeof ownIcon === 'string' && ownIcon ? ownIcon : item?.icon;
+      const itemTypeDisplayName = item?.itemTypeDisplayName;
+      return icon || itemTypeDisplayName ? [[hash, { icon, itemTypeDisplayName }]] : [];
+    }),
+  );
+  const manifestTypeNames = Object.fromEntries(
+    publishedHashes.flatMap((hash) => {
+      const name = inventory[hash]?.itemTypeDisplayName;
+      return typeof name === 'string' && name.trim() ? [[hash, name]] : [];
+    }),
+  );
+  const linesShowcase = showcase(linesFile, published),
     textShowcase = showcase(textFile);
   if (linesShowcase) put('reference/showcase/lines.json', linesShowcase);
   if (textShowcase) put('reference/showcase/text.json', textShowcase);
@@ -316,7 +463,15 @@ export function referenceSite(
     languages: ['en'],
     descriptions: [
       {
-        en: 'The pinned reference file is unavailable. Retry after the next successful data build.',
+        en: [
+          {
+            parts: [
+              {
+                text: 'The pinned reference file is unavailable. Retry after the next successful data build.',
+              },
+            ],
+          },
+        ],
       },
     ],
     perks: { '-1': { name: 'Reference unavailable', description: 0 } },
@@ -326,8 +481,8 @@ const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
 const response = await fetch(url);
 if (!response.ok) throw new Error('Data unavailable');
 const file = await response.json();
-const perks = decode(file);
-const perk = perks['-1'];
+const perks = decode(file, { source: 'published-reference' });
+const perk = perks['2978966579'];
 const lines = perk.descriptions.en;
 const content = renderDom(lines, { notes: 'popover' });
 document.querySelector('#tooltip').replaceChildren(content);`;
@@ -335,37 +490,53 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'start',
       'Get started',
-      `<p>Clarity publishes Destiny 2 perk research as format v2 JSON. Decode the file to look up a perk by hash, then render its description.</p>${code(startCode)}<p>Load <a href="clarity-tooltip.css">clarity-tooltip.css</a> to use the optional tooltip styles. Your app must create and position the tooltip window.</p>`,
+      `<p>Clarity publishes Destiny 2 perk research as format v2 JSON. Download the <a href="${rendererUrl}">renderer</a> and optional <a href="clarity-tooltip.css">stylesheet</a>. Replace the URL with your project’s file and use your perk’s hash in place of Chill Clip’s.</p>${copyCode(startCode, 'start-code', 'Copy setup example')}<p>Your app creates and positions the tooltip window. Your app has to supply the item's type name and icon from its manifest.</p>`,
     ],
     [
       'live',
       'Live renderer',
-      `<div class="controls" data-js><label class="search">Search name or hash<input id="query" type="search" placeholder="Perk name or hash"></label><label class="picker">Tooltip<select id="picker"><option value="-1">Example tooltip</option></select></label><label>Language<select id="language">${exportLanguages.map((lang) => `<option>${lang}</option>`).join('')}</select></label></div><div class="load-status"><p id="load-state" role="status">Choose a tooltip from the published reference file. The example tooltip uses the same build.</p><button id="retry" hidden data-js>Retry</button></div><p id="match-count" role="status"></p><div class="live-grid"><div><h3 id="selected-name">Example tooltip</h3><p>Each display example below uses the selected tooltip. <a href="#display">View display examples</a>.</p><div id="live-summary" class="tip" data-js></div></div><div><h3>Selected tooltip JSON</h3><pre id="live-json" class="json">${html(json(decodeV2(liveShowcase)['-1']))}</pre></div></div>`,
+      `<div class="controls" data-js><div class="combo"><label for="query">Tooltip</label><input id="query" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="perk-list" autocomplete="off" spellcheck="false" placeholder="Search by perk name or hash"><ul id="perk-list" role="listbox" aria-label="Tooltips" hidden></ul></div><label>Language<select id="language">${languageOptions}</select></label></div><div class="load-status" data-js><p id="load-state" role="status" aria-live="polite"></p><button id="retry" hidden>Retry</button></div><div class="live-grid" data-js><div><h3>Selected tooltip</h3><div id="live-summary"></div></div><div class="live-json"><h3>Selected tooltip JSON</h3><pre id="live-json" class="json"></pre></div></div><p data-js>The <a href="#display">display examples</a> use the selected tooltip.</p>`,
     ],
     [
       'file',
       'The file',
-      `<p><code>format: 2</code> identifies the file format. <code>shape</code> is lines or text. <code>languages</code> lists the file's language ids. <code>descriptions</code> stores each distinct description once. Each hash in <code>perks</code> points to it by a zero-based <code>description</code> index.</p><p>The project's file settings choose which optional perk keys to include: <code>name</code>, <code>itemHash</code>, <code>itemName</code>, <code>category</code>, <code>edited</code>, and <code>references</code>. <code>edited.&lt;lang&gt;.at</code> is an ISO timestamp, and <code>.by</code> is the editor's name. You can include the timestamp, the editor's name, or both. <code>.at</code> and <code>.by</code> are omitted when unknown, and <code>edited</code> may be absent. In a per-language file, an English stand-in carries <code>edited.en</code> whenever the file selects <code>edited</code> or <code>editedBy</code>; it may be <code>{}</code> when both values are unknown. With neither selected, there is no <code>edited</code> and no stand-in marker. <code>references</code> contains target perk hashes in the same file.</p><p>The sample below shows part of the published file. Its indexes refer to the complete download. <a href="v2/lines/en.json">Download the complete lines file</a>.</p>${code(linesFile ? json({ ...linesFile, descriptions: linesFile.descriptions.slice(0, 1), perks: Object.fromEntries(Object.entries(linesFile.perks).slice(0, 2)) }) : 'The first reference build is not available yet.', 'file-json')}`,
+      `${table(
+        ['Key', 'Type', 'Presence', 'Meaning'],
+        fileKeys.map(([key, ...rest]) => [inline(key), ...rest.map(html)]),
+        'file-keys',
+      )}<p>Download the <a href="v2/lines/en.json">complete file</a> for all perks and descriptions.</p>${code(linesFile ? compactJson(fileSample(linesFile, published)) : 'The first reference build is not available yet.', 'file-json')}`,
     ],
     [
       'lines',
       'Lines shape',
-      `<p>A description contains an array of lines. Each line is either <code>{"spacer":true}</code> or <code>{"parts":[...]}</code>, with optional <code>style</code>. A spacer creates a gap. Text keeps its own whitespace and bullets.</p>${code(json([{ parts: [{ text: 'Above the gap.' }] }, { spacer: true }, { style: ['bold'], parts: [{ text: 'A bold line.' }] }]))}`,
+      `<p>A description contains an array of lines. Each line is either <code>{"spacer":true}</code> or <code>{"parts":[...]}</code>, with optional <code>style</code>. A spacer creates a gap. Text keeps its own whitespace and bullets.</p>${code(compactJson([{ parts: [{ text: 'Above the gap.' }] }, { spacer: true }, { style: ['bold'], parts: [{ text: 'A bold line.' }] }]))}`,
     ],
     [
       'parts',
       'Parts',
-      `<p>The renderer ignores unknown keys, styles, and element values. An unknown icon falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p>${features.map((f) => `<article id="part-${f.id}" class="feature"><h3>${html(f.id)}</h3><div><p>${html(f.description)}</p>${code(compactExample(f.example))}${example('part-' + f.id, f.example)}</div><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div></article>`).join('')}`,
+      `<p>Each row shows real published lines. The renderer ignores unknown keys, styles, and element values. An unknown symbol falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features
+        .map((f) => {
+          const real = docExample(f.id);
+          const sample = real?.lines ?? f.example;
+          return `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDocs[f.id]?.description ?? partDescription(f.id, f.description))}</p></th><td>${code(real ? compactJson(real.lines) : compactPart(partSample(f.id, f.example)))}${f.id === 'symbol' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, sample)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div>${real ? `<small class="part-source">From ${html(real.from.join(' and '))}</small>` : ''}</td></tr>`;
+        })
+        .join(
+          '',
+        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Each list follows authored order. Builds on adds context. References offers further reading. Look up both in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Example links between published perks</small></td></tr></tbody></table>`,
     ],
     [
       'text',
       'Text shape and starting styles',
-      `<p>A text description has one string per language. It contains no parts or note bodies. Your app cannot recover interactive behavior from it. You can change every rule in these starting styles. Element words keep their text, but text files contain no element metadata.</p><div class="table-wrap"><table><thead><tr><th>Style</th><th>Shape</th><th>Symbols and bold</th><th>Notes and links</th></tr></thead><tbody><tr><td>Structured</td><td>lines</td><td>All symbols and styles kept</td><td>Kept as structured parts</td></tr><tr><td>Markdown</td><td>text</td><td>Icons become names; arrow →; enhanced [enh]; bold **text**; other styles dropped</td><td>Notes dropped; links [label](address)</td></tr><tr><td>Discord</td><td>text</td><td>Icons dropped; arrow →; enhanced [enh]; bold **text**; other styles dropped</td><td>Notes dropped; links [label](address)</td></tr><tr><td>Plain</td><td>text</td><td>All symbols and styles dropped except arrow →</td><td>Labels kept; note bodies and link addresses dropped</td></tr></tbody></table></div><details><summary>View every symbol rule for the four starting styles</summary>${symbolRulesTable()}</details><p>The reference text file uses the Markdown starting style. <a href="v2/text/en.json">Download the complete text file</a>.</p>${code(textShowcase ? String(textShowcase.descriptions[0]?.en ?? '') : 'The first reference build is not available yet.', 'text-example')}`,
+      `<p>A text description has one string per language. It contains no parts or note bodies. Your app cannot recover interactive behavior from it. You can change every rule in these starting styles. Element words keep their text, but text files contain no element metadata.</p>${table(
+        ['Style', 'Shape', 'Symbols and bold', 'Notes and links'],
+        textStyles.map((row) => row.map(html)),
+        'starting-styles',
+      )}<details><summary>View every symbol rule for the starting styles</summary>${symbolRulesTable()}</details><p>The reference text file uses the Markdown starting style. <a href="v2/text/en.json">Download the complete text file</a>.</p>${code(textShowcase ? String(textShowcase.descriptions[0]?.en ?? '') : 'The first reference build is not available yet.', 'text-example')}`,
     ],
     [
       'languages',
       'Languages',
-      `<p>The 13 ids are <code>${exportLanguages.join(', ')}</code>. A project can use one combined file (<code>&lt;project&gt;/v2/&lt;file&gt;.json</code>) or one complete file per language (<code>&lt;project&gt;/v2/&lt;file&gt;/&lt;lang&gt;.json</code>).</p><p>Missing translations and translations at least 90 days behind English use English text in per-language files. When the file selects <code>edited</code> or <code>editedBy</code>, an English stand-in carries <code>edited.en</code>. Its <code>.at</code> and <code>.by</code> fields are omitted when unknown, so the marker can be <code>{"edited":{"en":{}}}</code>. With neither selected, the file exports no <code>edited</code> and no stand-in marker.</p>`,
+      `<ul class="language-list">${languageList}</ul><p>A project can use one combined file (<code>&lt;project&gt;/v2/&lt;file&gt;.json</code>) or one complete file per language (<code>&lt;project&gt;/v2/&lt;file&gt;/&lt;lang&gt;.json</code>).</p><p>Per-language files use English when a translation is missing or more than 90 days have passed since the first English change after that translation. When the file selects <code>edited</code> or <code>editedBy</code>, an English stand-in carries <code>edited.en</code>. Its <code>.at</code> and <code>.by</code> fields are omitted when unknown, so the marker can be <code>{"edited":{"en":{}}}</code>. With neither selected, the file exports no <code>edited</code> and no stand-in marker.</p>`,
     ],
     [
       'updates',
@@ -380,24 +551,24 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'display',
       'Display options',
-      `<p>All nine display examples render the selected tooltip. You can activate interactive examples with the keyboard. Non-interactive tooltip content contains no focusable elements. Your app's perk buttons stay outside that content.</p><div class="concepts">${proposals.map((p) => `<article id="${p.id}" data-case="${p.group.toLowerCase().replaceAll(', ', '-')}" data-proposal="${p.id}" tabindex="${p.mode === 'hold' ? '0' : '-1'}"><h3>${p.group}: ${p.title}</h3><p class="muted">${p.hint}</p>${p.mode === 'tap' || p.mode === 'long' ? `<button class="perk-trigger" data-js>${p.mode === 'tap' ? 'Tap perk again' : 'Hold perk for details'}</button>` : ''}<div data-render></div></article>`).join('')}</div><h3>Use these behaviors in your app</h3><p>Call the function after placing the rendered tooltip. Pass its host element and details panel. The sheet also needs a modal dialog with a <code>[data-body]</code> element. Call the returned cleanup function before replacing the tooltip.</p><div class="copy-row"><button data-js data-copy="behavior-code">Copy behavior examples</button></div>${code(behaviorSource, 'behavior-code')}<p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
+      `<p>These examples use published tooltips; the links between them are illustrative. References open only when asked for: one tag at a time, or all of them with Show all or E.</p>${displayGroups()}<h3>Use these behaviors in your app</h3><p>These are ideas to adapt, not a drop-in kit. Call a function after placing the rendered tooltip and pass its host element and details panel. The helpers place reference panels beside the tooltip or on its far edge, keep notes next to their words, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
     ],
     [
       'renderer',
       'Reference renderer and decoder',
-      `<p>The renderer is an ES module with no dependencies. It exports <code>decode</code>, <code>details</code>, <code>renderDom</code>, <code>renderDetails</code>, and <code>renderText</code>. It bundles light and dark SVG symbols. Supply <code>icon(id)</code> to override the artwork. Set the root's <code>data-theme</code> to light or dark, or omit it to follow the system.</p><p>Keep each symbol with the word that touches its right side. Keep the regular arrow with touching words on both sides. For example, put the group in an inline-block wrapper with a maximum width of 100%, and allow long words to break inside it.</p>${code(`details(lines); // [{ n, kind, label, note? , link? }]
-renderDom(lines, { notes: 'popover', interactive: true, icon: id => null });
-// notes: 'popover' | 'numbered' | 'expand' | 'inline'
-renderDetails(lines, { interactive: false }); // numbered <ol>
-renderText(lines, { notes: 'footnotes', links: 'address', icons: 'names', bold: 'drop' });
-// notes: 'inline' | 'footnotes' | 'drop'; links: 'address' | 'markdown' | 'drop'
-// icons: 'names' | 'drop'; bold: 'markdown' | 'drop'
-// A text-shape string passes through unchanged.`)}<p><a href="clarity-tooltip.js" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the kit's source and licence notes.</p><details><summary>Renderer source</summary><div class="copy-row"><button data-js data-copy="renderer-code">Copy renderer</button></div>${code(rendererSource, 'renderer-code')}</details>`,
+      `<p>The renderer is an ES module with no dependencies. It bundles light and dark SVG symbols. Set the root's <code>data-theme</code> to light or dark, or omit it to follow the system.</p><p>Keep each symbol with the word that touches its right side. Keep the regular arrow with touching words on both sides. For example, put the group in an inline-block wrapper with a maximum width of 100%, and allow long words to break inside it.</p>${table(
+        ['Function', 'Options', 'Returns'],
+        rendererApi.map(([fn, ...rest]) => [
+          `<code>${html(fn).replace('(', '(<wbr>')}</code>`,
+          ...rest.map(html),
+        ]),
+        'renderer-api',
+      )}<p><a href="${rendererUrl}" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the kit's source and licence notes.</p><details><summary>Renderer source</summary>${copyCode(rendererView, 'renderer-code', 'Copy full renderer', rendererUrl)}</details>`,
     ],
     [
       'agents',
       'Machine-readable reference',
-      `<p><a href="/llms.txt">llms.txt</a> lists the files and formats. <a href="format-v2.schema.json">JSON Schema 2020-12</a> covers both shapes and the project index. <a href="features.json">features.json</a> lists the vocabulary, examples, anchors, and plain-text fallbacks.</p><p>Download the example tooltip at these fixed URLs: <a href="showcase/lines.json">lines</a> and <a href="showcase/text.json">text</a>. <a href="reference.md">Markdown version of this page</a>. JSON examples also appear in <code>script[type="application/json"][data-example]</code> elements. Your app can fetch public files across origins.</p>`,
+      `<p><a href="/llms.txt">llms.txt</a> lists the files and formats. <a href="format-v2.schema.json">JSON Schema 2020-12</a> covers both shapes and the project index. <a href="features.json">features.json</a> lists the vocabulary, examples, anchors, and plain-text fallbacks.</p><p>Download the Feature showcase at these fixed URLs: <a href="showcase/lines.json">lines</a> and <a href="showcase/text.json">text</a>. <a href="reference.md">Markdown version of this page</a>. JSON examples also appear in <code>script[type="application/json"][data-example]</code> elements. Your app can fetch public files across origins.</p>`,
     ],
     [
       'kit',
@@ -408,8 +579,56 @@ renderText(lines, { notes: 'footnotes', links: 'address', icons: 'names', bold: 
   const title = 'Clarity data reference';
   put(
     'reference/index.html',
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js>Theme<select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">example JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><dialog id="details-sheet" class="sheet" aria-labelledby="sheet-title"><div class="sheet-header"><h3 id="sheet-title">Tooltip details</h3><button>Close details</button></div><div data-body></div></dialog><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script><script type="module" src="page.js"></script></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-examples">${embedded({ examples: availableExamples, perks: samplePerks })}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="reference-manifest">${embedded(manifestHeaders)}</script><script type="application/json" id="reference-manifest-types">${embedded(manifestTypeNames)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script><script type="module" src="${pageUrl}"></script></body></html>`,
   );
+  const markdownTable = (columns: string[], rows: string[][]) =>
+    [columns, columns.map(() => '---'), ...rows]
+      .map((row) => '| ' + row.join(' | ') + ' |')
+      .join('\n');
+  const markdownOverrides: Record<string, string> = {
+    live: 'Search for a perk by name or hash in the [live renderer](./#live), or download the [Feature showcase](showcase/lines.json).',
+    file:
+      markdownTable(
+        ['Key', 'Type', 'Presence', 'Meaning'],
+        fileKeys.map(([key, ...rest]) => ['`' + key + '`', ...rest]),
+      ) + '\n\n[Complete English lines file](v2/lines/en.json)',
+    parts:
+      markdownTable(
+        ['Part', 'JSON', 'Meaning'],
+        [
+          ...features.map((f) => [
+            partNames[f.id],
+            '`' + JSON.stringify(docExample(f.id)?.lines ?? partSample(f.id, f.example)) + '`',
+            partDocs[f.id]?.description ?? partDescription(f.id, f.description),
+          ]),
+          [
+            'Builds on and References',
+            '`' +
+              JSON.stringify({
+                buildsOn: displayExamples[0]!.buildsOn,
+                references: displayExamples[0]!.references,
+              }) +
+              '`',
+            'Use buildsOn for context and references for further reading. Resolve targets one level deep in the same file, in authored order.',
+          ],
+        ],
+      ) +
+      '\n\nGame symbols: ' +
+      iconSymbols.map((id) => '`' + id + '`').join(', ') +
+      '.',
+    text:
+      markdownTable(['Style', 'Shape', 'Symbols and bold', 'Notes and links'], textStyles) +
+      '\n\n[Complete English text file](v2/text/en.json) · [Symbol rules](./#text)',
+    display:
+      'The [live display examples](./#display) cover four desktop and touch cases. See the [host behavior module](display-examples.js).',
+    renderer:
+      markdownTable(
+        ['Function', 'Options', 'Returns'],
+        rendererApi.map(([fn, ...rest]) => ['`' + fn + '`', ...rest]),
+      ) +
+      `\n\n[Renderer source](${rendererUrl}) · [Stylesheet](clarity-tooltip.css) · [Decoder](decode-v2.mjs) · [MIT licence](LICENSE)`,
+    kit: '[Partner kit ZIP](partner-kit.zip) · [Contents](kit/contents.json) · [Asset sources and licence notes](kit/usage.json)',
+  };
   const markdown =
     '# ' +
     title +
@@ -417,17 +636,22 @@ renderText(lines, { notes: 'footnotes', links: 'address', icons: 'names', bold: 
     sectionBodies
       .map(
         ([id, label, body]) =>
-          `## ${label} {#${id}}\n\n` +
-          body
-            .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
-            .replace(/<pre[^>]*><code>([\s\S]*?)<\/code><\/pre>/g, '\n```\n$1\n```\n')
-            .replace(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g, '[$2]($1)')
-            .replace(/<\/(?:p|div|h3|summary|tr|li)>/g, '\n\n')
-            .replace(/<[^>]+>/g, '')
-            .replaceAll('&lt;', '<')
-            .replaceAll('&gt;', '>')
-            .replaceAll('&quot;', '"')
-            .replaceAll('&amp;', '&'),
+          `## ${label}
+
+` +
+          (markdownOverrides[id] ??
+            body
+              .replace(/<button\b[^>]*>[\s\S]*?<\/button>/g, '')
+              .replace(/<pre[^>]*><code>([\s\S]*?)<\/code><\/pre>/g, '\n\n```\n$1\n```\n')
+              .replace(/<code>(.*?)<\/code>/g, '`$1`')
+              .replace(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g, '[$2]($1)')
+              .replace(/<li>/g, '\n- ')
+              .replace(/<\/(?:p|ul)>/g, '\n\n')
+              .replace(/<[^>]+>/g, '')
+              .replaceAll('&lt;', '<')
+              .replaceAll('&gt;', '>')
+              .replaceAll('&quot;', '"')
+              .replaceAll('&amp;', '&')),
       )
       .join('\n\n');
   put('reference/reference.md', markdown);
@@ -456,7 +680,9 @@ renderText(lines, { notes: 'footnotes', links: 'address', icons: 'names', bold: 
       '',
       'The header contains format, shape, and languages. Each perk points to an entry in the shared descriptions table.',
       'The lines shape contains parts and spacers. The text shape contains one string per language.',
-      'Ignore unknown keys and styles. For unknown icons, keep their text.',
+      'Game symbols use the symbol key in a part. That key also carries arrow and enhancedArrow.',
+      'Ignore unknown keys and styles. For unknown symbols, keep their text.',
+      'Use buildsOn for context and references for further reading. Resolve both one level deep in the same file, in authored order.',
       'The edited key is optional. Omit unknown .at and .by fields. In per-language files, English stand-ins carry edited.en when edited or editedBy is selected. The marker can be {} if both fields are unknown. With neither selected, there is no edited key or stand-in marker.',
       'Poll index.json for your file id and language. Fetch the file when sha256 changes.',
       'File status is current, stale, or frozen. Kept URLs include updatesUntil.',

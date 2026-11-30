@@ -120,7 +120,7 @@ describe('local drafts', () => {
     const store = createDraftStore(storage);
     expect(() => store.getState().updateDraft(base, (next) => next)).toThrow('recovery');
     await store.getState().hydrate();
-    store.getState().updateDraft(base, (next) => ({ ...next, associated: [30, 20] }));
+    store.getState().updateDraft(base, (next) => ({ ...next, associated: [{ hash: 30, kind: 'related' as const }, { hash: 20, kind: 'related' as const }] }));
     store.getState().edit(base, 'en', 'Changed', 'alice');
     store.getState().edit(base, 'en', 'Original', 'alice');
     await store.getState().flush();
@@ -128,12 +128,12 @@ describe('local drafts', () => {
     await recovered.getState().hydrate();
     expect(recovered.getState().drafts[10]).toEqual({
       base,
-      next: { ...base, associated: [30, 20] },
+      next: { ...base, associated: [{ hash: 30, kind: 'related' as const }, { hash: 20, kind: 'related' as const }] },
       changedAt: expect.any(String),
     });
     store
       .getState()
-      .updateDraft({ ...base, associated: [99] }, (next) => ({ ...next, associated: [] }));
+      .updateDraft({ ...base, associated: [{ hash: 99, kind: 'related' as const }] }, (next) => ({ ...next, associated: [] }));
     expect(store.getState().drafts).toEqual({});
     expect(() => store.getState().updateDraft(base, (next) => ({ ...next, hash: 11 }))).toThrow(
       'hash',
@@ -162,7 +162,7 @@ describe('local drafts', () => {
     const store = createDraftStore(storage);
     await store.getState().hydrate();
     store.getState().edit(base, 'en', 'one', 'alice');
-    store.getState().edit({ ...base, associated: [30] }, 'en', 'two', 'alice');
+    store.getState().edit({ ...base, associated: [{ hash: 30, kind: 'related' as const }] }, 'en', 'two', 'alice');
     await store.getState().flush();
     const saved = await storage.read();
     expect(saved[10].base).toEqual(base);
@@ -245,7 +245,7 @@ describe('drafts belong to one account', () => {
     async (action) => {
       sessionStorage.clear();
       const storage = createIndexedDbStorage();
-      const identical = { 10: { base, next: { ...base, associated: [3] } } };
+      const identical = { 10: { base, next: { ...base, associated: [{ hash: 3, kind: 'related' as const }] } } };
       await storage.read();
       await storage.write(identical);
       const account = storage.forUser!('adoption-two-tabs');
@@ -256,7 +256,7 @@ describe('drafts belong to one account', () => {
       await first.getState().activate('adoption-two-tabs');
       await second.getState().activate('adoption-two-tabs');
       if (action === 'discard') second.getState().discard(10);
-      else second.getState().updateDraft(base, (next) => ({ ...next, associated: [4] }));
+      else second.getState().updateDraft(base, (next) => ({ ...next, associated: [{ hash: 4, kind: 'related' as const }] }));
       await second.getState().flush();
 
       expect(await first.getState().adopt()).toEqual({ adopted: 0, left: 1 });
@@ -268,7 +268,7 @@ describe('drafts belong to one account', () => {
       expect(disk).toEqual(
         action === 'discard'
           ? {}
-          : { 10: { base, next: { ...base, associated: [4] }, changedAt: expect.any(String) } },
+          : { 10: { base, next: { ...base, associated: [{ hash: 4, kind: 'related' as const }] }, changedAt: expect.any(String) } },
       );
       await account.write({});
       await storage.write({});
@@ -368,7 +368,7 @@ describe('drafts belong to one account', () => {
 
   it('keeps unowned drafts untouched when the account copy cannot be stored', async () => {
     const { storage, values } = buckets();
-    values.set('unowned', { 10: { base, next: { ...base, associated: [3] } } });
+    values.set('unowned', { 10: { base, next: { ...base, associated: [{ hash: 3, kind: 'related' as const }] } } });
     const account = storage.forUser!('7');
     const store = createDraftStore({
       ...storage,
@@ -383,7 +383,7 @@ describe('drafts belong to one account', () => {
 
   it('can keep unowned drafts separate and does not ask again this session', async () => {
     const { storage, values } = buckets();
-    values.set('unowned', { 10: { base, next: { ...base, associated: [3] } } });
+    values.set('unowned', { 10: { base, next: { ...base, associated: [{ hash: 3, kind: 'related' as const }] } } });
     const store = createDraftStore(storage);
     await store.getState().activate(7);
     expect(store.getState().unowned).toBe(1);
@@ -400,10 +400,10 @@ describe('drafts belong to one account', () => {
   it('isolates accounts in IndexedDB and leaves the legacy key as the unowned bucket', async () => {
     const storage = createIndexedDbStorage();
     await storage.read();
-    await storage.write({ 10: { base, next: { ...base, associated: [1] } } });
+    await storage.write({ 10: { base, next: { ...base, associated: [{ hash: 1, kind: 'related' as const }] } } });
     const alice = storage.forUser!('1');
     await alice.read();
-    await alice.write({ 20: { base: other, next: { ...other, associated: [2] } } });
+    await alice.write({ 20: { base: other, next: { ...other, associated: [{ hash: 2, kind: 'related' as const }] } } });
     const fresh = createIndexedDbStorage();
     expect(Object.keys(await fresh.read())).toEqual(['10']);
     expect(Object.keys(await fresh.forUser!('1').read())).toEqual(['20']);
@@ -414,14 +414,14 @@ describe('drafts belong to one account', () => {
 
   it('refuses to adopt while draft storage is failing, so no only-copy is deleted', async () => {
     const { storage, values } = buckets();
-    values.set('unowned', { 10: { base, next: { ...base, associated: [3] } } });
+    values.set('unowned', { 10: { base, next: { ...base, associated: [{ hash: 3, kind: 'related' as const }] } } });
     const account = storage.forUser!('7');
     const store = createDraftStore({
       ...storage,
       forUser: () => ({ ...account, write: () => Promise.reject(new Error('quota')) }),
     });
     await store.getState().activate(7);
-    store.getState().updateDraft(base, (next) => ({ ...next, associated: [3] }));
+    store.getState().updateDraft(base, (next) => ({ ...next, associated: [{ hash: 3, kind: 'related' as const }] }));
     await store.getState().flush();
     expect(store.getState().error).toContain('NOT safely stored');
     await expect(store.getState().adopt()).rejects.toThrow('Fix draft storage');
@@ -431,7 +431,7 @@ describe('drafts belong to one account', () => {
 
   it('refuses to adopt when an account write queued before the click fails meanwhile', async () => {
     const { storage, values } = buckets();
-    values.set('unowned', { 10: { base, next: { ...base, associated: [3] } } });
+    values.set('unowned', { 10: { base, next: { ...base, associated: [{ hash: 3, kind: 'related' as const }] } } });
     const account = storage.forUser!('7');
     let fail!: () => void;
     const gate = new Promise<void>((_, reject) => (fail = () => reject(new Error('quota'))));
@@ -441,7 +441,7 @@ describe('drafts belong to one account', () => {
     });
     await store.getState().activate(7);
     // Identical to the unowned draft, so adopting would delete the only on-disk copy.
-    store.getState().updateDraft(base, (next) => ({ ...next, associated: [3] }));
+    store.getState().updateDraft(base, (next) => ({ ...next, associated: [{ hash: 3, kind: 'related' as const }] }));
     const adopting = expect(store.getState().adopt()).rejects.toThrow('Fix draft storage');
     fail();
     await adopting;

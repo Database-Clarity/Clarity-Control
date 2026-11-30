@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { hashSchema, legacyMetadataSchema } from './legacy.js';
 import { langSchema } from './languages.js';
 import { compendiumLinkSchema } from './compendium/types.js';
+import { associationSchema } from './associations.js';
 
 export const timestampSchema = z.string().datetime({ offset: true });
 const numberId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -52,8 +53,11 @@ export const tooltipSchema = z
     custom: z.object({ name: z.string(), categoryId: z.string() }).strict().optional(),
     text: z.partialRecord(langSchema, langTextSchema),
     associated: z
-      .array(hashSchema)
-      .refine((values) => new Set(values).size === values.length, 'Associations must be unique'),
+      .array(associationSchema)
+      .refine(
+        (values) => new Set(values.map(({ hash }) => hash)).size === values.length,
+        'Associations must be unique',
+      ),
     compendium: compendiumLinkSchema.optional(),
     bungieSnapshot: z
       .object({
@@ -93,6 +97,9 @@ export const tooltipSchema = z
           message: 'Number maps belong only to tooltip English.',
         });
   });
+const worklistRolesSchema = z
+  .array(z.enum(['editor', 'trial', 'translator']))
+  .refine((roles) => new Set(roles).size === roles.length, 'Duplicate role');
 export const permissionsSchema = z
   .object({
     users: z.record(
@@ -138,8 +145,45 @@ export const permissionsSchema = z
           .strict(),
       )
       .optional(),
+    /**
+     * Built-in worklist visibility (PRODUCT "Custom worklists", "Team page design"): the roles
+     * besides maintainers that see each shared built-in worklist. Maintainers always see every
+     * one, so they are never listed. Optional and additive: a file without it, or without a key,
+     * uses `defaultWorklistRoles`. "Trial editor changes" is fixed (maintainers and editors).
+     */
+    worklists: z
+      .object({
+        drafts: worklistRolesSchema.optional(),
+        parity: worklistRolesSchema
+          .refine(
+            (roles) => !roles.includes('translator'),
+            'Translators cannot see Compendium parity',
+          )
+          .optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
+export type BuiltInWorklist = 'drafts' | 'parity' | 'trial-changes';
+export type WorklistRole = z.infer<typeof worklistRolesSchema>[number];
+/** Who sees a shared built-in worklist when the permissions file does not say (maintainers too). */
+export const defaultWorklistRoles: readonly WorklistRole[] = ['editor'];
+/**
+ * The built-in worklists `role` sees under `config`: maintainers every one, editors and maintainers
+ * "Trial editor changes", and the stored (or default) roles each shared list.
+ */
+export function visibleWorklists(
+  config: Pick<Permissions, 'worklists'>,
+  role: Permissions['users'][string]['role'] | 'partner' | null | undefined,
+): BuiltInWorklist[] {
+  if (role === 'maintainer') return ['drafts', 'parity', 'trial-changes'];
+  if (!role || role === 'partner') return [];
+  const shown = (['drafts', 'parity'] as const).filter((id) =>
+    (config.worklists?.[id] ?? defaultWorklistRoles).includes(role),
+  );
+  return role === 'editor' ? [...shown, 'trial-changes'] : shown;
+}
 export const pushedSchema = z.record(
   z
     .string()
@@ -149,6 +193,7 @@ export const pushedSchema = z.record(
 );
 export type LangText = z.infer<typeof langTextSchema>;
 export type Tooltip = z.infer<typeof tooltipSchema>;
+export type TooltipInput = z.input<typeof tooltipSchema>;
 /** Metadata-only records stay in editor-data, never in consumer inputs or push queues. */
 export function hasTooltipText(tooltip: Tooltip): boolean {
   return Object.values(tooltip.text).some((entry) => entry?.text.trim());

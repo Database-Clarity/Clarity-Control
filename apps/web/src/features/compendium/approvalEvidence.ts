@@ -2,6 +2,7 @@ import {
   compendiumCellSchema,
   normaliseCompendiumName,
   resolveCompendiumLink,
+  withCompendiumMatchingIndex,
   type CompendiumCell,
   type CompendiumData,
   type CompendiumLink,
@@ -9,8 +10,14 @@ import {
 } from '@clarity/core';
 import reviewed from './owner-reviewed.json';
 import shipped from './approved-guidance.v1.json';
-import { sourceFingerprint } from './reviewProgress';
-import { sourceNeedsUpdate } from './tracking';
+import type { EditorData } from '../../stores/data';
+import { itemFor } from '../navigation/catalog';
+import type { GuidanceDocument, GuidanceReference } from './guidanceSchema';
+import { categoryId, reviewCategories } from './reviewCategories';
+import { emptyProgress, sourceFingerprint } from './reviewProgress';
+import { applyReviewProgress, reviewEvidence } from './reviewQueue';
+import { classifyScope } from './reviewScope';
+import { provenSourceLink, referenceEvidenceCurrent } from './sampleReferences';
 
 type Approval = { name: string; categoryId: string; gid: string; approvedSnapshot?: unknown };
 const approvals: Record<string, Approval> = { ...reviewed.verified, ...reviewed.reapproved };
@@ -121,22 +128,80 @@ function sourceChanged(
   if (proof?.name === entry.name && proof.categoryId === `catalog:${entry.category}`)
     return !proofHolds(proof, source);
   const link = approvedLink(entry);
-  return !!link && sourceNeedsUpdate(resolveCompendiumLink(link, source));
+  if (!link) return false;
+  const resolution = resolveCompendiumLink(link, source);
+  return !('row' in resolution) || resolution.changed;
 }
 
 function shippedReference(hash: number, categoryId: string) {
   const category = shipped.categories[`catalog:${categoryId}` as keyof typeof shipped.categories];
+  return (category?.references as Record<string, GuidanceReference> | undefined)?.[hash];
+}
+
+const shippedReferences = Object.values(shipped.categories).flatMap(
+  ({ references }) => Object.values(references ?? {}) as GuidanceReference[],
+);
+const retained = new WeakMap<
+  EditorData,
+  { source: CompendiumData; changes: ReturnType<typeof findRetained> }
+>();
+
+/** A local reference for a different decision keeps its precedence over shipped evidence. */
+export function overridesApproval(
+  local: GuidanceDocument | undefined,
+  candidate: { reference: GuidanceReference },
+) {
+  const { reference } = candidate;
+  const override = local?.categories[reference.categoryId]?.references?.[reference.hash];
   return (
-    category?.references as
-      | Record<
-          string,
-          {
-            name: string;
-            link?: CompendiumLink;
-          }
-        >
-      | undefined
-  )?.[hash];
+    !!override &&
+    (override.decision !== reference.decision || override.sourceHash !== reference.sourceHash)
+  );
+}
+
+/** Original owner selections that still resolve, kept as read-only comparison evidence. */
+export function retainedApprovalChanges(editor: EditorData, source: CompendiumData) {
+  const cached = retained.get(editor);
+  if (cached?.source === source) return cached.changes;
+  const changes = withCompendiumMatchingIndex(source, () => findRetained(editor, source));
+  retained.set(editor, { source, changes });
+  return changes;
+}
+
+function findRetained(editor: EditorData, source: CompendiumData) {
+  const candidates = new Map(
+    shippedReferences.flatMap((reference) => {
+      const { hash, name } = reference;
+      if (reference.decision !== 'accepted' && reference.decision !== 'picked') return [];
+      if (editor.bundle.tooltips[hash]?.compendium || proofs[hash]) return [];
+      const item = itemFor(hash, editor);
+      if (!item || item.name !== name || categoryId(item.categoryId) !== reference.categoryId)
+        return [];
+      const link = provenSourceLink(reference);
+      if (!link) return [];
+      const resolution = resolveCompendiumLink(link, source);
+      if (!('row' in resolution) || resolution.status === 'ok') return [];
+      return [[hash, { hash, link, resolution, reference }] as const];
+    }),
+  );
+  if (!candidates.size) return candidates;
+  const entries = applyReviewProgress(
+    reviewEvidence(editor, source, {}, '', candidates.keys()),
+    emptyProgress(),
+  );
+  const groups = reviewCategories(entries, editor, new Map(), false, false, source);
+  const confirmed = new Set(
+    groups.flatMap(({ id, entries }) =>
+      entries.flatMap((entry) =>
+        !classifyScope(entry, id) &&
+        referenceEvidenceCurrent(candidates.get(entry.hash)!.reference, entry)
+          ? [entry.hash]
+          : [],
+      ),
+    ),
+  );
+  for (const hash of candidates.keys()) if (!confirmed.has(hash)) candidates.delete(hash);
+  return candidates;
 }
 
 /**

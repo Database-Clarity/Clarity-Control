@@ -11,7 +11,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { delimiter, join, matchesGlob, resolve } from 'node:path';
+import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as z from 'zod';
@@ -19,14 +20,34 @@ import { langSchema } from '../../packages/core/src/languages.js';
 import { verifyRuntime } from './pipeline.js';
 import { maxBuffer } from './childProcess.mjs';
 
-it('ignores exports, glossary, snippets, and entry marks on editor-data pushes', () => {
+it('ignores upload-only editor-data pushes and triggers for manifests and mixed pushes', () => {
   const workflow = readFileSync(
     'scripts/publisher/template/.github/workflows/pipeline.yml',
     'utf8',
   );
-  expect(workflow).toContain(
-    "paths-ignore: ['exports/**', 'glossary/**', 'snippets/**', 'config/marks.json', 'current-saves/**']",
-  );
+  const {
+    on: { push },
+  } = createRequire(import.meta.url)('js-yaml').load(workflow) as {
+    on: { push: { branches: string[]; 'paths-ignore': string[]; paths?: string[] } };
+  };
+  expect(push.branches).toEqual(['editor-data']);
+  expect(push.paths).toBeUndefined();
+  expect(push['paths-ignore']).toEqual([
+    'exports/**',
+    'glossary/**',
+    'snippets/**',
+    'config/marks.json',
+    'current-saves/**',
+    'publish/selection/**',
+  ]);
+  const upload = 'publish/selection/1/01M11111111111111111111111/0.json';
+  const manifest = 'publish/requests/01M11111111111111111111111.json';
+  const triggers = (...paths: string[]) =>
+    paths.some((path) => !push['paths-ignore'].some((pattern) => matchesGlob(path, pattern)));
+  expect(triggers(upload, upload.replace('/0.json', '/1.json'))).toBe(false);
+  expect(triggers(manifest)).toBe(true);
+  expect(triggers(upload, manifest)).toBe(true);
+  expect(triggers(upload, 'tooltips/123.json')).toBe(true);
 });
 
 it('gates both production jobs on a confirmed handoff and retains existing reusable callers', () => {
@@ -52,8 +73,8 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
   const root = 'scripts/publisher/template/.publisher';
   const pin = verifyRuntime(root);
   expect(pin).toEqual({
-    sourceSha: 'feea5f695cfd42310c57add9f93a020d6e996c91',
-    sha256: 'b8fb5f0cfd8dd9b6a4e2bf9764168b439e7fe0cd17017e78c9956ab766218726',
+    sourceSha: '1cf2c645cf3476ae5dfb8429ec8b904f4bc6d2ee',
+    sha256: '0f94adb5bc2b1be4b6cb05b12c00e53aafa3ae135671270fcfc23d896b165cd9',
     verifierSha256: 'd960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f',
     capabilities: [
       'elementTags',
@@ -82,6 +103,11 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
       'wholeSelectionV1',
       'enhancedSymbolV1',
       'enhancedPairPublishV1',
+      'generatedPublishImpactV1',
+      'stagedPublishV1',
+      'aliasUploadStampV1',
+      'testNativeBaseEnhancedV1',
+      'dormantAssociationsV1',
     ],
   });
   expect(

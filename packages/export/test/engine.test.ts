@@ -72,7 +72,7 @@ describe('per-file isolation (spec section 3, "Legacy files")', () => {
     }
   });
 
-  test('a failure in one preset of all eight, and an unknown preset, stay in their own result', () => {
+  test('removes references to omitted rows from clarityV2 and isolates an unknown preset', () => {
     const presets = [...legacyPresets, 'unknown' as LegacyPreset];
     const build = buildAllLegacy(
       associationFailure,
@@ -82,13 +82,15 @@ describe('per-file isolation (spec section 3, "Legacy files")', () => {
         identical: [500],
       },
     );
-    expect(build.files.filter((file) => !file.ok).map((file) => file.preset)).toEqual([
-      'clarityV2',
-      'unknown',
-    ]);
-    expect(build.files.filter((file) => file.ok)).toHaveLength(7);
+    expect(build.files.filter((file) => !file.ok).map((file) => file.preset)).toEqual(['unknown']);
+    expect(build.files.filter((file) => file.ok)).toHaveLength(8);
     const v2 = build.files.find((file) => file.preset === 'clarityV2');
-    expect(v2?.ok === false && v2.error.message).toMatch(/^Invalid output reference 400 -> 500/);
+    expect(v2?.ok).toBe(true);
+    if (v2?.ok) {
+      const rows = JSON.parse(decoder.decode(v2.bytes));
+      expect(rows[400]).not.toHaveProperty('associated');
+      expect(rows[500]).toBeUndefined();
+    }
     expect(() => buildLegacy(associationFailure, 'unknown' as LegacyPreset)).toThrow(
       'Unknown legacy preset: unknown',
     );

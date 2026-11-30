@@ -1,7 +1,7 @@
 // Main-thread side of the preview worker. Two workers share one snapshot (the status the page
 // read): one answers samples, the other runs whole-file builds, so a sample never waits behind a
 // full build (spec section 8, snappiness).
-import type { ExportFile } from '@clarity/export';
+import type { CategoryAvailability, ExportFile } from '@clarity/export';
 import type { FileNumbers, LiveRef, Published, SampleResult } from './previewCore';
 import type { PreviewReply, PreviewRequest } from './previewWorker';
 import { dataSiteUrl, liveRawUrl, type BuildStatus } from './site';
@@ -18,14 +18,14 @@ class Channel {
   private pending = new Map<number, Pending>();
   private next = 1;
   private latestSample: { id: number; resolve(value: SamplePair | null): void } | null = null;
-  readonly ready: Promise<void>;
+  readonly ready: Promise<CategoryAvailability[] | null>;
 
   constructor(status: BuildStatus) {
     this.worker = new Worker(new URL('./previewWorker.ts', import.meta.url), { type: 'module' });
     this.ready = new Promise((resolve, reject) => {
       this.worker.onmessage = (event: MessageEvent<PreviewReply>) => {
         const reply = event.data;
-        if (reply.type === 'ready') return resolve();
+        if (reply.type === 'ready') return resolve(reply.options);
         if (reply.type === 'init-error') {
           const error = new Error(reply.message);
           (error as Error & { mismatch?: boolean }).mismatch = reply.mismatch;
@@ -89,7 +89,8 @@ class Channel {
 export class PreviewClient {
   private samples: Channel;
   private builds: Channel | null = null;
-  readonly ready: Promise<void>;
+  private names: Promise<Record<string, string>> | undefined;
+  readonly ready: Promise<CategoryAvailability[] | null>;
 
   constructor(readonly status: BuildStatus) {
     this.samples = new Channel(status);
@@ -126,6 +127,12 @@ export class PreviewClient {
     return this.ready.then(() =>
       this.samples.request<Published>((id) => ({ type: 'published', id, language })),
     );
+  }
+
+  sandboxNames() {
+    return (this.names ??= this.ready.then(() =>
+      this.samples.request<Record<string, string>>((id) => ({ type: 'sandboxNames', id })),
+    ));
   }
 
   dispose() {

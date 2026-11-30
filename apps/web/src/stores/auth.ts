@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { apiUrl, clearSession, getMe, type User } from '../services/api';
-import { errorMessage } from '../services/http';
+import { errorMessage } from '../services/httpError';
 import { sessionToken } from '../services/session';
 
 interface AuthState {

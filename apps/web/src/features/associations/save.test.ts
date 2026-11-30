@@ -16,9 +16,15 @@ afterEach(() => {
   useDataStore.setState(initialData, true);
 });
 
-it('saves an ordered association-only draft through enrichers and the Worker, then reconciles it', async () => {
+it('saves a kind-only draft against a historical numeric row, then reconciles it', async () => {
   const fixture = new Fixture(await makePrivateKey());
-  const base = tooltip();
+  const historical = { ...tooltip(), associated: [30, 20] };
+  fixture.moveData({ 'tooltips/123.json': historical });
+  const base = tooltipSchema.parse(historical);
+  const classified = [
+    { hash: 30, kind: 'key-context' as const },
+    { hash: 20, kind: 'related' as const },
+  ];
   const data = editorData();
   data.bundle.tooltips[base.hash] = base;
   const user = { id: 2, login: 'bob', role: 'editor' as const };
@@ -30,14 +36,14 @@ it('saves an ordered association-only draft through enrichers and the Worker, th
     },
   });
   await store.getState().hydrate();
-  store.getState().updateDraft(base, (next) => ({ ...next, associated: [30, 20] }));
+  store.getState().updateDraft(base, (next) => ({ ...next, associated: classified }));
   await store.getState().flush();
   const submitted = store.getState().drafts;
   const { base: draftBase, next } = submitted[base.hash];
   const changes = [{ hash: base.hash, base: draftBase, next }];
   const prepared = await prepareChanges(changes, user, data);
   expect(prepared[0].next.text).toEqual(base.text);
-  expect(prepared[0].next.associated).toEqual([30, 20]);
+  expect(prepared[0].next.associated).toEqual(classified);
   expect(
     permissionError(changes, { id: 4, login: 'dan', role: 'translator', languages: ['de'] }),
   ).toContain('Other fields changed');
@@ -51,16 +57,16 @@ it('saves an ordered association-only draft through enrichers and the Worker, th
   expect(response.status).toBe(200);
   const result = (await response.json()) as { commit: string; tooltips: unknown[] };
   const saved = result.tooltips.map((entry) => tooltipSchema.parse(entry));
-  expect(saved[0].associated).toEqual([30, 20]);
+  expect(saved[0].associated).toEqual(classified);
   expect(fixture.current()['tooltips/123.json']).toEqual(saved[0]);
-  expect(persisted[123].next.associated).toEqual([30, 20]);
+  expect(persisted[123].next.associated).toEqual(classified);
 
   const retry = vi.fn();
   useDataStore.setState({ data });
   useDraftStore.setState({ drafts: submitted, hydrated: true, retry });
   acceptSaved(submitted, saved, result.commit);
   expect(useDraftStore.getState().drafts).toEqual({});
-  expect(useDataStore.getState().data?.bundle.tooltips[123].associated).toEqual([30, 20]);
+  expect(useDataStore.getState().data?.bundle.tooltips[123].associated).toEqual(classified);
   expect(retry).toHaveBeenCalledOnce();
 });
 

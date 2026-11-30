@@ -4,6 +4,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useCompendiumStore } from '../compendium/store';
+import { useSharedDecisionSnapshot } from '../compendium/sharedDecisions';
 import { useLostDecisions } from '../lost-text/decisions';
 import { visitOf, type QueueItem, type QueueVisit, type WorkQueue } from './model';
 import { queueSources, type SourceContext } from './sources';
@@ -16,9 +17,10 @@ export function useSourceContext(): SourceContext | null {
   const user = useAuthStore((state) => state.user);
   const decisions = useLostDecisions(user);
   const compendium = useCompendiumStore((state) => state.data);
+  const sharedCompendiumDecisions = useSharedDecisionSnapshot();
   return useMemo(
-    () => (data ? { data, user, decisions, compendium } : null),
-    [data, user, decisions, compendium],
+    () => (data ? { data, user, decisions, compendium, sharedCompendiumDecisions } : null),
+    [data, user, decisions, compendium, sharedCompendiumDecisions],
   );
 }
 
@@ -45,10 +47,13 @@ export function useQueueDone(queue: WorkQueue | undefined): (item: QueueItem) =>
   );
   const source = queue?.source;
   const items = queue?.items;
+  const origin = queue?.origin;
   const test = useMemo(
     () =>
-      source && source !== 'marks' && context ? queueSources[source].done(context) : undefined,
-    [source, context],
+      source && source !== 'marks' && context
+        ? queueSources[source].done(context, origin)
+        : undefined,
+    [source, context, origin],
   );
   const bits = useDraftStore((state) =>
     test && items ? items.map((item) => (test(item, state.drafts) ? '1' : '0')).join('') : '',
@@ -77,8 +82,13 @@ export function useWorkThrough(routeState: unknown, allowPaused = true): WorkThr
   const active = useWorkQueues((state) =>
     allowPaused && state.active ? state.queues[state.active] : undefined,
   );
-  if (visit && visited) return { mode: 'active', queue: visited, visit };
-  if (active && !active.finished) return { mode: 'paused', queue: active };
+  const canOpenParity = useAuthStore(
+    (state) => !state.loading && state.user?.role !== 'translator',
+  );
+  if (visit && visited && (visited.source !== 'parity' || canOpenParity))
+    return { mode: 'active', queue: visited, visit };
+  if (active && !active.finished && (active.source !== 'parity' || canOpenParity))
+    return { mode: 'paused', queue: active };
   return null;
 }
 

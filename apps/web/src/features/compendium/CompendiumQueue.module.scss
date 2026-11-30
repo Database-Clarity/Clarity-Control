@@ -67,6 +67,10 @@
   list-style: none;
 }
 
+.sourceShow {
+  width: 6.5rem;
+}
+
 .category {
   display: flex;
   align-items: center;
@@ -83,8 +87,12 @@
   border: 0;
   cursor: pointer;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--hover);
+  }
+
+  &:disabled {
+    cursor: default;
   }
 
   &[aria-pressed='true'] {

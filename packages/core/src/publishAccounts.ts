@@ -9,9 +9,8 @@ import { publishOpIdSchema } from './publishRequest.js';
  */
 export const wholeSelectionCapability = 'wholeSelectionV1';
 /**
- * Most rows (tooltips plus shared definitions) one whole-selection request takes: its admission
- * stays well inside the Worker's Free CPU budget (publishWholeCpu.bench.ts). A larger selection
- * goes in ordinary parts.
+ * Inline whole-selection request budget (publishWholeCpu.bench.ts). Review stages selections
+ * larger than this before queuing them as one operation.
  */
 export const wholeSelectionMaxRows = 1000;
 

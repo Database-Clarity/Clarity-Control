@@ -23,7 +23,7 @@ import {
   useSkeletonVisible,
 } from '../../ui/Skeleton';
 import { workspaceShortcutsBlocked } from '../../ui/interaction';
-import { approvalEvidence, approvedLink } from './approvalEvidence';
+import { approvalEvidence, approvedLink, retainedApprovalChanges } from './approvalEvidence';
 import { useAdvanceSetting } from './advanceSetting';
 import { candidateBlocks } from './candidateBlocks';
 import { CompendiumActionBar } from './CompendiumActionBar';
@@ -160,6 +160,7 @@ export function CompendiumTab() {
           editor={editor}
           source={data}
           prepared={prepared}
+          guidance={display.local}
           review={ready ? undefined : display.review}
           editorHash={editorHash}
           linked={linked}
@@ -208,7 +209,7 @@ function RelinkEntry({
   if (loading || !hydrated) return null;
   const canEdit = mayDraftLink(user?.role, !!apiUrl, hydrated, locked);
   return (
-    <section className={styles.emptyState} aria-label={`Relink ${name}`}>
+    <section className={styles.emptyState} aria-label={`${link ? 'Relink' : 'Link'} ${name}`}>
       <Link to={path} state={compendiumPaneState}>
         Return to editor
       </Link>
@@ -216,13 +217,14 @@ function RelinkEntry({
         <p>
           {locked
             ? 'Finish or cancel the open save review first.'
-            : 'Sign in as an editor to relink.'}
+            : `Sign in as an editor to ${link ? 'relink' : 'link'}.`}
         </p>
-      ) : !link || !base ? (
-        <p>This tooltip has no link to replace.</p>
+      ) : !base ? (
+        <p>This tooltip is not in the editor data.</p>
       ) : source ? (
-        <PickerStage open onBack={back} title={`Choose source for ${name}`}>
+        <PickerStage open onBack={back}>
           <StagePicker
+            onBack={back}
             base={base}
             name={name}
             category={category}
@@ -261,6 +263,7 @@ function Workspace({
   source,
   storageKey,
   prepared,
+  guidance,
   review,
   editorHash,
   linked,
@@ -269,6 +272,7 @@ function Workspace({
   source: CompendiumData;
   storageKey: string;
   prepared?: ReturnType<typeof useDisplayMatches>['reviewPrepared'];
+  guidance?: ReturnType<typeof useDisplayMatches>['local'];
   /** The current entry's review while the catalog's model is still on its way. */
   review?: ReturnType<typeof useDisplayMatches>['review'];
   /** The tooltip last open in the editor: an open without `hash` starts on it when it needs review. */
@@ -335,9 +339,30 @@ function Workspace({
   const rows = useMemo(
     () =>
       modelReady
-        ? preparedQueueRows(entries, prepared, proposals, source, scope.hashes, shared, categories)
+        ? preparedQueueRows(
+            entries,
+            prepared,
+            proposals,
+            source,
+            scope.hashes,
+            shared,
+            categories,
+            retainedApprovalChanges(editor, source),
+            guidance,
+          )
         : null,
-    [modelReady, entries, prepared, proposals, source, scope.hashes, shared, categories],
+    [
+      modelReady,
+      entries,
+      prepared,
+      proposals,
+      source,
+      scope.hashes,
+      shared,
+      categories,
+      editor,
+      guidance,
+    ],
   );
   const counts = useMemo(() => queueCounts(rows ?? []), [rows]);
 
@@ -351,9 +376,9 @@ function Workspace({
   const early = useMemo(
     () =>
       review && !rows
-        ? earlyEntry(review, editor, drafts, source, scope.hashes, shared, progress)
+        ? earlyEntry(review, editor, drafts, source, scope.hashes, shared, progress, guidance)
         : undefined,
-    [review, rows, editor, drafts, source, scope.hashes, shared, progress],
+    [review, rows, editor, drafts, source, scope.hashes, shared, progress, guidance],
   );
   // Without `hash`, the editor's tooltip is the current entry when it is open work; the URL
   // takes it (below), so the list highlights it once ready and nothing moves.
@@ -792,6 +817,7 @@ function Workspace({
       hintCategory !== undefined ? (
         <StagePicker
           key={hintHash}
+          onBack={closePicker}
           base={stageBase}
           name={hintName}
           category={hintCategory}
@@ -801,7 +827,17 @@ function Workspace({
           onLinked={onLinked}
         />
       ) : null,
-    [hintHash, stageBase, hintName, hintCategory, hintsFor, canEdit, onBeforeLinked, onLinked],
+    [
+      hintHash,
+      stageBase,
+      hintName,
+      hintCategory,
+      hintsFor,
+      canEdit,
+      onBeforeLinked,
+      onLinked,
+      closePicker,
+    ],
   );
   const steps = model.steps;
   const onStep = useCallback(

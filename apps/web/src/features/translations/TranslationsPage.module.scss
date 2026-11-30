@@ -1,5 +1,6 @@
 @use '../../data/variables' as theme;
 @use '../../ui/controls';
+@use '../../ui/tabs';
 
 // The queue fills the viewport under the header and scrolls inside itself, so the list is
 // virtualised against a known height. The main frame's padding is subtracted so the page
@@ -382,7 +383,7 @@
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   border-block: 1px solid var(--hair);
   // Only the rendered window contributes layout and paint.
   contain: strict;
@@ -662,7 +663,7 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
   min-height: 0;
   max-width: 100%;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   // Scroll cue: a soft shade on an edge that has more columns past it. The cover layers scroll
   // with the content and hide the shade once that edge is reached.
   background:
@@ -787,4 +788,255 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
 // The header's Language cell never wraps per letter in a narrow popover.
 .coverage .coverageHead > :first-child {
   white-space: nowrap;
+}
+
+// ---- The left side (every role): a language's progress and its categories, or the person's
+// languages; it scrolls on its own when the window is shorter than the list. ----
+.progress {
+  flex: none;
+  width: 25rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  align-self: stretch;
+  padding-inline-end: 0.75rem;
+  border-inline-end: 1px solid var(--hair);
+  font-size: 0.8125rem;
+
+  @media (max-width: 899px) {
+    width: 100%;
+    flex: 1 1 auto;
+    padding-inline-end: 0;
+    border-inline-end: 0;
+  }
+}
+
+.progressHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  padding: 0.25rem 0.5rem 0.625rem;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+
+  strong {
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  p {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--text2);
+  }
+}
+
+.progressNote {
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+
+.bigBar {
+  grid-column: 1 / -1;
+  height: 0.5rem !important;
+}
+
+.managers {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+
+  button {
+    @include controls.button;
+  }
+}
+
+.textButton {
+  all: unset;
+  display: inline-block;
+  margin: 0.25rem 0.5rem 0.5rem;
+  color: var(--link, var(--accent-ink));
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &[aria-pressed='true'] {
+    font-weight: 700;
+  }
+
+  &:focus-visible {
+    @include controls.focus-ring;
+  }
+}
+
+// ---- The list's head: what is shown, how many, and Work through; then the state switch, sort,
+// and filter. ----
+.listHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  flex: none;
+  min-width: 0;
+  padding-bottom: 0.5rem;
+
+  h2 {
+    margin: 0;
+    min-width: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .count {
+    color: var(--text2);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.workThrough {
+  @include controls.button;
+  margin-inline-start: auto;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--pri-text);
+  background: var(--pri-hover);
+  border-color: var(--accent-ink);
+}
+
+.listing > .listTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+  flex: none;
+  min-width: 0;
+  padding: 0 0 0.5rem;
+
+  input[type='search'] {
+    @include controls.field;
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+
+  @include theme.mobile {
+    input[type='search'] {
+      height: var(--tap);
+    }
+  }
+}
+
+.stateSwitch[role='group'] {
+  --segmented-h: 1.75rem;
+  flex: none;
+
+  @include theme.mobile {
+    --segmented-h: var(--tap);
+    flex: 1 1 100%;
+
+    > button {
+      flex: 1 1 0;
+    }
+  }
+}
+
+.refresh {
+  @include controls.button;
+}
+
+.words {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+// Narrow frames: Progress | List as the peer tab strip, equal halves.
+.paneTabs {
+  @include tabs.strip;
+  display: flex;
+  flex: 1 1 100%;
+  margin-inline: calc(-1 * var(--page-x, 0px));
+
+  button {
+    @include tabs.tab('[aria-pressed="true"]');
+    flex: 1 1 0;
+    min-height: var(--tap, 2.5rem);
+  }
+}
+
+// One category shown: no category column.
+.row[data-single] a {
+  grid-template-columns: minmax(0, 1fr) 9rem;
+}
+
+.row[data-single][data-extra] a {
+  grid-template-columns: minmax(0, 1fr) 9rem 6.5rem;
+}
+
+// Upcoming: its own list head (title, To do / Ready, filter, count) inside the list column.
+.summary[data-upcoming-head] {
+  padding-bottom: 0.5rem;
+
+  input[type='search'] {
+    @include controls.field;
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+}
+
+.upcomingTitle {
+  margin: 0 0.25rem 0 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+// Upcoming: the language counts, then this language's categories, one list under the other.
+.upcomingCategories {
+  margin-top: 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+// Phones: the list runs edge to edge (.body), so its head keeps the rows' side gutter.
+@include theme.mobile {
+  .listHead,
+  .listing > .listTools,
+  .summary[data-upcoming-head] {
+    padding-inline: var(--page-x);
+  }
+}
+
+// Narrow lists with one category shown: the state goes under the name, left-aligned.
+// The [data-extra] variants are named so they outrank the wider three-column rule above; a row's
+// word count keeps the space the narrow rules already give `.extra`.
+@container (max-width: 36rem) {
+  .row[data-single] a,
+  .row[data-single][data-extra] a {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'name'
+      'state';
+  }
+
+  .row[data-single][data-extra]:has(> .extra) a {
+    grid-template-columns: minmax(0, 1fr) 5.5rem;
+    grid-template-areas:
+      'name name'
+      'state size';
+
+    @include theme.mobile {
+      grid-template-columns: minmax(0, 1fr) minmax(5.5rem, max-content);
+      grid-template-areas:
+        'name size'
+        'state state';
+    }
+  }
+
+  .row[data-single] .state {
+    text-align: start;
+  }
 }

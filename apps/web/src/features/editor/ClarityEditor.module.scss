@@ -142,11 +142,11 @@
     height: 0.75rem;
     margin: 0 0.125rem;
     vertical-align: -1px;
-    background-color: var(--enhanced);
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 .75 9.5 5.25H7v6H5v-6H2.5Z'/%3E%3C/svg%3E")
-      center / contain no-repeat;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 .75 9.5 5.25H7v6H5v-6H2.5Z'/%3E%3C/svg%3E")
-      center / contain no-repeat;
+    // The preview's centring rule (TooltipPreview.module.scss symbol-centre).
+    vertical-align: calc(0.5cap - 0.375rem);
+    background: var(--enhanced-arrow-paint);
+    -webkit-mask: var(--enhanced-arrow-mask);
+    mask: var(--enhanced-arrow-mask);
   }
   // Match the editor's 1rem symbol cell; the preview keeps its text-relative em sizing.
   :global(.cm-symbol[data-symbol='arrow']::before) {
@@ -154,6 +154,8 @@
     height: 0.75rem;
     margin: 0 0.125rem;
     vertical-align: -1px;
+    // The preview's centring rule (TooltipPreview.module.scss symbol-centre).
+    vertical-align: calc(0.5cap - 0.375rem);
   }
   // The tint wins over the syntax colours inside it (numbers, [values], #variables); an inner tag wins
   // over an outer one because every non-tint piece inherits from its nearest tint.
@@ -168,6 +170,14 @@
   }
   :global(.cm-enhanced-arm) {
     color: var(--enhanced);
+    background-color: var(--enhanced-bg);
+  }
+  // Selected enhanced text: the light backing gives way to the selection colour and the text takes
+  // the selection ink (dark keeps the gold on its own selection). Either nesting of the two marks.
+  :global(.cm-selected-text .cm-enhanced-arm),
+  :global(.cm-enhanced-arm .cm-selected-text) {
+    color: var(--enhanced-sel-ink);
+    background-color: var(--enhanced-sel-bg);
   }
   :global(.cm-pair-mark) {
     color: var(--var);

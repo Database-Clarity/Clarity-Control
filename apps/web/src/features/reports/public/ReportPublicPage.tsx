@@ -3,10 +3,12 @@ import { lazy, useEffect } from 'react';
 import { Link, useLocation, useParams, useRoutes } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/auth';
 import { phoneQuery, useMedia } from '../../../ui/useMedia';
-import { Brand } from '../../navigation/Brand';
+import { Brand, BrandMark } from '../../navigation/Brand';
 import { ReportIdentityMenu } from './ReportIdentityMenu';
+import { feedbackPath, feedbackUrl, useReportBase } from './feedbackRoutes';
 const MyReports = lazy(() => import('./MyReports').then((m) => ({ default: m.MyReports })));
-import { ReportForm } from './ReportForm';
+const loadForm = () => import('./ReportForm').then(({ ReportForm }) => ({ default: ReportForm }));
+const ReportForm = lazy(loadForm);
 const ReportPicker = lazy(() =>
   import('./ReportPicker').then((m) => ({ default: m.ReportPicker })),
 );
@@ -14,6 +16,10 @@ const ReportReceipt = lazy(() =>
   import('./ReportReceipt').then((m) => ({ default: m.ReportReceipt })),
 );
 import styles from './ReportPage.module.scss';
+
+export function warmFeedbackItemRoute(hash: string) {
+  if (/^#\/feedback\/\d+(?:[/?]|$)/.test(hash)) void loadForm().catch(() => undefined);
+}
 
 /** A new item gets a fresh form (its own draft, render, and human check). */
 function FormForItem() {
@@ -28,7 +34,7 @@ export function ReceiptForReport() {
   const { id } = useParams();
   const account = useAccount();
   return (
-    <SkeletonSuspense label="Loading report content…">
+    <SkeletonSuspense label="Loading feedback…">
       <ReportReceipt key={`${id}:${account}`} />
     </SkeletonSuspense>
   );
@@ -37,24 +43,32 @@ export function ReceiptForReport() {
 export function MyReportsForAccount() {
   const account = useAccount();
   return (
-    <SkeletonSuspense label="Loading report content…">
+    <SkeletonSuspense label="Loading feedback…">
       <MyReports key={account} />
     </SkeletonSuspense>
   );
 }
 
-const routes = [
-  { index: true, element: <ReportPicker /> },
+const accountRoutes = [
   { path: 'mine', element: <MyReportsForAccount /> },
   { path: 'r/:id', element: <ReceiptForReport /> },
+];
+const feedbackRoutes = [
+  { index: true, element: <ReportPicker /> },
+  ...accountRoutes,
   { path: ':hash', element: <FormForItem /> },
 ];
-
-function pageTitle(pathname: string): string {
-  if (/^\/report\/mine\/?$/.test(pathname)) return 'My reports';
-  if (/^\/report\/r\//.test(pathname)) return 'Report receipt';
-  return 'Report an issue';
-}
+const legacyRoutes = [
+  ...accountRoutes,
+  {
+    path: '*',
+    element: (
+      <div className={styles.page}>
+        <a href={feedbackUrl()}>Send feedback at feedback.d2clarity.com</a>
+      </div>
+    ),
+  },
+];
 
 /**
  * The public report pages (#/report/*), mounted outside the editor workspace: a minimal header
@@ -63,25 +77,40 @@ function pageTitle(pathname: string): string {
  */
 export function ReportPublicPage() {
   const phone = useMedia(phoneQuery);
+  const base = useReportBase();
+  const standalone = base === feedbackPath;
   const { pathname } = useLocation();
-  const title = pageTitle(pathname);
-  const element = useRoutes(routes);
+  const route = pathname.slice(base.length);
+  const title = /^\/mine\/?$/.test(route)
+    ? standalone
+      ? 'My feedback'
+      : 'My reports'
+    : route.startsWith('/r/')
+      ? 'Feedback receipt'
+      : 'Feedback';
+  const element = useRoutes(standalone ? feedbackRoutes : legacyRoutes);
   useEffect(() => {
-    document.title = `${title} · Clarity Control`;
+    document.title = `${title} · Clarity`;
   }, [title]);
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
-        <Link to="/report" className={styles.brandLink} aria-label="Report an issue: start">
-          <Brand compact={phone} />
-        </Link>
+        {standalone ? (
+          <Link to={base} className={styles.brandLink} aria-label="Feedback home">
+            <BrandMark />
+          </Link>
+        ) : (
+          <a href={feedbackUrl()} className={styles.brandLink} aria-label="Feedback home">
+            <Brand compact={phone} />
+          </a>
+        )}
         <span className={styles.title}>{title}</span>
         <span className={styles.headerEnd}>
           <ReportIdentityMenu />
         </span>
       </header>
       <main className={styles.main}>
-        <SkeletonSuspense label="Loading report content…">{element}</SkeletonSuspense>
+        <SkeletonSuspense label="Loading feedback…">{element}</SkeletonSuspense>
       </main>
     </div>
   );

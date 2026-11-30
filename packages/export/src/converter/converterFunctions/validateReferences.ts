@@ -17,7 +17,8 @@ export const validateReferences = (database: IntermediatePerks): void => {
       continue
     }
 
-    for (const associated of perk.associated || []) {
+    for (const entry of perk.associated || []) {
+      const associated = associationHash(entry)
       const target = database[associated]
       if (!target || isAliasStub(target) || associated === perk.hash) {
         throw new Error(`Invalid association ${hash} -> ${associated}: target must be another existing canonical perk`)
@@ -37,3 +38,4 @@ export const validateOutputReferences = (database: Record<string, LivePerk | Liv
     }
   }
 }
+import { associationHash } from '@clarity/core'

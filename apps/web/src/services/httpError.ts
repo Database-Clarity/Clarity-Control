@@ -3,6 +3,15 @@
  * `error` sentence is kept; the raw body stays on the error's `cause` for debugging.
  */
 
+/** Browsers reject `fetch` with a bare TypeError ("Failed to fetch", "Load failed", ...). */
+const networkFailure = /failed to fetch|networkerror|load failed|network request failed/i;
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof TypeError && networkFailure.test(error.message))
+    return 'Could not reach the server (the connection failed or you may be offline). Check your connection.';
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** The server's `error` text (plus any string `details`) from a JSON body, when it has one. */
 export function serverError(body: string): string | undefined {
   try {

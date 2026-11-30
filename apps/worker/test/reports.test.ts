@@ -945,6 +945,51 @@ describe('reports local D1', () => {
     fixture.env.REPORTS_ALLOW_LOCALHOST = 'true';
     expect((await call('/reports', 'POST', payload())).status).toBe(201);
   });
+  it('accepts feedback from the allowlisted site for guests and role-less accounts', async () => {
+    const origin = 'https://feedback.d2clarity.com';
+    fixture.env.SITE_ORIGINS = origin;
+    const upstream = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(url).includes('siteverify')) return upstream(url, init);
+        const token = new URLSearchParams(String(init?.body)).get('response');
+        return Response.json({
+          success: token !== 'invalid',
+          hostname:
+            token === 'wrong-host' ? 'feedback.d2clarity.com.example' : new URL(origin).hostname,
+          action: 'report',
+        });
+      }),
+    );
+    for (const turnstile of [undefined, 'invalid', 'wrong-host']) {
+      const rejected = await call(
+        '/reports',
+        'POST',
+        { ...payload(), turnstile },
+        undefined,
+        '192.0.2.2',
+        { Origin: origin },
+      );
+      expect(rejected.status).toBe(400);
+    }
+    for (const id of [undefined, 5]) {
+      const accepted = await call('/reports', 'POST', payload(), id, '192.0.2.3', {
+        Origin: origin,
+      });
+      expect(accepted.status).toBe(201);
+      expect(accepted.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+    }
+    const authorized = await call(
+      '/reports',
+      'POST',
+      { ...payload(), turnstile: undefined },
+      2,
+      '192.0.2.4',
+      { Origin: origin },
+    );
+    expect(authorized.status).toBe(201);
+  });
   it('keeps editor and moderation identities out of reporter receipt bodies', async () => {
     for (const reporter of [undefined, 5]) {
       const input = payload(),

@@ -1056,7 +1056,7 @@ it('folds a translation on a migration leftover, and lists it while anything els
     aliases: { 11: { to: 10, kind: 'frame' }, 41: { to: 40, kind: 'frame' } },
   });
   bundle.translationPublish!.only = { tooltips: [30], globals: [] };
-  bundle.tooltips[40] = { ...saved[40]!, associated: [10] };
+  bundle.tooltips[40] = { ...saved[40]!, associated: [{ hash: 10, kind: 'related' as const }] };
   let release = () => {};
   historyGate = (hash) => (hash === 10 ? new Promise((done) => (release = done)) : undefined);
   await signIn(editor);

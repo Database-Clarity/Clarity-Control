@@ -18,8 +18,8 @@ vi.mock('../draftStorage', async (actual) => ({
 }));
 
 const second = { ...tooltip, hash: 400 };
-const confirmed = { ...tooltip, associated: [400] };
-const ambiguous = { ...second, associated: [123] };
+const confirmed = { ...tooltip, associated: [{ hash: 400, kind: 'related' as const }] };
+const ambiguous = { ...second, associated: [{ hash: 123, kind: 'related' as const }] };
 const records = (): SaveReceipt[] => [
   {
     id: 'confirmed',
@@ -135,7 +135,7 @@ it('clears a confirmed draft when only its local change time changed', async () 
 
 it('retains an edited draft even when its previously submitted content arrives', async () => {
   const data = start();
-  const editedLater = { ...ambiguous, associated: [123, 789] };
+  const editedLater = { ...ambiguous, associated: [{ hash: 123, kind: 'related' as const }, { hash: 789, kind: 'related' as const }] };
   useDraftStore.setState(({ drafts }) => ({
     drafts: { ...drafts, 400: { base: second, next: editedLater } },
   }));
@@ -157,7 +157,7 @@ it('keeps a Review tick when recovery replays an obsolete acknowledged save', as
     removeItem: (key: string) => storage.delete(key),
   });
   const user = { id: 1, login: 'fixture', role: 'editor' as const };
-  const latest = { ...tooltip, associated: [1234] };
+  const latest = { ...tooltip, associated: [{ hash: 1234, kind: 'related' as const }] };
   const first = records();
   // Save 1's receipt remains in IndexedDB for 24 hours after save 2 catches up in the bundle.
   first[0] = { ...first[0], at: Date.now() - 16 * 60 * 1000 };

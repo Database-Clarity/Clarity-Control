@@ -94,6 +94,16 @@ export const databaseConverter = (converterType: string, database: IntermediateP
   }
 
   const output = cleanObject(newDatabase)
+  // Canonical input references were already validated. The file itself can omit a valid
+  // target, for example when its description matches Bungie's text.
+  if (settings.getFromPerk.associated) {
+    for (const row of Object.values(output)) {
+      if (!row.associated) continue
+      const associated = row.associated.filter(target => Boolean(output[target]?.descriptions))
+      if (associated.length) row.associated = associated
+      else delete row.associated
+    }
+  }
   validateOutputReferences(output)
   return output
 }

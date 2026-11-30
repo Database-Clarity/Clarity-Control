@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `feea5f695cfd42310c57add9f93a020d6e996c91` (v2).
-Runtime SHA-256: `b8fb5f0cfd8dd9b6a4e2bf9764168b439e7fe0cd17017e78c9956ab766218726`.
+Current template source: `1cf2c645cf3476ae5dfb8429ec8b904f4bc6d2ee` (v2).
+Runtime SHA-256: `0f94adb5bc2b1be4b6cb05b12c00e53aafa3ae135671270fcfc23d896b165cd9`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -489,3 +489,15 @@ until the intermediate is compatible with the older engine.
 The `enhancedSymbolV1` publisher checks the exact historical `e` record against saved, published,
 upcoming, and effective LIVE inputs before producing its standard head-bound removal proof.
 Whole-record removal still requires maintainer access and that proof.
+
+## References awaiting published text
+
+`dormantAssociationsV1` records the approved ordered reference IDs in the normal published
+tooltip snapshot. The publisher projects references against the final candidate. A later target
+publication uses those snapshots at the exact LIVE parent to update dependent reference lists
+without updating their text or upload stamps. Impact Preview checks that same candidate.
+
+Install the compatible `.exports/` engine before enabling this publisher. The publisher checks
+the installed engine and PIN blob IDs before exposing a new reference. A file that filters out a
+target also omits its incoming references. The older two-branch `/push-live` writer requires the
+signed publisher for a new reference whose target has no published text in the candidate.

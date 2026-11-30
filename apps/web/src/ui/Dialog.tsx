@@ -10,6 +10,7 @@ export function Dialog({
   footer,
   compact = false,
   form = false,
+  hideHeaderClose = false,
   className,
 }: {
   title: string;
@@ -22,6 +23,8 @@ export function Dialog({
   compact?: boolean;
   /** A few fields: a medium card held near the top, so lines appearing below never move it. */
   form?: boolean;
+  /** The footer provides the dialog's close action. */
+  hideHeaderClose?: boolean;
   /** An extra class on the dialog, for a caller's own layout rules. */
   className?: string;
 }) {
@@ -54,7 +57,7 @@ export function Dialog({
     >
       <header className={styles.header}>
         <h2 className={styles.title}>{title}</h2>
-        {!compact && (
+        {!compact && !hideHeaderClose && (
           // A phone sheet shows the square × on its right edge, as the Settings sheet does.
           <button
             type="button"

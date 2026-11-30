@@ -1,9 +1,16 @@
 import { baseEnhancedPublishMessage } from './markup/baseEnhanced.js';
+import { historicalCategoryKey } from './categoryKeys.js';
 import { lowerConsumerMarkup } from './markup/braces.js';
 import { languages } from './languages.js';
 import type { LegacyCatalog, LegacyFacts, LegacyMetadata, LegacyPerk } from './legacy.js';
-import { isTextlessDescription, tooltipSchema, type Tooltip } from './schemas.js';
+import {
+  isTextlessDescription,
+  tooltipSchema,
+  type Tooltip,
+  type TooltipInput,
+} from './schemas.js';
 import { resolveAlias, type Aliases } from './aliases.js';
+import { associationHash, projectAssociations, type AssociationInput } from './associations.js';
 import type { AliasGroups } from './aliasGroups.js';
 import { validateTextWithReads } from './validation/index.js';
 import { numberTokens, numberValues, resolveNumberTokens } from './numbers/map.js';
@@ -22,6 +29,7 @@ function exportFacts(facts: LegacyFacts | undefined): Partial<LegacyFacts> {
   return {
     name: facts.name,
     type: facts.type,
+    ...(facts.isEnhancedOrigin ? { isEnhancedOrigin: true } : {}),
     ...(facts.itemHash === undefined ? {} : { itemHash: facts.itemHash }),
     ...(facts.itemName === undefined ? {} : { itemName: facts.itemName }),
   };
@@ -51,8 +59,8 @@ export function usesEnglishFallback(tooltip: Tooltip, language: keyof Tooltip['t
 }
 export type LegacyEntry = LegacyMetadata &
   Pick<LegacyPerk, 'hash' | 'editor'> &
-  Partial<Pick<LegacyPerk, 'name' | 'type' | 'itemHash' | 'itemName'>> & {
-    associated?: number[];
+  Partial<LegacyFacts> & {
+    associated?: AssociationInput[];
   };
 /** An alias references its canonical tooltip; it carries only its own catalog facts, if any. */
 export type LegacyAliasStub = Partial<LegacyFacts> & {
@@ -183,13 +191,17 @@ export function mergeLivePerks(
 
 export interface LegacyExportOptions {
   globalsInPlace?: GlobalsInPlaceOptions;
+  /** Review uses the same resolved language and globals, with authored presentation intact. */
+  preserveMarkupForPreview?: boolean;
+  /** Set only after the publishing target and its bound TEST engine have been verified. */
+  testNativeBaseEnhanced?: boolean;
   /** The proof uses the same selected source and fallback flag, with shared references intact. */
   preserveGlobalReferencesForProof?: boolean;
   onGlobalsFallback?: (hash: number, fallback: MissingGlobalTranslation) => void;
 }
 
 export function exportLegacy(
-  tooltips: readonly Tooltip[],
+  tooltips: readonly TooltipInput[],
   now: number,
   catalog?: LegacyCatalog,
   aliases: Aliases = {},
@@ -201,6 +213,7 @@ export function exportLegacy(
   const entries: Record<string, LegacyExportEntry> = {};
   const canonical: Record<string, LegacyEntry> = {};
   const omitted = new Set<number>();
+  const holdNativeMarkup = !options?.preserveMarkupForPreview && !options?.testNativeBaseEnhanced;
   for (const input of tooltips) {
     const tooltip = tooltipSchema.parse(input);
     const numberIssue = validateNumberTooltip(tooltip)[0];
@@ -211,8 +224,11 @@ export function exportLegacy(
       omitted.add(tooltip.hash);
       continue;
     }
-    // Last consumer boundary: native markup is stored, but cannot reach the old converter.
-    if (Object.values(tooltip.text).some((translation) => translation?.text.includes('{{'))) {
+    // Native variant publication requires the verified TEST converter.
+    if (
+      holdNativeMarkup &&
+      Object.values(tooltip.text).some((translation) => translation?.text.includes('{{'))
+    ) {
       throw new Error(baseEnhancedPublishMessage);
     }
     if (resolveAlias(tooltip.hash, aliases) !== tooltip.hash) {
@@ -262,7 +278,8 @@ export function exportLegacy(
               source = resolveGlobalsInPlace(resolved, 'en', globals);
               options?.onGlobalsFallback?.(tooltip.hash, cause);
             }
-            if (source.includes('{{')) throw new Error(baseEnhancedPublishMessage);
+            if (holdNativeMarkup && source.includes('{{'))
+              throw new Error(baseEnhancedPublishMessage);
             if (options?.preserveGlobalReferencesForProof)
               source = protectCommentedGlobalImports(bindInPlaceLocalVariables(resolved, globals));
           } catch (cause) {
@@ -270,7 +287,7 @@ export function exportLegacy(
             throw new Error(`Tooltip ${tooltip.hash} (${language}): ${message}`, { cause });
           }
         }
-        const text = lowerConsumerMarkup(source);
+        const text = options?.preserveMarkupForPreview ? source : lowerConsumerMarkup(source);
         editor[language] = {
           main: text,
           secondary: text,
@@ -290,11 +307,14 @@ export function exportLegacy(
     if (libraryText && !editor.en) editor.en = { main: libraryText, secondary: '' };
     const facts =
       catalog?.[tooltip.hash] ??
-      (tooltip.custom ? { name: tooltip.custom.name, type: tooltip.custom.categoryId } : undefined);
+      (tooltip.custom
+        ? { name: tooltip.custom.name, type: historicalCategoryKey(tooltip.custom.categoryId) }
+        : undefined);
     if (catalog && !facts) throw new Error(`Missing manifest facts for tooltip ${tooltip.hash}`);
-    const associated = [
-      ...new Set(tooltip.associated.map((hash) => resolveAlias(hash, aliases))),
-    ].filter((hash) => hash !== tooltip.hash);
+    const associated = projectAssociations(
+      tooltip.associated.filter(({ hash }) => resolveAlias(hash, aliases) !== tooltip.hash),
+      aliases,
+    );
     canonical[tooltip.hash] = entries[tooltip.hash] = {
       ...tooltip.legacy,
       ...exportFacts(facts),
@@ -323,7 +343,7 @@ export function exportLegacy(
         if (canonical[target]) imports[alias] = imports[target] ?? '';
       }
       for (const entry of Object.values(canonical)) {
-        if (entry.associated?.some((hash) => omitted.has(hash)))
+        if (entry.associated?.some((target) => omitted.has(associationHash(target))))
           throw new Error(`Tooltip ${entry.hash} associates an empty tooltip`);
         const text = entry.editor[language]?.main;
         if (text === undefined) continue;

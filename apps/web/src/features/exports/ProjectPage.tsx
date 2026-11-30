@@ -32,7 +32,7 @@ import {
 } from './configModel';
 import { PreviewPanel, type LastOutput } from './PreviewPanel';
 import { fileUrl, isFailure } from './site';
-import { useSiteRefresh, useSiteStore } from './useSite';
+import { usePreview, useSiteRefresh, useSiteStore } from './useSite';
 import styles from './Exports.module.scss';
 
 /** Phones and 768 get one column with tabs (spec section 8). */
@@ -63,10 +63,10 @@ function startSave(
     .then((outcome) => {
       pendingSaves.delete(scope);
       if (outcome.kind === 'saved')
-        sessionEdits.set(scope, {
-          ...fromConfig(outcome.config, outcome.revision),
-          memory: sessionEdits.get(scope)?.memory ?? state.memory,
-        });
+        sessionEdits.set(
+          scope,
+          fromConfig(outcome.config, outcome.revision, sessionEdits.get(scope) ?? state),
+        );
       return outcome;
     });
   pendingSaves.set(scope, pending);
@@ -102,6 +102,7 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
   useSiteRefresh();
   const manifest = useSiteStore((site) => site.manifest);
   const notices = useSiteStore((site) => site.notices);
+  const siteError = useSiteStore((site) => site.error);
   const refreshSite = useSiteStore((site) => site.refresh);
 
   const [loaded, setLoaded] = useState<Loaded>(() =>
@@ -148,7 +149,7 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
           const next =
             keepEdits && held && isDirty(held)
               ? rebase(held, project.config, project.revision)
-              : fromConfig(project.config, project.revision);
+              : fromConfig(project.config, project.revision, held);
           sessionEdits.set(scope, next);
           return next;
         });
@@ -249,6 +250,13 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
     shown.current = { key, index };
   }, [key, index]);
   const view = narrow && params.get('view') === 'preview' ? 'preview' : 'config';
+  const previewState = usePreview(!!file);
+  const options =
+    previewState.state.kind === 'ready'
+      ? previewState.state.options
+      : previewState.state.kind === 'error' || siteError
+        ? null
+        : undefined;
 
   const setParam = useCallback(
     (name: string, value: string | null, replace = false) =>
@@ -441,8 +449,14 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
       </p>
     ) : save.kind === 'conflict' ? (
       <p role="alert" className={styles.banner} data-tone="warn">
-        Someone saved this project after you opened it. It is reloaded with your edits kept on top;
-        check them and Save again.
+        Someone saved this project after you opened it. Your edits are still here.
+        {state?.relocatedDrafts?.map(({ from, to }) => (
+          <span key={from}>
+            {' '}
+            Draft {from} moved to {to} because the original URL is reserved.
+          </span>
+        ))}{' '}
+        Check the changes and save again.
       </p>
     ) : save.kind === 'cooldown' ? (
       <p role="status" className={styles.banner} data-tone="warn">
@@ -470,6 +484,7 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
   const config =
     file && key ? (
       <ConfigPanel
+        options={options}
         state={state}
         file={file}
         fileKey={key}
@@ -489,7 +504,9 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
   const preview =
     file && key ? (
       <PreviewPanel
+        preview={previewState}
         projectId={id}
+        maintainer={maintainer}
         state={state}
         file={file}
         pick={params.get('pick')}

@@ -19,15 +19,18 @@ export const compendiumPaneState = { pane: 'compendium' };
 /** The Source changes list; its filters are in the left column. */
 export function CompendiumPage() {
   const { data, error, loading } = useCompendiumStore();
-  const { editor, list, query, category, rows, categories, shown } = useLinkedSources();
+  const { editor, list, query, category, rows, categories, shown, shared } = useLinkedSources();
   const location = useLocation();
   const navigate = useNavigate();
   const canOpenParity = useAuthStore(
     (state) => !state.loading && state.user?.role !== 'translator',
   );
   const parity = useMemo(
-    () => (canOpenParity && list === 'changes' && editor && data ? parityItems(editor, data) : []),
-    [canOpenParity, list, editor, data],
+    () =>
+      canOpenParity && list === 'changes' && editor && data
+        ? parityItems(editor, data, shared)
+        : [],
+    [canOpenParity, list, editor, data, shared],
   );
   const filters = `${list}|${query}|${category}`;
   const [more, setMore] = useState({ filters, limit: 100 });

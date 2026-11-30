@@ -18,7 +18,7 @@ import type { Marks } from '@clarity/core/marks';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { useMarksStore } from '../marks/store';
-import { useSharedDecisions, useSharedSaves, type SharedDecisions } from './sharedDecisions';
+import { useSharedDecisions, useSharedDecisionSnapshot, useSharedSaves } from './sharedDecisions';
 
 const revision = 'a'.repeat(40);
 const at = '2026-11-23T10:00:00Z';
@@ -57,13 +57,13 @@ afterEach(() => {
   useDataStore.setState({ data: null });
 });
 
-function shown() {
-  let value!: SharedDecisions;
+function readHook<T>(useValue: () => T) {
+  let value!: T;
   const root = createRoot(document.createElement('div'));
   act(() =>
     root.render(
       createElement(() => {
-        value = useSharedDecisions();
+        value = useValue();
         return null;
       }),
     ),
@@ -71,6 +71,25 @@ function shown() {
   act(() => root.unmount());
   return value;
 }
+
+const shown = () => readHook(useSharedDecisions);
+const snapshot = () => readHook(useSharedDecisionSnapshot);
+
+it('holds retained approvals through unknown marks and unacknowledged clears', () => {
+  const decline = { kind: 'not-needed' as const, at, by: 1 };
+  useMarksStore.setState({ ready: false, error: null });
+  expect(snapshot()).toBeUndefined();
+  useMarksStore.setState({ ready: true, error: 'Marks unavailable' });
+  expect(snapshot()).toBeUndefined();
+  useMarksStore.getState().accept(reply(), revision);
+  expect(snapshot()?.size).toBe(0);
+  useMarksStore.getState().accept(reply({ 7: decline }), revision);
+  useSharedSaves.setState({ owner: 1, pending: new Map([[7, null]]) });
+  expect(shown().has(7)).toBe(false);
+  expect(snapshot()?.get(7)).toEqual(decline);
+  useMarksStore.getState().accept(reply(), revision);
+  expect(snapshot()?.size).toBe(0);
+});
 
 it('shows decisions at once and writes those made meanwhile in one later request', async () => {
   let release!: () => void;

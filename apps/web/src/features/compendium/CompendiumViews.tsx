@@ -5,6 +5,7 @@ import { Segmented } from '../../ui/RightPane';
 import { useCompendiumQueueStore } from './queueStore';
 import { useCompendiumStore } from './store';
 import { compendiumChanges } from './tracking';
+import { useSharedDecisionSnapshot } from './sharedDecisions';
 import styles from './CompendiumQueue.module.scss';
 
 const number = new Intl.NumberFormat('en');
@@ -15,12 +16,13 @@ const counted = (label: string, count: number | undefined) =>
 /** The Compendium page's two lists: entries to link, and links whose source changed. */
 export function CompendiumViews() {
   const [params, setParams] = useSearchParams();
-  const tooltips = useDataStore((state) => state.data?.bundle.tooltips);
+  const editor = useDataStore((state) => state.data);
+  const shared = useSharedDecisionSnapshot();
   const source = useCompendiumStore((state) => state.data);
   const open = useCompendiumQueueStore((state) => (state.rows ? state.counts.open : undefined));
   const changes = useMemo(
-    () => (tooltips && source ? compendiumChanges(tooltips, source).length : undefined),
-    [tooltips, source],
+    () => (editor && source ? compendiumChanges(editor, source, shared).length : undefined),
+    [editor, source, shared],
   );
   const view = params.get('tab') === 'linked' ? 'linked' : 'review';
   return (

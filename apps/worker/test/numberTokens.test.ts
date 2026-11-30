@@ -62,13 +62,13 @@ it('overwrites a stale client map after a merge, and returns the authoritative m
   const base = translated();
   base.text.en!.numbers = { ids: [7], next: 8, retired: {} };
   base.text.de!.text = 'Schaden #{=7}.';
-  install({ ...base, associated: [456] });
+  install({ ...base, associated: [{ hash: 456, kind: 'related' as const }] });
   const next = englishEdit(base);
   next.text.en!.numbers = { ids: [99], next: 100, retired: { 7: 'WRONG' } };
   const response = await save(base, next);
   expect(response.status).toBe(200);
   const result = (await response.json()).tooltips[0];
-  expect(result.associated).toEqual([456]);
+  expect(result.associated).toEqual([{ hash: 456, kind: 'related' as const }]);
   expect(result.text.en.numbers).toEqual({ ids: [7], next: 8, retired: {} });
   expect(numberValues(saved().text.en!).get(7)).toBe('6');
   expect(result.text.de.sourceUpdatedAt).toBe(newAt);
@@ -258,7 +258,7 @@ it.each([false, true])(
 it('checks capability for a token brought in only by the merged head', async () => {
   const base = translated('Schaden 5.');
   install(translated(), []);
-  const next = { ...base, associated: [456] };
+  const next = { ...base, associated: [{ hash: 456, kind: 'related' as const }] };
   expect((await save(base, next)).status).toBe(422);
   expect(f.commits).toHaveLength(0);
 });

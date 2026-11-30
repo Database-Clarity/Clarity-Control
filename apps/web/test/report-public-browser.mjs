@@ -5,7 +5,7 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, extname } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
-const root = resolve('apps/web/dist');
+const root = resolve('apps/web/dist-feedback');
 // A free port and an evidence folder of the caller's choice (defaults: 5261, .agents).
 const port = Number(process.env.REPORT_BROWSER_PORT || 5261);
 const out = process.env.REPORT_BROWSER_OUT || '.agents';
@@ -98,7 +98,7 @@ try {
   const cat = full;
   const assert = (await import('node:assert/strict')).default;
   const hash = '218281600';
-  await page.goto(`http://127.0.0.1:${port}/#/report/${hash}?lang=en`);
+  await page.goto(`http://127.0.0.1:${port}/#/feedback/${hash}?lang=en`);
   await page.locator('[data-line]').first().waitFor({ timeout: 30000 });
   await page.evaluate(() => document.fonts.ready);
   await page
@@ -173,13 +173,13 @@ try {
       .getByRole('textbox', { name: /Video link/ })
       .first()
       .fill('https://discord.com/example');
-    await page.getByRole('button', { name: 'Send report', exact: true }).click();
+    await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
     await page.getByText(/Discord links expire/).waitFor();
     await page
       .getByRole('textbox', { name: /Video link/ })
       .first()
       .fill('https://youtu.be/example');
-    await page.getByRole('button', { name: 'Send report', exact: true }).click();
+    await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
     await page
       .getByText(/unavailable/)
       .first()
@@ -195,7 +195,7 @@ try {
     assert.ok(pendingBeforeReload);
     await page.reload();
     await page.locator('[data-line]').first().waitFor();
-    await page.getByRole('button', { name: 'Send report', exact: true }).click();
+    await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
     await page
       .getByText(/unavailable/)
       .first()
@@ -217,30 +217,114 @@ try {
     await page.getByRole('dialog', { name: 'Account' }).waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('link', { name: 'Change', exact: true }).click();
-    await page.getByRole('combobox').first().waitFor();
+    const search = page.getByRole('combobox', { name: 'Tooltip', exact: true });
+    await search.waitFor();
     await page.goBack();
     await page.locator('[data-line]').first().waitFor();
     await page.goForward();
-    await page.getByRole('combobox').first().waitFor();
-    const search = page.getByRole('combobox').first();
+    await search.waitFor();
     await search.fill(cat.items[hash].name);
-    await page.getByRole('listbox', { name: 'Items' }).waitFor();
+    await page.getByRole('listbox', { name: 'Tooltips' }).waitFor();
     await search.press('ArrowDown');
     await search.press('ArrowUp');
     await search.press('Enter');
     await page.locator('[data-line]').first().waitFor();
     await page.goBack();
-    await page.getByRole('listbox', { name: 'Items' }).waitFor();
-    assert.equal(await page.getByRole('combobox').first().inputValue(), cat.items[hash].name);
-    await page.getByRole('listbox', { name: 'Items' }).getByRole('option').first().click();
+    await page.getByRole('listbox', { name: 'Tooltips' }).waitFor();
+    assert.equal(await search.inputValue(), cat.items[hash].name);
+    await page.getByRole('listbox', { name: 'Tooltips' }).getByRole('option').first().click();
     await page.locator('[data-line]').first().waitFor();
     await page.goBack();
-    await page.getByRole('combobox').first().fill('');
+    await search.fill('');
     await page.reload();
-    assert.equal(await page.getByRole('combobox').first().inputValue(), '');
+    assert.equal(await search.inputValue(), '');
+
+    // Auto-opened results need to own focus so Escape and leaving the field dismiss them.
+    const category = page.getByRole('combobox', { name: 'Category', exact: true });
+    const results = page.getByRole('listbox', { name: 'Tooltips', exact: true });
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`http://127.0.0.1:${port}/#/feedback`);
+      await category.click();
+      const categories = page.getByRole('listbox', { name: 'Category', exact: true });
+      await categories.getByRole('option', { name: 'Fragments', exact: true }).click();
+      await results.waitFor();
+      assert.equal(await search.evaluate((field) => field === document.activeElement), true);
+      await page.keyboard.press('Escape');
+      await results.waitFor({ state: 'hidden' });
+      await category.focus();
+      await page.keyboard.press('a');
+      await categories.waitFor();
+      await page.keyboard.press('Enter');
+      await results.waitFor();
+      assert.equal(await search.evaluate((field) => field === document.activeElement), true);
+      await page.keyboard.press('Tab');
+      await results.waitFor({ state: 'hidden' });
+    }
+
+    // Widening keeps the query and lets the user continue from the Tooltip field.
+    const language = page.getByRole('combobox', { name: 'Language', exact: true });
+    const wideningChecks = [];
+    for (const [section, group, query, label] of [
+      ['Fragments', null, 'Echo', 'Search all categories'],
+      ['Exotic Weapons', 'Outbreak Perfected', 'Outbreak', 'Search all exotic weapons'],
+    ]) {
+      const widen = page.getByRole('button', { name: label, exact: true });
+      const params = (url = new URL(page.url())) => new URLSearchParams(url.hash.split('?')[1]);
+      const prepare = async () => {
+        await page.goto(`http://127.0.0.1:${port}/#/feedback`);
+        await category.click();
+        await page.getByRole('option', { name: section, exact: true }).click();
+        if (group) {
+          await page.getByRole('combobox', { name: 'Weapon', exact: true }).click();
+          await page.getByRole('option', { name: group, exact: true }).click();
+        }
+        await search.fill(query);
+        await widen.waitFor();
+      };
+      const record = async (action, control, expanded) => {
+        const focused = await control.evaluate((element) => element === document.activeElement);
+        const open = (await search.getAttribute('aria-expanded')) === 'true';
+        wideningChecks.push({ label, action, focused, open, passed: focused && open === expanded });
+      };
+      const awaitWidened = async () => {
+        await page.waitForURL((url) => !params(url).has(group ? 'group' : 'category'));
+        assert.equal(params().get('q'), query);
+        assert.equal(params().has('category'), !!group);
+      };
+
+      await prepare();
+      await page.keyboard.press('Tab');
+      await record('Tab to widening button', widen, true);
+      await page.keyboard.press('Escape');
+      await record('Escape from widening button', search, false);
+      await search.press('Alt+ArrowDown');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await awaitWidened();
+      await record('Enter on widening button', search, true);
+
+      await prepare();
+      await widen.click();
+      await awaitWidened();
+      await record('Pointer widening', search, true);
+      await page.locator('header').click({ position: { x: 160, y: 12 } });
+      assert.equal(await results.count(), 0);
+
+      await prepare();
+      await page.keyboard.press('Tab');
+      if (group) await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await record('Tab through widening controls to Language', language, false);
+    }
+    writeFileSync(`${out}/reports-widening.json`, JSON.stringify(wideningChecks, null, 2));
+    assert.deepEqual(
+      wideningChecks.filter((check) => !check.passed),
+      [],
+    );
 
     // A rendered identity must not be submitted after the live catalog remaps it.
-    await page.goto(`http://127.0.0.1:${port}/#/report/${hash}?lang=en`);
+    await page.goto(`http://127.0.0.1:${port}/#/feedback/${hash}?lang=en`);
     await page.locator('[data-line]').first().waitFor();
     const updatedCommit = 'b'.repeat(40);
     const updatedOwner = 50099999;
@@ -284,7 +368,7 @@ try {
     await page
       .getByRole('textbox', { name: 'Note 1', exact: true })
       .fill('Keep this during refresh.');
-    await page.getByRole('button', { name: 'Send report', exact: true }).click();
+    await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
     await page.getByText(/The tooltip changed\./).waitFor();
     assert.equal(
       await page.getByRole('textbox', { name: 'Note 1', exact: true }).inputValue(),
@@ -308,7 +392,7 @@ try {
           await page.locator('[data-line]').filter({ hasText: /\S/ }).first().waitFor();
           await page.locator('[data-line]').filter({ hasText: /\S/ }).first().focus();
           await page.keyboard.press('Enter');
-          await page.getByRole('button', { name: 'Send report', exact: true }).click();
+          await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
           await page.getByText('Updated runtime tooltip.', { exact: true }).first().waitFor();
           assert.equal(
             await page.evaluate(() => Number(document.documentElement.dataset.uiScale)),
@@ -325,9 +409,9 @@ try {
           });
         }
     await page.unroute('**/report-items.json');
-    await page.goto(`http://127.0.0.1:${port}/#/report/4294967295`);
+    await page.goto(`http://127.0.0.1:${port}/#/feedback/4294967295`);
     await page
-      .getByText(/has no Clarity tooltip to report/i)
+      .getByText(/has no Clarity tooltip/i)
       .first()
       .waitFor({ timeout: 10000 });
     writeFileSync(

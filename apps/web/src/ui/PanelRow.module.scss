@@ -97,7 +97,7 @@ button.toggle {
 .body {
   max-height: min(calc(0.5 * var(--app-h)), 22rem);
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   padding: 0.25rem 0.25rem 0.5rem;
   min-width: 0;
   overflow-wrap: anywhere;

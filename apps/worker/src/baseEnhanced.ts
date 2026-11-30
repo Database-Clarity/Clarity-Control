@@ -5,6 +5,7 @@ import {
   enhancedPublishPairs,
   isTextlessDescription,
   markupImports,
+  testNativeBaseEnhancedCapability,
   resolveAlias,
   splitComposedEnhancedPair,
   switchingEnhancedPair,
@@ -93,6 +94,18 @@ export async function refuseUnpairedEnhancedPublish(
 interface Clearing {
   moves: InactiveMoves;
   removals?: Map<number, string>;
+  projectDormantAssociations?: boolean;
+  testNativeBaseEnhanced?: () => Promise<boolean>;
+}
+
+export function testNativeAdmission(github: GitHub, pin: unknown) {
+  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
+  let verified: Promise<boolean> | undefined;
+  return () =>
+    (verified ??=
+      Array.isArray(capabilities) && capabilities.includes(testNativeBaseEnhancedCapability)
+        ? github.supportsTestNativeBaseEnhanced()
+        : Promise.resolve(false));
 }
 
 /** Fail closed, at one immutable data commit, before signing or writing consumer input.
@@ -106,7 +119,7 @@ export async function refuseBaseEnhanced(
   aliases: Aliases,
   loaded: readonly Tooltip[] = [],
   scope?: AliasScope,
-  { moves, removals }: Clearing = { moves: {} },
+  { moves, removals, testNativeBaseEnhanced, projectDormantAssociations }: Clearing = { moves: {} },
 ): Promise<ReadonlyMap<number, Tooltip>> {
   const known = new Map(loaded.map((tooltip) => [tooltip.hash, tooltip]));
   const loadMissing = async (hashes: readonly number[]) => {
@@ -162,7 +175,8 @@ export async function refuseBaseEnhanced(
       for (const translation of Object.values(tooltip.text)) {
         if (!translation) continue;
         const text = translation.text;
-        if (text.includes('{{')) throw new HttpError(422, baseEnhancedPublishMessage);
+        if (text.includes('{{') && !(await testNativeBaseEnhanced?.()))
+          throw new HttpError(422, baseEnhancedPublishMessage);
         for (const line of markupImports(text)) {
           const from = line.match(/ from (\d+|global) *$/)?.[1];
           if (from) pending.push(from === 'global' ? 1 : Number(from));
@@ -174,7 +188,7 @@ export async function refuseBaseEnhanced(
   // Check only direct targets of the selected roots, separately from the import walk.
   const targets = roots.flatMap((hash) => {
     const root = resolveAlias(hash, aliases);
-    return removals?.has(root) ? [] : (known.get(root)?.associated ?? []);
+    return removals?.has(root) ? [] : (known.get(root)?.associated.map(({ hash }) => hash) ?? []);
   });
   if (scope) aliases = scope.extend(targets);
   const associated = [...new Set(targets.map((hash) => resolveAlias(hash, aliases)))];
@@ -182,10 +196,25 @@ export async function refuseBaseEnhanced(
   const states = await loadedStates(associated);
   for (const hash of associated) {
     const target = known.get(hash);
-    if (target && states.has(hash))
+    const state = states.get(hash)?.state;
+    if (state === 'removal' || (state && !projectDormantAssociations))
       throw new HttpError(422, `A selected tooltip associates cleared tooltip ${hash}`);
-    if (target && isTextlessDescription(target))
-      throw new HttpError(422, `Tooltip ${hash} has no text to publish`);
+    if (!projectDormantAssociations && target && isTextlessDescription(target)) {
+      const source = roots
+        .map((root) => resolveAlias(root, aliases))
+        .find((root) =>
+          known
+            .get(root)
+            ?.associated.some((reference) => resolveAlias(reference.hash, aliases) === hash),
+        );
+      throw new HttpError(
+        422,
+        `Tooltip ${source} references tooltip ${hash}, which has no text to publish`,
+      );
+    }
+    // A reference is not a read of its target's saved description. Keep the documents
+    // actually used by this publish for the caller's content checks.
+    if (projectDormantAssociations && !visited.has(hash)) known.delete(hash);
   }
   for (const hash of removals?.keys() ?? []) known.delete(hash);
   // Variable names starting like a brace holder (Zb1w…) would take a holder's place in the

@@ -3,12 +3,12 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CompendiumCell, CompendiumData, CompendiumSheet, Tooltip } from '@clarity/core';
+import type { CompendiumCell, CompendiumSheet, Tooltip } from '@clarity/core';
 import { guidedFixture } from '../../../test/guided-fixture';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { useCompendiumStore } from './store';
-import { CellPicker } from './CellPicker';
+import { PickerGrid } from './PickerGrid';
 import { CompendiumDetail } from './CompendiumDetail';
 import { matchLocation } from './sourceLocation';
 import { MemoryRouter } from 'react-router-dom';
@@ -99,71 +99,32 @@ describe('compendium newline preservation per surface', () => {
     expect(multiline(host)).toHaveLength(1);
   });
 
-  it.each([true, false])(
-    'CellPicker preserves active-layout line breaks with phone=%s',
-    async (phone) => {
-      vi.stubGlobal('matchMedia', () => ({ matches: phone }));
-      const tab = {
-        gid: 'g1',
-        name: 'Tab',
-        rows: [],
-        grid: [
-          { row: 1, col: 0, cell: cellOf('Anchor') },
-          { row: 1, col: 1, cell: cellOf(TEXT) },
-        ],
-      } as unknown as CompendiumSheet;
-      const data: CompendiumData = { fetchedAt: '2026-11-01T00:00:00Z', tabs: [tab] };
-      const host = await mount(
-        createElement(CellPicker, {
-          tab,
-          data,
-          initial: {
-            name: 'Anchor',
-            nameNorm: 'anchor',
-            rowIndex: 1,
-            anchor: { row: 1, col: 0 },
-            cell: cellOf('Anchor'),
-          },
-          onChoose: vi.fn(),
-        }),
-      );
-      const active = phone ? '[aria-label="Description cell list"]' : 'table';
-      expect(multiline(host, active).some((node) => node.textContent === TEXT)).toBe(true);
-      expect(
-        host.querySelector(phone ? 'table' : '[aria-label="Description cell list"]'),
-      ).toBeNull();
-      if (phone) {
-        await click(host, 'B1:');
-        const detail = multiline(host, '[aria-label="Cell detail"]');
-        expect(detail).toHaveLength(1);
-        expect(detail[0].textContent).toBe(TEXT);
-      }
-    },
-  );
-
-  it('CellPicker anchor search hits (plain snippets in buttons) keep breaks', async () => {
+  it('the picker sheet preserves line breaks', async () => {
     const tab = {
       gid: 'g1',
       name: 'Tab',
       rows: [],
-      grid: [{ row: 1, col: 0, cell: cellOf(TEXT) }],
+      grid: [
+        { row: 1, col: 0, cell: cellOf('Anchor') },
+        { row: 1, col: 1, cell: cellOf(TEXT) },
+      ],
     } as unknown as CompendiumSheet;
     const host = await mount(
-      createElement(CellPicker, {
+      createElement(PickerGrid, {
         tab,
-        data: { fetchedAt: '2026-11-01T00:00:00Z', tabs: [tab] },
-        onChoose: vi.fn(),
+        widths: [8, 30],
+        gutter: 2.75,
+        wide: false,
+        target: { row: 1 },
+        anchor: { row: 1, col: 0 },
+        cells: [],
+        label: 'Tab sheet',
+        onCell: vi.fn(),
+        onCursor: vi.fn(),
+        onKey: vi.fn(),
       }),
     );
-    const input = host.querySelector('input')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
-        input,
-        'line1',
-      );
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    expect(multiline(host, 'ul button')).toHaveLength(1);
+    expect(multiline(host, 'table').some((node) => node.textContent === TEXT)).toBe(true);
   });
 
   it('CompendiumDetail keeps breaks in candidate cells and lazily opened nearby cells', async () => {

@@ -14,6 +14,7 @@ import {
   type GallerySettings,
 } from './settings';
 import styles from './Gallery.module.scss';
+import { ManagementHeader } from '../admin/ManagementHeader';
 import { InlineAlert } from '../../ui/InlineAlert';
 
 /**
@@ -74,7 +75,7 @@ export function GalleryPage() {
     setSettings((current) => ({ ...current, ...patch }));
   return (
     <article className={styles.page}>
-      <h1>UI gallery</h1>
+      <ManagementHeader section="ui" />
       <div className={styles.toolbar} role="toolbar" aria-label="Preview settings">
         <span className={styles.tool}>
           Theme

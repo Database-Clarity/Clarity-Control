@@ -31,7 +31,7 @@ const tooltip = (en: string, extra: Partial<Tooltip> = {}): Tooltip => ({
   ...extra,
 });
 const base = tooltip('top\nshared\nbottom');
-const head = tooltip('top\ntheirs\nbottom', { associated: [7] });
+const head = tooltip('top\ntheirs\nbottom', { associated: [{ hash: 7, kind: 'related' as const }] });
 const mine = tooltip('top\nmine\nbottom');
 const textConflict: SaveConflict = { hash: 123, base, head, next: mine, fields: ['text.en'] };
 
@@ -91,7 +91,7 @@ describe('conflict store', () => {
     const result = useConflictStore.getState().begin([textConflict]);
     expect(result).toEqual({ markers: 1, tooltips: 1, merged: 0, rows: 0 });
     expect(draft()!.base).toEqual(head);
-    expect(draft()!.next.associated).toEqual([7]);
+    expect(draft()!.next.associated).toEqual([{ hash: 7, kind: 'related' as const }]);
     expect(findConflictBlocks(draft()!.next.text.en!.text)).toHaveLength(1);
     // The editor now shows the server's version as the saved one.
     expect(bundle()).toEqual(head);

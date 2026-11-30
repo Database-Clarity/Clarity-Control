@@ -13,6 +13,7 @@ import { deployedLegacyPresets, legacyPresets, newStyleFile, styles } from '@cla
 import type { ExportFile } from '@clarity/export/config';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  entriesOf,
   loadSnapshot,
   Preview,
   SnapshotMismatch,
@@ -48,6 +49,26 @@ const io = (): PreviewIo => ({
     ) as Promise<Engine>,
   sha256: async (bytes) => sha(bytes),
   gzipSize: async () => null,
+});
+
+it('keeps the original symbol key in verified historical export previews', () => {
+  const old = {
+    format: 2,
+    shape: 'lines',
+    languages: ['en'],
+    descriptions: [{ en: [{ parts: [{ icon: 'arc' }] }] }],
+    perks: { 100: { description: 0, references: [101] }, 101: { description: 0 } },
+  };
+  expect(() => entriesOf(nodeEngine, Buffer.from(JSON.stringify(old)))).toThrow(/Part key icon/);
+  expect(entriesOf(nodeEngine, Buffer.from(JSON.stringify(old)), true)[100]).toEqual({
+    hash: 100,
+    references: [101],
+    descriptions: old.descriptions[0],
+  });
+  const held = { ...old, perks: { ...old.perks, 100: { ...old.perks[100], related: [] } } };
+  expect(() => entriesOf(nodeEngine, Buffer.from(JSON.stringify(held)), true)).toThrow(
+    /different format v2 contract/,
+  );
 });
 
 beforeAll(async () => {
@@ -117,6 +138,65 @@ const siteBuild = (file: ExportFile) =>
   sha(nodeEngine.compile(input as never, file, { catalog, identical }).bytes);
 
 describe('G-PREVIEW', () => {
+  it('derives options from the verified engine and adapts glyph rules for an older pin', async () => {
+    const snapshot = await loadSnapshot(io(), site, status);
+    const file = newStyleFile('sample', 'markdown');
+    const stored = { mode: 'replace', text: 'AB', legacySplit: 1 } as const;
+    file.format.symbols.arc = stored;
+    expect(new Preview(io(), snapshot, { site, liveRaw }).options()).toEqual(
+      snapshot.engine.categoryAvailability?.(snapshot.catalog, snapshot.input.perks),
+    );
+    const old = new Preview(
+      io(),
+      {
+        ...snapshot,
+        engine: {
+          ...snapshot.engine,
+          isGlyphSymbol: undefined,
+          categoryAvailability: undefined,
+          compile(input, received, options) {
+            expect(received).toMatchObject({
+              format: { symbols: { arc: { mode: 'replace', before: 'A', after: 'B' } } },
+            });
+            return nodeEngine.compile(input, received, options);
+          },
+        },
+      },
+      { site, liveRaw },
+    );
+    expect(old.options()).toBeNull();
+    expect(await old.sample(file, '-1', null)).toMatchObject({ kind: 'entry' });
+    expect(file.format.symbols.arc).toEqual(stored);
+    file.format.pvpBrackets = { open: '(' };
+    expect(await old.sample(file, '-1', null)).toEqual({
+      kind: 'error',
+      message: 'PvP brackets require a newer data build',
+    });
+  });
+
+  it('samples a published sandbox pointer by its own hash with the item category disabled', async () => {
+    const snapshot = await loadSnapshot(io(), site, status);
+    const hash = '3703856239';
+    const owner = 11612903;
+    const category = snapshot.catalog.items[owner]!.categoryId;
+    snapshot.input.perks[hash] = { hash: Number(hash), aliasKind: 'sandbox', aliasOf: owner };
+    const preview = new Preview(io(), snapshot, { site, liveRaw });
+    expect(preview.sandboxNames()).toHaveProperty(hash, 'Adrenaline Junkie');
+    const file = newStyleFile('sample', 'structured');
+    file.data.categories = [];
+    file.data.sandboxPerks = [category];
+    expect(await preview.sample(file, hash, null)).toMatchObject({
+      kind: 'entry',
+      entry: { hash: Number(hash), descriptions: { en: expect.any(Array) } },
+    });
+    file.data.categories = [category];
+    file.data.sandboxPerks = [];
+    expect(await preview.sample(file, hash, null)).toEqual({
+      kind: 'absent',
+      reason: `Sandbox perks of ${category} are not chosen`,
+    });
+  });
+
   it('loads the previous pinned decoder and waits for a v2 build before compiling v2 previews', async () => {
     const oldIo = {
       ...io(),

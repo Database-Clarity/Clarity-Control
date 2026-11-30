@@ -11,14 +11,14 @@ const entry = (text: string) => ({
 const base: Tooltip = {
   hash: 10,
   text: { en: entry('base'), fr: entry('fr base') },
-  associated: [20],
+  associated: [{ hash: 20, kind: 'related' as const }],
 };
 const head: Tooltip = {
   ...base,
   text: { en: entry('theirs'), fr: entry('fr theirs') },
-  associated: [20, 30],
+  associated: [{ hash: 20, kind: 'related' as const }, { hash: 30, kind: 'related' as const }],
 };
-const next: Tooltip = { ...base, text: { ...base.text, en: entry('mine') }, associated: [20, 40] };
+const next: Tooltip = { ...base, text: { ...base.text, en: entry('mine') }, associated: [{ hash: 20, kind: 'related' as const }, { hash: 40, kind: 'related' as const }] };
 const change: Change = { hash: 10, base, next };
 const conflict: SaveConflict = { ...change, head, fields: ['text.en'] };
 
@@ -45,7 +45,7 @@ describe('conflict resolution', () => {
         choice === 'mine' ? next.text.en : head.text.en,
       );
       expect(result.changes[0].next.text.fr).toEqual(head.text.fr);
-      expect(result.changes[0].next.associated).toEqual([20, 40, 30]);
+      expect(result.changes[0].next.associated).toEqual([{ hash: 20, kind: 'related' as const }, { hash: 40, kind: 'related' as const }, { hash: 30, kind: 'related' as const }]);
       expect(base.text.en?.text).toBe('base');
     },
   );

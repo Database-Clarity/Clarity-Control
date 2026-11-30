@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { publishableHash, setBonusHoldMessage, type Tooltip } from '@clarity/core';
+import {
+  legacyEnhancedArrowGlobalId,
+  publishableHash,
+  setBonusHoldMessage,
+  type Tooltip,
+} from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { queueView } from './queueModel';
+import { publishedRows } from './published';
 import {
   canPush,
   pendingTooltips,
@@ -62,8 +68,60 @@ describe('review pending content', () => {
     metadata.text.en!.text = 'Changed';
     expect(await pendingTooltips(data([metadata], pushed))).toHaveLength(1);
   });
+  it('offers native-arrow republish by individual selection during the migration', async () => {
+    const withText = (hash: number, text: string): Tooltip => ({
+      ...tooltip,
+      hash,
+      text: { en: { ...tooltip.text.en!, text } },
+    });
+    const native = withText(123, '<enhanced/> Saved');
+    const legacy = withText(123, '#e Saved');
+    const comment = withText(456, 'Saved\n// <enhanced/> commented out');
+    const unchanged = withText(789, 'Saved');
+    const edited = withText(900, '<enhanced/> Edited');
+    const state = data([native, comment, unchanged, edited], {
+      123: await publishableHash(legacy),
+      456: await publishableHash(comment),
+      789: await publishableHash(unchanged),
+      900: await publishableHash(withText(900, '#e Original')),
+    });
+    for (const hash of [456, 789, 900]) state.items[hash] = { ...state.items[123], hash };
+    const arrow = {
+      version: 1 as const,
+      id: legacyEnhancedArrowGlobalId,
+      kind: 'variables' as const,
+      name: 'e',
+      revision: 'arrow-v1',
+      definitions: {},
+      nameHistory: [],
+    };
+    state.bundle.globals = {
+      entries: [arrow],
+      sync: { status: 'current', causeIds: [], lastFailure: null, causeEntries: {} },
+    };
+
+    const entries = await pendingTooltips(state);
+    expect(entries.map(({ tooltip: { hash }, markerOnly }) => ({ hash, markerOnly }))).toEqual([
+      { hash: 123, markerOnly: true },
+      { hash: 900, markerOnly: false },
+    ]);
+    expect(publishedRows(entries).map(({ hash }) => hash)).toEqual([900]);
+    expect(publishableHashes(entries)).toEqual([900]);
+    expect(queueView(entries, '123', '', new Set(), 'hidden').ordered).toEqual([]);
+    const { ordered, shown } = queueView(entries, '123', '', new Set(), 'open');
+    expect([...shown]).toEqual([123]);
+    expect(publishSelection(new Set([123]), ordered, new Set())).toMatchObject([
+      { tooltip: { hash: 123 }, savedVersion: state.bundle.pushed[123] },
+    ]);
+
+    state.bundle.globals = {
+      ...state.bundle.globals,
+      entries: [{ ...arrow, tombstone: { at: '2026-01-01T00:00:00Z', by: 'alice' } }],
+    };
+    expect((await pendingTooltips(state)).map(({ tooltip }) => tooltip.hash)).toEqual([900]);
+  });
   it('includes association/custom changes and excludes aliases', async () => {
-    const changed = { ...tooltip, associated: [456] };
+    const changed = { ...tooltip, associated: [{ hash: 456, kind: 'related' as const }] };
     const state = data([changed, { ...tooltip, hash: 456 }], {
       123: await publishableHash(tooltip),
     });
