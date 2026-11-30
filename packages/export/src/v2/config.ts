@@ -134,7 +134,7 @@ export const dataSchema = z.strictObject({
   /** One file with every language, or one URL per language (`<file>/<lang>.json`). */
   languageFiles: z.enum(languageFilesModes),
   keys: uniqueList(z.enum(itemKeys), itemKeys.length),
-  /** Compatibility for saved choices. New files omit text identical to Bungie's. */
+  /** Historical selection for retained URLs. Live files always omit Bungie-identical text. */
   bungieIdentical: z.boolean(),
 });
 export type FileData = z.infer<typeof dataSchema>;

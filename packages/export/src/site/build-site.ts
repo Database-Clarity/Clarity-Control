@@ -518,7 +518,8 @@ export async function buildSite(options: Record<string, string>) {
         'The project config is invalid',
       );
 
-  // 5b. Legacy-preset files are copies of `live` at pin.liveCommit, never rebuilt (spec section 3).
+  // 5b. Copy deployed presets from live. Retained URLs that used to include Bungie text
+  // need their historical selection and build in the pool with the same pinned inputs.
   const builds: Entry[] = [];
   for (const entry of entries) {
     if (entry.kind === 'expired') {
@@ -532,6 +533,24 @@ export async function buildSite(options: Record<string, string>) {
       if (!bytes || !record || sha256(bytes) !== record.sha256) {
         await carryOrDrop(entry, 'build-failed', `live has no pinned ${name} at ${pin.liveCommit}`);
         continue;
+      }
+      if (
+        entry.kind === 'retained' &&
+        engine.retainedLegacyIncludesBungieIdentical?.(entry.file.preset)
+      ) {
+        if (record.outcome === 'built') {
+          builds.push(entry);
+          continue;
+        }
+        if (previous?.files[entry.path]) {
+          await carryOrDrop(
+            entry,
+            record.outcome === 'frozen' ? 'frozen' : 'carried-forward',
+            `${name} is ${record.outcome} at the old URL`,
+            record.outcome === 'frozen',
+          );
+          continue;
+        }
       }
       if (bytes.byteLength > limits.maxBytes) {
         await carryOrDrop(
@@ -637,6 +656,7 @@ export async function buildSite(options: Record<string, string>) {
           projectId: entry.project,
           urls: entry.urls,
           file: entry.file,
+          ...(entry.kind === 'retained' ? { retained: true } : {}),
           outPath: join(work, `out-${jobs++}`),
           maxBytes: limits.maxBytes,
         };

@@ -9,6 +9,7 @@ import {
   bungieIdentical,
   deployedLegacyPresets,
   legacyPresets,
+  retainedLegacyIncludesBungieIdentical,
   type LegacyInput,
   type LegacyPreset,
 } from '../src/index.js';
@@ -19,7 +20,14 @@ import { decoder, parse, stringify, withType } from './set-bonus-real.js';
 
 /** The held converter's own output: the copied converter without the set-bonus changes. */
 const held = (input: LegacyInput, preset: LegacyPreset, identical: string[]) =>
-  stringify(databaseConverter(preset, input.perks, new Set(identical)));
+  stringify(
+    databaseConverter(
+      preset,
+      input.perks,
+      new Set(identical),
+      retainedLegacyIncludesBungieIdentical(preset),
+    ),
+  );
 
 const { input: fixture, inventoryItem } = fixtureInput();
 // Isolate the set-bonus delta from S1's separately tested Prismatic support. An unknown token
@@ -63,10 +71,10 @@ test.each(legacyPresets)(
     expect(sha256(stringify(historical))).toBe(expected.fixture.files[preset]);
     // The engine lowers the fixture's element-tagged text first (element-tags.test.ts).
     const before = held(lowerInput(input), preset, identical);
-    const after = decoder.decode(buildLegacy(input, preset, { identical }));
+    const after = decoder.decode(buildLegacy(input, preset, { identical, retained: true }));
     expect(before.split('"armor-set-bonus"').length - 1).toBe(expectedDiff[preset].length);
     expect(after).toBe(before.replaceAll('"armor-set-bonus"', '"Armor Set Bonus"'));
-    const output = parse(buildLegacy(input, preset, { identical }));
+    const output = parse(buildLegacy(input, preset, { identical, retained: true }));
     for (const hash of expectedDiff[preset]) expect(output[hash].type).toBe('Armor Set Bonus');
   },
 );
@@ -79,8 +87,7 @@ test.each(deployedLegacyPresets)(
     expect(output['17188252'].hash).toBe(17188252);
     expect(output['17188252']).not.toHaveProperty('itemHash');
     expect(output['17188253']).toBeUndefined();
-    // Bungie-identical set bonuses follow the preset's rule, like any other entry.
-    expect(output['17188254'] !== undefined).toBe(keepsIdentical.includes(preset));
+    expect(output['17188254']).toBeUndefined();
   },
 );
 

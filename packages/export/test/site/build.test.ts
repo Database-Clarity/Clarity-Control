@@ -346,9 +346,34 @@ describe('pins and the legacy job', () => {
 
   it('a set bonus with Bungie sandbox perk text is left out like other Bungie-identical text', async () => {
     harness = new Harness();
+    const active = style('main', 'alpha00001');
+    active.data.categories = ['armor-set-bonus'];
+    active.data.bungieIdentical = true;
+    const until = '2099-01-01T00:00:00.000Z';
+    const cataloguedSetBonus = '17188252';
+    const cataloguedText = 'Catalogued set bonus text.';
+    const input = JSON.parse(fixtureText());
+    input.perks[cataloguedSetBonus].editor.en = { main: cataloguedText, secondary: cataloguedText };
     await harness.seed({
-      input: fixtureText(),
-      projects: { alpha: project('alpha', [legacyFile('dim', 'alpha00002', 'dim')]) },
+      input: JSON.stringify(input),
+      projects: {
+        alpha: project('alpha', [active, legacyFile('crayon', 'alpha00002', 'crayon')], [
+          {
+            path: 'alpha/v2/old.json',
+            uid: 'alpha00003',
+            formatVersion: 2,
+            snapshot: { ...active, id: 'old', uid: 'alpha00003' },
+            until,
+          },
+          {
+            path: 'alpha/v1/oldcrayon.json',
+            uid: 'alpha00004',
+            formatVersion: 1,
+            snapshot: legacyFile('oldcrayon', 'alpha00004', 'crayon'),
+            until,
+          },
+        ]),
+      },
     });
     // Real set bonuses are no inventory items: their Bungie text is in the sandbox perk table.
     const setBonus = '17188254';
@@ -370,16 +395,27 @@ describe('pins and the legacy job', () => {
           noItem(manifest);
           manifest.sandboxPerk = {
             [setBonus]: { displayProperties: { description: 'Same as Bungie.' } },
+            [cataloguedSetBonus]: { displayProperties: { description: cataloguedText } },
           };
         },
       }),
     );
     const { dim, crayon } = files();
     expect(dim).not.toHaveProperty(setBonus);
-    expect(dim).toHaveProperty('17188252');
+    expect(dim).not.toHaveProperty(cataloguedSetBonus);
     expect(dim).not.toHaveProperty('17188253');
-    // crayon keeps Bungie-identical entries; set bonuses carry the legacy type name.
-    expect(crayon[setBonus]).toMatchObject({ hash: 17188254, type: 'Armor Set Bonus' });
+    expect(crayon).not.toHaveProperty(setBonus);
+    const site = harness.siteRun();
+    expectOk(site);
+    expect(harness.served('alpha/v1/crayon.json')).toEqual(
+      harness.show('live', 'descriptions/crayon.json'),
+    );
+    expect(harness.servedJson('alpha/v1/oldcrayon.json')).toHaveProperty(setBonus);
+    expect(harness.servedJson('alpha/v2/main.json').perks).not.toHaveProperty(cataloguedSetBonus);
+    expect(harness.servedJson('alpha/v2/old.json').perks).toHaveProperty(cataloguedSetBonus);
+    expect(harness.servedJson(`_build/${site.result!.buildId}/input.json`)).toHaveProperty(
+      `perks.${setBonus}`,
+    );
   }, 180_000);
 
   it('reverse-order legacy runs never restore older files or versions.json', async () => {

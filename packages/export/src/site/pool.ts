@@ -24,6 +24,7 @@ export type BuildJob = {
   /** The file's URLs (engine fileUrls): one, or one per language. */
   urls: { path: string; languages: string[] }[];
   file: ExportFile;
+  retained?: true;
   /** Output `i` (URL `urls[i]`) is written to `<outPath>.<i>`. */
   outPath: string;
   /** Limit per URL. */
@@ -72,7 +73,7 @@ export async function childMain() {
     let outputs: { languages?: readonly string[]; bytes: Uint8Array }[];
     let notices: unknown[];
     try {
-      const plan = engine!.compile(input!, job.file, options!);
+      const plan = engine!.compile(input!, job.file, { ...options!, retained: job.retained });
       outputs = plan.outputs ?? [{ bytes: plan.bytes }];
       notices = plan.notices;
     } catch (error) {
