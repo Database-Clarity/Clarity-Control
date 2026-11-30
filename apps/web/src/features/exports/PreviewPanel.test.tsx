@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { expect, test, vi } from 'vitest';
 import { compile, newStyleFile, type StyleFile } from '@clarity/export';
 import { showcaseId, showcaseText } from '@clarity/core/markup/showcase';
+import resolvedShowcase from '../../../../../packages/export/test/fixtures/showcase-structured.json';
 import tooltipStyles from '../preview/TooltipPreview.module.scss';
 import { fromConfig } from './configModel';
 import { PreviewPanel, type LastOutput } from './PreviewPanel';
@@ -100,6 +101,7 @@ test('renders the canonical showcase from structured compiler output', async () 
     ]),
   );
   const compiled = compile({ perks }, file, { catalog: { items: {}, categories: [] } });
+  expect(compiled.file).toEqual(resolvedShowcase);
   preview.state = {
     kind: 'ready',
     client: {
