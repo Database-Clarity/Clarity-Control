@@ -197,6 +197,13 @@ describe('G-PREVIEW', () => {
       kind: 'absent',
       reason: `Sandbox perks of ${category} are not chosen`,
     });
+    file.data.sandboxPerks = [category];
+    file.data.bungieIdentical = true;
+    snapshot.identical.push(hash);
+    expect(await preview.sample(file, hash, null)).toEqual({
+      kind: 'absent',
+      reason: 'Text equals Bungie’s own description',
+    });
   });
 
   it('uses the editor sandbox pointer only in an exact configurable sample', async () => {

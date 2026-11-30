@@ -7,6 +7,7 @@ export {
   legacyFileName,
   legacyPresets,
   nextVersions,
+  retainedLegacyIncludesBungieIdentical,
   type InventoryItems,
   type LegacyBuild,
   type LegacyFileResult,

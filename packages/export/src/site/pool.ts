@@ -24,6 +24,8 @@ export type BuildJob = {
   /** The file's URLs (engine fileUrls): one, or one per language. */
   urls: { path: string; languages: string[] }[];
   file: ExportFile;
+  /** Retained URLs whose previous deployment used the historical selection. */
+  historicalUrls: string[];
   /** Output `i` (URL `urls[i]`) is written to `<outPath>.<i>`. */
   outPath: string;
   /** Limit per URL. */
@@ -72,9 +74,23 @@ export async function childMain() {
     let outputs: { languages?: readonly string[]; bytes: Uint8Array }[];
     let notices: unknown[];
     try {
-      const plan = engine!.compile(input!, job.file, options!);
+      const historical = new Set(job.historicalUrls);
+      const plan = engine!.compile(input!, job.file, {
+        ...options!,
+        retained: historical.size === job.urls.length ? true : undefined,
+      });
       outputs = plan.outputs ?? [{ bytes: plan.bytes }];
       notices = plan.notices;
+      if (historical.size > 0 && historical.size < job.urls.length) {
+        const retained = engine!.compile(input!, job.file, { ...options!, retained: true });
+        if (retained.outputs?.length !== job.urls.length)
+          throw new Error('Retained language outputs do not match their URLs');
+        const retainedOutputs = retained.outputs;
+        outputs = outputs.map((output, index) =>
+          historical.has(job.urls[index]?.path ?? '') ? retainedOutputs[index]! : output,
+        );
+        notices = retained.notices;
+      }
     } catch (error) {
       return { key: job.key, ok: false, reason: 'failed', error: messageOf(error) };
     }

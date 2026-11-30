@@ -25,7 +25,7 @@ test('the fixture is the one the hashes were taken from', () => {
 // fixture with its element-tagged text lowered (ELEMENT-TAGS-2: the engine lowers tagged text, so
 // the files are what the lowered form, written by hand, builds).
 test.each(legacyPresets)('%s matches the held converter byte for byte', (preset) => {
-  const text = new TextDecoder().decode(buildLegacy(input, preset, { identical }));
+  const text = new TextDecoder().decode(buildLegacy(input, preset, { identical, retained: true }));
   expect(text.replaceAll('"Armor Set Bonus"', '"armor-set-bonus"')).toBe(
     heldBytes(lowerInput(input), preset, identical),
   );
