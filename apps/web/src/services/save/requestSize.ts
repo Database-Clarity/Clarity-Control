@@ -81,3 +81,20 @@ export function fitsSaveRequest(
     workLimit,
   );
 }
+
+/** Each part is validated against the same head. Only the final request changes the branch. */
+export function planSaveParts(changes: Change[], message: string, noTranslationImpact: boolean) {
+  const envelope = saveEnvelopeBytes(message, noTranslationImpact);
+  const costs = new Map(changes.map((change) => [change, saveChangeCost(change)]));
+  const fits = (part: Change[]) => fitsSaveCosts(part, envelope, (change) => costs.get(change)!);
+  const parts: Change[][] = [];
+  let part: Change[] = [];
+  for (const change of changes) {
+    if (part.length && !fits([...part, change])) {
+      parts.push(part);
+      part = [];
+    }
+    part.push(change);
+  }
+  return [...parts, part];
+}

@@ -132,10 +132,10 @@ let cachedAliasInputs:
 export async function aliasInputs(
   github: GitHub,
   includeCategories = false,
-  { cachePinnedInputs = false } = {},
+  { cachePinnedInputs = false, revision }: { cachePinnedInputs?: boolean; revision?: string } = {},
 ): Promise<PinnedAliasInputs> {
   const env = github.env;
-  const sha = await github.generatorRevision();
+  const sha = revision ?? (await github.generatorRevision());
   if (
     cachePinnedInputs &&
     cachedAliasInputs?.env === env &&
