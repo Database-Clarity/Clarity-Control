@@ -4,6 +4,7 @@ import {
   langSchema,
   reportSubmissionSchema,
   reportActionSchema,
+  reportIdSchema,
   maxReportFilesBytes,
   reportFileMetadataHeader,
   stableStringify,
@@ -120,6 +121,41 @@ function reportScope(access: Access): { condition: string; values: string[] } {
 function noteScope(access: Access): string {
   return canReviewTranslation(access) ? '' : " AND n.category<>'translation'";
 }
+
+const reportPageSize = 200;
+// Match the partial index predicate in the reports migrations.
+const reportHasProof =
+  'files_count > 0 OR CASE WHEN json_valid(links) THEN json_array_length(links) > 0 ELSE 0 END';
+
+function detailPage(url: URL, hash: number, lang: string) {
+  const rawLimit = url.searchParams.get('limit');
+  const cursor = url.searchParams.get('cursor');
+  const limit = rawLimit === null ? reportPageSize : Number(rawLimit);
+  if (
+    rawLimit !== null &&
+    (!Number.isInteger(limit) || limit < 1 || limit > reportPageSize || String(limit) !== rawLimit)
+  )
+    throw new HttpError(400, 'Invalid report page size');
+
+  if (cursor === null) return { limit, paginated: rawLimit !== null, after: [] };
+  if (cursor.length > 64) throw new HttpError(400, 'Invalid report cursor');
+  const [version, owner, language, timestamp, id, extra] = cursor.split(':');
+  const createdAt = Number(timestamp);
+  if (
+    version !== 'v1' ||
+    owner !== String(hash) ||
+    language !== lang ||
+    !Number.isSafeInteger(createdAt) ||
+    createdAt < 0 ||
+    String(createdAt) !== timestamp ||
+    id?.length !== 10 ||
+    !reportIdSchema.safeParse(id).success ||
+    extra !== undefined
+  )
+    throw new HttpError(400, 'Invalid report cursor');
+  return { limit, paginated: true, after: [createdAt, id] };
+}
+
 export function reportMaintainer(access: Access | undefined): void {
   if (access?.role !== 'maintainer') throw new HttpError(403, 'Maintainer role required');
 }
@@ -956,56 +992,64 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     const hash = hashParam(url.searchParams.get('hash') ?? '');
     const lang = reportLang(url.searchParams.get('lang'));
     reportAccess(access, lang);
-    const page = `FROM reports WHERE owner_hash=? AND lang=? AND (${scope.condition}) ORDER BY created_at DESC,id DESC LIMIT 200`;
-    const values = [hash, lang, ...scope.values];
-    const rows = await sql(db, `SELECT *,${reviewFields} ${page}`, ...values).all<
-      ReportRow & { response_json: string | null; reopened_json: string | null }
-    >();
-    const notes = await sql(
-      db,
-      `SELECT n.* FROM notes n WHERE n.report_id IN (SELECT id ${page})${noteScope(access)} ORDER BY n.n LIMIT 1000`,
-      ...values,
-    ).all<{ report_id: string }>();
-    const histories = await sql(
-      db,
-      `SELECT * FROM reporters WHERE id IN (SELECT reporter_id ${page})`,
-      ...values,
-    ).all<{ id: number }>();
-    return json(
-      rows.results.map((row) => {
-        const {
-          withdraw_hash: _withdraw,
-          payload_hash: _payload,
-          request_id: _request,
-          public_anchors: _public,
-          files_epoch: _filesEpoch,
-          files_cleanup: _filesCleanup,
-          file_upload_keys: _fileUploadKeys,
-          response_json: _responseJson,
-          reopened_json: _reopenedJson,
-          ...safe
-        } = row;
-        void _withdraw;
-        void _payload;
-        void _request;
-        void _public;
-        void _filesEpoch;
-        void _filesCleanup;
-        void _fileUploadKeys;
-        void _responseJson;
-        void _reopenedJson;
-        return {
-          ...safe,
-          ...reviewValues(row),
-          reporter_id: row.status === 'withdrawn' ? null : row.reporter_id,
-          notes: notes.results.filter((n) => n.report_id === row.id),
-          reporter_history:
-            row.status === 'withdrawn'
-              ? null
-              : (histories.results.find((h) => h.id === row.reporter_id) ?? null),
-        };
-      }),
-    );
+    const { limit, paginated, after } = detailPage(url, hash, lang);
+    // The cursor only positions the read. Every statement reapplies the current access scope.
+    const seek = after.length ? 'AND (created_at,id)<(?,?)' : '';
+    const page = `FROM reports WHERE owner_hash=? AND lang=? AND (${scope.condition}) ${seek} ORDER BY created_at DESC,id DESC LIMIT ?`;
+    const values = [hash, lang, ...scope.values, ...after];
+    // Read the same page in one snapshot. The extra row only signals continuation.
+    const [reportRows, notes, histories] = await db.batch([
+      sql(db, `SELECT *,${reviewFields} ${page}`, ...values, paginated ? limit + 1 : limit),
+      sql(
+        db,
+        `SELECT n.* FROM notes n WHERE n.report_id IN (SELECT id ${page})${noteScope(access)} ORDER BY n.n LIMIT 1000`,
+        ...values,
+        limit,
+      ),
+      sql(db, `SELECT * FROM reporters WHERE id IN (SELECT reporter_id ${page})`, ...values, limit),
+    ]);
+    const rows = reportRows.results.slice(0, limit).map((result) => {
+      const row = result as typeof result &
+        ReportRow & { response_json: string | null; reopened_json: string | null };
+      const {
+        withdraw_hash: _withdraw,
+        payload_hash: _payload,
+        request_id: _request,
+        public_anchors: _public,
+        files_epoch: _filesEpoch,
+        files_cleanup: _filesCleanup,
+        file_upload_keys: _fileUploadKeys,
+        response_json: _responseJson,
+        reopened_json: _reopenedJson,
+        ...safe
+      } = row;
+      void _withdraw;
+      void _payload;
+      void _request;
+      void _public;
+      void _filesEpoch;
+      void _filesCleanup;
+      void _fileUploadKeys;
+      void _responseJson;
+      void _reopenedJson;
+      return {
+        ...safe,
+        ...reviewValues(row),
+        reporter_id: row.status === 'withdrawn' ? null : row.reporter_id,
+        notes: notes.results.filter((n) => n.report_id === row.id),
+        reporter_history:
+          row.status === 'withdrawn'
+            ? null
+            : (histories.results.find((h) => h.id === row.reporter_id) ?? null),
+      };
+    });
+    if (!paginated) return json(rows);
+    const last = rows.at(-1);
+    const cursor =
+      reportRows.results.length > limit && last
+        ? `v1:${hash}:${lang}:${last.created_at}:${last.id}`
+        : null;
+    return json({ rows, cursor });
   }
   if (method === 'GET' && path === '/reports/admin') {
     reportMaintainer(access);
@@ -1026,28 +1070,66 @@ export async function reports(request: Request, env: Env): Promise<Response> {
         values.push(value);
       }
     }
+    if (!url.searchParams.has('status')) conditions.push("status IN ('open','triaged','fixed')");
+    if (url.searchParams.get('signed_in') === '1') conditions.push("trust IN ('account','role')");
+    const filter = conditions.join(' AND ');
     const cursor = url.searchParams.get('cursor');
+    const after = [];
     if (cursor) {
       const parts = cursor.split(':');
-      const owner = hashParam(parts[0]);
-      const lang = reportLang(parts[1] ?? null);
-      conditions.push('(owner_hash,lang)>(?,?)');
-      values.push(owner, lang);
+      after.push(hashParam(parts[0]), reportLang(parts[1] ?? null));
     }
-    if (!url.searchParams.has('status')) conditions.push("status IN ('open','triaged','fixed')");
     const since = url.searchParams.get('since');
     if (since) {
       const time = Number(since);
       if (!Number.isSafeInteger(time) || time < 0) throw new HttpError(400, 'Invalid age filter');
     }
-    if (url.searchParams.get('signed_in') === '1') conditions.push("trust IN ('account','role')");
     const result = await sql(
       db,
-      `SELECT owner_hash,lang,SUM(n) AS reports,MIN(created_at) AS created_at,MAX(updated_at) AS updated_at,SUM(CASE WHEN status IN ('open','triaged') THEN n ELSE 0 END) AS open,SUM(CASE WHEN status='fixed' THEN n ELSE 0 END) AS awaiting_publish,MAX(trust='role') AS has_role,MAX(trust<>'anonymous') AS has_account FROM report_rollups INDEXED BY rollups_list ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''} GROUP BY owner_hash,lang ${since ? 'HAVING MIN(created_at)>=?' : ''} ORDER BY owner_hash,lang LIMIT 201`,
+      `WITH page AS (
+         SELECT owner_hash,lang,SUM(n) AS reports,MIN(created_at) AS created_at,MAX(updated_at) AS updated_at,
+           SUM(CASE WHEN status IN ('open','triaged') THEN n ELSE 0 END) AS open,
+           SUM(CASE WHEN status='fixed' THEN n ELSE 0 END) AS awaiting_publish,
+           MAX(trust='role') AS has_role,MAX(trust<>'anonymous') AS has_account,
+           json_group_array(json_array(category,n)) AS kind_rollups
+         FROM report_rollups INDEXED BY rollups_list
+         WHERE ${filter} ${cursor ? 'AND (owner_hash,lang)>(?,?)' : ''}
+         GROUP BY owner_hash,lang ${since ? 'HAVING MIN(created_at)>=?' : ''}
+         ORDER BY owner_hash,lang LIMIT 201
+       )
+       SELECT page.*, EXISTS(
+         SELECT 1 FROM report_rollups AS visible INDEXED BY rollups_list
+         WHERE visible.owner_hash=page.owner_hash AND visible.lang=page.lang AND (${filter})
+           AND EXISTS (
+             SELECT 1 FROM reports INDEXED BY reports_with_proof
+             WHERE (owner_hash,lang,status,category,trust)=
+               (visible.owner_hash,visible.lang,visible.status,visible.category,visible.trust)
+               AND (${reportHasProof})
+           )
+       ) AS has_proof FROM page ORDER BY owner_hash,lang`,
       ...values,
+      ...after,
       ...(since ? [Number(since)] : []),
-    ).all();
-    const rows = result.results.slice(0, 200);
+      ...values,
+    ).all<{ owner_hash: number; lang: string; kind_rollups: string; has_proof: number }>();
+    const rows = result.results.slice(0, 200).map(({ kind_rollups, has_proof, ...row }) => {
+      const counts = new Map<string, number>();
+      for (const [kind, count] of JSON.parse(kind_rollups) as [string, number][])
+        counts.set(kind, (counts.get(kind) ?? 0) + count);
+      let dominant_kind: string | null = null;
+      let largest = 0;
+      const kind_counts: Record<string, number> = Object.fromEntries(
+        [...counts.keys()].sort().map((kind) => {
+          const count = counts.get(kind)!;
+          if (count > largest) {
+            dominant_kind = kind;
+            largest = count;
+          }
+          return [kind, count];
+        }),
+      );
+      return { ...row, dominant_kind, kind_counts, has_proof: Boolean(has_proof) };
+    });
     const last = rows.at(-1);
     const representation = {
       rows,
