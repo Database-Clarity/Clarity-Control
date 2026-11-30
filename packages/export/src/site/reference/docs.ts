@@ -34,7 +34,8 @@ export const referenceLabels: Record<ExportLanguage, { buildsOn: string; referen
 
 export const showcaseName = 'Feature showcase';
 
-// These page-only links illustrate both reference groups using exact published bodies.
+// These page-only links illustrate both reference groups using exact published bodies. buildsOn is
+// written to the file's references key (key context) and references to its related key.
 export const displayExamples = [
   { hash: 2817499044, buildsOn: [1523832109, 136456835], references: [398661035] },
   { hash: 968510818, buildsOn: [3987942396, 1523832109], references: [398661035] },
@@ -182,16 +183,16 @@ export const fileKeys = [
   ['edited.<lang>.at', 'ISO timestamp', 'Optional', 'Time of the last edit. Omitted when unknown.'],
   ['edited.<lang>.by', 'String', 'Optional', 'Editor name. Omitted when unknown.'],
   [
-    'buildsOn',
-    'Array of hashes',
-    'Optional',
-    'Perks this tooltip relies on, in authored order. Show them under “Builds on:”.',
-  ],
-  [
     'references',
     'Array of hashes',
     'Optional',
-    'Related perks worth reading next, in authored order. Show them under “References:”.',
+    'Key context in authored order: the perks this tooltip builds on. This page shows them under “Builds on:”. Historical rows with only references use them as Related.',
+  ],
+  [
+    'related',
+    'Array of hashes',
+    'Optional',
+    'Related perks in authored order: further reading. This page shows them under “References:”. New rows include both arrays when they have associations, even if one array is empty.',
   ],
 ];
 
@@ -221,16 +222,16 @@ export const rendererApi = [
   [
     'references(perks, hash, language, options)',
     'nameForHash(hash): optional app name lookup when the file omits name.',
-    'One level of the References list as { hash, name, lines, category? } in file order. Missing or nameless targets are omitted.',
+    'One level of { hash, name, lines, category? } in file order. Missing or nameless targets are omitted.',
   ],
   [
     'referenceGroups(perks, hash, language, options)',
-    'nameForHash(hash): optional app name lookup.',
-    'Both ordered lists, { buildsOn, references }, each resolved one level.',
+    'nameForHash(hash): optional app name lookup. Historical reference-only rows go into Related.',
+    'A pair of ordered lists, { keyContext, related }. Both resolve one level. This page shows keyContext under “Builds on:” and related under “References:”.',
   ],
   [
     'renderReferences(entries, options)',
-    'label: the app’s translation of “Builds on:” or “References:”. interactive: true for buttons. manifestForHash(hash): optional icon lookup for each tag.',
+    'label: the app’s heading for the group, such as its translation of “Builds on:” or “References:”. interactive: true for buttons. manifestForHash(hash): optional icon lookup for each tag.',
     'Name tags, ready for the host to attach its interactions.',
   ],
   [

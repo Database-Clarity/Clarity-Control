@@ -199,28 +199,27 @@ test('references retain authored order and names and render just one level', () 
   );
 });
 
-test('reference groups keep Builds on and References apart, in authored order, one level deep', () => {
+test('reference groups retain paired-list semantics and historical related entries', () => {
   const lines = [{ parts: [{ text: 'Body' }] }];
   const perks = {
-    1: { buildsOn: [3, 2, 9, 1], references: [] },
-    2: { name: 'Second', descriptions: { en: lines }, buildsOn: [3] },
+    1: { references: [3, 2, 9, 1] },
+    2: { name: 'Second', descriptions: { en: lines }, references: [3] },
     3: { name: 'Third', descriptions: { en: lines } },
-    4: { buildsOn: [2, 9] },
-    5: { references: [3, 2, 9] },
-    6: { buildsOn: [3, 2], references: [2, 3] },
-    7: { buildsOn: [], references: [] },
+    4: { references: [2, 9], related: [] },
+    5: { references: [], related: [3, 2, 9] },
+    6: { references: [3, 2], related: [2, 3] },
+    7: { references: [], related: [] },
     8: {},
     9: { name: 'Empty', descriptions: { en: [{ spacer: true }, { parts: [{ text: ' ' }] }] } },
   };
   const groups = (hash: number) => {
-    const { buildsOn, references } = renderer.referenceGroups(perks, hash, 'en');
+    const { keyContext, related } = renderer.referenceGroups(perks, hash, 'en');
     return [
-      buildsOn.map((entry: { hash: number }) => entry.hash),
-      references.map((entry: { hash: number }) => entry.hash),
+      keyContext.map((entry: { hash: number }) => entry.hash),
+      related.map((entry: { hash: number }) => entry.hash),
     ];
   };
-  // Self links, missing targets, and targets with no visible text are omitted.
-  expect(groups(1)).toEqual([[3, 2], []]);
+  expect(groups(1)).toEqual([[], [3, 2]]);
   expect(groups(4)).toEqual([[2], []]);
   expect(groups(5)).toEqual([[], [3, 2]]);
   expect(groups(6)).toEqual([
@@ -229,11 +228,7 @@ test('reference groups keep Builds on and References apart, in authored order, o
   ]);
   expect(groups(7)).toEqual([[], []]);
   expect(groups(8)).toEqual([[], []]);
-  // One level: a target's own Builds on list is not followed.
-  const second = renderer.referenceGroups(perks, 1, 'en').buildsOn[1];
-  expect(second).toMatchObject({ hash: 2, name: 'Second' });
-  expect(second).not.toHaveProperty('buildsOn');
-  expect(renderer.references(perks, 5, 'en').map((entry: { hash: number }) => entry.hash)).toEqual([
+  expect(renderer.references(perks, 1, 'en').map((entry: { hash: number }) => entry.hash)).toEqual([
     3, 2,
   ]);
 });
@@ -485,8 +480,23 @@ test('a footnote marker and its footnote mark each other, within one tooltip or 
   expect(marked().every((node) => !node.closest('.clarity-reference'))).toBe(true);
   footnotes.querySelector('li')!.dispatchEvent(new Event('pointerover', { bubbles: true }));
   expect(marked()).toHaveLength(2);
+  marker.dispatchEvent(new Event('pointerout', { bubbles: true }));
+  // Keyboard: the marked term and its footnote both take focus, and either focus marks both.
+  const term: HTMLElement = marker.closest('[data-clarity-detail]');
+  const item = footnotes.querySelector('li')!;
+  expect([term.tabIndex, item.tabIndex]).toEqual([0, 0]);
+  expect(reference.querySelector('[tabindex]')).toBeNull();
+  term.focus();
+  expect(document.activeElement).toBe(term);
+  expect(marked()).toEqual([term, item]);
+  item.focus();
+  expect(document.activeElement).toBe(item);
+  expect(marked()).toEqual([term, item]);
+  item.blur();
+  expect(marked()).toHaveLength(0);
   cleanup();
   expect(marked()).toHaveLength(0);
+  expect([term.hasAttribute('tabindex'), item.hasAttribute('tabindex')]).toEqual([false, false]);
   tip.remove();
 });
 

@@ -122,11 +122,16 @@ function contentFor(hash) {
   const perk = (example ? samples : perks)[itemHash];
   const language = Object.hasOwn(perk.descriptions, loadedLanguage) ? loadedLanguage : 'en';
   const manifest = id => manifestForHash(id, language, Boolean(example));
-  const catalog = example ? { ...samples, [itemHash]: { ...perk, ...example } } : perks;
+  // Display examples are written in today's file keys: references (key context) and related.
+  const catalog = example
+    ? { ...samples, [itemHash]: { ...perk, references: example.buildsOn, related: example.references } }
+    : perks;
+  // Presentation adapter: key context shows under "Builds on:", related perks under "References:".
+  const { keyContext, related } = referenceGroups(catalog, itemHash, language);
   return {
     perk, language, lines: perk.descriptions[language] ?? '', manifest: manifest(itemHash), manifestForHash: manifest,
     name: hash === '-1' ? (perk.name === 'Reference unavailable' ? perk.name : showcaseName) : perk.name || hash,
-    groups: referenceGroups(catalog, itemHash, language),
+    groups: { buildsOn: keyContext, references: related },
     labels: labels[$('language').value],
   };
 }
@@ -329,9 +334,10 @@ function renderList() {
   else if (matches.length > LIST_LIMIT) note.textContent = 'Showing ' + LIST_LIMIT + ' of ' + count(matches.length) + '. Type more to narrow the list.';
   if (note.textContent) items.push(note);
   list.replaceChildren(...items);
-  if (active >= 0) {
-    query.setAttribute('aria-activedescendant', 'perk-option-' + active);
-    const option = $('perk-option-' + active), view = list.getBoundingClientRect(), box = option.getBoundingClientRect();
+  const option = active >= 0 ? $('perk-option-' + active) : null;
+  if (option) {
+    query.setAttribute('aria-activedescendant', option.id);
+    const view = list.getBoundingClientRect(), box = option.getBoundingClientRect();
     if (box.bottom > view.bottom) list.scrollTop += box.bottom - view.bottom;
     else if (box.top < view.top) list.scrollTop -= view.top - box.top;
   } else query.removeAttribute('aria-activedescendant');
@@ -339,7 +345,15 @@ function renderList() {
 }
 function openList(text) {
   matches = search(text);
-  active = matches.length ? Math.max(0, matches.findIndex(match => match.id === selected && !text.trim())) : -1;
+  let current = text.trim() ? -1 : matches.findIndex(match => match.id === selected);
+  // A chosen published perk past the rendered list moves to the top of its group, so the active
+  // option is always one the list shows.
+  if (current >= LIST_LIMIT) {
+    const [match] = matches.splice(current, 1);
+    current = matches.findIndex(other => other.group === match.group);
+    matches.splice(current, 0, match);
+  }
+  active = matches.length ? Math.max(0, current) : -1;
   list.hidden = false;
   query.setAttribute('aria-expanded', 'true');
   renderList();
@@ -353,7 +367,8 @@ function closeList() {
   showStatus();
 }
 function commit(index) {
-  const match = matches[index];
+  // Only an option the list shows can be chosen.
+  const match = index >= 0 && index < LIST_LIMIT ? matches[index] : undefined;
   if (!match) return;
   selected = match.id;
   closeList();

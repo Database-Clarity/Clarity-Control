@@ -521,7 +521,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
         })
         .join(
           '',
-        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Perks this tooltip relies on (Builds on) and related perks worth reading next (References), as hashes in authored order. Look them up in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Example links between published perks</small></td></tr></tbody></table>`,
+        )}<tr id="perk-references"><th scope="row">Key context and Related <small><code>references</code>, <code>related</code></small><p>Target perk hashes in authored order: key context (the perks this tooltip builds on) and related perks (further reading). A historical row with only references uses them as Related. Look them up in the same file, one level deep. This page shows them under “Builds on:” and “References:”.</p></th><td>${code(JSON.stringify({ references: displayExamples[0]!.buildsOn, related: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Example links between published perks</small></td></tr></tbody></table>`,
     ],
     [
       'text',
@@ -601,9 +601,9 @@ document.querySelector('#tooltip').replaceChildren(content);`;
             partDocs[f.id]?.description ?? partDescription(f.id, f.description),
           ]),
           [
-            'Builds on and References',
-            '`{"buildsOn":[-4,-3],"references":[-7]}`',
-            'Perks this tooltip relies on (Builds on) and related perks worth reading next (References), as hashes in authored order. Look them up in the same file, one level deep.',
+            'Key context and Related',
+            '`{"references":[-4,-3],"related":[-7]}`',
+            'Perk-level target hashes in authored order. A historical row with only references uses them as Related. Resolve one level using the same file. This page shows key context under “Builds on:” and related perks under “References:”.',
           ],
         ],
       ) +
@@ -675,7 +675,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
       'The header contains format, shape, and languages. Each perk points to an entry in the shared descriptions table.',
       'The lines shape contains parts and spacers. The text shape contains one string per language.',
       'Ignore unknown keys and styles. For unknown icons, keep their text.',
-      '`buildsOn` lists context in authored order; `references` lists further reading in authored order. Each target exists in the same file. Show one level.',
+      'Resolve Key context (references) and Related (related) against the same file, in authored order, one level deep. Historical references-only rows use those hashes as Related.',
       'The edited key is optional. Omit unknown .at and .by fields. In per-language files, English stand-ins carry edited.en when edited or editedBy is selected. The marker can be {} if both fields are unknown. With neither selected, there is no edited key or stand-in marker.',
       'Poll index.json for your file id and language. Fetch the file when sha256 changes.',
       'File status is current, stale, or frozen. Kept URLs include updatesUntil.',

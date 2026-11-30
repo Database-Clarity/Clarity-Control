@@ -60,16 +60,20 @@ export function renderHeader(name, itemTypeDisplayName, { main = false, controls
   band.append(text, ...controls);
   return band;
 }
-/** Resolve one level of the perk's References from a decoded file, in authored order. */
+/** Resolve one level of references from a decoded file, in authored order. */
 export function references(perks, hash, language, { nameForHash } = {}) {
   return resolveReferences(perks, hash, perks[hash]?.references, language, nameForHash);
 }
 
-/** Builds on (context the tooltip relies on) and References (further reading), one level each. */
+/** Both lists are present on new rows. Historical references were ordinary related entries. */
 export function referenceGroups(perks, hash, language, { nameForHash } = {}) {
   const perk = perks[hash];
+  const split = Array.isArray(perk?.related);
   const resolve = entries => resolveReferences(perks, hash, entries, language, nameForHash);
-  return { buildsOn: resolve(perk?.buildsOn), references: resolve(perk?.references) };
+  return {
+    keyContext: split ? resolve(perk.references) : [],
+    related: resolve(split ? perk.related : perk?.references),
+  };
 }
 
 function resolveReferences(perks, hash, entries, language, nameForHash) {

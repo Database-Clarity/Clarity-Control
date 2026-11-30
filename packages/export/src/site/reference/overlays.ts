@@ -508,6 +508,12 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
 export function markFootnotes(root) {
   const abort = new AbortController(), options = { signal: abort.signal };
   let marked = [];
+  // Keyboard users reach both sides too: each marked term and each footnote takes focus.
+  const stops = [
+    ...[...root.querySelectorAll('.clarity-marker')].map(marker => marker.closest('[data-clarity-detail]')),
+    ...root.querySelectorAll('.clarity-details li[data-clarity-detail]'),
+  ].filter(node => node && !node.matches('a,button') && !node.hasAttribute('tabindex'));
+  stops.forEach(node => { node.tabIndex = 0; });
   const set = target => {
     marked.forEach(node => node.classList.remove('clarity-marked'));
     const n = target?.closest?.('[data-clarity-detail]')?.dataset.clarityDetail;
@@ -522,6 +528,6 @@ export function markFootnotes(root) {
   root.addEventListener('pointerout', event => { if (!root.contains(event.relatedTarget)) set(null); }, options);
   root.addEventListener('focusin', event => set(event.target), options);
   root.addEventListener('focusout', () => set(null), options);
-  return () => { set(null); abort.abort(); };
+  return () => { set(null); abort.abort(); stops.forEach(node => node.removeAttribute('tabindex')); };
 }
 `;
