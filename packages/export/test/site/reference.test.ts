@@ -960,7 +960,7 @@ test('historical English bytes render a current showcase and current format docs
   }
 });
 
-test('Get started shows how to read Chill Clip and links to the structured exports', () => {
+test('Get started shows how to read Chill Clip and lists the Clarity structured file', () => {
   const artifacts = referenceSite(() => undefined);
   const source = (name: string) => Buffer.from(artifacts.get(`reference/${name}`)!).toString();
   const page = document.createElement('div');
@@ -975,12 +975,17 @@ if (!response.ok) throw new Error('Data unavailable');
 const file = await response.json();
 const perk = file.perks['2978966579'];
 const lines = file.descriptions[perk.description].en;`);
-  // The four default structured files and the Exports page are linked from Get started and llms.txt.
   const start = page.querySelector('#start')!;
   const llms = Buffer.from(artifacts.get('llms.txt')!).toString();
+  expect(
+    Array.from(start.querySelectorAll<HTMLAnchorElement>('a[href$="/v2/descriptions.json"]')).map(
+      (link) => link.href,
+    ),
+  ).toEqual(['https://data.d2clarity.com/clarity/v2/descriptions.json']);
+  expect(start.textContent).toContain('holds every published perk with every available data part');
+  expect(start.textContent).not.toContain('categories chosen for its project');
   for (const project of ['clarity', 'dim', 'lightgg', 'braytech']) {
     const url = `https://data.d2clarity.com/${project}/v2/descriptions.json`;
-    expect(start.querySelector(`a[href="${url}"]`)).not.toBeNull();
     expect(llms).toContain(url);
   }
   expect(start.querySelector('a[href="https://control.d2clarity.com/#/exports"]')).not.toBeNull();
