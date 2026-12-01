@@ -236,10 +236,17 @@ export async function saveChanges(
       const groups = current.at(-1);
       const pointersFile = current.at(-2);
       if (groups)
-        return (await consumerAliasScope(github, groups, pointersFile, hashes, false, {
-          cachePinnedInputs: combine,
-          revision: generator,
-        }))!.aliases;
+        return (await consumerAliasScope(
+          github,
+          groups,
+          pointersFile,
+          [...hashes, showcaseTooltipHash],
+          false,
+          {
+            cachePinnedInputs: combine,
+            revision: generator,
+          },
+        ))!.aliases;
       // Both legacy reads use the moving generator branch. Preserve their order.
       aliases ??= await loadAliases(github.env, github, generator);
       return withSandboxPointers(github, aliases, pointersFile, undefined, undefined, generator);

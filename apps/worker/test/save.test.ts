@@ -1,6 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  aliasGroupsPath,
+  emptyAliasGroups,
   exportLegacy,
+  globalsInPlacePath,
   publishableHash,
   showcaseTooltipHash,
   usesEnglishFallback,
@@ -147,15 +150,34 @@ describe('whole-number write validation', () => {
   });
 });
 
-it.each([showcaseTooltipHash, 789])('refuses regular Save importing showcase via %s', async (hash) => {
-  fixture.aliases[789] = { to: showcaseTooltipHash, kind: 'sandbox' };
-  const next = tooltip(`import Showcase from ${hash}\nOrdinary tooltip.`);
-  const before = fixture.dataHead;
-  const response = await fixture.request('/save', 'POST', change(tooltip(), next));
-  expect(response.status, await response.text()).toBe(422);
-  expect(fixture.dataHead).toBe(before);
-  expect(fixture.commits).toHaveLength(0);
-});
+it.each([
+  [false, showcaseTooltipHash],
+  [false, 789],
+  [true, showcaseTooltipHash],
+  [true, 789],
+] as const)(
+  'refuses regular Save with alias groups=%s importing showcase via %s',
+  async (groups, hash) => {
+    fixture.aliases[789] = { to: showcaseTooltipHash, kind: 'sandbox' };
+    fixture.canonicalFacts = { inGameDescription: 'Ordinary in-game description.' };
+    fixture.moveData({
+      [globalsInPlacePath]: {
+        state: 'active',
+        destination: fixture.env.LIVE_BRANCH,
+        legacyData: fixture.dataHead,
+        legacyLive: fixture.liveHead,
+        migratedLive: fixture.liveHead,
+      },
+      ...(groups ? { [aliasGroupsPath]: emptyAliasGroups() } : {}),
+    });
+    const next = tooltip(`import Showcase from ${hash}\nOrdinary tooltip.`);
+    const before = fixture.dataHead;
+    const response = await fixture.request('/save', 'POST', change(tooltip(), next));
+    expect(response.status, await response.text()).toBe(422);
+    expect(fixture.dataHead).toBe(before);
+    expect(fixture.commits).toHaveLength(0);
+  },
+);
 
 describe('save permission matrix', () => {
   it.each([
