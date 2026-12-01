@@ -1037,40 +1037,6 @@ it('prunes finished operations after a day', async () => {
   expect(h.store.records.has(done.opId)).toBe(false);
 });
 
-it('keeps dismissed tooltip settlement evidence through a fresh driver until storage expires', async () => {
-  const h = harness();
-  const first = h.make();
-  await first.start('1');
-  h.api.status.mockResolvedValue('done');
-  const created = await first.create(inputs);
-  await vi.advanceTimersByTimeAsync(publishTiming.pollMs(0) + 100);
-  const settledAt = h.store.records.get(created.opId)!.updatedAt;
-  expect(usePublishState.getState().settledOps).toMatchObject([
-    { opId: created.opId, status: 'done' },
-  ]);
-  await first.dismiss(created.opId);
-  expect(ops()).toEqual([]);
-  expect(usePublishState.getState().settledOps).toHaveLength(1);
-  first.stop();
-
-  vi.setSystemTime(settledAt + publishTiming.ackWindowMs + 60_000);
-  const fresh = h.make();
-  await fresh.start('1');
-  expect(h.acked).toEqual([created.opId]);
-  expect(ops()).toEqual([]);
-  expect(usePublishState.getState().settledOps).toMatchObject([
-    { opId: created.opId, status: 'done', dismissed: true },
-  ]);
-  fresh.stop();
-
-  vi.setSystemTime(settledAt + publishTiming.retainMs + 1);
-  const expired = h.make();
-  await expired.start('1');
-  expect(h.store.records.has(created.opId)).toBe(false);
-  expect(usePublishState.getState().settledOps).toEqual([]);
-  expired.stop();
-});
-
 // A lost 202, then the page is reloaded after the creation window: the Worker, not the clock,
 // decides what happened to the original opId.
 async function lostThenOvernight(h: Harness) {

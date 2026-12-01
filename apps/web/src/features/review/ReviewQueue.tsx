@@ -195,7 +195,6 @@ export function ReviewQueue({
   locked = false,
   inFlight,
   languages = false,
-  oldArrowRows,
 }: {
   view: QueueView;
   kinds: RowKinds;
@@ -205,8 +204,6 @@ export function ReviewQueue({
   inFlight?: ReadonlySet<number>;
   /** Rows of several languages: each names its own. */
   languages?: boolean;
-  /** The temporary selection action inside the migration group. */
-  oldArrowRows?: { count: number; title?: string; include(): void };
 }) {
   const items = view.items;
   const repeatedNames = useMemo(() => {
@@ -224,19 +221,15 @@ export function ReviewQueue({
   const [headerHeight, setHeaderHeight] = useState(defaultHeaderHeight);
   const observed = useRef({ rowHeight, headerHeight });
   observed.current = { rowHeight, headerHeight };
-  const hasOldArrowRows = Boolean(oldArrowRows);
   const offsets = useMemo(() => {
     const result = new Float64Array(items.length + 1);
     for (let i = 0; i < items.length; i++) {
       const item = items[i]!;
-      const height =
-        item.kind === 'group'
-          ? headerHeight * (item.id === markerGroup && hasOldArrowRows ? 2 : 1)
-          : rowHeight;
+      const height = item.kind === 'group' ? headerHeight : rowHeight;
       result[i + 1] = result[i]! + height;
     }
     return result;
-  }, [items, rowHeight, headerHeight, hasOldArrowRows]);
+  }, [items, rowHeight, headerHeight]);
   const total = offsets[items.length]!;
   const indexAt = useCallback(
     (top: number) => {
@@ -546,12 +539,7 @@ export function ReviewQueue({
           // row's checkbox natively, then the previous row. Rows outside the window stay reachable.
           const target = event.target as Element;
           const onCheckbox = target instanceof HTMLInputElement;
-          const arrowAction = 'button[data-review-include-arrows]:enabled';
-          if (event.shiftKey && onCheckbox && row?.previousElementSibling?.querySelector(arrowAction))
-            return;
-          const last =
-            target.matches('a[data-review-edit], button[data-review-include-arrows]') ||
-            (target.matches('button[data-review-group]') && !row?.querySelector(arrowAction));
+          const last = target.matches('a[data-review-edit], button[data-review-group]');
           if (event.shiftKey ? !onCheckbox : !last) return;
           next = index + (event.shiftKey ? -1 : 1);
           if (next < 0 || next >= items.length) return;
@@ -623,31 +611,13 @@ export function ReviewQueue({
         available++;
         if (selected.has(hash)) selectedCount++;
       }
-      const header = (
+      return (
         <GroupHeader
           group={item}
           selectedCount={selectedCount}
           available={available}
           locked={locked || !available}
         />
-      );
-      if (item.id !== markerGroup || !oldArrowRows) return header;
-      return (
-        <div className={styles.markerWithAction}>
-          {header}
-          <div className={styles.markerAction}>
-            <button
-              type="button"
-              className={styles.textButton}
-              data-review-include-arrows=""
-              disabled={locked}
-              title={oldArrowRows.title}
-              onClick={oldArrowRows.include}
-            >
-              Include old-arrow rows ({countFormat.format(oldArrowRows.count)})
-            </button>
-          </div>
-        </div>
       );
     }
     const hash = item.entry.tooltip.hash;

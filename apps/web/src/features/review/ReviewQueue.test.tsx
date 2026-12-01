@@ -141,52 +141,6 @@ it('checks a group when every available row is selected and another row is in fl
   }
 });
 
-it('keeps the old-arrow action with the folded header and disables it during publish', async () => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  const include = vi.fn();
-  const { ordered } = listView([{ hash: 1, name: 'An old arrow', category: 'Perk' }]);
-  const entries = ordered.map((entry) => ({ ...entry, markerOnly: true }));
-  const render = (locked: boolean) =>
-    act(async () =>
-      root.render(
-        <MemoryRouter>
-          <ReviewQueue
-            kinds={noKinds}
-            view={queueView(entries, '', '', new Set(), 'collapsed')}
-            selectedHash={null}
-            locked={locked}
-            oldArrowRows={{ count: 233, title: 'Skipped paired rows\nFixture (2)', include }}
-          />
-        </MemoryRouter>,
-      ),
-    );
-  try {
-    await render(false);
-    const header = host.querySelector<HTMLButtonElement>('button[data-review-group]')!;
-    const action = host.querySelector<HTMLButtonElement>('button[data-review-include-arrows]')!;
-    expect(header.getAttribute('aria-expanded')).toBe('false');
-    expect(header.closest('li')).toBe(action.closest('li'));
-    expect(action.textContent).toBe('Include old-arrow rows (233)');
-    expect(action.title).toContain('Fixture (2)');
-    expect(host.querySelector('input[data-review-toggle]')).toBeNull();
-    await act(async () => action.focus());
-    expect(document.activeElement).toBe(action);
-    await act(async () => action.click());
-    await act(async () => action.click());
-    expect(include).toHaveBeenCalledTimes(2);
-    await render(true);
-    expect(action.disabled).toBe(true);
-    await act(async () => action.click());
-    expect(include).toHaveBeenCalledTimes(2);
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-  }
-});
-
 /** A flat list of rows (no group headers), so indices match hashes as in the original queue. */
 function listView(changes: { hash: number; name: string; category: string }[]): QueueView {
   let view = views.get(changes);

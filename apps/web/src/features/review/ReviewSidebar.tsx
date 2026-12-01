@@ -4,7 +4,6 @@ import { publisherEnabled } from '../../services/publisher/flag';
 import { useAuthStore } from '../../stores/auth';
 import { FinderSheetCloseContext, FinderSheetContext } from '../navigation/FinderSheetContext';
 import { useDraftStore } from '../../stores/drafts';
-import { useDataStore } from '../../stores/data';
 import { SkeletonRows } from '../../ui/Skeleton';
 import { languageLabel } from '../../languageLabels';
 import { canPublishTranslations, publishLanguages } from '../auth/permissions';
@@ -13,8 +12,6 @@ import { kindWords, rowKinds, useKinds, useRowKinds, type Kind } from './kinds';
 import { canPush, publishableHashes, type PendingTooltip } from './model';
 import { globalKey } from './globalsPending';
 import { filteredLanguage, inLanguage } from './lanes';
-import { oldArrowRows } from './oldArrowRows';
-import { reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
 import { activeGlobals, activeHashes, activeTranslations, usePublishState } from './publishDriver';
 import {
   markerGroup,
@@ -158,10 +155,6 @@ function SavedSidebar() {
   const includeAll = useReviewQueue((state) => state.includeAll);
   const selected = useReviewQueue((state) => state.selected);
   const pushing = useReviewSession((state) => state.pushing);
-  const acknowledgments = useReviewSession((state) => state.acknowledgments);
-  const settledOps = usePublishState((state) => state.settledOps);
-  const data = useDataStore((state) => state.data);
-  const published = usePublished((state) => state.byHash);
   const drafts = useDraftStore((state) => Object.keys(state.drafts).length);
   const inFlight = useInFlight();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -198,43 +191,6 @@ function SavedSidebar() {
   const hiddenLeftovers = leftovers === 'hidden' ? leftoverCount : 0;
   const hiddenTranslations = translations === 'hidden' ? translationCount : 0;
   const filtered = !!(query || kind || language);
-  const arrowView = view?.markerCount && canPush(user) ? view.ordered : undefined;
-  const arrows = useMemo(
-    () =>
-      arrowView && entries && data && user
-        ? oldArrowRows(
-            arrowView,
-            data.bundle.globals,
-            inFlight,
-            reviewEnhancedPairs(reviewPairCandidates(entries, data), published),
-            acknowledgments,
-            settledOps,
-            String(user.id),
-          )
-        : undefined,
-    [arrowView, entries, data, user, inFlight, published, acknowledgments, settledOps],
-  );
-  const includeOldArrows = () => {
-    const queue = useReviewQueue.getState();
-    const session = useReviewSession.getState();
-    const publisher = usePublishState.getState();
-    if (
-      !arrows?.hashes.length ||
-      session.pushing ||
-      session.acknowledgments !== acknowledgments ||
-      queue.entries !== entries ||
-      useDataStore.getState().data !== data ||
-      usePublished.getState().byHash !== published ||
-      publisher.settledOps !== settledOps ||
-      useAuthStore.getState().user !== user
-    )
-      return;
-    if (publisherEnabled()) {
-      const waiting = activeHashes(publisher.ops);
-      if (arrows.hashes.some((hash) => waiting.has(hash))) return;
-    }
-    queue.includeAll(arrows.hashes);
-  };
   // The changes on screen: the filters' rows outside collapsed groups (never leftovers).
   const shownChanges = useMemo(
     () =>
@@ -387,17 +343,6 @@ function SavedSidebar() {
               locked={pushing}
               inFlight={inFlight}
               languages={languages.length > 1}
-              oldArrowRows={
-                arrows?.hashes.length
-                  ? {
-                      count: arrows.hashes.length,
-                      title: arrows.skipped.length
-                        ? `Skipped paired rows\n${arrows.skipped.join('\n')}`
-                        : undefined,
-                      include: includeOldArrows,
-                    }
-                  : undefined
-              }
             />
           ) : (
             <p className={styles.empty}>
