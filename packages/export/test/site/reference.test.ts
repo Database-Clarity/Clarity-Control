@@ -491,6 +491,11 @@ test('anchored details show the tapped note or an explicit link action and resto
   host.querySelector('[aria-label="Close details"]').click();
   expect(document.activeElement).toBe(link);
   expect(host.querySelector('.reference-overlay').hidden).toBe(true);
+  // A reference panel opening in the same tooltip closes the note.
+  note.click();
+  expect(host.querySelector('.reference-overlay').hidden).toBe(false);
+  host.dispatchEvent(new Event('reference-overlay-open'));
+  expect(host.querySelector('.reference-overlay').hidden).toBe(true);
   viewport.mockRestore();
   cleanup();
   host.remove();
@@ -498,6 +503,137 @@ test('anchored details show the tapped note or an explicit link action and resto
 
 const behaviors = async () =>
   import(`data:text/javascript;base64,${Buffer.from(behaviorSource).toString('base64')}`);
+
+test('a touch hold never shows the menu on a perk, and each input keeps its own rules', async () => {
+  const { perkTooltip } = await behaviors();
+  const area = document.createElement('div');
+  const trigger = document.createElement('button');
+  const tip = document.createElement('div');
+  tip.id = 'hold-tip';
+  tip.append(
+    Object.assign(document.createElement('div'), { className: 'clarity-header' }),
+    Object.assign(document.createElement('div'), { className: 'tip-content' }),
+  );
+  area.append(trigger, tip);
+  document.body.append(area);
+  trigger.getBoundingClientRect = () =>
+    ({ top: 100, bottom: 140, left: 20, right: 60, width: 40, height: 40 }) as DOMRect;
+  const pointer = (type: string, pointerType: string, target: EventTarget = trigger) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'pointerType', { value: pointerType });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const cleanup = perkTooltip(trigger, tip);
+  pointer('pointerdown', 'touch');
+  expect(pointer('contextmenu', 'touch').defaultPrevented).toBe(true);
+  pointer('pointerdown', 'pen');
+  expect(pointer('contextmenu', '').defaultPrevented).toBe(true);
+  pointer('pointerdown', 'mouse');
+  expect(pointer('contextmenu', 'mouse').defaultPrevented).toBe(false);
+  const press = (pointerType: string) => {
+    pointer('pointerdown', pointerType);
+    trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  };
+  // Opened by a tap; focus returning to the perk (as after the full readout) keeps the outside tap.
+  press('touch');
+  expect(tip.hidden).toBe(false);
+  trigger.focus();
+  pointer('pointerdown', 'touch', document.body);
+  expect(tip.hidden).toBe(true);
+  // A tap on the open perk closes it.
+  press('touch');
+  press('touch');
+  expect(tip.hidden).toBe(true);
+  // A click opens at once, a click on the open perk never closes it, and a click outside does.
+  press('mouse');
+  expect(tip.hidden).toBe(false);
+  press('mouse');
+  expect(tip.hidden).toBe(false);
+  pointer('pointerdown', 'mouse', document.body);
+  expect(tip.hidden).toBe(true);
+  const readout = document.createElement('dialog');
+  readout.className = 'reference-full';
+  readout.dataset.perkReadout = tip.id;
+  document.body.append(readout);
+  vi.useFakeTimers();
+  try {
+    press('mouse');
+    area.dispatchEvent(new Event('pointerleave'));
+    readout.open = true;
+    vi.advanceTimersByTime(400);
+    expect(tip.hidden).toBe(false);
+    area.dispatchEvent(new Event('pointerleave'));
+    readout.open = false;
+    vi.advanceTimersByTime(400);
+    expect(tip.hidden).toBe(false);
+    area.dispatchEvent(new Event('pointerleave'));
+    vi.advanceTimersByTime(400);
+    expect(tip.hidden).toBe(true);
+  } finally {
+    readout.remove();
+    vi.useRealTimers();
+  }
+  // A tap inside a mouse-opened tooltip puts it under touch rules: leaving no longer closes it.
+  vi.useFakeTimers();
+  try {
+    press('mouse');
+    pointer('pointerdown', 'touch', tip);
+    area.dispatchEvent(new Event('pointerleave'));
+    vi.advanceTimersByTime(400);
+    expect(tip.hidden).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+  // Enter opens it from the keyboard.
+  pointer('pointerdown', 'touch', document.body);
+  trigger.click();
+  expect(tip.hidden).toBe(false);
+  cleanup();
+  area.remove();
+});
+
+test('closing a full readout keeps its perk open until the mouse moves', async () => {
+  const { perkTooltip, touchReadout } = await behaviors();
+  const fixture = (id: string) => {
+    const area = document.createElement('div');
+    area.innerHTML = `<button>Perk</button><div id="${id}"><div class="clarity-header">
+      <strong>Perk</strong></div><div class="tip-content"><div id="${id}-details"></div></div></div>`;
+    document.body.append(area);
+    const trigger = area.querySelector('button')!;
+    const tip = area.querySelector<HTMLElement>('#' + id)!;
+    trigger.getBoundingClientRect = () =>
+      ({ top: 100, bottom: 140, left: 20, right: 60, width: 40, height: 40 }) as DOMRect;
+    return { area, trigger, tip, cleanup: perkTooltip(trigger, tip) };
+  };
+  const first = fixture('readout-tip');
+  const other = fixture('underlying-tip');
+  const cleanup = touchReadout(first.trigger, first.tip, first.tip.querySelector('#readout-tip-details'), {
+    managed: true,
+  });
+  const dialog = document.querySelector<HTMLDialogElement>('.reference-full')!;
+  first.trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  dialog.open = true;
+  dialog.close = () => {
+    dialog.open = false;
+    other.trigger.dispatchEvent(new Event('pointerenter'));
+  };
+  try {
+    dialog.querySelector('button')!.click();
+    expect(dialog.open).toBe(false);
+    expect(first.tip.hidden).toBe(false);
+    expect(other.tip.hidden).toBe(true);
+    other.trigger.dispatchEvent(new Event('pointermove', { bubbles: true }));
+    expect(other.tip.hidden).toBe(false);
+    expect(first.tip.hidden).toBe(true);
+  } finally {
+    cleanup();
+    first.cleanup();
+    other.cleanup();
+    first.area.remove();
+    other.area.remove();
+  }
+});
 
 test('Hold E shows both groups once: a column with filled tags, or written inline without tags', async () => {
   const { holdReferences } = await behaviors();

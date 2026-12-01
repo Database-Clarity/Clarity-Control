@@ -204,11 +204,11 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .reference-notch[data-where=above]{border-top-color:currentColor;transform:translateX(-50%)}
 
 .clarity-details{margin:6px 0}.clarity-details:empty{display:none}
-[data-case=touch-interactive] .tip .clarity-note,[data-case=touch-interactive] .tip .clarity-link{padding-block:6px;margin-block:-6px}
-[data-case=touch-interactive] .tip .clarity-link{display:inline-block}
 .perk-row{display:flex;gap:10px;padding:8px;background:var(--chrome);border:1px solid var(--line);border-radius:3px}
 .perk-control{display:grid;flex:1 1 0;min-width:0;justify-items:center;align-content:start;gap:6px;text-align:center;font-size:13px;overflow-wrap:anywhere}
 .perk-trigger{width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;font-size:21px;line-height:1}
+/* A long-press belongs to the perk: no selection, callout, or image drag on the button or its name. */
+.perk-trigger,.perk-label{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.perk-trigger>*{pointer-events:none;-webkit-user-drag:none}
 .perk-trigger:has(.clarity-perk-icon)>span{display:none}.perk-trigger .clarity-perk-icon{width:30px;height:30px;vertical-align:middle;border-radius:50%}
 .perk-trigger[aria-expanded=true]:not(:focus-visible){outline:2px solid var(--text);outline-offset:2px}
 /* Long-press progress: a ring fills around the perk over 500 ms, in steps with reduced motion. */
@@ -217,9 +217,13 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .perk-trigger.perk-pressing::after{content:'';position:absolute;inset:-7px;border-radius:50%;background:conic-gradient(var(--text) calc(var(--press) * 1turn),var(--line) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 3px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 3px));animation:perk-press .5s linear forwards;pointer-events:none}
 @keyframes perk-press{to{--press:1}}
 @media (prefers-reduced-motion:reduce){.perk-trigger.perk-pressing::after{animation-timing-function:steps(4,jump-end)}}
-[data-case^=touch] .clarity-reference-name,[data-case^=touch] .reference-all,[data-case^=touch] .reference-footer .clarity-references-label{min-height:28px}
-[data-case^=touch] .clarity-reference-name>.clarity-perk-icon{width:22px;height:22px}
-[data-case^=touch] .reference-panel button.reference-icon-button{width:36px;height:36px;min-height:36px}
+/* Sizes follow the device, not the example: wherever any pointer is coarse, in all nine. */
+@media (any-pointer:coarse){
+  .concepts :is(.clarity-reference-name,.reference-all,.reference-footer .clarity-references-label){min-height:28px}
+  .concepts .clarity-reference-name>.clarity-perk-icon{width:22px;height:22px}
+  .concepts .reference-panel button.reference-icon-button{width:36px;height:36px;min-height:36px}
+  .concepts .tip :is(.clarity-note,.clarity-link){padding-block:6px;margin-block:-6px}.concepts .tip .clarity-link{display:inline-block}
+}
 pre{font:12px/1.5 Consolas,monospace;background:var(--raised);padding:10px;border:1px solid var(--line);border-radius:3px;white-space:pre;overflow:auto;max-width:100%;margin:8px 0}
 code{font-family:Consolas,monospace;font-size:.9em;overflow-wrap:anywhere}pre code{font:inherit;overflow-wrap:normal}
 #text-example{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer;min-height:28px;align-content:center}
@@ -246,6 +250,7 @@ thead th{background:var(--chrome)}tbody th{font-weight:normal}.symbol-rules :is(
   main{padding:0 12px 24px}header{padding:5px 10px;gap:8px;min-height:48px}header img{width:clamp(72px,23vw,90px);height:27px}.theme-label{display:none}
   header h1{font-size:clamp(12px,3.8vw,16px);white-space:nowrap}header select{padding-inline:4px}
   .controls label:last-child{flex:1 1 120px}
+  .concepts .snapshot{display:none!important}
   .live-grid,.concepts{grid-template-columns:minmax(0,1fr)}.concepts article{grid-template-rows:auto;grid-row:auto;gap:4px}
   .live-json pre{flex:auto;max-height:16rem}.live-grid h3{margin-top:4px}
   .parts-table,.parts-table tbody,.parts-table tr,.parts-table :is(td,th){display:block}

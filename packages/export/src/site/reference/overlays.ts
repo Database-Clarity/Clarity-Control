@@ -182,13 +182,15 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
   }
   function toggle(n, value = !open.has(n)) {
     if (value) open.add(n); else open.delete(n);
-    if (value) tip.dispatchEvent(new Event('reference-overlay-open'));
+    // Opening or closing a panel closes an open note in the same tooltip.
+    tip.dispatchEvent(new Event('reference-overlay-open'));
     sync();
     if (value) reveal(n);
   }
   function setAll(value) {
     tags.forEach((_, n) => { if (value) open.add(n); else open.delete(n); });
-    if (value) tip.dispatchEvent(new Event('reference-overlay-open'));
+    // Opening or closing a panel closes an open note in the same tooltip.
+    tip.dispatchEvent(new Event('reference-overlay-open'));
     sync();
   }
   // A fade on the last edge says the panel column scrolls.
@@ -326,7 +328,8 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   terms.forEach(term => {
     if (!term.matches('button,a')) return;
     term.addEventListener('click', event => {
-      if (term.matches('a') && !touchInput(pointer, touchDemo)) return;
+      const touch = touchDemo || (event.detail > 0 && touchInput(event.pointerType ? event : pointer));
+      if (term.matches('a') && !touch) return;
       event.preventDefault();
       if (opener === term) { dismiss(true); return; }
       const detail = details.querySelector('[data-clarity-detail="' + term.dataset.clarityDetail + '"]');
@@ -352,6 +355,7 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   });
   close.onclick = () => dismiss(true);
   host.addEventListener('perk-close', () => dismiss(), options);
+  host.addEventListener('reference-overlay-open', () => dismiss(panel.contains(document.activeElement)), options);
   host.addEventListener('perk-position', place, options);
   host.addEventListener('perk-escape', event => {
     if (opener && !event.defaultPrevented) { event.preventDefault(); dismiss(true); }
@@ -394,8 +398,11 @@ export function holdReferences(host, tip, panel, expandedReferences, showNotes =
     if (expandedReferences) expandedReferences.hidden = !column.hidden;
     // Written out inline, the entries replace the tags; in the column, the tags show as open.
     const inline = !panel.hidden && expandedReferences && !expandedReferences.hidden;
+    const moved = footer && footer.hidden !== Boolean(inline);
     if (footer) footer.hidden = Boolean(inline);
     for (const tag of tags) tag.classList.toggle('reference-open', !panel.hidden && !column.hidden);
+    // Details opened by a press-and-hold change the tooltip's height after it was placed.
+    if (moved && !tip.hidden) tip.dispatchEvent(new Event('perk-reposition'));
   };
   const stopViewport = onViewport(update, options);
   const cleanup = holdDetails(host, panel, open => {
@@ -425,16 +432,18 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
   dialog.id = panel.id + '-fullscreen';
   dialog.dataset.perkReadout = tip.id;
   dialog.setAttribute('aria-label', title.textContent);
-  dialog.setAttribute('closedby', 'any');
+  // Esc and Back close it; a backdrop tap closes it below, never the release of the press that opened it.
+  dialog.setAttribute('closedby', 'closerequest');
   header.append(close);
   dialog.append(header, body);
   document.body.append(dialog);
-  let timer, start;
+  let timer, start, pressType;
   function expanded(value) {
     if (!managed) trigger.setAttribute('aria-expanded', String(value));
   }
   function reset() {
     panel.hidden = true;
+    panel.dispatchEvent(new Event('perk-readout-reset'));
     if (footer) footer.hidden = false;
     expanded(false);
     if (!managed) trigger.setAttribute('aria-controls', panel.id);
@@ -446,22 +455,27 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
     if (footer) footer.hidden = true;
     panel.hidden = false;
     expanded(true);
-    const naturalHeight = tip.querySelector('.tip-content').scrollHeight +
-      tip.querySelector('.clarity-header').offsetHeight;
-    if (naturalHeight <= innerHeight - 2 * INSET) {
-      if (managed) tip.dispatchEvent(new Event('perk-reposition'));
-      return;
-    }
+    const content = tip.querySelector('.tip-content');
+    // In place only when the whole tooltip then shows without an inner scrollbar in the room it has.
+    if (managed) tip.dispatchEvent(new Event('perk-reposition'));
+    const fits = managed && !tip.hidden ? content.scrollHeight <= content.clientHeight + 1
+      : content.scrollHeight + tip.querySelector('.clarity-header').offsetHeight <= innerHeight - 2 * INSET;
+    if (fits) return;
     const lines = tip.querySelector('.clarity-tooltip');
     body.replaceChildren(lines.cloneNode(true), ...[...panel.children].map(cloneWithPerkIcons));
     panel.hidden = true;
     if (footer) footer.hidden = false;
+    if (managed) tip.dispatchEvent(new Event('perk-reposition'));
     if (!managed) trigger.setAttribute('aria-controls', dialog.id);
     dialog.showModal();
     close.focus();
   }
   function dismiss() {
-    if (dialog.open) dialog.close();
+    if (dialog.open) {
+      // The pointer can enter an underlying perk as soon as the modal is removed.
+      if (managed) pausePerkHover();
+      dialog.close();
+    }
     reset();
   }
   function cancel() { clearTimeout(timer); start = undefined; trigger.classList.remove('perk-pressing'); }
@@ -470,6 +484,7 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
   if (long) {
     // The ring around the perk fills over the 500 ms press (it steps with reduced motion).
     trigger.addEventListener('pointerdown', event => {
+      pressType = event.pointerType;
       if (event.button !== 0) return;
       cancel();
       start = { x: event.clientX, y: event.clientY };
@@ -484,16 +499,29 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
       if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancel();
     }, options);
     for (const type of ['pointerup', 'pointercancel', 'pointerleave']) trigger.addEventListener(type, cancel, options);
-    trigger.addEventListener('contextmenu', event => { if (!panel.hidden || dialog.open) event.preventDefault(); }, options);
+    // The browser's own long-press menu stays away from a touch or pen press and an open readout;
+    // a right-click with a mouse keeps its menu.
+    trigger.addEventListener('contextmenu', event => {
+      if ((event.pointerType || pressType) !== 'mouse' && (start || !panel.hidden || dialog.open)) event.preventDefault();
+    }, options);
     if (!managed) trigger.addEventListener('click', event => { if (event.detail === 0) toggle(); }, options);
   } else if (!managed) trigger.addEventListener('click', toggle, options);
-  tip.addEventListener('perk-retap', () => {
+  // A tap on the open perk shows the details, and the next closes the tooltip. A click or a key
+  // (keep) hides them again and keeps the tooltip; a press-and-hold (hold) leaves them open.
+  tip.addEventListener('perk-retap', event => {
+    const { keep = false, hold = false } = event.detail ?? {};
     if (panel.hidden && !dialog.open) open();
-    else tip.dispatchEvent(new Event('perk-dismiss'));
+    else if (keep) dismiss();
+    else if (!hold) tip.dispatchEvent(new Event('perk-dismiss'));
+  }, options);
+  // Esc closes details shown in the tooltip before the tooltip itself.
+  tip.addEventListener('perk-escape', event => {
+    if (!panel.hidden && !event.defaultPrevented) { event.preventDefault(); dismiss(); }
   }, options);
   tip.addEventListener('perk-close', dismiss, options);
   trigger.addEventListener('keydown', event => { if (event.key === 'Escape') dismiss(); }, options);
   close.onclick = dismiss;
+  if (managed) dialog.addEventListener('cancel', pausePerkHover, options);
   let backdropPress = false;
   dialog.addEventListener('pointerdown', event => { backdropPress = event.target === dialog; }, options);
   dialog.addEventListener('click', event => {

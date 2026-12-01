@@ -251,6 +251,8 @@ export function renderDom(lines, options = {}) {
             window.addEventListener('resize', schedule, options);
             const anchored = root.closest('[data-perk-anchored]');
             anchored?.addEventListener('perk-close', hide, options);
+            // A reference panel opening or closing in the same tooltip closes the note.
+            anchored?.addEventListener('reference-overlay-open', hide, options);
             // Esc closes the note before its tooltip.
             anchored?.addEventListener('perk-escape', event => { event.preventDefault(); hide(); }, options);
             place();
