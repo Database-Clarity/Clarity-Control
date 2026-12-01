@@ -152,7 +152,6 @@ function compareConsumerInputs(inputs: string, beforeBytes: Uint8Array, afterByt
       const file = newStyleFile('parity', style, {
         categories: catalog.categories.map(({ id }) => id),
         sandboxPerks: [],
-        frameAliases: true,
         languages: [lang],
         keys: ['name'],
         languageFiles: 'combined',

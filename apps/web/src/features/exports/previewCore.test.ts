@@ -71,6 +71,40 @@ it('keeps the original symbol key in verified historical export previews', () =>
   );
 });
 
+it('keeps verified historical parent names and previews with an older engine’s choices', async () => {
+  const old = {
+    format: 2,
+    shape: 'text',
+    languages: ['en'],
+    descriptions: [{ en: 'Preview' }],
+    perks: { 100: { description: 0, itemHash: 401, itemName: 'Owner' } },
+  };
+  const bytes = Buffer.from(JSON.stringify(old));
+  expect(() => entriesOf(nodeEngine, bytes)).toThrow(/parent keys/);
+  expect(entriesOf(nodeEngine, bytes, true)[100]).toMatchObject({
+    itemHash: 401,
+    itemName: 'Owner',
+  });
+  const snapshot = await loadSnapshot(io(), site, status);
+  const engine: Engine = {
+    ...snapshot.engine,
+    itemKeys: ['name', 'itemHash', 'itemName'],
+    compile: (input, file, options) => {
+      expect(file).toMatchObject({
+        data: {
+          frameAliases: true,
+          keys: ['itemHash', 'itemName'],
+        },
+      });
+      return snapshot.engine.compile(input, file, options);
+    },
+  };
+  const file = newStyleFile('older', 'plain');
+  file.data.keys = ['parentHash', 'parentItem'];
+  const preview = new Preview(io(), { ...snapshot, engine }, { site, liveRaw });
+  await expect(preview.build(file)).resolves.toMatchObject({ legacy: false });
+});
+
 beforeAll(async () => {
   // The engine bundle exactly as packages/export/build.mjs makes dist/engine.mjs.
   const bundle = await build({

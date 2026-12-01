@@ -104,7 +104,6 @@ test('configurable output preserves the generator category and enhanced numeric 
   const file = newStyleFile('origins', 'structured', {
     categories,
     sandboxPerks: [],
-    frameAliases: true,
     languages: ['en'],
     languageFiles: 'combined',
     keys: ['category'],

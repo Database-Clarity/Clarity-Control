@@ -49,8 +49,8 @@ export type ExportLanguage = (typeof exportLanguages)[number];
  */
 export const itemKeys = [
   'name',
-  'itemHash',
-  'itemName',
+  'parentHash',
+  'parentItem',
   'category',
   'edited',
   'editedBy',

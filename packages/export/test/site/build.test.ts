@@ -57,7 +57,6 @@ const style = (id: string, uid: string, extra: Record<string, unknown> = {}) => 
   ...newStyleFile(id, 'structured', {
     categories: ['weapon-trait'],
     sandboxPerks: [],
-    frameAliases: true,
     languages: ['en'],
     keys: ['name'],
     languageFiles: 'combined',
@@ -683,6 +682,24 @@ export const compile = (input, file, options) => currentCompile(input, file, { .
 });
 
 describe('build-site per-file outcomes', () => {
+  it('keeps the previous deployment until the pin advertises the current parent names', async () => {
+    harness = new Harness();
+    await harness.seed({ input: fixtureText() });
+    expectOk(harness.legacyRun());
+    expectOk(harness.siteRun());
+    const before = harness.served('_build/manifest.json');
+    harness.commit('converter', {
+      '.exports/full-engine.mjs': readFileSync(join(harness.exports, 'engine.mjs')),
+      '.exports/engine.mjs':
+        "export * from './full-engine.mjs';\nexport const itemKeys = ['name', 'itemHash', 'itemName'];\n",
+    });
+    expectOk(harness.legacyRun());
+    const waiting = harness.siteRun();
+    expectOk(waiting);
+    expect(waiting.result).toMatchObject({ deploy: false, reason: 'format-pin' });
+    expect(harness.served('_build/manifest.json')).toEqual(before);
+  }, 180_000);
+
   it('upgraded scripts keep serving protected entries from a pin with the previous config API', async () => {
     harness = new Harness();
     const retained = [
@@ -1038,6 +1055,81 @@ describe('build-site per-file outcomes', () => {
   }, 180_000);
 
   const retainedCategoryPath = 'alpha/v2/old.json';
+
+  it('retains the bytes of a published parent-key vocabulary across the wire rename', async () => {
+    harness = new Harness();
+    const snapshot = style('old', 'alpha00009');
+    snapshot.data.keys = ['name', 'parentHash', 'parentItem'];
+    const active = { ...snapshot, id: 'main', uid: 'alpha00001' };
+    const input = JSON.parse(fixtureText());
+    input.perks['11551321'] = {
+      ...input.perks['17188252'],
+      hash: 11551321,
+      itemHash: 456,
+      itemName: 'Owner',
+      editor: { en: { main: 'Plain text', secondary: 'Plain text' } },
+    };
+    await harness.seed({
+      input: JSON.stringify(input),
+      projects: {
+        alpha: project(
+          'alpha',
+          [active],
+          [
+            {
+              path: retainedCategoryPath,
+              uid: snapshot.uid,
+              formatVersion: 2,
+              snapshot: {
+                ...snapshot,
+                data: {
+                  ...snapshot.data,
+                  frameAliases: false,
+                  keys: ['name', 'itemHash', 'itemName'],
+                },
+              },
+              until: '2099-01-01T00:00:00.000Z',
+            },
+          ],
+        ),
+      },
+    });
+    expectOk(harness.legacyRun());
+    const first = harness.siteRun();
+    expectOk(first);
+    const before = harness.served(retainedCategoryPath)!;
+    expect(readJson(before).perks['11551321']).toMatchObject({
+      parentHash: 456,
+      parentItem: 'Owner',
+    });
+    const oldBytes = Buffer.from(
+      before
+        .toString()
+        .replaceAll('"parentHash":', '"itemHash":')
+        .replaceAll('"parentItem":', '"itemName":'),
+    );
+    const manifestPath = '_build/manifest.json';
+    const previous = readJson(harness.served(manifestPath));
+    const record = previous.files[retainedCategoryPath];
+    record.sha256 = sha256(oldBytes);
+    record.bytes = oldBytes.byteLength;
+    delete record.markers;
+    delete record.baseline;
+    const deployed = join(harness.pages, 'deployments', first.deployed!);
+    writeFileSync(join(deployed, retainedCategoryPath), oldBytes);
+    writeFileSync(join(deployed, manifestPath), JSON.stringify(previous));
+
+    expectOk(harness.siteRun());
+    expect(harness.served(retainedCategoryPath)).toEqual(oldBytes);
+    expect(readJson(harness.served(manifestPath)).files[retainedCategoryPath].outcome).toBe(
+      'frozen',
+    );
+    expect(readJson(harness.served('alpha/v2/main.json')).perks['11551321']).toMatchObject({
+      parentHash: 456,
+      parentItem: 'Owner',
+    });
+  }, 180_000);
+
   const armorModHash = 644105;
   async function seedRetainedCategories(harness: Harness) {
     const snapshot = style('old', 'alpha00009');
@@ -1256,9 +1348,8 @@ export function compile(input, file, options) {
     const keys = {
       categories: ['weapon-trait'],
       sandboxPerks: [],
-      frameAliases: true,
       languages: ['en'],
-      keys: ['name', 'itemHash'],
+      keys: ['name', 'parentHash'],
       languageFiles: 'combined',
       bungieIdentical: false,
     };

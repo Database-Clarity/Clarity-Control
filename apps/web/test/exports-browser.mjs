@@ -97,7 +97,7 @@ const markdown = (sandbox) => ({
     ...engine.defaultData(),
     categories: chosen,
     sandboxPerks: sandbox ? ['weapon-trait'] : [],
-    keys: ['name', 'itemHash'],
+    keys: ['name', 'parentHash'],
   }),
 });
 const deployedSample = markdown(false);

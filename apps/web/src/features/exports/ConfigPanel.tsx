@@ -642,14 +642,6 @@ function DataSection({
           <span className={styles.formLabel}>Include</span>
           <div className={styles.options}>
             <Flag
-              label="Shared frame hashes"
-              title="Each equivalent frame hash gets its own entry, so apps can look up any of them."
-              checked={file.data.frameAliases}
-              onChange={(value) =>
-                update((current) => setData(current, key, 'frameAliases', value))
-              }
-            />
-            <Flag
               label="Feature showcase"
               title="The feature showcase as perk -1, so your app can test its rendering"
               checked={file.data.includeShowcase ?? false}
@@ -666,24 +658,41 @@ function DataSection({
 
 /** The per-perk keys in the order the page lists them (defaults first), with what each holds. */
 const keyRows: readonly { key: ItemKey; name: string; about: string }[] = [
-  { key: 'name', name: 'name', about: 'The perk’s name, in English' },
+  { key: 'name', name: 'name', about: 'The perk’s English display name, such as Weft Cutter.' },
   {
     key: 'edited',
     name: 'edited.<lang>.at',
-    about: 'When each language’s text was last edited (ISO time)',
+    about:
+      'When the text in that language was last edited. Weft Cutter’s English edit is recorded as 2026-01-18T20:26:33.529Z.',
   },
-  { key: 'editedBy', name: 'edited.<lang>.by', about: 'Who made that edit' },
-  { key: 'itemHash', name: 'itemHash', about: 'Hash of the weapon or armor the perk belongs to' },
-  { key: 'itemName', name: 'itemName', about: 'That item’s name' },
+  {
+    key: 'editedBy',
+    name: 'edited.<lang>.by',
+    about:
+      'Who last edited the text in that language. Weft Cutter’s English entry names Hawkmoona.',
+  },
+  {
+    key: 'parentHash',
+    name: 'parentHash',
+    about:
+      'The numeric game hash of the item that carries the perk. Weft Cutter’s parent hash is 1441805468 for The Navigator.',
+  },
+  {
+    key: 'parentItem',
+    name: 'parentItem',
+    about:
+      'The display name of the item that carries the perk. Weft Cutter’s parent item is The Navigator.',
+  },
   {
     key: 'category',
     name: 'category',
-    about: 'The perk’s category key, such as exotic-weapon-trait',
+    about: 'Clarity’s category ID for the perk. Weft Cutter uses exotic-weapon-trait.',
   },
   {
     key: 'references',
     name: 'buildsOn and references',
-    about: 'Hashes for the Builds on: and References: groups in this file',
+    about:
+      'Perk hashes for context and related reading in this file. In the Reference example, Envious Arsenal builds on Reconstruction (1523832109) and refers to Restoration Ritual (398661035).',
   },
 ];
 

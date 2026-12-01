@@ -225,13 +225,13 @@ export const fileKeys = [
   ],
   ['name', 'String', 'Optional', 'The perk’s English display name, such as “Weft Cutter”.'],
   [
-    'itemHash',
+    'parentHash',
     'Number',
     'Optional',
     'The numeric game hash of the item that carries the perk. Weft Cutter’s item hash is 1441805468 for The Navigator.',
   ],
   [
-    'itemName',
+    'parentItem',
     'String',
     'Optional',
     'The display name of the item that carries the perk. Weft Cutter’s item name is “The Navigator”.',

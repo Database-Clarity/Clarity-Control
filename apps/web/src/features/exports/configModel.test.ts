@@ -144,8 +144,8 @@ describe('G-ROUNDTRIP', () => {
         ],
         [
           'flag',
-          (state) => setData(state, key, 'frameAliases', !file.data.frameAliases),
-          (state) => setData(state, key, 'frameAliases', file.data.frameAliases),
+          (state) => setData(state, key, 'includeShowcase', true),
+          (state) => setData(state, key, 'includeShowcase', file.data.includeShowcase),
         ],
         [
           'rename',

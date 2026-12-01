@@ -306,8 +306,11 @@ export async function buildSite(options: Record<string, string>) {
 
   const engine = (await import(pathToFileURL(join(engineDir, 'engine.mjs')).href)) as typeof Engine;
   // Config-only builds may run after installation but before a matching legacy publish pin.
-  if (!engine.supportedFormatVersions?.includes(configurableFormatVersion)) {
-    console.log('The site waits for a publish pin with a format v2 engine');
+  if (
+    !engine.supportedFormatVersions?.includes(configurableFormatVersion) ||
+    !engine.itemKeys?.includes('parentHash')
+  ) {
+    console.log('The site waits for a publish pin with the current format v2 vocabulary');
     finish({ deploy: false, reason: 'format-pin' });
     return;
   }
@@ -749,7 +752,14 @@ export async function buildSite(options: Record<string, string>) {
       // vocabulary it had on the day it was retained.
       let baseline: string[] | undefined;
       if (entry.kind === 'retained') {
-        baseline = old?.baseline ?? old?.markers ?? output.markers;
+        baseline = old?.baseline ?? old?.markers;
+        if (old && !baseline) {
+          const retained = JSON.parse(
+            new TextDecoder('utf-8', { fatal: true }).decode(await carried(output.path)),
+          );
+          baseline = markerSet(retained, engine.outputTokens(entry.file));
+        }
+        baseline ??= output.markers;
         // Earlier manifests tracked the category field's shape only. Recover its exact vocabulary
         // from the verified bytes before comparing a retained URL to the new compiler.
         if (

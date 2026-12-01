@@ -37,7 +37,6 @@ export function randomFile(seed: number, categories: readonly string[]): StyleFi
     {
       categories: chosen,
       sandboxPerks: some(chosen, 0.5),
-      frameAliases: random() < 0.5,
       languages: languages.length ? languages : ['en'],
       keys: some(itemKeys, 0.5),
       languageFiles: 'combined',

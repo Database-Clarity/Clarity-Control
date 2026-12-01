@@ -110,7 +110,8 @@ fileUrls(config.id, file).forEach((url, i) => write(url.path, outputs[i].bytes))
   `well-known`, or `v` + digits), more than 3 files or 6 URLs per project, strings over 64
   characters or with control characters, and `keep` in the text shape.
 - **`migrateConfig(stored)`** applies schema migrations, upgrades saved configurable files
-  and their retained snapshots from format version 1 to 2, then validates the project. The
+  and their retained snapshots from format version 1 to 2, maps old item key choices to
+  `parentHash` and `parentItem`, and discards the old frame switch before validating. The
   project schema stays at 1. Legacy presets keep format version 1 and their existing URLs.
 - **`immutableChanges(previous, next)`** lists what a save may not change: the project id, file
   uids the server did not assign, and the retained old URLs.
@@ -120,9 +121,10 @@ fileUrls(config.id, file).forEach((url, i) => write(url.path, outputs[i].bytes))
 ### What a file can choose
 
 - **Data**: item categories, sandbox perks per item category (a sandbox perk belongs to the
-  category of the item it is a perk of), frame aliases, languages, keys, and whether tooltips
-  equal to Bungie's own text are included. Nothing is in a file until it is chosen. Keys:
-  `name`, `itemHash`, `itemName` (the weapon or armor the perk belongs to), `category` (the
+  category of the item it is a perk of), languages, and keys. Shared frame hashes are included
+  when their category is selected. Active files omit tooltips equal to Bungie's own text.
+  Keys include `name`, `parentHash` and `parentItem` (the game hash and display name of the
+  item that carries the perk), `category` (the
   category id), `edited` (`edited.<lang>.at`, when the text was last edited), `editedBy`
   (`edited.<lang>.by`, the editor's name), and `references` (enables both association lists in
   the file). A new file has `name` and `edited`.
