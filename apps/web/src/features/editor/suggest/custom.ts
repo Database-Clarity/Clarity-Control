@@ -49,6 +49,8 @@ export interface SnippetCatalogue {
 }
 
 export const emptyCatalogue: SnippetCatalogue = { mine: [], team: [], local: new Map() };
+// Account and language loads replace the snapshot, so typing can reuse its filtered lists.
+const ordinaryCatalogues = new WeakMap<SnippetCatalogue, SnippetCatalogue>();
 
 const never = /(?!)/;
 
@@ -167,8 +169,18 @@ export function invalidateSnippetCatalogue(): void {
 }
 
 /** What the menus offer now for this language (built-ins only until loaded). */
-export function snippetCatalogue(lang: Lang = 'en'): SnippetCatalogue {
-  return useSnippetCatalogue.getState().byLang[lang] ?? emptyCatalogue;
+export function snippetCatalogue(lang: Lang = 'en', includeEnhanced = true): SnippetCatalogue {
+  const catalogue = useSnippetCatalogue.getState().byLang[lang] ?? emptyCatalogue;
+  if (includeEnhanced) return catalogue;
+  const cached = ordinaryCatalogues.get(catalogue);
+  if (cached) return cached;
+  const ordinary = {
+    mine: catalogue.mine.filter((entry) => !entry.enhanced),
+    team: catalogue.team.filter((entry) => !entry.enhanced),
+    local: catalogue.local,
+  };
+  ordinaryCatalogues.set(catalogue, ordinary);
+  return ordinary;
 }
 
 /** A built-in snippet with the target language's words, and whether it is shown in English. */

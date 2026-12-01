@@ -403,6 +403,22 @@ describe('catalogue reads after changes', () => {
     team: [],
   });
 
+  test('the typed menu updates when a snippet changes scope on reload', async () => {
+    const snippet = mine[1]!;
+    services.loadEditorSnippets
+      .mockResolvedValueOnce({ mine: [snippet], team: [] })
+      .mockResolvedValueOnce({ mine: [{ ...snippet, template: 'Bonus' }], team: [] });
+    const account = 'reload-scope:editor';
+    const offered = () =>
+      typed('<Bonus', 'en', plain).some((item) => item.id === `snippet:${snippet.id}`);
+
+    await loadSnippetCatalogue(account, 'en');
+    expect(offered()).toBe(false);
+    invalidateSnippetCatalogue();
+    await loadSnippetCatalogue(account, 'en');
+    expect(offered()).toBe(true);
+  });
+
   test('a failed team read preserves Mine and retries when another editor mounts', async () => {
     const recovered = [migratedRows[0]!];
     services.loadEditorSnippets

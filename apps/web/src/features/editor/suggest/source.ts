@@ -463,10 +463,10 @@ function build(
     });
   };
   const lang = state.facet(snippetLang);
-  const catalogue = snippetCatalogue(lang);
+  const allowEnhanced = offersBaseEnhanced(globals);
+  const catalogue = snippetCatalogue(lang, every || allowEnhanced);
+  const showOutsideScope = every && !allowEnhanced;
   const addSnippet = (builtIn: Snippet, category: SuggestCategory, custom?: CustomEntry) => {
-    const outsideScope = custom?.enhanced && !offersBaseEnhanced(globals);
-    if (outsideScope && !every) return;
     // A multi-line declaration needs a line of its own.
     const id = `${category === 'Tags' ? '' : category === 'Symbols' ? 'icon:' : 'snippet:'}${builtIn.id}`;
     if (skip?.has(id)) return;
@@ -492,7 +492,7 @@ function build(
       insert: expanded.text,
       stops: expanded.stops,
       preview: snippet.group === 'Blocks' || noLine ? null : undefined,
-      ...(outsideScope
+      ...(showOutsideScope && custom?.enhanced
         ? { unavailable: unavailableReasons.enhanced }
         : noLine && { unavailable: unavailableReasons.line }),
       ...(custom && { source: custom.source }),
