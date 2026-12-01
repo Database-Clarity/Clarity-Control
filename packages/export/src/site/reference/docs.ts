@@ -81,7 +81,7 @@ export const partDocs: Record<string, { description: string; lines: [number, num
     },
     'symbol-arrow': {
       description:
-        'Separates a value from the value it changes into, such as a stat before and after the perk.',
+        'Shows how a value changes. Read the old value on the left and the new value on the right.',
       lines: [[-1, 5]],
     },
     'symbol-enhanced-arrow': {
@@ -347,7 +347,7 @@ export const partNames: Record<string, string> = {
   'style-pvp': 'PvP',
   'line-style': 'Line style',
   symbol: 'Game symbols',
-  'symbol-arrow': 'Value arrow',
+  'symbol-arrow': 'Arrow',
   'symbol-enhanced-arrow': 'Enhanced arrow',
   element: 'Element tint',
   link: 'Link',

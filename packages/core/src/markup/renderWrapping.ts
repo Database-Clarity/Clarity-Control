@@ -5,6 +5,8 @@ export interface WrapPart {
   ranges?: readonly { from: number; to: number }[];
 }
 
+export const arrowGlueLimit = 12;
+
 interface Slice {
   index: number;
   from: number;
@@ -41,7 +43,6 @@ export function symbolWrapEdges(parts: WrapPart[], slices: Slice[]) {
     const { from, to } = slice;
     const part = parts[slice.index];
     if (part.symbol === 'arrow') {
-      // A shared grapheme or slot stays with the preceding arrow. The next arrow can wrap.
       add(slice, true, edgeHasArrow);
       edgeHasArrow = true;
       return;
@@ -50,10 +51,13 @@ export function symbolWrapEdges(parts: WrapPart[], slices: Slice[]) {
       add(slice, true);
       return;
     }
-    const left = Boolean(neighbour(index, -1));
+    const previousSymbol = neighbour(index, -1);
+    const left = Boolean(previousSymbol);
     const right = neighbour(index, 1) === 'arrow';
+    // At a fallback break, an indivisible middle value belongs to the arrow on its right.
+    const preferRight = previousSymbol === 'arrow' && right;
     if ((!left && !right) || part.atomic) {
-      add(slice, left || right);
+      add(slice, left || right, preferRight);
       return;
     }
     const text = part.text!.slice(from, to);
@@ -71,7 +75,7 @@ export function symbolWrapEdges(parts: WrapPart[], slices: Slice[]) {
       if (range.from < head && head < range.to) head = range.to;
       if (range.from < tail && tail < range.to) tail = range.from;
     }
-    if (head > tail || head === to || tail === from) add(slice, true);
+    if (head > tail || head === to || tail === from) add(slice, true, preferRight);
     else {
       if (left) add({ ...slice, to: head }, true);
       if (head < tail) add({ ...slice, from: head, to: tail }, false);
@@ -82,7 +86,7 @@ export function symbolWrapEdges(parts: WrapPart[], slices: Slice[]) {
 }
 
 /** Find display runs that must move together, without changing the source parts. */
-export function symbolWrapRuns(parts: WrapPart[]) {
+export function symbolWrapRuns(parts: WrapPart[], arrowLimit: number) {
   const runs: { glued: boolean; slices: Slice[] }[] = [];
   let word: Slice[] = [];
   let spaces: Slice[] = [];
@@ -114,20 +118,10 @@ export function symbolWrapRuns(parts: WrapPart[]) {
     }
     spaces = [];
   };
-  parts.forEach(({ text = '', symbol, atomic, ranges }, index) => {
-    if (symbol) {
-      // Only a regular arrow binds across authored spaces.
-      settleSpaces(afterSymbol === 'arrow' || (symbol === 'arrow' && word.length > 0));
-      if (!afterSymbol && symbol !== 'arrow') flush();
-      glued ||= word.length > 0;
-      word.push({ index, from: 0, to: text.length });
-      afterSymbol = symbol;
-      return;
-    }
-    if (!text) {
-      (spaces.length ? spaces : word).push({ index, from: 0, to: 0 });
-      return;
-    }
+  const startsWithSpace = (text: string) => /^[^\S\u00a0\u202f]/u.test(text);
+  const isJoiner = (text: string) => /^[\u00a0\u202f\u2060]+$/u.test(text);
+  const chunksByPart = parts.map(({ text, symbol, atomic, ranges }) => {
+    if (symbol || !text) return [];
     // A link or note must remain a single interactive element.
     const chunks = atomic
       ? [text]
@@ -144,14 +138,59 @@ export function symbolWrapRuns(parts: WrapPart[]) {
         }
       }
     }
+    return chunks;
+  });
+  // Measure the same units the renderer groups, including whole links, notes and slots.
+  const arrowSide = (index: number, step: number) => {
+    let length = 0;
+    let hasText = false;
+    let hasIcon = false;
+    for (let at = index + step; parts[at]; at += step) {
+      const { symbol } = parts[at];
+      if (symbol === 'arrow') break;
+      if (symbol) {
+        if (step > 0 && hasText) break;
+        hasIcon = true;
+        if (++length > arrowLimit) break;
+        continue;
+      }
+      if (step < 0 && hasIcon) break;
+      const chunks = chunksByPart[at];
+      for (let i = step > 0 ? 0 : chunks.length - 1; chunks[i] !== undefined; i += step) {
+        const chunk = chunks[i];
+        if (startsWithSpace(chunk)) {
+          if (hasText || hasIcon || /[\r\n\u2028\u2029]/u.test(chunk)) return length;
+        } else if (!isJoiner(chunk)) hasText = true;
+        length += Array.from(chunk.replaceAll('\u2060', '')).length;
+        if (length > arrowLimit) return length;
+      }
+    }
+    return length;
+  };
+  parts.forEach(({ text = '', symbol }, index) => {
+    if (symbol) {
+      // Only a regular arrow binds across authored spaces.
+      settleSpaces(afterSymbol === 'arrow' || (symbol === 'arrow' && word.length > 0));
+      if (!afterSymbol && symbol !== 'arrow') flush();
+      glued ||= word.length > 0;
+      word.push({ index, from: 0, to: text.length });
+      afterSymbol = symbol;
+      if (symbol === 'arrow' && arrowSide(index, -1) + 1 + arrowSide(index, 1) > arrowLimit)
+        flush();
+      return;
+    }
+    if (!text) {
+      (spaces.length ? spaces : word).push({ index, from: 0, to: 0 });
+      return;
+    }
     let from = 0;
-    for (const chunk of chunks) {
+    for (const chunk of chunksByPart[index]) {
       const slice = { index, from, to: from + chunk.length };
       from = slice.to;
-      if (/^[^\S\u00a0\u202f]/.test(chunk)) {
+      if (startsWithSpace(chunk)) {
         spaces.push({ ...slice, space: true });
         if (/[^\s]|[\r\n\u2028\u2029]/.test(chunk)) settleSpaces(false);
-      } else if (/^[\u00a0\u202f\u2060]+$/u.test(chunk)) {
+      } else if (isJoiner(chunk)) {
         append(spaces.length ? spaces : word, slice);
       } else {
         settleSpaces(afterSymbol === 'arrow');

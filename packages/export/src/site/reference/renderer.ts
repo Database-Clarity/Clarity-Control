@@ -1,7 +1,11 @@
 import { referenceDecoderSource } from '../../../decoder/decode-v2.mjs';
 import assets from './assets.json';
 import { iconSymbols } from '../../v2/vocabulary.js';
-import { symbolWrapEdges, symbolWrapRuns } from '../../../../core/src/markup/renderWrapping.js';
+import {
+  arrowGlueLimit,
+  symbolWrapEdges,
+  symbolWrapRuns,
+} from '../../../../core/src/markup/renderWrapping.js';
 import { notePlacementSource } from './note-placement.js';
 
 const symbols = Object.fromEntries(
@@ -22,7 +26,7 @@ const symbols = Object.fromEntries(
 // Shipped as one readable, dependency-free ES module. No HTML from the data is interpreted.
 export const rendererSource =
   referenceDecoderSource() +
-  `// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport { decodeV2 as decode };\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst artwork = ${JSON.stringify(symbols)};\n` +
+  `// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport { decodeV2 as decode };\nconst arrowGlueLimit = ${arrowGlueLimit};\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst artwork = ${JSON.stringify(symbols)};\n` +
   notePlacementSource +
   String.raw`
 const styles = new Set(['bold', 'exotic', 'pve', 'pvp']);
@@ -294,7 +298,7 @@ export function renderDom(lines, options = {}) {
         return draw(from === 0 && to === (part.text || '').length
           ? part : { ...part, text: part.text.slice(from, to) });
       };
-      const runs = wrapRuns(layout);
+      const runs = wrapRuns(layout, arrowGlueLimit);
       for (const { glued, slices } of runs) {
         if (!glued) {
           row.append(...slices.map(drawSlice));
