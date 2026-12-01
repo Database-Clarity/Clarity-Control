@@ -187,6 +187,8 @@ describe('reports local D1', () => {
         anchor: {
           ...input.notes[0].anchor,
           exact,
+          prefix: 'Grants ',
+          suffix: ' increased damage.',
           start: 7,
           end: 7 + exact.length,
           rev: await displayRevision(`Grants ${exact} increased damage.`),
@@ -269,7 +271,7 @@ describe('reports local D1', () => {
     expect(await (await call('/reports/public?hash=123&lang=en')).json()).toEqual([]);
   });
 
-  it.each(['owner', 'variant', 'revision', 'quote'] as const)(
+  it.each(['owner', 'variant', 'revision', 'quote', 'prefix', 'suffix'] as const)(
     'rejects a mixed note with the wrong %s',
     async (field) => {
       const input = await mixedPayload();
@@ -278,6 +280,8 @@ describe('reports local D1', () => {
       if (field === 'variant') note.source.variant = 'base';
       if (field === 'revision') note.anchor.rev = input.rev;
       if (field === 'quote') note.anchor.exact = '99%';
+      if (field === 'prefix') note.anchor.prefix = 'Different';
+      if (field === 'suffix') note.anchor.suffix = '';
       expect((await call('/reports', 'POST', input)).status).toBe(422);
       expect(await db.prepare('SELECT COUNT(*) AS n FROM reports').first()).toEqual({ n: 0 });
     },

@@ -7,8 +7,15 @@ import type { MarkupLine, MarkupSpan } from '@clarity/core';
  * itself, which is why it can never count as "previewed".
  */
 export type CompareSegment =
-  | { kind: 'same'; spans: MarkupSpan[] }
-  | { kind: 'change'; was: MarkupSpan[]; now: MarkupSpan[]; addedArrow: boolean };
+  | { kind: 'same'; spans: MarkupSpan[]; baseLength: number; enhancedLength: number }
+  | {
+      kind: 'change';
+      was: MarkupSpan[];
+      now: MarkupSpan[];
+      addedArrow: boolean;
+      baseLength: number;
+      enhancedLength: number;
+    };
 
 export interface CompareLine {
   kind: 'same' | 'changed' | 'added' | 'removed';
@@ -186,12 +193,18 @@ function segmentsOf(before: MarkupLine, after: MarkupLine): CompareSegment[] {
     b.map((token) => token.key),
   );
   const segments: CompareSegment[] = [];
-  const same = (tokens: Token[]) => {
-    if (!tokens.length) return;
+  const length = (tokens: Token[]) =>
+    tokens.reduce((sum, token) => sum + (token.span.text?.length ?? 0), 0);
+  const same = (base: Token, enhanced: Token) => {
     const last = segments[segments.length - 1];
-    const spans = tokens.map((token) => token.span);
-    if (last?.kind === 'same') last.spans.push(...spans);
-    else segments.push({ kind: 'same', spans });
+    const span = ownsSpan(base.span) ? base.span : enhanced.span;
+    const baseLength = base.span.text?.length ?? 0;
+    const enhancedLength = enhanced.span.text?.length ?? 0;
+    if (last?.kind === 'same') {
+      last.spans.push(span);
+      last.baseLength += baseLength;
+      last.enhancedLength += enhancedLength;
+    } else segments.push({ kind: 'same', spans: [span], baseLength, enhancedLength });
   };
   const change = (was: Token[], now: Token[]) => {
     // The comparison draws its own arrow between the two values.
@@ -203,13 +216,15 @@ function segmentsOf(before: MarkupLine, after: MarkupLine): CompareSegment[] {
       was: was.map((token) => token.span),
       now: shown,
       addedArrow: now.some((token) => token.arrow),
+      baseLength: length(was),
+      enhancedLength: length(now),
     });
   };
   let i = 0;
   let j = 0;
   for (const [mi, mj] of [...matched, [a.length, b.length] as [number, number]]) {
     change(a.slice(i, mi), b.slice(j, mj));
-    if (mi < a.length) same([ownsSpan(a[mi].span) ? a[mi] : b[mj]]);
+    if (mi < a.length) same(a[mi], b[mj]);
     i = mi + 1;
     j = mj + 1;
   }

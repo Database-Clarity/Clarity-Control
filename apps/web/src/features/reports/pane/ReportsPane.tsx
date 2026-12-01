@@ -57,8 +57,9 @@ export { useReportActivity };
 import { useReportsTab } from './tabStore';
 import { useReportHighlights, type HighlightTarget, type NoteTarget } from './useReportHighlights';
 import { reportCatalog } from '../public/catalogCache';
-import type { ReportRender } from '../public/tooltipRender';
-import { counterpartOf } from '../public/versions';
+import { renderReportDraft, type ReportRender } from '../public/tooltipRender';
+import type { ReportCatalog } from '../../../services/reports';
+import { counterpartOf, sameRendition } from '../public/versions';
 import type { DraftNote } from '../public/draft';
 import { categoryLabels } from './categories';
 import { useAdvanceSetting } from '../../compendium/advanceSetting';
@@ -431,6 +432,7 @@ function ReportsBody({
   const [comparison, setComparison] = useState<{
     hash: number;
     lang: Lang;
+    catalog: ReportCatalog;
     base: ReportRender;
     enhanced: ReportRender;
   }>();
@@ -454,29 +456,65 @@ function ReportsBody({
           enhanced.lang === lang &&
           base.item.variant === 'base'
         )
-          setComparison({ hash, lang, base, enhanced });
+          setComparison({ hash, lang, catalog, base, enhanced });
       })
       .catch(() => undefined);
     return () => {
       live = false;
     };
   }, [hash, lang, settled, hasReports]);
-  const compared = comparison?.hash === hash && comparison.lang === lang ? comparison : undefined;
+  const stored = comparison?.hash === hash && comparison.lang === lang ? comparison : undefined;
   const originalDisplay = useDisplays(contexts, settled && hasReports);
+  const compared = useMemo(() => {
+    if (!stored || queue) return stored;
+    const draftOf = (rendition: ReportRender) => {
+      const current =
+        contexts.find((context) => context.hash === rendition.viewed) ??
+        contexts.find((context) =>
+          sameRendition(stored.catalog, context.hash, rendition.item.variant, rendition.item),
+        );
+      const value = current && originalDisplay?.get(current.hash);
+      if (current && value)
+        return renderReportDraft(
+          rendition,
+          current.hash,
+          current.text,
+          current.globals,
+          value.text,
+          value.rev,
+        );
+    };
+    const base = draftOf(stored.base);
+    const enhanced = draftOf(stored.enhanced);
+    return base && enhanced ? { ...stored, base, enhanced } : undefined;
+  }, [stored, queue, contexts, originalDisplay]);
   const display = useMemo(() => {
-    if (!compared) return originalDisplay;
+    if (!queue || !compared) return originalDisplay;
     const all = new Map(originalDisplay);
     for (const render of [compared.base, compared.enhanced])
       all.set(render.viewed, { text: render.display, rev: render.rev });
     return all;
-  }, [originalDisplay, compared]);
+  }, [originalDisplay, compared, queue]);
+  const noteHash = useCallback(
+    (report: PaneReport, note: PaneReport['notes'][number]) => {
+      const source = note.source?.viewed_hash ?? quotedHash(report, hash);
+      if (!compared || display?.has(source)) return source;
+      const variant = note.source?.variant ?? report.variant;
+      return (
+        [compared.base, compared.enhanced].find((rendition) =>
+          sameRendition(compared.catalog, source, variant, rendition.item),
+        )?.viewed ?? source
+      );
+    },
+    [compared, display, hash],
+  );
   const numbered = useMemo(() => {
     const targets: NoteTarget[] = [];
     if (!display) return targets;
     let number = 0;
     for (const report of active) {
       for (const note of report.notes) {
-        const variant = note.source?.viewed_hash ?? quotedHash(report, hash);
+        const variant = noteHash(report, note);
         const today = display.get(variant);
         if (!today) continue;
         const kind = resolveNote(today.text, today.rev, report, note).kind;
@@ -485,7 +523,7 @@ function ReportsBody({
       }
     }
     return targets;
-  }, [active, display, hash]);
+  }, [active, display, noteHash]);
   const numberOf = (report: PaneReport, n: number) =>
     numbered.find((target) => target.report.id === report.id && target.note.n === n)?.number;
 
@@ -1085,7 +1123,7 @@ function ReportsBody({
     </div>
   );
   return (
-    <DisplayContext.Provider value={display ? { displays: display, base: hash } : null}>
+    <DisplayContext.Provider value={display ? { displays: display, noteHash } : null}>
       <div className={styles.body} data-queue={queue ? '' : undefined}>
         {queue ? (
           <div className={styles.columns}>
@@ -1418,12 +1456,15 @@ function NoteQuote({
 type Display = { text: string; rev: string };
 
 /** Today's display text and revision of the base and each enhanced version, for note states. */
-const DisplayContext = createContext<{ displays: Map<number, Display>; base: number } | null>(null);
+const DisplayContext = createContext<{
+  displays: Map<number, Display>;
+  noteHash(report: PaneReport, note: PaneReport['notes'][number]): number;
+} | null>(null);
 
 function useNoteState(report: PaneReport, note: PaneReport['notes'][number]) {
   const context = useContext(DisplayContext);
   // Not computed yet, or a version the preview cannot show now: the quote, with no verdict.
-  const today = context?.displays.get(note.source?.viewed_hash ?? quotedHash(report, context.base));
+  const today = context?.displays.get(context.noteHash(report, note));
   if (!today) return 'unknown';
   return resolveNote(today.text, today.rev, report, note).kind;
 }

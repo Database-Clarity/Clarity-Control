@@ -3,7 +3,8 @@ import { AnnotatedTooltip, type VisibleReportMark, type LineKey } from './Annota
 import { compareReportMarks, projectReportMark } from './compareMarks';
 import type { DraftNote, Mark } from './draft';
 import type { RenderLine, ReportRender } from './tooltipRender';
-import type { PublicAnchor } from '../../../services/reports';
+import { sameRendition } from './versions';
+import type { PublicAnchor, ReportCatalog } from '../../../services/reports';
 import styles from './ReportPage.module.scss';
 import extras from './FormExtras.module.scss';
 
@@ -13,6 +14,8 @@ export function ReportCompare({
   primary,
   notes,
   existing = [],
+  catalog,
+  counterpartStatus,
   onTap,
   onSelect,
   onLineKey,
@@ -24,6 +27,8 @@ export function ReportCompare({
   primary: number;
   notes: DraftNote[];
   existing?: PublicAnchor[];
+  catalog?: ReportCatalog;
+  counterpartStatus?: 'loading' | 'unavailable';
   reserved?: boolean;
   onMarked?(id: string): void;
   onTap?(render: ReportRender, line: RenderLine, offset: number): void;
@@ -41,7 +46,18 @@ export function ReportCompare({
   return (
     <div role="group" aria-label="Compare Base and Enhanced tooltip text" data-compare="">
       {arms.map(([side, render, label], index) => {
-        if (!render) return reserved ? <div className={styles.pairSlot} key={side} /> : null;
+        if (!render)
+          return reserved ? (
+            <div className={styles.pairSlot} key={side}>
+              {counterpartStatus && (
+                <p className={styles.muted} role="status">
+                  {counterpartStatus === 'loading'
+                    ? `Loading ${label} text…`
+                    : `${label} text is unavailable in this language.`}
+                </p>
+              )}
+            </div>
+          ) : null;
         const projected = notes
           .map((note, index) => ({
             note,
@@ -74,10 +90,14 @@ export function ReportCompare({
             }}
             onMarked={onMarked}
             existing={existing.flatMap((anchor) => {
-              const from = arms.find(([, part]) =>
-                anchor.viewed_hash === undefined
-                  ? anchor.variant === part?.item.variant
-                  : anchor.viewed_hash === part?.viewed,
+              const from = arms.find(
+                ([, part]) =>
+                  part &&
+                  anchor.variant === part.item.variant &&
+                  (anchor.viewed_hash === undefined ||
+                    anchor.viewed_hash === part.viewed ||
+                    (catalog &&
+                      sameRendition(catalog, anchor.viewed_hash, anchor.variant, part.item))),
               );
               if (
                 !from ||

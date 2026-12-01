@@ -4,9 +4,11 @@ import {
   reportIdSchema,
   reportStatusSchema,
   reportResponseSchema,
+} from '../../../../packages/core/src/reports/schemas';
+import {
   reportNoteSourceSchema,
   type ReportSubmission,
-} from '../../../../packages/core/src/reports/schemas';
+} from '../../../../packages/core/src/reports/compareSchemas';
 import { z } from 'zod';
 import { call } from './reports';
 import type { ReportFileMetadata } from '../../../../packages/core/src/reports/attachments';

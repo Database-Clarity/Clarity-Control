@@ -2,7 +2,6 @@ import { z } from 'zod';
 import catalogSnapshot from './reportCatalogSnapshot.json';
 import {
   langSchema,
-  reportSubmissionSchema,
   reportActionSchema,
   reportIdSchema,
   maxReportFilesBytes,
@@ -14,13 +13,16 @@ import {
   pushedSchema,
   displayRevision,
   displayText,
-  reportMarkupInputs,
-  reportNoteSourceSchema,
   type Lang,
   type ReportAnchor,
+} from '@clarity/core';
+import {
+  reportSubmissionSchema,
+  reportNoteSourceSchema,
   type ReportNoteSource,
   type ReportSubmission,
-} from '@clarity/core';
+} from '@clarity/core/reports/compareSchemas';
+import { reportMarkupInputs } from '@clarity/core/reports/markupInputs';
 import { historySchema } from './history.js';
 import { reportFileUpload, reportImage, reportImageBody } from './reportsFiles.js';
 import { identity, siteOrigins } from './auth.js';
@@ -295,7 +297,12 @@ async function validateNoteAnchors(
   await Promise.all(
     parsed.map(async ({ source, anchor }) => {
       const { display, rev } = await render(source);
-      if (anchor.rev !== rev || display.slice(anchor.start, anchor.end) !== anchor.exact)
+      if (
+        anchor.rev !== rev ||
+        display.slice(anchor.start, anchor.end) !== anchor.exact ||
+        display.slice(Math.max(0, anchor.start - 32), anchor.start) !== anchor.prefix ||
+        display.slice(anchor.end, anchor.end + 32) !== anchor.suffix
+      )
         throw new HttpError(422, 'Invalid note revision or selector');
     }),
   );

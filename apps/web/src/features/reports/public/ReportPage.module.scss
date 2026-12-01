@@ -421,12 +421,24 @@ img.icon {
   position: absolute;
   bottom: 0.85em;
   left: -0.1em;
+  display: inline-flex;
+  gap: 0.2em;
   font:
     700 0.625rem/1 Arial,
     sans-serif;
   color: var(--warn);
   pointer-events: none;
   user-select: none;
+
+  button {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    pointer-events: auto;
+  }
 }
 
 .privacyWide {

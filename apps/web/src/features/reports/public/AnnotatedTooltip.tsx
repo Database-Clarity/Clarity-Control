@@ -195,6 +195,21 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
       anchor.end > anchor.start,
   );
 
+  const badgeAt = new Map<string, number>();
+  if (marks.length) {
+    const arrows = new Map<number, number>();
+    for (const [part, start] of render.partOffsets)
+      if (part.classNames?.includes('enhancedArrow')) arrows.set(start, start + part.text!.length);
+    for (const { note } of marks) {
+      let at = note.mark.start;
+      // Prefer visible text when a projected section starts with a zero-width arrow glyph.
+      const afterArrow = arrows.get(at);
+      if (afterArrow !== undefined && afterArrow < note.mark.end) at = afterArrow;
+      // Block separators have display offsets but no text span to hold a badge.
+      while (at < note.mark.end && /[\n\t]/.test(render.display[at])) at++;
+      if (at < note.mark.end && at < (badgeAt.get(note.id) ?? Infinity)) badgeAt.set(note.id, at);
+    }
+  }
   const slices = new WeakMap<MarkupSpan, number>();
   const startOf = (part: MarkupSpan) => slices.get(part) ?? render.partOffsets.get(part);
   const piecesOf = (part: MarkupSpan) => {
@@ -210,7 +225,9 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
     for (let i = 0; i < points.length - 1; i++) {
       const [from, to] = [points[i], points[i + 1]];
       const text = part.text.slice(from - start, to - start);
-      const mark = marks.find(({ note }) => note.mark!.start <= from && note.mark!.end >= to);
+      const covering = marks.filter(({ note }) => note.mark.start <= from && note.mark.end >= to);
+      const mark = covering[0];
+      const badges = covering.filter(({ note }) => badgeAt.get(note.id) === from);
       const open = current.filter((anchor) => anchor.start! <= from && anchor.end! >= to);
       const title = open.length
         ? open
@@ -239,9 +256,26 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
             data-note={mark.note.id}
             aria-describedby={annotating ? `note-${mark.note.id}` : undefined}
           >
-            {mark.note.mark!.start === from && (
-              <span className={styles.badgeAnchor} aria-hidden="true">
-                <span className={styles.badge}>{mark.n}</span>
+            {badges.length > 0 && (
+              <span className={styles.badgeAnchor} aria-hidden={onMarked ? undefined : true}>
+                <span className={styles.badge}>
+                  {badges.map(({ note, n }) =>
+                    onMarked ? (
+                      <button
+                        key={note.id}
+                        type="button"
+                        data-note={note.id}
+                        aria-label={`Open report for note ${n}`}
+                      >
+                        {n}
+                      </button>
+                    ) : (
+                      <span key={note.id} data-note={note.id}>
+                        {n}
+                      </span>
+                    ),
+                  )}
+                </span>
               </span>
             )}
             {node}

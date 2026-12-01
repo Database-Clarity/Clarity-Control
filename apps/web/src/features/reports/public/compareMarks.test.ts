@@ -3,8 +3,12 @@ import { compareReportMarks, projectReportMark } from './compareMarks';
 import { markRange, reanchorDraft, type ReportDraft } from './draft';
 import { renderLines, type ReportRender } from './tooltipRender';
 
-const render = (text: string) => {
-  const { text: display, ...offsets } = renderLines(text, { variables: '', titles: '' });
+const render = (text: string, type = 'Weapon Trait') => {
+  const { text: display, ...offsets } = renderLines(text, {
+    variables: 'var e = 🡅',
+    titles: '',
+    type,
+  });
   return { ...offsets, display } as ReportRender;
 };
 
@@ -23,6 +27,30 @@ describe('report compare marks', () => {
       { start: 0, end: 3 },
     ]);
     expect(projectReportMark(changes, 'base', { start: 0, end: 3 }, 'enhanced')).toEqual([]);
+  });
+
+  it('counts hidden Enhance symbols without projecting unchanged words', () => {
+    const text =
+      'The cone size is decreased by #e${20+#delta}%.\n\nvar delta = 0\n\nenhanced (\nvar delta = 5\n)';
+    const base = render(text);
+    const enhanced = render(text, 'Weapon Trait Enhanced');
+    expect(enhanced.display).toContain('🡅');
+    const { changes } = compareReportMarks(base, enhanced);
+    const start = base.display.indexOf('decreased');
+    const mark = { start, end: start + 'decreased'.length };
+    expect(projectReportMark(changes, 'base', mark, 'base')).toEqual([mark]);
+    expect(projectReportMark(changes, 'base', mark, 'enhanced')).toEqual([]);
+
+    const value = base.display.indexOf('20%');
+    const projected = projectReportMark(
+      changes,
+      'base',
+      { start: value, end: value + 1 },
+      'enhanced',
+    );
+    expect(projected.map(({ start, end }) => enhanced.display.slice(start, end).trim())).toEqual([
+      '🡅25%.',
+    ]);
   });
 
   it('keeps a pure addition on the owning arm', () => {

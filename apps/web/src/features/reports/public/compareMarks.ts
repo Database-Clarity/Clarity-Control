@@ -1,4 +1,4 @@
-import type { MarkupLine, MarkupSpan } from '@clarity/core';
+import type { MarkupLine } from '@clarity/core';
 import { compareRenders } from '../../preview/compare';
 import type { Mark } from './draft';
 import type { ReportRender } from './tooltipRender';
@@ -6,8 +6,6 @@ import type { ReportRender } from './tooltipRender';
 type Side = 'base' | 'enhanced';
 type Change = Partial<Record<Side, Mark>>;
 
-const size = (spans: MarkupSpan[]) =>
-  spans.reduce((sum, span) => sum + (span.text?.length ?? 0), 0);
 const overlap = (a: Mark, b: Mark) => a.start < b.end && b.start < a.end;
 const range = (start: number, length: number) => ({ start, end: start + length });
 
@@ -39,22 +37,17 @@ export function compareReportMarks(base: ReportRender, enhanced: ReportRender) {
     let y = b.start;
     const offsets: Change[] = [];
     for (const segment of entry.segments) {
-      if (segment.kind === 'same') {
-        x += size(segment.spans);
-        y += size(segment.spans);
-      } else {
-        const old = size(segment.was);
-        const next = size(segment.now);
+      const { baseLength, enhancedLength } = segment;
+      if (segment.kind === 'change') {
         offsets.push({
-          ...(old && { base: range(x, old) }),
-          ...(next && { enhanced: range(y, next) }),
+          ...(baseLength && { base: range(x, baseLength) }),
+          ...(enhancedLength && { enhanced: range(y, enhancedLength) }),
         });
-        x += old;
-        y += next;
       }
+      x += baseLength;
+      y += enhancedLength;
     }
     if (x === a.end && y === b.end) changes.push(...offsets);
-    else changes.push({ base: a, enhanced: b });
   }
   return { comparison, changes };
 }

@@ -84,11 +84,6 @@ export async function loadReportRender(
     (hash) => catalog.items[String(hash)]?.owner ?? hash,
   );
   const display = displayText(text, markupGlobals);
-  const rendered = renderLines(text, markupGlobals);
-  const view =
-    rendered.text === display
-      ? rendered
-      : indexMarkup(display.split('\n').map((text) => ({ linesContent: [{ text }] })));
   return {
     viewed,
     item,
@@ -97,12 +92,30 @@ export async function loadReportRender(
     fallback,
     display,
     rev: await displayRevision(display),
-    markup: view.markup,
-    lines: view.lines,
-    blockOffsets: view.blockOffsets,
-    partOffsets: view.partOffsets,
+    ...offsetsOf(text, markupGlobals, display),
     dataCommit: commit,
   };
+}
+
+/** Replaces a stored rendition's text and offsets with the editor's settled draft. */
+export function renderReportDraft(
+  stored: ReportRender,
+  viewed: number,
+  text: string,
+  globals: MarkupGlobals,
+  display: string,
+  rev: string,
+): ReportRender {
+  return { ...stored, viewed, display, rev, ...offsetsOf(text, globals, display) };
+}
+
+function offsetsOf(text: string, globals: MarkupGlobals, display: string): RenderOffsets {
+  const rendered = renderLines(text, globals);
+  const { markup, lines, blockOffsets, partOffsets } =
+    rendered.text === display
+      ? rendered
+      : indexMarkup(display.split('\n').map((text) => ({ linesContent: [{ text }] })));
+  return { markup, lines, blockOffsets, partOffsets };
 }
 
 /**

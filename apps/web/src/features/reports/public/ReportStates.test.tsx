@@ -187,6 +187,25 @@ describe('report form states', () => {
       ],
     });
   });
+  it('leaves the primary arm markable when the counterpart is unavailable', async () => {
+    const pair = {
+      ...catalog,
+      items: {
+        ...catalog.items,
+        '101': { ...catalog.items['100'], variant: 'override:101', type: 'Weapon Trait Enhanced' },
+      },
+    };
+    stubFetch(() => json({}), { catalog: pair, tooltip });
+    await renderForm('/report/100?lang=de');
+    await until(
+      () => host.textContent?.includes('Enhanced text is unavailable in this language.') ?? false,
+      'the unavailable counterpart status',
+    );
+    await markFirstLine();
+    expect(draftOf().notes).toHaveLength(1);
+    expect(draftOf().anchors[draftOf().notes[0].id].exact).toBe('Deutsche Zeile');
+  });
+
   it('keeps the loaded form when only the picker scope changes', async () => {
     const fetch = stubFetch(() => json({}));
     const router = await renderForm('/report/100?lang=en');

@@ -1,9 +1,5 @@
-import {
-  reportNoteSourceSchema,
-  reportRejectReasonSchema,
-  reportResponseSchema,
-  reportStatusSchema,
-} from '@clarity/core';
+import { reportRejectReasonSchema, reportResponseSchema, reportStatusSchema } from '@clarity/core';
+import { reportNoteSourceSchema } from '@clarity/core/reports/compareSchemas';
 import { z } from 'zod';
 import { apiRequest } from '../../../services/api';
 

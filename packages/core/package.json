@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./reports/compareSchemas": "./src/reports/compareSchemas.ts",
+    "./reports/markupInputs": "./src/reports/markupInputs.ts",
     "./marks": "./src/marks.ts",
     "./markup/arithmetic": "./src/markup/arithmetic.ts",
     "./markup/numberFormat": "./src/markup/numberFormat.ts",

@@ -1,6 +1,6 @@
 import { SkeletonBoundary } from '../../../ui/Skeleton';
 import { languages } from '../../../../../../packages/core/src/languageCodes';
-import type { ReportSubmission } from '../../../../../../packages/core/src/reports/schemas';
+import type { ReportSubmission } from '../../../../../../packages/core/src/reports/compareSchemas';
 import {
   maxReportFileName,
   maxReportFileNote,
@@ -214,7 +214,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const pendingLanguage = useRef<string | undefined>(undefined);
   pendingLanguage.current = draft.pending ? draft.lang : undefined;
 
-  const [counterpart, setCounterpart] = useState<ReportRender>();
+  const [counterpartLoad, setCounterpartLoad] = useState<{
+    for: ReportRender;
+    render?: ReportRender;
+  }>();
+  const counterpart = counterpartLoad?.render;
   useEffect(() => {
     if (!painted || load.kind !== 'ready') return;
     const viewedOther = counterpartOf(load.catalog, viewed);
@@ -222,11 +226,15 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     let live = true;
     loadReportRender(viewedOther, load.render.seenLang, load.catalog).then(
       (other) => {
-        if (!live || !other || other.fallback || other.lang !== load.render.lang) return;
-        setDraft((current) => restoreRendition(current, other));
-        setCounterpart(other);
+        if (!live) return;
+        if (other && !other.fallback && other.lang === load.render.lang) {
+          setDraft((current) => restoreRendition(current, other));
+          setCounterpartLoad({ for: load.render, render: other });
+        } else setCounterpartLoad({ for: load.render });
       },
-      () => undefined,
+      () => {
+        if (live) setCounterpartLoad({ for: load.render });
+      },
     );
     return () => {
       live = false;
@@ -1146,6 +1154,8 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 enhanced={r.item.variant === 'base' ? other : r}
                 primary={r.viewed}
                 reserved
+                catalog={load.kind === 'ready' ? load.catalog : undefined}
+                counterpartStatus={counterpartLoad?.for === r ? 'unavailable' : 'loading'}
                 notes={draft.notes}
                 existing={existing}
                 onTap={(source, line, at) => onTap(line, at, source)}

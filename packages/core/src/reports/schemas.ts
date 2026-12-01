@@ -70,13 +70,6 @@ export const reportAnchorSchema = z
   .strict()
   .refine((a) => a.end > a.start && a.end - a.start === a.exact.length, 'Invalid selector bounds');
 export type ReportAnchor = z.infer<typeof reportAnchorSchema>;
-export const reportNoteSourceSchema = z
-  .object({
-    viewed_hash: z.number().int().min(0).max(0xffffffff),
-    variant: z.string().regex(/^(base|enhanced|override:\d+)$/),
-  })
-  .strict();
-export type ReportNoteSource = z.infer<typeof reportNoteSourceSchema>;
 const httpsUrl = reportText(2048)
   .url()
   .refine((s) => {
@@ -120,7 +113,6 @@ export const reportSubmissionSchema = z
             category: reportCategorySchema,
             text: reportText(500),
             anchor: reportAnchorSchema.nullable(),
-            source: reportNoteSourceSchema.optional(),
           })
           .strict(),
       )
@@ -143,8 +135,7 @@ export const reportSubmissionSchema = z
     'Each mark needs a note',
   )
   .refine(
-    (r) =>
-      r.notes.every((n) => (n.source ? n.anchor !== null : !n.anchor || n.anchor.rev === r.rev)),
+    (r) => r.notes.every((n) => !n.anchor || n.anchor.rev === r.rev),
     'Selectors must use the report revision',
   );
 export type ReportSubmission = z.infer<typeof reportSubmissionSchema>;

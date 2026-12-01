@@ -1,4 +1,4 @@
-import type { ReportCatalog } from '../../../services/reports';
+import type { ReportCatalog, ReportCatalogItem } from '../../../services/reports';
 
 /**
  * The other stored version of an enhanced pair: the base entry for an enhanced (or override)
@@ -15,6 +15,17 @@ export function counterpartOf(catalog: ReportCatalog, viewed: number): number | 
     if (other.variant !== 'base' && other.owner === item.owner && Number(hash) !== viewed)
       return Number(hash);
   return undefined;
+}
+
+/** Shared hashes represent one rendition only when both the owner and variant match. */
+export function sameRendition(
+  catalog: ReportCatalog,
+  hash: number,
+  variant: string,
+  rendered: ReportCatalogItem,
+) {
+  const item = catalog.items[String(hash)];
+  return variant === rendered.variant && item?.owner === rendered.owner && item.variant === variant;
 }
 
 export const versionLabel = (variant: string) => (variant === 'base' ? 'Base' : 'Enhanced');

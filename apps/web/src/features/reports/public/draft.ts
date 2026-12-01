@@ -1,9 +1,9 @@
 import { resolveReportAnchor } from '../../../../../../packages/core/src/reports/displayText';
 import type {
   ReportAnchor,
-  ReportNoteSource,
   ReportSubmission,
 } from '../../../../../../packages/core/src/reports/schemas';
+import type { ReportNoteSource } from '../../../../../../packages/core/src/reports/compareSchemas';
 import type { RenderLine } from './tooltipRender';
 
 export type ReportCategory = ReportSubmission['category'];
