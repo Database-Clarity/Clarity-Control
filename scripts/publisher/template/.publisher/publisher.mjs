@@ -39008,6 +39008,8 @@ var Publisher = class _Publisher {
         aliases
       );
       const active = publishable.filter(({ hash: hash2 }) => !isMovedInactive(hash2, selected));
+      if (!inPlace.setBonusesReleased && active.some((tooltip) => isHeldSetBonus(tooltip, verifier.options.facts[tooltip.hash])))
+        throw new Error(setBonusHoldMessage);
       const globalsInPlace = authoredInPlaceOptions(
         verifier,
         frozen,
