@@ -5,7 +5,17 @@ import {
   maxReportFileName,
   maxReportFileNote,
 } from '../../../../../../packages/core/src/reports/attachments';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { languageLabel } from '../../../languageLabels';
 import { categorySpecs } from '../../../services/categoryLabels';
@@ -57,6 +67,28 @@ import { useReportBase } from './feedbackRoutes';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
+import { counterpartOf, reportVersion } from './versions';
+
+// Both enhanced versions and Bungie's text arrive after the tooltip paints (one lazy chunk); their
+// space is held from first paint (.pairSlot, .bungieSlot) so the fields below never move.
+const loadExtras = () => import('./FormExtras');
+const OtherVersion = lazy(() => loadExtras().then((m) => ({ default: m.OtherVersion })));
+const BungieDisclosure = lazy(() => loadExtras().then((m) => ({ default: m.BungieDisclosure })));
+
+// Mount inside the skeleton boundary so optional requests wait for the real content to paint.
+function AfterFormPaint({ onPaint }: { onPaint: () => void }) {
+  useEffect(() => {
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(onPaint, 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [onPaint]);
+  return null;
+}
 
 type SendClient = typeof import('./sendClient');
 let sendClient: SendClient | undefined;
@@ -86,6 +118,8 @@ export interface ReceiptState {
   notes: number;
   viewed: number;
   owner: number;
+  /** Base or Enhanced, for entries stored in both versions. */
+  version?: string;
   uploads: string[];
 }
 
@@ -108,12 +142,17 @@ const draftAnchors = (draft: ReportDraft, render: ReportRender) =>
     ),
   );
 
-/** The form for one tooltip: mark text, write notes, add evidence, send (#/report/<hash>). */
-export function ReportForm() {
+/**
+ * The form for one tooltip: mark text, write notes, add evidence, send (#/report/<hash>).
+ * `onSettled` runs once the tooltip (or its error) has painted.
+ */
+export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const base = useReportBase();
   const { hash = '' } = useParams();
   const viewed = Number(hash);
   const [params, setParams] = useSearchParams();
+  const setLatestParams = useRef(setParams);
+  setLatestParams.current = setParams;
   const navigate = useNavigate();
   const choice = params.get('lang') ?? browserLang();
   const requestedLang = (languages as readonly string[]).includes(choice) ? choice : 'en';
@@ -138,6 +177,8 @@ export function ReportForm() {
   const [zoom, setZoom] = useState<string | null>(null);
   const screenshotUrls = useRef(new Set<string>());
   const [original, setOriginal] = useState<{ commit: string; render?: ReportRender }>();
+  // True once the tooltip (or its error) has painted: the lazy extras mount only then.
+  const [painted, setPainted] = useState(false);
   const [interactive, setInteractive] = useState(false);
   const check = useRef<HumanCheck | null>(null);
   const checkBox = useRef<HTMLDivElement>(null);
@@ -198,7 +239,7 @@ export function ReportForm() {
             next.item.langs.includes('en') &&
             pendingLanguage.current !== next.seenLang
           ) {
-            setParams(
+            setLatestParams.current(
               (current) => {
                 const params = new URLSearchParams(current);
                 params.set('lang', 'en');
@@ -221,7 +262,7 @@ export function ReportForm() {
     return () => {
       live = false;
     };
-  }, [viewed, requestedLang, attempt, setParams]);
+  }, [viewed, requestedLang, attempt]);
 
   useEffect(() => {
     if (load.kind !== 'ready' || load.render.lang === 'en') return;
@@ -239,6 +280,16 @@ export function ReportForm() {
       active = false;
     };
   }, [viewed, load]);
+
+  // Only entries with two versions need the counterpart slot.
+  const pair = useMemo(
+    () => load.kind === 'ready' && counterpartOf(load.catalog, viewed) !== undefined,
+    [load, viewed],
+  );
+  const onPaint = useCallback(() => {
+    setPainted(true);
+    onSettled?.();
+  }, [onSettled]);
 
   // Open anchors from other players (optional: the form works without them).
   useEffect(() => {
@@ -831,6 +882,9 @@ export function ReportForm() {
           }
         }
       }
+      // The receipt can name the version even if the optional UI download has not completed.
+      const catalog = load.kind === 'ready' ? load.catalog : undefined;
+      const version = catalog && reportVersion(catalog, viewed, render.item.variant);
       // This form may be gone (the reporter left, maybe came back and kept writing): then only
       // the submitted draft itself is cleared; newer text stays, and the page stays where it is.
       if (!alive.current) {
@@ -855,6 +909,7 @@ export function ReportForm() {
         notes: draft.notes.length,
         viewed,
         owner: render.item.owner,
+        version,
         uploads,
       };
       navigate(`${base}/r/${result.id}`, { state });
@@ -962,9 +1017,6 @@ export function ReportForm() {
             <div className={styles.itemRow}>
               <ItemIdentity item={r.item} category={category} hash={viewed} />
               <span className={styles.itemControls}>
-                <Link className={styles.linkButton} to={`${base}?lang=${r.seenLang}`}>
-                  Change
-                </Link>
                 <label className={styles.langField}>
                   <span className={styles.visuallyHidden}>Language</span>
                   <select
@@ -1009,6 +1061,15 @@ export function ReportForm() {
               onSelect={onSelect}
               onLineKey={onLineKey}
             />
+            {pair && load.kind === 'ready' && (
+              <div className={styles.pairSlot}>
+                {painted && (
+                  <Suspense fallback={null}>
+                    <OtherVersion viewed={viewed} catalog={load.catalog} render={r} />
+                  </Suspense>
+                )}
+              </div>
+            )}
             {r.lang !== 'en' && (
               <section className={styles.original} aria-label="Original English">
                 <h2 className={styles.heading}>Original English</h2>
@@ -1024,6 +1085,15 @@ export function ReportForm() {
                   </p>
                 )}
               </section>
+            )}
+            {load.kind === 'ready' && (
+              <div className={styles.bungieSlot}>
+                {painted && (
+                  <Suspense fallback={null}>
+                    <BungieDisclosure viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
+                  </Suspense>
+                )}
+              </div>
             )}
             <p className={`${styles.muted} ${styles.privacyWide}`}>{privacyLine}</p>
           </section>
@@ -1311,6 +1381,7 @@ export function ReportForm() {
       label="Loading the tooltip…"
     >
       {renderContent()}
+      {!painted && <AfterFormPaint onPaint={onPaint} />}
     </SkeletonBoundary>
   );
 }

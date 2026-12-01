@@ -127,6 +127,22 @@ async function writeOverallNote(text: string) {
 }
 
 describe('report form states', () => {
+  it('keeps the loaded form when only the picker scope changes', async () => {
+    const fetch = stubFetch(() => json({}));
+    const router = await renderForm('/report/100?lang=en');
+    await markFirstLine();
+    const reads = () =>
+      fetch.mock.calls.filter(([url]) => url.includes('/tooltips/100.json')).length;
+    expect(reads()).toBe(1);
+
+    await act(async () => router.navigate('/report/100?lang=en&category=exotic&group=outbreak'));
+    await flush();
+
+    expect(reads()).toBe(1);
+    expect(tooltipShown()).toBe(true);
+    expect(draftOf().notes).toHaveLength(1);
+  });
+
   it('offers only published languages and sends an ordinary English report from an unavailable locale URL', async () => {
     vi.stubEnv('VITE_API_URL', 'https://worker.example');
     mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });

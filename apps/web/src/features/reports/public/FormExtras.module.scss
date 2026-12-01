@@ -1,0 +1,60 @@
+@use '../../../data/variables' as theme;
+
+// Added after the form paints (FormExtras): both stored versions of an enhanced pair, with a
+// label row above the other version's read-only text, and the Original Bungie text row. Row
+// heights are fixed: ReportPage.module.scss reserves exactly this space (.pairSlot, .bungieSlot)
+// from first paint, so nothing below moves when they arrive.
+.reporting {
+  height: 1.5rem;
+  padding-top: 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  color: var(--text2);
+}
+
+.versionHead {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  margin: 0.25rem 0 0.125rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  @include theme.mobile-or-coarse {
+    min-height: var(--tap);
+  }
+}
+
+.versionSwitch {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.otherVersion {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.versionText {
+  overflow: auto;
+  min-height: 0;
+
+  // Show the clipped text edge even with overlay scrollbars. At the end, the strip
+  // follows the last line in the scroll flow so the line can be read in full.
+  &::after {
+    content: '';
+    display: block;
+    position: sticky;
+    bottom: 0;
+    height: 1rem;
+    background: linear-gradient(transparent, var(--page));
+    pointer-events: none;
+  }
+}
+
+.otherVersion,
+.bungie {
+  margin-top: 0.5rem;
+}

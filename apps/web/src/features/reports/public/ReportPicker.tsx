@@ -68,14 +68,20 @@ async function loadFinder() {
   };
 }
 
-export function ReportPicker() {
+/**
+ * The Category, group, and Find picker. On an item's page (`embedded`) it stays above the form so
+ * the next entry is one pick away: its category and group travel with the item URL, and its search
+ * text stays local (the form reads `q` as a quote to mark).
+ */
+export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
   const base = useReportBase();
   const [params, setParams] = useSearchParams();
+  const [localQuery, setLocalQuery] = useState('');
   const navigate = useNavigate();
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof loadFinder>>>();
   const [failed, setFailed] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [expanded, setOpen] = useState(() => Boolean(params.get('q')));
+  const [expanded, setOpen] = useState(() => !embedded && Boolean(params.get('q')));
   const open = Boolean(catalog) && expanded;
   const [active, setActive] = useState(0);
   const [viewport, setViewport] = useState({ top: 0, height: 416, rowHeight: 28 });
@@ -86,7 +92,7 @@ export function ReportPicker() {
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const listId = useId();
-  const query = params.get('q') ?? '';
+  const query = embedded ? localQuery : (params.get('q') ?? '');
   const lang = params.get('lang') ?? browserLang();
   const category = finderCategoryId(params.get('category') ?? '');
   const section = catalog?.sections.find(({ id }) => id === category);
@@ -150,10 +156,22 @@ export function ReportPicker() {
     return query.trim() ? searchEntries(scoped, query) : scoped;
   }, [open, catalog, section, group, query]);
   const recent = recentItems().flatMap((hash) => catalog?.entries.get(hash) ?? []);
-  const target = (hash: number) => `${base}/${hash}?lang=${encodeURIComponent(lang)}`;
-  const select = (hash: number) => navigate(target(hash));
+  const target = (hash: number) => {
+    const next = new URLSearchParams({ lang });
+    if (section) next.set('category', section.id);
+    if (group) next.set('group', group.id);
+    return `${base}/${hash}?${next}`;
+  };
+  const select = (hash: number) => {
+    setOpen(false);
+    setLocalQuery('');
+    navigate(target(hash));
+  };
   const optionId = (row: Row) => `${listId}-${row.id}`;
-  const update = (values: Record<string, string>) =>
+  const update = ({ q, ...values }: Record<string, string>) => {
+    if (embedded && q !== undefined) setLocalQuery(q);
+    if (!embedded && q !== undefined) values.q = q;
+    if (!Object.keys(values).length) return;
     setParams(
       (previous) => {
         const next = new URLSearchParams(previous);
@@ -165,6 +183,7 @@ export function ReportPicker() {
       },
       { replace: true },
     );
+  };
 
   const measure = () => {
     const element = list.current;
@@ -201,9 +220,12 @@ export function ReportPicker() {
     });
   };
 
-  const restart = () => {
+  const rewind = () => {
     setActive(0);
     if (list.current) list.current.scrollTop = 0;
+  };
+  const restart = () => {
+    rewind();
     setOpen(true);
   };
   const handleKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -369,7 +391,7 @@ export function ReportPicker() {
   );
 
   return (
-    <div className={`${styles.page} ${styles.picker}`}>
+    <div className={`${styles.page} ${embedded ? styles.entryPicker : styles.picker}`}>
       <FinderFrame variant={variant} feedback>
         <FinderPickerView
           label="Category"
@@ -379,9 +401,9 @@ export function ReportPicker() {
           value={section?.id ?? ''}
           disabled={!catalog}
           onChange={(category) => {
-            restart();
+            rewind();
+            setOpen(false);
             update({ category, group: '', q: '' });
-            field.current?.focus({ preventScroll: true });
           }}
         />
         {section?.groupLabel && (
@@ -392,35 +414,37 @@ export function ReportPicker() {
             value={group?.id ?? ''}
             icons={section.groups?.some(({ icon }) => !!icon)}
             onChange={(group) => {
-              restart();
+              rewind();
+              setOpen(false);
               update({ group, q: '' });
-              field.current?.focus({ preventScroll: true });
             }}
           />
         )}
         {combo}
       </FinderFrame>
-      <div className={styles.pickerMeta}>
-        <label className={styles.inline}>
-          <span className={styles.label}>Language</span>
-          <select
-            className={styles.select}
-            value={lang}
-            onChange={(event) => update({ lang: event.target.value })}
-          >
-            {languages.map((code) => (
-              <option key={code} value={code}>
-                {languageLabel(code)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!catalog && !failed && (
-          <span className={styles.muted} role="status">
-            Loading items…
-          </span>
-        )}
-      </div>
+      {!embedded && (
+        <div className={styles.pickerMeta}>
+          <label className={styles.inline}>
+            <span className={styles.label}>Language</span>
+            <select
+              className={styles.select}
+              value={lang}
+              onChange={(event) => update({ lang: event.target.value })}
+            >
+              {languages.map((code) => (
+                <option key={code} value={code}>
+                  {languageLabel(code)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!catalog && !failed && (
+            <span className={styles.muted} role="status">
+              Loading items…
+            </span>
+          )}
+        </div>
+      )}
       {failed && (
         <InlineAlert
           onRetry={() => {
@@ -431,7 +455,7 @@ export function ReportPicker() {
           The item list could not load. {failed}
         </InlineAlert>
       )}
-      {recent.length > 0 && (
+      {!embedded && recent.length > 0 && (
         <p className={styles.recent}>
           Recent:{' '}
           {recent.map((entry, index) => (
