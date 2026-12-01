@@ -24,14 +24,17 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { replaceDraftBody } from '../editor/numbers/englishStructure';
+import type { EditorDraft } from '../../services/editorDrafts';
 import { EditorView } from '@codemirror/view';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   categoryMarkupType,
+  resolveAlias,
   showcaseGlobals,
   showcaseMaintainerMessage,
   showcaseTooltipHash,
   translationQueue,
+  type Association,
   type Lang,
   type MarkupGlobals,
   type Tooltip,
@@ -76,6 +79,7 @@ import { compendiumVisit } from '../queue/compendiumVisit';
 import { HistoryPanel } from '../history/HistoryPanel';
 import { useSaveState } from '../../services/save/state';
 import { AssociationsPanel } from '../associations/AssociationsPanel';
+import { draftReferenceAdds } from '../associations/associations';
 import { ManifestTextRow } from '../manifest/ManifestTextRow';
 import { PanelRow } from '../../ui/PanelRow';
 import { languageLabel } from '../../languageLabels';
@@ -360,6 +364,39 @@ function TooltipWorkspace({
   );
   const batchEditing = upcoming.editing;
   const currentDrafts = useDraftStore((state) => state.drafts);
+  // Ownership belongs to this editor's history. A draft store transition sees removals even
+  // when the user removes and re-adds a reference before React paints.
+  const [draftReferenceOwners] = useState(() => new Map<number, Map<number, symbol>>());
+  useLayoutEffect(
+    () =>
+      useDraftStore.subscribe((state, previous) => {
+        if (state.generation !== previous.generation) {
+          draftReferenceOwners.clear();
+          return;
+        }
+        if (state.drafts === previous.drafts) return;
+        for (const [hash, owners] of draftReferenceOwners) {
+          const before = previous.drafts[hash]?.next.associated;
+          const after = state.drafts[hash]?.next.associated;
+          if (!after) {
+            draftReferenceOwners.delete(hash);
+            continue;
+          }
+          if (!before || before === after) continue;
+          const removed = before.filter(
+            ({ hash, kind }) => !after.some((entry) => entry.hash === hash && entry.kind === kind),
+          );
+          if (!removed.length) continue;
+          const aliases = useDataStore.getState().data?.aliases ?? {};
+          const removedIdentities = new Set(removed.map(({ hash }) => resolveAlias(hash, aliases)));
+          for (const target of owners.keys()) {
+            if (removedIdentities.has(resolveAlias(target, aliases))) owners.delete(target);
+          }
+          if (!owners.size) draftReferenceOwners.delete(hash);
+        }
+      }),
+    [draftReferenceOwners],
+  );
   const drafts = batchEditing?.drafts ?? currentDrafts;
   const future = useMemo(
     () =>
@@ -511,7 +548,8 @@ function TooltipWorkspace({
   ): ScopedMarkupGlobals => {
     if (variant === showcaseTooltipHash)
       return { ...showcaseGlobals, type: 'Weapon Trait', allowBaseEnhanced: true };
-    const categoryId = data.items[variant]?.categoryId ?? archivedItemFor(variant, data)?.categoryId;
+    const categoryId =
+      data.items[variant]?.categoryId ?? archivedItemFor(variant, data)?.categoryId;
     const globals = typed(
       categoryMarkupType(data.categories.find((category) => category.id === categoryId)),
       categoriesWithEnhanced(data).has(categoryId ?? ''),
@@ -862,8 +900,42 @@ function TooltipWorkspace({
             }
       }
       highlightLine={requestedHash === hash && variant === activeHash ? highlightLine : undefined}
-      onChange={(text) => {
-        if (access.reason === null) edit(base, lang, text, user?.login ?? 'local draft');
+      draftReferencesFor={(entries) =>
+        draftReferenceAdds(
+          data,
+          variant,
+          [
+            ...base.associated,
+            ...(useDraftStore.getState().drafts[variant]?.next.associated ?? []),
+          ],
+          entries,
+        )
+      }
+      onChange={(text, references) => {
+        if (access.reason !== null) return;
+        const author = user?.login ?? 'local draft';
+        if (references?.entries.length && !batchEditing && lang === 'en') {
+          const owners = draftReferenceOwners.get(variant);
+          let appended: readonly Association[] = [];
+          currentEdit(base, lang, text, author, (existing) => {
+            if (references.add) {
+              appended = references.entries.filter(
+                ({ hash }) => !existing.some((entry) => entry.hash === hash),
+              );
+              return [...existing, ...appended];
+            }
+            return existing.filter(
+              ({ hash, kind }) =>
+                owners?.get(hash) !== references.owner ||
+                !references.entries.some((entry) => entry.hash === hash && entry.kind === kind),
+            );
+          });
+          if (appended.length) {
+            const currentOwners = draftReferenceOwners.get(variant) ?? new Map<number, symbol>();
+            for (const { hash } of appended) currentOwners.set(hash, references.owner);
+            draftReferenceOwners.set(variant, currentOwners);
+          }
+        } else edit(base, lang, text, author);
       }}
     />
   );
@@ -890,12 +962,30 @@ function TooltipWorkspace({
     if (editor && !editor.state.readOnly) editor.focus();
   };
   /** Loading is a typed-in edit: one undo step in the editor, then the normal draft and save flow. */
-  const loadDraft = (text: string) => {
+  const loadDraft = (draft: EditorDraft) => {
+    if (!draftable || draft.hash !== activeHash) return;
+    const local = useDraftStore.getState().drafts[activeHash]?.next;
+    if (/\S/.test(local?.text.en?.text ?? '')) return;
     const editor = activeEditor();
     if (editor && !editor.state.readOnly) {
-      replaceDraftBody(editor, text);
+      if (/\S/.test(editor.state.doc.toString())) return;
+      replaceDraftBody(editor, draft.english, editor.state.doc, draft.references);
       editor.focus();
-    } else edit(activeBase, 'en', text, user?.login ?? 'local draft');
+    } else {
+      const author = user?.login ?? 'local draft';
+      const references = draftReferenceAdds(
+        data,
+        activeHash,
+        [...activeBase.associated, ...(local?.associated ?? [])],
+        draft.references ?? [],
+      );
+      if (references.length) {
+        currentEdit(activeBase, 'en', draft.english, author, (existing) => [
+          ...existing,
+          ...references,
+        ]);
+      } else edit(activeBase, 'en', draft.english, author);
+    }
   };
 
   const header = (

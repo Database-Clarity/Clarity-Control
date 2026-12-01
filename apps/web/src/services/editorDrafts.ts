@@ -1,4 +1,4 @@
-import type { CompendiumData } from '@clarity/core';
+import { tooltipSchema, type CompendiumData } from '@clarity/core';
 import { z } from 'zod';
 
 /**
@@ -22,6 +22,8 @@ export const editorDraftSchema = z.object({
   hash: hashSchema,
   /** The draft's English Clarity markup. */
   english: z.string().min(1).max(20000),
+  /** Ordered associations to add when the draft is loaded. Historic hashes read as Related. */
+  references: tooltipSchema.shape.associated.optional(),
   /** The Compendium-data commit the source text was read from (provenance). */
   sourceCommit: z.string().regex(/^[0-9a-f]{7,40}$/),
   source: z.object({

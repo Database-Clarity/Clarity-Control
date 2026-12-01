@@ -66,6 +66,29 @@ it('reads one draft per tooltip, rejects another hash, and retries a failure', a
   expect(await editorDraft(13)).toBeNull();
 });
 
+it('reads ordered references and rejects malformed reference lists', async () => {
+  const draft = draftFixture(10);
+  setEditorDraftFetch(async () =>
+    json({ ...draft, references: [14, { hash: 12, kind: 'key-context' }, { hash: 13 }] }),
+  );
+  expect((await editorDraft(10))?.references).toEqual([
+    { hash: 14, kind: 'related' },
+    { hash: 12, kind: 'key-context' },
+    { hash: 13, kind: 'related' },
+  ]);
+  for (const references of [
+    [12, { hash: 12, kind: 'key-context' }],
+    [{ hash: 12, kind: 'unknown' }],
+    [-1],
+    [4294967296],
+    ['12'],
+    null,
+  ]) {
+    setEditorDraftFetch(async () => json({ ...draft, references }));
+    expect(await editorDraft(10)).toBeNull();
+  }
+});
+
 it('compares the range text of the current Compendium with the draft source', () => {
   const cell = (row: number, col: number, plain: string) => ({
     row,

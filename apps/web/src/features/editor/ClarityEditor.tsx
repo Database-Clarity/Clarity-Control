@@ -20,6 +20,11 @@ import {
   toggleComment,
 } from '@codemirror/commands';
 import { bracketMatching, indentOnInput } from '@codemirror/language';
+import {
+  draftReferenceHistory,
+  draftReferencesIn,
+  type DraftReferences,
+} from './numbers/englishStructure';
 import { search, searchKeymap } from '@codemirror/search';
 import {
   Annotation,
@@ -41,6 +46,7 @@ import {
   glyphWarnings,
   canReplaceGlyph,
   markupLanguage,
+  type Association,
   type Lang,
   type MarkupGlobals,
   type NumberMap,
@@ -200,7 +206,8 @@ const noTagSelection = { kind: 'none' } as const;
 export interface ClarityEditorProps {
   value: string;
   lang: Lang;
-  onChange: (value: string) => void;
+  onChange: (value: string, references?: DraftReferences) => void;
+  draftReferencesFor?: (entries: readonly Association[]) => readonly Association[];
   globals: ScopedMarkupGlobals;
   readOnly?: boolean;
   pending?: boolean;
@@ -303,6 +310,7 @@ export function ClarityEditor({
   value,
   lang,
   onChange,
+  draftReferencesFor,
   globals,
   readOnly = false,
   pending = false,
@@ -339,6 +347,7 @@ export function ClarityEditor({
   /** Fixed for the editor's lifetime: a stored form never joins the tab's find memory. */
   const remembersFind = useRef(findMemory);
   const callback = useRef(onChange);
+  const resolveDraftReferences = useRef(draftReferencesFor);
   const textArea = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<StatusPanel | null>(null);
   const panelOpen = useRef(false);
@@ -675,7 +684,8 @@ export function ClarityEditor({
 
   useLayoutEffect(() => {
     callback.current = onChange;
-  }, [onChange]);
+    resolveDraftReferences.current = draftReferencesFor;
+  }, [onChange, draftReferencesFor]);
   useLayoutEffect(() => {
     // Stepping to another entry closes the Changes view at the first step, so it never shows
     // the previous entry's changes beside a new entry's name. Closed, this does nothing.
@@ -761,6 +771,7 @@ export function ClarityEditor({
       conflictExtensions(),
       initialConflicts,
       undo.current.of(history()),
+      draftReferenceHistory((entries) => resolveDraftReferences.current?.(entries) ?? []),
       search({ top: true, createPanel: findWidgetPanel }),
       findWidgetExtension,
       indentOnInput(),
@@ -820,7 +831,12 @@ export function ClarityEditor({
           setRawView(raw);
         }
         if (remembersFind.current) rememberSearch(update);
-        if (update.docChanged && !loaded) callback.current(update.state.doc.toString());
+        if (update.docChanged && !loaded) {
+          const value = update.state.doc.toString();
+          const references = draftReferencesIn(update.transactions);
+          if (references) callback.current(value, references);
+          else callback.current(value);
+        }
         if (update.docChanged || update.selectionSet) {
           if (!loaded) historyUsed.current = true;
           const head = update.state.selection.main.head;

@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import { stableStringify, type CompendiumLink, type Lang, type Tooltip } from '@clarity/core';
+import {
+  stableStringify,
+  type Association,
+  type CompendiumLink,
+  type Lang,
+  type Tooltip,
+} from '@clarity/core';
 import type { TranslationRevisions } from '../../../../packages/core/src/translationRevision';
 import {
   draftStorage,
@@ -16,6 +22,8 @@ export interface AdoptionResult {
   adopted: number;
   left: number;
 }
+type EditAssociations = (associated: readonly Association[]) => Association[];
+
 interface DraftState {
   drafts: Drafts;
   hydrated: boolean;
@@ -44,7 +52,13 @@ interface DraftState {
   adopt(): Promise<AdoptionResult>;
   keepSeparate(): void;
   dismissPreviousAccountError(): void;
-  edit(base: Tooltip, lang: Lang, text: string, author: string): void;
+  edit(
+    base: Tooltip,
+    lang: Lang,
+    text: string,
+    author: string,
+    associations?: EditAssociations,
+  ): void;
   setTranslationRevision(
     base: Tooltip,
     lang: Exclude<Lang, 'en'>,
@@ -60,7 +74,14 @@ interface DraftState {
    * with `String(base.hash)`); the batch draft store (services/scheduled/batchDrafts.ts) keys
    * `batch:<batchId>:<hash>`. The key must name `base.hash`; the storage schema checks it.
    */
-  editAt(key: string, base: Tooltip, lang: Lang, text: string, author: string): void;
+  editAt(
+    key: string,
+    base: Tooltip,
+    lang: Lang,
+    text: string,
+    author: string,
+    associations?: EditAssociations,
+  ): void;
   updateDraftsAt(
     updates: { key: string; base: Tooltip; update: (tooltip: Tooltip) => Tooltip }[],
   ): void;
@@ -334,8 +355,8 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         rememberSeparate(owner);
         set({ unowned: 0 });
       },
-      edit(base, lang, text, author) {
-        get().editAt(String(base.hash), base, lang, text, author);
+      edit(base, lang, text, author, associations) {
+        get().editAt(String(base.hash), base, lang, text, author, associations);
       },
       setTranslationRevision(base, lang, revision) {
         if (!get().hydrated) throw new Error('Drafts must finish recovery before editing');
@@ -353,7 +374,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         set({ drafts });
         persist(drafts);
       },
-      editAt(key, base, lang, text, author) {
+      editAt(key, base, lang, text, author, associations) {
         if (!get().hydrated) throw new Error('Drafts must finish recovery before editing');
         if (options.requireOwner && owner === null) throw new Error('Sign in to edit these drafts');
         checkKey(key, base.hash);
@@ -361,6 +382,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         const changedAt = new Date().toISOString();
         const next: Tooltip = {
           ...draft.next,
+          ...(associations && { associated: associations(draft.next.associated) }),
           text: {
             ...draft.next.text,
             [lang]: {

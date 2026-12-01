@@ -1,21 +1,83 @@
-import { markupCommentContext, markupEmpty, numberBlockOpen } from '@clarity/core';
-import { isolateHistory } from '@codemirror/commands';
-import { Transaction } from '@codemirror/state';
+import {
+  markupCommentContext,
+  markupEmpty,
+  numberBlockOpen,
+  type Association,
+} from '@clarity/core';
+import { invertedEffects, isolateHistory } from '@codemirror/commands';
+import { Annotation, EditorState, StateEffect, Transaction } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
 export const variableDefinition = /^var [a-zA-Z0-9]+ = .+/;
+
+export interface DraftReferences {
+  entries: readonly Association[];
+  add: boolean;
+  owner: symbol;
+}
+
+const changeDraftReferences = StateEffect.define<
+  | { add: true; entries: readonly Association[] }
+  | { add: false; entries: readonly Association[]; redo: readonly Association[]; owner: symbol }
+>();
+const appendedDraftReferences = Annotation.define<DraftReferences>();
+
+export function draftReferenceHistory(
+  resolveAdds: (entries: readonly Association[]) => readonly Association[],
+) {
+  return [
+    // Undo and Redo bypass transaction filters. Resolve membership before history inverts the edit.
+    EditorState.transactionExtender.of((transaction) => {
+      const change = draftReferencesEffect(transaction);
+      return change?.add
+        ? {
+            annotations: appendedDraftReferences.of({
+              add: true,
+              entries: resolveAdds(change.entries),
+              owner: Symbol(),
+            }),
+          }
+        : null;
+    }),
+    invertedEffects.of((transaction) => {
+      const change = draftReferencesEffect(transaction);
+      if (!change) return [];
+      if (!change.add) return [changeDraftReferences.of({ add: true, entries: change.redo })];
+      const appended = transaction.annotation(appendedDraftReferences);
+      return appended
+        ? [changeDraftReferences.of({ ...appended, add: false, redo: change.entries })]
+        : [];
+    }),
+  ];
+}
+
+function draftReferencesEffect(transaction: Transaction) {
+  for (const effect of transaction.effects)
+    if (effect.is(changeDraftReferences)) return effect.value;
+}
+
+export function draftReferencesIn(
+  transactions: readonly Transaction[],
+): DraftReferences | undefined {
+  for (const transaction of transactions) {
+    const change = draftReferencesEffect(transaction);
+    if (change) return change.add ? transaction.annotation(appendedDraftReferences) : change;
+  }
+}
 
 /** Use the ordinary editor transaction and draft pipeline, with a dedicated Undo step. */
 export function replaceDraftBody(
   view: EditorView,
   text: string,
   expected = view.state.doc,
+  references: readonly Association[] = [],
 ): boolean {
   if (view.state.readOnly || view.state.doc !== expected || view.state.sliceDoc() === text)
     return false;
   view.dispatch({
     changes: { from: 0, to: expected.length, insert: text },
     selection: { anchor: 0 },
+    effects: references.length ? changeDraftReferences.of({ entries: references, add: true }) : [],
     annotations: [isolateHistory.of('full'), Transaction.userEvent.of('input.paste')],
     scrollIntoView: true,
   });
