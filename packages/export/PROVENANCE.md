@@ -48,7 +48,8 @@ publish workflow, and the README.
    (JavaScript's old octal 8; here 10).
 4. Bungie-identical rows. The held publisher compared each row's English text with the
    manifest inside `databaseConverter`. Here the caller passes the list of such hashes
-   (`identical`); `bungieIdentical` computes it with the same test.
+   (`identical`); `bungieIdentical` computes it with the same test. Live exports always omit the
+   matching rows. The previous preset and file settings still govern retained URLs.
 5. Command line. The held CLI built all presets before writing any file and fetched
    `versions.json` itself; one failure stopped the release. `buildAllLegacy` builds each file
    on its own and takes the previous `versions.json` value from the caller.
@@ -60,7 +61,8 @@ publish workflow, and the README.
 ## Byte parity (G-PARITY)
 
 `test/fixtures/legacy-sha256.json` holds the sha256 of each file the held converter (built from
-its own lockfile) wrote for three inputs; the `parity-*.test.ts` tests fail on any byte change.
+its own lockfile) wrote for three inputs. The parity tests pin those bytes and check that
+the current live policy removes only the expected rows from Crayon and Vault Zero.
 
 - (i) Live-Clarity-Database `converter-v2-test` `0bd5daebe80c1efcbad21d86658ec5d70e4f0da5`
   `liveDescriptions.json` (the same bytes as `packages/core/test/fixtures/live.json`).
@@ -77,6 +79,6 @@ pinned hashes stay the held converter's; `test/set-bonus.test.ts` checks the con
 against them and lists the exact diff.
 
 Bungie-identical lists for (i) and (ii) come from manifest `245114.26.10.13.2000-1-bnet.66137`
-(`test/fixtures/legacy-identical.json`). With that manifest, the 7 deployed files for input (i)
-are also byte-identical to Live-Clarity-Database `live` `039cfbc4732c33573568b28cc6335dd3332a9296`,
+(`test/fixtures/legacy-identical.json`). With that manifest and the historical selection, the
+7 deployed files for input (i) are byte-identical to Live-Clarity-Database `live` `039cfbc4732c33573568b28cc6335dd3332a9296`,
 the deploy built from `0bd5dae`.

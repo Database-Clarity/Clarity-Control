@@ -53,6 +53,8 @@ export type CompileOptions = {
   catalog: Catalog;
   /** Hashes whose English text equals Bungie's description (bungieIdentical). */
   identical?: Iterable<string | number>;
+  /** Refresh a retained URL using the snapshot's historical row selection. */
+  retained?: true;
 };
 
 export type Descriptions = Partial<Record<ExportLanguage, Line[] | string>>;
@@ -133,6 +135,7 @@ export function compile(input: LegacyInput, file: ExportFile, options: CompileOp
     const bytes = buildLegacy(input, file.preset, {
       identical: options.identical,
       arrowFallback: file.arrowFallback,
+      retained: options.retained,
     });
     return {
       stages: compileStages,
@@ -235,6 +238,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
   // 2 row selection: categories, sandbox perks per category, frame aliases, Bungie-identical,
   // languages; always: hash < 50, empty English text.
   const identical = new Set([...(options.identical ?? [])].map(String));
+  const includeIdentical = options.retained === true && data.bungieIdentical;
   const knownCategories = new Set(
     options.catalog.categories.map(({ id }) => currentCategoryKey(id)),
   );
@@ -247,7 +251,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     const perk = lookup[hash];
     if (perk === undefined || Number(hash) < 50) continue;
     if ((perk.editor.en?.main.trim() ?? '') === '') continue;
-    if (!data.bungieIdentical && identical.has(hash)) continue;
+    if (!includeIdentical && identical.has(hash)) continue;
     const alias = isAliasStub(raw) ? raw : undefined;
     if (alias?.aliasKind === 'frame' && !data.frameAliases) continue;
     // A sandbox perk has no catalog item of its own: it belongs to the item it is a perk of.

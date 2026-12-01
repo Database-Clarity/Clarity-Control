@@ -22,7 +22,12 @@ import { descriptionConverter } from './descriptionConverter.js'
 /** Hashes whose English text is the same as Bungie's own description, see bungieIdentical in ../legacy.ts */
 export type IdenticalHashes = { has(hash: string): boolean }
 
-export const databaseConverter = (converterType: string, database: IntermediatePerks, identical: IdenticalHashes) => {
+export const databaseConverter = (
+  converterType: string,
+  database: IntermediatePerks,
+  identical: IdenticalHashes,
+  includeIdentical: boolean
+) => {
   const settings = getSettings(converterType)
   validateReferences(database)
   // alias stubs become full copies of their original, used for every lookup and for the checks below
@@ -44,7 +49,7 @@ export const databaseConverter = (converterType: string, database: IntermediateP
     // remove perks with out description
     if (editorDescription === '') continue
     // remove perks with bungie description
-    if (!settings.optional && identical.has(hash)) continue
+    if (!includeIdentical && identical.has(hash)) continue
 
     // kept for after the loop, the original may not be output
     if (isAliasStub(rawPerk) && aliasOutput === 'reference') {

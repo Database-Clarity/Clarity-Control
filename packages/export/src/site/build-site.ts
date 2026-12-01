@@ -61,6 +61,8 @@ export type ManifestFile = {
   outcome: 'built' | 'carried' | 'frozen';
   /** Retained old URL: keeps updating until then. */
   retainUntil?: string;
+  /** This URL has been served with the active Bungie-identical exclusion. */
+  omitsBungieIdentical?: true;
   /** Vocabulary of the published bytes (spec section 5). */
   markers?: string[];
   /** Languages the published bytes hold (index.json keeps them while the bytes are carried). */
@@ -121,6 +123,7 @@ const isManifestFile = (file: unknown) =>
   (file.lastBuilt === undefined || isIsoTime(file.lastBuilt)) &&
   ['built', 'carried', 'frozen'].includes(file.outcome as string) &&
   (file.retainUntil === undefined || typeof file.retainUntil === 'string') &&
+  (file.omitsBungieIdentical === undefined || file.omitsBungieIdentical === true) &&
   (file.markers === undefined || isStrings(file.markers)) &&
   (file.languages === undefined || isStrings(file.languages)) &&
   (file.baseline === undefined || isStrings(file.baseline));
@@ -452,6 +455,15 @@ export async function buildSite(options: Record<string, string>) {
   const outcomes = new Map<string, Outcome>();
   const legacyByName = new Map(pin.files.map((file) => [file.name, file]));
   const deployed = new Set<string>(engine.deployedLegacyPresets);
+  const hardBungieGate = typeof engine.retainedLegacyIncludesBungieIdentical === 'function';
+  const historicalSelection = (entry: Entry, path: string) => {
+    const old = previous?.files[path];
+    return entry.kind === 'retained' && old !== undefined && !old.omitsBungieIdentical;
+  };
+  const selectionRecord = (entry: Entry, path: string) =>
+    hardBungieGate && !historicalSelection(entry, path)
+      ? { omitsBungieIdentical: true as const }
+      : {};
 
   // Carry a published file forward byte for byte, verified; failure stops the deploy.
   const carried = async (path: string): Promise<Uint8Array> => {
@@ -518,7 +530,8 @@ export async function buildSite(options: Record<string, string>) {
         'The project config is invalid',
       );
 
-  // 5b. Legacy-preset files are copies of `live` at pin.liveCommit, never rebuilt (spec section 3).
+  // 5b. Copy deployed presets from live. Retained URLs that used to include Bungie text
+  // need their historical selection and build in the pool with the same pinned inputs.
   const builds: Entry[] = [];
   for (const entry of entries) {
     if (entry.kind === 'expired') {
@@ -532,6 +545,22 @@ export async function buildSite(options: Record<string, string>) {
       if (!bytes || !record || sha256(bytes) !== record.sha256) {
         await carryOrDrop(entry, 'build-failed', `live has no pinned ${name} at ${pin.liveCommit}`);
         continue;
+      }
+      if (engine.retainedLegacyIncludesBungieIdentical?.(entry.file.preset)) {
+        // A carried or frozen pin can point to bytes from before this engine's gate.
+        if (record.outcome !== 'built') {
+          await carryOrDrop(
+            entry,
+            record.outcome === 'frozen' ? 'frozen' : 'carried-forward',
+            `${name} is ${record.outcome} at the legacy pin`,
+            record.outcome === 'frozen',
+          );
+          continue;
+        }
+        if (historicalSelection(entry, entry.path)) {
+          builds.push(entry);
+          continue;
+        }
       }
       if (bytes.byteLength > limits.maxBytes) {
         await carryOrDrop(
@@ -578,6 +607,9 @@ export async function buildSite(options: Record<string, string>) {
           lastUpdate: old?.sha256 === hash ? old.lastUpdate : nowIso,
           lastBuilt: nowIso,
           outcome: record.outcome,
+          ...(record.outcome !== 'built' && old?.sha256 === hash
+            ? { omitsBungieIdentical: old.omitsBungieIdentical }
+            : selectionRecord(entry, entry.path)),
           ...(entry.until ? { retainUntil: entry.until } : {}),
           markers,
           languages: entry.urls[0]!.languages,
@@ -637,6 +669,9 @@ export async function buildSite(options: Record<string, string>) {
           projectId: entry.project,
           urls: entry.urls,
           file: entry.file,
+          historicalUrls: entry.urls
+            .filter(({ path }) => historicalSelection(entry, path))
+            .map(({ path }) => path),
           outPath: join(work, `out-${jobs++}`),
           maxBytes: limits.maxBytes,
         };
@@ -756,6 +791,7 @@ export async function buildSite(options: Record<string, string>) {
           lastUpdate: old?.sha256 === output.sha256 ? old.lastUpdate : nowIso,
           lastBuilt: nowIso,
           outcome: 'built',
+          ...selectionRecord(entry, output.path),
           ...(entry.until ? { retainUntil: entry.until } : {}),
           markers: output.markers,
           languages: output.languages,

@@ -418,7 +418,11 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
     const { input, inventoryItem } = fixtureInput();
     const identical = bungieIdentical(input, inventoryItem as InventoryItems);
     for (const preset of legacyPresets) {
-      const plan = compile(input, { id: 'old', formatVersion: 1, preset }, { catalog, identical });
+      const plan = compile(input, { id: 'old', formatVersion: 1, preset }, {
+        catalog,
+        identical,
+        retained: true,
+      });
       expect(plan.legacy).toBe(true);
       // The set-bonus type name is the decided cut-over exception (set-bonus.test.ts).
       const text = new TextDecoder().decode(plan.bytes);
