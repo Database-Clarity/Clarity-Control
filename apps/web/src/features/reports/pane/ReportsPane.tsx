@@ -569,9 +569,10 @@ function ReportsBody({
           ? `${done.length} reports ${verb}.`
           : `${done.length} of ${jobs.length} ${verb}; the rest were not changed.`;
     const text = [summary, problem].filter(Boolean).join(' ');
-    // Undo is the reverse action with the version it expects; triage and claim have none.
+    // Undo is the reverse action with the version it expects. A triage is undone by a reopen the
+    // Worker allows only to whoever triaged it, while nothing else changed; claim has none.
     const undoable = done.filter(({ action }) =>
-      ['reject', 'duplicate', 'close', 'spam'].includes(action.action),
+      ['triage', 'reject', 'duplicate', 'close', 'spam'].includes(action.action),
     );
     useReportActivity.getState().show(
       scope,
@@ -1315,6 +1316,7 @@ function ActionBar({
   const [response, setResponse] = useState('');
   const [responseError, setResponseError] = useState<string | null>(null);
   const responseId = useId();
+  const phone = useMedia(phoneQuery);
   const live = isActive(report);
   if (report.status === 'withdrawn' && !queue)
     return <p className={styles.scope}>{report.id} · withdrawn</p>;
@@ -1348,6 +1350,30 @@ function ActionBar({
     if (maintainer) more.push({ label: 'Delete…', run: onDelete, danger: true });
   }
   const duplicateChoices = many ? targets : others;
+  // Phones: the thumb bar holds the solid decision, Reject, Skip, and ⋯; the rest move into ⋯.
+  const slim = Boolean(queue) && phone;
+  const thumb: typeof more = [];
+  if (slim) {
+    if (claimShown) thumb.push({ label: 'Claim', run: () => void onAction({ action: 'claim' }) });
+    if (many || live)
+      for (const other of duplicateChoices)
+        thumb.push({
+          label: many ? `Keep ${other.id}, the rest duplicates` : `Duplicate of ${other.id}`,
+          run: () =>
+            void (many
+              ? onDecide((target) =>
+                  target.id !== other.id && isActive(target)
+                    ? { action: 'duplicate', of: other.id }
+                    : null,
+                )
+              : onAction({ action: 'duplicate', of: other.id })),
+        });
+    if (canReopen && !many)
+      thumb.push({ label: 'Reopen', run: () => void onAction({ action: 'reopen' }) });
+    if (onTickAll && !many) thumb.push({ label: 'Tick all', run: onTickAll });
+    if (queue!.canUndo) thumb.push({ label: 'Undo', run: queue!.onUndo });
+  }
+  const menu = [...thumb, ...more];
   return (
     <>
       <p className={styles.scope}>
@@ -1390,7 +1416,7 @@ function ActionBar({
             {queue && lane === 'open' && <Key k="⏎" />}
           </button>
         )}
-        {claimShown && (
+        {claimShown && !slim && (
           <button
             type="button"
             className={styles.action}
@@ -1439,7 +1465,7 @@ function ActionBar({
             </Popover>
           </span>
         )}
-        {(many || live) && duplicateChoices.length > 0 && (
+        {(many || live) && duplicateChoices.length > 0 && !slim && (
           <span data-keys="d" className={styles.wrap}>
             <Popover
               label={many ? 'Keep which report' : 'Duplicate of'}
@@ -1482,7 +1508,7 @@ function ActionBar({
             </Popover>
           </span>
         )}
-        {canReopen && !many && (
+        {canReopen && !many && !slim && (
           <button
             type="button"
             className={styles.action}
@@ -1492,7 +1518,7 @@ function ActionBar({
             Reopen
           </button>
         )}
-        {onTickAll && !many && (
+        {onTickAll && !many && !slim && (
           <button type="button" className={styles.action} data-keys="a" onClick={onTickAll}>
             Tick all
             {queue && <Key k="A" />}
@@ -1503,7 +1529,7 @@ function ActionBar({
             Skip <Key k="S" />
           </button>
         )}
-        {queue && (
+        {queue && !slim && (
           <button
             type="button"
             className={styles.action}
@@ -1514,7 +1540,7 @@ function ActionBar({
             Undo <Key k="U" />
           </button>
         )}
-        {more.length > 0 && (
+        {menu.length > 0 && (
           <Popover
             label="More report actions"
             className={styles.action}
@@ -1525,7 +1551,7 @@ function ActionBar({
           >
             {(close) => (
               <ul className={styles.menu}>
-                {more.map((item) => (
+                {menu.map((item) => (
                   <li key={item.label}>
                     <button
                       type="button"
@@ -1600,7 +1626,7 @@ function ActionBar({
 }
 
 /** Report rows mounted at first, and added each time the end of the list comes into view. */
-const rowPage = 30;
+const rowPage = 15;
 
 /** A report the bar can decide and tick (the Fixed lane has no several-at-once decisions). */
 function isDecidable(report: PaneReport, lane: PaneLane | undefined) {

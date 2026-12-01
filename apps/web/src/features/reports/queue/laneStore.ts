@@ -27,8 +27,6 @@ export interface QueueView {
   order: Order;
   /** The open row per lane (`hash:lang`). */
   selected: Partial<Record<LaneId, string>>;
-  /** The list's scroll position per lane. */
-  scroll: Partial<Record<LaneId, number>>;
   /** Collapsed category groups (By category). */
   collapsed: readonly string[];
 }
@@ -41,7 +39,6 @@ export const defaultView: QueueView = {
   reporter: '',
   order: 'most',
   selected: {},
-  scroll: {},
   collapsed: [],
 };
 
@@ -66,6 +63,11 @@ interface QueueState {
 }
 
 const controllers = new Map<LaneId, AbortController>();
+/**
+ * The list's exact scroll offset per lane, kept as it scrolls (outside the view state, so
+ * scrolling renders nothing) and put back when the page returns.
+ */
+export const listScroll = new Map<LaneId, number>();
 const blank = (): Record<LaneId, LaneData> => ({
   open: emptyLane,
   triaged: emptyLane,
@@ -80,6 +82,7 @@ export const useReportsQueue = create<QueueState>((set, get) => ({
     if (get().owner === owner) return;
     for (const controller of controllers.values()) controller.abort();
     controllers.clear();
+    listScroll.clear();
     set({ owner, lanes: blank(), view: defaultView });
   },
   async load(lane, force = false) {

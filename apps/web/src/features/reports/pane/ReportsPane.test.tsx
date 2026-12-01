@@ -458,6 +458,14 @@ describe('The Reports page around the pane', () => {
     expect(host.querySelector('[aria-selected="true"]')?.getAttribute('data-report')).toBe(
       'r-bbbbbbbb',
     );
+    // U undoes the triage: a reopen with the version the triage returned (the Worker allows it
+    // only to whoever triaged, while nothing else changed).
+    await click(host.querySelector<HTMLElement>('[data-keys~="u"]')!);
+    expect(calls.actions[1]).toEqual({
+      id: 'r-aaaaaaaa',
+      expected: 4,
+      action: { action: 'reopen' },
+    });
   });
 
   it('a list that disagrees with the page reloads once; Skip past the last moves to the next tooltip', async () => {

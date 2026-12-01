@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -39,7 +40,7 @@ import {
 import { ReportsDetail, type PaneLane, type PaneQueue } from '../pane/ReportsPane';
 import { useReportsTab } from '../pane/tabStore';
 import { lanes, type LaneId } from './listApi';
-import { useReportsQueue, type Order, type Reporter } from './laneStore';
+import { listScroll, useReportsQueue, type Order, type Reporter } from './laneStore';
 import {
   buildRows,
   facetCounts,
@@ -156,6 +157,22 @@ function useSelection(shown: readonly QueueRow[], lane: LaneId, key: string | un
   return { row, at };
 }
 
+/** False for the frame that first shows the page, true from the task after it was painted. */
+function useAfterFirstPaint() {
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => setPainted(true), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, []);
+  return painted;
+}
+
 /** A value that follows `value` once it has held still for `ms` (the selection resting). */
 function useResting<T>(value: T, ms: number) {
   const [rested, setRested] = useState(value);
@@ -216,6 +233,9 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
   const { view, shown, built } = model;
   const { row, at } = useSelection(shown, view.lane, view.selected[view.lane]);
   const phone = useMedia(phoneQuery);
+  // The click paints the shell (lanes, filters, the shared skeleton) first; the list and the open
+  // tooltip mount after that frame, so no single task carries the whole first layout.
+  const mounted = useAfterFirstPaint();
   const [params, setParams] = useSearchParams();
   const phoneOpen = phone && params.has('open');
   const navigate = useNavigate();
@@ -290,6 +310,7 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
   const list = (
     <QueueList
       model={model}
+      mounted={mounted}
       counts={counts}
       selected={row?.key}
       reveal={row ? model.items.findIndex((item) => item.type === 'row' && item.row === row) : -1}
@@ -360,7 +381,9 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
       ) : (
         <>
           {!phone && head}
-          {row ? (
+          {!mounted ? (
+            <LoadingSkeleton label="Loading reports…" shape="rows" count={4} />
+          ) : row ? (
             <OpenTooltip
               row={row}
               at={at}
@@ -445,6 +468,7 @@ function HeadLine({
 
 function QueueList({
   model,
+  mounted,
   counts,
   selected,
   reveal,
@@ -455,6 +479,7 @@ function QueueList({
   onFocusDetail,
 }: {
   model: ReturnType<typeof useQueueModel>;
+  mounted: boolean;
   counts: Record<LaneId, number | undefined>;
   selected: string | undefined;
   reveal: number;
@@ -489,6 +514,19 @@ function QueueList({
     return seen;
   }, [shown]);
   const loading = rows === null;
+  // The exact offset this lane had: put back after the list's own reveal of the selected row,
+  // then kept as it scrolls.
+  const empty = !shown.length;
+  useLayoutEffect(() => {
+    const element = listRef.current?.querySelector<HTMLElement>('[role="listbox"]');
+    if (!element) return;
+    const lane = view.lane;
+    const saved = listScroll.get(lane);
+    if (saved !== undefined) element.scrollTop = saved;
+    const save = () => listScroll.set(lane, element.scrollTop);
+    element.addEventListener('scroll', save, { passive: true });
+    return () => element.removeEventListener('scroll', save);
+  }, [view.lane, loading, empty, listRef]);
   const filtered = filtersActive(view);
   const rowRem = phone ? 2.75 : 2;
   const heightRem = useCallback(
@@ -644,7 +682,7 @@ function QueueList({
           </button>
         </p>
       )}
-      {loading ? (
+      {loading || !mounted ? (
         <LoadingSkeleton label="Loading reports…" shape="rows" count={8} />
       ) : !shown.length ? (
         <p className={styles.muted}>{filtered ? 'No tooltips match.' : laneEmpty[view.lane]}</p>
