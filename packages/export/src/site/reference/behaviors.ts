@@ -22,6 +22,7 @@ export function holdDetails(host, panel, onChange = () => {}, canOpen = () => tr
         !event.target.closest?.('input,select,textarea,[contenteditable]') && context && canOpen()) setOpen(true);
   }, options);
   const hide = () => { if (held) setOpen(false); };
+  panel.addEventListener('perk-readout-reset', () => { held = false; }, options);
   document.addEventListener('keyup', event => { if (event.key.toLowerCase() === key) hide(); }, options);
   window.addEventListener('blur', hide, options);
   host.addEventListener('focusout', event => { if (!host.matches(':hover')) hide(); }, options);

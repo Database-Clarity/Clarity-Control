@@ -328,7 +328,8 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   terms.forEach(term => {
     if (!term.matches('button,a')) return;
     term.addEventListener('click', event => {
-      if (term.matches('a') && !touchInput(pointer, touchDemo)) return;
+      const touch = touchDemo || (event.detail > 0 && touchInput(event.pointerType ? event : pointer));
+      if (term.matches('a') && !touch) return;
       event.preventDefault();
       if (opener === term) { dismiss(true); return; }
       const detail = details.querySelector('[data-clarity-detail="' + term.dataset.clarityDetail + '"]');
@@ -354,7 +355,7 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   });
   close.onclick = () => dismiss(true);
   host.addEventListener('perk-close', () => dismiss(), options);
-  host.addEventListener('reference-overlay-open', () => dismiss(), options);
+  host.addEventListener('reference-overlay-open', () => dismiss(panel.contains(document.activeElement)), options);
   host.addEventListener('perk-position', place, options);
   host.addEventListener('perk-escape', event => {
     if (opener && !event.defaultPrevented) { event.preventDefault(); dismiss(true); }
@@ -442,6 +443,7 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
   }
   function reset() {
     panel.hidden = true;
+    panel.dispatchEvent(new Event('perk-readout-reset'));
     if (footer) footer.hidden = false;
     expanded(false);
     if (!managed) trigger.setAttribute('aria-controls', panel.id);

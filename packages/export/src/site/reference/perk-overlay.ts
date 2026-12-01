@@ -86,6 +86,7 @@ export function perkTooltip(trigger, tip, { entries = false, interactive = false
   let timer, closeTimer, pointer, pressType, origin, suppressFocus, watcher, skipClick, tabbed;
   // Each event counts by its own pointer type; a pen taps and holds like a finger and hovers like a mouse.
   const contact = event => ['touch', 'pen'].includes(event?.pointerType);
+  const hoverInput = event => event.pointerType !== 'touch' && (event.pointerType !== 'pen' || !event.buttons);
   const send = (kind, detail) => tip.dispatchEvent(new CustomEvent('perk-' + kind, { detail }));
   const recalc = () => {
     if (tip.hidden) return;
@@ -149,10 +150,10 @@ export function perkTooltip(trigger, tip, { entries = false, interactive = false
   trigger.setAttribute('aria-expanded', 'false');
   trigger.addEventListener('pointerenter', event => {
     clearTimeout(closeTimer);
-    if (!waitingForPerkMove && event.pointerType !== 'touch' && tip.hidden) queueOpen();
+    if (!waitingForPerkMove && hoverInput(event) && tip.hidden) queueOpen();
   }, options);
   trigger.addEventListener('pointermove', event => {
-    if (waitingForPerkMove && event.pointerType !== 'touch' && tip.hidden) queueOpen();
+    if (waitingForPerkMove && hoverInput(event) && tip.hidden) queueOpen();
   }, options);
   trigger.addEventListener('pointerleave', cancelOpen, options);
   area.addEventListener('pointerenter', () => clearTimeout(closeTimer), options);
