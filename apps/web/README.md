@@ -105,9 +105,9 @@ Agents write first drafts for empty tooltips from their Compendium matches, in t
 style. When an empty English tooltip has one, editors and maintainers (not trial editors or
 translators) see **Load draft…** in the editor's pane header. Its popover renders the draft
 like the preview, links its Compendium source, and says "Source changed since this draft"
-when the source text now reads differently. **Load draft** puts the text in the editor as one
-undoable edit: an ordinary unsaved draft (Discard, the leave guard, and Save as usual; nothing
-is saved for you). The control hides once the tooltip has text.
+when the source text now reads differently. **Load draft** puts the text and any new references
+in the editor as one undoable edit. Discard, the leave guard, and Save work as usual.
+The control hides once the tooltip has text.
 
 Drafts live on the `editor-drafts` branch of `Database-Clarity/Live-Clarity-Database` (no
 workflow runs there), read from raw.githubusercontent.com:
@@ -121,6 +121,7 @@ workflow runs there), read from raw.githubusercontent.com:
   | `schemaVersion` | `1` |
   | `hash` | The tooltip hash (canonical, as in the bundle); must match the file name. |
   | `english` | The draft's English Clarity markup. |
+  | `references` | Optional ordered list of `{ hash, kind }` with unique hashes. Kinds are `key-context` and `related`. Older numeric hashes or entries without a kind read as Related. |
   | `sourceCommit` | The Compendium-data commit the source was read from (provenance). |
   | `source` | `{ tab, gid, range, text }`: tab name, sheet gid, A1 range (`C12`, `C12:E14`, or several joined by `, `), and the source's text when drafted. |
   | `styleGuide` | The owner style guide's version. |

@@ -276,7 +276,7 @@ export function DraftLoader({
   name: string;
   categoryLabel?: string;
   globals: MarkupGlobals;
-  onLoad(text: string): void;
+  onLoad(draft: EditorDraft): void;
 }) {
   return (
     <Popover
@@ -300,7 +300,7 @@ export function DraftLoader({
             globals={globals}
             onLoad={() => {
               close(false);
-              onLoad(draft.english);
+              onLoad(draft);
             }}
           />
         )

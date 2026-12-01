@@ -2,8 +2,10 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { redo, undo } from '@codemirror/commands';
+import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { CompendiumData, Tooltip } from '@clarity/core';
+import type { Association, CompendiumData, Tooltip } from '@clarity/core';
 import { TooltipPage } from './TooltipPage';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
@@ -17,28 +19,28 @@ vi.mock('../../services/api', async (original) => ({
   ...(await original<typeof import('../../services/api')>()),
   apiUrl: 'https://api.fixture.invalid',
 }));
-vi.mock('../editor', () => ({
-  ClarityEditor: ({
-    tooltipHash,
-    value,
-    globals,
-  }: {
-    tooltipHash: number;
-    value: string;
-    globals: { allowBaseEnhanced?: boolean };
-  }) => (
-    <div data-editor={tooltipHash} data-enhanced-options={globals.allowBaseEnhanced}>
-      {value}
-    </div>
-  ),
-}));
+vi.mock('../editor', async (original) => {
+  const { ClarityEditor } = await original<typeof import('../editor')>();
+  return {
+    ClarityEditor: (props: import('../editor').ClarityEditorProps) =>
+      useRealEditor ? (
+        <ClarityEditor {...props} />
+      ) : (
+        <div
+          data-editor={props.tooltipHash}
+          data-enhanced-options={props.globals.allowBaseEnhanced}
+        >
+          {props.value}
+        </div>
+      ),
+  };
+});
 vi.mock('../preview', () => ({
   PreviewColumn: () => null,
   TooltipPreview: ({ text }: { text: string }) => <div data-draft-preview="">{text}</div>,
 }));
 vi.mock('../history/HistoryPanel', () => ({ HistoryPanel: () => null }));
 vi.mock('../compendium/CompendiumPanel', () => ({ CompendiumPanel: () => null }));
-vi.mock('../associations/AssociationsPanel', () => ({ AssociationsPanel: () => null }));
 
 const stamp = '2026-11-01T00:00:00Z';
 const tooltip = (hash: number, en: string): Tooltip => ({
@@ -46,6 +48,9 @@ const tooltip = (hash: number, en: string): Tooltip => ({
   associated: [],
   text: { en: { text: en, updatedAt: stamp, updatedBy: 'x' } },
 });
+const related = (...hashes: number[]): Association[] =>
+  hashes.map((hash) => ({ hash, kind: 'related' }));
+const keyContext = (hash: number): Association => ({ hash, kind: 'key-context' });
 const draft = (hash: number): EditorDraft => ({
   schemaVersion: 1,
   hash,
@@ -71,6 +76,7 @@ const compendium = (plain: string) =>
 
 let requests: string[];
 let offline: boolean;
+let useRealEditor = false;
 function setData(tooltips: Record<number, Tooltip>) {
   useDataStore.setState({
     status: 'ready',
@@ -81,6 +87,7 @@ function setData(tooltips: Record<number, Tooltip>) {
         10: { hash: 10, name: 'Empty perk', icon: '', categoryId: 'perks' },
         11: { hash: 11, name: 'Written perk', icon: '', categoryId: 'perks' },
         12: { hash: 12, name: 'Undrafted perk', icon: '', categoryId: 'perks' },
+        14: { hash: 14, name: 'Another perk', icon: '', categoryId: 'perks' },
       },
       bundle: {
         sourceCommit: 'test',
@@ -95,7 +102,12 @@ function setData(tooltips: Record<number, Tooltip>) {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(null, { status: 404 })),
+  );
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => setTimeout(run, 0));
   vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
   requests = [];
@@ -114,6 +126,7 @@ beforeEach(() => {
   useAuthStore.setState({ user: { id: 1, login: 'pat', role: 'editor' }, loading: false });
 });
 afterEach(() => {
+  useRealEditor = false;
   setEditorDraftFetch(undefined);
   resetSandboxPerkText();
   vi.useRealTimers();
@@ -152,7 +165,32 @@ async function mount(path: string) {
   };
 }
 
+async function clickAssociation(page: Awaited<ReturnType<typeof mount>>, label: string) {
+  const buttons = [
+    ...page.host.querySelectorAll<HTMLButtonElement>(
+      'section[aria-label="Associations for 10"] button',
+    ),
+  ];
+  const button = buttons.find((node) => node.getAttribute('aria-label') === label);
+  expect(button).toBeDefined();
+  await act(async () => button!.click());
+}
+
+async function selectAssociation(page: Awaited<ReturnType<typeof mount>>, name: string) {
+  const field = page.host.querySelector<HTMLInputElement>('[aria-label="Search name or hash"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, name);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const option = [
+    ...page.host.querySelectorAll<HTMLButtonElement>('button[aria-label^="Add "]'),
+  ].find((button) => button.getAttribute('aria-label')?.startsWith(`Add ${name} (`));
+  expect(option).toBeDefined();
+  await act(async () => option!.click());
+}
+
 it('offers the draft for an empty tooltip and loads it as an ordinary local edit', async () => {
+  setData({ 10: { ...tooltip(10, ''), associated: [keyContext(11)] } });
   const page = await mount('/t/10');
   // The index is not known yet: a hidden slot holds the button's room, so its answer moves nothing.
   expect(page.trigger()).toBeUndefined();
@@ -175,6 +213,7 @@ it('offers the draft for an empty tooltip and loads it as an ordinary local edit
   await act(async () => load.click());
   // Nothing is saved: the text is this tooltip's unsaved draft, and the control is gone.
   expect(useDraftStore.getState().drafts[10]?.next.text.en?.text).toBe('Drafted text 10');
+  expect(useDraftStore.getState().drafts[10]?.next.associated).toEqual([keyContext(11)]);
   expect(page.host.querySelector('[data-editor="10"]')?.textContent).toBe('Drafted text 10');
   expect(page.trigger()).toBeUndefined();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -183,6 +222,179 @@ it('offers the draft for an empty tooltip and loads it as an ordinary local edit
   await page.settle();
   expect(page.trigger()).toBeDefined();
   expect(requests).toEqual(['index.json', 'drafts/10.json']);
+  await page.unmount();
+});
+
+it('stages references with the text and keeps existing association edits through undo and redo', async () => {
+  useRealEditor = true;
+  const base = { ...tooltip(10, ''), associated: [keyContext(11), ...related(15)] };
+  setData({ 10: base, 12: tooltip(12, ''), 14: tooltip(14, ''), 15: tooltip(15, '') });
+  const data = useDataStore.getState().data!;
+  useDataStore.setState({
+    data: {
+      ...data,
+      aliases: {
+        13: { to: 12, kind: 'name' },
+        16: { to: 11, kind: 'name' },
+        19: { to: 10, kind: 'name' },
+      },
+    },
+  });
+  useDraftStore
+    .getState()
+    .updateDraft(base, (next) => ({ ...next, associated: [keyContext(11), ...related(14)] }));
+  setEditorDraftFetch(
+    async (path) =>
+      new Response(
+        JSON.stringify(
+          path === 'index.json'
+            ? { schemaVersion: 1, hashes: [10] }
+            : { ...draft(10), references: [keyContext(13), 12, 16, 15, 19, 2, 4294967295] },
+        ),
+      ),
+  );
+  const page = await mount('/t/10');
+  await page.settle();
+  const dialog = await page.open();
+  const load = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Load draft')!;
+  const getDraft = () => useDraftStore.getState().drafts[10]?.next;
+  expect(getDraft()?.text.en?.text).toBe('');
+  expect(getDraft()?.associated).toEqual([keyContext(11), ...related(14)]);
+
+  const observed: (Tooltip | undefined)[] = [];
+  const stop = useDraftStore.subscribe((state, previous) => {
+    if (state.drafts !== previous.drafts) observed.push(state.drafts[10]?.next);
+  });
+  await act(async () => load.click());
+  expect(observed).toEqual([getDraft()]);
+  stop();
+  expect(getDraft()?.text.en?.text).toBe('Drafted text 10');
+  expect(getDraft()?.associated).toEqual([keyContext(11), ...related(14), keyContext(12)]);
+
+  const editor = EditorView.findFromDOM(page.host.querySelector('.cm-editor')!)!;
+  await act(async () => {
+    expect(undo(editor)).toBe(true);
+  });
+  expect(getDraft()?.text.en?.text).toBe('');
+  expect(getDraft()?.associated).toEqual([keyContext(11), ...related(14)]);
+  await act(async () => {
+    expect(redo(editor)).toBe(true);
+  });
+  expect(getDraft()?.text.en?.text).toBe('Drafted text 10');
+  expect(getDraft()?.associated).toEqual([keyContext(11), ...related(14), keyContext(12)]);
+  expect(data.bundle.tooltips[10]).toEqual(base);
+  await act(async () => {
+    expect(undo(editor)).toBe(true);
+  });
+  await clickAssociation(page, 'Add associated tooltip');
+  await selectAssociation(page, 'Undrafted perk');
+  await act(async () => {
+    expect(redo(editor)).toBe(true);
+  });
+  expect(getDraft()?.text.en?.text).toBe('Drafted text 10');
+  expect(getDraft()?.associated).toEqual([keyContext(11), ...related(14, 12)]);
+  await act(async () => {
+    expect(undo(editor)).toBe(true);
+  });
+  expect(getDraft()?.text.en?.text).toBe('');
+  expect(getDraft()?.associated).toEqual([keyContext(11), ...related(14, 12)]);
+  await act(async () => useDraftStore.getState().discard(10));
+  await page.settle();
+  expect(getDraft()).toBeUndefined();
+  expect(page.trigger()).toBeDefined();
+  await page.unmount();
+});
+
+it.each(['replacement', 'alias removal', 'kind edit'] as const)(
+  'ends draft ownership after a picker %s',
+  async (action) => {
+    useRealEditor = true;
+    const aliasRefresh = action === 'alias removal';
+    const base = {
+      ...tooltip(10, ''),
+      associated: [keyContext(11), ...related(...(aliasRefresh ? [13] : []))],
+    };
+    setData({ 10: base, 13: tooltip(13, ''), 14: tooltip(14, '') });
+    setEditorDraftFetch(
+      async (path) =>
+        new Response(
+          JSON.stringify(
+            path === 'index.json'
+              ? { schemaVersion: 1, hashes: [10] }
+              : { ...draft(10), references: [keyContext(12), ...related(14)] },
+          ),
+        ),
+    );
+    const page = await mount('/t/10');
+    await page.settle();
+    const dialog = await page.open();
+    const load = [...dialog.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Load draft',
+    )!;
+    await act(async () => load.click());
+    const editor = EditorView.findFromDOM(page.host.querySelector('.cm-editor')!)!;
+    const associated = () => useDraftStore.getState().drafts[10]?.next.associated;
+    expect(associated()).toEqual([...base.associated, keyContext(12), ...related(14)]);
+    if (aliasRefresh) {
+      const data = useDataStore.getState().data!;
+      // The first displayed copy now resolves to 12, but the picker removes its stored alias 13.
+      await act(async () =>
+        useDataStore.setState({
+          data: { ...data, aliases: { 13: { to: 12, kind: 'name' } } },
+        }),
+      );
+    }
+    await clickAssociation(page, 'Add associated tooltip');
+    if (action === 'kind edit') {
+      const select = page.host.querySelector<HTMLSelectElement>(
+        '[aria-label="Undrafted perk association kind"]',
+      )!;
+      await act(async () => {
+        select.value = 'related';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      expect(associated()).toEqual([keyContext(11), ...related(12, 14)]);
+    } else {
+      await clickAssociation(page, 'Remove Undrafted perk');
+      expect(associated()).toEqual(
+        aliasRefresh
+          ? [keyContext(11), keyContext(12), ...related(14)]
+          : [keyContext(11), ...related(14)],
+      );
+      if (!aliasRefresh) await selectAssociation(page, 'Undrafted perk');
+    }
+    await act(async () => {
+      expect(undo(editor)).toBe(true);
+    });
+    expect(editor.state.doc.toString()).toBe('');
+    expect(associated()).toEqual([keyContext(11), aliasRefresh ? keyContext(12) : related(12)[0]]);
+    await page.unmount();
+  },
+);
+
+it('loads, undoes, and redoes an older draft with its saved references intact', async () => {
+  useRealEditor = true;
+  const base = { ...tooltip(10, ''), associated: [keyContext(11)] };
+  setData({ 10: base });
+  const page = await mount('/t/10');
+  await page.settle();
+  const dialog = await page.open();
+  const load = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Load draft')!;
+  await act(async () => load.click());
+  await clickAssociation(page, 'Add associated tooltip');
+  const editor = EditorView.findFromDOM(page.host.querySelector('.cm-editor')!)!;
+  for (const [step, english] of [
+    [undo, ''],
+    [redo, draft(10).english],
+  ] as const) {
+    await act(async () => {
+      expect(step(editor)).toBe(true);
+    });
+    expect(editor.state.doc.toString()).toBe(english);
+    expect(useDraftStore.getState().drafts[10]?.next.associated ?? base.associated).toEqual([
+      keyContext(11),
+    ]);
+  }
   await page.unmount();
 });
 

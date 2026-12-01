@@ -1,4 +1,4 @@
-import { resolveAlias, type Lang } from '@clarity/core';
+import { isMovedInactive, resolveAlias, type Association, type Lang } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { itemFor } from '../navigation/catalog';
 
@@ -69,6 +69,35 @@ export const associationKindLabels = {
   'zh-chs': { 'key-context': '基于', related: '参考' },
   'zh-cht': { 'key-context': '基於', related: '參考' },
 } satisfies Record<Lang, { 'key-context': string; related: string }>;
+
+/** Keep existing entries and their kinds while appending new, active targets in draft order. */
+export function draftReferenceAdds(
+  data: EditorData,
+  self: number,
+  existing: readonly Association[],
+  references: readonly Association[],
+): Association[] {
+  const excluded = new Set([
+    resolveAlias(self, data.aliases),
+    ...existing.map(({ hash }) => resolveAlias(hash, data.aliases)),
+  ]);
+  const added: Association[] = [];
+  for (const reference of references) {
+    const hash = resolveAlias(reference.hash, data.aliases);
+    const tooltip = data.bundle.tooltips[hash];
+    if (
+      excluded.has(hash) ||
+      hash <= 3 ||
+      (!data.items[hash] && !tooltip) ||
+      tooltip?.archive ||
+      isMovedInactive(hash, data.bundle.inactiveMoves)
+    )
+      continue;
+    excluded.add(hash);
+    added.push({ hash, kind: reference.kind });
+  }
+  return added;
+}
 
 export function moveAssociation<T>(
   associated: readonly T[],
