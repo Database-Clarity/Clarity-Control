@@ -5,8 +5,10 @@ import {
   markupLineClasses,
   markupDefinitions,
   extractBlocks,
+  extractVariables,
   parseMarkup,
   scanBaseEnhanced,
+  variableReferences,
   type MarkupGlobals,
 } from '@clarity/core';
 import {
@@ -14,7 +16,15 @@ import {
   markupConditions,
 } from '../../../../../packages/core/src/markup/prepare';
 import { diffWords } from '../../ui/diff/diffWords';
-import type { DiffLine, DiffSpan, renderedDiff } from './renderedDiff';
+import {
+  comparisonRows,
+  diffOutputSnapshot,
+  renderedDiff,
+  renderedLineKeys,
+  variantGlobals,
+  type DiffLine,
+  type DiffSpan,
+} from './renderedDiff';
 
 interface Unit {
   from: number;
@@ -57,7 +67,7 @@ export type HunkAccount =
 
 // Only production recognizers identify markup. Ordinary text is split for the
 // raw diff; recognized blocks remain indivisible, including all-new documents.
-function units(text: string): Unit[] {
+function units(text: string, preserveCommentSeparators: boolean): Unit[] {
   const clean = markupCommentContext(text);
   const ranges = clean.comments.map((range) => ({ ...range, kind: 'comment' }));
   for (const [keyword] of markupConditions)
@@ -76,12 +86,20 @@ function units(text: string): Unit[] {
     if (definition.kind === 'variable') {
       const from = text.lastIndexOf('\n', definition.from) + 1;
       const end = text.indexOf('\n', definition.to);
-      ranges.push({ from, to: end < 0 ? text.length : end, kind: 'variable' });
+      const lineEnd = end < 0 ? text.length : end;
+      const note = clean.comments.find((range) => range.from > from && range.from < lineEnd);
+      ranges.push({ from, to: note ? note.from : lineEnd, kind: 'variable' });
     }
   // Line-anchored production constructs carry their separating newline, so
   // inserting a declaration alone cannot accidentally append it to plain text.
-  for (const range of ranges)
-    if (range.kind !== 'base/enhanced' && text[range.from - 1] === '\n') range.from--;
+  // When splitting an Enhanced body, a standalone comment with a trailing
+  // newline leaves the preceding separator with the surrounding text.
+  for (const range of ranges) {
+    const hasSeparator =
+      preserveCommentSeparators && range.kind === 'comment' && text[range.to - 1] === '\n';
+    if (!hasSeparator && range.kind !== 'base/enhanced' && text[range.from - 1] === '\n')
+      range.from--;
+  }
   ranges.sort((a, b) => a.from - b.from || b.to - a.to);
   const result: Unit[] = [];
   const plain = (from: number, to: number) => {
@@ -105,9 +123,13 @@ function units(text: string): Unit[] {
   return result;
 }
 
-export function sourceParts(before: string, after: string): Part[] {
-  const left = units(before),
-    right = units(after),
+export function sourceParts(
+  before: string,
+  after: string,
+  preserveCommentSeparators = false,
+): Part[] {
+  const left = units(before, preserveCommentSeparators),
+    right = units(after, preserveCommentSeparators),
     parts: Part[] = [];
   const encode = (list: Unit[]) =>
     list.map((unit) => 'L' + encodeURIComponent(JSON.stringify(unit.text))).join(' ');
@@ -115,8 +137,38 @@ export function sourceParts(before: string, after: string): Part[] {
     b = 0,
     pending: Part | undefined;
   const offset = (list: Unit[], index: number, text: string) => list[index]?.from ?? text.length;
+  // A standalone comment can absorb the shared line break into its source unit.
+  // Keep the break in the same part so applying or undoing it preserves the separator.
+  const attachSeparator = (comment: Part, source: Part, sourceFollows: boolean) => {
+    if (comment.kind !== 'comment' || source.kind !== 'source') return;
+    const old = before.slice(comment.from, comment.to);
+    const next = after.slice(comment.nextFrom, comment.nextTo);
+    const raw = old || next;
+    if ((old && next) || !raw.startsWith('\n') || !raw.endsWith('\n')) return;
+    const [from, to, text] = old
+      ? (['nextFrom', 'nextTo', after] as const)
+      : (['from', 'to', before] as const);
+    if (source[from] === source[to] || text[sourceFollows ? source[from] : source[to] - 1] !== '\n')
+      return;
+    if (sourceFollows) {
+      comment[to]++;
+      source[from]++;
+    } else {
+      comment[from]--;
+      source[to]--;
+    }
+  };
   const add = (part: Part) => {
     const last = parts.at(-1);
+    if (last && last.to === part.from && last.nextTo === part.nextFrom) {
+      attachSeparator(last, part, true);
+      attachSeparator(part, last, false);
+      if (last.from === last.to && last.nextFrom === last.nextTo) {
+        parts[parts.length - 1] = part;
+        return;
+      }
+      if (part.from === part.to && part.nextFrom === part.nextTo) return;
+    }
     if (
       last &&
       last.kind === part.kind &&
@@ -164,6 +216,39 @@ export function sourceParts(before: string, after: string): Part[] {
   }
   flush();
   return parts;
+}
+
+/** A changed Enhanced block can also contain a separate source-only edit. */
+function enhancedBodyParts(before: string, after: string, part: Part): Part[] {
+  if (part.kind !== 'enhanced') return [];
+  const old = before.slice(part.from, part.to);
+  const next = after.slice(part.nextFrom, part.nextTo);
+  if (!old || !next)
+    return markupCommentContext(old || next).comments.map(({ from, to }) => ({
+      kind: 'comment',
+      from: part.from + (old ? from : 0),
+      to: part.from + (old ? to : 0),
+      nextFrom: part.nextFrom + (next ? from : 0),
+      nextTo: part.nextFrom + (next ? to : 0),
+    }));
+  const open = /^\n?enhanced \(\n/.exec(old)?.[0];
+  if (!open || !next.startsWith(open) || !old.endsWith('\n)') || !next.endsWith('\n)')) return [];
+  const from = part.from + open.length;
+  const nextFrom = part.nextFrom + open.length;
+  const parts = sourceParts(
+    before.slice(from, part.to - 2),
+    after.slice(nextFrom, part.nextTo - 2),
+    true,
+  );
+  return parts.length > 1
+    ? parts.map((inner) => ({
+        kind: inner.kind,
+        from: from + inner.from,
+        to: from + inner.to,
+        nextFrom: nextFrom + inner.nextFrom,
+        nextTo: nextFrom + inner.nextTo,
+      }))
+    : [];
 }
 
 // Source characters whose meaning is markup in production: variable references,
@@ -342,6 +427,8 @@ export function* accountHunkSteps(
   after: string,
   globals: MarkupGlobals,
   diff: ReturnType<typeof renderedDiff>,
+  previous = globals,
+  renderedChange?: (part: Part) => boolean,
 ): Generator<void, HunkAccount[]> {
   const parts = sourceParts(before, after);
   const texts = { before, after };
@@ -405,7 +492,8 @@ export function* accountHunkSteps(
   const lineAt = (side: Side, offset: number) => {
     const prefix = texts[side].slice(0, offset),
       own = /(^|\n)(\) *|<\$>)$/.test(prefix);
-    const lines = parseMarkup(prefix + (own ? '\nx' : 'x'), globals).lines.length;
+    const lines = parseMarkup(prefix + (own ? '\nx' : 'x'), side === 'before' ? previous : globals)
+      .lines.length;
     return Math.min(diff[side].length, Math.max(0, lines - 1));
   };
   const definitions = (text: string) => {
@@ -543,7 +631,25 @@ export function* accountHunkSteps(
     );
     if (shares) accounts[index] = marker(parts[index], true);
   });
-  return collapse(accounts);
+  if (!renderedChange) return collapse(accounts);
+  // Check parts before collapse so an invisible edit keeps its marker even
+  // when it shares a Base marker position with a rendered Enhanced change.
+  const retained: HunkAccount[] = [];
+  for (const [index, entry] of accounts.entries()) {
+    if (entry.account === 'marker') {
+      yield;
+      const part = parts[index];
+      if (renderedChange(part)) {
+        for (const inner of enhancedBodyParts(before, after, part)) {
+          yield;
+          if (!renderedChange(inner)) retained.push(marker(inner, false));
+        }
+        continue;
+      }
+    }
+    retained.push(entry);
+  }
+  return collapse(retained);
 
   function marker(part: (typeof parts)[number], provable: boolean): HunkAccount {
     const old = before.slice(part.from, part.to),
@@ -630,14 +736,58 @@ export function* accountHunkSteps(
   }
 }
 
-/** Worker-only summary of accountHunks for the rendered view. */
+/** Synchronous source markers for the rendered view. */
 export function analyzeSourceOnly(
   before: string,
   after: string,
   globals: MarkupGlobals,
   diff: ReturnType<typeof renderedDiff>,
+  previous = globals,
 ): SourceAnalysis {
-  return drain(sourceAnalysisSteps(before, after, globals, diff));
+  return drain(sourceAnalysisSteps(before, after, globals, diff, previous));
+}
+
+/** Whether replay changed a line on this side of the actual rendered comparison. */
+function changedOnReplay(original: string[], replayed: string[], changed: number[]) {
+  if (original.length === replayed.length)
+    return changed.some((index) => original[index] !== replayed[index]);
+  let start = 0,
+    end = original.length,
+    replayEnd = replayed.length;
+  while (start < end && start < replayEnd && original[start] === replayed[start]) start++;
+  while (end > start && replayEnd > start && original[end - 1] === replayed[replayEnd - 1]) {
+    end--;
+    replayEnd--;
+  }
+  return changed.some((index) => index >= start && index < end);
+}
+
+function renamedVariables(before: string, after: string) {
+  const declarations = (source: string) => {
+    const text = markupCommentContext(source).text;
+    return {
+      values: extractVariables(text),
+      references: new Set(variableReferences(text).map(({ name }) => name)),
+    };
+  };
+  type Declarations = ReturnType<typeof declarations>;
+  const removed = (old: Declarations, next: Declarations) =>
+    Object.entries(old.values).filter(
+      ([name]) =>
+        !Object.hasOwn(next.values, name) && old.references.has(name) && !next.references.has(name),
+    );
+  const old = declarations(before);
+  const next = declarations(after);
+  const removedNames = removed(old, next);
+  const addedNames = removed(next, old);
+  const withSameValue = (names: [string, string][], opposite: [string, string][]) => {
+    const values = new Set(opposite.map(([, value]) => value));
+    return new Set(names.filter(([, value]) => values.has(value)).map(([name]) => name));
+  };
+  return {
+    before: withSameValue(removedNames, addedNames),
+    after: withSameValue(addedNames, removedNames),
+  };
 }
 
 /** analyzeSourceOnly as steps (see accountHunkSteps). */
@@ -646,8 +796,76 @@ export function* sourceAnalysisSteps(
   after: string,
   globals: MarkupGlobals,
   diff: ReturnType<typeof renderedDiff>,
+  previous = globals,
+  snapshot = diffOutputSnapshot(before, after, globals, previous),
+  enhancedDiff?: ReturnType<typeof renderedDiff>,
 ): Generator<void, SourceAnalysis> {
-  const accounts = yield* accountHunkSteps(before, after, globals, diff);
+  const variants = [false, true].flatMap((isEnhanced) => {
+    const key = isEnhanced ? 'enhanced' : 'base';
+    if (!snapshot.output[key]) return [];
+    const beforeGlobals = variantGlobals(previous, isEnhanced);
+    const afterGlobals = variantGlobals(globals, isEnhanced);
+    const rendered = snapshot[key];
+    const changed: Record<Side, number[]> = { before: [], after: [] };
+    const rows = comparisonRows(
+      isEnhanced && snapshot.output.variantsDiffer
+        ? (enhancedDiff ?? renderedDiff(before, after, afterGlobals, true, beforeGlobals))
+        : diff,
+    );
+    for (const [a, b] of rows) {
+      if (a !== null && b !== null && rendered.before[a] === rendered.after[b]) continue;
+      if (a !== null) changed.before.push(a);
+      if (b !== null) changed.after.push(b);
+    }
+    return [{ rendered, beforeGlobals, afterGlobals, changed }];
+  });
+  // The token proof is deliberately conservative around markup. Before calling
+  // an unproven part markup-only, apply and undo it in the full document. This
+  // lets the real renderer resolve conditionals, variables, and imports. Only
+  // rows that actually changed count, so e.g. a variable rename elsewhere can
+  // remain markup-only even when replaying its declaration alone breaks a reference.
+  let renames: ReturnType<typeof renamedVariables> | undefined;
+  const renderedChange = variants.length
+    ? ({ kind, from, to, nextFrom, nextTo }: Part) => {
+        // These ranges come from the production comment recognizer. Moving a
+        // comment into the other wording can swallow that wording during replay.
+        if (kind === 'comment') return false;
+        const old = before.slice(from, to);
+        const next = after.slice(nextFrom, nextTo);
+        if (kind === 'variable') {
+          // Replaying the declaration alone breaks the other name's references.
+          const names = (renames ??= renamedVariables(before, after));
+          const removed = Object.keys(extractVariables(old));
+          const added = Object.keys(extractVariables(next));
+          if (
+            removed.length + added.length > 0 &&
+            removed.every((name) => names.before.has(name)) &&
+            added.every((name) => names.after.has(name))
+          )
+            return false;
+        }
+        const applied = before.slice(0, from) + next + before.slice(to);
+        // A single replacement that produces the final source already has its render in the snapshot.
+        if (previous === globals && applied === after) return true;
+        const reverted = after.slice(0, nextFrom) + old + after.slice(nextTo);
+        return variants.some(
+          ({ rendered, beforeGlobals, afterGlobals, changed }) =>
+            (changed.before.length > 0 &&
+              changedOnReplay(
+                rendered.before,
+                renderedLineKeys(applied, beforeGlobals),
+                changed.before,
+              )) ||
+            (changed.after.length > 0 &&
+              changedOnReplay(
+                rendered.after,
+                renderedLineKeys(reverted, afterGlobals),
+                changed.after,
+              )),
+        );
+      }
+    : undefined;
+  const accounts = yield* accountHunkSteps(before, after, globals, diff, previous, renderedChange);
   return {
     // Collapsed markers are shared by every hunk they cover: list each once.
     markers: [
