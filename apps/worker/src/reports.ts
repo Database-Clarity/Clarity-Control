@@ -1269,10 +1269,33 @@ export async function reports(request: Request, env: Env): Promise<Response> {
           throw new HttpError(409, 'Fix is not published');
         if (!row.published_at) set('published_at', now());
       }
+      // Undo of a triage: only by the person who triaged it, and only while that triage is still
+      // the report's last change (every versioned change records an event; the expected version
+      // above pins the version the triage produced).
+      let undoTriage = false;
       if (input.action === 'reopen') {
-        if (active) throw new HttpError(409, 'Report already open');
+        if (active) {
+          const last = await sql(
+            db,
+            'SELECT actor_id,action,from_status,to_status FROM events WHERE report_id=? ORDER BY at DESC,rowid DESC LIMIT 1',
+            row.id,
+          ).first<{
+            actor_id: number | null;
+            action: string;
+            from_status: string | null;
+            to_status: string | null;
+          }>();
+          if (
+            row.status !== 'triaged' ||
+            last?.action !== 'triage' ||
+            last.from_status !== 'open' ||
+            last.to_status !== 'triaged' ||
+            last.actor_id !== user!.id
+          )
+            throw new HttpError(409, 'Report already open');
+          undoTriage = true;
+        } else set('published_at', null);
         status = 'open';
-        set('published_at', null);
       }
       if (input.action === 'close') status = 'closed';
       if (input.action === 'reject') {
@@ -1355,7 +1378,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
           at,
           user!.id,
           user!.login,
-          input.action,
+          undoTriage ? 'untriage' : input.action,
           row.status,
           status,
           responseText ?? input.reason ?? null,
@@ -1367,7 +1390,9 @@ export async function reports(request: Request, env: Env): Promise<Response> {
         id: row.id,
         status,
         version: row.version + 1,
-        ...(input.action === 'reopen' ? { reopened_at: at, reopened_from: row.status } : {}),
+        ...(input.action === 'reopen' && !undoTriage
+          ? { reopened_at: at, reopened_from: row.status }
+          : {}),
         ...(responseText ? { response: { text: responseText, by: user!.login, at } } : {}),
       });
     }

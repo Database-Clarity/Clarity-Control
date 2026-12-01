@@ -1608,8 +1608,9 @@ describe('reports local D1', () => {
       (await call(`/reports/${id}/action`, 'POST', { action: 'close', expected_version: 1 }, 2))
         .status,
     ).toBe(409);
+    // Another role holder cannot undo user 2's triage.
     expect(
-      (await call(`/reports/${id}/action`, 'POST', { action: 'reopen', expected_version: 2 }, 2))
+      (await call(`/reports/${id}/action`, 'POST', { action: 'reopen', expected_version: 2 }, 3))
         .status,
     ).toBe(409);
     expect(
@@ -1624,6 +1625,49 @@ describe('reports local D1', () => {
       (await call(`/reports/${id}/action`, 'POST', { action: 'reopen', expected_version: 3 }, 3))
         .status,
     ).toBe(200);
+  });
+  it('lets the person who triaged a report undo it while that triage is its last change', async () => {
+    const action = (id: string, body: object, user: number) =>
+      call(`/reports/${id}/action`, 'POST', body, user);
+    const file = async () =>
+      ((await (await call('/reports', 'POST', payload(), 5)).json()) as { id: string }).id;
+
+    // Own undo: back to open, recorded as an undo (not shown as a reopen).
+    const own = await file();
+    expect((await action(own, { action: 'triage', expected_version: 1 }, 2)).status).toBe(200);
+    const undone = await action(own, { action: 'reopen', expected_version: 2 }, 2);
+    expect(undone.status).toBe(200);
+    expect(await undone.json()).toEqual({ id: own, status: 'open', version: 3 });
+    expect(
+      await db
+        .prepare(
+          'SELECT r.status,e.action,e.actor_id FROM reports r JOIN events e ON e.report_id=r.id WHERE r.id=? ORDER BY e.at DESC,e.rowid DESC LIMIT 1',
+        )
+        .bind(own)
+        .first(),
+    ).toEqual({ status: 'open', action: 'untriage', actor_id: 2 });
+    // The undo is not a reopen of a resolved report.
+    const row = (
+      (await (
+        await call(`/reports?hash=${payload().owner_hash}&lang=en`, 'GET', undefined, 2)
+      ).json()) as { id: string; reopened_at: number | null }[]
+    ).find((report) => report.id === own);
+    expect(row?.reopened_at).toBeNull();
+
+    // An intervening change (a claim by someone else) ends the undo, even at the current version.
+    const claimed = await file();
+    expect((await action(claimed, { action: 'triage', expected_version: 1 }, 2)).status).toBe(200);
+    expect((await action(claimed, { action: 'claim', expected_version: 2 }, 3)).status).toBe(200);
+    expect((await action(claimed, { action: 'reopen', expected_version: 3 }, 2)).status).toBe(409);
+    // A stale version is refused before anything else.
+    expect((await action(claimed, { action: 'reopen', expected_version: 2 }, 2)).status).toBe(409);
+
+    // Another user, and a second undo of the same triage, are refused.
+    const other = await file();
+    expect((await action(other, { action: 'triage', expected_version: 1 }, 2)).status).toBe(200);
+    expect((await action(other, { action: 'reopen', expected_version: 2 }, 3)).status).toBe(409);
+    expect((await action(other, { action: 'reopen', expected_version: 2 }, 2)).status).toBe(200);
+    expect((await action(other, { action: 'reopen', expected_version: 3 }, 2)).status).toBe(409);
   });
   it('invalidates a 304 after deleting the older of equal-timestamp reports', async () => {
     const a = await call('/reports', 'POST', payload()),
