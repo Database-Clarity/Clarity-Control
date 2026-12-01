@@ -6,6 +6,19 @@ import {
   type CustomSnippet,
 } from '../../../../../../packages/core/src/customSnippets';
 import { getLocalizedSnippets, loadEditorSnippets } from '../../../services/snippets';
+import { baseEnhancedOnly } from '../markupScope';
+
+export const enhancedSnippetNote = 'Only offered in categories with enhanced items';
+
+export function snippetScope({ id, template }: Pick<CustomSnippet, 'id' | 'template'>) {
+  const scope = customSnippetScope(template);
+  const metadata = teamSnippetMetadata.get(id);
+  return {
+    ...scope,
+    enhanced: scope.enhanced || (metadata !== undefined && baseEnhancedOnly.has(metadata.id)),
+    metadata,
+  };
+}
 
 /** Personal and team snippets load per account and language. Fixed tools are available immediately. */
 export interface CustomEntry {
@@ -36,12 +49,13 @@ export interface SnippetCatalogue {
 }
 
 export const emptyCatalogue: SnippetCatalogue = { mine: [], team: [], local: new Map() };
+// Account and language loads replace the snapshot, so typing can reuse its filtered lists.
+const ordinaryCatalogues = new WeakMap<SnippetCatalogue, SnippetCatalogue>();
 
 const never = /(?!)/;
 
 function entry(source: 'mine' | 'team', snippet: CustomSnippet, english = false): CustomEntry {
-  const scope = customSnippetScope(snippet.template);
-  const metadata = source === 'team' ? teamSnippetMetadata.get(snippet.id) : undefined;
+  const { metadata, ...scope } = snippetScope(snippet);
   return {
     source,
     snippet: {
@@ -155,8 +169,18 @@ export function invalidateSnippetCatalogue(): void {
 }
 
 /** What the menus offer now for this language (built-ins only until loaded). */
-export function snippetCatalogue(lang: Lang = 'en'): SnippetCatalogue {
-  return useSnippetCatalogue.getState().byLang[lang] ?? emptyCatalogue;
+export function snippetCatalogue(lang: Lang = 'en', includeEnhanced = true): SnippetCatalogue {
+  const catalogue = useSnippetCatalogue.getState().byLang[lang] ?? emptyCatalogue;
+  if (includeEnhanced) return catalogue;
+  const cached = ordinaryCatalogues.get(catalogue);
+  if (cached) return cached;
+  const ordinary = {
+    mine: catalogue.mine.filter((entry) => !entry.enhanced),
+    team: catalogue.team.filter((entry) => !entry.enhanced),
+    local: catalogue.local,
+  };
+  ordinaryCatalogues.set(catalogue, ordinary);
+  return ordinary;
 }
 
 /** A built-in snippet with the target language's words, and whether it is shown in English. */

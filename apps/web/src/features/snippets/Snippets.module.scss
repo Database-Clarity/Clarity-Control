@@ -174,9 +174,15 @@
 }
 
 .hintText,
-.muted {
+.muted,
+.scopeNote {
   color: var(--text2);
   font-size: 0.75rem;
+}
+
+.scopeNote {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
 }
 
 .error {

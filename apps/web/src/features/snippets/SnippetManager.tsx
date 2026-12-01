@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { CustomSnippet } from '../../../../../packages/core/src/customSnippets';
 import { SnippetConflictError } from '../../services/snippets';
+import { enhancedSnippetNote, snippetScope } from '../editor/suggest/custom';
 import {
   SnippetFields,
   saveError,
@@ -21,6 +22,12 @@ const draftOf = (snippet: CustomSnippet): SnippetDraft => ({
 
 export const conflictMessage =
   'This snippet changed somewhere else since this list loaded. Reload to see the current version, then make your change again.';
+
+export function SnippetScopeNote({ snippet }: { snippet: Pick<CustomSnippet, 'id' | 'template'> }) {
+  return snippetScope(snippet).enhanced ? (
+    <span className={styles.scopeNote}>{enhancedSnippetNote}</span>
+  ) : null;
+}
 
 /**
  * A list of snippets with edit, delete, and new: Settings → Snippets (yours) and Management →
@@ -281,6 +288,7 @@ export function SnippetManager({
                       </button>
                     </div>
                   )}
+                  <SnippetScopeNote snippet={snippet} />
                 </>
               )}
             </li>

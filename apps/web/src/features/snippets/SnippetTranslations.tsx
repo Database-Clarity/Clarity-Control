@@ -17,7 +17,7 @@ import {
 } from '../../services/snippets';
 import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
 import { SnippetFields, saveError, type SnippetDraft, type SnippetErrors } from './SnippetFields';
-import { conflictMessage } from './SnippetManager';
+import { conflictMessage, SnippetScopeNote } from './SnippetManager';
 import styles from './Snippets.module.scss';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
@@ -63,11 +63,13 @@ export function SnippetWords({
   lang,
   query = '',
   onCounts,
+  showScope = false,
 }: {
   lang: Lang;
   /** Shows only the snippets whose label or text contains it. */
   query?: string;
   onCounts?(counts: SnippetCounts | null): void;
+  showScope?: boolean;
 }) {
   const [english, setEnglish] = useState<EnglishSnippet[] | null>(null);
   const [translations, setTranslations] = useState<Record<string, SnippetTranslation>>({});
@@ -268,6 +270,7 @@ export function SnippetWords({
             {shown.map((snippet) => {
               const state = stateOf(snippet.id);
               const current = translations[snippet.id];
+              const offered = current && state !== 'outdated' ? current : snippet;
               return (
                 <li key={snippet.id} className={styles.row}>
                   {editing?.id === snippet.id ? (
@@ -310,12 +313,8 @@ export function SnippetWords({
                   ) : (
                     <>
                       <div className={styles.summary}>
-                        <span className={styles.label}>
-                          {current && state !== 'outdated' ? current.label : snippet.label}
-                        </span>
-                        <code className={styles.text}>
-                          {current && state !== 'outdated' ? current.template : snippet.template}
-                        </code>
+                        <span className={styles.label}>{offered.label}</span>
+                        <code className={styles.text}>{offered.template}</code>
                       </div>
                       <span className={styles.state} data-state={state}>
                         {state === 'outdated'
@@ -378,6 +377,11 @@ export function SnippetWords({
                             </button>
                           ))}
                       </span>
+                      {showScope && snippet.id.startsWith('team:') && (
+                        <SnippetScopeNote
+                          snippet={{ id: snippet.id, template: offered.template }}
+                        />
+                      )}
                     </>
                   )}
                 </li>
