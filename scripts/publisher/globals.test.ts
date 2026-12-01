@@ -441,60 +441,53 @@ describe('in-place shared text publication', () => {
     'mismatched engine',
     'mismatched engine PIN',
     'production',
-  ])(
-    'plans a shared change alongside published native variants with %s',
-    async (target) => {
-      const f = await inPlaceFixture();
-      const doc = tooltip(142, 'Duration: {{10 seconds}{11 seconds}}.');
-      const pin = f.read('.publisher/PIN');
-      if (target !== 'no publisher capability')
-        pin.capabilities.push(testNativeBaseEnhancedCapability);
-      const destination = target === 'production' ? 'converter' : 'converter-v2-test';
-      const store = f.read('globals/live/converter-v2-test.json');
-      f.change({
-        '.publisher/PIN': pin,
-        [globalsInPlacePath]: { ...f.read(globalsInPlacePath), destination },
-        [`globals/live/${destination}.json`]: { ...store, destination },
-        'tooltips/142.json': doc,
-        'live/tooltips/142.json': doc,
-      });
-      const previous = f.git.head(L)!;
-      const input = live(f);
-      input.perks[142] = exportLegacy(
-        [doc],
-        0,
-        f.options.facts,
-        {},
-        { testNativeBaseEnhanced: true },
-      )[142];
-      const engineOid = f.git.writeBlob('export const engine = true;');
-      const pinOid = f.git.writeBlob('a'.repeat(40));
-      const next = f.git.commit(previous, {
-        ...f.git.tree(previous),
-        'liveDescriptions.json': f.git.writeBlob(encode(input)),
-        [exportEnginePath]:
-          target === 'mismatched engine' ? f.git.writeBlob('other engine') : engineOid,
-        [exportEnginePinPath]:
-          target === 'mismatched engine PIN' ? f.git.writeBlob('b'.repeat(40)) : pinOid,
-        ...(target !== 'no engine record' && {
-          [exportEngineCapabilitiesPath]: f.git.writeBlob(
-            encode({ version: 1, nativeBaseEnhanced: true, engineOid, pinOid }),
-          ),
-        }),
-      });
-      f.options.repo = 'Database-Clarity/Live-Clarity-Database';
-      f.options.liveBranch = destination;
-      f.git.refs.set(`refs/heads/${destination}`, next);
-      const review = pending(f).find(({ id }) => id === f.entry.id)!;
-      if (target === 'verified TEST') {
-        expect(review.refusal).toBeUndefined();
-        expect(review.affected).toEqual([141]);
-      } else {
-        expect(review.refusal).toBe(baseEnhancedPublishMessage);
-        expect(review.affected).toEqual([]);
-      }
-    },
-  );
+  ])('plans a shared change alongside published native variants with %s', async (target) => {
+    const f = await inPlaceFixture();
+    const doc = tooltip(142, 'Duration: {{10 seconds}{11 seconds}}.');
+    const pin = f.read('.publisher/PIN');
+    if (target !== 'no publisher capability')
+      pin.capabilities.push(testNativeBaseEnhancedCapability);
+    const destination = target === 'production' ? 'converter' : 'converter-v2-test';
+    const store = f.read('globals/live/converter-v2-test.json');
+    f.change({
+      '.publisher/PIN': pin,
+      [globalsInPlacePath]: { ...f.read(globalsInPlacePath), destination },
+      [`globals/live/${destination}.json`]: { ...store, destination },
+      'tooltips/142.json': doc,
+      'live/tooltips/142.json': doc,
+    });
+    const previous = f.git.head(L)!;
+    const input = live(f);
+    const native = exportLegacy([doc], 0, f.options.facts, {}, { testNativeBaseEnhanced: true });
+    const engineOid = f.git.writeBlob('export const engine = true;');
+    const pinOid = f.git.writeBlob('a'.repeat(40));
+    const next = f.git.commit(previous, {
+      ...f.git.tree(previous),
+      'liveDescriptions.json': f.git.writeBlob(
+        encode({ ...input, perks: { ...input.perks, ...native } }),
+      ),
+      [exportEnginePath]:
+        target === 'mismatched engine' ? f.git.writeBlob('other engine') : engineOid,
+      [exportEnginePinPath]:
+        target === 'mismatched engine PIN' ? f.git.writeBlob('b'.repeat(40)) : pinOid,
+      ...(target !== 'no engine record' && {
+        [exportEngineCapabilitiesPath]: f.git.writeBlob(
+          encode({ version: 1, nativeBaseEnhanced: true, engineOid, pinOid }),
+        ),
+      }),
+    });
+    f.options.repo = 'Database-Clarity/Live-Clarity-Database';
+    f.options.liveBranch = destination;
+    f.git.refs.set(`refs/heads/${destination}`, next);
+    const review = pending(f).find(({ id }) => id === f.entry.id)!;
+    if (target === 'verified TEST') {
+      expect(review.refusal).toBeUndefined();
+      expect(review.affected).toEqual([141]);
+    } else {
+      expect(review.refusal).toBe(baseEnhancedPublishMessage);
+      expect(review.affected).toEqual([]);
+    }
+  });
 
   it('drains ordinary work while sustained saves race the optional translation summary', async () => {
     const f = await inPlaceFixture();

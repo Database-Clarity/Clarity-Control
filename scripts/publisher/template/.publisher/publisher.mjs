@@ -33735,6 +33735,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
     }
   }
   const pending = pendingEntries(published.store, saved);
+  let testNativeBaseEnhanced;
   const globalsPending = pending.map((entry) => {
     const previous = published.store.entries.find(({ id }) => id === entry.id);
     const renamed = previous && !previous.tombstone && !entry.tombstone && previous.name !== entry.name;
@@ -33743,7 +33744,17 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
     let refusal2;
     let renameOnly = false;
     try {
-      const plan = planInPlaceRelease(pub, tree, input2, [{ id: entry.id, expected: digest6 }], true);
+      testNativeBaseEnhanced ??= pub.testNativeBaseEnhancedAt(tree, live);
+      const plan = planInPlaceRelease(
+        pub,
+        tree,
+        input2,
+        [{ id: entry.id, expected: digest6 }],
+        true,
+        false,
+        false,
+        testNativeBaseEnhanced
+      );
       affected = [.../* @__PURE__ */ new Set([...Object.keys(plan.refills).map(Number), ...plan.rewritten.keys()])];
       renameOnly = !!renamed && Object.keys(plan.refills).length === 0 && stableStringify(sourceIdentity2({ ...previous, name: entry.name })) === stableStringify(sourceIdentity2(entry));
     } catch (error62) {
