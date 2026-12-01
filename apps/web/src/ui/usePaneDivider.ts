@@ -9,6 +9,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useSettingsStore, type PaneState } from '../stores/settings';
 import { scaledPx } from './scale';
 
@@ -140,7 +141,6 @@ export function usePaneDivider(options: PaneDividerOptions): PaneDividerHandle {
       },
     } as RefObject<HTMLDivElement>;
   }, []);
-  const measuredElement = useRef<HTMLDivElement>();
   const [containerWidth, setContainerWidth] = useState(0);
   const savedPane = useSettingsStore((state) => state.device.panes[storeKey]);
   const [memory, setMemory] = useState<PaneState | undefined>();
@@ -157,18 +157,22 @@ export function usePaneDivider(options: PaneDividerOptions): PaneDividerHandle {
   useLayoutEffect(() => {
     if (paused || !element) return;
     const measure = () => {
-      measuredElement.current = element;
       setContainerWidth(element.getBoundingClientRect().width);
     };
-    // The first mount still clamps before paint. Resuming the same workspace
-    // keeps its known width until the observer delivers the current layout;
-    // reading geometry here would flush every newly restored panel's layout.
-    if (measuredElement.current !== element || typeof ResizeObserver === 'undefined') measure();
-    if (typeof ResizeObserver === 'undefined') return;
+    // Without an observer the first mount clamps here, before paint. With one, its first
+    // callback (before the first paint too, applied with flushSync) delivers the width, so a
+    // mount inside a route's commit does not force the page's layout; resuming the same
+    // workspace keeps its known width until the observer delivers the current layout.
+    if (typeof ResizeObserver === 'undefined') {
+      measure();
+      return;
+    }
     const observer = new ResizeObserver(([entry] = []) => {
       const size = entry?.borderBoxSize?.[0];
-      if (size) setContainerWidth(size.inlineSize);
-      else measure();
+      flushSync(() => {
+        if (size) setContainerWidth(size.inlineSize);
+        else measure();
+      });
     });
     observer.observe(element, { box: 'border-box' });
     return () => observer.disconnect();

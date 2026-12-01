@@ -55,10 +55,16 @@ beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
+      report: (entries: ResizeObserverEntry[]) => void;
       constructor(callback: () => void) {
+        this.report = callback;
         resize = callback;
       }
-      observe() {}
+      observe(target: Element) {
+        // A real observer reports each new target once, before the next paint (here at once,
+        // inside the synchronous act, so the first commit already has it).
+        this.report([{ target } as unknown as ResizeObserverEntry]);
+      }
       disconnect() {}
     },
   );
