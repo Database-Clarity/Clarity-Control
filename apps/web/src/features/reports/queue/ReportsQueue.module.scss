@@ -206,8 +206,8 @@
   font-size: 0.6875rem;
   color: var(--text3);
   white-space: nowrap;
-  // The kind word goes first when the column is narrow (under 22 rem).
-  @container (max-width: 22rem) {
+  // The kind word goes first when the column is narrow.
+  @container (max-width: 20rem) {
     display: none;
   }
 }

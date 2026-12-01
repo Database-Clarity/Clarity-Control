@@ -170,8 +170,9 @@ function LayoutContent() {
     min: COLUMN_MIN,
     max: COLUMN_MAX,
     reserve: MAIN_MIN,
-    // The Reports list is 23.5 rem at 1280 and 18 rem at 768 (its spec).
-    defaultWidth: isReports ? (compact ? 288 : 376) : laptop ? 304 : 336,
+    // The Reports list holds 23.5 rem of rows at 1280 and 18 rem at 768 (its spec), plus the
+    // column padding.
+    defaultWidth: isReports ? (compact ? 312 : 400) : laptop ? 304 : 336,
     collapsible: previewColumn,
     // Compact windows start with the preview hidden; opening it pushes the page (the editor is
     // never covered). That is not a saved choice, so the desktop widths are left as they were.
