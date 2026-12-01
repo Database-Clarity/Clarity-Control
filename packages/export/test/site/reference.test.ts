@@ -161,6 +161,27 @@ test('spaced value arrows keep their adjacent words and punctuation', () => {
   expect(output.textContent).toBe('Small Shards: 10%  17.5%.');
 });
 
+test('right words only stay in regular arrow groups within the wrap limit', () => {
+  const output: HTMLElement = renderer.renderDom([
+    {
+      parts: [
+        { text: '12345' },
+        { symbol: 'arrow' },
+        { text: '123', style: ['bold'] },
+        { text: '456 and 12345' },
+        { symbol: 'arrow' },
+        { text: '123', style: ['bold'] },
+        { text: '4567' },
+      ],
+    },
+  ]);
+  expect([...output.querySelectorAll('.clarity-glue')].map((run) => run.textContent)).toEqual([
+    '12345123456',
+    '12345',
+  ]);
+  expect(output.textContent).toBe('12345123456 and 123451234567');
+});
+
 test('short value chains expose fallback breaks between arrows', () => {
   const parts = [
     { text: '0' },

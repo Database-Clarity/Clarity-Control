@@ -5,6 +5,8 @@ export interface WrapPart {
   ranges?: readonly { from: number; to: number }[];
 }
 
+export const arrowGlueLimit = 12;
+
 interface Slice {
   index: number;
   from: number;
@@ -82,7 +84,7 @@ export function symbolWrapEdges(parts: WrapPart[], slices: Slice[]) {
 }
 
 /** Find display runs that must move together, without changing the source parts. */
-export function symbolWrapRuns(parts: WrapPart[]) {
+export function symbolWrapRuns(parts: WrapPart[], arrowLimit: number) {
   const runs: { glued: boolean; slices: Slice[] }[] = [];
   let word: Slice[] = [];
   let spaces: Slice[] = [];
@@ -114,6 +116,24 @@ export function symbolWrapRuns(parts: WrapPart[]) {
     }
     spaces = [];
   };
+  // Count each touching word across styled parts, including its spaces next to the arrow.
+  const arrowSide = (index: number, step: number) => {
+    let length = 0;
+    let inWord = false;
+    for (let at = index + step; parts[at] && !parts[at].symbol; at += step) {
+      const characters = Array.from(parts[at].text ?? '');
+      if (step < 0) characters.reverse();
+      for (const character of characters) {
+        if (/[\r\n\u2028\u2029]/u.test(character)) return length;
+        if (character === '\u2060') continue;
+        if (/[^\S\u00a0\u202f]/u.test(character)) {
+          if (inWord) return length;
+        } else inWord = true;
+        if (++length > arrowLimit) return length;
+      }
+    }
+    return length;
+  };
   parts.forEach(({ text = '', symbol, atomic, ranges }, index) => {
     if (symbol) {
       // Only a regular arrow binds across authored spaces.
@@ -122,6 +142,8 @@ export function symbolWrapRuns(parts: WrapPart[]) {
       glued ||= word.length > 0;
       word.push({ index, from: 0, to: text.length });
       afterSymbol = symbol;
+      if (symbol === 'arrow' && arrowSide(index, -1) + 1 + arrowSide(index, 1) > arrowLimit)
+        flush();
       return;
     }
     if (!text) {

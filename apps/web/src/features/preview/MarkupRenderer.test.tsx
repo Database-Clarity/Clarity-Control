@@ -193,6 +193,22 @@ it('keeps value arrows with both words across spaces, chained values, and word j
   }
 });
 
+it('keeps the right side of regular arrows only within the wrap limit', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const source = '12345<arrow/><bold 123 />456 and 12345<arrow/><bold 123 />4567';
+  try {
+    await act(async () => root.render(<Lines lines={parseMarkup(source).lines} />));
+    const groups = [...host.querySelectorAll('[aria-label="leads to"]')].map(
+      (arrow) => arrow.closest('[class*=iconGlue]')?.textContent,
+    );
+    expect(groups).toEqual(['12345123456', '12345']);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it('keeps unchanged text between diff marks in a symbol run', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement('div'),
