@@ -2041,6 +2041,58 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         }
       },
     );
+    it('refuses production set bonuses without a bound release, including receipt replay', async () => {
+      const f = await setup('converter');
+      f.options.repo = 'Database-Clarity/Live-Clarity-Database';
+      const ref = 'refs/heads/converter';
+      const source = f.git.tree(f.git.head(D)!);
+      const publisherPin = f.pub.read<{ capabilities: string[] }>(source, '.publisher/PIN')!;
+      f.change(D, {
+        '.publisher/PIN': {
+          ...publisherPin,
+          capabilities: [...publisherPin.capabilities, productionPublishHoldsCapability],
+        },
+      });
+      const expected = await rows(f, { 125: 'Reviewed armor bonus.' });
+      f.options.facts[125].type = 'Armor Set Bonus';
+      const engineOid = f.git.writeBlob('set-bonus fixture engine');
+      const pinOid = f.git.writeBlob('c'.repeat(40) + '\n');
+      const install = (at: string, released: boolean) =>
+        f.git.commit(
+          at,
+          {
+            ...f.git.tree(at),
+            [exportEnginePath]: engineOid,
+            [exportEnginePinPath]: pinOid,
+            [exportEngineCapabilitiesPath]: f.git.writeBlob(
+              JSON.stringify({
+                version: 1,
+                nativeBaseEnhanced: true,
+                ...(released && { productionPublishHolds: true }),
+                engineOid,
+                pinOid,
+              }),
+            ),
+          },
+          'Install fixture set-bonus engine',
+        );
+      const original = f.git.head(ref)!;
+      const held = install(original, false);
+      f.git.cas(ref, original, held);
+      await f.request(A, [125], expected);
+      await f.pub.operation(A);
+      expect(log(f, A).result).toMatchObject({ status: 'rejected', error: setBonusHoldMessage });
+      expect(f.git.head(ref)).toBe(held);
+      expect(f.pub.receipt(held, A)).toBeUndefined();
+
+      const released = install(held, true);
+      f.git.cas(ref, held, released);
+      await f.request(B, [125], expected);
+      await f.pub.operation(B);
+      f.assertDone(B);
+      const receipt = f.pub.receipt(f.git.head(ref)!, B)!;
+      expect(() => f.pub.merge(held, receipt)).toThrow(setBonusHoldMessage);
+    });
     it('keeps alias-only stamps while previewing and publishing real edits and uncertain history', async () => {
       const f = await setup();
       f.tooltip.text.en!.text = '<solar Scorch />';
