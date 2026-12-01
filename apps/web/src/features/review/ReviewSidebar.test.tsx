@@ -127,7 +127,7 @@ const approvedArrowHashes = `
 it('includes the exact old-arrow cohort without changing unrelated or paired selections', async () => {
   vi.stubEnv('VITE_PUBLISHER_ENABLED', '1');
   const previousData = useDataStore.getState();
-  const previousOps = usePublishState.getState().ops;
+  const { ops: previousOps, settledOps: previousSettledOps } = usePublishState.getState();
   const previousSession = useReviewSession.getState();
   const at = '2026-01-01T00:00:00Z';
   const arrow: GlobalRecord = {
@@ -257,14 +257,43 @@ it('includes the exact old-arrow cohort without changing unrelated or paired sel
     await act(async () => useReviewQueue.getState().setEntries(rows));
     expect(action()).toBeDefined();
 
-    // A successful operation with the same digest remains evidence even when its row still
-    // compares as a migration leftover. A held row has no successful result.
-    await act(async () => usePublishState.setState({
-      ops: [{ ...op, status: 'done', held: [{ hash: held, name: rows[0]!.name, reason: 'Held' }] }],
-    }));
-    expect(action()).toBeDefined();
-    await act(async () => usePublishState.setState({ ops: [{ ...op, status: 'done' }] }));
+    // A dismissed partial success still retires the exact successful tick. The held and
+    // unrelated rows remain in the ordinary selection.
+    const rampage = 3425386926;
+    await act(async () => {
+      useReviewQueue.getState().clearSelection();
+      useReviewQueue.getState().includeAll([held, rampage, 1]);
+    });
+    const settled: PublishOp = {
+      ...op,
+      hashes: [held, rampage],
+      expected: { ...op.expected, [rampage]: approvedOldArrowVersions[rampage]! },
+      previous: { [rampage]: approvedOldArrowVersions[rampage]! },
+      status: 'done',
+      dismissed: true,
+      held: [{ hash: held, name: rows[0]!.name, reason: 'Held' }],
+    };
+    await act(async () => usePublishState.setState({ settledOps: [settled] }));
     expect(action(232)).toBeDefined();
+    expect(useReviewQueue.getState().selected).toEqual(new Set([held, 1]));
+
+    // Rereading the same operation leaves a deliberate manual re-include alone.
+    await act(async () => {
+      useReviewQueue.getState().includeAll([rampage]);
+      usePublishState.setState({ settledOps: [{ ...settled }] });
+    });
+    expect(useReviewQueue.getState().selected).toEqual(new Set([held, rampage, 1]));
+
+    await act(async () => {
+      const queue = useReviewQueue.getState();
+      usePublishState.setState({ settledOps: [] });
+      queue.setEntries(rows.map((row) =>
+        row.tooltip.hash === rampage ? { ...row, savedVersion: 'newer' } : row,
+      ));
+      queue.includeAll([rampage]);
+      usePublishState.setState({ settledOps: [{ ...settled }] });
+    });
+    expect(useReviewQueue.getState().versions.get(rampage)).toBe('newer');
 
     // The real pair rules currently use only unapproved hashes. Exercise the boundary if a
     // normal pair would expand a future eligible approval into an unrelated row.
@@ -281,7 +310,7 @@ it('includes the exact old-arrow cohort without changing unrelated or paired sel
   } finally {
     await act(async () => {
       useDataStore.setState(previousData);
-      usePublishState.setState({ ops: previousOps });
+      usePublishState.setState({ ops: previousOps, settledOps: previousSettledOps });
       useReviewSession.setState(previousSession);
     });
     vi.unstubAllEnvs();

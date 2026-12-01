@@ -6,6 +6,7 @@ import { subscribeSavedRows } from '../../stores/savedOverlay';
 import { canPublishTranslations, canPushLive, publishLanguages } from '../auth/permissions';
 import { rowKey, type RowKey } from './globalRows';
 import type { PendingTooltip } from './model';
+import { settledOldArrowVersions } from './oldArrowRows';
 import { activeHashes, usePublishState } from './publishDriver';
 import { reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
 import { usePublished } from './published';
@@ -122,6 +123,10 @@ function reconcile(state: ReviewQueueState, entries: PendingTooltip[]) {
     entries,
     ...retainRows(state, (row) => index.get(row.key)?.savedVersion === row.version, entries),
   };
+}
+
+function keepUnsettledArrows(settled: ReadonlyMap<number, string>) {
+  return ({ key, version }: SavedRow) => typeof key !== 'number' || settled.get(key) !== version;
 }
 
 function retainRows(
@@ -417,7 +422,12 @@ function syncAccount({ user, loading }: ReturnType<typeof useAuthStore.getState>
   const state = useReviewQueue.getState();
   if (accountKnown && state.account === account) return;
   const stored = accountKnown ? noVersions : readVersions(account);
-  const versions = new Map([...stored].filter(([key]) => listed({ key })));
+  const unsettled = keepUnsettledArrows(
+    settledOldArrowVersions(usePublishState.getState().settledOps, account),
+  );
+  const versions = new Map(
+    [...stored].filter(([key, version]) => listed({ key }) && unsettled({ key, version })),
+  );
   if (versions.size !== stored.size) writeVersions(account, versions);
   if (accountKnown && state.versions.size) writeVersions(account, noVersions);
   accountKnown = true;
@@ -426,6 +436,25 @@ function syncAccount({ user, loading }: ReturnType<typeof useAuthStore.getState>
 }
 useAuthStore.subscribe(syncAccount);
 syncAccount(useAuthStore.getState());
+
+// An exact successful migration version can still compare as a leftover when its marker did
+// not move. Retire that tick when the indexed operation settles or is restored in a fresh tab.
+usePublishState.subscribe(({ settledOps }, previous) => {
+  if (!settledOps.length || settledOps === previous.settledOps) return;
+  const state = useReviewQueue.getState();
+  if (!state.versions.size && !state.decisions.length && !state.message) return;
+  const settled = settledOldArrowVersions(settledOps, state.account);
+  for (const [hash, version] of settledOldArrowVersions(previous.settledOps, state.account))
+    if (settled.get(hash) === version) settled.delete(hash);
+  if (!settled.size) return;
+  const unsettled = keepUnsettledArrows(settled);
+  if (
+    [...state.versions].some(([key, version]) => !unsettled({ key, version })) ||
+    state.decisions.some((row) => !unsettled(row) || (row.mate && !unsettled(row.mate))) ||
+    (state.message && !unsettled(state.message))
+  )
+    useReviewQueue.setState(retainRows(state, unsettled));
+});
 
 // Retire changed picks when the save is acknowledged. A reload can otherwise restore an old
 // pick while the bundle still has the old text and the tab's saved overlay is gone.

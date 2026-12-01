@@ -6,6 +6,19 @@ import type { PendingTooltip } from './model';
 type Pair = { base: number; enhanced: number };
 type Acknowledgments = Readonly<Record<string, { digest: string }>>;
 
+export function settledOldArrowVersions(ops: readonly PublishOp[], account: string | null) {
+  const settled = new Map<number, string>();
+  for (const op of ops) {
+    if (op.userId !== account || (op.status !== 'done' && op.status !== 'unchanged')) continue;
+    const held = new Set(op.held?.map(({ hash }) => hash));
+    for (const hash of op.hashes) {
+      const approved = approvedOldArrowVersions[hash];
+      if (approved && op.expected[hash] === approved && !held.has(hash)) settled.set(hash, approved);
+    }
+  }
+  return settled;
+}
+
 /** Successful matching rows are visible in the existing tab acknowledgment or retained operation. */
 export function oldArrowRows(
   entries: readonly PendingTooltip[],
@@ -19,15 +32,7 @@ export function oldArrowRows(
   const skipped: string[] = [];
   if (!globals?.entries.some(({ id, tombstone }) => id === legacyEnhancedArrowGlobalId && !tombstone))
     return { hashes: [], skipped };
-  const settled = new Set<number>();
-  for (const op of ops) {
-    if (op.userId !== account || (op.status !== 'done' && op.status !== 'unchanged')) continue;
-    const held = new Set(op.held?.map(({ hash }) => hash));
-    for (const hash of op.hashes) {
-      const approved = approvedOldArrowVersions[hash];
-      if (approved && op.expected[hash] === approved && !held.has(hash)) settled.add(hash);
-    }
-  }
+  const settled = settledOldArrowVersions(ops, account);
   const eligible = new Map<number, PendingTooltip>();
   for (const entry of entries) {
     const { tooltip, markerOnly, savedVersion, unpublishable, part, lane } = entry;

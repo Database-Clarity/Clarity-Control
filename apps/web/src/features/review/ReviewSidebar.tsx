@@ -159,7 +159,7 @@ function SavedSidebar() {
   const selected = useReviewQueue((state) => state.selected);
   const pushing = useReviewSession((state) => state.pushing);
   const acknowledgments = useReviewSession((state) => state.acknowledgments);
-  const ops = usePublishState((state) => state.ops);
+  const settledOps = usePublishState((state) => state.settledOps);
   const data = useDataStore((state) => state.data);
   const published = usePublished((state) => state.byHash);
   const drafts = useDraftStore((state) => Object.keys(state.drafts).length);
@@ -208,15 +208,16 @@ function SavedSidebar() {
             inFlight,
             reviewEnhancedPairs(reviewPairCandidates(entries, data), published),
             acknowledgments,
-            ops,
+            settledOps,
             String(user.id),
           )
         : undefined,
-    [arrowView, entries, data, user, inFlight, published, acknowledgments, ops],
+    [arrowView, entries, data, user, inFlight, published, acknowledgments, settledOps],
   );
   const includeOldArrows = () => {
     const queue = useReviewQueue.getState();
     const session = useReviewSession.getState();
+    const publisher = usePublishState.getState();
     if (
       !arrows?.hashes.length ||
       session.pushing ||
@@ -224,10 +225,14 @@ function SavedSidebar() {
       queue.entries !== entries ||
       useDataStore.getState().data !== data ||
       usePublished.getState().byHash !== published ||
-      usePublishState.getState().ops !== ops ||
+      publisher.settledOps !== settledOps ||
       useAuthStore.getState().user !== user
     )
       return;
+    if (publisherEnabled()) {
+      const waiting = activeHashes(publisher.ops);
+      if (arrows.hashes.some((hash) => waiting.has(hash))) return;
+    }
     queue.includeAll(arrows.hashes);
   };
   // The changes on screen: the filters' rows outside collapsed groups (never leftovers).
