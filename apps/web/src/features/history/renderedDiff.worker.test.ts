@@ -236,6 +236,24 @@ it('keeps the Base separator with the comment in both directions', async () => {
 
 const baseText = 'Sticky Bombs attach on impact.';
 const enhanced = (body: string) => `${baseText}\n\nenhanced (\n${body}\n)`;
+it('keeps an inline note when an Enhanced variable changes value', async () => {
+  const line = 'Increases Sticky Bomb damage by #amount.';
+  const old = enhanced(`${line}\nvar amount = 7% // Previous note`);
+  const next = enhanced(`${line}\nvar amount = 10% // Current note`);
+  for (const [before, after, beforeNote, afterNote, removed, added] of [
+    [old, next, ' // Previous note', ' // Current note', '7%', '10%'],
+    [next, old, ' // Current note', ' // Previous note', '10%', '7%'],
+  ] as const) {
+    const checked = await checkComparison(before, after);
+    expect(checked.diff.output).toEqual({ base: false, enhanced: true, variantsDiffer: true });
+    expect(markedText(checked.diff.enhanced!.before)).toEqual([removed]);
+    expect(markedText(checked.diff.enhanced!.after)).toEqual([added]);
+    expect(checked.marker).toMatchObject({ previous: [5, 5], current: [5, 5] });
+    expect(checked.marker.parts.map(({ kind }) => kind)).toEqual(['comment']);
+    expect(checked.old).toEqual([beforeNote]);
+    expect(checked.next).toEqual([afterNote]);
+  }
+});
 it('keeps an embedded note when the whole Enhanced block is added or removed', async () => {
   const text = enhanced('// Authored note\nIncreases Sticky Bomb damage.');
   const added = await checkComparison(baseText, text);

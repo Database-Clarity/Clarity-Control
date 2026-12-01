@@ -86,7 +86,9 @@ function units(text: string, preserveCommentSeparators: boolean): Unit[] {
     if (definition.kind === 'variable') {
       const from = text.lastIndexOf('\n', definition.from) + 1;
       const end = text.indexOf('\n', definition.to);
-      ranges.push({ from, to: end < 0 ? text.length : end, kind: 'variable' });
+      const lineEnd = end < 0 ? text.length : end;
+      const note = clean.comments.find((range) => range.from > from && range.from < lineEnd);
+      ranges.push({ from, to: note ? note.from : lineEnd, kind: 'variable' });
     }
   // Line-anchored production constructs carry their separating newline, so
   // inserting a declaration alone cannot accidentally append it to plain text.
