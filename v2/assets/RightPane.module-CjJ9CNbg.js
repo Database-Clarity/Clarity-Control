@@ -1,0 +1,1 @@
+const t="_pane_1uy06_1",e="_header_1uy06_9",s="_title_1uy06_38",_="_tabs_1uy06_50",o="_controls_1uy06_95",n="_body_1uy06_122",c="_segmented_1uy06_130",y={pane:t,header:e,title:s,tabs:_,controls:o,body:n,segmented:c};export{y as s};
