@@ -2009,11 +2009,12 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
           expect(f.pub.publishHoldsAt(active, withCapability(engineOid, false))).toBeUndefined();
         expect(f.pub.publishHoldsAt(active, parent)).toBe(capability);
         f.git.cas(liveRef, oldLive, parent);
-        const expected = await rows(f, {
+        const texts: Record<number, string> = {
           123: 'Duration: {{10 seconds}{11 seconds}}.',
           124: 'import main from 123',
-          ...(production && { 125: 'Set bonus example.' }),
-        });
+        };
+        if (production) texts[125] = 'Set bonus example.';
+        const expected = await rows(f, texts);
         f.options.facts[123].type = 'Weapon Trait';
         f.options.facts[124].type = 'Weapon Trait Enhanced';
         if (production) f.options.facts[125].type = 'Armor Set Bonus';
@@ -2032,7 +2033,9 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
           expect(JSON.stringify(converted[124].descriptions.en)).toContain('11 seconds');
           expect(JSON.stringify(converted[124].descriptions.en)).not.toContain('10 seconds');
           if (production) {
-            expect(converted[125].type).toBe('Armor Set Bonus');
+            if (preset === 'dim' || preset === 'lightGG')
+              expect(converted[125]).not.toHaveProperty('type');
+            else expect(converted[125].type).toBe('Armor Set Bonus');
             expect(JSON.stringify(converted[125].descriptions.en)).toContain('Set bonus example.');
           }
         }
