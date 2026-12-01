@@ -426,9 +426,11 @@ it('requires explicit destination review before staging one target draft and the
     )!;
   expect(raw().getAttribute('aria-pressed')).toBe('false');
   expect(host.querySelector('[data-rendered-body]')).not.toBeNull();
+  expect(host.querySelector('[data-diff-view]')?.textContent).toContain('New in Association draft');
   await act(async () => raw().click());
   expect(localStorage.getItem('clarity-diff-raw:v1')).toBe('true');
   expect(host.querySelector('[data-rendered-body]')).toBeNull();
+  expect(host.querySelector('[data-diff-view]')?.textContent).toContain('New in Association draft');
   await act(async () => button('Cancel').click());
   await act(async () => button('Associate with new item').click());
   await act(async () => button('Current (10)').click());
