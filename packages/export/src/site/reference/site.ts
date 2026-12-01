@@ -435,6 +435,9 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
         }
       : undefined;
   };
+  const wrapDocs =
+    'Keep a symbol with the word immediately after it when they touch. Keep a value arrow with the text on both sides, including any spaces. If the group is wider than the line, let the words wrap while keeping the arrow beside their nearest characters.';
+  const wrapExample = docExample('symbol-arrow');
   const sampleHashes = new Set(Object.keys(samplePerks));
   const publishedHashes = Object.keys(linesFile?.perks ?? {});
   const manifestHeaders = Object.fromEntries(
@@ -556,14 +559,14 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'renderer',
       'Reference renderer and decoder',
-      `<p>The renderer is an ES module with no dependencies. It bundles light and dark SVG symbols. Set the root's <code>data-theme</code> to light or dark, or omit it to follow the system.</p><p>Keep each symbol with the word that touches its right side. Keep the regular arrow with touching words on both sides. For example, put the group in an inline-block wrapper with a maximum width of 100%, and allow long words to break inside it.</p>${table(
+      `<p>The renderer is an ES module with no dependencies. It bundles light and dark SVG symbols. Set the root's <code>data-theme</code> to light or dark, or omit it to follow the system.</p>${table(
         ['Function', 'Options', 'Returns'],
         rendererApi.map(([fn, ...rest]) => [
           `<code>${html(fn).replace('(', '(<wbr>')}</code>`,
           ...rest.map(html),
         ]),
         'renderer-api',
-      )}<p><a href="${rendererUrl}" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the kit's source and licence notes.</p><details><summary>Renderer source</summary>${copyCode(rendererView, 'renderer-code', 'Copy full renderer', rendererUrl)}</details>`,
+      )}<p><a href="${rendererUrl}" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the kit's source and licence notes.</p><h3 id="line-wrap">Line wrapping</h3><p>${wrapDocs}</p>${wrapExample ? `<div data-js><div class="tip wrap-example" data-feature="part-symbol-arrow"></div><small class="part-source">From ${html(wrapExample.from.join(' and '))} at a narrow width</small></div>` : ''}<details><summary>Renderer source</summary>${copyCode(rendererView, 'renderer-code', 'Copy full renderer', rendererUrl)}</details>`,
     ],
     [
       'agents',
@@ -626,7 +629,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
         ['Function', 'Options', 'Returns'],
         rendererApi.map(([fn, ...rest]) => ['`' + fn + '`', ...rest]),
       ) +
-      `\n\n[Renderer source](${rendererUrl}) · [Stylesheet](clarity-tooltip.css) · [Decoder](decode-v2.mjs) · [MIT licence](LICENSE)`,
+      `\n\n[Renderer source](${rendererUrl}) · [Stylesheet](clarity-tooltip.css) · [Decoder](decode-v2.mjs) · [MIT licence](LICENSE)\n\n### Line wrapping\n\n${wrapDocs}${wrapExample ? '\n\n[See the narrow example](./#line-wrap).' : ''}`,
     kit: '[Partner kit ZIP](partner-kit.zip) · [Contents](kit/contents.json) · [Asset sources and licence notes](kit/usage.json)',
   };
   const markdown =
