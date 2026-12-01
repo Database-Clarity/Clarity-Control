@@ -445,12 +445,16 @@ export const PickerGrid = memo(function PickerGrid({
               ? { lo: from + 1, hi: to }
               : { lo: from, hi: to - 1 };
         const contentBefore = body.current.offsetHeight - padBelow.current;
+        const scrollBefore = scroller.scrollTop;
         flushSync(() => setState((old) => (old.filled ? { ...old, ...next } : old)));
         recordHeights(next.lo);
         setVirtualPads(next.lo, next.hi);
-        // Only a change above the view moves what is on screen: follow it with scrollTop.
+        // Only a change above the view moves what is on screen: follow it with scrollTop, from
+        // the value before the change (at the tab's end a shrinking spacer clamps scrollTop
+        // already, and adding to the clamped value would move the view twice).
         if (next.lo !== from)
-          scroller.scrollTop += body.current.offsetHeight - padBelow.current - contentBefore;
+          scroller.scrollTop =
+            scrollBefore + body.current.offsetHeight - padBelow.current - contentBefore;
         if (performance.now() - start >= taskBudgetMs) break;
       }
       timer = setTimeout(stepWhole, 0);
