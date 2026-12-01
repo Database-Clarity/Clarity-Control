@@ -87,6 +87,34 @@ describe('Reports lanes', () => {
     expect(lanes.open.rows?.map((r) => [r.owner_hash, r.reports])).toEqual([[1, 1]]);
     expect(lanes.triaged.rows?.map((r) => [r.owner_hash, r.reports])).toEqual([[1, 5]]);
   });
+
+  it('does not subtract a decision from pages that already reflect it', async () => {
+    const { load, moved } = useReportsQueue.getState();
+    answers.set('open:', page('', [row(1, 2)], null, 'before'));
+    await load('open');
+    const before = useReportsQueue.getState().lanes;
+    answers.set('open:', page('', [row(1, 1)], null, 'after'));
+    await load('open', true);
+    moved(1, 'en', 'open', null, 1, before);
+    expect(useReportsQueue.getState().lanes.open.rows).toEqual([row(1, 1)]);
+  });
+
+  it('replaces an older read and validates an optimistic count against fresh rows', async () => {
+    const { load, moved } = useReportsQueue.getState();
+    answers.set('open:', page('', [row(1, 2)], null, 'before'));
+    await load('open');
+    let finish!: (value: unknown) => void;
+    answers.set('open::before', new Promise((resolve) => (finish = resolve)));
+    const old = load('open', true);
+    // Another report arrived and the aggregate stayed the same after the decision.
+    moved(1, 'en', 'open', null, 1);
+    expect(useReportsQueue.getState().lanes.open.rows).toEqual([row(1, 1)]);
+    await load('open', true, true);
+    expect(pages.at(-1)?.etag).toBeUndefined();
+    finish(page('', [row(1, 3)], null, 'stale'));
+    await old;
+    expect(useReportsQueue.getState().lanes.open.rows).toEqual([row(1, 2)]);
+  });
 });
 
 describe('Reports lanes after access is lost', () => {

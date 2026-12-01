@@ -412,17 +412,21 @@ describe('Deciding several reports at once', () => {
 });
 
 describe('The Reports page around the pane', () => {
-  const queue = (patch: Partial<PaneQueue> = {}): PaneQueue => ({
-    lane: 'open',
-    expected: 2,
-    onMoved: vi.fn(),
-    onStep: vi.fn(),
-    onOpenEditor: vi.fn(),
-    onFocusList: vi.fn(),
-    focus: false,
-    onFocused: vi.fn(),
-    ...patch,
-  });
+  const queue = (patch: Partial<PaneQueue> = {}) => {
+    const onMoved = vi.fn();
+    return {
+      lane: 'open' as const,
+      expected: 2,
+      prepareMove: () => onMoved,
+      onMoved,
+      onStep: vi.fn(),
+      onOpenEditor: vi.fn(),
+      onFocusList: vi.fn(),
+      focus: false,
+      onFocused: vi.fn(),
+      ...patch,
+    };
+  };
   async function renderPage(q: PaneQueue, { hash = 10, user = editor } = {}) {
     useReportsIndex.setState({ open: new Map([[hash, { en: 2 }]]), owner: 'x' });
     await act(async () =>
@@ -508,6 +512,29 @@ describe('The Reports page around the pane', () => {
     await click(buttons('Claim')[0]);
     expect(calls.actions[0]).toMatchObject({ action: { action: 'claim' } });
     expect(q.onMoved).toHaveBeenCalledWith('triaged', 1);
+  });
+
+  it('keeps only the reports actually restored by a quick partial Undo in the lane', async () => {
+    useAdvanceSetting.setState({ ms: 10_000 });
+    const a = report('r-aaaaaaaa');
+    const b = report('r-bbbbbbbb');
+    calls.reports = [a, b];
+    const q = queue();
+    await renderPage(q);
+    for (const id of [a.id, b.id])
+      await click(host.querySelector<HTMLInputElement>(`[aria-label="Tick ${id}"]`)!);
+    expect(host.textContent).toContain('2 reports ticked');
+    await click(host.querySelector<HTMLElement>('[data-keys~="enter"]')!);
+    const reopened = { ...a, status: 'open', version: 5 };
+    const stillTriaged = { ...b, status: 'triaged', version: 5 };
+    calls.reports = [reopened, stillTriaged];
+    calls.actionResult = () => {
+      if (calls.actions.at(-1)?.id === b.id) throw new ReportsHttpError(409, 'Report changed');
+      return reopened;
+    };
+    await click(host.querySelector<HTMLElement>('[data-keys~="u"]')!);
+    await act(async () => root.render(<></>));
+    expect(q.onMoved.mock.calls).toEqual([['triaged', 1]]);
   });
 
   it('Delete of a lane report moves the lane', async () => {

@@ -270,6 +270,27 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
   const listRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const findRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!keptRow) return;
+    // The disappearing listbox can leave focus on the body while Undo is still visible.
+    const undoFromEmptyQueue = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.target !== document.body ||
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.key.toLowerCase() !== 'u'
+      )
+        return;
+      const button = detailRef.current?.querySelector<HTMLButtonElement>('button[data-keys~="u"]');
+      if (!button || button.disabled) return;
+      event.preventDefault();
+      button.click();
+    };
+    window.addEventListener('keydown', undoFromEmptyQueue);
+    return () => window.removeEventListener('keydown', undoFromEmptyQueue);
+  }, [keptRow]);
   // A request to focus the open tooltip's reports (→, Tab, a click, or a step past the ends);
   // the reports take it once they are there.
   const [focusDetail, setFocusDetail] = useState(false);
@@ -906,9 +927,14 @@ function OpenTooltip({
     () => ({
       lane: lane as PaneLane,
       expected: row.reports,
-      onMoved: (to, n) => {
-        if (n) useReportsQueue.getState().moved(row.hash, row.lang, lane, to, n);
-        useReportsQueue.getState().revalidate(true);
+      prepareMove: () => {
+        const before = useReportsQueue.getState();
+        return (to, n) => {
+          const current = useReportsQueue.getState();
+          if (current.owner !== before.owner) return;
+          if (n) current.moved(row.hash, row.lang, lane, to, n, before.lanes);
+          current.revalidate(true, true);
+        };
       },
       onStep,
       onOpenEditor,

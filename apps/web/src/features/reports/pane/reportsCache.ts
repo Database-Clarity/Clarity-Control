@@ -12,6 +12,8 @@ export interface ReportsEntry {
   /** More reports past the loaded ones (the Worker's paging); null or absent: all loaded. */
   cursor?: string | null;
   loadingMore?: boolean;
+  /** Changes on denial, even if a later retry restores this detail. */
+  accessVersion?: number;
 }
 
 interface CacheState {
@@ -34,6 +36,21 @@ interface CacheState {
 
 export const reportsKey = (hash: number, lang: string) => `${hash}:${lang}`;
 const inflight = new Map<string, Promise<void>>();
+const continuations = new Map<string, object>();
+
+const isDenied = (error: unknown) =>
+  error instanceof ReportsHttpError && (error.status === 401 || error.status === 403);
+
+function deniedEntry(entry?: ReportsEntry): Partial<ReportsEntry> {
+  useReportActivity.getState().reset();
+  return {
+    reports: null,
+    cursor: null,
+    selectedId: undefined,
+    loadingMore: false,
+    accessVersion: (entry?.accessVersion ?? 0) + 1,
+  };
+}
 
 export const useTooltipReports = create<CacheState>((set, get) => ({
   entries: {},
@@ -46,12 +63,11 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
   },
   load(hash, lang, force = false, indexCount = null) {
     const key = reportsKey(hash, lang);
-    const generation = get().generation;
-    const current = () => get().generation === generation;
     const running = inflight.get(key);
-    if (running) return running;
+    if (running && !force) return running;
     const entry = get().entries[key];
     if (entry?.reports && !force) return Promise.resolve();
+    continuations.delete(key);
     set((state) => ({
       entries: {
         ...state.entries,
@@ -59,14 +75,16 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
           ...entry,
           reports: entry?.reports ?? null,
           loading: true,
+          loadingMore: false,
           error: null,
           indexCount,
         },
       },
     }));
-    const promise = fetchTooltipReports(hash, lang)
+    const current = () => inflight.get(key) === promise;
+    const promise: Promise<void> = fetchTooltipReports(hash, lang)
       .then(({ reports, cursor }) => {
-        // Signed out, another account, or cleared meanwhile: this body is not for this session.
+        // A newer refresh or a session change supersedes this read.
         if (!current()) return;
         set((state) => {
           const latest = state.entries[key];
@@ -93,16 +111,14 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
       })
       .catch((error: unknown) => {
         if (!current()) return;
-        const denied =
-          error instanceof ReportsHttpError && (error.status === 401 || error.status === 403);
-        // The last decision's line and Undo name reports this session can no longer read.
-        if (denied) useReportActivity.getState().reset();
+        const denied = isDenied(error) ? deniedEntry(get().entries[key]) : {};
         set((state) => ({
           entries: {
             ...state.entries,
             [key]: {
               ...state.entries[key],
-              reports: denied ? null : (state.entries[key]?.reports ?? null),
+              reports: state.entries[key]?.reports ?? null,
+              ...denied,
               loading: false,
               error: errorMessage(error),
               indexCount,
@@ -118,11 +134,12 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
   },
   loadMore(hash, lang) {
     const key = reportsKey(hash, lang);
-    const generation = get().generation;
     const entry = get().entries[key];
     if (!entry?.reports || !entry.cursor || entry.loading || entry.loadingMore)
       return Promise.resolve();
     const from = entry.cursor;
+    const request = {};
+    continuations.set(key, request);
     const patch = (next: Partial<ReportsEntry>) =>
       set((state) => {
         const latest = state.entries[key];
@@ -131,7 +148,7 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
     patch({ loadingMore: true });
     return fetchTooltipReports(hash, lang, from)
       .then(({ reports, cursor }) => {
-        if (get().generation !== generation) return;
+        if (continuations.get(key) !== request) return;
         const latest = get().entries[key];
         // A reload meanwhile started over: this page belongs to the list it replaced.
         if (!latest?.reports || latest.cursor !== from) return patch({ loadingMore: false });
@@ -143,16 +160,16 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
         });
       })
       .catch((error: unknown) => {
-        if (get().generation !== generation) return;
-        // Denied: drop what this session may no longer read, as the first page does.
-        const denied =
-          error instanceof ReportsHttpError && (error.status === 401 || error.status === 403);
-        if (denied) useReportActivity.getState().reset();
+        if (continuations.get(key) !== request) return;
+        const denied = isDenied(error) ? deniedEntry(get().entries[key]) : {};
         patch({
           loadingMore: false,
           error: errorMessage(error),
-          ...(denied ? { reports: null, cursor: null } : {}),
+          ...denied,
         });
+      })
+      .finally(() => {
+        if (continuations.get(key) === request) continuations.delete(key);
       });
   },
   update(hash, lang, id, patch) {
@@ -166,7 +183,9 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
           [key]: {
             ...entry,
             reports: entry.reports.map((report) =>
-              report.id === id ? { ...report, ...patch } : report,
+              report.id === id && (patch.version === undefined || patch.version >= report.version)
+                ? { ...report, ...patch }
+                : report,
             ),
           },
         },
@@ -196,11 +215,22 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
   },
   clear() {
     inflight.clear();
+    continuations.clear();
     set((state) => ({ entries: {}, generation: state.generation + 1 }));
     // The last decision and its Undo belong to the same session as the bodies.
     useReportActivity.getState().reset();
   },
 }));
+
+/** A mutation can finish after a denial, a retry, or a switch to another session. */
+export function reportAccessIsCurrent(key: string): () => boolean {
+  const { entries, generation } = useTooltipReports.getState();
+  const version = entries[key]?.accessVersion;
+  return () => {
+    const latest = useTooltipReports.getState();
+    return latest.generation === generation && latest.entries[key]?.accessVersion === version;
+  };
+}
 
 export interface ReportUndo {
   hash: number;
@@ -222,12 +252,14 @@ export const useReportActivity = create<{
   scope: string | null;
   message: string;
   undo: ReportUndo | null;
+  resetVersion: number;
   show(scope: string, message: string, undo: ReportUndo | null): void;
   reset(): void;
 }>((set, get) => ({
   scope: null,
   message: '',
   undo: null,
+  resetVersion: 0,
   show(scope, message, undo) {
     clearTimeout(undoTimer);
     set({ scope, message, undo });
@@ -238,7 +270,12 @@ export const useReportActivity = create<{
   },
   reset() {
     clearTimeout(undoTimer);
-    set({ scope: null, message: '', undo: null });
+    set((state) => ({
+      scope: null,
+      message: '',
+      undo: null,
+      resetVersion: state.resetVersion + 1,
+    }));
   },
 }));
 

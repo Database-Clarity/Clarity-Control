@@ -16,6 +16,8 @@ export interface LaneData {
   checkedAt: number;
 }
 
+type LaneSnapshot = Record<LaneId, LaneData>;
+
 export type Order = 'most' | 'oldest' | 'category';
 export type Reporter = '' | 'account' | 'role';
 
@@ -49,19 +51,26 @@ const emptyLane: LaneData = { rows: null, pages: [], loading: false, error: null
 interface QueueState {
   /** The session the lanes belong to (the marker index's owner key). */
   owner: string | null;
-  lanes: Record<LaneId, LaneData>;
+  lanes: LaneSnapshot;
   view: QueueView;
   setOwner(owner: string | null): void;
-  load(lane: LaneId, force?: boolean): Promise<void>;
-  /** Revalidate every lane already loaded (after a decision, Refresh, or window focus). */
-  revalidate(force?: boolean): void;
+  load(lane: LaneId, force?: boolean, afterDecision?: boolean): Promise<void>;
+  /** Revalidate every lane already loaded, superseding older reads after a decision. */
+  revalidate(force?: boolean, afterDecision?: boolean): void;
   setView(patch: Partial<QueueView>): void;
   /**
    * After a decision: `n` reports of `hash:lang` left lane `from` (and joined `to`, when that
    * lane has the row already). A row with nothing left leaves its lane. The revalidation that
    * follows brings the Worker's own counts.
    */
-  moved(hash: number, lang: string, from: LaneId, to: LaneId | null, n?: number): void;
+  moved(
+    hash: number,
+    lang: string,
+    from: LaneId,
+    to: LaneId | null,
+    n?: number,
+    before?: LaneSnapshot,
+  ): void;
 }
 
 const controllers = new Map<LaneId, AbortController>();
@@ -87,11 +96,12 @@ export const useReportsQueue = create<QueueState>((set, get) => ({
     listScroll.clear();
     set({ owner, lanes: blank(), view: defaultView });
   },
-  async load(lane, force = false) {
+  async load(lane, force = false, afterDecision = false) {
     const { owner } = get();
     const current = get().lanes[lane];
-    if (!owner || current.loading) return;
+    if (!owner || (current.loading && !afterDecision)) return;
     if (!force && current.rows && Date.now() - current.checkedAt < laneRevalidateMs) return;
+    controllers.get(lane)?.abort();
     const controller = new AbortController();
     controllers.set(lane, controller);
     const patch = (next: Partial<LaneData>) =>
@@ -107,6 +117,7 @@ export const useReportsQueue = create<QueueState>((set, get) => ({
         seen.add(from);
         const before = previous.get(from);
         const result = await fetchListPage(lane, from, before?.etag, controller.signal);
+        if (controller.signal.aborted) return;
         const page = result.unchanged ? before! : result;
         pages.push(page);
         if (!page.next || seen.has(page.next)) break;
@@ -118,7 +129,7 @@ export const useReportsQueue = create<QueueState>((set, get) => ({
         pages.every((page, i) => page === current.pages[i]);
       patch({
         rows: unchanged && current.rows ? current.rows : pages.flatMap((page) => page.rows),
-        pages,
+        pages: unchanged ? current.pages : pages,
         loading: false,
         checkedAt: Date.now(),
       });
@@ -139,18 +150,21 @@ export const useReportsQueue = create<QueueState>((set, get) => ({
       if (controllers.get(lane) === controller) controllers.delete(lane);
     }
   },
-  revalidate(force = true) {
-    for (const lane of lanes)
-      if (get().lanes[lane].rows || get().lanes[lane].error) void get().load(lane, force);
+  revalidate(force = true, afterDecision = false) {
+    for (const lane of lanes) {
+      const { rows, error, loading } = get().lanes[lane];
+      if (rows || error || (loading && afterDecision)) void get().load(lane, force, afterDecision);
+    }
   },
   setView(patch) {
     set((state) => ({ view: { ...state.view, ...patch } }));
   },
-  moved(hash, lang, from, to, n = 1) {
+  moved(hash, lang, from, to, n = 1, before) {
     set((state) => {
       const shift = (lane: LaneId, delta: number) => {
         const data = state.lanes[lane];
-        if (!data.rows) return data;
+        // A newer page may already contain the result of the decision.
+        if (!data.rows || (before && data.pages !== before[lane].pages)) return data;
         const at = data.rows.findIndex((row) => row.owner_hash === hash && row.lang === lang);
         if (at < 0) return data;
         const row = data.rows[at]!;
@@ -159,7 +173,14 @@ export const useReportsQueue = create<QueueState>((set, get) => ({
           reports > 0
             ? data.rows.map((other, i) => (i === at ? { ...row, reports } : other))
             : data.rows.filter((_, i) => i !== at);
-        return { ...data, rows };
+        // Re-read the affected page without a validator. Its aggregate can match the old page
+        // despite the decision (for instance, another report might have arrived).
+        const pages = data.pages.map((page) =>
+          page.rows.some((item) => item.owner_hash === hash && item.lang === lang)
+            ? { ...page, etag: undefined }
+            : page,
+        );
+        return { ...data, rows, pages };
       };
       const next = { ...state.lanes, [from]: shift(from, -n) };
       if (to) next[to] = shift(to, n);

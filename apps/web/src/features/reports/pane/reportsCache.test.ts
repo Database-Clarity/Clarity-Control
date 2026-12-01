@@ -14,7 +14,13 @@ vi.mock('./api', async (original) => ({
 }));
 
 import { ReportsHttpError } from './api';
-import { reportsKey, undoMs, useReportActivity, useTooltipReports } from './reportsCache';
+import {
+  reportAccessIsCurrent,
+  reportsKey,
+  undoMs,
+  useReportActivity,
+  useTooltipReports,
+} from './reportsCache';
 
 beforeEach(() => {
   pending.length = 0;
@@ -44,18 +50,29 @@ describe('report bodies cache', () => {
     expect(useTooltipReports.getState().entries).toEqual({});
   });
 
-  it('drops previously fetched reports when access is revoked', async () => {
+  it('drops denied data and invalidates earlier work even after a retry', async () => {
     useTooltipReports.getState().setOwner('4:translator:de');
-    const load = useTooltipReports.getState().load(42, 'de');
+    const { load } = useTooltipReports.getState();
+    const key = reportsKey(42, 'de');
+    const initial = load(42, 'de');
     pending[0]!([{ id: 'r-aaaaaaaa' }]);
-    await load;
-    const refresh = useTooltipReports.getState().load(42, 'de', true);
-    pending[1]!(new ReportsHttpError(403, 'Permission denied'));
+    await initial;
+    const wasAllowed = reportAccessIsCurrent(key);
+    const superseded = load(42, 'de', true);
+    const refresh = load(42, 'de', true);
+    pending[2]!(new ReportsHttpError(403, 'Permission denied'));
     await refresh;
-    expect(useTooltipReports.getState().entries[reportsKey(42, 'de')]).toMatchObject({
+    pending[1]!([{ id: 'r-aaaaaaaa' }]);
+    await superseded;
+    expect(useTooltipReports.getState().entries[key]).toMatchObject({
       reports: null,
       error: 'Permission denied',
     });
+    const retry = load(42, 'de', true);
+    pending[3]!([{ id: 'r-aaaaaaaa' }]);
+    await retry;
+    expect(wasAllowed()).toBe(false);
+    expect(reportAccessIsCurrent(key)()).toBe(true);
   });
 });
 
@@ -79,6 +96,29 @@ describe('reports past the first page', () => {
     expect(entry?.cursor).toBeNull();
     await useTooltipReports.getState().loadMore(42, 'en');
     expect(pending).toHaveLength(2);
+  });
+
+  it.each([
+    { reports: [{ id: 'r-bbbbbbbb', version: 1 }], cursor: null },
+    new ReportsHttpError(403, 'Permission denied'),
+  ])('ignores a continuation superseded by a reload with the same cursor (%o)', async (answer) => {
+    useTooltipReports.getState().setOwner('1:maintainer::a');
+    const { load, loadMore } = useTooltipReports.getState();
+    const first = { reports: [{ id: 'r-aaaaaaaa', version: 1 }], cursor: 'c1' };
+    const initial = load(42, 'en');
+    pending[0]!(first);
+    await initial;
+    const more = loadMore(42, 'en');
+    const refresh = load(42, 'en', true);
+    pending[2]!(first);
+    await refresh;
+    pending[1]!(answer);
+    await more;
+    expect(useTooltipReports.getState().entries[reportsKey(42, 'en')]).toMatchObject({
+      ...first,
+      error: null,
+      loadingMore: false,
+    });
   });
 });
 

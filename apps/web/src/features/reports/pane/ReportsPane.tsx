@@ -42,7 +42,14 @@ import {
 import { HighlightLayer } from './HighlightLayer';
 import { openCount, refreshReportsIndex, useReportsIndex } from './indexStore';
 import { resolveNote } from './previewText';
-import { isActive, reportsKey, useReportActivity, useTooltipReports } from './reportsCache';
+import {
+  isActive,
+  reportAccessIsCurrent,
+  reportsKey,
+  useReportActivity,
+  useTooltipReports,
+  type ReportUndo,
+} from './reportsCache';
 
 export { useReportActivity };
 import { useReportsTab } from './tabStore';
@@ -112,8 +119,8 @@ export interface PaneQueue {
   lane: PaneLane;
   /** Reports this tooltip has in the lane, as the list says: a cached list that disagrees reloads once. */
   expected: number;
-  /** `n` decided reports left the lane (`to`: the lane they joined). Called after the pause. */
-  onMoved(to: PaneLane | null, n: number): void;
+  /** Capture the list before a decision. Reconcile when `n` reports leave for `to`. */
+  prepareMove(): (to: PaneLane | null, n: number) => void;
   /** The next (1) or previous (-1) tooltip in the list, its reports focused. */
   onStep(delta: 1 | -1): void;
   onOpenEditor(): void;
@@ -360,7 +367,7 @@ function ReportsBody({
     null;
   // The editor's pane opening on the page's selection: a resolved or Fixed report is shown (the
   // resolved ones once) and scrolled to, not replaced by the newest live one.
-  const handedOff = useRef(false);
+  const handedOff = useRef(!selectedId);
   useEffect(() => {
     if (queue || handedOff.current || !reports || !selectedId) return;
     const target = reports.find((report) => report.id === selectedId);
@@ -370,7 +377,7 @@ function ReportsBody({
     requestAnimationFrame(() =>
       list.current
         ?.querySelector<HTMLElement>(`[data-report="${selectedId}"]`)
-        ?.scrollIntoView({ block: 'nearest' }),
+        ?.scrollIntoView?.({ block: 'nearest' }),
     );
   }, [queue, reports, selectedId, listed]);
   // On the page, the report it chose is stored, so the editor's pane opens on the same one.
@@ -505,11 +512,18 @@ function ReportsBody({
   const [pending, setPending] = useState<string | null>(null);
   const advanceMs = useAdvanceSetting((state) => state.ms);
   const advanceTimer = useRef<ReturnType<typeof setTimeout>>();
-  const pendingMove = useRef<(() => void) | null>(null);
+  const pendingMove = useRef<{
+    lane: PaneLane;
+    undoing: boolean;
+    run(): void;
+    resume(restored: ReadonlySet<string>): void;
+  } | null>(null);
   useEffect(
     () => () => {
       clearTimeout(advanceTimer.current);
-      pendingMove.current?.();
+      const move = pendingMove.current;
+      pendingMove.current = null;
+      if (!move?.undoing) move?.run();
     },
     [],
   );
@@ -521,15 +535,25 @@ function ReportsBody({
     targets: readonly PaneReport[],
     actionFor: (report: PaneReport) => PaneAction | null,
     expected?: (report: PaneReport) => number,
-    /** The tooltip the reports belong to (an Undo made on another one). */
-    where: { hash: number; lang: string } = { hash, lang },
+    undoing?: ReportUndo,
   ): Promise<string | null> {
-    const generation = useTooltipReports.getState().generation;
     const jobs = targets.flatMap((report) => {
       const action = actionFor(report);
       return action ? [{ report, action }] : [];
     });
     if (!jobs.length) return null;
+    const where = undoing ?? { hash, lang };
+    const here = where.hash === hash && where.lang === lang;
+    const current = reportAccessIsCurrent(reportsKey(where.hash, where.lang));
+    const activityVersion = useReportActivity.getState().resetVersion;
+    const heldMove = undoing && here ? pendingMove.current : null;
+    if (heldMove) {
+      clearTimeout(advanceTimer.current);
+      heldMove.undoing = true;
+    } else if (!undoing) {
+      pendingMove.current?.run();
+    }
+    const reconcile = queue?.prepareMove();
     setPending(jobs[0]!.report.id);
     setMessage('');
     const done: { before: PaneReport; report: PaneReport; action: PaneAction; version: number }[] =
@@ -543,7 +567,7 @@ function ReportsBody({
           expected?.(report) ?? report.version,
           action,
         );
-        if (useTooltipReports.getState().generation !== generation) return 'Report access changed.';
+        if (!current()) break;
         const patch: Partial<PaneReport> = { status: result.status, version: result.version };
         if (action.action === 'claim') patch.claimed_by = user.login;
         if (action.action === 'reject') patch.closed_note = action.reason;
@@ -562,7 +586,7 @@ function ReportsBody({
           version: result.version,
         });
       } catch (error) {
-        if (useTooltipReports.getState().generation !== generation) return 'Report access changed.';
+        if (!current()) break;
         conflict = error instanceof ReportsHttpError && error.status === 409;
         problem = conflict
           ? `${report.id}: ${(error as Error).message}. Reloaded.`
@@ -571,6 +595,7 @@ function ReportsBody({
       }
     }
     setPending(null);
+    if (!current()) return 'Report access changed.';
     if (conflict) void load(where.hash, where.lang, true, where.hash === hash ? count : null);
     if (done.length) refreshReportsIndex();
     const verb = pastTense[jobs[0]!.action.action] ?? 'changed';
@@ -589,31 +614,44 @@ function ReportsBody({
     const undoable = done.filter(({ action }) =>
       ['triage', 'reject', 'duplicate', 'close', 'spam'].includes(action.action),
     );
-    useReportActivity.getState().show(
-      scope,
-      text,
-      undoable.length
-        ? {
-            hash: where.hash,
-            lang: where.lang,
-            items: undoable.map(({ report, version }) => ({ report, version })),
-            label:
-              undoable.length === 1 && undoable[0]!.action.action === 'spam'
-                ? `${undoable[0]!.report.id} marked spam; its screenshots are deleted. Undo restores the status only.`
-                : text,
-          }
-        : null,
-    );
+    const latestActivity = useReportActivity.getState();
+    if (latestActivity.resetVersion === activityVersion) {
+      latestActivity.show(
+        scope,
+        text,
+        undoable.length
+          ? {
+              hash: where.hash,
+              lang: where.lang,
+              items: undoable.map(({ report, version }) => ({ report, version })),
+              label:
+                undoable.length === 1 && undoable[0]!.action.action === 'spam'
+                  ? `${undoable[0]!.report.id} marked spam; its screenshots are deleted. Undo restores the status only.`
+                  : text,
+            }
+          : null,
+      );
+    }
     if (done.length) setTicks(new Set());
-    if (queue) {
+    if (heldMove) {
+      heldMove.resume(
+        new Set(done.flatMap(({ report }) => (report.status === heldMove.lane ? [report.id] : []))),
+      );
+    } else if (undoing) {
+      reconcile?.(null, 0);
+    } else if (queue && reconcile) {
       // Any status change out of the lane (Claim included) moves the lane.
       const leaving = done.filter(
         ({ before, report }) => before.status === queue.lane && report.status !== queue.lane,
       );
-      if (leaving.length && where.hash === hash && where.lang === lang)
-        moveOn(leaving.map(({ report }) => report));
-      // A report shown here from another lane changed too: that lane is read again.
-      if (done.some(({ before }) => before.status !== queue.lane)) queue.onMoved(null, 0);
+      if (leaving.length)
+        moveOn(
+          leaving.map(({ report }) => report),
+          queue.lane,
+          reconcile,
+          current,
+        );
+      else if (done.length) reconcile(null, 0);
     }
     if (conflict) return 'The report changed. Review the latest version and try again.';
     return problem;
@@ -628,28 +666,56 @@ function ReportsBody({
    * After a decision on the Reports page: past the pause, the next report this lane still holds
    * on this tooltip, or (none left) the list moves on as the row leaves.
    */
-  function moveOn(left: readonly PaneReport[]) {
-    if (!queue) return;
-    const to = left[0]!.status;
+  function moveOn(
+    left: readonly PaneReport[],
+    lane: PaneLane,
+    reconcile: ReturnType<PaneQueue['prepareMove']>,
+    current: () => boolean,
+  ) {
+    let remaining = left;
+    const advanceAt = Date.now() + advanceMs;
     // The lane follows the decision whatever happens to the selection meanwhile: a move still
     // pending when this body goes (a key during the pause) runs then.
-    pendingMove.current?.();
-    const move = () => {
-      pendingMove.current = null;
-      queue.onMoved(paneLanes.includes(to) ? (to as PaneLane) : null, left.length);
+    const move = {
+      lane,
+      undoing: false,
+      run() {
+        if (pendingMove.current === move) {
+          clearTimeout(advanceTimer.current);
+          pendingMove.current = null;
+        }
+        if (!current()) return;
+        const to = remaining[0]?.status as PaneLane | undefined;
+        reconcile(to && paneLanes.includes(to) ? to : null, remaining.length);
+      },
+      resume(restored: ReadonlySet<string>) {
+        move.undoing = false;
+        remaining = remaining.filter((report) => !restored.has(report.id));
+        if (pendingMove.current === move && remaining.length) schedule();
+        else move.run();
+      },
+    };
+    const schedule = () => {
+      clearTimeout(advanceTimer.current);
+      advanceTimer.current = setTimeout(
+        () => {
+          if (current()) {
+            const latest =
+              useTooltipReports.getState().entries[reportsKey(hash, lang)]?.reports ?? [];
+            const order = latest.filter(listed);
+            const from = order.findIndex((report) => report.id === remaining.at(-1)!.id);
+            const next =
+              order.slice(from + 1).find((report) => report.status === lane) ??
+              order.find((report) => report.status === lane);
+            if (next) setSelected(next.id);
+          }
+          move.run();
+        },
+        Math.max(0, advanceAt - Date.now()),
+      );
     };
     pendingMove.current = move;
-    clearTimeout(advanceTimer.current);
-    advanceTimer.current = setTimeout(() => {
-      const latest = useTooltipReports.getState().entries[reportsKey(hash, lang)]?.reports ?? [];
-      const order = latest.filter(listed);
-      const from = order.findIndex((report) => report.id === left.at(-1)!.id);
-      const next =
-        order.slice(from + 1).find((report) => report.status === queue.lane) ??
-        order.find((report) => report.status === queue.lane);
-      if (next) setSelected(next.id);
-      move();
-    }, advanceMs);
+    schedule();
   }
   function skip() {
     if (!queue || !selected) return;
@@ -664,35 +730,32 @@ function ReportsBody({
   }
   function undoLast() {
     if (!undo) return;
-    // Undone before the pause ended: the decided reports never left the lane.
-    clearTimeout(advanceTimer.current);
-    pendingMove.current = null;
     void decide(
       undo.items.map(({ report }) => report),
       () => ({ action: 'reopen' }),
       (report) => undo.items.find((item) => item.report.id === report.id)!.version,
-      { hash: undo.hash, lang: undo.lang },
-    ).then(() => {
-      // Reopened reports are back in a lane: the list counts them once it revalidates.
-      queue?.onMoved(null, 0);
-    });
+      undo,
+    );
   }
   const [confirmDelete, setConfirmDelete] = useState<PaneReport | null>(null);
   async function removeReport(report: PaneReport) {
-    const generation = useTooltipReports.getState().generation;
+    const current = reportAccessIsCurrent(reportsKey(hash, lang));
+    const activityVersion = useReportActivity.getState().resetVersion;
+    const reconcile = queue?.prepareMove();
     setPending(report.id);
     try {
       await deleteReport(report.id);
-      if (useTooltipReports.getState().generation !== generation) return;
+      if (!current()) return;
       remove(hash, lang, report.id);
-      setMessage(`${report.id} deleted.`);
+      if (useReportActivity.getState().resetVersion === activityVersion)
+        setMessage(`${report.id} deleted.`);
       refreshReportsIndex();
       // Its lane loses it; one shown here from another lane has that lane read again.
-      if (queue) queue.onMoved(null, report.status === queue.lane ? 1 : 0);
+      reconcile?.(null, report.status === queue?.lane ? 1 : 0);
     } catch (error) {
       // Settled after the session changed: nothing of it belongs to the new one.
-      if (useTooltipReports.getState().generation !== generation) return;
-      setMessage(`${report.id}: ${errorMessage(error)}`);
+      if (current() && useReportActivity.getState().resetVersion === activityVersion)
+        setMessage(`${report.id}: ${errorMessage(error)}`);
     } finally {
       setPending(null);
       setConfirmDelete(null);
