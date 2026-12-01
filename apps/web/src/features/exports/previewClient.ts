@@ -3,7 +3,7 @@
 // full build (spec section 8, snappiness).
 import type { CategoryAvailability, ExportFile } from '@clarity/export';
 import type { FileNumbers, LiveRef, Published, SampleResult } from './previewCore';
-import type { PreviewReply, PreviewRequest } from './previewWorker';
+import type { FileTooltip, PreviewReply, PreviewRequest } from './previewWorker';
 import { dataSiteUrl, liveRawUrl, type BuildStatus } from './site';
 
 export interface SamplePair {
@@ -115,6 +115,14 @@ export class PreviewClient {
     const builds = this.builds;
     return builds.ready.then(() =>
       builds.request<FileNumbers>((id) => ({ type: 'numbers', id, file, live, language })),
+    );
+  }
+
+  fileTooltips(file: ExportFile, live: LiveRef | null, language: string | null) {
+    this.builds ??= new Channel(this.status);
+    const builds = this.builds;
+    return builds.ready.then(() =>
+      builds.request<FileTooltip[]>((id) => ({ type: 'fileTooltips', id, file, live, language })),
     );
   }
 

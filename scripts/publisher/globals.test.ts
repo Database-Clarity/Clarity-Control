@@ -1115,7 +1115,6 @@ describe('in-place shared text publication', () => {
     const file = newStyleFile('reader', 'structured', {
       categories: ['Weapon Perk'],
       sandboxPerks: [],
-      frameAliases: true,
       languages: [language],
       keys: ['name'],
       languageFiles,

@@ -90,7 +90,6 @@ function warmSchemas(): void {
     data: {
       categories: ['warm'],
       sandboxPerks: [],
-      frameAliases: false,
       languages: ['en'],
       keys: ['name'],
       languageFiles: 'combined',

@@ -63,10 +63,9 @@ export function consumerMatrix(
         const file = newStyleFile(`${style}-${languageFiles}-${elementTags}`, style, {
           categories,
           sandboxPerks: categories,
-          frameAliases: true,
           languages: [...exportLanguages],
           languageFiles,
-          keys: ['name', 'itemHash', 'itemName', 'category', 'references', 'edited', 'editedBy'],
+          keys: ['name', 'parentHash', 'parentItem', 'category', 'references', 'edited', 'editedBy'],
           bungieIdentical: true,
         });
         file.format.elementTags = elementTags;

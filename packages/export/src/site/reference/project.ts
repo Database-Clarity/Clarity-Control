@@ -15,7 +15,6 @@ export const referenceProject: ExportConfig = {
       {
         categories: [],
         sandboxPerks: [],
-        frameAliases: true,
         languages: [...exportLanguages],
         languageFiles: 'perLanguage',
         keys: [...itemKeys],

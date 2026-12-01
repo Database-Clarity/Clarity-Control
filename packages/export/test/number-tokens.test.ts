@@ -62,7 +62,7 @@ describe('P11: language goldens through core export and all eight engine presets
     }
     for (const style of styles) {
       const file = newStyleFile('numbers', style, {
-        categories: ['perks'], sandboxPerks: [], frameAliases: false,
+        categories: ['perks'], sandboxPerks: [],
         languages: ['de'], keys: [], languageFiles: 'combined', bungieIdentical: false,
       });
       // Text styles can explicitly inline title bodies instead of dropping them.
@@ -94,7 +94,7 @@ describe('P11: language goldens through core export and all eight engine presets
     }
     for (const style of styles) {
       const file = newStyleFile('numbers', style, {
-        categories: ['perks'], sandboxPerks: [], frameAliases: false,
+        categories: ['perks'], sandboxPerks: [],
         languages: [language], keys: [], languageFiles: 'combined', bungieIdentical: false,
       });
       const result = compile(source, file, {
@@ -125,7 +125,7 @@ describe('P11: language goldens through core export and all eight engine presets
         }
         for (const style of styles) {
           const file = newStyleFile('numbers', style, {
-            categories: ['perks'], sandboxPerks: [], frameAliases: false,
+            categories: ['perks'], sandboxPerks: [],
             languages: [language], keys: [], languageFiles: 'combined', bungieIdentical: false,
           });
           const result = compile(source, file, {
@@ -167,7 +167,7 @@ describe('P11: language goldens through core export and all eight engine presets
       }
       for (const style of styles) {
         const file = newStyleFile('numbers', style, {
-          categories: ['perks'], sandboxPerks: [], frameAliases: false,
+          categories: ['perks'], sandboxPerks: [],
           languages: ['de'], keys: [], languageFiles: 'combined', bungieIdentical: false,
         });
         const result = compile(source, file, {

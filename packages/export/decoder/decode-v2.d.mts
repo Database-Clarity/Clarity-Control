@@ -2,6 +2,7 @@
 type V2ReadOptions = {
   source?: 'current' | 'published-legacy' | 'published-reference';
   preserveSymbolKey?: boolean;
+  preserveParentKeys?: boolean;
 };
 
 // Each perk keeps the keys the file chose, including buildsOn and references.

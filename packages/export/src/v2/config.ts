@@ -126,7 +126,6 @@ export const dataSchema = z.strictObject({
   categories: uniqueList(categoryId, configLimits.categories),
   /** Item categories whose sandbox perks are included. */
   sandboxPerks: uniqueList(categoryId, configLimits.categories),
-  frameAliases: z.boolean(),
   languages: uniqueList(z.enum(exportLanguages), exportLanguages.length).refine(
     (list) => list.length > 0,
     'Choose at least one language',
@@ -331,6 +330,18 @@ export type ExportConfig = z.infer<typeof configSchema>;
 export type Migration = (config: Record<string, unknown>) => Record<string, unknown>;
 export const migrations: Readonly<Record<number, Migration>> = {};
 
+/** Normalise stored choices without altering the vocabulary recorded for a retained URL. */
+function upgradeData(file: unknown) {
+  if (!file || typeof file !== 'object' || !('data' in file) || !file.data) return;
+  if (typeof file.data !== 'object' || Array.isArray(file.data)) return;
+  const data = file.data as Record<string, unknown>;
+  if (typeof data.frameAliases === 'boolean') delete data.frameAliases;
+  if (Array.isArray(data.keys))
+    data.keys = data.keys.map((key: unknown) =>
+      key === 'itemHash' ? 'parentHash' : key === 'itemName' ? 'parentItem' : key,
+    );
+}
+
 /** Upgrades configurable files saved before the format was renamed. Legacy presets stay at 1. */
 function upgradeFormat(config: Record<string, unknown>): void {
   const upgrade = (value: unknown) => {
@@ -389,6 +400,9 @@ export function migrateConfig(
     version += 1;
   }
   if (target !== configSchemaVersion) return config as ExportConfig;
+  if (Array.isArray(config.files)) config.files.forEach(upgradeData);
+  if (Array.isArray(config.retained))
+    for (const entry of config.retained) upgradeData(entry?.snapshot);
   upgradeFormat(config);
   return configSchema.parse(config);
 }

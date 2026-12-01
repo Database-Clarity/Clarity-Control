@@ -54,9 +54,8 @@ async function step(route, i, call) {
         data: {
           categories: Array.from({ length: 20 }, (_, c) => `category-${c}`),
           sandboxPerks: ['category-1'],
-          frameAliases: true,
           languages: ['en', 'de'],
-          keys: ['name', 'itemHash'],
+          keys: ['name', 'parentHash'],
           languageFiles: 'combined',
           bungieIdentical: false,
         },

@@ -5,6 +5,7 @@
 // newest sample request is answered (older ones are superseded on the page).
 import type { CategoryAvailability, ExportFile } from '@clarity/export';
 import {
+  entriesOf,
   loadSnapshot,
   Preview,
   SnapshotMismatch,
@@ -29,6 +30,13 @@ export type PreviewRequest =
     }
   | { type: 'numbers'; id: number; file: ExportFile; live: LiveRef | null; language: string | null }
   | { type: 'bytes'; id: number; file: ExportFile }
+  | {
+      type: 'fileTooltips';
+      id: number;
+      file: ExportFile;
+      live: LiveRef | null;
+      language: string | null;
+    }
   | { type: 'sandboxNames'; id: number }
   | { type: 'published'; id: number; language: string };
 
@@ -37,6 +45,43 @@ export type PreviewReply =
   | { type: 'init-error'; message: string; mismatch: boolean }
   | { type: 'result'; id: number; result: unknown; ms: number }
   | { type: 'error'; id: number; message: string };
+
+export interface FileTooltip {
+  hash: string;
+  name?: string;
+  sandbox?: true;
+}
+
+/** Search candidates come from the same output the preview shows, including pinned legacy files. */
+async function fileTooltips(
+  preview: Preview,
+  { file, live, language }: Extract<PreviewRequest, { type: 'fileTooltips' }>,
+): Promise<FileTooltip[]> {
+  const { engine, input } = preview.snapshot;
+  const entries =
+    live?.kind === 'legacy'
+      ? await preview.liveEntries(live)
+      : await preview.build(file).then((plan) => {
+          const output = plan.outputs?.find((option) =>
+            option.languages.some((lang) => lang === language),
+          );
+          return (
+            output?.expanded ?? plan.expanded ?? entriesOf(engine, output?.bytes ?? plan.bytes)
+          );
+        });
+  return Object.entries(entries).map(([hash, entry]) => {
+    const perk = input.perks[hash];
+    const alias = perk && 'aliasOf' in perk ? perk : undefined;
+    const source = alias ? input.perks[alias.aliasOf] : perk;
+    const exportedName = (entry as { name?: unknown } | null)?.name;
+    const name = typeof exportedName === 'string' ? exportedName : perk?.name ?? source?.name;
+    return {
+      hash,
+      ...(name ? { name } : {}),
+      ...(alias?.aliasKind === 'sandbox' ? { sandbox: true } : {}),
+    };
+  });
+}
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 
@@ -144,6 +189,8 @@ scope.onmessage = (event: MessageEvent<PreviewRequest>) => {
       const bytes = await (await ready).bytes(request.file);
       return { sha256: await io.sha256(bytes), bytes: bytes.byteLength };
     });
+  else if (request.type === 'fileTooltips')
+    void answer(request.id, async () => fileTooltips(await ready, request));
   else if (request.type === 'sandboxNames')
     void answer(request.id, async () => (await ready).sandboxNames());
   else if (request.type === 'published')

@@ -149,11 +149,10 @@ test.each(legacyPresets)(
   },
 );
 
-test('v1 uses a name alias own category and facts, with frame and sandbox toggles disabled', () => {
+test('format v2 uses a name alias’s own category and facts with sandbox perks disabled', () => {
   const file = newStyleFile('aliases', 'plain', {
     categories: ['weapon-trait', 'weapon-trait-enhanced', 'weapon-frame-exotic'],
     sandboxPerks: [],
-    frameAliases: false,
     languages: ['en', 'de'],
     keys: ['name'],
     languageFiles: 'combined',
@@ -182,7 +181,6 @@ test('v1 refuses cyclic and deleted imports through name aliases using the real 
     categories: ['weapon-trait'],
     languages: ['en'],
     sandboxPerks: [],
-    frameAliases: false,
     keys: ['name'],
     languageFiles: 'combined',
     bungieIdentical: false,

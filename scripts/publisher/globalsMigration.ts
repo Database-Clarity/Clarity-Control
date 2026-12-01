@@ -80,7 +80,6 @@ export function proveMigrationFiles(
       const file = newStyleFile('migration', style, {
         categories: catalog.categories.map(({ id }) => id),
         sandboxPerks: [],
-        frameAliases: true,
         languages: [lang],
         keys: ['name'],
         languageFiles: 'combined',

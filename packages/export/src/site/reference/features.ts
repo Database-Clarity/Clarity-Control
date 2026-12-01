@@ -206,8 +206,8 @@ const keyExamples: Record<string, unknown> = {
   perks: { '1001': { name: 'Example perk', description: 0 } },
   description: 0,
   name: 'Example perk',
-  itemHash: 1001,
-  itemName: 'Example item',
+  parentHash: 1001,
+  parentItem: 'Example item',
   category: 'weapon-trait',
   edited: { en: { at: '2026-11-18T00:00:00.000Z', by: 'Clarity' } },
   buildsOn: [1002],
@@ -313,8 +313,8 @@ export function formatSchema() {
         properties: {
           description: { type: 'integer', minimum: 0 },
           name: string,
-          itemHash: { type: 'integer' },
-          itemName: string,
+          parentHash: { type: 'integer' },
+          parentItem: string,
           category: string,
           edited: languageMap({
             type: 'object',

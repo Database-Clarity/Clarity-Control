@@ -74,7 +74,6 @@ const styleFile = (id: string, categories: string[] = []) => ({
   data: {
     categories,
     sandboxPerks: [],
-    frameAliases: false,
     languages: ['en' as const],
     keys: ['name' as const],
     languageFiles: 'combined' as const,
