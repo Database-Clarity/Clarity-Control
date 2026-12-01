@@ -85,21 +85,24 @@ export function shownRows(rows: readonly QueueRow[], view: Filters & { order: Or
         (view.reporter === 'role' ? row.trust === 'role' : row.trust !== 'anonymous')) &&
       words.every((word) => row.search.includes(word)),
   );
-  const byName = (a: QueueRow, b: QueueRow) =>
-    a.name.localeCompare(b.name) || a.lang.localeCompare(b.lang);
+  // Plain string order (the search string starts with the lower-cased name): localeCompare
+  // costs too much over a few thousand rows.
+  const byName = (a: QueueRow, b: QueueRow) => compare(a.search, b.search) || compare(a.key, b.key);
   shown.sort(
     view.order === 'oldest'
       ? (a, b) => a.oldest - b.oldest || byName(a, b)
       : view.order === 'category'
         ? (a, b) =>
             a.categoryOrder - b.categoryOrder ||
-            a.category.localeCompare(b.category) ||
+            compare(a.category, b.category) ||
             b.reports - a.reports ||
             byName(a, b)
         : (a, b) => b.reports - a.reports || a.oldest - b.oldest || byName(a, b),
   );
   return shown;
 }
+
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Counts for a select: each value present, with its number of rows. */
 export function facetCounts(rows: readonly QueueRow[], of: (row: QueueRow) => Iterable<string>) {

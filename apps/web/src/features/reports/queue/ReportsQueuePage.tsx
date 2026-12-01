@@ -96,7 +96,12 @@ function useQueueModel(user: User) {
     [laneData, data, languages],
   );
   const rows = built[view.lane];
-  const shown = useMemo(() => (rows ? shownRows(rows, view) : []), [rows, view]);
+  // Only what the list depends on: moving the selection or scrolling filters and sorts nothing.
+  const { query, kind, language, reporter, order } = view;
+  const shown = useMemo(
+    () => (rows ? shownRows(rows, { query, kind, language, reporter, order }) : []),
+    [rows, query, kind, language, reporter, order],
+  );
   const items = useMemo(
     () => listItems(shown, view.order, view.collapsed),
     [shown, view.order, view.collapsed],
@@ -289,10 +294,7 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
       onFocusDetail={() => setFocusDetail(true)}
     />
   );
-  const workItems = useMemo<QueueItem[]>(
-    () => (model.data ? queueItems(shown, model.data, view.lane) : []),
-    [shown, model.data, view.lane],
-  );
+  const workItems = useMemo<QueueItem[]>(() => queueItems(shown, view.lane), [shown, view.lane]);
   const head = (
     <HeadLine
       lane={view.lane}

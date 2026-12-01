@@ -25,9 +25,11 @@ export function withEditorPaths(
   items: QueueItem[],
   data: EditorData,
 ): QueueItem[] {
-  if (source !== 'drift' && source !== 'lost-text' && source !== 'review') return items;
+  if (source !== 'drift' && source !== 'lost-text' && source !== 'review' && source !== 'reports')
+    return items;
+  const withLang = source === 'lost-text' || source === 'reports';
   return items.map((item) => ({
     ...item,
-    path: editorPath(item.hash, data, source === 'lost-text' ? item.lang : undefined),
+    path: editorPath(item.hash, data, withLang ? item.lang : undefined),
   }));
 }
