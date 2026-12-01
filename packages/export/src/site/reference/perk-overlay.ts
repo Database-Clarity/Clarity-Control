@@ -64,6 +64,13 @@ function placePerk(tip, perk, bounds, notch, wantColumn) {
 }
 
 let currentPerk, pendingPerk;
+let waitingForPerkMove = false;
+
+function pausePerkHover() {
+  if (waitingForPerkMove) return;
+  waitingForPerkMove = true;
+  document.addEventListener('pointermove', () => { waitingForPerkMove = false; }, { once: true });
+}
 
 /** Bind a perk button to a tooltip immediately after it in the tab order. */
 export function perkTooltip(trigger, tip, { entries = false, interactive = false,
@@ -142,7 +149,10 @@ export function perkTooltip(trigger, tip, { entries = false, interactive = false
   trigger.setAttribute('aria-expanded', 'false');
   trigger.addEventListener('pointerenter', event => {
     clearTimeout(closeTimer);
-    if (event.pointerType !== 'touch' && tip.hidden) queueOpen();
+    if (!waitingForPerkMove && event.pointerType !== 'touch' && tip.hidden) queueOpen();
+  }, options);
+  trigger.addEventListener('pointermove', event => {
+    if (waitingForPerkMove && event.pointerType !== 'touch' && tip.hidden) queueOpen();
   }, options);
   trigger.addEventListener('pointerleave', cancelOpen, options);
   area.addEventListener('pointerenter', () => clearTimeout(closeTimer), options);

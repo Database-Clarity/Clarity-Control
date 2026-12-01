@@ -469,7 +469,11 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
     close.focus();
   }
   function dismiss() {
-    if (dialog.open) dialog.close();
+    if (dialog.open) {
+      // The pointer can enter an underlying perk as soon as the modal is removed.
+      if (managed) pausePerkHover();
+      dialog.close();
+    }
     reset();
   }
   function cancel() { clearTimeout(timer); start = undefined; trigger.classList.remove('perk-pressing'); }
@@ -515,6 +519,7 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
   tip.addEventListener('perk-close', dismiss, options);
   trigger.addEventListener('keydown', event => { if (event.key === 'Escape') dismiss(); }, options);
   close.onclick = dismiss;
+  if (managed) dialog.addEventListener('cancel', pausePerkHover, options);
   let backdropPress = false;
   dialog.addEventListener('pointerdown', event => { backdropPress = event.target === dialog; }, options);
   dialog.addEventListener('click', event => {

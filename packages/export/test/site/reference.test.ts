@@ -556,6 +556,48 @@ test('a touch hold never shows the menu on a perk, and each input keeps its own 
   area.remove();
 });
 
+test('closing a full readout keeps its perk open until the mouse moves', async () => {
+  const { perkTooltip, touchReadout } = await behaviors();
+  const fixture = (id: string) => {
+    const area = document.createElement('div');
+    area.innerHTML = `<button>Perk</button><div id="${id}"><div class="clarity-header">
+      <strong>Perk</strong></div><div class="tip-content"><div id="${id}-details"></div></div></div>`;
+    document.body.append(area);
+    const trigger = area.querySelector('button')!;
+    const tip = area.querySelector<HTMLElement>('#' + id)!;
+    trigger.getBoundingClientRect = () =>
+      ({ top: 100, bottom: 140, left: 20, right: 60, width: 40, height: 40 }) as DOMRect;
+    return { area, trigger, tip, cleanup: perkTooltip(trigger, tip) };
+  };
+  const first = fixture('readout-tip');
+  const other = fixture('underlying-tip');
+  const cleanup = touchReadout(first.trigger, first.tip, first.tip.querySelector('#readout-tip-details'), {
+    managed: true,
+  });
+  const dialog = document.querySelector<HTMLDialogElement>('.reference-full')!;
+  first.trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  dialog.open = true;
+  dialog.close = () => {
+    dialog.open = false;
+    other.trigger.dispatchEvent(new Event('pointerenter'));
+  };
+  try {
+    dialog.querySelector('button')!.click();
+    expect(dialog.open).toBe(false);
+    expect(first.tip.hidden).toBe(false);
+    expect(other.tip.hidden).toBe(true);
+    other.trigger.dispatchEvent(new Event('pointermove', { bubbles: true }));
+    expect(other.tip.hidden).toBe(false);
+    expect(first.tip.hidden).toBe(true);
+  } finally {
+    cleanup();
+    first.cleanup();
+    other.cleanup();
+    first.area.remove();
+    other.area.remove();
+  }
+});
+
 test('Hold E shows both groups once: a column with filled tags, or written inline without tags', async () => {
   const { holdReferences } = await behaviors();
   const host = document.createElement('div');
