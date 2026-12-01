@@ -29,15 +29,11 @@
   border-radius: 50%;
 }
 
-// A page with a pen: the phone's drafts icon.
 .icon {
-  width: 0.875rem;
-  height: 1rem;
-  border: 2px solid currentColor;
-  border-radius: 2px;
-  background:
-    linear-gradient(currentColor, currentColor) 2px 3px / 6px 2px no-repeat,
-    linear-gradient(currentColor, currentColor) 2px 7px / 6px 2px no-repeat;
+  display: block;
+  flex: none;
+  width: calc(var(--hdr, 2rem) / 2);
+  height: calc(var(--hdr, 2rem) / 2);
 }
 
 // While a Discard confirm is open, the Drafts popover that opened it steps out of sight (it keeps

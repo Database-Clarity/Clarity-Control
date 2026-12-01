@@ -229,7 +229,22 @@ export function DraftButton({ iconOnly = false }: { iconOnly?: boolean }) {
         title={label}
         onClick={() => setOpen((value) => !value)}
       >
-        {iconOnly ? <span className={styles.icon} aria-hidden="true" /> : 'Drafts'}
+        {iconOnly ? (
+          <svg
+            className={styles.icon}
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="2" width="14" height="16" rx="1.5" />
+            <path d="M7 7h6m-6 4h6" />
+          </svg>
+        ) : (
+          'Drafts'
+        )}
         {count > 0 && (
           <span className={styles.count} aria-hidden="true">
             {count}
