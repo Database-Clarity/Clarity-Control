@@ -9,6 +9,10 @@ import {
   associationHash,
   activeAliases,
   stableStringify,
+  pinSupportsShowcase,
+  projectShowcase,
+  showcaseMaintainerMessage,
+  showcaseTooltipHash,
   baseEnhancedPublishMessage,
   isHeldSetBonus,
   setBonusHoldMessage,
@@ -821,6 +825,11 @@ export class Publisher {
       const permissions = permissionsSchema.parse(this.read(tree, 'config/permissions.json'));
       if (!['maintainer', 'editor'].includes(permissions.users[String(payload.requester.id)]?.role))
         throw new Error('Requester revoked');
+      this.requireShowcasePublication(
+        tree,
+        payload.hashes,
+        permissions.users[String(payload.requester.id)]?.role,
+      );
       requesterCredits(payload.requester);
       return payload;
     }
@@ -862,7 +871,11 @@ export class Publisher {
       if (
         !translationRuntimeInstalled(this, tree) ||
         access?.role !== 'translator' ||
-        p.rows.some(({ lang }) => !access.languages?.includes(lang))
+        p.rows.some(
+          (row) =>
+            !access.languages?.includes(row.lang) ||
+            (row.kind === 'tooltip' && row.hash === showcaseTooltipHash),
+        )
       )
         throw new Error('Translation publication is unavailable or the requester was revoked');
       const aliases = liveTranslationAliases(liveGlobalsInput(this, live!));
@@ -883,8 +896,24 @@ export class Publisher {
       await parseScopedPublishRequestPayload(p, aliases);
     } else if (!['maintainer', 'editor'].includes(access?.role))
       throw new Error('Requester revoked');
+    if (!isTranslationPublishPayload(p))
+      this.requireShowcasePublication(tree, p.hashes, access?.role);
     requesterCredits(p.requester);
     return p;
+  }
+  private requireShowcasePublication(tree: Tree, hashes: readonly number[], role: string | undefined) {
+    if (!hashes.includes(showcaseTooltipHash)) return;
+    if (role !== 'maintainer') throw new Error(showcaseMaintainerMessage);
+    if (!pinSupportsShowcase(this.read(tree, '.publisher/PIN')))
+      throw new Error('Update the installed publisher before publishing the Feature showcase.');
+  }
+  private refuseShowcaseAlias(hashes: readonly number[], aliases: Aliases) {
+    if (hashes.some((hash) =>
+      hash === showcaseTooltipHash
+        ? resolveAlias(hash, aliases) !== hash
+        : resolveAlias(hash, aliases) === showcaseTooltipHash,
+    ))
+      throw new Error('The Feature showcase cannot participate in aliases.');
   }
   private stagedRows(tree: Tree, payload: StagedPublishPayload) {
     const { staged, opId, requester, ...metadata } = payload;
@@ -1489,9 +1518,16 @@ export class Publisher {
     const live = this.read<{
       perks: Record<string, unknown>;
       databaseSettings: Record<string, unknown>;
+      showcase?: LegacyInput['showcase'];
     }>(tree, 'liveDescriptions.json');
     if (!live?.perks || !live.databaseSettings) throw new Error('Invalid live file');
     const entries = structuredClone(r.exported);
+    const sample = r.entries.find(({ hash }) => hash === showcaseTooltipHash);
+    const ordinaryEntries = sample
+      ? r.entries.filter(({ hash }) => hash !== showcaseTooltipHash)
+      : r.entries;
+    const showcase =
+      sample && projectShowcase(tooltipSchema.parse(JSON.parse(this.git.blob(sample.tooltipBlob))));
     if (!r.translations)
       stampUploads(entries, new Set(r.changed), live.perks, r.now, r.requester.login);
     let perks: Record<string, unknown>;
@@ -1510,13 +1546,13 @@ export class Publisher {
         this.read(sourceTree, '.publisher/PIN'),
       );
       const referenceDocuments = projectsDormant
-        ? r.entries.map(({ tooltipBlob }) =>
+        ? ordinaryEntries.map(({ tooltipBlob }) =>
             tooltipSchema.parse(JSON.parse(this.git.blob(tooltipBlob))),
           )
         : undefined;
       const moves = this.movesWithCleared(
         sourceTree,
-        r.entries
+        ordinaryEntries
           .filter(
             ({ hash }) =>
               (!Object.hasOwn(r.exported, hash) || r.inPlace?.refills.includes(hash)) &&
@@ -1532,13 +1568,13 @@ export class Publisher {
       }
       perks = r.translations
         ? { ...live.perks, ...entries }
-        : r.inPlace && !r.entries.length
+        : r.inPlace && !ordinaryEntries.length
           ? base
           : this.mergePublicationPerks(
               sourceTree,
               base,
               entries,
-              r.entries.map((e) => e.hash),
+              ordinaryEntries.map(({ hash }) => hash),
               moves,
               live.perks,
               referenceDocuments,
@@ -1559,12 +1595,16 @@ export class Publisher {
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
     }
-    const merged = { ...live, perks };
+    const merged = { ...live, perks, ...(showcase && { showcase }) };
     const bytes =
       r.translations && !Object.keys(entries).length
         ? this.git.blob(tree[translationLivePath])
         : json(merged);
-    if (bytes.includes(enhancedArrowMarkup)) requireEnhancedEngine(this.git, tree);
+    if (
+      bytes.includes(enhancedArrowMarkup) &&
+      (!merged.showcase?.text.includes(enhancedArrowMarkup) || json(perks).includes(enhancedArrowMarkup))
+    )
+      requireEnhancedEngine(this.git, tree);
     if (usesEnhancedOriginVariant(perks)) this.requireEnhancedOriginEngine(tree);
     if (
       bytes.includes('{{') &&
@@ -1955,13 +1995,15 @@ export class Publisher {
               tree,
               inPlace.live,
               inPlace,
-              documents.filter(({ hash }) => !isMovedInactive(hash, selected)),
+              documents.filter(
+                ({ hash }) => hash !== showcaseTooltipHash && !isMovedInactive(hash, selected),
+              ),
               activeAliases(aliases, selected),
             );
           } catch {
             return refused; // Not one row's fault: the publication itself decides.
           }
-          for (const document of documents)
+          for (const document of documents.filter(({ hash }) => hash !== showcaseTooltipHash))
             try {
               assertInPlaceDocuments([document], options);
             } catch (error) {
@@ -2007,6 +2049,7 @@ export class Publisher {
         'Missing pinned generator facts for the publication receipt',
       );
     const aliases = this.aliasesAt(frozen, options);
+    this.refuseShowcaseAlias(verified.hashes, aliases);
     const pairError = splitEnhancedPair(this, frozen, verified.hashes, aliases);
     if (pairError) throw new ConsumerOutputRejected(pairError.message);
     // A whole selection publishes what it did not hold: derive the held rows again at the frozen
@@ -2148,9 +2191,9 @@ export class Publisher {
             });
       const inPlace = verifier.inPlaceOptions(frozen, signed, receipt.liveParent, false);
       const neutral = neutralRenameHashes(this, frozen, receipt.entries, inPlace.rewritten);
-      const publishable = neutral?.size
-        ? documents.filter(({ hash }) => !neutral.has(hash))
-        : documents;
+      const publishable = documents.filter(
+        ({ hash }) => hash !== showcaseTooltipHash && !neutral?.has(hash),
+      );
       const selected = selectedInactiveMoves(
         moves,
         publishable.map(({ hash }) => hash),
@@ -2213,12 +2256,16 @@ export class Publisher {
         ) !== stableStringify(receipt.changed)
       )
         throw new Error('Publication receipt export or upload markers differ from its snapshots');
-      if (rewrites.length) {
+      if (rewrites.length || documents.some(({ hash }) => hash === showcaseTooltipHash)) {
         const merged = verifier.merge(receipt.liveParent, receipt).bytes;
         const stored = candidate && this.git.tree(candidate)['liveDescriptions.json'];
         if (!stored || this.git.blob(stored) !== merged)
-          throw new Error('Stored candidate differs from its reviewed enhanced pair');
-        await verifier.provePairRewrites(receipt.liveParent, merged, rewrites);
+          throw new Error(
+            rewrites.length
+              ? 'Stored candidate differs from its reviewed enhanced pair'
+              : 'Stored candidate differs from its reviewed Feature showcase',
+          );
+        if (rewrites.length) await verifier.provePairRewrites(receipt.liveParent, merged, rewrites);
       }
       return inPlace;
     } catch (error) {
@@ -3073,6 +3120,7 @@ export class Publisher {
         let aliases: Aliases;
         try {
           aliases = this.aliasesAt(tree);
+          this.refuseShowcaseAlias(payload.hashes, aliases);
         } catch (e) {
           await this.record(
             opId,
@@ -3404,6 +3452,18 @@ export class Publisher {
   ):
     | { error: string; proposalRejected?: true; retryable?: true }
     | ({ now: number } & ReturnType<Publisher['publicationOutput']>) {
+    const showcase = tooltips.find(({ hash }) => hash === showcaseTooltipHash);
+    if (showcase) {
+      try {
+        projectShowcase(showcase);
+      } catch (error) {
+        return {
+          error: error instanceof Error ? error.message : String(error),
+          proposalRejected: true,
+        };
+      }
+      tooltips = tooltips.filter(({ hash }) => hash !== showcaseTooltipHash);
+    }
     const moves = selectedInactiveMoves(
       allMoves,
       tooltips.map((t) => t.hash),
@@ -3747,7 +3807,10 @@ export class Publisher {
       return { failure: { status: 'rejected', error: String(error), retryable: true } };
     }
     try {
-      assertScheduledGlobalNames(tooltips, inPlace);
+      assertScheduledGlobalNames(
+        tooltips.filter(({ hash }) => hash !== showcaseTooltipHash),
+        inPlace,
+      );
     } catch (error) {
       return { failure: { status: 'rejected', error: String(error) } };
     }

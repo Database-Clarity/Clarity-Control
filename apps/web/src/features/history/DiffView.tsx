@@ -532,12 +532,16 @@ export function RenderedDiffView({
     sides === 'both' && before !== after && (output ? !output.base && !output.enhanced : !anyMarks);
   // Source changes the rendered marks do not show: a `</>` on their line, the rest in the foot.
   const markers = sides === 'both' ? (sourceAnalysis?.markers ?? []) : [];
+  const rowsByPosition =
+    !enhancedOnly && markers.length ? new Map(rows.map((row) => [row[1], row])) : undefined;
   const onLine = new Map<number, SourceMarker[]>();
   const foot: SourceMarker[] = [];
-  for (const marker of markers)
-    if (!enhancedOnly && marker.position < shown.after.length)
+  for (const marker of markers) {
+    const row = rowsByPosition?.get(marker.position);
+    if (row && !rowChanged(shown, row))
       onLine.set(marker.position, [...(onLine.get(marker.position) ?? []), marker]);
     else foot.push(marker);
+  }
   const tag = markupOnly
     ? 'Markup only'
     : !result.enhanced || !output || sides !== 'both'
@@ -579,7 +583,7 @@ export function RenderedDiffView({
   };
   const body = (diff: Side, list: DiffRow[], fold: boolean, withMarkers: boolean) => {
     const markersOf = (row: DiffRow) =>
-      withMarkers && row[1] !== null && !rowChanged(diff, row) ? onLine.get(row[1]) : undefined;
+      withMarkers && row[1] !== null ? onLine.get(row[1]) : undefined;
     const same = (row: DiffRow) => !rowChanged(diff, row) && !markersOf(row);
     const render = (row: DiffRow, canFold: boolean) => {
       const rowMarkers = markersOf(row);

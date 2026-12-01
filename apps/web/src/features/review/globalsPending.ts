@@ -1,5 +1,6 @@
 import {
   exportLegacy,
+  showcaseTooltipHash,
   globalsInPlaceDefinition,
   globalsInPlaceLibraryText,
   languages,
@@ -269,6 +270,7 @@ export function neededGlobals(
 }
 
 function refusalOf({ tooltip, part }: PendingTooltip, options: GlobalsInPlaceOptions) {
+  if (tooltip.hash === showcaseTooltipHash) return;
   try {
     if (!part?.pending) exportLegacy([tooltip], 0, undefined, {}, { globalsInPlace: options });
     else
@@ -294,7 +296,8 @@ export function publishedCell(
   selected?: ReadonlySet<number>,
 ): { text: string; language: Lang } {
   const text = exportedText(tooltip, lang);
-  if (!data?.bundle.globalsPending || !tooltip || tooltip.hash < 0) return { text, language: lang };
+  if (!data?.bundle.globalsPending || !tooltip || tooltip.hash < 0 || tooltip.hash === showcaseTooltipHash)
+    return { text, language: lang };
   const { options } = reviewImportOptions(data, side, selected);
   try {
     const exported = exportLegacy(
@@ -326,10 +329,11 @@ function reviewImportOptions(
   const { renames, ...definitions } = reviewDefinitions(data.bundle, side, selected);
   const source = (hash: number) => {
     const canonical = resolveAlias(hash, data.aliases);
+    if (hash === showcaseTooltipHash || canonical === showcaseTooltipHash) return;
     const draft = side === 'next' && selected?.has(canonical) && data.bundle.tooltips[canonical];
     if (draft) return { document: draft, draft: true };
     const published = data.bundle.globalsReviewImports?.[hash];
-    if (published)
+    if (published && published.hash !== showcaseTooltipHash)
       return { document: renames.length ? rewriteTooltipGlobals(published, renames) : published };
   };
   return {

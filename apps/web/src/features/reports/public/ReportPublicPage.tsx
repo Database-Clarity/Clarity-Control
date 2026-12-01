@@ -51,6 +51,19 @@ function FormForItem() {
   );
 }
 
+function LegacyFeedbackLink() {
+  const { '*': path = '' } = useParams();
+  const { search } = useLocation();
+  const item = /^(\d+)\/?$/.exec(path)?.[1];
+  return (
+    <div className={styles.page}>
+      <a href={feedbackUrl(item ? `/${item}${search}` : '')}>
+        Send feedback at feedback.d2clarity.com
+      </a>
+    </div>
+  );
+}
+
 /** Receipt and My reports state belongs to one report and one account: either change starts afresh. */
 const useAccount = () => useAuthStore((state) => state.user?.login ?? '');
 
@@ -82,17 +95,7 @@ const feedbackRoutes = [
   ...accountRoutes,
   { path: ':hash', element: <FormForItem /> },
 ];
-const legacyRoutes = [
-  ...accountRoutes,
-  {
-    path: '*',
-    element: (
-      <div className={styles.page}>
-        <a href={feedbackUrl()}>Send feedback at feedback.d2clarity.com</a>
-      </div>
-    ),
-  },
-];
+const legacyRoutes = [...accountRoutes, { path: '*', element: <LegacyFeedbackLink /> }];
 
 /**
  * The public report pages (#/report/*), mounted outside the editor workspace: a minimal header

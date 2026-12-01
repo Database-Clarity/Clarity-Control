@@ -10,6 +10,7 @@ import {
   globalVariablesHash,
   markupDefinitions,
   parseMarkup,
+  showcaseTooltipHash,
 } from '../markup/index.js';
 import {
   markupVariableReferences,
@@ -406,7 +407,12 @@ export function validateGlobalAdditions(
     if (!added.size) continue;
     const users = new Map<string, number[]>();
     for (const tooltip of Object.values(tooltips)) {
-      if (tooltip.hash === globalVariablesHash || tooltip.hash === globalTitlesHash) continue;
+      if (
+        tooltip.hash === globalVariablesHash ||
+        tooltip.hash === globalTitlesHash ||
+        tooltip.hash === showcaseTooltipHash
+      )
+        continue;
       const other = tooltip.text[lang]?.text;
       if (!other) continue;
       for (const definition of markupDefinitions(other)) {

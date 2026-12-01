@@ -499,6 +499,7 @@ const CompareRow = memo(
       const parts = entry.segments.flatMap<ComparisonSpan>((segment) => {
         if (segment.kind === 'same') return segment.spans;
         const arrow = !preview || segment.now.some(hasInk) || segment.addedArrow;
+        const hasOld = preview ? segment.was.some(hasInk) : segment.was.length > 0;
         return [
           ...segment.was.map((part, index) => ({
             ...part,
@@ -510,10 +511,8 @@ const CompareRow = memo(
           ...(arrow
             ? [
                 {
-                  classNames: ['arrow'],
-                  compareArrow: (preview ? segment.was.some(hasInk) : segment.was.length > 0)
-                    ? 'becomes'
-                    : 'enhanced',
+                  classNames: [hasOld ? 'arrow' : 'enhancedArrow'],
+                  compareArrow: hasOld ? 'becomes' : 'enhanced',
                 },
               ]
             : []),

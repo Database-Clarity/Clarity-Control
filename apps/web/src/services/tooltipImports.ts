@@ -3,6 +3,7 @@ import {
   resolveNumberTokens,
   usesEnglishFallback,
   resolveAlias,
+  showcaseTooltipHash,
   type Aliases,
   type Lang,
   type MarkupGlobals,
@@ -124,8 +125,10 @@ export function tooltipImports(
   if (options?.lookupOnly) {
     const tooltipAt = (key: string) => {
       const hash = Number(key);
-      if (!Number.isInteger(hash) || String(hash) !== key) return undefined;
+      if (!Number.isInteger(hash) || String(hash) !== key || hash === showcaseTooltipHash)
+        return undefined;
       const canonical = resolveAlias(hash, aliases);
+      if (canonical === showcaseTooltipHash) return undefined;
       return drafts[canonical]?.next ?? tooltips[canonical];
     };
     const read = (key: string) => {
@@ -161,7 +164,8 @@ export function tooltipImports(
     const index = aliasIndex(aliases);
     const text: Record<string, string> = {};
     for (const [hash, tooltip] of Object.entries(tooltips)) {
-      if ((index.get(hash) ?? Number(hash)) === Number(hash)) {
+      const source = Number(hash);
+      if (source !== showcaseTooltipHash && (index.get(hash) ?? source) === source) {
         text[hash] = tooltip.text[lang]?.text ?? '';
       }
     }
@@ -175,16 +179,21 @@ export function tooltipImports(
   // does not copy thousands of strings just to look up the two global documents.
   // Enumeration (the explicit suggestion menu) still exposes the complete same record.
   const text = saved.text;
-  const tooltipAt = (key: string) => {
+  const canonicalAt = (key: string) => {
     const hash = Number(key);
-    if (!Number.isInteger(hash) || String(hash) !== key) return undefined;
+    if (!Number.isInteger(hash) || String(hash) !== key || hash === showcaseTooltipHash)
+      return undefined;
     const canonical = saved.aliases.get(key) ?? hash;
+    return canonical === showcaseTooltipHash ? undefined : canonical;
+  };
+  const tooltipAt = (key: string) => {
+    const canonical = canonicalAt(key);
+    if (canonical === undefined) return undefined;
     return drafts[canonical]?.next ?? tooltips[canonical];
   };
   const read = (key: string) => {
-    const hash = Number(key);
-    if (!Number.isInteger(hash) || String(hash) !== key) return undefined;
-    const canonical = saved.aliases.get(key) ?? hash;
+    const canonical = canonicalAt(key);
+    if (canonical === undefined) return undefined;
     const raw =
       drafts[canonical]?.next.text[lang]?.text ?? (drafts[canonical] ? '' : text[canonical]);
     return raw === undefined || lang === 'en' || !raw.includes('#{=')
@@ -200,10 +209,11 @@ export function tooltipImports(
       ownKeys() {
         const keys = { ...text };
         for (const hash of Object.keys(drafts)) {
-          if ((saved.aliases.get(hash) ?? Number(hash)) === Number(hash)) keys[hash] = '';
+          if (canonicalAt(hash) === Number(hash)) keys[hash] = '';
         }
         for (const [hash, canonical] of saved.aliases) {
-          if (read(String(canonical)) !== undefined) keys[hash] = '';
+          if (canonicalAt(hash) !== undefined && read(String(canonical)) !== undefined)
+            keys[hash] = '';
         }
         return Object.keys(keys);
       },

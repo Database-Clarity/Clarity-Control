@@ -3,6 +3,8 @@ import {
   extractVariables,
   languages,
   resolveAlias,
+  showcaseGlobals,
+  showcaseTooltipHash,
   usesEnglishFallback,
   validateTextWithReads,
   type Lang,
@@ -101,6 +103,7 @@ export function saveDependencies(
   const beforeCatalog = catalogs(before, liveText);
   const afterCatalog = catalogs(after, afterText);
   const globalsFor = (hash: number, lang: Lang, saved = false): MarkupGlobals => {
+    if (hash === showcaseTooltipHash) return showcaseGlobals;
     const catalog = (saved ? beforeCatalog : afterCatalog)(lang);
     const item = data.items[hash];
     return {

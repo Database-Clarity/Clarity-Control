@@ -192,6 +192,7 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .snapshot>strong{display:block;margin-bottom:4px}.snapshot .clarity-reference{margin-top:4px}
 .concept-body:has(.perk-tooltip:not([hidden]))>.snapshot{visibility:hidden}
 .tip{background:var(--tp-surface);color:var(--tp-text);padding:10px;font-size:14px;line-height:1.3;border:1px solid var(--line);border-radius:3px;min-width:0;overflow-wrap:anywhere}
+.wrap-example{max-inline-size:15ch}
 .tip .clarity-note{min-height:0;border-radius:0;padding:0}
 .tip:has(>.tip-content){padding:0}.tip-content{padding:8px 10px}
 .perk-tooltip{position:fixed;z-index:45;display:flex;flex-direction:column;text-align:start}

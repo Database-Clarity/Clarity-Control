@@ -30,10 +30,12 @@ export type Engine = Pick<
   supportedFormatVersions?: readonly number[];
   /** The showcase markup the engine builds perk -1 from (engines that export it). */
   showcaseText?: string;
+  showcaseSource?: (typeof EngineModule)['showcaseSource'];
   /** Whether English stands in for a language of a per-language file (engines that export it). */
   standsIn?: (typeof EngineModule)['standsIn'];
   isGlyphSymbol?: (typeof EngineModule)['isGlyphSymbol'];
   categoryAvailability?: (typeof EngineModule)['categoryAvailability'];
+  retainedLegacyIncludesBungieIdentical?: (typeof EngineModule)['retainedLegacyIncludesBungieIdentical'];
 };
 
 const supportsOptions = (
@@ -236,7 +238,10 @@ function absentReason(
   if (engineIsLegacy(snapshot, file)) return 'Not in this legacy file';
   if (!('data' in file)) return 'Not in this file';
   const alias = 'aliasOf' in perk ? perk : undefined;
-  if (!file.data.bungieIdentical && identical.map(String).includes(hash))
+  if (
+    (snapshot.engine.retainedLegacyIncludesBungieIdentical || !file.data.bungieIdentical) &&
+    identical.map(String).includes(hash)
+  )
     return 'Text equals Bungie’s own description';
   if (alias?.aliasKind === 'frame' && !file.data.frameAliases) return 'Shared frame hashes are off';
   const item = catalog.items[ownerOf(input, hash)];
@@ -391,7 +396,11 @@ export class Preview {
         );
         const entry = (outputFor(plan, language)?.expanded ?? plan.expanded)?.[hash];
         return entry
-          ? { kind: 'entry', entry, source: engine.showcaseText ?? showcaseText }
+          ? {
+              kind: 'entry',
+              entry,
+              source: engine.showcaseSource?.(input).text ?? engine.showcaseText ?? showcaseText,
+            }
           : {
               kind: 'absent',
               reason: 'The pinned engine does not include the feature showcase yet',

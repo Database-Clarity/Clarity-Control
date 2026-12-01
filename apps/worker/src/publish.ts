@@ -32,6 +32,8 @@ import {
   aliasGroupsPath,
   isTextlessDescription,
   permissionsSchema,
+  showcaseMaintainerMessage,
+  showcaseTooltipHash,
   publishBodySchema,
   publishIntentDigest,
   publishImpactCapability,
@@ -76,7 +78,8 @@ import {
 } from '@clarity/core';
 import { unbase64 } from './crypto.js';
 import { body, HttpError, json } from './http.js';
-import { requireAccess } from './permissions.js';
+import { requireAccess, requireShowcasePublication } from './permissions.js';
+import type { Access } from './permissions.js';
 import type { GitHub, RepoFile, TreeNode } from './github.js';
 import { scheduleIntentPaths, schedulePaths } from '@clarity/core/schedule';
 import { switches } from './schedule/store.js';
@@ -239,6 +242,10 @@ function refuseActivationConflicts(
     );
 }
 
+function admitShowcase(hashes: readonly number[], access: Access, pin: unknown) {
+  if (hashes.includes(showcaseTooltipHash)) requireShowcasePublication(access, pin);
+}
+
 export async function publish(request: Request, github: GitHub, user: Identity) {
   const raw = await body(request, z.unknown(), 300 * 1024);
   if (new URL(request.url).searchParams.get('upload') === 'selection') {
@@ -304,10 +311,11 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
         { path: 'globals', depth: 1 },
       ],
     );
-    requireAccess(permissionsSchema.parse(snapshot.files[0]?.value), user, [
+    const access = requireAccess(permissionsSchema.parse(snapshot.files[0]?.value), user, [
       'maintainer',
       'editor',
     ]);
+    admitShowcase(value.hashes, access, snapshot.files[1 + paths.length]?.value);
     if (
       snapshot.files.at(-1)?.value !== undefined &&
       new URL(request.url).searchParams.get('contract') !== globalsInPlacePublishContract
@@ -374,6 +382,7 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
           ? await withSandboxPointers(github, generatorAliases ?? {}, pointerFile)
           : (generatorAliases ?? {}));
       const canonical = value.hashes.map((hash) => resolveAlias(hash, aliases));
+      admitShowcase(canonical, access, pin);
       if (canonical.some((hash, index) => hash !== value.hashes[index]))
         await refuseUnpairedEnhancedPublish(github, snapshot.head, canonical, pin);
       const moves = storedInactiveMoves(snapshot.files[3 + paths.length]);
@@ -466,7 +475,8 @@ async function stagePublishSelection(
       closed,
     );
     const [permissions, saved, pin, fence, queued, log] = snapshot.files;
-    requireAccess(permissionsSchema.parse(permissions?.value), user, ['maintainer', 'editor']);
+    const access = requireAccess(permissionsSchema.parse(permissions?.value), user, ['maintainer', 'editor']);
+    admitShowcase(part.rows.flatMap((row) => ('hash' in row ? [row.hash] : [])), access, pin?.value);
     if (
       fence?.value !== undefined &&
       new URL(request.url).searchParams.get('contract') !== globalsInPlacePublishContract
@@ -543,7 +553,8 @@ async function publishWhole(
       [{ path: 'globals', depth: 1 }],
     );
     const [permissions, queued, log, pin, account, fenceFile] = snapshot.files;
-    requireAccess(permissionsSchema.parse(permissions?.value), user, ['maintainer', 'editor']);
+    const access = requireAccess(permissionsSchema.parse(permissions?.value), user, ['maintainer', 'editor']);
+    admitShowcase(hashes, access, pin?.value);
     if (
       fenceFile?.value !== undefined &&
       new URL(request.url).searchParams.get('contract') !== globalsInPlacePublishContract
@@ -623,6 +634,8 @@ async function publishTranslations(
   if (!wantsTranslationContract(new URL(request.url)))
     throw new HttpError(409, 'Reload Review changes before publishing translations.');
   const { opId, rows } = value;
+  if (rows.some((row) => row.kind === 'tooltip' && row.hash === showcaseTooltipHash))
+    throw new HttpError(403, showcaseMaintainerMessage);
   const [requestPath, logPath] = opPaths(opId);
   const reservationPath = scheduleIntentPaths.request(opId);
   const { env } = github;

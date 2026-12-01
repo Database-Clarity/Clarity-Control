@@ -197,6 +197,13 @@ describe('G-PREVIEW', () => {
       kind: 'absent',
       reason: `Sandbox perks of ${category} are not chosen`,
     });
+    file.data.sandboxPerks = [category];
+    file.data.bungieIdentical = true;
+    snapshot.identical.push(hash);
+    expect(await preview.sample(file, hash, null)).toEqual({
+      kind: 'absent',
+      reason: 'Text equals Bungie’s own description',
+    });
   });
 
   it('uses the editor sandbox pointer only in an exact configurable sample', async () => {
@@ -280,6 +287,17 @@ describe('G-PREVIEW', () => {
       expect(off).toEqual(expected);
       expect(await preview.sample(file, '-1', null)).toEqual(expected);
     }
+    const updated = { name: 'Feature showcase', text: 'Updated published example.' };
+    const current = new Preview(
+      io(),
+      { ...snapshot, input: { ...snapshot.input, showcase: updated } },
+      { site, liveRaw },
+    );
+    const updatedFile = newStyleFile('showcase', 'structured');
+    const example = await current.sample(updatedFile, '-1', null);
+    expect(example).toMatchObject({ kind: 'entry', source: updated.text });
+    expect(JSON.stringify(example)).toContain(updated.text);
+
     const old = new Preview(
       io(),
       { ...snapshot, engine: { ...snapshot.engine, compile: () => ({ expanded: {} }) as never } },

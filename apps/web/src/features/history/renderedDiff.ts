@@ -27,6 +27,37 @@ export function variantGlobals(globals: MarkupGlobals, enhanced: boolean): Marku
   };
 }
 
+export const renderedLineKeys = (text: string, context: MarkupGlobals) =>
+  parseMarkup(text, context).lines.map((line) => JSON.stringify(line));
+
+const sameLines = (before: string[], after: string[]) =>
+  before.length === after.length && before.every((line, index) => line === after[index]);
+
+/** Keep the exact render data for both the whole-diff tag and source accounting. */
+export function diffOutputSnapshot(
+  before: string,
+  after: string,
+  globals: MarkupGlobals,
+  previous = globals,
+) {
+  const variant = (enhanced: boolean) => ({
+    before: renderedLineKeys(before, variantGlobals(previous, enhanced)),
+    after: renderedLineKeys(after, variantGlobals(globals, enhanced)),
+  });
+  const base = variant(false);
+  const enhanced = variant(true);
+  return {
+    base,
+    enhanced,
+    output: {
+      base: !sameLines(base.before, base.after),
+      enhanced: !sameLines(enhanced.before, enhanced.after),
+      variantsDiffer:
+        !sameLines(base.before, enhanced.before) || !sameLines(base.after, enhanced.after),
+    },
+  };
+}
+
 /** Compare both preview variants using the production renderer. */
 export function compareDiffOutput(
   before: string,
@@ -34,17 +65,7 @@ export function compareDiffOutput(
   globals: MarkupGlobals,
   previous = globals,
 ) {
-  const render = (text: string, context: MarkupGlobals, enhanced: boolean) =>
-    JSON.stringify(parseMarkup(text, variantGlobals(context, enhanced)).lines);
-  const baseBefore = render(before, previous, false),
-    baseAfter = render(after, globals, false);
-  const enhancedBefore = render(before, previous, true),
-    enhancedAfter = render(after, globals, true);
-  return {
-    base: baseBefore !== baseAfter,
-    enhanced: enhancedBefore !== enhancedAfter,
-    variantsDiffer: baseBefore !== enhancedBefore || baseAfter !== enhancedAfter,
-  };
+  return diffOutputSnapshot(before, after, globals, previous).output;
 }
 
 /** Source ranges remain visible even when comments, variables, or equivalent tags render alike. */
@@ -250,6 +271,9 @@ export function alignRows(before: number, after: number, links: [number, number]
   return rows;
 }
 
+export const comparisonRows = (diff: Diff) =>
+  diff.rows ?? alignRows(diff.before.length, diff.after.length, lineLinks.get(diff) ?? []);
+
 /**
  * Display form of a word diff, applied AFTER source accounting (accountHunks)
  * read it: it only adds marks, so every token a hunk claimed stays marked.
@@ -260,7 +284,7 @@ export function alignRows(before: number, after: number, links: [number, number]
  *   run's edge stay with the unchanged text beside it.
  */
 export function presentDiff(diff: Diff): Diff {
-  diff.rows = alignRows(diff.before.length, diff.after.length, lineLinks.get(diff) ?? []);
+  diff.rows = comparisonRows(diff);
   const plain = (part: DiffSpan) => part.text !== undefined && !part.link && !part.title;
   for (const line of [...diff.before, ...diff.after])
     eachRun(line, (parts) => {

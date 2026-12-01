@@ -2,6 +2,7 @@ import { resolveAlias, type Aliases } from '../aliases.js';
 import { historicalCategoryKey } from '../categoryKeys.js';
 import { usesEnglishFallback } from '../exportLegacy.js';
 import { languages, type Lang } from '../languages.js';
+import { showcaseTooltipHash } from '../markup/showcase.js';
 import { numberTokens } from '../numbers/map.js';
 import type { Tooltip } from '../schemas.js';
 
@@ -121,6 +122,7 @@ export function translationQueue(
 /** Whether a tooltip can be translated at all: canonical, live, and with English text. */
 export function isTranslatable(tooltip: Tooltip, aliases: Aliases = {}): boolean {
   return (
+    tooltip.hash !== showcaseTooltipHash &&
     resolveAlias(tooltip.hash, aliases) === tooltip.hash &&
     !!tooltip.text.en?.text.trim() &&
     !tooltip.archive

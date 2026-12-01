@@ -15,6 +15,7 @@ import {
   resolveAlias,
   sandboxPointersPath,
   stableStringify,
+  showcaseTooltipHash,
   tooltipSchema,
   translationStateOf,
   type Lang,
@@ -184,7 +185,8 @@ export async function saveChanges(
   const hashes = input.changes.map(({ hash }) => hash);
   const publisher = exporter.publisherEnabled();
   // Carry the active exporter's PIN with the current copies whenever submitted markup needs it.
-  const readsPin = publisher && input.changes.some(({ next }) => needsLowering(next));
+  const needsPin = (tooltip: Tooltip) => tooltip.hash === showcaseTooltipHash || needsLowering(tooltip);
+  const readsPin = publisher && input.changes.some(({ next }) => needsPin(next));
   const paths = [
     ...hashes.map((hash) => `tooltips/${hash}.json`),
     ...(readsPin ? [publisherPinPath] : []),
@@ -234,10 +236,17 @@ export async function saveChanges(
       const groups = current.at(-1);
       const pointersFile = current.at(-2);
       if (groups)
-        return (await consumerAliasScope(github, groups, pointersFile, hashes, false, {
-          cachePinnedInputs: combine,
-          revision: generator,
-        }))!.aliases;
+        return (await consumerAliasScope(
+          github,
+          groups,
+          pointersFile,
+          [...hashes, showcaseTooltipHash],
+          false,
+          {
+            cachePinnedInputs: combine,
+            revision: generator,
+          },
+        ))!.aliases;
       // Both legacy reads use the moving generator branch. Preserve their order.
       aliases ??= await loadAliases(github.env, github, generator);
       return withSandboxPointers(github, aliases, pointersFile, undefined, undefined, generator);
@@ -245,10 +254,9 @@ export async function saveChanges(
     let pin: { value: unknown } | undefined = readsPin
       ? { value: current[input.changes.length]?.value }
       : undefined;
-    // The PIN the active exporter's capabilities come from; undefined while push-live exports
-    // (it always lowers) or when there is nothing to lower.
+    // The PIN the active exporter's capabilities come from, if this save needs a capability.
     const exporterPin = async (tooltip: Tooltip) => {
-      if (!publisher || !needsLowering(tooltip)) return undefined;
+      if (!publisher || !needsPin(tooltip)) return undefined;
       // A form only the merge brought in (another save at the head): read the PIN now.
       pin ??= { value: (await github.files([publisherPinPath], headCommit))[0]?.value };
       return pin;
@@ -498,7 +506,7 @@ export async function planSaveChanges(
           `Tooltip ${change.hash} is an alias; edit canonical tooltip ${canonical}`,
         );
       }
-      checkEdit(access, change.base, change.next);
+      checkEdit(access, change.base, change.next, undefined, saveAliases);
       const file = current[index];
       const head = file ? tooltipSchema.parse(file.value) : null;
       if (head && head.hash !== change.hash)
@@ -551,7 +559,7 @@ export async function planSaveChanges(
         });
         continue;
       }
-      if (rebased) checkEdit(access, head, merged);
+      if (rebased) checkEdit(access, head, merged, undefined, saveAliases);
       // Against the real head, after the merge: what this commit does to the English revision.
       if (
         checkEnglishRevision(access, head, merged, input.noTranslationImpact === true, now) ===

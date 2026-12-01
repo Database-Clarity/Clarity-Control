@@ -44,7 +44,7 @@ export function EditorPaneHeader({
   reserveDraft = false,
 }: {
   lang: Lang;
-  onLanguage(lang: Lang): void;
+  onLanguage?(lang: Lang): void;
   /** Whether the text being edited has an unsaved draft. */
   draft: boolean;
   saving: boolean;
@@ -535,15 +535,16 @@ function BackToBase({ onBack }: { onBack(): void }) {
   );
 }
 
-function LanguageSelect({ lang, onLanguage }: { lang: Lang; onLanguage(lang: Lang): void }) {
+function LanguageSelect({ lang, onLanguage }: { lang: Lang; onLanguage?(lang: Lang): void }) {
   return (
     <select
       className={styles.langSelect}
       aria-label="Language"
       value={lang}
-      onChange={(event) => onLanguage(langSchema.parse(event.target.value))}
+      disabled={!onLanguage}
+      onChange={(event) => onLanguage?.(langSchema.parse(event.target.value))}
     >
-      {languages.map((language) => (
+      {(onLanguage ? languages : [lang]).map((language) => (
         <option key={language} value={language}>
           {languageLabel(language)}
         </option>

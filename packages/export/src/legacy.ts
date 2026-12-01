@@ -3,6 +3,7 @@ import { customJsonStringify } from './converter/helpers.js';
 import { databaseConverter } from './converter/publisher.js';
 import { lowerInput } from './elementTags.js';
 import { isSetBonusPerk, withSetBonusType } from './setBonus.js';
+import type { PublishedShowcase } from '@clarity/core';
 
 /** The eight held presets, in the order the held converter builds them. */
 export const legacyPresets = [
@@ -23,7 +24,11 @@ export const deployedLegacyPresets: readonly LegacyPreset[] = legacyPresets.filt
 );
 
 /** The published input: `liveDescriptions.json` (`perks`, plus `databaseSettings`, which is not used). */
-export type LegacyInput = { perks: IntermediatePerks; databaseSettings?: unknown };
+export type LegacyInput = {
+  perks: IntermediatePerks;
+  databaseSettings?: unknown;
+  showcase?: PublishedShowcase;
+};
 
 /** Bungie's manifest items, only the description is read (`DestinyInventoryItemDefinition`). */
 export type InventoryItems = Record<
@@ -39,12 +44,14 @@ export type SandboxPerks = InventoryItems;
 
 export type LegacyOptions = {
   /**
-   * Hashes whose English text equals Bungie's own description (see `bungieIdentical`). Presets that
-   * leave such entries out (all but crayon and vaultZero) skip them. Empty when not given.
+   * Hashes whose English text equals Bungie's own description (see `bungieIdentical`).
+   * Live outputs omit these rows. Empty when not given.
    */
   identical?: Iterable<string | number>;
   /** clarityV2: use the portable arrow character instead of the symbol. */
   arrowFallback?: boolean;
+  /** Refresh a retained URL using the historical selection for its preset. */
+  retained?: true;
 };
 
 /** The file name of a preset at the old URLs, with its exact case (`lightGG.json`, `vaultZero.json`). */
@@ -54,6 +61,10 @@ const encoder = new TextEncoder();
 
 const isLegacyPreset = (preset: string): preset is LegacyPreset =>
   (legacyPresets as readonly string[]).includes(preset) && Object.hasOwn(converterSettings, preset);
+
+/** Whether a retained legacy URL needs a build with the preset's historical row selection. */
+export const retainedLegacyIncludesBungieIdentical = (preset: LegacyPreset) =>
+  converterSettings[preset]?.optional === true;
 
 /**
  * The hashes whose English text (after trimming) equals Bungie's description for that hash, the
@@ -83,8 +94,8 @@ export function bungieIdentical(
 }
 
 /**
- * Builds one legacy file and returns its bytes (UTF-8), exactly as the held converter wrote it,
- * except that set bonuses have the legacy type name `Armor Set Bonus` (see setBonus.ts).
+ * Builds one legacy file using the held converter format. Live files exclude Bungie-identical
+ * rows. Set bonuses have the legacy type name `Armor Set Bonus` (see setBonus.ts).
  * Throws if the preset is unknown or the input is invalid for it (bad references, missing imports).
  */
 export function buildLegacy(
@@ -103,6 +114,7 @@ export function buildLegacy(
       ).perks,
     ),
     identical,
+    options.retained === true && retainedLegacyIncludesBungieIdentical(preset),
   );
   const text = customJsonStringify(output, ['stat', 'multiplier', 'weaponTypes', 'classNames']);
   return encoder.encode(text);
@@ -150,7 +162,12 @@ export function buildAllLegacy(
   const files = (options.presets ?? deployedLegacyPresets).map((preset): LegacyFileResult => {
     const name = legacyFileName(preset);
     try {
-      return { preset, name, ok: true, bytes: buildLegacy(input, preset, { identical }) };
+      return {
+        preset,
+        name,
+        ok: true,
+        bytes: buildLegacy(input, preset, { identical, retained: options.retained }),
+      };
     } catch (error) {
       return {
         preset,

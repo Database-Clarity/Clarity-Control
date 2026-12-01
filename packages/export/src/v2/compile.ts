@@ -53,6 +53,8 @@ export type CompileOptions = {
   catalog: Catalog;
   /** Hashes whose English text equals Bungie's description (bungieIdentical). */
   identical?: Iterable<string | number>;
+  /** Refresh a retained URL using the snapshot's historical row selection. */
+  retained?: true;
 };
 
 export type Descriptions = Partial<Record<ExportLanguage, Line[] | string>>;
@@ -133,6 +135,7 @@ export function compile(input: LegacyInput, file: ExportFile, options: CompileOp
     const bytes = buildLegacy(input, file.preset, {
       identical: options.identical,
       arrowFallback: file.arrowFallback,
+      retained: options.retained,
     });
     return {
       stages: compileStages,
@@ -189,6 +192,10 @@ export function readFormatV2Lines(
   return lines;
 }
 
+export function showcaseSource(input: LegacyInput) {
+  return input.showcase ?? { name: showcaseName, text: showcaseText };
+}
+
 function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptions): Plan {
   const { data, format, shape } = file;
   const groupInlinePvp = format.pvpBrackets !== undefined;
@@ -235,6 +242,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
   // 2 row selection: categories, sandbox perks per category, frame aliases, Bungie-identical,
   // languages; always: hash < 50, empty English text.
   const identical = new Set([...(options.identical ?? [])].map(String));
+  const includeIdentical = options.retained === true && data.bungieIdentical;
   const knownCategories = new Set(
     options.catalog.categories.map(({ id }) => currentCategoryKey(id)),
   );
@@ -247,7 +255,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     const perk = lookup[hash];
     if (perk === undefined || Number(hash) < 50) continue;
     if ((perk.editor.en?.main.trim() ?? '') === '') continue;
-    if (!data.bungieIdentical && identical.has(hash)) continue;
+    if (!includeIdentical && identical.has(hash)) continue;
     const alias = isAliasStub(raw) ? raw : undefined;
     if (alias?.aliasKind === 'frame' && !data.frameAliases) continue;
     // A sandbox perk has no catalog item of its own: it belongs to the item it is a perk of.
@@ -335,13 +343,14 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     return transformed.get(key)!;
   };
   let showcase: Line[] | string | undefined;
+  const sample = showcaseSource(input);
   if (data.includeShowcase) {
     // Match the same element-tag opt-in as ordinary rows.
     const { lines, diagnostics } = parseMarkup(
-      format.elementTags ? showcaseText : lowerConsumerMarkup(showcaseText),
+      format.elementTags ? sample.text : lowerConsumerMarkup(sample.text),
       { ...showcaseGlobals, groupInlinePvp },
     );
-    if (diagnostics.length) throw new Error('Invalid built-in showcase markup');
+    if (diagnostics.length || !lines.length) throw new Error('Invalid feature showcase markup');
     showcase = transform(lines, format, shape, notes);
   }
   const expand = (outputLanguages: ExportLanguage[]) => {
@@ -375,7 +384,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     if (showcase !== undefined)
       expanded[showcaseId] = {
         hash: Number(showcaseId),
-        ...(keys.has('name') ? { name: showcaseName } : {}),
+        ...(keys.has('name') ? { name: sample.name } : {}),
         descriptions: Object.fromEntries(outputLanguages.map((language) => [language, showcase])),
       };
     return expanded;

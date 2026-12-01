@@ -295,7 +295,9 @@ test.each(['live', 'editorData'] as const)('%s real-data control: pinned input a
   // parity-live.test.ts and parity-editor-data.test.ts pin EVERY preset's output on these
   // same inputs. Keep one cheap end-to-end control here instead of rebuilding every file
   // again in one timeout window (DIM's multi-language HTML dominates that work).
-  expect(sha256(buildLegacy(input, 'vaultZero', { identical }))).toBe(expected[name].files.vaultZero);
+  expect(sha256(buildLegacy(input, 'vaultZero', { identical, retained: true }))).toBe(
+    expected[name].files.vaultZero,
+  );
 });
 
 test('unused global pair keeps string preset bytes pinned, including empty real-data descriptions', () => {

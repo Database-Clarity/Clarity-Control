@@ -6,7 +6,8 @@ It builds two kinds of file:
 
 - **Legacy files**: the eight formats the old converter made (`clarity`, `dim`, `crayon`,
   `foundry`, `lightGG`, `braytech`, `vaultZero`, `clarityV2`), byte for byte the same as the
-  held converter, except for armour set bonuses (see "Set bonuses" below). The code in
+  held converter, with the armour set bonus changes below and the live Bungie-identical
+  row filter. The code in
   `src/converter/` is a copy of that converter (MIT, see `PROVENANCE.md` for where it came from
   and every change).
 - **Format v2 files**: what a project's config asks for (which tooltips, languages, and keys, and
@@ -50,9 +51,9 @@ write(build.versions.name, build.versions.bytes);
   any other keys, and writes the file as before (one-space indent, no newline at the end).
 - **`bungieIdentical(input, inventoryItems, sandboxPerks?)`** lists the tooltips whose English
   text is exactly Bungie's own description (from the manifest's `DestinyInventoryItemDefinition`;
-  for a set bonus also `DestinySandboxPerkDefinition`, when `sandboxPerks` is given). Most presets
-  leave those out; `crayon` and `vaultZero` keep them. Without `identical`, nothing is left out
-  for this reason.
+  for a set bonus also `DestinySandboxPerkDefinition`, when `sandboxPerks` is given). All live
+  legacy and format v2 exports omit those hashes when the caller provides `identical`. Retained
+  URLs use their historical preset or file selection.
 - **`legacyPresets`**, **`deployedLegacyPresets`**, and **`legacyFileName(preset)`** give the
   preset names and their file names with the exact case (`lightGG.json`, `vaultZero.json`).
 
@@ -76,7 +77,8 @@ built by the held converter never contain them.
 
 - `test/parity-*.test.ts` build every preset from three inputs (the published file, the editor
   data, and a fixture with every markup feature) and compare each file's sha256 with the held
-  converter's. Any byte change fails. `test/set-bonus.test.ts` lists the set-bonus diff exactly
+  converter's, accounting for the Bungie-identical rows removed from the live presets.
+  `test/set-bonus.test.ts` lists the set-bonus diff exactly
   (fixture and real data) and checks every other byte. If a change is meant to alter the output, it is a decision
   for the owner, and the hashes are updated in the same change with the reason.
 - `test/engine.test.ts` covers one failing file next to working ones, `versions.json`, the safe

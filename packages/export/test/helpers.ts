@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import type { LegacyInput, LegacyPreset } from '../src/index.js';
+import {
+  retainedLegacyIncludesBungieIdentical,
+  type LegacyInput,
+  type LegacyPreset,
+} from '../src/index.js';
 import { customJsonStringify } from '../src/converter/helpers.js';
 import { databaseConverter } from '../src/converter/publisher.js';
 
@@ -52,10 +56,13 @@ export function editorDataInput(): { bytes: Buffer; input: LegacyInput; identica
  * bytes for the LOWERED fixture, the form an author writes by hand (`<solar/>Firesprite`).
  */
 export function heldBytes(input: LegacyInput, preset: LegacyPreset, identical: Iterable<string>) {
-  return customJsonStringify(databaseConverter(preset, input.perks, new Set(identical)), [
-    'stat',
-    'multiplier',
-    'weaponTypes',
-    'classNames',
-  ]);
+  return customJsonStringify(
+    databaseConverter(
+      preset,
+      input.perks,
+      new Set(identical),
+      retainedLegacyIncludesBungieIdentical(preset),
+    ),
+    ['stat', 'multiplier', 'weaponTypes', 'classNames'],
+  );
 }
