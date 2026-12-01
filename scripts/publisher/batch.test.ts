@@ -1969,6 +1969,7 @@ describe('scheduled batches (simulator)', () => {
       'stagedPublishV1',
       'aliasUploadStampV1',
       'testNativeBaseEnhancedV1',
+      'productionPublishHoldsV1',
       'dormantAssociationsV1',
       'editableShowcaseV1',
     ]);
