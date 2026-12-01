@@ -802,6 +802,7 @@ function ReportsBody({
               shown.length > rendered ? setRowLimit(rendered + rowPage) : void loadMore(hash, lang)
             }
             busy={entry?.loadingMore}
+            at={rendered + (reports?.length ?? 0)}
           />
         )}
       </div>
@@ -1634,19 +1635,32 @@ function isDecidable(report: PaneReport, lane: PaneLane | undefined) {
 }
 
 /** The end of a long list: the next page loads once this comes into view. */
-function LoadMore({ onVisible, busy }: { onVisible(): void; busy?: boolean }) {
+function LoadMore({
+  onVisible,
+  busy,
+  at,
+}: {
+  onVisible(): void;
+  busy?: boolean;
+  /** Rows shown and loaded: after each growth the end is checked again (it may still be in view). */
+  at: number;
+}) {
   const element = useRef<HTMLParagraphElement>(null);
   const latest = useRef(onVisible);
   latest.current = onVisible;
   useEffect(() => {
     const target = element.current;
     if (!target || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) latest.current();
-    });
+    // A little ahead of the end, so the next rows are there before the reader reaches it.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) latest.current();
+      },
+      { rootMargin: '0px 0px 400px 0px' },
+    );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [busy]);
+  }, [busy, at]);
   return (
     <p ref={element} className={styles.muted}>
       {busy ? (

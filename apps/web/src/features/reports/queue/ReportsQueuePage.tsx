@@ -526,7 +526,7 @@ function QueueList({
     const save = () => listScroll.set(lane, element.scrollTop);
     element.addEventListener('scroll', save, { passive: true });
     return () => element.removeEventListener('scroll', save);
-  }, [view.lane, loading, empty, listRef]);
+  }, [view.lane, loading, mounted, empty, listRef]);
   const filtered = filtersActive(view);
   const rowRem = phone ? 2.75 : 2;
   const heightRem = useCallback(
