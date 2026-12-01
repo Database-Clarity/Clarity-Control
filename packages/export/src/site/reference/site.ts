@@ -436,7 +436,7 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
         }
       : undefined;
   };
-  const wrapDocs = `When a game symbol touches the next word, keep them on the same line. The regular arrow (→) always stays with the text on its left, even across a space. Keep the next word with it too if both words and the arrow total ${arrowGlueLimit} characters or fewer, including any spaces. Longer groups can wrap after the arrow.`;
+  const wrapDocs = `When a game symbol touches the next word, keep them on the same line. The regular arrow (→) always stays with the text on its left, even across a space. Keep the next word with it too if the whole group is ${arrowGlueLimit} characters or fewer, counting spaces and symbols. Longer groups can wrap after the arrow.`;
   const wrapExample = docExample('symbol-arrow');
   const wrapSection = `<h3 id="line-wrap">Line wrapping</h3><p>${wrapDocs}</p>${wrapExample ? `<div data-js><div class="tip wrap-example" data-feature="part-symbol-arrow"></div><small class="part-source">From ${html(wrapExample.from.join(' and '))} in a narrow tooltip</small></div>` : ''}`;
   const sampleHashes = new Set(Object.keys(samplePerks));

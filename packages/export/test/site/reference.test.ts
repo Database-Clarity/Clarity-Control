@@ -171,15 +171,30 @@ test('right words only stay in regular arrow groups within the wrap limit', () =
         { text: '456 and 12345' },
         { symbol: 'arrow' },
         { text: '123', style: ['bold'] },
-        { text: '4567' },
+        { text: '4567 then 25%' },
+        { symbol: 'arrow' },
+        { symbol: 'solar' },
+        { text: 'Healing or 25%' },
+        { symbol: 'arrow' },
+        { symbol: 'solar' },
+        { text: 'Restoration or x5' },
+        { symbol: 'arrow' },
+        { text: 'One for All', link: 'https://example.com/' },
       ],
     },
   ]);
-  expect([...output.querySelectorAll('.clarity-glue')].map((run) => run.textContent)).toEqual([
+  expect(Array.from(output.querySelectorAll('.clarity-glue'), (run) => run.textContent)).toEqual([
     '12345123456',
     '12345',
+    '25%Healing',
+    '25%',
+    'Restoration',
+    'x5',
   ]);
-  expect(output.textContent).toBe('12345123456 and 123451234567');
+  expect(output.querySelectorAll('a[href="https://example.com/"]')).toHaveLength(1);
+  expect(output.textContent).toBe(
+    '12345123456 and 123451234567 then 25%Healing or 25%Restoration or x5One for All',
+  );
 });
 
 test('short value chains expose fallback breaks between arrows', () => {
@@ -197,8 +212,9 @@ test('short value chains expose fallback breaks between arrows', () => {
   expect(joins).toHaveLength(9);
   for (const [i, join] of joins.entries()) {
     expect(join.querySelectorAll('.clarity-icon-arrow')).toHaveLength(1);
-    expect(join.textContent?.trimEnd()).toMatch(new RegExp(` ${i + 1}$`));
+    expect(join.textContent?.trim()).toMatch(new RegExp(`^${i}(?:\\s|$)`));
   }
+  expect(joins.at(-1)?.textContent?.trimEnd()).toMatch(/ 9$/);
   expect(output.textContent).toBe(parts.map(({ text }) => text ?? '').join(''));
 
   const pair: HTMLElement = renderer.renderDom([
