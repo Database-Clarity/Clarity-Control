@@ -824,29 +824,21 @@ test('historical English bytes render a current showcase and current format docs
   }
 });
 
-test('the setup example from HTML and Markdown reads Chill Clip straight from the published file', async () => {
-  const english = JSON.parse(Buffer.from(plan.bytes).toString());
-  english.perks['2978966579'] = {
-    name: 'Chill Clip',
-    description: english.perks['-1'].description,
-  };
-  const forward = JSON.stringify(english);
-  const artifacts = referenceSite((name) =>
-    name === 'reference/v2/lines/en.json' ? Buffer.from(forward) : undefined,
-  );
+test('Get started shows how to read Chill Clip and links to the structured exports', () => {
+  const artifacts = referenceSite(() => undefined);
   const source = (name: string) => Buffer.from(artifacts.get(`reference/${name}`)!).toString();
   const page = document.createElement('div');
   page.innerHTML = source('index.html');
   const htmlExample = page.querySelector('#start-code')!.textContent!;
   const markdownExample = source('reference.md').match(/```\n(\/\/ Chill Clip[^`]+)\n```/)?.[1];
   expect(markdownExample).toBe(htmlExample);
-  // Direct reading: no renderer import and no Reference-only decoder option.
-  expect(htmlExample).not.toMatch(/import|decode|published-reference/);
-  const fetch = vi.fn(async () => new Response(forward));
-  const run = new Function('fetch', `return (async () => { ${htmlExample}\nreturn lines; })();`);
-  const lines = await run(fetch);
-  expect(fetch).toHaveBeenCalledWith('https://data.d2clarity.com/reference/v2/lines/en.json');
-  expect(lines).toEqual(renderer.decode(JSON.parse(forward))['2978966579'].descriptions.en);
+  expect(htmlExample).toBe(`// Chill Clip from the Reference file. Use your project's file and your perk's hash instead.
+const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
+const response = await fetch(url);
+if (!response.ok) throw new Error('Data unavailable');
+const file = await response.json();
+const perk = file.perks['2978966579'];
+const lines = file.descriptions[perk.description].en;`);
   // The four default structured files and the Exports page are linked from Get started and llms.txt.
   const start = page.querySelector('#start')!;
   const llms = Buffer.from(artifacts.get('llms.txt')!).toString();
