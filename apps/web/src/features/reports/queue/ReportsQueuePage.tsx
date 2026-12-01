@@ -250,8 +250,14 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
   const undo = useReportActivity((state) => (state.scope === 'queue' ? state.undo : null));
   const lastRow = useRef<QueueRow>();
   if (row) lastRow.current = row;
+  // Only for this session and while its lane is readable (a denied read drops it at once).
   const keptRow =
-    !row && undo && lastRow.current?.hash === undo.hash && lastRow.current.lang === undo.lang
+    !row &&
+    ready &&
+    model.lane.rows &&
+    undo &&
+    lastRow.current?.hash === undo.hash &&
+    lastRow.current.lang === undo.lang
       ? lastRow.current
       : undefined;
   const phone = useMedia(phoneQuery);
@@ -306,7 +312,8 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
       findRef.current?.focus();
       return;
     }
-    if (!target.closest('[role="listbox"]')) return;
+    // Only on a list itself: a control inside it (a group heading) keeps its own Enter and Space.
+    if (target.getAttribute('role') !== 'listbox') return;
     const key =
       event.key === 'Enter'
         ? 'enter'
@@ -396,7 +403,7 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
           {head}
           {list}
         </>
-      ) : nothingOpen ? (
+      ) : nothingOpen && !keptRow ? (
         <section className={styles.empty}>
           <h1>No open reports</h1>
           <p>New reports from players appear here.</p>

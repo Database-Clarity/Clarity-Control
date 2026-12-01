@@ -358,6 +358,21 @@ function ReportsBody({
     (lane && shown.find((report) => report.status === lane)) ??
     shown[0] ??
     null;
+  // The editor's pane opening on the page's selection: a resolved or Fixed report is shown (the
+  // resolved ones once) and scrolled to, not replaced by the newest live one.
+  const handedOff = useRef(false);
+  useEffect(() => {
+    if (queue || handedOff.current || !reports || !selectedId) return;
+    const target = reports.find((report) => report.id === selectedId);
+    if (!target) return;
+    handedOff.current = true;
+    if (!listed(target)) setShowResolved(true);
+    requestAnimationFrame(() =>
+      list.current
+        ?.querySelector<HTMLElement>(`[data-report="${selectedId}"]`)
+        ?.scrollIntoView({ block: 'nearest' }),
+    );
+  }, [queue, reports, selectedId, listed]);
   // On the page, the report it chose is stored, so the editor's pane opens on the same one.
   useEffect(() => {
     if (queue && selected && entry && selected.id !== selectedId)
@@ -597,6 +612,8 @@ function ReportsBody({
       );
       if (leaving.length && where.hash === hash && where.lang === lang)
         moveOn(leaving.map(({ report }) => report));
+      // A report shown here from another lane changed too: that lane is read again.
+      if (done.some(({ before }) => before.status !== queue.lane)) queue.onMoved(null, 0);
     }
     if (conflict) return 'The report changed. Review the latest version and try again.';
     return problem;
@@ -647,6 +664,9 @@ function ReportsBody({
   }
   function undoLast() {
     if (!undo) return;
+    // Undone before the pause ended: the decided reports never left the lane.
+    clearTimeout(advanceTimer.current);
+    pendingMove.current = null;
     void decide(
       undo.items.map(({ report }) => report),
       () => ({ action: 'reopen' }),
@@ -667,8 +687,11 @@ function ReportsBody({
       remove(hash, lang, report.id);
       setMessage(`${report.id} deleted.`);
       refreshReportsIndex();
-      if (queue && report.status === queue.lane) queue.onMoved(null, 1);
+      // Its lane loses it; one shown here from another lane has that lane read again.
+      if (queue) queue.onMoved(null, report.status === queue.lane ? 1 : 0);
     } catch (error) {
+      // Settled after the session changed: nothing of it belongs to the new one.
+      if (useTooltipReports.getState().generation !== generation) return;
       setMessage(`${report.id}: ${errorMessage(error)}`);
     } finally {
       setPending(null);
@@ -842,11 +865,14 @@ function ReportsBody({
         {undo ? (
           <>
             {undo.label}{' '}
-            {!queue && (
+            {/* The page's bar holds Undo for a selected report; with none (the decided one is
+                hidden now) the line keeps it, with its key. */}
+            {(!queue || !selected) && (
               <button
                 type="button"
                 className={styles.linkButton}
                 disabled={Boolean(pending)}
+                data-keys={queue ? 'u' : undefined}
                 onClick={undoLast}
               >
                 Undo

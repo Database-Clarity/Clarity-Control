@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { errorMessage } from '../../../services/http';
 import { ReportsHttpError } from '../pane/api';
+import { useReportActivity } from '../pane/reportsCache';
 import { fetchListPage, lanes, type LaneId, type ListPage, type ListRow } from './listApi';
 
 /** Revalidate on focus at most this often (as the marker index does). */
@@ -126,6 +127,8 @@ export const useReportsQueue = create<QueueState>((set, get) => ({
       // Denied (access gone): drop the rows this session may no longer read.
       const denied =
         error instanceof ReportsHttpError && (error.status === 401 || error.status === 403);
+      // The last decision's line and Undo may name rows this session can no longer read.
+      if (denied) useReportActivity.getState().reset();
       patch({
         loading: false,
         error: errorMessage(error),

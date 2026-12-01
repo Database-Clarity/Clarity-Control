@@ -95,6 +95,8 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
         if (!current()) return;
         const denied =
           error instanceof ReportsHttpError && (error.status === 401 || error.status === 403);
+        // The last decision's line and Undo name reports this session can no longer read.
+        if (denied) useReportActivity.getState().reset();
         set((state) => ({
           entries: {
             ...state.entries,
@@ -145,6 +147,7 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
         // Denied: drop what this session may no longer read, as the first page does.
         const denied =
           error instanceof ReportsHttpError && (error.status === 401 || error.status === 403);
+        if (denied) useReportActivity.getState().reset();
         patch({
           loadingMore: false,
           error: errorMessage(error),
