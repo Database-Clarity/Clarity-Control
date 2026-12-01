@@ -1,5 +1,5 @@
 import { SkeletonSuspense } from '../../../ui/Skeleton';
-import { lazy, useEffect } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams, useRoutes } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/auth';
 import { phoneQuery, useMedia } from '../../../ui/useMedia';
@@ -9,29 +9,44 @@ import { feedbackPath, feedbackUrl, useReportBase } from './feedbackRoutes';
 const MyReports = lazy(() => import('./MyReports').then((m) => ({ default: m.MyReports })));
 const loadForm = () => import('./ReportForm').then(({ ReportForm }) => ({ default: ReportForm }));
 const ReportForm = lazy(loadForm);
-const loadPicker = () => import('./ReportPicker').then((m) => ({ default: m.ReportPicker }));
-const ReportPicker = lazy(loadPicker);
+const ReportPicker = lazy(() =>
+  import('./ReportPicker').then((m) => ({ default: m.ReportPicker })),
+);
 const ReportReceipt = lazy(() =>
   import('./ReportReceipt').then((m) => ({ default: m.ReportReceipt })),
 );
 import styles from './ReportPage.module.scss';
 
 export function warmFeedbackItemRoute(hash: string) {
-  if (!/^#\/feedback\/\d+(?:[/?]|$)/.test(hash)) return;
-  void loadForm().catch(() => undefined);
-  void loadPicker().catch(() => undefined);
+  if (/^#\/feedback\/\d+(?:[/?]|$)/.test(hash)) void loadForm().catch(() => undefined);
 }
+
+/** The picker's height before its catalog arrives, so the form never moves when it mounts. */
+const pickerSlot = (
+  <div className={`${styles.page} ${styles.entryPicker}`} aria-hidden="true">
+    <div className={styles.pickerSlot} />
+  </div>
+);
 
 /**
  * A new item gets a fresh form (its own draft, render, and human check). The picker above it stays
- * mounted from item to item, so switching entries within a group is one pick.
+ * mounted from item to item, so switching entries within a group is one pick. On a cold visit it
+ * loads only once the form has settled: its code and catalog never compete with the tooltip.
  */
 function FormForItem() {
   const { hash } = useParams();
+  const [picker, setPicker] = useState(false);
+  const settled = useCallback(() => setPicker(true), []);
   return (
     <>
-      <ReportPicker embedded />
-      <ReportForm key={hash} />
+      {picker ? (
+        <Suspense fallback={pickerSlot}>
+          <ReportPicker embedded />
+        </Suspense>
+      ) : (
+        pickerSlot
+      )}
+      <ReportForm key={hash} onSettled={settled} />
     </>
   );
 }

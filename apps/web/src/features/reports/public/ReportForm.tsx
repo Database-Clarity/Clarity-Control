@@ -132,8 +132,11 @@ const draftAnchors = (draft: ReportDraft, render: ReportRender) =>
     ),
   );
 
-/** The form for one tooltip: mark text, write notes, add evidence, send (#/report/<hash>). */
-export function ReportForm() {
+/**
+ * The form for one tooltip: mark text, write notes, add evidence, send (#/report/<hash>).
+ * `onSettled` runs once the tooltip (or its error) has painted.
+ */
+export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const base = useReportBase();
   const { hash = '' } = useParams();
   const viewed = Number(hash);
@@ -281,6 +284,19 @@ export function ReportForm() {
       active = false;
     };
   }, [load, counterpart, otherKey]);
+
+  const settled = load.kind !== 'loading';
+  useEffect(() => {
+    if (!settled || !onSettled) return;
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(onSettled, 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [settled, onSettled]);
 
   // Open anchors from other players (optional: the form works without them).
   useEffect(() => {

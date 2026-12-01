@@ -701,6 +701,14 @@ img.icon {
   }
 }
 
+// Holds the entry picker's place until it loads: one control row, or the phone's two stacked rows.
+.pickerSlot {
+  @include controls.control-size;
+  @include theme.mobile {
+    min-height: calc(2 * var(--tap) + 0.375rem);
+  }
+}
+
 .pickerMeta {
   display: flex;
   flex-wrap: wrap;
