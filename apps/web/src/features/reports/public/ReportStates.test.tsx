@@ -158,17 +158,15 @@ describe('report form states', () => {
     const compare = () =>
       host.querySelector('[aria-label="Compare Base and Enhanced tooltip text"]');
     const value = (side: string) =>
-      [
-        ...(compare()?.querySelectorAll<HTMLElement>(
-          `[role="button"][data-report-side="${side}"]`,
-        ) ?? []),
-      ].find((node) => node.textContent === (side === 'base' ? '5' : '1'));
+      [...(compare()?.querySelectorAll<HTMLElement>(`[data-report-side="${side}"]`) ?? [])]
+        .find((node) => node.textContent === (side === 'base' ? '5' : '1'))
+        ?.closest<HTMLElement>('[role="button"]');
     await until(() => Boolean(value('base') && value('enhanced')), 'both values in one Compare');
     expect(compare()?.querySelector('[aria-label="Base version"]')).toBeNull();
     await act(async () =>
       value('base')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
     );
-    expect(value('enhanced')!.closest('mark')).not.toBeNull();
+    expect(value('enhanced')!.querySelector('mark')).not.toBeNull();
     await act(async () =>
       value('enhanced')!.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),

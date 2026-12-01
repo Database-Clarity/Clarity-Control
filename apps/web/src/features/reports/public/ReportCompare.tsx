@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import type { MarkupSpan } from '@clarity/core';
 import { CompareLines, type CompareOrigin } from '../../preview/PreviewColumn';
 import preview from '../../preview/TooltipPreview.module.scss';
 import type { PublicAnchor, ReportCatalog } from '../../../services/reports';
@@ -152,15 +153,44 @@ export function ReportCompare({
     };
   };
 
-  const paint = (text: string, origins: readonly CompareOrigin[]) => {
+  const badgeStarts = new Map<string, number>();
+  for (const note of notes) {
+    if (!note.mark) continue;
+    const viewed = note.source?.viewed_hash ?? primary;
+    const render = sources.map((side) => arms[side]).find((arm) => arm.viewed === viewed);
+    if (!render) continue;
+    let at = note.mark.start;
+    for (const [part, offset] of render.partOffsets) {
+      if (offset > at) break;
+      if (part.classNames?.includes('enhancedArrow')) {
+        const end = offset + (part.text?.length ?? 0);
+        if (at < end && end < note.mark.end) at = end;
+      }
+    }
+    badgeStarts.set(note.id, at);
+  }
+
+  const paint = (part: MarkupSpan, origins: readonly CompareOrigin[]) => {
+    const text = part.text ?? '';
     const locations = origins.flatMap((origin) => locate(origin, text) ?? []);
     const source = locations.find(({ side }) => side === shared) ?? locations[0];
     if (!source || !text) return text;
-    const cuts = new Set([0, text.length, source.length]);
+    const cuts = new Set([0, text.length, ...locations.map(({ length }) => length)]);
     for (const { side, start } of locations)
       for (const { mark } of projected[side]) {
         if (mark.start > start && mark.start < start + text.length) cuts.add(mark.start - start);
         if (mark.end > start && mark.end < start + text.length) cuts.add(mark.end - start);
+      }
+    for (const { side, start } of locations)
+      for (const hit of projected[side]) {
+        const badge = hit.note && badgeStarts.get(hit.note.id);
+        if (
+          hit.origin === side &&
+          badge !== undefined &&
+          badge > start &&
+          badge < start + text.length
+        )
+          cuts.add(badge - start);
       }
     const points = [...cuts].sort((a, b) => a - b);
     const line = lineAt(source.render.lines, source.start);
@@ -178,7 +208,8 @@ export function ReportCompare({
             if (
               !hit.note?.mark ||
               !locations.some(
-                ({ side, start }) => side === hit.origin && hit.note!.mark!.start === start + from,
+                ({ side, start }) =>
+                  side === hit.origin && badgeStarts.get(hit.note!.id) === start + from,
               )
             )
               return [];
@@ -192,59 +223,20 @@ export function ReportCompare({
       const title = [...new Set(hits.flatMap((hit) => hit.title ?? []))].join('\n');
       const value = text.slice(from, to);
       const at = source.start + from;
-      const focusable = Boolean(
-        onSelect &&
-        from < source.length &&
-        i === 0 &&
-        value.trim() &&
-        (locations.length === 1 || at === line?.start),
+      const offsets = Object.fromEntries(
+        locations
+          .filter(({ length }) => from < length)
+          .map(({ side, start }) => [side, start + from]),
       );
       const node = (
         <span
           data-o={at}
           data-report-side={from < source.length ? source.side : undefined}
+          data-report-base={offsets.base}
+          data-report-enhanced={offsets.enhanced}
           key={from}
           className={title ? styles.existing : undefined}
           title={title || undefined}
-          tabIndex={focusable ? 0 : undefined}
-          role={focusable ? 'button' : undefined}
-          aria-label={
-            focusable ? `${versionLabel(source.render.item.variant)}: ${value.trim()}` : undefined
-          }
-          data-line={focusable ? line?.index : undefined}
-          onKeyDown={
-            focusable
-              ? (event) => {
-                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                    const targets = [
-                      ...(box.current?.querySelectorAll<HTMLElement>('[data-line]') ?? []),
-                    ];
-                    const current = targets.indexOf(event.currentTarget);
-                    targets[current + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
-                    event.preventDefault();
-                  } else if (
-                    line &&
-                    onLineKey &&
-                    event.shiftKey &&
-                    (event.key === 'ArrowRight' || event.key === 'ArrowLeft')
-                  ) {
-                    event.preventDefault();
-                    onLineKey(source.render, line, event.key === 'ArrowRight' ? 'next' : 'prev');
-                  } else if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    if (line && locations.length > 1 && onLineKey) {
-                      onLineKey(source.render, line, 'mark');
-                    } else {
-                      onSelect?.(
-                        source.render,
-                        { start: at, end: at + Math.min(value.length, source.length - from) },
-                        false,
-                      );
-                    }
-                  }
-                }
-              : undefined
-          }
         >
           {value}
         </span>
@@ -285,7 +277,59 @@ export function ReportCompare({
         ),
       );
     }
-    return nodes;
+    if (
+      !onSelect ||
+      !source.length ||
+      !text.trim() ||
+      part.classNames?.includes('enhancedArrow') ||
+      (locations.length > 1 &&
+        (!line || /[^\s🡅]/u.test(source.render.display.slice(line.start, source.start))))
+    )
+      return nodes;
+    return (
+      <span
+        className={styles.line}
+        tabIndex={0}
+        role="button"
+        data-line={line?.index}
+        aria-label={`${versionLabel(source.render.item.variant)}: ${text.trim()}`}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            const targets = [...(box.current?.querySelectorAll<HTMLElement>('[data-line]') ?? [])];
+            const rowOf = (target: HTMLElement) =>
+              target.closest('tr,[data-compare-line],[data-kind]');
+            const current = targets.indexOf(event.currentTarget);
+            const row = rowOf(event.currentTarget);
+            const inDirection =
+              event.key === 'ArrowDown'
+                ? targets.slice(current + 1)
+                : targets.slice(0, current).reverse();
+            const nextRow = inDirection.find((target) => rowOf(target) !== row);
+            if (nextRow) targets.find((target) => rowOf(target) === rowOf(nextRow))?.focus();
+            event.preventDefault();
+          } else if (
+            line &&
+            onLineKey &&
+            event.shiftKey &&
+            (event.key === 'ArrowRight' || event.key === 'ArrowLeft')
+          ) {
+            event.preventDefault();
+            onLineKey(source.render, line, event.key === 'ArrowRight' ? 'next' : 'prev');
+          } else if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            if (line && locations.length > 1 && onLineKey) onLineKey(source.render, line, 'mark');
+            else
+              onSelect(
+                source.render,
+                { start: source.start, end: source.start + source.length },
+                false,
+              );
+          }
+        }}
+      >
+        {nodes}
+      </span>
+    );
   };
 
   const selection = (extend: boolean) => {
@@ -297,11 +341,9 @@ export function ReportCompare({
     const side = anchor?.side ?? shared;
     let start = Infinity;
     let end = -1;
-    for (const part of box.current.querySelectorAll<HTMLElement>(
-      `[data-report-side="${side}"][data-o]`,
-    )) {
+    for (const part of box.current.querySelectorAll<HTMLElement>(`[data-report-${side}]`)) {
       if (!range.intersectsNode(part)) continue;
-      const at = Number(part.dataset.o);
+      const at = Number(part.getAttribute(`data-report-${side}`));
       const length = part.textContent?.length ?? 0;
       const endpoint = (node: Node, offset: number, limit: number) =>
         node === part ? (offset ? length : 0) : part.contains(node) ? offset : limit;
@@ -353,11 +395,7 @@ export function ReportCompare({
       }}
     >
       <div className={`${preview.description} ${onSelect ? styles.annotatable : ''}`}>
-        <CompareLines
-          comparison={diff.comparison}
-          preview
-          decorate={(part, origins) => paint(part.text ?? '', origins)}
-        />
+        <CompareLines comparison={diff.comparison} preview decorate={paint} />
       </div>
     </div>
   );

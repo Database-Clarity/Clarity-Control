@@ -427,7 +427,11 @@ function ComparePair({
       line.table ? (
         <ComparePlain key={index} line={line} origins={[{ side, offset: 0 }]} decorate={decorate} />
       ) : (
-        <div key={index} className={classNames(line.classNames)}>
+        <div
+          key={index}
+          className={classNames(line.classNames)}
+          data-compare-line={decorate ? '' : undefined}
+        >
           {drawRewrite(sides[column][index], line, side, decorate)}
         </div>
       ),
