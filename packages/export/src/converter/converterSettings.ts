@@ -90,7 +90,7 @@ export type DescriptionFilter = {
   editor: 'main' | 'secondary'
 
   /**
-   ** Discontinued, set it to whatever you want
+   ** Keep Bungie-identical text when refreshing a retained legacy URL.
    */
   optional: boolean
 

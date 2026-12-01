@@ -34,6 +34,7 @@ export type Engine = Pick<
   standsIn?: (typeof EngineModule)['standsIn'];
   isGlyphSymbol?: (typeof EngineModule)['isGlyphSymbol'];
   categoryAvailability?: (typeof EngineModule)['categoryAvailability'];
+  retainedLegacyIncludesBungieIdentical?: (typeof EngineModule)['retainedLegacyIncludesBungieIdentical'];
 };
 
 const supportsOptions = (
@@ -236,7 +237,10 @@ function absentReason(
   if (engineIsLegacy(snapshot, file)) return 'Not in this legacy file';
   if (!('data' in file)) return 'Not in this file';
   const alias = 'aliasOf' in perk ? perk : undefined;
-  if (!file.data.bungieIdentical && identical.map(String).includes(hash))
+  if (
+    (snapshot.engine.retainedLegacyIncludesBungieIdentical || !file.data.bungieIdentical) &&
+    identical.map(String).includes(hash)
+  )
     return 'Text equals Bungie’s own description';
   if (alias?.aliasKind === 'frame' && !file.data.frameAliases) return 'Shared frame hashes are off';
   const item = catalog.items[ownerOf(input, hash)];
