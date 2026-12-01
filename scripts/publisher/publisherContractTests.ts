@@ -2088,10 +2088,38 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       const released = install(held, true);
       f.git.cas(ref, held, released);
       await f.request(B, [125], expected);
-      await f.pub.operation(B);
-      f.assertDone(B);
-      const receipt = f.pub.receipt(f.git.head(ref)!, B)!;
-      expect(() => f.pub.merge(held, receipt)).toThrow(setBonusHoldMessage);
+      const interruptRecord = vi.spyOn(f.pub, 'record').mockImplementationOnce(
+        async (_opId, receipt, candidate) => {
+          if (!receipt || !candidate) throw new Error('Expected a publish candidate');
+          expect(() => f.pub.merge(held, receipt)).toThrow(setBonusHoldMessage);
+          // Model an already-landed, unrecorded receipt from a publisher that lacked the guard.
+          const downgraded = install(released, false);
+          f.git.cas(ref, released, downgraded);
+          const observed = f.git.commit(
+            downgraded,
+            {
+              ...f.git.tree(downgraded),
+              'liveDescriptions.json': f.git.tree(candidate)['liveDescriptions.json'],
+              [paths(B).receipt]: f.git.writeBlob(encode({ ...receipt, liveParent: downgraded })),
+            },
+            'Land a receipt before RECORD with the hold still closed',
+          );
+          f.git.cas(ref, downgraded, observed);
+          throw new Error('Interrupted after LIVE landed');
+        },
+      );
+      await expect(f.pub.operation(B)).rejects.toThrow('Interrupted after LIVE landed');
+      interruptRecord.mockRestore();
+      const landed = f.git.head(ref)!;
+      const data = f.git.head(D)!;
+      await expect(f.pub.operation(B)).rejects.toMatchObject({
+        message: 'Publication already landed. Operator required to finish RECORD.',
+        cause: expect.objectContaining({ message: expect.stringContaining(setBonusHoldMessage) }),
+      });
+      expect(f.git.head(ref)).toBe(landed);
+      expect(f.git.head(D)).toBe(data);
+      expect(f.git.tree(data)[paths(B).log]).toBeUndefined();
+      expect(f.git.tree(data)[paths(B).request]).toBeDefined();
     });
     it('keeps alias-only stamps while previewing and publishing real edits and uncertain history', async () => {
       const f = await setup();

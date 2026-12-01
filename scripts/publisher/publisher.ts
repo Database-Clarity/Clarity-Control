@@ -2214,6 +2214,11 @@ export class Publisher {
         aliases,
       );
       const active = publishable.filter(({ hash }) => !isMovedInactive(hash, selected));
+      if (
+        !inPlace.setBonusesReleased &&
+        active.some((tooltip) => isHeldSetBonus(tooltip, verifier.options.facts[tooltip.hash]))
+      )
+        throw new Error(setBonusHoldMessage);
       const globalsInPlace = authoredInPlaceOptions(
         verifier,
         frozen,
