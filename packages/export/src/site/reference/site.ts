@@ -480,21 +480,29 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
     ],
     perks: { '-1': { name: 'Reference unavailable', description: 0 } },
   };
-  const startCode = `import { decode, renderDom } from './clarity-tooltip.js';
+  const startCode = `// Chill Clip from the Reference file. Use your project's file and your perk's hash instead.
 const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
 const response = await fetch(url);
 if (!response.ok) throw new Error('Data unavailable');
 const file = await response.json();
-const perks = decode(file, { source: 'published-reference' });
-const perk = perks['2978966579'];
-const lines = perk.descriptions.en;
-const content = renderDom(lines, { notes: 'popover' });
-document.querySelector('#tooltip').replaceChildren(content);`;
+const perk = file.perks['2978966579'];
+const lines = file.descriptions[perk.description].en;`;
+  const exportsPage = 'https://control.d2clarity.com/#/exports';
+  const projectFiles = [
+    ['Clarity', 'clarity'],
+    ['DIM', 'dim'],
+    ['light.gg', 'lightgg'],
+    ['Braytech', 'braytech'],
+  ].map(([name, project]) => [name, `https://data.d2clarity.com/${project}/v2/descriptions.json`]);
+  const partsIntro =
+    'Each row shows real published lines. The renderer ignores unknown keys, styles, and element values. An unknown symbol falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.';
+  const textIntro =
+    'A text description has one string per language. It contains no parts or note bodies. Your app cannot recover interactive behavior from it. A new file starts from one of these styles, and you can change every rule on the Exports page. Element words keep their text, but text files contain no element metadata.';
   const sectionBodies: [string, string, string][] = [
     [
       'start',
       'Get started',
-      `<p>Clarity publishes Destiny 2 perk research as format v2 JSON. Download the <a href="${rendererUrl}">renderer</a> and optional <a href="clarity-tooltip.css">stylesheet</a>. Replace the URL with your project’s file and use your perk’s hash in place of Chill Clip’s.</p>${copyCode(startCode, 'start-code', 'Copy setup example')}<p>Your app creates and positions the tooltip window. Your app has to supply the item's type name and icon from its manifest.</p>`,
+      `<p>Clarity publishes Destiny 2 perk research as format v2 JSON. This page documents the format and shows one way to display it. The renderer and the display examples are reference code to read and adapt, not a kit to install.</p><p>The example below reads Chill Clip from the Reference file, which holds every published perk. Each partner project has its own file at <code>https://data.d2clarity.com/&lt;project&gt;/v2/&lt;file&gt;.json</code>, set up on the <a href="${exportsPage}">Exports page</a>. Your app can fetch public files across origins.</p>${copyCode(startCode, 'start-code', 'Copy setup example')}<p>Each line holds parts: text, game symbols, notes, and links (see <a href="#parts">Parts</a>). Draw them with your own components; the <a href="#renderer">reference renderer</a> shows one way with <code>renderDom(lines)</code>. Your app creates and positions the tooltip window and supplies the item's type name and icon from its own manifest. Check <a href="#updates">index.json</a> to learn when your file changes.</p><p>Default structured files, each holding the categories chosen for its project on the Exports page:</p><ul>${projectFiles.map(([name, url]) => `<li>${name}: <a href="${url}">${url}</a></li>`).join('')}</ul>`,
     ],
     [
       'live',
@@ -518,7 +526,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'parts',
       'Parts',
-      `<p>Each row shows real published lines. The renderer ignores unknown keys, styles, and element values. An unknown symbol falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features
+      `<p>${partsIntro}</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features
         .map((f) => {
           const real = docExample(f.id);
           const sample = real?.lines ?? f.example;
@@ -526,12 +534,12 @@ document.querySelector('#tooltip').replaceChildren(content);`;
         })
         .join(
           '',
-        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Each list follows authored order. Builds on adds context. References offers further reading. Look up both in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Example links between published perks</small></td></tr></tbody></table>${wrapSection}`,
+        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Each list follows authored order. Builds on adds context. References offers further reading. Look up both in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Illustrative links between published perks</small></td></tr></tbody></table>${wrapSection}`,
     ],
     [
       'text',
       'Text shape and starting styles',
-      `<p>A text description has one string per language. It contains no parts or note bodies. Your app cannot recover interactive behavior from it. You can change every rule in these starting styles. Element words keep their text, but text files contain no element metadata.</p>${table(
+      `<p>${textIntro}</p>${table(
         ['Style', 'Shape', 'Symbols and bold', 'Notes and links'],
         textStyles.map((row) => row.map(html)),
         'starting-styles',
@@ -555,24 +563,24 @@ document.querySelector('#tooltip').replaceChildren(content);`;
     [
       'display',
       'Display options',
-      `<p>These examples use published tooltips; the links between them are illustrative. References open only when asked for: one tag at a time, or all of them with Show all or E.</p>${displayGroups()}<h3>Use these behaviors in your app</h3><p>These are ideas to adapt, not a drop-in kit. Call a function after placing the rendered tooltip and pass its host element and details panel. The helpers place reference panels beside the tooltip or on its far edge, keep notes next to their words, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
+      `<p>These examples use published tooltips; the links between them are illustrative. Builds on and References entries open only when asked for: one tag at a time, or all of them with Show all or E.</p>${displayGroups()}<h3>Use these behaviors in your app</h3><p>These are ideas to adapt, not a drop-in kit. Call a function after placing the rendered tooltip and pass its host element and details panel. The helpers place reference panels beside the tooltip or on its far edge, keep notes next to their words, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
     ],
     [
       'renderer',
       'Reference renderer and decoder',
-      `<p>The renderer is an ES module with no dependencies. It bundles light and dark SVG symbols. Set the root's <code>data-theme</code> to light or dark, or omit it to follow the system.</p>${table(
+      `<p>Reference code to read and adapt. The renderer is an ES module with no dependencies. It bundles light and dark SVG symbols. Set the root's <code>data-theme</code> to light or dark, or omit it to follow the system.</p>${table(
         ['Function', 'Options', 'Returns'],
         rendererApi.map(([fn, ...rest]) => [
           `<code>${html(fn).replace('(', '(<wbr>')}</code>`,
           ...rest.map(html),
         ]),
         'renderer-api',
-      )}<p><a href="${rendererUrl}" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the kit's source and licence notes.</p><details><summary>Renderer source</summary>${copyCode(rendererView, 'renderer-code', 'Copy full renderer', rendererUrl)}</details>`,
+      )}<p><a href="${rendererUrl}" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the <a href="kit/usage.json">asset sources and licence notes</a>.</p><details><summary>Renderer source</summary>${copyCode(rendererView, 'renderer-code', 'Copy full renderer', rendererUrl)}</details>`,
     ],
     [
       'agents',
       'Machine-readable reference',
-      `<p><a href="/llms.txt">llms.txt</a> lists the files and formats. <a href="format-v2.schema.json">JSON Schema 2020-12</a> covers both shapes and the project index. <a href="features.json">features.json</a> lists the vocabulary, examples, anchors, and plain-text fallbacks.</p><p>Download the Feature showcase at these fixed URLs: <a href="showcase/lines.json">lines</a> and <a href="showcase/text.json">text</a>. <a href="reference.md">Markdown version of this page</a>. JSON examples also appear in <code>script[type="application/json"][data-example]</code> elements. Your app can fetch public files across origins.</p>`,
+      `<p><a href="/llms.txt">llms.txt</a> lists the files and formats. <a href="format-v2.schema.json">JSON Schema 2020-12</a> covers both shapes and the project index. <a href="features.json">features.json</a> lists the vocabulary, examples, anchors, and plain-text fallbacks.</p><p>Download the Feature showcase at these fixed URLs: <a href="showcase/lines.json">lines</a> and <a href="showcase/text.json">text</a>. <a href="reference.md">Markdown version of this page</a>. JSON examples also appear in <code>script[type="application/json"][data-example]</code> elements.</p>`,
     ],
     [
       'kit',
@@ -597,6 +605,8 @@ document.querySelector('#tooltip').replaceChildren(content);`;
         fileKeys.map(([key, ...rest]) => ['`' + key + '`', ...rest]),
       ) + '\n\n[Complete English lines file](v2/lines/en.json)',
     parts:
+      partsIntro.replace(/<\/?code>/g, '`') +
+      '\n\n' +
       markdownTable(
         ['Part', 'JSON', 'Meaning'],
         [
@@ -613,7 +623,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
                 references: displayExamples[0]!.references,
               }) +
               '`',
-            'Use buildsOn for context and references for further reading. Resolve targets one level deep in the same file, in authored order.',
+            'Use buildsOn for context and references for further reading. Resolve targets one level deep in the same file, in authored order. This example is illustrative.',
           ],
         ],
       ) +
@@ -621,11 +631,14 @@ document.querySelector('#tooltip').replaceChildren(content);`;
       iconSymbols.map((id) => '`' + id + '`').join(', ') +
       `.\n\n### Line wrapping\n\n${wrapDocs}${wrapExample ? '\n\n[See the narrow example](./#line-wrap).' : ''}`,
     text:
+      textIntro +
+      '\n\n' +
       markdownTable(['Style', 'Shape', 'Symbols and bold', 'Notes and links'], textStyles) +
       '\n\n[Complete English text file](v2/text/en.json) · [Symbol rules](./#text)',
     display:
-      'The [live display examples](./#display) cover four desktop and touch cases. See the [host behavior module](display-examples.js).',
+      'The [live display examples](./#display) show several ways to reveal notes and references. They are ideas to adapt, not a drop-in kit. Source: [display-examples.js](display-examples.js).',
     renderer:
+      'Reference code to read and adapt. The renderer is an ES module with no dependencies.\n\n' +
       markdownTable(
         ['Function', 'Options', 'Returns'],
         rendererApi.map(([fn, ...rest]) => ['`' + fn + '`', ...rest]),
@@ -672,22 +685,29 @@ document.querySelector('#tooltip').replaceChildren(content);`;
       'Showcase lines: https://data.d2clarity.com/reference/showcase/lines.json',
       'Showcase text: https://data.d2clarity.com/reference/showcase/text.json',
       'Project index: https://data.d2clarity.com/reference/index.json',
-      'Real lines: https://data.d2clarity.com/reference/v2/lines/en.json',
-      'Real text: https://data.d2clarity.com/reference/v2/text/en.json',
+      'Complete lines file: https://data.d2clarity.com/reference/v2/lines/en.json',
+      'Complete text file: https://data.d2clarity.com/reference/v2/text/en.json',
       'Renderer: https://data.d2clarity.com/reference/clarity-tooltip.js',
       'Styles: https://data.d2clarity.com/reference/clarity-tooltip.css',
       'Decoder: https://data.d2clarity.com/reference/decode-v2.mjs',
       'Host behaviors: https://data.d2clarity.com/reference/display-examples.js',
       'Partner kit: https://data.d2clarity.com/reference/partner-kit.zip',
       'Kit contents: https://data.d2clarity.com/reference/kit/contents.json',
-      'Asset provenance: https://data.d2clarity.com/reference/kit/usage.json',
+      'Asset sources and licence notes: https://data.d2clarity.com/reference/kit/usage.json',
+      '',
+      'Project files: https://data.d2clarity.com/<project>/v2/<file>.json, or <file>/<lang>.json with one file per language. Projects set up their files on the Exports page: ' +
+        exportsPage,
+      ...projectFiles.map(([name, url]) => `Default structured file, ${name}: ${url}`),
+      'The Reference file holds every published perk. A default project file holds the categories chosen for its project.',
+      'The renderer and host behaviors are reference code to adapt, not a drop-in kit. Apps supply the item type name and icon from their own manifest.',
+      wrapDocs,
       '',
       'The header contains format, shape, and languages. Each perk points to an entry in the shared descriptions table.',
       'The lines shape contains parts and spacers. The text shape contains one string per language.',
       'Game symbols use the symbol key in a part. That key also carries arrow and enhancedArrow.',
       'Ignore unknown keys and styles. For unknown symbols, keep their text.',
-      'Use buildsOn for context and references for further reading. Resolve both one level deep in the same file, in authored order.',
-      'The edited key is optional. Omit unknown .at and .by fields. In per-language files, English stand-ins carry edited.en when edited or editedBy is selected. The marker can be {} if both fields are unknown. With neither selected, there is no edited key or stand-in marker.',
+      'Use buildsOn for context and references for further reading. Resolve both one level deep in the same file, in authored order. The buildsOn and references example on the Reference page is illustrative.',
+      'The edited key is optional. Unknown .at and .by fields are left out. In per-language files, English stand-ins carry edited.en when edited or editedBy is selected. The marker can be {} if both fields are unknown. With neither selected, there is no edited key or stand-in marker.',
       'Poll index.json for your file id and language. Fetch the file when sha256 changes.',
       'File status is current, stale, or frozen. Kept URLs include updatesUntil.',
       'The code and symbol SVGs use the MIT licence. Read kit/usage.json for asset sources and licence notes.',

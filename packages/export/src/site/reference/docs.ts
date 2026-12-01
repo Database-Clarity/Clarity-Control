@@ -264,20 +264,20 @@ export const fileKeys = [
     'buildsOn',
     'Array of hashes',
     'Optional',
-    'Perk hashes for context that helps explain this tooltip, in the order the author chose. In the Reference example, Envious Arsenal builds on Reconstruction (1523832109) and Reversal of Fortune (136456835). Each hash points to a perk in the same file.',
+    'Perk hashes for context that helps explain this tooltip, in the order the author chose. Each hash points to a perk in the same file. The example on this page (Envious Arsenal builds on Reconstruction, 1523832109, and Reversal of Fortune, 136456835) is illustrative.',
   ],
   [
     'references',
     'Array of hashes',
     'Optional',
-    'Perk hashes for related reading, in the order the author chose. In the Reference example, Envious Arsenal refers to Restoration Ritual (398661035). Each hash points to a perk in the same file.',
+    'Perk hashes for related reading, in the order the author chose. Each hash points to a perk in the same file. The example on this page (Envious Arsenal refers to Restoration Ritual, 398661035) is illustrative.',
   ],
 ];
 
 export const rendererApi = [
   [
     'decode(file, options)',
-    'A parsed format v2 file. Use published-reference as the source for live Reference URLs, or published-legacy for a verified historical file with old symbol keys.',
+    'A parsed format v2 file. Your own file needs no options. published-reference and published-legacy only read files published before the symbol key.',
     'Perks keyed by hash, with normalized symbol parts.',
   ],
   ['details(lines)', 'A lines description.', 'Numbered notes and links in reading order.'],
@@ -328,7 +328,7 @@ export const textStyles = [
   [
     'Markdown',
     'text',
-    'Icons become names, arrow →, enhanced [enh], bold **text**, and element text italicized',
+    'Game symbols become bracketed names such as [Arc], arrow →, enhanced arrow [enh], bold **text**, and element text in italics; PvE, PvP, and Exotic styles dropped',
     'Notes dropped and links written as [label](<address>)',
   ],
   [
