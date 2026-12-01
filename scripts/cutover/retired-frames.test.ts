@@ -130,8 +130,8 @@ describe('retired frame removal', () => {
     delete expected.perks[501];
     const result = plan();
     expect(result.removed.map(({ hash }) => hash)).toEqual([500, 501]);
-    // 501 equals Bungie's description, which only some outputs repeat.
-    expect(result.lost).toMatchObject({ dim: ['500'], crayon: ['500', '501'] });
+    // 501 equals Bungie's description, which no live output repeats.
+    expect(result.lost).toMatchObject({ dim: ['500'], crayon: ['500'] });
     expect(git.commitParents(git.head(L)!)).toEqual([live]);
     expect(git.commitParents(git.head(D)!)).toEqual([data]);
     expect(git.blob(git.tree(git.head(L)!)['liveDescriptions.json'])).toBe(json(expected));
