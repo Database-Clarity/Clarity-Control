@@ -24923,21 +24923,22 @@ get-mark :${index + 1}
       throw new RefRace(`Ref raced: ${ref}`);
     }
   }
-  casMany(updates, verify4) {
-    if (updates.length !== 2 || new Set(updates.map((update) => update.ref)).size !== 2 || updates.some(
-      ({ ref, old, next }) => !/^refs\/heads\/[A-Za-z0-9/_-]+$/.test(ref) || !/^[a-f0-9]{40}$/.test(old) || !/^[a-f0-9]{40}$/.test(next)
-    ) || verify4 && (!/^refs\/heads\/[A-Za-z0-9/_-]+$/.test(verify4.ref) || !/^[a-f0-9]{40}$/.test(verify4.oid) || updates.some(({ ref }) => ref === verify4.ref)))
+  casMany(updates, verify4 = []) {
+    const refs = [...updates, ...verify4].map(({ ref }) => ref);
+    if (updates.length !== 2 || new Set(refs).size !== refs.length || refs.some((ref) => !/^refs\/heads\/[A-Za-z0-9/_-]+$/.test(ref)) || updates.some(
+      ({ old, next }) => !/^[a-f0-9]{40}$/.test(old) || !/^[a-f0-9]{40}$/.test(next)
+    ) || verify4.some(({ oid: oid6 }) => !/^[a-f0-9]{40}$/.test(oid6)))
       throw new Error("Invalid atomic publication");
+    const commands = [
+      "start",
+      ...updates.map(({ ref, old, next }) => `update ${ref} ${next} ${old}`),
+      ...verify4.map(({ ref, oid: oid6 }) => `verify ${ref} ${oid6}`),
+      "prepare",
+      "commit",
+      ""
+    ];
     try {
-      this.git(
-        ["update-ref", "--stdin"],
-        `start
-${updates.map(({ ref, old, next }) => `update ${ref} ${next} ${old}
-`).join("")}${verify4 ? `verify ${verify4.ref} ${verify4.oid}
-` : ""}prepare
-commit
-`
-      );
+      this.git(["update-ref", "--stdin"], commands.join("\n"));
     } catch {
       throw new RefRace("Atomic publication raced");
     }
@@ -41777,10 +41778,8 @@ async function dryRunGlobalsMigration(pub, inputs, checkpoint) {
     const heads = productionFenceInputs.parse(inputs.productionFence);
     if (heads.data !== source2 || heads.live !== pub.head(pub.options.liveBranch))
       throw new Error("Production Globals heads moved. Review a new baseline.");
-    const bundle = pub.read(
-      git.tree(pub.head("editor-data-bundle")),
-      "bundle.json"
-    );
+    const bundleHead = pub.head("editor-data-bundle");
+    const bundle = pub.read(git.tree(bundleHead), "bundle.json");
     if (bundle?.sourceCommit !== source2)
       throw new Error("Editor Data bundle source differs from the production migration base.");
     const due = dueSchema.parse(pub.read(tree, schedulePaths.due) ?? { entries: [] });
@@ -41816,7 +41815,10 @@ async function dryRunGlobalsMigration(pub, inputs, checkpoint) {
         { ref: dataRef2, old: source2, next: record4 },
         { ref: liveRef, old: heads.live, next: live }
       ],
-      { ref: "refs/heads/converter-v2-test", oid: heads.test }
+      [
+        { ref: "refs/heads/converter-v2-test", oid: heads.test },
+        { ref: "refs/heads/editor-data-bundle", oid: bundleHead }
+      ]
     );
     return { record: record4, live, files: files2, olderSecondaries: olderSecondaries2 };
   }
@@ -41910,7 +41912,7 @@ function restoreGlobalsMigration(pub, production) {
   if (live === migratedLive)
     git.casMany(
       [update, { ref: `refs/heads/${pub.options.liveBranch}`, old: live, next: legacyLive }],
-      production && { ref: "refs/heads/converter-v2-test", oid: production.test }
+      production && [{ ref: "refs/heads/converter-v2-test", oid: production.test }]
     );
   else git.cas(update.ref, update.old, update.next);
 }
