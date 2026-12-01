@@ -237,7 +237,7 @@ test('line-wrap docs render the published showcase line in the narrow example', 
     Buffer.from(artifacts.get('reference/index.html')!).toString(),
     'text/html',
   );
-  const narrow = page.querySelector('#renderer .wrap-example');
+  const narrow = page.querySelector('#parts .wrap-example');
   expect(narrow?.getAttribute('data-feature')).toBe('part-symbol-arrow');
   expect(narrow?.nextElementSibling?.textContent).toContain('Feature showcase');
   const sample = JSON.parse(page.querySelector('[data-example="part-symbol-arrow"]')!.textContent!);
