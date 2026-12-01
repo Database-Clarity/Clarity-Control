@@ -146,8 +146,13 @@ export function perkTooltip(trigger, tip, { entries = false, interactive = false
   }, options);
   trigger.addEventListener('pointerleave', cancelOpen, options);
   area.addEventListener('pointerenter', () => clearTimeout(closeTimer), options);
+  const hasOpenReadout = () => document.querySelector('.reference-full[open]')?.dataset.perkReadout === tip.id;
   area.addEventListener('pointerleave', () => {
-    if (origin === 'pointer') closeTimer = setTimeout(close, CLOSE_DELAY);
+    // The modal covers the hover area. Its own dismissal controls keep working.
+    if (origin === 'pointer' && !hasOpenReadout()) {
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => { if (!hasOpenReadout()) close(); }, CLOSE_DELAY);
+    }
   }, options);
   trigger.addEventListener('pointerdown', event => { pointer = event; pressType = event.pointerType; skipClick = false; }, options);
   // The tooltip follows the last input used on it: a touch or pen contact puts it under touch rules.

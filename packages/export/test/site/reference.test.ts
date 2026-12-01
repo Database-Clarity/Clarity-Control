@@ -515,6 +515,28 @@ test('a touch hold never shows the menu on a perk, and each input keeps its own 
   expect(tip.hidden).toBe(false);
   pointer('pointerdown', 'mouse', document.body);
   expect(tip.hidden).toBe(true);
+  const readout = document.createElement('dialog');
+  readout.className = 'reference-full';
+  readout.dataset.perkReadout = tip.id;
+  document.body.append(readout);
+  vi.useFakeTimers();
+  try {
+    press('mouse');
+    area.dispatchEvent(new Event('pointerleave'));
+    readout.open = true;
+    vi.advanceTimersByTime(400);
+    expect(tip.hidden).toBe(false);
+    area.dispatchEvent(new Event('pointerleave'));
+    readout.open = false;
+    vi.advanceTimersByTime(400);
+    expect(tip.hidden).toBe(false);
+    area.dispatchEvent(new Event('pointerleave'));
+    vi.advanceTimersByTime(400);
+    expect(tip.hidden).toBe(true);
+  } finally {
+    readout.remove();
+    vi.useRealTimers();
+  }
   // A tap inside a mouse-opened tooltip puts it under touch rules: leaving no longer closes it.
   vi.useFakeTimers();
   try {
