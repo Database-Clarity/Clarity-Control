@@ -831,8 +831,12 @@ export function ClarityEditor({
           setRawView(raw);
         }
         if (remembersFind.current) rememberSearch(update);
-        if (update.docChanged && !loaded)
-          callback.current(update.state.doc.toString(), draftReferencesIn(update.transactions));
+        if (update.docChanged && !loaded) {
+          const value = update.state.doc.toString();
+          const references = draftReferencesIn(update.transactions);
+          if (references) callback.current(value, references);
+          else callback.current(value);
+        }
         if (update.docChanged || update.selectionSet) {
           if (!loaded) historyUsed.current = true;
           const head = update.state.selection.main.head;
