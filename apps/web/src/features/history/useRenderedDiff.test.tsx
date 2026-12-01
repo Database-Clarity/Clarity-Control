@@ -124,6 +124,57 @@ it('keeps an Enhanced line even when it repeats the marks on a different Base li
   }
 });
 
+it('keeps both Base notes reachable alongside a wording change', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const before = 'Sticky Bombs attach on impact.\nDrains targets.';
+  const after =
+    'Sticky Bombs attach on impact.\n// Independent note one\n// Independent note two\nWeakens targets.';
+  const globals = { variables: '', titles: '', imports: {} };
+  const diff = renderedDiff(before, after, globals);
+  const sourceAnalysis = analyzeSourceOnly(before, after, globals, diff);
+  const result = { ...presentDiff(diff), output: compareDiffOutput(before, after, globals) };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <RenderedDiffView
+          before={before}
+          after={after}
+          lang="en"
+          hash={3}
+          beforeLabel="Before"
+          afterLabel="After"
+          result={result}
+          busy={false}
+          sourceAnalysis={sourceAnalysis}
+          sourceUnavailable={false}
+        />,
+      ),
+    );
+    expect(host.querySelector('[data-rendered-body] del')?.textContent).toBe('Drains');
+    expect(host.querySelector('[data-rendered-body] ins')?.textContent).toBe('Weakens');
+
+    const markers = host.querySelectorAll<HTMLButtonElement>('[data-source-change] button');
+    expect(markers).toHaveLength(2);
+    expect(markers[0].closest('[data-same]')?.textContent).toContain(
+      'Sticky Bombs attach on impact.',
+    );
+    expect(markers[1].closest('p')?.textContent).toContain('1 markup-only change');
+    for (const [index, note] of ['// Independent note one', '// Independent note two'].entries()) {
+      await act(async () => markers[index].click());
+      const popup = document.body.querySelector('[role="dialog"][aria-label="Markup change"]');
+      expect(popup?.textContent).toContain(note);
+      await act(async () =>
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })),
+      );
+    }
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([
   ['Same\nvar unused = 1', 'Same\nvar unused = 2', 'variable'],
   ['Same', 'Same\nvar unused = 1', 'variable'],
@@ -193,7 +244,9 @@ it.each([
       );
       await settleWorker();
       expect(host.querySelector('[data-rendered-body] ins')?.textContent).toBe('New');
-      expect(host.querySelector('[data-source-change]')).toBeNull();
+      expect(host.querySelector('[data-source-change]')?.closest('p')?.textContent).toContain(
+        '1 markup-only change',
+      );
       await act(async () =>
         root.render(<RenderedWordDiff before="Old" after="New" lang="en" hash={10} />),
       );
