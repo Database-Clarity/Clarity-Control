@@ -59,8 +59,8 @@ import { useReportHighlights, type HighlightTarget, type NoteTarget } from './us
 import { reportCatalog } from '../public/catalogCache';
 import { renderReportDraft, type ReportRender } from '../public/tooltipRender';
 import type { ReportCatalog } from '../../../services/reports';
-import { counterpartOf, sameRendition } from '../public/versions';
-import type { DraftNote } from '../public/draft';
+import { counterpartOf, sameRendition, versionLabel } from '../public/versions';
+import type { ReportCompareNote } from '../public/ReportCompare';
 import { categoryLabels } from './categories';
 import { useAdvanceSetting } from '../../compendium/advanceSetting';
 import styles from './ReportsPane.module.scss';
@@ -909,7 +909,7 @@ function ReportsBody({
   const loadingFirst = wanted && !reports && !entry?.error;
   const reportsSkeleton = useSkeletonVisible(loadingFirst && settled, `${hash}:${lang}`, true);
   const compareNotes = compared
-    ? numbered.flatMap<DraftNote>(({ report, note, variant }) => {
+    ? numbered.flatMap<ReportCompareNote>(({ report, note, variant, number }) => {
         const source =
           variant === compared.base.viewed
             ? compared.base
@@ -926,6 +926,8 @@ function ReportsBody({
             text: note.text,
             mark: { start: resolved.start, end: resolved.end },
             source: { viewed_hash: variant, variant: source.item.variant },
+            sourceLabel: note.source && versionLabel(note.source.variant),
+            number,
           },
         ];
       })
@@ -1401,6 +1403,9 @@ function NoteView({
 }) {
   const category =
     note.category !== report.category ? (categoryLabels[note.category] ?? note.category) : null;
+  const metadata = [note.source && versionLabel(note.source.variant), category]
+    .filter(Boolean)
+    .join(' · ');
   const whole = note.whole || !note.exact;
   return (
     <div className={styles.note}>
@@ -1415,10 +1420,10 @@ function NoteView({
         {whole ? (
           <span className={styles.quoteLine}>
             <span className={styles.whole}>Whole tooltip</span>
-            {category && <span className={styles.meta}> · {category}</span>}
+            {metadata && <span className={styles.meta}> · {metadata}</span>}
           </span>
         ) : (
-          <NoteQuote report={report} note={note} category={category} />
+          <NoteQuote report={report} note={note} metadata={metadata} />
         )}
         {note.text && <p className={styles.noteText}>{note.text}</p>}
       </div>
@@ -1429,11 +1434,11 @@ function NoteView({
 function NoteQuote({
   report,
   note,
-  category,
+  metadata,
 }: {
   report: PaneReport;
   note: PaneReport['notes'][number];
-  category: string | null;
+  metadata: string;
 }) {
   const state = useNoteState(report, note);
   if (state === 'stale')
@@ -1441,14 +1446,14 @@ function NoteQuote({
       <span className={styles.stale}>
         <strong>Text changed since this report.</strong> Original:{' '}
         <q className={styles.quote}>{note.exact}</q>
-        {category && <span className={styles.meta}> · {category}</span>}
+        {metadata && <span className={styles.meta}> · {metadata}</span>}
       </span>
     );
   return (
     <span className={styles.quoteLine}>
       <q className={styles.quote}>{note.exact}</q>
       {state === 'moved' && <span className={styles.meta}> · moved</span>}
-      {category && <span className={styles.meta}> · {category}</span>}
+      {metadata && <span className={styles.meta}> · {metadata}</span>}
     </span>
   );
 }

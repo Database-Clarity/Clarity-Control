@@ -8,6 +8,8 @@ import type { PublicAnchor, ReportCatalog } from '../../../services/reports';
 import styles from './ReportPage.module.scss';
 import extras from './FormExtras.module.scss';
 
+export type ReportCompareNote = DraftNote & { sourceLabel?: string; number?: number };
+
 export function ReportCompare({
   base,
   enhanced,
@@ -25,7 +27,7 @@ export function ReportCompare({
   base?: ReportRender;
   enhanced?: ReportRender;
   primary: number;
-  notes: DraftNote[];
+  notes: ReportCompareNote[];
   existing?: PublicAnchor[];
   catalog?: ReportCatalog;
   counterpartStatus?: 'loading' | 'unavailable';
@@ -61,7 +63,7 @@ export function ReportCompare({
         const projected = notes
           .map((note, index) => ({
             note,
-            n: index + 1,
+            n: note.number ?? index + 1,
             viewed: note.source?.viewed_hash ?? primary,
           }))
           // A mark authored on this side stays selectable if a paired projection overlaps it.
@@ -78,6 +80,7 @@ export function ReportCompare({
             return projectReportMark(changes, source, note.mark, side).map((mark) => ({
               note: { ...note, mark },
               n,
+              sourceLabel: note.sourceLabel,
             }));
           });
         const rendered = (

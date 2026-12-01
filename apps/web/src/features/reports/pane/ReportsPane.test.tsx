@@ -243,6 +243,34 @@ describe('Reports pane', () => {
     expect(host.querySelectorAll('[role="option"]')).toHaveLength(3);
   });
 
+  it('identifies the stored source of each mixed report note without labeling legacy notes', async () => {
+    const id = 'r-aaaaaaaa';
+    const original = report(id).notes[0];
+    calls.reports = [
+      report(id, {
+        notes: [
+          { ...original, text: 'First note', source: { viewed_hash: 10, variant: 'base' } },
+          {
+            ...original,
+            n: 2,
+            text: 'Second note',
+            source: { viewed_hash: 11, variant: 'enhanced' },
+          },
+          { ...original, n: 3, text: 'Third note' },
+        ],
+      }),
+    ];
+    await render(editor, { count: 1 });
+    const textOf = (note: string) =>
+      [...host.querySelectorAll(`[data-report="${id}"] p`)].find(
+        (paragraph) => paragraph.textContent === note,
+      )?.parentElement?.textContent;
+    expect(textOf('First note')).toContain(' · Base');
+    expect(textOf('Second note')).toContain(' · Enhanced');
+    expect(textOf('Third note')).toContain('7.5% Light');
+    expect(textOf('Third note')).not.toMatch(/Base|Enhanced/);
+  });
+
   it('offers maintainer-only actions to maintainers only', async () => {
     await render(editor);
     await click(document.querySelector<HTMLButtonElement>('[aria-label="More report actions"]')!);

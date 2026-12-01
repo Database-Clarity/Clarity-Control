@@ -18,6 +18,7 @@ export type LineKey = 'mark' | 'next' | 'prev';
 export interface VisibleReportMark {
   note: DraftNote & { mark: Mark };
   n: number;
+  sourceLabel?: string;
 }
 
 interface Props {
@@ -182,7 +183,7 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
     }
   };
 
-  const marks =
+  const marks: VisibleReportMark[] =
     projected ??
     notes.flatMap((note, index) =>
       note.mark ? [{ note: { ...note, mark: note.mark }, n: index + 1 }] : [],
@@ -259,15 +260,15 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
             {badges.length > 0 && (
               <span className={styles.badgeAnchor} aria-hidden={onMarked ? undefined : true}>
                 <span className={styles.badge}>
-                  {badges.map(({ note, n }) =>
+                  {badges.map(({ note, n, sourceLabel }) =>
                     onMarked ? (
                       <button
                         key={note.id}
                         type="button"
                         data-note={note.id}
-                        aria-label={`Open report for note ${n}`}
+                        aria-label={`Open report for note ${n}${sourceLabel ? `, written on ${sourceLabel}` : ''}`}
                       >
-                        {n}
+                        {sourceLabel ? `${n}\u00a0${sourceLabel}` : n}
                       </button>
                     ) : (
                       <span key={note.id} data-note={note.id}>
