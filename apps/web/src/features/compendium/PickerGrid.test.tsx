@@ -439,3 +439,47 @@ it('moves the cursor a page in Whole tab onto rows not mounted yet, both directi
   expect(unmounted.slice(4)).toContain(true);
   delete (document as { elementFromPoint?: unknown }).elementFromPoint;
 });
+
+it.each([false, true])(
+  'pages across an empty row in a sparse column (Whole tab: %s)',
+  async (whole) => {
+    layout();
+    Element.prototype.scrollIntoView = vi.fn();
+    const sparse = {
+      ...tab,
+      rows: tab.rows.slice(0, 1),
+      grid: tab
+        .grid!.filter(({ row, col }) => (row === 1 || col === 1) && row !== 7)
+        .map((cell) => (cell.row === 8 ? { ...cell, colSpan: 2 } : cell)),
+    };
+    let destination = 7;
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => document.querySelector(`tr[data-row="${destination}"]`),
+    });
+    try {
+      const start = { row: 1, col: 0 };
+      const { sheet, root, all, handlers } = render({
+        tab: sparse,
+        widths: [8, 30, 12],
+        target: start,
+        cursor: start,
+        whole,
+      });
+      await drain();
+      const page = async (key: string, row: number) => {
+        act(() => sheet.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
+        const position = { row, col: 1 };
+        expect(handlers.onCursor).toHaveBeenLastCalledWith(position, false);
+        act(() => root.render(createElement(PickerGrid, { ...all, cursor: position })));
+        await drain();
+        expect(sheet.querySelector('td[data-cursor]')?.getAttribute('data-cell')).toBe(`${row}:1`);
+      };
+      await page('PageDown', 8);
+      destination = 1;
+      await page('PageUp', 1);
+    } finally {
+      delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+    }
+  },
+);

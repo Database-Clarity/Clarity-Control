@@ -640,8 +640,16 @@ export const PickerGrid = memo(function PickerGrid({
           : whole
             ? rowAt(scroller.scrollTop + lettersHeight + 4 - top(body.current!))
             : undefined;
-        const found = row !== undefined ? rowFrom(row, 1, cursor!.col) : undefined;
-        if (found !== undefined) go(found, cursor!.col);
+        if (row !== undefined) {
+          const found = rowFrom(row, 1, cursor!.col);
+          if (found !== undefined) go(found, cursor!.col);
+          else {
+            for (let next = row; next <= occupancy.lastRow; next++) {
+              const col = firstIn(next, 'first');
+              if (col !== undefined && go(next, col)) break;
+            }
+          }
+        }
       } else handled = false;
       if (handled) {
         event.preventDefault();
