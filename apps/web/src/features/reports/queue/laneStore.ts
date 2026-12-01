@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { errorMessage } from '../../../services/http';
+import { ReportsHttpError } from '../pane/api';
 import { fetchListPage, lanes, type LaneId, type ListPage, type ListRow } from './listApi';
 
 /** Revalidate on focus at most this often (as the marker index does). */
@@ -122,7 +123,15 @@ export const useReportsQueue = create<QueueState>((set, get) => ({
       });
     } catch (error) {
       if (controller.signal.aborted || get().owner !== owner) return;
-      patch({ loading: false, error: errorMessage(error), checkedAt: Date.now() });
+      // Denied (access gone): drop the rows this session may no longer read.
+      const denied =
+        error instanceof ReportsHttpError && (error.status === 401 || error.status === 403);
+      patch({
+        loading: false,
+        error: errorMessage(error),
+        checkedAt: Date.now(),
+        ...(denied ? { rows: null, pages: [] } : {}),
+      });
     } finally {
       if (controllers.get(lane) === controller) controllers.delete(lane);
     }

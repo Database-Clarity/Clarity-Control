@@ -36,8 +36,10 @@ import {
   seesReports,
   useReportsIndex,
   useReportsIndexLoader,
+  useReportsSessionKey,
 } from '../pane/indexStore';
 import { ReportsDetail, type PaneLane, type PaneQueue } from '../pane/ReportsPane';
+import { useReportActivity, useTooltipReports } from '../pane/reportsCache';
 import { useReportsTab } from '../pane/tabStore';
 import { lanes, type LaneId } from './listApi';
 import { listScroll, useReportsQueue, type Order, type Reporter } from './laneStore';
@@ -47,6 +49,7 @@ import {
   filtersActive,
   kindLabel,
   listItems,
+  renderedRows,
   shortAge,
   shownRows,
   type ListItem,
@@ -81,9 +84,15 @@ const plural = (n: number, one: string, many = `${one}s`) =>
   `${number.format(n)} ${n === 1 ? one : many}`;
 
 /** The rows of every lane, built once per data change, and the view's filtered list. */
-function useQueueModel(user: User) {
+const noLanes = Object.fromEntries(
+  lanes.map((lane) => [lane, { rows: null, pages: [], loading: false, error: null, checkedAt: 0 }]),
+) as unknown as ReturnType<typeof useReportsQueue.getState>['lanes'];
+
+/** `ready`: the lanes belong to this session; until then nothing private is shown. */
+function useQueueModel(user: User, ready: boolean) {
   const data = useDataStore((state) => state.data);
-  const laneData = useReportsQueue((state) => state.lanes);
+  const stored = useReportsQueue((state) => state.lanes);
+  const laneData = ready ? stored : noLanes;
   const view = useReportsQueue((state) => state.view);
   const languages = useMemo(() => reportLanguages(user), [user]);
   // Each lane's rows are built once per data change: a lane's loading flag or another lane's
@@ -117,7 +126,9 @@ function useQueueModel(user: User) {
     () => listItems(shown, view.order, view.collapsed),
     [shown, view.order, view.collapsed],
   );
-  return { data, built, rows, shown, items, view, lane: laneData[view.lane] };
+  // The rows the list renders (collapsed groups hold none): keys and selection walk these.
+  const visible = useMemo(() => renderedRows(items), [items]);
+  return { data, built, rows, shown, items, visible, view, lane: laneData[view.lane] };
 }
 
 /** The open tooltip's saved text in the reported language and its globals, as players see it. */
@@ -205,13 +216,16 @@ export function ReportsQueuePage() {
 function ReportsQueue({ user }: { user: User & { role: string } }) {
   // The header loads the marker index too; a phone's menu may never have mounted it.
   useReportsIndexLoader();
-  const owner = useReportsIndex((state) => state.owner);
+  // The session key (account, role, languages, sign-in) the index and report bodies use: a change,
+  // even in place, starts the lanes over, and nothing is shown until both stores belong to it.
+  const owner = useReportsSessionKey();
   const indexFailed = useReportsIndex((state) => state.failed && !state.open);
   const queueOwner = useReportsQueue((state) => state.owner);
+  const bodiesOwner = useTooltipReports((state) => state.owner);
   useEffect(() => {
-    if (owner) useReportsQueue.getState().setOwner(owner);
+    useReportsQueue.getState().setOwner(owner);
   }, [owner]);
-  const ready = Boolean(owner) && queueOwner === owner;
+  const ready = owner !== null && queueOwner === owner && bodiesOwner === owner;
   // Every lane loads at once (their counts are on the switch); focus revalidates, at most every
   // five minutes, as the marker index does.
   useEffect(() => {
@@ -229,9 +243,17 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
     };
   }, [ready]);
 
-  const model = useQueueModel(user);
-  const { view, shown, built } = model;
-  const { row, at } = useSelection(shown, view.lane, view.selected[view.lane]);
+  const model = useQueueModel(user, ready);
+  const { view, shown, visible, built } = model;
+  const { row, at } = useSelection(visible, view.lane, view.selected[view.lane]);
+  // The row just decided stays open (read-only) while its Undo lasts, when no other row is shown.
+  const undo = useReportActivity((state) => (state.scope === 'queue' ? state.undo : null));
+  const lastRow = useRef<QueueRow>();
+  if (row) lastRow.current = row;
+  const keptRow =
+    !row && undo && lastRow.current?.hash === undo.hash && lastRow.current.lang === undo.lang
+      ? lastRow.current
+      : undefined;
   const phone = useMedia(phoneQuery);
   // The click paints the shell (lanes, filters, the shared skeleton) first; the list and the open
   // tooltip mount after that frame, so no single task carries the whole first layout.
@@ -252,18 +274,19 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
   }, []);
   const step = useCallback(
     (delta: 1 | -1, focus = false) => {
-      const next = shown[Math.max(0, Math.min(shown.length - 1, at + delta))];
+      const next = visible[Math.max(0, Math.min(visible.length - 1, at + delta))];
       if (!next) return;
       select(next.key);
       if (focus) setFocusDetail(true);
     },
-    [shown, at, select],
+    [visible, at, select],
   );
+  const openRow = row ?? keptRow;
   const openEditor = useCallback(() => {
-    if (!row || !model.data) return;
+    if (!openRow || !model.data) return;
     useReportsTab.getState().openAndFocus();
-    navigate(editorPath(row.hash, model.data, row.lang as Lang));
-  }, [row, model.data, navigate]);
+    navigate(editorPath(openRow.hash, model.data, openRow.lang as Lang));
+  }, [openRow, model.data, navigate]);
   const focusList = useCallback(
     () =>
       listRef.current
@@ -383,11 +406,11 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
           {!phone && head}
           {!mounted ? (
             <LoadingSkeleton label="Loading reports…" shape="rows" count={4} />
-          ) : row ? (
+          ) : openRow ? (
             <OpenTooltip
-              row={row}
-              at={at}
-              total={shown.length}
+              row={openRow}
+              at={row ? at : -1}
+              total={visible.length}
               user={user}
               data={model.data}
               lane={view.lane}
@@ -401,7 +424,9 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
               onBack={() => navigate(-1)}
             />
           ) : (
-            built[view.lane] && <p className={styles.muted}>{laneEmpty[view.lane]}</p>
+            // Every group collapsed: nothing is open, and the lane is not empty.
+            built[view.lane] &&
+            !shown.length && <p className={styles.muted}>{laneEmpty[view.lane]}</p>
           )}
         </>
       )}
@@ -489,7 +514,7 @@ function QueueList({
   onSelect(key: string, focus?: boolean): void;
   onFocusDetail(): void;
 }) {
-  const { view, rows, shown, items } = model;
+  const { view, rows, shown, items, visible } = model;
   const setView = useReportsQueue((state) => state.setView);
   const [query, setQuery] = useState(view.query);
   // Typing stays in the field; the list follows a moment later, in one pass.
@@ -574,10 +599,10 @@ function QueueList({
         : [...view.collapsed, group],
     });
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.target !== event.currentTarget || !shown.length) return;
+    if (event.target !== event.currentTarget || !visible.length) return;
     const at = Math.max(
       0,
-      shown.findIndex((row) => row.key === selected),
+      visible.findIndex((row) => row.key === selected),
     );
     const page = Math.max(1, Math.floor((event.currentTarget.clientHeight || 320) / (rowRem * 16)));
     const to =
@@ -588,7 +613,7 @@ function QueueList({
           : event.key === 'Home'
             ? 0
             : event.key === 'End'
-              ? shown.length - 1
+              ? visible.length - 1
               : event.key === 'PageDown'
                 ? at + page
                 : event.key === 'PageUp'
@@ -596,10 +621,12 @@ function QueueList({
                   : null;
     if (to !== null) {
       event.preventDefault();
-      onSelect(shown[Math.max(0, Math.min(shown.length - 1, to))]!.key);
+      onSelect(visible[Math.max(0, Math.min(visible.length - 1, to))]!.key);
       return;
     }
-    if (event.key === 'ArrowRight' || (event.key === 'Tab' && !event.shiftKey && !phone)) {
+    // Tab moves on to the reports, except By category, where it reaches the group headings first.
+    const tab = event.key === 'Tab' && !event.shiftKey && !phone && view.order !== 'category';
+    if (event.key === 'ArrowRight' || tab) {
       event.preventDefault();
       onFocusDetail();
     }
@@ -767,7 +794,6 @@ function GroupHeading({
       type="button"
       className={styles.group}
       aria-expanded={!item.collapsed}
-      tabIndex={-1}
       onClick={() => onToggle(item.group)}
     >
       <span className={styles.chevron} aria-hidden="true">
@@ -905,7 +931,7 @@ function OpenTooltip({
           {languageLabel(row.lang as Lang)}
         </p>
         <span className={styles.position}>
-          {number.format(at + 1)} / {number.format(total)}
+          {at >= 0 ? `${number.format(at + 1)} / ${number.format(total)}` : ''}
         </span>
         <button
           type="button"

@@ -42,11 +42,12 @@ import {
 import { HighlightLayer } from './HighlightLayer';
 import { openCount, refreshReportsIndex, useReportsIndex } from './indexStore';
 import { resolveNote } from './previewText';
-import { isActive, reportsKey, useTooltipReports } from './reportsCache';
+import { isActive, reportsKey, useReportActivity, useTooltipReports } from './reportsCache';
+
+export { useReportActivity };
 import { useReportsTab } from './tabStore';
 import { useReportHighlights, type HighlightTarget, type NoteTarget } from './useReportHighlights';
 import { categoryLabels } from './categories';
-import { create } from 'zustand';
 import { useAdvanceSetting } from '../../compendium/advanceSetting';
 import styles from './ReportsPane.module.scss';
 
@@ -206,16 +207,6 @@ type PaneProps = ReportsPaneProps & {
   queue?: PaneQueue;
 };
 
-/** The decisions that move a report out of its lane, and so move the queue on. */
-const advancing = new Set<PaneAction['action']>([
-  'triage',
-  'reject',
-  'duplicate',
-  'spam',
-  'close',
-  'reopen',
-]);
-
 const ReportsPaneMemo = memo(function ReportsPaneInner(props: PaneProps) {
   const { hash, lang, suspended } = props;
   const entry = useTooltipReports((state) => state.entries[reportsKey(hash, lang)]);
@@ -367,6 +358,11 @@ function ReportsBody({
     (lane && shown.find((report) => report.status === lane)) ??
     shown[0] ??
     null;
+  // On the page, the report it chose is stored, so the editor's pane opens on the same one.
+  useEffect(() => {
+    if (queue && selected && entry && selected.id !== selectedId)
+      useTooltipReports.getState().select(hash, lang, selected.id);
+  }, [queue, selected, entry, selectedId, hash, lang]);
   // Ticked reports (this tooltip only: the body is keyed per tooltip, so ticks never carry over).
   const [ticks, setTicks] = useState<ReadonlySet<string>>(() => new Set());
   const ticked = useMemo(
@@ -490,16 +486,18 @@ function ReportsBody({
   const message = activity?.message ?? '';
   const undo = activity?.undo ?? null;
   const setMessage = (text: string) => useReportActivity.getState().show(scope, text, null);
-  useEffect(() => {
-    if (!undo) return;
-    const timer = setTimeout(() => useReportActivity.getState().expire(undo), 5000);
-    return () => clearTimeout(timer);
-  }, [undo]);
   const remove = useTooltipReports((state) => state.remove);
   const [pending, setPending] = useState<string | null>(null);
   const advanceMs = useAdvanceSetting((state) => state.ms);
   const advanceTimer = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => () => clearTimeout(advanceTimer.current), []);
+  const pendingMove = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      clearTimeout(advanceTimer.current);
+      pendingMove.current?.();
+    },
+    [],
+  );
   /**
    * One decision on one or more reports of this tooltip: each sent on its own with the version it
    * expects, in order. A partial result says which went through and why the others did not.
@@ -508,6 +506,8 @@ function ReportsBody({
     targets: readonly PaneReport[],
     actionFor: (report: PaneReport) => PaneAction | null,
     expected?: (report: PaneReport) => number,
+    /** The tooltip the reports belong to (an Undo made on another one). */
+    where: { hash: number; lang: string } = { hash, lang },
   ): Promise<string | null> {
     const generation = useTooltipReports.getState().generation;
     const jobs = targets.flatMap((report) => {
@@ -539,7 +539,7 @@ function ReportsBody({
         // Spam deletes the screenshots for good (Undo restores the status only): drop them here
         // too, which unmounts the thumbnails and revokes their blobs, including reads in flight.
         if (action.action === 'spam') patch.files_count = 0;
-        useTooltipReports.getState().update(hash, lang, report.id, patch);
+        useTooltipReports.getState().update(where.hash, where.lang, report.id, patch);
         done.push({
           before: report,
           report: { ...report, ...patch },
@@ -556,7 +556,7 @@ function ReportsBody({
       }
     }
     setPending(null);
-    if (conflict) void load(hash, lang, true, count);
+    if (conflict) void load(where.hash, where.lang, true, where.hash === hash ? count : null);
     if (done.length) refreshReportsIndex();
     const verb = pastTense[jobs[0]!.action.action] ?? 'changed';
     const first = done[0];
@@ -579,8 +579,8 @@ function ReportsBody({
       text,
       undoable.length
         ? {
-            hash,
-            lang,
+            hash: where.hash,
+            lang: where.lang,
             items: undoable.map(({ report, version }) => ({ report, version })),
             label:
               undoable.length === 1 && undoable[0]!.action.action === 'spam'
@@ -591,13 +591,12 @@ function ReportsBody({
     );
     if (done.length) setTicks(new Set());
     if (queue) {
+      // Any status change out of the lane (Claim included) moves the lane.
       const leaving = done.filter(
-        ({ before, report, action }) =>
-          before.status === queue.lane &&
-          report.status !== queue.lane &&
-          advancing.has(action.action),
+        ({ before, report }) => before.status === queue.lane && report.status !== queue.lane,
       );
-      if (leaving.length) moveOn(leaving.map(({ report }) => report));
+      if (leaving.length && where.hash === hash && where.lang === lang)
+        moveOn(leaving.map(({ report }) => report));
     }
     if (conflict) return 'The report changed. Review the latest version and try again.';
     return problem;
@@ -615,6 +614,14 @@ function ReportsBody({
   function moveOn(left: readonly PaneReport[]) {
     if (!queue) return;
     const to = left[0]!.status;
+    // The lane follows the decision whatever happens to the selection meanwhile: a move still
+    // pending when this body goes (a key during the pause) runs then.
+    pendingMove.current?.();
+    const move = () => {
+      pendingMove.current = null;
+      queue.onMoved(paneLanes.includes(to) ? (to as PaneLane) : null, left.length);
+    };
+    pendingMove.current = move;
     clearTimeout(advanceTimer.current);
     advanceTimer.current = setTimeout(() => {
       const latest = useTooltipReports.getState().entries[reportsKey(hash, lang)]?.reports ?? [];
@@ -624,7 +631,7 @@ function ReportsBody({
         order.slice(from + 1).find((report) => report.status === queue.lane) ??
         order.find((report) => report.status === queue.lane);
       if (next) setSelected(next.id);
-      queue.onMoved(paneLanes.includes(to) ? (to as PaneLane) : null, left.length);
+      move();
     }, advanceMs);
   }
   function skip() {
@@ -644,6 +651,7 @@ function ReportsBody({
       undo.items.map(({ report }) => report),
       () => ({ action: 'reopen' }),
       (report) => undo.items.find((item) => item.report.id === report.id)!.version,
+      { hash: undo.hash, lang: undo.lang },
     ).then(() => {
       // Reopened reports are back in a lane: the list counts them once it revalidates.
       queue?.onMoved(null, 0);
@@ -659,6 +667,7 @@ function ReportsBody({
       remove(hash, lang, report.id);
       setMessage(`${report.id} deleted.`);
       refreshReportsIndex();
+      if (queue && report.status === queue.lane) queue.onMoved(null, 1);
     } catch (error) {
       setMessage(`${report.id}: ${errorMessage(error)}`);
     } finally {
@@ -1676,34 +1685,5 @@ function LoadMore({
     </p>
   );
 }
-
-interface Undo {
-  hash: number;
-  lang: string;
-  items: { report: PaneReport; version: number }[];
-  label: string;
-}
-
-/**
- * The last decision's line and its Undo. One at a time, named by where it was made (one tooltip
- * in the pane, or the Reports page as a whole), so the page keeps it while it moves on.
- */
-export const useReportActivity = create<{
-  scope: string | null;
-  message: string;
-  undo: Undo | null;
-  show(scope: string, message: string, undo: Undo | null): void;
-  expire(undo: Undo): void;
-}>((set, get) => ({
-  scope: null,
-  message: '',
-  undo: null,
-  show(scope, message, undo) {
-    set({ scope, message, undo });
-  },
-  expire(undo) {
-    if (get().undo === undo) set({ undo: null });
-  },
-}));
 
 const ReportsBodyMemo = memo(ReportsBody);

@@ -155,19 +155,21 @@ export function WorkThroughBar({
   }, [isReturn, disabled, location.key]);
   function begin(scope: WorkQueue['scope'], items: QueueItem[]) {
     if (!context || !items.length) return;
-    const done = queueSources[source].done(context);
+    const scroller = scrollerOf(anchor.current);
+    const origin = {
+      path: `${location.pathname}${location.search}`,
+      restore: { ...restore, scroll: scroller.scrollTop, top: topRowOf(scroller) },
+    };
+    // The run's own completion test (a source can depend on where it started, e.g. a lane).
+    const done = queueSources[source].done(context, origin);
     const drafts = useDraftStore.getState().drafts;
     const first = items.find((item) => !done(item, drafts)) ?? items[0]!;
-    const scroller = scrollerOf(anchor.current);
     const { to, state } = startQueue({
       source,
       scope,
       items: withEditorPaths(source, items, context.data),
       first,
-      origin: {
-        path: `${location.pathname}${location.search}`,
-        restore: { ...restore, scroll: scroller.scrollTop, top: topRowOf(scroller) },
-      },
+      origin,
       focus: true,
     });
     navigate(to, { state });

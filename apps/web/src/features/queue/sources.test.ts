@@ -7,6 +7,8 @@ import type { LostText } from '../lost-text/model';
 import { fingerprint, recordKey } from '../lost-text/model';
 import { editorPath, withEditorPaths } from './editorPath';
 import { archiveState, queueSources, reviewStamp } from './sources';
+import { useReportsIndex } from '../reports/pane/indexStore';
+import { useTooltipReports } from '../reports/pane/reportsCache';
 
 const stamp = { updatedAt: '2026-01-01T00:00:00.000Z', updatedBy: 'x' };
 const tip = (hash: number, change: Partial<Tooltip> = {}): Tooltip => ({
@@ -119,5 +121,36 @@ describe('editor paths', () => {
     );
     // Archive opens its own page; Translations items carry their path already.
     expect(withEditorPaths('archive', [plain], enhanced)[0]).toBe(plain);
+  });
+});
+
+describe('Reports work-through completion', () => {
+  const context = { data: data([]), user: null, decisions: {} };
+  const origin = (lane: string) => ({ path: '/reports', restore: { lane } });
+  const item = { key: '10:en', hash: 10, lang: 'en' as const, name: 'Ten' };
+  const cache = (statuses: string[], cursor: string | null) =>
+    useTooltipReports.setState({
+      entries: {
+        '10:en': {
+          reports: statuses.map((status, i) => ({ id: `r-${i}`, status })) as never,
+          cursor,
+          loading: false,
+          error: null,
+        },
+      },
+    });
+
+  it('judges by the lane the run started from', () => {
+    cache(['triaged'], null);
+    expect(queueSources.reports.done(context, origin('triaged'))(item, {})).toBe(false);
+    expect(queueSources.reports.done(context, origin('open'))(item, {})).toBe(true);
+  });
+
+  it('a first page with more to load is not the whole list', () => {
+    useReportsIndex.setState({ open: new Map([[10, { en: 3 }]]) });
+    cache(['rejected'], 'next-page');
+    expect(queueSources.reports.done(context, origin('open'))(item, {})).toBe(false);
+    cache(['rejected'], null);
+    expect(queueSources.reports.done(context, origin('open'))(item, {})).toBe(true);
   });
 });

@@ -423,14 +423,15 @@ describe('The Reports page around the pane', () => {
     onFocused: vi.fn(),
     ...patch,
   });
-  async function renderPage(q: PaneQueue) {
-    useReportsIndex.setState({ open: new Map([[10, { en: 2 }]]), owner: 'x' });
+  async function renderPage(q: PaneQueue, { hash = 10, user = editor } = {}) {
+    useReportsIndex.setState({ open: new Map([[hash, { en: 2 }]]), owner: 'x' });
     await act(async () =>
       root.render(
         <ReportsDetail
-          hash={10}
+          key={hash}
+          hash={hash}
           lang="en"
-          user={editor}
+          user={user}
           text="7.5% Light"
           globals={{ variables: '', titles: '' }}
           queue={q}
@@ -479,5 +480,60 @@ describe('The Reports page around the pane', () => {
     expect(calls.fetch).toHaveLength(1);
     await click(host.querySelector<HTMLElement>('[data-keys~="s"]')!);
     expect(q.onStep).toHaveBeenCalledWith(1);
+  });
+
+  it('Undo made on one tooltip reopens that tooltip’s copy from another one', async () => {
+    useAdvanceSetting.setState({ ms: 0 });
+    calls.reports = [report('r-aaaaaaaa'), report('r-bbbbbbbb')];
+    await renderPage(queue());
+    await click(host.querySelector<HTMLElement>('[data-keys~="enter"]')!);
+    expect(useTooltipReports.getState().entries['10:en']?.reports?.[0]?.status).toBe('triaged');
+    // The page moved on to tooltip 11; U there still undoes the triage made on 10.
+    await renderPage(queue(), { hash: 11 });
+    await click(host.querySelector<HTMLElement>('[data-keys~="u"]')!);
+    expect(calls.actions.at(-1)).toEqual({
+      id: 'r-aaaaaaaa',
+      expected: 4,
+      action: { action: 'reopen' },
+    });
+    expect(useTooltipReports.getState().entries['10:en']?.reports?.[0]?.status).toBe('open');
+  });
+
+  it('Claim out of To triage moves the lane, as any status change does', async () => {
+    useAdvanceSetting.setState({ ms: 0 });
+    calls.reports = [report('r-aaaaaaaa')];
+    const q = queue({ expected: 1 });
+    await renderPage(q);
+    await click(buttons('⋯')[0]);
+    await click(buttons('Claim')[0]);
+    expect(calls.actions[0]).toMatchObject({ action: { action: 'claim' } });
+    expect(q.onMoved).toHaveBeenCalledWith('triaged', 1);
+  });
+
+  it('Delete of a lane report moves the lane', async () => {
+    calls.reports = [report('r-aaaaaaaa')];
+    const q = queue({ expected: 1 });
+    await renderPage(q, { user: maintainer });
+    await click(buttons('⋯')[0]);
+    await click(buttons('Delete…')[0]);
+    await click(buttons('Delete report')[0]);
+    expect(q.onMoved).toHaveBeenCalledWith(null, 1);
+  });
+
+  it('a move still pending when the tooltip goes (a key during the pause) is not dropped', async () => {
+    useAdvanceSetting.setState({ ms: 10_000 });
+    calls.reports = [report('r-aaaaaaaa'), report('r-bbbbbbbb')];
+    const q = queue();
+    await renderPage(q);
+    await click(host.querySelector<HTMLElement>('[data-keys~="enter"]')!);
+    expect(q.onMoved).not.toHaveBeenCalled();
+    await act(async () => root.render(<></>));
+    expect(q.onMoved).toHaveBeenCalledWith('triaged', 1);
+  });
+
+  it('the report the page selects is the one the editor’s pane opens on', async () => {
+    calls.reports = [report('r-aaaaaaaa'), report('r-bbbbbbbb', { status: 'triaged' })];
+    await renderPage(queue({ lane: 'triaged', expected: 1 }));
+    expect(useTooltipReports.getState().entries['10:en']?.selectedId).toBe('r-bbbbbbbb');
   });
 });

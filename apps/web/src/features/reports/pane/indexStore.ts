@@ -150,11 +150,8 @@ const ownerKey = (user: User, token: string | null) =>
  * tooltip open.
  */
 export function useReportsIndexLoader() {
-  const user = useAuthStore((state) => state.user);
-  const token = useAuthStore((state) => state.token);
   const ready = useDataStore((state) => state.status === 'ready');
-  const allowed = seesReports(user);
-  const key = allowed ? ownerKey(user, token) : null;
+  const key = useReportsSessionKey();
   useEffect(() => {
     // Report bodies are private to the session that fetched them.
     useTooltipReports.getState().setOwner(key);
@@ -181,6 +178,16 @@ export function useReportsIndexLoader() {
       document.removeEventListener('visibilitychange', onFocus);
     };
   }, [key, ready]);
+}
+
+/**
+ * The key report data belongs to (account, role, languages, sign-in), or null for a viewer who
+ * may not see reports. It changes at once when any of them does, even without a page load.
+ */
+export function useReportsSessionKey(): string | null {
+  const user = useAuthStore((state) => state.user);
+  const token = useAuthStore((state) => state.token);
+  return seesReports(user) ? ownerKey(user, token) : null;
 }
 
 /** After an action: revalidate now (a 304 if nothing moved the marker revision). */

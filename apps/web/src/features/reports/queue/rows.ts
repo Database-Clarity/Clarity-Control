@@ -143,6 +143,11 @@ export function listItems(
   return items;
 }
 
+/** The rows the list renders, in order: a collapsed group's rows are not among them. */
+export function renderedRows(items: readonly ListItem[]): QueueRow[] {
+  return items.flatMap((item) => (item.type === 'row' ? [item.row] : []));
+}
+
 /** "3 d", "21 h", "2 mo": the age of the oldest report. */
 export function shortAge(seconds: number, now = Date.now() / 1000): string {
   const delta = Math.max(0, now - seconds);

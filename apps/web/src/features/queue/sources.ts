@@ -408,8 +408,10 @@ const reports: QueueSource = {
     const { open } = useReportsIndex.getState();
     return (item) => {
       const lang = item.lang ?? 'en';
-      const cached = entries[reportsKey(item.hash, lang)]?.reports;
-      if (cached) return !cached.some((report) => report.status === lane);
+      const entry = entries[reportsKey(item.hash, lang)];
+      // A first page with more to load is not the whole list: only a lane report on it answers.
+      if (entry?.reports?.some((report) => report.status === lane)) return false;
+      if (entry?.reports && !entry.cursor) return true;
       return lane !== 'fixed' && openCount(open, item.hash, lang) === 0;
     };
   },

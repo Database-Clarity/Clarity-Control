@@ -21,6 +21,7 @@ vi.mock('./listApi', async (original) => ({
   }),
 }));
 
+import { ReportsHttpError } from '../pane/api';
 import { useReportsQueue } from './laneStore';
 import type { ListRow } from './listApi';
 
@@ -85,5 +86,16 @@ describe('Reports lanes', () => {
     const { lanes } = useReportsQueue.getState();
     expect(lanes.open.rows?.map((r) => [r.owner_hash, r.reports])).toEqual([[1, 1]]);
     expect(lanes.triaged.rows?.map((r) => [r.owner_hash, r.reports])).toEqual([[1, 5]]);
+  });
+});
+
+describe('Reports lanes after access is lost', () => {
+  it('a denied revalidation drops the rows this session may no longer read', async () => {
+    answers.set('open:', page('', [row(1, 3)], null, '"p1"'));
+    await useReportsQueue.getState().load('open');
+    expect(useReportsQueue.getState().lanes.open.rows).toHaveLength(1);
+    answers.set('open::"p1"', new ReportsHttpError(403, 'Permission denied'));
+    await useReportsQueue.getState().load('open', true);
+    expect(useReportsQueue.getState().lanes.open).toMatchObject({ rows: null, pages: [] });
   });
 });

@@ -142,7 +142,14 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
       })
       .catch((error: unknown) => {
         if (get().generation !== generation) return;
-        patch({ loadingMore: false, error: errorMessage(error) });
+        // Denied: drop what this session may no longer read, as the first page does.
+        const denied =
+          error instanceof ReportsHttpError && (error.status === 401 || error.status === 403);
+        patch({
+          loadingMore: false,
+          error: errorMessage(error),
+          ...(denied ? { reports: null, cursor: null } : {}),
+        });
       });
   },
   update(hash, lang, id, patch) {
@@ -187,6 +194,48 @@ export const useTooltipReports = create<CacheState>((set, get) => ({
   clear() {
     inflight.clear();
     set((state) => ({ entries: {}, generation: state.generation + 1 }));
+    // The last decision and its Undo belong to the same session as the bodies.
+    useReportActivity.getState().reset();
+  },
+}));
+
+export interface ReportUndo {
+  hash: number;
+  lang: string;
+  items: { report: PaneReport; version: number }[];
+  label: string;
+}
+
+/** How long a decision can be undone. */
+export const undoMs = 5000;
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * The last decision's line and its Undo. One at a time, named by where it was made (one tooltip
+ * in the pane, or the Reports page as a whole), so the page keeps it while it moves on. The
+ * store owns the one expiry, so it holds across rows and routes; a session change clears it.
+ */
+export const useReportActivity = create<{
+  scope: string | null;
+  message: string;
+  undo: ReportUndo | null;
+  show(scope: string, message: string, undo: ReportUndo | null): void;
+  reset(): void;
+}>((set, get) => ({
+  scope: null,
+  message: '',
+  undo: null,
+  show(scope, message, undo) {
+    clearTimeout(undoTimer);
+    set({ scope, message, undo });
+    if (undo)
+      undoTimer = setTimeout(() => {
+        if (get().undo === undo) set({ undo: null });
+      }, undoMs);
+  },
+  reset() {
+    clearTimeout(undoTimer);
+    set({ scope: null, message: '', undo: null });
   },
 }));
 

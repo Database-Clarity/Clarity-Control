@@ -14,7 +14,7 @@ vi.mock('./api', async (original) => ({
 }));
 
 import { ReportsHttpError } from './api';
-import { reportsKey, useTooltipReports } from './reportsCache';
+import { reportsKey, undoMs, useReportActivity, useTooltipReports } from './reportsCache';
 
 beforeEach(() => {
   pending.length = 0;
@@ -79,5 +79,38 @@ describe('reports past the first page', () => {
     expect(entry?.cursor).toBeNull();
     await useTooltipReports.getState().loadMore(42, 'en');
     expect(pending).toHaveLength(2);
+  });
+});
+
+describe('access and the last decision', () => {
+  it('a denied next page drops the reports, as a denied first page does', async () => {
+    useTooltipReports.getState().setOwner('1:maintainer::a');
+    const load = useTooltipReports.getState().load(42, 'en');
+    pending[0]!({ reports: [{ id: 'r-aaaaaaaa', version: 1 }], cursor: 'c1' });
+    await load;
+    const more = useTooltipReports.getState().loadMore(42, 'en');
+    pending[1]!(new ReportsHttpError(403, 'Permission denied'));
+    await more;
+    expect(useTooltipReports.getState().entries[reportsKey(42, 'en')]).toMatchObject({
+      reports: null,
+      cursor: null,
+    });
+  });
+
+  it('Undo expires once, after 5 s, with nothing mounted; a session change clears it at once', () => {
+    vi.useFakeTimers();
+    try {
+      const undo = { hash: 42, lang: 'en', items: [], label: 'r-aaaaaaaa triaged.' };
+      useReportActivity.getState().show('queue', 'r-aaaaaaaa triaged.', undo);
+      vi.advanceTimersByTime(undoMs - 1);
+      expect(useReportActivity.getState().undo).toBe(undo);
+      vi.advanceTimersByTime(1);
+      expect(useReportActivity.getState().undo).toBeNull();
+      useReportActivity.getState().show('queue', 'again', { ...undo });
+      useTooltipReports.getState().setOwner('1:maintainer::b');
+      expect(useReportActivity.getState()).toMatchObject({ undo: null, message: '' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

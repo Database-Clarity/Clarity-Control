@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ListRow } from './listApi';
-import { buildRows, listItems, shortAge, shownRows, type QueueRow } from './rows';
+import { buildRows, listItems, renderedRows, shortAge, shownRows, type QueueRow } from './rows';
 
 const list = (patch: Partial<ListRow> & { owner_hash: number }): ListRow => ({
   lang: 'en',
@@ -77,5 +77,17 @@ describe('Reports list rows', () => {
     expect(shortAge(now - 21 * 3600, now)).toBe('21 h');
     expect(shortAge(now - 3 * 86400, now)).toBe('3 d');
     expect(shortAge(now - 70 * 86400, now)).toBe('2 mo');
+  });
+});
+
+describe('rendered rows', () => {
+  it('a collapsed group contributes no rows to keys and selection', () => {
+    const rows = buildRows(
+      [list({ owner_hash: 1 }), list({ owner_hash: 2 }), list({ owner_hash: 3 })],
+      null,
+      null,
+    ).map((row, i) => ({ ...row, category: i < 2 ? 'Weapon Traits' : 'Mods' }));
+    const items = listItems(rows, 'category', ['Weapon Traits']);
+    expect(renderedRows(items).map((row) => row.key)).toEqual(['3:en']);
   });
 });
