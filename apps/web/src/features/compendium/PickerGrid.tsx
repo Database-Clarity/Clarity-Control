@@ -208,10 +208,15 @@ export const PickerGrid = memo(function PickerGrid({
   /** How far above the target's top the view starts: centred, or a peek for a tall target. */
   const above = (height: number, room: number, rem: number) =>
     height > room - peekRem * rem ? peekRem * rem : (room - height) / 2;
+  // A request that comes while the sheet is hidden (a retained stage, closed) is centred when
+  // the sheet has a size again: there is no geometry to centre with before that.
+  const hiddenCentre = useRef(false);
   const centre = (request: PickerTarget) => {
     const scroller = viewport.current!;
     const element = targetElement(request);
     if (!element) return;
+    hiddenCentre.current = !scroller.clientHeight;
+    if (hiddenCentre.current) return;
     const rem = rootRem();
     const height = element.getBoundingClientRect().height;
     const lettersHeight = letters.current?.offsetHeight ?? 0;
@@ -265,6 +270,15 @@ export const PickerGrid = memo(function PickerGrid({
     const children = body.current!.children;
     for (let index = 0; index < children.length; index++)
       heights.current!.px.set(from + index, (children[index] as HTMLElement).offsetHeight);
+  };
+  /** Whole tab: the row at y px below the body's top, from the band heights (for a spacer). */
+  const rowAt = (y: number) => {
+    let at = 0,
+      above = 0;
+    while (at < bands.length - 1 && above + estimate(at) <= y) above += estimate(at++);
+    const { first, last } = bands[at];
+    const share = Math.max(0, y - above) / (estimate(at) || 1);
+    return Math.min(last, first + Math.floor(share * (last - first + 1)));
   };
   /** Whole tab: the spacers for the bands outside lo..hi. */
   const setVirtualPads = (from: number, to: number) => {
@@ -339,6 +353,18 @@ export const PickerGrid = memo(function PickerGrid({
 
   // A target already mounted: scroll to it in the commit that asked.
   const centred = useRef(current.request);
+  const shown = useRef<() => void>();
+  shown.current = () => {
+    if (!hiddenCentre.current || !viewport.current?.clientHeight) return;
+    centre(centred.current);
+    extending.current?.();
+  };
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => shown.current?.());
+    observer.observe(viewport.current!);
+    return () => observer.disconnect();
+  }, []);
   useLayoutEffect(() => {
     if (!filled || centred.current === current.request) return;
     centred.current = current.request;
@@ -603,13 +629,17 @@ export const PickerGrid = memo(function PickerGrid({
         // The cursor follows to the row now at the top of the view, in its column.
         const box = scroller.getBoundingClientRect();
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        const lettersHeight = letters.current?.offsetHeight ?? 0;
         const hit = document
-          .elementFromPoint(
-            box.left + (gutter * rem) / 2,
-            box.top + (letters.current?.offsetHeight ?? 0) + 4,
-          )
+          .elementFromPoint(box.left + (gutter * rem) / 2, box.top + lettersHeight + 4)
           ?.closest('tr[data-row]');
-        const row = hit ? Number(hit.getAttribute('data-row')) : undefined;
+        // Whole tab: a spacer there (rows not mounted yet) gives the row from the band heights;
+        // the cursor's move mounts it.
+        const row = hit
+          ? Number(hit.getAttribute('data-row'))
+          : whole
+            ? rowAt(scroller.scrollTop + lettersHeight + 4 - top(body.current!))
+            : undefined;
         const found = row !== undefined ? rowFrom(row, 1, cursor!.col) : undefined;
         if (found !== undefined) go(found, cursor!.col);
       } else handled = false;

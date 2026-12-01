@@ -369,6 +369,15 @@ export function LinkPicker({
   const unchanged = !!accepted && !!sourceLink && sameLink(accepted, sourceLink);
   const canLink = canEdit && !!accepted && !unchanged;
 
+  // Whole tab off: back to the rows around the cursor (or the pick).
+  const wholeOff = useRef(() => {});
+  wholeOff.current = () => {
+    if (!whole) return;
+    setWhole(false);
+    const at = cursor ?? pick.anchor;
+    setTarget(at ? { row: at.row, col: at.col } : { ...target });
+  };
+
   const section = useRef<HTMLElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const focusSheet = () =>
@@ -390,8 +399,8 @@ export function LinkPicker({
       setPreview(false);
     };
     dialog.addEventListener('pickerstage:escape', escape);
-    // Whole tab is per open: closing the stage turns it off.
-    const closed = () => setWhole(false);
+    // Whole tab is per open: closing the stage turns it off, as its button does.
+    const closed = () => wholeOff.current();
     dialog.addEventListener('close', closed);
     return () => {
       dialog.removeEventListener('pickerstage:escape', escape);
@@ -558,14 +567,7 @@ export function LinkPicker({
           className={styles.toggle}
           aria-pressed={whole}
           title="Show every row of this tab instead of the rows around the pick"
-          onClick={() => {
-            setWhole((on) => !on);
-            // Off again: back to the rows around the cursor (or the pick).
-            if (whole) {
-              const at = cursor ?? pick.anchor;
-              setTarget(at ? { row: at.row, col: at.col } : { ...target });
-            }
-          }}
+          onClick={() => (whole ? wholeOff.current() : setWhole(true))}
         >
           Whole tab
         </button>
