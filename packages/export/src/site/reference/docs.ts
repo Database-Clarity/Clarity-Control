@@ -277,7 +277,7 @@ export const fileKeys = [
 export const rendererApi = [
   [
     'decode(file, options)',
-    'A parsed format v2 file. Your own file needs no options. published-reference and published-legacy only read files published before the symbol key.',
+    'A parsed format v2 file. Current files need no options. Use published-reference for Reference URLs that can serve either vocabulary. Use published-legacy for historical files that use the icon key.',
     'Perks keyed by hash, with normalized symbol parts.',
   ],
   ['details(lines)', 'A lines description.', 'Numbered notes and links in reading order.'],
