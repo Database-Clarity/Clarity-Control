@@ -86,7 +86,50 @@ describe('report compare marks', () => {
       },
     };
     expect(
-      reanchorDraft(draft, 'Grants big 10% damage', 'new', 124).notes.map((note) => note.mark),
+      reanchorDraft(draft, 'Grants big 10% damage', 'new', {
+        viewed_hash: 124,
+        variant: 'enhanced',
+      }).notes.map((note) => note.mark),
     ).toEqual([mark, { start: 11, end: 13 }]);
+  });
+
+  it('keeps a remapped rendition note for re-marking and retains its explanation', () => {
+    const source = { viewed_hash: 124, variant: 'enhanced' };
+    const override = { ...source, variant: 'override:125' };
+    const mark = { start: 7, end: 10 };
+    const anchor = { ...mark, rev: 'old', exact: '10%', prefix: '', suffix: '', line: 0 };
+    const draft: ReportDraft = {
+      lang: 'en',
+      source: '',
+      links: [],
+      overall: '',
+      notes: [
+        { id: 'legacy', category: 'wording', text: 'Legacy note', mark },
+        {
+          id: 'sourced',
+          category: 'wrong-value',
+          text: 'Check the number',
+          mark,
+          source,
+          localeAnchors: { de: anchor },
+        },
+      ],
+      anchors: { sourced: anchor },
+    };
+    const display = 'Grants 10% damage.';
+    expect(reanchorDraft(draft, display, 'old', source).notes).toEqual(draft.notes);
+
+    const restored = reanchorDraft(draft, display, 'old', override);
+    expect(restored.notes[0]).toBe(draft.notes[0]);
+    expect(restored.notes[1]).toMatchObject({
+      mark: null,
+      remark: '10%',
+      source,
+      text: 'Check the number',
+    });
+
+    const marked = markRange(restored.notes, mark, 'en', 'sourced', override, 123);
+    expect(marked.notes[1]).toMatchObject({ mark, source: override, text: 'Check the number' });
+    expect(marked.notes[1].localeAnchors).toBeUndefined();
   });
 });

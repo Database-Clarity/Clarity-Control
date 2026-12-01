@@ -98,9 +98,8 @@ export function markRange(
                 mark: range,
                 source,
                 remark: undefined,
-                ...(note.source?.viewed_hash !== source?.viewed_hash && {
-                  localeAnchors: undefined,
-                }),
+                ...((note.source?.viewed_hash !== source?.viewed_hash ||
+                  note.source?.variant !== source?.variant) && { localeAnchors: undefined }),
               }
             : note,
         ),
@@ -201,13 +200,15 @@ export function reanchorDraft(
   draft: ReportDraft,
   display: string,
   rev: string,
-  source?: number,
+  source?: ReportNoteSource,
   locale?: string,
 ): ReportDraft {
   const notes = draft.notes.map((note) => {
-    if (note.source?.viewed_hash !== source) return note;
+    if (note.source?.viewed_hash !== source?.viewed_hash) return note;
     const anchor = note.mark ? draft.anchors?.[note.id] : locale && note.localeAnchors?.[locale];
     if (!anchor) return note;
+    if (note.source?.variant !== source?.variant)
+      return { ...note, mark: null, remark: anchor.exact };
     const resolved = resolveReportAnchor(display, rev, anchor);
     return resolved.status === 'stale'
       ? { ...note, mark: null, remark: anchor.exact }

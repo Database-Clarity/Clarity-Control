@@ -153,7 +153,13 @@ const draftAnchors = (draft: ReportDraft, render: ReportRender, other?: ReportRe
   );
 
 const restoreRendition = (draft: ReportDraft, render: ReportRender) =>
-  reanchorDraft(draft, render.display, render.rev, render.viewed, render.seenLang);
+  reanchorDraft(
+    draft,
+    render.display,
+    render.rev,
+    { viewed_hash: render.viewed, variant: render.item.variant },
+    render.seenLang,
+  );
 
 /**
  * The form for one tooltip: mark text, write notes, add evidence, send (#/report/<hash>).
