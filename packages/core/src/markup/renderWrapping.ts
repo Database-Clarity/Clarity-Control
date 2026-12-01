@@ -15,35 +15,50 @@ interface Slice {
 /** Keep the symbol and the touching characters together even inside an oversized run. */
 export function symbolWrapEdges(parts: WrapPart[], slices: Slice[]) {
   const edges: { glued: boolean; slices: Slice[] }[] = [];
-  const add = (slice: Slice, glued: boolean) => {
+  let edgeHasArrow = false;
+  const add = (slice: Slice, glued: boolean, split = false) => {
     const previous = edges.at(-1);
-    if (previous?.glued === glued) previous.slices.push(slice);
-    else edges.push({ glued, slices: [slice] });
+    if (!split && previous?.glued === glued) previous.slices.push(slice);
+    else {
+      edges.push({ glued, slices: [slice] });
+      edgeHasArrow = false;
+    }
   };
   const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const gaps = slices.map(({ index, from, to, space }) => {
+    const part = parts[index];
+    return (
+      !part.symbol &&
+      (space || from === to || /^[\u00a0\u202f\u2060]+$/u.test(part.text!.slice(from, to)))
+    );
+  });
   const neighbour = (index: number, step: number) => {
     for (let at = index + step; slices[at]; at += step) {
-      const slice = slices[at];
-      const { symbol } = parts[slice.index];
-      if (symbol || (!slice.space && slice.from !== slice.to)) return symbol;
+      if (!gaps[at]) return parts[slices[at].index].symbol;
     }
   };
   slices.forEach((slice, index) => {
     const { from, to } = slice;
     const part = parts[slice.index];
-    if (part.symbol || slice.space) {
+    if (part.symbol === 'arrow') {
+      // A shared grapheme or slot stays with the preceding arrow. The next arrow can wrap.
+      add(slice, true, edgeHasArrow);
+      edgeHasArrow = true;
+      return;
+    }
+    if (part.symbol || gaps[index]) {
       add(slice, true);
       return;
     }
     const left = Boolean(neighbour(index, -1));
     const right = neighbour(index, 1) === 'arrow';
-    if ((!left && !right) || part.atomic || from === to) {
+    if ((!left && !right) || part.atomic) {
       add(slice, left || right);
       return;
     }
     const text = part.text!.slice(from, to);
     const segments = graphemes.segment(text);
-    // A nonbreaking space or word joiner beside the arrow is not the visible word edge.
+    // Find the visible word edge beyond nonbreaking spaces and word joiners.
     const first = left
       ? segments.containing(text.match(/^[\u00a0\u202f\u2060]*/u)![0].length)
       : undefined;
@@ -56,11 +71,11 @@ export function symbolWrapEdges(parts: WrapPart[], slices: Slice[]) {
       if (range.from < head && head < range.to) head = range.to;
       if (range.from < tail && tail < range.to) tail = range.from;
     }
-    if (head >= tail) add(slice, true);
+    if (head > tail || head === to || tail === from) add(slice, true);
     else {
       if (left) add({ ...slice, to: head }, true);
-      add({ ...slice, from: head, to: tail }, false);
-      if (right) add({ ...slice, from: tail }, true);
+      if (head < tail) add({ ...slice, from: head, to: tail }, false);
+      if (right) add({ ...slice, from: tail }, true, head === tail);
     }
   });
   return edges;
@@ -136,6 +151,8 @@ export function symbolWrapRuns(parts: WrapPart[]) {
       if (/^[^\S\u00a0\u202f]/.test(chunk)) {
         spaces.push({ ...slice, space: true });
         if (/[^\s]|[\r\n\u2028\u2029]/.test(chunk)) settleSpaces(false);
+      } else if (/^[\u00a0\u202f\u2060]+$/u.test(chunk)) {
+        append(spaces.length ? spaces : word, slice);
       } else {
         settleSpaces(afterSymbol === 'arrow');
         glued ||= Boolean(afterSymbol);

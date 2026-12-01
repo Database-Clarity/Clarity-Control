@@ -161,6 +161,74 @@ test('spaced value arrows keep their adjacent words and punctuation', () => {
   expect(output.textContent).toBe('Small Shards: 10%  17.5%.');
 });
 
+test('short value chains expose fallback breaks between arrows', () => {
+  const parts = [
+    { text: '0' },
+    ...Array.from({ length: 9 }, (_, i) => [
+      { text: ' ' },
+      { symbol: 'arrow' },
+      { text: ` ${i + 1}` },
+    ]).flat(),
+  ];
+  const output: HTMLElement = renderer.renderDom([{ parts }]);
+  const run = output.querySelector('.clarity-glue')!;
+  const joins = Array.from(run.querySelectorAll('.clarity-join'));
+  expect(joins).toHaveLength(9);
+  for (const [i, join] of joins.entries()) {
+    expect(join.querySelectorAll('.clarity-icon-arrow')).toHaveLength(1);
+    expect(join.textContent?.trimEnd()).toMatch(new RegExp(` ${i + 1}$`));
+  }
+  expect(output.textContent).toBe(parts.map(({ text }) => text ?? '').join(''));
+
+  const pair: HTMLElement = renderer.renderDom([
+    {
+      parts: [
+        { text: '0 ' },
+        { symbol: 'arrow' },
+        { text: ' 11 ' },
+        { symbol: 'arrow' },
+        { text: ' 2' },
+      ],
+    },
+  ]);
+  expect(Array.from(pair.querySelectorAll('.clarity-join'), (join) => join.textContent)).toEqual([
+    '0  1',
+    '1  2',
+  ]);
+});
+
+test('protects the styled value edges across standalone word joiners', () => {
+  const output: HTMLElement = renderer.renderDom([
+    {
+      parts: [
+        { text: '25%', style: ['pve'] },
+        { text: '\u2060' },
+        { symbol: 'arrow' },
+        { text: '\u2060' },
+        { text: '16.75%', style: ['pvp'] },
+      ],
+    },
+  ]);
+  const join = output.querySelector('.clarity-join')!;
+  expect(join.textContent).toBe('%\u2060\u20601');
+  expect(join.querySelector('.clarity-pve')?.textContent).toBe('%');
+  expect(join.querySelector('.clarity-pvp')?.textContent).toBe('1');
+  expect(output.textContent).toBe('25%\u2060\u206016.75%');
+
+  const spaced = renderer.renderDom([
+    {
+      parts: [
+        { text: '25% ', style: ['pve'] },
+        { text: '\u2060' },
+        { symbol: 'arrow' },
+        { text: '\u2060' },
+        { text: ' 16.75%', style: ['pvp'] },
+      ],
+    },
+  ]);
+  expect(spaced.querySelector('.clarity-join')?.textContent).toBe('% \u2060\u2060 1');
+});
+
 test('line-wrap docs render the published showcase line in the narrow example', () => {
   const path = 'reference/v2/lines/en.json';
   const output = plan.outputs!.find(({ languages }) => languages.includes('en'))!;
