@@ -74,11 +74,15 @@ afterEach(() => {
 });
 
 /** Serves the catalog, tooltip files, and public anchors; `api` answers Worker calls. */
-function stubFetch(api: (url: string, init?: RequestInit) => Promise<Response> | Response) {
+function stubFetch(
+  api: (url: string, init?: RequestInit) => Promise<Response> | Response,
+  model = { catalog, tooltip },
+) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url.includes('report-items.json') || url.includes('/report-catalog/')) return json(catalog);
+    if (url.includes('report-items.json') || url.includes('/report-catalog/'))
+      return json(model.catalog);
     const file = /\/tooltips\/(\d+)\.json$/.exec(url);
-    if (file) return json(file[1] === '100' ? tooltip : globalsFile);
+    if (file) return json(file[1] === '100' ? model.tooltip : globalsFile);
     if (url.includes('/reports/public')) return json([]);
     return api(url, init);
   });
@@ -127,6 +131,62 @@ async function writeOverallNote(text: string) {
 }
 
 describe('report form states', () => {
+  it('marks both arms and sends each note with its own rendition', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://worker.example');
+    mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
+    const submitted: unknown[] = [];
+    const pair = {
+      ...catalog,
+      items: {
+        ...catalog.items,
+        '101': { ...catalog.items['100'], variant: 'enhanced', type: 'Weapon Trait Enhanced' },
+      },
+    };
+    stubFetch(
+      (_url, init) => {
+        submitted.push(JSON.parse(String(init?.body)));
+        return json({ id: 'r-abcdefgh', status: 'open' });
+      },
+      {
+        catalog: pair,
+        tooltip: {
+          text: { ...tooltip.text, en: { text: 'Grants {{5%}{10%}} increased damage.' } },
+        },
+      },
+    );
+    const router = await renderForm('/report/100?lang=en');
+    const line = (side: string) =>
+      host.querySelector<HTMLElement>(`[aria-label="${side} version"] [data-line]`);
+    await until(() => Boolean(line('Base') && line('Enhanced')), 'the two selectable Compare arms');
+    await act(async () =>
+      line('Base')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+    );
+    expect(line('Enhanced')!.querySelector('mark')?.textContent).toContain('10%');
+    await act(async () =>
+      line('Enhanced')!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      ),
+    );
+    await until(() => draftOf()?.notes.length === 2, 'two notes on distinct renditions');
+    for (const field of host.querySelectorAll<HTMLTextAreaElement>('textarea[id^="field-"]'))
+      await typeInto(field, 'Verify this amount.');
+    await act(async () => host.querySelector('form')!.requestSubmit());
+    await until(() => router.state.location.pathname.startsWith('/report/r/'), 'the receipt');
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toMatchObject({
+      viewed_hash: 100,
+      notes: [
+        {
+          source: { viewed_hash: 100, variant: 'base' },
+          anchor: { exact: 'Grants 5% increased damage.' },
+        },
+        {
+          source: { viewed_hash: 101, variant: 'enhanced' },
+          anchor: { exact: 'Grants 10% increased damage.' },
+        },
+      ],
+    });
+  });
   it('keeps the loaded form when only the picker scope changes', async () => {
     const fetch = stubFetch(() => json({}));
     const router = await renderForm('/report/100?lang=en');
@@ -375,10 +435,7 @@ describe('report form states', () => {
     await renderForm('/report/100?lang=en');
     await writeOverallNote('Keep this if the source disappears.');
     await act(async () => host.querySelector('form')!.requestSubmit());
-    await until(
-      () => host.textContent!.includes('has no Clarity tooltip'),
-      'the removed item',
-    );
+    await until(() => host.textContent!.includes('has no Clarity tooltip'), 'the removed item');
     expect(draftOf().overall).toBe('Keep this if the source disappears.');
     expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/reports'))).toHaveLength(0);
   });
@@ -591,10 +648,9 @@ describe('editor report routes', () => {
     // The account transition is the subject here. Resolve the lazy view's test-runner
     // transform before starting the two-second DOM assertion window.
     await import('./MyReports');
-    const router = createMemoryRouter(
-      [{ path: '/report/*', element: <ReportPublicPage /> }],
-      { initialEntries: ['/report/r/r-aaaaaaaa?w=secret-a-000000000000000000000000000000'] },
-    );
+    const router = createMemoryRouter([{ path: '/report/*', element: <ReportPublicPage /> }], {
+      initialEntries: ['/report/r/r-aaaaaaaa?w=secret-a-000000000000000000000000000000'],
+    });
     await act(async () => root.render(<RouterProvider router={router} />));
     await until(
       () => fetch.mock.calls.some(([url]) => String(url).endsWith('/view')),

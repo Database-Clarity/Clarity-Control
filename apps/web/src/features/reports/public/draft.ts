@@ -1,6 +1,7 @@
 import { resolveReportAnchor } from '../../../../../../packages/core/src/reports/displayText';
 import type {
   ReportAnchor,
+  ReportNoteSource,
   ReportSubmission,
 } from '../../../../../../packages/core/src/reports/schemas';
 import type { RenderLine } from './tooltipRender';
@@ -29,6 +30,7 @@ export interface DraftNote {
   text: string;
   /** Marked text; null = Whole tooltip. */
   mark: Mark | null;
+  source?: ReportNoteSource;
   /** A quote whose mark was lost (language switch, or text changed while signing in). */
   remark?: string;
   /** Quote anchors retained while comparing other languages. */
@@ -72,9 +74,16 @@ export function markRange(
   lang: string,
   /** The Re-mark note to reconnect; otherwise the first one waits for this mark. */
   target?: string,
+  source?: ReportNoteSource,
+  primary?: number,
 ): { notes: DraftNote[]; id?: string; added: boolean; reconnected?: boolean } {
   if (range.end <= range.start) return { notes, added: false };
-  const hit = notes.filter((note) => note.mark && overlaps(note.mark, range));
+  const hit = notes.filter(
+    (note) =>
+      (note.source?.viewed_hash ?? primary) === (source?.viewed_hash ?? primary) &&
+      note.mark &&
+      overlaps(note.mark, range),
+  );
   if (!hit.length) {
     // A note whose text changed under it (locale switch, new data) takes the next fresh mark,
     // keeping its explanation; this works at the five-note cap too.
@@ -83,7 +92,17 @@ export function markRange(
     if (reconnect)
       return {
         notes: notes.map((note) =>
-          note === reconnect ? { ...note, mark: range, remark: undefined } : note,
+          note === reconnect
+            ? {
+                ...note,
+                mark: range,
+                source,
+                remark: undefined,
+                ...(note.source?.viewed_hash !== source?.viewed_hash && {
+                  localeAnchors: undefined,
+                }),
+              }
+            : note,
         ),
         id: reconnect.id,
         added: false,
@@ -95,6 +114,7 @@ export function markRange(
       category: defaultCategory(lang),
       text: '',
       mark: range,
+      ...(source && { source }),
     };
     return { notes: [...notes, note], id: note.id, added: true };
   }
@@ -106,7 +126,9 @@ export function markRange(
   const text = [first.text, ...rest.map((note) => note.text)].filter((t) => t.trim()).join(' ');
   const next = notes
     .filter((note) => !rest.includes(note))
-    .map((note) => (note === first ? { ...note, mark: merged, text } : note));
+    .map((note) =>
+      note === first ? { ...note, mark: merged, text, ...(source && { source }) } : note,
+    );
   return { notes: next, id: first.id, added: false };
 }
 
@@ -175,20 +197,32 @@ export function anchorFor(
  * Re-applies a restored draft to the current display text: marks re-anchor by quote (exact, then
  * moved); a mark that no longer resolves keeps its note with a "Re-mark" quote.
  */
-export function reanchorDraft(draft: ReportDraft, display: string, rev: string): ReportDraft {
+export function reanchorDraft(
+  draft: ReportDraft,
+  display: string,
+  rev: string,
+  source?: number,
+  locale?: string,
+): ReportDraft {
   const notes = draft.notes.map((note) => {
-    const anchor = draft.anchors?.[note.id];
-    if (!note.mark || !anchor) return note;
+    if (note.source?.viewed_hash !== source) return note;
+    const anchor = note.mark ? draft.anchors?.[note.id] : locale && note.localeAnchors?.[locale];
+    if (!anchor) return note;
     const resolved = resolveReportAnchor(display, rev, anchor);
     return resolved.status === 'stale'
       ? { ...note, mark: null, remark: anchor.exact }
-      : { ...note, mark: { start: resolved.start, end: resolved.end } };
+      : { ...note, mark: { start: resolved.start, end: resolved.end }, remark: undefined };
   });
   return { ...draft, notes };
 }
 
 /** A language switch keeps every note's text but drops its mark (the text differs). */
-export function dropMarks(draft: ReportDraft, display: string, lang: string): ReportDraft {
+export function dropMarks(
+  draft: ReportDraft,
+  display: string,
+  lang: string,
+  anchors?: Record<string, ReportAnchor>,
+): ReportDraft {
   return {
     ...draft,
     lang,
@@ -196,7 +230,11 @@ export function dropMarks(draft: ReportDraft, display: string, lang: string): Re
     pending: undefined,
     notes: draft.notes.map((note) =>
       note.mark
-        ? { ...note, mark: null, remark: display.slice(note.mark.start, note.mark.end) }
+        ? {
+            ...note,
+            mark: null,
+            remark: anchors?.[note.id]?.exact ?? display.slice(note.mark.start, note.mark.end),
+          }
         : note,
     ),
   };
@@ -222,7 +260,8 @@ export function switchDraftLanguage(
         ? { ...note.localeAnchors, [draft.lang]: outgoing }
         : note.localeAnchors;
       const incoming = localeAnchors?.[render.seenLang];
-      const resolved = incoming && resolveReportAnchor(render.display, render.rev, incoming);
+      const resolved =
+        !note.source && incoming && resolveReportAnchor(render.display, render.rev, incoming);
       return {
         ...note,
         localeAnchors,

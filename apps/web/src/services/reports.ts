@@ -30,6 +30,7 @@ const publicAnchorSchema = z.object({
   status: z.string(),
   age: z.number(),
   variant: z.string(),
+  viewed_hash: z.optional(z.int()),
   rev: z.nullable(z.string()),
   start: z.nullable(z.int()),
   end: z.nullable(z.int()),

@@ -1,4 +1,9 @@
-import { reportRejectReasonSchema, reportResponseSchema, reportStatusSchema } from '@clarity/core';
+import {
+  reportNoteSourceSchema,
+  reportRejectReasonSchema,
+  reportResponseSchema,
+  reportStatusSchema,
+} from '@clarity/core';
 import { z } from 'zod';
 import { apiRequest } from '../../../services/api';
 
@@ -17,6 +22,7 @@ export const paneNoteSchema = z.object({
   line: z.number().nullable().optional(),
   whole: z.number().nullable().optional(),
   rev: nullableText,
+  source: reportNoteSourceSchema.optional(),
 });
 export type PaneNote = z.infer<typeof paneNoteSchema>;
 

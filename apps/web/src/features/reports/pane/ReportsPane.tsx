@@ -8,6 +8,8 @@ import {
 } from '@clarity/core';
 import {
   createContext,
+  lazy,
+  Suspense,
   memo,
   useCallback,
   useContext,
@@ -54,11 +56,19 @@ import {
 export { useReportActivity };
 import { useReportsTab } from './tabStore';
 import { useReportHighlights, type HighlightTarget, type NoteTarget } from './useReportHighlights';
+import { reportCatalog } from '../public/catalogCache';
+import type { ReportRender } from '../public/tooltipRender';
+import { counterpartOf } from '../public/versions';
+import type { DraftNote } from '../public/draft';
 import { categoryLabels } from './categories';
 import { useAdvanceSetting } from '../../compendium/advanceSetting';
 import styles from './ReportsPane.module.scss';
 
 export { categoryLabels };
+
+const ReportCompare = lazy(() =>
+  import('../public/ReportCompare').then((module) => ({ default: module.ReportCompare })),
+);
 
 const rejectReasons = Object.entries(reportRejectReasons) as [RejectReason, string][];
 const statusLabels: Record<PaneReport['status'], string> = {
@@ -417,16 +427,58 @@ function ReportsBody({
     () => [{ hash, text, globals }, ...variants.filter((view) => view.hash !== hash)],
     [hash, text, globals, variants],
   );
-  const display = useDisplays(contexts, settled && (reports?.length ?? 0) > 0);
+  const hasReports = (reports?.length ?? 0) > 0;
+  const [comparison, setComparison] = useState<{
+    hash: number;
+    lang: Lang;
+    base: ReportRender;
+    enhanced: ReportRender;
+  }>();
+  useEffect(() => {
+    if (!settled || !hasReports) return;
+    let live = true;
+    void reportCatalog()
+      .then(async (catalog) => {
+        const other = counterpartOf(catalog, hash);
+        if (other === undefined) return;
+        const { loadReportRender } = await import('../public/tooltipRender');
+        const [base, enhanced] = await Promise.all([
+          loadReportRender(hash, lang, catalog),
+          loadReportRender(other, lang, catalog),
+        ]);
+        if (
+          live &&
+          base &&
+          enhanced &&
+          base.lang === lang &&
+          enhanced.lang === lang &&
+          base.item.variant === 'base'
+        )
+          setComparison({ hash, lang, base, enhanced });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [hash, lang, settled, hasReports]);
+  const compared = comparison?.hash === hash && comparison.lang === lang ? comparison : undefined;
+  const originalDisplay = useDisplays(contexts, settled && hasReports);
+  const display = useMemo(() => {
+    if (!compared) return originalDisplay;
+    const all = new Map(originalDisplay);
+    for (const render of [compared.base, compared.enhanced])
+      all.set(render.viewed, { text: render.display, rev: render.rev });
+    return all;
+  }, [originalDisplay, compared]);
   const numbered = useMemo(() => {
     const targets: NoteTarget[] = [];
     if (!display) return targets;
     let number = 0;
     for (const report of active) {
-      const variant = quotedHash(report, hash);
-      const today = display.get(variant);
-      if (!today) continue;
       for (const note of report.notes) {
+        const variant = note.source?.viewed_hash ?? quotedHash(report, hash);
+        const today = display.get(variant);
+        if (!today) continue;
         const kind = resolveNote(today.text, today.rev, report, note).kind;
         if (kind === 'exact' || kind === 'moved')
           targets.push({ report, note, number: ++number, variant });
@@ -818,14 +870,55 @@ function ReportsBody({
   const maintainer = user.role === 'maintainer';
   const loadingFirst = wanted && !reports && !entry?.error;
   const reportsSkeleton = useSkeletonVisible(loadingFirst && settled, `${hash}:${lang}`, true);
-  const copyView = showCopy && (
-    <div className={styles.copy} ref={copy}>
-      {text ? (
-        <MarkupSnippet text={text} lang={lang} globals={globals} />
-      ) : (
-        <p className={styles.muted}>No text in {languageLabel(lang)}.</p>
-      )}
-    </div>
+  const compareNotes = compared
+    ? numbered.flatMap<DraftNote>(({ report, note, variant }) => {
+        const source =
+          variant === compared.base.viewed
+            ? compared.base
+            : variant === compared.enhanced.viewed
+              ? compared.enhanced
+              : undefined;
+        if (!source) return [];
+        const resolved = resolveNote(source.display, source.rev, report, note);
+        if (resolved.kind !== 'exact' && resolved.kind !== 'moved') return [];
+        return [
+          {
+            id: `${report.id}-${note.n}`,
+            category: 'other',
+            text: note.text,
+            mark: { start: resolved.start, end: resolved.end },
+            source: { viewed_hash: variant, variant: source.item.variant },
+          },
+        ];
+      })
+    : [];
+  const copyView = compared ? (
+    <Suspense fallback={null}>
+      <ReportCompare
+        base={compared.base}
+        enhanced={compared.enhanced}
+        primary={hash}
+        notes={compareNotes}
+        onMarked={(id) => {
+          const target = numbered.find(({ report, note }) => `${report.id}-${note.n}` === id);
+          if (!target) return;
+          setSelected(target.report.id);
+          list.current
+            ?.querySelector<HTMLElement>(`[data-report="${target.report.id}"]`)
+            ?.scrollIntoView({ block: 'nearest' });
+        }}
+      />
+    </Suspense>
+  ) : (
+    showCopy && (
+      <div className={styles.copy} ref={copy}>
+        {text ? (
+          <MarkupSnippet text={text} lang={lang} globals={globals} />
+        ) : (
+          <p className={styles.muted}>No text in {languageLabel(lang)}.</p>
+        )}
+      </div>
+    )
   );
   const targets2 = ticked.length > 1 ? ticked : selected ? [selected] : [];
   const reportsView = (
@@ -1330,7 +1423,7 @@ const DisplayContext = createContext<{ displays: Map<number, Display>; base: num
 function useNoteState(report: PaneReport, note: PaneReport['notes'][number]) {
   const context = useContext(DisplayContext);
   // Not computed yet, or a version the preview cannot show now: the quote, with no verdict.
-  const today = context?.displays.get(quotedHash(report, context.base));
+  const today = context?.displays.get(note.source?.viewed_hash ?? quotedHash(report, context.base));
   if (!today) return 'unknown';
   return resolveNote(today.text, today.rev, report, note).kind;
 }

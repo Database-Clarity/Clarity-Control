@@ -12,6 +12,13 @@ import {
   tooltipSchema,
   aliasesSchema,
   pushedSchema,
+  displayRevision,
+  displayText,
+  reportMarkupInputs,
+  reportNoteSourceSchema,
+  type Lang,
+  type ReportAnchor,
+  type ReportNoteSource,
   type ReportSubmission,
 } from '@clarity/core';
 import { historySchema } from './history.js';
@@ -217,6 +224,83 @@ async function catalog(env: Env) {
   }
 }
 
+/** On source-aware routes, use the same pinned rendition as Feedback. */
+async function validateNoteAnchors(
+  env: Env,
+  current: Catalog,
+  owner: number,
+  lang: Lang,
+  notes: readonly { source: ReportNoteSource; anchor: ReportAnchor }[],
+) {
+  const root = `https://raw.githubusercontent.com/${env.GITHUB_OWNER}/${env.GITHUB_REPO}`;
+  const parsed = notes.map((note) => {
+    const item = catalogItemSchema.safeParse(reportCatalogEntry(current, note.source.viewed_hash));
+    if (
+      !item.success ||
+      item.data.owner !== owner ||
+      item.data.variant !== note.source.variant ||
+      !item.data.langs.includes(lang)
+    )
+      throw new HttpError(422, 'Invalid note rendition');
+    return note;
+  });
+  const fetchPinned = (path: string) =>
+    fetch(`${root}/${path}`, { signal: AbortSignal.timeout(5000) });
+  const full = await fetchPinned('editor-data-bundle/report-items.json');
+  if (!full.ok) throw new HttpError(503, 'Reports are unavailable');
+  const publicCatalog = parseCatalogEnvelope(await full.text());
+  if (publicCatalog.sourceCommit !== current.sourceCommit)
+    throw new HttpError(409, 'Tooltip data changed; reload before sending');
+  const files = new Map<number, Promise<string>>();
+  const read = (hash: number) => {
+    let pending = files.get(hash);
+    if (!pending) {
+      pending = (async () => {
+        const response = await fetchPinned(`${current.sourceCommit}/tooltips/${hash}.json`);
+        if (response.status === 404) return '';
+        if (!response.ok) throw new HttpError(503, 'Reports are unavailable');
+        const file = tooltipSchema.parse(await response.json());
+        return file.text[lang]?.text ?? '';
+      })();
+      files.set(hash, pending);
+    }
+    return pending;
+  };
+  const renders = new Map<number, Promise<{ display: string; rev: string }>>();
+  function render(source: ReportNoteSource) {
+    let pending = renders.get(source.viewed_hash);
+    if (!pending) {
+      pending = (async () => {
+        const item = catalogItemSchema
+          .extend({ type: z.string() })
+          .safeParse(reportCatalogEntry(publicCatalog, source.viewed_hash));
+        if (!item.success || item.data.owner !== owner || item.data.variant !== source.variant)
+          throw new HttpError(409, 'Tooltip data changed; reload before sending');
+        const hash = source.variant.startsWith('override:')
+          ? Number(source.variant.slice(9))
+          : owner;
+        const text = await read(hash);
+        if (!text.trim()) throw new HttpError(422, 'Invalid note rendition');
+        const globals = await reportMarkupInputs(text, item.data.type, read, (imported) => {
+          const entry = catalogItemSchema.safeParse(reportCatalogEntry(current, imported));
+          return entry.success ? entry.data.owner : imported;
+        });
+        const display = displayText(text, globals);
+        return { display, rev: await displayRevision(display) };
+      })();
+      renders.set(source.viewed_hash, pending);
+    }
+    return pending;
+  }
+  await Promise.all(
+    parsed.map(async ({ source, anchor }) => {
+      const { display, rev } = await render(source);
+      if (anchor.rev !== rev || display.slice(anchor.start, anchor.end) !== anchor.exact)
+        throw new HttpError(422, 'Invalid note revision or selector');
+    }),
+  );
+}
+
 /** Canonicalises equivalent IPv6 spellings through the URL parser before /64 masking. */
 export function reportIP(ip: string): string {
   if (!ip.includes(':')) return ip;
@@ -405,6 +489,10 @@ async function submit(
     }
     await turnstile(env, token);
   }
+  const noteAnchors = input.notes.flatMap(({ source, anchor }) =>
+    source && anchor ? [{ source, anchor }] : [],
+  );
+  if (noteAnchors.length) await validateNoteAnchors(env, items, item.owner, lang, noteAnchors);
   const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
   const id =
     'r-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => alphabet[b & 31]).join('');
@@ -465,7 +553,7 @@ function noteStatement(
   const a = note.anchor;
   return sql(
     db,
-    'INSERT INTO notes(report_id,n,category,text,exact,prefix,suffix,start,end,line,whole,rev) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO notes(report_id,n,category,text,exact,prefix,suffix,start,end,line,whole,rev,source_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
     id,
     n,
     note.category,
@@ -478,6 +566,7 @@ function noteStatement(
     a?.line ?? null,
     a ? 0 : 1,
     a?.rev ?? null,
+    note.source ? JSON.stringify(note.source) : null,
   );
 }
 export async function reportOwn(
@@ -494,6 +583,12 @@ export async function reportOwn(
     return diff === 0;
   }
   return false;
+}
+function noteValues<T extends { source_json?: unknown }>(row: T) {
+  const { source_json, ...note } = row;
+  return typeof source_json === 'string'
+    ? { ...note, source: reportNoteSourceSchema.parse(JSON.parse(source_json)) }
+    : note;
 }
 async function detail(db: ReportsDatabase, row: ReportRow, access: Access) {
   const notes = await sql(
@@ -534,7 +629,7 @@ async function detail(db: ReportsDatabase, row: ReportRow, access: Access) {
   return {
     ...safe,
     reporter_id: row.status === 'withdrawn' ? null : row.reporter_id,
-    notes: notes.results,
+    notes: notes.results.map(noteValues),
     reporter_history: row.status === 'withdrawn' ? null : reporter,
     events: events.results,
     ...(await reviewContext(db, row.id)),
@@ -571,10 +666,10 @@ async function reporterDetail(db: ReportsDatabase, row: ReportRow) {
   ).first();
   const notes = await sql(
     db,
-    'SELECT n,category,text,exact,prefix,suffix,start,end,line,whole,rev FROM notes WHERE report_id=? ORDER BY n',
+    'SELECT n,category,text,exact,prefix,suffix,start,end,line,whole,rev,source_json FROM notes WHERE report_id=? ORDER BY n',
     row.id,
   ).all();
-  return { ...safe, notes: notes.results, ...(await reviewContext(db, row.id)) };
+  return { ...safe, notes: notes.results.map(noteValues), ...(await reviewContext(db, row.id)) };
 }
 
 export async function reports(request: Request, env: Env): Promise<Response> {
@@ -594,6 +689,8 @@ export async function reports(request: Request, env: Env): Promise<Response> {
     ).all<{ status: string; age: number; variant: string; rev: string; public_anchors: string }>();
     type PublicSelector = {
       n: number;
+      variant?: string | null;
+      viewed_hash?: number | null;
       category: string;
       rev: string | null;
       start: number | null;
@@ -607,7 +704,8 @@ export async function reports(request: Request, env: Env): Promise<Response> {
             category: anchor.category,
             status: report.status,
             age: report.age,
-            variant: report.variant,
+            variant: anchor.variant ?? report.variant,
+            ...(anchor.viewed_hash != null && { viewed_hash: anchor.viewed_hash }),
             rev: anchor.rev ?? report.rev,
             start: anchor.start,
             end: anchor.end,
@@ -1036,7 +1134,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
         ...safe,
         ...reviewValues(row),
         reporter_id: row.status === 'withdrawn' ? null : row.reporter_id,
-        notes: notes.results.filter((n) => n.report_id === row.id),
+        notes: notes.results.filter((n) => n.report_id === row.id).map(noteValues),
         reporter_history:
           row.status === 'withdrawn'
             ? null
@@ -1337,12 +1435,18 @@ export async function reports(request: Request, env: Env): Promise<Response> {
         if (!input.n || !input.anchor) throw new HttpError(400, 'Note and anchor required');
         const note = await sql(
           db,
-          `SELECT n.n FROM notes n WHERE n.report_id=? AND n.n=?${noteScope(access)}`,
+          `SELECT n.n,n.source_json FROM notes n WHERE n.report_id=? AND n.n=?${noteScope(access)}`,
           row.id,
           input.n,
         ).first();
         if (!note) throw new HttpError(404, 'Note not found');
         const a = input.anchor;
+        if (typeof note.source_json === 'string') {
+          const source = reportNoteSourceSchema.parse(JSON.parse(note.source_json));
+          await validateNoteAnchors(env, await catalog(env), row.owner_hash, reportLang(row.lang), [
+            { source, anchor: a },
+          ]);
+        }
         extra.push(
           sql(
             db,

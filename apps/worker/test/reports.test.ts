@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { reportBudget } from './reportsBudget.js';
 import { reportBudgetCases, mergeBudgetRows } from './reportsBudgetCases.js';
 import { generateKeyPairSync } from 'node:crypto';
-import { stableStringify } from '@clarity/core';
+import { displayRevision, stableStringify } from '@clarity/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 import worker from '../src/index.js';
@@ -27,6 +27,15 @@ let db: ReportsDatabase, files: ReportsDatabase, fixture: Fixture;
 const privateKey = generateKeyPairSync('rsa', { modulusLength: 2048 })
   .privateKey.export({ type: 'pkcs8', format: 'pem' })
   .toString();
+const pairText = 'Grants {{5%}{10%}} increased damage.';
+const pairCatalog = {
+  sourceCommit: '1'.repeat(40),
+  items: {
+    123: { owner: 123, langs: ['en', 'de'], variant: 'base', type: 'Weapon Trait' },
+    124: { owner: 123, langs: ['en'], variant: 'enhanced', type: 'Weapon Trait Enhanced' },
+    456: { owner: 456, langs: ['en'], variant: 'base', type: 'Weapon Trait' },
+  },
+};
 const payload = () => ({
   request_id: crypto.randomUUID(),
   withdraw_secret: 'a'.repeat(43),
@@ -145,14 +154,22 @@ beforeEach(async () => {
     vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const value = String(url);
       if (value.includes('report-items.worker.json'))
-        if (process.env.REPORTS_BUDGET) return new Response(budgetCatalog);
-      if (value.includes('report-items.worker.json'))
         return new Response(
-          JSON.stringify({
-            sourceCommit: '1'.repeat(40),
-            items: { 123: { owner: 123, langs: ['en', 'de'], variant: 'base' } },
-          }),
+          process.env.REPORTS_BUDGET ? budgetCatalog : JSON.stringify(pairCatalog),
         );
+      if (value.endsWith('/report-items.json')) return Response.json(pairCatalog);
+      if (value.endsWith(`/${pairCatalog.sourceCommit}/tooltips/123.json`))
+        return Response.json({
+          hash: 123,
+          associated: [],
+          text: { en: { text: pairText, updatedAt: '2026-01-01T00:00:00Z', updatedBy: 'fixture' } },
+        });
+      if (
+        [1, 2, 3].some((hash) =>
+          value.endsWith(`/${pairCatalog.sourceCommit}/tooltips/${hash}.json`),
+        )
+      )
+        return new Response(null, { status: 404 });
       if (value.includes('siteverify'))
         return new Response(
           JSON.stringify({ success: true, hostname: 'editor.example', action: 'report' }),
@@ -162,6 +179,109 @@ beforeEach(async () => {
   );
 });
 describe('reports local D1', () => {
+  const mixedPayload = async () => {
+    const input = payload();
+    const [base, enhanced] = await Promise.all(
+      ['5%', '10%'].map(async (exact) => ({
+        ...input.notes[0],
+        anchor: {
+          ...input.notes[0].anchor,
+          exact,
+          start: 7,
+          end: 7 + exact.length,
+          rev: await displayRevision(`Grants ${exact} increased damage.`),
+        },
+      })),
+    );
+    return {
+      ...input,
+      rev: base.anchor.rev,
+      notes: [
+        { ...base, source: { viewed_hash: 123, variant: 'base' } },
+        { ...enhanced, source: { viewed_hash: 124, variant: 'enhanced' } },
+      ],
+    };
+  };
+
+  it('stores mixed renditions and projects sources without exposing private anchors', async () => {
+    const input = await mixedPayload();
+    const sent = await call('/reports', 'POST', input);
+    expect(sent.status).toBe(201);
+    const { id } = (await sent.json()) as { id: string };
+    const retry = await call('/reports', 'POST', input);
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ id });
+    const details = await call(`/reports/r/${id}/view`, 'POST', { secret: input.withdraw_secret });
+    expect(details.status).toBe(200);
+    expect(await details.json()).toMatchObject({
+      notes: input.notes.map(({ source, anchor }) => ({
+        source,
+        exact: anchor.exact,
+        rev: anchor.rev,
+      })),
+    });
+    const publicResponse = await call('/reports/public?hash=123&lang=en');
+    expect(await publicResponse.json()).toEqual(
+      input.notes.map(({ source, anchor }, index) => ({
+        ...source,
+        n: index + 1,
+        category: 'wrong-value',
+        status: 'open',
+        age: expect.any(Number),
+        rev: anchor.rev,
+        start: anchor.start,
+        end: anchor.end,
+      })),
+    );
+    expect(
+      (
+        await call(
+          `/reports/${id}/action`,
+          'POST',
+          {
+            action: 'reanchor',
+            expected_version: 1,
+            n: 2,
+            anchor: input.notes[0].anchor,
+          },
+          1,
+        )
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await call(
+          `/reports/${id}/action`,
+          'POST',
+          {
+            action: 'reanchor',
+            expected_version: 1,
+            n: 2,
+            anchor: input.notes[1].anchor,
+          },
+          1,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await call(`/reports/r/${id}/withdraw`, 'POST', { secret: input.withdraw_secret })).status,
+    ).toBe(200);
+    expect(await (await call('/reports/public?hash=123&lang=en')).json()).toEqual([]);
+  });
+
+  it.each(['owner', 'variant', 'revision', 'quote'] as const)(
+    'rejects a mixed note with the wrong %s',
+    async (field) => {
+      const input = await mixedPayload();
+      const note = input.notes[1];
+      if (field === 'owner') note.source = { viewed_hash: 456, variant: 'base' };
+      if (field === 'variant') note.source.variant = 'base';
+      if (field === 'revision') note.anchor.rev = input.rev;
+      if (field === 'quote') note.anchor.exact = '99%';
+      expect((await call('/reports', 'POST', input)).status).toBe(422);
+      expect(await db.prepare('SELECT COUNT(*) AS n FROM reports').first()).toEqual({ n: 0 });
+    },
+  );
   it.each([
     { owner_hash: 456, variant: 'base' },
     { owner_hash: 123, variant: 'enhanced' },

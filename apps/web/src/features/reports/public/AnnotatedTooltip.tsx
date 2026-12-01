@@ -15,11 +15,19 @@ import styles from './ReportPage.module.scss';
 
 export type LineKey = 'mark' | 'next' | 'prev';
 
+export interface VisibleReportMark {
+  note: DraftNote & { mark: Mark };
+  n: number;
+}
+
 interface Props {
   render: ReportRender;
   notes?: DraftNote[];
+  projected?: VisibleReportMark[];
+  modified?: { ranges: Mark[]; side: 'base' | 'enhanced' };
   /** Open reports from other players whose revision matches this text. */
   existing?: PublicAnchor[];
+  onMarked?(id: string): void;
   onTap?(line: RenderLine, at: number): void;
   onSelect?(range: Mark, extend: boolean): void;
   onLineKey?(line: RenderLine, key: LineKey): void;
@@ -83,8 +91,11 @@ function caretAt(x: number, y: number): { node: Node; offset: number } | undefin
 export const AnnotatedTooltip = memo(function AnnotatedTooltip({
   render,
   notes = [],
+  projected,
+  modified,
   existing = [],
   onTap,
+  onMarked,
   onSelect,
   onLineKey,
 }: Props) {
@@ -171,8 +182,11 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
     }
   };
 
-  const numbered = notes.map((note, index) => ({ note, n: index + 1 }));
-  const marks = numbered.filter((entry) => entry.note.mark);
+  const marks =
+    projected ??
+    notes.flatMap((note, index) =>
+      note.mark ? [{ note: { ...note, mark: note.mark }, n: index + 1 }] : [],
+    );
   const current = existing.filter(
     (anchor) =>
       anchor.rev === render.rev &&
@@ -188,6 +202,7 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
     if (start === undefined || !part.text) return part.text;
     const end = start + part.text.length;
     const cuts = new Set([start, end]);
+    for (const range of modified?.ranges ?? []) cuts.add(range.start).add(range.end);
     for (const { note } of marks) cuts.add(note.mark!.start).add(note.mark!.end);
     for (const anchor of current) cuts.add(anchor.start!).add(anchor.end!);
     const points = [...cuts].filter((c) => c >= start && c <= end).sort((a, b) => a - b);
@@ -205,8 +220,15 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
             )
             .join('\n')
         : undefined;
+      const changed = modified?.ranges.some((range) => range.start <= from && range.end >= to);
+      const classes = [
+        open.length ? styles.existing : '',
+        changed && (modified?.side === 'base' ? preview.was : preview.now),
+      ]
+        .filter(Boolean)
+        .join(' ');
       let node: ReactNode = (
-        <span data-o={from} className={open.length ? styles.existing : undefined} title={title}>
+        <span data-o={from} className={classes || undefined} title={title}>
           {text}
         </span>
       );
@@ -215,7 +237,7 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
           <mark
             className={styles.mark}
             data-note={mark.note.id}
-            aria-describedby={`note-${mark.note.id}`}
+            aria-describedby={annotating ? `note-${mark.note.id}` : undefined}
           >
             {mark.note.mark!.start === from && (
               <span className={styles.badgeAnchor} aria-hidden="true">
@@ -232,7 +254,10 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
   };
 
   return (
-    <div className={`${preview.preview} ${styles.tooltip}`} lang={render.lang}>
+    <div
+      className={`${preview.preview} ${styles.tooltip} ${modified ? preview.armsCompare : ''}`}
+      lang={render.lang}
+    >
       <div
         ref={box}
         className={`${preview.description} ${annotating ? styles.annotatable : ''}`}
@@ -245,7 +270,16 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
             : undefined
         }
         onPointerUp={annotating ? pointerUp : undefined}
-        onClick={annotating ? click : undefined}
+        onClick={
+          annotating
+            ? click
+            : onMarked &&
+              ((event) => {
+                const id = (event.target as Element).closest<HTMLElement>('[data-note]')?.dataset
+                  .note;
+                if (id) onMarked(id);
+              })
+        }
       >
         <MarkupLines
           lines={render.markup}

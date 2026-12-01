@@ -4,6 +4,7 @@ import {
   reportIdSchema,
   reportStatusSchema,
   reportResponseSchema,
+  reportNoteSourceSchema,
   type ReportSubmission,
 } from '../../../../packages/core/src/reports/schemas';
 import { z } from 'zod';
@@ -30,6 +31,7 @@ const reporterNoteSchema = z.object({
   start: z.number().int().nullable(),
   end: z.number().int().nullable(),
   whole: z.number().int(),
+  source: reportNoteSourceSchema.optional(),
 });
 const reporterDetailSchema = z
   .object({

@@ -68,11 +68,11 @@ import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
 import { counterpartOf, reportVersion } from './versions';
+import { ReportCompare } from './ReportCompare';
 
 // Both enhanced versions and Bungie's text arrive after the tooltip paints (one lazy chunk); their
 // space is held from first paint (.pairSlot, .bungieSlot) so the fields below never move.
 const loadExtras = () => import('./FormExtras');
-const OtherVersion = lazy(() => loadExtras().then((m) => ({ default: m.OtherVersion })));
 const BungieDisclosure = lazy(() => loadExtras().then((m) => ({ default: m.BungieDisclosure })));
 
 // Mount inside the skeleton boundary so optional requests wait for the real content to paint.
@@ -133,14 +133,27 @@ const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: c
 const sizeText = (size: number) => `${Math.ceil(size / 1024)} KiB`;
 const hasPublishedLanguage = (render: ReportRender) =>
   !render.fallback && render.item.langs.includes(render.seenLang);
-const draftAnchors = (draft: ReportDraft, render: ReportRender) =>
+const noteRender = (note: DraftNote, primary: ReportRender, other?: ReportRender) => {
+  if (!note.source) return primary;
+  const { viewed_hash: hash, variant } = note.source;
+  if (hash === primary.viewed && variant === primary.item.variant) return primary;
+  if (hash === other?.viewed && variant === other.item.variant) return other;
+};
+
+const draftAnchors = (draft: ReportDraft, render: ReportRender, other?: ReportRender) =>
   Object.fromEntries(
-    draft.notes.flatMap((note) =>
-      note.mark
-        ? [[note.id, anchorFor(render.display, render.rev, render.lines, note.mark)] as const]
-        : [],
-    ),
+    draft.notes.flatMap((note) => {
+      if (!note.mark) return [];
+      const source = noteRender(note, render, other);
+      const anchor = source
+        ? anchorFor(source.display, source.rev, source.lines, note.mark)
+        : draft.anchors?.[note.id];
+      return anchor ? [[note.id, anchor] as const] : [];
+    }),
   );
+
+const restoreRendition = (draft: ReportDraft, render: ReportRender) =>
+  reanchorDraft(draft, render.display, render.rev, render.viewed, render.seenLang);
 
 /**
  * The form for one tooltip: mark text, write notes, add evidence, send (#/report/<hash>).
@@ -201,15 +214,42 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const pendingLanguage = useRef<string | undefined>(undefined);
   pendingLanguage.current = draft.pending ? draft.lang : undefined;
 
+  const [counterpart, setCounterpart] = useState<ReportRender>();
+  useEffect(() => {
+    if (!painted || load.kind !== 'ready') return;
+    const viewedOther = counterpartOf(load.catalog, viewed);
+    if (viewedOther === undefined) return;
+    let live = true;
+    loadReportRender(viewedOther, load.render.seenLang, load.catalog).then(
+      (other) => {
+        if (!live || !other || other.fallback || other.lang !== load.render.lang) return;
+        setDraft((current) => restoreRendition(current, other));
+        setCounterpart(other);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [painted, load, viewed]);
+
+  const other =
+    counterpart?.dataCommit === render?.dataCommit &&
+    counterpart?.seenLang === render?.seenLang &&
+    counterpart?.item.owner === render?.item.owner &&
+    load.kind === 'ready' &&
+    counterpart?.viewed === counterpartOf(load.catalog, viewed)
+      ? counterpart
+      : undefined;
   // Capture outgoing positions before replacing the tooltip, including URL and history changes.
   useEffect(() => {
     if (!loaded || loaded.seenLang === requestedLang) return;
     setDraft((current) =>
       current.lang === loaded.seenLang
-        ? { ...current, anchors: draftAnchors(current, loaded) }
+        ? { ...current, anchors: draftAnchors(current, loaded, counterpart) }
         : current,
     );
-  }, [loaded, requestedLang]);
+  }, [loaded, requestedLang, counterpart]);
 
   // Load the catalog, then the tooltip in the requested language. Until it arrives the old text is
   // not shown (nothing can be marked or sent against it).
@@ -321,10 +361,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     setDraft((current) => {
       if (restoring) {
         return current.lang === loaded.seenLang
-          ? reanchorDraft(current, loaded.display, loaded.rev)
-          : switchDraftLanguage(current, loaded);
+          ? restoreRendition(reanchorDraft(current, loaded.display, loaded.rev), loaded)
+          : restoreRendition(switchDraftLanguage(current, loaded), loaded);
       }
-      if (current.lang !== loaded.seenLang) return switchDraftLanguage(current, loaded);
+      if (current.lang !== loaded.seenLang)
+        return restoreRendition(switchDraftLanguage(current, loaded), loaded);
       if (quote && isEmptyDraft(current)) {
         const at = loaded.display.indexOf(quote);
         if (at >= 0 && loaded.display.indexOf(quote, at + 1) < 0)
@@ -342,9 +383,9 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     if (!render || applied.current !== `${render.seenLang}:${render.rev}`) return;
     writeDraft(
       viewed,
-      isEmptyDraft(draft) ? undefined : { ...draft, anchors: draftAnchors(draft, render) },
+      isEmptyDraft(draft) ? undefined : { ...draft, anchors: draftAnchors(draft, render, other) },
     );
-  }, [draft, render, viewed]);
+  }, [draft, render, other, viewed]);
 
   // The human check: anonymous and role-less accounts only, mounted once the page has painted.
   const needsCheck = Boolean(apiUrl) && !authLoading && !user?.role;
@@ -428,13 +469,21 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   };
 
   const mark = useCallback(
-    (range: Mark) => {
+    (range: Mark, target?: ReportRender) => {
       if (!render || busyRef.current) return;
+      const source = target && { viewed_hash: target.viewed, variant: target.item.variant };
+      const viewed = target?.viewed ?? render.viewed;
       setDraft((current) => {
         if (
           current.notes.length >= maxNotes &&
           !current.notes.some((n) => !n.mark && n.remark) &&
-          !current.notes.some((n) => n.mark && n.mark.start < range.end && range.start < n.mark.end)
+          !current.notes.some(
+            (n) =>
+              (n.source?.viewed_hash ?? render.viewed) === viewed &&
+              n.mark &&
+              n.mark.start < range.end &&
+              range.start < n.mark.end,
+          )
         ) {
           setNotice('Up to 5 notes. Remove one to mark more.');
           return current;
@@ -444,6 +493,8 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
           range,
           render.seenLang,
           retarget.current ?? undefined,
+          source,
+          render.viewed,
         );
         if (result.added) added(result.notes, result.id);
         if (result.reconnected) {
@@ -458,36 +509,44 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   );
 
   const onTap = useCallback(
-    (line: RenderLine, at: number) => {
+    (line: RenderLine, at: number, target?: ReportRender) => {
       if (!render || busyRef.current) return;
+      const rendition = target ?? render;
+      const owns = (note: DraftNote) =>
+        (note.source?.viewed_hash ?? render.viewed) === rendition.viewed;
       const hit = draft.notes.find(
-        (note) => note.mark && at >= note.mark.start && at < note.mark.end,
+        (note) => owns(note) && note.mark && at >= note.mark.start && at < note.mark.end,
       );
       if (hit) {
-        if (isWholeLine(render.display, line, hit.mark)) {
-          const word = wordAt(render.display, line, at);
+        if (isWholeLine(rendition.display, line, hit.mark)) {
+          const word = wordAt(rendition.display, line, at);
           if (word)
             updateNotes((notes) => notes.map((n) => (n.id === hit.id ? { ...n, mark: word } : n)));
         } else document.getElementById(`field-${hit.id}`)?.focus({ preventScroll: coarse() });
         return;
       }
-      const whole = lineMark(render.display, line);
-      if (whole) mark(whole);
+      const whole = lineMark(rendition.display, line);
+      if (whole) mark(whole, target);
     },
     [render, draft.notes, mark, updateNotes],
   );
 
   const onSelect = useCallback(
-    (range: Mark, extend: boolean) => {
+    (range: Mark, extend: boolean, target?: ReportRender) => {
       if (!render || busyRef.current) return;
-      const line = lineAt(render.lines, range.start);
+      const rendition = target ?? render;
+      const owns = (note: DraftNote) =>
+        (note.source?.viewed_hash ?? render.viewed) === rendition.viewed;
+      const line = lineAt(rendition.lines, range.start);
       // Trim selection whitespace so a quote never starts or ends with a space.
       let { start, end } = range;
-      while (start < end && /\s/.test(render.display[start])) start++;
-      while (end > start && /\s/.test(render.display[end - 1])) end--;
+      while (start < end && /\s/.test(rendition.display[start])) start++;
+      while (end > start && /\s/.test(rendition.display[end - 1])) end--;
       if (end <= start || !line) return;
       if (extend) {
-        const hit = draft.notes.find((n) => n.mark && n.mark.start < end && start < n.mark.end);
+        const hit = draft.notes.find(
+          (n) => owns(n) && n.mark && n.mark.start < end && start < n.mark.end,
+        );
         if (hit) {
           updateNotes((notes) =>
             notes.map((n) => (n.id === hit.id ? { ...n, mark: { start, end } } : n)),
@@ -495,32 +554,35 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
           return;
         }
       }
-      mark({ start, end });
+      mark({ start, end }, target);
     },
     [render, draft.notes, mark, updateNotes],
   );
 
   const onLineKey = useCallback(
-    (line: RenderLine, key: LineKey) => {
+    (line: RenderLine, key: LineKey, target?: ReportRender) => {
       if (!render || busyRef.current) return;
-      const whole = lineMark(render.display, line);
+      const rendition = target ?? render;
+      const owns = (note: DraftNote) =>
+        (note.source?.viewed_hash ?? render.viewed) === rendition.viewed;
+      const whole = lineMark(rendition.display, line);
       if (!whole) return;
       const onLine = draft.notes
-        .filter((n) => n.mark && n.mark.start >= line.start && n.mark.end <= line.end)
+        .filter((n) => owns(n) && n.mark && n.mark.start >= line.start && n.mark.end <= line.end)
         .at(-1);
       if (key === 'mark') {
-        if (onLine && isWholeLine(render.display, line, onLine.mark))
+        if (onLine && isWholeLine(rendition.display, line, onLine.mark))
           setAnnounce('This line is already marked');
-        else mark(whole);
+        else mark(whole, target);
         return;
       }
-      const words = wordsOf(render.display, line);
+      const words = wordsOf(rendition.display, line);
       if (!words.length) return;
-      if (!onLine) return mark(key === 'next' ? words[0] : words.at(-1)!);
+      if (!onLine) return mark(key === 'next' ? words[0] : words.at(-1)!, target);
       const index = words.findIndex(
         (w) => w.start === onLine.mark!.start && w.end === onLine.mark!.end,
       );
-      const next = isWholeLine(render.display, line, onLine.mark)
+      const next = isWholeLine(rendition.display, line, onLine.mark)
         ? key === 'next'
           ? words[0]
           : words.at(-1)!
@@ -528,7 +590,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
           ? words[0]
           : words[Math.min(words.length - 1, Math.max(0, index + (key === 'next' ? 1 : -1)))];
       updateNotes((notes) => notes.map((n) => (n.id === onLine.id ? { ...n, mark: next } : n)));
-      setAnnounce(`Note marks "${render.display.slice(next.start, next.end)}"`);
+      setAnnounce(`Note marks "${rendition.display.slice(next.start, next.end)}"`);
     },
     [render, draft.notes, mark, updateNotes],
   );
@@ -689,13 +751,29 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         busyRef.current = false;
         return false;
       }
+      const otherHash = counterpartOf(latest, viewed);
+      const nextOther =
+        other && otherHash !== undefined
+          ? await loadReportRender(otherHash, requestedLang, latest)
+          : undefined;
+      if (!current()) {
+        if (alive.current) {
+          setPhase('idle');
+          busyRef.current = false;
+        }
+        return false;
+      }
       const identityChanged =
         next.item.owner !== render.item.owner ||
         next.item.variant !== render.item.variant ||
         next.item.type !== render.item.type ||
         next.lang !== render.lang ||
         next.rev !== render.rev ||
-        next.display !== render.display;
+        next.display !== render.display ||
+        (other &&
+          (other.viewed !== nextOther?.viewed ||
+            other.rev !== nextOther.rev ||
+            other.item.variant !== nextOther.item.variant));
       if (
         identityChanged ||
         next.dataCommit !== render.dataCommit ||
@@ -704,7 +782,12 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         // Quotes belong to the old display, never to offsets in replacement text.
         setDraft((previous) =>
           identityChanged
-            ? dropMarks(previous, render.display, next.seenLang)
+            ? dropMarks(
+                previous,
+                render.display,
+                next.seenLang,
+                draftAnchors(previous, render, other),
+              )
             : { ...previous, pending: undefined },
         );
         applied.current = `${next.seenLang}:${next.rev}`;
@@ -764,9 +847,8 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       return;
     }
     setNotice(null);
-    const anchors = draft.notes.map((note) =>
-      note.mark ? anchorFor(render.display, render.rev, render.lines, note.mark) : null,
-    );
+
+    const anchors = draftAnchors(draft, render, other);
     const body = {
       viewed_hash: viewed,
       owner_hash: render.item.owner,
@@ -777,10 +859,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       data_commit: render.dataCommit,
       category: draft.notes[0]?.category ?? defaultCategory(render.seenLang),
       note: draft.overall.trim(),
-      notes: draft.notes.map((note, index) => ({
+      notes: draft.notes.map((note) => ({
         category: note.category,
         text: note.text.trim(),
-        anchor: anchors[index],
+        anchor: anchors[note.id] ?? null,
+        ...(note.source && anchors[note.id] && { source: note.source }),
       })),
       ...(draft.source.trim() ? { source_url: draft.source.trim() } : {}),
       ...(src ? { src: src.slice(0, 64) } : {}),
@@ -812,6 +895,10 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         : body;
     const signature = JSON.stringify(submissionBody);
     const retry = pending?.payload === signature ? pending : undefined;
+    if (!retry && draft.notes.some((note) => note.mark && !noteRender(note, render, other))) {
+      setNotice('A marked version is unavailable. Remove its marks or reload and try again.');
+      return;
+    }
     if (!retry && !hasPublishedLanguage(render)) {
       setNotice('Choose a language with published text to send a report.');
       return;
@@ -830,7 +917,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       setPhase('refreshing');
       if (!(await refreshForSend())) return;
     }
-    const kept = { ...draft, anchors: draftAnchors(draft, render), pending: capability };
+    const kept = { ...draft, anchors: draftAnchors(draft, render, other), pending: capability };
     setDraft(kept);
     writeDraft(viewed, kept);
     let token: string | undefined;
@@ -1053,22 +1140,27 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
               </p>
             )}
             <p className={styles.hint}>{hint}</p>
-            <AnnotatedTooltip
-              render={r}
-              notes={draft.notes}
-              existing={existing}
-              onTap={onTap}
-              onSelect={onSelect}
-              onLineKey={onLineKey}
-            />
-            {pair && load.kind === 'ready' && (
-              <div className={styles.pairSlot}>
-                {painted && (
-                  <Suspense fallback={null}>
-                    <OtherVersion viewed={viewed} catalog={load.catalog} render={r} />
-                  </Suspense>
-                )}
-              </div>
+            {pair ? (
+              <ReportCompare
+                base={r.item.variant === 'base' ? r : other}
+                enhanced={r.item.variant === 'base' ? other : r}
+                primary={r.viewed}
+                reserved
+                notes={draft.notes}
+                existing={existing}
+                onTap={(source, line, at) => onTap(line, at, source)}
+                onSelect={(source, range, extend) => onSelect(range, extend, source)}
+                onLineKey={(source, line, key) => onLineKey(line, key, source)}
+              />
+            ) : (
+              <AnnotatedTooltip
+                render={r}
+                notes={draft.notes.filter((note) => noteRender(note, r) === r)}
+                existing={existing.filter((anchor) => anchor.variant === r.item.variant)}
+                onTap={onTap}
+                onSelect={onSelect}
+                onLineKey={onLineKey}
+              />
             )}
             {r.lang !== 'en' && (
               <section className={styles.original} aria-label="Original English">
@@ -1106,7 +1198,14 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                   key={note.id}
                   n={index + 1}
                   note={note}
-                  quote={note.mark ? r.display.slice(note.mark.start, note.mark.end) : undefined}
+                  quote={
+                    note.mark
+                      ? (noteRender(note, r, other)?.display.slice(
+                          note.mark.start,
+                          note.mark.end,
+                        ) ?? draft.anchors?.[note.id]?.exact)
+                      : undefined
+                  }
                   error={errors[`note-${note.id}`]}
                   onChange={(next) => {
                     clearError(`note-${note.id}`);
