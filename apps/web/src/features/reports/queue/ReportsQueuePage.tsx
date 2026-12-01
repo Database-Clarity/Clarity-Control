@@ -59,6 +59,15 @@ import {
 import { queueItems } from './workThrough';
 import styles from './ReportsQueue.module.scss';
 
+function queueShortcutsBlocked(event: Event) {
+  return (
+    workspaceShortcutsBlocked(event) ||
+    [...document.querySelectorAll('dialog[open], [role="dialog"]')].some(
+      (dialog) => !dialog.closest('[hidden]'),
+    )
+  );
+}
+
 const number = new Intl.NumberFormat('en');
 const laneNames: Record<LaneId, string> = { open: 'To triage', triaged: 'To fix', fixed: 'Fixed' };
 const laneEmpty: Record<LaneId, string> = {
@@ -281,8 +290,7 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
         event.ctrlKey ||
         event.metaKey ||
         event.key.toLowerCase() !== 'u' ||
-        workspaceShortcutsBlocked(event) ||
-        document.querySelector('dialog[open], [role="dialog"]')
+        queueShortcutsBlocked(event)
       )
         return;
       const button = detailRef.current?.querySelector<HTMLButtonElement>('button[data-keys~="u"]');
@@ -334,11 +342,7 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
       target.closest('input:not([type="checkbox"]), textarea, select')
     )
       return;
-    if (
-      workspaceShortcutsBlocked(event.nativeEvent) ||
-      document.querySelector('dialog[open], [role="dialog"]')
-    )
-      return;
+    if (queueShortcutsBlocked(event.nativeEvent)) return;
     if (event.key === '/') {
       event.preventDefault();
       findRef.current?.focus();
