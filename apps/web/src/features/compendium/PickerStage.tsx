@@ -79,7 +79,9 @@ export function PickerStage({
       window.removeEventListener('keydown', stop, true);
       dialog.close();
       document.body.style.overflow = overflow;
-      if (previous?.isConnected) previous.focus();
+      // Back where the stage opened from, without scrolling to it: a scroll would lay out the
+      // returning page inside this commit (the control was on screen when the stage opened).
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, [open, mounted]);
   if (!mounted) return null;
