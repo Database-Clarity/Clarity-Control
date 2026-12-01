@@ -194,7 +194,11 @@
 }
 
 .proof {
-  font-size: 0.75rem;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-inline-start: 0.25rem;
+  vertical-align: -0.0625rem;
+  color: var(--text2);
 }
 
 .kind {

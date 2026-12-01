@@ -85,15 +85,25 @@ function useQueueModel(user: User) {
   const laneData = useReportsQueue((state) => state.lanes);
   const view = useReportsQueue((state) => state.view);
   const languages = useMemo(() => reportLanguages(user), [user]);
+  // Each lane's rows are built once per data change: a lane's loading flag or another lane's
+  // answer builds nothing again.
+  const cache = useMemo(() => {
+    void data;
+    void languages;
+    return new WeakMap<object, QueueRow[]>();
+  }, [data, languages]);
   const built = useMemo(
     () =>
       Object.fromEntries(
-        lanes.map((lane) => [
-          lane,
-          laneData[lane].rows ? buildRows(laneData[lane].rows!, data, languages) : null,
-        ]),
+        lanes.map((lane) => {
+          const source = laneData[lane].rows;
+          if (!source) return [lane, null];
+          let rows = cache.get(source);
+          if (!rows) cache.set(source, (rows = buildRows(source, data, languages)));
+          return [lane, rows];
+        }),
       ) as Record<LaneId, QueueRow[] | null>,
-    [laneData, data, languages],
+    [laneData, cache, data, languages],
   );
   const rows = built[view.lane];
   // Only what the list depends on: moving the selection or scrolling filters and sorts nothing.
@@ -730,16 +740,7 @@ const Row = memo(function Row({
           {!phone && category && row.category && (
             <span className={styles.lang}> {row.category}</span>
           )}
-          {row.proof && (
-            <span
-              className={styles.proof}
-              title="Screenshot or link attached"
-              aria-label="Proof attached"
-            >
-              {' '}
-              📎
-            </span>
-          )}
+          {row.proof && <ProofMark />}
         </span>
         {phone && (
           <span className={styles.second}>
@@ -852,5 +853,21 @@ function OpenTooltip({
         <LoadingSkeleton label="Loading reports…" shape="rows" count={Math.min(row.reports, 4)} />
       )}
     </article>
+  );
+}
+
+/** A paperclip: a screenshot or link is attached (an icon, not an emoji: no font fallback). */
+function ProofMark() {
+  return (
+    <svg className={styles.proof} viewBox="0 0 16 16" role="img" aria-label="Proof attached">
+      <title>Screenshot or link attached</title>
+      <path
+        d="M10.5 4.5 5.8 9.2a1.4 1.4 0 0 0 2 2l5-5a2.8 2.8 0 0 0-4-4l-5 5a4.2 4.2 0 0 0 6 6l4.2-4.2"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }

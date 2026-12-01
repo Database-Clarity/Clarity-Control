@@ -381,6 +381,10 @@ function ReportsBody({
     });
   }, []);
   const decidable = shown.filter((report) => isDecidable(report, lane));
+  // Rows are mounted a page at a time (a pile after a patch can hold hundreds): more as the end
+  // comes into view, and always through the selected one (keys, a highlight click, End).
+  const [rowLimit, setRowLimit] = useState(rowPage);
+  const rendered = Math.max(rowLimit, shown.findIndex((report) => report.id === selected?.id) + 1);
   const tickAll = () =>
     setTicks((previous) =>
       decidable.every((report) => previous.has(report.id))
@@ -775,7 +779,7 @@ function ReportsBody({
         hidden={!shown.length || (!entry?.error && (loadingFirst || reportsSkeleton))}
         style={!entry?.error && (loadingFirst || reportsSkeleton) ? { display: 'none' } : undefined}
       >
-        {shown.map((report, index) => (
+        {shown.slice(0, rendered).map((report, index) => (
           <ReportRow
             key={report.id}
             id={`${listId}-${report.id}`}
@@ -791,8 +795,13 @@ function ReportsBody({
             }
           />
         ))}
-        {entry?.cursor && reports && (
-          <LoadMore onVisible={() => void loadMore(hash, lang)} busy={entry.loadingMore} />
+        {reports && (shown.length > rendered || entry?.cursor) && (
+          <LoadMore
+            onVisible={() =>
+              shown.length > rendered ? setRowLimit(rendered + rowPage) : void loadMore(hash, lang)
+            }
+            busy={entry?.loadingMore}
+          />
         )}
       </div>
       {(resolved.length > 0 || (reports === null && !showResolved && count === 0)) && (
@@ -1589,6 +1598,9 @@ function ActionBar({
     </>
   );
 }
+
+/** Report rows mounted at first, and added each time the end of the list comes into view. */
+const rowPage = 30;
 
 /** A report the bar can decide and tick (the Fixed lane has no several-at-once decisions). */
 function isDecidable(report: PaneReport, lane: PaneLane | undefined) {
