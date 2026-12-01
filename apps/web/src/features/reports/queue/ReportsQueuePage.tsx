@@ -555,6 +555,12 @@ function QueueList({
       element.removeEventListener('scroll', save);
     };
   }, [view.lane, loading, mounted, empty, listRef]);
+  useLayoutEffect(() => {
+    const restored = restoredFor.current;
+    if (restored && (restored.selected !== selected || restored.items !== items)) {
+      restoredFor.current = null;
+    }
+  }, [selected, items]);
   const filtered = filtersActive(view);
   const rowRem = phone ? 2.75 : 2;
   const heightRem = useCallback(
