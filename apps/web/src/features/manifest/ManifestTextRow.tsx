@@ -8,6 +8,7 @@ import { PanelRow } from '../../ui/PanelRow';
 import arms from '../../ui/diff/ArmsDiff.module.scss';
 import { manifestSummary } from './manifestText';
 import { ManifestTextBody, useManifestComparison } from './ManifestTextBody';
+import { useLocalisedManifest } from './localisedManifest';
 import styles from './ManifestTextRow.module.scss';
 
 const key = 'clarity.manifestText.open';
@@ -51,7 +52,8 @@ export function ManifestTextRow({
     () => (data && enhancedHash !== undefined ? itemFor(enhancedHash, data) : undefined),
     [data, enhancedHash],
   );
-  const comparison = useManifestComparison(item, hash, enhancedItem, enhancedHash, lang);
+  const localised = useLocalisedManifest(lang);
+  const comparison = useManifestComparison(item, hash, enhancedItem, enhancedHash, lang, localised);
   const { text, translated } = comparison;
   if (!data) return null;
   const summary = manifestSummary(translated);

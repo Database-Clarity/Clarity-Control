@@ -67,18 +67,11 @@ import { useReportBase } from './feedbackRoutes';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
-import { PanelRow } from '../../../ui/PanelRow';
-import { counterpartOf, reportVersion, versionLabel } from './versions';
 
-const BungieText = lazy(() => import('./BungieText'));
-const bungieKey = 'clarity.feedback.bungieText.open';
-function bungieOpen(): boolean {
-  try {
-    return localStorage.getItem(bungieKey) === '1';
-  } catch {
-    return false;
-  }
-}
+// Both enhanced versions and Bungie's text arrive after the tooltip paints (one lazy chunk).
+const loadExtras = () => import('./FormExtras');
+const OtherVersion = lazy(() => loadExtras().then((m) => ({ default: m.OtherVersion })));
+const BungieDisclosure = lazy(() => loadExtras().then((m) => ({ default: m.BungieDisclosure })));
 
 type SendClient = typeof import('./sendClient');
 let sendClient: SendClient | undefined;
@@ -165,9 +158,8 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const [zoom, setZoom] = useState<string | null>(null);
   const screenshotUrls = useRef(new Set<string>());
   const [original, setOriginal] = useState<{ commit: string; render?: ReportRender }>();
-  // The other version of an enhanced pair, shown read-only under the one being reported.
-  const [other, setOther] = useState<{ key: string; render?: ReportRender }>();
-  const [bungie, setBungie] = useState(bungieOpen);
+  // True once the tooltip (or its error) has painted: the lazy extras mount only then.
+  const [painted, setPainted] = useState(false);
   const [interactive, setInteractive] = useState(false);
   const check = useRef<HumanCheck | null>(null);
   const checkBox = useRef<HTMLDivElement>(null);
@@ -270,27 +262,15 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     };
   }, [viewed, load]);
 
-  const counterpart = load.kind === 'ready' ? counterpartOf(load.catalog, viewed) : undefined;
-  const otherKey =
-    load.kind === 'ready' ? `${counterpart}:${load.render.seenLang}:${load.render.dataCommit}` : '';
-  useEffect(() => {
-    if (load.kind !== 'ready' || counterpart === undefined) return;
-    let active = true;
-    loadReportRender(counterpart, load.render.seenLang, load.catalog).then(
-      (render) => active && setOther({ key: otherKey, render }),
-      () => active && setOther({ key: otherKey }),
-    );
-    return () => {
-      active = false;
-    };
-  }, [load, counterpart, otherKey]);
-
   const settled = load.kind !== 'loading';
   useEffect(() => {
-    if (!settled || !onSettled) return;
+    if (!settled) return;
     let timer = 0;
     const frame = requestAnimationFrame(() => {
-      timer = window.setTimeout(onSettled, 0);
+      timer = window.setTimeout(() => {
+        setPainted(true);
+        onSettled?.();
+      }, 0);
     });
     return () => {
       cancelAnimationFrame(frame);
@@ -549,13 +529,6 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       void _removed;
       return rest;
     });
-  };
-
-  // The other version opens in the same picker scope and language; its own draft is kept per hash.
-  const otherTarget = (hash: number) => {
-    const next = new URLSearchParams(params);
-    next.delete('q');
-    return `${base}/${hash}?${next}`;
   };
 
   const changeLang = (lang: string) => {
@@ -896,6 +869,14 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
           }
         }
       }
+      // The receipt names Base or Enhanced for pairs (the extras chunk is loaded after paint).
+      const catalog = load.kind === 'ready' ? load.catalog : undefined;
+      const version = catalog
+        ? await loadExtras().then(
+            (m) => m.reportVersion(catalog, viewed, render.item.variant),
+            () => undefined,
+          )
+        : undefined;
       // This form may be gone (the reporter left, maybe came back and kept writing): then only
       // the submitted draft itself is cleared; newer text stays, and the page stays where it is.
       if (!alive.current) {
@@ -920,10 +901,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         notes: draft.notes.length,
         viewed,
         owner: render.item.owner,
-        version:
-          load.kind === 'ready'
-            ? reportVersion(load.catalog, viewed, render.item.variant)
-            : undefined,
+        version,
         uploads,
       };
       navigate(`${base}/r/${result.id}`, { state });
@@ -1067,12 +1045,6 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
               </p>
             )}
             <p className={styles.hint}>{hint}</p>
-            {counterpart !== undefined && (
-              <h2 className={styles.versionHead}>
-                {versionLabel(r.item.variant)}
-                <span className={styles.versionNote}>Reporting on this version</span>
-              </h2>
-            )}
             <AnnotatedTooltip
               render={r}
               notes={draft.notes}
@@ -1081,38 +1053,10 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
               onSelect={onSelect}
               onLineKey={onLineKey}
             />
-            {counterpart !== undefined && load.kind === 'ready' && (
-              <section
-                className={styles.otherVersion}
-                aria-label={`${versionLabel(load.catalog.items[counterpart].variant)} version`}
-              >
-                <h2 className={styles.versionHead}>
-                  {versionLabel(load.catalog.items[counterpart].variant)}
-                  <Link
-                    className={`${styles.linkButton} ${styles.versionSwitch}`}
-                    to={otherTarget(counterpart)}
-                  >
-                    Report on this version
-                  </Link>
-                </h2>
-                {other?.key !== otherKey ? (
-                  <p className={styles.muted} role="status">
-                    Loading…
-                  </p>
-                ) : other.render ? (
-                  <>
-                    {other.render.fallback && !r.fallback && (
-                      <p className={styles.muted}>
-                        No {languageLabel(other.render.seenLang)} text for this version. English is
-                        shown.
-                      </p>
-                    )}
-                    <AnnotatedTooltip render={other.render} />
-                  </>
-                ) : (
-                  <p className={styles.muted}>This version could not load.</p>
-                )}
-              </section>
+            {painted && load.kind === 'ready' && (
+              <Suspense fallback={null}>
+                <OtherVersion viewed={viewed} catalog={load.catalog} render={r} />
+              </Suspense>
             )}
             {r.lang !== 'en' && (
               <section className={styles.original} aria-label="Original English">
@@ -1130,30 +1074,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 )}
               </section>
             )}
-            <section className={styles.bungie} aria-label="Original Bungie text">
-              <PanelRow
-                label="Original Bungie text"
-                open={bungie}
-                onOpenChange={(next) => {
-                  setBungie(next);
-                  try {
-                    localStorage.setItem(bungieKey, next ? '1' : '0');
-                  } catch {
-                    // Private mode: the choice lasts for this page only.
-                  }
-                }}
-              >
-                <Suspense
-                  fallback={
-                    <p className={styles.muted} role="status">
-                      Loading Bungie’s text…
-                    </p>
-                  }
-                >
-                  <BungieText viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
-                </Suspense>
-              </PanelRow>
-            </section>
+            {painted && load.kind === 'ready' && (
+              <Suspense fallback={null}>
+                <BungieDisclosure viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
+              </Suspense>
+            )}
             <p className={`${styles.muted} ${styles.privacyWide}`}>{privacyLine}</p>
           </section>
 

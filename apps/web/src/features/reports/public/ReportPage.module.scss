@@ -347,34 +347,6 @@ img.icon {
   margin-top: 0.5rem;
 }
 
-// Both stored versions of an enhanced pair: a label row above each text; the other version is
-// read-only and switches the report to itself.
-.versionHead {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 1.75rem;
-  margin: 0.25rem 0 0.125rem;
-  font-size: 0.8125rem;
-  font-weight: 700;
-}
-
-.versionNote {
-  font-size: 0.75rem;
-  font-weight: 400;
-  color: var(--text2);
-}
-
-.versionSwitch {
-  margin-left: auto;
-  font-weight: 400;
-}
-
-.otherVersion,
-.bungie {
-  margin-top: 0.5rem;
-}
-
 .annotatable {
   font-family: inherit !important;
   cursor: text;

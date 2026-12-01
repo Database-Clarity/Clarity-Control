@@ -520,7 +520,6 @@ try {
     const lonely = ids.find(
       (h) => full.items[h].variant !== 'base' && !full.items[full.items[h].owner],
     );
-    const versionHead = (label) => page.locator('h2').filter({ hasText: new RegExp(`^${label}`) });
     const switchLink = page.getByRole('link', { name: 'Report on this version', exact: true });
     const entryHash = (url = page.url()) => new URL(url).hash;
     for (const width of [390, 1280]) {
@@ -535,7 +534,7 @@ try {
         .waitFor({ state: 'detached' });
       check(
         `${width} enhanced direct: own label`,
-        await versionHead('Enhanced').filter({ hasText: 'Reporting on this version' }).count(),
+        await page.getByText('Reporting on the Enhanced version', { exact: true }).count(),
       );
       check(
         `${width} enhanced direct: other read-only`,
@@ -561,7 +560,7 @@ try {
         .waitFor({ state: 'detached' });
       check(
         `${width} base: own label`,
-        await versionHead('Base').filter({ hasText: 'Reporting on this version' }).count(),
+        await page.getByText('Reporting on the Base version', { exact: true }).count(),
       );
       if (width === 1280)
         await page.screenshot({ path: `${out}/pair-base-${width}.png`, fullPage: true });
@@ -574,7 +573,7 @@ try {
       check(
         `${width} missing base: one version, no labels`,
         (await switchLink.count()) === 0 &&
-          (await page.getByText('Reporting on this version').count()) === 0,
+          (await page.getByText(/^Reporting on the/).count()) === 0,
       );
     }
     // Submission and receipts need the API: they are exercised in the dev:roles sandbox.

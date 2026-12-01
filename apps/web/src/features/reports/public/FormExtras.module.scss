@@ -1,0 +1,27 @@
+// Added after the form paints (FormExtras): both stored versions of an enhanced pair, with a
+// label row above the other version's read-only text, and the Original Bungie text row.
+.reporting {
+  padding-top: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--text2);
+}
+
+.versionHead {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  margin: 0.25rem 0 0.125rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.versionSwitch {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.otherVersion,
+.bungie {
+  margin-top: 0.5rem;
+}

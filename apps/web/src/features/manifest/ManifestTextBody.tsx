@@ -2,7 +2,7 @@ import { SkeletonBoundary } from '../../ui/Skeleton';
 import { useEffect, useMemo } from 'react';
 import type { Lang } from '@clarity/core';
 import type { Item } from '../../services/generatorSchema';
-import { useLocalisedManifest } from './localisedManifest';
+import type { useLocalisedManifest } from './localisedManifest';
 import { EnglishReveal } from './EnglishReveal';
 import arms from '../../ui/diff/ArmsDiff.module.scss';
 import type { WordChange } from '../../ui/diff/diffWords';
@@ -19,7 +19,8 @@ import {
 } from './manifestText';
 import styles from './ManifestTextRow.module.scss';
 
-type LocalisedManifest = ReturnType<typeof useLocalisedManifest>;
+/** The generator's names file for a non-English language, or undefined (English, loading). */
+export type LocalisedManifest = ReturnType<typeof useLocalisedManifest>;
 /** What the manifest text reads from a generator item. */
 export type ManifestSource = Pick<Item, 'inGameDescription' | 'sandboxPerkHashes'> | undefined;
 
@@ -41,7 +42,8 @@ function comparisonText(text: ManifestText, hash: number, localised: LocalisedMa
 
 /**
  * The manifest text of an entry and, when it has one, its enhanced version, compared word by word
- * in the reader's language. Fetches the bundled sandbox perk text once, off the first paint.
+ * in the reader's language (`localised`: that language's names file, from the caller's loader).
+ * Fetches the bundled sandbox perk text once, off the first paint.
  */
 export function useManifestComparison(
   item: ManifestSource,
@@ -49,13 +51,13 @@ export function useManifestComparison(
   enhancedItem: ManifestSource,
   enhancedHash: number | undefined,
   lang: Lang,
+  localised: LocalisedManifest,
 ) {
   const perks = useSandboxPerkText();
   useEffect(() => {
     void loadSandboxPerkText();
   }, []);
   const text = useMemo(() => manifestText(item, perks), [item, perks]);
-  const localised = useLocalisedManifest(lang);
   const enhancedText = useMemo(() => manifestText(enhancedItem, perks), [enhancedItem, perks]);
   const pair = enhancedHash !== undefined;
   const baseSource = comparisonText(text, hash, localised);
