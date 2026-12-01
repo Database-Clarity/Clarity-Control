@@ -5,8 +5,10 @@ import {
   markupLineClasses,
   markupDefinitions,
   extractBlocks,
+  extractVariables,
   parseMarkup,
   scanBaseEnhanced,
+  variableReferences,
   type MarkupGlobals,
 } from '@clarity/core';
 import {
@@ -133,8 +135,38 @@ export function sourceParts(
     b = 0,
     pending: Part | undefined;
   const offset = (list: Unit[], index: number, text: string) => list[index]?.from ?? text.length;
+  // A standalone comment can absorb the shared line break into its source unit.
+  // Keep the break in the same part so applying or undoing it preserves the separator.
+  const attachSeparator = (comment: Part, source: Part, sourceFollows: boolean) => {
+    if (comment.kind !== 'comment' || source.kind !== 'source') return;
+    const old = before.slice(comment.from, comment.to);
+    const next = after.slice(comment.nextFrom, comment.nextTo);
+    const raw = old || next;
+    if ((old && next) || !raw.startsWith('\n') || !raw.endsWith('\n')) return;
+    const [from, to, text] = old
+      ? (['nextFrom', 'nextTo', after] as const)
+      : (['from', 'to', before] as const);
+    if (source[from] === source[to] || text[sourceFollows ? source[from] : source[to] - 1] !== '\n')
+      return;
+    if (sourceFollows) {
+      comment[to]++;
+      source[from]++;
+    } else {
+      comment[from]--;
+      source[to]--;
+    }
+  };
   const add = (part: Part) => {
     const last = parts.at(-1);
+    if (last && last.to === part.from && last.nextTo === part.nextFrom) {
+      attachSeparator(last, part, true);
+      attachSeparator(part, last, false);
+      if (last.from === last.to && last.nextFrom === last.nextTo) {
+        parts[parts.length - 1] = part;
+        return;
+      }
+      if (part.from === part.to && part.nextFrom === part.nextTo) return;
+    }
     if (
       last &&
       last.kind === part.kind &&
@@ -186,9 +218,17 @@ export function sourceParts(
 
 /** A changed Enhanced block can also contain a separate source-only edit. */
 function enhancedBodyParts(before: string, after: string, part: Part): Part[] {
-  if (part.kind !== 'enhanced' || part.from === part.to || part.nextFrom === part.nextTo) return [];
+  if (part.kind !== 'enhanced') return [];
   const old = before.slice(part.from, part.to);
   const next = after.slice(part.nextFrom, part.nextTo);
+  if (!old || !next)
+    return markupCommentContext(old || next).comments.map(({ from, to }) => ({
+      kind: 'comment',
+      from: part.from + (old ? from : 0),
+      to: part.from + (old ? to : 0),
+      nextFrom: part.nextFrom + (next ? from : 0),
+      nextTo: part.nextFrom + (next ? to : 0),
+    }));
   const open = /^\n?enhanced \(\n/.exec(old)?.[0];
   if (!open || !next.startsWith(open) || !old.endsWith('\n)') || !next.endsWith('\n)')) return [];
   const from = part.from + open.length;
@@ -720,6 +760,34 @@ function changedOnReplay(original: string[], replayed: string[], changed: number
   return changed.some((index) => index >= start && index < end);
 }
 
+function renamedVariables(before: string, after: string) {
+  const declarations = (source: string) => {
+    const text = markupCommentContext(source).text;
+    return {
+      values: extractVariables(text),
+      references: new Set(variableReferences(text).map(({ name }) => name)),
+    };
+  };
+  type Declarations = ReturnType<typeof declarations>;
+  const removed = (old: Declarations, next: Declarations) =>
+    Object.entries(old.values).filter(
+      ([name]) =>
+        !Object.hasOwn(next.values, name) && old.references.has(name) && !next.references.has(name),
+    );
+  const old = declarations(before);
+  const next = declarations(after);
+  const removedNames = removed(old, next);
+  const addedNames = removed(next, old);
+  const withSameValue = (names: [string, string][], opposite: [string, string][]) => {
+    const values = new Set(opposite.map(([, value]) => value));
+    return new Set(names.filter(([, value]) => values.has(value)).map(([name]) => name));
+  };
+  return {
+    before: withSameValue(removedNames, addedNames),
+    after: withSameValue(addedNames, removedNames),
+  };
+}
+
 /** analyzeSourceOnly as steps (see accountHunkSteps). */
 export function* sourceAnalysisSteps(
   before: string,
@@ -754,12 +822,30 @@ export function* sourceAnalysisSteps(
   // lets the real renderer resolve conditionals, variables, and imports. Only
   // rows that actually changed count, so e.g. a variable rename elsewhere can
   // remain markup-only even when replaying its declaration alone breaks a reference.
+  let renames: ReturnType<typeof renamedVariables> | undefined;
   const renderedChange = variants.length
-    ? ({ from, to, nextFrom, nextTo }: Part) => {
-        const applied = before.slice(0, from) + after.slice(nextFrom, nextTo) + before.slice(to);
+    ? ({ kind, from, to, nextFrom, nextTo }: Part) => {
+        // These ranges come from the production comment recognizer. Moving a
+        // comment into the other wording can swallow that wording during replay.
+        if (kind === 'comment') return false;
+        const old = before.slice(from, to);
+        const next = after.slice(nextFrom, nextTo);
+        if (kind === 'variable') {
+          // Replaying the declaration alone breaks the other name's references.
+          const names = (renames ??= renamedVariables(before, after));
+          const removed = Object.keys(extractVariables(old));
+          const added = Object.keys(extractVariables(next));
+          if (
+            removed.length + added.length > 0 &&
+            removed.every((name) => names.before.has(name)) &&
+            added.every((name) => names.after.has(name))
+          )
+            return false;
+        }
+        const applied = before.slice(0, from) + next + before.slice(to);
         // A single replacement that produces the final source already has its render in the snapshot.
         if (previous === globals && applied === after) return true;
-        const reverted = after.slice(0, nextFrom) + before.slice(from, to) + after.slice(nextTo);
+        const reverted = after.slice(0, nextFrom) + old + after.slice(nextTo);
         return variants.some(
           ({ rendered, beforeGlobals, afterGlobals, changed }) =>
             (changed.before.length > 0 &&
