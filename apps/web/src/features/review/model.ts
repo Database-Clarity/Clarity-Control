@@ -68,6 +68,7 @@ const snapshots = new WeakMap<
     items: EditorData['items'];
     categories: EditorData['categories'];
     inactiveMoves: EditorData['bundle']['inactiveMoves'];
+    setBonusesReleased: EditorData['bundle']['setBonusesReleased'];
     globalsPending: EditorData['bundle']['globalsPending'];
     settled: ReadonlySet<string>;
     ahead: ReadonlySet<string>;
@@ -133,6 +134,7 @@ function sameInputs(snapshot: NonNullable<ReturnType<typeof snapshots.get>>, dat
     snapshot.items === data.items &&
     snapshot.categories === data.categories &&
     snapshot.inactiveMoves === data.bundle.inactiveMoves &&
+    snapshot.setBonusesReleased === data.bundle.setBonusesReleased &&
     snapshot.globalsPending === data.bundle.globalsPending &&
     sameGlobals(snapshot.ahead, globalsAhead(data)) &&
     snapshot.folds === folds() &&
@@ -163,6 +165,7 @@ export function pendingTooltips(
     items: data.items,
     categories: data.categories,
     inactiveMoves: data.bundle.inactiveMoves,
+    setBonusesReleased: data.bundle.setBonusesReleased,
     globalsPending: data.bundle.globalsPending,
     settled,
     ahead: globalsAhead(data),
@@ -277,7 +280,7 @@ async function computePending(
       ...(!removing && !item && !tooltip.custom
         ? { unpublishable: 'No generator entry for this tooltip, so it cannot be pushed.' }
         : {}),
-      ...(!removing ? heldSetBonus(categoryId) : {}),
+      ...(!removing && !data.bundle.setBonusesReleased ? heldSetBonus(categoryId) : {}),
       ...(tooltip.hash === showcaseTooltipHash && !maintainer
         ? { unpublishable: showcaseMaintainerMessage }
         : {}),

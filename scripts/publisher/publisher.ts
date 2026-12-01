@@ -15,6 +15,7 @@ import {
   showcaseTooltipHash,
   baseEnhancedPublishMessage,
   isHeldSetBonus,
+  isProductionPublishTarget,
   setBonusHoldMessage,
   publishPayloadSchema,
   publishImpactSchema,
@@ -35,11 +36,13 @@ import {
   exportEnginePinPath,
   exportEngineCapabilitiesPath,
   engineSupportsNativeBaseEnhanced,
+  engineSupportsProductionPublishHolds,
+  isNativeBaseEnhancedTestTarget,
   engineSupportsEnhancedOriginVariant,
   missingEnhancedOriginEngineCapability,
   usesEnhancedOriginVariant,
-  isNativeBaseEnhancedTestTarget,
-  testNativeBaseEnhancedCapability,
+  productionPublishHoldsCapability,
+  publishHoldsCapability,
   type PublishImpact,
   type PublishImpactDisposition,
   parsePublishRequestPayload,
@@ -1312,7 +1315,7 @@ export class Publisher {
     tooltips: readonly Tooltip[],
   ) {
     const rewrites = composedEnhancedPairRewrites(this, tree, hashes, aliases, tooltips);
-    return rewrites.length && this.testNativeBaseEnhancedAt(tree, live) ? rewrites : [];
+    return rewrites.length && this.publishHoldsAt(tree, live) ? rewrites : [];
   }
 
   private async provePairRewrites(
@@ -1615,9 +1618,18 @@ export class Publisher {
             (cell) => cell?.main.includes('{{') || cell?.secondary.includes('{{'),
           ),
       ) &&
-      !this.testNativeBaseEnhancedAt(this.git.tree(r.sourceCommit), parent)
+      !this.publishHoldsAt(this.git.tree(r.sourceCommit), parent)
     )
       throw new ConsumerOutputRejected(baseEnhancedPublishMessage);
+    if (
+      isProductionPublishTarget(this.options.repo, this.options.liveBranch) &&
+      Object.values(perks as LegacyInput['perks']).some(
+        (row) => 'editor' in row && isHeldSetBonus({}, row),
+      ) &&
+      this.publishHoldsAt(this.git.tree(r.sourceCommit), parent) !==
+        productionPublishHoldsCapability
+    )
+      throw new ConsumerOutputRejected(setBonusHoldMessage);
     const { publisherSha, publisherDigest } = this.options;
     const pin = JSON.stringify([publisherSha, publisherDigest]);
     const presets = hasMoves
@@ -1949,6 +1961,7 @@ export class Publisher {
     const associationParent = pinProjectsDormantAssociations(this.read(tree, '.publisher/PIN'))
       ? liveGlobalsInput(this, live)
       : undefined;
+    const holds = publisher.publishHoldsAt(tree, live);
     return heldRows(
       {
         reader: this,
@@ -1957,7 +1970,8 @@ export class Publisher {
         stored,
         moves,
         facts: publisher.options.facts,
-        testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
+        testNativeBaseEnhanced: !!holds,
+        setBonusesReleased: holds === productionPublishHoldsCapability,
         ...(associationParent && {
           checkAssociations: (document: Tooltip) =>
             publisher.checkAssociatedDescriptions(tree, [document], aliases, associationParent),
@@ -3503,8 +3517,10 @@ export class Publisher {
       )
     )
       return { error: baseEnhancedPublishMessage, proposalRejected: true };
-    // Set bonuses wait for cut-over (owner 2026-11-11): a terminal rejection before any write.
-    if (active.some((t) => isHeldSetBonus(t, this.options.facts[t.hash])))
+    if (
+      !inPlace.setBonusesReleased &&
+      active.some((t) => isHeldSetBonus(t, this.options.facts[t.hash]))
+    )
       return { error: setBonusHoldMessage, proposalRejected: true };
     let exported: ReturnType<typeof exportLegacy>;
     try {
@@ -3562,22 +3578,33 @@ export class Publisher {
       };
     return { now, ...this.publicationOutput(inPlace, exported) };
   }
-  testNativeBaseEnhancedAt(source: Tree, live: string): boolean {
+  publishHoldsAt(source: Tree, live: string) {
     const { repo, liveBranch } = this.options;
-    if (!isNativeBaseEnhancedTestTarget(repo, liveBranch)) return false;
-    const pin = this.read<{ capabilities?: unknown }>(source, '.publisher/PIN');
     if (
-      !Array.isArray(pin?.capabilities) ||
-      !pin.capabilities.includes(testNativeBaseEnhancedCapability)
+      !isProductionPublishTarget(repo, liveBranch) &&
+      !isNativeBaseEnhancedTestTarget(repo, liveBranch)
     )
-      return false;
+      return undefined;
+    const capability = publishHoldsCapability(
+      this.read(source, '.publisher/PIN'),
+      repo,
+      liveBranch,
+    );
+    if (!capability) return undefined;
     const tree = this.git.tree(live);
     const record = tree[exportEngineCapabilitiesPath];
-    return engineSupportsNativeBaseEnhanced(
-      record ? this.git.blob(record) : undefined,
-      tree[exportEnginePath],
-      tree[exportEnginePinPath],
-    );
+    const supports =
+      capability === productionPublishHoldsCapability
+        ? engineSupportsProductionPublishHolds
+        : engineSupportsNativeBaseEnhanced;
+    if (
+      supports(
+        record ? this.git.blob(record) : undefined,
+        tree[exportEnginePath],
+        tree[exportEnginePinPath],
+      )
+    )
+      return capability;
   }
 
   private inPlaceOptions(
@@ -3601,7 +3628,8 @@ export class Publisher {
       const role = permissionsSchema.parse(this.read(tree, 'config/permissions.json')).users[
         payload.requester.id
       ]?.role;
-      const testNativeBaseEnhanced = this.testNativeBaseEnhancedAt(tree, live);
+      const holds = this.publishHoldsAt(tree, live);
+      const testNativeBaseEnhanced = !!holds;
       const plan = planInPlaceRelease(
         this,
         tree,
@@ -3615,6 +3643,7 @@ export class Publisher {
       return {
         ...plan,
         testNativeBaseEnhanced,
+        setBonusesReleased: holds === productionPublishHoldsCapability,
         baseline: input,
         live: { ...input, perks: { ...input.perks, ...plan.refills } as LegacyInput['perks'] },
       };
@@ -4232,14 +4261,20 @@ export class Publisher {
     const fence = activeGlobalsFence(this, t);
     if (!fence) return;
     if (scoped && scoped.sourceCommit !== h) throw new RefRace('Translation bundle source moved');
+    const live = this.git.head(dataRef(this.options.liveBranch));
+    const setBonusesReleased = Boolean(
+      live && this.publishHoldsAt(t, live) === productionPublishHoldsCapability,
+    );
     const prior = old
-      ? this.read<{ sourceCommit: string; translationPublish?: { liveCommit: string } }>(
-          oldTree,
-          'bundle.json',
-        )
+      ? this.read<{
+          sourceCommit: string;
+          setBonusesReleased?: true;
+          translationPublish?: { liveCommit: string };
+        }>(oldTree, 'bundle.json')
       : undefined;
     if (
       prior?.sourceCommit === h &&
+      Boolean(prior.setBonusesReleased) === setBonusesReleased &&
       (!scoped || prior.translationPublish?.liveCommit === scoped.value.liveCommit)
     )
       return;
@@ -4310,6 +4345,7 @@ export class Publisher {
       tooltips,
       permissions: permissionsSchema.parse(this.read(t, 'config/permissions.json')),
       pushed: inPlace.pushed,
+      ...(setBonusesReleased && { setBonusesReleased }),
       // Preserve malformed config too: omitting it would resurrect archived members in readers.
       // Raw invalid JSON becomes null, which the web schema rejects, without wedging the queue.
       ...(t[aliasGroupsPath]

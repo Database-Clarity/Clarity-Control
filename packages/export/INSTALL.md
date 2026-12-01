@@ -132,6 +132,11 @@ The release applies to `Database-Clarity/Live-Clarity-Database` on `converter-v2
 Keep production held through G5. During rollback, pause intake before changing the
 capability and keep an engine compatible with the stored input.
 
+For the separately approved production release, build with `--production-publish-holds`
+instead. Install the resulting engine and bound capabilities before enabling the
+`productionPublishHoldsV1` publisher and switching the Worker to `converter`.
+The production attestation is for signed native and armor set bonus publication.
+
 ## References awaiting published text
 
 Install the engine whose `.exports/capabilities.json` declares `dormantAssociations` before

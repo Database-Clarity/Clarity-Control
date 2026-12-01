@@ -25,6 +25,7 @@ export const bundleSchema = z.object({
     ),
   permissions: permissionsSchema,
   pushed: pushedSchema,
+  setBonusesReleased: z.literal(true).optional().catch(undefined),
   /** Accepted groups and archived tooltip removals belong to the same sourceCommit. */
   aliasGroups: aliasGroupsSchema.optional(),
   /** Maintainer moves fail closed: a malformed file must not silently restore exports. */

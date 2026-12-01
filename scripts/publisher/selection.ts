@@ -58,6 +58,7 @@ export interface HoldInputs {
   moves: InactiveMoves;
   facts: LegacyCatalog;
   testNativeBaseEnhanced?: boolean;
+  setBonusesReleased?: boolean;
   /** The reviewed digest of a saved document, as the ordinary path compares it. */
   digest(tooltip: Tooltip, hash: number): Promise<string | undefined>;
   checkAssociations?(tooltip: Tooltip): void;
@@ -271,7 +272,7 @@ export async function heldRows(
           throw new HttpError(422, message(error));
         }
       }
-      refuseHeldSetBonuses(own ? [own] : []);
+      if (!inputs.setBonusesReleased) refuseHeldSetBonuses(own ? [own] : []);
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
       hold({
@@ -285,7 +286,7 @@ export async function heldRows(
     if (removals.has(root)) continue;
     if (!own.custom && !facts[root])
       hold({ hash: root, code: 'refused', reason: 'Missing generator facts.' });
-    else if (isHeldSetBonus(own, facts[root]))
+    else if (!inputs.setBonusesReleased && isHeldSetBonus(own, facts[root]))
       hold({ hash: root, code: 'refused', reason: setBonusHoldMessage });
   }
   // 4. Dependencies, by Review's own rules: a row waits for every selected row it depends on.

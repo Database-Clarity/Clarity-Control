@@ -5,7 +5,8 @@ import {
   enhancedPublishPairs,
   isTextlessDescription,
   markupImports,
-  testNativeBaseEnhancedCapability,
+  productionPublishHoldsCapability,
+  publishHoldsCapability,
   resolveAlias,
   splitComposedEnhancedPair,
   switchingEnhancedPair,
@@ -99,14 +100,17 @@ interface Clearing {
   testNativeBaseEnhanced?: () => Promise<boolean>;
 }
 
-export function testNativeAdmission(github: GitHub, pin: unknown) {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
+export function publicationHoldsAdmission(github: GitHub, pin: unknown) {
+  const { GITHUB_OWNER, GITHUB_REPO, LIVE_BRANCH } = github.env;
+  const capability = publishHoldsCapability(pin, `${GITHUB_OWNER}/${GITHUB_REPO}`, LIVE_BRANCH);
   let verified: Promise<boolean> | undefined;
-  return () =>
-    (verified ??=
-      Array.isArray(capabilities) && capabilities.includes(testNativeBaseEnhancedCapability)
-        ? github.supportsTestNativeBaseEnhanced()
-        : Promise.resolve(false));
+  const native = () =>
+    (verified ??= capability
+      ? github.supportsNativePublication(capability)
+      : Promise.resolve(false));
+  const setBonuses = () =>
+    capability === productionPublishHoldsCapability ? native() : Promise.resolve(false);
+  return { native, setBonuses };
 }
 
 /** Fail closed, at one immutable data commit, before signing or writing consumer input.

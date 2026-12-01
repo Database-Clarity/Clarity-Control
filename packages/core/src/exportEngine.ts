@@ -3,8 +3,26 @@ export const exportEnginePinPath = '.exports/PIN';
 export const exportEngineCapabilitiesPath = '.exports/capabilities.json';
 export const enhancedSymbolPublisherCapability = 'enhancedSymbolV1';
 export const testNativeBaseEnhancedCapability = 'testNativeBaseEnhancedV1';
+export const productionPublishHoldsCapability = 'productionPublishHoldsV1';
 export const isNativeBaseEnhancedTestTarget = (repo: string, branch: string) =>
   repo === 'Database-Clarity/Live-Clarity-Database' && branch === 'converter-v2-test';
+export const isProductionPublishTarget = (repo: string, branch: string) =>
+  repo === 'Database-Clarity/Live-Clarity-Database' && branch === 'converter';
+
+export function publishHoldsCapability(pin: unknown, repo: string, branch: string) {
+  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
+  if (!Array.isArray(capabilities)) return undefined;
+  if (
+    isProductionPublishTarget(repo, branch) &&
+    capabilities.includes(productionPublishHoldsCapability)
+  )
+    return productionPublishHoldsCapability;
+  if (
+    isNativeBaseEnhancedTestTarget(repo, branch) &&
+    capabilities.includes(testNativeBaseEnhancedCapability)
+  )
+    return testNativeBaseEnhancedCapability;
+}
 export const missingEnhancedEngineCapability =
   'The target converter is missing the native enhanced symbol engine capability. Install the compatible engine before publishing.';
 export const missingDormantAssociationsEngineCapability =
@@ -56,6 +74,17 @@ export function engineSupportsNativeBaseEnhanced(
   return engineSupports(record, engineOid, pinOid, 'nativeBaseEnhanced');
 }
 
+export function engineSupportsProductionPublishHolds(
+  record: string | undefined,
+  engineOid: string | undefined,
+  pinOid: string | undefined,
+): boolean {
+  return (
+    engineSupportsNativeBaseEnhanced(record, engineOid, pinOid) &&
+    engineSupports(record, engineOid, pinOid, 'productionPublishHolds')
+  );
+}
+
 export function engineSupportsEnhancedOriginVariant(
   record: string | undefined,
   engineOid: string | undefined,
@@ -77,7 +106,11 @@ function engineSupports(
   engineOid: string | undefined,
   pinOid: string | undefined,
   feature:
-    'enhancedSymbol' | 'nativeBaseEnhanced' | 'enhancedOriginVariant' | 'dormantAssociations',
+    | 'enhancedSymbol'
+    | 'nativeBaseEnhanced'
+    | 'productionPublishHolds'
+    | 'enhancedOriginVariant'
+    | 'dormantAssociations',
 ): boolean {
   if (!record || record.length > 1024) return false;
   let capability: Record<string, unknown>;

@@ -180,6 +180,11 @@ describe('unpublishable rows', () => {
     const all = new Set([123, 900, 901]);
     expect(selectedPending(all, entries)).toEqual([123]);
     expect(publishableHashes(entries)).toEqual([123]);
+
+    state.bundle.setBonusesReleased = true;
+    expect(publishableHashes(await pendingTooltips(state)).sort()).toEqual([123, 900, 901]);
+    delete state.bundle.setBonusesReleased;
+    expect(publishableHashes(await pendingTooltips(state))).toEqual([123]);
   });
 });
 
