@@ -25,7 +25,7 @@ export function holdDetails(host, panel, onChange = () => {}, canOpen = () => tr
   host.addEventListener('pointerleave', () => { if (!host.contains(document.activeElement)) hide(); }, options);
   return () => { hide(); abort.abort(); };
 }
-// Compatibility helpers used by existing partner integrations.
+// Older display helpers, kept in this module. The examples on this page do not use them.
 export function sheetDetails(host, panel, dialog) {
   const abort = new AbortController(); let opener;
   host.addEventListener('click', event => {

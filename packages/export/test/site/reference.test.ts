@@ -824,68 +824,40 @@ test('historical English bytes render a current showcase and current format docs
   }
 });
 
-test('the setup example from HTML and Markdown runs against either published English format', async () => {
+test('the setup example from HTML and Markdown reads Chill Clip straight from the published file', async () => {
   const english = JSON.parse(Buffer.from(plan.bytes).toString());
   english.perks['2978966579'] = {
     name: 'Chill Clip',
     description: english.perks['-1'].description,
   };
   const forward = JSON.stringify(english);
-  const historical = forward.replaceAll('"symbol":', '"icon":');
-  english.perks['2978966579'].related = [];
-  const held = JSON.stringify(english);
   const artifacts = referenceSite((name) =>
-    name === 'reference/v2/lines/en.json' ? Buffer.from(historical) : undefined,
+    name === 'reference/v2/lines/en.json' ? Buffer.from(forward) : undefined,
   );
   const source = (name: string) => Buffer.from(artifacts.get(`reference/${name}`)!).toString();
   const page = document.createElement('div');
   page.innerHTML = source('index.html');
-  const target = document.createElement('div');
-  target.id = 'tooltip';
-  page.append(target);
   const htmlExample = page.querySelector('#start-code')!.textContent!;
-  const markdownExample = source('reference.md').match(
-    /```\n(import \{ decode, renderDom \}[^`]+)\n```/,
-  )?.[1];
+  const markdownExample = source('reference.md').match(/```\n(\/\/ Chill Clip[^`]+)\n```/)?.[1];
   expect(markdownExample).toBe(htmlExample);
-  const publishedModule = await import(
-    `data:text/javascript;base64,${Buffer.from(source('clarity-tooltip.js')).toString('base64')}`
-  );
-  expect(htmlExample).toBe(`import { decode, renderDom } from './clarity-tooltip.js';
-const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
-const response = await fetch(url);
-if (!response.ok) throw new Error('Data unavailable');
-const file = await response.json();
-const perks = decode(file, { source: 'published-reference' });
-const perk = perks['2978966579'];
-const lines = perk.descriptions.en;
-const content = renderDom(lines, { notes: 'popover' });
-document.querySelector('#tooltip').replaceChildren(content);`);
-  const run = async (fetch: typeof globalThis.fetch) => {
-    const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Data unavailable');
-    const file = await response.json();
-    const perks = publishedModule.decode(file, { source: 'published-reference' });
-    const perk = perks['2978966579'];
-    const lines = perk.descriptions.en;
-    const content = publishedModule.renderDom(lines, { notes: 'popover' });
-    page.querySelector('#tooltip')!.replaceChildren(content);
-  };
-  for (const response of [historical, forward, held]) {
-    const fetch = vi.fn(async () => new Response(response));
-    const result = run(fetch);
-    if (response === held) await expect(result).rejects.toThrow(/different format v2 contract/);
-    else {
-      await result;
-      const expected = publishedModule.renderDom(lines, { notes: 'popover' });
-      expect(target.textContent).toBe(expected.textContent);
-      expect(target.querySelectorAll('[role="img"]')).toHaveLength(
-        expected.querySelectorAll('[role="img"]').length,
-      );
-    }
-    expect(fetch).toHaveBeenCalledWith('https://data.d2clarity.com/reference/v2/lines/en.json');
+  // Direct reading: no renderer import and no Reference-only decoder option.
+  expect(htmlExample).not.toMatch(/import|decode|published-reference/);
+  const fetch = vi.fn(async () => new Response(forward));
+  const run = new Function('fetch', `return (async () => { ${htmlExample}\nreturn lines; })();`);
+  const lines = await run(fetch);
+  expect(fetch).toHaveBeenCalledWith('https://data.d2clarity.com/reference/v2/lines/en.json');
+  expect(lines).toEqual(renderer.decode(JSON.parse(forward))['2978966579'].descriptions.en);
+  // The four default structured files and the Exports page are linked from Get started and llms.txt.
+  const start = page.querySelector('#start')!;
+  const llms = Buffer.from(artifacts.get('llms.txt')!).toString();
+  for (const project of ['clarity', 'dim', 'lightgg', 'braytech']) {
+    const url = `https://data.d2clarity.com/${project}/v2/descriptions.json`;
+    expect(start.querySelector(`a[href="${url}"]`)).not.toBeNull();
+    expect(llms).toContain(url);
   }
+  expect(start.querySelector('a[href="https://control.d2clarity.com/#/exports"]')).not.toBeNull();
+  expect(llms).toContain('https://control.d2clarity.com/#/exports');
+  expect(page.querySelectorAll('noscript')).toHaveLength(1);
 });
 
 test('the emitted page reads promoted and cached files on language change and Retry', async () => {
