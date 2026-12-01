@@ -18,7 +18,7 @@ vi.mock('./api', async (original) => {
     ...actual,
     fetchTooltipReports: vi.fn(async (hash: number, lang: string) => {
       calls.fetch.push({ hash, lang });
-      return structuredClone(calls.reports);
+      return { reports: structuredClone(calls.reports), cursor: null };
     }),
     postReportAction: vi.fn(async (id: string, expected: number, action: { action: string }) => {
       calls.actions.push({ id, expected, action });
@@ -47,7 +47,8 @@ vi.mock('./indexStore', async (original) => ({
 }));
 
 import { ReportsHttpError } from './api';
-import { ReportsPane } from './ReportsPane';
+import { ReportsDetail, ReportsPane, useReportActivity, type PaneQueue } from './ReportsPane';
+import { useAdvanceSetting } from '../../compendium/advanceSetting';
 import { useReportsIndex } from './indexStore';
 import { useTooltipReports } from './reportsCache';
 import { useReportsTab } from './tabStore';
@@ -172,6 +173,7 @@ beforeEach(() => {
     report('r-cccccccc', { status: 'closed' }),
   ];
   useTooltipReports.getState().clear();
+  useReportActivity.setState({ scope: null, message: '', undo: null });
   useReportsTab.getState().setOpen(false);
   host = document.createElement('div');
   document.body.append(host);
@@ -232,8 +234,9 @@ describe('Reports pane', () => {
     expect(rows[0]!.getAttribute('aria-selected')).toBe('true');
     expect(rows[0]!.textContent).toMatch(/○\s+anonymous/);
     expect(rows[0]!.textContent).toContain('Gives 10%, not 7.5%.');
-    expect(rows[1]!.textContent).toMatch(/●\s+kyber3000 · filed 4, accepted 3/);
-    expect(rows[1]!.textContent).toContain('claimed by hazel');
+    expect(rows[1]!.textContent).toMatch(/●\s+kyber3000/);
+    expect(rows[1]!.textContent).toContain('Claimed by hazel · 4 filed, 3 accepted');
+
     const video = rows[1]!.querySelector('a')!;
     expect(video.getAttribute('rel')).toBe('noopener noreferrer');
     await click(buttons('Show 1 resolved')[0]);
@@ -376,5 +379,188 @@ describe('Reports pane', () => {
     expect(host.querySelector('[data-report="r-cccccccc"]')!.textContent).toContain(
       'Text changed since this report.',
     );
+  });
+});
+
+describe('Deciding several reports at once', () => {
+  it('sends each ticked report with its own version and says how many went through', async () => {
+    calls.reports = [
+      report('r-aaaaaaaa', { version: 3 }),
+      report('r-bbbbbbbb', { version: 7 }),
+      report('r-cccccccc', { version: 9 }),
+    ];
+    let n = 0;
+    calls.actionResult = () => {
+      n++;
+      if (n === 2) throw new ReportsHttpError(409, 'Report changed');
+      return { id: 'x', status: 'triaged', version: 99 };
+    };
+    await render(editor, { count: 3 });
+    for (const id of ['r-aaaaaaaa', 'r-bbbbbbbb', 'r-cccccccc'])
+      await click(host.querySelector<HTMLInputElement>(`[aria-label="Tick ${id}"]`)!);
+    expect(host.textContent).toContain('3 reports ticked');
+    await click(buttons('Triage 3')[0]);
+    // In order, each with its own expected version; the run stops at the first refusal.
+    expect(calls.actions.map(({ id, expected }) => [id, expected])).toEqual([
+      ['r-aaaaaaaa', 3],
+      ['r-bbbbbbbb', 7],
+    ]);
+    expect(host.querySelector('[role="status"]')!.textContent).toContain(
+      '1 of 3 triaged; the rest were not changed. r-bbbbbbbb: Report changed. Reloaded.',
+    );
+  });
+});
+
+describe('The Reports page around the pane', () => {
+  const queue = (patch: Partial<PaneQueue> = {}) => {
+    const onMoved = vi.fn();
+    return {
+      lane: 'open' as const,
+      expected: 2,
+      prepareMove: () => onMoved,
+      onMoved,
+      onStep: vi.fn(),
+      onOpenEditor: vi.fn(),
+      onFocusList: vi.fn(),
+      focus: false,
+      onFocused: vi.fn(),
+      ...patch,
+    };
+  };
+  async function renderPage(q: PaneQueue, { hash = 10, user = editor } = {}) {
+    useReportsIndex.setState({ open: new Map([[hash, { en: 2 }]]), owner: 'x' });
+    await act(async () =>
+      root.render(
+        <ReportsDetail
+          key={hash}
+          hash={hash}
+          lang="en"
+          user={user}
+          text="7.5% Light"
+          globals={{ variables: '', titles: '' }}
+          queue={q}
+        />,
+      ),
+    );
+    await settle();
+  }
+
+  it('triage moves to the next new report, then tells the page the lane lost one', async () => {
+    useAdvanceSetting.setState({ ms: 0 });
+    calls.reports = [
+      report('r-aaaaaaaa'),
+      report('r-bbbbbbbb'),
+      report('r-zzzzzzzz', { status: 'triaged' }),
+    ];
+    const q = queue();
+    await renderPage(q);
+    expect(host.querySelector('[aria-selected="true"]')?.getAttribute('data-report')).toBe(
+      'r-aaaaaaaa',
+    );
+    await click(host.querySelector<HTMLElement>('[data-keys~="enter"]')!);
+    expect(calls.actions[0]).toMatchObject({ id: 'r-aaaaaaaa', action: { action: 'triage' } });
+    expect(q.onMoved).toHaveBeenCalledWith('triaged', 1);
+    expect(host.querySelector('[aria-selected="true"]')?.getAttribute('data-report')).toBe(
+      'r-bbbbbbbb',
+    );
+    // U undoes the triage: a reopen with the version the triage returned (the Worker allows it
+    // only to whoever triaged, while nothing else changed).
+    await click(host.querySelector<HTMLElement>('[data-keys~="u"]')!);
+    expect(calls.actions[1]).toEqual({
+      id: 'r-aaaaaaaa',
+      expected: 4,
+      action: { action: 'reopen' },
+    });
+  });
+
+  it('a list that disagrees with the page reloads once; Skip past the last moves to the next tooltip', async () => {
+    calls.reports = [report('r-aaaaaaaa')];
+    useTooltipReports.setState({
+      entries: { '10:en': { reports: [], loading: false, error: null } },
+      owner: null,
+    });
+    const q = queue({ expected: 1 });
+    await renderPage(q);
+    expect(calls.fetch).toHaveLength(1);
+    await click(host.querySelector<HTMLElement>('[data-keys~="s"]')!);
+    expect(q.onStep).toHaveBeenCalledWith(1);
+  });
+
+  it('Undo made on one tooltip reopens that tooltip’s copy from another one', async () => {
+    useAdvanceSetting.setState({ ms: 0 });
+    calls.reports = [report('r-aaaaaaaa'), report('r-bbbbbbbb')];
+    await renderPage(queue());
+    await click(host.querySelector<HTMLElement>('[data-keys~="enter"]')!);
+    expect(useTooltipReports.getState().entries['10:en']?.reports?.[0]?.status).toBe('triaged');
+    // The page moved on to tooltip 11; U there still undoes the triage made on 10.
+    await renderPage(queue(), { hash: 11 });
+    await click(host.querySelector<HTMLElement>('[data-keys~="u"]')!);
+    expect(calls.actions.at(-1)).toEqual({
+      id: 'r-aaaaaaaa',
+      expected: 4,
+      action: { action: 'reopen' },
+    });
+    expect(useTooltipReports.getState().entries['10:en']?.reports?.[0]?.status).toBe('open');
+  });
+
+  it('Claim out of To triage moves the lane, as any status change does', async () => {
+    useAdvanceSetting.setState({ ms: 0 });
+    calls.reports = [report('r-aaaaaaaa')];
+    const q = queue({ expected: 1 });
+    await renderPage(q);
+    await click(buttons('⋯')[0]);
+    await click(buttons('Claim')[0]);
+    expect(calls.actions[0]).toMatchObject({ action: { action: 'claim' } });
+    expect(q.onMoved).toHaveBeenCalledWith('triaged', 1);
+  });
+
+  it('keeps only the reports actually restored by a quick partial Undo in the lane', async () => {
+    useAdvanceSetting.setState({ ms: 10_000 });
+    const a = report('r-aaaaaaaa');
+    const b = report('r-bbbbbbbb');
+    calls.reports = [a, b];
+    const q = queue();
+    await renderPage(q);
+    for (const id of [a.id, b.id])
+      await click(host.querySelector<HTMLInputElement>(`[aria-label="Tick ${id}"]`)!);
+    expect(host.textContent).toContain('2 reports ticked');
+    await click(host.querySelector<HTMLElement>('[data-keys~="enter"]')!);
+    const reopened = { ...a, status: 'open', version: 5 };
+    const stillTriaged = { ...b, status: 'triaged', version: 5 };
+    calls.reports = [reopened, stillTriaged];
+    calls.actionResult = () => {
+      if (calls.actions.at(-1)?.id === b.id) throw new ReportsHttpError(409, 'Report changed');
+      return reopened;
+    };
+    await click(host.querySelector<HTMLElement>('[data-keys~="u"]')!);
+    await act(async () => root.render(<></>));
+    expect(q.onMoved.mock.calls).toEqual([['triaged', 1]]);
+  });
+
+  it('Delete of a lane report moves the lane', async () => {
+    calls.reports = [report('r-aaaaaaaa')];
+    const q = queue({ expected: 1 });
+    await renderPage(q, { user: maintainer });
+    await click(buttons('⋯')[0]);
+    await click(buttons('Delete…')[0]);
+    await click(buttons('Delete report')[0]);
+    expect(q.onMoved).toHaveBeenCalledWith(null, 1);
+  });
+
+  it('a move still pending when the tooltip goes (a key during the pause) is not dropped', async () => {
+    useAdvanceSetting.setState({ ms: 10_000 });
+    calls.reports = [report('r-aaaaaaaa'), report('r-bbbbbbbb')];
+    const q = queue();
+    await renderPage(q);
+    await click(host.querySelector<HTMLElement>('[data-keys~="enter"]')!);
+    expect(q.onMoved).not.toHaveBeenCalled();
+    await act(async () => root.render(<></>));
+    expect(q.onMoved).toHaveBeenCalledWith('triaged', 1);
+  });
+
+  it('the report the page selects is the one the editor’s pane opens on', async () => {
+    calls.reports = [report('r-aaaaaaaa'), report('r-bbbbbbbb', { status: 'triaged' })];
+    await renderPage(queue({ lane: 'triaged', expected: 1 }));
+    expect(useTooltipReports.getState().entries['10:en']?.selectedId).toBe('r-bbbbbbbb');
   });
 });

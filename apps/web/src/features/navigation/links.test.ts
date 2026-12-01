@@ -15,6 +15,7 @@ describe('workspaceMenu', () => {
       '/translations',
       '/drift',
       '/lost-text',
+      '/reports',
       '/sandbox-perks',
       '/archive',
       '/globals',

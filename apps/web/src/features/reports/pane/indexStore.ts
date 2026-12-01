@@ -56,15 +56,22 @@ export const useReportsIndex = create<IndexState>((set, get) => ({
       return Promise.resolve();
     const loading = fetchReportsIndex(current.open ? current.etag : undefined)
       .then((result) => {
-        if (get().owner !== owner) return;
+        if (get().loading !== loading) return;
         if (result.unchanged) set({ checkedAt: Date.now(), failed: false });
         else {
           const bodies = useTooltipReports.getState();
-          if (bodies.owner === owner && result.index.scope !== get().scope) bodies.clear();
+          const scope = result.index.scope;
+          const previousScope = get().scope;
+          // On first load, compare against the authenticated session's permissions.
+          const scopeChanged =
+            previousScope === undefined
+              ? scope !== undefined && scope !== sessionMarkerScope(owner)
+              : scope !== previousScope;
+          if (bodies.owner === owner && scopeChanged) bodies.clear();
           set({
             open: toMap(result.index.open),
             etag: result.etag,
-            scope: result.index.scope,
+            scope,
             checkedAt: Date.now(),
             failed: false,
           });
@@ -73,7 +80,7 @@ export const useReportsIndex = create<IndexState>((set, get) => ({
       .catch((error: unknown) => {
         // Failure = no markers, even after an earlier success (a 403 means the role is gone):
         // drop the old counts; the next focus or Retry tries again.
-        if (get().owner !== owner) return;
+        if (get().loading !== loading) return;
         const bodies = useTooltipReports.getState();
         if (
           bodies.owner === owner &&
@@ -144,17 +151,23 @@ function fingerprint(token: string | null) {
 const ownerKey = (user: User, token: string | null) =>
   `${user.id}:${user.role}:${(user.languages ?? []).join(',')}:${fingerprint(token)}`;
 
+/** The marker scope the Worker derives from this role and its assigned languages. */
+function sessionMarkerScope(owner: string): string | undefined {
+  const { user, token } = useAuthStore.getState();
+  if (!user || ownerKey(user, token) !== owner) return undefined;
+  if (user.role === 'maintainer') return 'all';
+  const languages = reportLanguages(user);
+  return languages === null ? 'ordinary' : `assigned:${[...new Set(languages)].sort().join(',')}`;
+}
+
 /**
  * Loads the index once per session, at idle after the editor data, for role holders only, and
  * revalidates on window focus at most every 5 minutes. Nothing about reports is requested on a
  * tooltip open.
  */
 export function useReportsIndexLoader() {
-  const user = useAuthStore((state) => state.user);
-  const token = useAuthStore((state) => state.token);
   const ready = useDataStore((state) => state.status === 'ready');
-  const allowed = seesReports(user);
-  const key = allowed ? ownerKey(user, token) : null;
+  const key = useReportsSessionKey();
   useEffect(() => {
     // Report bodies are private to the session that fetched them.
     useTooltipReports.getState().setOwner(key);
@@ -181,6 +194,16 @@ export function useReportsIndexLoader() {
       document.removeEventListener('visibilitychange', onFocus);
     };
   }, [key, ready]);
+}
+
+/**
+ * The key report data belongs to (account, role, languages, sign-in), or null for a viewer who
+ * may not see reports. It changes at once when any of them does, even without a page load.
+ */
+export function useReportsSessionKey(): string | null {
+  const user = useAuthStore((state) => state.user);
+  const token = useAuthStore((state) => state.token);
+  return seesReports(user) ? ownerKey(user, token) : null;
 }
 
 /** After an action: revalidate now (a 304 if nothing moved the marker revision). */

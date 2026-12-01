@@ -10,6 +10,8 @@ import { visitOf, type QueueItem, type QueueVisit, type WorkQueue } from './mode
 import { queueSources, type SourceContext } from './sources';
 import { useWorkQueues } from './store';
 import { useMarkedQueueBits } from '../marks/queue';
+import { useReportsIndex } from '../reports/pane/indexStore';
+import { useTooltipReports } from '../reports/pane/reportsCache';
 
 /** The source's context for completion tests and rebuilds, or null before data loads. */
 export function useSourceContext(): SourceContext | null {
@@ -48,12 +50,17 @@ export function useQueueDone(queue: WorkQueue | undefined): (item: QueueItem) =>
   const source = queue?.source;
   const items = queue?.items;
   const origin = queue?.origin;
+  // A Reports run is done by the reports themselves: decisions in the pane and the marker index
+  // answer it, not drafts.
+  const reportBodies = useTooltipReports((state) => (source === 'reports' ? state.entries : null));
+  const reportIndex = useReportsIndex((state) => (source === 'reports' ? state.open : null));
   const test = useMemo(
     () =>
       source && source !== 'marks' && context
         ? queueSources[source].done(context, origin)
         : undefined,
-    [source, context, origin],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the report stores are read by `done`
+    [source, context, origin, reportBodies, reportIndex],
   );
   const bits = useDraftStore((state) =>
     test && items ? items.map((item) => (test(item, state.drafts) ? '1' : '0')).join('') : '',

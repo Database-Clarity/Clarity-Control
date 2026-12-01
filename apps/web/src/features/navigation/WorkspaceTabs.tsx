@@ -82,7 +82,15 @@ export function WorkspaceTabs({
       routeFor={routeFor}
       warmup={<CompendiumWarmup />}
       badge={<CompendiumBadge count={count} className={styles.badge} />}
-      reports={<ReportsEntry key="reports" className={styles.tab} badgeClassName={styles.badge} />}
+      reports={
+        <ReportsEntry
+          key="reports"
+          to={routeFor('/reports')}
+          current={current === '/reports'}
+          className={styles.tab}
+          badgeClassName={styles.badge}
+        />
+      }
     />
   );
 }
@@ -233,6 +241,8 @@ export function WorkspaceList({
       badge={<CompendiumBadge count={count} className={styles.badge} />}
       reports={
         <ReportsMenuRow
+          to={routeFor('/reports')}
+          current={current === '/reports'}
           className={styles.row}
           badgeClassName={styles.badge}
           onNavigate={onNavigate}

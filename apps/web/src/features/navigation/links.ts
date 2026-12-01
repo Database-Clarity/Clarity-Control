@@ -17,6 +17,7 @@ export const links: readonly NavLink[] = [
   { to: '/translations', label: 'Translations' },
   { to: '/drift', label: 'Bungie drift' },
   { to: '/lost-text', label: 'Lost text' },
+  { to: '/reports', label: 'Reports' },
   { to: '/sandbox-perks', label: 'Sandbox perks' },
   { to: '/archive', label: 'Archive' },
   { to: '/globals', label: 'Globals' },

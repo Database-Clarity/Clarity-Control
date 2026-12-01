@@ -468,3 +468,86 @@
     background: color-mix(in srgb, var(--warn) 34%, transparent);
   }
 }
+
+// Deciding several at once: a tick box before the report's id (Space).
+.tick {
+  flex: none;
+  align-self: center;
+  margin: 0;
+  accent-color: var(--accent-ink);
+}
+
+// Claimed by, Same issue, and the reporter's record: one quiet line under the report.
+.quiet {
+  margin: 0.125rem 0 0;
+  font-size: 0.6875rem;
+  color: var(--text3);
+}
+
+// A Popover trigger that carries a key (data-keys) for the Reports page.
+.wrap {
+  display: contents;
+}
+
+// A key's letter on its button (the Reports page).
+.key {
+  padding: 0 0.25rem;
+  font: inherit;
+  font-size: 0.6875rem;
+  color: var(--text2);
+  border: 1px solid var(--ghost-edge);
+  border-radius: 0.125rem;
+  @include theme.mobile-or-coarse {
+    display: none;
+  }
+}
+
+// The lane's one solid accent control (Enter), as Confirm in the Compendium queue.
+.action.solid {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+  .key {
+    color: inherit;
+    border-color: currentColor;
+  }
+}
+
+// The Reports page: the tooltip at the width players see beside its reports, or above them
+// where the main column is narrow.
+.body[data-queue] {
+  container-type: inline-size;
+  font-size: 0.8125rem;
+  min-height: 0;
+  @include theme.mobile {
+    min-height: 0;
+  }
+}
+.columns {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  @container (min-width: 46rem) {
+    display: grid;
+    grid-template-columns: 21.5rem minmax(0, 1fr);
+    align-items: start;
+  }
+  .copy {
+    margin: 0;
+    max-width: 21.5rem;
+    font-size: 0.875rem;
+  }
+}
+.reportsColumn {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  > .list {
+    padding: 0;
+  }
+}
+.body[data-queue] > .bar {
+  margin-top: 0.75rem;
+  padding: 0.375rem 0;
+}

@@ -6,6 +6,7 @@ const server = vi.hoisted(() => ({
   scope: undefined as string | undefined,
   open: {} as Record<string, Record<string, number>>,
   fail: false,
+  delay: null as Promise<void> | null,
 }));
 vi.mock('../../../services/api', async (original) => ({
   ...(await original<typeof import('../../../services/api')>()),
@@ -16,23 +17,31 @@ vi.mock('../../../services/api', async (original) => ({
     const etag = `"${server.rev}"`;
     if (new Headers(init?.headers).get('If-None-Match') === etag)
       return new Response(null, { status: 304, headers: { ETag: etag } });
-    return new Response(JSON.stringify({ v: 1, rev: server.rev, scope: server.scope, open: server.open }), {
-      headers: { ETag: etag, 'Content-Type': 'application/json' },
-    });
+    const response = new Response(
+      JSON.stringify({ v: 1, rev: server.rev, scope: server.scope, open: server.open }),
+      {
+        headers: { ETag: etag, 'Content-Type': 'application/json' },
+      },
+    );
+    if (server.delay) await server.delay;
+    return response;
   },
 }));
 
 import { openCount, openPairs, reportLanguages, revalidateMs, useReportsIndex } from './indexStore';
-import { useTooltipReports } from './reportsCache';
+import { reportAccessIsCurrent, useReportActivity, useTooltipReports } from './reportsCache';
+import { useAuthStore } from '../../../stores/auth';
 
 beforeEach(() => {
   requests.length = 0;
   server.rev = '7';
   server.scope = undefined;
   server.fail = false;
+  server.delay = null;
   server.open = { '124726501': { en: 2, de: 1 }, '42': { en: 1 } };
   useReportsIndex.getState().reset();
   useTooltipReports.getState().setOwner(null);
+  useAuthStore.setState({ user: null, token: null });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -106,6 +115,59 @@ describe('reports marker index', () => {
     expect(new Headers(requests.at(-1)!.init?.headers).get('If-None-Match')).toBeNull();
     expect(useReportsIndex.getState()).toMatchObject({ failed: false });
     expect(useReportsIndex.getState().open?.size).toBe(2);
+  });
+
+  it('keeps same-session detail work when the first marker response establishes the scope', async () => {
+    const owner = '1:maintainer::0';
+    useAuthStore.setState({ user: { id: 1, login: 'owner', role: 'maintainer' } });
+    useTooltipReports.getState().setOwner(owner);
+    const entries = { '42:en': { reports: [], loading: false, error: null } };
+    useTooltipReports.setState({ entries });
+    const allowed = reportAccessIsCurrent('42:en');
+    const activityVersion = useReportActivity.getState().resetVersion;
+
+    server.scope = 'all';
+    await useReportsIndex.getState().load(owner);
+
+    expect(allowed()).toBe(true);
+    expect(useTooltipReports.getState().entries).toBe(entries);
+    expect(useReportActivity.getState().resetVersion).toBe(activityVersion);
+  });
+
+  it('clears cached detail work when the first marker scope differs from the signed-in role', async () => {
+    const owner = '1:maintainer::0';
+    useAuthStore.setState({ user: { id: 1, login: 'owner', role: 'maintainer' } });
+    useTooltipReports.getState().setOwner(owner);
+    useTooltipReports.setState({
+      entries: { '42:en': { reports: [], loading: false, error: null } },
+    });
+    const allowed = reportAccessIsCurrent('42:en');
+
+    server.scope = 'ordinary';
+    await useReportsIndex.getState().load(owner);
+
+    expect(allowed()).toBe(false);
+    expect(useTooltipReports.getState().entries).toEqual({});
+  });
+
+  it('ignores a prior marker response after returning to the same account', async () => {
+    const owner = '1:maintainer';
+    const { load, reset } = useReportsIndex.getState();
+    let release!: () => void;
+    server.delay = new Promise((resolve) => (release = resolve));
+    server.scope = 'ordinary';
+    const old = load(owner);
+    reset();
+    server.delay = null;
+    server.scope = 'all';
+    await load(owner);
+    useTooltipReports.getState().setOwner(owner);
+    const entries = { '42:en': { reports: [], loading: false, error: null } };
+    useTooltipReports.setState({ entries });
+    release();
+    await old;
+    expect(useReportsIndex.getState().scope).toBe('all');
+    expect(useTooltipReports.getState().entries).toBe(entries);
   });
 
   it.each([0, 1])('clears cached bodies when scope narrows with %s unchanged open reports', async (count) => {
