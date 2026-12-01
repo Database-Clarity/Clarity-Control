@@ -960,7 +960,16 @@ function ReportsBody({
           maintainer={maintainer}
           busy={pending !== null}
           onAction={(action) => act(selected, action)}
-          onDecide={(actionFor) => decide(targets2, actionFor)}
+          onDecide={(actionFor, keyboardReject) => {
+            // Reject can replace its opener when the next report becomes selected.
+            if (
+              keyboardReject &&
+              queue &&
+              active.some((report) => isActive(report) && !targets2.includes(report))
+            )
+              list.current?.focus({ preventScroll: true });
+            return decide(targets2, actionFor);
+          }}
           onDelete={() => setConfirmDelete(selected)}
           onClearTicks={() => setTicks(new Set())}
           onTickAll={decidable.length > 1 ? tickAll : undefined}
@@ -1404,7 +1413,10 @@ function ActionBar({
   maintainer: boolean;
   busy: boolean;
   onAction(action: PaneAction): Promise<string | null>;
-  onDecide(actionFor: (report: PaneReport) => PaneAction | null): Promise<string | null>;
+  onDecide(
+    actionFor: (report: PaneReport) => PaneAction | null,
+    keyboardReject?: boolean,
+  ): Promise<string | null>;
   onDelete(): void;
   onClearTicks(): void;
   /** Tick (or untick) every report the bar can decide (A); absent with fewer than two. */
@@ -1570,10 +1582,11 @@ function ActionBar({
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => {
+                        onClick={(event) => {
                           close();
-                          void onDecide((target) =>
-                            isActive(target) ? { action: 'reject', reason } : null,
+                          void onDecide(
+                            (target) => (isActive(target) ? { action: 'reject', reason } : null),
+                            event.detail === 0,
                           );
                         }}
                       >
