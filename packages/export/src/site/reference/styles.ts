@@ -172,6 +172,7 @@ nav a:is(:hover,:focus-visible){text-decoration:underline}nav a[aria-current]{bo
 main{min-width:0;padding:0 20px 36px}section{padding:20px 0;border-bottom:1px solid var(--line)}
 h2{font-size:20px;margin:0 0 10px}h3{font-size:15px;margin:12px 0 6px}h4{font-size:14px;margin:0}
 p{margin:8px 0}small,.muted{color:var(--text2)}
+#start :is(a,code){overflow-wrap:anywhere}
 button,input,select{font:inherit;color:var(--text);background:var(--ctl);border:1px solid var(--ctl-edge);border-radius:3px;min-height:36px;padding:5px 8px;max-width:100%}
 button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:flex;align-items:end;flex-wrap:wrap;gap:8px}.controls label{display:grid;gap:4px}
 .controls input,.controls select{width:100%}.controls label:last-child{max-width:100%}
