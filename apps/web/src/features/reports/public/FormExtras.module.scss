@@ -40,6 +40,18 @@
 .versionText {
   overflow: auto;
   min-height: 0;
+
+  // Show the clipped text edge even with overlay scrollbars. At the end, the strip
+  // follows the last line in the scroll flow so the line can be read in full.
+  &::after {
+    content: '';
+    display: block;
+    position: sticky;
+    bottom: 0;
+    height: 1rem;
+    background: linear-gradient(transparent, var(--page));
+    pointer-events: none;
+  }
 }
 
 .otherVersion,
