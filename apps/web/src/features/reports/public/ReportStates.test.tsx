@@ -520,7 +520,31 @@ describe('report form states', () => {
   });
 });
 
-describe('receipt and My reports scope', () => {
+describe('editor report routes', () => {
+  it('links to Feedback home or the exact item and encoded anchor as the route changes', async () => {
+    const { ReportPublicPage } = await import('./ReportPublicPage');
+    const router = createMemoryRouter([{ path: '/report/*', element: <ReportPublicPage /> }], {
+      initialEntries: ['/report?lang=de&q=ignore'],
+    });
+    await act(async () => root.render(<RouterProvider router={router} />));
+    const href = () => host.querySelector('main a')?.getAttribute('href');
+    const home = 'https://feedback.d2clarity.com/#/feedback';
+    expect(href()).toBe(home);
+
+    await act(async () => router.navigate('/report/218281600'));
+    expect(href()).toBe(`${home}/218281600`);
+
+    const search = '?lang=de&q=St%C3%A4rke%20%2B%205%25%20%26%20%23&src=partner%2Ftool';
+    await act(async () => router.navigate(`/report/218281600${search}`));
+    expect(href()).toBe(`${home}/218281600${search}`);
+
+    await act(async () => router.navigate(-1));
+    expect(href()).toBe(`${home}/218281600`);
+    await act(async () => router.navigate(1));
+    expect(href()).toBe(`${home}/218281600${search}`);
+    expect(host.querySelector('a[aria-label="Feedback home"]')?.getAttribute('href')).toBe(home);
+  });
+
   it('never sends one report’s secret for another, and drops one account’s rows for the next', async () => {
     const fetch = vi.fn(async (url: string) => {
       if (url.endsWith('/reports/r/r-aaaaaaaa') || url.endsWith('/reports/r/r-bbbbbbbb'))
@@ -547,15 +571,12 @@ describe('receipt and My reports scope', () => {
     vi.stubEnv('VITE_API_URL', 'https://worker.example');
     const { useAuthStore } = await import('../../../stores/auth');
     useAuthStore.setState({ user: null, loading: false });
-    const { ReceiptForReport, MyReportsForAccount } = await import('./ReportPublicPage');
+    const { ReportPublicPage } = await import('./ReportPublicPage');
     // The account transition is the subject here. Resolve the lazy view's test-runner
     // transform before starting the two-second DOM assertion window.
     await import('./MyReports');
     const router = createMemoryRouter(
-      [
-        { path: '/report/r/:id', element: <ReceiptForReport /> },
-        { path: '/report/mine', element: <MyReportsForAccount /> },
-      ],
+      [{ path: '/report/*', element: <ReportPublicPage /> }],
       { initialEntries: ['/report/r/r-aaaaaaaa?w=secret-a-000000000000000000000000000000'] },
     );
     await act(async () => root.render(<RouterProvider router={router} />));
@@ -570,6 +591,10 @@ describe('receipt and My reports scope', () => {
       'https://worker.example/reports/r/r-aaaaaaaa/view',
     ]);
     expect(host.querySelector('#receipt-link')).toBeNull();
+    const feedbackHome = 'https://feedback.d2clarity.com/#/feedback';
+    expect(host.querySelector('main a[href^="https://feedback."]')?.getAttribute('href')).toBe(
+      feedbackHome,
+    );
 
     await act(async () =>
       useAuthStore.setState({ user: { login: 'alice' } as never, loading: false }),
@@ -577,6 +602,10 @@ describe('receipt and My reports scope', () => {
     await act(async () => router.navigate('/report/mine'));
     await until(() => host.textContent?.includes('A only') ?? false, 'the account’s reports');
     expect(host.textContent).toContain('A only');
+    expect(host.querySelector('a[href="/report/r/r-aaaaaaaa"]')).not.toBeNull();
+    expect(host.querySelector('main a[href^="https://feedback."]')?.getAttribute('href')).toBe(
+      feedbackHome,
+    );
     fetch.mockImplementation(async (url: string) =>
       url.endsWith('/reports/mine') ? json({ error: 'Down' }, 503) : json(catalog),
     );
