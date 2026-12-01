@@ -67,8 +67,10 @@ import { useReportBase } from './feedbackRoutes';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
+import { counterpartOf } from './versions';
 
-// Both enhanced versions and Bungie's text arrive after the tooltip paints (one lazy chunk).
+// Both enhanced versions and Bungie's text arrive after the tooltip paints (one lazy chunk); their
+// space is held from first paint (.pairSlot, .bungieSlot) so the fields below never move.
 const loadExtras = () => import('./FormExtras');
 const OtherVersion = lazy(() => loadExtras().then((m) => ({ default: m.OtherVersion })));
 const BungieDisclosure = lazy(() => loadExtras().then((m) => ({ default: m.BungieDisclosure })));
@@ -261,6 +263,26 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       active = false;
     };
   }, [viewed, load]);
+
+  // A pair's slot holds the other version's text at the reported version's measured height.
+  const pair = useMemo(
+    () => load.kind === 'ready' && counterpartOf(load.catalog, viewed) !== undefined,
+    [load, viewed],
+  );
+  // Measured as the slot attaches (the form body may mount after its data, behind a skeleton).
+  const slotObserver = useRef<ResizeObserver | null>(null);
+  const pairSlot = useCallback((slot: HTMLDivElement | null) => {
+    slotObserver.current?.disconnect();
+    slotObserver.current = null;
+    const tooltip = slot?.previousElementSibling;
+    if (!slot || !tooltip) return;
+    const measure = () =>
+      slot.style.setProperty('--other-h', `${tooltip.getBoundingClientRect().height}px`);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    slotObserver.current = new ResizeObserver(measure);
+    slotObserver.current.observe(tooltip);
+  }, []);
 
   const settled = load.kind !== 'loading';
   useEffect(() => {
@@ -1053,10 +1075,14 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
               onSelect={onSelect}
               onLineKey={onLineKey}
             />
-            {painted && load.kind === 'ready' && (
-              <Suspense fallback={null}>
-                <OtherVersion viewed={viewed} catalog={load.catalog} render={r} />
-              </Suspense>
+            {pair && load.kind === 'ready' && (
+              <div ref={pairSlot} className={styles.pairSlot}>
+                {painted && (
+                  <Suspense fallback={null}>
+                    <OtherVersion viewed={viewed} catalog={load.catalog} render={r} />
+                  </Suspense>
+                )}
+              </div>
             )}
             {r.lang !== 'en' && (
               <section className={styles.original} aria-label="Original English">
@@ -1074,10 +1100,14 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 )}
               </section>
             )}
-            {painted && load.kind === 'ready' && (
-              <Suspense fallback={null}>
-                <BungieDisclosure viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
-              </Suspense>
+            {load.kind === 'ready' && (
+              <div className={styles.bungieSlot}>
+                {painted && (
+                  <Suspense fallback={null}>
+                    <BungieDisclosure viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
+                  </Suspense>
+                )}
+              </div>
             )}
             <p className={`${styles.muted} ${styles.privacyWide}`}>{privacyLine}</p>
           </section>

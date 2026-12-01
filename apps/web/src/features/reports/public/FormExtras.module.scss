@@ -1,8 +1,14 @@
+@use '../../../data/variables' as theme;
+
 // Added after the form paints (FormExtras): both stored versions of an enhanced pair, with a
-// label row above the other version's read-only text, and the Original Bungie text row.
+// label row above the other version's read-only text, and the Original Bungie text row. Row
+// heights are fixed: ReportPage.module.scss reserves exactly this space (.pairSlot, .bungieSlot)
+// from first paint, so nothing below moves when they arrive.
 .reporting {
+  height: 1.5rem;
   padding-top: 0.25rem;
   font-size: 0.75rem;
+  line-height: 1.25rem;
   color: var(--text2);
 }
 
@@ -14,6 +20,9 @@
   margin: 0.25rem 0 0.125rem;
   font-size: 0.8125rem;
   font-weight: 700;
+  @include theme.mobile-or-coarse {
+    min-height: var(--tap);
+  }
 }
 
 .versionSwitch {
