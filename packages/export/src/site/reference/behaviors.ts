@@ -18,7 +18,7 @@ export function holdDetails(host, panel, onChange = () => {}, canOpen = () => tr
   };
   document.addEventListener('keydown', event => {
     const context = host.contains(document.activeElement) || host.matches(':hover');
-    if (event.key.toLowerCase() === key && !event.ctrlKey && !event.metaKey && !event.altKey &&
+    if (!event.repeat && event.key.toLowerCase() === key && !event.ctrlKey && !event.metaKey && !event.altKey &&
         !event.target.closest?.('input,select,textarea,[contenteditable]') && context && canOpen()) setOpen(true);
   }, options);
   const hide = () => { if (held) setOpen(false); };
