@@ -5,7 +5,17 @@ import {
   maxReportFileName,
   maxReportFileNote,
 } from '../../../../../../packages/core/src/reports/attachments';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { languageLabel } from '../../../languageLabels';
 import { categorySpecs } from '../../../services/categoryLabels';
@@ -57,6 +67,18 @@ import { useReportBase } from './feedbackRoutes';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
+import { PanelRow } from '../../../ui/PanelRow';
+import { counterpartOf, reportVersion, versionLabel } from './versions';
+
+const BungieText = lazy(() => import('./BungieText'));
+const bungieKey = 'clarity.feedback.bungieText.open';
+function bungieOpen(): boolean {
+  try {
+    return localStorage.getItem(bungieKey) === '1';
+  } catch {
+    return false;
+  }
+}
 
 type SendClient = typeof import('./sendClient');
 let sendClient: SendClient | undefined;
@@ -86,6 +108,8 @@ export interface ReceiptState {
   notes: number;
   viewed: number;
   owner: number;
+  /** Base or Enhanced, for entries stored in both versions. */
+  version?: string;
   uploads: string[];
 }
 
@@ -138,6 +162,9 @@ export function ReportForm() {
   const [zoom, setZoom] = useState<string | null>(null);
   const screenshotUrls = useRef(new Set<string>());
   const [original, setOriginal] = useState<{ commit: string; render?: ReportRender }>();
+  // The other version of an enhanced pair, shown read-only under the one being reported.
+  const [other, setOther] = useState<{ key: string; render?: ReportRender }>();
+  const [bungie, setBungie] = useState(bungieOpen);
   const [interactive, setInteractive] = useState(false);
   const check = useRef<HumanCheck | null>(null);
   const checkBox = useRef<HTMLDivElement>(null);
@@ -239,6 +266,21 @@ export function ReportForm() {
       active = false;
     };
   }, [viewed, load]);
+
+  const counterpart = load.kind === 'ready' ? counterpartOf(load.catalog, viewed) : undefined;
+  const otherKey =
+    load.kind === 'ready' ? `${counterpart}:${load.render.seenLang}:${load.render.dataCommit}` : '';
+  useEffect(() => {
+    if (load.kind !== 'ready' || counterpart === undefined) return;
+    let active = true;
+    loadReportRender(counterpart, load.render.seenLang, load.catalog).then(
+      (render) => active && setOther({ key: otherKey, render }),
+      () => active && setOther({ key: otherKey }),
+    );
+    return () => {
+      active = false;
+    };
+  }, [load, counterpart, otherKey]);
 
   // Open anchors from other players (optional: the form works without them).
   useEffect(() => {
@@ -491,6 +533,13 @@ export function ReportForm() {
       void _removed;
       return rest;
     });
+  };
+
+  // The other version opens in the same picker scope and language; its own draft is kept per hash.
+  const otherTarget = (hash: number) => {
+    const next = new URLSearchParams(params);
+    next.delete('q');
+    return `${base}/${hash}?${next}`;
   };
 
   const changeLang = (lang: string) => {
@@ -855,6 +904,10 @@ export function ReportForm() {
         notes: draft.notes.length,
         viewed,
         owner: render.item.owner,
+        version:
+          load.kind === 'ready'
+            ? reportVersion(load.catalog, viewed, render.item.variant)
+            : undefined,
         uploads,
       };
       navigate(`${base}/r/${result.id}`, { state });
@@ -998,6 +1051,12 @@ export function ReportForm() {
               </p>
             )}
             <p className={styles.hint}>{hint}</p>
+            {counterpart !== undefined && (
+              <h2 className={styles.versionHead}>
+                {versionLabel(r.item.variant)}
+                <span className={styles.versionNote}>Reporting on this version</span>
+              </h2>
+            )}
             <AnnotatedTooltip
               render={r}
               notes={draft.notes}
@@ -1006,6 +1065,39 @@ export function ReportForm() {
               onSelect={onSelect}
               onLineKey={onLineKey}
             />
+            {counterpart !== undefined && load.kind === 'ready' && (
+              <section
+                className={styles.otherVersion}
+                aria-label={`${versionLabel(load.catalog.items[counterpart].variant)} version`}
+              >
+                <h2 className={styles.versionHead}>
+                  {versionLabel(load.catalog.items[counterpart].variant)}
+                  <Link
+                    className={`${styles.linkButton} ${styles.versionSwitch}`}
+                    to={otherTarget(counterpart)}
+                  >
+                    Report on this version
+                  </Link>
+                </h2>
+                {other?.key !== otherKey ? (
+                  <p className={styles.muted} role="status">
+                    Loading…
+                  </p>
+                ) : other.render ? (
+                  <>
+                    {other.render.fallback && !r.fallback && (
+                      <p className={styles.muted}>
+                        No {languageLabel(other.render.seenLang)} text for this version. English is
+                        shown.
+                      </p>
+                    )}
+                    <AnnotatedTooltip render={other.render} />
+                  </>
+                ) : (
+                  <p className={styles.muted}>This version could not load.</p>
+                )}
+              </section>
+            )}
             {r.lang !== 'en' && (
               <section className={styles.original} aria-label="Original English">
                 <h2 className={styles.heading}>Original English</h2>
@@ -1022,6 +1114,30 @@ export function ReportForm() {
                 )}
               </section>
             )}
+            <section className={styles.bungie} aria-label="Original Bungie text">
+              <PanelRow
+                label="Original Bungie text"
+                open={bungie}
+                onOpenChange={(next) => {
+                  setBungie(next);
+                  try {
+                    localStorage.setItem(bungieKey, next ? '1' : '0');
+                  } catch {
+                    // Private mode: the choice lasts for this page only.
+                  }
+                }}
+              >
+                <Suspense
+                  fallback={
+                    <p className={styles.muted} role="status">
+                      Loading Bungie’s text…
+                    </p>
+                  }
+                >
+                  <BungieText viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
+                </Suspense>
+              </PanelRow>
+            </section>
             <p className={`${styles.muted} ${styles.privacyWide}`}>{privacyLine}</p>
           </section>
 

@@ -146,6 +146,30 @@ try {
     await page.getByRole('textbox', { name: 'Note 1', exact: true }).fill('First renderer note.');
     await page.locator('[data-line]').filter({ hasText: /\S/ }).nth(1).click();
     await page.getByRole('textbox', { name: 'Note 2', exact: true }).fill('Second renderer note.');
+    // Live data currently publishes no German: a deterministic German copy of this entry keeps
+    // the language switch covered (catalog language list plus the tooltip file's de text).
+    await page.route('**/report-items.json', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...full,
+          items: { ...full.items, [hash]: { ...full.items[hash], langs: ['en', 'de'] } },
+        }),
+      }),
+    );
+    await page.route(
+      `**/${full.sourceCommit}/tooltips/${full.items[hash].owner}.json`,
+      async (route) => {
+        const file = await (await route.fetch()).json();
+        file.text.de = { text: `Deutsch: ${file.text.en.text}` };
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(file),
+        });
+      },
+    );
     await page.reload();
     await page.locator('[data-line]').first().waitFor();
     assert.equal(
@@ -157,6 +181,7 @@ try {
       'Second renderer note.',
     );
     await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('de');
+    await page.locator('[data-line]').filter({ hasText: 'Deutsch:' }).first().waitFor();
     await page.getByRole('button', { name: 'Mark again', exact: true }).first().waitFor();
     await page.getByRole('button', { name: 'Mark again', exact: true }).first().click();
     await page.locator('[data-line]').first().click();
@@ -462,6 +487,187 @@ try {
       .getByText(/has no Clarity tooltip/i)
       .first()
       .waitFor({ timeout: 10000 });
+
+    // Enhanced pairs: both versions labelled, the other read-only and one click from being the
+    // reported one (same picker scope). Missing bases show one unlabelled version.
+    const pairChecks = [];
+    const check = (step, passed, detail) => pairChecks.push({ step, passed: !!passed, detail });
+    const ids = Object.keys(full.items);
+    const enhancedHash = ids.find(
+      (h) =>
+        full.items[h].variant === 'enhanced' && full.items[full.items[h].owner]?.variant === 'base',
+    );
+    const baseHash = String(full.items[enhancedHash].owner);
+    const lonely = ids.find(
+      (h) => full.items[h].variant !== 'base' && !full.items[full.items[h].owner],
+    );
+    const versionHead = (label) => page.locator('h2').filter({ hasText: new RegExp(`^${label}`) });
+    const switchLink = page.getByRole('link', { name: 'Report on this version', exact: true });
+    const entryHash = (url = page.url()) => new URL(url).hash;
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(
+        `http://127.0.0.1:${port}/#/feedback/${enhancedHash}?lang=en&category=fixture-scope`,
+      );
+      await page.getByRole('region', { name: 'Base version' }).waitFor();
+      await page
+        .getByRole('region', { name: 'Base version' })
+        .getByRole('status')
+        .waitFor({ state: 'detached' });
+      check(
+        `${width} enhanced direct: own label`,
+        await versionHead('Enhanced').filter({ hasText: 'Reporting on this version' }).count(),
+      );
+      check(
+        `${width} enhanced direct: other read-only`,
+        (await page
+          .getByRole('region', { name: 'Base version' })
+          .locator('[data-line]')
+          .count()) === 0,
+      );
+      if (width === 390)
+        await page.screenshot({ path: `${out}/pair-enhanced-${width}.png`, fullPage: true });
+      await switchLink.click();
+      await page.waitForURL((url) => new URL(url).hash.startsWith(`#/feedback/${baseHash}?`));
+      const switched = new URLSearchParams(entryHash().split('?')[1]);
+      check(
+        `${width} switch keeps scope`,
+        switched.get('category') === 'fixture-scope' && switched.get('lang') === 'en',
+        entryHash(),
+      );
+      await page.getByRole('region', { name: 'Enhanced version' }).waitFor();
+      await page
+        .getByRole('region', { name: 'Enhanced version' })
+        .getByRole('status')
+        .waitFor({ state: 'detached' });
+      check(
+        `${width} base: own label`,
+        await versionHead('Base').filter({ hasText: 'Reporting on this version' }).count(),
+      );
+      if (width === 1280)
+        await page.screenshot({ path: `${out}/pair-base-${width}.png`, fullPage: true });
+      await page.goBack();
+      await page.waitForURL((url) => new URL(url).hash.startsWith(`#/feedback/${enhancedHash}?`));
+      await page.getByRole('region', { name: 'Base version' }).waitFor();
+      check(`${width} Back returns to enhanced`, true);
+      await page.goto(`http://127.0.0.1:${port}/#/feedback/${lonely}?lang=en`);
+      await page.locator('[data-line]').first().waitFor();
+      check(
+        `${width} missing base: one version, no labels`,
+        (await switchLink.count()) === 0 &&
+          (await page.getByText('Reporting on this version').count()) === 0,
+      );
+    }
+    // Submission and receipts need the API: they are exercised in the dev:roles sandbox.
+    // Original Bungie text: collapsed by default with no generator fetch; opening fetches it
+    // once; the open choice is remembered; a failed load retries; merged and rewrite displays.
+    const generator = await (
+      await fetch(
+        'https://raw.githubusercontent.com/Database-Clarity/Description-data-generator/v2/templates/v2/items.json',
+      )
+    ).json();
+    const generatorRequests = [];
+    const onGenerator = (request) => {
+      if (request.url().endsWith('/templates/v2/items.json')) generatorRequests.push(request);
+    };
+    page.on('request', onGenerator);
+    const bungieToggle = page.getByRole('button', { name: 'Original Bungie text', exact: true });
+    const bungie = page.getByRole('region', { name: 'Original Bungie text' });
+    const description = generator[baseHash].inGameDescription.slice(0, 24);
+    await page.evaluate(() => localStorage.removeItem('clarity.feedback.bungieText.open'));
+    await page.goto(`http://127.0.0.1:${port}/#/feedback/${baseHash}?lang=en`);
+    await page.locator('[data-line]').first().waitFor();
+    await page.waitForLoadState('networkidle');
+    check(
+      'bungie collapsed: no fetch',
+      generatorRequests.length === 0 &&
+        (await bungieToggle.getAttribute('aria-expanded')) === 'false',
+    );
+    const opened = Date.now();
+    await bungieToggle.click();
+    await bungie.getByText(description, { exact: false }).first().waitFor({ timeout: 30000 });
+    const coldMs = Date.now() - opened;
+    const response = await generatorRequests[0]?.response();
+    const sizes = await generatorRequests[0]?.sizes();
+    check('bungie open: one fetch', generatorRequests.length === 1, {
+      coldMs,
+      encoding: response?.headers()['content-encoding'],
+      transferBody: sizes?.responseBodySize,
+      decoded: (await response?.body())?.length,
+    });
+    generatorRequests.length = 0;
+    await page.reload();
+    await bungie.getByText(description, { exact: false }).first().waitFor({ timeout: 30000 });
+    check(
+      'bungie remembered open: loads on the item page',
+      (await bungieToggle.getAttribute('aria-expanded')) === 'true',
+      { requests: generatorRequests.length },
+    );
+    await bungieToggle.click();
+    generatorRequests.length = 0;
+    await page.reload();
+    await page.locator('[data-line]').first().waitFor();
+    await page.waitForLoadState('networkidle');
+    check('bungie remembered closed: no fetch', generatorRequests.length === 0);
+    let failOnce = true;
+    await page.route('**/templates/v2/items.json', (route) => {
+      if (!failOnce) return route.fallback();
+      failOnce = false;
+      return route.abort();
+    });
+    await bungieToggle.click();
+    await bungie.getByText(/could not load/).waitFor();
+    await bungie.getByRole('button', { name: /Retry/ }).click();
+    await bungie.getByText(description, { exact: false }).first().waitFor({ timeout: 30000 });
+    check('bungie failure then retry', true);
+    await page.unroute('**/templates/v2/items.json');
+    // Base/enhanced pairs by how much Bungie's text differs: the least shared is a rewrite
+    // (side by side), the most shared but different is one merged word diff.
+    const words = (text) => new Set(text.toLowerCase().split(/\s+/));
+    const ranked = ids
+      .filter((h) => full.items[h].variant === 'enhanced')
+      .flatMap((h) => {
+        const base = generator[full.items[h].owner];
+        const enhanced = base && generator[base.enhancedHash];
+        if (!enhanced?.inGameDescription || !base.inGameDescription) return [];
+        if (enhanced.inGameDescription === base.inGameDescription) return [];
+        const a = words(base.inGameDescription);
+        const b = words(enhanced.inGameDescription);
+        const shared = [...a].filter((w) => b.has(w)).length / Math.max(a.size, b.size);
+        return [[shared, full.items[h].owner]];
+      })
+      .sort((x, y) => x[0] - y[0]);
+    const shown = async (owner) => {
+      await page.goto(`http://127.0.0.1:${port}/#/feedback/${owner}?lang=en`);
+      await page.locator('[data-line]').first().waitFor();
+      await bungie.getByRole('status').waitFor({ state: 'detached', timeout: 30000 });
+      await bungie.locator('p').first().waitFor({ timeout: 30000 });
+      return {
+        owner,
+        sideBySide:
+          (await bungie.locator('p[title="Base"]').count()) === 1 &&
+          (await bungie.locator('p[title="Enhanced"]').count()) === 1,
+        marks: await bungie.locator('ins, del').count(),
+      };
+    };
+    // The editor's own ink threshold decides a rewrite: walk the most different pairs.
+    const owners = [...new Set(ranked.map(([, owner]) => owner))];
+    let rewrite;
+    for (const owner of owners.slice(0, 10)) {
+      rewrite = await shown(owner);
+      if (rewrite.sideBySide) break;
+    }
+    check('bungie rewrite side by side', rewrite.sideBySide && rewrite.marks > 0, rewrite);
+    await page.screenshot({ path: `${out}/bungie-rewrite-1280.png`, fullPage: true });
+    const merged = await shown(owners.at(-1));
+    check('bungie merged word diff', !merged.sideBySide && merged.marks > 0, merged);
+    await page.screenshot({ path: `${out}/bungie-merged-1280.png`, fullPage: true });
+    page.off('request', onGenerator);
+    writeFileSync(`${out}/reports-pairs-bungie.json`, JSON.stringify(pairChecks, null, 2));
+    assert.deepEqual(
+      pairChecks.filter((step) => !step.passed),
+      [],
+    );
     writeFileSync(
       matrix.length ? `${out}/reports-slim-matrix.json` : `${out}/reports-slim-states.json`,
       JSON.stringify({ matrix, errors }, null, 2),

@@ -15,6 +15,7 @@ import { Dialog } from '../../../ui/Dialog';
 import { rememberSecret, storedSecret } from './draft';
 import type { ReceiptState } from './ReportForm';
 import { reportCatalog } from './catalogCache';
+import { reportVersion } from './versions';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
@@ -61,6 +62,7 @@ export function ReportReceipt() {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [detail, setDetail] = useState<ReporterDetail | null>(null);
   const [name, setName] = useState<string | null>(sent?.name ?? null);
+  const [version, setVersion] = useState(sent?.version);
   const [problem, setProblem] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -99,17 +101,22 @@ export function ReportReceipt() {
     return () => controller.abort();
   }, [id, secret, user, authLoading]);
 
+  // A receipt opened from its link names the item and, for enhanced pairs, the reported version.
   useEffect(() => {
-    if (name || !detail) return;
+    if (sent || !detail) return;
     let live = true;
     reportCatalog().then(
-      (catalog) => live && setName(catalog.items[String(detail.viewed_hash)]?.name ?? null),
+      (catalog) => {
+        if (!live) return;
+        setName(catalog.items[String(detail.viewed_hash)]?.name ?? null);
+        setVersion(reportVersion(catalog, detail.viewed_hash, detail.variant));
+      },
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [detail, name]);
+  }, [detail, sent]);
 
   const status = detail?.status ?? receipt?.status;
   const own = Boolean(detail);
@@ -152,6 +159,7 @@ export function ReportReceipt() {
   const owner = detail?.owner_hash ?? sent?.owner;
   const meta = [
     name,
+    version,
     lang && languageLabel(lang),
     notes !== undefined && `${notes} ${notes === 1 ? 'note' : 'notes'}`,
   ].filter(Boolean);
