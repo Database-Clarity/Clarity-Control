@@ -631,6 +631,10 @@ $symbol: 0.75rem;
   align-items: baseline;
   max-inline-size: 100%;
 }
+.spacedJoin {
+  // Spaces next to the arrow are flex items and would otherwise collapse at their own edges.
+  white-space: pre-wrap;
+}
 
 // The protected grapheme edge splits a diff mark into boxes. Square off and remove the padding
 // only on the two touching ends when the change continues across that edge.

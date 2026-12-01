@@ -110,7 +110,6 @@ describe('configured files (custom-export compiler) from tagged input', () => {
     const made = newStyleFile('all', style, {
       categories: realCatalog.categories.map((c) => c.id),
       sandboxPerks: realCatalog.categories.map((c) => c.id),
-      frameAliases: true,
       languages: ['en', 'de', 'fr', 'ja'],
       keys: ['name', 'references'],
       languageFiles: 'combined',

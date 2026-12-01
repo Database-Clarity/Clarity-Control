@@ -21,9 +21,8 @@ const styleFile = (id: string, uid: string, cats: string[]) => ({
   data: {
     categories: cats,
     sandboxPerks: cats.slice(0, 4),
-    frameAliases: true,
     languages: ['en', 'de', 'fr', 'es'],
-    keys: ['name', 'itemHash', 'itemName', 'category'],
+    keys: ['name', 'parentHash', 'parentItem', 'category'],
     languageFiles: 'combined',
     bungieIdentical: false,
   },

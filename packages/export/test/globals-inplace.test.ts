@@ -18,7 +18,6 @@ const file = (language: 'en' | 'de') =>
   newStyleFile('globals', 'structured', {
     categories: ['perks'],
     sandboxPerks: [],
-    frameAliases: true,
     languages: [language],
     keys: ['name'],
     languageFiles: 'combined',

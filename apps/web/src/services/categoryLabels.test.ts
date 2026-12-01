@@ -170,7 +170,16 @@ describe('category registry', () => {
           ['Weapon Catalyst Exotic', 'Weapon Perk Exotic'].includes(label)
         )
           continue;
-        if (new RegExp(`(['"\`])${label.replace(/[&]/g, '\\$&')}\\1`).test(text)) {
+        // The Feature showcase preview passes this legacy parser type to core's markup parser.
+        // Exempt only the exact parser options object.
+        const scanned =
+          file === join(root, 'features', 'tooltip', 'TooltipPage.tsx') && label === 'Weapon Trait'
+            ? text.replace(
+                "{ ...showcaseGlobals, type: 'Weapon Trait', allowBaseEnhanced: true }",
+                '',
+              )
+            : text;
+        if (new RegExp(`(['"\`])${label.replace(/[&]/g, '\\$&')}\\1`).test(scanned)) {
           offenders.push(`${file}: ${label}`);
         }
       }

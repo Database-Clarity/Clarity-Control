@@ -7,6 +7,8 @@ import {
   legacyEnhancedArrowGlobalId,
   markupCommentContext,
   resolveAlias,
+  showcaseMaintainerMessage,
+  showcaseTooltipHash,
   type Tooltip,
 } from '@clarity/core';
 import { fingerprintDigests, prepareFingerprintWorker } from './fingerprints';
@@ -74,6 +76,7 @@ const snapshots = new WeakMap<
     settled: ReadonlySet<string>;
     ahead: ReadonlySet<string>;
     folds: boolean;
+    maintainer: boolean;
   }
 >();
 const queues = new WeakMap<PendingTooltip[], SidebarPendingChange[]>();
@@ -107,6 +110,7 @@ const sameGlobals = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
 
 /** Editors and maintainers fold the rows that translators publish. */
 const folds = () => canPushLive(useAuthStore.getState().user);
+const isMaintainer = () => useAuthStore.getState().user?.role === 'maintainer';
 
 /** A global's save changes no loaded data, only what its listed row is compared with. */
 const globalsAhead = ({ bundle }: EditorData) =>
@@ -136,7 +140,8 @@ function sameInputs(snapshot: NonNullable<ReturnType<typeof snapshots.get>>, dat
     snapshot.globals === data.bundle.globals &&
     snapshot.globalsPending === data.bundle.globalsPending &&
     sameGlobals(snapshot.ahead, globalsAhead(data)) &&
-    snapshot.folds === folds()
+    snapshot.folds === folds() &&
+    snapshot.maintainer === isMaintainer()
   );
 }
 
@@ -168,6 +173,7 @@ export function pendingTooltips(
     settled,
     ahead: globalsAhead(data),
     folds: folds(),
+    maintainer: isMaintainer(),
   };
   snapshots.set(data, snapshot);
   void snapshot.pending.then(
@@ -186,6 +192,7 @@ async function computePending(
   pushed: Record<string, string>,
   settled: ReadonlySet<string>,
 ): Promise<PendingTooltip[]> {
+  const maintainer = isMaintainer();
   const moves = data.bundle.inactiveMoves ?? {};
   const sources = { ...data.bundle.tooltips };
   for (const key of Object.keys(moves)) {
@@ -234,6 +241,7 @@ async function computePending(
     const saved = digests[index];
     const matchesMarker = (removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker;
     const arrowLeftover =
+      tooltip.hash !== showcaseTooltipHash &&
       matchesMarker &&
       !removing &&
       arrowMigration &&
@@ -293,6 +301,9 @@ async function computePending(
         ? { unpublishable: 'No generator entry for this tooltip, so it cannot be pushed.' }
         : {}),
       ...(!removing ? heldSetBonus(categoryId) : {}),
+      ...(tooltip.hash === showcaseTooltipHash && !maintainer
+        ? { unpublishable: showcaseMaintainerMessage }
+        : {}),
     };
   });
   const globals = globalEntries(data, {

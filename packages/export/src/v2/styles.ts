@@ -89,7 +89,6 @@ export const styleFormats: Record<Style, FileFormat> = {
 export const defaultData = (): FileData => ({
   categories: [],
   sandboxPerks: [],
-  frameAliases: true,
   languages: ['en'],
   languageFiles: 'combined',
   keys: ['name', 'edited'],

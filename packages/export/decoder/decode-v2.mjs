@@ -9,10 +9,12 @@
 // `buildsOn` adds context; `references` points to further reading. Older published files also
 // used `references` for further reading and `icon` for symbols, including in notes. For mutable
 // Reference URLs, { source: 'published-reference' } reads either published symbol vocabulary.
-// Use { source: 'published-legacy' } when the file is pinned to the historical vocabulary.
+// Historical files can also use itemHash and itemName. Both published modes read them as
+// parentHash and parentItem unless preserveParentKeys is set. Use published-legacy for a file
+// pinned to the old icon vocabulary.
 // Perks that share a description share the same object; copy it (structuredClone) before changing it.
 
-/** @typedef {{ source?: 'current' | 'published-legacy' | 'published-reference', preserveSymbolKey?: boolean }} ReadOptions */
+/** @typedef {{ source?: 'current' | 'published-legacy' | 'published-reference', preserveSymbolKey?: boolean, preserveParentKeys?: boolean }} ReadOptions */
 /** @typedef {{ icon?: string, symbol?: string, note?: Line[], text?: string }} Part */
 /** @typedef {{ spacer: true } | { parts: Part[] }} Line */
 /** @typedef {Record<string, Line[] | string>} Descriptions */
@@ -36,7 +38,17 @@ export function decodeV2(file, options) {
   /** @type {Record<string, { hash: number, descriptions: object }>} */
   const decoded = {};
   for (const [hash, perk] of Object.entries(file.perks)) {
-    const { description, ...keys } = perk;
+    const { description, ...stored } = perk;
+    const keys =
+      options?.preserveParentKeys ||
+      (!Object.hasOwn(stored, 'itemHash') && !Object.hasOwn(stored, 'itemName'))
+        ? stored
+        : Object.fromEntries(
+            Object.entries(stored).map(([key, value]) => [
+              key === 'itemHash' ? 'parentHash' : key === 'itemName' ? 'parentItem' : key,
+              value,
+            ]),
+          );
     decoded[hash] = { hash: Number(hash), ...keys, descriptions: descriptionsByIndex[description] };
   }
   return decoded;
@@ -74,6 +86,13 @@ export function validateV2(file, { source = 'current' } = {}) {
   /** @type {'icon' | 'symbol' | undefined} */
   let symbolKey =
     source === 'published-legacy' ? 'icon' : source === 'current' ? 'symbol' : undefined;
+  let parentVocabulary = source === 'current' ? 'current' : undefined;
+  const parentFields = [
+    ['parentHash', 'number'],
+    ['parentItem', 'string'],
+    ['itemHash', 'number'],
+    ['itemName', 'string'],
+  ];
   let contextPerk;
   for (const [hash, perk] of Object.entries(file.perks)) {
     if (
@@ -84,6 +103,16 @@ export function validateV2(file, { source = 'current' } = {}) {
       throw new Error(`Perk ${hash} points at missing description ${perk?.description}`);
     if (Object.hasOwn(perk, 'related') || (symbolKey === 'icon' && Object.hasOwn(perk, 'buildsOn')))
       throw new Error(`Perk ${hash} has association keys from a different format v2 contract`);
+    for (const [key, type] of parentFields) {
+      if (!Object.hasOwn(perk, key)) continue;
+      const vocabulary = key.startsWith('parent') ? 'current' : 'historical';
+      if (parentVocabulary !== undefined && parentVocabulary !== vocabulary)
+        throw new Error(`Perk ${hash} has parent keys from a different format v2 contract`);
+      parentVocabulary = vocabulary;
+      const value = perk[key];
+      if (typeof value !== type || (type === 'number' && !Number.isSafeInteger(value)))
+        throw new Error(`Perk ${hash} has an invalid ${key}`);
+    }
     const targets = new Set();
     for (const key of ['buildsOn', 'references']) {
       if (!Object.hasOwn(perk, key)) continue;

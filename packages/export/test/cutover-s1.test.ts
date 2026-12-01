@@ -33,7 +33,7 @@ const catalog = {
 };
 const custom = (style: (typeof styles)[number]) => newStyleFile('test', style, {
   categories: ['trait'], sandboxPerks: ['trait'], languages: ['en'], keys: ['name'],
-  frameAliases: true, languageFiles: 'combined', bungieIdentical: true,
+  languageFiles: 'combined', bungieIdentical: true,
 });
 
 describe('S1 native consumer output in importer context', () => {

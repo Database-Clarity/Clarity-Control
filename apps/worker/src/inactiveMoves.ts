@@ -11,6 +11,7 @@ import {
   inactiveMovesSchema,
   permissionsSchema,
   pushedSchema,
+  showcaseTooltipHash,
   tooltipSchema,
   withoutEnglish,
   type InactiveMoves,
@@ -28,7 +29,9 @@ const updateSchema = z
       .string()
       .regex(/^[0-9a-f]{40}$/)
       .nullable(),
-    hash: hashSchema.refine((hash) => hash < 1 || hash > 3, 'Global definitions cannot be moved'),
+    hash: hashSchema
+      .refine((hash) => hash < 1 || hash > 3, 'Global definitions cannot be moved')
+      .refine((hash) => hash !== showcaseTooltipHash, 'The Feature showcase cannot be moved'),
     inactive: z.boolean(),
     note: z.string().trim().max(1000).optional(),
   })

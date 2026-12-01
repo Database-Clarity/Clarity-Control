@@ -1970,6 +1970,7 @@ describe('scheduled batches (simulator)', () => {
       'aliasUploadStampV1',
       'testNativeBaseEnhancedV1',
       'dormantAssociationsV1',
+      'editableShowcaseV1',
     ]);
     const f = await setup();
     // The dry-run CLI runs on the real clock: schedule a batch that is long due.

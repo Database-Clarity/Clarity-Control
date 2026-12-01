@@ -63,8 +63,8 @@ export type Edited = Partial<Record<ExportLanguage, { at?: string; by?: string }
 /** The chosen keys of one perk, in output order (spec section 7). */
 export type PerkKeys = {
   name?: string;
-  itemHash?: number;
-  itemName?: string;
+  parentHash?: number;
+  parentItem?: string;
   /** The current category key. */
   category?: string;
   edited?: Edited;
@@ -192,6 +192,10 @@ export function readFormatV2Lines(
   return lines;
 }
 
+export function showcaseSource(input: LegacyInput) {
+  return input.showcase ?? { name: showcaseName, text: showcaseText };
+}
+
 function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptions): Plan {
   const { data, format, shape } = file;
   const groupInlinePvp = format.pvpBrackets !== undefined;
@@ -253,7 +257,6 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     if ((perk.editor.en?.main.trim() ?? '') === '') continue;
     if (!includeIdentical && identical.has(hash)) continue;
     const alias = isAliasStub(raw) ? raw : undefined;
-    if (alias?.aliasKind === 'frame' && !data.frameAliases) continue;
     // A sandbox perk has no catalog item of its own: it belongs to the item it is a perk of.
     const owner = alias?.aliasKind === 'sandbox' ? String(alias.aliasOf) : hash;
     const item = options.catalog.items[owner];
@@ -285,14 +288,17 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
   ran.push('select-rows');
 
   // 3 key selection: only the chosen keys, in a fixed order (`edited` is per output, below).
-  const keys = new Set(data.keys);
+  const keys = new Set<string>(data.keys);
   const picked = new Map<string, PerkKeys>();
   for (const hash of selected) {
     const perk = lookup[hash];
     const item: PerkKeys = {};
     if (keys.has('name') && perk.name) item.name = perk.name;
-    if (keys.has('itemHash') && perk.itemHash !== undefined) item.itemHash = perk.itemHash;
-    if (keys.has('itemName') && perk.itemName) item.itemName = perk.itemName;
+    // Older preview clients can still send the previous choices to a newly published engine.
+    if ((keys.has('parentHash') || keys.has('itemHash')) && perk.itemHash !== undefined)
+      item.parentHash = perk.itemHash;
+    if ((keys.has('parentItem') || keys.has('itemName')) && perk.itemName)
+      item.parentItem = perk.itemName;
     if (keys.has('category')) item.category = categoryOf.get(hash);
     picked.set(hash, item);
   }
@@ -339,13 +345,14 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     return transformed.get(key)!;
   };
   let showcase: Line[] | string | undefined;
+  const sample = showcaseSource(input);
   if (data.includeShowcase) {
     // Match the same element-tag opt-in as ordinary rows.
     const { lines, diagnostics } = parseMarkup(
-      format.elementTags ? showcaseText : lowerConsumerMarkup(showcaseText),
+      format.elementTags ? sample.text : lowerConsumerMarkup(sample.text),
       { ...showcaseGlobals, groupInlinePvp },
     );
-    if (diagnostics.length) throw new Error('Invalid built-in showcase markup');
+    if (diagnostics.length || !lines.length) throw new Error('Invalid feature showcase markup');
     showcase = transform(lines, format, shape, notes);
   }
   const expand = (outputLanguages: ExportLanguage[]) => {
@@ -379,7 +386,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
     if (showcase !== undefined)
       expanded[showcaseId] = {
         hash: Number(showcaseId),
-        ...(keys.has('name') ? { name: showcaseName } : {}),
+        ...(keys.has('name') ? { name: sample.name } : {}),
         descriptions: Object.fromEntries(outputLanguages.map((language) => [language, showcase])),
       };
     return expanded;

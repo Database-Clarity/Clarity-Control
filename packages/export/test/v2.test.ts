@@ -126,7 +126,6 @@ const file = (
         'weapon-frame',
       ],
       sandboxPerks: ['weapon-trait'],
-      frameAliases: true,
       languages: ['en'],
       keys: ['name', 'references'],
       languageFiles: 'combined',
@@ -418,11 +417,15 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
     const { input, inventoryItem } = fixtureInput();
     const identical = bungieIdentical(input, inventoryItem as InventoryItems);
     for (const preset of legacyPresets) {
-      const plan = compile(input, { id: 'old', formatVersion: 1, preset }, {
-        catalog,
-        identical,
-        retained: true,
-      });
+      const plan = compile(
+        input,
+        { id: 'old', formatVersion: 1, preset },
+        {
+          catalog,
+          identical,
+          retained: true,
+        },
+      );
       expect(plan.legacy).toBe(true);
       // The set-bonus type name is the decided cut-over exception (set-bonus.test.ts).
       const text = new TextDecoder().decode(plan.bytes);
@@ -568,7 +571,7 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
     });
   });
 
-  test('frame aliases of excluded canonicals are their own items; the toggle removes them', () => {
+  test('frame aliases of excluded canonicals are still included with a stored off setting', () => {
     const plan = compile(
       refsInput,
       file({ categories: ['weapon-trait-enhanced'], sandboxPerks: [] }),
@@ -576,9 +579,80 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
     );
     expect(Object.keys(plan.expanded!)).toEqual(['201']);
     expect(plan.expanded![201].name).toBe('Trait Enhanced');
-    const off = compile(refsInput, file({ frameAliases: false }), { catalog });
-    expect(off.expanded).not.toHaveProperty('201');
-    expect(off.expanded).not.toHaveProperty('301');
+    const current = file({ keys: ['name', 'parentHash', 'parentItem'] });
+    const old = {
+      ...current,
+      data: { ...current.data, frameAliases: false, keys: ['name', 'itemHash', 'itemName'] },
+    };
+    const stored = { ...validConfig(), files: [old] };
+    expect(configSchema.safeParse(stored).success).toBe(false);
+    const upgraded = migrateConfig(stored).files[0]!;
+    expect(upgraded).toEqual(current);
+    expect(compile(refsInput, upgraded, { catalog }).bytes).toEqual(
+      compile(refsInput, current, { catalog }).bytes,
+    );
+    expect(compile(refsInput, upgraded, { catalog }).expanded).toHaveProperty('301');
+  });
+
+  test.each(['parentHash', 'parentItem'] as const)(
+    'emits %s independently from the held input',
+    (key) => {
+      const source = refsInput.perks[101]!;
+      if ('aliasOf' in source) throw new Error('Expected canonical tooltip');
+      const input = {
+        ...refsInput,
+        perks: {
+          ...refsInput.perks,
+          101: { ...source, itemHash: 401, itemName: 'Owner' },
+        },
+      };
+      const plan = compile(input, file({ keys: [key] }), { catalog });
+      expect(plan.file?.perks[101]).toEqual({
+        [key]: key === 'parentHash' ? 401 : 'Owner',
+        description: expect.any(Number),
+      });
+      expect(plan.file?.perks[102]).toEqual({ description: expect.any(Number) });
+    },
+  );
+
+  test('decodes verified historical parent names and detects a retained vocabulary change', () => {
+    const current = {
+      format: 2,
+      shape: 'lines',
+      languages: ['en'],
+      descriptions: [{ en: [{ parts: [{ symbol: 'arc' }] }] }],
+      perks: { 100: { parentHash: 401, parentItem: 'Owner', description: 0 } },
+    };
+    const historical = {
+      ...current,
+      perks: { 100: { itemHash: 401, itemName: 'Owner', description: 0 } },
+    };
+    const published = { source: 'published-reference' } as const;
+    expect(() => decodeV2(historical)).toThrow(/parent keys/);
+    expect(decodeV2(historical, published)).toEqual(decodeV2(current));
+    expect(decodeV2(historical, { ...published, preserveParentKeys: true })[100]).toMatchObject({
+      itemHash: 401,
+      itemName: 'Owner',
+    });
+    expect(() =>
+      decodeV2(
+        {
+          ...historical,
+          perks: { ...historical.perks, 101: { parentItem: 'Mixed', description: 0 } },
+        },
+        published,
+      ),
+    ).toThrow(/parent keys/);
+    expect(() =>
+      decodeV2({
+        ...current,
+        perks: { 100: { parentHash: '401', description: 0 } },
+      }),
+    ).toThrow(/invalid parentHash/);
+    expect(markerChange(markerSet(historical), markerSet(current))).toEqual({
+      added: ['$.perks.*.parentHash:number', '$.perks.*.parentItem:string'],
+      removed: ['$.perks.*.itemHash:number', '$.perks.*.itemName:string'],
+    });
   });
 
   test('imports across excluded rows and globals still resolve (filters never break imports)', () => {
@@ -1227,7 +1301,6 @@ describe('determinism and real data', () => {
       {
         categories: realCatalog.categories.map((c) => c.id),
         sandboxPerks: realCatalog.categories.map((c) => c.id),
-        frameAliases: true,
         languages: [
           'en',
           'de',

@@ -11,6 +11,11 @@ import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   stableStringify,
+  showcaseCategory,
+  showcaseName,
+  showcasePublicationCapability,
+  showcaseText,
+  showcaseTooltipHash,
   baseEnhancedPublishMessage,
   enhancedPairPublishMessage,
   enhancedPublishPairs,
@@ -280,6 +285,55 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
     expect(f.pub.read(tree, paths(A).log)).toMatchObject({ result: { status: 'rejected' } });
     expect(f.pub.read(tree, 'live/pushed.json')).toEqual({});
     expect(tree['live/tooltips/123.json']).toBeUndefined();
+  });
+
+  it('publishes the reviewed showcase through the normal receipt and leaves every legacy output exact', async () => {
+    const f = await setup();
+    const hash = showcaseTooltipHash;
+    const sample: Tooltip = {
+      hash,
+      custom: { name: showcaseName, categoryId: showcaseCategory },
+      text: { en: { ...f.tooltip.text.en!, text: showcaseText } },
+      associated: [],
+    };
+    const data = f.git.tree(f.git.head(D)!);
+    const pin = f.pub.read<{ capabilities: string[] }>(data, '.publisher/PIN')!;
+    f.change(D, {
+      '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, showcasePublicationCapability] },
+      [`tooltips/${hash}.json`]: sample,
+    });
+    const live = () => f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
+    const before = live();
+    await f.request(A, [hash], { [hash]: await publishableHash(sample) });
+    await f.pub.run();
+    expect(f.pub.read(f.git.tree(f.git.head(D)!), paths(A).log)).toMatchObject({
+      result: { status: 'rejected', error: expect.stringContaining('Only maintainers') },
+    });
+    expect(live()).toEqual(before);
+    f.change(D, { 'config/permissions.json': { users: { '1': { login: 'alice', role: 'maintainer' } } } });
+    await f.request(B, [hash], { [hash]: await publishableHash(sample) });
+    await f.pub.run();
+    f.assertDone(B);
+    const after = live();
+    expect(after).toEqual({ ...before, showcase: { name: showcaseName, text: showcaseText } });
+    expect(after.perks[hash]).toBeUndefined();
+    for (const preset of legacyPresets) expect(buildLegacy(after, preset)).toEqual(buildLegacy(before, preset));
+
+    // A formatting-only change can affect v2; its receipt must bind the raw source bytes.
+    const next = structuredClone(sample);
+    next.text.en!.text = showcaseText.replace('<arc Jolt />', '<arc/>Jolt');
+    expect(await publishableHash(next)).not.toBe(await publishableHash(sample));
+    f.change(D, { [`tooltips/${hash}.json`]: next });
+    await f.request(C, [123]);
+    await f.pub.run();
+    f.assertDone(C);
+    expect(live().showcase).toEqual(after.showcase);
+    const staleOp = A.slice(0, -1) + '4';
+    await f.request(staleOp, [hash], { [hash]: await publishableHash(sample) });
+    const beforeStale = f.git.head(L);
+    await f.pub.run();
+    expect(f.git.head(L)).toBe(beforeStale);
+    expect(live().showcase).toEqual(after.showcase);
   });
 
   it.each([125, 456])(

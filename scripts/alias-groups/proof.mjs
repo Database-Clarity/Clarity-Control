@@ -109,7 +109,6 @@ for (const style of engine.styles) {
     sandboxPerks: facts.categories.map((c) => c.id),
     languages: engine.languages,
     keys: ['name', 'references', 'edited'],
-    frameAliases: true,
   });
   const plans = [A, B].map((v) => engine.compile(v.input, file, { catalog: facts, identical }));
   changed[`v2-${style}`] = diff(plans[0].expanded, plans[1].expanded);

@@ -8,6 +8,7 @@ import { LoadingSkeleton, useSkeletonVisible } from '../../ui/Skeleton';
 import { useGlobalCatalog, useGlobalHover } from '../globals/useGlobals';
 import { globalPath, type GlobalDefinition } from '../globals/model';
 import { globalsEnabled } from '../../services/globalsFlag';
+import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 import {
   aggregateGlobalRoute,
   globalEntryPath,
@@ -491,6 +492,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const finderLocation = useLocation();
   const globalRole = useAuthStore((state) => state.user?.role);
   const authLoading = useAuthStore((state) => state.loading);
+  const canFindShowcase = !authLoading && globalRole === 'maintainer';
   const globalIdentities = useGlobalIdentities((state) =>
     globalsEnabled && globalRole ? state.identities : noIdentities,
   );
@@ -539,12 +541,22 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     [aggregateDefinitions, globalIdentities, globalRole],
   );
   const baseGroups = useMemo(
-    () => navigationGroups(data, '', globalDefinitions, globalsEnabled && !!globalRole),
-    [data, globalDefinitions, globalRole],
+    () =>
+      navigationGroups(
+        data,
+        '',
+        globalDefinitions,
+        globalsEnabled && !!globalRole,
+        canFindShowcase,
+      ),
+    [data, globalDefinitions, globalRole, canFindShowcase],
   );
   const baseFound = useMemo(
-    () => (query.trim() ? navigationGroups(data, query, globalDefinitions) : baseGroups),
-    [data, baseGroups, query, globalDefinitions],
+    () =>
+      query.trim()
+        ? navigationGroups(data, query, globalDefinitions, false, canFindShowcase)
+        : baseGroups,
+    [data, baseGroups, query, globalDefinitions, canFindShowcase],
   );
   const { groups, found, marksIndex, loadMarkedSection } = useMarkedFinder(
     baseGroups,
@@ -878,7 +890,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       return groupedRows(section, grouping, { all: !narrow, group: place.group });
     });
   }, [open, found, allCategories, allGroups, selectedCategory, data, place.all, place.group]);
-  const currentItem = itemFor(hash, data);
+  const currentItem = hash === showcaseTooltipHash && !canFindShowcase ? undefined : itemFor(hash, data);
   const currentLabel = selectedGlobal?.name ?? (currentItem ? listName(currentItem, data) : '');
   const currentIcon =
     !open && !selectedCategory?.id.startsWith('globals-') && currentItem

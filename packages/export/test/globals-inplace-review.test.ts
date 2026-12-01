@@ -28,7 +28,6 @@ const catalog = {
 const file = newStyleFile('proof', 'structured', {
   categories: ['perks'],
   sandboxPerks: [],
-  frameAliases: true,
   languages: ['en'],
   keys: ['name'],
   languageFiles: 'combined',

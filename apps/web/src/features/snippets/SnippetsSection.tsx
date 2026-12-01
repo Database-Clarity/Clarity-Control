@@ -31,7 +31,7 @@ import {
   type SnippetDraft,
   type SnippetErrors,
 } from './SnippetFields';
-import { conflictMessage } from './SnippetManager';
+import { conflictMessage, SnippetScopeNote } from './SnippetManager';
 import { SnippetWords, type SnippetCounts } from './SnippetTranslations';
 import styles from './Snippets.module.scss';
 
@@ -86,7 +86,7 @@ export function SnippetsSection() {
       ) : (
         <>
           <div className={styles.sectionTools}>{tools}</div>
-          <SnippetWords key={lang} lang={lang} query={query} onCounts={onCounts} />
+          <SnippetWords key={lang} lang={lang} query={query} onCounts={onCounts} showScope />
         </>
       )}
     </section>
@@ -380,6 +380,7 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
                   Edit
                 </button>
               </span>
+              <SnippetScopeNote snippet={snippet} />
             </li>
           ),
         )}

@@ -176,7 +176,6 @@ export function proveOutputs(
       const file = newStyleFile('removal', style, {
         categories: catalog.categories.map(({ id }) => id),
         sandboxPerks: [],
-        frameAliases: true,
         languages: [lang],
         keys: ['name'],
         languageFiles: 'combined',

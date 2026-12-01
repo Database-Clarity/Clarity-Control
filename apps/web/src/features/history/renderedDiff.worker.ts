@@ -1,5 +1,11 @@
 import type { MarkupGlobals } from '@clarity/core';
-import { compareDiffOutput, presentDiff, renderedDiff, variantGlobals } from './renderedDiff';
+import {
+  compareDiffOutput,
+  diffOutputSnapshot,
+  presentDiff,
+  renderedDiff,
+  variantGlobals,
+} from './renderedDiff';
 import { sourceAnalysisSteps, type SourceAnalysis } from './sourceOnlyChanges';
 
 /**
@@ -54,29 +60,27 @@ async function run({ id, before, after, globals, previous }: Job) {
   let steps: ReturnType<typeof sourceAnalysisSteps>;
   try {
     const result = renderedDiff(before, after, globals, true, previous);
+    const snapshot = diffOutputSnapshot(before, after, globals, previous);
+    const { output } = snapshot;
+    const enhanced = output.variantsDiffer
+      ? presentDiff(
+          renderedDiff(
+            before,
+            after,
+            variantGlobals(globals, true),
+            true,
+            previous && variantGlobals(previous, true),
+          ),
+        )
+      : undefined;
     // Accounting reads the word diff the user sees; presentDiff then only adds
     // marks (merged runs, whole rewritten lines) in place, so the check reads
     // its own copy and the presented diff can paint first.
-    steps = sourceAnalysisSteps(before, after, globals, structuredClone(result));
-    const output = compareDiffOutput(before, after, globals, previous);
-    reply({
-      id,
-      result: {
-        ...presentDiff(result),
-        output,
-        enhanced: output.variantsDiffer
-          ? presentDiff(
-              renderedDiff(
-                before,
-                after,
-                variantGlobals(globals, true),
-                true,
-                previous && variantGlobals(previous, true),
-              ),
-            )
-          : undefined,
-      },
-    });
+    const sourceDiff = structuredClone(result);
+    presentDiff(result);
+    sourceDiff.rows = result.rows;
+    steps = sourceAnalysisSteps(before, after, globals, sourceDiff, previous, snapshot, enhanced);
+    reply({ id, result: { ...result, output, enhanced } });
   } catch {
     reply({ id });
     return;

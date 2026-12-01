@@ -1,8 +1,7 @@
 import { markupSnippetExamples } from '@clarity/core';
-import { customSnippetScope } from '../../../../../../packages/core/src/customSnippets';
 import type { ScopedMarkupGlobals } from '../markupScope';
 import { markupEntries as liveMarkupEntries } from '../markupRow/entries';
-import { emptyCatalogue, useSnippetCatalogue } from './custom';
+import { emptyCatalogue, snippetScope, useSnippetCatalogue } from './custom';
 
 export const migratedRows = markupSnippetExamples.map(({ id, label, template, keywords }) => ({
   id: `team:${id}`,
@@ -18,7 +17,7 @@ export function seedMigratedSnippets() {
       en: {
         ...emptyCatalogue,
         team: markupSnippetExamples.map((snippet) => {
-          const { enhanced, link } = customSnippetScope(snippet.template);
+          const { enhanced, link } = snippetScope({ ...snippet, id: `team:${snippet.id}` });
           return { snippet, enhanced, link, source: 'team', established: true, english: false };
         }),
       },

@@ -6,7 +6,7 @@ import { rowEntries } from './markupRow/entries';
 import { markupEntries, seedMigratedSnippets } from './suggest/snippetTestSupport';
 
 beforeEach(seedMigratedSnippets);
-import { requestItems, suggestContext } from './suggest/source';
+import { requestItems, suggestContext, unavailableReasons } from './suggest/source';
 import { helpRows } from './help/reference';
 
 describe('base/enhanced insertion scope', () => {
@@ -20,7 +20,9 @@ describe('base/enhanced insertion scope', () => {
     for (const doc of ['', 'base enhanced']) {
       const state = EditorState.create({ doc });
       const items = requestItems(suggestContext(state, true)!, state, globals);
-      expect(items.some((item) => item.id === 'snippet:base-enhanced-pair')).toBe(allowed);
+      const pair = items.find((item) => item.id === 'snippet:base-enhanced-pair');
+      expect(pair).toBeDefined();
+      expect(pair?.unavailable).toBe(allowed ? undefined : unavailableReasons.enhanced);
     }
     expect(parseMarkup('{{10%}{15%}}', globals).diagnostics).toEqual([]);
   });
