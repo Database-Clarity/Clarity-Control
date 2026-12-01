@@ -17,6 +17,7 @@ import type { Drafts } from '../../../services/draftStorage';
 import { previewNumberGlobals } from '../../../services/tooltipImports';
 import { useAuthStore } from '../../../stores/auth';
 import { useDataStore, type EditorData } from '../../../stores/data';
+import { workspaceShortcutsBlocked } from '../../../ui/interaction';
 import { Segmented } from '../../../ui/RightPane';
 import { LoadingSkeleton } from '../../../ui/Skeleton';
 import { phoneQuery, useMedia } from '../../../ui/useMedia';
@@ -271,16 +272,17 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
   const detailRef = useRef<HTMLDivElement>(null);
   const findRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!keptRow) return;
-    // The disappearing listbox can leave focus on the body while Undo is still visible.
-    const undoFromEmptyQueue = (event: globalThis.KeyboardEvent) => {
+    if (!undo) return;
+    // Advancing or clearing the queue can remove the focused control while Undo is still visible.
+    const undoAfterAdvance = (event: globalThis.KeyboardEvent) => {
       if (
         event.target !== document.body ||
-        event.defaultPrevented ||
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
-        event.key.toLowerCase() !== 'u'
+        event.key.toLowerCase() !== 'u' ||
+        workspaceShortcutsBlocked(event) ||
+        document.querySelector('dialog[open], [role="dialog"]')
       )
         return;
       const button = detailRef.current?.querySelector<HTMLButtonElement>('button[data-keys~="u"]');
@@ -288,9 +290,9 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
       event.preventDefault();
       button.click();
     };
-    window.addEventListener('keydown', undoFromEmptyQueue);
-    return () => window.removeEventListener('keydown', undoFromEmptyQueue);
-  }, [keptRow]);
+    window.addEventListener('keydown', undoAfterAdvance);
+    return () => window.removeEventListener('keydown', undoAfterAdvance);
+  }, [undo]);
   // A request to focus the open tooltip's reports (→, Tab, a click, or a step past the ends);
   // the reports take it once they are there.
   const [focusDetail, setFocusDetail] = useState(false);
@@ -327,23 +329,31 @@ function ReportsQueue({ user }: { user: User & { role: string } }) {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target as HTMLElement;
-    if (target.closest('input:not([type="checkbox"]), textarea, select, [role="dialog"]')) return;
+    if (
+      target.isContentEditable ||
+      target.closest('input:not([type="checkbox"]), textarea, select')
+    )
+      return;
+    if (
+      workspaceShortcutsBlocked(event.nativeEvent) ||
+      document.querySelector('dialog[open], [role="dialog"]')
+    )
+      return;
     if (event.key === '/') {
       event.preventDefault();
       findRef.current?.focus();
       return;
     }
-    // Only on a list itself: a control inside it (a group heading) keeps its own Enter and Space.
-    if (target.getAttribute('role') !== 'listbox') return;
-    const key =
-      event.key === 'Enter'
-        ? 'enter'
-        : event.key === ' '
-          ? 'space'
-          : event.key.length === 1
-            ? event.key.toLowerCase()
-            : null;
-    if (!key) return;
+    const onList = target.getAttribute('role') === 'listbox';
+    const key = event.key === ' ' ? 'space' : event.key.toLowerCase();
+    if (!/^[a-z]$/.test(key) && !(onList && (key === 'enter' || key === 'space'))) return;
+    // Reject closes its reason picker onto a queue button. The button keeps native activation.
+    if (!onList) {
+      if (!undo || (key !== 'u' && (undo.hash !== openRow?.hash || undo.lang !== openRow.lang)))
+        return;
+      if (!target.closest('button')) return;
+      if (!event.currentTarget.contains(target) && !listRef.current?.contains(target)) return;
+    }
     const found = detailRef.current?.querySelector<HTMLElement>(`[data-keys~="${key}"]`);
     const control = found?.matches('button, input, a') ? found : found?.querySelector('button');
     if (!control || (control as HTMLButtonElement).disabled) return;
