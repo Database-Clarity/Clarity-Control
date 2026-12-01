@@ -245,10 +245,8 @@ export async function dryRunGlobalsMigration(
     const heads = productionFenceInputs.parse(inputs.productionFence);
     if (heads.data !== source || heads.live !== pub.head(pub.options.liveBranch))
       throw new Error('Production Globals heads moved. Review a new baseline.');
-    const bundle = pub.read<{ sourceCommit: string }>(
-      git.tree(pub.head('editor-data-bundle')),
-      'bundle.json',
-    );
+    const bundleHead = pub.head('editor-data-bundle');
+    const bundle = pub.read<{ sourceCommit: string }>(git.tree(bundleHead), 'bundle.json');
     if (bundle?.sourceCommit !== source)
       throw new Error('Editor Data bundle source differs from the production migration base.');
     const due = dueSchema.parse(pub.read(tree, schedulePaths.due) ?? { entries: [] });
@@ -284,7 +282,10 @@ export async function dryRunGlobalsMigration(
         { ref: dataRef, old: source, next: record },
         { ref: liveRef, old: heads.live, next: live },
       ],
-      { ref: 'refs/heads/converter-v2-test', oid: heads.test },
+      [
+        { ref: 'refs/heads/converter-v2-test', oid: heads.test },
+        { ref: 'refs/heads/editor-data-bundle', oid: bundleHead },
+      ],
     );
     return { record, live, files, olderSecondaries };
   }
@@ -405,7 +406,7 @@ export function restoreGlobalsMigration(pub: Publisher, production?: ProductionF
   if (live === migratedLive)
     git.casMany(
       [update, { ref: `refs/heads/${pub.options.liveBranch}`, old: live, next: legacyLive }],
-      production && { ref: 'refs/heads/converter-v2-test', oid: production.test },
+      production && [{ ref: 'refs/heads/converter-v2-test', oid: production.test }],
     );
   else git.cas(update.ref, update.old, update.next);
 }

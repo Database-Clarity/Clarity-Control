@@ -250,28 +250,29 @@ export class LocalRepository implements Repository {
   }
   casMany(
     updates: { ref: string; old: string; next: string }[],
-    verify?: { ref: string; oid: string },
+    verify: { ref: string; oid: string }[] = [],
   ) {
+    const refs = [...updates, ...verify].map(({ ref }) => ref);
     if (
       updates.length !== 2 ||
-      new Set(updates.map((update) => update.ref)).size !== 2 ||
+      new Set(refs).size !== refs.length ||
+      refs.some((ref) => !/^refs\/heads\/[A-Za-z0-9/_-]+$/.test(ref)) ||
       updates.some(
-        ({ ref, old, next }) =>
-          !/^refs\/heads\/[A-Za-z0-9/_-]+$/.test(ref) ||
-          !/^[a-f0-9]{40}$/.test(old) ||
-          !/^[a-f0-9]{40}$/.test(next),
+        ({ old, next }) => !/^[a-f0-9]{40}$/.test(old) || !/^[a-f0-9]{40}$/.test(next),
       ) ||
-      (verify &&
-        (!/^refs\/heads\/[A-Za-z0-9/_-]+$/.test(verify.ref) ||
-          !/^[a-f0-9]{40}$/.test(verify.oid) ||
-          updates.some(({ ref }) => ref === verify.ref)))
+      verify.some(({ oid }) => !/^[a-f0-9]{40}$/.test(oid))
     )
       throw new Error('Invalid atomic publication');
+    const commands = [
+      'start',
+      ...updates.map(({ ref, old, next }) => `update ${ref} ${next} ${old}`),
+      ...verify.map(({ ref, oid }) => `verify ${ref} ${oid}`),
+      'prepare',
+      'commit',
+      '',
+    ];
     try {
-      this.git(
-        ['update-ref', '--stdin'],
-        `start\n${updates.map(({ ref, old, next }) => `update ${ref} ${next} ${old}\n`).join('')}${verify ? `verify ${verify.ref} ${verify.oid}\n` : ''}prepare\ncommit\n`,
-      );
+      this.git(['update-ref', '--stdin'], commands.join('\n'));
     } catch {
       throw new RefRace('Atomic publication raced');
     }

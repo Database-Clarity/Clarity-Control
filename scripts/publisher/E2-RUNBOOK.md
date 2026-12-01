@@ -79,8 +79,9 @@ Run `publisher.mjs --globals-migration-dry-run <local repository> <config.json>
 installed in a local source checkout. The fourth file carries the pinned
 `catalog`, `inventoryItems`, and `sandboxPerks`. The command mirrors into a
 local-only object store, checks manifest selection and 34 consumer files,
-exercises restore, then generates a simulated commit bundle. It preserves every
-authored marker and the upload stamps of existing LIVE rows.
+exercises restore, then generates a simulated commit bundle. The TEST migration
+preserves every existing publish marker. Both modes preserve the upload stamps
+of existing LIVE rows.
 
 When a used shared definition has no usable translation, the affected
 language publishes the English tooltip and keeps the existing fallback flag.

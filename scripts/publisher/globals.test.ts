@@ -2654,6 +2654,28 @@ describe('in-place shared text publication', () => {
       ).rejects.toThrow('requires the pinned DATA, production, and TEST branches');
       expect([git.head(D), git.head(L), git.head(productionRef)]).toEqual([data, test, live]);
 
+      const peer = new LocalRepository(root);
+      const aheadTest = git.commit(test, git.tree(test), 'Concurrent TEST publication');
+      const aheadBundle = git.commit(
+        bundle,
+        { 'bundle.json': put({ sourceCommit: prior }) },
+        'Concurrent stale bundle',
+      );
+      const transact = git.casMany.bind(git);
+      for (const [ref, old, next] of [
+        [L, test, aheadTest],
+        [bundleRef, bundle, aheadBundle],
+      ]) {
+        const intercepted = vi.spyOn(git, 'casMany').mockImplementationOnce((updates, verify) => {
+          peer.cas(ref, old, next);
+          transact(updates, verify);
+        });
+        await expect(dryRunGlobalsMigration(publisher, inputs)).rejects.toThrow(RefRace);
+        intercepted.mockRestore();
+        expect([git.head(D), git.head(productionRef), git.head(ref)]).toEqual([data, live, next]);
+        peer.cas(ref, next, old);
+      }
+
       const migration = await dryRunGlobalsMigration(publisher, inputs);
       expect(migration.files).toHaveLength(34);
       expect(git.commitParents(migration.record)).toEqual([data]);
