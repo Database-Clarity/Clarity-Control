@@ -284,6 +284,20 @@ it('includes the exact old-arrow cohort without changing unrelated or paired sel
     });
     expect(useReviewQueue.getState().selected).toEqual(new Set([held, rampage, 1]));
 
+    // A restart rehydrates the same receipt. A distinct success retires the tick again.
+    await act(async () => {
+      usePublishState.setState({ settledOps: [] });
+      usePublishState.setState({ settledOps: [{ ...settled }] });
+    });
+    expect(useReviewQueue.getState().selected).toEqual(new Set([held, rampage, 1]));
+
+    await act(async () =>
+      usePublishState.setState({
+        settledOps: [settled, { ...settled, opId: 'fixture-second-publish' }],
+      }),
+    );
+    expect(useReviewQueue.getState().selected).toEqual(new Set([held, 1]));
+
     await act(async () => {
       const queue = useReviewQueue.getState();
       usePublishState.setState({ settledOps: [] });

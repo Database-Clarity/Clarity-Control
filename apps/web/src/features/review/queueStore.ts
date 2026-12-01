@@ -438,14 +438,16 @@ useAuthStore.subscribe(syncAccount);
 syncAccount(useAuthStore.getState());
 
 // An exact successful migration version can still compare as a leftover when its marker did
-// not move. Retire that tick when the indexed operation settles or is restored in a fresh tab.
+// not move. Retire that tick once per operation, even if the driver reloads the same receipt.
+const appliedSettlements = new Set<string>();
 usePublishState.subscribe(({ settledOps }, previous) => {
-  if (!settledOps.length || settledOps === previous.settledOps) return;
+  if (settledOps === previous.settledOps) return;
+  const newOps = settledOps.filter(({ opId }) => !appliedSettlements.has(opId));
+  if (!newOps.length) return;
+  for (const { opId } of newOps) appliedSettlements.add(opId);
   const state = useReviewQueue.getState();
   if (!state.versions.size && !state.decisions.length && !state.message) return;
-  const settled = settledOldArrowVersions(settledOps, state.account);
-  for (const [hash, version] of settledOldArrowVersions(previous.settledOps, state.account))
-    if (settled.get(hash) === version) settled.delete(hash);
+  const settled = settledOldArrowVersions(newOps, state.account);
   if (!settled.size) return;
   const unsettled = keepUnsettledArrows(settled);
   if (
