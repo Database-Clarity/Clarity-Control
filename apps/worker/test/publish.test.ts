@@ -57,7 +57,10 @@ it('accepts immutable selection parts before queuing one staged inspection', asy
     },
   });
   const url = '/publish?upload=selection';
-  const rows = Array.from({ length: 1001 }, (_, hash) => ({ hash, expected: 'a'.repeat(64) }));
+  const rows = Array.from({ length: 1001 }, (_, index) => ({
+    hash: 1000 + index,
+    expected: 'a'.repeat(64),
+  }));
   const chunks = [rows.slice(0, 500), rows.slice(500, 1000), rows.slice(1000)];
   for (const [part, rows] of chunks.entries()) {
     expect((await f.request(url, 'POST', { opId: A, part, rows }, 2)).status).toBe(202);

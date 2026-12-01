@@ -70,6 +70,7 @@ it('preserves the current capabilities and declares numberTokens in its PIN', ()
     'aliasUploadStampV1',
     'testNativeBaseEnhancedV1',
     'dormantAssociationsV1',
+    'editableShowcaseV1',
   ]);
 });
 

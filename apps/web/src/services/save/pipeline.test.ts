@@ -8,6 +8,24 @@ const user: Me = { id: 1, login: 'user', role: 'editor' };
 const translator: Me = { ...user, role: 'translator', languages: ['fr'] };
 const next = { ...tooltip, text: { ...tooltip.text, en: { ...english, text: 'Changed English' } } };
 
+it('validates the showcase and shared declarations in their own scopes', () => {
+  const hash = core.showcaseTooltipHash;
+  const sample = {
+    hash,
+    custom: { name: core.showcaseName, categoryId: core.showcaseCategory },
+    text: { en: { ...english, text: core.showcaseText } },
+    associated: [],
+  };
+  const data = editorData();
+  const globals = { ...tooltip, hash: 2, text: { en: { ...english, text: 'var e = 10' } } };
+  data.bundle.tooltips[hash] = sample;
+  data.bundle.tooltips[2] = globals;
+  const edited = { ...sample, text: { en: { ...english, text: core.showcaseText + '\nExample.' } } };
+  expect(validateChanges([{ hash, base: sample, next: edited }], data)
+    .filter(({ severity }) => severity === 'error')).toEqual([]);
+  expect(core.validateGlobalAdditions({ base: null, next: globals }, data.bundle.tooltips)).toEqual([]);
+});
+
 describe('conflict markers block saving', () => {
   const block = '<<<<<<< mine\nMine\n=======\nTheirs\n>>>>>>> theirs (bob)';
   const marked = (en: string, fr?: string) => ({

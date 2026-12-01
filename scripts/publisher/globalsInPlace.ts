@@ -56,6 +56,7 @@ import { provesInPlace, type LegacyInput } from '../../packages/export/src/index
 import { variableReferences } from '../../packages/core/src/markup/braces.js';
 import { removeMarkupComments } from '../../packages/core/src/markup/comments.js';
 import { markupImports } from '../../packages/core/src/markup/prepare.js';
+import { showcaseTooltipHash } from '../../packages/core/src/markup/showcase.js';
 import { extractBlocks, extractVariables } from '../../packages/core/src/markup/syntax.js';
 import { createHash } from 'node:crypto';
 import { ZodError } from 'zod';
@@ -1271,10 +1272,11 @@ export function bundleInPlaceReview(
     for (const { body } of Object.values(entry.definitions)) collect(body);
   const reviewImports: Record<string, Tooltip> = {};
   for (const hash of targets) {
-    if (globalsInPlaceLibraryText(hash) !== undefined) continue;
+    if (hash === showcaseTooltipHash || globalsInPlaceLibraryText(hash) !== undefined) continue;
     const row = input.perks[hash];
     if (!row) continue;
     const canonical = 'aliasOf' in row ? row.aliasOf : hash;
+    if (canonical === showcaseTooltipHash) continue;
     try {
       const document = pub.read<Tooltip>(tree, `live/tooltips/${canonical}.json`);
       if (document?.hash === canonical && tooltipSchema.safeParse(document).success)

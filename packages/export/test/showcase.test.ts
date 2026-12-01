@@ -16,6 +16,21 @@ import { fixtureInput } from './helpers.js';
 const input = fixtureInput().input;
 const catalog = { items: {}, categories: [] };
 
+test.each(styles)('%s compiles the published sample only into opted-in outputs', (style) => {
+  const file = newStyleFile('example', style);
+  file.data.languages = ['en', 'de'];
+  file.data.languageFiles = 'perLanguage';
+  const published = { ...input, showcase: { name: 'Feature showcase', text: 'Updated sample.' } };
+  expect(compile(published, file, { catalog }).outputs!.map(({ bytes }) => bytes)).toEqual(
+    compile(input, file, { catalog }).outputs!.map(({ bytes }) => bytes),
+  );
+  file.data.includeShowcase = true;
+  for (const { languages, expanded } of compile(published, file, { catalog }).outputs!) {
+    expect(Object.keys(expanded!)).toEqual([showcaseId]);
+    expect(JSON.stringify(expanded![showcaseId].descriptions[languages[0]!])).toContain('Updated sample.');
+  }
+});
+
 test('absent setting stays absent, and new files are off', () => {
   const file = newStyleFile('example', 'structured');
   expect(file.data.includeShowcase).toBeUndefined();

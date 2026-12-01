@@ -6,6 +6,9 @@ import {
   reservedNameMessage,
   reservedNames,
   validateNumberTooltip,
+  pinSupportsShowcase,
+  projectShowcase,
+  showcaseTooltipHash,
   type Lang,
   type Tooltip,
 } from '@clarity/core';
@@ -147,6 +150,18 @@ export function refuseUnlowerable(
   action: string,
   head?: Tooltip | null,
 ): void {
+  if (tooltip.hash === showcaseTooltipHash) {
+    if (!pinSupportsShowcase(pin?.value))
+      throw new HttpError(409, 'Update the installed publisher before changing the Feature showcase.');
+    refuseReservedMarkers(tooltip);
+    refuseReservedNames(tooltip);
+    try {
+      projectShowcase(tooltip);
+    } catch (error) {
+      throw new HttpError(422, error instanceof Error ? error.message : String(error));
+    }
+    return;
+  }
   const issue = validateNumberTooltip(tooltip, head)[0];
   if (issue) throw new HttpError(422, `Tooltip ${tooltip.hash} (${issue.lang}): ${issue.message}`);
   if (exporter.publisherEnabled() && hasExoticText(tooltip)) {

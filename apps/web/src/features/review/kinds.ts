@@ -1,4 +1,4 @@
-import { languages, type Lang, type Tooltip } from '@clarity/core';
+import { languages, showcaseGlobals, showcaseTooltipHash, type Lang, type Tooltip } from '@clarity/core';
 import { create } from 'zustand';
 import type { EditorData } from '../../stores/data';
 import { diffGlobals } from '../history/RenderedWordDiff';
@@ -74,6 +74,7 @@ export function reviewGlobals(
   side: 'live' | 'next' = 'next',
   selected?: ReadonlySet<number>,
 ) {
+  if (hash === showcaseTooltipHash) return showcaseGlobals;
   const globals = diffGlobals(data, {}, lang, hash, 'live');
   return hash < 0 ? globals : publishedGlobals(globals, data, lang, side, selected);
 }

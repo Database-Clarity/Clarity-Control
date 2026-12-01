@@ -9,6 +9,7 @@ import {
   resolveAlias,
   splitComposedEnhancedPair,
   switchingEnhancedPair,
+  showcaseTooltipHash,
   tooltipSchema,
   type Aliases,
   type InactiveMoves,
@@ -144,7 +145,7 @@ export async function refuseBaseEnhanced(
       moves,
     );
   const visited = new Set<number>();
-  let pending = [...roots, 2, 3];
+  let pending = roots.every((hash) => hash === showcaseTooltipHash) ? [...roots] : [...roots, 2, 3];
   while (pending.length) {
     if (scope) aliases = scope.extend(pending);
     const first = !visited.size;
@@ -161,6 +162,12 @@ export async function refuseBaseEnhanced(
     for (const hash of hashes) {
       const tooltip = known.get(hash);
       if (!tooltip) continue;
+      if (hash === showcaseTooltipHash) {
+        if (!first || !roots.includes(hash))
+          throw new HttpError(422, 'The Feature showcase cannot be imported.');
+        // The publish/save guard validates this isolated example with the format v2 parser.
+        continue;
+      }
       const cleared = states.get(hash);
       if (first && removals && cleared?.state === 'removal') {
         removals.set(hash, cleared.reviewed);
@@ -179,7 +186,11 @@ export async function refuseBaseEnhanced(
           throw new HttpError(422, baseEnhancedPublishMessage);
         for (const line of markupImports(text)) {
           const from = line.match(/ from (\d+|global) *$/)?.[1];
-          if (from) pending.push(from === 'global' ? 1 : Number(from));
+          if (!from) continue;
+          const target = from === 'global' ? 1 : Number(from);
+          if (resolveAlias(target, aliases) === showcaseTooltipHash)
+            throw new HttpError(422, 'The Feature showcase cannot be imported.');
+          pending.push(target);
         }
       }
     }

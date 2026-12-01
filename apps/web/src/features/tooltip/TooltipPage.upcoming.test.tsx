@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { Lang, Tooltip } from '@clarity/core';
+import { showcaseCategory, showcaseName, showcaseTooltipHash, type Lang, type Tooltip } from '@clarity/core';
 import type { PreviewColumnProps } from '../preview';
 import {
   createBatchFixture,
@@ -71,6 +71,10 @@ const tooltip = (hash: number, en: string): Tooltip => ({
   text: { en: { text: en, ...stamp } },
 });
 const current = {
+  [showcaseTooltipHash]: {
+    ...tooltip(showcaseTooltipHash, '{{Current base.}{Current enhanced.}}'),
+    custom: { name: showcaseName, categoryId: showcaseCategory },
+  },
   10: tooltip(10, 'English 10 import 13 from tooltip'),
   // Derived: the enhanced version holds the base text, so it renders the base through its type.
   11: tooltip(11, 'English 10 import 13 from tooltip'),
@@ -279,6 +283,34 @@ it('hides global inactive moves in both the header and grouped list during a bat
     await act(async () => grouped!.click());
     expect(document.querySelector('[data-grouped]')).not.toBeNull();
     expect(document.querySelector('button[aria-label="Move to Inactive"]')).toBeNull();
+  } finally {
+    await page.dispose();
+  }
+});
+
+it('uses the same Upcoming showcase source for Base, Enhanced, and Compare', async () => {
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+  const hash = showcaseTooltipHash;
+  const source = '{{Upcoming base.}{Upcoming enhanced.}}';
+  const { batch } = await call('/batches', { name: 'Showcase' });
+  await call(`/batches/${batch.id}/save`, {
+    revision: batch.revision,
+    changes: [{
+      hash, base: current[hash],
+      next: { ...current[hash], text: tooltip(hash, source).text },
+    }],
+  });
+  const page = await mount('maintainer', `/t/${hash}`);
+  try {
+    expect(page.preview().dataset.enhanced).toBe(current[hash].text.en!.text);
+    await act(async () => page.button('Upcoming')!.click());
+    await page.settle(() => page.preview().dataset.text === source);
+    for (const mode of ['base', 'enhanced', 'compare'] as const) {
+      await act(async () => shownProps.current!.onMode(mode));
+      expect(page.preview().dataset).toMatchObject({ mode, text: source, enhanced: source });
+    }
+    await act(async () => page.button('Current')!.click());
+    expect(page.preview().dataset.enhanced).toBe(current[hash].text.en!.text);
   } finally {
     await page.dispose();
   }

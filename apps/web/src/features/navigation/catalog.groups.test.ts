@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Tooltip } from '@clarity/core';
+import { showcaseCategory, showcaseName, showcaseTooltipHash, type Tooltip } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { armorStatCategory, classifyItem } from '../compendium/itemClassification';
 import { activityDisplay } from '../../services/activityLabels';
@@ -82,6 +82,32 @@ const section = (id: string, source = data, query = '') =>
     .flatMap((group) => group.sections)
     .find((candidate) => candidate.id === id);
 const names = (hashes: { hash: number }[]) => hashes.map((entry) => entry.hash);
+
+it('keeps the showcase out of the public Finder cache and search', () => {
+  const source = {
+    ...data,
+    bundle: {
+      ...data.bundle,
+      tooltips: {
+        [showcaseTooltipHash]: {
+          hash: showcaseTooltipHash,
+          custom: { name: showcaseName, categoryId: showcaseCategory },
+          text: {},
+          associated: [],
+        },
+      },
+    },
+  };
+  const listed = (query: string, maintainer: boolean) =>
+    navigationGroups(source, query, [], false, maintainer)
+      .flatMap(({ sections }) => sections.flatMap(({ items }) => items))
+      .map(({ hash }) => hash);
+  expect(listed('', false)).not.toContain(showcaseTooltipHash);
+  expect(listed('', true)).toContain(showcaseTooltipHash);
+  expect(listed('', false)).not.toContain(showcaseTooltipHash);
+  expect(listed(showcaseName, true)).toEqual([showcaseTooltipHash]);
+  expect(listed(showcaseName, false)).toEqual([]);
+});
 
 describe('Exotic Weapons category', () => {
   it('replaces the four kind categories in the first dropdown with one', () => {
