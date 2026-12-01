@@ -1,11 +1,8 @@
 import {
   activeAliases,
-  enhancedArrowMarkup,
   inactiveRemovalHash,
   isMovedInactive,
   isTextlessDescription,
-  legacyEnhancedArrowGlobalId,
-  markupCommentContext,
   resolveAlias,
   showcaseMaintainerMessage,
   showcaseTooltipHash,
@@ -71,7 +68,6 @@ const snapshots = new WeakMap<
     items: EditorData['items'];
     categories: EditorData['categories'];
     inactiveMoves: EditorData['bundle']['inactiveMoves'];
-    globals: EditorData['bundle']['globals'];
     globalsPending: EditorData['bundle']['globalsPending'];
     settled: ReadonlySet<string>;
     ahead: ReadonlySet<string>;
@@ -137,7 +133,6 @@ function sameInputs(snapshot: NonNullable<ReturnType<typeof snapshots.get>>, dat
     snapshot.items === data.items &&
     snapshot.categories === data.categories &&
     snapshot.inactiveMoves === data.bundle.inactiveMoves &&
-    snapshot.globals === data.bundle.globals &&
     snapshot.globalsPending === data.bundle.globalsPending &&
     sameGlobals(snapshot.ahead, globalsAhead(data)) &&
     snapshot.folds === folds() &&
@@ -168,7 +163,6 @@ export function pendingTooltips(
     items: data.items,
     categories: data.categories,
     inactiveMoves: data.bundle.inactiveMoves,
-    globals: data.bundle.globals,
     globalsPending: data.bundle.globalsPending,
     settled,
     ahead: globalsAhead(data),
@@ -229,28 +223,12 @@ async function computePending(
   const onlyTooltips = new Set(only?.tooltips);
   const translated = only ? readyLanes(data) : undefined;
   const built = (data.tooltipSnapshot ?? data.bundle).tooltips;
-  // The marker treats the legacy and native arrows as the same text. Offer a manual republish
-  // while the legacy definition is still in use for the migration.
-  const arrowMigration = data.bundle.globals?.entries.some(
-    ({ id, tombstone }) => id === legacyEnhancedArrowGlobalId && !tombstone,
-  );
   const entries = tooltips.map((tooltip, index) => {
     const pushedMarker = pushed[tooltip.hash];
     const clearing = cleared.has(tooltip.hash);
     const removing = clearing || isMovedInactive(tooltip.hash, moves);
     const saved = digests[index];
-    const matchesMarker = (removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker;
-    const arrowLeftover =
-      tooltip.hash !== showcaseTooltipHash &&
-      matchesMarker &&
-      !removing &&
-      arrowMigration &&
-      Object.values(tooltip.text).some(
-        ({ text }) =>
-          text.includes(enhancedArrowMarkup) &&
-          markupCommentContext(text).text.includes(enhancedArrowMarkup),
-      );
-    if (matchesMarker && !arrowLeftover) return null;
+    if ((removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker) return null;
     const item = data.items[tooltip.hash];
     const categoryId = item?.categoryId ?? tooltip.custom?.categoryId ?? 'other';
     const category = categories.get(categoryId);
@@ -259,7 +237,6 @@ async function computePending(
     const inactiveAliases = Object.keys(moves)
       .map(Number)
       .filter((hash) => hash !== tooltip.hash && resolveAlias(hash, data.aliases) === tooltip.hash);
-    if (arrowLeftover && inactiveAliases.length) return null;
     // The bundle's word holds for exactly the saved and live text it was built from.
     const listed = onlyTooltips.has(tooltip.hash);
     const translationOnly =
@@ -281,7 +258,7 @@ async function computePending(
         !restoring &&
         !inactiveAliases.length &&
         pushedMarker !== undefined &&
-        (arrowLeftover || saved.bare === pushedMarker),
+        saved.bare === pushedMarker,
       isNew: pushedMarker === undefined,
       savedVersion: removing ? `remove:${saved.hash}` : saved.hash,
       ...(pushedMarker !== undefined ? { pushed: pushedMarker } : {}),

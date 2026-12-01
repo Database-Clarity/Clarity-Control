@@ -119,8 +119,6 @@ export interface PublishState {
   hydrated: boolean;
   /** This account's operations, oldest first; dismissed ones are omitted. */
   ops: PublishOp[];
-  /** Successful tooltip operations still in storage, including dismissed ones. */
-  settledOps: readonly PublishOp[];
   /** Transient, tab-local reason an operation is not progressing ("offline, retrying"). */
   notes: Record<string, string>;
   storageError: string | undefined;
@@ -130,13 +128,9 @@ export const usePublishState = create<PublishState>(() => ({
   userId: null,
   hydrated: false,
   ops: [],
-  settledOps: [],
   notes: {},
   storageError: undefined,
 }));
-
-const settledTooltipOps = (ops: readonly PublishOp[]) =>
-  ops.filter((op) => op.hashes.length && (op.status === 'done' || op.status === 'unchanged'));
 
 export interface PublishInput {
   hash: number;
@@ -320,7 +314,6 @@ export class PublishDriver {
       userId,
       hydrated: false,
       ops: [],
-      settledOps: [],
       notes: {},
       storageError: undefined,
     });
@@ -337,7 +330,7 @@ export class PublishDriver {
     this.storedOps = [];
     this.running = false;
     this.stopTimer();
-    usePublishState.setState({ userId: null, hydrated: false, ops: [], settledOps: [], notes: {} });
+    usePublishState.setState({ userId: null, hydrated: false, ops: [], notes: {} });
   }
 
   /** Re-read storage (another tab may have changed it) and act on anything due. */
@@ -657,7 +650,6 @@ export class PublishDriver {
     }
     usePublishState.setState({
       ops: kept.filter((op) => !op.dismissed),
-      settledOps: settledTooltipOps(kept),
       storageError: undefined,
     });
   }
@@ -904,7 +896,6 @@ export class PublishDriver {
     this.note(opId, undefined);
     usePublishState.setState((state) => ({
       ops: state.ops.map((op) => (op.opId === opId ? stored : op)),
-      settledOps: settledTooltipOps(this.storedOps),
     }));
     if (
       (stored.status === 'done' || stored.status === 'unchanged') &&
