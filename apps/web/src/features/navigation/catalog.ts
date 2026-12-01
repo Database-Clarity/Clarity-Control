@@ -13,6 +13,7 @@ import {
   historicalCategoryKey,
   isHistoryOnlyCategory,
   resolveAlias,
+  showcaseTooltipHash,
   type Tooltip,
   type CompendiumData,
 } from '@clarity/core';
@@ -527,6 +528,7 @@ export function groupedSection(
  * Translations would otherwise pay that again for the same data.
  */
 const browseGroups = new WeakMap<FinderCatalog, CategoryGroup[]>();
+const maintainerBrowseGroups = new WeakMap<FinderCatalog, CategoryGroup[]>();
 
 /**
  * Groups `data` for the finder ahead of its first render. The data store calls it in a task of
@@ -542,12 +544,16 @@ export function navigationGroups(
   query: string,
   definitions = globalDefinitions(data.bundle.tooltips),
   includeEmptyGlobals = false,
+  includeShowcase = false,
 ): CategoryGroup[] {
   const search = query.trim().toLocaleLowerCase();
-  let groups = search ? undefined : browseGroups.get(data);
+  const cached = includeShowcase && data.bundle.tooltips[showcaseTooltipHash]
+    ? maintainerBrowseGroups
+    : browseGroups;
+  let groups = search ? undefined : cached.get(data);
   if (!groups) {
-    groups = itemGroups(data, search);
-    if (!search) browseGroups.set(data, groups);
+    groups = itemGroups(data, search, includeShowcase);
+    if (!search) cached.set(data, groups);
   }
   const globals: CategoryGroup = {
     name: 'Globals',
@@ -580,7 +586,7 @@ export function navigationGroups(
 }
 
 /** The item categories (without Globals) whose entries match `search` (lower-cased). */
-function itemGroups(data: FinderCatalog, search: string): CategoryGroup[] {
+function itemGroups(data: FinderCatalog, search: string, includeShowcase = false): CategoryGroup[] {
   const matchingAliases = new Set<number>();
   if (search) {
     for (const alias of Object.keys(data.aliases)) {
@@ -602,6 +608,7 @@ function itemGroups(data: FinderCatalog, search: string): CategoryGroup[] {
     )
     .filter(
       (item) =>
+        (includeShowcase || item.hash !== showcaseTooltipHash) &&
         ![1, 2, 3].includes(item.hash) &&
         !isHistoryOnlyCategory(item.categoryId) &&
         !isSetSelector(item) &&

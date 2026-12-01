@@ -7,6 +7,7 @@ import {
   stableStringify,
   hasUnpublishedInactiveMove,
   unreviewedInactiveMessage,
+  showcaseTooltipHash,
 } from '@clarity/core';
 import {
   approvedDigest,
@@ -31,6 +32,7 @@ import { refuseUnlowerable } from '../elementTags.js';
 import { pinProjectsDormantAssociations } from '../../../../packages/core/src/associationPublication.js';
 import { GitHub, RefRace, type RepoFile } from '../github.js';
 import { body, HttpError, json } from '../http.js';
+import { requireShowcasePublication } from '../permissions.js';
 import { signingKey } from '../publish.js';
 import { endBatchRequest } from './admission.js';
 import {
@@ -165,6 +167,7 @@ export async function scheduleBatch(
       throw new HttpError(409, 'Finish saving the draft batch before scheduling');
     const hashes = memberHashes(child(state.trees[0], 'tooltips'));
     if (!hashes.length) throw new HttpError(422, 'Add a tooltip to the batch first');
+    if (hashes.includes(showcaseTooltipHash)) requireShowcasePublication(state.access, state.pin);
     refuseGlobalScheduling(state.trees[1] ?? null);
     const rescheduling = batch.status === 'scheduled';
     if (!rescheduling && state.due.entries.length >= scheduleLimits.openBatches)

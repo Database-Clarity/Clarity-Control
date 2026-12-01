@@ -2,7 +2,12 @@ import type { MarkupGlobals } from './types.js';
 
 /** Outside Bungie's unsigned item-hash space; stable across showcase revisions. */
 export const showcaseId = '-1';
+/** The authored tooltip uses the converter's existing internal 0–49 range. */
+export const showcaseTooltipHash = 49;
 export const showcaseName = 'Feature showcase';
+export const showcaseCategory = 'enhanced-weapon-trait';
+export const showcasePublicationCapability = 'editableShowcaseV1';
+export const showcaseMaintainerMessage = 'Only maintainers can edit or publish the Feature showcase.';
 
 /** One standalone document, shared by editor previews and opt-in consumer output. */
 export const showcaseText = `var e = 🡅

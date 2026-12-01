@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   legacyEnhancedArrowGlobalId,
+  globalsInPlaceSaveIssue,
+  parseMarkup,
+  showcaseCategory,
+  showcaseName,
+  showcaseText,
+  showcaseTooltipHash,
   publishableHash,
   setBonusHoldMessage,
   type Tooltip,
 } from '@clarity/core';
+import { importGlobals, tooltipImports } from '../../services/tooltipImports';
+import { validateChanges } from '../../services/save/validation';
 import type { EditorData } from '../../stores/data';
 import { queueView } from './queueModel';
 import { publishedRows } from './published';
@@ -42,6 +50,48 @@ function data(tooltips: Tooltip[], pushed: Record<string, string> = {}): EditorD
 }
 
 describe('review pending content', () => {
+  const sample: Tooltip = {
+    ...tooltip,
+    hash: showcaseTooltipHash,
+    custom: { name: showcaseName, categoryId: showcaseCategory },
+    text: { en: { ...tooltip.text.en!, text: showcaseText } },
+  };
+  it('keeps the showcase out of both import catalogues and validation', () => {
+    const state = data([sample, tooltip]);
+    state.aliases = { 321: { to: sample.hash, kind: 'name' } };
+    const source = `import Showcase from ${sample.hash}\nOrdinary tooltip.`;
+    const imports = importGlobals(state, {}, 'en').imports!;
+    const draftImports = tooltipImports(
+      { 123: tooltip },
+      { [sample.hash]: { base: sample, next: sample } },
+      'en',
+      state.aliases,
+    );
+    const lookup = tooltipImports(state.bundle.tooltips, {}, 'en', state.aliases, { lookupOnly: true });
+    for (const catalogue of [imports, draftImports, lookup]) {
+      expect(catalogue[sample.hash]).toBeUndefined();
+      expect(catalogue[321]).toBeUndefined();
+      expect(Object.keys(catalogue)).not.toContain(String(sample.hash));
+      expect(Object.keys(catalogue)).not.toContain('321');
+    }
+    expect(parseMarkup(source, { variables: '', titles: '', imports }).diagnostics)
+      .toContainEqual(expect.objectContaining({ severity: 'error' }));
+    const next = { ...tooltip, text: { en: { ...tooltip.text.en!, text: source } } };
+    expect(validateChanges([{ hash: tooltip.hash, base: tooltip, next }], state))
+      .toContainEqual(expect.objectContaining({ severity: 'error' }));
+    expect(globalsInPlaceSaveIssue(source)).toBe('The Feature showcase cannot be imported.');
+  });
+  it('clears the settled showcase row while the legacy arrow global is active', async () => {
+    const state = data([sample], { [sample.hash]: await publishableHash(sample) });
+    state.bundle.globals = {
+      entries: [{
+        version: 1, id: legacyEnhancedArrowGlobalId, kind: 'variables', name: 'e',
+        revision: 'arrow-v1', definitions: {}, nameHistory: [],
+      }],
+      sync: { status: 'current', causeIds: [], lastFailure: null, causeEntries: {} },
+    };
+    expect(await pendingTooltips(state)).toEqual([]);
+  });
   it('excludes raw global aggregate rows from Review', async () => {
     const hashes = [1, 2, 3];
     const state = data([0, ...hashes].map((hash) => ({ ...tooltip, hash })));

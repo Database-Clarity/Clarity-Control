@@ -651,7 +651,7 @@ function DataSection({
             />
             <Flag
               label="Feature showcase"
-              title="The built-in example as perk -1, so your app can test its rendering"
+              title="The feature showcase as perk -1, so your app can test its rendering"
               checked={file.data.includeShowcase ?? false}
               onChange={(value) =>
                 update((current) => setData(current, key, 'includeShowcase', value))

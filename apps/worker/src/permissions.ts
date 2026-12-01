@@ -9,6 +9,11 @@ import {
   permissionsSchema,
   clearsEnglish,
   stableStringify,
+  showcaseMaintainerMessage,
+  showcaseTooltipHash,
+  pinSupportsShowcase,
+  importsShowcase,
+  type Aliases,
   type Lang,
   type Permissions,
   type Tooltip,
@@ -21,6 +26,12 @@ export const clearedSaveMessage = (hash: number) =>
   `Tooltip ${hash} is not published, so its English text cannot be cleared`;
 
 export type Access = Permissions['users'][string];
+
+export function requireShowcasePublication(access: Access, pin: unknown) {
+  if (access.role !== 'maintainer') throw new HttpError(403, showcaseMaintainerMessage);
+  if (!pinSupportsShowcase(pin))
+    throw new HttpError(409, 'Update the installed publisher before publishing the Feature showcase.');
+}
 
 export function canEditLanguage(access: Access, lang: Lang): boolean {
   if (access.role === 'maintainer') return true;
@@ -80,7 +91,10 @@ export function checkEdit(
   base: Tooltip | null,
   next: Tooltip,
   inherited?: Tooltip['text'],
+  aliases?: Aliases,
 ): void {
+  if (next.hash === showcaseTooltipHash && access.role !== 'maintainer')
+    throw new HttpError(403, showcaseMaintainerMessage);
   if (isTextlessDescription(next) && (base === null || hasTooltipText(base))) {
     if (!['maintainer', 'editor'].includes(access.role))
       throw new HttpError(403, 'Only editors and maintainers can create link-only tooltips');
@@ -144,6 +158,8 @@ export function checkEdit(
   // This shared write check runs before and after ordinary/scheduled merges.
   // Historical snapshots remain readable; forbidden structures cannot be saved again.
   for (const [language, entry] of Object.entries(next.text)) {
+    if (importsShowcase(entry.text, aliases))
+      throw new HttpError(422, 'The Feature showcase cannot be imported.');
     const issue = gluedNumberIssues(entry.text)[0];
     if (issue)
       throw new HttpError(422, 'Tooltip ' + next.hash + ' (' + language + '): ' + issue.message);

@@ -4,6 +4,7 @@ export * from './schemas.js';
 export * from './associations.js';
 export * from './contentHash.js';
 export * from './publishableHash.js';
+export * from './showcasePublication.js';
 export * from './publishRequest.js';
 export * from './enhancedPairPublish.js';
 export * from './publishAccounts.js';

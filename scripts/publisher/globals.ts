@@ -24,6 +24,7 @@ import {
 } from './globalsInPlace.js';
 import { rewriteGlobalReferences } from '../../packages/core/src/globals/references.js';
 import { markupDefinitions } from '../../packages/core/src/markup/clashes.js';
+import { showcaseTooltipHash } from '../../packages/core/src/markup/showcase.js';
 import { extractBlocks } from '../../packages/core/src/markup/syntax.js';
 import {
   enhancedArrowMarkup,
@@ -286,7 +287,7 @@ export class GlobalsPublisher {
             const document = tooltipSchema.parse(this.read(tree, path));
             if (path !== `${prefix}/${document.hash}.json`)
               throw new Error('Global consumer identity mismatch');
-            return [[document.hash, document] as const];
+            return document.hash === showcaseTooltipHash ? [] : [[document.hash, document] as const];
           } catch (cause) {
             if (!skipUnreadable) throw new Error(`Cannot read tooltip source ${path}.`, { cause });
             return [];
@@ -314,6 +315,7 @@ export class GlobalsPublisher {
       const id = /^schedule\/batches\/([^/]+)\/tooltips\/\d+\.json$/.exec(path)?.[1];
       if (!id) continue;
       const member = batchMemberSchema.parse(this.read(tree, path));
+      if (member.hash === showcaseTooltipHash) continue;
       let batch = batches.get(id);
       if (!batch) {
         const stored = batchSchema.safeParse(this.read(tree, schedulePaths.batch(id)));

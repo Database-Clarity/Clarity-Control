@@ -15,6 +15,8 @@ import { extractBlocks, extractVariables } from '../markup/syntax.js';
 import { globalReferenceSpans } from './references.js';
 import type { MarkupGlobals } from '../markup/types.js';
 import type { GlobalRecord } from './model.js';
+import { importsShowcase } from '../showcasePublication.js';
+import { showcaseTooltipHash } from '../markup/showcase.js';
 
 type Kind = GlobalRecord['kind'];
 type Definition = { body: string; updatedAt?: string; sourceUpdatedAt?: string };
@@ -148,6 +150,7 @@ export function globalsInPlaceSaveIssue(
   if (!source.includes('import ') && (!titleNames?.size || !source.includes('export ')))
     return undefined;
   const text = removeMarkupComments(source.replace(/\r/g, ''));
+  if (importsShowcase(source)) return 'The Feature showcase cannot be imported.';
   if (
     /^import [A-z0-9 ]+? from 0*[123] *$/m.test(text) ||
     /^import (main|secondary) from global *$/m.test(text)
@@ -423,10 +426,10 @@ export function withImportedGlobalsFallback(
   const inspect = (hash: number) => {
     const cached = cache.get(hash);
     if (cached) return cached;
-    const input = source(hash);
+    const input = hash === showcaseTooltipHash ? undefined : source(hash);
     const causes = new Map<Lang, MissingGlobalTranslation>();
     const row =
-      input &&
+      input && input.document.hash !== showcaseTooltipHash &&
       exportLegacy(
         [input.document],
         0,
