@@ -1318,6 +1318,8 @@ function ActionBar({
   const [responseError, setResponseError] = useState<string | null>(null);
   const responseId = useId();
   const phone = useMedia(phoneQuery);
+  // Phones: Duplicate of… in ⋯ turns the menu into the desktop picker's target list.
+  const [picking, setPicking] = useState(false);
   const live = isActive(report);
   if (report.status === 'withdrawn' && !queue)
     return <p className={styles.scope}>{report.id} · withdrawn</p>;
@@ -1332,7 +1334,7 @@ function ActionBar({
     : targets.some((t) => t.status === 'open');
   // To triage keeps Claim in ⋯ (it is not a triage decision); To fix shows it with its key.
   const claimShown = live && report.claimed_by !== login && !many && (!queue || lane === 'triaged');
-  const more: { label: string; run(): void; danger?: boolean }[] = [];
+  const more: { label: string; run(): void; danger?: boolean; keep?: boolean }[] = [];
   if (!many) {
     if (queue && lane === 'open' && live && report.claimed_by !== login)
       more.push({ label: 'Claim', run: () => void onAction({ action: 'claim' }) });
@@ -1351,24 +1353,44 @@ function ActionBar({
     if (maintainer) more.push({ label: 'Delete…', run: onDelete, danger: true });
   }
   const duplicateChoices = many ? targets : others;
+  const duplicateList = (close: () => void) => (
+    <ul className={styles.menu}>
+      {duplicateChoices.map((other) => (
+        <li key={other.id}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              close();
+              // Ticked: keep the chosen report, the other ticked ones are its duplicates.
+              if (many)
+                void onDecide((target) =>
+                  target.id !== other.id && isActive(target)
+                    ? { action: 'duplicate', of: other.id }
+                    : null,
+                );
+              else void onAction({ action: 'duplicate', of: other.id });
+            }}
+          >
+            {many && 'Keep '}
+            <span className={styles.id}>{other.id}</span>{' '}
+            {categoryLabels[other.category] ?? other.category}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
   // Phones: the thumb bar holds the solid decision, Reject, Skip, and ⋯; the rest move into ⋯.
   const slim = Boolean(queue) && phone;
   const thumb: typeof more = [];
   if (slim) {
     if (claimShown) thumb.push({ label: 'Claim', run: () => void onAction({ action: 'claim' }) });
-    if (many || live)
-      for (const other of duplicateChoices)
-        thumb.push({
-          label: many ? `Keep ${other.id}, the rest duplicates` : `Duplicate of ${other.id}`,
-          run: () =>
-            void (many
-              ? onDecide((target) =>
-                  target.id !== other.id && isActive(target)
-                    ? { action: 'duplicate', of: other.id }
-                    : null,
-                )
-              : onAction({ action: 'duplicate', of: other.id })),
-        });
+    if ((many || live) && duplicateChoices.length > 0)
+      thumb.push({
+        label: many ? 'Duplicates of…' : 'Duplicate of…',
+        run: () => setPicking(true),
+        keep: true,
+      });
     if (canReopen && !many)
       thumb.push({ label: 'Reopen', run: () => void onAction({ action: 'reopen' }) });
     if (onTickAll && !many) thumb.push({ label: 'Tick all', run: onTickAll });
@@ -1479,33 +1501,7 @@ function ActionBar({
                 </>
               }
             >
-              {(close) => (
-                <ul className={styles.menu}>
-                  {duplicateChoices.map((other) => (
-                    <li key={other.id}>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          close();
-                          // Ticked: keep the chosen report, the other ticked ones are its duplicates.
-                          if (many)
-                            void onDecide((target) =>
-                              target.id !== other.id && isActive(target)
-                                ? { action: 'duplicate', of: other.id }
-                                : null,
-                            );
-                          else void onAction({ action: 'duplicate', of: other.id });
-                        }}
-                      >
-                        {many && 'Keep '}
-                        <span className={styles.id}>{other.id}</span>{' '}
-                        {categoryLabels[other.category] ?? other.category}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {(close) => duplicateList(close)}
             </Popover>
           </span>
         )}
@@ -1549,26 +1545,33 @@ function ActionBar({
             width={176}
             triggerLabel="More report actions"
             trigger={<>⋯</>}
+            onOpenChange={(open) => {
+              if (!open) setPicking(false);
+            }}
           >
-            {(close) => (
-              <ul className={styles.menu}>
-                {menu.map((item) => (
-                  <li key={item.label}>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      data-danger={item.danger || undefined}
-                      onClick={() => {
-                        close();
-                        item.run();
-                      }}
-                    >
-                      {item.label}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {(close) =>
+              picking ? (
+                duplicateList(close)
+              ) : (
+                <ul className={styles.menu}>
+                  {menu.map((item) => (
+                    <li key={item.label}>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        data-danger={item.danger || undefined}
+                        onClick={() => {
+                          if (!item.keep) close();
+                          item.run();
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
           </Popover>
         )}
       </span>

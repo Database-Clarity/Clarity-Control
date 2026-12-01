@@ -514,18 +514,46 @@ function QueueList({
     return seen;
   }, [shown]);
   const loading = rows === null;
-  // The exact offset this lane had: put back after the list's own reveal of the selected row,
-  // then kept as it scrolls.
+  // The exact offset this lane had, then kept as it scrolls. The list measures its rem unit
+  // after mounting (UI scale), and until its height is right the browser clamps the offset: hold
+  // it for a few frames, with the reveal of the selected row off meanwhile (that row was in view).
   const empty = !shown.length;
+  const [restoring, setRestoring] = useState(false);
+  // A restored offset wins over revealing the selected row, until the selection or the shown
+  // rows change (then the list reveals the selection again, as for keys).
+  const latest = useRef({ selected, items });
+  latest.current = { selected, items };
+  const restoredFor = useRef<{ selected: string | undefined; items: unknown } | null>(null);
   useLayoutEffect(() => {
     const element = listRef.current?.querySelector<HTMLElement>('[role="listbox"]');
     if (!element) return;
     const lane = view.lane;
     const saved = listScroll.get(lane);
-    if (saved !== undefined) element.scrollTop = saved;
-    const save = () => listScroll.set(lane, element.scrollTop);
+    let holding = saved !== undefined;
+    let frame = 0;
+    let tries = 0;
+    const apply = () => {
+      element.scrollTop = saved!;
+      if ((tries > 0 && Math.abs(element.scrollTop - saved!) <= 1) || ++tries > 30) {
+        holding = false;
+        setRestoring(false);
+        return;
+      }
+      frame = requestAnimationFrame(apply);
+    };
+    if (holding) {
+      restoredFor.current = { ...latest.current };
+      setRestoring(true);
+      apply();
+    }
+    const save = () => {
+      if (!holding) listScroll.set(lane, element.scrollTop);
+    };
     element.addEventListener('scroll', save, { passive: true });
-    return () => element.removeEventListener('scroll', save);
+    return () => {
+      cancelAnimationFrame(frame);
+      element.removeEventListener('scroll', save);
+    };
   }, [view.lane, loading, mounted, empty, listRef]);
   const filtered = filtersActive(view);
   const rowRem = phone ? 2.75 : 2;
@@ -691,7 +719,12 @@ function QueueList({
           items={items}
           heightRem={heightRem}
           itemKey={(item) => (item.type === 'row' ? item.row.key : `h:${item.group}`)}
-          reveal={reveal}
+          reveal={
+            restoring ||
+            (restoredFor.current?.selected === selected && restoredFor.current?.items === items)
+              ? undefined
+              : reveal
+          }
           role="listbox"
           label={`${laneNames[view.lane]} tooltips`}
           activeDescendant={activeId}

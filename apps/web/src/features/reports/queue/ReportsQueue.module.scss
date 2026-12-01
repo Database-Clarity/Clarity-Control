@@ -14,10 +14,12 @@
 
 // ---- The list column ----
 
+// The list sits in the shell column, outside the page: it sets the app's 13 px UI size itself.
 .queue {
   display: flex;
   flex-direction: column;
   gap: 0.375rem;
+  font-size: 0.8125rem;
   flex: 1 1 auto;
   height: 100%;
   min-height: 0;
@@ -66,7 +68,6 @@
     box-sizing: border-box;
     min-width: 0;
     padding: 0 0.4rem;
-    font: inherit;
     @include theme.mobile-or-coarse {
       height: var(--tap);
       min-height: var(--tap);
