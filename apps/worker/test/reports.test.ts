@@ -864,6 +864,16 @@ describe('reports local D1', () => {
     expect(added.status).toBe(200);
     const nextTag = added.headers.get('ETag')!;
     expect(await added.json()).toMatchObject({ cursor: '1200:en' });
+    const next = await call(
+      '/reports/list?status=open&cursor=1200%3Aen&since=1',
+      'GET',
+      undefined,
+      1,
+    );
+    expect(await next.json()).toMatchObject({
+      rows: [{ owner_hash: 1201, dominant_kind: 'other', kind_counts: { other: 1 } }],
+      cursor: null,
+    });
     await db.prepare("DELETE FROM reports WHERE id='extra'").run();
     const removed = await call('/reports/list', 'GET', undefined, 1, '192.0.2.1', {
       'If-None-Match': nextTag,
@@ -871,6 +881,170 @@ describe('reports local D1', () => {
     expect(removed.status).toBe(200);
     expect(await removed.json()).toMatchObject({ cursor: null });
   });
+  it('keeps queue kinds, proof, and ETags within the selected scope', async () => {
+    await db
+      .prepare(
+        `
+      WITH sample(id,lang,status,category,trust) AS (VALUES
+        ('wrong-role','en','open','wrong-value','role'),
+        ('wrong-anon','en','open','wrong-value','anonymous'),
+        ('wording-role','en','open','wording','role'),
+        ('wording-account','en','open','wording','account'),
+        ('translation','en','open','translation','role'),
+        ('fixed','en','fixed','wrong-value','role'),
+        ('german','de','triaged','translation','account')
+      ) INSERT INTO reports(id,owner_hash,viewed_hash,variant,lang,rev,data_commit,status,category,
+                            note,trust,request_id,payload_hash,created_at,updated_at,files_count)
+        SELECT id,123,123,'base',lang,'rev','data',status,category,'private',trust,id,'test',1,1,
+               id IN ('fixed','german') FROM sample
+    `,
+      )
+      .run();
+    const lane = '/reports/list?status=open';
+    const list = (params = '', viewer = 2, etag?: string) =>
+      call(
+        lane + params,
+        'GET',
+        undefined,
+        viewer,
+        '192.0.2.1',
+        etag ? { 'If-None-Match': etag } : {},
+      );
+    const initial = await list();
+    const initialTag = initial.headers.get('ETag')!;
+    const { rows: initialRows } = await initial.json();
+    expect(initialRows).toMatchObject([{ reports: 4, dominant_kind: 'wording', has_proof: false }]);
+    expect(initialRows[0].kind_counts).toEqual({ wording: 2, 'wrong-value': 2 });
+    const setLink = (id: string, links: string[]) =>
+      db.prepare('UPDATE reports SET links=? WHERE id=?').bind(JSON.stringify(links), id).run();
+    const links = ['https://youtu.be/example'];
+    await setLink('translation', links);
+    expect((await list('', 2, initialTag)).status).toBe(304);
+    expect(await (await list('', 1, initialTag)).json()).toMatchObject({
+      rows: [
+        {
+          reports: 5,
+          dominant_kind: 'wording',
+          kind_counts: { translation: 1, wording: 2, 'wrong-value': 2 },
+          has_proof: true,
+        },
+      ],
+    });
+    expect(await (await list('', 4)).json()).toEqual({ rows: [], cursor: null });
+    expect(await (await list('&lang=de')).json()).toEqual({ rows: [], cursor: null });
+    expect(
+      await (await call('/reports/list?status=triaged', 'GET', undefined, 4)).json(),
+    ).toMatchObject({ rows: [{ lang: 'de', dominant_kind: 'translation', has_proof: true }] });
+    expect(
+      await (await call('/reports/list?status=fixed', 'GET', undefined, 2)).json(),
+    ).toMatchObject({ rows: [{ lang: 'en', dominant_kind: 'wrong-value', has_proof: true }] });
+
+    await setLink('wrong-anon', links);
+    const withProof = await list('', 2, initialTag);
+    expect(withProof.status).toBe(200);
+    const proofTag = withProof.headers.get('ETag')!;
+    expect(await withProof.json()).toMatchObject({ rows: [{ has_proof: true }] });
+    expect(await (await list('&signed_in=1')).json()).toMatchObject({
+      rows: [
+        {
+          reports: 3,
+          kind_counts: { wording: 2, 'wrong-value': 1 },
+          has_proof: false,
+        },
+      ],
+    });
+    expect(await (await list('&category=wording')).json()).toMatchObject({
+      rows: [
+        {
+          reports: 2,
+          kind_counts: { wording: 2 },
+          has_proof: false,
+        },
+      ],
+    });
+    await setLink('wrong-anon', []);
+    const removed = await list('', 2, proofTag);
+    expect(removed.status).toBe(200);
+    expect(removed.headers.get('ETag')).toBe(initialTag);
+  });
+
+  it('continues past 200 scoped reports using the same stable timestamp and ID order', async () => {
+    const alphabet = '234567abcdefghijklmnopqrstuvwxyz';
+    const id = (i: number) => `r-pageaa${alphabet[Math.floor(i / 32)]}${alphabet[i % 32]}`;
+    await db
+      .prepare(
+        `
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<206),
+      sample AS (SELECT i, 'r-pageaa'||substr(?1,i/32+1,1)||substr(?1,i%32+1,1) AS id FROM n)
+      INSERT INTO reports(id,owner_hash,viewed_hash,variant,lang,rev,data_commit,status,category,
+                          note,trust,reporter_id,reporter_login,request_id,payload_hash,
+                          created_at,updated_at,files_epoch,file_upload_keys)
+        SELECT id,123,123,'base','en','rev','data',
+               CASE WHEN i=2 THEN 'withdrawn' ELSE 'open' END,
+               CASE WHEN i=206 THEN 'translation' ELSE 'wording' END,
+               'private','account',i,'reporter'||i,id,'test',
+               CASE i WHEN 1 THEN 101 WHEN 205 THEN 99 ELSE 100 END,101,2,'["internal"]'
+        FROM sample
+    `,
+      )
+      .bind(alphabet)
+      .run();
+    await db
+      .prepare(
+        `
+      INSERT INTO notes(report_id,n,category,text,whole)
+      SELECT id,1,'wording',id,1 FROM reports UNION ALL
+      SELECT id,2,'translation','private translation',1 FROM reports
+    `,
+      )
+      .run();
+    const detail = '/reports?hash=123&lang=en';
+    const read = (suffix = '', viewer = 2) => call(detail + suffix, 'GET', undefined, viewer);
+    const first = await (await read('&limit=200')).json();
+    expect(first.rows).toHaveLength(200);
+    expect(typeof first.cursor).toBe('string');
+    expect(await (await read()).json()).toEqual(first.rows);
+    const continuation = `&limit=200&cursor=${encodeURIComponent(first.cursor)}`;
+    const second = await (await read(continuation)).json();
+    expect(second.rows).toHaveLength(5);
+    expect(second.cursor).toBe(null);
+    const rows = [...first.rows, ...second.rows];
+    const byChronology = [1, ...Array.from({ length: 203 }, (_, i) => 204 - i), 205];
+    expect(rows.map((row) => row.id)).toEqual(byChronology.map(id));
+    expect(first.rows.at(-1)).toMatchObject({ id: id(6), created_at: 100 });
+    expect(second.rows[0]).toMatchObject({ id: id(5), created_at: 100 });
+    for (const [index, row] of rows.entries()) {
+      const i = byChronology[index];
+      expect(row.notes).toMatchObject([{ n: 1, category: 'wording', text: id(i) }]);
+      expect(row.notes).toHaveLength(1);
+      expect(row.reporter_history).toEqual(i === 2 ? null : expect.objectContaining({ id: i }));
+      expect(row.reporter_id).toBe(i === 2 ? null : i);
+      expect(row).not.toHaveProperty('files_epoch');
+      expect(row).not.toHaveProperty('files_cleanup');
+      expect(row).not.toHaveProperty('file_upload_keys');
+    }
+    expect((await read(continuation, 4)).status).toBe(403);
+    expect((await read(continuation, 5)).status).toBe(403);
+    for (const suffix of [
+      '&limit=0',
+      '&limit=201',
+      '&limit=2e2',
+      '&limit=1%0A',
+      '&cursor=',
+      '&cursor=invalid',
+      `&cursor=v1:124:en:100:${id(6)}`,
+      `&cursor=v1:123:de:100:${id(6)}`,
+      `&cursor=v1:123:en:9007199254740992:${id(6)}`,
+      `&cursor=v1:123:en:100%0A:${id(6)}`,
+      `&cursor=v1:123:en:100:${id(6)}%0A`,
+      `&cursor=v1:123:en:100:${id(6)}:extra`,
+    ])
+      expect((await read(suffix)).status).toBe(400);
+
+    await db.prepare('DELETE FROM reports WHERE id=?').bind(id(6)).run();
+    expect(await (await read(continuation)).json()).toEqual(second);
+  });
+
   it('filters Age on the oldest matching report while retaining the whole group count', async () => {
     await db
       .prepare(

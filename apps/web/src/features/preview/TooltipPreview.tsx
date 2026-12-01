@@ -9,10 +9,8 @@ import {
 import { useSteppingActivity } from '../navigation/steppingActivity';
 import { nameWidthEm } from './nameFit';
 import { Link } from 'react-router-dom';
-import { useShallow } from 'zustand/react/shallow';
 import {
   categoryMarkupType,
-  hasTooltipText,
   markupLanguage,
   parseMarkup,
   type Lang,
@@ -347,32 +345,23 @@ function AssociatedTooltips({
       }
     return entries;
   }, [membership, hash, data]);
-  const associated = useDraftStore(
-    useShallow((state) =>
-      data
-        ? [...targets.keys()].filter((target) =>
-            hasTooltipText(state.drafts[target]?.next ?? tooltipFor(target, data)),
-          )
-        : [],
-    ),
-  );
   // One open at a time; nothing is remembered once it leaves the list.
   const [picked, setPicked] = useState<number | null>(null);
-  const open = picked !== null && associated.includes(picked) ? picked : null;
+  const open = picked !== null && targets.has(picked) ? picked : null;
   if (picked !== null && open === null) setPicked(null);
-  if (!data) return null;
-  if (!associated.length) return null;
+  if (!data || !targets.size) return null;
+  const associated = [...targets];
   // One compact line of icons and names (wrapping only when it must); a name shows its preview
   // below the line, which links to the tooltip itself.
   return (
     <section className={styles.associated} aria-label="Associated tooltip previews">
       {(['key-context', 'related'] as const).map((kind) => {
-        const group = associated.filter((target) => targets.get(target) === kind);
+        const group = associated.filter(([, targetKind]) => targetKind === kind);
         if (!group.length) return null;
         return (
           <ul key={kind} className={styles.associatedNames}>
             <li>{associationKindLabels[lang][kind]}:</li>
-            {group.map((target) => {
+            {group.map(([target]) => {
               const item = itemFor(target, data);
               const name = item?.name ?? `Tooltip ${target}`;
               return (
@@ -410,9 +399,10 @@ const AssociatedTooltip = memo(function AssociatedTooltip({
   lang: Lang;
   globals: MarkupGlobals;
 }) {
-  const text = useDraftStore(
-    (state) => (state.drafts[target]?.next ?? tooltipFor(target, data)).text[lang]?.text,
-  );
+  const text = useDraftStore((state) => {
+    const value = (state.drafts[target]?.next ?? tooltipFor(target, data)).text[lang]?.text;
+    return value?.trim() ? value : undefined;
+  });
   const item = itemFor(target, data);
   const name = item?.name ?? `Tooltip ${target}`;
   const category = data.categories.find((entry) => entry.id === item?.categoryId);
