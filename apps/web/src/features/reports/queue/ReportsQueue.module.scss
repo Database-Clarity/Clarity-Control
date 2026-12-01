@@ -94,7 +94,7 @@
   outline: none;
   @include theme.mobile {
     flex: none;
-    height: calc(100dvh - 14rem);
+    height: calc(var(--app-h) - 14rem);
     min-height: 16rem;
   }
   &:focus-visible [data-current] {
