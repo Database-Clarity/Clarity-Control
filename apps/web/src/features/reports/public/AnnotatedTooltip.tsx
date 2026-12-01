@@ -42,6 +42,11 @@ function age(seconds: number): string {
   return `${Math.round(elapsed / 86400)} d`;
 }
 
+export function publicAnchorTitle(anchor: PublicAnchor) {
+  const category = categoryLabels[anchor.category as ReportCategory] ?? anchor.category;
+  return `Open report: ${category}, ${age(anchor.age)} old`;
+}
+
 /** The display offset a DOM point stands for, or undefined outside the text. */
 function offsetOf(node: Node, offset: number): number | undefined {
   const parent = node instanceof Element ? node : node.parentElement;
@@ -230,14 +235,7 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
       const mark = covering[0];
       const badges = covering.filter(({ note }) => badgeAt.get(note.id) === from);
       const open = current.filter((anchor) => anchor.start! <= from && anchor.end! >= to);
-      const title = open.length
-        ? open
-            .map(
-              (anchor) =>
-                `Open report: ${categoryLabels[anchor.category as ReportCategory] ?? anchor.category}, ${age(anchor.age)} old`,
-            )
-            .join('\n')
-        : undefined;
+      const title = open.length ? open.map(publicAnchorTitle).join('\n') : undefined;
       const changed = modified?.ranges.some((range) => range.start <= from && range.end >= to);
       const classes = [
         open.length ? styles.existing : '',

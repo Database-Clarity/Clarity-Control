@@ -24,7 +24,7 @@ import {
   type Comparison,
 } from './compare';
 import { classNames, Lines, PreviewSpan, TooltipPreview } from './TooltipPreview';
-import { renderWrappedParts, TitleAnchor } from './MarkupRenderer';
+import { MarkupLines, renderWrappedParts, TitleAnchor } from './MarkupRenderer';
 import styles from './PreviewColumn.module.scss';
 import previewStyles from './TooltipPreview.module.scss';
 import { Segmented } from '../../ui/RightPane';
@@ -342,9 +342,11 @@ const noEnhancedHint = (button: ReactElement) => (
 export function CompareLines({
   comparison,
   preview = false,
+  decorate,
 }: {
   comparison: Comparison;
   preview?: boolean;
+  decorate?: CompareDecoration;
 }) {
   const rows: ReactNode[] = [];
   const { lines } = comparison;
@@ -360,6 +362,7 @@ export function CompareLines({
         rows.push(
           <ComparePair
             key={index}
+            decorate={decorate}
             before={lines.slice(index, next).map(({ line }) => line)}
             after={lines.slice(next, end).map(({ line }) => line)}
           />,
@@ -368,12 +371,12 @@ export function CompareLines({
         continue;
       }
       for (; index < next; index++) {
-        rows.push(<CompareRow key={index} entry={lines[index]} preview />);
+        rows.push(<CompareRow key={index} entry={lines[index]} preview decorate={decorate} />);
       }
       index--;
       continue;
     }
-    rows.push(<CompareRow key={index} entry={entry} preview={preview} />);
+    rows.push(<CompareRow key={index} entry={entry} preview={preview} decorate={decorate} />);
   }
   return (
     <div
@@ -399,21 +402,33 @@ function isRewrite(segments: CompareSegment[]) {
   return changed > (2 * same + changed) * INLINE_MAX_SHARE;
 }
 
-function ComparePair({ before, after }: { before: MarkupLine[]; after: MarkupLine[] }) {
+export type CompareOrigin = {
+  side: 'base' | 'enhanced';
+  line?: MarkupLine;
+  part?: MarkupSpan;
+  offset: number;
+  length?: number;
+};
+
+export type CompareDecoration = (part: MarkupSpan, origins: readonly CompareOrigin[]) => ReactNode;
+
+function ComparePair({
+  before,
+  after,
+  decorate,
+}: {
+  before: MarkupLine[];
+  after: MarkupLine[];
+  decorate?: CompareDecoration;
+}) {
   const sides = rewriteParts(before, after);
   const draw = (lines: MarkupLine[], side: 'base' | 'enhanced', column: 0 | 1) =>
     lines.map((line, index) =>
       line.table ? (
-        <Lines key={index} lines={[line]} />
+        <ComparePlain key={index} line={line} origins={[{ side, offset: 0 }]} decorate={decorate} />
       ) : (
         <div key={index} className={classNames(line.classNames)}>
-          {renderWrappedParts(
-            sides[column][index].map<ComparisonSpan>(({ span, changed }) => ({
-              ...span,
-              ...(changed && hasInk(span) && { compareSide: side }),
-            })),
-            compareParts,
-          )}
+          {drawRewrite(sides[column][index], line, side, decorate)}
         </div>
       ),
     );
@@ -434,13 +449,115 @@ function ComparePair({ before, after }: { before: MarkupLine[]; after: MarkupLin
   );
 }
 
+function drawRewrite(
+  tokens: { span: MarkupSpan; changed: boolean }[],
+  line: MarkupLine,
+  side: CompareOrigin['side'],
+  decorate?: CompareDecoration,
+) {
+  let offset = 0;
+  const parts = tokens.map<ComparisonSpan>(({ span, changed }) => {
+    const start = offset;
+    offset += span.text?.length ?? 0;
+    return {
+      ...span,
+      ...(changed && hasInk(span) && { compareSide: side }),
+      ...(decorate && { compareOrigins: [{ side, line, offset: start }] }),
+    };
+  });
+  return drawCompareParts(parts, decorate);
+}
+
 interface ComparisonSpan extends MarkupSpan {
   compareClass?: string;
   compareArrow?: string;
   compareSide?: 'base' | 'enhanced';
+  compareOrigins?: CompareOrigin[];
 }
 
-function compareParts(parts: MarkupSpan[], inSymbolRun?: boolean) {
+function shiftedOrigins(origins: readonly CompareOrigin[], from: number) {
+  return origins.map((origin) => ({
+    ...origin,
+    offset: origin.offset + from,
+    ...(origin.length !== undefined && { length: Math.max(0, origin.length - from) }),
+  }));
+}
+
+function drawCompareParts(parts: MarkupSpan[], decorate?: CompareDecoration) {
+  return renderWrappedParts(
+    parts,
+    (parts, inSymbolRun) => compareParts(parts, inSymbolRun, decorate),
+    decorate &&
+      ((source: ComparisonSpan, slice, from) => ({
+        ...slice,
+        compareOrigins: shiftedOrigins(source.compareOrigins ?? [], from),
+      })),
+  );
+}
+
+function ComparePlain({
+  line,
+  origins,
+  decorate,
+}: {
+  line: MarkupLine;
+  origins: CompareOrigin[];
+  decorate?: CompareDecoration;
+}) {
+  if (!decorate) return <Lines lines={[line]} />;
+  const partsOf = (entry: MarkupLine) =>
+    entry.linesContent ??
+    entry.table?.flatMap((row) => row.rowContent?.flatMap((cell) => cell.cellContent) ?? []) ??
+    [];
+  const indices = new Map(partsOf(line).map((part, index) => [part, index]));
+  const sources = origins.map((origin) => origin.line && partsOf(origin.line));
+  const slices = new WeakMap<MarkupSpan, { part: MarkupSpan; from: number }>();
+  const draw = (parts: MarkupSpan[]) =>
+    parts.map((part, index) => {
+      const slice = slices.get(part);
+      const original = slice?.part ?? part;
+      const at = indices.get(original);
+      return (
+        <PreviewSpan
+          key={index}
+          part={part}
+          inertLinks
+          renderText={() =>
+            decorate(
+              part,
+              shiftedOrigins(
+                origins.map((origin, side) => ({
+                  side: origin.side,
+                  part: at === undefined ? original : (sources[side]?.[at] ?? original),
+                  offset: 0,
+                })),
+                slice?.from ?? 0,
+              ),
+            )
+          }
+        />
+      );
+    });
+  const slice = (part: MarkupSpan, slice: MarkupSpan, from: number) => {
+    slices.set(slice, { part, from });
+    return slice;
+  };
+  return line.table ? (
+    <MarkupLines lines={[line]} renderParts={draw} slicePart={slice} />
+  ) : (
+    renderWrappedParts(line.linesContent ?? [], draw, slice)
+  );
+}
+
+function compareParts(parts: MarkupSpan[], inSymbolRun?: boolean, decorate?: CompareDecoration) {
+  const span = (part: ComparisonSpan, key?: number) => (
+    <PreviewSpan
+      key={key}
+      part={part}
+      inertLinks={Boolean(decorate)}
+      renderText={decorate && (() => decorate(part, part.compareOrigins ?? []))}
+    />
+  );
   const groups: ComparisonSpan[][] = [];
   for (const part of parts as ComparisonSpan[]) {
     const previous = groups.at(-1);
@@ -458,9 +575,7 @@ function compareParts(parts: MarkupSpan[], inSymbolRun?: boolean) {
           className={arms[part.compareSide]}
           title={part.compareSide === 'base' ? 'Base only' : 'Enhanced only'}
         >
-          {group.map((span, key) => (
-            <PreviewSpan key={key} part={span} />
-          ))}
+          {group.map(span)}
         </Mark>
       );
       // Let the wrapper take the flex alignment so the stripe stays on an inline text box.
@@ -482,32 +597,76 @@ function compareParts(parts: MarkupSpan[], inSymbolRun?: boolean) {
         <PreviewSpan part={part} />
       </span>
     ) : (
-      <PreviewSpan key={index} part={part} />
+      span(part, index)
     );
   });
 }
 
 const CompareRow = memo(
-  function CompareRow({ entry, preview }: { entry: CompareLine; preview: boolean }) {
+  function CompareRow({
+    entry,
+    preview,
+    decorate,
+  }: {
+    entry: CompareLine;
+    preview: boolean;
+    decorate?: CompareDecoration;
+  }) {
+    const baseLine = entry.baseLine;
+    const enhancedLine = entry.kind === 'changed' ? entry.line : entry.enhancedLine;
+    const plainOrigins: CompareOrigin[] =
+      entry.kind === 'removed'
+        ? [{ side: 'base', offset: 0 }]
+        : entry.kind === 'same' && baseLine && enhancedLine
+          ? [
+              { side: 'base', line: baseLine, offset: 0 },
+              { side: 'enhanced', line: enhancedLine, offset: 0 },
+            ]
+          : [{ side: 'enhanced', offset: 0 }];
     if (preview && entry.baseLine && entry.segments && isRewrite(entry.segments)) {
-      return <ComparePair before={[entry.baseLine]} after={[entry.line]} />;
+      return <ComparePair before={[entry.baseLine]} after={[entry.line]} decorate={decorate} />;
     }
     // Tables are retired from the markup row but still render in older text.
     if (entry.line.table && (!preview || entry.kind === 'same'))
-      return <Lines lines={[entry.line]} />;
+      return <ComparePlain line={entry.line} origins={plainOrigins} decorate={decorate} />;
     if (entry.kind === 'changed' && entry.segments) {
+      let baseOffset = 0;
+      let enhancedOffset = 0;
       const parts = entry.segments.flatMap<ComparisonSpan>((segment) => {
-        if (segment.kind === 'same') return segment.spans;
+        let x = baseOffset;
+        let y = enhancedOffset;
+        baseOffset += segment.baseLength;
+        enhancedOffset += segment.enhancedLength;
+        if (segment.kind === 'same') {
+          if (!decorate) return segment.spans;
+          return segment.spans.map((part, index) => {
+            const [baseLength, enhancedLength] = segment.lengths?.[index] ?? [0, 0];
+            const compareOrigins: CompareOrigin[] = [
+              { side: 'base', line: baseLine, offset: x, length: baseLength },
+              { side: 'enhanced', line: enhancedLine, offset: y, length: enhancedLength },
+            ];
+            x += baseLength;
+            y += enhancedLength;
+            return { ...part, compareOrigins };
+          });
+        }
         const arrow = !preview || segment.now.some(hasInk) || segment.addedArrow;
         const hasOld = preview ? segment.was.some(hasInk) : segment.was.length > 0;
         return [
-          ...segment.was.map((part, index) => ({
-            ...part,
-            text: arrow && index === segment.was.length - 1 ? part.text?.trimEnd() : part.text,
-            ...(preview
-              ? hasInk(part) && { compareSide: 'base' }
-              : { compareClass: previewStyles.was }),
-          })),
+          ...segment.was.map((part, index) => {
+            const offset = x;
+            x += part.text?.length ?? 0;
+            return {
+              ...part,
+              text: arrow && index === segment.was.length - 1 ? part.text?.trimEnd() : part.text,
+              ...(decorate && {
+                compareOrigins: [{ side: 'base' as const, line: baseLine, offset }],
+              }),
+              ...(preview
+                ? hasInk(part) && { compareSide: 'base' }
+                : { compareClass: previewStyles.was }),
+            };
+          }),
           ...(arrow
             ? [
                 {
@@ -516,8 +675,17 @@ const CompareRow = memo(
                 },
               ]
             : []),
-          ...segment.now.map((part) => ({
+          ...segment.now.map((part, index) => ({
             ...part,
+            ...(decorate && {
+              compareOrigins: [
+                {
+                  side: 'enhanced' as const,
+                  line: enhancedLine,
+                  offset: y + (segment.nowOffsets?.[index] ?? 0),
+                },
+              ],
+            }),
             ...(preview
               ? hasInk(part) && { compareSide: 'enhanced' }
               : { compareClass: previewStyles.now }),
@@ -526,7 +694,7 @@ const CompareRow = memo(
       });
       return (
         <div className={classNames(entry.line.classNames)} data-kind="changed">
-          {renderWrappedParts(parts, compareParts)}
+          {drawCompareParts(parts, decorate)}
         </div>
       );
     }
@@ -541,7 +709,7 @@ const CompareRow = memo(
           aria-label={label}
           title={label}
         >
-          <Lines lines={[entry.line]} />
+          <ComparePlain line={entry.line} origins={plainOrigins} decorate={decorate} />
         </div>
       );
     }
@@ -558,12 +726,17 @@ const CompareRow = memo(
         data-kind={entry.kind}
         title={preview && entry.kind === 'added' ? 'Enhanced only' : undefined}
       >
-        {renderWrappedParts(entry.line.linesContent ?? [])}
+        {decorate ? (
+          <ComparePlain line={entry.line} origins={plainOrigins} decorate={decorate} />
+        ) : (
+          renderWrappedParts(entry.line.linesContent ?? [])
+        )}
       </div>
     );
   },
   (previous, next) =>
     previous.preview === next.preview &&
+    previous.decorate === next.decorate &&
     (previous.entry === next.entry ||
       JSON.stringify(previous.entry) === JSON.stringify(next.entry)),
 );

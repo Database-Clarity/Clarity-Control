@@ -47,7 +47,7 @@ async function until(ready: () => boolean, what: string) {
     await flush();
   }
 }
-const tooltipShown = () => host.querySelector('[data-line]') !== null;
+const tooltipShown = () => host.querySelector('[data-line], [data-report-side]') !== null;
 
 beforeEach(() => {
   vi.resetModules();
@@ -131,7 +131,7 @@ async function writeOverallNote(text: string) {
 }
 
 describe('report form states', () => {
-  it('marks both arms and sends each note with its own rendition', async () => {
+  it('marks both renditions in one Compare view and sends each note with its own rendition', async () => {
     vi.stubEnv('VITE_API_URL', 'https://worker.example');
     mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
     const submitted: unknown[] = [];
@@ -155,15 +155,22 @@ describe('report form states', () => {
       },
     );
     const router = await renderForm('/report/100?lang=en');
-    const line = (side: string) =>
-      host.querySelector<HTMLElement>(`[aria-label="${side} version"] [data-line]`);
-    await until(() => Boolean(line('Base') && line('Enhanced')), 'the two selectable Compare arms');
+    const compare = () =>
+      host.querySelector('[aria-label="Compare Base and Enhanced tooltip text"]');
+    const value = (side: string) =>
+      [
+        ...(compare()?.querySelectorAll<HTMLElement>(
+          `[role="button"][data-report-side="${side}"]`,
+        ) ?? []),
+      ].find((node) => node.textContent === (side === 'base' ? '5' : '1'));
+    await until(() => Boolean(value('base') && value('enhanced')), 'both values in one Compare');
+    expect(compare()?.querySelector('[aria-label="Base version"]')).toBeNull();
     await act(async () =>
-      line('Base')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+      value('base')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
     );
-    expect(line('Enhanced')!.querySelector('mark')?.textContent).toContain('10%');
+    expect(value('enhanced')!.closest('mark')).not.toBeNull();
     await act(async () =>
-      line('Enhanced')!.dispatchEvent(
+      value('enhanced')!.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
       ),
     );
@@ -178,11 +185,11 @@ describe('report form states', () => {
       notes: [
         {
           source: { viewed_hash: 100, variant: 'base' },
-          anchor: { exact: 'Grants 5% increased damage.' },
+          anchor: { exact: '5' },
         },
         {
           source: { viewed_hash: 101, variant: 'enhanced' },
-          anchor: { exact: 'Grants 10% increased damage.' },
+          anchor: { exact: '1' },
         },
       ],
     });

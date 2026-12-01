@@ -7,12 +7,19 @@ import type { MarkupLine, MarkupSpan } from '@clarity/core';
  * itself, which is why it can never count as "previewed".
  */
 export type CompareSegment =
-  | { kind: 'same'; spans: MarkupSpan[]; baseLength: number; enhancedLength: number }
+  | {
+      kind: 'same';
+      spans: MarkupSpan[];
+      baseLength: number;
+      enhancedLength: number;
+      lengths?: [number, number][];
+    }
   | {
       kind: 'change';
       was: MarkupSpan[];
       now: MarkupSpan[];
       addedArrow: boolean;
+      nowOffsets?: number[];
       baseLength: number;
       enhancedLength: number;
     };
@@ -23,6 +30,7 @@ export interface CompareLine {
   line: MarkupLine;
   /** The full base line when this entry matches a changed line in Enhanced. */
   baseLine?: MarkupLine;
+  enhancedLine?: MarkupLine;
   /** Only for `changed`: the line cut into unchanged runs and changed runs. */
   segments?: CompareSegment[];
 }
@@ -185,7 +193,7 @@ function similarity(before: MarkupLine, after: MarkupLine): number {
   return longest === 0 ? 0 : align(a, b).length / longest;
 }
 
-function segmentsOf(before: MarkupLine, after: MarkupLine): CompareSegment[] {
+function segmentsOf(before: MarkupLine, after: MarkupLine, locations: boolean): CompareSegment[] {
   const a = tokensOf(before);
   const b = tokensOf(after);
   const matched = align(
@@ -204,15 +212,32 @@ function segmentsOf(before: MarkupLine, after: MarkupLine): CompareSegment[] {
       last.spans.push(span);
       last.baseLength += baseLength;
       last.enhancedLength += enhancedLength;
-    } else segments.push({ kind: 'same', spans: [span], baseLength, enhancedLength });
+      last.lengths?.push([baseLength, enhancedLength]);
+    } else
+      segments.push({
+        kind: 'same',
+        spans: [span],
+        baseLength,
+        enhancedLength,
+        ...(locations && { lengths: [[baseLength, enhancedLength]] }),
+      });
   };
   const change = (was: Token[], now: Token[]) => {
     // The comparison draws its own arrow between the two values.
     const shown = now.filter((token) => !token.arrow).map((token) => token.span);
     // Only an arrow added still reads as a change: the enhanced version marks the spot.
     if (!was.length && !now.length) return;
+    let offset = 0;
+    const nowOffsets = locations
+      ? now.flatMap((token) => {
+          const start = offset;
+          offset += token.span.text?.length ?? 0;
+          return token.arrow ? [] : [start];
+        })
+      : undefined;
     segments.push({
       kind: 'change',
+      ...(nowOffsets && { nowOffsets }),
       was: was.map((token) => token.span),
       now: shown,
       addedArrow: now.some((token) => token.arrow),
@@ -267,7 +292,16 @@ function pair(before: MarkupLine[], after: MarkupLine[]): [number, number][] {
   return pairs;
 }
 
-export function compareRenders(base: MarkupLine[], enhanced: MarkupLine[]): Comparison {
+export function compareRenders(
+  base: MarkupLine[],
+  enhanced: MarkupLine[],
+  locations = false,
+): Comparison {
+  const match = (baseLine: MarkupLine, enhancedLine: MarkupLine): CompareLine => ({
+    kind: 'same',
+    line: sameLine(baseLine, enhancedLine),
+    ...(locations && { baseLine, enhancedLine }),
+  });
   const result: CompareLine[] = [];
   // Identical lines at both ends are matched without any work; the middle is paired by similarity.
   let start = 0;
@@ -276,7 +310,7 @@ export function compareRenders(base: MarkupLine[], enhanced: MarkupLine[]): Comp
     start < enhanced.length &&
     lineKey(base[start]) === lineKey(enhanced[start])
   ) {
-    result.push({ kind: 'same', line: sameLine(base[start], enhanced[start]) });
+    result.push(match(base[start], enhanced[start]));
     start++;
   }
   let endBase = base.length;
@@ -288,7 +322,7 @@ export function compareRenders(base: MarkupLine[], enhanced: MarkupLine[]): Comp
     lineKey(base[endBase - 1]) === lineKey(enhanced[endEnhanced - 1])
   ) {
     endBase--;
-    tail.unshift({ kind: 'same', line: sameLine(base[endBase], enhanced[--endEnhanced]) });
+    tail.unshift(match(base[endBase], enhanced[--endEnhanced]));
   }
 
   const middleBase = base.slice(start, endBase);
@@ -313,7 +347,7 @@ export function compareRenders(base: MarkupLine[], enhanced: MarkupLine[]): Comp
           kind: 'changed',
           line: after[j],
           baseLine: before[i],
-          segments: segmentsOf(before[i], after[j]),
+          segments: segmentsOf(before[i], after[j], locations),
         });
       pi = i + 1;
       pj = j + 1;
@@ -321,7 +355,7 @@ export function compareRenders(base: MarkupLine[], enhanced: MarkupLine[]): Comp
   };
   for (const [i, j] of anchors) {
     flush(i, j);
-    result.push({ kind: 'same', line: sameLine(middleBase[i], middleEnhanced[j]) });
+    result.push(match(middleBase[i], middleEnhanced[j]));
     bi = i + 1;
     ei = j + 1;
   }

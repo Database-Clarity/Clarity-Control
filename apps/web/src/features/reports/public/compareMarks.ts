@@ -20,7 +20,7 @@ function block(render: ReportRender, line: MarkupLine): Mark | undefined {
 
 /** All changed ranges retain the offsets of the two original consumer renders. */
 export function compareReportMarks(base: ReportRender, enhanced: ReportRender) {
-  const comparison = compareRenders(base.markup, enhanced.markup);
+  const comparison = compareRenders(base.markup, enhanced.markup, true);
   const changes: Change[] = [];
   for (const entry of comparison.lines) {
     if (entry.kind === 'same') continue;

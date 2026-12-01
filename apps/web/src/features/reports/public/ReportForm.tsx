@@ -70,8 +70,7 @@ import { InlineAlert } from '../../../ui/InlineAlert';
 import { counterpartOf, reportVersion } from './versions';
 import { ReportCompare } from './ReportCompare';
 
-// Both enhanced versions and Bungie's text arrive after the tooltip paints (one lazy chunk); their
-// space is held from first paint (.pairSlot, .bungieSlot) so the fields below never move.
+// The original Bungie text stays deferred and uses the existing reserved space.
 const loadExtras = () => import('./FormExtras');
 const BungieDisclosure = lazy(() => loadExtras().then((m) => ({ default: m.BungieDisclosure })));
 
@@ -226,7 +225,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   }>();
   const counterpart = counterpartLoad?.render;
   useEffect(() => {
-    if (!painted || load.kind !== 'ready') return;
+    if (load.kind !== 'ready') return;
     const viewedOther = counterpartOf(load.catalog, viewed);
     if (viewedOther === undefined) return;
     let live = true;
@@ -245,7 +244,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     return () => {
       live = false;
     };
-  }, [painted, load, viewed]);
+  }, [load, viewed]);
 
   const other =
     counterpart?.dataCommit === render?.dataCommit &&
@@ -340,6 +339,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     () => load.kind === 'ready' && counterpartOf(load.catalog, viewed) !== undefined,
     [load, viewed],
   );
+  // The form appears with its final Compare layout instead of moving the evidence fields
+  // when the second rendition becomes available.
+  const loadingTooltip =
+    load.kind === 'loading' ||
+    (load.kind === 'ready' && (!render || (pair && counterpartLoad?.for !== load.render)));
   const onPaint = useCallback(() => {
     setPainted(true);
     onSettled?.();
@@ -1063,7 +1067,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   );
 
   const renderContent = () => {
-    if (load.kind === 'loading') return null;
+    if (loadingTooltip) return null;
     if (load.kind === 'failed')
       return (
         <div className={styles.page}>
@@ -1153,7 +1157,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                   : 'Choose a language with published text to send a report.'}
               </p>
             )}
-            <p className={styles.hint}>{hint}</p>
+            <p className={styles.hint}>
+              {other
+                ? 'Select or tap the text to mark it. With a keyboard, Tab to the text and press Enter. A mark on a changed section highlights both versions. Up to 5 notes.'
+                : hint}
+            </p>
             {pair ? (
               <ReportCompare
                 base={r.item.variant === 'base' ? r : other}
@@ -1490,13 +1498,13 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   };
   return (
     <SkeletonBoundary
-      pending={load.kind === 'loading' || (load.kind === 'ready' && !render)}
+      pending={loadingTooltip}
       error={load.kind === 'failed' || load.kind === 'unknown'}
       identity={hash}
       label="Loading the tooltip…"
     >
       {renderContent()}
-      {!painted && <AfterFormPaint onPaint={onPaint} />}
+      {!painted && !loadingTooltip && <AfterFormPaint onPaint={onPaint} />}
     </SkeletonBoundary>
   );
 }
