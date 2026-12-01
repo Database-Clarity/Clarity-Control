@@ -430,6 +430,20 @@ img.icon {
   pointer-events: none;
   user-select: none;
 
+  // Labels are wider than the gap between nearby marks. Let only labeled groups
+  // take space in the Reports tooltip, so each button stays readable and clickable.
+  &[data-labeled] {
+    position: static;
+    max-inline-size: 100%;
+    flex-wrap: wrap;
+    margin-inline-end: 0.3em;
+    vertical-align: super;
+
+    button {
+      white-space: nowrap;
+    }
+  }
+
   button {
     border: 0;
     padding: 0;

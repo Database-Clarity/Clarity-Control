@@ -259,16 +259,21 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
           >
             {badges.length > 0 && (
               <span className={styles.badgeAnchor} aria-hidden={onMarked ? undefined : true}>
-                <span className={styles.badge}>
+                <span
+                  className={styles.badge}
+                  data-labeled={
+                    (onMarked && badges.some(({ sourceLabel }) => sourceLabel)) || undefined
+                  }
+                >
                   {badges.map(({ note, n, sourceLabel }) =>
                     onMarked ? (
                       <button
                         key={note.id}
                         type="button"
                         data-note={note.id}
-                        aria-label={`Open report for note ${n}${sourceLabel ? `, written on ${sourceLabel}` : ''}`}
+                        aria-label={`Open report for note ${n}${sourceLabel ? ` ${sourceLabel}` : ''}`}
                       >
-                        {sourceLabel ? `${n}\u00a0${sourceLabel}` : n}
+                        {sourceLabel ? `${n} ${sourceLabel}` : n}
                       </button>
                     ) : (
                       <span key={note.id} data-note={note.id}>
