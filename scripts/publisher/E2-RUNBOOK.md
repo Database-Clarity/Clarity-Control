@@ -91,6 +91,38 @@ During the journal hold, admissions are paused. Restore the paired inputs and
 the pre-switch bundle and runtime before the first switched publication. The
 dry-run restore refuses intervening saves or publications. Later rollback
 requires a forward repair that preserves those writes.
+
+#### Exchange the TEST fence for production
+
+Use the same dry-run command with a local public config targeting `converter` and
+add `productionFence` to the migration input. Set its `data`, `live`, and `test`
+properties to the full reviewed commits of `editor-data`, `converter`, and
+`converter-v2-test`. Start with a mirror that includes `editor-data-bundle`.
+Keep its `bundle.json` `sourceCommit` aligned with DATA. After quiescing the old
+publisher, check both destinations for candidates and outstanding receipts.
+
+The dry run recovers production's source from its legacy LIVE rows, binds
+published Globals to the existing identities, and rebuilds the production
+publish markers from the production aliases and sources. It keeps older
+non-production snapshot files available in history and on DATA for archived
+rows. A legacy fallback without its original authored source or an ambiguous
+global identity requires a reviewed resolution before preparing a new proof.
+
+Check `result.json` for `restored: true`, `error: null`, all 34 files, and
+`dataHead` and `liveHead` matching `migration.record` and `migration.live`.
+Inspect the paired commits, the production baseline, and the draft and Globals
+rows surfaced by the simulated Review bundle. Review the first refresh separately
+from activation. The simulated bundle is an artifact for inspection.
+
+For decision 9, recheck all three remote heads, the bundle source, and the drain
+under the agreed pause. Apply the reviewed fence pair with one forward-only atomic
+push to DATA and production LIVE. Follow the production handoff order below.
+Before a switched publication lands, a reviewed paired forward revert can restore
+the previous TEST fence, source and marker blobs, and production LIVE bytes.
+Rebuild the bundle under the compatible TEST runtime after restoring it.
+
+### Install and verify the TEST runtime
+
 Verify both against `.publisher/PIN` before installation; this v2 runtime includes the current
 set-bonus, name-relink, category, alias-group, and optional export-partner schemas. Rebuild from
 the pinned source in a clean checkout to reproduce the digest. A future source change requires

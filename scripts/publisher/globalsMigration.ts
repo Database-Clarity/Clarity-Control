@@ -14,7 +14,12 @@ import {
   projectGlobals,
   type GlobalsInPlaceFence,
 } from '../../packages/core/src/index.js';
-import { batchSchema, scheduleRequestSchema } from '@clarity/core/schedule';
+import {
+  batchSchema,
+  dueSchema,
+  schedulePaths,
+  scheduleRequestSchema,
+} from '@clarity/core/schedule';
 import {
   buildLegacy,
   bungieIdentical,
@@ -27,7 +32,7 @@ import {
   type LegacyInput,
   type SandboxPerks,
 } from '../../packages/export/src/index.js';
-import { appCredits, LocalRepository } from './git.js';
+import { appCredits, LocalRepository, type Tree } from './git.js';
 import { GlobalsPublisher } from './globals.js';
 import {
   publishedGlobals,
@@ -39,11 +44,17 @@ import {
   sharedVariableLabelIssue,
 } from './globalsInPlace.js';
 import type { Publisher } from './publisher.js';
+import {
+  productionFenceInputs,
+  productionGlobalsBaseline,
+  type ProductionFenceInputs,
+} from './productionGlobalsBaseline.js';
 
 export interface MigrationInputs {
   catalog: Catalog;
   inventoryItems: InventoryItems;
   sandboxPerks: SandboxPerks;
+  productionFence?: ProductionFenceInputs;
 }
 
 export function proveMigrationFiles(
@@ -101,7 +112,7 @@ function assertDisposable(pub: Publisher): LocalRepository {
   return pub.git as LocalRepository;
 }
 
-function assertDrained(pub: Publisher, git: LocalRepository, data: string) {
+function assertDrained(pub: Publisher, git: LocalRepository, data: string, test?: string) {
   const tree = git.tree(data);
   for (const path of Object.keys(tree)) {
     if (path.startsWith('publish/requests/') || path.startsWith('globals/intents/'))
@@ -127,50 +138,28 @@ function assertDrained(pub: Publisher, git: LocalRepository, data: string) {
   }
   if (git.git(['for-each-ref', '--format=%(refname)', 'refs/heads/publish-candidate/']).trim())
     throw new Error('Recover old publisher candidates before migration.');
-  const live = git.tree(pub.head(pub.options.liveBranch));
-  for (const path of Object.keys(live).filter((file) => file.startsWith('.publish/receipts/'))) {
-    const log = pub.read<{ result?: { status?: string } }>(
-      tree,
-      path.replace('.publish/receipts/', 'publish/log/'),
-    );
-    if (log?.result?.status !== 'done' && log?.result?.status !== 'unchanged')
-      throw new Error(`Recover the RECORD for ${path} with the old publisher first.`);
-  }
+  for (const head of [pub.head(pub.options.liveBranch), ...(test ? [test] : [])])
+    for (const path of Object.keys(git.tree(head)).filter((file) =>
+      file.startsWith('.publish/receipts/'),
+    )) {
+      const log = pub.read<{ result?: { status?: string } }>(
+        tree,
+        path.replace('.publish/receipts/', 'publish/log/'),
+      );
+      if (log?.result?.status !== 'done' && log?.result?.status !== 'unchanged')
+        throw new Error(`Recover the RECORD for ${path} with the old publisher first.`);
+    }
 }
 
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 
-/**
- * The hold is also the recovery journal. While it exists, a retry accepts only the
- * exact planned LIVE ref. The companion RECORD preserves every authored marker.
- */
-export async function dryRunGlobalsMigration(
+function proveGlobalsMigration(
   pub: Publisher,
+  legacyTree: Tree,
+  legacyData: string,
+  legacyLive: string,
   inputs: MigrationInputs,
-  checkpoint?: (step: 'hold' | 'live' | 'record') => void,
 ) {
-  const git = assertDisposable(pub);
-  const dataRef = `refs/heads/${pub.options.dataBranch}`;
-  const liveRef = `refs/heads/${pub.options.liveBranch}`;
-  const source = pub.head(pub.options.dataBranch);
-  const tree = git.tree(source);
-  const installed = pub.read<{ capabilities: string[] }>(tree, '.publisher/PIN');
-  if (!installed?.capabilities.includes(globalsInPlaceCapability))
-    throw new Error('Install the in-place publisher PIN before migration.');
-
-  let journal = globalsFence(pub, tree);
-  let hold = source;
-  const legacyLive = journal?.legacyLive ?? pub.head(pub.options.liveBranch);
-  const legacyData = journal?.legacyData ?? source;
-  const legacyTree = git.tree(legacyData);
-  if (
-    journal &&
-    (Object.keys(tree).length !== Object.keys(legacyTree).length + 1 ||
-      Object.keys(legacyTree).some((path) => tree[path] !== legacyTree[path]))
-  )
-    throw new Error(
-      'Editor Data moved during the shared text migration. Preserve those saves and plan again.',
-    );
   const { saved, published, authored, live } = new GlobalsPublisher(pub).capture(
     legacyTree,
     legacyData,
@@ -225,17 +214,100 @@ export async function dryRunGlobalsMigration(
   const next = migrateInPlace(before);
   const files = proveMigrationFiles(before, next, inputs);
   const olderSecondaries = historicalSecondaryUses(before, liveDefinitions);
-  if (!journal) {
-    assertDrained(pub, git, source);
-    const migratedLive = git.commit(
-      legacyLive,
+  return { next, files, olderSecondaries };
+}
+
+function commitMigratedLive(git: LocalRepository, legacyLive: string, next: LegacyInput) {
+  return git.commit(
+    legacyLive,
+    { ...git.tree(legacyLive), 'liveDescriptions.json': git.writeBlob(json(next)) },
+    'Inline shared text in existing LIVE tooltips',
+    appCredits,
+  );
+}
+
+/** A TEST hold doubles as a recovery journal. The production exchange updates both refs atomically. */
+export async function dryRunGlobalsMigration(
+  pub: Publisher,
+  inputs: MigrationInputs,
+  checkpoint?: (step: 'hold' | 'live' | 'record') => void,
+) {
+  const git = assertDisposable(pub);
+  const dataRef = `refs/heads/${pub.options.dataBranch}`;
+  const liveRef = `refs/heads/${pub.options.liveBranch}`;
+  const source = pub.head(pub.options.dataBranch);
+  const tree = git.tree(source);
+  const installed = pub.read<{ capabilities: string[] }>(tree, '.publisher/PIN');
+  if (!installed?.capabilities.includes(globalsInPlaceCapability))
+    throw new Error('Install the in-place publisher PIN before migration.');
+
+  if (inputs.productionFence !== undefined) {
+    const heads = productionFenceInputs.parse(inputs.productionFence);
+    if (heads.data !== source || heads.live !== pub.head(pub.options.liveBranch))
+      throw new Error('Production Globals heads moved. Review a new baseline.');
+    const bundle = pub.read<{ sourceCommit: string }>(
+      git.tree(pub.head('editor-data-bundle')),
+      'bundle.json',
+    );
+    if (bundle?.sourceCommit !== source)
+      throw new Error('Editor Data bundle source differs from the production migration base.');
+    const due = dueSchema.parse(pub.read(tree, schedulePaths.due) ?? { entries: [] });
+    if (due.entries.length) throw new Error('Drain the scheduled publication queue first.');
+    assertDrained(pub, git, source, heads.test);
+    const baseline = productionGlobalsBaseline(pub, tree, heads);
+    const { next, files, olderSecondaries } = proveGlobalsMigration(
+      pub,
+      baseline,
+      source,
+      heads.live,
+      inputs,
+    );
+    const live = commitMigratedLive(git, heads.live, next);
+    const fence = globalsInPlaceFenceSchema.parse({
+      state: 'active',
+      destination: pub.options.liveBranch,
+      legacyData: source,
+      legacyLive: heads.live,
+      migratedLive: live,
+    });
+    const record = git.commit(
+      source,
       {
-        ...git.tree(legacyLive),
-        'liveDescriptions.json': git.writeBlob(json(next)),
+        ...baseline,
+        [globalsInPlacePath]: git.writeBlob(json(fence)),
       },
-      'Inline shared text in existing LIVE tooltips',
+      'Switch shared text and published sources to production',
       appCredits,
     );
+    git.casMany(
+      [
+        { ref: dataRef, old: source, next: record },
+        { ref: liveRef, old: heads.live, next: live },
+      ],
+      { ref: 'refs/heads/converter-v2-test', oid: heads.test },
+    );
+    return { record, live, files, olderSecondaries };
+  }
+
+  let journal = globalsFence(pub, tree);
+  let hold = source;
+  const legacyLive = journal?.legacyLive ?? pub.head(pub.options.liveBranch);
+  const legacyData = journal?.legacyData ?? source;
+  const legacyTree = git.tree(legacyData);
+  if (journal && !sameMigrationTree(tree, legacyTree))
+    throw new Error(
+      'Editor Data moved during the shared text migration. Preserve those saves and plan again.',
+    );
+  const { next, files, olderSecondaries } = proveGlobalsMigration(
+    pub,
+    legacyTree,
+    legacyData,
+    legacyLive,
+    inputs,
+  );
+  if (!journal) {
+    assertDrained(pub, git, source);
+    const migratedLive = commitMigratedLive(git, legacyLive, next);
     journal = globalsInPlaceFenceSchema.parse({
       state: 'hold',
       destination: pub.options.liveBranch,
@@ -293,8 +365,15 @@ export async function dryRunGlobalsMigration(
   return { record, live: migratedLive, files, olderSecondaries };
 }
 
+function sameMigrationTree(tree: Tree, before: Tree) {
+  return (
+    Object.keys(before).length + 1 === Object.keys(tree).length &&
+    Object.keys(before).every((path) => tree[path] === before[path])
+  );
+}
+
 /** Restore only the exact migration snapshots in the disposable clone. */
-export function restoreGlobalsMigration(pub: Publisher) {
+export function restoreGlobalsMigration(pub: Publisher, production?: ProductionFenceInputs) {
   const git = assertDisposable(pub);
   const data = pub.head(pub.options.dataBranch);
   const live = pub.head(pub.options.liveBranch);
@@ -302,19 +381,31 @@ export function restoreGlobalsMigration(pub: Publisher) {
   const fence = globalsFence(pub, tree);
   if (!fence) return;
   const { legacyData, legacyLive, migratedLive } = fence;
-  const before = git.tree(legacyData);
+  let before = git.tree(legacyData);
+  if (production !== undefined) {
+    const heads = productionFenceInputs.parse(production);
+    if (
+      heads.data !== legacyData ||
+      heads.live !== legacyLive ||
+      fence.state !== 'active' ||
+      live !== migratedLive ||
+      !isDeepStrictEqual(git.commitParents(data), [legacyData]) ||
+      !isDeepStrictEqual(git.commitParents(live), [legacyLive])
+    )
+      throw new Error('Production Globals restore requires the exact migration pair.');
+    before = productionGlobalsBaseline(pub, before, heads);
+  }
   if (
     !git.ancestor(legacyData, data) ||
     (live !== legacyLive && live !== migratedLive) ||
-    Object.keys(before).length + 1 !== Object.keys(tree).length ||
-    Object.keys(before).some((path) => tree[path] !== before[path])
+    !sameMigrationTree(tree, before)
   )
     throw new Error('Publication or a save advanced after migration; restore is unavailable.');
   const update = { ref: `refs/heads/${pub.options.dataBranch}`, old: data, next: legacyData };
   if (live === migratedLive)
-    git.casMany([
-      update,
-      { ref: `refs/heads/${pub.options.liveBranch}`, old: live, next: legacyLive },
-    ]);
+    git.casMany(
+      [update, { ref: `refs/heads/${pub.options.liveBranch}`, old: live, next: legacyLive }],
+      production && { ref: 'refs/heads/converter-v2-test', oid: production.test },
+    );
   else git.cas(update.ref, update.old, update.next);
 }

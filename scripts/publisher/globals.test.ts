@@ -2582,6 +2582,102 @@ describe('in-place shared text publication', () => {
       expect(git.head(L)).toBe(currentLive);
     }
   }, 90_000);
+
+  it('exchanges the TEST fence and Review markers from the pinned production rows', async () => {
+    const f = await fixture();
+    const productionRef = 'refs/heads/converter';
+    const bundleRef = 'refs/heads/editor-data-bundle';
+    mkdirSync('.agents', { recursive: true });
+    const root = mkdtempSync(resolve('.agents/globals-in-place-migration-'));
+    try {
+      execFileSync('git', ['init', '--bare', root], { stdio: 'pipe' });
+      execFileSync('git', ['--git-dir', root, 'config', 'publisher.simulator', 'true']);
+      const git = new LocalRepository(root);
+      const put = (value: unknown) => git.writeBlob(encode(value));
+      const before = f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
+      before.databaseSettings = { folders: {}, enhancedPerks: {} };
+      const testOnly = tooltip(40, '{{new|enhanced}}');
+      const live = git.commit(undefined, { 'liveDescriptions.json': put(before) }, 'Production');
+      const test = git.commit(
+        undefined,
+        { 'liveDescriptions.json': put(migrateInPlace(before)) },
+        'TEST',
+      );
+      const tree = Object.fromEntries(
+        Object.entries(f.current()).map(([path, blob]) => [path, git.writeBlob(f.git.blob(blob))]),
+      );
+      const prior = git.commit(undefined, tree, 'Previous TEST data');
+      const testFence = {
+        state: 'active',
+        destination: 'converter-v2-test',
+        legacyData: prior,
+        legacyLive: test,
+        migratedLive: test,
+      };
+      const data = git.commit(
+        prior,
+        {
+          ...tree,
+          [globalsInPlacePath]: put(testFence),
+          '.publisher/PIN': put({ capabilities: [globalsInPlaceCapability] }),
+          'tooltips/40.json': put(testOnly),
+          'live/tooltips/40.json': put(testOnly),
+          'live/pushed.json': put({ 40: await publishableHash(testOnly) }),
+        },
+        'Active TEST data',
+      );
+      const bundle = git.commit(
+        undefined,
+        { 'bundle.json': put({ sourceCommit: data }) },
+        'Bundle',
+      );
+      for (const [ref, head] of [
+        [D, data],
+        [L, test],
+        [productionRef, live],
+        [bundleRef, bundle],
+      ])
+        git.cas(ref, undefined, head);
+      const publisher = new Publisher(git, { ...f.options, liveBranch: 'converter' });
+      const productionFence = { data, live, test };
+      const inputs = {
+        catalog: { items: { 40: { categoryId: 'perk' } }, categories: [{ id: 'perk' }] },
+        inventoryItems: { 40: { displayProperties: { description: 'Fixture game text' } } },
+        sandboxPerks: {},
+        productionFence,
+      };
+      await expect(
+        dryRunGlobalsMigration(publisher, {
+          ...inputs,
+          productionFence: { ...productionFence, test: live },
+        }),
+      ).rejects.toThrow('requires the pinned DATA, production, and TEST branches');
+      expect([git.head(D), git.head(L), git.head(productionRef)]).toEqual([data, test, live]);
+
+      const migration = await dryRunGlobalsMigration(publisher, inputs);
+      expect(migration.files).toHaveLength(34);
+      expect(git.commitParents(migration.record)).toEqual([data]);
+      expect(git.head(L)).toBe(test);
+      const published = git.tree(migration.record);
+      expect(publisher.read(published, globalsInPlacePath)).toMatchObject({
+        destination: 'converter',
+        legacyData: data,
+      });
+      const snapshot = publisher.read<Tooltip>(published, 'live/tooltips/40.json')!;
+      expect(snapshot.text.en?.text).toBe('#Alpha');
+      expect(publisher.read(published, 'tooltips/40.json')).toEqual(testOnly);
+      expect(publisher.read(published, 'live/pushed.json')).toMatchObject({
+        40: await publishableHash(snapshot),
+      });
+      expect(published['globals/live/converter-v2-test.json']).toBe(
+        tree['globals/live/converter-v2-test.json'],
+      );
+      restoreGlobalsMigration(publisher, productionFence);
+      expect([git.head(D), git.head(L), git.head(productionRef)]).toEqual([data, test, live]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 async function mutationPort(
   f: Awaited<ReturnType<typeof fixture>>,

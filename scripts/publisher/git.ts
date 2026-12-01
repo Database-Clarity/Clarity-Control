@@ -248,7 +248,10 @@ export class LocalRepository implements Repository {
       throw new RefRace(`Ref raced: ${ref}`);
     }
   }
-  casMany(updates: { ref: string; old: string; next: string }[]) {
+  casMany(
+    updates: { ref: string; old: string; next: string }[],
+    verify?: { ref: string; oid: string },
+  ) {
     if (
       updates.length !== 2 ||
       new Set(updates.map((update) => update.ref)).size !== 2 ||
@@ -257,13 +260,17 @@ export class LocalRepository implements Repository {
           !/^refs\/heads\/[A-Za-z0-9/_-]+$/.test(ref) ||
           !/^[a-f0-9]{40}$/.test(old) ||
           !/^[a-f0-9]{40}$/.test(next),
-      )
+      ) ||
+      (verify &&
+        (!/^refs\/heads\/[A-Za-z0-9/_-]+$/.test(verify.ref) ||
+          !/^[a-f0-9]{40}$/.test(verify.oid) ||
+          updates.some(({ ref }) => ref === verify.ref)))
     )
       throw new Error('Invalid atomic publication');
     try {
       this.git(
         ['update-ref', '--stdin'],
-        `start\n${updates.map(({ ref, old, next }) => `update ${ref} ${next} ${old}\n`).join('')}prepare\ncommit\n`,
+        `start\n${updates.map(({ ref, old, next }) => `update ${ref} ${next} ${old}\n`).join('')}${verify ? `verify ${verify.ref} ${verify.oid}\n` : ''}prepare\ncommit\n`,
       );
     } catch {
       throw new RefRace('Atomic publication raced');

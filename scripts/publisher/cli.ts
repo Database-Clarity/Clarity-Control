@@ -92,13 +92,13 @@ async function main() {
         const originalLive = publisher.head(options.liveBranch);
         const inputs = JSON.parse(readFileSync(migrationInput!, 'utf8')) as MigrationInputs;
         migration = await dryRunGlobalsMigration(publisher, inputs);
-        restoreGlobalsMigration(publisher);
+        restoreGlobalsMigration(publisher, inputs.productionFence);
         restored =
           publisher.head(options.dataBranch) === originalData &&
           publisher.head(options.liveBranch) === originalLive;
         if (!restored) throw new Error('Migration restore did not recover the original refs.');
         migration = await dryRunGlobalsMigration(publisher, inputs);
-        await publisher.publishBundle();
+        await publisher.publishBundle(inputs.productionFence === undefined);
       } else await publisher.run();
     } catch (e) {
       failure = e;
