@@ -13,8 +13,6 @@ import { counterpartOf, versionLabel } from './versions';
 import styles from './ReportPage.module.scss';
 import extras from './FormExtras.module.scss';
 
-export { reportVersion } from './versions';
-
 /** The other version of an enhanced pair, read-only, with a switch to report on it instead. */
 export function OtherVersion({
   viewed,
@@ -61,22 +59,24 @@ export function OtherVersion({
             Report on this version
           </Link>
         </h2>
-        {other?.key !== key ? (
-          <p className={styles.muted} role="status">
-            Loading…
-          </p>
-        ) : other.render ? (
-          <>
-            {other.render.fallback && !render.fallback && (
-              <p className={styles.muted}>
-                No {languageLabel(other.render.seenLang)} text for this version. English is shown.
-              </p>
-            )}
-            <AnnotatedTooltip render={other.render} />
-          </>
-        ) : (
-          <p className={styles.muted}>This version could not load.</p>
-        )}
+        <div className={extras.versionText} tabIndex={0} role="region" aria-label={`${label} text`}>
+          {other?.key !== key ? (
+            <p className={styles.muted} role="status">
+              Loading…
+            </p>
+          ) : other.render ? (
+            <>
+              {other.render.fallback && !render.fallback && (
+                <p className={styles.muted}>
+                  No {languageLabel(other.render.seenLang)} text for this version. English is shown.
+                </p>
+              )}
+              <AnnotatedTooltip render={other.render} />
+            </>
+          ) : (
+            <p className={styles.muted}>This version could not load.</p>
+          )}
+        </div>
       </section>
     </>
   );

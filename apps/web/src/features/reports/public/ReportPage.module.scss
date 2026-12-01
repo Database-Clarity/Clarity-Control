@@ -351,16 +351,14 @@ img.icon {
   margin-top: 0.5rem;
 }
 
-// The deferred extras' final space, held from first paint (sizes match FormExtras.module.scss).
-// Pairs: label row 1.5rem, gap, section margin 0.5rem, heading margins 0.375rem and its row, then
-// the other version's text, measured from the reported version's (the same text when derived).
+// Hold the counterpart's space from first paint. Longer text scrolls within this slot.
 .pairSlot {
   display: flex;
   flex-direction: column;
   gap: 0.375rem;
-  min-height: calc(2.75rem + 1.75rem + var(--other-h, 0px));
+  block-size: 8.5rem;
   @include theme.mobile-or-coarse {
-    min-height: calc(2.75rem + var(--tap) + var(--other-h, 0px));
+    block-size: calc(6.75rem + var(--tap));
   }
 }
 
@@ -703,6 +701,30 @@ img.icon {
   > [data-feedback][data-variant='bar'] > :last-child {
     min-width: 0;
     max-width: none;
+  }
+
+  // The left column at the split breakpoint cannot fit all three controls on one line.
+  @media (900px < width <= 1180px) {
+    > [data-feedback][data-variant='bar'] {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+
+      > * {
+        min-width: 0;
+        width: 100%;
+      }
+
+      > :last-child {
+        grid-column: 1 / -1;
+      }
+    }
+
+    .pickerSlot {
+      height: 3.875rem;
+      @include theme.mobile-or-coarse {
+        height: calc(2 * var(--tap) + 0.375rem);
+      }
+    }
   }
 
   @include theme.mobile {

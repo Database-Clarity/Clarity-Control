@@ -30,6 +30,18 @@
   font-weight: 400;
 }
 
+.otherVersion {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.versionText {
+  overflow: auto;
+  min-height: 0;
+}
+
 .otherVersion,
 .bungie {
   margin-top: 0.5rem;
