@@ -8,8 +8,11 @@ export const behaviorSource =
 export function holdDetails(host, panel, onChange = () => {}, canOpen = () => true, key = 'e') {
   const abort = new AbortController(), options = { signal: abort.signal };
   panel.hidden = true;
+  // Releasing the key hides only what the key showed, not details opened another way.
+  let held = false;
   const setOpen = open => {
     if (panel.hidden === !open) return;
+    held = open;
     panel.hidden = !open;
     onChange(open);
   };
@@ -18,7 +21,7 @@ export function holdDetails(host, panel, onChange = () => {}, canOpen = () => tr
     if (event.key.toLowerCase() === key && !event.ctrlKey && !event.metaKey && !event.altKey &&
         !event.target.closest?.('input,select,textarea,[contenteditable]') && context && canOpen()) setOpen(true);
   }, options);
-  const hide = () => setOpen(false);
+  const hide = () => { if (held) setOpen(false); };
   document.addEventListener('keyup', event => { if (event.key.toLowerCase() === key) hide(); }, options);
   window.addEventListener('blur', hide, options);
   host.addEventListener('focusout', event => { if (!host.matches(':hover')) hide(); }, options);
@@ -133,7 +136,7 @@ function contentFor(hash) {
 }
 // One reference line under the text, Builds on then References, as tags. It stays in view while the
 // text scrolls, except with Expand in place, where entries open inside the text.
-function referenceLists(tip, content, id, { interactive, managed = false, touchDemo = false, mode }) {
+function referenceLists(tip, content, id, { interactive, managed = false, mode }) {
   const body = tip.querySelector('.tip-content') || tip;
   const footer = document.createElement('div');
   footer.className = 'reference-footer';
@@ -152,8 +155,8 @@ function referenceLists(tip, content, id, { interactive, managed = false, touchD
     hint.className = 'reference-hint';
     if (mode === 'hold') {
       const key = document.createElement('kbd'); key.textContent = 'E';
-      hint.append('Hold ', key, ' for details');
-    } else hint.textContent = mode === 'long' ? 'Long-press the perk for details' : 'Tap the perk again for details';
+      hint.append('Hold ', key, ', or press and hold the perk, for details');
+    } else hint.textContent = mode === 'long' ? 'Press and hold the perk for details' : 'Tap or click the perk again for details';
     footer.append(hint);
   }
   if (!footer.childElementCount) return;
@@ -161,7 +164,7 @@ function referenceLists(tip, content, id, { interactive, managed = false, touchD
   else body.after(footer);
   if (interactive) {
     const bodies = entries.map(entry => renderReference(entry, { manifestForHash: content.manifestForHash }));
-    cleanups.push(interactiveReferences(tip, footer, bodies, { managed, touchDemo, expand: mode === 'expand' }));
+    cleanups.push(interactiveReferences(tip, footer, bodies, { managed, expand: mode === 'expand' }));
   }
 }
 // Both groups written out, each under its own heading, for readouts and holds without side room.
@@ -214,7 +217,7 @@ function renderPerk(output, id, index, mode, content) {
   glyph.setAttribute('aria-hidden', 'true');
   trigger.append(glyph);
   const icon = renderPerkIcon(content.manifest?.icon);
-  if (icon) trigger.append(icon);
+  if (icon) { icon.draggable = false; trigger.append(icon); }
   trigger.setAttribute('aria-label', content.name);
   trigger.setAttribute('aria-describedby', id + '-hint');
   const label = document.createElement('span');
@@ -224,8 +227,8 @@ function renderPerk(output, id, index, mode, content) {
   tip.id = key + '-tip';
   slot.append(trigger, tip, label);
   output.append(slot);
-  const touchDemo = mode === 'anchored' || id === 'TI-P2';
-  referenceLists(tip, content, key, { interactive, managed: true, touchDemo, mode });
+  // Every example takes mouse, keyboard, and touch; each event's own pointer type decides.
+  referenceLists(tip, content, key, { interactive, managed: true, mode });
   const panel = document.createElement('div');
   panel.id = key + '-details';
   const details = renderDetails(content.lines, { interactive });
@@ -237,11 +240,11 @@ function renderPerk(output, id, index, mode, content) {
   panel.hidden = mode !== 'footnotes';
   if (!interactive) cleanups.push(markFootnotes(tip));
   if (mode === 'hold') cleanups.push(holdReferences(slot, tip, panel, written));
-  if (mode === 'anchored') cleanups.push(anchoredDetails(tip, details, { touchDemo: true }));
-  if (readout) cleanups.push(touchReadout(trigger, tip, panel, { long: mode === 'long', managed: true }));
+  if (mode === 'anchored') cleanups.push(anchoredDetails(tip, details));
+  // Hold a key also opens its details with a press and hold of the perk, which stay open for reading.
+  if (readout || mode === 'hold') cleanups.push(touchReadout(trigger, tip, panel, { long: mode !== 'tap', managed: true }));
   const entries = content.groups.buildsOn.length > 0 || content.groups.references.length > 0;
   cleanups.push(perkTooltip(trigger, tip, {
-    touchDemo: touchDemo || readout || id === 'TN-P2',
     interactive,
     entries,
     column: entries && mode !== 'expand' && (interactive || mode === 'hold'),

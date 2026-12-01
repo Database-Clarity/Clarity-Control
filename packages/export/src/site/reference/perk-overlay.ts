@@ -66,7 +66,7 @@ function placePerk(tip, perk, bounds, notch, wantColumn) {
 let currentPerk, pendingPerk;
 
 /** Bind a perk button to a tooltip immediately after it in the tab order. */
-export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, interactive = false,
+export function perkTooltip(trigger, tip, { entries = false, interactive = false,
     column = interactive, retap = false, keyboardReadout = false } = {}) {
   const area = trigger.parentElement;
   const abort = new AbortController(), options = { signal: abort.signal };
@@ -76,7 +76,9 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
   tip.classList.add('perk-tooltip');
   tip.dataset.perkAnchored = '';
   trigger.setAttribute('aria-controls', tip.id);
-  let timer, closeTimer, pointer, origin, suppressFocus, watcher, skipClick;
+  let timer, closeTimer, pointer, pressType, origin, suppressFocus, watcher, skipClick, tabbed;
+  // Each event counts by its own pointer type; a pen taps and holds like a finger and hovers like a mouse.
+  const contact = event => ['touch', 'pen'].includes(event?.pointerType);
   const send = (kind, detail) => tip.dispatchEvent(new CustomEvent('perk-' + kind, { detail }));
   const recalc = () => {
     if (tip.hidden) return;
@@ -120,7 +122,12 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
     tip.hidden = notch.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
     recalc();
-    if (kind === 'touch' && !tip.hidden && !watcher && typeof CloseWatcher === 'function') {
+    if (kind === 'touch') touchRules();
+  }
+  // Touch rules: the tooltip stays until an outside tap, a perk tap, Esc, or Back.
+  function touchRules() {
+    origin = 'touch';
+    if (!tip.hidden && !watcher && typeof CloseWatcher === 'function') {
       watcher = new CloseWatcher();
       watcher.addEventListener('close', () => close(true));
     }
@@ -135,41 +142,56 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
   trigger.setAttribute('aria-expanded', 'false');
   trigger.addEventListener('pointerenter', event => {
     clearTimeout(closeTimer);
-    if (!touchInput(event, touchDemo) && tip.hidden) queueOpen();
+    if (event.pointerType !== 'touch' && tip.hidden) queueOpen();
   }, options);
   trigger.addEventListener('pointerleave', cancelOpen, options);
   area.addEventListener('pointerenter', () => clearTimeout(closeTimer), options);
   area.addEventListener('pointerleave', () => {
     if (origin === 'pointer') closeTimer = setTimeout(close, CLOSE_DELAY);
   }, options);
-  trigger.addEventListener('pointerdown', event => { pointer = event; skipClick = false; }, options);
+  trigger.addEventListener('pointerdown', event => { pointer = event; pressType = event.pointerType; skipClick = false; }, options);
+  // The tooltip follows the last input used on it: a touch or pen contact puts it under touch rules.
+  area.addEventListener('pointerdown', event => { tabbed = false; if (contact(event) && !tip.hidden) touchRules(); }, options);
   trigger.addEventListener('pointercancel', () => { pointer = undefined; }, options);
+  // A touch or pen hold on the perk never shows the browser's menu; a mouse right-click keeps it.
+  trigger.addEventListener('contextmenu', event => {
+    if (contact({ pointerType: event.pointerType || pressType })) event.preventDefault();
+  }, options);
+  // Focus is an open request only from the keyboard: focus from a tap, a click, or the return from
+  // the full readout neither reopens the tooltip nor changes its rules. Tab puts it under keyboard rules.
   trigger.addEventListener('focus', () => {
-    if (!suppressFocus && !pointer) open('keyboard');
+    const tab = tabbed;
+    tabbed = false;
+    if (suppressFocus || pointer) return;
+    if (tip.hidden) open('keyboard');
+    else if (tab) origin = 'keyboard';
   }, options);
   area.addEventListener('focusout', event => {
     const readout = event.relatedTarget?.closest?.('.reference-full');
     if (origin === 'keyboard' && !area.contains(event.relatedTarget) && readout?.dataset.perkReadout !== tip.id) close();
   }, options);
   trigger.addEventListener('click', event => {
-    const touch = touchInput(event.pointerType ? event : pointer, touchDemo);
+    const kind = !event.detail ? 'keyboard' : contact(event.pointerType ? event : pointer) ? 'touch' : 'pointer';
     pointer = undefined;
+    // The click that follows a completed press-and-hold is ignored.
     if (skipClick && event.detail) { skipClick = false; return; }
     skipClick = false;
-    if (keyboardReadout && event.detail === 0) {
+    if (keyboardReadout && kind === 'keyboard') {
       if (tip.hidden) open('keyboard');
-      send('retap');
+      send('retap', { keep: true });
       return;
     }
-    if (!touch && event.detail) return;
-    if (tip.hidden) open(touch ? 'touch' : 'keyboard');
-    else if (retap) send('retap');
-    else if (touch) close(true);
+    // A click opens at once; on an open perk it does the example's details job, never a close.
+    if (tip.hidden) open(kind);
+    else if (kind === 'touch') { if (retap) send('retap'); else close(true); }
+    else if (retap) send('retap', { keep: true });
   }, options);
   trigger.addEventListener('perk-long-press', () => {
     skipClick = true;
-    if (tip.hidden) open('touch');
-    send('retap');
+    const touch = contact({ pointerType: pressType });
+    if (tip.hidden) open(touch ? 'touch' : 'pointer');
+    else if (touch) touchRules();
+    send('retap', { hold: true });
   }, options);
   tip.addEventListener('perk-reposition', recalc, options);
   tip.addEventListener('clarity-expansion-change', recalc, options);
@@ -177,6 +199,7 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
   document.addEventListener('keydown', event => {
     if (event.key === 'Tab') {
       pointer = undefined;
+      tabbed = true;
       if (!tip.hidden && area.contains(document.activeElement)) origin = 'keyboard';
     }
     if (event.key === 'Escape' && !tip.hidden && !document.querySelector('.reference-full[open]')) {
@@ -189,7 +212,8 @@ export function perkTooltip(trigger, tip, { touchDemo = false, entries = false, 
     }
   }, { ...options, capture: true });
   document.addEventListener('pointerdown', event => {
-    if (origin === 'touch' && !area.contains(event.target) && !event.target.closest?.('.reference-full')) close();
+    // An outside tap or click closes the tooltip in every case.
+    if (!tip.hidden && !area.contains(event.target) && !event.target.closest?.('.reference-full')) close();
   }, options);
   const stopViewport = onViewport(recalc, options);
   return () => { close(); abort.abort(); stopViewport(); notch.remove(); };
