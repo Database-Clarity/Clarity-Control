@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { MarkupLine, MarkupSpan } from '@clarity/core';
 import {
+  arrowGlueLimit,
   symbolWrapEdges,
   symbolWrapRuns,
   type WrapPart,
@@ -260,7 +261,7 @@ export function renderWrappedParts(
         ? [...(part.slots ?? []), ...(part.variables ?? [])]
         : undefined,
   }));
-  const runs = symbolWrapRuns(layout);
+  const runs = symbolWrapRuns(layout, arrowGlueLimit);
   if (!runs.some((run) => run.glued)) return draw(parts);
   const content = (slices: (typeof runs)[number]['slices'], inSymbolRun?: boolean) =>
     draw(

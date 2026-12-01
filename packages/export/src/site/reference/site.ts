@@ -7,6 +7,7 @@ import {
   symbolIds,
 } from '../../v2/vocabulary.js';
 import { styleFormats } from '../../v2/styles.js';
+import { arrowGlueLimit } from '../../../../core/src/markup/renderWrapping.js';
 import { decodeV2, referenceDecoderSource } from '../../../decoder/decode-v2.mjs';
 import assets from './assets.json';
 import { rendererSource } from './renderer.js';
@@ -435,9 +436,9 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
         }
       : undefined;
   };
-  const wrapDocs =
-    'Keep a symbol with the word immediately after it when they touch. Keep a value arrow with the text on both sides, including any spaces. If the group is wider than the line, let the words wrap while keeping the arrow beside their nearest characters.';
+  const wrapDocs = `When a game symbol touches the next word, keep them on the same line. The regular arrow (→) always stays with the text on its left, even across a space. Keep the next word with it too if the whole group is ${arrowGlueLimit} characters or fewer, counting spaces and symbols. Longer groups can wrap after the arrow.`;
   const wrapExample = docExample('symbol-arrow');
+  const wrapSection = `<h3 id="line-wrap">Line wrapping</h3><p>${wrapDocs}</p>${wrapExample ? `<div data-js><div class="tip wrap-example" data-feature="part-symbol-arrow"></div><small class="part-source">From ${html(wrapExample.from.join(' and '))} in a narrow tooltip</small></div>` : ''}`;
   const sampleHashes = new Set(Object.keys(samplePerks));
   const publishedHashes = Object.keys(linesFile?.perks ?? {});
   const manifestHeaders = Object.fromEntries(
@@ -525,7 +526,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
         })
         .join(
           '',
-        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Each list follows authored order. Builds on adds context. References offers further reading. Look up both in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Example links between published perks</small></td></tr></tbody></table>`,
+        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Each list follows authored order. Builds on adds context. References offers further reading. Look up both in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Example links between published perks</small></td></tr></tbody></table>${wrapSection}`,
     ],
     [
       'text',
@@ -566,7 +567,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
           ...rest.map(html),
         ]),
         'renderer-api',
-      )}<p><a href="${rendererUrl}" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the kit's source and licence notes.</p><h3 id="line-wrap">Line wrapping</h3><p>${wrapDocs}</p>${wrapExample ? `<div data-js><div class="tip wrap-example" data-feature="part-symbol-arrow"></div><small class="part-source">From ${html(wrapExample.from.join(' and '))} at a narrow width</small></div>` : ''}<details><summary>Renderer source</summary>${copyCode(rendererView, 'renderer-code', 'Copy full renderer', rendererUrl)}</details>`,
+      )}<p><a href="${rendererUrl}" download>Download renderer</a>, <a href="clarity-tooltip.css" download>optional stylesheet</a>, <a href="decode-v2.mjs" download>standalone decoder</a>, and <a href="LICENSE">MIT licence for the code</a>. Read the kit's source and licence notes.</p><details><summary>Renderer source</summary>${copyCode(rendererView, 'renderer-code', 'Copy full renderer', rendererUrl)}</details>`,
     ],
     [
       'agents',
@@ -618,7 +619,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
       ) +
       '\n\nGame symbols: ' +
       iconSymbols.map((id) => '`' + id + '`').join(', ') +
-      '.',
+      `.\n\n### Line wrapping\n\n${wrapDocs}${wrapExample ? '\n\n[See the narrow example](./#line-wrap).' : ''}`,
     text:
       markdownTable(['Style', 'Shape', 'Symbols and bold', 'Notes and links'], textStyles) +
       '\n\n[Complete English text file](v2/text/en.json) · [Symbol rules](./#text)',
@@ -629,7 +630,7 @@ document.querySelector('#tooltip').replaceChildren(content);`;
         ['Function', 'Options', 'Returns'],
         rendererApi.map(([fn, ...rest]) => ['`' + fn + '`', ...rest]),
       ) +
-      `\n\n[Renderer source](${rendererUrl}) · [Stylesheet](clarity-tooltip.css) · [Decoder](decode-v2.mjs) · [MIT licence](LICENSE)\n\n### Line wrapping\n\n${wrapDocs}${wrapExample ? '\n\n[See the narrow example](./#line-wrap).' : ''}`,
+      `\n\n[Renderer source](${rendererUrl}) · [Stylesheet](clarity-tooltip.css) · [Decoder](decode-v2.mjs) · [MIT licence](LICENSE)`,
     kit: '[Partner kit ZIP](partner-kit.zip) · [Contents](kit/contents.json) · [Asset sources and licence notes](kit/usage.json)',
   };
   const markdown =
