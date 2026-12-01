@@ -79,7 +79,14 @@ export function PickerStage({
       window.removeEventListener('keydown', stop, true);
       dialog.close();
       document.body.style.overflow = overflow;
-      if (previous?.isConnected) previous.focus();
+      // Back where the stage opened from, in the next frame and without scrolling to it: focus
+      // lays the page out, and inside this commit it would lay out the returning page twice.
+      // Skipped when focus has moved on meanwhile (a control, or the stage open again).
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (previous?.isConnected && (!now || now === document.body))
+          previous.focus({ preventScroll: true });
+      });
     };
   }, [open, mounted]);
   if (!mounted) return null;

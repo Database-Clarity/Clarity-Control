@@ -71,10 +71,21 @@ beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
+      report: (entries: ResizeObserverEntry[]) => void;
       constructor(callback: (entries: ResizeObserverEntry[]) => void) {
+        this.report = callback;
         notify = (entries = []) => callback(entries);
       }
-      observe() {}
+      observe(target: Element) {
+        // A real observer reports each new target once, before the next paint (here at once,
+        // inside the synchronous act, so the first commit already has it).
+        this.report([
+          {
+            target,
+            borderBoxSize: [{ inlineSize: containerWidth, blockSize: 500 }],
+          } as unknown as ResizeObserverEntry,
+        ]);
+      }
       disconnect() {
         disconnected++;
       }
@@ -123,13 +134,7 @@ describe('PaneDivider', () => {
     geometry.mockClear();
     containerWidth = 900;
     render({ paused: false });
-    expect(geometry).not.toHaveBeenCalled();
-    expect(shown()).toBe(440);
-    act(() =>
-      notify([
-        { borderBoxSize: [{ inlineSize: 900, blockSize: 500 }] } as unknown as ResizeObserverEntry,
-      ]),
-    );
+    // The observer's first report (its border box) clamps before paint, reading no geometry.
     expect(shown()).toBe(404);
     expect(stored()?.width).toBe(440);
     expect(geometry).not.toHaveBeenCalled();

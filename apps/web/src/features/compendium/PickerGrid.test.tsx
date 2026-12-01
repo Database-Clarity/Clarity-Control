@@ -36,6 +36,12 @@ async function drain() {
   });
 }
 
+/** A closed stage: the sheet has no size (display: none). */
+let hidden = false;
+afterEach(() => {
+  hidden = false;
+});
+
 /**
  * Layout as the browser would give it: 40 px rows, a 20 px letters line, a 240 px view. Row tops
  * follow the mounted rows' order; scrollTop is the scroller's own.
@@ -48,25 +54,34 @@ function layout() {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (
     this: HTMLElement,
   ) {
-    return this.hasAttribute('data-picker-sheet') ? 240 : 0;
+    return this.hasAttribute('data-picker-sheet') && !hidden ? 240 : 0;
   });
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
     this: HTMLElement,
   ) {
     const scroller = scrollerOf(this);
+    if (hidden) return 0;
     if (scroller && this === scroller.children[0]) return letters;
-    if (scroller && this === bodyOf(this)) return this.querySelectorAll('tr').length * rowHeight;
+    const body = scroller && bodyOf(this);
+    // The body's spacers (Whole tab) are its padding.
+    const padding = (element: HTMLElement) =>
+      (parseFloat(element.style.paddingTop) || 0) + (parseFloat(element.style.paddingBottom) || 0);
+    if (body && this === body)
+      return this.querySelectorAll('tr').length * rowHeight + padding(this);
+    if (body && this.parentElement === body) return this.querySelectorAll('tr').length * rowHeight;
     return 0;
   });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const scroller = scrollerOf(this);
+    if (hidden) return { top: 0, height: 0 } as DOMRect;
     if (!scroller || this === scroller) return { top: 0, height: 240 } as DOMRect;
     const body = bodyOf(this)!;
     const rows = [...body.querySelectorAll('tr')];
     const row = this.closest('tr');
     const index = row ? rows.indexOf(row) : 0;
-    const top = letters + index * rowHeight - scroller.scrollTop;
-    const height = this === body ? rows.length * rowHeight : rowHeight;
+    const spacer = parseFloat(body.style.paddingTop) || 0;
+    const top = letters + (this === body ? 0 : spacer) + index * rowHeight - scroller.scrollTop;
+    const height = this === body ? body.offsetHeight : rowHeight;
     return { top, height } as DOMRect;
   });
 }
@@ -276,3 +291,195 @@ it('tells name cells from others on click, and maps keys to cursor moves and act
     'link',
   ]);
 });
+
+it('keeps Whole tab virtual: spacers span the tab, mounted rows stay few, both ends reachable', async () => {
+  layout();
+  const { sheet, rows, root, all } = render();
+  await drain();
+  const body = sheet.children[1] as HTMLElement;
+  const onScreen = (row: number) =>
+    20 + (parseFloat(body.style.paddingTop) || 0) + rows().indexOf(row) * 40 - sheet.scrollTop;
+  const before = onScreen(15);
+  act(() => root.render(createElement(PickerGrid, { ...all, whole: true })));
+  await drain();
+  // Switching on keeps the pick where it was; spacers and rows together span all 40 rows.
+  expect(onScreen(15)).toBe(before);
+  expect(body.offsetHeight).toBe(40 * 40);
+  expect(rows().length).toBeLessThanOrEqual(15);
+  const scroll = async (to: number) => {
+    sheet.scrollTop = Math.max(0, Math.min(to, 20 + body.offsetHeight - 240));
+    await act(async () => {
+      sheet.dispatchEvent(new Event('scroll'));
+      for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  let most = 0;
+  for (let i = 0; i < 12; i++) {
+    await scroll(sheet.scrollTop + 120);
+    most = Math.max(most, rows().length);
+  }
+  expect(rows()).toContain(40);
+  for (let i = 0; i < 12; i++) {
+    await scroll(sheet.scrollTop - 120);
+    most = Math.max(most, rows().length);
+  }
+  expect(rows()).toContain(1);
+  expect(most).toBeLessThanOrEqual(15);
+  // A scrollbar jump into a spacer restarts the rows there.
+  await scroll(20 * 40);
+  expect(rows()).toContain(21);
+  expect(rows().length).toBeLessThanOrEqual(15);
+  // Off again with a new target: only the 17 rows around it, and no spacers.
+  act(() =>
+    root.render(createElement(PickerGrid, { ...all, whole: false, target: { row: 30, col: 0 } })),
+  );
+  await drain();
+  expect(rows()[0]).toBeGreaterThanOrEqual(30 - 8);
+  expect(rows().at(-1)).toBeLessThanOrEqual(30 + 8);
+  expect(body.style.paddingBottom).toBe('');
+});
+
+it('closes Whole tab while hidden and reopens on the rows around the cursor, every time', async () => {
+  layout();
+  // The sheet's observer: reports a size when the stage is shown again.
+  const observers: (() => void)[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        observers.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const cursor = { row: 25, col: 0 };
+  const { sheet, rows, root, all } = render({ target: { row: 25, col: 0 }, cursor });
+  await drain();
+  const body = sheet.children[1] as HTMLElement;
+  const onScreen = (row: number) => {
+    const top =
+      20 + (parseFloat(body.style.paddingTop) || 0) + rows().indexOf(row) * 40 - sheet.scrollTop;
+    return rows().includes(row) && top >= 20 && top + 40 <= 240;
+  };
+  for (let round = 0; round < 2; round++) {
+    // Whole tab on, then a scrollbar jump to the top: the cursor's rows are not mounted.
+    act(() => root.render(createElement(PickerGrid, { ...all, cursor, whole: true })));
+    await drain();
+    sheet.scrollTop = 0;
+    await act(async () => {
+      sheet.dispatchEvent(new Event('scroll'));
+      for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(rows()).not.toContain(25);
+    // Close (hidden): Whole tab off with a new target on the cursor, as the picker does.
+    hidden = true;
+    act(() =>
+      root.render(
+        createElement(PickerGrid, { ...all, cursor, whole: false, target: { ...cursor } }),
+      ),
+    );
+    await drain();
+    // Reopen: the sheet has a size again.
+    hidden = false;
+    act(() => observers.forEach((callback) => callback()));
+    await drain();
+    expect(rows().length).toBeLessThanOrEqual(17);
+    expect(rows()).toContain(25);
+    expect(body.style.paddingTop).toBe('');
+    expect(body.style.paddingBottom).toBe('');
+    expect(body.offsetHeight).toBeLessThanOrEqual(17 * 40);
+    expect(onScreen(25)).toBe(true);
+    expect(sheet.querySelector('td[data-cursor]')?.getAttribute('data-cell')).toBe('25:0');
+  }
+  vi.unstubAllGlobals();
+});
+
+it('moves the cursor a page in Whole tab onto rows not mounted yet, both directions', async () => {
+  layout();
+  Element.prototype.scrollIntoView = vi.fn();
+  // The row under a point, from the mocked layout; a spacer has none.
+  Object.defineProperty(document, 'elementFromPoint', {
+    configurable: true,
+    value: (_x: number, y: number) =>
+      [...document.querySelectorAll('[data-picker-sheet] tbody tr')].find((row) => {
+        const { top } = row.getBoundingClientRect();
+        return y >= top && y < top + 40;
+      }) ?? document.querySelector('[data-picker-sheet]'),
+  });
+  const start = { row: 40, col: 0 };
+  const { sheet, rows, root, all, handlers } = render({ whole: true, target: start, cursor: start });
+  await drain();
+  const body = sheet.children[1] as HTMLElement;
+  let props = { ...all, whole: true, target: start, cursor: start };
+  const page = async (key: string) => {
+    act(() => sheet.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
+    // The row now at the view's top (under the letters line), in tab rows of 40 px.
+    const want = Math.floor((sheet.scrollTop + 4) / 40) + 1;
+    const [position, remount] = handlers.onCursor.mock.calls.at(-1)!;
+    expect(position).toEqual({ row: want, col: 0 });
+    // As the picker: the cursor, and a new target when its rows are not mounted.
+    props = { ...props, cursor: position, ...(remount ? { target: { ...position } } : {}) };
+    act(() => root.render(createElement(PickerGrid, props)));
+    await drain();
+    const top =
+      20 + (parseFloat(body.style.paddingTop) || 0) + rows().indexOf(want) * 40 - sheet.scrollTop;
+    // In view below the letters line (a mounted row is brought fully in by scrollIntoView).
+    expect(rows()).toContain(want);
+    expect(top + 40).toBeGreaterThan(20);
+    expect(top).toBeLessThan(240);
+    expect(sheet.querySelector('td[data-cursor]')?.getAttribute('data-cell')).toBe(`${want}:0`);
+    return !!remount;
+  };
+  const unmounted: boolean[] = [];
+  for (let i = 0; i < 4; i++) unmounted.push(await page('PageUp'));
+  for (let i = 0; i < 4; i++) unmounted.push(await page('PageDown'));
+  // Some pages landed on rows that were not mounted, in each direction.
+  expect(unmounted.slice(0, 4)).toContain(true);
+  expect(unmounted.slice(4)).toContain(true);
+  delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+});
+
+it.each([false, true])(
+  'pages across an empty row in a sparse column (Whole tab: %s)',
+  async (whole) => {
+    layout();
+    Element.prototype.scrollIntoView = vi.fn();
+    const sparse = {
+      ...tab,
+      rows: tab.rows.slice(0, 1),
+      grid: tab
+        .grid!.filter(({ row, col }) => (row === 1 || col === 1) && row !== 7)
+        .map((cell) => (cell.row === 8 ? { ...cell, colSpan: 2 } : cell)),
+    };
+    let destination = 7;
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => document.querySelector(`tr[data-row="${destination}"]`),
+    });
+    try {
+      const start = { row: 1, col: 0 };
+      const { sheet, root, all, handlers } = render({
+        tab: sparse,
+        widths: [8, 30, 12],
+        target: start,
+        cursor: start,
+        whole,
+      });
+      await drain();
+      const page = async (key: string, row: number) => {
+        act(() => sheet.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
+        const position = { row, col: 1 };
+        expect(handlers.onCursor).toHaveBeenLastCalledWith(position, false);
+        act(() => root.render(createElement(PickerGrid, { ...all, cursor: position })));
+        await drain();
+        expect(sheet.querySelector('td[data-cursor]')?.getAttribute('data-cell')).toBe(`${row}:1`);
+      };
+      await page('PageDown', 8);
+      destination = 1;
+      await page('PageUp', 1);
+    } finally {
+      delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+    }
+  },
+);

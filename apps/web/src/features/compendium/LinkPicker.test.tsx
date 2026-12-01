@@ -358,3 +358,32 @@ it('keeps the keyboard-active Find result in view inside the list', async () => 
   await act(async () => input.focus());
   expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id);
 });
+
+it('offers Whole tab per open: off when opened, every row when on, off again after closing', async () => {
+  const dialog = document.createElement('dialog');
+  document.body.append(dialog);
+  const { host, sheet } = await mount({}, dialog);
+  const toggle = [...host.querySelectorAll<HTMLButtonElement>('header button')].find(
+    (button) => button.textContent === 'Whole tab',
+  )!;
+  expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  await act(async () => toggle.click());
+  await act(async () => {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  expect(sheet.querySelectorAll('tbody tr[data-row]')).toHaveLength(tab.grid!.length / 2);
+  // Closing the stage (Back, Esc, Link) turns it off for the next open, every time, and the
+  // sheet keeps its cursor (the grid re-centres on it).
+  const cursorBefore = sheet.querySelector('td[data-cursor]')?.getAttribute('data-cell');
+  for (let round = 0; round < 2; round++) {
+    if (round) await act(async () => toggle.click());
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    await act(async () => dialog.dispatchEvent(new Event('close')));
+    await act(async () => {
+      for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(sheet.querySelector('td[data-cursor]')?.getAttribute('data-cell')).toBe(cursorBefore);
+  }
+});

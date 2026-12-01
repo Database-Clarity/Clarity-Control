@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { languages, langSchema, type Lang } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { GroupedPerks } from './GroupedPerks';
@@ -285,11 +286,21 @@ function useRowFit(
   useLayoutEffect(() => {
     delete widths.current.marksLabels;
   }, [marksKey]);
-  useLayoutEffect(() => measure.current(), [key, marksKey]);
+  // On mount the observer's first callback measures (below): it runs before the first paint,
+  // in the frame, so a route's commit (the editor returning from the Compendium picker) does not
+  // force the page's style and layout. Later changes of the line measure here.
+  const measuredOnce = useRef(false);
+  useLayoutEffect(() => {
+    const first = !measuredOnce.current;
+    measuredOnce.current = true;
+    if (first && typeof ResizeObserver === 'function') return;
+    measure.current();
+  }, [key, marksKey]);
   useLayoutEffect(() => {
     const header = right.current?.parentElement;
     if (!header || typeof ResizeObserver !== 'function') return;
-    const sizes = new ResizeObserver(() => measure.current());
+    // Applied at once (flushSync), so the measured line is what paints.
+    const sizes = new ResizeObserver(() => flushSync(() => measure.current()));
     const observe = () => {
       sizes.disconnect();
       sizes.observe(header);
