@@ -359,10 +359,7 @@ describe('report form states', () => {
     await renderForm('/report/100?lang=en');
     await writeOverallNote('Keep this if the source disappears.');
     await act(async () => host.querySelector('form')!.requestSubmit());
-    await until(
-      () => host.textContent!.includes('has no Clarity tooltip'),
-      'the removed item',
-    );
+    await until(() => host.textContent!.includes('has no Clarity tooltip'), 'the removed item');
     expect(draftOf().overall).toBe('Keep this if the source disappears.');
     expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/reports'))).toHaveLength(0);
   });

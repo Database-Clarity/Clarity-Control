@@ -16,9 +16,12 @@ vi.mock('../../../services/api', async (original) => ({
     const etag = `"${server.rev}"`;
     if (new Headers(init?.headers).get('If-None-Match') === etag)
       return new Response(null, { status: 304, headers: { ETag: etag } });
-    return new Response(JSON.stringify({ v: 1, rev: server.rev, scope: server.scope, open: server.open }), {
-      headers: { ETag: etag, 'Content-Type': 'application/json' },
-    });
+    return new Response(
+      JSON.stringify({ v: 1, rev: server.rev, scope: server.scope, open: server.open }),
+      {
+        headers: { ETag: etag, 'Content-Type': 'application/json' },
+      },
+    );
   },
 }));
 
@@ -93,7 +96,9 @@ describe('reports marker index', () => {
 
   it('a failed revalidation after a success drops the old counts and the ETag', async () => {
     useTooltipReports.getState().setOwner('1:editor');
-    useTooltipReports.setState({ entries: { '42:en': { reports: [], loading: false, error: null } } });
+    useTooltipReports.setState({
+      entries: { '42:en': { reports: [], loading: false, error: null } },
+    });
     await useReportsIndex.getState().load('1:editor');
     expect(useReportsIndex.getState().open?.size).toBe(2);
     server.fail = true;
@@ -108,25 +113,28 @@ describe('reports marker index', () => {
     expect(useReportsIndex.getState().open?.size).toBe(2);
   });
 
-  it.each([0, 1])('clears cached bodies when scope narrows with %s unchanged open reports', async (count) => {
-    const owner = '1:maintainer';
-    server.scope = 'all';
-    server.open = count ? { '42': { de: count } } : {};
-    useTooltipReports.getState().setOwner(owner);
-    await useReportsIndex.getState().load(owner);
-    const entries = { '42:de': { reports: [], loading: false, error: null } };
-    useTooltipReports.setState({ entries });
+  it.each([0, 1])(
+    'clears cached bodies when scope narrows with %s unchanged open reports',
+    async (count) => {
+      const owner = '1:maintainer';
+      server.scope = 'all';
+      server.open = count ? { '42': { de: count } } : {};
+      useTooltipReports.getState().setOwner(owner);
+      await useReportsIndex.getState().load(owner);
+      const entries = { '42:de': { reports: [], loading: false, error: null } };
+      useTooltipReports.setState({ entries });
 
-    server.rev = '8';
-    await useReportsIndex.getState().load(owner, true);
-    expect(useTooltipReports.getState().entries).toBe(entries);
+      server.rev = '8';
+      await useReportsIndex.getState().load(owner, true);
+      expect(useTooltipReports.getState().entries).toBe(entries);
 
-    server.rev = '9';
-    server.scope = 'ordinary';
-    await useReportsIndex.getState().load(owner, true);
-    expect(openCount(useReportsIndex.getState().open, 42, 'de')).toBe(count);
-    expect(useTooltipReports.getState().entries).toEqual({});
-  });
+      server.rev = '9';
+      server.scope = 'ordinary';
+      await useReportsIndex.getState().load(owner, true);
+      expect(openCount(useReportsIndex.getState().open, 42, 'de')).toBe(count);
+      expect(useTooltipReports.getState().entries).toEqual({});
+    },
+  );
 
   it('translators see only their languages; others every language', () => {
     const open = new Map<number, Record<string, number>>([

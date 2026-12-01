@@ -34,6 +34,7 @@ import {
   reportLanguages,
   seesReports,
   useReportsIndex,
+  useReportsIndexLoader,
 } from '../pane/indexStore';
 import { ReportsDetail, type PaneLane, type PaneQueue } from '../pane/ReportsPane';
 import { useReportsTab } from '../pane/tabStore';
@@ -170,6 +171,8 @@ export function ReportsQueuePage() {
 }
 
 function ReportsQueue({ user }: { user: User & { role: string } }) {
+  // The header loads the marker index too; a phone's menu may never have mounted it.
+  useReportsIndexLoader();
   const owner = useReportsIndex((state) => state.owner);
   const indexFailed = useReportsIndex((state) => state.failed && !state.open);
   const queueOwner = useReportsQueue((state) => state.owner);

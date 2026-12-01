@@ -310,6 +310,10 @@ function ReportsBody({
   const stale = queue
     ? recheck.current && reports !== null && !entry?.loading && laneCount !== queue.expected
     : indexStale;
+  // Once the copy agrees, later decisions change it locally: no reload for those.
+  useEffect(() => {
+    if (reports && !stale) recheck.current = false;
+  }, [reports, stale]);
   // Recheck a previously fetched list even if the count dropped to zero after access changed.
   const tabRefresh = useReportsTab((state) => state.refreshPending);
   const refreshPending = !queue && tabRefresh;
