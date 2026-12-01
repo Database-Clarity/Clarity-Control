@@ -73,8 +73,8 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
   const root = 'scripts/publisher/template/.publisher';
   const pin = verifyRuntime(root);
   expect(pin).toEqual({
-    sourceSha: 'c6c086b5df07d50c528d06a3d201fd712e7faed2',
-    sha256: '73dcb7b0effa586b9d4cc984239425f68a546386004c390d704c477054fcf480',
+    sourceSha: 'dc2155d2f8aecb0bc24be16d4acb7d7aa7f28a7b',
+    sha256: 'dccc9b3e21585c4395d46975b9b11a11b9993741084c8d94020104f8739ca24e',
     verifierSha256: 'd960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f',
     capabilities: [
       'elementTags',
@@ -108,6 +108,7 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
       'aliasUploadStampV1',
       'testNativeBaseEnhancedV1',
       'dormantAssociationsV1',
+      'editableShowcaseV1',
     ],
   });
   expect(
