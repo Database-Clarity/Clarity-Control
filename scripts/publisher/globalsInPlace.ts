@@ -1286,6 +1286,7 @@ export function bundleInPlaceReview(
     }
   }
   const pending = pendingEntries(published.store, saved);
+  let testNativeBaseEnhanced: boolean | undefined;
   const globalsPending: GlobalsPending = pending.map((entry) => {
     const previous = published.store.entries.find(({ id }) => id === entry.id);
     const renamed =
@@ -1295,7 +1296,17 @@ export function bundleInPlaceReview(
     let refusal: string | undefined;
     let renameOnly = false;
     try {
-      const plan = planInPlaceRelease(pub, tree, input, [{ id: entry.id, expected: digest }], true);
+      testNativeBaseEnhanced ??= pub.testNativeBaseEnhancedAt(tree, live);
+      const plan = planInPlaceRelease(
+        pub,
+        tree,
+        input,
+        [{ id: entry.id, expected: digest }],
+        true,
+        false,
+        false,
+        testNativeBaseEnhanced,
+      );
       affected = [...new Set([...Object.keys(plan.refills).map(Number), ...plan.rewritten.keys()])];
       renameOnly =
         !!renamed &&
