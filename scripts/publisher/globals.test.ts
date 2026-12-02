@@ -952,6 +952,57 @@ describe('in-place shared text publication', () => {
     if (sharedRead) expect(formatV2Text(live(f), 143, 'de')).toContain('Neue Zeile');
   });
 
+  it.each(['en', 'de'] as const)('checks nested %s reads for German withdrawal completion', async (lang) => {
+    const f = await inPlaceFixture();
+    arm(f);
+    let time = now;
+    f.options.now = () => time;
+    const { source, reader } = namedReader();
+    reader.text.en = cell('English does not import Info');
+    const replacement = tooltip(141, 'Replacement');
+    replacement.text.de = cell('Ersatz ohne Import');
+    replacement.text[lang] = cell('Replacement\nimport main from 142');
+    f.options.aliases = { 999: { to: 140, kind: 'sandbox' } };
+    f.options.facts[999] = { name: 'Alias', type: 'Weapon Perk' };
+    f.change({
+      'tooltips/140.json': source,
+      'tooltips/141.json': replacement,
+      'tooltips/142.json': reader,
+    });
+    await pushArmed(f, '1', [140, 141, 142]);
+    source.text.en = cell('English source without Info');
+    f.change({ 'tooltips/140.json': source });
+    await pushArmed(f, '2', [140]);
+    const retained = () => f.read(translationFallbacksPath).exportWithdrawals[140].Info.retained;
+    const rendered = () => {
+      const input = live(f);
+      const legacy = JSON.parse(Buffer.from(buildLegacy(input, 'clarity')).toString());
+      return {
+        v2: formatV2Text(input, 142, 'de'),
+        legacy: JSON.stringify(legacy[142].descriptions.de),
+      };
+    };
+    const before = { ledger: retained(), output: rendered() };
+    expect(before.ledger).toHaveProperty('de');
+    expect(before.output.v2).toContain('Deutsche Zeile');
+    expect(before.output.legacy).toContain('Deutsche Zeile');
+
+    time += translationMaxAge + 1;
+    f.options.aliases = { 999: { to: 141, kind: 'sandbox' } };
+    replacement.text[lang] = cell('Updated replacement\nimport main from 142');
+    f.change({ 'tooltips/141.json': replacement });
+    await pushArmed(f, '3', [141], lang === 'de' ? { 141: ['de'] } : {});
+    expect(live(f).perks[999]).toMatchObject({ aliasOf: 141 });
+    const after = { ledger: retained(), output: rendered() };
+    if (lang === 'en') {
+      expect(after).toEqual(before);
+    } else {
+      expect(after.ledger).toEqual({});
+      expect(after.output.v2).toContain('English does not import Info');
+      expect(after.output.legacy).toContain('English does not import Info');
+    }
+  });
+
   it('source aliases retargeted to a new tooltip clear their last pending use', async () => {
     const f = await inPlaceFixture();
     arm(f);

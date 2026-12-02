@@ -279,6 +279,10 @@ function proofLibraries(live: LegacyInput, options: GlobalsInPlaceOptions, engli
 }
 
 export function publicationReaders(...inputs: LegacyInput[]) {
+  return readerClosure(inputs);
+}
+
+function readerClosure(inputs: readonly LegacyInput[], language?: Lang) {
   const parents = new Map<string, Set<string>>();
   const link = (from: string, to: string) => {
     if (!parents.has(to)) parents.set(to, new Set());
@@ -292,14 +296,20 @@ export function publicationReaders(...inputs: LegacyInput[]) {
   for (const { perks } of inputs)
     for (const [hash, row] of Object.entries(perks)) {
       if ('aliasOf' in row) link(hash, String(row.aliasOf));
-      else
-        for (const { main, secondary } of Object.values(row.editor))
-          for (const cell of [main, secondary]) linkImports(hash, cell);
+      else {
+        const cells = language ? [row.editor[language]] : Object.values(row.editor);
+        for (const cell of cells) {
+          if (!cell || (language && cell.englishFallback)) continue;
+          linkImports(hash, cell.main);
+          linkImports(hash, cell.secondary);
+        }
+      }
     }
   return (roots: readonly number[], authored: readonly Tooltip[] = []) => {
-    for (const document of authored)
-      for (const { text } of Object.values(document.text))
-        linkImports(String(document.hash), text);
+    for (const document of authored) {
+      const cells = language ? [document.text[language]] : Object.values(document.text);
+      for (const cell of cells) if (cell) linkImports(String(document.hash), cell.text);
+    }
     const affected = new Set(roots.map(String));
     for (const root of affected) for (const parent of parents.get(root) ?? []) affected.add(parent);
     return affected;
@@ -1678,7 +1688,7 @@ export function planNamedWithdrawals(
   let published: Tooltip[] | undefined;
   let proposed: Tooltip[] | undefined;
   let publishedGlobals: readonly GlobalRecord[] | undefined;
-  let importers: ReturnType<typeof publicationReaders> | undefined;
+  const importers = new Map<Lang, ReturnType<typeof readerClosure>>();
   const uses = (hash: number, name: string, before = false) => {
     published ??= publishedDocuments(pub, tree, live, 'optional');
     proposed ??= [...new Map([...published, ...documents].map((doc) => [doc.hash, doc])).values()];
@@ -1720,14 +1730,19 @@ export function planNamedWithdrawals(
       if (started.has(name)) namedWithdrawalRefusal(hash, name, readers, 'en');
       if (!draft) {
         const oldReaders = uses(hash, name, true);
-        const related = languages.flatMap((lang) => {
-          if (lang === 'en' || (age.scope && lang !== age.scope)) return [];
-          return [...(oldReaders.get(lang) ?? []), ...(readers.get(lang) ?? [])];
+        const related = languages.some((lang) => {
+          if (lang === 'en' || (age.scope && lang !== age.scope) || !priorWithdrawal?.retained[lang])
+            return false;
+          const lane = [...(oldReaders.get(lang) ?? []), ...(readers.get(lang) ?? [])];
+          if (lane.some((id) => globalNames.has(id))) return true;
+          const readerHashes = lane.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
+          if (!readerHashes.length) return false;
+          let closure = importers.get(lang);
+          if (!closure) importers.set(lang, (closure = readerClosure([live], lang)));
+          const affected = closure(readerHashes, published);
+          return documents.some(({ hash }) => affected.has(String(hash)));
         });
-        const readerHashes = related.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
-        const affected = (importers ??= publicationReaders(live))(readerHashes, published);
-        if (!related.some((name) => globalNames.has(name)) &&
-            !documents.some(({ hash }) => affected.has(String(hash)))) {
+        if (!related) {
           // A retarget can remove the last use of a lane without selecting one of its readers.
           // Any remaining reader still needs a related publish before its translation can expire.
           if (priorWithdrawal && retargeted.has(hash)) {
