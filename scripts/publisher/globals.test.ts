@@ -721,9 +721,21 @@ describe('in-place shared text publication', () => {
     } else {
       await pushArmed(f, '3', [140], {}, undefined, 'unchanged');
       expect(withdrawal().retained).toHaveProperty('de');
+      const parent = f.git.head(L)!;
+      const input = live(f);
+      const oldReader = input.perks[142];
+      if (!('editor' in oldReader)) throw new Error('Missing published reader');
+      oldReader.editor.de!.secondary = 'Unabhängiger älterer Text';
+      const older = f.git.commit(parent, {
+        ...f.git.tree(parent),
+        'liveDescriptions.json': f.git.writeBlob(encode(input)),
+      });
+      f.git.cas(L, parent, older);
       time++;
       await pushArmed(f, '4', [140]);
-      expect(live(f).perks[142]).toMatchObject({ editor: { de: { englishFallback: true } } });
+      expect(live(f).perks[142]).toMatchObject({
+        editor: { de: { englishFallback: true, secondary: reader.text.en.text } },
+      });
       expect(formatV2Text(live(f), 142, 'de')).toContain(reader.text.en.text);
       expect(f.read('live/tooltips/142.json').text.de).toEqual(reader.text.de);
     }

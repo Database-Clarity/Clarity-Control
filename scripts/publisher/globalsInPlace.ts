@@ -1336,6 +1336,7 @@ function selectedRelease(
       },
       policy: (doc) => frozenOwnFallback(age.state, doc.hash, age.evaluationAt),
       replaceSecondary: (hash, lang) => expiredHistorical.get(hash)?.has(lang) ?? false,
+      replaceNewFallback: nextState !== age.state,
     },
   );
   return {
@@ -1358,10 +1359,12 @@ export function refillPublishedDocuments(
     policy: (doc: Tooltip) => TranslationFallbackMode;
     onGlobalsFallback?: (hash: number, cause: MissingGlobalTranslation) => void;
     replaceSecondary?: (hash: number, lang: Lang) => boolean;
+    replaceNewFallback?: boolean;
   },
 ) {
   const affected: Tooltip[] = [];
   const changedLanguages = new Map<number, Lang[]>();
+  const wholeCells = new Map<number, Set<Lang>>();
   const refills: Receipt['exported'] = {};
   const expectedBefore = { ...live, perks: { ...live.perks } };
   for (const doc of documents) {
@@ -1410,12 +1413,18 @@ export function refillPublishedDocuments(
     changedLanguages.set(doc.hash, changed);
     const editor = { ...perk.editor };
     const beforeEditor = { ...perk.editor };
+    const whole = new Set<Lang>();
     for (const lang of changed) {
-      editor[lang] = contexts?.replaceSecondary?.(doc.hash, lang)
+      const replace = contexts?.replaceSecondary?.(doc.hash, lang) ||
+        (contexts?.replaceNewFallback && filled.editor[lang]?.englishFallback &&
+          !old.editor[lang]?.englishFallback);
+      if (replace) whole.add(lang);
+      editor[lang] = replace
         ? filled.editor[lang]
         : refillLanguage(perk.editor[lang], filled.editor[lang]);
       beforeEditor[lang] = refillLanguage(perk.editor[lang], old.editor[lang]);
     }
+    if (whole.size) wholeCells.set(doc.hash, whole);
     expectedBefore.perks[doc.hash] = {
       ...live.perks[doc.hash],
       editor: beforeEditor,
@@ -1452,7 +1461,7 @@ export function refillPublishedDocuments(
           throw new Error(`Missing shared text proof input for ${doc.hash}.`);
         const editor = { ...existing.editor };
         for (const lang of changedLanguages.get(doc.hash)!)
-          editor[lang] = contexts.replaceSecondary?.(doc.hash, lang)
+          editor[lang] = wholeCells.get(doc.hash)?.has(lang)
             ? rawSource.editor[lang]
             : refillLanguage(existing.editor[lang], rawSource.editor[lang]);
         const raw = { ...after, perks: { ...after.perks, [doc.hash]: { ...existing, editor } } };
@@ -1904,6 +1913,7 @@ export function refillImportedTooltips(
             if (sourceHash !== undefined) refillSources.set(`${hash}:${language}`, sourceHash);
           },
           replaceSecondary: (hash, lang) => plan.expiredExportSecondaries?.get(hash)?.has(lang) ?? false,
+          replaceNewFallback: !!plan.exportWithdrawals,
         };
       })(),
   );
