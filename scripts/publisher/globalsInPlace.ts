@@ -52,7 +52,6 @@ import {
   type GlobalsPending,
   type GlobalStore,
   type GlobalWithdrawal,
-  type ExportWithdrawal,
   type PublishPayload,
   type InactiveMoves,
   type LegacyEntry,
@@ -1702,6 +1701,9 @@ export function planNamedWithdrawals(
   const roots = new Set([...Object.keys(previous ?? {}).map(Number), ...selected.keys()]);
   const changed: number[] = [];
   const historical = new Map<number, Set<Lang>>();
+  const scopedLanguages = languages.filter(
+    (lang): lang is Exclude<Lang, 'en'> => lang !== 'en' && (!age.scope || lang === age.scope),
+  );
   for (const hash of roots) {
     const draft = selected.get(hash);
     const prior = previous?.[hash];
@@ -1714,8 +1716,7 @@ export function planNamedWithdrawals(
     const started = new Set([...priorEnglish.keys()].filter((name) => draft && !english.has(name)));
     if (draft && liveDoc) {
       for (const name of next.keys()) if (english.has(name)) next.delete(name);
-      for (const lang of languages) {
-        if (lang === 'en' || (age.scope && lang !== age.scope)) continue;
+      for (const lang of scopedLanguages) {
         const now = authoredExportBlocks(draft.text[lang]?.text);
         for (const name of authoredExportBlocks(liveDoc.text[lang]?.text).keys()) {
           if (now.has(name) || started.has(name) || next.has(name)) continue;
@@ -1728,54 +1729,43 @@ export function planNamedWithdrawals(
       if (priorWithdrawal && !Object.keys(priorWithdrawal.retained).length) continue;
       const readers = uses(hash, name);
       if (started.has(name)) namedWithdrawalRefusal(hash, name, readers, 'en');
-      if (!draft) {
-        const oldReaders = uses(hash, name, true);
-        const related = languages.some((lang) => {
-          if (lang === 'en' || (age.scope && lang !== age.scope) || !priorWithdrawal?.retained[lang])
-            return false;
+      const oldReaders = draft ? undefined : uses(hash, name, true);
+      const related = oldReaders
+        ? scopedLanguages.filter((lang) => {
+          if (!priorWithdrawal?.retained[lang]) return false;
           const lane = [...(oldReaders.get(lang) ?? []), ...(readers.get(lang) ?? [])];
           if (lane.some((id) => globalNames.has(id))) return true;
           const readerHashes = lane.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
           if (!readerHashes.length) return false;
           let closure = importers.get(lang);
-          if (!closure) importers.set(lang, (closure = readerClosure([live], lang)));
-          const affected = closure(readerHashes, published);
-          return documents.some(({ hash }) => affected.has(String(hash)));
-        });
-        if (!related) {
-          // A retarget can remove the last use of a lane without selecting one of its readers.
-          // Any remaining reader still needs a related publish before its translation can expire.
-          if (priorWithdrawal && retargeted.has(hash)) {
-            const retained = { ...priorWithdrawal.retained };
-            for (const lang of languages)
-              if (lang !== 'en' && (!age.scope || lang === age.scope) &&
-                  oldReaders.has(lang) && !readers.has(lang))
-                delete retained[lang];
-            next.set(name, { ...priorWithdrawal, retained });
+          if (!closure) {
+            closure = readerClosure([live], lang);
+            // The selection can introduce an import that wasn't in its published snapshot.
+            closure([], [...(published ?? []), ...documents]);
+            importers.set(lang, closure);
           }
-          continue;
-        }
-      }
+          const affected = closure(readerHashes);
+          return documents.some(({ hash }) => affected.has(String(hash)));
+        })
+        : scopedLanguages;
       const withdrawnAt = priorWithdrawal?.withdrawnAt ?? age.evaluationAt;
       const expired = age.evaluationAt > withdrawnAt + translationMaxAge;
-      const retained: ExportWithdrawal['retained'] = age.scope
-        ? { ...priorWithdrawal?.retained }
-        : {};
-      if (age.scope) delete retained[age.scope];
-      if (!expired)
-        for (const lang of languages) {
-          if (lang === 'en' || !readers.has(lang) || (age.scope && lang !== age.scope)) continue;
-          const block = priorWithdrawal
-            ? priorWithdrawal.retained[lang]
-            : publishedBlocks(hash, lang, name);
-          if (block !== undefined) retained[lang] = block;
-        }
-      if (expired && priorWithdrawal) {
+      const retained = { ...priorWithdrawal?.retained };
+      for (const lang of related) {
+        delete retained[lang];
+        if (expired || !readers.has(lang)) continue;
+        const block = priorWithdrawal ? priorWithdrawal.retained[lang] : publishedBlocks(hash, lang, name);
+        if (block !== undefined) retained[lang] = block;
+      }
+      // A retarget can end the last use in a language outside the related set.
+      if (oldReaders && retargeted.has(hash))
+        for (const lang of scopedLanguages)
+          if (!related.includes(lang) && oldReaders.has(lang) && !readers.has(lang)) delete retained[lang];
+      if (expired && priorWithdrawal && related.length) {
         for (const row of Object.values(live.perks)) {
           if (!('editor' in row) || (selected.has(row.hash) && !age.scope)) continue;
-          for (const lang of languages) {
-            if (lang === 'en' || (age.scope && lang !== age.scope) || !priorWithdrawal.retained[lang])
-              continue;
+          for (const lang of related) {
+            if (!priorWithdrawal.retained[lang]) continue;
             const cell = row.editor[lang];
             if (!cell || !independentSecondary(cell) || !readsNamedExport(cell.secondary, canonical, hash, name))
               continue;
@@ -2216,6 +2206,18 @@ export function bundleInPlaceReview(
       }
   for (const entry of [...published.store.entries, ...saved.entries])
     for (const { body } of Object.values(entry.definitions)) collect(body);
+  if (translationFallbacks && targets.size) {
+    try {
+      const aliases = pub.aliasesAt(tree);
+      for (const hash of [...targets]) {
+        const target = resolveAlias(hash, aliases);
+        // A selected retarget may be withdrawing its own export for the first time.
+        if (target !== canonicalImport(input, hash) && current[target]) targets.add(target);
+      }
+    } catch {
+      // Alias configuration can prevent publication without preventing Review from loading.
+    }
+  }
   const reviewImports: Record<string, Tooltip> = {};
   const reviewImportCells: Record<string, LegacyEntry['editor']> = {};
   for (const hash of targets) {

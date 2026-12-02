@@ -17,6 +17,7 @@ import {
   exportEnginePath,
   exportEnginePinPath,
   legacyEnhancedArrowGlobalId,
+  parseMarkup,
   stableStringify,
   testNativeBaseEnhancedCapability,
   translationBeforeDigest,
@@ -31,6 +32,8 @@ import {
   type TranslationPublishPayload,
   type TranslationPublishRow,
   type FallbackReview,
+  type Lang,
+  type TranslationFallbacks,
 } from '../../packages/core/src/index.js';
 import { compile, newStyleFile } from '../../packages/export/src/index.js';
 import { buildLegacy, type LegacyInput } from '../../packages/export/src/legacy.js';
@@ -73,6 +76,10 @@ import {
   type GlobalsContext,
 } from '../../apps/worker/src/globals/handlers.js';
 import type { GlobalsStorage } from '../../apps/worker/src/globals/storage.js';
+import { publishedCell, publishedGlobals } from '../../apps/web/src/features/review/globalsPending.js';
+import { laneComparison, laneEntries } from '../../apps/web/src/features/review/lanes.js';
+import { presentGeneratorCatalog } from '../../apps/web/src/services/generatorCatalog.js';
+import type { EditorData } from '../../apps/web/src/stores/data.js';
 
 const D = 'refs/heads/editor-data',
   L = 'refs/heads/converter-v2-test';
@@ -1022,6 +1029,271 @@ describe('in-place shared text publication', () => {
     await pushArmed(f, '3', [141]);
     expect(live(f).perks[999]).toMatchObject({ aliasOf: 141 });
     expect(f.read(translationFallbacksPath).exportWithdrawals[140].Info.retained).toEqual({});
+  });
+
+  type WithdrawalLanguage = 'de' | 'fr' | 'es';
+  type WithdrawalCase = {
+    label: string;
+    select: 'source' | 'direct' | 'nested' | 'other' | 'retarget' | 'first retarget';
+    pending?: 'de only' | 'same reader' | 'no French reader';
+    when?: 'before' | 'deadline';
+    scope?: 'de' | 'fr';
+    alias?: 'source' | 'nested' | 'unused' | 'shared' | 'last' | 'mixed';
+    outerLanguage?: 'en' | 'fr';
+    newLink?: boolean;
+    englishCopy?: boolean;
+    removesRead?: boolean;
+    extra?: 'names' | 'sources' | 'historical secondary';
+    retired?: WithdrawalLanguage[];
+  };
+
+  it.each<WithdrawalCase>([
+    { label: 'source before its deadline', select: 'source', when: 'before' },
+    { label: 'the shared reader at exact equality', select: 'direct', pending: 'same reader', when: 'deadline' },
+    { label: 'the source just after its deadline', select: 'source', retired: ['de', 'fr'] },
+    { label: 'one direct reader of one pending language', select: 'direct', pending: 'de only', retired: ['de'] },
+    { label: 'one direct aliased reader of two pending languages', select: 'direct', alias: 'source', retired: ['de'] },
+    { label: 'one direct reader shared by both languages', select: 'direct', pending: 'same reader', retired: ['de', 'fr'] },
+    { label: 'a declaration with no French use at withdrawal', select: 'direct', pending: 'no French reader', retired: ['de'] },
+    { label: 'selecting the last German reader to remove its import before the deadline', select: 'direct', when: 'before', removesRead: true, retired: ['de'] },
+    { label: 'a German nested reader with a separate French reader', select: 'nested', retired: ['de'] },
+    { label: 'a German nested reader through an alias with a separate French reader', select: 'nested', alias: 'nested', retired: ['de'] },
+    { label: 'a newly selected German nested reader with a separate French reader', select: 'nested', newLink: true, retired: ['de'] },
+    { label: 'an English-only nested link and a missing German cell', select: 'nested', outerLanguage: 'en' },
+    { label: 'an English-only nested link copied into an English-flagged German cell', select: 'nested', outerLanguage: 'en', englishCopy: true },
+    { label: 'a French-only link to a German reader', select: 'nested', outerLanguage: 'fr' },
+    { label: 'an unrelated tooltip with two pending languages', select: 'other' },
+    { label: 'retargeting an unused alias', select: 'retarget', alias: 'unused' },
+    { label: 'retargeting an alias with a second direct reader in the same language', select: 'retarget', alias: 'shared' },
+    { label: 'retargeting the last French use before the deadline', select: 'retarget', alias: 'last', when: 'before', retired: ['fr'] },
+    { label: 'keeping related German and removing the last French use before the deadline', select: 'retarget', alias: 'mixed', when: 'before', retired: ['fr'] },
+    { label: 'retiring German, removing the last French use, and leaving Spanish pending in one publish', select: 'retarget', alias: 'mixed', retired: ['de', 'fr'] },
+    { label: 'a German translation publish on a reader shared with French', select: 'direct', pending: 'same reader', scope: 'de', retired: ['de'] },
+    { label: 'a French translation publish on a German-only reader', select: 'direct', scope: 'fr' },
+    { label: 'two withdrawn names on the same source', select: 'direct', extra: 'names', retired: ['de'] },
+    { label: 'two withdrawn sources, with a related reader for only one', select: 'direct', extra: 'sources', retired: ['de'] },
+    { label: 'independent historical secondaries in two languages', select: 'nested', extra: 'historical secondary', retired: ['de'] },
+    { label: 'a retarget alongside the first withdrawal from its new target', select: 'first retarget', alias: 'last' },
+  ])('publishes the named withdrawal matrix for $label', async (scenario) => {
+    const f = await inPlaceFixture();
+    arm(f);
+    let time = now;
+    f.options.now = () => time;
+    const { select, pending, scope, alias, outerLanguage, extra, retired = [] } = scenario;
+    const firstRetarget = select === 'first retarget';
+    const retarget = select === 'retarget' || firstRetarget;
+    const declaration = (name: string, marker: string) => `export hidden ${name} (\n${marker}\n)`;
+    const marker = (name: string, lang: Lang, hash: number) => `Line${name}${lang}${hash}`;
+    const names = extra === 'names' ? ['Info', 'Note'] : ['Info'];
+    const lanes: WithdrawalLanguage[] = pending === 'de only' ? ['de'] : ['de', 'fr'];
+    if (alias === 'mixed') lanes.push('es');
+    const makeSource = (hash: number, labels: string[]) => {
+      const source = tooltip(hash, `LineSourceen${hash}`);
+      for (const lang of ['en', ...lanes] as const)
+        source.text[lang] = cell([`LineSource${lang}${hash}`, ...labels.map((name) =>
+          declaration(name, marker(name, lang, hash)))].join('\n'));
+      return source;
+    };
+    const source = makeSource(140, names);
+    const outer = retarget ? makeSource(141, ['Info']) : tooltip(141, 'LineOuteren141');
+    const german = tooltip(142, 'LineReaderen142');
+    const french = pending === 'same reader' ? german : tooltip(143, 'LineReaderen143');
+    const spanish = tooltip(144, 'LineReaderen144');
+    const aliasReader = tooltip(146, 'LineReaderen146');
+    const readers: { doc: Tooltip; lang: WithdrawalLanguage; target: number; source: number; name: string }[] = [];
+    const addRead = (doc: Tooltip, lang: WithdrawalLanguage, target: number, name = 'Info', sourceHash = 140) => {
+      doc.text[lang] = cell(`LineReader${lang}${doc.hash}\nimport ${name} from ${target}`);
+      readers.push({ doc, lang, target, source: sourceHash, name });
+    };
+    addRead(german, 'de', alias === 'source' || firstRetarget ? 999 : 140);
+    if (lanes.includes('fr') && pending !== 'no French reader' && !firstRetarget)
+      addRead(french, 'fr', alias === 'last' || alias === 'mixed' ? 999 : 140, names.at(-1));
+    if (alias === 'shared') addRead(aliasReader, 'de', 999);
+    if (alias === 'mixed') addRead(spanish, 'es', 140);
+    if (extra === 'names') addRead(aliasReader, 'de', 140, 'Note');
+    const sources = [source];
+    const docs = new Map([source, outer, ...readers.map(({ doc }) => doc)].map((doc) => [doc.hash, doc]));
+    if (extra === 'sources') {
+      const other = makeSource(145, ['Info']);
+      sources.push(other);
+      addRead(aliasReader, 'fr', 145, 'Info', 145);
+      docs.set(145, other);
+      docs.set(146, aliasReader);
+    }
+    const addNestedRead = () => {
+      const lang = outerLanguage ?? 'de';
+      const text = `LineOuter${lang}141\nimport main from ${alias === 'nested' ? 999 : 142}`;
+      outer.text[lang] = cell(outer.text[lang] ? `${outer.text[lang].text}\n${text}` : text);
+    };
+    if ((select === 'nested' && !scenario.newLink) || alias === 'mixed') addNestedRead();
+    if (alias) {
+      f.options.aliases = { 999: { to: alias === 'nested' ? 142 : 140, kind: 'sandbox' } };
+      f.options.facts[999] = { name: 'Alias', type: 'Weapon Perk' };
+    }
+    for (const hash of docs.keys()) f.options.facts[hash] = { name: String(hash), type: 'Weapon Perk' };
+    if (scope === 'fr') {
+      const permissions = f.read('config/permissions.json');
+      permissions.users['2'].languages.push('fr');
+      f.change({ 'config/permissions.json': permissions });
+      german.text.fr = cell('LineReaderfr142');
+    }
+    const save = (...saved: Tooltip[]) =>
+      f.change(Object.fromEntries(saved.map((doc) => [`tooltips/${doc.hash}.json`, doc])));
+    save(...docs.values());
+    await pushArmed(f, '1', [...docs.keys()], outerLanguage === 'fr' ? { 141: ['fr'] } : {});
+
+    const withdraw = (doc: Tooltip) => {
+      for (const lang of ['en', ...lanes] as const) doc.text[lang] = cell(`LineSource${lang}${doc.hash}`);
+    };
+    const ledger = () => f.pub.read<TranslationFallbacks>(f.current(), translationFallbacksPath)?.exportWithdrawals ?? {};
+    if (!firstRetarget) {
+      sources.forEach(withdraw);
+      save(...sources);
+      await pushArmed(f, '2', sources.map(({ hash }) => hash));
+      for (const { hash } of sources) {
+        const labels = hash === 140 ? names : ['Info'];
+        for (const name of labels) {
+          const languages = readers.filter((read) => read.source === hash && read.name === name).map(({ lang }) => lang);
+          expect(ledger()[hash][name]).toEqual({ withdrawnAt: now, retained: Object.fromEntries(languages.map((lang) => {
+            const block = declaration(name, marker(name, lang, hash));
+            return [lang, { main: block, secondary: block }];
+          })) });
+        }
+      }
+    }
+
+    if (scenario.englishCopy || extra === 'historical secondary') {
+      const input = live(f);
+      const editorOf = (hash: number) => {
+        const row = input.perks[hash];
+        if (!('editor' in row)) throw new Error(`Missing editor for ${hash}`);
+        return row.editor;
+      };
+      if (scenario.englishCopy) {
+        const editor = editorOf(141);
+        editor.de = { ...editor.en!, englishFallback: true };
+      } else {
+        for (const { doc, lang } of readers) {
+          const editor = editorOf(doc.hash);
+          editor.en!.secondary = `LineHistoricen${doc.hash}`;
+          editor[lang]!.secondary = `LineHistoric${lang}${doc.hash}\nimport Info from 140`;
+        }
+      }
+      const parent = f.git.head(L)!;
+      f.git.cas(L, parent, f.git.commit(parent, {
+        ...f.git.tree(parent), 'liveDescriptions.json': f.git.writeBlob(encode(input)),
+      }));
+    }
+
+    const before = firstRetarget ? {} : ledger();
+    const previousInput = live(f);
+    if (!firstRetarget)
+      time += translationMaxAge + (scenario.when === 'before' ? -1 : scenario.when === 'deadline' ? 0 : 1);
+    const selected = select === 'source' ? source : select === 'direct' ? german : outer;
+    if (retarget) f.options.aliases = { 999: { to: outer.hash, kind: 'sandbox' } };
+    if (firstRetarget) withdraw(outer);
+    if (scenario.newLink) addNestedRead();
+    if (scenario.removesRead) german.text.de = cell(`LineReaderde${german.hash}`);
+    const edit = (doc: Tooltip, lang: Lang) => {
+      doc.text[lang] = cell(`${doc.text[lang]?.text ?? ''}\nLineEdit${lang}${doc.hash}`.trimStart());
+    };
+    edit(selected, scope ?? (select === 'direct' ? 'de' : outerLanguage ?? 'en'));
+    if (firstRetarget) edit(german, 'de');
+    const picked = firstRetarget ? [outer, german] : [selected];
+    save(...picked);
+
+    const sourceCommit = f.pub.head(f.options.dataBranch);
+    const scoped = scope && await bundleTranslations(f.pub, f.current(), f.pub.head(f.options.liveBranch),
+      Object.fromEntries(docs));
+    f.pub.bundle(scoped ? { sourceCommit, value: scoped } : undefined);
+    const bundle = f.pub.read<EditorData['bundle']>(f.git.tree(f.pub.head('editor-data-bundle')), 'bundle.json')!;
+    const review: EditorData = { ...presentGeneratorCatalog([], {}), aliases: f.options.aliases, bundle };
+    const selectedHashes = new Set(picked.map(({ hash }) => hash));
+    const ready = scope ? scoped && scoped.lanes[scope]?.find((row) => row.kind === 'tooltip' && row.hash === selected.hash) : undefined;
+    const markers = (value: string) => value.match(/Line[A-Za-z]+\d+/g) ?? [];
+    const next = picked.flatMap((doc) => (scope ? [scope] : ['en', ...lanes] as const).map((lang) => {
+      const lane = scope && laneEntries(review, [scope], new Set()).find(({ lane }) => lane.hash === doc.hash);
+      const rendered = lane
+        ? laneComparison(review, lane, f.read(`live/tooltips/${doc.hash}.json`)).after
+        : publishedCell(review, doc, lang, 'next', selectedHashes, time);
+      const globals = publishedGlobals({ variables: '', titles: '' }, review, rendered.language, 'next',
+        selectedHashes, doc.hash, time);
+      return { doc, lang, language: rendered.language, lines: markers(JSON.stringify(parseMarkup(rendered.text, globals).lines)) };
+    }));
+    if (scope) {
+      if (ready?.status !== 'ready' || ready.kind !== 'tooltip')
+        throw new Error(`Expected ${scope} ready: ${JSON.stringify(ready)}`);
+      const request = {
+        kind: 'push' as const, scope: 'translations' as const, opId: opAt('3', time),
+        repo: f.options.repo, dataBranch: f.options.dataBranch, liveBranch: f.options.liveBranch,
+        requester: { id: 2, login: 'translator' }, createdAt: new Date(time).toISOString(),
+        rows: [{ kind: 'tooltip' as const, hash: selected.hash, lang: scope, expected: ready.expected,
+          english: ready.english, before: ready.before, effects: ready.effects,
+          expectedEnglishFallback: ready.englishFallback }],
+      };
+      const payload = stableStringify({ ...request, intentDigest: await translationPublishIntentDigest(request) });
+      f.change({ [paths(request.opId).request]: { payload, sig: f.sign(payload) } });
+      await f.pub.run(false);
+      expect(f.read(paths(request.opId).log).result).toMatchObject({ status: 'done' });
+    } else {
+      const fallback: FallbackReview['tooltips'] = {};
+      for (const { doc, lang, language } of next)
+        if (lang !== 'en' && doc.text[lang] && language === 'en') (fallback[doc.hash] ??= []).push(lang);
+      await pushArmed(f, '3', [...selectedHashes], fallback);
+    }
+
+    const expected = structuredClone(before);
+    if (firstRetarget) {
+      const block = declaration('Info', marker('Info', 'de', 141));
+      expected[141] = { Info: { withdrawnAt: now, retained: { de: { main: block, secondary: block } } } };
+    } else {
+      for (const lang of retired) delete expected[140].Info.retained[lang];
+    }
+    const input = live(f);
+    if (retarget) expect(input.perks[999]).toMatchObject({ aliasOf: 141 });
+    expect(ledger()).toEqual(expected);
+    for (const { hash } of firstRetarget ? [outer] : sources) {
+      const row = input.perks[hash];
+      if (!('editor' in row)) throw new Error(`Missing source ${hash}`);
+      for (const lang of lanes) {
+        for (const name of hash === 140 ? names : ['Info']) {
+          const block = expected[hash][name].retained[lang];
+          for (const part of ['main', 'secondary'] as const) {
+            const hidden = row.editor[lang]?.[part] ?? '';
+            if (block?.[part]) expect(hidden).toContain(block[part]);
+            else expect(hidden).not.toMatch(new RegExp(`^export (?:hidden )?${name} \\(`, 'm'));
+          }
+        }
+      }
+    }
+
+    const legacy = JSON.parse(Buffer.from(buildLegacy(input, 'clarity')).toString());
+    const legacyText = (hash: number, lang: Lang) => JSON.stringify(legacy[hash].descriptions[lang]);
+    for (const { doc, lang, target, name, source: hash } of readers) {
+      const redirected = target === 999 && retarget;
+      const cleanup = scenario.removesRead && doc === german && lang === 'de';
+      const fallback = !redirected && !cleanup && hash === 140 && name === 'Info' && retired.includes(lang);
+      const imported = marker(name, lang, redirected ? 141 : hash);
+      const line = fallback ? `LineReaderen${doc.hash}` : cleanup ? `LineReaderde${doc.hash}` : imported;
+      for (const rendered of [legacyText(doc.hash, lang), formatV2Text(input, doc.hash, lang)]) {
+        expect(rendered).toContain(line);
+        if (fallback || cleanup) expect(rendered).not.toContain(imported);
+      }
+      if (extra === 'historical secondary') {
+        const previous = previousInput.perks[doc.hash];
+        const row = input.perks[doc.hash];
+        if (!('editor' in previous) || !('editor' in row)) throw new Error(`Missing reader ${doc.hash}`);
+        expect(row.editor[lang]?.secondary).toBe(fallback ? previous.editor.en?.secondary : previous.editor[lang]?.secondary);
+      }
+    }
+    for (const { doc, lang, language, lines } of next) {
+      if (!doc.text[lang]) continue;
+      const row = input.perks[doc.hash];
+      if (!('editor' in row)) throw new Error(`Missing published selection ${doc.hash}`);
+      expect(row.editor[lang]?.englishFallback ? 'en' : lang).toBe(language);
+      expect(markers(formatV2Text(input, doc.hash, lang))).toEqual(lines);
+      expect(markers(legacyText(doc.hash, lang))).toEqual(lines);
+    }
   });
 
   it('a related tooltip publish completes a pending whole-global tombstone', async () => {
@@ -2077,7 +2349,7 @@ describe('in-place shared text publication', () => {
   const formatV2Text = (
     input: LegacyInput,
     hash: number,
-    language: 'en' | 'de',
+    language: Lang,
     languageFiles: 'combined' | 'perLanguage' = 'combined',
   ) => {
     const file = newStyleFile('reader', 'structured', {
