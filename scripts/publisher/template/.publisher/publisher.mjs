@@ -23213,7 +23213,7 @@ var init_inPlaceReview = __esm({
 });
 
 // packages/core/src/translationFallbacks.ts
-var hashKey, language, languages3, reviewedFallbackLanguagesSchema, fallbackReviewSchema, instant, translationFallbacksSchema, translationFallbacksPath;
+var hashKey, language, languages3, reviewedFallbackLanguagesSchema, fallbackReviewSchema, instant, translationFallbacksSchema, translationFallbacksPath, translationReadinessDeadlinePath, translationReadinessDeadlineSchema;
 var init_translationFallbacks = __esm({
   "packages/core/src/translationFallbacks.ts"() {
     "use strict";
@@ -23242,6 +23242,11 @@ var init_translationFallbacks = __esm({
       globalLanes: external_exports.record(globalIdSchema, external_exports.partialRecord(language, instant)).optional()
     }).strict();
     translationFallbacksPath = "live/translation-fallbacks.json";
+    translationReadinessDeadlinePath = "translation-readiness-deadline.json";
+    translationReadinessDeadlineSchema = external_exports.object({
+      destination: external_exports.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
+      nextEvaluationAt: instant
+    }).strict();
   }
 });
 
@@ -36672,7 +36677,8 @@ async function verifyTranslationRevisions(change, head, merged, access, now, his
     const submitted = change.base?.text[lang];
     const after = merged.text[lang];
     const sourceAt = Date.parse(proof2.sourceUpdatedAt);
-    if (!history || !after || after.updatedBy !== history.login || Date.parse(after.updatedAt) > now + 5 * 6e4 || after.sourceUpdatedAt !== proof2.sourceUpdatedAt || head?.text.en && sourceAt > Date.parse(head.text.en.updatedAt) || merged.text.en && sourceAt > Date.parse(merged.text.en.updatedAt))
+    const futureSource = head?.text.en && sourceAt > Date.parse(head.text.en.updatedAt) || merged.text.en && sourceAt > Date.parse(merged.text.en.updatedAt);
+    if (!history || !after || after.updatedBy !== history.login || Date.parse(after.updatedAt) > now + 5 * 6e4 || after.sourceUpdatedAt !== proof2.sourceUpdatedAt || (proof2.restore || !knowsSource) && futureSource)
       throw invalid(lang);
     if (!snapshots.has(proof2.commit))
       snapshots.set(proof2.commit, await history.read(proof2.commit, change.hash));
@@ -36689,15 +36695,18 @@ async function verifyTranslationRevisions(change, head, merged, access, now, his
       }
       restored.push(lang);
     } else {
-      const state = translationStateOf(reviewed, lang);
-      if (!before || !head?.text.en || !merged.text.en || submitted?.text !== after.text || before.text !== after.text || !isTranslatable(reviewed) || reviewedEnglish !== proof2.sourceUpdatedAt || state.state !== "outdated" || state.reason === "numbers")
+      if (!before || !head?.text.en || !merged.text.en || submitted?.text !== after.text || before.text !== after.text || !isTranslatable(reviewed) || reviewedEnglish !== proof2.sourceUpdatedAt)
         throw invalid(lang);
-      if (!isTranslatable(merged) || translationStateOf(merged, lang).reason === "numbers") {
+      const state = translationStateOf(reviewed, lang, knowsSource ? now : void 0);
+      if (state.state !== "outdated" || state.reason === "numbers") throw invalid(lang);
+      if (!isTranslatable(merged) || translationStateOf(merged, lang, now).reason === "numbers") {
         merged.text[lang] = before;
         verified.push(lang);
         continue;
       }
-      if (Date.parse(before.sourceUpdatedAt ?? "") >= Date.parse(proof2.sourceUpdatedAt)) {
+      const priorSource = before.sourceUpdatedAt;
+      const reviewedSource = proof2.sourceUpdatedAt;
+      if (priorSource === reviewedSource || (knowsSource ? priorSource === head.text.en.updatedAt && reviewedSource !== priorSource : Date.parse(priorSource ?? "") >= sourceAt)) {
         merged.text[lang] = before;
         continue;
       }
@@ -38341,7 +38350,14 @@ async function bundleTranslations(pub, tree, liveCommit, tooltips) {
     pub.read(tree, ".publisher/PIN"),
     pub.options.liveBranch
   );
-  const ctx = context(pub, tree, liveCommit, age ? pub.options.now() : void 0);
+  const evaluatedAt = age ? pub.options.now() : void 0;
+  const ctx = context(pub, tree, liveCommit, evaluatedAt);
+  let nextEvaluationAt = Infinity;
+  const deadline = (english, source2, successors) => {
+    if (evaluatedAt === void 0) return;
+    const age2 = translationAge(english, source2, successors, evaluatedAt);
+    if (age2 && !age2.expired) nextEvaluationAt = Math.min(nextEvaluationAt, age2.deadline + 1);
+  };
   const lanes = {};
   const only = { tooltips: [], globals: [] };
   const add = async (id, sameEntry, snapshot) => {
@@ -38381,6 +38397,7 @@ async function bundleTranslations(pub, tree, liveCommit, tooltips) {
     let pending = false;
     for (const lang of languages2) {
       if (lang === "en") continue;
+      deadline(tooltip.text.en?.updatedAt, tooltip.text[lang]?.sourceUpdatedAt, tooltip.englishSuccessors);
       if (await add(
         { kind: "tooltip", hash: hash2, lang },
         same(old?.text[lang], tooltip.text[lang]) && (!age || !tooltip.text[lang] || !old),
@@ -38413,6 +38430,7 @@ async function bundleTranslations(pub, tree, liveCommit, tooltips) {
     let pending = false;
     for (const lang of languages2) {
       if (lang === "en") continue;
+      deadline(globalEnglishRevision(entry.definitions.en), entry.definitions[lang]?.sourceRevision, entry.englishSuccessors);
       if (await add(
         { kind: "global", id, lang },
         same(previous?.definitions[lang], entry.definitions[lang]) && (!age || !entry.definitions[lang] || !previous)
@@ -38426,7 +38444,20 @@ async function bundleTranslations(pub, tree, liveCommit, tooltips) {
     void _publishedRevision;
     if (same(saved, published) && same(definitions.en, oldDefinitions.en)) only.globals.push(id);
   }
-  return { version: translationPublishContract, liveCommit, lanes, only };
+  if (age) {
+    for (const entry of ctx.liveGlobals.values())
+      for (const lang of languages2)
+        if (lang !== "en")
+          deadline(globalEnglishRevision(entry.definitions.en), entry.definitions[lang]?.sourceRevision, entry.englishSuccessors);
+  }
+  return {
+    version: translationPublishContract,
+    liveCommit,
+    lanes,
+    only,
+    ...evaluatedAt === void 0 ? {} : { evaluatedAt },
+    ...Number.isFinite(nextEvaluationAt) ? { nextEvaluationAt } : {}
+  };
 }
 function assertTranslationTree(before, after, allowed2) {
   const proof2 = verifyTranslationPublishTree(before, after, allowed2);
@@ -38435,6 +38466,9 @@ function assertTranslationTree(before, after, allowed2) {
 }
 
 // scripts/publisher/publisher.ts
+function currentTranslationReadiness(prior, liveCommit, evaluationAt) {
+  return prior?.liveCommit === liveCommit && (evaluationAt === void 0 ? prior.evaluatedAt === void 0 : prior.evaluatedAt !== void 0 && evaluationAt < (prior.nextEvaluationAt ?? Infinity));
+}
 var json6 = (v) => JSON.stringify(v, null, 2) + "\n";
 var dataRef = (branch) => `refs/heads/${branch}`;
 var paths2 = (id) => {
@@ -39642,7 +39676,7 @@ var Publisher = class _Publisher {
         path
       );
       const selection2 = /^publish\/selection\/[1-9]\d*\/([0-7][0-9A-HJKMNP-TV-Z]{25})\/\d+\.json$/.exec(path);
-      const queueAddition = request !== opId && publishOpIdSchema.safeParse(request).success || selection2 && selection2[1] !== opId || publishOpIdSchema.safeParse(kick).success || publishOpIdSchema.safeParse(saveKick).success || /^publish\/kicks\/due-[0-9]{12}-[0-9]+\.json$/.test(path) || log && log[2] !== opId && publishOpIdSchema.safeParse(log[2]).success && log[1] === publishMonth(log[2]) || impact && impact[2] !== opId && impact[1] === publishMonth(impact[2]) && (tree[paths2(impact[2]).log] || tree[publishImpactProgressPath(impact[2])]) && !reviewed[paths2(impact[2]).log];
+      const queueAddition = request !== opId && publishOpIdSchema.safeParse(request).success || selection2 && selection2[1] !== opId || publishOpIdSchema.safeParse(kick).success || publishOpIdSchema.safeParse(saveKick).success || /^publish\/kicks\/(?:due-[0-9]{12}|translation-age-[0-9]+)-[0-9]+\.json$/.test(path) || log && log[2] !== opId && publishOpIdSchema.safeParse(log[2]).success && log[1] === publishMonth(log[2]) || impact && impact[2] !== opId && impact[1] === publishMonth(impact[2]) && (tree[paths2(impact[2]).log] || tree[publishImpactProgressPath(impact[2])]) && !reviewed[paths2(impact[2]).log];
       const clashProof = /^globals\/proofs\/clashes\/(?:exports|variables|titles)\/[0-9a-f]{64}\.json$/;
       if (!queueAddition && !clashProof.test(path) && !nameProofRequest(tree, path) && !acceptChange(path))
         return "blocked";
@@ -41693,7 +41727,11 @@ var Publisher = class _Publisher {
       oldTree,
       "bundle.json"
     ) : void 0;
-    if (prior?.sourceCommit === h && (!scoped || prior.translationPublish?.liveCommit === scoped.value.liveCommit))
+    if (prior?.sourceCommit === h && (!scoped || currentTranslationReadiness(
+      prior.translationPublish,
+      scoped.value.liveCommit,
+      scoped.value.evaluatedAt
+    )))
       return;
     if (prior && !this.git.ancestor(prior.sourceCommit, h))
       throw new Error("Bundle source would move backwards");
@@ -41789,9 +41827,17 @@ var Publisher = class _Publisher {
         })()
       } : {}
     };
+    const bundleTree = { ...oldTree, "bundle.json": this.git.writeBlob(json6(bundle)) };
+    if (!inPlace.translationFallbacks || scoped && scoped.value.nextEvaluationAt === void 0)
+      delete bundleTree[translationReadinessDeadlinePath];
+    else if (scoped?.value.nextEvaluationAt !== void 0)
+      bundleTree[translationReadinessDeadlinePath] = this.git.writeBlob(json6({
+        destination: this.options.liveBranch,
+        nextEvaluationAt: scoped.value.nextEvaluationAt
+      }));
     const c = this.git.commit(
       old,
-      { ...oldTree, "bundle.json": this.git.writeBlob(json6(bundle)) },
+      bundleTree,
       `Bundle ${h}`,
       appCredits
     );
@@ -41833,7 +41879,8 @@ var Publisher = class _Publisher {
     try {
       const sourceCommit = this.head(this.options.dataBranch);
       const tree = this.git.tree(sourceCommit);
-      if (!activeGlobalsFence(this, tree) || !translationRuntimeInstalled(this, tree)) return;
+      const fence = activeGlobalsFence(this, tree);
+      if (!fence || !translationRuntimeInstalled(this, tree)) return;
       const live = this.head(this.options.liveBranch);
       const index = this.read(
         tree,
@@ -41842,7 +41889,12 @@ var Publisher = class _Publisher {
       if (index?.liveCommit !== live || index.destination !== this.options.liveBranch) return;
       const bundle = this.git.head(dataRef("editor-data-bundle"));
       const prior = bundle && this.read(this.git.tree(bundle), "bundle.json");
-      if (prior && prior.sourceCommit === sourceCommit && prior.translationPublish?.liveCommit === live)
+      const evaluationAt = translationAgeEnabled(
+        fence,
+        this.read(tree, ".publisher/PIN"),
+        this.options.liveBranch
+      ) ? this.options.now() : void 0;
+      if (prior && prior.sourceCommit === sourceCommit && currentTranslationReadiness(prior.translationPublish, live, evaluationAt))
         return;
       const value2 = this.translationWork ? await this.translationWork.preview(this.git, this.options, sourceCommit, live) : await bundleTranslations(
         this,
