@@ -529,7 +529,8 @@ export function withImportedGlobalsFallback(
     for (const line of markupImports(text)) {
       const match = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
       if (!match) continue;
-      const [, name, target] = match;
+      const [, importName, target] = match;
+      const name = importName.trim();
       const importPart =
         name === 'main' || name === 'secondary' ? name : part === 'main' ? 'secondary' : 'main';
       const key = `${target}:${name}:${importPart}`;

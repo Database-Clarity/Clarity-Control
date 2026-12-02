@@ -399,6 +399,7 @@ async function verifyTranslationRevisions(
   access: Access,
   now: number,
   history: RevisionHistory | undefined,
+  knowsSource?: (source: string) => boolean,
 ) {
   const verified: Lang[] = [];
   const marked: Lang[] = [];
@@ -417,22 +418,21 @@ async function verifyTranslationRevisions(
     const before = head?.text[lang];
     const submitted = change.base?.text[lang];
     const after = merged.text[lang];
+    const sourceAt = Date.parse(proof.sourceUpdatedAt);
     if (
       !history ||
       !after ||
       after.updatedBy !== history.login ||
       Date.parse(after.updatedAt) > now + 5 * 60_000 ||
-      after.sourceUpdatedAt !== proof.sourceUpdatedAt
+      after.sourceUpdatedAt !== proof.sourceUpdatedAt ||
+      (head?.text.en && sourceAt > Date.parse(head.text.en.updatedAt)) ||
+      (merged.text.en && sourceAt > Date.parse(merged.text.en.updatedAt))
     )
       throw invalid(lang);
     if (!snapshots.has(proof.commit))
       snapshots.set(proof.commit, await history.read(proof.commit, change.hash));
     const reviewed = snapshots.get(proof.commit);
-    if (
-      !reviewed ||
-      reviewed.hash !== change.hash ||
-      reviewed.text[lang]?.text !== after.text
-    )
+    if (!reviewed || reviewed.hash !== change.hash || reviewed.text[lang]?.text !== after.text)
       throw invalid(lang);
     const reviewedEnglish = reviewed.text.en?.updatedAt;
     if (proof.restore) {
@@ -455,8 +455,6 @@ async function verifyTranslationRevisions(
         !merged.text.en ||
         submitted?.text !== after.text ||
         before.text !== after.text ||
-        Date.parse(proof.sourceUpdatedAt) > Date.parse(merged.text.en.updatedAt) ||
-        Date.parse(proof.sourceUpdatedAt) > Date.parse(head.text.en.updatedAt) ||
         !isTranslatable(reviewed) ||
         reviewedEnglish !== proof.sourceUpdatedAt ||
         state.state !== 'outdated' ||
@@ -475,6 +473,7 @@ async function verifyTranslationRevisions(
       }
       marked.push(lang);
     }
+    if (knowsSource && !knowsSource(proof.sourceUpdatedAt)) throw invalid(lang);
     verified.push(lang);
   }
   return { verified, marked, restored };
@@ -589,6 +588,16 @@ export async function planSaveChanges(
       for (const lang of languages)
         if (lang !== 'en' && merged.text[lang]?.text !== head?.text[lang]?.text)
           refreshNumberFallbacks(merged, lang);
+      merged = stampTooltipSuccessors(
+        head,
+        merged,
+        trackSuccessors ? new Date(now).toISOString() : undefined,
+      );
+      const knowsSource = trackSuccessors
+        ? (source: string) =>
+            merged.text.en?.updatedAt === source ||
+            Object.hasOwn(merged.englishSuccessors ?? {}, source)
+        : undefined;
       const revisions = await verifyTranslationRevisions(
         change,
         head,
@@ -596,29 +605,17 @@ export async function planSaveChanges(
         access,
         now,
         revisionHistory,
-      );
-      merged = stampTooltipSuccessors(
-        head,
-        merged,
-        trackSuccessors ? new Date(now).toISOString() : undefined,
+        knowsSource,
       );
       const previousEnglish = head?.text.en?.updatedAt;
       if (
-        partTrailers && previousEnglish && merged.englishSuccessors?.[previousEnglish] &&
+        partTrailers &&
+        previousEnglish &&
+        merged.englishSuccessors?.[previousEnglish] &&
         !Object.hasOwn(head?.englishSuccessors ?? {}, previousEnglish)
       )
         successorSources[merged.hash] = previousEnglish;
-      checkTranslationStamps(
-        head,
-        merged,
-        merged.text.en,
-        revisions.verified,
-        trackSuccessors
-          ? (source) =>
-              merged.text.en?.updatedAt === source ||
-              Object.hasOwn(merged.englishSuccessors ?? {}, source)
-          : undefined,
-      );
+      checkTranslationStamps(head, merged, merged.text.en, revisions.verified, knowsSource);
       if (
         change.translationRevisions &&
         head &&

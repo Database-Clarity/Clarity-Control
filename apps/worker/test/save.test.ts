@@ -36,9 +36,22 @@ it('derives first successors from the winning head on each accepted semantic Eng
   const fourth = '2026-04-01T00:00:00.000Z';
   const revision = (text: string, updatedAt: string) => ({ text, updatedAt, updatedBy: 'alice' });
   const a: Tooltip = { hash: 123, text: { en: revision('English A', first) }, associated: [] };
-  const save = async (head: Tooltip, next: Tooltip, at: string, base = head, noImpact = false, clientVersion = true) => {
+  const save = async (
+    head: Tooltip,
+    next: Tooltip,
+    at: string,
+    base = head,
+    noImpact = false,
+    clientVersion = true,
+  ) => {
     const result = await planSaveChanges(
-      { changes: [{ hash: head.hash, base, next, ...(clientVersion && { translationAge: true as const }) }], message: 'Save', noTranslationImpact: noImpact },
+      {
+        changes: [
+          { hash: head.hash, base, next, ...(clientVersion && { translationAge: true as const }) },
+        ],
+        message: 'Save',
+        noTranslationImpact: noImpact,
+      },
       { role: 'maintainer', login: 'alice' },
       [{ value: head }],
       {},
@@ -52,17 +65,46 @@ it('derives first successors from the winning head on each accepted semantic Eng
     if ('conflicts' in result) throw new Error('Unexpected save conflict');
     return result.tooltips[0];
   };
-  const b = await save(a, { ...a, text: { en: revision('English B', second) }, englishSuccessors: { [first]: fourth } }, second);
+  const b = await save(
+    a,
+    { ...a, text: { en: revision('English B', second) }, englishSuccessors: { [first]: fourth } },
+    second,
+  );
   const c = await save(b, { ...b, text: { en: revision('English C', third) } }, third);
   const d = await save(c, { ...c, text: { en: revision('English A', fourth) } }, fourth);
   expect(d.englishSuccessors).toEqual({ [first]: second, [second]: third, [third]: fourth });
-  const neutral = await save(d, { ...d, text: { en: revision('English is still A', fourth) } }, fourth, d, true);
+  const neutral = await save(
+    d,
+    { ...d, text: { en: revision('English is still A', fourth) } },
+    fourth,
+    d,
+    true,
+  );
   expect(neutral.englishSuccessors).toEqual(d.englishSuccessors);
-  const translated = await save(neutral, { ...a, text: { ...a.text, de: { ...revision('Deutsch', fourth), sourceUpdatedAt: first } } }, fourth, a);
+  const translated = await save(
+    neutral,
+    { ...a, text: { ...a.text, de: { ...revision('Deutsch', fourth), sourceUpdatedAt: first } } },
+    fourth,
+    a,
+  );
   expect(translated.text.de?.sourceUpdatedAt).toBe(first);
   expect(translated.englishSuccessors).toEqual(d.englishSuccessors);
-  await expect(save(translated, translated, fourth, translated, false, false)).rejects.toThrow('Reload the editor before saving translations.');
-  await expect(save(translated, { ...translated, text: { ...translated.text, fr: { ...revision('Français', fourth), sourceUpdatedAt: '2026-01-02T00:00:00.000Z' } } }, fourth)).rejects.toThrow('source revision is not recognized');
+  await expect(save(translated, translated, fourth, translated, false, false)).rejects.toThrow(
+    'Reload the editor before saving translations.',
+  );
+  await expect(
+    save(
+      translated,
+      {
+        ...translated,
+        text: {
+          ...translated.text,
+          fr: { ...revision('Français', fourth), sourceUpdatedAt: '2026-01-02T00:00:00.000Z' },
+        },
+      },
+      fourth,
+    ),
+  ).rejects.toThrow('source revision is not recognized');
 });
 
 const change = (base = tooltip(), next = tooltip('mine')) => ({
@@ -817,6 +859,56 @@ describe('still correct', () => {
       },
       4,
     );
+
+  it.each([
+    ['unknown historical source', old, undefined, false],
+    ['future source, even with an edge', revised, { [revised]: sentAt }, false],
+    ['identified historical source', old, { [old]: reviewedAt }, true],
+    ['current source', reviewedAt, undefined, true],
+  ] as const)(
+    'checks a restore against the winning English timeline for %s',
+    async (_case, source, englishSuccessors, accepted) => {
+      const { base } = setup();
+      const head: Tooltip = { ...base, ...(englishSuccessors && { englishSuccessors }) };
+      const previous: Tooltip = {
+        ...base,
+        text: {
+          ...base.text,
+          de: { ...base.text.de!, text: 'Historischer Text.', sourceUpdatedAt: source },
+        },
+      };
+      const next: Tooltip = {
+        ...head,
+        text: { ...head.text, de: { ...previous.text.de!, updatedAt: sentAt, updatedBy: 'dan' } },
+      };
+      const plan = planSaveChanges(
+        {
+          changes: [
+            {
+              hash: 123,
+              base: head,
+              next,
+              translationAge: true,
+              translationRevisions: {
+                de: { commit: sha(3), sourceUpdatedAt: source, restore: true },
+              },
+            },
+          ],
+          message: 'Restore German',
+        },
+        { role: 'translator', login: 'dan', languages: ['de'] },
+        [{ value: head }],
+        {},
+        () => undefined,
+        Date.parse(sentAt),
+        { login: 'dan', headCommit: sha(4), read: () => previous },
+        undefined,
+        true,
+      );
+      if (accepted) await expect(plan).resolves.toMatchObject({ writes: { [path]: next } });
+      else await expect(plan).rejects.toThrow('invalid de translation revision');
+    },
+  );
 
   it('changes only the assigned translation stamps, recovers publishable German, and is retryable', async () => {
     const { base, next, proof } = setup();
