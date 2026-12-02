@@ -1854,6 +1854,19 @@ describe('reports local D1', () => {
     ])
       expect(text).not.toContain(field);
   });
+  it('accepts standard report video links and returns them intact in the receipt', async () => {
+    const links = [
+      'https://www.youtube.com/watch?v=E4WIUXrJgy4',
+      'https://www.twitch.tv/example/clip/ExampleClip',
+    ];
+    const input = { ...payload(), links };
+    const created = await call('/reports', 'POST', input);
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const receipt = await call(`/reports/r/${id}/view`, 'POST', { secret: input.withdraw_secret });
+    expect(receipt.status).toBe(200);
+    expect(await receipt.json()).toMatchObject({ links: JSON.stringify(links) });
+  });
   it.each([
     { success: false },
     { success: true, hostname: 'evil.example', action: 'report' },

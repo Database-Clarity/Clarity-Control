@@ -71,7 +71,7 @@ export const reportAnchorSchema = z
   .refine((a) => a.end > a.start && a.end - a.start === a.exact.length, 'Invalid selector bounds');
 export type ReportAnchor = z.infer<typeof reportAnchorSchema>;
 const httpsUrl = reportText(2048)
-  .url()
+  .url({ abort: true })
   .refine((s) => {
     const u = new URL(s);
     return u.protocol === 'https:' && !u.username && !u.password;
@@ -79,13 +79,26 @@ const httpsUrl = reportText(2048)
 export const reportVideoHosts = [
   'youtube.com',
   'youtu.be',
+  'twitch.tv',
   'clips.twitch.tv',
   'streamable.com',
   'imgur.com',
   'i.imgur.com',
 ];
+const allowedReportVideoHosts = new Set([
+  ...reportVideoHosts,
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'www.twitch.tv',
+  'm.twitch.tv',
+  'www.streamable.com',
+  'm.streamable.com',
+  'www.imgur.com',
+  'm.imgur.com',
+]);
 export const reportVideoSchema = httpsUrl.refine(
-  (s) => reportVideoHosts.includes(new URL(s).hostname),
+  (s) => allowedReportVideoHosts.has(new URL(s).hostname),
   'Use YouTube, Twitch clips, Streamable, or imgur; Discord links expire',
 );
 export const reportSubmissionSchema = z
