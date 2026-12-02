@@ -292,14 +292,23 @@ fieldset.formRow {
   gap: 0 1rem;
 }
 
+.scopeActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+  grid-column: 1 / -1;
+
+  button {
+    white-space: nowrap;
+  }
+}
+
 .scopeGrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 12rem));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  max-inline-size: 51rem;
   gap: 0 1rem;
-
-  .scopeAll {
-    grid-column: 1 / -1;
-  }
 }
 
 .bandActions {
@@ -367,9 +376,5 @@ fieldset.formRow {
     > div {
       margin-inline-start: 0;
     }
-  }
-
-  .scopeGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

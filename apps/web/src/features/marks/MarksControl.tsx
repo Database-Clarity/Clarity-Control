@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Lang } from '@clarity/core';
-import { maxMarkNoteChars } from '@clarity/core/marks';
+import { hasEmptyMarkScope, maxMarkNoteChars } from '@clarity/core/marks';
 import { apiUrl } from '../../services/api';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
@@ -67,7 +67,8 @@ export function MarksControl({
   /** What opened the form ("add", "edit:<type>"): Cancel puts focus back there. */
   const opener = useRef('add');
   const allowed = !!apiUrl && (user?.role === 'editor' || user?.role === 'maintainer');
-  const selected = types.find((item) => item.id === type);
+  const availableTypes = types.filter((item) => !hasEmptyMarkScope(item.scope));
+  const selected = availableTypes.find((item) => item.id === type);
   const selectedEntry = entries.find((item) => item.type === type);
   const hidden = !!selected && !markTypeVisible(selected, role, lang);
   const hiddenExisting = hidden && existing?.some((mark) => mark.type === type);
@@ -96,11 +97,11 @@ export function MarksControl({
     if (failed) setAddedHidden(false);
   }, [failed]);
   useEffect(() => {
-    if (type && !types.some((item) => item.id === type)) {
+    if (type && !selected) {
       setType('');
       setNote('');
     }
-  }, [types, type]);
+  }, [selected, type]);
   useEffect(() => {
     if (!focus) return;
     setFocus('');
@@ -113,7 +114,7 @@ export function MarksControl({
     setNote(entries.find((entry) => entry.type === id)?.note ?? '');
   }
   function save(remove: boolean) {
-    if (!allowed || !writable || !type || hiddenExisting) return;
+    if (!allowed || !writable || !selected || hiddenExisting) return;
     useMarksStore
       .getState()
       .edit(remove ? { action: 'unmark', hash, type } : { action: 'mark', hash, type, note }, {
@@ -256,7 +257,7 @@ export function MarksControl({
         {allowed && (
           <>
             <span className={styles.actions}>
-              {!formShown && !!types.length && (
+              {!formShown && !!availableTypes.length && (
                 <button
                   type="button"
                   data-focus="add"
@@ -281,8 +282,10 @@ export function MarksControl({
             {addedHidden && !failed && (
               <p role="status">Mark added. Its scope hides it in this view.</p>
             )}
-            {!types.length && ready && <p>A maintainer can create mark types in Management.</p>}
-            {!!types.length && formShown && (
+            {!availableTypes.length && ready && (
+              <p>A maintainer can set up mark types in Management.</p>
+            )}
+            {!!availableTypes.length && formShown && (
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -300,7 +303,7 @@ export function MarksControl({
                       required
                     >
                       <option value="">Choose a type</option>
-                      {types.map((item) => (
+                      {availableTypes.map((item) => (
                         <option key={item.id} value={item.id}>
                           {item.label}
                         </option>

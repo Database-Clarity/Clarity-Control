@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import { languages, type Lang } from '@clarity/core';
-import { markColours, markRoles, type MarkType } from '@clarity/core/marks';
+import { markColours, markRoles, newMarkScope, type MarkType } from '@clarity/core/marks';
 import { languageLabel } from '../../languageLabels';
 import { useAuthStore } from '../../stores/auth';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
@@ -38,42 +38,57 @@ const inLanguages = (scope: MarkType['scope']) =>
 function ScopeOptions<T extends string>({
   title,
   all,
+  clear,
   options,
   label,
   selected,
   onChange,
+  explicit,
   grid = false,
 }: {
   title: string;
   all: string;
+  clear: string;
   options: readonly T[];
   label(value: T): string;
   selected: readonly T[] | undefined;
   onChange(value: T[] | undefined): void;
+  explicit: boolean;
   grid?: boolean;
 }) {
+  const checked = selected ?? options;
+  const allSelected =
+    selected === undefined || (explicit && options.every((option) => checked.includes(option)));
   return (
     <fieldset className={styles.formRow}>
       <legend>{title}</legend>
       <div className={grid ? styles.scopeGrid : styles.scopeLine}>
-        <label className={grid ? styles.scopeAll : undefined}>
-          <input
-            type="checkbox"
-            checked={selected === undefined}
-            onChange={(event) => onChange(event.target.checked ? undefined : [...options])}
-          />
-          {all}
-        </label>
+        <div className={styles.scopeActions}>
+          <label>
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={(event) => {
+                if (explicit) onChange(event.target.checked ? [...options] : []);
+                else onChange(event.target.checked ? undefined : [...options]);
+              }}
+            />
+            {all}
+          </label>
+          <button type="button" onClick={() => onChange([])}>
+            {clear}
+          </button>
+        </div>
         {options.map((option) => (
           <label key={option}>
             <input
               type="checkbox"
-              checked={selected === undefined || selected.includes(option)}
+              checked={checked.includes(option)}
               disabled={selected === undefined}
               onChange={(event) =>
                 onChange(
                   options.filter((item) =>
-                    item === option ? event.target.checked : selected!.includes(item),
+                    item === option ? event.target.checked : checked.includes(item),
                   ),
                 )
               }
@@ -131,7 +146,7 @@ export function MarkTypes() {
     setEditing(type === 'new' ? 'new' : type.id);
     setLabel(type === 'new' ? '' : type.label);
     setColour(type === 'new' ? 'neutral' : type.colour);
-    setScope(type === 'new' ? {} : (type.scope ?? {}));
+    setScope(type === 'new' ? newMarkScope() : (type.scope ?? {}));
     setRemoving(false);
   };
 
@@ -182,19 +197,23 @@ export function MarkTypes() {
         </fieldset>
         <ScopeOptions
           title="Shown to"
-          all="Everyone"
+          all={type ? 'Everyone' : 'All listed roles'}
+          clear="Clear roles"
           options={markRoles}
           label={(role) => markRoleLabels[role]}
           selected={scope.roles}
           onChange={(roles) => setScope({ ...scope, roles })}
+          explicit={!type}
         />
         <ScopeOptions<Lang>
           title="In languages"
           all="All languages"
+          clear="Clear languages"
           options={languages}
           label={languageLabel}
           selected={scope.languages}
           onChange={(selected) => setScope({ ...scope, languages: selected })}
+          explicit={!type}
           grid
         />
         <div className={styles.bandActions}>

@@ -7,6 +7,7 @@ import {
   maxMarkNoteChars,
   maxMarksBytes,
   type MarkAction,
+  type MarkType,
   type Marks,
 } from '@clarity/core/marks';
 import { inactiveHashKey } from '@clarity/core';
@@ -190,12 +191,57 @@ it('only editors and maintainers can mark; only maintainers can manage types', a
   expect(fixture.commits).toHaveLength(0);
   expect((await put(mark, revision, 2)).status).toBe(200);
 });
+it('defaults new mark types to empty lists and allows maintainers to configure them', async () => {
+  const created = await put({
+    action: 'create-type',
+    id: 'retest',
+    label: 'Needs retesting',
+    colour: 'amber',
+    scope: { roles: ['editor'] },
+  });
+  expect(created.status).toBe(200);
+  const { revision, marks } = await created.json();
+  expect(marks.types[0].scope).toEqual({ roles: ['editor'], languages: [] });
+  expect((await (await get()).json()).marks.types).toEqual(marks.types);
+  expect((await put(mark, revision, 2)).status).toBe(403);
+  const change = {
+    action: 'edit-type',
+    id: 'retest',
+    label: 'Needs retesting',
+    colour: 'amber',
+    scope: { roles: ['editor'], languages: ['en'] },
+  } satisfies MarkAction;
+  expect((await put(change, revision, 2)).status).toBe(403);
+  const edited = await put(change, revision);
+  expect(edited.status).toBe(200);
+  const saved = await edited.json();
+  expect(saved.marks.types[0].scope).toEqual({ roles: ['editor'], languages: ['en'] });
+  expect((await put(mark, saved.revision, 2)).status).toBe(200);
+});
+it.each([
+  { roles: [], languages: ['en'] },
+  { roles: ['maintainer', 'editor'], languages: [] },
+] as const)('denies mark changes when either list is empty (%j)', async (scope) => {
+  const stored = structuredClone(base);
+  stored.types[0].scope = { roles: [...scope.roles], languages: [...scope.languages] };
+  stored.entries[123] = [{ type: 'retest', note: 'Keep this', by: 1, at }];
+  const revision = seed(stored);
+  for (const user of [1, 2]) {
+    expect((await put(mark, revision, user)).status).toBe(403);
+    expect(
+      (await put({ action: 'unmark', hash: mark.hash, type: mark.type }, revision, user)).status,
+    ).toBe(403);
+  }
+  expect(fixture.commits).toHaveLength(0);
+  expect((await (await get()).json()).marks).toEqual(stored);
+});
 it('creates types, edits notes, and removes marks with real attribution and one commit each', async () => {
   const created = await put({
     action: 'create-type',
     id: 'retest',
     label: 'Needs retesting',
     colour: 'amber',
+    scope: { roles: ['editor', 'maintainer'], languages: ['en'] },
   });
   expect(created.status).toBe(200);
   let saved = await created.json();
@@ -218,6 +264,24 @@ it('creates types, edits notes, and removes marks with real attribution and one 
   expect(saved.marks.entries).toEqual({});
   expect(fixture.commits).toHaveLength(4);
 });
+it.each([
+  [undefined, { roles: ['editor'], languages: ['en'] }],
+  [{ languages: ['en'] }, { languages: ['en'] }],
+  [{ roles: ['editor'] }, { roles: ['editor'] }],
+  [{}, undefined],
+] satisfies [MarkType['scope'], MarkType['scope']][])(
+  'replaces a supplied legacy scope (%j) and preserves an omitted scope',
+  async (scope, expected) => {
+    const stored = structuredClone(base);
+    stored.types[0].scope = { roles: ['editor'], languages: ['en'] };
+    const response = await put(
+      { action: 'edit-type', id: 'retest', label: 'Retest', colour: 'red', scope },
+      seed(stored),
+    );
+    expect(response.status).toBe(200);
+    expect((await response.json()).marks.types[0].scope).toEqual(expected);
+  },
+);
 it('renames and recolours types without changing creator metadata', async () => {
   const response = await put(
     { action: 'edit-type', id: 'retest', label: 'Retest', colour: 'red' },

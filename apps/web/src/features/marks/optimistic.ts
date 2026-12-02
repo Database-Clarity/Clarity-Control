@@ -1,4 +1,4 @@
-import { markActionSchema, type Marks, type MarkAction } from '@clarity/core/marks';
+import { markActionSchema, newMarkScope, type Marks, type MarkAction } from '@clarity/core/marks';
 
 export type MarkEdit = Exclude<MarkAction, { action: 'compendium-set' | 'compendium-clear' }>;
 export type QueuedMarkEdit = {
@@ -46,16 +46,20 @@ export function applyMarkEdit(
       const { id, label, colour, scope } = change;
       return {
         ...marks,
-        types: [...marks.types, { id, label, colour, ...stamp, ...(scope && { scope }) }],
+        types: [...marks.types, { id, label, colour, ...stamp, scope: newMarkScope(scope) }],
       };
     }
     case 'edit-type': {
       const { id, label, colour, scope } = change;
       return {
         ...marks,
-        types: marks.types.map((type) =>
-          type.id === id ? { ...type, label, colour, ...(scope && { scope }) } : type,
-        ),
+        types: marks.types.map((type) => {
+          if (type.id !== id) return type;
+          const next = { ...type, label, colour };
+          if (scope?.roles || scope?.languages) next.scope = scope;
+          else if (scope) delete next.scope;
+          return next;
+        }),
       };
     }
     case 'remove-type': {
@@ -105,13 +109,15 @@ export function markEditApplied(marks: Marks, { change, stamp }: QueuedMarkEdit)
     case 'create-type':
     case 'edit-type': {
       const type = marks.types.find((item) => item.id === change.id);
+      const scope = change.action === 'create-type' ? newMarkScope(change.scope) : change.scope;
       return (
         !!type &&
         (change.action === 'edit-type' || type.by === stamp.by) &&
         type.label === change.label &&
         type.colour === change.colour &&
-        (change.scope === undefined ||
-          JSON.stringify(type.scope ?? {}) === JSON.stringify(change.scope))
+        (scope === undefined ||
+          JSON.stringify([type.scope?.roles, type.scope?.languages]) ===
+            JSON.stringify([scope.roles, scope.languages]))
       );
     }
   }

@@ -227,6 +227,27 @@ it.each([
   },
 );
 
+it.each([
+  { roles: [], languages: ['en'] },
+  { roles: ['maintainer'], languages: [] },
+] as const)(
+  'hides finder markers, note matches, and queue entries for empty scope %j',
+  async (scope) => {
+    const scoped = structuredClone(marks);
+    scoped.types[0].scope = { roles: [...scope.roles], languages: [...scope.languages] };
+    useMarksStore.getState().accept(scoped);
+    useAuthStore.setState({ user: { id: 1, login: 'alice', role: 'maintainer' } });
+    await mount('/t/10?lang=en');
+    await act(async () => host.querySelector<HTMLInputElement>('input[role=combobox]')!.click());
+    expect(
+      host.querySelector('[role=listbox] [role=img][aria-label="Needs retesting"]'),
+    ).toBeNull();
+    await type('Arc damage');
+    expect(host.querySelector('[role=listbox]')?.textContent).not.toContain('Entry 10');
+    expect(markedQueueItems(data, 'retest', '?lang=en')).toEqual([]);
+  },
+);
+
 it('leaves mark grouping lazy on ordinary opening, and builds it on category selection', async () => {
   const stored = useMarksStore.getState().marks;
   const entries = stored.entries;

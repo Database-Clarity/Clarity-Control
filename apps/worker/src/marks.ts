@@ -1,11 +1,13 @@
 import { permissionsSchema } from '@clarity/core';
 import {
   emptyMarks,
+  hasEmptyMarkScope,
   marksPath,
   marksStructureSchema,
   maxEntryMarks,
   maxMarkedEntries,
   maxMarksBytes,
+  newMarkScope,
   type Marks,
   updateMarksSchema,
 } from '@clarity/core/marks';
@@ -115,8 +117,13 @@ export async function marksRoute(request: Request, github: GitHub, user: Identit
       if (change.action === 'compendium-clear' && !Object.keys(decisions).length)
         delete marks.compendium;
     } else if (change.action === 'mark' || change.action === 'unmark') {
-      if (!marks.types.some((type) => type.id === change.type))
-        throw new HttpError(409, 'This mark type no longer exists; reload marks');
+      const type = marks.types.find((type) => type.id === change.type);
+      if (!type) throw new HttpError(409, 'This mark type no longer exists; reload marks');
+      if (hasEmptyMarkScope(type.scope))
+        throw new HttpError(
+          403,
+          'Select roles and languages in Management before changing this mark.',
+        );
       const entries = (marks.entries[change.hash] ?? []).filter(
         (mark) => mark.type !== change.type,
       );
@@ -136,7 +143,7 @@ export async function marksRoute(request: Request, github: GitHub, user: Identit
         id,
         label,
         colour,
-        ...((scope?.roles || scope?.languages) && { scope }),
+        scope: newMarkScope(scope),
         ...stamp,
       });
     } else {

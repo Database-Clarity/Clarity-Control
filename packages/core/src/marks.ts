@@ -83,6 +83,15 @@ export type MarkType = z.infer<typeof markTypeSchema>;
 export type EntryMark = z.infer<typeof entryMarkSchema>;
 export type CompendiumDecision = z.infer<typeof compendiumDecisionSchema>;
 export const emptyMarks = (): Marks => ({ types: [], entries: {} });
+export const newMarkScope = (scope?: MarkType['scope']) => ({
+  roles: scope?.roles ?? [],
+  languages: scope?.languages ?? [],
+});
+
+/** An omitted list on a stored type retains its legacy all-selected meaning. */
+export const hasEmptyMarkScope = (scope: MarkType['scope']) =>
+  scope?.roles?.length === 0 || scope?.languages?.length === 0;
+
 const decisionHashes = z.array(hashSchema).min(1);
 export const markActionSchema = z.discriminatedUnion('action', [
   z
