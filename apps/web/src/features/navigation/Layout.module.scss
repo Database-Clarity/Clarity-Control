@@ -80,13 +80,10 @@
   display: flex;
   min-width: 0;
   min-height: 0;
-  // The column's surface ends at the divider's line (ui/PaneDivider), so the divider reads as the
-  // edge between the two panes, like the editor | Compendium one.
-  background: linear-gradient(to right, var(--col) 0.4375rem, transparent 0);
+  background: var(--col);
 
   // Hidden column: the cell is the re-open tab, and the line closes it off.
   &[data-collapsed] {
-    background: var(--col);
     border-right: 1px solid var(--line);
     box-sizing: border-box;
   }
@@ -246,6 +243,11 @@
     }
     .main {
       padding-left: 0;
+    }
+    // The preview column's surface ends at the divider's line (ui/PaneDivider), so the divider
+    // reads as the edge between two panes, like the editor | Compendium one.
+    .dividerCell:not([data-collapsed]) {
+      background: linear-gradient(to right, var(--col) 0.4375rem, transparent 0);
     }
     // The hidden column's tab has its own edge: the editor keeps clear of it.
     .dividerCell[data-collapsed] + .mainCol .main {
