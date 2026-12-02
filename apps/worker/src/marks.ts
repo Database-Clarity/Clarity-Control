@@ -152,7 +152,8 @@ export async function marksRoute(request: Request, github: GitHub, user: Identit
       if (change.action === 'edit-type') {
         type.label = change.label;
         type.colour = change.colour;
-        if (change.scope) type.scope = { ...type.scope, ...change.scope };
+        if (change.scope?.roles || change.scope?.languages) type.scope = change.scope;
+        else if (change.scope) delete type.scope;
       } else {
         const used = Object.values(marks.entries).some((entries) =>
           entries.some((mark) => mark.type === change.id),

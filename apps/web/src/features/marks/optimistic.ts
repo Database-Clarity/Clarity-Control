@@ -53,11 +53,13 @@ export function applyMarkEdit(
       const { id, label, colour, scope } = change;
       return {
         ...marks,
-        types: marks.types.map((type) =>
-          type.id === id
-            ? { ...type, label, colour, ...(scope && { scope: { ...type.scope, ...scope } }) }
-            : type,
-        ),
+        types: marks.types.map((type) => {
+          if (type.id !== id) return type;
+          const next = { ...type, label, colour };
+          if (scope?.roles || scope?.languages) next.scope = scope;
+          else if (scope) delete next.scope;
+          return next;
+        }),
       };
     }
     case 'remove-type': {
@@ -113,10 +115,9 @@ export function markEditApplied(marks: Marks, { change, stamp }: QueuedMarkEdit)
         (change.action === 'edit-type' || type.by === stamp.by) &&
         type.label === change.label &&
         type.colour === change.colour &&
-        (scope?.roles === undefined ||
-          JSON.stringify(type.scope?.roles) === JSON.stringify(scope.roles)) &&
-        (scope?.languages === undefined ||
-          JSON.stringify(type.scope?.languages) === JSON.stringify(scope.languages))
+        (scope === undefined ||
+          JSON.stringify([type.scope?.roles, type.scope?.languages]) ===
+            JSON.stringify([scope.roles, scope.languages]))
       );
     }
   }

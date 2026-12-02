@@ -43,6 +43,7 @@ function ScopeOptions<T extends string>({
   label,
   selected,
   onChange,
+  explicit,
   grid = false,
 }: {
   title: string;
@@ -51,10 +52,13 @@ function ScopeOptions<T extends string>({
   options: readonly T[];
   label(value: T): string;
   selected: readonly T[] | undefined;
-  onChange(value: T[]): void;
+  onChange(value: T[] | undefined): void;
+  explicit: boolean;
   grid?: boolean;
 }) {
   const checked = selected ?? options;
+  const allSelected =
+    selected === undefined || (explicit && options.every((option) => checked.includes(option)));
   return (
     <fieldset className={styles.formRow}>
       <legend>{title}</legend>
@@ -63,8 +67,11 @@ function ScopeOptions<T extends string>({
           <label>
             <input
               type="checkbox"
-              checked={options.every((option) => checked.includes(option))}
-              onChange={(event) => onChange(event.target.checked ? [...options] : [])}
+              checked={allSelected}
+              onChange={(event) => {
+                if (explicit) onChange(event.target.checked ? [...options] : []);
+                else onChange(event.target.checked ? undefined : [...options]);
+              }}
             />
             {all}
           </label>
@@ -77,6 +84,7 @@ function ScopeOptions<T extends string>({
             <input
               type="checkbox"
               checked={checked.includes(option)}
+              disabled={selected === undefined}
               onChange={(event) =>
                 onChange(
                   options.filter((item) =>
@@ -189,12 +197,13 @@ export function MarkTypes() {
         </fieldset>
         <ScopeOptions
           title="Shown to"
-          all="Everyone"
+          all={type ? 'Everyone' : 'All listed roles'}
           clear="Clear roles"
           options={markRoles}
           label={(role) => markRoleLabels[role]}
           selected={scope.roles}
           onChange={(roles) => setScope({ ...scope, roles })}
+          explicit={!type}
         />
         <ScopeOptions<Lang>
           title="In languages"
@@ -204,6 +213,7 @@ export function MarkTypes() {
           label={languageLabel}
           selected={scope.languages}
           onChange={(selected) => setScope({ ...scope, languages: selected })}
+          explicit={!type}
           grid
         />
         <div className={styles.bandActions}>

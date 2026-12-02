@@ -8,6 +8,7 @@ import { useAuthStore } from '../../stores/auth';
 import { MarksControl } from './MarksControl';
 import { FinderEntryMarks } from './FinderEntryMarks';
 import { MarkTypes } from './MarkTypes';
+import { applyMarkEdit, markEditApplied, queueMarkEdit } from './optimistic';
 import { indexMarks, useMarksStore } from './store';
 
 vi.mock('../../services/api', () => ({ apiUrl: 'https://api.test', apiRequest: vi.fn() }));
@@ -506,6 +507,46 @@ it('lists each type with its scope and use, and renames and recolours one in pla
     at,
   });
 });
+it.each([
+  ['Everyone', { languages: ['en'] }],
+  ['All languages', { roles: ['maintainer'] }],
+] as const)('restores legacy unrestricted visibility through %s', async (label, expected) => {
+  state.types[0].scope = { roles: ['maintainer'], languages: ['en'] };
+  useMarksStore.getState().accept(structuredClone(state), revision);
+  await act(async () => root.render(<MarkTypes />));
+  await click('Edit Needs retesting');
+  const all = [...document.querySelectorAll('label')].find((item) => item.textContent === label)!;
+  await act(async () => all.querySelector('input')!.click());
+  await click('Save type');
+  expect(state.types[0].scope).toEqual(expected);
+  if (label === 'Everyone') {
+    useAuthStore.setState({ user: null, token: null });
+    await render();
+    await click('Needs retesting');
+    expect(document.body.textContent).toContain('Arc damage');
+  }
+});
+it.each([
+  [{ languages: ['en'] }, { languages: ['en'] }],
+  [{ roles: ['maintainer'] }, { roles: ['maintainer'] }],
+  [{}, undefined],
+] satisfies [NonNullable<Marks['types'][number]['scope']>, Marks['types'][number]['scope']][])(
+  'projects full scope replacements and verifies both dimensions on retry (%j)',
+  (scope, expected) => {
+    const original = structuredClone(marks);
+    original.types[0].scope = { roles: ['maintainer'], languages: ['en'] };
+    const edit = queueMarkEdit(
+      { action: 'edit-type', id: 'retest', label: 'Needs retesting', colour: 'amber', scope },
+      1,
+      original,
+      false,
+    );
+    expect(markEditApplied(original, edit)).toBe(false);
+    const projected = applyMarkEdit(original, edit);
+    expect(projected.types[0].scope).toEqual(expected);
+    expect(markEditApplied(projected, edit)).toBe(true);
+  },
+);
 it('starts every new mark type with both permission lists empty', async () => {
   await act(async () => root.render(<MarkTypes />));
   await click('New mark type');
