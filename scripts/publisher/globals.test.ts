@@ -476,6 +476,47 @@ describe('in-place shared text publication', () => {
     return { source, reader };
   };
 
+  it('refuses a mixed-language selection and directs the editor to publish the source first', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const { source } = namedReader();
+    const bridge = tooltip(141, 'English bridge\nexport Clean (\nEnglish Clean\n)\nexport hidden Extra (\nimport Info from 140\n)');
+    bridge.text.de = cell('Deutsche Brücke\nexport Clean (\nDeutsches Clean\n)\nexport hidden Extra (\nimport Info from 140\n)');
+    const reader = tooltip(142, 'English outer\nimport Clean from 141');
+    reader.text.de = cell('Deutsche Einleitung außen\nimport Clean from 141');
+    f.change({ 'tooltips/140.json': source, 'tooltips/141.json': bridge, 'tooltips/142.json': reader });
+    await pushArmed(f, '1', [140, 141, 142]);
+    expect(formatV2Text(live(f), 142, 'de')).toContain('Deutsches Clean');
+    f.change({
+      'tooltips/140.json': { ...source, text: { ...source.text, de: cell('Deutsche Quelle ohne Info') } },
+      'tooltips/142.json': { ...reader, text: {
+        ...reader.text, de: cell('Neue deutsche Einleitung außen\nimport Clean from 141'),
+      } },
+    });
+    const previous = f.git.head(L);
+    const marker = f.read('live/pushed.json');
+    const op = A.replace(/1$/, '2');
+    await f.request([140, 142], op, undefined, {}, undefined, { tooltips: {}, globals: {} });
+    await f.pub.run(false);
+    expect(f.read(paths(op).log).result).toMatchObject({
+      status: 'rejected',
+      error: expect.stringMatching(/Publish .*#140.* first, then review .*#142/),
+    });
+    expect(f.git.head(L)).toBe(previous);
+    expect(f.read('live/pushed.json')).toEqual(marker);
+    await pushArmed(f, '3', [140]);
+    const reviewed = A.replace(/1$/, '4');
+    await f.request([142], reviewed, undefined, {}, undefined, {
+      tooltips: { 142: ['de'] }, globals: {},
+    });
+    await f.pub.run(false);
+    // The source-only publish already refilled the reader. Its dormant German edit is invisible.
+    expect(f.read(paths(reviewed).log).result).toMatchObject({ status: 'unchanged' });
+    expect(live(f).perks[142]).toMatchObject({ editor: { de: { englishFallback: true } } });
+    expect(formatV2Text(live(f), 142, 'de')).toContain('English Clean');
+    expect(formatV2Text(live(f), 142, 'de')).not.toContain('deutsche Einleitung');
+  });
+
   it('refills a named reader when a source-only push removes, renames, and restores German Info', async () => {
     const f = await inPlaceFixture();
     arm(f);

@@ -685,35 +685,41 @@ describe.each(['simulator', 'remote'] as const)('%s: scheduled batch core path',
 });
 
 describe('scheduled batches (simulator)', () => {
-  it('refills a published reader when an armed source-only batch removes a named translation', async () => {
+  it.each([false, true])('handles an armed named export removal, with selected downstream reader %s', async (mixed) => {
     const f = await setup();
     const source = tip({ text: {
       en: entry('English source\nexport Info (\nEnglish line\n)'),
       de: entry('Deutsche Quelle\nexport Info (\nDeutsche Zeile\n)'),
     } });
-    const reader = tip({ text: {
+    const reader = tip({ text: mixed ? {
+      en: entry('English bridge\nexport Clean (\nEnglish Clean\n)\nexport hidden Extra (\nimport Info from 123\n)'),
+      de: entry('Deutsche Brücke\nexport Clean (\nDeutsches Clean\n)\nexport hidden Extra (\nimport Info from 123\n)'),
+    } : {
       en: entry('English introduction\nimport Info from 123'),
       de: entry('Deutsche Einleitung\nimport Info from 123'),
     } }, 124);
+    const downstream = tip({ text: {
+      en: entry('English outer\nimport Clean from 124'),
+      de: entry('Deutsche Einleitung außen\nimport Clean from 124'),
+    } }, 125);
+    const docs = mixed ? [source, reader, downstream] : [source, reader];
     const liveBefore = f.live();
     f.change(L, {
       'liveDescriptions.json': {
         ...liveBefore,
-        perks: { ...liveBefore.perks, ...exportLegacy([source, reader], START, f.options.facts) },
+        perks: { ...liveBefore.perks, ...exportLegacy(docs, START, f.options.facts) },
       },
     });
     const pin = f.read<{ capabilities: string[] }>('.publisher/PIN')!;
     f.change(D, {
       '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, translationAgeCapability] },
       [globalsInPlacePath]: { ...f.read<object>(globalsInPlacePath), translationAge: true },
-      'tooltips/123.json': source,
-      'tooltips/124.json': reader,
-      'live/tooltips/123.json': source,
-      'live/tooltips/124.json': reader,
-      'live/pushed.json': {
-        123: await publishableHash(source, {}, 'validation'),
-        124: await publishableHash(reader, {}, 'validation'),
-      },
+      ...Object.fromEntries(docs.flatMap((doc) =>
+        [[`tooltips/${doc.hash}.json`, doc], [`live/tooltips/${doc.hash}.json`, doc]],
+      )),
+      'live/pushed.json': Object.fromEntries(await Promise.all(
+        docs.map(async (doc) => [doc.hash, await publishableHash(doc, {}, 'validation')]),
+      )),
     });
     const proposed = { ...source, text: {
       ...source.text,
@@ -722,9 +728,32 @@ describe('scheduled batches (simulator)', () => {
         sourceUpdatedAt: source.text.en!.updatedAt,
       },
     } };
-    await f.schedule([{ hash: 123, base: source, proposed }], { translationAge: true });
+    const members = [{ hash: 123, base: source, proposed }];
+    if (mixed) members.push({ hash: 125, base: downstream, proposed: {
+      ...downstream,
+      text: {
+        ...downstream.text,
+        de: {
+          ...entry('Neue deutsche Einleitung außen\nimport Clean from 124', '2030-03-17T12:00:00.000Z'),
+          sourceUpdatedAt: downstream.text.en!.updatedAt,
+        },
+      },
+    } });
+    await f.schedule(members, { translationAge: true });
+    const previous = f.git.head(L);
     await f.pub.run(false);
     const result = f.batchFile().result;
+    if (mixed) {
+      expect(f.batchFile()).toMatchObject({
+        status: 'draft', claim: null,
+        result: {
+          status: 'rejected',
+          error: expect.stringMatching(/Publish .*#123.* first, then review .*#125/),
+        },
+      });
+      expect(f.git.head(L)).toBe(previous);
+      return;
+    }
     expect(result, JSON.stringify(result)).toMatchObject({ status: 'published' });
     expect(f.live().perks[124]).toMatchObject({
       editor: { de: { main: reader.text.en!.text, englishFallback: true } },

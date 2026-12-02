@@ -1263,7 +1263,8 @@ export function refillImportedTooltips(
     }
   if (!roots.length) return;
   const published = publishedDocuments(pub, tree, plan.live, 'optional');
-  const importers = publicationReaders(plan.live, withAuthoredRows)(roots, plan.age ? published : []);
+  const readers = publicationReaders(plan.live, withAuthoredRows);
+  const importers = readers(roots, plan.age ? published : []);
   // English output can hide a different import in the published translation.
   for (const document of plan.age ? [] : published) {
     const row = plan.live.perks[document.hash];
@@ -1362,8 +1363,47 @@ export function refillImportedTooltips(
         };
       })(),
   );
+  const live = { ...plan.live, perks: { ...plan.live.perks, ...refills } as LegacyInput['perks'] };
+  if (plan.age && Object.keys(refills).length) {
+    // The selection was reviewed against the old LIVE imports. A refill can make a selected
+    // reader's translated cell import English through an unselected intermediate tooltip.
+    const refilledReaders = readers(Object.keys(refills).map(Number), documents);
+    const globalsInPlace = authoredInPlaceOptions(
+      pub,
+      tree,
+      { ...withAuthoredRows, perks: { ...withAuthoredRows.perks, ...refills } as LegacyInput['perks'] },
+      plan,
+      documents,
+      aliases,
+    );
+    for (const doc of documents) {
+      if (!refilledReaders.has(String(doc.hash))) continue;
+      const reviewed = exported[doc.hash];
+      if (!reviewed || isLegacyAliasStub(reviewed)) continue;
+      const final = exportLegacy([doc], 0, undefined, {}, {
+        globalsInPlace,
+        translationFallback: plan.age,
+        testNativeBaseEnhanced: plan.testNativeBaseEnhanced,
+      })[doc.hash];
+      if (!final || isLegacyAliasStub(final) || !languages.some(
+        (lang) => final.editor[lang]?.englishFallback && !reviewed.editor[lang]?.englishFallback,
+      )) continue;
+      const source = roots.find(
+        (hash) => resolveAlias(hash, aliases) !== doc.hash && readers([hash]).has(String(doc.hash)),
+      );
+      const label = (hash: number) => {
+        const row = exported[hash];
+        return row?.name ? `${row.name} (#${hash})` : `tooltip #${hash}`;
+      };
+      const reader = label(doc.hash);
+      const first = source === undefined ? 'the changed import sources separately' : label(resolveAlias(source, aliases));
+      throw new Error(
+        `Automatic refill changes the translation for ${reader}. Publish ${first} first, then review ${reader} again.`,
+      );
+    }
+  }
   Object.assign(plan.refills, refills);
-  plan.live = { ...plan.live, perks: { ...plan.live.perks, ...refills } as LegacyInput['perks'] };
+  plan.live = live;
 }
 
 export function planInPlaceRelease(
