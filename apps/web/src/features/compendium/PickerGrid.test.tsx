@@ -116,10 +116,10 @@ it('opens hidden, mounts the target band first, fills below then above, centres 
   // mounts the target's band, hidden.
   expect(rows()).toEqual([]);
   expect(sheet.getAttribute('data-grid-filling')).toBe('true');
-  expect((sheet.children[1] as HTMLElement).style.visibility).toBe('hidden');
+  expect(sheet.children[1].getAttribute('aria-hidden')).toBe('true');
   await drain();
   expect(sheet.getAttribute('data-grid-filling')).toBe('false');
-  expect((sheet.children[1] as HTMLElement).style.visibility).toBe('');
+  expect(sheet.children[1].hasAttribute('aria-hidden')).toBe(false);
   const mounted = rows();
   expect(mounted).toContain(15);
   expect(mounted).toEqual([...mounted].sort((a, b) => a - b));
@@ -138,8 +138,19 @@ it('opens hidden, mounts the target band first, fills below then above, centres 
 
 it('mounts rows as an edge comes near; rows added above keep the view still', async () => {
   layout();
-  const { sheet, rows } = render();
+  const { sheet, rows } = render({
+    anchor: { row: 15, col: 0 },
+    cursor: { row: 15, col: 0 },
+    cells: [{ row: 15, col: 1 }],
+  });
   await drain();
+  const changed: MutationRecord[] = [];
+  const observer = new MutationObserver((records) => changed.push(...records));
+  observer.observe(sheet.querySelector('tr[data-row="15"]')!, {
+    attributes: true,
+    subtree: true,
+    attributeFilter: ['data-anchor', 'data-cursor', 'aria-pressed', 'data-order'],
+  });
   const firstBefore = rows()[0];
   const anchorRow = rows()[Math.floor(rows().length / 2)];
   const anchorTop = () => rows().indexOf(anchorRow) * 40 - sheet.scrollTop;
@@ -148,8 +159,10 @@ it('mounts rows as an edge comes near; rows added above keep the view still', as
   const before = anchorTop();
   await act(async () => sheet.dispatchEvent(new Event('scroll')));
   await drain();
+  observer.disconnect();
   expect(rows()[0]).toBeLessThan(firstBefore);
   expect(anchorTop()).toBe(before);
+  expect(changed).toHaveLength(0);
 });
 
 it('keeps the 17-row window at the tab ends, so a sheet opened on its first row can be scrolled', async () => {
@@ -408,7 +421,11 @@ it('moves the cursor a page in Whole tab onto rows not mounted yet, both directi
       }) ?? document.querySelector('[data-picker-sheet]'),
   });
   const start = { row: 40, col: 0 };
-  const { sheet, rows, root, all, handlers } = render({ whole: true, target: start, cursor: start });
+  const { sheet, rows, root, all, handlers } = render({
+    whole: true,
+    target: start,
+    cursor: start,
+  });
   await drain();
   const body = sheet.children[1] as HTMLElement;
   let props = { ...all, whole: true, target: start, cursor: start };

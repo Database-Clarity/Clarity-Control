@@ -38,6 +38,11 @@
 
 .body {
   position: relative;
+  // Keep the fill measurable but out of paint and hit testing. The clip belongs to the body,
+  // so revealing it does not change inherited visibility on all the mounted rows.
+  &[aria-hidden='true'] {
+    clip-path: inset(50%);
+  }
 }
 
 .band {

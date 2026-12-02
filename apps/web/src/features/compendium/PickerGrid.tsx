@@ -101,6 +101,22 @@ type Window = {
   filled: boolean;
 };
 
+function updateMarks(
+  previous: Map<Element, string> | undefined,
+  next: Map<Element, string>,
+  attribute: string,
+  unmarked?: string,
+) {
+  for (const [element, value] of next)
+    if (previous?.get(element) !== value) element.setAttribute(attribute, value);
+  if (!previous) return;
+  for (const element of previous.keys()) {
+    if (next.has(element)) continue;
+    if (unmarked === undefined) element.removeAttribute(attribute);
+    else element.setAttribute(attribute, unmarked);
+  }
+}
+
 /**
  * The picker's sheet: the whole tab, one scroller. It opens with the target row's band, fills
  * outward (below, then above) while hidden until the view is full, centres the target, then
@@ -511,28 +527,28 @@ export const PickerGrid = memo(function PickerGrid({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filled, bands, whole]);
 
-  // Selection, name frame, order badges, and cursor: attributes on the cells involved only.
-  const previous = useRef<Element[]>([]);
+  // Newly mounted bands need their marks. Keep the existing marks in place so filling
+  // another band does not invalidate the style and layout of an already mounted one.
+  const previous = useRef<{
+    anchors: Map<Element, string>;
+    pressed: Map<Element, string>;
+    order: Map<Element, string>;
+    cursors: Map<Element, string>;
+  }>();
   useLayoutEffect(() => {
     const root = body.current!;
-    for (const element of previous.current) {
-      element.removeAttribute('data-anchor');
-      element.removeAttribute('data-cursor');
-      if (element.tagName === 'BUTTON') {
-        element.setAttribute('aria-pressed', 'false');
-        element.removeAttribute('data-order');
-      }
-    }
-    const touched: Element[] = [];
+    const anchors = new Map<Element, string>();
+    const pressed = new Map<Element, string>();
+    const order = new Map<Element, string>();
+    const cursors = new Map<Element, string>();
     const occupancy = pickerOccupancy(tab);
     const cellAt = (position: CompendiumPosition) => occupancy.at(position.row, position.col);
     const named = anchor && cellAt(anchor);
     if (named) {
       for (const piece of root.querySelectorAll(`[data-cell="${named.row}:${named.col}"]`))
-        touched.push(piece);
+        anchors.set(piece, 'true');
       for (const header of root.querySelectorAll(`tr[data-row="${named.row}"] > th`))
-        touched.push(header);
-      touched.forEach((element) => element.setAttribute('data-anchor', 'true'));
+        anchors.set(header, 'true');
     }
     cells.forEach((position, index) => {
       const entry = cellAt(position);
@@ -540,20 +556,21 @@ export const PickerGrid = memo(function PickerGrid({
       for (const button of root.querySelectorAll(
         `button[data-row="${entry.row}"][data-col="${entry.col}"]`,
       )) {
-        button.setAttribute('aria-pressed', 'true');
+        pressed.set(button, 'true');
         if (cells.length > 1 && button.getAttribute('data-separator-label') !== 'false')
-          button.setAttribute('data-order', String(index + 1));
-        touched.push(button);
+          order.set(button, String(index + 1));
       }
     });
     const pointed = cursor && cellAt(cursor);
     if (pointed)
-      for (const piece of root.querySelectorAll(`[data-cell="${pointed.row}:${pointed.col}"]`)) {
-        piece.setAttribute('data-cursor', 'true');
-        touched.push(piece);
-      }
-    previous.current = touched;
-  }, [tab, anchor, cells, cursor, lo, hi]);
+      for (const piece of root.querySelectorAll(`[data-cell="${pointed.row}:${pointed.col}"]`))
+        cursors.set(piece, 'true');
+    updateMarks(previous.current?.anchors, anchors, 'data-anchor');
+    updateMarks(previous.current?.pressed, pressed, 'aria-pressed', 'false');
+    updateMarks(previous.current?.order, order, 'data-order');
+    updateMarks(previous.current?.cursors, cursors, 'data-cursor');
+    previous.current = { anchors, pressed, order, cursors };
+  }, [tab, anchor, cells, cursor, columns, lo, hi]);
 
   // Keyboard: the sheet is one tab stop; the cursor moves over cells (a merged cell is one stop).
   const occupancy = pickerOccupancy(tab);
@@ -746,7 +763,8 @@ export const PickerGrid = memo(function PickerGrid({
       <div
         ref={body}
         className={styles.body}
-        style={{ width: `${width}rem`, visibility: filled ? undefined : 'hidden' }}
+        aria-hidden={filled ? undefined : true}
+        style={{ width: `${width}rem` }}
       >
         {bands.slice(lo, hi + 1).map((band) => (
           <GridBand
