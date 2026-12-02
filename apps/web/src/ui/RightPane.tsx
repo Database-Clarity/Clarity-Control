@@ -110,7 +110,7 @@ export function usePaneTabsWidth(bodyRef: RefObject<HTMLElement | null>): number
     }
     setWidth(tabsWidths.get(key) ?? lastTabsWidth ?? 0);
     const observer = new ResizeObserver(([entry]) => {
-      const next = entry?.borderBoxSize?.[0]?.inlineSize;
+      const next = entry?.borderBoxSize?.[0]?.inlineSize ?? entry?.contentRect.width;
       if (next) flushSync(() => remember(next));
     });
     observer.observe(list, { box: 'border-box' });

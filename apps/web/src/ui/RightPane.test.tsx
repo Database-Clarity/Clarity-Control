@@ -10,16 +10,16 @@ it('measures a cold tab list through its observer without reading geometry durin
   const root = createRoot(host);
   const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect');
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  let resize: (width: number) => void = () => {};
+  let resize: (width: number, hasBorderBox?: boolean) => void = () => {};
   class Observer {
     constructor(private notify: ResizeObserverCallback) {}
     observe(target: Element) {
-      resize = (width) =>
+      resize = (width, hasBorderBox = true) =>
         this.notify(
           [
             {
               target,
-              borderBoxSize: [{ inlineSize: width, blockSize: 28 }],
+              borderBoxSize: hasBorderBox ? [{ inlineSize: width, blockSize: 28 }] : [],
               contentRect: new DOMRect(0, 0, width, 28),
               contentBoxSize: [],
               devicePixelContentBoxSize: [],
@@ -66,6 +66,8 @@ it('measures a cold tab list through its observer without reading geometry durin
     expect(host.querySelector('output')?.textContent).toBe('140');
     act(() => resize(155));
     expect(host.querySelector('output')?.textContent).toBe('155');
+    act(() => resize(160, false));
+    expect(host.querySelector('output')?.textContent).toBe('160');
   } finally {
     act(() => root.unmount());
     host.remove();
