@@ -34211,7 +34211,8 @@ function refillImportedTooltips(pub, tree, plan, documents, aliases, exported) {
     }
   if (!roots.length) return;
   const published = publishedDocuments(pub, tree, plan.live, "optional");
-  const importers = publicationReaders(plan.live, withAuthoredRows)(roots, plan.age ? published : []);
+  const readers = publicationReaders(plan.live, withAuthoredRows);
+  const importers = readers(roots, plan.age ? published : []);
   for (const document of plan.age ? [] : published) {
     const row = plan.live.perks[document.hash];
     if ("editor" in row && languages2.some(
@@ -34298,8 +34299,45 @@ function refillImportedTooltips(pub, tree, plan, documents, aliases, exported) {
       };
     })()
   );
+  const live = { ...plan.live, perks: { ...plan.live.perks, ...refills } };
+  if (plan.age && Object.keys(refills).length) {
+    const refilledReaders = readers(Object.keys(refills).map(Number), documents);
+    const globalsInPlace = authoredInPlaceOptions(
+      pub,
+      tree,
+      { ...withAuthoredRows, perks: { ...withAuthoredRows.perks, ...refills } },
+      plan,
+      documents,
+      aliases
+    );
+    for (const doc of documents) {
+      if (!refilledReaders.has(String(doc.hash))) continue;
+      const reviewed = exported[doc.hash];
+      if (!reviewed || isLegacyAliasStub(reviewed)) continue;
+      const final = exportLegacy([doc], 0, void 0, {}, {
+        globalsInPlace,
+        translationFallback: plan.age,
+        testNativeBaseEnhanced: plan.testNativeBaseEnhanced
+      })[doc.hash];
+      if (!final || isLegacyAliasStub(final) || !languages2.some(
+        (lang) => final.editor[lang]?.englishFallback && !reviewed.editor[lang]?.englishFallback
+      )) continue;
+      const source2 = roots.find(
+        (hash2) => resolveAlias(hash2, aliases) !== doc.hash && readers([hash2]).has(String(doc.hash))
+      );
+      const label = (hash2) => {
+        const row = exported[hash2];
+        return row?.name ? `${row.name} (#${hash2})` : `tooltip #${hash2}`;
+      };
+      const reader = label(doc.hash);
+      const first = source2 === void 0 ? "the changed import sources separately" : label(resolveAlias(source2, aliases));
+      throw new Error(
+        `Automatic refill changes the translation for ${reader}. Publish ${first} first, then review ${reader} again.`
+      );
+    }
+  }
   Object.assign(plan.refills, refills);
-  plan.live = { ...plan.live, perks: { ...plan.live.perks, ...refills } };
+  plan.live = live;
 }
 function planInPlaceRelease(pub, tree, live, selection2, maintainer, hasTooltipSelection = false, inspectRefusals = false, testNativeBaseEnhanced = false, age) {
   const plan = (items) => selectedRelease(pub, tree, live, items, maintainer, testNativeBaseEnhanced, age);

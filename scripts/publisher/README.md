@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `99be2068b8e262ddb3f35c30c39d90a75fd2134f` (v2).
-Runtime SHA-256: `54504dbdf26cffc2acf24103a61bf25fe3f8d945b4cdcdeb2fd72c3a6606186d`.
+Current template source: `fb62ff60a14ed452bd2c61e0a843241a0ef3c8d9` (v2).
+Runtime SHA-256: `4e5185ce99c2ed1f39c1f7a1b6c667166d93b2432b910236f4bca757687f790c`.
 
 The `translationAgeV1` capability enables the calendar deadline when the target's active
 `config/globals-in-place.json` includes `"translationAge": true`. Install compatible readers,
