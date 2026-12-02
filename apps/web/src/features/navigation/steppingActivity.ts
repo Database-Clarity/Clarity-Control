@@ -13,6 +13,7 @@ export const useSteppingActivity = create<{
 let previousFrameWork = 0;
 let workspaceWork = 0;
 let workspaceStarted = -Infinity;
+let lastInputAt = -Infinity;
 let burst = false;
 let activityFrame: number | undefined;
 let catchUpFrame: number | undefined;
@@ -77,14 +78,18 @@ function inputPending() {
       scheduling?: { isInputPending(options: { includeContinuous: boolean }): boolean };
     }
   ).scheduling;
-  return scheduling?.isInputPending({ includeContinuous: false }) ?? false;
+  return scheduling?.isInputPending({ includeContinuous: true }) ?? false;
 }
 
 function shouldDeferWorkspace(now: number) {
   const cost = Math.max(workspaceWork, previousFrameWork);
-  // Give an over-budget commit room for input and paint. The next document can
-  // still land during a long burst, because fresh packets never extend this gap.
-  return inputPending() || (cost > 16 && now - workspaceStarted < cost + 8);
+  // Continuous events belong ahead of full document commits too. Expensive
+  // commits also need a brief input gap when the browser has just delivered a
+  // packet but hasn't queued its next wheel or repeat event yet.
+  return (
+    inputPending() ||
+    (cost > 16 && (now - workspaceStarted < cost + 8 || now - lastInputAt < 8))
+  );
 }
 
 /** Async router commits are outside the urgent frame and still consume its budget. */
@@ -130,6 +135,7 @@ export function pulseStepping(land?: () => void) {
   }
   if (land) landLatest = land;
   burst = true;
+  lastInputAt = performance.now();
   cancelCatchUp();
   // Input handlers only record activity. The existing route frame publishes it
   // before landing; clicks and key holds without a route get one fallback frame.
@@ -227,5 +233,6 @@ export function disposeSteppingActivity() {
   landLatest = undefined;
   previousFrameWork = workspaceWork = 0;
   workspaceStarted = -Infinity;
+  lastInputAt = -Infinity;
   useSteppingActivity.setState({ active: false, deferWorkspace: false, target: undefined });
 }

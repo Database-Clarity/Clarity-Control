@@ -49,7 +49,8 @@ it('catches up on the next free frame and cancels obsolete handoffs on new input
   let nextId = 0;
   const callbacks = new Map<number, FrameRequestCallback>();
   const cancelled = vi.fn();
-  vi.stubGlobal('navigator', { scheduling: { isInputPending: () => pending } });
+  const isInputPending = vi.fn(() => pending);
+  vi.stubGlobal('navigator', { scheduling: { isInputPending } });
   vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
     callbacks.set(++nextId, run);
     return nextId;
@@ -57,6 +58,7 @@ it('catches up on the next free frame and cancels obsolete handoffs on new input
   vi.stubGlobal('cancelAnimationFrame', cancelled);
   pulseStepping();
   beginSteppingFrame()();
+  expect(isInputPending).toHaveBeenCalledWith({ includeContinuous: true });
   const obsolete = nextId;
   vi.advanceTimersByTime(4);
   pulseStepping();
@@ -238,16 +240,22 @@ describe('frame budget during an ongoing wheel burst', () => {
     expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
   });
 
-  it('does not let recent packets starve an affordable document', () => {
+  it('waits for wheel input to drain before another over-budget document', () => {
     vi.useFakeTimers();
-    frames();
-    pulseStepping();
+    const nextFrame = frames();
+    const land = vi.fn();
+    pulseStepping(land);
     const finish = beginSteppingFrame();
     vi.advanceTimersByTime(30);
     finish();
     vi.advanceTimersByTime(8);
     pulseStepping();
     beginSteppingFrame()();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
+    expect(land).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(8);
+    nextFrame();
+    expect(land).toHaveBeenCalledOnce();
     expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
   });
 
