@@ -33590,6 +33590,9 @@ ${body2}
   return rows;
 }
 function publicationReaders(...inputs) {
+  return readerClosure(inputs);
+}
+function readerClosure(inputs, language2) {
   const parents = /* @__PURE__ */ new Map();
   const link = (from, to) => {
     if (!parents.has(to)) parents.set(to, /* @__PURE__ */ new Set());
@@ -33603,14 +33606,20 @@ function publicationReaders(...inputs) {
   for (const { perks } of inputs)
     for (const [hash2, row] of Object.entries(perks)) {
       if ("aliasOf" in row) link(hash2, String(row.aliasOf));
-      else
-        for (const { main: main2, secondary } of Object.values(row.editor))
-          for (const cell of [main2, secondary]) linkImports(hash2, cell);
+      else {
+        const cells = language2 ? [row.editor[language2]] : Object.values(row.editor);
+        for (const cell of cells) {
+          if (!cell || language2 && cell.englishFallback) continue;
+          linkImports(hash2, cell.main);
+          linkImports(hash2, cell.secondary);
+        }
+      }
     }
   return (roots, authored = []) => {
-    for (const document of authored)
-      for (const { text } of Object.values(document.text))
-        linkImports(String(document.hash), text);
+    for (const document of authored) {
+      const cells = language2 ? [document.text[language2]] : Object.values(document.text);
+      for (const cell of cells) if (cell) linkImports(String(document.hash), cell.text);
+    }
     const affected = new Set(roots.map(String));
     for (const root of affected) for (const parent of parents.get(root) ?? []) affected.add(parent);
     return affected;
@@ -34697,7 +34706,7 @@ function planNamedWithdrawals(pub, tree, plan, documents, aliases) {
   let published;
   let proposed;
   let publishedGlobals2;
-  let importers;
+  const importers = /* @__PURE__ */ new Map();
   const uses = (hash2, name2, before = false) => {
     published ??= publishedDocuments(pub, tree, live, "optional");
     proposed ??= [...new Map([...published, ...documents].map((doc) => [doc.hash, doc])).values()];
@@ -34742,13 +34751,19 @@ function planNamedWithdrawals(pub, tree, plan, documents, aliases) {
       if (started.has(name2)) namedWithdrawalRefusal(hash2, name2, readers, "en");
       if (!draft) {
         const oldReaders = uses(hash2, name2, true);
-        const related = languages2.flatMap((lang) => {
-          if (lang === "en" || age.scope && lang !== age.scope) return [];
-          return [...oldReaders.get(lang) ?? [], ...readers.get(lang) ?? []];
+        const related = languages2.some((lang) => {
+          if (lang === "en" || age.scope && lang !== age.scope || !priorWithdrawal?.retained[lang])
+            return false;
+          const lane3 = [...oldReaders.get(lang) ?? [], ...readers.get(lang) ?? []];
+          if (lane3.some((id) => globalNames.has(id))) return true;
+          const readerHashes = lane3.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
+          if (!readerHashes.length) return false;
+          let closure = importers.get(lang);
+          if (!closure) importers.set(lang, closure = readerClosure([live], lang));
+          const affected = closure(readerHashes, published);
+          return documents.some(({ hash: hash3 }) => affected.has(String(hash3)));
         });
-        const readerHashes = related.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
-        const affected = (importers ??= publicationReaders(live))(readerHashes, published);
-        if (!related.some((name3) => globalNames.has(name3)) && !documents.some(({ hash: hash3 }) => affected.has(String(hash3)))) {
+        if (!related) {
           if (priorWithdrawal && retargeted.has(hash2)) {
             const retained2 = { ...priorWithdrawal.retained };
             for (const lang of languages2)
