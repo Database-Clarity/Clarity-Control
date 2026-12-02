@@ -74,7 +74,7 @@ export {
   zonedToUtc,
   type ZonedTime,
 } from './zone.js';
-export { boundTranslationSources } from './stamps.js';
+export { boundTranslationSources, reconcileScheduledSources } from './stamps.js';
 export { matchesPreparationFence, canClaimPreparedBatch } from './preparation.js';
 export {
   schedulePreparationCapability,

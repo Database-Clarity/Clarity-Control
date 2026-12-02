@@ -263,15 +263,13 @@ export async function rollbackUpload(
       const oldText = before?.text[lang];
       const sourceUpdatedAt = oldText?.sourceUpdatedAt ?? before?.text.en?.updatedAt;
       if (
-        marked.has(hash) &&
         sourceUpdatedAt &&
         oldText &&
-        next.text[lang]?.text === oldText.text &&
-        current.text[lang]?.text === oldText.text &&
-        current.text[lang]?.sourceUpdatedAt !== sourceUpdatedAt
+        (current.text[lang]?.text !== oldText.text ||
+          (marked.has(hash) && current.text[lang]?.sourceUpdatedAt !== sourceUpdatedAt))
       ) {
         next.text[lang] = {
-          ...current.text[lang]!,
+          ...oldText,
           updatedAt: now,
           updatedBy: user.login,
           sourceUpdatedAt,
@@ -280,9 +278,11 @@ export async function rollbackUpload(
           hash,
           base: current,
           next,
+          translationAge: true,
           translationRevisions: { [lang]: { commit: parent, sourceUpdatedAt, restore: true } },
         });
-      } else if (entry(next) !== entry(current)) changes.push({ hash, base: current, next });
+      } else if (entry(next) !== entry(current))
+        changes.push({ hash, base: current, next, translationAge: true });
     }
   }
   const plan = { upload: input.commit, lang, reverted: changes.map(({ hash }) => hash), skipped };

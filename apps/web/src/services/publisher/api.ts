@@ -9,6 +9,7 @@ import {
   publishSelectionPartSize,
   wholeSelectionMaxRows,
   type PublishImpactApproval,
+  type FallbackReview,
   translationLanguageSchema,
   translationPublishContract,
   translationPublishReasons,
@@ -43,6 +44,7 @@ export interface PublishBody {
   hashes: number[];
   expected: Record<string, string>;
   globals?: { id: string; expected: string }[];
+  fallbackReview?: FallbackReview;
   selection?: 'whole';
   impact?: 'inspect' | PublishImpactApproval;
 }
@@ -59,6 +61,7 @@ export const publishBody = ({
   ...(globals ? { globals: globals.map(({ id, expected }) => ({ id, expected })) } : {}),
   ...(op.whole || op.selection === 'whole' ? { selection: 'whole' as const } : {}),
   ...(op.impact ? { impact: op.impact } : {}),
+  ...(op.fallbackReview ? { fallbackReview: op.fallbackReview } : {}),
 });
 
 /** A translator's request: the rows of their languages, with exactly the signed facts. */
@@ -270,10 +273,18 @@ async function stagePublishParts(
   transport: (path: string, value: unknown) => ReturnType<typeof send>,
   onProgress?: (completed: number, total: number) => void,
 ) {
-  const { opId, hashes, expected, globals = [] } = body;
+  const { opId, hashes, expected, globals = [], fallbackReview } = body;
   const rows = [
-    ...hashes.map((hash) => ({ hash, expected: expected[hash] })),
-    ...globals.map(({ id, expected }) => ({ id, expected })),
+    ...hashes.map((hash) => ({
+      hash,
+      expected: expected[hash],
+      ...(fallbackReview?.tooltips[hash] && { fallback: fallbackReview.tooltips[hash] }),
+    })),
+    ...globals.map(({ id, expected }) => ({
+      id,
+      expected,
+      ...(fallbackReview?.globals[id] && { fallback: fallbackReview.globals[id] }),
+    })),
   ];
   const digests: string[] = [];
   onProgress?.(0, rows.length);
@@ -295,7 +306,7 @@ async function stagePublishParts(
     tooltips: hashes.length,
     globals: globals.length,
   };
-  return transport(path, { opId, staged, impact });
+  return transport(path, { opId, staged, impact, ...(fallbackReview && { translationAge: true }) });
 }
 
 /** `postPublish` for a translator's request. */

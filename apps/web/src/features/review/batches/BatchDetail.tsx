@@ -1121,7 +1121,9 @@ const MemberRow = memo(function MemberRow({
         // Worker refuses a kept or older English revision on rebase).
         const login = useAuthStore.getState().user?.login ?? '';
         const next = stampEnglish(current, result.tooltip, login, new Date().toISOString());
-        await rebaseMember(batch.id, batch.revision, member.hash, current, next);
+        await rebaseMember(
+          batch.id, batch.revision, member.hash, current, next, !!data?.bundle.translationFallbacks,
+        );
       } catch (error) {
         // Current moved: take the Worker's, and the choices made against the old one are void.
         if (adoptRefusalCurrent(member.hash, error)) setChoices({});
@@ -1280,6 +1282,7 @@ function ConflictResolver({
   names: (hash: number) => string;
 }) {
   const current = useDataStore((state) => state.data?.bundle.tooltips[conflict.hash] ?? null);
+  const translationAge = useDataStore((state) => !!state.data?.bundle.translationFallbacks);
   const [choices, setChoices] = useState<Record<string, ActivationChoice>>({});
   const [extra, setExtra] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
@@ -1297,7 +1300,7 @@ function ConflictResolver({
     setError(null);
     try {
       const expected = current ? await contentHash(current) : null;
-      const result = await resolveActivationConflict(batch.id, conflict.hash, expected, choices);
+      const result = await resolveActivationConflict(batch.id, conflict.hash, expected, choices, translationAge);
       // The resolution is current saved now (null: current was kept as it is).
       if (result.tooltip) adoptCurrent(conflict.hash, result.tooltip, result.commit);
     } catch (reason) {

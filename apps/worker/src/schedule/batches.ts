@@ -3,6 +3,7 @@ import {
   batchSaveChangeSchema,
   overlay,
   parseMember,
+  proposalSources,
   sameTooltip,
   validateBatchSave,
 } from './validation.js';
@@ -10,13 +11,17 @@ import {
   hashSchema,
   languages,
   aliasGroupsPath,
+  globalsInPlacePath,
   sandboxPointersPath,
   stableStringify,
   tooltipSchema,
+  translationAgeEnabled,
   type Aliases,
 } from '@clarity/core';
+import { stampTooltipSuccessors } from '../../../../packages/core/src/englishSuccessors.js';
 import {
   reconcileScheduledNumbers,
+  reconcileScheduledSources,
   batchIdSchema,
   batchRemoveChunkSize,
   batchMemberSchema,
@@ -41,6 +46,7 @@ import {
   checkEdit,
   checkEnglishRevision,
   checkTranslationStamps,
+  requireTranslationSaveVersion,
   sameTranslation,
   type Access,
 } from '../permissions.js';
@@ -94,6 +100,7 @@ const rebaseSchema = z
     hash: hashSchema,
     base: tooltipSchema.nullable(),
     next: tooltipSchema,
+    translationAge: z.literal(true).optional(),
   })
   .strict()
   .refine(({ hash, base, next }) => next.hash === hash && (!base || base.hash === hash), {
@@ -298,7 +305,7 @@ export async function saveBatch(
   for (let attempt = 0; attempt < 3; attempt++) {
     const state = await readState(github, user, [...scheduleRoles, 'translator'], {
       batchId,
-      extra: [sandboxPointersPath, aliasGroupsPath],
+      extra: [sandboxPointersPath, aliasGroupsPath, globalsInPlacePath],
       trees: [{ path: batchDir(batchId), depth: 2 }, globalsListing],
     });
     const batch = requireBatch(state, batchId);
@@ -374,6 +381,7 @@ export async function saveBatch(
       files,
       pushed,
       pin: exporterPin(state),
+      trackSuccessors: translationAgeEnabled(state.extra[2]?.value, state.pin, github.env.LIVE_BRANCH),
       access,
       now,
       user,
@@ -419,7 +427,7 @@ export async function saveBatch(
 async function draftState(github: GitHub, user: Identity, batchId: string, revision: number) {
   const state = await readState(github, user, scheduleRoles, {
     batchId,
-    extra: [sandboxPointersPath, aliasGroupsPath],
+    extra: [sandboxPointersPath, aliasGroupsPath, globalsInPlacePath],
     trees: [{ path: batchDir(batchId), depth: 2 }],
   });
   const batch = requireBatch(state, batchId);
@@ -493,17 +501,24 @@ export async function rebaseBatch(
       overlay(current, input.next, changed),
     );
     if (!transfer.ok) throw new HttpError(422, transfer.reason);
-    const proposed = transfer.tooltip;
+    const at = new Date().toISOString();
+    const trackSuccessors = translationAgeEnabled(state.extra[2]?.value, state.pin, github.env.LIVE_BRANCH);
+    requireTranslationSaveVersion(trackSuccessors, input.translationAge, current, input.next);
+    const sources = trackSuccessors && reconcileScheduledSources(
+      stored.base, current, stored.proposed, transfer.tooltip, at, transfer.tooltip.text.en, current, true,
+    );
+    if (sources && !sources.ok) throw new HttpError(422, sources.reason);
+    const proposed = sources ? sources.tooltip : stampTooltipSuccessors(current, transfer.tooltip);
     // Activation commits the proposal's English stamps: same revision rule as a batch save.
-    checkEnglishRevision(state.access, current, proposed, false);
-    checkTranslationStamps(current, proposed);
+    checkEnglishRevision(state.access, current, proposed, false, Date.parse(at));
+    checkTranslationStamps(current, proposed, proposed.text.en, [], proposalSources(trackSuccessors, proposed, current, stored.proposed));
     refuseUnlowerable(proposed, exporterPin(state), 'saved', current);
     const member = batchMemberSchema.parse({
       hash: input.hash,
       base: current,
       baseCommit: state.head,
       proposed,
-      updatedAt: new Date().toISOString(),
+      updatedAt: at,
       updatedBy: user.login,
     });
     try {

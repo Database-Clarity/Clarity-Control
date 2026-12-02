@@ -52,12 +52,14 @@ export function reconcileGlobalStore(
           revision: _revision,
           provenance: _provenance,
           sourceRevision: _sourceRevision,
+          semanticRevision: _semanticRevision,
           ...metadata
         } = latest;
         void _body;
         void _revision;
         void _provenance;
         void _sourceRevision;
+        void _semanticRevision;
         cell.metadata = metadata;
       }
       const valid = new Set(definitions.map((entry) => entry.id));

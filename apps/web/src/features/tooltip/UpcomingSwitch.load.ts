@@ -15,6 +15,7 @@ import {
   activate,
   existsField,
   isOpenStatus,
+  reconcileScheduledSources,
   resolveActivation,
   type ActivationChoice,
   type BatchMember,
@@ -42,7 +43,8 @@ export function upcomingOf(
   member: BatchMember,
   current: Tooltip | null,
 ): { tooltip: Tooltip; stale: string[] } {
-  const input = { base: member.base, current, proposed: member.proposed };
+  const upcoming = Boolean(member.proposed.englishSuccessors || current?.englishSuccessors);
+  const input = { base: member.base, current, proposed: member.proposed, upcoming };
   const result = activate(input);
   if (result.ok) return { tooltip: result.tooltip, stale: [] };
   const choices: Record<string, ActivationChoice> = {};
@@ -54,8 +56,13 @@ export function upcomingOf(
   try {
     for (let pass = 0; pass < 2; pass++) {
       const resolved = resolveActivation({ ...input, choices });
-      if (resolved.ok)
-        return { tooltip: resolved.tooltip ?? member.proposed, stale: result.fields };
+      if (resolved.ok) {
+        const tooltip = resolved.tooltip ?? member.proposed;
+        const sources = upcoming && reconcileScheduledSources(
+          member.base, current, member.proposed, tooltip, undefined, tooltip.text.en, current, true,
+        );
+        return { tooltip: sources && sources.ok ? sources.tooltip : tooltip, stale: result.fields };
+      }
       for (const field of resolved.missing) choices[field] = 'upcoming';
     }
   } catch {

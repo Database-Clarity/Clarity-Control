@@ -19,9 +19,10 @@ import {
 import { readCurrentSaveOutcome, readStagedSavedTooltips } from './stagedCurrentSave';
 import { useSaveState } from './state';
 
-/** Compare the whole submitted tooltip, including links and translation revision stamps. */
+/** Compare submitted content and stamps without the server's number map or English ledger. */
 function sameSubmission(saved: Tooltip | undefined, sent: Tooltip): boolean {
-  const withoutNumberMap = (tooltip: Tooltip) => {
+  const withoutServerMetadata = ({ englishSuccessors: _lineage, ...tooltip }: Tooltip) => {
+    void _lineage;
     const en = tooltip.text.en;
     if (!en?.numbers) return tooltip;
     const entry = { ...en };
@@ -30,7 +31,7 @@ function sameSubmission(saved: Tooltip | undefined, sent: Tooltip): boolean {
   };
   return (
     saved !== undefined &&
-    stableStringify(withoutNumberMap(saved)) === stableStringify(withoutNumberMap(sent))
+    stableStringify(withoutServerMetadata(saved)) === stableStringify(withoutServerMetadata(sent))
   );
 }
 

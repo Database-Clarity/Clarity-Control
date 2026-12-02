@@ -1,4 +1,4 @@
-import type { PublishImpactApproval, TranslationPublishRow } from '@clarity/core';
+import type { FallbackReview, PublishImpactApproval, TranslationPublishRow } from '@clarity/core';
 import type { RemoteStatus } from './api';
 
 export type OpStatus = 'created' | 'pending' | RemoteStatus;
@@ -30,6 +30,7 @@ export interface PublishOp {
   markers?: Record<string, string>;
   /** Globals published by this request, with the reviewed definition; the name is for display. */
   globals?: { id: string; expected: string; name: string }[];
+  fallbackReview?: FallbackReview;
   /** Use the shared-definition publish contract on every attempt, even after reload. */
   switched?: true;
   /**
@@ -263,6 +264,7 @@ export function guardTerminal(current: PublishOp, next: PublishOp): PublishOp {
     expected: current.expected,
     markers: current.markers,
     globals: current.globals,
+    fallbackReview: current.fallbackReview,
     switched: current.switched,
     previous: current.previous,
     translations: current.translations,

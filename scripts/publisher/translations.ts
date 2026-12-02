@@ -5,8 +5,10 @@ import {
   composeTooltipTranslation,
   exportLegacy,
   globalAggregateKind,
+  globalTranslationExpired,
   globalPublishedSchema,
   globalsReleasePaths,
+  globalsInPlacePath,
   isMovedInactive,
   inactiveRemovalHash,
   incomingAliases,
@@ -19,10 +21,13 @@ import {
   pushedSchema,
   reconcileGlobalStore,
   refreshNumberFallbacks,
+  resolveAlias,
   resolveGlobalsInPlace,
   setBonusHoldMessage,
   stableStringify,
   translationAffectedDigest,
+  translationAgeEnabled,
+  translationFallbacksPath,
   translationBeforeDigest,
   translationEnglishDigest,
   translationEnglishGate,
@@ -34,6 +39,7 @@ import {
   translationReviewDigest,
   validateTextWithReads,
   verifyTranslationPublishTree,
+  withImportedGlobalsFallback,
   type Aliases,
   type GlobalStore,
   type LegacyEntry,
@@ -63,8 +69,10 @@ import {
   refillPublishedDocuments,
   releaseOptions,
   requireGlobalsMode,
+  readerGlobals,
 } from './globalsInPlace.js';
 import type { Publisher, Receipt } from './publisher.js';
+import { appliedTooltip, committedFallbacks, frozenOwnFallback } from './fallback.js';
 
 export const translationRootsPath = 'live/translation-roots.json';
 export const translationLivePath = 'liveDescriptions.json';
@@ -181,8 +189,12 @@ function activeSource(
       if (!raw.text.en?.text.trim()) return;
       // publishableHashInput validates the full snapshot before it hashes its marker.
       const matches = (context: Aliases) =>
-        createHash('sha256').update(publishableHashInput(raw, context)).digest('hex') ===
-        pushed[hash];
+        ([undefined, 'validation'] as const).some(
+          (mode) =>
+            createHash('sha256')
+              .update(publishableHashInput(raw, context, mode))
+              .digest('hex') === pushed[hash],
+        );
       // Historical snapshots can predate the incoming-alias marker. The LIVE row
       // and actual stubs still determine root identity and all effects.
       if (matches(aliases) || (incomingAliases(hash, aliases).length > 0 && matches({})))
@@ -371,7 +383,7 @@ function effectFacts(
   };
 }
 
-function context(pub: Publisher, tree: Tree, live: string) {
+function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number) {
   const fence = requireGlobalsMode(pub, tree);
   if (!pub.git.ancestor(fence.migratedLive, live))
     throw new Error('LIVE has no in-place migration.');
@@ -383,11 +395,35 @@ function context(pub: Publisher, tree: Tree, live: string) {
   const savedGlobals = new Map(saved.entries.map((entry) => [entry.id, entry]));
   const liveGlobals = new Map(published.store.entries.map((entry) => [entry.id, entry]));
   const beforeOptions = releaseOptions(published.store, saved);
+  const age =
+    evaluationAt === undefined
+      ? undefined
+      : {
+          evaluationAt,
+          state: committedFallbacks(pub, tree, input),
+        };
+  const policy = age && { evaluationAt: age.evaluationAt };
+  const mode = age && ('validation' as const);
   let priorLookup: ReturnType<typeof expandAliases> | undefined;
   let readers: ReturnType<typeof publicationReaders> | undefined;
   const document = (hash: number) => pub.read<Tooltip>(tree, snapshotPath(hash));
-  const optionsFor = (options = beforeOptions, drafts: readonly Tooltip[] = []) =>
-    authoredInPlaceOptions(pub, tree, input, { options, rewritten: new Map() }, drafts, aliases);
+  const optionsFor = (
+    options = beforeOptions,
+    drafts: readonly Tooltip[] = [],
+    store = published.store,
+  ) =>
+    authoredInPlaceOptions(
+      pub,
+      tree,
+      input,
+      {
+        options: age ? readerGlobals(options, store, age.state, age.evaluationAt) : options,
+        rewritten: new Map(),
+        age,
+      },
+      drafts,
+      aliases,
+    );
   const snapshots = (lang: TranslationLanguage, excluded: ReadonlySet<number> = new Set()) => {
     const documents: Tooltip[] = [];
     for (const [key, value] of Object.entries(input.perks)) {
@@ -400,22 +436,71 @@ function context(pub: Publisher, tree: Tree, live: string) {
     }
     return documents;
   };
+  const refillContexts = (
+    store: GlobalStore,
+    after: LegacyInput,
+    docs: readonly Tooltip[],
+    selectedGlobals: ReadonlySet<string>,
+    selectedHashes: ReadonlySet<number>,
+  ) => {
+    if (!age) return;
+    const { state, evaluationAt } = age;
+    const sources = new Map(docs.map((doc) => [doc.hash, doc]));
+    const nextOptions = releaseOptions(store, saved);
+    const cell = (view: LegacyInput, hash: number) => {
+      const target = view.perks[resolveAlias(hash, aliases)];
+      return target && 'editor' in target ? { editor: target.editor } : undefined;
+    };
+    const contextFor = (hash: number) =>
+      readerGlobals(nextOptions, store, state, state.tooltips[hash], selectedGlobals, evaluationAt);
+    const exportOptions = { translationFallback: { evaluationAt } };
+    return {
+      old: (doc: Tooltip) =>
+        withImportedGlobalsFallback(
+          readerGlobals(beforeOptions, published.store, state, state.tooltips[doc.hash]),
+          (hash) => cell(input, hash),
+          exportOptions,
+        ),
+      next: (doc: Tooltip) =>
+        withImportedGlobalsFallback(
+          contextFor(doc.hash),
+          (hash) => {
+            const canonical = resolveAlias(hash, aliases);
+            const target = sources.get(canonical);
+            return target && !selectedHashes.has(canonical)
+              ? {
+                  document: target,
+                  options: contextFor(canonical),
+                  translationFallback: frozenOwnFallback(state, canonical, evaluationAt),
+                }
+              : cell(after, hash);
+          },
+          exportOptions,
+        ),
+      policy: (doc: Tooltip) => frozenOwnFallback(state, doc.hash, evaluationAt),
+    };
+  };
 
   function checkCombined(
     store: GlobalStore,
     lang: TranslationLanguage,
     composed: Tooltip[],
     merged: LegacyInput,
+    selectedGlobalIds: ReadonlySet<string>,
   ) {
     const drafts = composed.map((doc) => lane(doc, lang));
-    const options = optionsFor(releaseOptions(store, saved), drafts);
+    const options = optionsFor(releaseOptions(store, saved), drafts, store);
+    const selected = new Set(drafts.map(({ hash }) => hash));
+    const readers = snapshots(lang, selected);
     const refills = refillPublishedDocuments(
       input,
       merged,
-      snapshots(lang, new Set(drafts.map(({ hash }) => hash))),
+      readers,
       optionsFor(),
       options,
       lang,
+      false,
+      refillContexts(store, merged, readers, selectedGlobalIds, selected),
     );
     for (const [key, old] of Object.entries(input.perks)) {
       if (!('editor' in old) || drafts.some(({ hash }) => hash === Number(key))) continue;
@@ -430,7 +515,13 @@ function context(pub: Publisher, tree: Tree, live: string) {
     }
     for (const draft of drafts) {
       const { hash } = draft;
-      const row = exportLegacy([draft], 0, undefined, {}, { globalsInPlace: options })[hash];
+      const row = exportLegacy(
+        [draft],
+        0,
+        undefined,
+        {},
+        { globalsInPlace: options, translationFallback: policy },
+      )[hash];
       if (
         !row ||
         isLegacyAliasStub(row) ||
@@ -504,40 +595,54 @@ function context(pub: Publisher, tree: Tree, live: string) {
       before = await translationBeforeDigest(oldEntry, oldFallback);
       unchanged = same(oldEntry, entry) && same(oldFallback, fallback);
       removed = !entry;
-      if (!unchanged) {
-        tooltip = await composeTooltipTranslation(liveDoc!, lang, entry, fallback, aliases);
+      if (!unchanged || (age && entry)) {
+        tooltip = await composeTooltipTranslation(liveDoc!, lang, entry, fallback, aliases, mode);
         const projected = lane(tooltip.tooltip, lang);
         const options = optionsFor(beforeOptions, [projected]);
         assertInPlaceDocuments([projected], options);
-        const filled = exportLegacy([projected], 0, undefined, {}, { globalsInPlace: options })[
-          hash
-        ];
+        const filled = exportLegacy(
+          [projected],
+          0,
+          undefined,
+          {},
+          { globalsInPlace: options, translationFallback: policy },
+        )[hash];
         if (!filled || isLegacyAliasStub(filled))
           throw new Error(`Tooltip ${hash} has no text to publish.`);
         const current = liveEntry(input, hash);
-        next.perks[hash] = setCell(
-          current,
-          lang,
-          refillLanguage(current.editor[lang], filled.editor[lang]),
-          {
-            value: entry ? filled.updateTracker?.descriptions[lang] : undefined,
-          },
-        );
-        changed.push(hash);
-        if (
-          Boolean(current.editor[lang]?.englishFallback) !==
-          Boolean(filled.editor[lang]?.englishFallback)
-        ) {
-          refill(
-            refillPublishedDocuments(
-              input,
-              next,
-              snapshots(lang, new Set([hash])),
-              optionsFor(),
-              options,
-              lang,
-            ),
+        unchanged &&=
+          Boolean(current.editor[lang]?.englishFallback) ===
+          Boolean(filled.editor[lang]?.englishFallback);
+        if (!unchanged) {
+          next.perks[hash] = setCell(
+            current,
+            lang,
+            refillLanguage(current.editor[lang], filled.editor[lang]),
+            {
+              value: entry ? filled.updateTracker?.descriptions[lang] : undefined,
+            },
           );
+          changed.push(hash);
+          if (
+            Boolean(current.editor[lang]?.englishFallback) !==
+              Boolean(filled.editor[lang]?.englishFallback) ||
+            (age && Boolean(current.editor[lang]) !== Boolean(filled.editor[lang]))
+          ) {
+            const selected = new Set([hash]);
+            const readers = snapshots(lang, selected);
+            refill(
+              refillPublishedDocuments(
+                input,
+                next,
+                readers,
+                optionsFor(),
+                options,
+                lang,
+                false,
+                refillContexts(published.store, next, readers, new Set(), selected),
+              ),
+            );
+          }
         }
       }
     } else {
@@ -558,6 +663,16 @@ function context(pub: Publisher, tree: Tree, live: string) {
       before = await translationBeforeDigest(previous!.definitions[lang]);
       unchanged = same(entry, previous!.definitions[lang]);
       removed = !entry;
+      if (age && entry) {
+        const prior = age.state.globalLanes?.[row.id]?.[lang] ?? age.state.globals[row.id];
+        const expired = globalTranslationExpired(authored!, lang, age.evaluationAt);
+        globalFallback = expired;
+        if (
+          unchanged &&
+          expired !== (prior !== undefined && globalTranslationExpired(previous!, lang, prior))
+        )
+          unchanged = false;
+      }
       if (!unchanged) {
         global = composeGlobalTranslation(previous!, lang, entry);
         assertHistoricalSecondaries(pub, tree, input, [global], lang);
@@ -572,7 +687,7 @@ function context(pub: Publisher, tree: Tree, live: string) {
             // Preserve the literal markup refusal before resolving a possible fallback.
             const expanded = body.includes('{{')
               ? body
-              : resolveGlobalsInPlace(body, language, options);
+              : resolveGlobalsInPlace(body, language, optionsFor(options, [], store));
             checkTranslationText(expanded);
             if (expanded.includes('{{'))
               throw new Error('This shared text contains or imports markup held from publication.');
@@ -585,14 +700,17 @@ function context(pub: Publisher, tree: Tree, live: string) {
             globalFallback = true;
           }
         }
+        const readers = snapshots(lang);
         refill(
           refillPublishedDocuments(
             input,
             next,
-            snapshots(lang),
+            readers,
             optionsFor(),
-            optionsFor(options),
+            optionsFor(options, [], store),
             lang,
+            false,
+            refillContexts(store, next, readers, new Set([row.id]), new Set()),
           ),
         );
       }
@@ -631,7 +749,9 @@ function context(pub: Publisher, tree: Tree, live: string) {
       row.kind === 'tooltip' && hash === row.hash ? [] : [hash],
     );
     const englishFallback =
-      globalFallback || facts.some(([hash]) => !!lookup[hash]?.editor[lang]?.englishFallback);
+      globalFallback ||
+      (row.kind === 'tooltip' && !!lookup[row.hash]?.editor[lang]?.englishFallback) ||
+      facts.some(([hash]) => !!lookup[hash]?.editor[lang]?.englishFallback);
     const effects = await translationReviewDigest({ removed, englishFallback, affected, facts });
     const ready: Ready = {
       ...id,
@@ -645,12 +765,24 @@ function context(pub: Publisher, tree: Tree, live: string) {
       status: 'ready',
       removed,
       englishFallback,
+      ...(age ? { expectedEnglishFallback: englishFallback } : {}),
       affectedHashes: affected,
       ...(id.kind === 'tooltip' ? { snapshot: tree[snapshotPath(id.hash)] } : {}),
     };
     return { unchanged, ready, tooltip, global, changed, next, facts };
   }
-  return { input, aliases, published, savedGlobals, liveGlobals, assess, active, checkCombined };
+  return {
+    input,
+    aliases,
+    published,
+    savedGlobals,
+    liveGlobals,
+    assess,
+    active,
+    checkCombined,
+    age,
+    mode,
+  };
 }
 
 export async function planTranslations(
@@ -664,7 +796,10 @@ export async function planTranslations(
   const checkTime = () => {
     if (performance.now() >= deadline) throw translationCheckRefusal(payload.rows);
   };
-  const ctx = context(pub, tree, live);
+  const evaluationAt = payload.rows.some((row) => row.expectedEnglishFallback !== undefined)
+    ? Date.parse(payload.createdAt)
+    : undefined;
+  const ctx = context(pub, tree, live, evaluationAt);
   const catalog = structuredClone(ctx.published);
   const input = { ...ctx.input, perks: { ...ctx.input.perks } };
   const entries = new Map<number, Awaited<ReturnType<typeof composeTooltipTranslation>>>();
@@ -688,6 +823,7 @@ export async function planTranslations(
       if (
         ready.english !== signed.english ||
         ready.expected !== signed.expected ||
+        ready.expectedEnglishFallback !== signed.expectedEnglishFallback ||
         (!plan.unchanged &&
           (ready.before !== signed.before ||
             ready.effects !== signed.effects ||
@@ -728,6 +864,7 @@ export async function planTranslations(
                   tooltip.tooltip.text[lang],
                   translationFallbackIds(tooltip.tooltip.text.en, lang),
                   ctx.aliases,
+                  ctx.mode,
                 )
               : tooltip,
           );
@@ -797,6 +934,7 @@ export async function planTranslations(
           lang,
           selected.flatMap((id) => (id.kind === 'tooltip' ? [entries.get(id.hash)!.tooltip] : [])),
           input,
+          new Set(selected.flatMap((id) => (id.kind === 'global' ? [id.id] : []))),
         );
         const reviewed = new Set(lane.flatMap(({ facts }) => facts.map(([hash]) => hash)));
         // A reader can render the same after either edit alone and differ after both.
@@ -850,6 +988,33 @@ export async function planTranslations(
       ([hash, row]) => row !== ctx.input.perks[hash] && !same(row, ctx.input.perks[hash]),
     ),
   ) as Receipt['exported'];
+  if (ctx.age && effects.length) {
+    const { state, evaluationAt } = ctx.age;
+    for (const { id, changed } of effects) {
+      const { lang } = id;
+      if (id.kind === 'global') {
+        state.globalLanes ??= {};
+        (state.globalLanes[id.id] ??= {})[lang] = evaluationAt;
+      }
+      for (const hash of changed) {
+        const row = exported[hash];
+        const root = id.kind === 'tooltip' && id.hash === hash;
+        const source = entries.get(hash)?.tooltip ?? pub.read<Tooltip>(tree, snapshotPath(hash));
+        if (!row || isLegacyAliasStub(row)) continue;
+        if (!Object.keys(row.editor).some((language) => language !== 'en')) {
+          delete state.tooltips[hash];
+          continue;
+        }
+        const snapshot = (state.tooltips[hash] ??= { evaluatedAt: 0, languages: {} });
+        const policy = root ? { evaluationAt } : frozenOwnFallback(state, hash, evaluationAt);
+        const cause = appliedTooltip(row.editor, source, evaluationAt, policy).languages[lang];
+        if (cause) snapshot.languages[lang] = cause;
+        else delete snapshot.languages[lang];
+        if (root) (snapshot.laneEvaluatedAt ??= {})[lang] = evaluationAt;
+      }
+    }
+    data.set(translationFallbacksPath, json(state));
+  }
   checkTime();
   return { data, exported, rows, changed: data.size > 0 };
 }
@@ -860,7 +1025,12 @@ export async function bundleTranslations(
   liveCommit: string,
   tooltips: Record<string, Tooltip>,
 ) {
-  const ctx = context(pub, tree, liveCommit);
+  const age = translationAgeEnabled(
+    pub.read(tree, globalsInPlacePath),
+    pub.read(tree, '.publisher/PIN'),
+    pub.options.liveBranch,
+  );
+  const ctx = context(pub, tree, liveCommit, age ? pub.options.now() : undefined);
   const lanes: Partial<Record<TranslationLanguage, (Ready | Blocked)[]>> = {};
   const only: { tooltips: number[]; globals: string[] } = { tooltips: [], globals: [] };
   const add = async (id: Identity, sameEntry: boolean, snapshot?: string) => {
@@ -906,7 +1076,7 @@ export async function bundleTranslations(
       if (
         await add(
           { kind: 'tooltip', hash, lang },
-          same(old?.text[lang], tooltip.text[lang]),
+          same(old?.text[lang], tooltip.text[lang]) && (!age || !tooltip.text[lang] || !old),
           tree[path],
         )
       )
@@ -935,8 +1105,8 @@ export async function bundleTranslations(
       ).tooltip;
     }
     if (
-      publishableHashInput(neutral, reviewAliases) ===
-        publishableHashInput(verified, ctx.aliases) &&
+      publishableHashInput(neutral, reviewAliases, ctx.mode) ===
+        publishableHashInput(verified, ctx.aliases, ctx.mode) &&
       translationEnglishGate({
         kind: 'tooltip',
         hash,
@@ -955,7 +1125,8 @@ export async function bundleTranslations(
       if (
         await add(
           { kind: 'global', id, lang },
-          same(previous?.definitions[lang], entry.definitions[lang]),
+          same(previous?.definitions[lang], entry.definitions[lang]) &&
+            (!age || !entry.definitions[lang] || !previous),
         )
       )
         pending = true;

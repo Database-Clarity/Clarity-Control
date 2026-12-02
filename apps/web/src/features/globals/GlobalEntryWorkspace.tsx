@@ -13,7 +13,7 @@ import {
   useNavigationType,
   useSearchParams,
 } from 'react-router-dom';
-import { globalAggregateHash, languages, type Lang, type MarkupGlobals } from '@clarity/core';
+import { globalAggregateHash, globalEnglishRevision, languages, type Lang, type MarkupGlobals } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { ClarityEditor } from '../editor/ClarityEditor';
 import { useMarkupRow } from '../editor/markupRow/useMarkupRow';
@@ -332,7 +332,11 @@ function Workspace({
         onSnapshot(current.value);
       }
       const result = mutation
-        ? await service.mutate({ expectedHead: head, mutation })
+        ? await service.mutate({
+            expectedHead: head,
+            mutation,
+            ...(data?.bundle.translationFallbacks && { translationAge: true }),
+          })
         : await service.read();
       if (!mounted.current) return false;
       if (result.kind === 'ok') {
@@ -630,7 +634,7 @@ function Workspace({
                       ? 'Missing'
                       : value === 'en' ||
                           entry.definitions[value]?.sourceRevision ===
-                            entry.definitions.en?.revision
+                            globalEnglishRevision(entry.definitions.en)
                         ? 'Current'
                         : 'Needs review'}
                   </span>

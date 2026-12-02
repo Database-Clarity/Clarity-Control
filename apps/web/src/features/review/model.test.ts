@@ -8,12 +8,14 @@ import {
   showcaseTooltipHash,
   publishableHash,
   setBonusHoldMessage,
+  translationMaxAge,
   type Tooltip,
 } from '@clarity/core';
 import { importGlobals, tooltipImports } from '../../services/tooltipImports';
 import { validateChanges } from '../../services/save/validation';
 import type { EditorData } from '../../stores/data';
 import { queueView } from './queueModel';
+import { reviewedFallbacks } from './globalsPending';
 import {
   canPush,
   pendingTooltips,
@@ -108,6 +110,46 @@ describe('review pending content', () => {
     ]);
     metadata.text.en!.text = 'Changed';
     expect(await pendingTooltips(data([metadata], pushed))).toHaveLength(1);
+  });
+  it('finds a flag-only row at deadline + 1 ms without a new bundle or pushed marker', async () => {
+    const source = '2025-12-01T00:00:00Z';
+    const first = '2026-01-02T00:00:00Z';
+    const deadline = Date.parse(first) + translationMaxAge;
+    const row: Tooltip = {
+      ...tooltip,
+      englishSuccessors: { [source]: first },
+      text: {
+        en: tooltip.text.en,
+        de: { ...tooltip.text.en!, sourceUpdatedAt: source },
+      },
+    };
+    const digest = await publishableHash(row, {}, 'validation');
+    const state = data([row], { [row.hash]: digest });
+    state.bundle.globalsPending = [];
+    state.bundle.translationFallbacks = {
+      tooltips: { [row.hash]: { evaluatedAt: deadline, languages: {} } },
+      globals: {},
+    };
+    expect(await pendingTooltips(state, undefined, undefined, deadline)).toEqual([]);
+    const pending = await pendingTooltips(state, undefined, undefined, deadline + 1);
+    expect(pending).toMatchObject([
+      { markerOnly: false, fallbackChanges: [{ lang: 'de', english: true, cause: 'age' }] },
+    ]);
+    expect(reviewedFallbacks(state, pending, deadline + 1)).toEqual({
+      tooltips: { [row.hash]: ['de'] },
+      globals: {},
+    });
+    expect(state.bundle.pushed).toEqual({ [row.hash]: digest });
+    expect(await pendingTooltips({
+      ...state,
+      bundle: {
+        ...state.bundle,
+        translationFallbacks: {
+          tooltips: { [row.hash]: { evaluatedAt: deadline + 1, languages: { de: 'age' } } },
+          globals: {},
+        },
+      },
+    }, undefined, undefined, deadline + 1)).toEqual([]);
   });
   it('includes association/custom changes and excludes aliases', async () => {
     const changed = { ...tooltip, associated: [{ hash: 456, kind: 'related' as const }] };

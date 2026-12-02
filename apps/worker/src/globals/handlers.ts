@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  globalEnglishRevision,
   legacyEnhancedArrowGlobalId,
   validGlobalName,
   type GlobalRecord,
@@ -7,13 +8,16 @@ import {
 import {
   globalsInPlaceFenceSchema,
   globalsInPlacePath,
+  translationAgeEnabled,
+  translationAgeCapability,
 } from '../../../../packages/core/src/globals/inPlaceReview.js';
-import { reservedNamePattern } from '../../../../packages/core/src/markup/braces.js';
+import { appendEnglishSuccessor } from '../../../../packages/core/src/englishSuccessors.js';
+import { isMarkupOnly, reservedNamePattern } from '../../../../packages/core/src/markup/braces.js';
 import { extractBlocks, extractVariables } from '../../../../packages/core/src/markup/syntax.js';
 import type { Lang } from '../../../../packages/core/src/languages.js';
 import { blobContent, blobSha, RefRace } from '../github.js';
 import { body, HttpError, json } from '../http.js';
-import { canEditLanguage, type Access } from '../permissions.js';
+import { canEditLanguage, translationSaveRefresh, type Access } from '../permissions.js';
 import type { Identity } from '../types.js';
 import {
   catalogSchema,
@@ -49,6 +53,7 @@ export interface GlobalsContext {
   sources: Sources;
   access: Access;
   enhancedRemovalProofs?: boolean;
+  pin?: unknown;
   user: Identity;
   repository: string;
   /** Complete configured publication destinations, freshly observed by S5. */
@@ -321,10 +326,14 @@ async function requestNameProof(
   );
 }
 
-async function mutate(ctx: GlobalsContext, mutation: Mutation, sync: SyncState) {
+async function mutate(ctx: GlobalsContext, mutation: Mutation, sync: SyncState, acknowledged?: true) {
   const lang = 'lang' in mutation ? mutation.lang : undefined;
   let localeWithdrawal = false;
-  if (mutation.operation === 'remove' && lang && lang !== 'en') {
+  let trackSuccessors = false;
+  const mayTrack = (ctx.pin as { capabilities?: string[] } | undefined)?.capabilities?.includes(
+    translationAgeCapability,
+  );
+  if ((mutation.operation === 'remove' && lang && lang !== 'en') || mayTrack) {
     const [file] = await readGlobalFiles(
       ctx.storage,
       [globalsInPlacePath],
@@ -332,7 +341,15 @@ async function mutate(ctx: GlobalsContext, mutation: Mutation, sync: SyncState) 
       limits.metadataBytes,
     );
     const fence = globalsInPlaceFenceSchema.safeParse(file?.value).data;
-    localeWithdrawal = fence?.state === 'active' && ctx.destinations.includes(fence.destination);
+    localeWithdrawal =
+      mutation.operation === 'remove' &&
+      lang !== undefined &&
+      lang !== 'en' &&
+      fence?.state === 'active' &&
+      ctx.destinations.includes(fence.destination);
+    trackSuccessors = ctx.destinations.some((destination) =>
+      translationAgeEnabled(fence, ctx.pin, destination),
+    );
   }
   permit(
     ctx,
@@ -355,6 +372,11 @@ async function mutate(ctx: GlobalsContext, mutation: Mutation, sync: SyncState) 
     throw new HttpError(409, 'Global entry is unavailable');
   if (before && mutation.operation !== 'create' && before.revision !== mutation.revision)
     throw new HttpError(409, 'Global revision changed');
+  if (
+    trackSuccessors && !acknowledged &&
+    ((lang !== undefined && lang !== 'en') || Object.keys(before?.definitions ?? {}).some((language) => language !== 'en'))
+  )
+    throw new HttpError(409, translationSaveRefresh);
   if (before?.kind === 'variables' && before.name === 'e') {
     if (mutation.operation !== 'remove' || lang !== undefined || id !== legacyEnhancedArrowGlobalId)
       throw new HttpError(422, 'The enhanced arrow is protected');
@@ -427,22 +449,44 @@ async function mutate(ctx: GlobalsContext, mutation: Mutation, sync: SyncState) 
       if (!locations) return requestNameProof(ctx, 'create', next.kind, next.name, null);
       files[locations.claim] = { id, kind: next.kind, name: next.name };
       const previous = next.definitions[mutation.lang];
+      const english = next.definitions.en;
+      const neutral =
+        trackSuccessors &&
+        previous &&
+        (previous.body === mutation.body || isMarkupOnly(previous.body, mutation.body));
+      if (trackSuccessors && mutation.lang !== 'en' && !english && !neutral)
+        throw new HttpError(422, 'The translation needs an English definition to translate');
       next.definitions[mutation.lang] = {
         body: mutation.body,
         revision,
-        updatedAt: at,
-        updatedBy: ctx.user.login,
-        ...(mutation.lang !== 'en' && next.definitions.en
-          ? {
-              sourceRevision: next.definitions.en.revision,
-              sourceUpdatedAt: next.definitions.en.updatedAt,
-            }
+        updatedAt: neutral ? previous.updatedAt : at,
+        updatedBy: neutral ? previous.updatedBy : ctx.user.login,
+        ...(mutation.lang === 'en' && neutral
+          ? { semanticRevision: globalEnglishRevision(previous) }
           : {}),
+        ...(mutation.lang !== 'en' && neutral
+          ? {
+              sourceRevision: previous.sourceRevision,
+              sourceUpdatedAt: previous.sourceUpdatedAt,
+            }
+          : mutation.lang !== 'en' && english
+            ? {
+                sourceRevision: trackSuccessors ? globalEnglishRevision(english) : english.revision,
+                sourceUpdatedAt: english.updatedAt,
+              }
+            : {}),
         // S1 c2cf5074 makes migration ancestry optional for post-migration cells.
         // Preserve real ancestry; never invent it for a new definition or language.
         ...(previous?.provenance ? { provenance: previous.provenance } : {}),
       };
     }
+    const englishSuccessors = appendEnglishSuccessor(
+      before?.englishSuccessors,
+      globalEnglishRevision(before?.definitions.en),
+      next.tombstone ? undefined : globalEnglishRevision(next.definitions.en),
+      trackSuccessors ? at : undefined,
+    );
+    if (englishSuccessors) next.englishSuccessors = englishSuccessors;
     next.revision = revision;
     admission(entrySchema, next);
     bounded(next, limits.entryBytes);
@@ -569,7 +613,7 @@ export async function globalsHandler(
         : route[1] !== input.mutation.id || route[2] !== (action === 'edit' ? 'body' : action)
     )
       throw new HttpError(400, 'Route and mutation do not match');
-    const result = await mutate(ctx, input.mutation, sync);
+    const result = await mutate(ctx, input.mutation, sync, input.translationAge);
     return result instanceof Response ? result : json({ kind: 'ok', value: result });
   } catch (error) {
     if (error instanceof RefRace)

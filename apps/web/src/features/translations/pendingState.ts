@@ -23,6 +23,8 @@ interface Edit {
 export type Update = ReturnType<typeof translationStateOf> & {
   /** The English the state was judged against (the draft's, when it edits both). */
   english: string;
+  evaluatedAt?: number;
+  publishedFallback?: 'age' | 'numbers' | 'dependency';
 };
 
 /**
@@ -70,11 +72,22 @@ export function needsUpdate(
   draft: Edit | undefined,
   lang: Lang,
   data: EditorData,
+  now = Date.now(),
 ): Update | null {
   if (lang === 'en' || !isTranslatable(saved, data.aliases)) return null;
-  const pending = pendingTooltip(saved, draft, lang);
-  const state = translationStateOf(pending, lang);
-  return state.state === 'outdated' && translatableEntry(saved, data)
-    ? { ...state, english: pending.text.en!.text }
-    : null;
+  const pending = pendingTooltip(saved, draft, lang, new Date(now).toISOString());
+  const fallbacks = data.bundle.translationFallbacks;
+  const state = translationStateOf(pending, lang, fallbacks ? now : undefined);
+  const publishedFallback = pending === saved && fallbacks?.tooltips[saved.hash]?.languages[lang];
+  if (
+    (state.state !== 'outdated' && !state.ageUnknown && !publishedFallback) ||
+    !translatableEntry(saved, data)
+  )
+    return null;
+  return {
+    ...state,
+    english: pending.text.en!.text,
+    ...(fallbacks && { evaluatedAt: now }),
+    ...(publishedFallback && { publishedFallback, exportedInEnglish: true }),
+  };
 }

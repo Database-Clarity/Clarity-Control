@@ -31,7 +31,8 @@ export function rememberOpenedFirst(signature: string, key: string) {
 
 export function stateText(row: QueueRow): string {
   if (row.reason === 'numbers') return 'Numbers';
-  return row.state === 'missing' ? 'Missing' : `Outdated · ${behindLabel(row.ageMs ?? 0)}`;
+  if (row.state === 'missing') return 'Missing';
+  return row.ageUnknown ? 'Outdated · Age unknown' : `Outdated · ${behindLabel(row.ageMs ?? 0)}`;
 }
 
 /** What a list row needs: its identity and name (the Current queue and the Upcoming view). */
@@ -54,13 +55,12 @@ const queueRowState = (row: QueueRow): RowState => ({
   text: stateText(row),
   state: row.state,
   exported: row.exportedInEnglish,
-  title:
-    row.reason === 'numbers'
-      ? row.exportedInEnglish
-        ? 'Numbers removed from English; this translation exports in English.'
-        : 'Numbers removed from English; tokens keep their frozen old values until removed.'
-      : row.exportedInEnglish
-        ? 'More than 90 days behind English, so the exported text is English'
+  title: row.exportedInEnglish
+    ? 'Published in English'
+    : row.numberFallback
+      ? 'English will replace this translation on the next publish.'
+      : row.reason === 'numbers'
+        ? 'Numbers removed from English. Tokens keep their frozen old values until removed.'
         : undefined,
 });
 

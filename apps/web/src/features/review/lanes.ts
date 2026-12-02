@@ -1,5 +1,6 @@
 import {
   globalsInPlaceDefinition,
+  globalTranslationExpired,
   refreshNumberFallbacks,
   stableStringify,
   translationBeforeDigest,
@@ -282,13 +283,24 @@ export function laneComparison(
 ): LaneComparison {
   const { lang, saved, id } = lane;
   const source = { before: published.text[lang]?.text, after: textOf(saved) };
+  const fallbacks = data.bundle.translationFallbacks;
+  const evaluatedAt = Date.parse(data.bundle.generatedAt);
   if (id !== undefined) {
     const pending = data.bundle.globalsPending?.find((entry) => entry.id === id);
     const cell = pending?.languages[lang];
     const record = data.bundle.globals?.entries.find((entry) => entry.id === id);
-    const available =
-      cell?.afterAvailable ??
-      (!record || !saved || !!globalsInPlaceDefinition(record.definitions, lang));
+    const previous = fallbacks && data.bundle.globalsReviewTranslations?.find((entry) => entry.id === id);
+    const beforeAvailable = previous
+      ? !globalTranslationExpired(
+          previous,
+          lang,
+          fallbacks.globalLanes?.[id]?.[lang] ?? fallbacks.globals[id] ?? 0,
+        )
+      : cell?.beforeAvailable !== false;
+    const available = fallbacks
+      ? !record || !saved || !globalTranslationExpired(record, lang, evaluatedAt)
+      : cell?.afterAvailable ??
+        (!record || !saved || !!globalsInPlaceDefinition(record.definitions, lang));
     const english = pending?.languages.en
       ? pending.languages.en.before
       : record?.definitions.en?.body;
@@ -297,7 +309,7 @@ export function laneComparison(
         ? { text: english ?? '', language: 'en' }
         : { text, language: lang };
     return {
-      before: side(source.before, cell?.beforeAvailable !== false),
+      before: side(source.before, beforeAvailable),
       after: side(source.after, available),
       source,
     };
@@ -307,9 +319,13 @@ export function laneComparison(
   else delete composed.text[lang];
   // The publisher's own step: a fixed formula ends this language's number fallback.
   refreshNumberFallbacks(composed, lang);
-  const cell = (tooltip: Tooltip): LaneText =>
-    publishedCell(data, tooltip, tooltip.text[lang] ? lang : 'en', 'live');
-  return { before: cell(published), after: cell(composed), source };
+  const cell = (tooltip: Tooltip, side: 'live' | 'next'): LaneText =>
+    publishedCell(data, tooltip, tooltip.text[lang] ? lang : 'en', side, new Set(), evaluatedAt);
+  return {
+    before: cell(published, 'live'),
+    after: cell(composed, fallbacks ? 'next' : 'live'),
+    source,
+  };
 }
 
 /**

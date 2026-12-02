@@ -3,8 +3,10 @@ import {
   emptyGitTree,
   enhancedSymbolPublisherCapability,
   globalsConfigWithoutMarks,
+  globalsInPlacePath,
   observeGlobalSources,
   legacyEnhancedArrowGlobalId,
+  translationAgeCapability,
   type GlobalSources,
 } from '@clarity/core';
 import type { GlobalRecord } from '../../../packages/core/src/globals/model.js';
@@ -312,6 +314,46 @@ describe('global entry routes (S5 integration)', () => {
     expect(saved.body.value).toMatchObject({ status: 'sync-pending', head: f.dataHead });
     const cause = Object.entries(f.current()).find(([path]) => path.startsWith('globals/causes/'));
     expect(cause?.[1]).toMatchObject({ operation: 'edit', beforeSources: before });
+  });
+
+  it('keeps global translation lineage across a neutral English rewrite', async () => {
+    bootstrap();
+    f.moveData({
+      '.publisher/PIN': {
+        sourceSha: pinSource,
+        capabilities: ['globalsRelease', 'globalsExportsV1', translationAgeCapability],
+      },
+      [globalsInPlacePath]: {
+        state: 'active', destination: live, legacyData: pinSource, legacyLive: pinSource,
+        migratedLive: pinSource, translationAge: true,
+      },
+      [`globals/entries/${id}.json`]: {
+        ...entry,
+        definitions: {
+          en: { ...entry.definitions.en, body: '#d value' },
+          de: { ...entry.definitions.en, body: 'Deutsch', revision: 'r2', sourceRevision: 'r1' },
+        },
+      },
+    });
+    await admitName((await observeGlobals(new GitHub(f.env))).sources);
+    const edit = (revision: string, body: string, clientVersion: boolean) =>
+      read(`${entryPath}/body`, 2, 'POST', {
+        expectedHead: f.dataHead,
+        mutation: { operation: 'edit', id, revision, lang: 'en', body },
+        ...(clientVersion && { translationAge: true }),
+      });
+    expect(await edit('r1', '#{d} value', false)).toMatchObject({ status: 409 });
+    const neutral = await edit('r1', '#{d} value', true);
+    expect(neutral.status, JSON.stringify(neutral.body)).toBe(200);
+    const rewritten = neutral.body.value!.entry as GlobalRecord;
+    expect(rewritten.definitions.en).toMatchObject({ semanticRevision: 'r1' });
+    expect(rewritten.englishSuccessors).toBeUndefined();
+    await admitName((await observeGlobals(new GitHub(f.env))).sources);
+    const changed = await edit(rewritten.revision, 'A different definition', true);
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    const saved = changed.body.value!.entry as GlobalRecord;
+    expect(saved.englishSuccessors).toEqual({ r1: saved.definitions.en!.updatedAt });
+    expect(saved.definitions.de?.sourceRevision).toBe('r1');
   });
 
   it('reads the real-head shape with a 2.37 MB installed config beyond GraphQL text', async () => {

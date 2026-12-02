@@ -1,7 +1,7 @@
 import { baseEnhancedPublishMessage } from './markup/baseEnhanced.js';
 import { historicalCategoryKey } from './categoryKeys.js';
 import { lowerConsumerMarkup } from './markup/braces.js';
-import { languages } from './languages.js';
+import { languages, type Lang } from './languages.js';
 import type { LegacyCatalog, LegacyFacts, LegacyMetadata, LegacyPerk } from './legacy.js';
 import {
   isTextlessDescription,
@@ -15,6 +15,11 @@ import type { AliasGroups } from './aliasGroups.js';
 import { validateTextWithReads } from './validation/index.js';
 import { numberTokens, numberValues, resolveNumberTokens } from './numbers/map.js';
 import { validateNumberTooltip } from './validation/numbers.js';
+import {
+  translationAge,
+  translationMaxAge,
+  type TranslationFallbackMode,
+} from './translationAge.js';
 import {
   bindInPlaceLocalVariables,
   globalsInPlaceLibraryText,
@@ -35,26 +40,49 @@ function exportFacts(facts: LegacyFacts | undefined): Partial<LegacyFacts> {
   };
 }
 
-export const translationMaxAge = 90 * 24 * 60 * 60 * 1000;
-/** Whether a translation is exported as the English text instead of its own (stale-translation fallback). */
-export function usesEnglishFallback(tooltip: Tooltip, language: keyof Tooltip['text']): boolean {
-  const english = tooltip.text.en;
+export { translationMaxAge };
+
+export function hasRetiredNumberFallback(tooltip: Tooltip, language: Lang): boolean {
   const translation = tooltip.text[language];
   return Boolean(
     language !== 'en' &&
-    english &&
-    english.text.trim() !== '' &&
-    translation &&
-    ((translation.sourceUpdatedAt !== undefined &&
-      Date.parse(english.updatedAt) - Date.parse(translation.sourceUpdatedAt) >
-        translationMaxAge) ||
-      (translation.text.includes('#{=') &&
-        numberTokens(translation.text).some((token) => {
-          const retired = token.id === undefined ? undefined : english.numbers?.retired[token.id];
-          return (
-            retired === null || (typeof retired === 'object' && retired.fallback.includes(language))
-          );
-        }))),
+    translation?.text.includes('#{=') &&
+    numberTokens(translation.text).some((token) => {
+      const retired =
+        token.id === undefined ? undefined : tooltip.text.en?.numbers?.retired[token.id];
+      return (
+        retired === null || (typeof retired === 'object' && retired.fallback.includes(language))
+      );
+    }),
+  );
+}
+
+/** The own-cell decision. Dependencies can require English while resolving an otherwise usable cell. */
+export function usesEnglishFallback(
+  tooltip: Tooltip,
+  language: Lang,
+  mode?: TranslationFallbackMode,
+): boolean {
+  const english = tooltip.text.en;
+  const translation = tooltip.text[language];
+  if (language === 'en' || !english?.text.trim() || !translation) return false;
+  if (hasRetiredNumberFallback(tooltip, language)) return true;
+  if (mode === 'validation') return false;
+  if (mode) {
+    if (mode.own) return mode.own(tooltip, language);
+    return (
+      translationAge(
+        english.updatedAt,
+        translation.sourceUpdatedAt,
+        tooltip.englishSuccessors,
+        mode.evaluationAt,
+      )?.expired === true
+    );
+  }
+  // Publisher-off targets and requests accepted under the earlier contract use the revision gap.
+  return (
+    translation.sourceUpdatedAt !== undefined &&
+    Date.parse(english.updatedAt) - Date.parse(translation.sourceUpdatedAt) > translationMaxAge
   );
 }
 export type LegacyEntry = LegacyMetadata &
@@ -191,6 +219,7 @@ export function mergeLivePerks(
 
 export interface LegacyExportOptions {
   globalsInPlace?: GlobalsInPlaceOptions;
+  translationFallback?: TranslationFallbackMode;
   /** Review uses the same resolved language and globals, with authored presentation intact. */
   preserveMarkupForPreview?: boolean;
   /** Set only after the publishing target and its bound TEST engine have been verified. */
@@ -245,20 +274,21 @@ export function exportLegacy(
     for (const language of languages) {
       const translation = tooltip.text[language];
       if (!translation) continue;
-      let englishFallback = usesEnglishFallback(tooltip, language);
+      let englishFallback = usesEnglishFallback(tooltip, language, options?.translationFallback);
       let exported = englishFallback && english ? english : translation;
+      const resolvedLanguage = englishFallback && options?.translationFallback ? 'en' : language;
       // Lower element-tagged text and delimited variables for the converter. Keep the
       // enhanced arrow marker through variant selection so it renders independently of globals.
       let resolved =
         exported.text.includes('#{=') && english
-          ? resolveNumberTokens(exported.text, numberValues(english, language))
+          ? resolveNumberTokens(exported.text, numberValues(english, resolvedLanguage))
           : exported.text;
       if (libraryText === undefined) {
         let source = resolved;
         if (globals) {
           try {
             try {
-              source = resolveGlobalsInPlace(resolved, language, globals);
+              source = resolveGlobalsInPlace(resolved, resolvedLanguage, globals);
               if (language !== 'en' && !englishFallback) {
                 const imported = globals.importFallback?.(source, language);
                 if (imported) throw imported;

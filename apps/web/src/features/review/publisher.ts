@@ -68,6 +68,7 @@ export const publishDriver = new PublishDriver({
   acknowledge(op) {
     // Held rows did not go live: they stay pending in Review, selectable for the next publish.
     const held = new Set(op.held?.map(({ hash }) => hash));
+    const fallbacks = useDataStore.getState().data?.bundle.translationFallbacks;
     useReviewSession.setState((state) => ({
       ...(op.translations
         ? {
@@ -89,6 +90,14 @@ export const publishDriver = new PublishDriver({
                   .map(({ id, expected }) => [id, expected]),
               ),
             },
+            ...(op.fallbackReview && fallbacks && {
+              globalFallbackBeforeAt: {
+                ...state.globalFallbackBeforeAt,
+                ...Object.fromEntries(op.globals
+                  .filter(({ id }) => !op.refusedGlobals?.some((refused) => refused.id === id))
+                  .map(({ id }) => [id, fallbacks.globals[id] ?? null])),
+              },
+            }),
           }
         : {}),
       acknowledgments: {
@@ -101,6 +110,10 @@ export const publishDriver = new PublishDriver({
               {
                 digest: op.markers?.[hash] ?? op.expected[hash]!,
                 previous: op.previous[hash] ?? undefined,
+                ...(op.fallbackReview && fallbacks && {
+                  fallback: op.fallbackReview.tooltips[hash] ?? [],
+                  fallbackBeforeAt: fallbacks.tooltips[hash]?.evaluatedAt,
+                }),
               },
             ]),
         ),

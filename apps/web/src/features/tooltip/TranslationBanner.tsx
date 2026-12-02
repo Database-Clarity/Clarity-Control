@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { translationStateOf, type Lang, type Tooltip } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { needsUpdate, type Update } from '../translations/pendingState';
@@ -11,6 +11,53 @@ type Shown = Omit<Update, 'english'>;
 
 /** Live output falls back strictly after 90 days, so 90 and a bit must not read "90 days". */
 const daysBehind = (ageMs: number) => Math.ceil(ageMs / 86_400_000);
+const day = 86_400_000;
+
+function deadlineText(update: Shown, words: number | undefined) {
+  if (update.evaluatedAt === undefined) return;
+  const age =
+    update.ageMs === undefined
+      ? 'Age unknown'
+      : update.ageMs < day
+        ? 'Less than one day behind'
+        : `${Math.floor(update.ageMs / day)} ${update.ageMs < 2 * day ? 'day' : 'days'} behind`;
+  if (update.publishedFallback) {
+    const reason =
+      update.publishedFallback === 'numbers'
+        ? 'English removed a number this translation uses'
+        : update.publishedFallback === 'dependency'
+          ? 'A shared definition or import lacks a usable translation'
+          : age;
+    return {
+      full: `Published in English. ${reason}.`,
+      short: 'Published in English',
+      narrow: 'Published in English',
+    };
+  }
+  const remaining =
+    update.deadline === undefined ? undefined : update.deadline + 1 - update.evaluatedAt;
+  if (update.numberFallback || (remaining !== undefined && remaining <= 0))
+    return {
+      full: `${update.numberFallback ? 'Uses a number English removed' : age}. English will replace this on the next publish.`,
+      short: 'English on the next publish',
+      narrow: 'English next publish',
+    };
+  if (remaining !== undefined) {
+    const days = Math.ceil(remaining / day);
+    const duration = `${days} ${days === 1 ? 'day' : 'days'}`;
+    return {
+      full: `${age}. ${duration} until English replaces this on publish.`,
+      short: `${duration} until English on publish`,
+      narrow: `${days} d until English`,
+    };
+  }
+  if (update.reason === 'numbers') return;
+  return {
+    full: `${update.state === 'outdated' ? `English changed${words ? ` (${words} ${words === 1 ? 'word' : 'words'})` : ''}. ` : ''}Age unknown.`,
+    short: 'Age unknown',
+    narrow: 'Age unknown',
+  };
+}
 
 /** The banner's words: in full, and short for a narrow pane. */
 function bannerText(update: Shown, words: number | undefined): { full: string; short: string } {
@@ -51,9 +98,12 @@ export function TranslationBannerView({
   onUndo?: () => void;
 }) {
   if (!update && !onUndo) return null;
-  const { full, short } = update
-    ? bannerText(update, words)
-    : { full: 'Marked as still correct', short: 'Marked as still correct' };
+  const deadline = update && deadlineText(update, words);
+  const { full, short } =
+    deadline ??
+    (update
+      ? bannerText(update, words)
+      : { full: 'Marked as still correct', short: 'Marked as still correct' });
   return (
     <div
       className={styles.banner}
@@ -64,7 +114,8 @@ export function TranslationBannerView({
         <span className={styles.full}>{full}</span>
         <span className={styles.short}>{short}</span>
         <span className={styles.narrow}>
-          {update ? (update.exportedInEnglish ? 'Published in English' : 'English changed') : short}
+          {deadline?.narrow ??
+            (update ? (update.exportedInEnglish ? 'Published in English' : 'English changed') : short)}
         </span>
       </p>
       {(onConfirm || onUndo) && (
@@ -108,21 +159,42 @@ export function TranslationBanner({
   onConfirm?: () => void;
   onUndo?: () => void;
 }) {
+  const [evaluatedAt, setEvaluatedAt] = useState(Date.now);
+  const hasFallbacks = data.bundle.translationFallbacks !== undefined;
+  useEffect(() => {
+    if (!hasFallbacks) return;
+    const updateTime = () => setEvaluatedAt(Date.now());
+    updateTime();
+    window.addEventListener('focus', updateTime);
+    return () => window.removeEventListener('focus', updateTime);
+  }, [hasFallbacks, saved, lang]);
   const update = useMemo(
-    () => needsUpdate(saved, base && next && { base, next, translationRevisions }, lang, data),
-    [saved, base, next, lang, data, translationRevisions],
+    () =>
+      needsUpdate(
+        saved, base && next && { base, next, translationRevisions }, lang, data, evaluatedAt,
+      ),
+    [saved, base, next, lang, data, translationRevisions, evaluatedAt],
   );
+  const deadline = update?.deadline;
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const remaining = deadline + 1 - evaluatedAt;
+    const elapsedBoundary = day - ((evaluatedAt - deadline) % day + day) % day;
+    const countdownBoundary = remaining > 0 ? (remaining - 1) % day + 1 : Infinity;
+    const next = evaluatedAt + Math.min(elapsedBoundary, countdownBoundary);
+    const timer = window.setTimeout(() => setEvaluatedAt(Date.now()), Math.max(1, next - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [deadline, evaluatedAt]);
   const words = useChangeSize(
     update?.sourceUpdatedAt &&
-      update.ageMs &&
-      !update.exportedInEnglish &&
       !suspended &&
       // Words are counted between saved texts, never against English still being typed.
       update.english === saved.text.en?.text
       ? { hash: saved.hash, sourceUpdatedAt: update.sourceUpdatedAt, current: update.english }
       : undefined,
   );
-  const reviewed = update && onConfirm && translationStateOf(saved, lang);
+  const reviewed = update && onConfirm &&
+    translationStateOf(saved, lang, hasFallbacks ? evaluatedAt : undefined);
   return (
     <TranslationBannerView
       update={update ?? undefined}

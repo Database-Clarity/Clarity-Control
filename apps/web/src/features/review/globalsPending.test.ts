@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { publishableHash, type GlobalsPending, type Tooltip } from '@clarity/core';
+import { publishableHash, translationMaxAge, type GlobalsPending, type Tooltip } from '@clarity/core';
 import { bundleSchema } from '../../services/bundleSchema';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
@@ -12,6 +12,7 @@ import {
   publishedText,
   publishedCell,
   rowIdentity,
+  reviewedFallbacks,
 } from './globalsPending';
 import { classifyTooltip, localKind } from './kinds';
 import { pendingTooltips, publishableHashes, publishSelection } from './model';
@@ -35,6 +36,47 @@ const make = (hash: number, text: string): Tooltip => ({
   hash,
   text: { en: { text, updatedAt: at, updatedBy: 'fixture' } },
   associated: [],
+});
+
+it('lists a published global at its own deadline while keeping the committed availability', async () => {
+  const data = await state([]);
+  const global = data.bundle.globals!.entries[0]!;
+  const english = global.definitions.en!;
+  global.definitions.de = { ...english, body: 'Deutsche Notiz', sourceRevision: 'old' };
+  global.englishSuccessors = { old: at };
+  data.bundle.globalsReviewTranslations = [global];
+  const before = Date.parse(at) + translationMaxAge;
+  data.bundle.translationFallbacks = { tooltips: {}, globals: { [global.id]: before } };
+  expect((await pendingTooltips(data, undefined, undefined, before)).filter(({ part }) => part)).toEqual([]);
+  const pending = (await pendingTooltips(data, undefined, undefined, before + 1)).filter(({ part }) => part);
+  expect(pending).toMatchObject([
+    { fallbackChanges: [{ lang: 'de', english: true, cause: 'age' }], part: { pending: { id: global.id } } },
+  ]);
+  expect(reviewedFallbacks(data, pending, before + 1)?.globals).toEqual({ [global.id]: ['de'] });
+});
+
+it('uses committed import cells until the imported tooltip is selected', async () => {
+  const data = await state([]);
+  const reader = make(12, 'English\nimport main from 13');
+  reader.text.de = { ...reader.text.en!, text: 'Deutsch\nimport main from 13' };
+  const source = make(13, 'English source');
+  source.text.de = { ...source.text.en!, text: 'Neue deutsche Quelle' };
+  data.bundle.tooltips[13] = source;
+  data.bundle.translationFallbacks = { tooltips: {}, globals: {} };
+  data.bundle.globalsReviewImportCells = {
+    13: {
+      en: { main: 'Published English', secondary: 'Published English' },
+      de: { main: 'Published English', secondary: 'Published English', englishFallback: true },
+    },
+  };
+  expect(publishedCell(data, reader, 'de', 'next', new Set([12]))).toEqual({
+    text: reader.text.en!.text,
+    language: 'en',
+  });
+  expect(publishedCell(data, reader, 'de', 'next', new Set([12, 13]))).toEqual({
+    text: reader.text.de.text,
+    language: 'de',
+  });
 });
 
 it('resolves bilingual shared variables with a selected Base/Enhanced import', async () => {

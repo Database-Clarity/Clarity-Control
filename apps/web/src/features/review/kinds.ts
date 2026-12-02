@@ -73,10 +73,11 @@ export function reviewGlobals(
   hash: number,
   side: 'live' | 'next' = 'next',
   selected?: ReadonlySet<number>,
+  evaluationAt?: number,
 ) {
   if (hash === showcaseTooltipHash) return showcaseGlobals;
   const globals = diffGlobals(data, {}, lang, hash, 'live');
-  return hash < 0 ? globals : publishedGlobals(globals, data, lang, side, selected);
+  return hash < 0 ? globals : publishedGlobals(globals, data, lang, side, selected, hash, evaluationAt);
 }
 
 /** Languages whose saved source or exported text differs. */
@@ -163,19 +164,22 @@ export async function classifyTooltip(
   before: Tooltip,
   saved: Tooltip,
   selected?: ReadonlySet<number>,
+  evaluationAt = Date.now(),
 ): Promise<Classification | undefined> {
+  const includes = selected ??
+    (data.bundle.translationFallbacks && saved.hash >= 0 ? new Set([saved.hash]) : undefined);
   // A selected shared translation can change a cell even when its authored source is identical.
-  const comparedLanguages = selected
+  const comparedLanguages = includes
     ? languages.filter((lang) => before.text[lang] || saved.text[lang])
     : textLanguages(before, saved);
   const outputs = await Promise.all(
     comparedLanguages.map((lang) => {
-      const previous = publishedCell(data, before, lang, 'live');
-      const current = publishedCell(data, saved, lang, 'next', selected);
+      const previous = publishedCell(data, before, lang, 'live', undefined, evaluationAt);
+      const current = publishedCell(data, saved, lang, 'next', includes, evaluationAt);
       return classifyRendered(
         previous.text,
         current.text,
-        reviewGlobals(data, current.language, saved.hash, 'next', selected),
+        reviewGlobals(data, current.language, saved.hash, 'next', includes, evaluationAt),
         data.bundle.globalsPending && saved.hash >= 0
           ? reviewGlobals(data, previous.language, saved.hash, 'live')
           : undefined,
@@ -216,6 +220,8 @@ interface Classified {
   published: Tooltip | null;
   tooltips: EditorData['bundle']['tooltips'];
   aliases: EditorData['aliases'];
+  savedVersion?: string;
+  fallbackSnapshot?: EditorData['bundle']['translationFallbacks'];
   value: Classification | undefined;
 }
 interface KindsState {
@@ -236,7 +242,10 @@ export function kindOf(
   const done = byHash[rowKey(entry)];
   // A reload (Refresh) brings equal saved text in new objects: the word stays while it is checked
   // again against the new imports, never blanking.
-  return done && done.published === published.tooltip && sameSaved(done, entry.tooltip)
+  return done &&
+    done.published === published.tooltip &&
+    (done.fallbackSnapshot === undefined || done.savedVersion === entry.savedVersion) &&
+    sameSaved(done, entry.tooltip)
     ? done.value
     : undefined;
 }
@@ -254,6 +263,8 @@ const running = new Map<
     before: Tooltip;
     tooltips: EditorData['bundle']['tooltips'];
     aliases: EditorData['aliases'];
+    savedVersion?: string;
+    fallbackSnapshot?: EditorData['bundle']['translationFallbacks'];
   }
 >();
 
@@ -264,11 +275,12 @@ const running = new Map<
 export function classifyRows(
   rows: readonly { entry: PendingTooltip; published: Published | undefined }[],
   data: EditorData,
+  evaluationAt = Date.now(),
 ) {
   const byHash = useKinds.getState().byHash;
   const {
     aliases,
-    bundle: { tooltips },
+    bundle: { tooltips, translationFallbacks: fallbackSnapshot },
   } = data;
   for (const { entry, published } of rows) {
     if (localKind(entry) || published?.status !== 'ready' || !published.tooltip) continue;
@@ -281,7 +293,9 @@ export function classifyRows(
       done.saved === saved &&
       done.published === before &&
       done.tooltips === tooltips &&
-      done.aliases === aliases
+      done.aliases === aliases &&
+      done.fallbackSnapshot === fallbackSnapshot &&
+      (!fallbackSnapshot || done.savedVersion === entry.savedVersion)
     ) {
       // A return to the checked snapshot supersedes a check still running for another snapshot.
       running.delete(key);
@@ -293,14 +307,16 @@ export function classifyRows(
       pending?.saved === saved &&
       pending.before === before &&
       pending.tooltips === tooltips &&
-      pending.aliases === aliases
+      pending.aliases === aliases &&
+      pending.fallbackSnapshot === fallbackSnapshot &&
+      (!fallbackSnapshot || pending.savedVersion === entry.savedVersion)
     )
       continue;
-    const request = { saved, before, tooltips, aliases };
+    const request = { saved, before, tooltips, aliases, fallbackSnapshot, savedVersion: entry.savedVersion };
     running.set(key, request);
     const check = isLane(entry)
       ? classifyLane(data, entry, before)
-      : classifyTooltip(data, before, saved);
+      : classifyTooltip(data, before, saved, undefined, evaluationAt);
     void check.then((value) => {
       // A newer check for this row (new saved text, published text, or imports) owns the result.
       if (running.get(key) !== request) return;
@@ -320,6 +336,8 @@ export function classifyRows(
             published: before,
             tooltips,
             aliases,
+            fallbackSnapshot,
+            savedVersion: entry.savedVersion,
             value: unproven ? { kind: 'Definition changed' as const } : value,
           },
         },

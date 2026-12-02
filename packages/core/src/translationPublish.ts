@@ -173,6 +173,7 @@ export async function composeTooltipTranslation(
   entry: LangText | undefined,
   fallbackIds: readonly number[],
   liveAliases: Aliases,
+  mode?: 'validation',
 ): Promise<{ tooltip: Tooltip; marker: string }> {
   translationLanguageSchema.parse(lang);
   if ((live.hash >= 1 && live.hash <= 3) || Object.hasOwn(liveAliases, live.hash))
@@ -207,7 +208,7 @@ export async function composeTooltipTranslation(
     if (changed) text.en = { ...english, numbers: { ...numbers, retired } };
   }
   const tooltip = { ...live, text };
-  return { tooltip, marker: await publishableHash(tooltip, liveAliases) };
+  return { tooltip, marker: await publishableHash(tooltip, liveAliases, mode) };
 }
 
 export function composeGlobalTranslation(

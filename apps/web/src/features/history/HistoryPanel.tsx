@@ -323,9 +323,7 @@ function HistoryContent({
           const sourceUpdatedAt = entry?.sourceUpdatedAt;
           if (
             sourceUpdatedAt &&
-            saved &&
-            saved.text === entry.text &&
-            saved.sourceUpdatedAt !== sourceUpdatedAt
+            (saved?.text !== entry.text || saved.sourceUpdatedAt !== sourceUpdatedAt)
           )
             revisions[lang] = { commit, sourceUpdatedAt, restore: true };
         }

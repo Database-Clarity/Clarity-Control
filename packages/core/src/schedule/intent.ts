@@ -67,6 +67,7 @@ const common = {
   createdAt: timestampSchema,
   /** SHA-256 of the exact UTF-8 HTTP request bytes; the Worker computes it. */
   bodyDigest: digest,
+  translationAge: z.literal(true).optional(),
 };
 export const scheduleIntentSchema = z.discriminatedUnion('kind', [
   z

@@ -5,6 +5,7 @@ import { languages, type Lang } from '../languages.js';
 import { showcaseTooltipHash } from '../markup/showcase.js';
 import { numberTokens } from '../numbers/map.js';
 import type { Tooltip } from '../schemas.js';
+import { translationAge } from '../translationAge.js';
 
 export interface DriftEntry {
   tooltip: Tooltip;
@@ -35,14 +36,16 @@ export interface OutdatedTranslation {
   tooltip: Tooltip;
   language: Lang;
   sourceUpdatedAt: string;
-  ageMs: number;
-  exportedInEnglish: boolean;
+  ageMs?: number;
+  deadline?: number;
+  exportedInEnglish?: boolean;
 }
 
 export function outdatedTranslations(
   tooltips: readonly Tooltip[],
   selectedLanguages: readonly Lang[] = languages,
   aliases: Aliases = {},
+  evaluationAt?: number,
 ): OutdatedTranslation[] {
   const selected = new Set(selectedLanguages);
   const entries: OutdatedTranslation[] = [];
@@ -52,21 +55,24 @@ export function outdatedTranslations(
       if (language === 'en' || !selected.has(language)) continue;
       const sourceUpdatedAt = tooltip.text[language]?.sourceUpdatedAt;
       if (!sourceUpdatedAt) continue;
-      const ageMs = Date.parse(tooltip.text.en.updatedAt) - Date.parse(sourceUpdatedAt);
-      if (ageMs > 0) {
+      if (Date.parse(tooltip.text.en.updatedAt) > Date.parse(sourceUpdatedAt)) {
+        const state = translationStateOf(tooltip, language, evaluationAt);
         entries.push({
           tooltip,
           language,
           sourceUpdatedAt,
-          ageMs,
-          exportedInEnglish: usesEnglishFallback(tooltip, language),
+          ageMs: state.ageMs,
+          ...(state.deadline !== undefined && { deadline: state.deadline }),
+          exportedInEnglish: state.exportedInEnglish,
         });
       }
     }
   }
   return entries.sort(
     (a, b) =>
-      b.ageMs - a.ageMs || a.tooltip.hash - b.tooltip.hash || a.language.localeCompare(b.language),
+      (b.ageMs ?? -1) - (a.ageMs ?? -1) ||
+      a.tooltip.hash - b.tooltip.hash ||
+      a.language.localeCompare(b.language),
   );
 }
 
@@ -78,11 +84,16 @@ export interface TranslationQueueEntry {
   state: TranslationState;
   /** Removed English numbers still referenced by this translation. */
   reason?: 'numbers';
-  /** Only for `outdated`: English revision gap in ms (0 when only numbers are flagged). */
+  /** Elapsed time since the first English change after this source, when known. */
   ageMs?: number;
+  /** The translation is eligible for timed fallback strictly after this UTC instant. */
+  deadline?: number;
+  ageUnknown?: true;
   /** Only for `outdated`: the English revision the translation was based on, when known. */
   sourceUpdatedAt?: string;
-  /** Only for `outdated`: English is exported instead (stale source or an unfreezable number). */
+  /** An unfreezable retired number makes the next publication use English. */
+  numberFallback?: true;
+  /** The pre-fence resolver's inferred output. After cut-over, use the bundle's committed flags. */
   exportedInEnglish?: boolean;
 }
 
@@ -94,12 +105,13 @@ const stateRank: Record<TranslationState, number> = { outdated: 0, missing: 1, c
  * revision or references a removed English number. Everything else (including translations without
  * a known source revision) is `current`. Aliases, archived tooltips, and tooltips without English
  * text are never listed.
- * Order: outdated (largest gap first), then missing, then current; ties by hash, language.
+ * Order: outdated (longest elapsed age first), then missing, then current; ties by hash, language.
  */
 export function translationQueue(
   tooltips: readonly Tooltip[],
   selectedLanguages: readonly Lang[] = languages,
   aliases: Aliases = {},
+  evaluationAt?: number,
 ): TranslationQueueEntry[] {
   const selected = new Set(selectedLanguages);
   const entries: TranslationQueueEntry[] = [];
@@ -107,13 +119,13 @@ export function translationQueue(
     if (!isTranslatable(tooltip, aliases)) continue;
     for (const language of languages) {
       if (language === 'en' || !selected.has(language)) continue;
-      entries.push({ tooltip, language, ...translationStateOf(tooltip, language) });
+      entries.push({ tooltip, language, ...translationStateOf(tooltip, language, evaluationAt) });
     }
   }
   return entries.sort(
     (a, b) =>
       stateRank[a.state] - stateRank[b.state] ||
-      (b.ageMs ?? 0) - (a.ageMs ?? 0) ||
+      (b.ageMs ?? -1) - (a.ageMs ?? -1) ||
       a.tooltip.hash - b.tooltip.hash ||
       a.language.localeCompare(b.language),
   );
@@ -136,25 +148,45 @@ export function isTranslatable(tooltip: Tooltip, aliases: Aliases = {}): boolean
 export function translationStateOf(
   tooltip: Tooltip,
   language: Lang,
+  evaluationAt?: number,
 ): Omit<TranslationQueueEntry, 'tooltip' | 'language'> {
   const english = tooltip.text.en!;
   const translation = tooltip.text[language];
   if (!translation) return { state: 'missing' };
   const sourceUpdatedAt = translation.sourceUpdatedAt;
-  const ageMs = sourceUpdatedAt ? Date.parse(english.updatedAt) - Date.parse(sourceUpdatedAt) : 0;
+  const behind = !!sourceUpdatedAt && Date.parse(english.updatedAt) > Date.parse(sourceUpdatedAt);
   const retired = english.numbers?.retired;
   const removedNumbers =
     retired &&
     numberTokens(translation.text).some(({ id }) => id !== undefined && Object.hasOwn(retired, id));
-  if (removedNumbers || (sourceUpdatedAt && ageMs > 0))
+  if (evaluationAt === undefined) {
+    if (!removedNumbers && !behind) return { state: 'current' };
     return {
       state: 'outdated',
       ...(removedNumbers ? { reason: 'numbers' as const } : {}),
-      ageMs: Math.max(0, ageMs),
+      ageMs: behind ? Date.parse(english.updatedAt) - Date.parse(sourceUpdatedAt) : 0,
       sourceUpdatedAt,
       exportedInEnglish: usesEnglishFallback(tooltip, language),
     };
-  return { state: 'current' };
+  }
+  const age = translationAge(
+    english.updatedAt,
+    sourceUpdatedAt,
+    tooltip.englishSuccessors,
+    evaluationAt,
+  );
+  if (removedNumbers || behind || age)
+    return {
+      state: 'outdated',
+      ...(removedNumbers ? { reason: 'numbers' as const } : {}),
+      sourceUpdatedAt,
+      ...(age ? { ageMs: age.elapsedMs, deadline: age.deadline } : {}),
+      ...((behind || !sourceUpdatedAt) && !age ? { ageUnknown: true as const } : {}),
+      ...(usesEnglishFallback(tooltip, language, 'validation')
+        ? { numberFallback: true as const }
+        : {}),
+    };
+  return sourceUpdatedAt ? { state: 'current' } : { state: 'current', ageUnknown: true };
 }
 
 /**

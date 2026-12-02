@@ -10,6 +10,8 @@ import {
   globalsPendingSchema,
   hashSchema,
   languages,
+  legacyPerkSchema,
+  translationFallbacksSchema,
 } from '@clarity/core';
 import { z } from 'zod';
 import { translationPublishSchema } from './translationPublish';
@@ -62,6 +64,10 @@ export const bundleSchema = z.object({
   globalsPending: globalsPendingSchema.optional(),
   /** Published authored sources targeted by numeric imports in Review. */
   globalsReviewImports: z.record(z.string().regex(/^\d+$/), tooltipSchema).optional(),
+  /** LIVE editor cells of the numeric import targets, with committed fallback flags. */
+  globalsReviewImportCells: z.record(z.string().regex(/^\d+$/), legacyPerkSchema.shape.editor).optional(),
+  /** Published translated definitions retain their authored revisions for Review. */
+  globalsReviewTranslations: z.array(globalRecordSchema).optional(),
   /** Published bodies of unchanged entries whose saved references follow a pending rename. */
   globalsReviewDefinitions: z
     .record(globalIdSchema, z.partialRecord(z.enum(languages), z.string()))
@@ -71,6 +77,8 @@ export const bundleSchema = z.object({
    * contract: their Review has nothing to publish and the ordinary list is unchanged.
    */
   translationPublish: translationPublishSchema.optional().catch(undefined),
+  /** Committed fallback decisions, and the publication capability that produces them. */
+  translationFallbacks: translationFallbacksSchema.optional(),
   /** Publish requests waiting in the Worker's queue (written by the publisher pipeline; absent until it runs). */
   publishQueue: z
     .array(

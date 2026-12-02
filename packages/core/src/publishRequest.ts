@@ -3,6 +3,7 @@ import { hashSchema } from './legacy.js';
 import { stableStringify } from './contentHash.js';
 import type { BatchPublishPayload } from './schedule/index.js';
 import { globalPublishSelectionSchema } from './globals/inPlaceReview.js';
+import { fallbackReviewSchema, reviewedFallbackLanguagesSchema } from './translationFallbacks.js';
 
 export const publishOpIdSchema = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
@@ -112,6 +113,7 @@ export const publishBodySchema = z
      */
     selection: z.literal('whole').optional(),
     impact: publishImpactRequestSchema.optional(),
+    fallbackReview: fallbackReviewSchema.optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -121,6 +123,14 @@ export const publishBodySchema = z
       ctx.addIssue({ code: 'custom', message: 'Exactly one expected digest per hash is required' });
     if (v.impact && v.selection !== 'whole')
       ctx.addIssue({ code: 'custom', message: 'Generated impact requires one whole selection' });
+    if (
+      v.fallbackReview &&
+      (Object.keys(v.fallbackReview.tooltips).some((hash) => !Object.hasOwn(v.expected, hash)) ||
+        Object.keys(v.fallbackReview.globals).some(
+          (id) => !v.globals?.some((global) => global.id === id),
+        ))
+    )
+      ctx.addIssue({ code: 'custom', message: 'Fallback review must name selected rows' });
   });
 const publishPayloadBase = z
   .object({
@@ -148,6 +158,7 @@ export const publishPayloadSchema = publishPayloadBase.superRefine((v, ctx) => {
       globals: v.globals,
       selection: v.selection,
       impact: v.impact,
+      fallbackReview: v.fallbackReview,
     }).success
   )
     ctx.addIssue({ code: 'custom', message: 'Invalid publish intent' });
@@ -161,8 +172,14 @@ export const publishSelectionPartPath = (userId: number, opId: string, part: num
 export const publishSelectionRowsSchema = z
   .array(
     z.union([
-      z.object({ hash: hashSchema, expected: digest }).strict(),
-      globalPublishSelectionSchema,
+      z
+        .object({
+          hash: hashSchema,
+          expected: digest,
+          fallback: reviewedFallbackLanguagesSchema.optional(),
+        })
+        .strict(),
+      globalPublishSelectionSchema.extend({ fallback: reviewedFallbackLanguagesSchema.optional() }),
     ]),
   )
   .min(1)
@@ -185,6 +202,7 @@ const stagedPublishBodySchema = z
     opId: publishOpIdSchema,
     staged: publishSelectionManifestSchema,
     impact: publishImpactRequestSchema,
+    translationAge: z.literal(true).optional(),
   })
   .strict();
 export const stagedPublishTransportSchema = z.union([
@@ -199,6 +217,7 @@ export const stagedPublishPayloadSchema = publishPayloadBase
     expected: true,
     globals: true,
     selection: true,
+    fallbackReview: true,
   })
   .extend(stagedPublishBodySchema.shape);
 export type StagedPublishPayload = z.infer<typeof stagedPublishPayloadSchema>;
@@ -232,6 +251,7 @@ export async function publishIntentDigest(value: PublishIntent): Promise<string>
           }),
       ...(value.selection === undefined ? {} : { selection: value.selection }),
       ...(value.impact === undefined ? {} : { impact: value.impact }),
+      ...(value.fallbackReview === undefined ? {} : { fallbackReview: value.fallbackReview }),
     }),
   );
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>

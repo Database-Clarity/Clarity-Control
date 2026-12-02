@@ -152,10 +152,20 @@ async function landSaveParts(
   const tooltips: Tooltip[] = [];
   const rawFiles: Record<string, string> = {};
   const trailers: SaveTrailers = { kept: [], changed: [], carried: [], marked: [], restored: [] };
+  const acceptedAt = new Date().toISOString();
   for (const { plan } of plans) {
     for (const { hash, raw, write } of plan.files) {
-      tooltips.push(JSON.parse(raw) as Tooltip);
-      if (write) rawFiles[`tooltips/${hash}.json`] = raw;
+      const tooltip = JSON.parse(raw) as Tooltip;
+      const predecessor = plan.trailers.successorSources?.[hash];
+      if (write) {
+        // The signed part binds the predecessor and the complete row. This is the first point
+        // where the parts can share the timestamp of their atomic acceptance.
+        if (predecessor && tooltip.englishSuccessors) {
+          tooltip.englishSuccessors[predecessor] = acceptedAt;
+          rawFiles[`tooltips/${hash}.json`] = blobContent(tooltip);
+        } else rawFiles[`tooltips/${hash}.json`] = raw;
+      }
+      tooltips.push(tooltip);
     }
     trailers.kept.push(...plan.trailers.kept);
     trailers.changed.push(...plan.trailers.changed);

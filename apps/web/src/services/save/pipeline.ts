@@ -30,7 +30,10 @@ export function permissionError(changes: Change[], user: Me | null): string | nu
     const { text: nextText, ...nextFields } = change.next;
     if (!canEditTooltipFields(user)) {
       if (!change.base) return 'Translators cannot create tooltips.';
-      if (stableStringify(beforeFields) !== stableStringify(nextFields)) {
+      if (
+        stableStringify({ ...beforeFields, englishSuccessors: undefined }) !==
+        stableStringify({ ...nextFields, englishSuccessors: undefined })
+      ) {
         return `Tooltip ${change.hash}: translators can change only their assigned languages. Other fields changed.`;
       }
     }
@@ -71,7 +74,7 @@ export async function prepareChanges(
   const issues = await requestSaveValidation(
     changes,
     data,
-    liveFallback(changes, now, noTranslationImpact, data.bundle.tooltips),
+    liveFallback(changes, now, noTranslationImpact, data.bundle.tooltips, !!data.bundle.translationFallbacks),
     options.clearing === true && (user.role === 'maintainer' || user.role === 'editor'),
   );
   if (issues.some((issue) => issue.severity === 'error')) {
@@ -92,6 +95,7 @@ export async function prepareChanges(
   return Promise.all(
     changes.map(async (change) => ({
       ...change,
+      ...(data.bundle.translationFallbacks && { translationAge: true as const }),
       next: await enrichTooltip({
         before: change.base ?? undefined,
         next: change.next,

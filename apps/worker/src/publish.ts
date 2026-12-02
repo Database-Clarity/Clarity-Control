@@ -28,6 +28,7 @@ import {
   wholeSelectionMaxRows,
   heldRowSchema,
   globalsInPlacePath,
+  translationAgeEnabled,
   globalsInPlacePublishContract,
   aliasGroupsPath,
   isTextlessDescription,
@@ -98,6 +99,18 @@ import {
 } from './translationPublish.js';
 
 const envelopeSchema = z.object({ payload: z.string(), sig: z.string() }).strict();
+function requireFallbackReview(
+  reviewed: boolean,
+  fence: unknown,
+  pin: unknown,
+  destination: string,
+) {
+  if (reviewed !== translationAgeEnabled(fence, pin, destination))
+    throw new HttpError(
+      409,
+      'Reload Review changes to review translation fallback for this target.',
+    );
+}
 const logSchema = z.object({
   intentDigest: z.string().nullable(),
   request: z.unknown().optional(),
@@ -439,13 +452,24 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
           throw new HttpError(422, `Tooltip ${hash} has no text to publish`);
         if (
           !tooltip ||
-          (await inactivePublishableHash(tooltip, aliases, moves)) !== value.expected[hash]
+          (await inactivePublishableHash(
+            tooltip,
+            aliases,
+            moves,
+            value.fallbackReview ? 'validation' : undefined,
+          )) !== value.expected[hash]
         ) {
           throw new HttpError(409, `Tooltip ${hash} changed since review; refresh saved changes`);
         }
       }
       checkedHead = snapshot.head;
     }
+    requireFallbackReview(
+      value.fallbackReview !== undefined,
+      snapshot.files.at(-1)?.value,
+      snapshot.files[1 + paths.length]?.value,
+      intent.liveBranch,
+    );
     const envelope = await signRequest(github.env, {
       ...intent,
       createdAt: new Date().toISOString(),
@@ -475,8 +499,15 @@ async function stagePublishSelection(
       closed,
     );
     const [permissions, saved, pin, fence, queued, log] = snapshot.files;
-    const access = requireAccess(permissionsSchema.parse(permissions?.value), user, ['maintainer', 'editor']);
-    admitShowcase(part.rows.flatMap((row) => ('hash' in row ? [row.hash] : [])), access, pin?.value);
+    const access = requireAccess(permissionsSchema.parse(permissions?.value), user, [
+      'maintainer',
+      'editor',
+    ]);
+    admitShowcase(
+      part.rows.flatMap((row) => ('hash' in row ? [row.hash] : [])),
+      access,
+      pin?.value,
+    );
     if (
       fence?.value !== undefined &&
       new URL(request.url).searchParams.get('contract') !== globalsInPlacePublishContract
@@ -553,7 +584,10 @@ async function publishWhole(
       [{ path: 'globals', depth: 1 }],
     );
     const [permissions, queued, log, pin, account, fenceFile] = snapshot.files;
-    const access = requireAccess(permissionsSchema.parse(permissions?.value), user, ['maintainer', 'editor']);
+    const access = requireAccess(permissionsSchema.parse(permissions?.value), user, [
+      'maintainer',
+      'editor',
+    ]);
     admitShowcase(hashes, access, pin?.value);
     if (
       fenceFile?.value !== undefined &&
@@ -591,6 +625,12 @@ async function publishWhole(
     if (staged && !capabilities.includes(stagedPublishCapability))
       throw new HttpError(409, 'Update the installed publisher before publishing this selection.');
     const fence = inPlaceAdmission(fenceFile?.value, pin?.value, hashes, intent.liveBranch);
+    requireFallbackReview(
+      staged ? intent.translationAge === true : intent.fallbackReview !== undefined,
+      fenceFile?.value,
+      pin?.value,
+      intent.liveBranch,
+    );
     if (!fence && (globals || snapshot.trees[0] != null))
       throw new HttpError(409, 'Complete the shared text migration before publishing.');
     const createdAt = new Date().toISOString();
@@ -680,6 +720,12 @@ async function publishTranslations(
     const roots = translationRoots(sources, env.LIVE_BRANCH);
     if (!roots)
       throw new HttpError(409, 'This destination is not ready for translation publishing.');
+    const ageEnabled = translationAgeEnabled(sources[1]?.value, sources[0]?.value, env.LIVE_BRANCH);
+    if (rows.some((row) => (row.expectedEnglishFallback !== undefined) !== ageEnabled))
+      throw new HttpError(
+        409,
+        'Reload Review changes to review translation fallback for this target.',
+      );
     try {
       validatePublishTime(opId, Date.now());
     } catch {

@@ -429,6 +429,7 @@ export const activationConflictSchema = z
     base: tooltipSchema.nullable(),
     proposed: tooltipSchema,
     currentAtRecord: tooltipSchema.nullable(),
+    effectiveAt: timestampSchema.optional(),
   })
   .strict()
   .superRefine((file, ctx) => {
@@ -451,6 +452,7 @@ export const activationConflictSchema = z
       base: file.base,
       current: file.currentAtRecord,
       proposed: file.proposed,
+      effectiveAt: file.effectiveAt,
     });
     if (result.ok || result.fields.join('\n') !== file.fields.join('\n'))
       issue('fields must equal the activation conflicts of base, currentAtRecord, and proposed');

@@ -25,6 +25,7 @@ const lane = {
   english: intentDigest,
   before: intentDigest,
   effects: intentDigest,
+  expectedEnglishFallback: z.boolean().optional(),
 };
 const rowSchema = z.discriminatedUnion('kind', [
   z

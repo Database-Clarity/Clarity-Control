@@ -1,5 +1,8 @@
 import {
   exportLegacy,
+  globalTranslationExpired,
+  hasRetiredNumberFallback,
+  publishContentDigest,
   showcaseTooltipHash,
   globalsInPlaceDefinition,
   globalsInPlaceLibraryText,
@@ -10,15 +13,24 @@ import {
   rewriteGlobalRenames,
   rewriteTooltipGlobals,
   UnpublishedGlobal,
+  usesEnglishFallback,
+  withGlobalTranslationAge,
   withImportedGlobalsFallback,
+  translationAge,
+  type FallbackReview,
+  type GlobalRecord,
   type GlobalsInPlaceOptions,
   type GlobalsPending,
   type GlobalRename,
   type Lang,
+  type LegacyEntry,
   type MarkupGlobals,
+  type TranslationFallbackCause,
+  type TranslationFallbackMode,
   type Tooltip,
 } from '@clarity/core';
 import type { Bundle } from '../../services/bundle';
+import { languageLabel } from '../../languageLabels';
 import { categoryDisplay } from '../../services/categoryLabels';
 import type { EditorData } from '../../stores/data';
 import { globalTypes, type GlobalKind } from '../globals/model';
@@ -57,14 +69,18 @@ export function globalEntries(
     settled,
     ahead,
     only,
+    pending = data.bundle.globalsPending ?? [],
+    fallbackChanges,
   }: {
     settled: ReadonlySet<string>;
     ahead: ReadonlySet<string>;
     /** Globals where only translations wait. */
     only: ReadonlySet<string>;
+    pending?: GlobalsPending;
+    fallbackChanges?: ReadonlyMap<string, FallbackChange[]>;
   },
 ): PendingTooltip[] {
-  return (data.bundle.globalsPending ?? []).flatMap((pending) => {
+  return pending.flatMap((pending) => {
     if (settled.has(pending.id)) return [];
     const hash = globalKey(pending.id);
     const side = (which: 'before' | 'after') => {
@@ -90,9 +106,14 @@ export function globalEntries(
       name: pending.name,
       ...globalCategory(data),
       markerOnly: false,
-      ...(only.has(pending.id) && unpublishable === undefined ? { translationOnly: true } : {}),
+      ...(only.has(pending.id) && unpublishable === undefined && !fallbackChanges?.has(pending.id)
+        ? { translationOnly: true }
+        : {}),
       isNew: pending.change === 'new',
-      ...(ahead.has(pending.id) ? {} : { savedVersion: pending.digest }),
+      ...(ahead.has(pending.id)
+        ? {}
+        : { savedVersion: fallbackVersion(pending.digest, fallbackChanges?.get(pending.id)) }),
+      ...(fallbackChanges?.has(pending.id) && { fallbackChanges: fallbackChanges.get(pending.id) }),
       ...(unpublishable === undefined ? {} : { unpublishable }),
     };
     entry.part = {
@@ -128,6 +149,7 @@ const publishedStores = new WeakMap<
     live: Definitions;
     next: Definitions;
     saved: Map<string, Definition>;
+    translated: Map<string, GlobalRecord>;
   }
 >();
 /**
@@ -140,6 +162,7 @@ function publishedDefinitions(bundle: Bundle) {
   const live = none();
   const added = none();
   const savedDefinitions = new Map<string, Definition>();
+  const translated = new Map(bundle.globalsReviewTranslations?.map((entry) => [entry.id, entry]));
   const pending = new Map((bundle.globalsPending ?? []).map((entry) => [entry.id, entry]));
   const entries = bundle.globals?.entries ?? [];
   const saved = new Map(entries.map((entry) => [entry.id, entry]));
@@ -153,8 +176,13 @@ function publishedDefinitions(bundle: Bundle) {
     const after: Definitions['titles'][string] = {};
     for (const lang of languages) {
       const cell = change?.languages[lang];
-      const current = entry && globalsInPlaceDefinition(entry.definitions, lang);
-      const old = cell
+      const current = entry && globalsInPlaceDefinition(
+        entry.definitions, lang, bundle.translationFallbacks ? false : undefined,
+      );
+      const publishedTranslation = translated.get(id);
+      const old = publishedTranslation
+        ? (publishedTranslation.definitions[lang]?.body ?? null)
+        : cell
         ? cell.beforeAvailable === false
           ? null
           : cell.before
@@ -175,7 +203,7 @@ function publishedDefinitions(bundle: Bundle) {
     titles: { ...live.titles, ...added.titles },
     exports: { ...live.exports, ...added.exports },
   };
-  const store = { live, next, saved: savedDefinitions };
+  const store = { live, next, saved: savedDefinitions, translated };
   publishedStores.set(bundle, store);
   return store;
 }
@@ -184,9 +212,27 @@ function reviewDefinitions(
   bundle: Bundle,
   side: 'live' | 'next',
   selected?: ReadonlySet<number>,
+  evaluationAt?: number,
 ): GlobalsInPlaceOptions & { renames: readonly GlobalRename[] } {
   const published = publishedDefinitions(bundle);
-  if (side === 'live' || !selected) return { definitions: published[side], renames: [] };
+  const fallbacks = bundle.translationFallbacks;
+  const saved = bundle.globals?.entries ?? [];
+  const bind = (options: GlobalsInPlaceOptions) => fallbacks
+    ? withGlobalTranslationAge(
+        options,
+        [
+          ...[...published.translated.values()].filter((entry) => !selected?.has(globalKey(entry.id))),
+          ...saved.filter((entry) => selected?.has(globalKey(entry.id))),
+        ],
+        (id, lang) => Math.max(
+          evaluationAt ?? 0,
+          (lang !== 'en' ? fallbacks.globalLanes?.[id]?.[lang] : undefined) ??
+            fallbacks.globals[id] ?? 0,
+        ),
+      )
+    : options;
+  if (side === 'live' || !selected)
+    return { ...bind({ definitions: published[side] }), renames: [] };
   const choices =
     bundle.globalsPending?.filter((entry) => !entry.refusal && selected.has(globalKey(entry.id))) ??
     [];
@@ -215,7 +261,7 @@ function reviewDefinitions(
     for (const lang of languages) {
       const cell = cells[lang];
       if (!cell) continue;
-      if (cell.after === null || cell.afterAvailable === false) delete definition[lang];
+      if (cell.after === null || (!fallbacks && cell.afterAvailable === false)) delete definition[lang];
       else definition[lang] = { body: cell.after };
     }
     next[kind][name] = definition;
@@ -228,7 +274,7 @@ function reviewDefinitions(
   for (const entry of bundle.globalsPending ?? [])
     if (unpublishedName(entry) && !Object.hasOwn(next[entry.kind], entry.name))
       unavailable[entry.kind].add(entry.name);
-  return { definitions: next, unavailable, renames };
+  return { ...bind({ definitions: next, unavailable }), renames };
 }
 
 /**
@@ -294,11 +340,27 @@ export function publishedCell(
   lang: Lang,
   side: 'live' | 'next',
   selected?: ReadonlySet<number>,
+  evaluationAt = Date.now(),
 ): { text: string; language: Lang } {
-  const text = exportedText(tooltip, lang);
+  const fallbacks = data?.bundle.translationFallbacks;
+  const committed = tooltip && fallbacks?.tooltips[tooltip.hash];
+  const ownFallback = fallbacks && lang !== 'en' &&
+    (side === 'live' ? !!committed?.languages[lang]
+      : tooltip && usesEnglishFallback(tooltip, lang, { evaluationAt }));
+  const text = fallbacks
+    ? (tooltip?.text[ownFallback ? 'en' : lang]?.text ?? '')
+    : exportedText(tooltip, lang);
   if (!data?.bundle.globalsPending || !tooltip || tooltip.hash < 0 || tooltip.hash === showcaseTooltipHash)
-    return { text, language: lang };
-  const { options } = reviewImportOptions(data, side, selected);
+    return { text, language: ownFallback ? 'en' : lang };
+  const { options, translationFallback } = reviewImportOptions(
+    data,
+    side,
+    selected,
+    side === 'live'
+      ? (lang !== 'en' ? committed?.laneEvaluatedAt?.[lang] : undefined) ??
+        committed?.evaluatedAt ?? 0
+      : evaluationAt,
+  );
   try {
     const exported = exportLegacy(
       [tooltip],
@@ -308,6 +370,7 @@ export function publishedCell(
       {
         globalsInPlace: options,
         preserveMarkupForPreview: true,
+        translationFallback,
       },
     )[tooltip.hash];
     const cell = exported && !isLegacyAliasStub(exported) ? exported.editor[lang] : undefined;
@@ -315,29 +378,242 @@ export function publishedCell(
   } catch {
     // Leave invalid source visible in Review so the author can fix it.
   }
-  return { text, language: lang };
+  return { text, language: ownFallback ? 'en' : lang };
 }
 
 export const publishedText = (...args: Parameters<typeof publishedCell>) =>
   publishedCell(...args).text;
 
+export interface FallbackChange {
+  lang: Exclude<Lang, 'en'>;
+  english: boolean;
+  cause: TranslationFallbackCause;
+}
+
+export function fallbackNotice({ lang, english, cause }: FallbackChange): string {
+  const label = languageLabel(lang);
+  if (!english) return `Publishing will restore the ${label} translation.`;
+  if (cause === 'age')
+    return `${label} is over 90 days behind. Publishing will replace it with English.`;
+  if (cause === 'numbers')
+    return `${label} uses a removed number. Publishing will replace it with English.`;
+  return `${label} has an import or shared definition without a usable translation. Publishing will replace it with English.`;
+}
+
+export function fallbackVersion(digest: string, changes: readonly FallbackChange[] | undefined) {
+  return changes?.length
+    ? `${digest}|${changes.map(({ lang, english }) => `${lang}:${Number(english)}`).join(',')}`
+    : digest;
+}
+
+const translatedLanguages = languages.filter((lang) => lang !== 'en');
+type Fallbacks = Partial<Record<Exclude<Lang, 'en'>, TranslationFallbackCause>>;
+
+function changesFrom(committed: Fallbacks = {}, candidate: Fallbacks = {}): FallbackChange[] {
+  return translatedLanguages.flatMap((lang) => {
+    const before = committed[lang], after = candidate[lang];
+    if (!!before === !!after) return [];
+    return [{ lang, english: !!after, cause: (after ?? before)! }];
+  });
+}
+
+function tooltipFallbacks(
+  tooltip: Tooltip,
+  evaluationAt: number,
+  { options, translationFallback }: ReturnType<typeof reviewImportOptions>,
+): Fallbacks | undefined {
+  if (!translatedLanguages.some((lang) => tooltip.text[lang])) return {};
+  try {
+    const entry = exportLegacy([tooltip], 0, undefined, {}, {
+      globalsInPlace: options,
+      translationFallback,
+    })[tooltip.hash];
+    if (!entry || isLegacyAliasStub(entry)) return {};
+    return Object.fromEntries(
+      translatedLanguages.flatMap((lang) => {
+        if (!entry.editor[lang]?.englishFallback) return [];
+        const cause = hasRetiredNumberFallback(tooltip, lang)
+          ? 'numbers'
+          : usesEnglishFallback(tooltip, lang, { evaluationAt })
+            ? 'age'
+            : 'dependency';
+        return [[lang, cause]];
+      }),
+    );
+  } catch {
+    // Review keeps the row's authored changes visible. The publisher checks invalid output.
+    return undefined;
+  }
+}
+
+export function tooltipFallbackChanges(
+  data: EditorData,
+  tooltip: Tooltip,
+  evaluationAt: number,
+  acknowledged?: readonly Exclude<Lang, 'en'>[],
+) {
+  const live = data.bundle.translationFallbacks;
+  if (!live || !translatedLanguages.some((lang) => tooltip.text[lang])) return [];
+  const options = reviewImportOptions(data, 'next', new Set([tooltip.hash]), evaluationAt);
+  const candidate = tooltipFallbacks(tooltip, evaluationAt, options);
+  const committed = live.tooltips[tooltip.hash]?.languages;
+  const before = acknowledged
+    ? Object.fromEntries(
+        acknowledged.map((lang) => [lang, candidate?.[lang] ?? committed?.[lang] ?? 'age']),
+      )
+    : Object.fromEntries(
+        Object.entries(committed ?? {}).filter(([lang]) => tooltip.text[lang as Lang]),
+      );
+  return candidate ? changesFrom(before, candidate) : [];
+}
+
+const globalFallbacks = (
+  entry: GlobalRecord | undefined,
+  at: (lang: Exclude<Lang, 'en'>) => number,
+): Fallbacks =>
+  !entry || entry.tombstone
+    ? {}
+    : Object.fromEntries(
+        translatedLanguages.filter((lang) => globalTranslationExpired(entry, lang, at(lang)))
+          .map((lang) => [lang, 'age']),
+      );
+
+/** Reuse the saved definition for flags-only rows that were unexpired when the bundle was built. */
+export async function reviewGlobalsAt(data: EditorData, evaluationAt: number) {
+  const { bundle } = data;
+  const pending = new Map((bundle.globalsPending ?? []).map((row) => [row.id, row]));
+  const changes = new Map<string, FallbackChange[]>();
+  const live = bundle.translationFallbacks;
+  if (!live) return { pending: [...pending.values()], changes };
+  const published = publishedDefinitions(bundle).translated;
+  await Promise.all((bundle.globals?.entries ?? []).map(async (entry) => {
+    const before = published.get(entry.id);
+    const committed = globalFallbacks(
+      before, (lang) => live.globalLanes?.[entry.id]?.[lang] ?? live.globals[entry.id] ?? 0,
+    );
+    const candidate = globalFallbacks(entry, () => evaluationAt);
+    const changed = changesFrom(
+      Object.fromEntries(
+        Object.entries(committed).filter(([lang]) => entry.definitions[lang as Lang]),
+      ),
+      candidate,
+    );
+    if (!changed.length) return;
+    changes.set(entry.id, changed);
+    if (pending.has(entry.id) || !before || entry.tombstone) return;
+    const definitions = entry.definitions;
+    pending.set(entry.id, {
+      id: entry.id,
+      kind: entry.kind,
+      name: entry.name,
+      change: 'changed',
+      digest: await publishContentDigest(entry),
+      languages: Object.fromEntries(languages.flatMap((lang) => {
+        const definition = definitions[lang];
+        if (!definition) return [];
+        return [[lang, {
+          before: before.definitions[lang]?.body ?? null,
+          after: definition.body,
+          beforeAvailable: !Object.hasOwn(committed, lang),
+          afterAvailable: !Object.hasOwn(candidate, lang),
+        }]];
+      })),
+      affected: [],
+    });
+  }));
+  return { pending: [...pending.values()], changes };
+}
+
+/** Frozen with the chosen rows, including their shared definitions and numeric imports. */
+export function reviewedFallbacks(
+  data: EditorData,
+  picked: readonly PendingTooltip[],
+  evaluationAt: number,
+): FallbackReview | undefined {
+  if (!data.bundle.translationFallbacks) return;
+  const selected = new Set(picked.map(({ tooltip }) => tooltip.hash));
+  const options = reviewImportOptions(data, 'next', selected, evaluationAt);
+  const globals = new Map((data.bundle.globals?.entries ?? []).map((entry) => [entry.id, entry]));
+  const result: FallbackReview = { tooltips: {}, globals: {} };
+  for (const { part, tooltip, inactiveChange } of picked) {
+    if (inactiveChange === 'remove') continue;
+    if (part?.pending) {
+      const { id } = part.pending;
+      const causes = globalFallbacks(globals.get(id), () => evaluationAt);
+      const fallback = translatedLanguages.filter((lang) => !!causes[lang]);
+      if (fallback.length) result.globals[id] = fallback;
+    } else {
+      const candidate = tooltipFallbacks(tooltip, evaluationAt, options);
+      const fallback = translatedLanguages.filter((lang) => !!candidate?.[lang]);
+      if (fallback.length) result.tooltips[tooltip.hash] = fallback;
+    }
+  }
+  return result;
+}
+
+export function nextReviewFallbackDeadline(data: EditorData, evaluationAt: number): number {
+  if (!data.bundle.translationFallbacks) return Infinity;
+  let next = Infinity;
+  const collect = (
+    english: string | undefined,
+    source: string | undefined,
+    successors: Readonly<Record<string, string>> | undefined,
+  ) => {
+    const age = translationAge(english, source, successors, evaluationAt);
+    if (age && !age.expired) next = Math.min(next, age.deadline + 1);
+  };
+  for (const tooltip of Object.values(data.bundle.tooltips)) {
+    if (!tooltip.englishSuccessors) continue;
+    for (const lang of translatedLanguages)
+      collect(tooltip.text.en?.updatedAt, tooltip.text[lang]?.sourceUpdatedAt, tooltip.englishSuccessors);
+  }
+  for (const global of [
+    ...(data.bundle.globals?.entries ?? []),
+    ...(data.bundle.globalsReviewTranslations ?? []),
+  ]) {
+    if (!global.englishSuccessors) continue;
+    for (const lang of translatedLanguages)
+      collect(global.definitions.en?.revision, global.definitions[lang]?.sourceRevision, global.englishSuccessors);
+  }
+  return next;
+}
+
 function reviewImportOptions(
   data: EditorData,
   side: 'live' | 'next',
   selected?: ReadonlySet<number>,
+  evaluationAt = Date.now(),
 ) {
-  const { renames, ...definitions } = reviewDefinitions(data.bundle, side, selected);
-  const source = (hash: number) => {
+  const { renames, ...definitions } = reviewDefinitions(data.bundle, side, selected, evaluationAt);
+  const fallbacks = data.bundle.translationFallbacks;
+  const translationFallback: TranslationFallbackMode | undefined = fallbacks
+    ? {
+        evaluationAt,
+        ...(side === 'live' && {
+          own: (tooltip: Tooltip, lang: Lang) =>
+            lang !== 'en' && !!fallbacks.tooltips[tooltip.hash]?.languages[lang],
+        }),
+      }
+    : undefined;
+  const source = (
+    hash: number,
+  ): { document: Tooltip; draft?: boolean } | { editor: LegacyEntry['editor'] } | undefined => {
     const canonical = resolveAlias(hash, data.aliases);
     if (hash === showcaseTooltipHash || canonical === showcaseTooltipHash) return;
     const draft = side === 'next' && selected?.has(canonical) && data.bundle.tooltips[canonical];
     if (draft) return { document: draft, draft: true };
+    const editor = fallbacks && data.bundle.globalsReviewImportCells?.[hash];
+    if (editor) return { editor };
     const published = data.bundle.globalsReviewImports?.[hash];
     if (published && published.hash !== showcaseTooltipHash)
       return { document: renames.length ? rewriteTooltipGlobals(published, renames) : published };
   };
   return {
-    options: withImportedGlobalsFallback(definitions, source, { preserveMarkupForPreview: true }),
+    options: withImportedGlobalsFallback(definitions, source, {
+      preserveMarkupForPreview: true,
+      translationFallback,
+    }),
+    translationFallback,
     source,
   };
 }
@@ -349,9 +625,20 @@ export function publishedGlobals(
   lang: Lang,
   side: 'live' | 'next' = 'next',
   selected?: ReadonlySet<number>,
+  hash?: number,
+  evaluationAt = Date.now(),
 ): MarkupGlobals {
   if (!data?.bundle.globalsPending) return globals;
-  const { options, source } = reviewImportOptions(data, side, selected);
+  const committed = data.bundle.translationFallbacks?.tooltips[hash ?? 0];
+  const { options, source, translationFallback } = reviewImportOptions(
+    data,
+    side,
+    selected,
+    side === 'live'
+      ? (lang !== 'en' ? committed?.laneEvaluatedAt?.[lang] : undefined) ??
+        committed?.evaluatedAt ?? 0
+      : evaluationAt,
+  );
   const imports = new Map<number, string | undefined>();
   const read = (hash: number) => {
     if (!imports.has(hash)) {
@@ -359,7 +646,7 @@ export function publishedGlobals(
       let text: string | undefined;
       try {
         const row =
-          input &&
+          input && 'document' in input &&
           exportLegacy(
             [input.document],
             0,
@@ -368,9 +655,12 @@ export function publishedGlobals(
             {
               globalsInPlace: input.draft ? options : { ...options, unavailable: undefined },
               preserveMarkupForPreview: true,
+              translationFallback,
             },
           )[input.document.hash];
-        text = row && !isLegacyAliasStub(row) ? row.editor[lang]?.main : undefined;
+        text = input && 'editor' in input
+          ? input.editor[lang]?.main
+          : row && !isLegacyAliasStub(row) ? row.editor[lang]?.main : undefined;
       } catch {
         // An unrenderable source remains unresolved in the preview.
       }

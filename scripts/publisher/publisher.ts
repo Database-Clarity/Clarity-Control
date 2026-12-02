@@ -54,6 +54,8 @@ import {
   exportWithInactiveMoves,
   globalsInPlaceCapability,
   globalsInPlacePath,
+  translationAgeEnabled,
+  globalTranslationExpired,
   globalsReleasePaths,
   applyInactiveLive,
   inactiveMovesPath,
@@ -104,6 +106,7 @@ import {
   activate,
   activationConflictSchema,
   boundTranslationSources,
+  reconcileScheduledSources,
   approvedDigest,
   batchPublishPayloadSchema,
   batchSchema,
@@ -125,7 +128,7 @@ import {
 } from '../../packages/core/src/associationPublication.js';
 import { nameProofRequestSchema } from '../../apps/worker/src/globals/model.js';
 import { snippetsPath } from '../../packages/core/src/customSnippets.js';
-import { langSchema } from '../../packages/core/src/languages.js';
+import { languages, langSchema } from '../../packages/core/src/languages.js';
 import { marksPath } from '../../packages/core/src/marks.js';
 import {
   appCredits,
@@ -210,6 +213,7 @@ import {
   type PreparedPublication,
 } from '../schedule-prepare/intents.js';
 import type { TranslationWork } from './translationWork.js';
+import { committedFallbacks, fallbackLanguages, recordFallbacks } from './fallback.js';
 
 const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n';
 
@@ -236,6 +240,8 @@ export interface Receipt {
   sourceCommit: string;
   liveParent: string;
   now: number;
+  /** Accepted decision instant. Upload stamps retain the existing `now` contract. */
+  ageAt?: number;
   publisherSha: string;
   generatorSha: string;
   verifierSha256?: string;
@@ -411,6 +417,7 @@ export class Publisher {
     baseline: LegacyInput,
     exported: Receipt['exported'],
     neutral?: ReadonlySet<number>,
+    mode?: 'validation',
   ): Promise<number[]> {
     const pushed = pushedSchema.parse(this.read(tree, 'live/pushed.json'));
     const changed = entries.filter(
@@ -436,7 +443,7 @@ export class Publisher {
       )
         return false;
       const document = byHash.get(hash)!;
-      const input = publishableHashInput(document);
+      const input = publishableHashInput(document, {}, mode);
       const bare = sha256(input);
       // A marker that includes the published aliases binds every non-alias field as well.
       if (marker !== bare) {
@@ -444,7 +451,11 @@ export class Publisher {
           if (
             marker ===
             sha256(
-              publishableHashInput(document, (liveAliases ??= liveTranslationAliases(baseline))),
+              publishableHashInput(
+                document,
+                (liveAliases ??= liveTranslationAliases(baseline)),
+                mode,
+              ),
             )
           )
             return true;
@@ -460,7 +471,8 @@ export class Publisher {
       try {
         if (tree[path]) {
           snapshot = tooltipSchema.parse(this.read(tree, path));
-          if (snapshot.hash !== hash || publishableHashInput(snapshot) !== input) return false;
+          if (snapshot.hash !== hash || publishableHashInput(snapshot, {}, mode) !== input)
+            return false;
         }
       } catch {
         return false;
@@ -901,25 +913,35 @@ export class Publisher {
     requesterCredits(p.requester);
     return p;
   }
-  private requireShowcasePublication(tree: Tree, hashes: readonly number[], role: string | undefined) {
+  private requireShowcasePublication(
+    tree: Tree,
+    hashes: readonly number[],
+    role: string | undefined,
+  ) {
     if (!hashes.includes(showcaseTooltipHash)) return;
     if (role !== 'maintainer') throw new Error(showcaseMaintainerMessage);
     if (!pinSupportsShowcase(this.read(tree, '.publisher/PIN')))
       throw new Error('Update the installed publisher before publishing the Feature showcase.');
   }
   private refuseShowcaseAlias(hashes: readonly number[], aliases: Aliases) {
-    if (hashes.some((hash) =>
-      hash === showcaseTooltipHash
-        ? resolveAlias(hash, aliases) !== hash
-        : resolveAlias(hash, aliases) === showcaseTooltipHash,
-    ))
+    if (
+      hashes.some((hash) =>
+        hash === showcaseTooltipHash
+          ? resolveAlias(hash, aliases) !== hash
+          : resolveAlias(hash, aliases) === showcaseTooltipHash,
+      )
+    )
       throw new Error('The Feature showcase cannot participate in aliases.');
   }
   private stagedRows(tree: Tree, payload: StagedPublishPayload) {
-    const { staged, opId, requester, ...metadata } = payload;
+    const { staged, opId, requester, translationAge, ...metadata } = payload;
     const hashes: number[] = [];
     const expected: PublishPayload['expected'] = {};
     const globals: NonNullable<PublishPayload['globals']> = [];
+    const fallbackReview: NonNullable<PublishPayload['fallbackReview']> = {
+      tooltips: {},
+      globals: {},
+    };
     const parts: ReturnType<typeof publishSelectionRowsSchema.parse>[] = [];
     for (let i = 0; i < staged.parts; i++) {
       const part = publishSelectionRowsSchema.parse(
@@ -935,10 +957,16 @@ export class Publisher {
         throw new Error('Staged publish part length mismatch');
       parts.push(part);
       for (const row of part) {
+        if (row.fallback !== undefined && !translationAge)
+          throw new Error('Staged fallback review requires the translation age contract');
         if ('hash' in row) {
           hashes.push(row.hash);
           expected[row.hash] = row.expected;
-        } else globals.push(row);
+          if (row.fallback?.length) fallbackReview.tooltips[row.hash] = row.fallback;
+        } else {
+          globals.push({ id: row.id, expected: row.expected });
+          if (row.fallback?.length) fallbackReview.globals[row.id] = row.fallback;
+        }
       }
     }
     if (hashes.length !== staged.tooltips || globals.length !== staged.globals)
@@ -953,6 +981,7 @@ export class Publisher {
         hashes,
         expected,
         ...(globals.length ? { globals } : {}),
+        ...(translationAge ? { fallbackReview } : {}),
       }),
     };
   }
@@ -1602,7 +1631,8 @@ export class Publisher {
         : json(merged);
     if (
       bytes.includes(enhancedArrowMarkup) &&
-      (!merged.showcase?.text.includes(enhancedArrowMarkup) || json(perks).includes(enhancedArrowMarkup))
+      (!merged.showcase?.text.includes(enhancedArrowMarkup) ||
+        json(perks).includes(enhancedArrowMarkup))
     )
       requireEnhancedEngine(this.git, tree);
     if (usesEnhancedOriginVariant(perks)) this.requireEnhancedOriginEngine(tree);
@@ -1967,7 +1997,12 @@ export class Publisher {
           },
         }),
         digest: async (document, hash) => {
-          const digest = await inactivePublishableHash(document, aliases, moves);
+          const digest = await inactivePublishableHash(
+            document,
+            aliases,
+            moves,
+            payload.fallbackReview ? 'validation' : undefined,
+          );
           return this.reviewedEntries(
             tree,
             [{ hash, digest, tooltipBlob: '' }],
@@ -2142,6 +2177,7 @@ export class Publisher {
           document('live/tooltips'),
           document('tooltips'),
           pushed[hash] !== undefined,
+          receipt.ageAt === undefined ? undefined : iso(receipt.ageAt),
         );
         if (
           composed.status === 'stale' ||
@@ -2150,7 +2186,15 @@ export class Publisher {
           throw new ConsumerOutputRejected(
             `Tooltip ${hash} differs from the approved batch composition`,
           );
-        expected.set(hash, await inactivePublishableHash(composed.tooltip, aliases, moves));
+        expected.set(
+          hash,
+          await inactivePublishableHash(
+            composed.tooltip,
+            aliases,
+            moves,
+            receipt.ageAt === undefined ? undefined : 'validation',
+          ),
+        );
       }
       this.assertRequestedDigests(
         receipt.entries,
@@ -2165,7 +2209,12 @@ export class Publisher {
         const document = documents[index]!;
         if (
           document.hash !== entry.hash ||
-          (await inactivePublishableHash(document, aliases, moves)) !== entry.digest
+          (await inactivePublishableHash(
+            document,
+            aliases,
+            moves,
+            receipt.ageAt === undefined ? undefined : 'validation',
+          )) !== entry.digest
         )
           throw new Error(`Tooltip ${entry.hash} does not match its receipt marker`);
         if (signed.kind === 'push') {
@@ -2189,8 +2238,14 @@ export class Publisher {
               aliasFacts: options.aliasFacts,
               sandboxConflicts: options.sandboxConflicts,
             });
-      const inPlace = verifier.inPlaceOptions(frozen, signed, receipt.liveParent, false);
-      const neutral = neutralRenameHashes(this, frozen, receipt.entries, inPlace.rewritten);
+      const ageAt = verifier.publicationAgeAt(frozen, signed);
+      if (ageAt !== receipt.ageAt)
+        throw new Error('Receipt evaluation instant differs from its request');
+      const inPlace = verifier.inPlaceOptions(frozen, signed, receipt.liveParent, false, ageAt);
+      const neutral =
+        ageAt === undefined
+          ? neutralRenameHashes(this, frozen, receipt.entries, inPlace.rewritten)
+          : undefined;
       const publishable = documents.filter(
         ({ hash }) => hash !== showcaseTooltipHash && !neutral?.has(hash),
       );
@@ -2216,7 +2271,11 @@ export class Publisher {
         verifier.options.facts,
         aliases,
         selected,
-        { globalsInPlace, testNativeBaseEnhanced: inPlace.testNativeBaseEnhanced },
+        {
+          globalsInPlace,
+          translationFallback: inPlace.age,
+          testNativeBaseEnhanced: inPlace.testNativeBaseEnhanced,
+        },
       );
       if (publishable.length) {
         refillImportedTooltips(
@@ -2238,9 +2297,11 @@ export class Publisher {
           exported,
           globalsInPlace,
           inPlace.testNativeBaseEnhanced,
+          inPlace.age,
         );
       }
       const output = this.publicationOutput(inPlace, exported);
+      verifier.assertReviewedFallbacks(signed, receipt.entries, aliases, output.exported, inPlace);
       if (
         stableStringify(output.exported) !== stableStringify(receipt.exported) ||
         stableStringify(output.inPlace) !== stableStringify(receipt.inPlace) ||
@@ -2252,18 +2313,23 @@ export class Publisher {
             inPlace.baseline,
             output.exported,
             neutral,
+            ageAt === undefined ? undefined : 'validation',
           ),
         ) !== stableStringify(receipt.changed)
       )
         throw new Error('Publication receipt export or upload markers differ from its snapshots');
-      if (rewrites.length || documents.some(({ hash }) => hash === showcaseTooltipHash)) {
+      if (
+        receipt.ageAt !== undefined ||
+        rewrites.length ||
+        documents.some(({ hash }) => hash === showcaseTooltipHash)
+      ) {
         const merged = verifier.merge(receipt.liveParent, receipt).bytes;
         const stored = candidate && this.git.tree(candidate)['liveDescriptions.json'];
         if (!stored || this.git.blob(stored) !== merged)
           throw new Error(
             rewrites.length
               ? 'Stored candidate differs from its reviewed enhanced pair'
-              : 'Stored candidate differs from its reviewed Feature showcase',
+              : 'Stored candidate differs from its reviewed publication',
           );
         if (rewrites.length) await verifier.provePairRewrites(receipt.liveParent, merged, rewrites);
       }
@@ -2283,6 +2349,18 @@ export class Publisher {
     const timeout = deadline === undefined ? undefined : Math.floor(deadline - performance.now());
     if (timeout !== undefined && timeout <= 0)
       throw translationCheckRefusal(payload.rows, 'review-changed');
+    const reviewed = payload.rows.some((row) => row.expectedEnglishFallback !== undefined);
+    const ageAt = reviewed ? Date.parse(payload.createdAt) : undefined;
+    if (
+      reviewed &&
+      (!payload.rows.every((row) => row.expectedEnglishFallback !== undefined) ||
+        !translationAgeEnabled(
+          this.read(this.git.tree(source), globalsInPlacePath),
+          this.read(this.git.tree(source), '.publisher/PIN'),
+          this.options.liveBranch,
+        ))
+    )
+      throw translationCheckRefusal(payload.rows, 'review-changed');
     const plan = this.translationWork
       ? await this.translationWork.plan(this.git, this.options, source, live, payload, timeout)
       : await planTranslations(this, this.git.tree(source), live, payload, timeout);
@@ -2292,6 +2370,7 @@ export class Publisher {
       sourceCommit: source,
       liveParent: live,
       now,
+      ...(ageAt === undefined ? {} : { ageAt }),
       publisherSha: this.options.publisherSha,
       generatorSha: this.options.generatorSha,
       ...(this.options.verifierDigest ? { verifierSha256: this.options.verifierDigest } : {}),
@@ -2659,7 +2738,9 @@ export class Publisher {
       } else if (receipt) {
         const pushed = pushedSchema.parse(this.read(tree, 'live/pushed.json'));
         const neutral =
-          inPlace && neutralRenameHashes(this, tree, receipt.entries, inPlace.rewritten);
+          receipt.ageAt === undefined && inPlace
+            ? neutralRenameHashes(this, tree, receipt.entries, inPlace.rewritten)
+            : undefined;
         if (inPlace && receipt.inPlace?.globals.length) {
           rewritePushed(this, tree, pushed, inPlace.rewritten);
           for (const [hash, tooltip] of inPlace.rewritten)
@@ -2674,6 +2755,8 @@ export class Publisher {
           tree[`live/tooltips/${e.hash}.json`] = e.tooltipBlob;
         }
         tree['live/pushed.json'] = this.git.writeBlob(json(pushed));
+        if (receipt.ageAt !== undefined)
+          recordFallbacks(this, tree, liveGlobalsInput(this, receipt.liveParent), receipt, neutral);
       }
       let duplicatePath: string | undefined;
       if (tree[p.request] && tree[p.request] !== blob) {
@@ -3222,7 +3305,12 @@ export class Publisher {
               outcomes.push({ hash: canonical, status: 'missing' });
               continue;
             }
-            const digest = await inactivePublishableHash(tooltip.data, aliases, moves);
+            const digest = await inactivePublishableHash(
+              tooltip.data,
+              aliases,
+              moves,
+              push.fallbackReview ? 'validation' : undefined,
+            );
             const entry = { hash: canonical, digest, tooltipBlob: '' };
             const [reviewed] = this.reviewedEntries(tree, [entry], [tooltip.data], moves);
             outcomes.push({
@@ -3272,8 +3360,12 @@ export class Publisher {
             rewrites,
           );
           if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
-          const inPlace = this.inPlaceOptions(tree, push, live);
-          const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
+          const ageAt = this.publicationAgeAt(tree, push);
+          const inPlace = this.inPlaceOptions(tree, push, live, true, ageAt);
+          const neutral =
+            ageAt === undefined
+              ? neutralRenameHashes(this, tree, entries, inPlace.rewritten)
+              : undefined;
           const publishable = neutral?.size
             ? tooltips.filter(({ hash }) => !neutral.has(hash))
             : tooltips;
@@ -3288,7 +3380,7 @@ export class Publisher {
             aliases,
             inPlace,
             moves,
-            preview?.now ?? (Number.isSafeInteger(checkpoint?.now) ? checkpoint?.now : undefined),
+            preview?.now ?? (Number.isSafeInteger(checkpoint?.now) ? checkpoint?.now : ageAt),
           );
           if ('error' in checked) {
             await this.record(
@@ -3300,12 +3392,14 @@ export class Publisher {
             );
             return;
           }
+          this.assertReviewedFallbacks(push, entries, aliases, checked.exported, inPlace);
           const r: Receipt = {
             opId,
             requestBlob: blob,
             sourceCommit: s,
             liveParent: live,
             now: checked.now,
+            ...(ageAt === undefined ? {} : { ageAt }),
             publisherSha: this.options.publisherSha,
             generatorSha: this.options.generatorSha,
             ...(this.options.verifierDigest ? { verifierSha256: this.options.verifierDigest } : {}),
@@ -3319,6 +3413,7 @@ export class Publisher {
               inPlace.baseline,
               checked.exported,
               neutral,
+              ageAt === undefined ? undefined : 'validation',
             ),
             requester: push.requester,
             intentDigest: push.intentDigest,
@@ -3519,6 +3614,7 @@ export class Publisher {
       assertInPlaceDocuments(active, globalsInPlace);
       exported = exportWithInactiveMoves(tooltips, now, this.options.facts, aliases, moves, {
         globalsInPlace,
+        translationFallback: inPlace.age,
         testNativeBaseEnhanced: inPlace.testNativeBaseEnhanced,
       });
       if (tooltips.length) {
@@ -3541,6 +3637,7 @@ export class Publisher {
           exported,
           globalsInPlace,
           inPlace.testNativeBaseEnhanced,
+          inPlace.age,
         );
       }
     } catch (error) {
@@ -3585,6 +3682,7 @@ export class Publisher {
     payload: PublishRequestPayload,
     live: string,
     checkInstalledPin = true,
+    ageAt = this.publicationAgeAt(tree, payload),
   ) {
     try {
       const selection = payload.kind === 'push' ? (payload.globals ?? []) : [];
@@ -3611,6 +3709,9 @@ export class Publisher {
         payload.hashes.length > 0,
         payload.kind === 'push' && !!payload.impact,
         testNativeBaseEnhanced,
+        ageAt === undefined
+          ? undefined
+          : { evaluationAt: ageAt, state: committedFallbacks(this, tree, input) },
       );
       return {
         ...plan,
@@ -3620,6 +3721,68 @@ export class Publisher {
       };
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
+    }
+  }
+
+  private publicationAgeAt(tree: Tree, payload: PublishRequestPayload, claimAt?: number) {
+    const active =
+      payload.kind === 'push'
+        ? payload.fallbackReview !== undefined
+        : payload.translationAge === true;
+    if (!active) return undefined;
+    if (
+      !translationAgeEnabled(
+        this.read(tree, globalsInPlacePath),
+        this.read(tree, '.publisher/PIN'),
+        this.options.liveBranch,
+      )
+    )
+      throw new ConsumerOutputRejected(
+        'Translation fallback is unavailable for this publish target.',
+      );
+    if (payload.kind === 'push') return Date.parse(payload.createdAt);
+    if (claimAt !== undefined) return claimAt;
+    const batch = batchSchema.parse(this.read(tree, schedulePaths.batch(payload.batchId)));
+    if (!batch.claim || batch.claim.opId !== payload.opId)
+      throw new ConsumerOutputRejected('Batch has no accepted translation evaluation instant.');
+    return Date.parse(batch.claim.claimedAt);
+  }
+
+  private assertReviewedFallbacks(
+    payload: PublishRequestPayload,
+    entries: readonly Entry[],
+    aliases: Aliases,
+    exported: Receipt['exported'],
+    plan: ReturnType<typeof planInPlaceRelease>,
+  ) {
+    if (payload.kind !== 'push' || !payload.fallbackReview || !plan.age) return;
+    const same = (actual: readonly string[], expected: readonly string[] | undefined) =>
+      stableStringify([...actual].sort()) === stableStringify([...(expected ?? [])].sort());
+    const selected = new Set(entries.map(({ hash }) => hash));
+    const { tooltips, globals } = payload.fallbackReview;
+    for (const requested of payload.hashes) {
+      const hash = resolveAlias(requested, aliases);
+      if (!selected.has(hash)) continue;
+      const row = exported[hash];
+      if (
+        !same(
+          fallbackLanguages(row && 'editor' in row ? row.editor : undefined),
+          tooltips[requested],
+        )
+      )
+        throw new ConsumerOutputRejected(
+          `Translation fallback changed for tooltip ${hash}. Review it again.`,
+        );
+    }
+    for (const entry of plan.published.store.entries) {
+      if (!plan.globals.includes(entry.id)) continue;
+      const actual = entry.tombstone
+        ? []
+        : languages.filter((lang) => globalTranslationExpired(entry, lang, plan.age!.evaluationAt));
+      if (!same(actual, globals[entry.id]))
+        throw new ConsumerOutputRejected(
+          `Translation fallback changed for shared definition ${entry.name}. Review it again.`,
+        );
     }
   }
   private publicationOutput(
@@ -3663,6 +3826,7 @@ export class Publisher {
     payload: BatchPublishPayload,
     aliases: Aliases,
     live = this.head(this.options.liveBranch),
+    ageAt?: number,
   ): Promise<
     | { failure: Failure }
     | {
@@ -3673,6 +3837,7 @@ export class Publisher {
         inPlace?: Receipt['inPlace'];
       }
   > {
+    const effectiveAt = ageAt === undefined ? undefined : iso(ageAt);
     let members;
     try {
       members = batchMembers(this, tree, payload.batchId);
@@ -3729,12 +3894,21 @@ export class Publisher {
         outcomes.push({ hash: m.hash, status: 'alias' });
         continue;
       }
-      if (await hasUnpublishedInactiveMove(m.hash, snapshot, pushed[m.hash], aliases, moves)) {
+      if (
+        await hasUnpublishedInactiveMove(
+          m.hash,
+          snapshot,
+          pushed[m.hash],
+          aliases,
+          moves,
+          ageAt === undefined ? undefined : 'validation',
+        )
+      ) {
         outcomes.push({ hash: m.hash, status: 'stale', reason: unreviewedInactiveMessage });
         continue;
       }
       // Non-translation merge3 against current (translations follow Q4 and never block).
-      const activation = activate({ base: m.base, current, proposed: m.proposed });
+      const activation = activate({ base: m.base, current, proposed: m.proposed, effectiveAt });
       if (!activation.ok) {
         outcomes.push({
           hash: m.hash,
@@ -3744,7 +3918,13 @@ export class Publisher {
         });
         continue;
       }
-      const composed = this.composeMember(m, snapshot, current, pushed[m.hash] !== undefined);
+      const composed = this.composeMember(
+        m,
+        snapshot,
+        current,
+        pushed[m.hash] !== undefined,
+        effectiveAt,
+      );
       if (composed.status === 'stale') {
         outcomes.push({ hash: m.hash, status: 'stale', reason: composed.reason });
         continue;
@@ -3802,7 +3982,7 @@ export class Publisher {
       return { failure: { status: 'rejected', error: proposedPairError.message } };
     let inPlace;
     try {
-      inPlace = this.inPlaceOptions(tree, payload, live);
+      inPlace = this.inPlaceOptions(tree, payload, live, true, ageAt);
     } catch (error) {
       return { failure: { status: 'rejected', error: String(error), retryable: true } };
     }
@@ -3814,13 +3994,18 @@ export class Publisher {
     } catch (error) {
       return { failure: { status: 'rejected', error: String(error) } };
     }
-    const checked = this.checkAndExport(tree, tooltips, aliases, inPlace);
+    const checked = this.checkAndExport(tree, tooltips, aliases, inPlace, moves, ageAt);
     if ('error' in checked) return { failure: { status: 'rejected', ...checked } };
     const entries: Entry[] = [];
     for (const tooltip of tooltips)
       entries.push({
         hash: tooltip.hash,
-        digest: await inactivePublishableHash(tooltip, aliases, moves),
+        digest: await inactivePublishableHash(
+          tooltip,
+          aliases,
+          moves,
+          ageAt === undefined ? undefined : 'validation',
+        ),
         tooltipBlob: this.git.writeBlob(json(tooltip)),
       });
     return {
@@ -3833,6 +4018,8 @@ export class Publisher {
         tooltips,
         inPlace.baseline,
         checked.exported,
+        undefined,
+        ageAt === undefined ? undefined : 'validation',
       ),
       inPlace: checked.inPlace,
     };
@@ -3852,21 +4039,41 @@ export class Publisher {
     snapshot: Tooltip | null,
     current: Tooltip | null,
     pushed: boolean,
+    effectiveAt?: string,
   ): ReturnType<typeof compose> {
     // English stamps are selected below; bounding earlier can age a translation of the final
     // (convergent) English against the proposal's older revision.
     const result = compose(
-      { hash: m.hash, base: m.base, proposed: m.proposed, snapshot, pushed },
+      { hash: m.hash, base: m.base, proposed: m.proposed, snapshot, pushed, effectiveAt },
       false,
     );
     if (result.status === 'stale') return result;
-    const activation = activate({ base: m.base, current, proposed: m.proposed });
+    const activation = activate({ base: m.base, current, proposed: m.proposed, effectiveAt });
     let tooltip = result.tooltip;
     if (activation.ok)
       for (const field of result.changed)
         if (field === 'text.en' || field === 'bungieSnapshot')
           tooltip = withField(tooltip, activation.tooltip, field);
-    return { ...result, tooltip: boundTranslationSources(tooltip) };
+    if (!effectiveAt) return { ...result, tooltip: boundTranslationSources(tooltip) };
+    const reconciled = reconcileScheduledSources(
+      m.base,
+      pushed ? snapshot : null,
+      m.proposed,
+      result.tooltip,
+      effectiveAt,
+      tooltip.text.en,
+      current,
+    );
+    return reconciled.ok
+      ? {
+          ...result,
+          tooltip: {
+            ...tooltip,
+            text: reconciled.tooltip.text,
+            englishSuccessors: reconciled.tooltip.englishSuccessors,
+          },
+        }
+      : { status: 'stale', reason: reconciled.reason };
   }
   /** S' for a batch this opId already claimed: the oldest commit of the head's claimed run. */
   claimCommit(batchId: string, opId: string, head = this.head(this.options.dataBranch)): string {
@@ -4003,7 +4210,9 @@ export class Publisher {
       )
         return fail({ status: 'rejected', error: 'The batch changed after publishing started.' });
     }
-    const plan = await this.batchPlan(tree, payload, aliases, live);
+    const claimAt = claimed ? Date.parse(batch.claim!.claimedAt) : this.options.now();
+    const ageAt = this.publicationAgeAt(tree, payload, claimAt);
+    const plan = await this.batchPlan(tree, payload, aliases, live, ageAt);
     if ('failure' in plan) {
       const { failure } = plan;
       if (
@@ -4031,6 +4240,7 @@ export class Publisher {
       sourceCommit: s,
       liveParent: live,
       now: plan.now,
+      ...(ageAt === undefined ? {} : { ageAt }),
       publisherSha: this.options.publisherSha,
       generatorSha: this.options.generatorSha,
       ...(this.options.verifierDigest ? { verifierSha256: this.options.verifierDigest } : {}),
@@ -4049,7 +4259,7 @@ export class Publisher {
     let sourceCommit = s;
     if (!claimed) {
       const next = { ...tree };
-      const claimedAt = iso(this.options.now());
+      const claimedAt = iso(ageAt ?? this.options.now());
       const updated = withEvent(
         this,
         next,
@@ -4151,7 +4361,12 @@ export class Publisher {
       const currentPath = `tooltips/${m.hash}.json`;
       const raw = this.read<unknown>(tree, currentPath);
       const current = raw === undefined ? null : tooltipSchema.parse(raw);
-      const activation = activate({ base: m.base, current, proposed: m.proposed });
+      const activation = activate({
+        base: m.base,
+        current,
+        proposed: m.proposed,
+        effectiveAt: receipt.ageAt === undefined ? undefined : iso(receipt.ageAt),
+      });
       if (activation.ok) {
         if (!current || stableStringify(current) !== stableStringify(activation.tooltip))
           tree[currentPath] = this.git.writeBlob(json(activation.tooltip));
@@ -4168,6 +4383,7 @@ export class Publisher {
         batchId: batch.id,
         opId,
         fields: activation.fields,
+        ...(receipt.ageAt === undefined ? {} : { effectiveAt: iso(receipt.ageAt) }),
         changed: activation.changed,
         base: m.base,
         proposed: m.proposed,
@@ -4332,6 +4548,13 @@ export class Publisher {
       ...(scheduledQueue.length ? { scheduledQueue } : {}),
       globalsPending: inPlace.globalsPending,
       globalsReviewImports: inPlace.reviewImports,
+      ...(inPlace.translationFallbacks
+        ? {
+            translationFallbacks: inPlace.translationFallbacks,
+            globalsReviewTranslations: inPlace.globalsReviewTranslations,
+            globalsReviewImportCells: inPlace.globalsReviewImportCells,
+          }
+        : {}),
       ...(scoped ? { translationPublish: scoped.value } : {}),
       ...(Object.keys(inPlace.reviewDefinitions).length
         ? { globalsReviewDefinitions: inPlace.reviewDefinitions }

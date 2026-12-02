@@ -3,6 +3,7 @@ import {
   baseEnhancedPublishMessage,
   inactivePublishableHash,
   setBonusHoldMessage,
+  type FallbackReview,
 } from '@clarity/core';
 import { pushSelected } from '../../services/history';
 import { errorMessage } from '../../services/http';
@@ -16,11 +17,14 @@ import { useReviewQueue } from './queueStore';
 interface Acknowledgment {
   digest: string;
   previous: string | undefined;
+  fallback?: FallbackReview['tooltips'][string];
+  fallbackBeforeAt?: number;
 }
 interface ReviewSession {
   acknowledgments: Record<string, Acknowledgment>;
   /** Published globals, by id: the definition digest that went live. */
   globals: Record<string, string>;
+  globalFallbackBeforeAt: Record<string, number | null>;
   /** Translations this session published, by row: the saved text's digest that went live. */
   translations: Record<string, string>;
   pushing: boolean;
@@ -32,6 +36,7 @@ interface ReviewSession {
 export const useReviewSession = create<ReviewSession>(() => ({
   acknowledgments: {},
   globals: {},
+  globalFallbackBeforeAt: {},
   translations: {},
   pushing: false,
   notice: undefined,
@@ -46,13 +51,23 @@ useAuthStore.subscribe((state, previous) => {
 
 /** Globals this session published that the loaded bundle still lists with that definition. */
 export function acknowledgedGlobals(data: EditorData): ReadonlySet<string> {
-  const { globals } = useReviewSession.getState();
+  const { globals, globalFallbackBeforeAt } = useReviewSession.getState();
+  const fallbacks = data.bundle.translationFallbacks;
   const waiting = Object.entries(globals).filter(([id, digest]) =>
-    data.bundle.globalsPending?.some((entry) => entry.id === id && entry.digest === digest),
+    data.bundle.globalsPending?.some((entry) => entry.id === id && entry.digest === digest) ||
+      (!!fallbacks && Object.hasOwn(globalFallbackBeforeAt, id) &&
+        globalFallbackBeforeAt[id] === (fallbacks.globals[id] ?? null)),
   );
   // A bundle that caught up, or a newer definition, retires it: the same text can be pending again.
   if (waiting.length !== Object.keys(globals).length)
-    useReviewSession.setState({ globals: Object.fromEntries(waiting) });
+    useReviewSession.setState({
+      globals: Object.fromEntries(waiting),
+      globalFallbackBeforeAt: Object.fromEntries(
+        waiting.flatMap(([id]) =>
+          Object.hasOwn(globalFallbackBeforeAt, id) ? [[id, globalFallbackBeforeAt[id]]] : [],
+        ),
+      ),
+    });
   return new Set(waiting.map(([id]) => id));
 }
 
@@ -96,7 +111,11 @@ export function acknowledgedMarkers(data: EditorData): Readonly<Record<string, s
   for (const [hash, acknowledgment] of overlays) {
     // Equal = caught up. Different from the pre-push marker = superseding server state.
     // Deleted tooltips also retire the overlay. Never overlay a later authoritative marker.
-    if (data.bundle.tooltips[hash] && markers[hash] === acknowledgment.previous) {
+    const sameMarker = markers[hash] === acknowledgment.previous;
+    const fallbackCaughtUp = acknowledgment.fallback !== undefined &&
+      markers[hash] === acknowledgment.digest &&
+      data.bundle.translationFallbacks?.tooltips[hash]?.evaluatedAt !== acknowledgment.fallbackBeforeAt;
+    if (data.bundle.tooltips[hash] && sameMarker && !fallbackCaughtUp) {
       retained[hash] = acknowledgment;
       markers[hash] = acknowledgment.digest;
     }

@@ -220,6 +220,13 @@ identifies the exact implementation. Do not edit generated publisher.mjs by hand
 Current template source: `e753004c0c33266d06134419af2ce247581d8ff7` (v2).
 Runtime SHA-256: `b3ebd425061d5dddf57d367df6a8fb74ad5bce433442e21d5ca1fc8efa56d1e5`.
 
+The `translationAgeV1` capability enables the calendar deadline when the target's active
+`config/globals-in-place.json` includes `"translationAge": true`. Install compatible readers,
+then the rebuilt publisher, Worker, and web before enabling it. Drain outstanding claims and
+publication journals first. Reprepare and reapprove parked batches with translated content.
+The publisher records applied language decisions alongside the authored snapshots and emits
+the flags in the existing LIVE format.
+
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
 save, publish, and scheduled-proposal validation refuse Exotic text until the publisher

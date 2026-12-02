@@ -21,7 +21,6 @@ import {
   sandboxPointersPath,
   stableStringify,
   tooltipSchema,
-  usesEnglishFallback,
   validateTextWithReads,
   type AliasGroupArchive,
   type AliasGroupOperation,
@@ -207,11 +206,7 @@ async function checkImports(
             const hash = key === 'global' ? 1 : Number(key);
             if (!Number.isInteger(hash)) return undefined;
             const value = view.get(resolveAlias(hash, aliases));
-            return value
-              ? ((usesEnglishFallback(value, lang)
-                  ? value.text.en?.text
-                  : value.text[lang]?.text) ?? '')
-              : undefined;
+            return value ? (value.text[lang]?.text ?? '') : undefined;
           },
         },
       );
@@ -219,7 +214,7 @@ async function checkImports(
       newCatalog = catalog(after, afterAliases);
     const validate = (value: Tooltip, aliases: Aliases, imports: Record<string, string>) =>
       validateTextWithReads(
-        (usesEnglishFallback(value, lang) ? value.text.en?.text : value.text[lang]?.text) ?? '',
+        value.text[lang]?.text ?? '',
         lang,
         {
           imports,

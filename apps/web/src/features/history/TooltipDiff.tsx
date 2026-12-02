@@ -153,10 +153,10 @@ export function TooltipDiff({
         )
         .map((lang) => (
           <p key={`numbers-${lang}`}>
-            {languageLabel(lang)}: Numbers removed from English;{' '}
-            {usesEnglishFallback(current, lang)
-              ? 'this translation exports in English.'
-              : 'tokens keep their frozen old values until removed.'}
+            {languageLabel(lang)}. Numbers removed from English.{' '}
+            {usesEnglishFallback(current, lang, 'validation')
+              ? 'On publish, this translation exports in English.'
+              : 'Tokens keep their frozen old values until removed.'}
           </p>
         ))}
       {!changed.length && <p>No language text changes.</p>}

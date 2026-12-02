@@ -55,6 +55,20 @@ describe('save draft reconciliation', () => {
     expect(restored.changedAt).toBe('2026-11-23T01:00:00.000Z');
     expect(restored.next.text.en?.updatedAt).toBe(english.updatedAt);
   });
+  it('round-trips an authenticated historical restore of changed translation words', () => {
+    const sourceUpdatedAt = '2026-01-19T13:00:00.000Z';
+    const restoring = {
+      ...tooltip,
+      text: { ...tooltip.text, de: { ...english, text: 'Historischer Text', sourceUpdatedAt } },
+    };
+    const proof = { commit: 'a'.repeat(40), sourceUpdatedAt, restore: true as const };
+    replaceDraft(tooltip, restoring, false, { de: proof });
+    const stored = draftsSchema.parse(JSON.parse(JSON.stringify(useDraftStore.getState().drafts)))[123];
+    expect(stored.next.text.de).toEqual(restoring.text.de);
+    expect(stored.translationRevisions).toEqual({ de: proof });
+    replaceDraft(tooltip, { ...restoring, text: { ...restoring.text, de: { ...restoring.text.de, text: 'Neue Worte' } } });
+    expect(useDraftStore.getState().drafts[123].translationRevisions).toBeUndefined();
+  });
   it('clears only submitted unchanged drafts and updates the authoritative bundle immediately', () => {
     replaceDraft(tooltip, next);
     const submitted = useDraftStore.getState().drafts;

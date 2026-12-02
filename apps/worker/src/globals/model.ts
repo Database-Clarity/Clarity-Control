@@ -173,6 +173,7 @@ const definition = { lang: langSchema, body: z.string().max(limits.body) };
 export const mutationSchema = z
   .object({
     ...expected,
+    translationAge: z.literal(true).optional(),
     mutation: z.discriminatedUnion('operation', [
       z
         .object({

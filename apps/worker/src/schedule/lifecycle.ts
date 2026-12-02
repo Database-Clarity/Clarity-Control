@@ -3,11 +3,13 @@ import { refuseScheduleMembers as refuseMembers, validateScheduleMembers } from 
 import {
   publishMonth,
   aliasGroupsPath,
+  globalsInPlacePath,
   sandboxPointersPath,
   stableStringify,
   hasUnpublishedInactiveMove,
   unreviewedInactiveMessage,
   showcaseTooltipHash,
+  translationAgeEnabled,
 } from '@clarity/core';
 import {
   approvedDigest,
@@ -151,7 +153,7 @@ export async function scheduleBatch(
   for (let attempt = 0; attempt < 3; attempt++) {
     const state = await readState(github, user, scheduleRoles, {
       batchId,
-      extra: ['live/pushed.json', sandboxPointersPath, inactiveMovesPath, aliasGroupsPath],
+      extra: ['live/pushed.json', sandboxPointersPath, inactiveMovesPath, aliasGroupsPath, globalsInPlacePath],
       trees: [{ path: `schedule/batches/${batchId}`, depth: 2 }, globalsListing],
     });
     if (!pinSchedulesBatches(state.pin))
@@ -173,6 +175,8 @@ export async function scheduleBatch(
     if (!rescheduling && state.due.entries.length >= scheduleLimits.openBatches)
       throw new HttpError(409, `At most ${scheduleLimits.openBatches} scheduled batches`);
     const now = Date.now();
+    const at = new Date(now).toISOString();
+    const trackSuccessors = translationAgeEnabled(state.extra[4]?.value, state.pin, github.env.LIVE_BRANCH);
     const notBefore = input.notBefore === 'now' ? nowMinute(now) : input.notBefore;
     if (input.notBefore !== 'now') {
       const check = checkNotBefore(notBefore, now);
@@ -198,7 +202,9 @@ export async function scheduleBatch(
       state.head,
     );
     const pushed = pushedHashes(state.extra[0]);
-    const { members, composed, snapshots, first } = validateScheduleMembers(hashes, files, pushed);
+    const { members, composed, snapshots, first } = validateScheduleMembers(
+      hashes, files, pushed, true, trackSuccessors ? at : undefined,
+    );
     await refuseUnpairedEnhancedPublish(github, state.head, hashes, state.pin, {
       proposed: composed,
       snapshots,
@@ -250,7 +256,6 @@ export async function scheduleBatch(
       refuseUnlowerable(document, { value: state.pin }, 'published');
     refuseHeldSetBonuses(active);
 
-    const at = new Date(now).toISOString();
     const intent = {
       kind: 'batch' as const,
       opId,
@@ -263,6 +268,7 @@ export async function scheduleBatch(
       notBefore,
       hashes,
       approvedDigest: await approvedDigest(members),
+      ...(trackSuccessors && { translationAge: true as const }),
     };
     const payloadValue = batchPublishPayloadSchema.parse({
       ...intent,

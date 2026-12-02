@@ -475,11 +475,18 @@ function SaveSession({
   const impactChoice = useMemo(() => noImpactAvailable(changes), [changes]);
   const showImpact = batchSaver && !batchTarget && impactChoice;
   const noTranslationImpact = showImpact && noImpact;
+  const translationAge = data?.bundle.translationFallbacks !== undefined;
   // The languages whose live output this save turns into the English fallback (validated).
   const fallback = useMemo(
     () =>
-      liveFallback(changes, new Date().toISOString(), noTranslationImpact, data?.bundle.tooltips),
-    [changes, noTranslationImpact, data?.bundle.tooltips],
+      liveFallback(
+        changes,
+        new Date().toISOString(),
+        noTranslationImpact,
+        data?.bundle.tooltips,
+        translationAge,
+      ),
+    [changes, noTranslationImpact, data?.bundle.tooltips, translationAge],
   );
   // Linked Compendium cells that changed since they were shown, and the ones the reviewer ticked.
   const [changedSource, setChangedSource] = useState<ChangedSource[]>([]);

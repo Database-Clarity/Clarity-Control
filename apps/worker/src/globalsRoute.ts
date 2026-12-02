@@ -69,6 +69,7 @@ export async function observeGlobals(
   sources: GlobalSources;
   access: Access | null;
   enhancedRemovalProofs: boolean;
+  pin: unknown;
 }> {
   const destination = globalDestinations(github)[0]!;
   let observed: Awaited<ReturnType<GitHub['globalObservation']>>;
@@ -140,6 +141,7 @@ export async function observeGlobals(
     sources,
     access,
     enhancedRemovalProofs: pin.data.capabilities.includes(enhancedSymbolPublisherCapability),
+    pin: pin.data,
   };
 }
 
@@ -178,6 +180,7 @@ async function context(github: GitHub, user: Identity): Promise<GlobalsContext> 
     head: observed.head,
     sources: observed.sources,
     enhancedRemovalProofs: observed.enhancedRemovalProofs,
+    pin: observed.pin,
     access: observed.access!,
     user,
     repository: `${github.env.GITHUB_OWNER}/${github.env.GITHUB_REPO}`,

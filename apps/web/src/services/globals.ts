@@ -35,6 +35,7 @@ export interface GlobalsService {
   mutate(request: {
     expectedHead: string;
     mutation: GlobalMutation;
+    translationAge?: true;
   }): Promise<GlobalResult<GlobalSnapshot>>;
 }
 

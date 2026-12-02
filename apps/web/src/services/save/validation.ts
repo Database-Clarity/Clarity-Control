@@ -74,12 +74,6 @@ export function liveForm(tooltip: Tooltip, fallback: readonly Lang[] | undefined
   }
   return { ...tooltip, text };
 }
-const liveBase = (base: Tooltip) =>
-  liveForm(
-    base,
-    languages.filter((lang) => usesEnglishFallback(base, lang)),
-  );
-
 export const fallbackNote = (lang: Lang) =>
   `After this save, live ${languageLabel(lang)} output uses the English text: the translation is more than 90 days of English revisions behind.`;
 
@@ -90,6 +84,30 @@ export function validateChanges(
   /** Whether this save may clear the English text of a published tooltip. */
   clearing = false,
 ): TooltipValidationIssue[] {
+  const issues = validateForms(changes, data, fallback, clearing);
+  if (!data.bundle.translationFallbacks) return issues;
+  const hasHiddenAuthorship =
+    Object.keys(fallback).length > 0 ||
+    [...Object.values(data.bundle.tooltips), ...changes.flatMap(({ base }) => base ? [base] : [])]
+      .some((tooltip) => tooltip.text.en?.numbers?.retired &&
+        languages.some((lang) => usesEnglishFallback(tooltip, lang, 'validation')));
+  if (!hasHiddenAuthorship) return issues;
+  const seen = new Set(issues.map((issue) => JSON.stringify(issue)));
+  return [
+    ...issues,
+    ...validateForms(changes, data, {}, clearing, true)
+      .filter((issue) => !seen.has(JSON.stringify(issue))),
+  ];
+}
+
+function validateForms(
+  changes: Change[],
+  data: EditorData,
+  fallback: LiveFallback,
+  clearing: boolean,
+  authored = false,
+): TooltipValidationIssue[] {
+  const mode = data.bundle.translationFallbacks ? 'validation' : undefined;
   const tooltips = { ...data.bundle.tooltips };
   for (const change of changes) {
     if (resolveAlias(change.hash, data.aliases) !== change.hash) {
@@ -109,10 +127,13 @@ export function validateChanges(
         before[change.hash] = base;
     } else delete before[change.hash];
   }
-  const dependencies = saveDependencies(changes, before, tooltips, data, fallback);
+  const dependencies = saveDependencies(changes, before, tooltips, data, fallback, authored);
   const issues = changes.flatMap(({ base, next: unmasked }) => {
     const next = tooltips[unmasked.hash]!;
-    const live = base && liveBase(withoutMarkers(base));
+    const live = base && liveForm(
+      withoutMarkers(base),
+      authored ? undefined : languages.filter((lang) => usesEnglishFallback(base, lang, mode)),
+    );
     const raw = withoutMarkers(unmasked);
     return [
       ...(next.hash > 3 &&
@@ -163,12 +184,17 @@ export function validateChanges(
         )
         .map((issue) =>
           fallback[next.hash]?.includes(issue.lang)
-            ? { ...issue, message: `${issue.message} ${fallbackNote(issue.lang)}` }
+            ? {
+                ...issue,
+                message: `${issue.message} ${mode
+                  ? 'Publishing uses English in this language because it references a removed number.'
+                  : fallbackNote(issue.lang)}`,
+              }
             : issue,
         ),
       // A translation edited in a language that still falls back (a markup-only edit keeps its
       // stamps) is not live, but is checked as edited text, as before.
-      ...(fallback[next.hash] ?? [])
+      ...((mode ? [] : fallback[next.hash]) ?? [])
         .filter((lang) => base && raw.text[lang]?.text !== withoutMarkers(base).text[lang]?.text)
         .flatMap((lang) =>
           validateTextWithReads(

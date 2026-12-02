@@ -12,7 +12,14 @@ import { fingerprintDigests, prepareFingerprintWorker } from './fingerprints';
 import { isFolded, type GlobalPart } from './globalRows';
 import type { Lane } from './lanes';
 import { clearedTooltips } from './cleared';
-import { globalEntries } from './globalsPending';
+import {
+  fallbackVersion,
+  globalEntries,
+  nextReviewFallbackDeadline,
+  reviewGlobalsAt,
+  tooltipFallbackChanges,
+  type FallbackChange,
+} from './globalsPending';
 import { heldSetBonus } from './setBonusHold';
 import { useReviewQueue } from './queueStore';
 import { useDataStore, type EditorData } from '../../stores/data';
@@ -43,6 +50,7 @@ export interface PendingTooltip {
   pushed?: string;
   /** Saved version from the existing pending comparison; absent if the saved text is unavailable. */
   savedVersion?: string;
+  fallbackChanges?: readonly FallbackChange[];
   inactiveChange?: 'remove' | 'restore';
   /** The removal is of cleared English text, not of a move to Inactive. */
   cleared?: true;
@@ -69,6 +77,9 @@ const snapshots = new WeakMap<
     categories: EditorData['categories'];
     inactiveMoves: EditorData['bundle']['inactiveMoves'];
     globalsPending: EditorData['bundle']['globalsPending'];
+    evaluationAt: number;
+    nextDeadline: number;
+    acknowledgments: ReturnType<typeof useReviewSession.getState>['acknowledgments'];
     settled: ReadonlySet<string>;
     ahead: ReadonlySet<string>;
     folds: boolean;
@@ -116,17 +127,22 @@ export function preparedPending(
   data: EditorData,
   pushed = data.bundle.pushed,
   settled = noGlobals,
+  evaluationAt = Date.now(),
 ): PendingTooltip[] | undefined {
   const snapshot = snapshots.get(data);
   return snapshot &&
-    sameInputs(snapshot, data) &&
+    sameInputs(snapshot, data, evaluationAt) &&
     sameMarkers(snapshot.markers, pushed) &&
     sameGlobals(snapshot.settled, settled)
     ? snapshot.entries
     : undefined;
 }
 
-function sameInputs(snapshot: NonNullable<ReturnType<typeof snapshots.get>>, data: EditorData) {
+function sameInputs(
+  snapshot: NonNullable<ReturnType<typeof snapshots.get>>,
+  data: EditorData,
+  evaluationAt: number,
+) {
   return (
     snapshot.aliases === data.aliases &&
     snapshot.tooltips === data.bundle.tooltips &&
@@ -134,6 +150,10 @@ function sameInputs(snapshot: NonNullable<ReturnType<typeof snapshots.get>>, dat
     snapshot.categories === data.categories &&
     snapshot.inactiveMoves === data.bundle.inactiveMoves &&
     snapshot.globalsPending === data.bundle.globalsPending &&
+    (!data.bundle.translationFallbacks ||
+      (snapshot.evaluationAt <= evaluationAt &&
+        evaluationAt < snapshot.nextDeadline &&
+        snapshot.acknowledgments === useReviewSession.getState().acknowledgments)) &&
     sameGlobals(snapshot.ahead, globalsAhead(data)) &&
     snapshot.folds === folds() &&
     snapshot.maintainer === isMaintainer()
@@ -145,18 +165,20 @@ export function pendingTooltips(
   data: EditorData,
   pushed = data.bundle.pushed,
   settled = noGlobals,
+  evaluationAt = Date.now(),
 ): Promise<PendingTooltip[]> {
   const existing = snapshots.get(data);
   if (
     existing &&
-    sameInputs(existing, data) &&
+    sameInputs(existing, data, evaluationAt) &&
     sameMarkers(existing.markers, pushed) &&
     sameGlobals(existing.settled, settled)
   )
     return existing.pending;
+  const acknowledgments = useReviewSession.getState().acknowledgments;
   const snapshot = {
     markers: { ...pushed },
-    pending: computePending(data, pushed, settled),
+    pending: computePending(data, pushed, settled, evaluationAt, acknowledgments),
     entries: undefined as PendingTooltip[] | undefined,
     aliases: data.aliases,
     tooltips: data.bundle.tooltips,
@@ -164,6 +186,9 @@ export function pendingTooltips(
     categories: data.categories,
     inactiveMoves: data.bundle.inactiveMoves,
     globalsPending: data.bundle.globalsPending,
+    evaluationAt,
+    nextDeadline: nextReviewFallbackDeadline(data, evaluationAt),
+    acknowledgments,
     settled,
     ahead: globalsAhead(data),
     folds: folds(),
@@ -185,6 +210,8 @@ async function computePending(
   data: EditorData,
   pushed: Record<string, string>,
   settled: ReadonlySet<string>,
+  evaluationAt: number,
+  acknowledgments: ReturnType<typeof useReviewSession.getState>['acknowledgments'],
 ): Promise<PendingTooltip[]> {
   const maintainer = isMaintainer();
   const moves = data.bundle.inactiveMoves ?? {};
@@ -204,7 +231,11 @@ async function computePending(
       // Globals filled into tooltips have no files of their own to publish.
       !globalAggregates.includes(tooltip.hash),
   );
-  const digests = await fingerprintDigests(tooltips, activeAliases(data.aliases, moves));
+  const digests = await fingerprintDigests(
+    tooltips,
+    activeAliases(data.aliases, moves),
+    data.bundle.translationFallbacks ? 'validation' : undefined,
+  );
   // A row can compare with a removal marker: a move, a clear, or text typed back after a clear.
   const compared = tooltips.filter(({ hash }, index) => {
     const marker = pushed[hash];
@@ -228,7 +259,21 @@ async function computePending(
     const clearing = cleared.has(tooltip.hash);
     const removing = clearing || isMovedInactive(tooltip.hash, moves);
     const saved = digests[index];
-    if ((removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker) return null;
+    const acknowledgment = acknowledgments[tooltip.hash];
+    const committed = data.bundle.translationFallbacks?.tooltips[tooltip.hash];
+    const freshlyPublished =
+      acknowledgment?.fallback !== undefined &&
+      acknowledgment.digest === saved.hash &&
+      acknowledgment.fallbackBeforeAt === committed?.evaluatedAt;
+    const fallbackChanges = removing
+      ? []
+      : tooltipFallbackChanges(data, tooltip, evaluationAt,
+        freshlyPublished ? acknowledgment.fallback : undefined);
+    if (
+      (removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker &&
+      !fallbackChanges.length
+    )
+      return null;
     const item = data.items[tooltip.hash];
     const categoryId = item?.categoryId ?? tooltip.custom?.categoryId ?? 'other';
     const category = categories.get(categoryId);
@@ -244,6 +289,7 @@ async function computePending(
       built[tooltip.hash] === tooltip &&
       pushedMarker !== undefined &&
       pushedMarker === data.bundle.pushed[tooltip.hash] &&
+      !fallbackChanges.length &&
       !removing &&
       !restoring &&
       !inactiveAliases.length;
@@ -256,11 +302,13 @@ async function computePending(
       markerOnly:
         !removing &&
         !restoring &&
+        !fallbackChanges.length &&
         !inactiveAliases.length &&
         pushedMarker !== undefined &&
         saved.bare === pushedMarker,
       isNew: pushedMarker === undefined,
-      savedVersion: removing ? `remove:${saved.hash}` : saved.hash,
+      savedVersion: removing ? `remove:${saved.hash}` : fallbackVersion(saved.hash, fallbackChanges),
+      ...(fallbackChanges.length ? { fallbackChanges } : {}),
       ...(pushedMarker !== undefined ? { pushed: pushedMarker } : {}),
       ...(removing
         ? { inactiveChange: 'remove' as const }
@@ -283,10 +331,13 @@ async function computePending(
         : {}),
     };
   });
+  const globalsAt = await reviewGlobalsAt(data, evaluationAt);
   const globals = globalEntries(data, {
     settled,
     ahead: globalsAhead(data),
     only: new Set(only?.globals),
+    pending: globalsAt.pending,
+    fallbackChanges: globalsAt.changes,
   });
   return [...entries, ...globals]
     .filter((entry): entry is PendingTooltip => entry !== null)

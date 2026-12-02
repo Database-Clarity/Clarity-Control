@@ -7,6 +7,7 @@ import {
   tooltipSchema,
   type Tooltip,
 } from '@clarity/core';
+import { stampTooltipSuccessors } from '../../../../packages/core/src/englishSuccessors.js';
 import {
   activate,
   resolveActivation,
@@ -25,13 +26,17 @@ import {
   checkEdit,
   checkEnglishRevision,
   checkTranslationStamps,
+  requireTranslationSaveVersion,
   type Access,
 } from '../permissions.js';
 import type { Identity } from '../types.js';
 import { unpublishedMessage } from './store.js';
 
 export const batchSaveChangeSchema = z
-  .object({ hash: hashSchema, base: tooltipSchema.nullable(), next: tooltipSchema })
+  .object({
+    hash: hashSchema, base: tooltipSchema.nullable(), next: tooltipSchema,
+    translationAge: z.literal(true).optional(),
+  })
   .strict()
   .refine(({ hash, base, next }) => next.hash === hash && (!base || base.hash === hash), {
     message: 'Change hash, base hash and next hash must agree',
@@ -39,7 +44,21 @@ export const batchSaveChangeSchema = z
 
 // Both sides are schema-parsed already: equal canonical text = equal contentHash.
 export const sameTooltip = (a: Tooltip | null, b: Tooltip | null) =>
-  a === null || b === null ? a === b : stableStringify(a) === stableStringify(b);
+  a === null || b === null
+    ? a === b
+    : stableStringify({ ...a, englishSuccessors: undefined }) ===
+      stableStringify({ ...b, englishSuccessors: undefined });
+
+export function proposalSources(track: boolean, ...heads: (Tooltip | null)[]) {
+  return track
+    ? (source: string) =>
+        heads.some(
+          (head) =>
+            head?.text.en?.updatedAt === source ||
+            Object.hasOwn(head?.englishSuccessors ?? {}, source),
+        )
+    : undefined;
+}
 /**
  * `from` with each of `fields` taken from `to`. Stored proposals only ever move by a field the
  * shared changed-field set reports, so a stamp-only difference (R17: a no-op for approvedDigest
@@ -76,6 +95,7 @@ export function validateBatchSave({
   files,
   pushed,
   checkUnpublished = true,
+  trackSuccessors = false,
   pin,
   access,
   now,
@@ -89,6 +109,7 @@ export function validateBatchSave({
   files: readonly (RepoFile | null)[];
   pushed?: ReadonlySet<number>;
   checkUnpublished?: boolean;
+  trackSuccessors?: boolean;
   pin?: { value: unknown };
   access: Access;
   now: string;
@@ -105,6 +126,7 @@ export function validateBatchSave({
     if (own.has(change.hash)) {
       if (!file) throw new HttpError(502, `Batch member ${change.hash} is unreadable`);
       const stored = parseMember(file.value, batchId, change.hash);
+      requireTranslationSaveVersion(trackSuccessors, change.translationAge, stored.proposed, change.next);
       let merged = change.next;
       if (change.base === null) {
         // A previously admitted draft part may have landed before its response was lost.
@@ -145,7 +167,11 @@ export function validateBatchSave({
       if (!changed.length) continue; // stamp-only or identical: a no-op (R17)
       if (batch.status !== 'draft' && changed.some((field) => !isTranslationField(field)))
         throw new HttpError(409, 'Unschedule to edit', { hash: change.hash, fields: changed });
-      const proposed = overlay(stored.proposed, merged, changed);
+      const proposed = stampTooltipSuccessors(
+        stored.proposed,
+        overlay(stored.proposed, merged, changed),
+        trackSuccessors ? now : undefined,
+      );
       if (proposed.text.en) {
         const english = { ...proposed.text.en };
         const numbers =
@@ -182,7 +208,13 @@ export function validateBatchSave({
           for (const field of resolved.missing) choices[field] = 'upcoming';
         }
       }
-      checkTranslationStamps(stored.proposed, proposed, english ?? proposed.text.en);
+      checkTranslationStamps(
+        stored.proposed,
+        proposed,
+        english ?? proposed.text.en,
+        [],
+        proposalSources(trackSuccessors, proposed, current),
+      );
       refuseUnlowerable(proposed, pin, 'saved', stored.proposed);
       const member = batchMemberSchema.parse({
         ...stored,
@@ -198,6 +230,8 @@ export function validateBatchSave({
           proposed: member.proposed,
           snapshot: snapshotFile ? tooltipSchema.parse(snapshotFile.value) : null,
           pushed: pushed.has(change.hash),
+          effectiveAt: trackSuccessors ? now : undefined,
+          sourceHead: current,
         });
         if (composed.status === 'stale') stale.push({ hash: change.hash, reason: composed.reason });
         else if (checkUnpublished && composed.status === 'overlay' && composed.unpublished.length)
@@ -210,6 +244,7 @@ export function validateBatchSave({
       if (current && current.hash !== change.hash)
         throw new HttpError(502, 'Stored tooltip hash mismatch');
       // Adding sets base = current at this head; the client must have started from it.
+      requireTranslationSaveVersion(trackSuccessors, change.translationAge, current, change.next);
       if (!sameTooltip(change.base, current)) {
         conflicts.push({
           ...change,
@@ -221,7 +256,11 @@ export function validateBatchSave({
       checkEdit(access, current, change.next);
       const changed = changedFields(current, change.next);
       if (!changed.length) continue; // nothing to stage
-      const proposed = overlay(current, change.next, changed);
+      const proposed = stampTooltipSuccessors(
+        current,
+        overlay(current, change.next, changed),
+        trackSuccessors ? now : undefined,
+      );
       if (proposed.text.en) {
         const english = { ...proposed.text.en };
         const numbers =
@@ -233,7 +272,7 @@ export function validateBatchSave({
         proposed.text.en = english;
       }
       checkEnglishRevision(access, current, proposed, false, Date.parse(now));
-      checkTranslationStamps(current, proposed);
+      checkTranslationStamps(current, proposed, proposed.text.en, [], proposalSources(trackSuccessors, proposed));
       refuseUnlowerable(proposed, pin, 'saved', current);
       const member = batchMemberSchema.parse({
         hash: change.hash,
@@ -271,6 +310,7 @@ export function validateScheduleMembers(
   files: readonly (RepoFile | null)[],
   pushed: ReadonlySet<number>,
   checkUnpublished = true,
+  effectiveAt?: string,
 ) {
   const members: BatchMember[] = [];
   const composed: Tooltip[] = [];
@@ -295,6 +335,8 @@ export function validateScheduleMembers(
       proposed: member.proposed,
       snapshot,
       pushed: pushed.has(hash),
+      effectiveAt,
+      sourceHead: current,
     });
     if (result.status === 'stale') {
       stale.push({ hash, reason: result.reason });
@@ -306,7 +348,7 @@ export function validateScheduleMembers(
     if (result.status === 'whole') first.push(hash);
     // Non-translation merge3 must be clean against current (R14 existence rule included);
     // translations follow Q4 and never block.
-    const activation = activate({ base: member.base, current, proposed: member.proposed });
+    const activation = activate({ base: member.base, current, proposed: member.proposed, effectiveAt });
     if (!activation.ok)
       stale.push({
         hash,

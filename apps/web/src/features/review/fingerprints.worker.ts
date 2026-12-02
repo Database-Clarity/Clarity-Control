@@ -11,10 +11,10 @@ self.onmessage = async ({ data }: MessageEvent<FingerprintRequest>) => {
     const aliases = aliasSnapshots.get(data.aliasId);
     if (!aliases) throw new Error('Missing alias snapshot');
     const hash = (tooltip: FingerprintRequest['tooltips'][number], withAliases: Aliases) => {
-      const key = JSON.stringify([tooltip, incomingAliases(tooltip.hash, withAliases)]);
+      const key = JSON.stringify([tooltip, incomingAliases(tooltip.hash, withAliases), data.mode]);
       let value = cache.get(key);
       if (!value) {
-        value = publishableHash(tooltip, withAliases);
+        value = publishableHash(tooltip, withAliases, data.mode);
         cache.set(key, value);
         void value.catch(() => cache.delete(key));
         if (cache.size > 4096) cache.delete(cache.keys().next().value!);

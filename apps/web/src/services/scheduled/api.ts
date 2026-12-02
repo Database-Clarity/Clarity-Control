@@ -404,6 +404,7 @@ export interface BatchChange {
   hash: number;
   base: Tooltip | null;
   next: Tooltip;
+  translationAge?: true;
 }
 
 export function draftSaveParts<T extends BatchChange>(
@@ -525,10 +526,11 @@ export function rebaseMember(
   hash: number,
   base: Tooltip | null,
   next: Tooltip,
+  translationAge = false,
 ) {
   return post(
     `/batches/${batchId}/rebase`,
-    { revision, hash, base, next },
+    { revision, hash, base, next, ...(translationAge && { translationAge: true }) },
     writeSchema.extend({ members: z.array(batchMemberSchema) }),
   );
 }
@@ -771,10 +773,11 @@ export function resolveActivationConflict(
   hash: number,
   expectedCurrent: string | null,
   choices: Record<string, 'upcoming' | 'current'>,
+  translationAge = false,
 ) {
   return post(
     `/batches/${batchId}/resolve`,
-    { hash, expectedCurrent, choices },
+    { hash, expectedCurrent, choices, ...(translationAge && { translationAge: true }) },
     writeSchema.extend({ tooltip: tooltipSchema.nullable() }),
   );
 }

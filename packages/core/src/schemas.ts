@@ -52,6 +52,7 @@ export const tooltipSchema = z
     hash: hashSchema,
     custom: z.object({ name: z.string(), categoryId: z.string() }).strict().optional(),
     text: z.partialRecord(langSchema, langTextSchema),
+    englishSuccessors: z.record(timestampSchema, timestampSchema).optional(),
     associated: z
       .array(associationSchema)
       .refine(

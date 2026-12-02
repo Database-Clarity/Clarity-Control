@@ -27,17 +27,7 @@ type Dependent = {
 type Baseline = { index: Map<number, Set<Dependent>>; entries: Dependent[] };
 // EditorData is immutable: load, refresh, conflict reload, and acceptSaved replace it.
 // This also invalidates aliases, category types, globals, and titles, even at the same commit.
-const baselines = new WeakMap<EditorData, Map<Lang, Baseline>>();
-
-/**
- * The text live output exports for a stored tooltip (core exportLegacy): a translation more than
- * 90 days of English revisions behind is the English text. Used for every tooltip whose stamps are
- * real (saved tooltips and draft bases), so imports and dependents resolve as live output does.
- */
-const liveText = (tooltip: Tooltip | undefined, lang: Lang) =>
-  (lang !== 'en' && tooltip && usesEnglishFallback(tooltip, lang)
-    ? tooltip.text.en?.text
-    : tooltip?.text[lang]?.text) ?? '';
+const baselines = new WeakMap<EditorData, Map<string, Baseline>>();
 
 /** `tooltips` with `textOf`'s text in `lang` (the same record when every text is already it). */
 function liveTooltips(
@@ -72,9 +62,14 @@ export function saveDependencies(
   after: Record<string, Tooltip>,
   data: EditorData,
   fallback: LiveFallback = {},
+  authored = false,
 ) {
-  // Catalogues and dependents read live text (EXPORT-FALLBACK-VALIDATION): an import of a
-  // tooltip whose translation falls back reads its English, as live output does.
+  const mode = data.bundle.translationFallbacks ? 'validation' : undefined;
+  const liveText = (tooltip: Tooltip | undefined, lang: Lang) =>
+    (!authored && lang !== 'en' && tooltip && usesEnglishFallback(tooltip, lang, mode)
+      ? tooltip.text.en?.text
+      : tooltip?.text[lang]?.text) ?? '';
+  // Validate both the authored dependency graph and the graph after immediate number fallback.
   const changedHashes = new Set(changes.map(({ hash }) => hash));
   // A changed tooltip in `after` is already its live form (validation.liveForm, decided on the
   // save's own stamps); its draft stamps are not the saved ones yet.
@@ -95,6 +90,7 @@ export function saveDependencies(
             {},
             lang,
             data.aliases,
+            { authored },
           )),
         );
       return catalog;
@@ -163,7 +159,8 @@ export function saveDependencies(
         Object.keys(before).every((hash) => before[hash] === data.bundle.tooltips[hash]);
       let cache = baselines.get(data);
       if (!cache) baselines.set(data, (cache = new Map()));
-      let baseline = isSavedBaseline ? cache.get(lang) : undefined;
+      const cacheKey = `${lang}:${Number(authored)}`;
+      let baseline = isSavedBaseline ? cache.get(cacheKey) : undefined;
       if (!baseline) {
         const index = new Map<number, Set<Dependent>>();
         const entries: Dependent[] = [];
@@ -188,7 +185,7 @@ export function saveDependencies(
           }
         }
         baseline = { index, entries };
-        if (isSavedBaseline) cache.set(lang, baseline);
+        if (isSavedBaseline) cache.set(cacheKey, baseline);
       }
       const { index, entries } = baseline;
       for (const dependent of entries) {

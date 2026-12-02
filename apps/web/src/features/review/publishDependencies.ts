@@ -12,8 +12,9 @@ import {
   type Tooltip,
 } from '@clarity/core';
 
-const textIn = (tooltip: Tooltip, lang: Lang) =>
+const legacyText = (tooltip: Tooltip, lang: Lang) =>
   usesEnglishFallback(tooltip, lang) ? tooltip.text.en?.text : tooltip.text[lang]?.text;
+type TextIn = typeof legacyText;
 
 /** Observe real resolver reads, including aliases, nested imports, and prepared titles. */
 function tooltipReads(
@@ -24,8 +25,10 @@ function tooltipReads(
   changes?: {
     saved: readonly Tooltip[];
     beforeEdit: (source: number, reader: number) => void;
+    textAfter: TextIn;
   },
   readAssociations = true,
+  textIn = legacyText,
 ) {
   for (const tooltip of readers)
     if (readAssociations)
@@ -37,7 +40,7 @@ function tooltipReads(
     for (const [hash, tooltip] of saved) {
       const before = tooltips[hash] && textIn(tooltips[hash], lang);
       if (!before?.includes('export ')) continue;
-      const after = textIn(tooltip, lang) ?? '';
+      const after = changes!.textAfter(tooltip, lang) ?? '';
       if (before === after) continue;
       const exports = extractBlocks(after, 'export');
       if (
@@ -105,6 +108,8 @@ interface PublishDependencyOptions {
   /** Ready Review comparisons. A row without a marker has an explicit undefined value. */
   published?: Readonly<Partial<Record<number, Tooltip | null | undefined>>>;
   projectDormantAssociations?: boolean;
+  savedText?: TextIn;
+  publishedText?: TextIn;
 }
 
 export function publishDependencies(
@@ -112,7 +117,9 @@ export function publishDependencies(
   aliases: Aliases,
   pending: ReadonlySet<number>,
   selected: readonly Tooltip[],
-  { moves = {}, published = {}, projectDormantAssociations = false }: PublishDependencyOptions = {},
+  {
+    moves = {}, published = {}, projectDormantAssociations = false, savedText, publishedText,
+  }: PublishDependencyOptions = {},
 ): Map<number, number[]> {
   const result = new Map<number, Set<number>>(selected.map((t) => [t.hash, new Set()]));
   const active = selected.filter((tooltip) => !isMovedInactive(tooltip.hash, moves));
@@ -125,6 +132,7 @@ export function publishDependencies(
     },
     undefined,
     !projectDormantAssociations,
+    savedText,
   );
   const removedBy = new Map<number, number>();
   for (const key of Object.keys(selectedInactiveMoves(moves, result.keys(), aliases))) {
@@ -156,7 +164,13 @@ export function publishDependencies(
         if (![1, 2, 3].includes(source) && !(removedBy.size === 1 && removedBy.has(source)))
           uncertain.add(reader);
       },
-      { saved: active, beforeEdit: (source, reader) => result.get(source)!.add(reader) },
+      {
+        saved: active,
+        beforeEdit: (source, reader) => result.get(source)!.add(reader),
+        textAfter: savedText ?? legacyText,
+      },
+      true,
+      publishedText,
     );
     // Keep possible readers with the removals they could reference. Link them through one
     // member to keep the edges linear.

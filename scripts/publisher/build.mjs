@@ -127,6 +127,14 @@ for (const marker of [
     throw new Error(
       `Publisher runtime lacks translation publication (${marker}); refusing its PIN`,
     );
+for (const marker of [
+  'publicationAgeAt(',
+  'assertReviewedFallbacks(',
+  'live/translation-fallbacks.json',
+]) {
+  if (!runtime.includes(marker))
+    throw new Error(`Publisher runtime lacks translation age (${marker}); refusing its PIN`);
+}
 // `wholeSelectionV1` only for a runtime that holds failing rows of a whole-selection request,
 // verifies them again at RECORD, and updates the account publish index (the Worker admits such
 // requests without reading rows only while the PIN declares it).
@@ -203,6 +211,7 @@ writeFileSync(
         'translationPublishV1',
         'clearedRemovals',
         'wholeSelectionV1',
+        'translationAgeV1',
         'enhancedSymbolV1',
         'enhancedPairPublishV1',
         'generatedPublishImpactV1',

@@ -6,6 +6,7 @@ import {
   langSchema,
   publishMonth,
   showcaseTooltipHash,
+  translationAgeEnabled,
   validatePublishTime,
 } from '@clarity/core';
 import {
@@ -82,7 +83,10 @@ const saveInput = z
     changes: z
       .array(
         z
-          .object({ hash: hashSchema, base: shallowTooltip.nullable(), next: shallowTooltip })
+          .object({
+            hash: hashSchema, base: shallowTooltip.nullable(), next: shallowTooltip,
+            translationAge: z.literal(true).optional(),
+          })
           .strict()
           .refine(({ hash, base, next }) => hash === next.hash && (!base || base.hash === hash)),
       )
@@ -252,6 +256,9 @@ export async function stageScheduledSave(
         memberTreeOid: members,
         createdAt: at,
         bodyDigest: submittedBody.digest,
+        ...(translationAgeEnabled(state.extra.at(-1)?.value, state.pin, github.env.LIVE_BRANCH) && {
+          translationAge: true,
+        }),
         returnStatus: 'scheduled',
         onValidationFailure: 'keep_scheduled',
         scheduledParts: stage.parts,
@@ -585,6 +592,9 @@ export async function admitBatchRequest(
         memberTreeOid: tree,
         createdAt: at,
         bodyDigest: submittedBody.digest,
+        ...(translationAgeEnabled(state.extra.at(-1)?.value, state.pin, github.env.LIVE_BRANCH) && {
+          translationAge: true as const,
+        }),
       };
       const intent: ScheduleIntent =
         kind === 'schedule'

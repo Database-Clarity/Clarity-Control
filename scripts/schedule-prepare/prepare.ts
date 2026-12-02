@@ -170,6 +170,7 @@ export class SchedulePreparer {
         own,
         files,
         checkUnpublished,
+        trackSuccessors: intent.translationAge === true,
         ...(scheduled
           ? {
               pushed: new Set(
@@ -293,6 +294,7 @@ export class SchedulePreparer {
       ]),
       pushed,
       false, // The plan checks the exact saved values against the signed acknowledgement.
+      payload.translationAge ? payload.createdAt : undefined,
     );
     const plan = await this.pub.batchPlan(tree, payload, this.pub.aliasesAt(tree));
     if ('failure' in plan) {

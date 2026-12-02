@@ -5,6 +5,7 @@ export interface FingerprintRequest {
   tooltips: Tooltip[];
   aliasId: number;
   aliases?: Aliases;
+  mode?: 'validation';
 }
 export interface FingerprintResponse {
   id: number;
@@ -22,9 +23,9 @@ export interface FingerprintDigest {
   bare: string;
 }
 
-// Store snapshots are immutable. Alias identity is part of the key: a new alias, a chain
-// change, or a fallback timestamp change must invalidate the reviewed fingerprint.
+// Store snapshots are immutable. Alias identity and the marker contract are part of the key.
 const revisions = new WeakMap<Tooltip, WeakMap<Aliases, Promise<FingerprintDigest>>>();
+const authoredRevisions = new WeakMap<Tooltip, WeakMap<Aliases, Promise<FingerprintDigest>>>();
 let worker: Worker | undefined;
 let nextId = 0;
 let aliasIds = new WeakMap<Aliases, number>();
@@ -58,13 +59,18 @@ export function prepareFingerprintWorker(): void {
 }
 
 const noAliases: Aliases = {};
-async function digest(tooltip: Tooltip, aliases: Aliases): Promise<FingerprintDigest> {
-  const hash = await publishableHash(tooltip, aliases);
-  return { hash, bare: incomingAliases(tooltip.hash, aliases).length ? await publishableHash(tooltip, noAliases) : hash };
+async function digest(tooltip: Tooltip, aliases: Aliases, mode?: 'validation'): Promise<FingerprintDigest> {
+  const hash = await publishableHash(tooltip, aliases, mode);
+  return {
+    hash,
+    bare: incomingAliases(tooltip.hash, aliases).length
+      ? await publishableHash(tooltip, noAliases, mode)
+      : hash,
+  };
 }
 
-function batch(tooltips: Tooltip[], aliases: Aliases): Promise<FingerprintDigest[]> {
-  if (typeof Worker === 'undefined') return Promise.all(tooltips.map((t) => digest(t, aliases)));
+function batch(tooltips: Tooltip[], aliases: Aliases, mode?: 'validation'): Promise<FingerprintDigest[]> {
+  if (typeof Worker === 'undefined') return Promise.all(tooltips.map((t) => digest(t, aliases, mode)));
   prepareFingerprintWorker();
   const id = ++nextId;
   let aliasId = aliasIds.get(aliases);
@@ -87,6 +93,7 @@ function batch(tooltips: Tooltip[], aliases: Aliases): Promise<FingerprintDigest
           custom,
         })),
         aliasId,
+        ...(mode && { mode }),
         ...(initialize ? { aliases } : {}),
       } satisfies FingerprintRequest);
     } catch (reason) {
@@ -106,11 +113,13 @@ export async function fingerprints(tooltips: Tooltip[], aliases: Aliases): Promi
 export async function fingerprintDigests(
   tooltips: Tooltip[],
   aliases: Aliases,
+  mode?: 'validation',
 ): Promise<FingerprintDigest[]> {
+  const cacheByTooltip = mode ? authoredRevisions : revisions;
   const results: Promise<FingerprintDigest>[] = [];
   for (let start = 0; start < tooltips.length; start += 64) {
     const slice = tooltips.slice(start, start + 64);
-    const changed = slice.filter((tooltip) => !revisions.get(tooltip)?.has(aliases));
+    const changed = slice.filter((tooltip) => !cacheByTooltip.get(tooltip)?.has(aliases));
     if (changed.length) {
       const scheduler = (
         globalThis as typeof globalThis & { scheduler?: { yield(): Promise<void> } }
@@ -118,19 +127,19 @@ export async function fingerprintDigests(
       if (scheduler) await scheduler.yield();
       else await new Promise<void>((resolve) => setTimeout(resolve, 0));
       // Another request may have filled these revisions while we yielded.
-      const missing = changed.filter((tooltip) => !revisions.get(tooltip)?.has(aliases));
+      const missing = changed.filter((tooltip) => !cacheByTooltip.get(tooltip)?.has(aliases));
       if (missing.length) {
-        const pending = batch(missing, aliases);
+        const pending = batch(missing, aliases, mode);
         missing.forEach((tooltip, index) => {
-          let cache = revisions.get(tooltip);
-          if (!cache) revisions.set(tooltip, (cache = new WeakMap()));
+          let cache = cacheByTooltip.get(tooltip);
+          if (!cache) cacheByTooltip.set(tooltip, (cache = new WeakMap()));
           const value = pending.then((digests) => digests[index]!);
           cache.set(aliases, value);
           void value.catch(() => cache!.delete(aliases));
         });
       }
     }
-    results.push(...slice.map((tooltip) => revisions.get(tooltip)!.get(aliases)!));
+    results.push(...slice.map((tooltip) => cacheByTooltip.get(tooltip)!.get(aliases)!));
   }
   return Promise.all(results);
 }

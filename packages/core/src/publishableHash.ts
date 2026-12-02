@@ -24,12 +24,16 @@ const customFacts = (custom: Tooltip['custom']) =>
  * changes exported bytes is. On text without element tags, `#{name}`, or `<enhanced/>` that form is
  * the text itself, so every digest recorded before those forms existed still matches.
  */
-export function publishableHashInput(tooltip: TooltipInput, aliases: Aliases = {}): string {
+export function publishableHashInput(
+  tooltip: TooltipInput,
+  aliases: Aliases = {},
+  mode?: 'validation',
+): string {
   const parsed = tooltipSchema.parse(tooltip);
   const english = parsed.text.en;
   const incoming = incomingAliases(parsed.hash, aliases);
   const fallback = Object.keys(parsed.text).filter((language) =>
-    usesEnglishFallback(parsed, language as keyof Tooltip['text']),
+    usesEnglishFallback(parsed, language as keyof Tooltip['text'], mode),
   );
   return stableStringify({
     text: Object.fromEntries(
@@ -37,7 +41,9 @@ export function publishableHashInput(tooltip: TooltipInput, aliases: Aliases = {
         language,
         parsed.hash === showcaseTooltipHash
           ? value.text
-          : markupFingerprintText(fallback.includes(language) && english ? english.text : value.text),
+          : markupFingerprintText(
+              fallback.includes(language) && english ? english.text : value.text,
+            ),
       ]),
     ),
     associated: projectAssociations(parsed.associated),
@@ -51,8 +57,9 @@ export function publishableHashInput(tooltip: TooltipInput, aliases: Aliases = {
 export async function publishableHash(
   tooltip: TooltipInput,
   aliases: Aliases = {},
+  mode?: 'validation',
 ): Promise<string> {
-  const bytes = new TextEncoder().encode(publishableHashInput(tooltip, aliases));
+  const bytes = new TextEncoder().encode(publishableHashInput(tooltip, aliases, mode));
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }

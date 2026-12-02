@@ -65,9 +65,19 @@ export const translationKey = (row: Identity) =>
   `${row.kind === 'tooltip' ? row.hash : row.id}:${row.lang}`;
 
 /** Exactly the signed facts; nothing else of the bundle row is sent. */
-export function translationRequestRow(row: ReadyTranslation): TranslationPublishRow {
+export function translationRequestRow(
+  row: ReadyTranslation,
+  reviewFallback = false,
+): TranslationPublishRow {
   const { lang, expected, english, before, effects } = row;
-  const lane = { lang, expected, english, before, effects };
+  const lane = {
+    lang,
+    expected,
+    english,
+    before,
+    effects,
+    ...(reviewFallback && { expectedEnglishFallback: row.englishFallback }),
+  };
   return row.kind === 'tooltip'
     ? { kind: row.kind, hash: row.hash, ...lane }
     : { kind: row.kind, id: row.id, affected: row.affected, ...lane };

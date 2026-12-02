@@ -42,7 +42,9 @@ export interface QueueRow {
   reason?: 'numbers';
   /** Outdated only: how far the translation's English source trails the current English. */
   ageMs?: number;
-  /** Outdated only: the gap exceeds the export limit, so English is exported instead. */
+  ageUnknown?: true;
+  numberFallback?: true;
+  /** The current published cell uses English. */
   exportedInEnglish?: boolean;
   haystack: string;
 }
@@ -168,7 +170,7 @@ function buildIndex(data: EditorData): TranslationIndex {
     categories: [...listed.values()],
     queue(language) {
       let queue = queues.get(language);
-      if (!queue) queues.set(language, (queue = buildQueue(translatable, language)));
+      if (!queue) queues.set(language, (queue = buildQueue(translatable, language, data)));
       return queue;
     },
     coverage(language, category) {
@@ -202,12 +204,14 @@ function buildCoverage(translatable: readonly Translatable[], language: Lang): L
   return { total, byCategory };
 }
 
-/** Outdated first (largest English gap first), then missing in finder order. */
-function buildQueue(translatable: readonly Translatable[], language: Lang): QueueRow[] {
+/** Outdated first (longest elapsed age first), then missing in finder order. */
+function buildQueue(translatable: readonly Translatable[], language: Lang, data: EditorData): QueueRow[] {
   const outdated: QueueRow[] = [];
   const missing: QueueRow[] = [];
+  const fallbacks = data.bundle.translationFallbacks;
+  const now = fallbacks ? Date.now() : undefined;
   for (const entry of translatable) {
-    const result = translationStateOf(entry.tooltip, language);
+    const result = translationStateOf(entry.tooltip, language, now);
     if (result.state === 'current') continue;
     const row: QueueRow = {
       key: `${entry.hash}:${language}`,
@@ -219,12 +223,16 @@ function buildQueue(translatable: readonly Translatable[], language: Lang): Queu
       state: result.state,
       reason: result.reason,
       ageMs: result.ageMs,
-      exportedInEnglish: result.exportedInEnglish,
+      ageUnknown: result.ageUnknown,
+      numberFallback: result.numberFallback,
+      exportedInEnglish: fallbacks
+        ? language !== 'en' && !!fallbacks.tooltips[entry.hash]?.languages[language]
+        : result.exportedInEnglish,
       haystack: entry.haystack,
     };
     (result.state === 'outdated' ? outdated : missing).push(row);
   }
-  outdated.sort((a, b) => b.ageMs! - a.ageMs!);
+  outdated.sort((a, b) => (b.ageMs ?? -1) - (a.ageMs ?? -1));
   return outdated.concat(missing);
 }
 

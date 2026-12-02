@@ -2,7 +2,7 @@ import { merge3 } from '../merge3.js';
 import { readNumberMap, reconcileNumberMap } from '../numbers/map.js';
 import { stableStringify } from '../contentHash.js';
 import { validateNumberTooltip } from '../validation/numbers.js';
-import { boundTranslationSources } from './stamps.js';
+import { reconcileScheduledSources } from './stamps.js';
 import { type Tooltip } from '../schemas.js';
 import {
   changedFields,
@@ -22,6 +22,10 @@ export interface ActivationInput {
   current: Tooltip | null;
   /** The member's proposal at S'. */
   proposed: Tooltip;
+  /** Accepted claim instant for this activation. Preview and old requests omit it. */
+  effectiveAt?: string;
+  /** Show the already accepted draft timeline before the claim makes it effective. */
+  upcoming?: boolean;
 }
 
 export type ActivationResult =
@@ -132,7 +136,7 @@ function mergeChanged(
  * at the claim, and in RECORD. Existence follows save.ts:109-125 (R14): base null and current
  * absent creates; base null with a current, or a base with no current, is an `$exists` conflict.
  */
-export function activate({ base, current, proposed }: ActivationInput): ActivationResult {
+export function activate({ base, current, proposed, effectiveAt, upcoming }: ActivationInput): ActivationResult {
   const changed = changedFields(base, proposed);
   if ((base === null) !== (current === null)) return { ok: false, fields: [existsField], changed };
   const empty = { hash: proposed.hash, text: {}, associated: [] };
@@ -144,9 +148,14 @@ export function activate({ base, current, proposed }: ActivationInput): Activati
       changed,
       ...('reason' in result ? { reason: String(result.reason) } : {}),
     };
+  const sources = reconcileScheduledSources(
+    base, current, proposed, result.merged, effectiveAt, result.merged.text.en, current, upcoming,
+  );
+  if (!sources.ok)
+    return { ok: false, fields: [`text.${sources.language}`], changed, reason: sources.reason };
   return {
     ok: true,
-    tooltip: boundTranslationSources(result.merged),
+    tooltip: sources.tooltip,
     created: current === null,
     changed,
   };

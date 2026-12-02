@@ -58,6 +58,8 @@ export const globalDefinitionSchema = z
     updatedBy: z.string(),
     sourceUpdatedAt: timestampSchema.optional(),
     sourceRevision: globalRevisionSchema.optional(),
+    /** A storage rewrite (such as a reference rename) may leave English meaning unchanged. */
+    semanticRevision: globalRevisionSchema.optional(),
     /** Present if and only if migrated. */
     provenance: sourceSchema.optional(),
   })
@@ -71,6 +73,7 @@ export const globalRecordSchema = z
     name: z.string().min(1),
     revision: globalRevisionSchema,
     definitions: z.partialRecord(langSchema, globalDefinitionSchema),
+    englishSuccessors: z.record(globalRevisionSchema, timestampSchema).optional(),
     nameHistory: z.array(
       z
         .object({
@@ -212,6 +215,8 @@ export const globalCauseSchema = z
   .strict();
 export type GlobalRecord = z.infer<typeof globalRecordSchema>;
 export type GlobalDefinition = z.infer<typeof globalDefinitionSchema>;
+export const globalEnglishRevision = (definition: GlobalDefinition | undefined) =>
+  definition?.semanticRevision ?? definition?.revision;
 export type GlobalStore = z.infer<typeof globalStoreSchema>;
 export type GlobalSegment = z.infer<typeof globalSegmentSchema>;
 export type GlobalConsumer = z.infer<typeof globalConsumerSchema>;

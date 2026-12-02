@@ -7,12 +7,8 @@ import { expectedSubmission } from './recovery';
 export type LiveFallback = Record<number, Lang[]>;
 
 /**
- * EXPORT-FALLBACK-VALIDATION: per changed tooltip, every language whose LIVE output after this
- * save is the English text. Live output exports a translation more than 90 days of English
- * revisions behind as the English text (core `usesEnglishFallback`), decided here on the tooltip
- * stamped exactly as the save will stamp it (same `now` and tick), so a new English revision that
- * flips a language, an English edit to a language that already falls back, and a save that keeps
- * the stamps (metadata, markup-only edits) are all covered. Save validation checks the live form.
+ * The languages whose English form needs validation alongside their authored text. Use the save's
+ * own stamps and immediate number fallback. Before cut-over, retain the legacy save-time check.
  * Pure and cheap (no catalogue reads): run per save on the main thread to key the validation.
  */
 export function liveFallback(
@@ -20,18 +16,19 @@ export function liveFallback(
   now: string,
   noTranslationImpact: boolean,
   saved?: Readonly<Record<number, Tooltip>>,
+  ageRule = false,
 ): LiveFallback {
   const result: LiveFallback = {};
   for (const { hash, base, next, translationRevisions } of changes) {
-    // Only a translation with a source revision can fall back (usesEnglishFallback). A stamped
-    // entry is the base's (unchanged text) or the draft's restamped to the new English (gap 0),
-    // so without such an entry on either side nothing can fall back: skip the stamping work.
+    // Number fallback can apply to translations without a recorded English source.
     if (
       !languages.some(
         (lang) =>
           lang !== 'en' &&
-          (base?.text[lang]?.sourceUpdatedAt !== undefined ||
-            next.text[lang]?.sourceUpdatedAt !== undefined),
+          (ageRule
+            ? !!(base?.text[lang] || next.text[lang])
+            : (base?.text[lang]?.sourceUpdatedAt !== undefined ||
+              next.text[lang]?.sourceUpdatedAt !== undefined)),
       )
     )
       continue;
@@ -48,13 +45,15 @@ export function liveFallback(
     } catch {
       continue; // A translation without English: validation refuses the save anyway.
     }
-    if (translationRevisions && base) {
+    if ((translationRevisions || ageRule) && base) {
       const head = saved?.[hash] ?? base;
-      const revised = languages.filter((lang) => lang !== 'en' && translationRevisions[lang]);
+      const revised = languages.filter((lang) => lang !== 'en' && translationRevisions?.[lang]);
       const merged = head === base ? { ok: true as const, merged: stamped } : merge3(base, head, stamped);
       stamped = merged.ok ? expectedSubmission(head, merged.merged, revised) : head;
     }
-    const live = languages.filter((lang) => usesEnglishFallback(stamped, lang));
+    const live = languages.filter((lang) =>
+      usesEnglishFallback(stamped, lang, ageRule ? 'validation' : undefined),
+    );
     if (live.length) result[hash] = live;
   }
   return result;

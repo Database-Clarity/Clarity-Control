@@ -13,6 +13,7 @@ export interface Change {
   base: Tooltip | null;
   next: Tooltip;
   translationRevisions?: TranslationRevisions;
+  translationAge?: true;
 }
 export const conflictSchema = z.object({
   hash: hashSchema,

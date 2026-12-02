@@ -4,6 +4,8 @@ import {
   inactivePublishableHash,
   isMovedInactive,
   translationExpectedDigest,
+  usesEnglishFallback,
+  type FallbackReview,
   type PublishImpactApproval,
   type Tooltip,
 } from '@clarity/core';
@@ -71,6 +73,7 @@ export function planReviewedPublish(
   chosen: PendingTooltip[],
   pending: PendingTooltip[],
   data: EditorData,
+  fallbackReview?: FallbackReview,
 ) {
   const entries = chosen.filter(({ part }) => !part?.pending);
   const { bundle, aliases } = data;
@@ -117,7 +120,22 @@ export function planReviewedPublish(
     aliases,
     new Set(pendingByHash.keys()),
     entries.map((entry) => entry.tooltip),
-    { moves: publishMoves(data, entries), published },
+    {
+      moves: publishMoves(data, entries),
+      published,
+      ...(fallbackReview && {
+        savedText: (tooltip: Tooltip, lang: keyof Tooltip['text']) =>
+          lang !== 'en' &&
+          (fallbackReview.tooltips[tooltip.hash]?.includes(lang) ||
+            usesEnglishFallback(tooltip, lang, 'validation'))
+            ? tooltip.text.en?.text
+            : tooltip.text[lang]?.text,
+        publishedText: (tooltip: Tooltip, lang: keyof Tooltip['text']) =>
+          lang !== 'en' && bundle.translationFallbacks?.tooltips[tooltip.hash]?.languages[lang]
+            ? tooltip.text.en?.text
+            : tooltip.text[lang]?.text,
+      }),
+    },
   );
   for (const pair of reviewEnhancedPairs(reviewPairCandidates(pending, data), byHash)) {
     const base = dependencies.get(pair.base);
@@ -202,7 +220,7 @@ export async function queueTranslations(
       lane.row?.status === 'ready'
         ? [
             {
-              row: translationRequestRow(lane.row),
+              row: translationRequestRow(lane.row, data.bundle.translationFallbacks !== undefined),
               name: languages.length > 1 ? `${name} (${languageLabel(lane.lang)})` : name,
             },
           ]
@@ -230,6 +248,7 @@ export async function queuePublish(
   data: EditorData,
   isMounted: () => boolean,
   impact?: PublishImpactApproval,
+  fallbackReview?: FallbackReview,
 ): Promise<boolean> {
   const user = useAuthStore.getState().user;
   const session = useReviewSession.getState();
@@ -255,7 +274,9 @@ export async function queuePublish(
       globals.some(({ id }) => heldGlobals.has(id))
     )
       throw new Error(publishingAlready);
-    if (impact) await publishDriver.create(reviewed, globals, !!data.bundle.globalsPending, impact);
+    if (fallbackReview)
+      await publishDriver.create(reviewed, globals, !!data.bundle.globalsPending, impact, fallbackReview);
+    else if (impact) await publishDriver.create(reviewed, globals, !!data.bundle.globalsPending, impact);
     else await publishDriver.create(reviewed, globals, !!data.bundle.globalsPending);
     return true;
   } catch (reason) {
@@ -280,7 +301,9 @@ function reviewedInputs(
   const moves = publishMoves(data, chosen);
   return Promise.all(
     inputs.map(async ({ tooltip, ...input }) => {
-      const marker = await inactivePublishableHash(tooltip, data.aliases, moves);
+      const marker = await inactivePublishableHash(
+        tooltip, data.aliases, moves, data.bundle.translationFallbacks ? 'validation' : undefined,
+      );
       // A clear is reviewed as this text against the published version it removes.
       return moves[input.hash]?.cleared
         ? { ...input, marker, digest: await clearedReviewHash(tooltip, input.pushed) }
@@ -295,6 +318,7 @@ export async function inspectReviewedPublish(
   data: EditorData,
   signal: AbortSignal,
   onProgress?: (message: string) => void,
+  fallbackReview?: FallbackReview,
 ) {
   const user = useAuthStore.getState().user;
   const globals = selectedGlobals(chosen);
@@ -318,6 +342,7 @@ export async function inspectReviewedPublish(
     hashes: reviewed.map(({ hash }) => hash),
     expected: Object.fromEntries(reviewed.map(({ hash, digest }) => [hash, digest])),
     ...(globals.length ? { globals: globals.map(({ id, expected }) => ({ id, expected })) } : {}),
+    ...(fallbackReview && { fallbackReview }),
     impact: 'inspect',
   };
   const retryable = (reason: unknown) =>

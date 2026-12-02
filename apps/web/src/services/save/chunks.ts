@@ -6,9 +6,6 @@ import { saveDependencies } from './dependencies';
 import { liveForm, validateChanges } from './validation';
 import { fitsSaveCosts, saveChangeCost, saveEnvelopeBytes } from './requestSize';
 
-const fallbackLanguages = (tooltip: Tooltip) =>
-  languages.filter((lang) => usesEnglishFallback(tooltip, lang));
-
 export function saveChunks(
   changes: Change[],
   data: EditorData,
@@ -22,6 +19,9 @@ export function saveChunks(
   if (fits(changes)) return [changes];
 
   const tooltips = { ...data.bundle.tooltips };
+  const mode = data.bundle.translationFallbacks ? 'validation' : undefined;
+  const fallbackLanguages = (tooltip: Tooltip) =>
+    languages.filter((lang) => usesEnglishFallback(tooltip, lang, mode));
   const dependencies = new Map(changes.map(({ hash }) => [hash, new Set<number>()]));
   for (const { hash, next } of changes) tooltips[hash] = liveForm(next, fallbackLanguages(next));
   const { globalsFor } = saveDependencies(changes, data.bundle.tooltips, tooltips, data);
@@ -30,7 +30,8 @@ export function saveChunks(
       const found = dependencies.get(hash)!;
       const live = tooltips[hash]?.text[lang]?.text;
       const raw = next.text[lang]?.text;
-      const previous = base && (usesEnglishFallback(base, lang) ? base.text.en : base.text[lang]);
+      const previous = base &&
+        (usesEnglishFallback(base, lang, mode) ? base.text.en : base.text[lang]);
       if (live === undefined && raw === undefined && !previous) continue;
       const globals = globalsFor(hash, lang);
       for (const text of new Set([live, raw])) {
@@ -89,8 +90,9 @@ export function saveChunks(
       duplicate: 'This save contains duplicate tooltips.',
     },
   ).map((chunk) =>
-    chunk.map(({ hash, base, next, translationRevisions }) => ({
+    chunk.map(({ hash, base, next, translationRevisions, translationAge }) => ({
       hash, base, next, ...(translationRevisions && { translationRevisions }),
+      ...(translationAge && { translationAge }),
     })),
   );
 
@@ -101,7 +103,7 @@ export function saveChunks(
       languages.some(
         (lang) =>
           base?.text[lang]?.text !== next.text[lang]?.text ||
-          (base && usesEnglishFallback(base, lang) !== usesEnglishFallback(next, lang)),
+          (base && usesEnglishFallback(base, lang, mode) !== usesEnglishFallback(next, lang, mode)),
       ),
     )
   )

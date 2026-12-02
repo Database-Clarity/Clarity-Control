@@ -11,7 +11,8 @@ import {
   reconcileGlobalStore,
   type GlobalSources,
 } from '../../packages/core/src/globalsRelease/index.js';
-import { type GlobalRecord, type GlobalStore } from '../../packages/core/src/globals/model.js';
+import { globalEnglishRevision, type GlobalRecord, type GlobalStore } from '../../packages/core/src/globals/model.js';
+import { globalsInPlacePath, translationAgeEnabled } from '../../packages/core/src/globals/inPlaceReview.js';
 import { projectGlobals } from '../../packages/core/src/globals/projection.js';
 import { assertGlobalTransition } from '../../packages/core/src/globals/transition.js';
 import { globalSourceText } from '../../packages/core/src/globals/source.js';
@@ -575,8 +576,13 @@ export class GlobalsPublisher {
       const all = before.entries.map((candidate) =>
         candidate.id === next.id ? next : structuredClone(candidate),
       );
+      const trackSuccessors = translationAgeEnabled(
+        this.read(tree, globalsInPlacePath),
+        this.read(tree, '.publisher/PIN'),
+        this.options.liveBranch,
+      );
       for (const candidate of all)
-        for (const definition of Object.values(candidate.definitions)) {
+        for (const [lang, definition] of Object.entries(candidate.definitions)) {
           const rewritten = rewriteGlobalReferences(
             definition.body,
             entry.kind,
@@ -586,6 +592,8 @@ export class GlobalsPublisher {
           );
           if (rewritten.edits.length) {
             definition.body = rewritten.text;
+            if (lang === 'en' && trackSuccessors)
+              definition.semanticRevision = globalEnglishRevision(definition);
             definition.revision = intent.id;
             candidate.revision = intent.id;
           }

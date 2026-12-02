@@ -8,6 +8,7 @@ import {
   type Lang,
   type MarkupGlobals,
   type Tooltip,
+  type TranslationFallbacks,
 } from '@clarity/core';
 import type { Drafts } from './draftStorage';
 
@@ -50,7 +51,7 @@ export function previewNumberGlobals(
         ...input,
         // Only the deferred parser reads this; constructing editor globals never scans a draft.
         get fallback() {
-          return usesEnglishFallback(tooltip, lang);
+          return usesEnglishFallback(tooltip, lang, 'validation');
         },
         hasImportedNumbers: (hash) =>
           !!globals.imports && !!numberedImports.get(globals.imports)?.(hash),
@@ -61,10 +62,9 @@ export function previewNumberGlobals(
   return result;
 }
 
-function resolvedImport(tooltip: Tooltip, lang: Lang, text: string, live = false): string {
-  if (live && usesEnglishFallback(tooltip, lang)) text = tooltip.text.en!.text;
+function resolvedImport(tooltip: Tooltip, lang: Lang, text: string): string {
   if (lang === 'en' || !text.includes('#{=')) return text;
-  if (!live && usesEnglishFallback(tooltip, lang)) return tooltip.text.en?.text ?? '?';
+  if (usesEnglishFallback(tooltip, lang, 'validation')) return tooltip.text.en?.text ?? '?';
   try {
     return resolveNumberTokens(
       text,
@@ -86,7 +86,9 @@ function liveImport(tooltip: Tooltip, lang: Lang): string {
   if (!texts) liveImportTexts.set(tooltip, (texts = new Map()));
   let text = texts.get(lang);
   if (text === undefined) {
-    text = resolvedImport(tooltip, lang, tooltip.text[lang]?.text ?? '', true);
+    text = usesEnglishFallback(tooltip, lang)
+      ? (tooltip.text.en?.text ?? '')
+      : resolvedImport(tooltip, lang, tooltip.text[lang]?.text ?? '');
     texts.set(lang, text);
   }
   return text;
@@ -118,7 +120,7 @@ export function tooltipImports(
   drafts: Drafts,
   lang: Lang,
   aliases: Aliases,
-  options?: { lookupOnly?: boolean; live?: boolean },
+  options?: { lookupOnly?: boolean; live?: boolean; authored?: boolean; committed?: TranslationFallbacks },
 ): Record<string, string> {
   // Render-only consumers resolve individual documents, never a suggestion
   // catalogue. Keep their first lookup independent of catalogue size.
@@ -134,9 +136,14 @@ export function tooltipImports(
     const read = (key: string) => {
       const tooltip = tooltipAt(key);
       if (!tooltip) return undefined;
-      return options.live && lang !== 'en'
-        ? liveImport(tooltip, lang)
-        : resolvedImport(tooltip, lang, tooltip.text[lang]?.text ?? '');
+      const text = tooltip.text[lang]?.text ?? '';
+      if (options.authored) return text;
+      if (options.live && lang !== 'en') {
+        if (!options.committed) return liveImport(tooltip, lang);
+        if (options.committed.tooltips[tooltip.hash]?.languages[lang])
+          return tooltip.text.en?.text ?? '';
+      }
+      return resolvedImport(tooltip, lang, text);
     };
     const proxy = new Proxy<Record<string, string>>(
       {},
@@ -196,7 +203,7 @@ export function tooltipImports(
     if (canonical === undefined) return undefined;
     const raw =
       drafts[canonical]?.next.text[lang]?.text ?? (drafts[canonical] ? '' : text[canonical]);
-    return raw === undefined || lang === 'en' || !raw.includes('#{=')
+    return raw === undefined || options?.authored || lang === 'en' || !raw.includes('#{=')
       ? raw
       : resolvedImport(tooltipAt(key)!, lang, raw);
   };

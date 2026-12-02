@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { dependencyChunks } from '../../services/dependencyChunks';
 import {
   wholeSelectionMaxRows,
+  type FallbackReview,
   type TranslationPublishBody,
   type TranslationPublishRow,
 } from '@clarity/core';
@@ -348,13 +349,14 @@ export class PublishDriver {
     globals: NonNullable<PublishOp['globals']> = [],
     switched = false,
     impact?: PublishOp['impact'],
+    fallbackReview?: FallbackReview,
   ): Promise<PublishOp> {
     const userId = this.userId;
     const generation = this.generation;
     if (!userId) throw new Error('Sign in to publish.');
     if (!inputs.length && !globals.length) throw new Error('Nothing to publish.');
     const now = this.deps.now();
-    const whole = this.wholeOp(userId, now, inputs, globals, switched, impact);
+    const whole = this.wholeOp(userId, now, inputs, globals, switched, impact, fallbackReview);
     if (impact && !whole) throw new Error('The installed publisher cannot confirm this selection.');
     const planned = whole ? [] : inputs.length ? publishChunks(inputs) : [[]];
     const groupId = whole?.opId ?? newOpId(now);
@@ -386,6 +388,16 @@ export class PublishDriver {
           : {}),
         // First, so the parts that use a new global find it published.
         ...(chunks.length === 0 && globals.length ? { globals } : {}),
+        ...(fallbackReview && {
+          fallbackReview: {
+            tooltips: Object.fromEntries(
+              chunk.flatMap(({ hash }) =>
+                fallbackReview.tooltips[hash] ? [[hash, fallbackReview.tooltips[hash]]] : [],
+              ),
+            ),
+            globals: chunks.length === 0 ? fallbackReview.globals : {},
+          },
+        }),
         ...(switched ? { switched: true as const } : {}),
         status: 'created',
         updatedAt: now,
@@ -433,6 +445,7 @@ export class PublishDriver {
     globals: NonNullable<PublishOp['globals']>,
     switched: boolean,
     impact: PublishOp['impact'],
+    fallbackReview: FallbackReview | undefined,
   ): PublishOp | undefined {
     if (!this.whole || (!impact && !fitsWhole(inputs, globals.length))) return undefined;
     const op: PublishOp = {
@@ -454,6 +467,7 @@ export class PublishDriver {
       ...(switched ? { switched: true as const } : {}),
       whole: true,
       ...(impact ? { impact } : {}),
+      ...(fallbackReview && { fallbackReview }),
       names: Object.fromEntries(inputs.flatMap(({ hash, name }) => (name ? [[hash, name]] : []))),
       status: 'created',
       updatedAt: now,
@@ -807,6 +821,12 @@ export class PublishDriver {
             ? { markers: Object.assign({}, ...part.map((op) => op.markers)) }
             : {}),
           ...(globals.length ? { globals } : {}),
+          ...(part.some((op) => op.fallbackReview) && {
+            fallbackReview: {
+              tooltips: Object.assign({}, ...part.map((op) => op.fallbackReview?.tooltips)),
+              globals: Object.assign({}, ...part.map((op) => op.fallbackReview?.globals)),
+            },
+          }),
           ...(first.switched ? { switched: true as const } : {}),
           status: 'created',
           createdAt: now,

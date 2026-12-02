@@ -8,6 +8,7 @@ const oid = z.string().regex(/^[0-9a-f]{40}$/);
 /** Absent before migration. Both states prohibit the old publication path. */
 export const globalsInPlacePath = 'config/globals-in-place.json';
 export const globalsInPlaceCapability = 'globalsInPlaceV1';
+export const translationAgeCapability = 'translationAgeV1';
 export const globalsInPlacePublishContract = 'shared-definitions-v1';
 export const globalsInPlaceFenceSchema = z
   .object({
@@ -16,9 +17,22 @@ export const globalsInPlaceFenceSchema = z
     legacyData: oid,
     legacyLive: oid,
     migratedLive: oid,
+    translationAge: z.literal(true).optional(),
   })
   .strict();
 export type GlobalsInPlaceFence = z.infer<typeof globalsInPlaceFenceSchema>;
+
+export function translationAgeEnabled(fence: unknown, pin: unknown, destination?: string) {
+  const parsed = globalsInPlaceFenceSchema.safeParse(fence).data;
+  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
+  return (
+    parsed?.state === 'active' &&
+    parsed.translationAge === true &&
+    (destination === undefined || parsed.destination === destination) &&
+    Array.isArray(capabilities) &&
+    capabilities.includes(translationAgeCapability)
+  );
+}
 
 /** Presence of this array, even empty, identifies the switched Review model. */
 export const globalsPendingSchema = z.array(

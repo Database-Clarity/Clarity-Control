@@ -86,6 +86,22 @@ export function sameTranslation(
   );
 }
 
+export const translationSaveRefresh = 'Reload the editor before saving translations.';
+
+export function requireTranslationSaveVersion(
+  tracked: boolean,
+  acknowledged: true | undefined,
+  ...tooltips: (Tooltip | null)[]
+): void {
+  if (
+    tracked && !acknowledged &&
+    tooltips.some((tooltip) =>
+      tooltip && languages.some((lang) => lang !== 'en' && tooltip.text[lang]),
+    )
+  )
+    throw new HttpError(409, translationSaveRefresh);
+}
+
 export function checkEdit(
   access: Access,
   base: Tooltip | null,
@@ -134,6 +150,7 @@ export function checkEdit(
   if (access.role === 'translator') {
     const withoutAllowed = (value: Tooltip) => ({
       ...value,
+      englishSuccessors: undefined,
       text: Object.fromEntries(
         Object.entries(value.text).filter(([lang]) => !canEditLanguage(access, lang as Lang)),
       ),
@@ -207,6 +224,7 @@ export function checkEnglishRevision(
     const sources = languages
       .map((lang) => (lang === 'en' ? undefined : head?.text[lang]?.sourceUpdatedAt))
       .filter((source): source is string => source !== undefined)
+      .concat(Object.keys(head?.englishSuccessors ?? {}))
       .map((source) => Date.parse(source));
     if (sources.length && !(Date.parse(after.updatedAt) > Math.max(...sources)))
       throw new HttpError(
@@ -266,6 +284,7 @@ export function checkTranslationStamps(
   next: Tooltip,
   english = next.text.en,
   verified: readonly Lang[] = [],
+  knowsSource?: (source: string) => boolean,
 ): void {
   for (const lang of languages) {
     if (lang === 'en' || verified.includes(lang)) continue;
@@ -284,14 +303,17 @@ export function checkTranslationStamps(
         );
       continue;
     }
-    // A missing source counts as permanently current in core (never outdated, never English
-    // fallback), so a changed translation next to English must carry one (TR3 sec S1).
-    if (english && after.sourceUpdatedAt === undefined)
+    if ((english || knowsSource) && after.sourceUpdatedAt === undefined)
       throw new HttpError(
         422,
         `Tooltip ${next.hash}: the changed ${lang} text needs the English revision it translates`,
       );
-    if (english && !(Date.parse(after.sourceUpdatedAt!) <= Date.parse(english.updatedAt)))
+    if (knowsSource && !knowsSource(after.sourceUpdatedAt!))
+      throw new HttpError(
+        422,
+        `Tooltip ${next.hash}: the ${lang} source revision is not recognized`,
+      );
+    if (!knowsSource && english && !(Date.parse(after.sourceUpdatedAt!) <= Date.parse(english.updatedAt)))
       throw new HttpError(
         422,
         `Tooltip ${next.hash}: the ${lang} source revision is newer than the English revision`,

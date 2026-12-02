@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { apiUrl } from '../../services/api';
-import { enhancedPairPublishMessage, type PublishImpact } from '@clarity/core';
+import { enhancedPairPublishMessage, type FallbackReview, type PublishImpact } from '@clarity/core';
 import { errorMessage } from '../../services/http';
 import { publisherEnabled } from '../../services/publisher/flag';
 import { useAuthStore } from '../../stores/auth';
@@ -43,7 +43,7 @@ import {
   laneEntries,
   type LaneEntry,
 } from './lanes';
-import { neededGlobals, rowIdentity } from './globalsPending';
+import { neededGlobals, nextReviewFallbackDeadline, reviewedFallbacks, rowIdentity } from './globalsPending';
 import { classifyRows, classifyTooltip, kindOf, localKind, useKinds, useRowKinds } from './kinds';
 import {
   canPush,
@@ -167,6 +167,33 @@ export function ReviewPage() {
   const languages = useMemo(() => publishLanguages(user), [user]);
   const translator = canPublishTranslations(user);
   const mayPublish = canPush(user) || translator;
+  const [evaluationAt, setEvaluationAt] = useState(Date.now);
+  useEffect(() => {
+    if (!data?.bundle.translationFallbacks) return;
+    const refresh = () => setEvaluationAt(Date.now());
+    refresh();
+    window.addEventListener('focus', refresh);
+    const visibility = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [data, acknowledgments, publishedGlobals, publishedTranslations]);
+  const nextDeadline = useMemo(
+    () => data ? nextReviewFallbackDeadline(data, evaluationAt) : Infinity,
+    [data, evaluationAt],
+  );
+  useEffect(() => {
+    if (!Number.isFinite(nextDeadline)) return;
+    const timer = window.setTimeout(
+      () => setEvaluationAt(Date.now()),
+      Math.max(1, Math.min(2_147_483_647, nextDeadline - Date.now())),
+    );
+    return () => window.clearTimeout(timer);
+  }, [nextDeadline, evaluationAt]);
   // A bundle can come without them for a while: the list, its ticks, and Publish wait for the next.
   const lanesMissing = translator && !!data && !data.bundle.translationPublish;
   useEffect(() => {
@@ -195,11 +222,11 @@ export function ReviewPage() {
       data &&
       !Object.keys(acknowledgments).length &&
       !Object.keys(publishedGlobals).length
-        ? preparedPending(data)
+        ? preparedPending(data, undefined, undefined, evaluationAt)
         : undefined,
     // The account decides if rows where only translations wait are folded.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, acknowledgments, publishedGlobals, translator, user],
+    [data, acknowledgments, publishedGlobals, translator, user, evaluationAt],
   );
   const [compared, setComparison] = useState(() =>
     prepared && data ? { entries: prepared, data } : undefined,
@@ -221,6 +248,8 @@ export function ReviewPage() {
     data: EditorData;
     account: string;
     inputs?: ReturnType<typeof planReviewedPublish>;
+    fallbackReview?: FallbackReview;
+    evaluationAt?: number;
     needed?: ReadonlyMap<PendingTooltip, string>;
     /** A translator's publish, and the ticked rows that wait for another of them. */
     lanes?: LaneEntry[];
@@ -262,13 +291,13 @@ export function ReviewPage() {
     }
     const markers = acknowledgedMarkers(data);
     const settled = acknowledgedGlobals(data);
-    const ready = preparedPending(data, markers, settled);
+    const ready = preparedPending(data, markers, settled, evaluationAt);
     if (ready) {
       install(ready);
       return;
     }
     setComparing(true);
-    void pendingTooltips(data, markers, settled).then(
+    void pendingTooltips(data, markers, settled, evaluationAt).then(
       (result) => {
         if (active) install(result);
       },
@@ -282,7 +311,7 @@ export function ReviewPage() {
     return () => {
       active = false;
     };
-  }, [data, acknowledgments, publishedGlobals, prepared, translator]);
+  }, [data, acknowledgments, publishedGlobals, prepared, translator, evaluationAt]);
   const list = entries ?? noEntries;
   // What the list shows; what is ticked and published is always an entry of `list`.
   const rows = inLanguage(list, filteredLanguage(searchParams, languages));
@@ -323,8 +352,9 @@ export function ReviewPage() {
     classifyRows(
       rows.map((entry) => ({ entry, published: publishedOf(entry, published) })),
       data,
+      evaluationAt,
     );
-  }, [entries, rows, published, data]);
+  }, [entries, rows, published, data, evaluationAt]);
   const kinds = useRowKinds(rows);
   const view = useMemo(
     () => queueView(rows, query, kindFilter, collapsed, leftovers, kinds, translations),
@@ -540,8 +570,17 @@ export function ReviewPage() {
     }
     try {
       const { picked, needed } = withNeededGlobals(chosen, entries, inFlight, data);
-      const inputs = publisher ? planReviewedPublish(picked, entries, data) : undefined;
-      setConfirming({ entries: picked, data, account, inputs, needed });
+      const fallbackReview = reviewedFallbacks(data, picked, evaluationAt);
+      const inputs = publisher ? planReviewedPublish(picked, entries, data, fallbackReview) : undefined;
+      setConfirming({
+        entries: picked,
+        data,
+        account,
+        inputs,
+        needed,
+        fallbackReview,
+        evaluationAt,
+      });
     } catch (reason) {
       setError(errorMessage(reason));
     }
@@ -553,14 +592,17 @@ export function ReviewPage() {
       (confirming.data === data &&
         confirming.account === account &&
         // Every confirmed translation is still one of this account's rows.
-        (confirming.lanes ?? []).every((entry) => list.includes(entry)))
+        (confirming.lanes ?? []).every((entry) => list.includes(entry)) &&
+        (!confirming.fallbackReview || confirming.evaluationAt === evaluationAt ||
+          JSON.stringify(reviewedFallbacks(data, confirming.entries, evaluationAt)) ===
+            JSON.stringify(confirming.fallbackReview)))
     )
       return;
     setConfirming(undefined);
     setError(
       'The list changed while the publish was being confirmed. Review it and publish again.',
     );
-  }, [confirming, data, account, list]);
+  }, [confirming, data, account, list, evaluationAt]);
 
   const [impactResult, setImpactResult] = useState<{
     scope: NonNullable<typeof confirming>;
@@ -571,14 +613,16 @@ export function ReviewPage() {
   useEffect(() => {
     if (!confirming?.inputs) return;
     const controller = new AbortController();
-    const { inputs, entries, data } = confirming;
+    const { inputs, entries, data, fallbackReview } = confirming;
     // Paint the existing confirmation before hashing the selection or contacting the runner.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
       timer = setTimeout(() => {
-        void inspectReviewedPublish(inputs, entries, data, controller.signal, (progress) => {
-          if (!controller.signal.aborted) setImpactResult({ scope: confirming, progress });
-        }).then(
+        void inspectReviewedPublish(
+          inputs, entries, data, controller.signal, (progress) => {
+            if (!controller.signal.aborted) setImpactResult({ scope: confirming, progress });
+          }, fallbackReview,
+        ).then(
           (value) => {
             if (!controller.signal.aborted) setImpactResult({ scope: confirming, value });
           },
@@ -730,6 +774,7 @@ export function ReviewPage() {
     account: reviewingAccount,
     inputs,
     needed,
+    fallbackReview,
     lanes: confirmedLanes,
   }: NonNullable<typeof confirming>) {
     setConfirming(undefined);
@@ -749,7 +794,7 @@ export function ReviewPage() {
       // The publisher cannot use an all-held inspection as approval.
       const projection = impact?.error ? undefined : impact?.value;
       const approval = projection?.partial?.kept === 0 ? undefined : projection?.approval;
-      await queuePublish(inputs, picked, reviewed, isMounted, approval);
+      await queuePublish(inputs, picked, reviewed, isMounted, approval, fallbackReview);
     } else {
       await publishReviewed(picked, reviewed, isMounted);
     }

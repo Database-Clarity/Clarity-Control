@@ -111,8 +111,8 @@ it('explains frozen removed numbers and English fallback even when translated te
   };
   const render = () =>
     renderToStaticMarkup(createElement(TooltipDiff, { before: current, current, raw: false }));
-  expect(render()).toContain('Numbers removed from English;');
-  expect(render()).toContain('tokens keep their frozen old values until removed.');
+  expect(render()).toContain('Numbers removed from English.');
+  expect(render()).toContain('Tokens keep their frozen old values until removed.');
   current.text.en!.numbers!.retired[1] = null;
   expect(render()).toContain('this translation exports in English.');
   current.text.de!.text = 'Stapel';

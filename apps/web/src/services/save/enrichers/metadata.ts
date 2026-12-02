@@ -81,8 +81,17 @@ export function stampRevisions(
     const entry = text[lang];
     if (!entry) continue;
     const previous = before?.text[lang];
+    const revision = lang === 'en' ? undefined : translationRevisions?.[lang];
+    if (revision?.restore) {
+      text[lang] = {
+        ...entry,
+        updatedAt: now,
+        updatedBy: login,
+        sourceUpdatedAt: revision.sourceUpdatedAt,
+      };
+      continue;
+    }
     if (entry.text === previous?.text) {
-      const revision = lang === 'en' ? undefined : translationRevisions?.[lang];
       text[lang] = revision
         ? {
             ...previous,
@@ -114,6 +123,7 @@ export function stampRevisions(
     if (
       lang === 'en' ||
       !entry ||
+      translationRevisions?.[lang]?.restore ||
       entry.text === previous ||
       markupOnly(lang, previous, entry.text)
     )

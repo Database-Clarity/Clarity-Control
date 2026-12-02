@@ -48,13 +48,13 @@ export function replaceDraftAt(
   const original = resetBase ? base : (previous?.base ?? base);
   const translationRevisions = retainedRevisions(
     revisions ?? retainedRevisions(previous?.translationRevisions, previous?.next ?? base, next),
-    original,
+    next,
     next,
   );
   if (translationRevisions) {
     const text = { ...next.text };
     for (const lang of Object.keys(translationRevisions) as (keyof TranslationRevisions)[])
-      text[lang] = original.text[lang];
+      if (text[lang]?.text === original.text[lang]?.text) text[lang] = original.text[lang];
     next = { ...next, text };
   }
   const drafts: Drafts = {
@@ -107,7 +107,7 @@ export function reconcileSaved(
           )
             delete revised[lang];
         }
-        const translationRevisions = retainedRevisions(revised, current.base, merged.merged);
+        const translationRevisions = retainedRevisions(revised, current.next, merged.merged);
         if (
           current.translationRevisions &&
           !translationRevisions &&

@@ -3,7 +3,7 @@ import { isPublishImpactPage, publishImpactPages, type PublishImpact } from '@cl
 import { getPublishImpact } from '../../services/publisher/api';
 import { Dialog } from '../../ui/Dialog';
 import { rowKey } from './globalRows';
-import { rowIdentity } from './globalsPending';
+import { fallbackNotice, rowIdentity } from './globalsPending';
 import { kindCounts, type Kind } from './kinds';
 import { languageLabel } from '../../languageLabels';
 import { isLane, type LaneEntry } from './lanes';
@@ -320,6 +320,9 @@ export function PushConfirm({
                 {needed?.has(entry) && `, used by ${needed.get(entry)}`}
               </small>
               <small className={styles.confirmKind}>{kindOf(entry) ?? ''}</small>
+              {entry.fallbackChanges?.map((change) => (
+                <small key={change.lang}>{fallbackNotice(change)}</small>
+              ))}
               {isLane(entry) && (
                 <AffectedTooltips entry={entry} open className={styles.confirmUpdates} />
               )}

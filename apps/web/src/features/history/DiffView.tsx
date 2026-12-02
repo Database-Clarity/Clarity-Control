@@ -42,6 +42,7 @@ export function diffGlobals(
     ? tooltipImports(data.bundle.tooltips, drafts, lang, data.aliases, {
         lookupOnly: true,
         live: mode === 'live',
+        committed: data.bundle.translationFallbacks,
       })
     : {};
   const type = categoryMarkupType(

@@ -4,7 +4,6 @@ import {
   isLegacyAliasStub,
   translationMaxAge,
   type LegacyEntry,
-  type LegacyExportOptions,
 } from '../exportLegacy.js';
 import type { Lang } from '../languages.js';
 import { lowerConsumerMarkup, variableReferences } from '../markup/braces.js';
@@ -14,7 +13,8 @@ import { markupConditions, markupImports, prepareMarkup } from '../markup/prepar
 import { extractBlocks, extractVariables } from '../markup/syntax.js';
 import { globalReferenceSpans } from './references.js';
 import type { MarkupGlobals } from '../markup/types.js';
-import type { GlobalRecord } from './model.js';
+import { globalEnglishRevision, type GlobalRecord } from './model.js';
+import { translationAge, type TranslationFallbackMode } from '../translationAge.js';
 import { importsShowcase } from '../showcasePublication.js';
 import { showcaseTooltipHash } from '../markup/showcase.js';
 
@@ -28,6 +28,7 @@ export interface GlobalsInPlaceOptions {
   definitions: GlobalsInPlaceDefinitions;
   unavailable?: Partial<Record<Kind, ReadonlySet<string>>>;
   importFallback?: (source: string, language: Lang) => MissingGlobalTranslation | undefined;
+  translationExpired?: (kind: Kind, name: string, language: Lang) => boolean | undefined;
 }
 
 export class MissingGlobalTranslation extends Error {
@@ -216,17 +217,57 @@ export function legacyGlobalsInPlaceDefinitions(
 export function globalsInPlaceDefinition(
   entry: LocalizedDefinition,
   language: Lang,
+  expired?: boolean,
 ): Definition | undefined {
   const english = entry.en;
   let selected = entry[language];
   if (
     language !== 'en' &&
-    selected?.sourceUpdatedAt &&
-    english?.updatedAt &&
-    Date.parse(english.updatedAt) - Date.parse(selected.sourceUpdatedAt) > translationMaxAge
+    (expired ??
+      (selected?.sourceUpdatedAt &&
+        english?.updatedAt &&
+        Date.parse(english.updatedAt) - Date.parse(selected.sourceUpdatedAt) > translationMaxAge))
   )
     selected = undefined;
   return selected;
+}
+
+export function globalTranslationExpired(
+  entry: GlobalRecord,
+  language: Lang,
+  evaluationAt: number,
+) {
+  return (
+    language !== 'en' &&
+    translationAge(
+      globalEnglishRevision(entry.definitions.en),
+      entry.definitions[language]?.sourceRevision,
+      entry.englishSuccessors,
+      evaluationAt,
+    )?.expired === true
+  );
+}
+
+export function withGlobalTranslationAge(
+  options: GlobalsInPlaceOptions,
+  entries: readonly GlobalRecord[],
+  evaluationAt: (id: string, language: Lang) => number | undefined,
+): GlobalsInPlaceOptions {
+  const records = new Map(
+    entries
+      .filter((entry) => !entry.tombstone)
+      .map((entry) => [`${entry.kind}:${entry.name}`, entry]),
+  );
+  return {
+    ...options,
+    translationExpired(kind, name, language) {
+      const entry = records.get(`${kind}:${name}`);
+      const instant = entry && evaluationAt(entry.id, language);
+      return entry !== undefined && instant !== undefined
+        ? globalTranslationExpired(entry, language, instant)
+        : undefined;
+    },
+  };
 }
 
 /** Observe which shared note names the real markup resolver reads from a cell. */
@@ -314,7 +355,7 @@ export function protectCommentedGlobalImports(source: string): string {
 export function resolveGlobalsInPlace(
   source: string,
   language: Lang,
-  { definitions, unavailable }: GlobalsInPlaceOptions,
+  { definitions, unavailable, translationExpired }: GlobalsInPlaceOptions,
 ): string {
   source = bindInPlaceLocalVariables(source, { definitions, unavailable });
   const requirePublished = (kind: Kind, name: string) => {
@@ -325,7 +366,11 @@ export function resolveGlobalsInPlace(
     const entries = definitions[kind];
     if (!entries || !Object.hasOwn(entries, name)) return;
     const entry = entries[name];
-    const selected = globalsInPlaceDefinition(entry, language);
+    const selected = globalsInPlaceDefinition(
+      entry,
+      language,
+      translationExpired?.(kind, name, language),
+    );
     if (!selected && needed)
       throw new MissingGlobalTranslation(
         kind,
@@ -416,8 +461,22 @@ export function globalsInPlaceLibraryText(hash: number): string | undefined {
 
 export function withImportedGlobalsFallback(
   options: GlobalsInPlaceOptions,
-  source: (hash: number) => { document: Tooltip; draft?: boolean } | undefined,
-  exportOptions?: Pick<LegacyExportOptions, 'preserveMarkupForPreview'>,
+  source: (
+    hash: number,
+  ) =>
+    | {
+        document: Tooltip;
+        draft?: boolean;
+        options?: GlobalsInPlaceOptions;
+        translationFallback?: TranslationFallbackMode;
+      }
+    | { editor: LegacyEntry['editor'] }
+    | undefined,
+  exportOptions?: {
+    preserveMarkupForPreview?: boolean;
+    translationFallback?: TranslationFallbackMode;
+    testNativeBaseEnhanced?: boolean;
+  },
 ): GlobalsInPlaceOptions {
   const cache = new Map<
     number,
@@ -429,7 +488,9 @@ export function withImportedGlobalsFallback(
     const input = hash === showcaseTooltipHash ? undefined : source(hash);
     const causes = new Map<Lang, MissingGlobalTranslation>();
     const row =
-      input && input.document.hash !== showcaseTooltipHash &&
+      input &&
+      'document' in input &&
+      input.document.hash !== showcaseTooltipHash &&
       exportLegacy(
         [input.document],
         0,
@@ -437,37 +498,76 @@ export function withImportedGlobalsFallback(
         {},
         {
           ...exportOptions,
-          globalsInPlace: input.draft ? options : { definitions: options.definitions },
+          translationFallback: input.translationFallback ?? exportOptions?.translationFallback,
+          globalsInPlace:
+            input.options ??
+            (input.draft
+              ? options
+              : {
+                  definitions: options.definitions,
+                  translationExpired: options.translationExpired,
+                }),
           onGlobalsFallback: (_hash, cause) => causes.set(cause.language, cause),
         },
       )[input.document.hash];
-    const inspected = { editor: row && !isLegacyAliasStub(row) ? row.editor : undefined, causes };
+    const editor =
+      input && 'editor' in input
+        ? input.editor
+        : row && !isLegacyAliasStub(row)
+          ? row.editor
+          : undefined;
+    const inspected = { editor, causes };
     cache.set(hash, inspected);
     return inspected;
   };
   const inherited = (
     text: string,
     lang: Lang,
-    visited: Set<number>,
+    visited: Set<string>,
+    part: 'main' | 'secondary' = 'main',
   ): MissingGlobalTranslation | undefined => {
     for (const line of markupImports(text)) {
-      const target = / from (\d+) *$/.exec(line)?.[1];
-      if (!target || visited.has(Number(target))) continue;
+      const match = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
+      if (!match) continue;
+      const [, name, target] = match;
+      const importPart =
+        name === 'main' || name === 'secondary' ? name : part === 'main' ? 'secondary' : 'main';
+      const key = `${target}:${name}:${importPart}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
       const hash = Number(target);
-      visited.add(hash);
       const { editor, causes } = inspect(hash);
       const local = editor?.[lang];
-      const cause =
-        causes.get(lang) ??
-        (local && !local.englishFallback
-          ? inherited(`${local.main}\n${local.secondary}`, lang, visited)
-          : undefined);
+      const cause = causes.get(lang);
       if (cause) return cause;
+      const read = (cell: NonNullable<LegacyEntry['editor'][Lang]>) =>
+        name === 'main' || name === 'secondary'
+          ? cell[importPart]
+          : extractBlocks(cell[importPart], 'export')[name];
+      const imported = local && !local.englishFallback ? read(local) : undefined;
+      if (
+        exportOptions?.translationFallback &&
+        !imported?.trim() &&
+        editor?.en &&
+        read(editor.en)?.trim()
+      )
+        return new MissingGlobalTranslation(
+          'exports',
+          `${name} from ${hash}`,
+          lang,
+          local?.englishFallback ? 'stale' : 'missing',
+        );
+      if (imported) {
+        const inheritedCause = inherited(imported, lang, visited, part);
+        if (inheritedCause) return inheritedCause;
+      }
     }
   };
   return {
     ...options,
     importFallback: (text, lang) =>
-      text.includes('import ') ? inherited(text, lang, new Set()) : undefined,
+      text.includes('import ')
+        ? (inherited(text, lang, new Set()) ?? inherited(text, lang, new Set(), 'secondary'))
+        : undefined,
   };
 }

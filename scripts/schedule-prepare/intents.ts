@@ -185,6 +185,7 @@ export async function schedulePayload(
     hashes: members.map((m) => m.hash),
     approvedDigest: await approvedDigest(members),
     ...(intent.savedChangesDigest ? { savedChangesDigest: intent.savedChangesDigest } : {}),
+    ...(intent.translationAge && { translationAge: true as const }),
   };
   return batchPublishPayloadSchema.parse({
     ...approval,

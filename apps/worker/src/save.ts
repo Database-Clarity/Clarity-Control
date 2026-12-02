@@ -17,10 +17,12 @@ import {
   stableStringify,
   showcaseTooltipHash,
   tooltipSchema,
+  translationAgeEnabled,
   translationStateOf,
   type Lang,
   type Tooltip,
 } from '@clarity/core';
+import { stampTooltipSuccessors } from '../../../packages/core/src/englishSuccessors.js';
 import { translationRevisionsSchema } from '../../../packages/core/src/translationRevision.js';
 import { loadAliases } from './catalog.js';
 import { exporter, needsLowering, publisherPinPath, refuseUnlowerable } from './elementTags.js';
@@ -34,6 +36,7 @@ import {
   checkEnglishRevision,
   checkTranslationStamps,
   requireAccess,
+  requireTranslationSaveVersion,
   type Access,
 } from './permissions.js';
 import type { Identity } from './types.js';
@@ -48,6 +51,7 @@ export interface SaveTrailers {
   carried: string[];
   marked: string[];
   restored: string[];
+  successorSources?: Record<string, string>;
 }
 
 type PrepareSavePart = (
@@ -61,6 +65,7 @@ const changeSchema = z
     base: tooltipSchema.nullable(),
     next: tooltipSchema,
     translationRevisions: translationRevisionsSchema.optional(),
+    translationAge: z.literal(true).optional(),
   })
   .strict()
   .refine(({ hash, base, next }) => next.hash === hash && (!base || base.hash === hash), {
@@ -147,6 +152,7 @@ function createdContent(tooltip: Tooltip): string {
   const { text, bungieSnapshot, compendium, ...fields } = tooltip;
   return stableStringify({
     ...fields,
+    englishSuccessors: undefined,
     compendium: compendiumContent(compendium),
     bungieDescription: bungieSnapshot?.description,
     text: Object.fromEntries(Object.entries(text).map(([lang, entry]) => [lang, entry.text])),
@@ -261,6 +267,11 @@ export async function saveChanges(
       pin ??= { value: (await github.files([publisherPinPath], headCommit))[0]?.value };
       return pin;
     };
+    const ageFence = snapshot.files[1]?.value;
+    if (publisher && (ageFence as { translationAge?: unknown } | undefined)?.translationAge === true)
+      pin ??= { value: (await github.files([publisherPinPath], headCommit))[0]?.value };
+    const trackSuccessors =
+      publisher && translationAgeEnabled(ageFence, pin?.value, github.env.LIVE_BRANCH);
     const isAncestor = async (commit: string) => {
       if (commit === headCommit) return true;
       const response = await github.request(`/compare/${headCommit}...${commit}?per_page=1`);
@@ -326,6 +337,7 @@ export async function saveChanges(
           read: readRevision,
         },
         trailers,
+        trackSuccessors,
       );
       if ('conflicts' in plan) return plan;
       const cleared = await clearedStates(
@@ -379,7 +391,7 @@ function partRefusal(error: unknown, hash: number | undefined): unknown {
     : error;
 }
 
-/** Stamp-only requests must name a real revision of this exact translation in data history. */
+/** Stamp confirmations and historical restores must name an exact committed translation. */
 async function verifyTranslationRevisions(
   change: SaveInput['changes'][number],
   head: Tooltip | null,
@@ -407,23 +419,10 @@ async function verifyTranslationRevisions(
     const after = merged.text[lang];
     if (
       !history ||
-      !before ||
-      !head?.text.en ||
-      !submitted ||
       !after ||
-      !merged.text.en ||
       after.updatedBy !== history.login ||
       Date.parse(after.updatedAt) > now + 5 * 60_000 ||
-      after.sourceUpdatedAt !== proof.sourceUpdatedAt ||
-      Date.parse(proof.sourceUpdatedAt) > Date.parse(merged.text.en!.updatedAt) ||
-      Date.parse(proof.sourceUpdatedAt) > Date.parse(head.text.en.updatedAt) ||
-      stableStringify({
-        ...after,
-        updatedAt: before.updatedAt,
-        updatedBy: before.updatedBy,
-        sourceUpdatedAt: before.sourceUpdatedAt,
-      }) !== stableStringify(before) ||
-      submitted.text !== after.text
+      after.sourceUpdatedAt !== proof.sourceUpdatedAt
     )
       throw invalid(lang);
     if (!snapshots.has(proof.commit))
@@ -432,17 +431,17 @@ async function verifyTranslationRevisions(
     if (
       !reviewed ||
       reviewed.hash !== change.hash ||
-      !reviewed.text.en ||
       reviewed.text[lang]?.text !== after.text
     )
       throw invalid(lang);
-    const reviewedEnglish = reviewed.text.en!.updatedAt;
+    const reviewedEnglish = reviewed.text.en?.updatedAt;
     if (proof.restore) {
       if ((reviewed.text[lang]?.sourceUpdatedAt ?? reviewedEnglish) !== proof.sourceUpdatedAt)
         throw invalid(lang);
       if (
-        Date.parse(before.sourceUpdatedAt ?? head.text.en.updatedAt) ===
-        Date.parse(proof.sourceUpdatedAt)
+        before?.text === after.text &&
+        Date.parse(before.sourceUpdatedAt ?? head?.text.en?.updatedAt ?? '') ===
+          Date.parse(proof.sourceUpdatedAt)
       ) {
         merged.text[lang] = before;
         continue;
@@ -451,6 +450,13 @@ async function verifyTranslationRevisions(
     } else {
       const state = translationStateOf(reviewed, lang);
       if (
+        !before ||
+        !head?.text.en ||
+        !merged.text.en ||
+        submitted?.text !== after.text ||
+        before.text !== after.text ||
+        Date.parse(proof.sourceUpdatedAt) > Date.parse(merged.text.en.updatedAt) ||
+        Date.parse(proof.sourceUpdatedAt) > Date.parse(head.text.en.updatedAt) ||
         !isTranslatable(reviewed) ||
         reviewedEnglish !== proof.sourceUpdatedAt ||
         state.state !== 'outdated' ||
@@ -486,6 +492,7 @@ export async function planSaveChanges(
   now = Date.now(),
   revisionHistory?: RevisionHistory,
   partTrailers?: SaveTrailers,
+  trackSuccessors = false,
 ): Promise<SavePlan> {
   const conflicts: SaveConflicts['conflicts'] = [];
   const tooltips: Tooltip[] = [];
@@ -495,6 +502,7 @@ export async function planSaveChanges(
   const kept: number[] = [];
   const marked: string[] = [];
   const restored: string[] = [];
+  const successorSources: Record<string, string> = {};
   let reviewingHash: number | undefined;
   try {
     for (const [index, change] of input.changes.entries()) {
@@ -511,6 +519,7 @@ export async function planSaveChanges(
       const head = file ? tooltipSchema.parse(file.value) : null;
       if (head && head.hash !== change.hash)
         throw new HttpError(502, 'Stored tooltip hash mismatch');
+      requireTranslationSaveVersion(trackSuccessors, change.translationAge, head, change.next);
       // Maps are server-owned. Preserve the submitted base's map for the merge, so a stale
       // client map cannot turn an otherwise untouched English entry into a competing edit.
       const next = structuredClone(change.next);
@@ -559,6 +568,7 @@ export async function planSaveChanges(
         });
         continue;
       }
+      merged = stampTooltipSuccessors(head, merged);
       if (rebased) checkEdit(access, head, merged, undefined, saveAliases);
       // Against the real head, after the merge: what this commit does to the English revision.
       if (
@@ -587,7 +597,28 @@ export async function planSaveChanges(
         now,
         revisionHistory,
       );
-      checkTranslationStamps(head, merged, merged.text.en, revisions.verified);
+      merged = stampTooltipSuccessors(
+        head,
+        merged,
+        trackSuccessors ? new Date(now).toISOString() : undefined,
+      );
+      const previousEnglish = head?.text.en?.updatedAt;
+      if (
+        partTrailers && previousEnglish && merged.englishSuccessors?.[previousEnglish] &&
+        !Object.hasOwn(head?.englishSuccessors ?? {}, previousEnglish)
+      )
+        successorSources[merged.hash] = previousEnglish;
+      checkTranslationStamps(
+        head,
+        merged,
+        merged.text.en,
+        revisions.verified,
+        trackSuccessors
+          ? (source) =>
+              merged.text.en?.updatedAt === source ||
+              Object.hasOwn(merged.englishSuccessors ?? {}, source)
+          : undefined,
+      );
       if (
         change.translationRevisions &&
         head &&
@@ -639,7 +670,11 @@ export async function planSaveChanges(
     throw partRefusal(error, reviewingHash);
   }
   if (conflicts.length) return { conflicts };
-  if (partTrailers) Object.assign(partTrailers, { kept, changed, carried, marked, restored });
+  if (partTrailers)
+    Object.assign(partTrailers, {
+      kept, changed, carried, marked, restored,
+      ...(Object.keys(successorSources).length && { successorSources }),
+    });
   return {
     writes,
     tooltips,

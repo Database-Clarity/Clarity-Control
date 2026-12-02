@@ -23,9 +23,13 @@ import {
   translationEnglishDigest,
   translationExpectedDigest,
   translationPublishCapability,
+  translationAgeCapability,
+  translationFallbacksPath,
+  translationMaxAge,
   translationPublishIntentDigest,
   type TranslationPublishPayload,
   type TranslationPublishRow,
+  type FallbackReview,
 } from '../../packages/core/src/index.js';
 import { compile, newStyleFile } from '../../packages/export/src/index.js';
 import { buildLegacy, type LegacyInput } from '../../packages/export/src/legacy.js';
@@ -317,13 +321,20 @@ async function fixture(titleSource = '', exports = false, translatedVariables = 
     globals?: { id: string; expected: string }[],
     reviewed: Record<number, string> = {},
     selection?: 'whole',
+    fallbackReview?: FallbackReview,
+    createdAt = now,
   ) => {
     const aliases = pub.aliasesAt(current());
     const expected = Object.fromEntries(
       await Promise.all(
         hashes.map(async (hash) => [
           hash,
-          await inactivePublishableHash(tooltipSchemaRead(hash), aliases, pub.movesAt(current())),
+          await inactivePublishableHash(
+            tooltipSchemaRead(hash),
+            aliases,
+            pub.movesAt(current()),
+            fallbackReview ? 'validation' : undefined,
+          ),
         ]),
       ),
     );
@@ -340,8 +351,9 @@ async function fixture(titleSource = '', exports = false, translatedVariables = 
         expected: { ...expected, ...reviewed },
         ...(globals ? { globals } : {}),
         ...(selection ? { selection } : {}),
+        ...(fallbackReview ? { fallbackReview } : {}),
       },
-      () => now,
+      () => createdAt,
       (payload) => sign(null, Buffer.from(payload), keys.privateKey).toString('base64'),
     );
   };
@@ -1189,6 +1201,177 @@ describe('in-place shared text publication', () => {
     });
     return Buffer.from(output.bytes).toString('utf8');
   };
+
+  it('pins the signed UTC boundary across a replan, and refills only readers of the expired import', async () => {
+    const f = await inPlaceFixture();
+    const pin = f.read('.publisher/PIN');
+    pin.capabilities.push(translationAgeCapability);
+    const priorEnglish = new Date(now - 140 * 86_400_000).toISOString();
+    const successor = new Date(now - translationMaxAge).toISOString();
+    const source = tooltip(140, 'English source\nexport Info (\nEnglish line\n)');
+    source.text.en!.updatedAt = successor;
+    source.text.de = {
+      ...cell('Deutsche Quelle\nexport Info (\nDeutsche Zeile\n)'),
+      sourceUpdatedAt: priorEnglish,
+    };
+    source.englishSuccessors = { [priorEnglish]: successor };
+    const reader = tooltip(142, 'English introduction\nimport Info from 140');
+    reader.text.de = cell('Deutsche Einleitung\nimport Info from 140');
+    const unrelated = f.read('live/tooltips/141.json') as Tooltip;
+    unrelated.text.en!.updatedAt = successor;
+    unrelated.text.de!.sourceUpdatedAt = priorEnglish;
+    unrelated.englishSuccessors = { [priorEnglish]: successor };
+    f.change({
+      '.publisher/PIN': pin,
+      [globalsInPlacePath]: { ...f.read(globalsInPlacePath), translationAge: true },
+      'tooltips/140.json': source,
+      'tooltips/142.json': reader,
+      'live/tooltips/141.json': unrelated,
+    });
+
+    await f.request([140, 142], A, undefined, {}, undefined, { tooltips: {}, globals: {} });
+    f.git.beforeAtomic = () => {
+      f.options.now = () => now + 86_400_000;
+      f.change({ 'tooltips/141.json': unrelated });
+    };
+    await f.pub.run(false);
+    expect(f.read(paths(A).log).result).toMatchObject({ status: 'done' });
+    expect(formatV2Text(live(f), 142, 'de')).toContain('Deutsche Zeile');
+    expect(f.read(translationFallbacksPath).tooltips[140]).toEqual({
+      evaluatedAt: now,
+      languages: {},
+    });
+    const before = live(f);
+    const unrelatedSource = f.current()['live/tooltips/141.json'];
+    const late = A.replace(/1$/, '2');
+    await f.request(
+      [140],
+      late,
+      undefined,
+      {},
+      undefined,
+      { tooltips: { 140: ['de'] }, globals: {} },
+      now + 1,
+    );
+    await f.pub.run(false);
+
+    expect(f.read(paths(late).log).result).toMatchObject({ status: 'done' });
+    const after = live(f);
+    expect(after.perks[142]).toMatchObject({ editor: { de: { englishFallback: true } } });
+    expect(formatV2Text(after, 142, 'de')).toContain('English line');
+    expect(formatV2Text(after, 142, 'de')).not.toContain('Deutsche Einleitung');
+    expect(Buffer.from(buildLegacy(after, 'clarity')).toString()).toContain('English introduction');
+    expect(encode(after.perks[141])).toBe(encode(before.perks[141]));
+    expect(formatV2Text(after, 141, 'de')).toBe(formatV2Text(before, 141, 'de'));
+    expect(f.current()['live/tooltips/141.json']).toBe(unrelatedSource);
+    expect(f.read('live/tooltips/142.json').text.de.text).toBe(reader.text.de.text);
+    expect(f.read(translationFallbacksPath).tooltips).toMatchObject({
+      140: { evaluatedAt: now + 1, languages: { de: 'age' } },
+      142: { evaluatedAt: now, languages: { de: 'dependency' } },
+    });
+  });
+
+  it('rejects a stale reviewed flag and expires a shared definition only when selected', async () => {
+    const f = await inPlaceFixture();
+    const pin = f.read('.publisher/PIN');
+    pin.capabilities.push(translationAgeCapability);
+    const prior = f.published.entries.find(({ id }) => id === f.entry.id)!;
+    const marked = structuredClone(f.entry);
+    marked.definitions.de!.sourceRevision = prior.definitions.en!.revision;
+    marked.englishSuccessors = {
+      [prior.definitions.en!.revision]: new Date(now - translationMaxAge - 1).toISOString(),
+    };
+    f.change({
+      '.publisher/PIN': pin,
+      [globalsInPlacePath]: { ...f.read(globalsInPlacePath), translationAge: true },
+      [f.entryPath]: marked,
+    });
+    const row = pending(f).find(({ id }) => id === f.entry.id)!;
+    const before = f.git.head(L);
+    await f.request([], A, selection(row), {}, undefined, { tooltips: {}, globals: {} });
+    await f.pub.run(false);
+    expect(f.git.head(L)).toBe(before);
+    expect(f.read(paths(A).log).result.error).toContain('Translation fallback changed');
+    const accepted = A.replace(/1$/, '2');
+    await f.request([], accepted, selection(row), {}, undefined, {
+      tooltips: {},
+      globals: { [row.id]: ['de'] },
+    });
+    await f.pub.run(false);
+    expect(f.read(paths(accepted).log).result).toMatchObject({ status: 'done' });
+    expect(live(f).perks[141]).toMatchObject({ editor: { de: { englishFallback: true } } });
+    expect(f.read(translationFallbacksPath).globals[row.id]).toBe(now);
+  });
+
+  it('pins a scoped German deadline without changing the French LIVE cell or its clock', async () => {
+    const f = await inPlaceFixture();
+    const pin = f.read('.publisher/PIN');
+    pin.capabilities.push(translationPublishCapability, translationAgeCapability);
+    const old = new Date(now - 140 * 86_400_000).toISOString();
+    const successor = new Date(now - translationMaxAge).toISOString();
+    const doc = tooltip(142, 'English wording');
+    doc.text.en!.updatedAt = successor;
+    doc.text.de = { ...cell('Deutscher Text'), sourceUpdatedAt: old };
+    doc.text.fr = { ...cell('Texte français'), sourceUpdatedAt: old };
+    doc.englishSuccessors = { [old]: successor };
+    f.change({
+      '.publisher/PIN': pin,
+      [globalsInPlacePath]: { ...f.read(globalsInPlacePath), translationAge: true },
+      'tooltips/142.json': doc,
+    });
+    await f.request([142], A, undefined, {}, undefined, { tooltips: {}, globals: {} });
+    await f.pub.run(false);
+    const before = live(f).perks[142];
+    expect(before).toMatchObject({
+      editor: { de: { main: 'Deutscher Text' }, fr: { main: 'Texte français' } },
+    });
+    f.options.now = () => now + 1;
+    const bundle = await bundleTranslations(f.pub, f.current(), f.git.head(L)!, { 142: doc });
+    const ready = bundle.lanes.de?.find((row) => row.kind === 'tooltip' && row.hash === 142);
+    if (ready?.status !== 'ready') throw new Error('Expected German fallback to be due');
+    const request = {
+      kind: 'push' as const,
+      scope: 'translations' as const,
+      opId: A.replace(/1$/, '2'),
+      repo: f.options.repo,
+      dataBranch: f.options.dataBranch,
+      liveBranch: f.options.liveBranch,
+      requester: { id: 2, login: 'translator' },
+      createdAt: new Date(now + 1).toISOString(),
+      rows: [
+        {
+          kind: 'tooltip' as const,
+          hash: 142,
+          lang: 'de' as const,
+          expected: ready.expected,
+          english: ready.english,
+          before: ready.before,
+          effects: ready.effects,
+          expectedEnglishFallback: true,
+        },
+      ],
+    };
+    const payload = stableStringify({
+      ...request,
+      intentDigest: await translationPublishIntentDigest(request),
+    });
+    f.change({ [paths(request.opId).request]: { payload, sig: f.sign(payload) } });
+    f.options.now = () => now + 86_400_000;
+    await f.pub.run(false);
+    const outcome = f.read(paths(request.opId).log).result;
+    expect(outcome, JSON.stringify(outcome)).toMatchObject({ status: 'done' });
+    expect(live(f).perks[142]).toMatchObject({
+      editor: {
+        de: { englishFallback: true, main: 'English wording' },
+        fr: { main: 'Texte français' },
+      },
+    });
+    expect(f.read(translationFallbacksPath).tooltips[142]).toEqual({
+      evaluatedAt: now,
+      laneEvaluatedAt: { de: now + 1 },
+      languages: { de: 'age' },
+    });
+  });
 
   it('refills published text only, preserves upload stamps and markers, and restores a translation', async () => {
     const f = await inPlaceFixture();

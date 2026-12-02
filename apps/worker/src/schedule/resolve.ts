@@ -10,7 +10,7 @@ import {
 } from '@clarity/core';
 import {
   activationConflictSchema,
-  boundTranslationSources,
+  reconcileScheduledSources,
   existsField,
   resolveActivation,
   schedulePaths,
@@ -19,7 +19,7 @@ import {
 import { refuseUnlowerable } from '../elementTags.js';
 import { RefRace, type GitHub } from '../github.js';
 import { body, HttpError, json } from '../http.js';
-import { alignEnglishRevision, checkEdit } from '../permissions.js';
+import { alignEnglishRevision, checkEdit, requireTranslationSaveVersion } from '../permissions.js';
 import { loadAliases } from '../catalog.js';
 import { consumerAliasScope, withSandboxPointers } from '../sandboxPointers.js';
 import type { Identity } from '../types.js';
@@ -46,6 +46,7 @@ const resolveSchema = z
       .regex(/^[0-9a-f]{64}$/)
       .nullable(),
     choices: z.record(z.string().min(1).max(64), z.enum(['upcoming', 'current'])),
+    translationAge: z.literal(true).optional(),
   })
   .strict();
 
@@ -109,6 +110,7 @@ export async function resolveBatch(
     const currentHash = current ? await contentHash(current) : null;
     if (currentHash !== input.expectedCurrent)
       return json({ error: 'Current changed; review the conflict again', current }, 409);
+    requireTranslationSaveVersion(!!conflict.effectiveAt, input.translationAge, current, conflict.proposed);
     let result: ResolutionResult;
     const resolution = {
       base: conflict.base,
@@ -153,9 +155,16 @@ export async function resolveBatch(
       checkEdit(state.access, current, result.tooltip, conflict.proposed.text);
     // Choosing upcoming English over a newer current one (per-field choices) would commit an
     // older English revision, so current's translations would show current against other text.
-    const tooltip =
-      result.tooltip &&
-      boundTranslationSources(alignEnglishRevision(current, result.tooltip, user.login, at));
+    const sources = result.tooltip && reconcileScheduledSources(
+      conflict.base,
+      current,
+      conflict.proposed,
+      result.tooltip,
+      conflict.effectiveAt ? at : undefined,
+      alignEnglishRevision(current, result.tooltip, user.login, at).text.en,
+    );
+    if (sources && !sources.ok) throw new HttpError(422, sources.reason);
+    const tooltip = sources?.tooltip ?? null;
     if (tooltip) {
       const [, , groups, picks] = state.extra;
       if (groups || picks) {

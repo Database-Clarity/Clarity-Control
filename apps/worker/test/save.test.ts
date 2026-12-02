@@ -11,6 +11,7 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import { config, Fixture, makePrivateKey, sha, tooltip } from './fixture.js';
+import { planSaveChanges } from '../src/save.js';
 
 // The legacy /push-live exporter (switch OFF) under test; the checked-in switch is ON since
 // PUB-ENABLE, and these paths stay for the publisher rollback.
@@ -27,6 +28,43 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+it('derives first successors from the winning head on each accepted semantic English save', async () => {
+  const first = '2026-01-01T00:00:00.000Z';
+  const second = '2026-02-01T00:00:00.000Z';
+  const third = '2026-03-01T00:00:00.000Z';
+  const fourth = '2026-04-01T00:00:00.000Z';
+  const revision = (text: string, updatedAt: string) => ({ text, updatedAt, updatedBy: 'alice' });
+  const a: Tooltip = { hash: 123, text: { en: revision('English A', first) }, associated: [] };
+  const save = async (head: Tooltip, next: Tooltip, at: string, base = head, noImpact = false, clientVersion = true) => {
+    const result = await planSaveChanges(
+      { changes: [{ hash: head.hash, base, next, ...(clientVersion && { translationAge: true as const }) }], message: 'Save', noTranslationImpact: noImpact },
+      { role: 'maintainer', login: 'alice' },
+      [{ value: head }],
+      {},
+      () => undefined,
+      Date.parse(at),
+      undefined,
+      undefined,
+      true,
+    );
+    expect(result).not.toHaveProperty('conflicts');
+    if ('conflicts' in result) throw new Error('Unexpected save conflict');
+    return result.tooltips[0];
+  };
+  const b = await save(a, { ...a, text: { en: revision('English B', second) }, englishSuccessors: { [first]: fourth } }, second);
+  const c = await save(b, { ...b, text: { en: revision('English C', third) } }, third);
+  const d = await save(c, { ...c, text: { en: revision('English A', fourth) } }, fourth);
+  expect(d.englishSuccessors).toEqual({ [first]: second, [second]: third, [third]: fourth });
+  const neutral = await save(d, { ...d, text: { en: revision('English is still A', fourth) } }, fourth, d, true);
+  expect(neutral.englishSuccessors).toEqual(d.englishSuccessors);
+  const translated = await save(neutral, { ...a, text: { ...a.text, de: { ...revision('Deutsch', fourth), sourceUpdatedAt: first } } }, fourth, a);
+  expect(translated.text.de?.sourceUpdatedAt).toBe(first);
+  expect(translated.englishSuccessors).toEqual(d.englishSuccessors);
+  await expect(save(translated, translated, fourth, translated, false, false)).rejects.toThrow('Reload the editor before saving translations.');
+  await expect(save(translated, { ...translated, text: { ...translated.text, fr: { ...revision('Français', fourth), sourceUpdatedAt: '2026-01-02T00:00:00.000Z' } } }, fourth)).rejects.toThrow('source revision is not recognized');
+});
+
 const change = (base = tooltip(), next = tooltip('mine')) => ({
   changes: [{ hash: 123, base, next }],
   message: 'Edit tooltip',

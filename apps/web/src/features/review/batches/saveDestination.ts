@@ -187,7 +187,9 @@ export async function saveReviewToBatch(
   }
   const all = [...changes, ...stagedChanges];
   const sent = new Map(all.map((change) => [change.hash, change]));
-  const payload = all.map(({ hash, base, next }) => ({ hash, base, next }));
+  const payload = all.map(({ hash, base, next, translationAge }) => ({
+    hash, base, next, ...(translationAge && { translationAge }),
+  }));
   const save: SaveContext = {
     batchId: batch.id,
     sent,

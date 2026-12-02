@@ -215,7 +215,14 @@ async function ordinaryParity() {
       : source.movesAt(sourceTree());
   // Digests include incoming aliases: verify with the same merged aliases the publisher used.
   for (let i = 0; i < tooltips.length; i++)
-    if ((await inactivePublishableHash(tooltips[i], aliases, moves)) !== receipt.entries[i].digest)
+    if (
+      (await inactivePublishableHash(
+        tooltips[i],
+        aliases,
+        moves,
+        receipt.ageAt === undefined ? undefined : 'validation',
+      )) !== receipt.entries[i].digest
+    )
       throw new Error('Receipt digest mismatch');
   const hashes = tooltips.map((tooltip) => tooltip.hash);
   const fence = globalsInPlaceFenceSchema.optional().parse(atSource(globalsInPlacePath));

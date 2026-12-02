@@ -24,7 +24,9 @@ export function metadataOnly({ base, next, translationRevisions }: Change) {
     languages.every(
       (lang) =>
         base?.text[lang]?.text === next.text[lang]?.text &&
-        (!base || usesEnglishFallback(base, lang) === usesEnglishFallback(next, lang)),
+        (!base ||
+          usesEnglishFallback(base, lang, 'validation') ===
+            usesEnglishFallback(next, lang, 'validation')),
     )
   );
 }

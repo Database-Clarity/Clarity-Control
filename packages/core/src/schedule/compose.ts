@@ -2,7 +2,7 @@ import { merge3 } from '../merge3.js';
 import { reconcileScheduledNumbers } from './activate.js';
 import { validateNumberTooltip } from '../validation/numbers.js';
 import { tooltipSchema, type Tooltip } from '../schemas.js';
-import { boundTranslationSources } from './stamps.js';
+import { reconcileScheduledSources } from './stamps.js';
 import { changedFields, fieldValue, sameFieldValue, withField } from './fields.js';
 
 export interface ComposeInput {
@@ -14,6 +14,10 @@ export interface ComposeInput {
   snapshot: Tooltip | null;
   /** Whether pushed.json has an entry for the hash at S. */
   pushed: boolean;
+  /** Accepted claim instant when materializing this proposal for LIVE. */
+  effectiveAt?: string;
+  /** Current saved English can be the source selected in a translation-only batch. */
+  sourceHead?: Tooltip | null;
 }
 
 export type ComposeResult =
@@ -63,7 +67,7 @@ export function compose(input: ComposeInput, boundSources = true): ComposeResult
 
 /** Same composition for inputs already checked by tooltipSchema at the request's head. */
 export function composeParsed(input: ComposeInput, boundSources = true): ComposeResult {
-  const { hash, base, proposed, pushed } = input;
+  const { hash, base, proposed, pushed, effectiveAt, sourceHead } = input;
   // Without a publish marker the file is no published text: a member removed from an alias group
   // loses its marker, and its old snapshot still holds the text from before the grouping.
   const snapshot = pushed ? input.snapshot : null;
@@ -105,9 +109,14 @@ export function composeParsed(input: ComposeInput, boundSources = true): Compose
   const issue = validateNumberTooltip(tooltip, head)[0];
   if (issue)
     return { status: 'stale', reason: `Tooltip ${hash} (${issue.lang}): ${issue.message}` };
-  tooltip = boundSources
-    ? boundTranslationSources(tooltipSchema.parse(tooltip))
-    : tooltipSchema.parse(tooltip);
+  tooltip = tooltipSchema.parse(tooltip);
+  if (boundSources) {
+    const sources = reconcileScheduledSources(
+      base, snapshot, proposed, tooltip, effectiveAt, tooltip.text.en, sourceHead ?? snapshot,
+    );
+    if (!sources.ok) return { status: 'stale', reason: sources.reason };
+    tooltip = sources.tooltip;
+  }
   if (snapshot) return { status: 'overlay', tooltip, changed, unpublished };
   return {
     status: 'whole',

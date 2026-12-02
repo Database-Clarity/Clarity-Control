@@ -4,6 +4,7 @@ import { numberValues, reconcileNumberMap } from '../numbers/map.js';
 import { usesEnglishFallback } from '../exportLegacy.js';
 import {
   activate,
+  approvedDigest,
   changedFields,
   compose,
   existsField,
@@ -47,6 +48,43 @@ const proposed: Tooltip = {
   text: { ...current.text, en: entry('New', T1), de: entry('Neu', T1, { sourceUpdatedAt: T1 }) },
   associated: [{ hash: 1, kind: 'related' as const }, { hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }],
 };
+
+describe('scheduled English successors', () => {
+  const effectiveAt = '2026-07-12T00:00:00.000Z';
+
+  it('dates the English successor when the claim makes the proposal effective', async () => {
+    const staged = { ...proposed, englishSuccessors: { [T0]: T1 } };
+    expect(changedFields(current, staged)).toEqual(changedFields(current, proposed));
+    expect(await approvedDigest([{ hash: current.hash, base: current, proposed: staged }])).toBe(
+      await approvedDigest([{ hash: current.hash, base: current, proposed }]),
+    );
+    expect(activate({ base: current, current, proposed: staged, effectiveAt })).toMatchObject({
+      ok: true,
+      tooltip: { englishSuccessors: { [T0]: effectiveAt }, text: { de: { sourceUpdatedAt: T1 } } },
+    });
+    expect(compose({ hash: current.hash, base: current, snapshot: live, proposed: staged, pushed: true, effectiveAt })).toMatchObject({
+      status: 'overlay',
+      tooltip: { englishSuccessors: { [T0]: effectiveAt }, text: { fr: { sourceUpdatedAt: T0 } } },
+    });
+  });
+
+  it('keeps an existing Current successor and rebinds a convergent Upcoming translation', () => {
+    const staged = { ...proposed, englishSuccessors: { [T0]: T1 } };
+    const converged = {
+      ...current,
+      englishSuccessors: { [T0]: T2 },
+      text: { ...current.text, en: entry('New', T2) },
+    };
+    expect(activate({ base: current, current: converged, proposed: staged, effectiveAt })).toMatchObject({
+      ok: true,
+      tooltip: { englishSuccessors: { [T0]: T2 }, text: { de: { sourceUpdatedAt: T2 }, fr: { sourceUpdatedAt: T0 } } },
+    });
+    expect(activate({ base: current, current: converged, proposed: { ...staged, text: { ...staged.text, de: entry('German', T2, { sourceUpdatedAt: '2026-01-02T00:00:00.000Z' }) } }, effectiveAt })).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('source revision is not recognized'),
+    });
+  });
+});
 
 describe('changed-field set (R17)', () => {
   it('treats English number-map identity as publish-relevant content', () => {

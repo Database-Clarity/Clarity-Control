@@ -276,13 +276,11 @@ function memo(context: CompileContext): Memo {
 
 const compileError = '\u0000error ';
 
-/**
- * The text a consumer receives for a tooltip in `lang`: English where the translation is stale
- * (exportLegacy's fallback), for the document itself and for every document it imports.
- */
+/** The saved sandbox form, with immediate number fallback. */
 function consumerText(tooltip: Tooltip, lang: Lang): string | undefined {
   const english = tooltip.text.en;
-  return (usesEnglishFallback(tooltip, lang) && english ? english : tooltip.text[lang])?.text;
+  return (usesEnglishFallback(tooltip, lang, 'validation') && english ? english : tooltip.text[lang])
+    ?.text;
 }
 
 /** Imports as consumers resolve them: aliases to their tooltip, each with the fallback applied. */

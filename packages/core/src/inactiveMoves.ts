@@ -65,11 +65,12 @@ export async function inactivePublishableHash(
   tooltip: Tooltip,
   aliases: Aliases,
   moves: InactiveMoves = {},
+  mode?: 'validation',
 ): Promise<string> {
   if (isMovedInactive(tooltip.hash, moves)) {
     return inactiveRemovalHash(tooltip.hash);
   }
-  return publishableHash(tooltip, activeAliases(aliases, moves));
+  return publishableHash(tooltip, activeAliases(aliases, moves), mode);
 }
 
 /** The published removal marker is the SHA-256 of this text. */
@@ -151,6 +152,7 @@ export async function hasUnpublishedInactiveMove(
   pushed: string | undefined,
   aliases: Aliases,
   moves: InactiveMoves,
+  mode?: 'validation',
 ): Promise<boolean> {
   const selected = Object.values(selectedInactiveMoves(moves, [hash], aliases));
   if (!selected.length) return false;
@@ -158,7 +160,10 @@ export async function hasUnpublishedInactiveMove(
   // A published removal still has a pushed marker and must use Review to re-add text.
   if (!snapshot && !pushed && selected.every((move) => move.inactive === false)) return false;
   if (isMovedInactive(hash, moves) || !snapshot || !pushed) return true;
-  return (await inactivePublishableHash(snapshot, aliases, moves)) !== pushed;
+  return (
+    (await inactivePublishableHash(snapshot, aliases, moves, mode)) !== pushed &&
+    (mode === undefined || (await inactivePublishableHash(snapshot, aliases, moves)) !== pushed)
+  );
 }
 
 const activeAliasSnapshots = new WeakMap<Aliases, WeakMap<InactiveMoves, Aliases>>();

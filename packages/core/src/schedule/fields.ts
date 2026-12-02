@@ -11,7 +11,7 @@ import type { Tooltip } from '../schemas.js';
 export type TooltipField =
   | `text.${Lang}`
   | 'associated'
-  | Exclude<keyof Tooltip, 'text' | 'associated' | 'hash'>
+  | Exclude<keyof Tooltip, 'text' | 'associated' | 'hash' | 'englishSuccessors'>
   | (string & {});
 
 const textPrefix = 'text.';
@@ -49,13 +49,13 @@ export function sameFieldValue(field: string, a: unknown, b: unknown): boolean {
 /** The value of `field` in `tooltip` (undefined when absent). */
 export function fieldValue(tooltip: Tooltip, field: string): unknown {
   if (field.startsWith(textPrefix)) return tooltip.text[field.slice(textPrefix.length) as Lang];
-  if (field === 'hash') throw new Error('hash is not a field');
+  if (field === 'hash' || field === 'englishSuccessors') throw new Error(`${field} is not a field`);
   return (tooltip as Record<string, unknown>)[field];
 }
 
 /** `target` with `field` replaced by `source`'s value (removed when `source` lacks it). */
 export function withField(target: Tooltip, source: Tooltip, field: string): Tooltip {
-  if (field === 'hash') throw new Error('hash is not a field');
+  if (field === 'hash' || field === 'englishSuccessors') throw new Error(`${field} is not a field`);
   if (field.startsWith(textPrefix)) {
     const lang = field.slice(textPrefix.length) as Lang;
     if (!(languages as readonly string[]).includes(lang)) throw new Error(`Unknown field ${field}`);
@@ -97,7 +97,8 @@ export function changedFields(base: Tooltip | null, proposed: Tooltip): string[]
   if (!equal(from.associated, proposed.associated)) fields.push('associated');
   const keys = new Set([...Object.keys(from), ...Object.keys(proposed)]);
   for (const key of [...keys].sort()) {
-    if (key === 'hash' || key === 'text' || key === 'associated') continue;
+    if (key === 'hash' || key === 'text' || key === 'associated' || key === 'englishSuccessors')
+      continue;
     if (!sameFieldValue(key, fieldValue(from, key), fieldValue(proposed, key))) fields.push(key);
   }
   return fields;
@@ -109,6 +110,7 @@ export function nonTranslationChanges(base: Tooltip | null, proposed: Tooltip): 
 }
 
 /** `tooltip` without its translations: every key approvedDigest and contentRevision bind. */
-export function withoutTranslations(tooltip: Tooltip): Tooltip {
+export function withoutTranslations({ englishSuccessors: _lineage, ...tooltip }: Tooltip): Tooltip {
+  void _lineage;
   return { ...tooltip, text: tooltip.text.en ? { en: tooltip.text.en } : {} };
 }

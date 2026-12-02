@@ -52,6 +52,10 @@ export function merge3(
   const keys = new Set([...Object.keys(base), ...Object.keys(head), ...Object.keys(next)]);
   for (const key of keys) {
     if (key === 'text' || key === 'associated' || key === 'hash') continue;
+    if (key === 'englishSuccessors') {
+      if (head.englishSuccessors) merged[key] = head.englishSuccessors;
+      continue;
+    }
     const field = key as keyof Tooltip;
     const value =
       key === 'bungieSnapshot'

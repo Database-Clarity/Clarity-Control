@@ -10,10 +10,12 @@ import {
   currentSaveStageRecord,
   currentSaveStagingCapability,
   currentSaveUploadUsage,
+  globalsInPlacePath,
   permissionsSchema,
   publishOpIdSchema,
   stableStringify,
   tooltipSchema,
+  translationAgeEnabled,
   type CurrentSaveStageRecord,
 } from '@clarity/core';
 import type { Publisher } from './publisher.js';
@@ -81,9 +83,16 @@ function readSubmission(
   }
   const bytes = Buffer.concat(chunks);
   if (sha256(bytes) !== intent.digest) throw new Error('Staged Current save content changed');
-  return savedChangesSchema.parse(
-    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
-  );
+  return {
+    input: savedChangesSchema.parse(
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+    ),
+    trackSuccessors: translationAgeEnabled(
+      pub.read(source, globalsInPlacePath),
+      pub.read(source, '.publisher/PIN'),
+      pub.options.liveBranch,
+    ),
+  };
 }
 
 function requestIds(tree: Tree) {
@@ -134,7 +143,7 @@ export async function drainCurrentSaves(pub: Publisher) {
       if (started.status === 'queued') {
         let plan: Awaited<ReturnType<typeof planSaveChanges>> | undefined;
         try {
-          const input = readSubmission(pub, head, id, started);
+          const { input, trackSuccessors } = readSubmission(pub, head, id, started);
           const access = requireAccess(
             permissionsSchema.parse(pub.read(tree, 'config/permissions.json')),
             started.requester,
@@ -169,6 +178,8 @@ export async function drainCurrentSaves(pub: Publisher) {
                 return value === undefined ? null : tooltipSchema.parse(value);
               },
             },
+            undefined,
+            trackSuccessors,
           );
           if (
             !('conflicts' in validated) &&

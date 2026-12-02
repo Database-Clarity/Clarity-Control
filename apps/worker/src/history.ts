@@ -69,6 +69,8 @@ async function readPushedVersion(
       const tooltip = tooltipSchema.parse(file.value);
       if (tooltip.hash !== hash) throw new HttpError(502, 'Stored tooltip hash mismatch');
       if (
+        (await publishableHash(tooltip, aliases, 'validation')) === digest ||
+        (await publishableHash(tooltip, {}, 'validation')) === digest ||
         (await publishableHash(tooltip, aliases)) === digest ||
         (await publishableHash(tooltip)) === digest ||
         (await legacyPublishableHash(tooltip)) === digest

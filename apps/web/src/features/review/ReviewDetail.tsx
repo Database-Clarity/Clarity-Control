@@ -19,7 +19,7 @@ import { When } from '../../ui/When';
 import { revertDraft } from '../history/revert';
 import { CompendiumChanges, FieldChanges } from '../history/TooltipDiff';
 import { itemFor, listName } from '../navigation/catalog';
-import { globalKey, publishedCell, type PendingGlobal } from './globalsPending';
+import { fallbackNotice, globalKey, publishedCell, type PendingGlobal } from './globalsPending';
 import {
   classifyTooltip,
   localKind,
@@ -71,6 +71,12 @@ export function Sentence({
     return (
       <p className={styles.sentence} data-tone="warn">
         <b>Can&apos;t be published yet.</b> {entry.unpublishable}
+      </p>
+    );
+  if (entry.fallbackChanges?.length)
+    return (
+      <p className={styles.sentence} data-tone="warn">
+        {entry.fallbackChanges.map(fallbackNotice).join(' ')}
       </p>
     );
   if (isLane(entry) && classification) {
@@ -552,7 +558,13 @@ function WholeDetail({
     ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
     : [];
   const effectiveLanguages =
-    classification?.languages ?? (live ? textLanguages(live, entry.tooltip) : []);
+    classification?.languages ??
+    (live
+      ? [...new Set([
+          ...textLanguages(live, entry.tooltip),
+          ...(entry.fallbackChanges?.map(({ lang }) => lang) ?? []),
+        ])]
+      : []);
   const languageSignal = effectiveLanguages.some((lang) => lang !== 'en')
     ? ` in ${list(effectiveLanguages.map((lang) => languageLabel(lang)))}`
     : '';

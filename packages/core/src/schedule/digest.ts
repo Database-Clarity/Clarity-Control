@@ -49,6 +49,7 @@ export function approvalInput(members: readonly DigestMember[]): string {
   }
   const digestTooltip = (tooltip: Tooltip) => ({
     ...tooltip,
+    englishSuccessors: undefined,
     associated: projectAssociations(tooltip.associated),
   });
   return stableStringify({
@@ -111,6 +112,7 @@ export const batchPublishPayloadSchema = z
       ),
     approvedDigest: digestSchema,
     savedChangesDigest: digestSchema.optional(),
+    translationAge: z.literal(true).optional(),
     intentDigest: digestSchema,
   })
   .strict();
@@ -136,6 +138,7 @@ export function batchIntentDigest(value: BatchPublishIntent): Promise<string> {
       hashes: [...value.hashes].sort((a, b) => a - b),
       approvedDigest: value.approvedDigest,
       ...(value.savedChangesDigest ? { savedChangesDigest: value.savedChangesDigest } : {}),
+      ...(value.translationAge ? { translationAge: true } : {}),
     }),
   );
 }
