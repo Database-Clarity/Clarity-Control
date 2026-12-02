@@ -4133,8 +4133,14 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         f.git.tree(f.git.head('refs/heads/editor-data-bundle')!),
         'bundle.json',
       )!;
+    const usages = () =>
+      f.pub.read<Record<string, unknown>>(
+        f.git.tree(f.git.head('refs/heads/editor-data-bundle')!),
+        'global-usages.json',
+      );
     f.pub.bundle();
     expect(bundle().globals).toBeNull();
+    expect(usages()).toBeUndefined();
     const record = (id: string, name: string) => ({
       version: 1,
       id,
@@ -4177,11 +4183,46 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       },
     });
     expect(JSON.stringify(bundle())).not.toContain(secret);
+    f.options.aliasFacts = { generatorSha: f.options.generatorSha, items: {} };
+    f.change(D, {
+      'tooltips/123.json': {
+        ...f.tooltip,
+        text: { en: { ...f.tooltip.text.en!, text: 'Uses #Alpha' } },
+      },
+    });
+    f.pub.bundle();
+    expect(bundle().globals).not.toHaveProperty('usages');
+    expect(usages()).toMatchObject({
+      stamp: {
+        version: 1,
+        sourceCommit: f.git.head(D),
+        itemsHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        aliasesHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      },
+      usages: {
+        [b.id]: { tooltips: [], globals: [] },
+        [a.id]: {
+          tooltips: [
+            {
+              hash: 123,
+              open: { variant: 123, lang: 'en', line: 1 },
+              langs: ['en'],
+              direct: true,
+              members: 1,
+              via: [],
+            },
+          ],
+          globals: [],
+        },
+        [c.id]: { tooltips: [], globals: [] },
+      },
+    });
     // A broken catalogue is unavailable (null), never a partial list; tooltips still update.
     f.change(D, { 'globals/pages/p1.json': { version: 1, ids: ['g_dddddddd'], nextCursor: null } });
     f.pub.bundle();
     expect(bundle().sourceCommit).toBe(f.git.head(D));
     expect(bundle().globals).toBeNull();
+    expect(usages()).toBeUndefined();
     expect(Object.keys(bundle().tooltips as object).length).toBeGreaterThan(0);
   });
 

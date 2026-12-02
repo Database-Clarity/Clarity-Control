@@ -27,6 +27,8 @@ export interface EditorData extends Catalog {
   bundle: Bundle;
   /** The fetched snapshot, before pending local saves are overlaid on its tooltips. */
   tooltipSnapshot?: Pick<Bundle, 'sourceCommit' | 'tooltips'>;
+  /** The fetched usage inputs before local saves and alias changes. */
+  bundledUsageInputs?: { bundle: Bundle; aliases: Aliases; items: Catalog['items'] };
   /**
    * The generator's own aliases; `aliases` composes these, accepted groups, and sandbox picks,
    * exactly what push and publish digest and export with. Absent in
@@ -150,9 +152,13 @@ export const useDataStore = create<DataState>((set, get) => ({
           bundle: applySavedOverlay(bundle),
           tooltipSnapshot: bundle,
         };
-        return hasSandboxTargets(bundle.sandboxPointers) || bundle.aliasGroups
-          ? withSandboxPicks(base, bundle.sandboxPointers, picks)
-          : base;
+        const data =
+          hasSandboxTargets(bundle.sandboxPointers) || bundle.aliasGroups
+            ? withSandboxPicks(base, bundle.sandboxPointers, picks)
+            : base;
+        if (bundle.globals)
+          data.bundledUsageInputs = { bundle, aliases: data.aliases, items: data.items };
+        return data;
       };
       // Landing work is split into tasks so that none runs long: the responses' parsing above,
       // the finder's grouping of the catalog here, and the first render of the data after `set`.
