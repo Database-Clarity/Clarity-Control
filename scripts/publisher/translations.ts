@@ -423,6 +423,17 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
   const document = (hash: number) => pub.read<Tooltip>(tree, snapshotPath(hash));
   const namedOptions = (options: ReturnType<typeof releaseOptions>) =>
     withWithdrawnExports(options, age?.state.exportWithdrawals, (hash) => resolveAlias(hash, aliases));
+  const withdrawalPlan = (documents: readonly Tooltip[], lang: TranslationLanguage) => {
+    if (!age) return;
+    const release = planInPlaceRelease(
+      pub, tree, input, [], false, true, false, false, { ...age, scope: lang }, documents,
+    );
+    const globalRefills = new Set(Object.keys(release.refills));
+    const live = { ...input, perks: { ...input.perks, ...release.refills } as LegacyInput['perks'] };
+    const plan = { ...release, live, globalRefills };
+    planNamedWithdrawals(pub, tree, plan, documents, aliases);
+    if (plan.globalWithdrawals || plan.exportWithdrawals) return plan;
+  };
   const optionsFor = (
     options = beforeOptions,
     drafts: readonly Tooltip[] = [],
@@ -570,7 +581,7 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
     let unchanged: boolean;
     let removed: boolean;
     let globalFallback = false;
-    let withdrawals: ReturnType<typeof planInPlaceRelease> | undefined;
+    let withdrawals: ReturnType<typeof withdrawalPlan>;
     const gate = (result: ReturnType<typeof translationEnglishGate>) => {
       if (result.status !== 'ready') throw new RowRefusal(result.reason);
     };
@@ -616,21 +627,14 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
         tooltip = await composeTooltipTranslation(liveDoc!, lang, entry, fallback, aliases, mode);
         const projected = lane(tooltip.tooltip, lang);
         let options = optionsFor(beforeOptions, [projected]);
-        let retirement;
-        if (age && (oldEntry?.text !== entry?.text ||
-          age.state.globalWithdrawals || age.state.exportWithdrawals)) {
-          const release = planInPlaceRelease(
-            pub, tree, input, [], false, true, false, false, { ...age, scope: lang }, [tooltip.tooltip],
-          );
-          const live = { ...input, perks: { ...input.perks, ...release.refills } as LegacyInput['perks'] };
-          const names = { ...release, live };
-          planNamedWithdrawals(pub, tree, names, [tooltip.tooltip], aliases);
-          if (names.globalWithdrawals || names.exportWithdrawals) {
-            retirement = names;
-            withdrawals = names;
-            options = authoredInPlaceOptions(pub, tree, live, names, [projected], aliases);
-            unchanged = false;
-          }
+        const retirement = age && (oldEntry?.text !== entry?.text ||
+          age.state.globalWithdrawals || age.state.exportWithdrawals)
+          ? withdrawalPlan([tooltip.tooltip], lang)
+          : undefined;
+        if (retirement) {
+          withdrawals = retirement;
+          options = authoredInPlaceOptions(pub, tree, retirement.live, retirement, [projected], aliases);
+          unchanged = false;
         }
         assertInPlaceDocuments([projected], options);
         const filled = exportLegacy(
@@ -844,6 +848,7 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
     assess,
     active,
     checkCombined,
+    withdrawalPlan,
     age,
     mode,
   };
@@ -876,6 +881,22 @@ export async function planTranslations(
   const changedGlobalLanes = new Set<string>();
   const globalWithdrawals = structuredClone(ctx.age?.state.globalWithdrawals);
   const exportWithdrawals = structuredClone(ctx.age?.state.exportWithdrawals);
+  const recordWithdrawals = (plan: ReturnType<typeof ctx.withdrawalPlan>, lang: TranslationLanguage) => {
+    for (const [id, removal] of Object.entries(plan?.globalWithdrawals ?? {})) {
+      const prior = globalWithdrawals?.[id];
+      if (!prior?.languages.includes(lang) || removal.languages.includes(lang)) continue;
+      prior.languages = prior.languages.filter((language) => language !== lang);
+      const index = catalog.store.entries.findIndex((entry) => entry.id === id);
+      const current = catalog.store.entries[index];
+      changedGlobalLanes.add(`${current.kind}/${lang}`);
+      catalog.store.entries[index] = composeGlobalTranslation(current, lang, undefined);
+    }
+    for (const [hash, entries] of Object.entries(plan?.exportWithdrawals ?? {}))
+      for (const [name, removal] of Object.entries(entries)) {
+        const prior = exportWithdrawals?.[hash]?.[name];
+        if (prior && removal.retained[lang] === undefined) delete prior.retained[lang];
+      }
+  };
   for (const signed of payload.rows) {
     checkTime();
     const { lang } = signed;
@@ -944,20 +965,7 @@ export async function planTranslations(
             global.definitions[lang],
           );
         }
-        for (const [globalId, removal] of Object.entries(plan.withdrawals?.globalWithdrawals ?? {})) {
-          const prior = globalWithdrawals?.[globalId];
-          if (!prior?.languages.includes(lang) || removal.languages.includes(lang)) continue;
-          prior.languages = prior.languages.filter((language) => language !== lang);
-          const index = catalog.store.entries.findIndex(({ id }) => id === globalId);
-          const current = catalog.store.entries[index];
-          changedGlobalLanes.add(`${current.kind}/${lang}`);
-          catalog.store.entries[index] = composeGlobalTranslation(current, lang, undefined);
-        }
-        for (const [hash, entries] of Object.entries(plan.withdrawals?.exportWithdrawals ?? {}))
-          for (const [name, removal] of Object.entries(entries)) {
-            const prior = exportWithdrawals?.[hash]?.[name];
-            if (prior && removal.retained[lang] === undefined) delete prior.retained[lang];
-          }
+        recordWithdrawals(plan.withdrawals, lang);
       }
       rows.push({ ...id, status: plan.unchanged ? 'unchanged' : 'published' });
     } catch (error) {
@@ -1009,10 +1017,12 @@ export async function planTranslations(
       if (lane.length < 2) continue;
       const selected = lane.map(({ id }) => id);
       try {
+        const documents = selected.flatMap((id) =>
+          id.kind === 'tooltip' ? [entries.get(id.hash)!.tooltip] : []);
         ctx.checkCombined(
           catalog.store,
           lang,
-          selected.flatMap((id) => (id.kind === 'tooltip' ? [entries.get(id.hash)!.tooltip] : [])),
+          documents,
           input,
           new Set(selected.flatMap((id) => (id.kind === 'global' ? [id.id] : []))),
         );
@@ -1028,6 +1038,27 @@ export async function planTranslations(
             lookup[hash] && effectFacts(input, hash, lang, ctx.aliases, pub.options.facts, lookup);
           if (!same(before, after))
             throw new Error(`Combined translation changes affect tooltip ${hash}.`);
+        }
+        // Removing the final uses in one part can complete an earlier English withdrawal.
+        // The individually reviewed effects still govern all other translated cells.
+        const completion = (globalWithdrawals || exportWithdrawals) && documents.length > 1
+          ? ctx.withdrawalPlan(documents, lang)
+          : undefined;
+        if (completion) {
+          for (const [key, row] of Object.entries(completion.refills)) {
+            if (isLegacyAliasStub(row)) continue;
+            const hash = Number(key);
+            const current = liveEntry(input, hash);
+            if (same(current.editor[lang], row.editor[lang])) continue;
+            if (
+              completion.globalRefills.has(key) ||
+              !same(current.editor[lang], liveEntry(ctx.input, hash).editor[lang])
+            ) throw new Error(`Combined translation changes affect tooltip ${hash}.`);
+            input.perks[hash] = setCell(current, lang, row.editor[lang]);
+          }
+          if (documents.some(({ hash }) => completion.exportWithdrawalSources?.includes(hash)))
+            throw new Error('Review the shared export source separately.');
+          recordWithdrawals(completion, lang);
         }
       } catch (error) {
         if (error instanceof TranslationCheckLimit) throw translationCheckRefusal(selected);

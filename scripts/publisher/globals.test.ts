@@ -742,15 +742,21 @@ describe('in-place shared text publication', () => {
     expect(withdrawal()).toEqual({ withdrawnAt: now, retained: {} });
   });
 
-  it('completes only the signed lane when a translator clears a pending named import', async () => {
+  it.each([1, 2])('completes only the signed lane when a translator clears %s pending uses', async (count) => {
     const f = await inPlaceFixture();
     arm(f);
     const { source, reader } = namedReader();
     source.text.fr = cell('Source\nexport Info (\nLigne française\n)');
     reader.text.en = cell('English no longer uses the export');
     reader.text.fr = cell('Introduction française\nimport Info from 140');
-    f.change({ 'tooltips/140.json': source, 'tooltips/142.json': reader });
-    await pushArmed(f, '1', [140, 142]);
+    const readers = count === 1 ? [reader] : [reader, {
+      ...reader, hash: 141, text: structuredClone(reader.text),
+    }];
+    f.change({
+      'tooltips/140.json': source,
+      ...Object.fromEntries(readers.map((doc) => [`tooltips/${doc.hash}.json`, doc])),
+    });
+    await pushArmed(f, '1', [140, ...readers.map(({ hash }) => hash)]);
     const removed = { ...source, text: {
       ...source.text,
       en: cell('English source without Info'),
@@ -758,14 +764,21 @@ describe('in-place shared text publication', () => {
     f.change({ 'tooltips/140.json': removed });
     await pushArmed(f, '2', [140]);
     const frenchBefore = live(f).perks[142];
-    reader.text.de = cell('Deutsche Einleitung ohne Info');
-    f.change({ 'tooltips/142.json': reader });
+    for (const doc of readers) doc.text.de = cell('Deutsche Einleitung ohne Info');
+    f.change(Object.fromEntries(readers.map((doc) => [`tooltips/${doc.hash}.json`, doc])));
     const summary = await bundleTranslations(f.pub, f.current(), f.pub.head(f.options.liveBranch), {
-      140: removed, 142: reader,
+      140: removed, ...Object.fromEntries(readers.map((doc) => [doc.hash, doc])),
     });
-    const row = summary.lanes.de?.find((row) => row.kind === 'tooltip' && row.hash === 142);
-    if (row?.status !== 'ready' || row.kind !== 'tooltip')
-      throw new Error(`Expected German cleanup to be ready: ${JSON.stringify(row)}`);
+    const rows = readers.map(({ hash }) => {
+      const row = summary.lanes.de?.find((row) => row.kind === 'tooltip' && row.hash === hash);
+      if (row?.status !== 'ready' || row.kind !== 'tooltip')
+        throw new Error(`Expected German cleanup to be ready: ${JSON.stringify(row)}`);
+      return {
+        kind: 'tooltip' as const, hash, lang: 'de' as const,
+        expected: row.expected, english: row.english, before: row.before, effects: row.effects,
+        expectedEnglishFallback: row.englishFallback,
+      };
+    });
     const request = {
       kind: 'push' as const,
       scope: 'translations' as const,
@@ -775,11 +788,7 @@ describe('in-place shared text publication', () => {
       liveBranch: f.options.liveBranch,
       requester: { id: 2, login: 'translator' },
       createdAt: new Date(now).toISOString(),
-      rows: [{
-        kind: 'tooltip' as const, hash: 142, lang: 'de' as const,
-        expected: row.expected, english: row.english, before: row.before, effects: row.effects,
-        expectedEnglishFallback: row.englishFallback,
-      }],
+      rows,
     };
     const payload = stableStringify({
       ...request, intentDigest: await translationPublishIntentDigest(request),
@@ -790,7 +799,8 @@ describe('in-place shared text publication', () => {
     expect(f.read(translationFallbacksPath).exportWithdrawals[140].Info.retained).toEqual({
       fr: expect.stringContaining('Ligne française'),
     });
-    expect(formatV2Text(live(f), 142, 'de')).toContain('Deutsche Einleitung ohne Info');
+    for (const { hash } of readers)
+      expect(formatV2Text(live(f), hash, 'de')).toContain('Deutsche Einleitung ohne Info');
     expect(live(f).perks[142]).toMatchObject({
       editor: { fr: 'editor' in frenchBefore ? frenchBefore.editor.fr : undefined },
     });
