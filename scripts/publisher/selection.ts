@@ -58,6 +58,7 @@ export interface HoldInputs {
   moves: InactiveMoves;
   facts: LegacyCatalog;
   testNativeBaseEnhanced?: boolean;
+  calendarWithdrawals?: boolean;
   /** The reviewed digest of a saved document, as the ordinary path compares it. */
   digest(tooltip: Tooltip, hash: number): Promise<string | undefined>;
   checkAssociations?(tooltip: Tooltip): void;
@@ -332,13 +333,17 @@ export async function heldRows(
   close();
   // 5. Shared text (in-place globals) per document for what is still publishing.
   if (inputs.inPlace) {
-    const kept = [...roots.keys()].filter((hash) => !held.has(hash));
-    const documents = kept.flatMap((hash) =>
-      isMovedInactive(hash, moves) ? [] : (saved.get(hash) ?? []),
-    );
-    for (const [hash, reason] of inputs.inPlace(kept, documents))
-      hold({ hash, code: 'refused', reason });
-    close();
+    let before: number;
+    do {
+      before = held.size;
+      const kept = [...roots.keys()].filter((hash) => !held.has(hash));
+      const documents = kept.flatMap((hash) =>
+        isMovedInactive(hash, moves) ? [] : (saved.get(hash) ?? []),
+      );
+      for (const [hash, reason] of inputs.inPlace(kept, documents))
+        hold({ hash, code: 'refused', reason });
+      close();
+    } while (inputs.calendarWithdrawals && held.size !== before);
   }
   return [...held.values()].sort((a, b) => a.hash - b.hash);
 }
@@ -349,7 +354,7 @@ export async function heldRows(
  * imports. The publication's own consumer checks refuse these for the whole selection.
  */
 function retainedReaders(
-  { tree, aliases, moves, publishedAssociations }: HoldInputs,
+  { tree, aliases, moves, publishedAssociations, calendarWithdrawals }: HoldInputs,
   document: (prefix: string, hash: number) => Tooltip | undefined,
   kept: readonly number[],
   stays: (hash: number) => boolean,
@@ -358,7 +363,7 @@ function retainedReaders(
   const removals = new Set(kept.filter((hash) => isMovedInactive(hash, moves)));
   const dropped = new Map<number, Set<string>>();
   for (const hash of kept) {
-    if (removals.has(hash)) continue;
+    if (calendarWithdrawals || removals.has(hash)) continue;
     const before = document('live/tooltips', hash);
     const after = saved.get(hash);
     if (!before || !after) continue;

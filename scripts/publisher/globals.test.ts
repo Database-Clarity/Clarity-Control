@@ -623,7 +623,7 @@ describe('in-place shared text publication', () => {
     delete f.entry.definitions.en;
     f.change({ [f.entryPath]: f.entry });
     const row = pending(f).find(({ id }) => id === f.entry.id)!;
-    const message = /Cannot remove Beta.*English.*#140.*#142.*Remove those uses first/;
+    const message = /Cannot remove Beta.*English.*#140.*#142.*Remove the English uses first/;
     expect(row.refusal).toMatch(message);
     const previous = f.git.head(L);
     const op = A.replace(/1$/, '2');
@@ -708,7 +708,10 @@ describe('in-place shared text publication', () => {
     await pushArmed(f, '2', [140]);
     const withdrawal = () => f.read(translationFallbacksPath).exportWithdrawals[140].Info;
     expect(withdrawal()).toEqual({ withdrawnAt: now, retained: {
-      de: 'export Info (\nDeutsche Zeile\n)',
+      de: {
+        main: 'export Info (\nDeutsche Zeile\n)',
+        secondary: 'export Info (\nDeutsche Zeile\n)',
+      },
     } });
     expect(formatV2Text(live(f), 142, 'de')).toContain('Deutsche Zeile');
     expect(f.read('live/tooltips/140.json')).toEqual(authored);
@@ -725,6 +728,7 @@ describe('in-place shared text publication', () => {
       const input = live(f);
       const oldReader = input.perks[142];
       if (!('editor' in oldReader)) throw new Error('Missing published reader');
+      oldReader.editor.en!.secondary = 'Independent historical English secondary';
       oldReader.editor.de!.secondary = 'Unabhängiger älterer Text';
       const older = f.git.commit(parent, {
         ...f.git.tree(parent),
@@ -734,12 +738,50 @@ describe('in-place shared text publication', () => {
       time++;
       await pushArmed(f, '4', [140]);
       expect(live(f).perks[142]).toMatchObject({
-        editor: { de: { englishFallback: true, secondary: reader.text.en.text } },
+        editor: {
+          en: { secondary: 'Independent historical English secondary' },
+          de: { englishFallback: true, secondary: 'Independent historical English secondary' },
+        },
       });
       expect(formatV2Text(live(f), 142, 'de')).toContain(reader.text.en.text);
       expect(f.read('live/tooltips/142.json').text.de).toEqual(reader.text.de);
     }
     expect(withdrawal()).toEqual({ withdrawnAt: now, retained: {} });
+  });
+
+  it.each([false, true])('holds only blocked export withdrawals in a whole publish, English use %s', async (englishUse) => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const { source, reader } = namedReader();
+    if (!englishUse) reader.text.en = cell('English does not import Info');
+    f.change({ 'tooltips/140.json': source, 'tooltips/142.json': reader });
+    await pushArmed(f, '1', [140, 142]);
+    f.change({
+      'tooltips/140.json': {
+        ...source,
+        text: { en: cell('Source without Info'), de: cell('Quelle ohne Info') },
+      },
+      'tooltips/141.json': tooltip(141, 'Independent change'),
+    });
+    const op = opAt('2', now);
+    await f.request([140, 141], op, undefined, {}, 'whole', { tooltips: {}, globals: {} });
+    await f.pub.run(false);
+    const outcome = f.read(paths(op).log).result;
+    expect(outcome).toMatchObject({ status: 'done' });
+    expect(formatV2Text(live(f), 141, 'en')).toContain('Independent change');
+    if (englishUse) {
+      expect(outcome.held).toMatchObject([{
+        hash: 140,
+        code: 'refused',
+        reason: expect.stringMatching(/export Info.*English.*#142/),
+      }]);
+      expect(f.read(translationFallbacksPath).exportWithdrawals).toBeUndefined();
+    } else {
+      expect(outcome.held).toBeUndefined();
+      expect(f.read(translationFallbacksPath).exportWithdrawals[140].Info.retained)
+        .toHaveProperty('de.main', expect.stringContaining('Deutsche Zeile'));
+      expect(formatV2Text(live(f), 142, 'de')).toContain('Deutsche Zeile');
+    }
   });
 
   it.each([1, 2])('completes only the signed lane when a translator clears %s pending uses', async (count) => {
@@ -797,13 +839,147 @@ describe('in-place shared text publication', () => {
     await f.pub.run(false);
     expect(f.read(paths(request.opId).log).result).toMatchObject({ status: 'done' });
     expect(f.read(translationFallbacksPath).exportWithdrawals[140].Info.retained).toEqual({
-      fr: expect.stringContaining('Ligne française'),
+      fr: {
+        main: expect.stringContaining('Ligne française'),
+        secondary: expect.stringContaining('Ligne française'),
+      },
     });
     for (const { hash } of readers)
       expect(formatV2Text(live(f), hash, 'de')).toContain('Deutsche Einleitung ohne Info');
     expect(live(f).perks[142]).toMatchObject({
       editor: { fr: 'editor' in frenchBefore ? frenchBefore.editor.fr : undefined },
     });
+  });
+
+  it('retaining a translated export declared with a local variable', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const { source, reader } = namedReader();
+    source.text.de = cell('Deutsche Quelle\nvar Beta = 35\nexport Info (\nDeutscher Wert #Beta\n)');
+    reader.text.en = cell('English introduction without Info');
+    f.change({ 'tooltips/140.json': source, 'tooltips/142.json': reader });
+    await pushArmed(f, '1', [140, 142]);
+    expect(formatV2Text(live(f), 142, 'de')).toContain('Deutscher Wert 35');
+    expect(Buffer.from(buildLegacy(live(f), 'clarity')).toString()).toContain('Deutscher Wert 35');
+    const changed = { ...source, text: {
+      en: cell('English source without Info'),
+      de: cell('Deutsche Quelle ohne Info und mit anderer lokaler Zahl'),
+    } };
+    f.change({ 'tooltips/140.json': changed });
+    await pushArmed(f, '2', [140]);
+    const v2 = formatV2Text(live(f), 142, 'de');
+    const legacy = Buffer.from(buildLegacy(live(f), 'clarity')).toString();
+    expect(v2).toContain('Deutscher Wert 35');
+    expect(legacy).toContain('Deutscher Wert 35');
+    expect(v2).not.toContain('Deutscher Wert 80');
+    expect(legacy).not.toContain('Deutscher Wert 80');
+  });
+
+  it('clock starts when an older saved English export removal first publishes', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const { source, reader } = namedReader();
+    const previousEnglish = new Date(now - 130 * 86400000).toISOString();
+    const savedWithdrawal = new Date(now - 100 * 86400000).toISOString();
+    source.text.en!.updatedAt = previousEnglish;
+    source.text.de!.sourceUpdatedAt = previousEnglish;
+    reader.text.en = cell('English introduction without Info');
+    f.change({ 'tooltips/140.json': source, 'tooltips/142.json': reader });
+    await pushArmed(f, '1', [140, 142]);
+    expect(formatV2Text(live(f), 142, 'de')).toContain('Deutsche Zeile');
+    const changed = { ...source,
+      text: { ...source.text, en: { ...cell('English source without Info'), updatedAt: savedWithdrawal } },
+      englishSuccessors: { [previousEnglish]: savedWithdrawal },
+    };
+    f.change({ 'tooltips/140.json': changed });
+    const op = opAt('2', now);
+    await f.request([140], op, undefined, {}, undefined, { tooltips: { 140: ['de'] }, globals: {} }, now);
+    await f.pub.run(false);
+    const outcome = f.read(paths(op).log).result;
+    expect(outcome).toMatchObject({ status: 'done' });
+    expect(f.read(translationFallbacksPath).exportWithdrawals[140].Info.withdrawnAt).toBe(now);
+    expect({ v2: formatV2Text(live(f), 142, 'de').includes('Deutsche Zeile'), legacy: Buffer.from(buildLegacy(live(f), 'clarity')).toString().includes('Deutsche Zeile') }).toEqual({ v2: true, legacy: true });
+  });
+
+  it('source aliases retargeted to a new tooltip clear their last pending use', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const { source, reader } = namedReader(999);
+    reader.text.en = cell('English introduction without Info');
+    f.options.aliases = { 999: { to: 140, kind: 'sandbox' } };
+    f.options.facts[999] = { name: 'Alias', type: 'Weapon Perk' };
+    f.change({ 'tooltips/140.json': source, 'tooltips/142.json': reader });
+    await pushArmed(f, '1', [140, 142]);
+    f.change({ 'tooltips/140.json': {
+      ...source, text: { ...source.text, en: cell('English source without Info') },
+    } });
+    await pushArmed(f, '2', [140]);
+    const replacement = { ...source, hash: 141 };
+    f.options.aliases = { 999: { to: 141, kind: 'sandbox' } };
+    f.change({ 'tooltips/141.json': replacement });
+    await pushArmed(f, '3', [141]);
+    expect(live(f).perks[999]).toMatchObject({ aliasOf: 141 });
+    expect(f.read(translationFallbacksPath).exportWithdrawals[140].Info.retained).toEqual({});
+  });
+
+  it('a related tooltip publish completes a pending whole-global tombstone', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const user = tooltip(141, 'English no longer uses the variable');
+    user.text.de = cell('Wert #Beta');
+    f.change({ 'tooltips/141.json': user });
+    await pushArmed(f, '1', [141]);
+    f.entry.tombstone = { at: new Date(now).toISOString(), by: 'alice' };
+    f.change({ [f.entryPath]: f.entry });
+    const review = () => pending(f).find(({ id }) => id === f.entry.id)!;
+    expect(review()).toMatchObject({ change: 'removed', retainsTranslation: true });
+    await pushArmed(f, '2', [], {}, selection(review()));
+    expect(f.read(translationFallbacksPath).globalWithdrawals[f.entry.id].languages).toEqual(['de']);
+    user.text.de = cell('Kein Wert');
+    f.change({ 'tooltips/141.json': user });
+    await pushArmed(f, '3', [141]);
+    expect(f.read(translationFallbacksPath).globalWithdrawals[f.entry.id].languages).toEqual([]);
+    const release = f.read('globals/live/converter-v2-test.json');
+    expect(release.store.entries.find(({ id }: { id: string }) => id === f.entry.id).tombstone)
+      .toEqual(f.entry.tombstone);
+  });
+
+  it('a scoped global translation can clear the final use of a pending global', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const user = tooltip(141, 'English no longer uses the variable');
+    user.text.de = cell('Deutsch ohne direkte globale Verwendung');
+    const alpha = structuredClone(f.published.entries.find(({ name }) => name === 'Alpha')!);
+    const alphaPath = 'globals/entries/' + alpha.id + '.json';
+    alpha.definitions.de!.body = '#Beta %';
+    f.change({ 'tooltips/141.json': user, [alphaPath]: alpha });
+    const row = pending(f).find(({ id }) => id === alpha.id)!;
+    await pushArmed(f, '1', [141], {}, selection(row));
+    delete f.entry.definitions.en;
+    f.change({ [f.entryPath]: f.entry });
+    await pushArmed(f, '2', [], {}, selection(pending(f).find(({ id }) => id === f.entry.id)!));
+    expect(f.read(translationFallbacksPath).globalWithdrawals[f.entry.id].languages).toEqual(['de']);
+    alpha.definitions.de!.body = '55%';
+    f.change({ [alphaPath]: alpha });
+    const summary = await bundleTranslations(f.pub, f.current(), f.pub.head(f.options.liveBranch), { 141: user });
+    const translated = summary.lanes.de?.find((row) => row.kind === 'global' && row.id === alpha.id);
+    expect(translated).toMatchObject({ status: 'ready' });
+    if (translated?.status !== 'ready' || translated.kind !== 'global') throw new Error('Expected Alpha ready');
+    const request = {
+      kind: 'push' as const, scope: 'translations' as const, opId: opAt('3', now),
+      repo: f.options.repo, dataBranch: f.options.dataBranch, liveBranch: f.options.liveBranch,
+      requester: { id: 2, login: 'translator' }, createdAt: new Date(now).toISOString(),
+      rows: [{ kind: 'global' as const, id: alpha.id, lang: 'de' as const,
+        expected: translated.expected, english: translated.english, before: translated.before,
+        effects: translated.effects, affected: translated.affected,
+        expectedEnglishFallback: translated.englishFallback }],
+    };
+    const payload = stableStringify({ ...request, intentDigest: await translationPublishIntentDigest(request) });
+    f.change({ [paths(request.opId).request]: { payload, sig: f.sign(payload) } });
+    await f.pub.run(false);
+    expect(f.read(paths(request.opId).log).result).toMatchObject({ status: 'done' });
+    expect(f.read('globals/live/converter-v2-test.json').store.entries.find(({ id }: { id: string }) => id === alpha.id).definitions.de.body).toBe('55%');
+    expect(f.read(translationFallbacksPath).globalWithdrawals[f.entry.id].languages).toEqual([]);
   });
 
   it('asks the German translator to publish removal of the reader before withdrawing an export', async () => {

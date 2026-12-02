@@ -761,7 +761,7 @@ describe('scheduled batches (simulator)', () => {
     expect(f.pub.receipt(published, OP)?.ageAt).toBe(START);
     expect(f.pub.receipt(published, OP)?.inPlace?.exportWithdrawals?.[123].Info).toMatchObject({
       withdrawnAt: START,
-      retained: { de: expect.stringContaining('Deutsche Zeile') },
+      retained: { de: { main: expect.stringContaining('Deutsche Zeile') } },
     });
     expect(f.read('live/tooltips/124.json')).toEqual(reader);
     // Replay the real receipt with the parity CLI. The adapter controls here isolate the

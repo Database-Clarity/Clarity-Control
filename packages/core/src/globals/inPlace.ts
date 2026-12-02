@@ -30,8 +30,11 @@ export interface GlobalsInPlaceOptions {
   unavailable?: Partial<Record<Kind, ReadonlySet<string>>>;
   importFallback?: (source: string, language: Lang) => MissingGlobalTranslation | undefined;
   translationExpired?: (kind: Kind, name: string, language: Lang) => boolean | undefined;
-  projectExports?: (hash: number, language: Lang, text: string) => string;
+  projectExports?: (
+    hash: number, language: Lang, text: string, part?: 'main' | 'secondary', hidden?: boolean,
+  ) => string;
   withdrawnExport?: (hash: number, name: string, language: Lang) => 'retained' | 'retired' | undefined;
+  withdrawnGlobal?: (kind: Kind, name: string) => boolean;
   forcedFallback?: (hash: number, language: Lang) => MissingGlobalTranslation | undefined;
 }
 
@@ -43,22 +46,28 @@ export function withWithdrawnExports(
   if (!withdrawals || !Object.keys(withdrawals).length) return options;
   return {
     ...options,
-    projectExports(hash, lang, text) {
+    projectExports(hash, lang, text, part = 'main', hidden = false) {
       if (lang === 'en') return text;
       const entries = withdrawals[hash];
       if (!entries) return text;
       const seen = new Set<string>();
       let out = '', at = 0;
+      const blockFor = (name: string) => {
+        const block = entries[name].retained[lang]?.[part];
+        return hidden ? block?.replace(/^export (?:hidden )?/, 'export hidden ') : block;
+      };
       for (const { from, to, name } of namedExportBlocks(text)) {
         if (!Object.hasOwn(entries, name)) continue;
         out += text.slice(at, from);
-        if (!seen.has(name)) out += entries[name].retained[lang] ?? '';
+        if (!seen.has(name)) out += blockFor(name) ?? '';
         seen.add(name);
         at = to;
       }
       out += text.slice(at);
-      for (const [name, { retained }] of Object.entries(entries))
-        if (retained[lang] !== undefined && !seen.has(name)) out += `\n${retained[lang]}`;
+      for (const name of Object.keys(entries)) {
+        const block = blockFor(name);
+        if (block !== undefined && !seen.has(name)) out += `\n${block}`;
+      }
       return out;
     },
     withdrawnExport(hash, name, lang) {
@@ -397,7 +406,7 @@ export function protectCommentedGlobalImports(source: string): string {
 export function resolveGlobalsInPlace(
   source: string,
   language: Lang,
-  { definitions, unavailable, translationExpired }: GlobalsInPlaceOptions,
+  { definitions, unavailable, translationExpired, withdrawnGlobal }: GlobalsInPlaceOptions,
 ): string {
   source = bindInPlaceLocalVariables(source, { definitions, unavailable });
   const requirePublished = (kind: Kind, name: string) => {
@@ -413,6 +422,8 @@ export function resolveGlobalsInPlace(
       language,
       translationExpired?.(kind, name, language),
     );
+    if (!selected && needed && language === 'en' && withdrawnGlobal?.(kind, name))
+      throw new Error(`The English definition of ${name} was removed. Remove this use first.`);
     if (!selected && needed)
       throw new MissingGlobalTranslation(
         kind,
@@ -549,6 +560,7 @@ export function withImportedGlobalsFallback(
                 definitions: options.definitions,
                 translationExpired: options.translationExpired,
                 projectExports: options.projectExports,
+                withdrawnGlobal: options.withdrawnGlobal,
                 forcedFallback: options.forcedFallback,
               });
         const tooltip =
@@ -629,12 +641,14 @@ export function withImportedGlobalsFallback(
       const { editor, causes } = targetCell;
       const local = editor?.[lang];
       const cause = causes.get(lang);
-      if (cause) return cause;
       const read = (cell: NonNullable<LegacyEntry['editor'][Lang]>) =>
         name === 'main' || name === 'secondary'
           ? cell[importPart]
           : extractBlocks(cell[importPart], 'export')[name];
-      const imported = local && !local.englishFallback ? read(local) : undefined;
+      const imported = local && (!local.englishFallback || withdrawal === 'retained')
+        ? read(local)
+        : undefined;
+      if (cause && !(withdrawal === 'retained' && imported?.trim())) return cause;
       if (
         !imported?.trim() &&
         ((editor?.en && read(editor.en)?.trim()) ||

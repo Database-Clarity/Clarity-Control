@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { langSchema } from './languages.js';
-import { globalIdSchema, globalRevisionSchema } from './globals/model.js';
+import { globalIdSchema, globalRecordSchema, globalRevisionSchema } from './globals/model.js';
 
 const hashKey = z
   .string()
@@ -26,11 +26,15 @@ export const globalWithdrawalSchema = z.object({
   withdrawnAt: instant,
   languages,
   englishRevision: globalRevisionSchema.optional(),
+  tombstone: globalRecordSchema.shape.tombstone,
 }).strict();
 export type GlobalWithdrawal = z.infer<typeof globalWithdrawalSchema>;
 export const exportWithdrawalSchema = z.object({
   withdrawnAt: instant,
-  retained: z.partialRecord(language, z.string()),
+  retained: z.partialRecord(language, z.object({
+    main: z.string().optional(),
+    secondary: z.string().optional(),
+  }).strict()),
 }).strict();
 export type ExportWithdrawal = z.infer<typeof exportWithdrawalSchema>;
 export const translationFallbacksSchema = z

@@ -57,6 +57,7 @@ export const globalsPendingSchema = z.array(
     affected: z.array(hashSchema),
     refusal: z.string().optional(),
     withdrawal: globalWithdrawalSchema.optional(),
+    retainsTranslation: z.literal(true).optional(),
   }),
 );
 export type GlobalsPending = z.infer<typeof globalsPendingSchema>;

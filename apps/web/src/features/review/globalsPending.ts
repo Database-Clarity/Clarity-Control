@@ -34,6 +34,7 @@ import {
 import type { Bundle } from '../../services/bundle';
 import { languageLabel } from '../../languageLabels';
 import { categoryDisplay } from '../../services/categoryLabels';
+import { formatDate } from '../../services/format/date';
 import type { EditorData } from '../../stores/data';
 import { globalTypes, type GlobalKind } from '../globals/model';
 import type { PendingTooltip } from './model';
@@ -273,13 +274,13 @@ function reviewDefinitions(
     }
   }
   for (const { kind, from } of renames) delete next[kind][from];
-  for (const { kind, name, change, withdrawal } of choices)
-    if (change === 'removed' && !withdrawal) delete next[kind][name];
+  for (const { kind, name, change, withdrawal, retainsTranslation } of choices)
+    if (change === 'removed' && !withdrawal && !retainsTranslation) delete next[kind][name];
 
-  for (const { id, kind, name, change, languages: cells, withdrawal } of choices) {
-    if (change === 'removed' && !withdrawal) continue;
+  for (const { id, kind, name, change, languages: cells, withdrawal, retainsTranslation } of choices) {
+    if (change === 'removed' && !withdrawal && !retainsTranslation) continue;
     const definition = {
-      ...(withdrawal ? next[kind][name] : (published.saved.get(id) ?? next[kind][name])),
+      ...(withdrawal || retainsTranslation ? next[kind][name] : (published.saved.get(id) ?? next[kind][name])),
     };
     for (const lang of languages) {
       const cell = cells[lang];
@@ -435,7 +436,9 @@ export function withdrawalNotice({ name, withdrawnAt, languages }: PendingWithdr
   const deadline = withdrawnAt + translationMaxAge;
   const listed = new Intl.ListFormat('en').format(languages.map(languageLabel));
   if (now > deadline) return `${name} is pending removal. Publishing will switch the remaining ${listed} uses to English.`;
-  const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(deadline);
+  const date = formatDate(
+    deadline, { dateFormat: 'auto', timeDisplay: 'date', timeZone: 'UTC' }, { locale: 'en' },
+  );
   return `${name} is pending removal in ${listed} until the uses are removed or the deadline passes on ${date} UTC.`;
 }
 

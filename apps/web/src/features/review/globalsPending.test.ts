@@ -82,7 +82,7 @@ it('shows a pending export on an unchanged source and previews the reader at the
   data.bundle.translationFallbacks = {
     tooltips: {},
     globals: {},
-    exportWithdrawals: { 13: { Info: { withdrawnAt, retained: { de: block } } } },
+    exportWithdrawals: { 13: { Info: { withdrawnAt, retained: { de: { main: block, secondary: block } } } } },
   };
   const deadline = withdrawnAt + translationMaxAge;
   expect(nextReviewFallbackDeadline(data, deadline)).toBe(deadline + 1);
@@ -119,6 +119,27 @@ it('matches v2 when a nested import outside the requested export lacks German be
   expect(
     publishedGlobals({ variables: '', titles: '' }, data, 'de', 'next', selected).imports?.[141],
   ).toContain('Source');
+});
+
+it('previews the retained German reading in the first whole-global removal', async () => {
+  const data = await state([]);
+  const draft = data.bundle.globals!.entries[0]!;
+  const published = structuredClone(draft);
+  published.definitions.de = { ...published.definitions.en!, body: 'Deutsche Notiz' };
+  draft.tombstone = { at, by: 'fixture' };
+  data.bundle.globalsReviewTranslations = [published];
+  data.bundle.translationFallbacks = { tooltips: {}, globals: {} };
+  data.bundle.globalsPending = [{
+    ...row(draft.id, 'titles', draft.name, 'removed', published.definitions.en!.body, null),
+    retainsTranslation: true,
+    languages: { en: { before: published.definitions.en!.body, after: null } },
+  }];
+  const tooltip = make(12, 'English has no shared note');
+  tooltip.text.de = { ...tooltip.text.en!, text: 'Deutsch <title Details [G_refill] />' };
+  const selection = new Set([tooltip.hash, globalKey(draft.id)]);
+  expect(publishedCell(data, tooltip, 'de', 'next', selection, Date.parse(at))).toMatchObject({
+    text: expect.stringContaining('Deutsche Notiz'), language: 'de',
+  });
 });
 
 it('ignores a saved-only global in an expired translation and confirms native variant fallback', async () => {

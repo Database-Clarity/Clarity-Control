@@ -45,12 +45,12 @@ import {
   withImportedGlobalsFallback,
   withWithdrawnExports,
   type Aliases,
+  type GlobalRecord,
   type GlobalStore,
   type LegacyEntry,
   type Lang,
   type Tooltip,
   type TranslationLanguage,
-  type TranslationFallbacks,
   type TranslationPublishPayload,
   type TranslationPublishReason,
   type TranslationPublishRow,
@@ -423,10 +423,12 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
   const document = (hash: number) => pub.read<Tooltip>(tree, snapshotPath(hash));
   const namedOptions = (options: ReturnType<typeof releaseOptions>) =>
     withWithdrawnExports(options, age?.state.exportWithdrawals, (hash) => resolveAlias(hash, aliases));
-  const withdrawalPlan = (documents: readonly Tooltip[], lang: TranslationLanguage) => {
+  const withdrawalPlan = (
+    documents: readonly Tooltip[], lang: TranslationLanguage, scopeGlobals?: readonly GlobalRecord[],
+  ) => {
     if (!age) return;
     const release = planInPlaceRelease(
-      pub, tree, input, [], false, true, false, false, { ...age, scope: lang }, documents,
+      pub, tree, input, [], false, true, false, false, { ...age, scope: lang, scopeGlobals }, documents,
     );
     const globalRefills = new Set(Object.keys(release.refills));
     const live = { ...input, perks: { ...input.perks, ...release.refills } as LegacyInput['perks'] };
@@ -723,7 +725,11 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
         assertHistoricalSecondaries(
           pub, tree, input, [global], lang, age && !entry ? new Set([global.id]) : undefined,
         );
-        const store = {
+        const retirement = age && (age.state.globalWithdrawals || age.state.exportWithdrawals)
+          ? withdrawalPlan([], lang, [global])
+          : undefined;
+        if (retirement) withdrawals = retirement;
+        const store = retirement?.published.store ?? {
           ...published.store,
           entries: published.store.entries.map((old) => (old.id === global!.id ? global! : old)),
         };
@@ -752,7 +758,7 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
           const issue = globalLanguageWithdrawalIssue(global, previous!, lang, readers, store.entries);
           if (issue) throw new Error(issue);
         }
-        refill(
+        refill(retirement?.refills ??
           refillPublishedDocuments(
             input,
             next,
@@ -889,7 +895,10 @@ export async function planTranslations(
       const index = catalog.store.entries.findIndex((entry) => entry.id === id);
       const current = catalog.store.entries[index];
       changedGlobalLanes.add(`${current.kind}/${lang}`);
-      catalog.store.entries[index] = composeGlobalTranslation(current, lang, undefined);
+      const projected = composeGlobalTranslation(current, lang, undefined);
+      catalog.store.entries[index] = !prior.languages.length && prior.tombstone
+        ? { ...projected, tombstone: prior.tombstone }
+        : projected;
     }
     for (const [hash, entries] of Object.entries(plan?.exportWithdrawals ?? {}))
       for (const [name, removal] of Object.entries(entries)) {
@@ -1041,8 +1050,10 @@ export async function planTranslations(
         }
         // Removing the final uses in one part can complete an earlier English withdrawal.
         // The individually reviewed effects still govern all other translated cells.
-        const completion = (globalWithdrawals || exportWithdrawals) && documents.length > 1
-          ? ctx.withdrawalPlan(documents, lang)
+        const scopeGlobals = selected.flatMap((id) => id.kind === 'global'
+          ? catalog.store.entries.filter((entry) => entry.id === id.id) : []);
+        const completion = (globalWithdrawals || exportWithdrawals) && selected.length > 1
+          ? ctx.withdrawalPlan(documents, lang, scopeGlobals)
           : undefined;
         if (completion) {
           for (const [key, row] of Object.entries(completion.refills)) {

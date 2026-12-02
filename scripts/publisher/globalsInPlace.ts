@@ -65,6 +65,8 @@ import {
   type Tooltip,
 } from '../../packages/core/src/index.js';
 import { provesInPlace, type LegacyInput } from '../../packages/export/src/index.js';
+import { expandAliases } from '../../packages/export/src/converter/index.js';
+import { loadExports } from '../../packages/export/src/converter/converterFunctions/loadExports.js';
 import { variableReferences } from '../../packages/core/src/markup/braces.js';
 import { removeMarkupComments } from '../../packages/core/src/markup/comments.js';
 import { markupImports } from '../../packages/core/src/markup/prepare.js';
@@ -83,6 +85,7 @@ export type AgePublication = {
   evaluationAt: number;
   state: TranslationFallbacks;
   scope?: TranslationLanguage;
+  scopeGlobals?: readonly GlobalRecord[];
 };
 
 function languageLabel(lang: Lang) {
@@ -99,13 +102,20 @@ export function readerGlobals(
   selectedAt = 0,
 ) {
   const definitions = { ...options.definitions };
+  const withdrawn = new Set<string>();
   for (const entry of store.entries) {
-    if (!entry.tombstone || !state.globalWithdrawals?.[entry.id]) continue;
+    if (!state.globalWithdrawals?.[entry.id] || (!entry.tombstone && entry.definitions.en)) continue;
+    withdrawn.add(`${entry.kind}/${entry.name}`);
+    if (!entry.tombstone) continue;
     const sameName = definitions[entry.kind];
     if (!Object.hasOwn(sameName ?? {}, entry.name))
       definitions[entry.kind] = { ...sameName, [entry.name]: {} };
   }
-  return withGlobalTranslationAge({ ...options, definitions }, store.entries, (id, lang) => {
+  return withGlobalTranslationAge({
+    ...options,
+    definitions,
+    ...(withdrawn.size && { withdrawnGlobal: (kind, name) => withdrawn.has(`${kind}/${name}`) }),
+  }, store.entries, (id, lang) => {
     const authoredAt =
       typeof authored === 'number'
         ? authored
@@ -909,8 +919,8 @@ function selectedRelease(
   const atRoot = (options: GlobalsInPlaceOptions, store: GlobalStore) =>
     age ? readerGlobals(options, store, nextState!, age.evaluationAt) : options;
   const pending = age?.state.globalWithdrawals;
-  const requested = new Set(selection.map(({ id }) => id));
-  const proposedGlobals = saved.entries.filter(({ id }) => requested.has(id));
+  const requested = new Set([...selection, ...(age?.scopeGlobals ?? [])].map(({ id }) => id));
+  const proposedGlobals = [...saved.entries.filter(({ id }) => requested.has(id)), ...(age?.scopeGlobals ?? [])];
   const replacements = new Map(documents.map((doc) => [doc.hash, doc]));
   const pendingEntries = published.store.entries.filter((entry) => pending?.[entry.id]?.languages.length);
   const olderReaders = new Set<string>();
@@ -940,7 +950,7 @@ function selectedRelease(
       });
     });
   });
-  if (!selection.length && !implicit.length)
+  if (!selection.length && !implicit.length && !age?.scopeGlobals?.length)
     return {
       options: atRoot(releaseOptions(published.store, saved), published.store),
       published,
@@ -957,6 +967,7 @@ function selectedRelease(
       throw new Error(`Only a maintainer can publish the removal of ${entry.name}.`);
     return entry;
   });
+  if (age?.scopeGlobals) selected.push(...age.scopeGlobals);
   const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
   const candidates = [...selected, ...implicit];
   const historical = new Map<string, { hash: number; lang: Lang }[]>();
@@ -1051,14 +1062,17 @@ function selectedRelease(
           expiredHistorical.set(hash, lanes);
         }
       const englishRevision = withdrawal?.englishRevision ?? globalEnglishRevision(old.definitions.en);
+      const tombstone = withdrawal?.tombstone ?? entry.tombstone;
       updatedWithdrawals[entry.id] = {
         withdrawnAt, languages: retained, ...(englishRevision && { englishRevision }),
+        ...(tombstone && { tombstone }),
       };
       if (!requested.has(entry.id) && retained.length === possible.length) return [];
       const definitions = Object.fromEntries(retained.map((lang) => [lang, old.definitions[lang]]));
-      if (!retained.length) return [{ ...entry, definitions }];
-      const { tombstone: _tombstone, ...active } = entry;
-      return [{ ...active, definitions }];
+      if (!retained.length) return [{ ...entry, definitions, ...(tombstone && { tombstone }) }];
+      const active = { ...entry, definitions };
+      delete active.tombstone;
+      return [active];
     });
     if (stableStringify(pending ?? {}) !== stableStringify(updatedWithdrawals))
       nextState = { ...age.state, globalWithdrawals: updatedWithdrawals };
@@ -1199,7 +1213,8 @@ function selectedRelease(
     ],
     beforeEntries,
   );
-  const next = nextState !== age?.state || implicit.length || selected.some(({ id }) => pending?.[id])
+  const next = nextState !== age?.state || implicit.length || age?.scopeGlobals?.length ||
+    selected.some(({ id }) => pending?.[id])
     ? reconcileGlobalStore(
         before.aggregates,
         [...new Map([...before.entries, ...selected].map((entry) => [entry.id, entry])).values()],
@@ -1367,6 +1382,12 @@ export function refillPublishedDocuments(
   const wholeCells = new Map<number, Set<Lang>>();
   const refills: Receipt['exported'] = {};
   const expectedBefore = { ...live, perks: { ...live.perks } };
+  const wholeFallback = (
+    approved: LegacyEntry['editor'][Lang],
+    currentEnglish: LegacyEntry['editor']['en'],
+  ) => approved && currentEnglish && independentSecondary(currentEnglish)
+    ? { ...approved, secondary: currentEnglish.secondary }
+    : approved;
   for (const doc of documents) {
     const policy = contexts?.policy(doc);
     const previous = contexts?.old(doc) ?? oldOptions;
@@ -1420,7 +1441,7 @@ export function refillPublishedDocuments(
           !old.editor[lang]?.englishFallback);
       if (replace) whole.add(lang);
       editor[lang] = replace
-        ? filled.editor[lang]
+        ? wholeFallback(filled.editor[lang], perk.editor.en)
         : refillLanguage(perk.editor[lang], filled.editor[lang]);
       beforeEditor[lang] = refillLanguage(perk.editor[lang], old.editor[lang]);
     }
@@ -1462,7 +1483,7 @@ export function refillPublishedDocuments(
         const editor = { ...existing.editor };
         for (const lang of changedLanguages.get(doc.hash)!)
           editor[lang] = wholeCells.get(doc.hash)?.has(lang)
-            ? rawSource.editor[lang]
+            ? wholeFallback(rawSource.editor[lang], existing.editor.en)
             : refillLanguage(existing.editor[lang], rawSource.editor[lang]);
         const raw = { ...after, perks: { ...after.perks, [doc.hash]: { ...existing, editor } } };
         proveInPlaceInputs(live, raw, after, context, [doc.hash], true);
@@ -1587,6 +1608,12 @@ function namedUses(
   return uses;
 }
 
+export class NamedWithdrawalRefusal extends Error {
+  constructor(readonly hash: number, message: string) {
+    super(message);
+  }
+}
+
 function namedWithdrawalRefusal(
   source: number,
   name: string,
@@ -1601,7 +1628,8 @@ function namedWithdrawalRefusal(
       : [];
   });
   const action = lane === 'en' && readers.length > 1 ? 'the English uses' : 'those uses';
-  throw new Error(
+  throw new NamedWithdrawalRefusal(
+    source,
     `Cannot remove export ${name} from tooltip #${source} while it is still used in ${readers.join(' and ')}. Remove ${action} and publish the updated tooltips first.`,
   );
 }
@@ -1618,19 +1646,53 @@ function authoredExportBlocks(text: string | undefined) {
 export function planNamedWithdrawals(
   pub: Publisher,
   tree: Tree,
-  plan: ReturnType<typeof planInPlaceRelease> & { live: LegacyInput },
+  plan: ReturnType<typeof planInPlaceRelease> & { live: LegacyInput; baseline?: LegacyInput },
   documents: readonly Tooltip[],
   aliases: Aliases,
 ) {
   const age = plan.age;
   if (!age) return;
   const { live } = plan;
+  const baseline = plan.baseline ?? live;
   const previous = age.state.exportWithdrawals;
   const withdrawals = { ...previous };
   const selected = new Map(documents.map((doc) => [doc.hash, doc]));
+  const chosenGlobals = new Set([...plan.globals, ...(age.scopeGlobals ?? []).map(({ id }) => id)]);
+  const globalNames = new Set(plan.published.store.entries.filter(({ id }) => chosenGlobals.has(id))
+    .map(({ name }) => name));
   const canonical = (hash: number) => {
     const proposed = resolveAlias(hash, aliases);
     return selected.has(proposed) ? proposed : canonicalImport(live, hash);
+  };
+  const retargeted = new Set(
+    Object.entries(live.perks).flatMap(([hash, row]) =>
+      'aliasOf' in row && canonical(Number(hash)) !== row.aliasOf ? [row.aliasOf] : []),
+  );
+  let lookup: ReturnType<typeof expandAliases> | undefined;
+  const publishedBlocks = (hash: number, lang: Lang, name: string) => {
+    const row = baseline.perks[hash];
+    const cell = row && 'editor' in row ? row.editor[lang] : undefined;
+    if (!cell || cell.englishFallback) return;
+    const blocks: NonNullable<ExportWithdrawal['retained'][TranslationLanguage]> = {};
+    for (const part of ['main', 'secondary'] as const) {
+      const block = authoredExportBlocks(cell[part]).get(name);
+      if (!block) continue;
+      const body = extractBlocks(block, 'export')[name];
+      if (!body?.trim()) continue;
+      if (!body.includes('import ')) {
+        blocks[part] = block;
+        continue;
+      }
+      const expanded = loadExports({
+        database: lookup ??= expandAliases(baseline.perks),
+        editorType: part === 'main' ? 'secondary' : 'main',
+        hash,
+        language: lang,
+        descriptionString: body,
+      });
+      blocks[part] = `${block.slice(0, block.indexOf('\n'))}\n${expanded}\n)`;
+    }
+    if (Object.keys(blocks).length) return blocks;
   };
   let published: Tooltip[] | undefined;
   let proposed: Tooltip[] | undefined;
@@ -1675,16 +1737,16 @@ export function planNamedWithdrawals(
       if (priorWithdrawal && !Object.keys(priorWithdrawal.retained).length) continue;
       const readers = uses(hash, name);
       if (started.has(name)) namedWithdrawalRefusal(hash, name, readers, 'en');
-      if (!draft) {
+      if (!draft && !retargeted.has(hash)) {
         const oldReaders = uses(hash, name, true);
         const related = languages.flatMap((lang) => {
           if (lang === 'en' || (age.scope && lang !== age.scope)) return [];
-          return [...(oldReaders.get(lang) ?? []), ...(readers.get(lang) ?? [])].flatMap(
-            (id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : [],
-          );
+          return [...(oldReaders.get(lang) ?? []), ...(readers.get(lang) ?? [])];
         });
-        const affected = (importers ??= publicationReaders(live))(related, published);
-        if (!documents.some(({ hash }) => affected.has(String(hash)))) continue;
+        const readerHashes = related.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
+        const affected = (importers ??= publicationReaders(live))(readerHashes, published);
+        if (!related.some((name) => globalNames.has(name)) &&
+            !documents.some(({ hash }) => affected.has(String(hash)))) continue;
       }
       const withdrawnAt = priorWithdrawal?.withdrawnAt ?? age.evaluationAt;
       const expired = age.evaluationAt > withdrawnAt + translationMaxAge;
@@ -1697,7 +1759,7 @@ export function planNamedWithdrawals(
           if (lang === 'en' || !readers.has(lang) || (age.scope && lang !== age.scope)) continue;
           const block = priorWithdrawal
             ? priorWithdrawal.retained[lang]
-            : authoredExportBlocks(liveDoc?.text[lang]?.text).get(name);
+            : publishedBlocks(hash, lang, name);
           if (block !== undefined) retained[lang] = block;
         }
       if (expired && priorWithdrawal) {
@@ -2202,6 +2264,7 @@ export function bundleInPlaceReview(
     let refusal: string | undefined;
     let renameOnly = false;
     const withdrawal = translationFallbacks?.globalWithdrawals?.[entry.id];
+    let retainsTranslation = false;
     let projected = entry;
     try {
       testNativeBaseEnhanced ??= pub.testNativeBaseEnhancedAt(tree, live);
@@ -2217,8 +2280,10 @@ export function bundleInPlaceReview(
         translationFallbacks && { state: translationFallbacks, evaluationAt },
       );
       affected = [...new Set([...Object.keys(plan.refills).map(Number), ...plan.rewritten.keys()])];
-      if (withdrawal || plan.globalWithdrawals?.[entry.id])
+      const projection = plan.globalWithdrawals?.[entry.id];
+      if (withdrawal || projection)
         projected = plan.published.store.entries.find(({ id }) => id === entry.id) ?? entry;
+      retainsTranslation = !!projection?.languages.length;
       renameOnly =
         !!renamed &&
         Object.keys(plan.refills).length === 0 &&
@@ -2290,6 +2355,7 @@ export function bundleInPlaceReview(
       ),
       ...(refusal ? { refusal } : {}),
       ...(withdrawal?.languages.length && { withdrawal }),
+      ...(retainsTranslation && { retainsTranslation: true as const }),
     };
   });
   const pushed = pushedSchema.parse(pub.read(tree, 'live/pushed.json'));

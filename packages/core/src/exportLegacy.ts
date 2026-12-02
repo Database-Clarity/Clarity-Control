@@ -273,7 +273,10 @@ export function exportLegacy(
     };
     for (const language of languages) {
       const authoredTranslation = tooltip.text[language];
-      const retained = !authoredTranslation && globals?.projectExports?.(tooltip.hash, language, '');
+      const project = globals?.projectExports;
+      const retained = !authoredTranslation && (
+        project?.(tooltip.hash, language, '') || project?.(tooltip.hash, language, '', 'secondary')
+      );
       const translation = authoredTranslation ?? (retained && english ? { ...english, text: retained } : undefined);
       if (!translation) continue;
       let englishFallback = usesEnglishFallback(tooltip, language, options?.translationFallback);
@@ -323,9 +326,13 @@ export function exportLegacy(
           }
         }
         const text = options?.preserveMarkupForPreview ? source : lowerConsumerMarkup(source);
+        const main = englishFallback
+          ? project?.(tooltip.hash, language, text, 'main', true) ?? text
+          : text;
+        const secondary = project?.(tooltip.hash, language, text, 'secondary', englishFallback) ?? text;
         editor[language] = {
-          main: text,
-          secondary: text,
+          main,
+          secondary,
           ...(englishFallback ? { englishFallback: true } : {}),
         };
       } else if (libraryText) {

@@ -62,6 +62,7 @@ const QueueRow = memo(function QueueRow({
   const identity = rowIdentity(entry);
   const path = editorPath(entry);
   const label = editorLabel(entry);
+  const rowStatus = entry.pendingWithdrawals?.length ? 'Pending removal' : kind;
   const spoken = entry.lane ? `${identity}, ${languageLabel(entry.lane.lang)}` : identity;
   return (
     <div
@@ -84,7 +85,7 @@ const QueueRow = memo(function QueueRow({
         href={`${href}?hash=${encodeURIComponent(key)}`}
         data-review-hash={key}
         title={`${entry.name} · ${identity}${entry.unpublishable ? ` · ${entry.unpublishable}` : ''}`}
-        aria-label={`${entry.name} ${spoken}${kind ? `, ${kind}` : ''}`}
+        aria-label={`${entry.name} ${spoken}${rowStatus ? `, ${rowStatus}` : ''}`}
         aria-current={current ? 'page' : undefined}
       >
         {language && entry.lane ? (
@@ -103,9 +104,9 @@ const QueueRow = memo(function QueueRow({
             )}
           </span>
         )}
-        {(entry.pendingWithdrawals?.length || kind) && (
+        {rowStatus && (
           <small className={styles.kind} data-kind={kind}>
-            {entry.pendingWithdrawals?.length ? 'Pending removal' : kind}
+            {rowStatus}
           </small>
         )}
       </a>

@@ -11,7 +11,12 @@ import {
   reconcileGlobalStore,
   type GlobalSources,
 } from '../../packages/core/src/globalsRelease/index.js';
-import { globalEnglishRevision, type GlobalRecord, type GlobalStore } from '../../packages/core/src/globals/model.js';
+import {
+  globalEnglishRevision,
+  legacyEnhancedArrowGlobalId,
+  type GlobalRecord,
+  type GlobalStore,
+} from '../../packages/core/src/globals/model.js';
 import { globalsInPlacePath, translationAgeEnabled } from '../../packages/core/src/globals/inPlaceReview.js';
 import { projectGlobals } from '../../packages/core/src/globals/projection.js';
 import { assertGlobalTransition } from '../../packages/core/src/globals/transition.js';
@@ -739,7 +744,7 @@ export class GlobalsPublisher {
     const publishedById = new Map(captured.published.entries.map((entry) => [entry.id, entry]));
     for (const entry of captured.saved.entries) {
       const previous = publishedById.get(entry.id) ?? entry;
-      const englishOnly = ageArmed && entry.name !== 'e';
+      const englishOnly = ageArmed && entry.id !== legacyEnhancedArrowGlobalId;
       let issue = englishOnly
         ? globalLanguageWithdrawalIssue(
             entry, previous, 'en', removalDocs, [...captured.saved.entries, ...captured.published.entries],
@@ -774,7 +779,8 @@ export class GlobalsPublisher {
             },
           }),
         });
-        if (issue && Buffer.byteLength(json(proof), 'utf8') > limits.metadataBytes) continue;
+        if ('refusal' in proof && Buffer.byteLength(json(proof), 'utf8') > limits.metadataBytes)
+          proof.refusal = `${proof.refusal.slice(0, 512).trimEnd()}… Remove the English uses first.`;
         this.write(
           tree,
           path,

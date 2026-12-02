@@ -188,6 +188,7 @@ import {
   inPlaceStores,
   liveGlobalsInput,
   neutralRenameHashes,
+  NamedWithdrawalRefusal,
   provePublication,
   planInPlaceRelease,
   planNamedWithdrawals,
@@ -2014,6 +2015,7 @@ export class Publisher {
         moves,
         facts: publisher.options.facts,
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
+        calendarWithdrawals: payload.fallbackReview !== undefined,
         ...(associationParent && {
           checkAssociations: (document: Tooltip) =>
             publisher.checkAssociatedDescriptions(tree, [document], aliases, associationParent),
@@ -2053,17 +2055,21 @@ export class Publisher {
               documents,
             );
             const selected = selectedInactiveMoves(moves, kept, aliases);
+            const active = documents.filter(
+              ({ hash }) => hash !== showcaseTooltipHash && !isMovedInactive(hash, selected),
+            );
+            const scopedAliases = activeAliases(aliases, selected);
+            planNamedWithdrawals(publisher, tree, inPlace, active, scopedAliases);
             options = authoredInPlaceOptions(
               publisher,
               tree,
               inPlace.live,
               inPlace,
-              documents.filter(
-                ({ hash }) => hash !== showcaseTooltipHash && !isMovedInactive(hash, selected),
-              ),
-              activeAliases(aliases, selected),
+              active,
+              scopedAliases,
             );
-          } catch {
+          } catch (error) {
+            if (error instanceof NamedWithdrawalRefusal) refused.set(error.hash, error.message);
             return refused; // Not one row's fault: the publication itself decides.
           }
           for (const document of documents.filter(({ hash }) => hash !== showcaseTooltipHash))

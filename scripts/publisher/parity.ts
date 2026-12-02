@@ -281,7 +281,7 @@ async function ordinaryParity() {
         perks: { ...base.perks, ...release.refills } as LegacyInput['perks'],
       };
       const scopedAliases = activeAliases(aliases, selectedMoves);
-      const plan = { ...release, live };
+      const plan = { ...release, live, baseline: base };
       planNamedWithdrawals(publisher, tree, plan, active, scopedAliases);
       if (stableStringify(plan.exportWithdrawals ?? {}) !==
         stableStringify(receipt.inPlace!.exportWithdrawals ?? {}))
