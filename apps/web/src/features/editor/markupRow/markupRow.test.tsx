@@ -303,6 +303,35 @@ describe('the markup row', () => {
     expect(host.querySelector('[role=status]')?.textContent).toMatch(/Cannot insert markup/);
   });
 
+  it('uses the latest import snapshot when a toolbar button stays mounted', () => {
+    const doc = 'import main from 42\nplain';
+    const render = (imported: string) =>
+      act(() =>
+        root.render(
+          <ClarityEditor
+            value={doc}
+            lang="en"
+            globals={{ ...globals, imports: { 42: imported } }}
+            markupRow
+            onChange={() => {}}
+          />,
+        ),
+      );
+    render('/*');
+    const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
+    act(() => view.dispatch({ selection: { anchor: doc.length - 5, head: doc.length } }));
+    const link = entryButton('link');
+    click(link);
+    expect(view.state.doc.toString()).toBe(doc);
+
+    render('Imported text');
+    expect(entryButton('link')).toBe(link);
+    click(link);
+    expect(view.state.doc.toString()).toBe(
+      'import main from 42\n<link plain [https://example.com] />',
+    );
+  });
+
   it('arrow keys move along the row, a number key inserts, and Esc returns to the text', () => {
     const view = mount('Deals ');
     const buttons = rowButtons();

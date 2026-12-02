@@ -1,6 +1,7 @@
 import { offersBaseEnhanced } from '../markupScope';
 import {
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -106,7 +107,7 @@ export const MarkupRow = memo(function MarkupRow({
   }, [variables, allowBaseEnhanced, catalogue]);
   const lead = docked ? sourceText : undefined;
   const items = useMemo(() => leadEntries(rowEntries(entries), lead), [entries, lead]);
-  const buttons = items.filter((item): item is MarkupEntry => item !== rowSeparator);
+  const buttons = useMemo(() => items.filter((item) => item !== rowSeparator), [items]);
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const [message, setMessage] = useState('');
@@ -120,19 +121,28 @@ export const MarkupRow = memo(function MarkupRow({
     return observeDock(element);
   }, [docked]);
 
-  function run(entry: MarkupEntry) {
-    const editor = view.current;
-    if (!editor) return;
-    const refusal = tagMode.kind === 'refused' && isElementIcon(entry) ? tagMode.reason : '';
-    const result = entry.run(editor, globals);
-    // A selection that cannot be tagged: the icon went in at the caret as before; say why.
-    setMessage(
-      refusal && (result === 'inserted' || result === 'context' || result === 'expansion')
-        ? `${result === 'inserted' ? 'Symbol inserted at the caret. ' : ''}${refusal}`
-        : entryMessage(result),
-    );
-    if (result !== 'inserted') editor.focus();
-  }
+  const actionContext = useRef({ globals, tagMode });
+  useLayoutEffect(() => {
+    actionContext.current = { globals, tagMode };
+  }, [globals, tagMode]);
+
+  const run = useCallback(
+    (entry: MarkupEntry) => {
+      const editor = view.current;
+      if (!editor) return;
+      const { globals, tagMode } = actionContext.current;
+      const refusal = tagMode.kind === 'refused' && isElementIcon(entry) ? tagMode.reason : '';
+      const result = entry.run(editor, globals);
+      // A selection that cannot be tagged: the icon went in at the caret as before; say why.
+      setMessage(
+        refusal && (result === 'inserted' || result === 'context' || result === 'expansion')
+          ? `${result === 'inserted' ? 'Symbol inserted at the caret. ' : ''}${refusal}`
+          : entryMessage(result),
+      );
+      if (result !== 'inserted') editor.focus();
+    },
+    [view],
+  );
 
   useEffect(() => {
     if (!message) return;
@@ -269,7 +279,46 @@ export const MarkupRow = memo(function MarkupRow({
     event.preventDefault();
   }
 
-  let index = -1;
+  // Only the catalogue, focused button, and tag styling affect these controls. Draft snapshots
+  // update on every key, so insertion reads the current globals when a button is activated.
+  const tools = useMemo(() => {
+    let index = -1;
+    return items.map((item, position) => {
+      if (item === rowSeparator)
+        return (
+          <span key={`separator-${position}`} className={styles.separator} aria-hidden="true" />
+        );
+      index++;
+      const own = index;
+      const key = own < numbered ? own + 1 : undefined;
+      const wraps = wrapping && isElementIcon(item);
+      return (
+        <button
+          key={item.id}
+          type="button"
+          className={styles.button}
+          data-row-button
+          data-entry={item.id}
+          data-wrap={wraps || undefined}
+          tabIndex={own === active ? 0 : -1}
+          aria-label={wraps ? `Tag selection as ${elementLabel(item.label)}` : item.label}
+          aria-keyshortcuts={key ? String(key) : undefined}
+          title={
+            wraps
+              ? `Tag selection as ${elementLabel(item.label)}: <${item.label} … />${key ? `  ·  key ${key} while here` : ''}`
+              : `${item.id === 'inline:exotic' ? `${item.label}: ` : ''}${item.markup}${key ? `  ·  key ${key} while here` : ''}`
+          }
+          // Pressing never moves focus out of the text, so the selection stays put.
+          onMouseDown={(event) => event.preventDefault()}
+          onFocus={() => setActive(own)}
+          onClick={() => run(item)}
+        >
+          <EntryGlyph glyph={item.glyph} />
+        </button>
+      );
+    });
+  }, [items, active, wrapping, run]);
+
   return (
     <div
       ref={bar}
@@ -291,44 +340,7 @@ export const MarkupRow = memo(function MarkupRow({
           onKeyDown={keyDown}
         >
           {numbers && onNumbers && <NumberStrip store={numbers} view={view} onOpen={onNumbers} />}
-          {items.map((item, position) => {
-            if (item === rowSeparator)
-              return (
-                <span
-                  key={`separator-${position}`}
-                  className={styles.separator}
-                  aria-hidden="true"
-                />
-              );
-            index++;
-            const own = index;
-            const key = own < numbered ? own + 1 : undefined;
-            const wraps = tagMode.kind === 'wrap' && isElementIcon(item);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={styles.button}
-                data-row-button
-                data-entry={item.id}
-                data-wrap={wraps || undefined}
-                tabIndex={own === active ? 0 : -1}
-                aria-label={wraps ? `Tag selection as ${elementLabel(item.label)}` : item.label}
-                aria-keyshortcuts={key ? String(key) : undefined}
-                title={
-                  wraps
-                    ? `Tag selection as ${elementLabel(item.label)}: <${item.label} … />${key ? `  ·  key ${key} while here` : ''}`
-                    : `${item.id === 'inline:exotic' ? `${item.label}: ` : ''}${item.markup}${key ? `  ·  key ${key} while here` : ''}`
-                }
-                // Pressing never moves focus out of the text, so the selection stays put.
-                onMouseDown={(event) => event.preventDefault()}
-                onFocus={() => setActive(own)}
-                onClick={() => run(item)}
-              >
-                <EntryGlyph glyph={item.glyph} />
-              </button>
-            );
-          })}
+          {tools}
           {numbers && onNumbers && (
             <NumberStrip store={numbers} view={view} onOpen={onNumbers} countOnly />
           )}
