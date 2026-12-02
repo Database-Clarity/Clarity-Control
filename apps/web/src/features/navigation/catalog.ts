@@ -29,6 +29,7 @@ import {
   exoticWeaponsSpec,
   exoticWeaponKinds,
   finderCategoryId,
+  showcaseFinderCategory,
 } from './finderCategories';
 
 export { exoticWeaponsCategory, finderCategoryId } from './finderCategories';
@@ -78,6 +79,7 @@ export function classifiedCategory(
   data: FinderCatalog,
 ): Category | undefined {
   if (!item) return undefined;
+  if (item.hash === showcaseTooltipHash) return showcaseFinderCategory;
   const id = listingCategoryId(
     item,
     classifyItem(item, data.bundle.tooltips[item.hash], data.bundle.inactiveMoves),
@@ -528,7 +530,6 @@ export function groupedSection(
  * Translations would otherwise pay that again for the same data.
  */
 const browseGroups = new WeakMap<FinderCatalog, CategoryGroup[]>();
-const maintainerBrowseGroups = new WeakMap<FinderCatalog, CategoryGroup[]>();
 
 /**
  * Groups `data` for the finder ahead of its first render. The data store calls it in a task of
@@ -547,13 +548,10 @@ export function navigationGroups(
   includeShowcase = false,
 ): CategoryGroup[] {
   const search = query.trim().toLocaleLowerCase();
-  const cached = includeShowcase && data.bundle.tooltips[showcaseTooltipHash]
-    ? maintainerBrowseGroups
-    : browseGroups;
-  let groups = search ? undefined : cached.get(data);
+  let groups = search ? undefined : browseGroups.get(data);
   if (!groups) {
-    groups = itemGroups(data, search, includeShowcase);
-    if (!search) cached.set(data, groups);
+    groups = itemGroups(data, search);
+    if (!search) browseGroups.set(data, groups);
   }
   const globals: CategoryGroup = {
     name: 'Globals',
@@ -579,14 +577,33 @@ export function navigationGroups(
       }))
       .filter((section) => section.items.length > 0 || (includeEmptyGlobals && !search)),
   };
-  if (!globals.sections.length) return [...groups];
-  // An item category in a group named Globals keeps its place and gives way, as Map.set did.
-  const at = groups.findIndex((group) => group.name === 'Globals');
-  return at < 0 ? [...groups, globals] : groups.map((group, i) => (i === at ? globals : group));
+  const result = [...groups];
+  if (globals.sections.length) {
+    // An item category in a group named Globals keeps its place and gives way, as Map.set did.
+    const at = groups.findIndex((group) => group.name === 'Globals');
+    if (at < 0) result.push(globals);
+    else result[at] = globals;
+  }
+  const sample = includeShowcase && itemFor(showcaseTooltipHash, data);
+  if (
+    sample &&
+    (sample.name.toLocaleLowerCase().includes(search) || String(sample.hash).includes(search))
+  ) {
+    result.push({
+      name: showcaseFinderCategory.group,
+      sections: [
+        {
+          ...showcaseFinderCategory,
+          items: [{ ...sample, categoryId: showcaseFinderCategory.id }],
+        },
+      ],
+    });
+  }
+  return result;
 }
 
 /** The item categories (without Globals) whose entries match `search` (lower-cased). */
-function itemGroups(data: FinderCatalog, search: string, includeShowcase = false): CategoryGroup[] {
+function itemGroups(data: FinderCatalog, search: string): CategoryGroup[] {
   const matchingAliases = new Set<number>();
   if (search) {
     for (const alias of Object.keys(data.aliases)) {
@@ -608,7 +625,7 @@ function itemGroups(data: FinderCatalog, search: string, includeShowcase = false
     )
     .filter(
       (item) =>
-        (includeShowcase || item.hash !== showcaseTooltipHash) &&
+        item.hash !== showcaseTooltipHash &&
         ![1, 2, 3].includes(item.hash) &&
         !isHistoryOnlyCategory(item.categoryId) &&
         !isSetSelector(item) &&

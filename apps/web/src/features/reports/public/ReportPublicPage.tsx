@@ -1,4 +1,5 @@
 import { SkeletonSuspense } from '../../../ui/Skeleton';
+import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams, useRoutes } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/auth';
@@ -57,7 +58,9 @@ function LegacyFeedbackLink() {
   const item = /^(\d+)\/?$/.exec(path)?.[1];
   return (
     <div className={styles.page}>
-      <a href={feedbackUrl(item ? `/${item}${search}` : '')}>
+      <a
+        href={feedbackUrl(item && Number(item) !== showcaseTooltipHash ? `/${item}${search}` : '')}
+      >
         Send feedback at feedback.d2clarity.com
       </a>
     </div>

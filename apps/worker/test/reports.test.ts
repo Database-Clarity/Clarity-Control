@@ -3,6 +3,7 @@ import { reportBudget } from './reportsBudget.js';
 import { reportBudgetCases, mergeBudgetRows } from './reportsBudgetCases.js';
 import { generateKeyPairSync } from 'node:crypto';
 import { displayRevision, stableStringify } from '@clarity/core';
+import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 import worker from '../src/index.js';
@@ -179,6 +180,44 @@ beforeEach(async () => {
   );
 });
 describe('reports local D1', () => {
+  it('refuses Showcase feedback before admission and hides public selectors', async () => {
+    const hash = showcaseTooltipHash;
+    const override = `override:${hash}`;
+    const ordinary = payload();
+    const note = ordinary.notes[0];
+    for (const changes of [
+      { viewed_hash: hash, owner_hash: hash },
+      { owner_hash: hash },
+      { variant: override },
+      { notes: [{ ...note, source: { viewed_hash: hash, variant: 'base' } }] },
+      { notes: [{ ...note, source: { viewed_hash: 124, variant: override } }] },
+    ]) {
+      const response = await call('/reports', 'POST', { ...ordinary, ...changes });
+      expect(response.status).toBe(422);
+      expect(await response.json()).toMatchObject({ error: 'Unknown tooltip' });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await db.prepare('SELECT COUNT(*) AS count FROM reports').first()).toEqual({ count: 0 });
+
+    const response = await call('/reports', 'POST', ordinary);
+    expect(response.status).toBe(201);
+    await db
+      .prepare(
+        `INSERT INTO reports(id,owner_hash,viewed_hash,variant,lang,rev,data_commit,category,note,trust,request_id,payload_hash,created_at,updated_at,public_anchors)
+         VALUES('old-showcase',?,?,'base','en',?,?,'other','old report','anonymous',?,'test',1,1,?)`,
+      )
+      .bind(
+        hash,
+        hash,
+        ordinary.rev,
+        ordinary.data_commit,
+        crypto.randomUUID(),
+        '[{"n":1,"category":"other"}]',
+      )
+      .run();
+    expect(await (await call(`/reports/public?hash=${hash}&lang=en`)).json()).toEqual([]);
+  });
+
   const mixedPayload = async () => {
     const input = payload();
     const [base, enhanced] = await Promise.all(

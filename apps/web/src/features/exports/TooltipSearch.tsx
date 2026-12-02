@@ -1,6 +1,6 @@
 // The export preview searches its file's entries. The partner Tooltips view searches the catalog.
 // Sandbox pointers keep their own hash in both.
-import { resolveAlias, showcaseId, showcaseName } from '@clarity/core';
+import { resolveAlias, showcaseId, showcaseName, showcaseTooltipHash } from '@clarity/core';
 import type { ExportFile } from '@clarity/export/config';
 import {
   useDeferredValue,
@@ -407,7 +407,7 @@ export function TooltipSearch({
     const search = deferred.trim();
     if (!search) return [];
     const found: Pick[] = [];
-    if (/^\d{2,10}$/.test(search)) {
+    if (/^\d{2,10}$/.test(search) && Number(search) !== showcaseTooltipHash) {
       const pinnedName = pinned?.[search];
       found.push(
         (pinnedName !== undefined
@@ -425,7 +425,7 @@ export function TooltipSearch({
     const matches = (hash: string, name: string) =>
       hash.includes(search) || name.toLocaleLowerCase().includes(lower);
     const sandbox = Object.entries(pinned ?? {}).flatMap(([hash, name]) =>
-      matches(hash, name) ? [namedSandbox(hash, name)] : [],
+      Number(hash) !== showcaseTooltipHash && matches(hash, name) ? [namedSandbox(hash, name)] : [],
     );
     // The editor catalog supplies discoverable pointers ahead of the production refresh.
     if (data) {
@@ -551,6 +551,7 @@ export function recentPicks(scope: string): Pick[] {
           (pick): pick is Pick =>
             typeof pick?.hash === 'string' &&
             /^\d+$/.test(pick.hash) &&
+            Number(pick.hash) !== showcaseTooltipHash &&
             typeof pick.name === 'string',
         )
       : [];

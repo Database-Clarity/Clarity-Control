@@ -1,4 +1,4 @@
-import { historicalCategoryKey } from '@clarity/core';
+import { historicalCategoryKey, showcaseName } from '@clarity/core';
 import type { Category } from '../../services/generatorSchema';
 
 export const exoticWeaponsCategory = 'exotic-weapons';
@@ -7,6 +7,13 @@ export const exoticWeaponsSpec: Category = {
   label: 'Exotic Weapons',
   group: 'Weapons',
   order: 102,
+};
+
+export const showcaseFinderCategory: Category = {
+  id: 'feature-showcase',
+  label: showcaseName,
+  group: '',
+  order: 0,
 };
 
 /** Kind order within a weapon: Frame, Perk, Catalyst, Part. */

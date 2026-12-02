@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { CategoryGroup, CategorySection } from '../navigation/catalog';
+import { showcaseFinderCategory } from '../navigation/finderCategories';
 import { parseScope } from '../navigation/stepping';
 import {
   buildMarkedSection,
@@ -9,6 +10,14 @@ import {
 } from './finder';
 import { useMarksStore } from './store';
 import { scopedMarks, useMarkView } from './scope';
+
+function withMarkedCategory(groups: CategoryGroup[], category: CategorySection): CategoryGroup[] {
+  const worklists = { name: 'Worklists', sections: [category] };
+  const last = groups.at(-1);
+  return last?.sections[0]?.id === showcaseFinderCategory.id
+    ? [...groups.slice(0, -1), worklists, last]
+    : [...groups, worklists];
+}
 
 export function useMarkedFinder(
   base: CategoryGroup[],
@@ -49,7 +58,7 @@ export function useMarkedFinder(
     [section, marks, index],
   );
   const groups = useMemo(
-    () => (category ? [...base, { name: 'Worklists', sections: [category] }] : base),
+    () => (category ? withMarkedCategory(base, category) : base),
     [base, category],
   );
   const results = useMemo(() => {
@@ -93,7 +102,7 @@ export function useMarkedFinder(
           Object.entries(marks.entries).filter(([hash]) => matchingHashes.has(Number(hash))),
         ),
       });
-    return filtered ? [...result, { name: 'Worklists', sections: [filtered] }] : result;
+    return filtered ? withMarkedCategory(result, filtered) : result;
   }, [base, found, groups, section, search, marks, index]);
   return {
     groups,

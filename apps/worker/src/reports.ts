@@ -23,6 +23,7 @@ import {
   type ReportSubmission,
 } from '@clarity/core/reports/compareSchemas';
 import { reportMarkupInputs } from '@clarity/core/reports/markupInputs';
+import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 import { historySchema } from './history.js';
 import { reportFileUpload, reportImage, reportImageBody } from './reportsFiles.js';
 import { identity, siteOrigins } from './auth.js';
@@ -447,6 +448,17 @@ async function submit(
   resolveAccess: () => Promise<Access | undefined>,
 ) {
   const input = await body(request, reportSubmissionSchema, 8192);
+  const showcaseOverride = `override:${showcaseTooltipHash}`;
+  if (
+    input.viewed_hash === showcaseTooltipHash ||
+    input.owner_hash === showcaseTooltipHash ||
+    input.variant === showcaseOverride ||
+    input.notes.some(
+      ({ source }) =>
+        source?.viewed_hash === showcaseTooltipHash || source?.variant === showcaseOverride,
+    )
+  )
+    throw new HttpError(422, 'Unknown tooltip');
   const { turnstile: token, ...payload } = input;
   const payloadHash = await reportDigest(
     stableStringify({ ...payload, reporter_id: user?.id ?? null }),
@@ -688,6 +700,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
   if (method === 'GET' && path === '/reports/public') {
     const hash = hashParam(url.searchParams.get('hash') ?? '');
     const lang = reportLang(url.searchParams.get('lang'));
+    if (hash === showcaseTooltipHash) return json([]);
     const page = await sql(
       db,
       "SELECT status,created_at AS age,variant,rev,public_anchors FROM reports INDEXED BY reports_public WHERE owner_hash=? AND lang=? AND status IN ('open','triaged') AND public_anchors<>'[]' ORDER BY created_at DESC,id DESC LIMIT 20",

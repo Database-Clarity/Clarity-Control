@@ -31,7 +31,6 @@ import {
   categoryMarkupType,
   resolveAlias,
   showcaseGlobals,
-  showcaseMaintainerMessage,
   showcaseTooltipHash,
   translationQueue,
   type Association,
@@ -161,9 +160,10 @@ export function TooltipPage(props: Parameters<typeof TooltipPageContent>[0]) {
   const data = useDataStore((state) => state.data);
   const lists = useSavedWorklists((state) => state.lists);
   const role = useAuthStore((state) => state.user?.role);
+  const requestedHash = props.hashOverride ?? Number(hash);
   const entry = Number(search.get('variant') ?? hash);
-  if ((props.hashOverride ?? Number(hash)) === showcaseTooltipHash && role !== 'maintainer')
-    return <p role="status">{showcaseMaintainerMessage}</p>;
+  if (requestedHash === showcaseTooltipHash && role !== 'maintainer')
+    return <h1>Tooltip {requestedHash} not found</h1>;
   if (
     props.hashOverride === undefined &&
     data &&
@@ -831,6 +831,7 @@ function TooltipWorkspace({
   // shares the right pane; it never takes a pane of its own).
   const reportsShown =
     !readOnly &&
+    !isShowcase &&
     hash > 3 &&
     seesReports(user) &&
     (reportLanguages(user)?.includes(lang) ?? true) &&
