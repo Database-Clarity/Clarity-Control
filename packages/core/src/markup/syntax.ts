@@ -70,11 +70,13 @@ export function* markupBlocks(text: string, opener: RegExp) {
 export const titleBlockOpen = /^title [A-z0-9 ]+ \(/gm;
 export const hiddenExportBlockOpen = /^export hidden .* \(/gm;
 export const unusedTitleBlockOpen = /\n?^title .+ \(/gm;
+const exportBlockOpen = /^export [A-z0-9 ]+ \(/gm;
+const exportName = (line: string) => line.replace(/export|hidden|\(.*/gi, '').trim();
 
 export function* namedExportBlocks(text: string) {
-  for (const { from, to } of markupBlocks(text, /^export [A-z0-9 ]+ \(/gm)) {
+  for (const { from, to } of markupBlocks(text, exportBlockOpen)) {
     const block = text.slice(from, to);
-    const name = block.slice(0, block.indexOf('\n')).replace(/export|hidden|\(.*/gi, '').trim();
+    const name = exportName(block.slice(0, block.indexOf('\n')));
     yield { from, to, name, block };
   }
 }
@@ -90,13 +92,11 @@ export function removeMarkupBlocks(text: string, opener: RegExp): string {
 }
 
 export function extractBlocks(text: string, kind: 'title' | 'export'): Record<string, string> {
-  if (kind === 'export')
-    return Object.fromEntries(Array.from(namedExportBlocks(text), ({ name, block }) =>
-      [name, block.split('\n').slice(1, -1).join('\n')]));
+  const opener = kind === 'title' ? titleBlockOpen : exportBlockOpen;
   return Object.fromEntries(
-    Array.from(markupBlocks(text, titleBlockOpen), ({ from, to }) => {
+    Array.from(markupBlocks(text, opener), ({ from, to }) => {
       const lines = text.slice(from, to).split('\n');
-      const name = lines[0].replace(/title|\(.*/gi, '').trim();
+      const name = kind === 'title' ? lines[0].replace(/title|\(.*/gi, '').trim() : exportName(lines[0]);
       return [name, lines.slice(1, -1).join('\n')];
     }),
   );

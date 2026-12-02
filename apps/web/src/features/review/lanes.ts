@@ -22,7 +22,14 @@ import type { EditorData } from '../../stores/data';
 import { savedGlobalsAhead } from '../../stores/savedOverlay';
 import { canonicalHash } from '../navigation/catalog';
 import { entryPath } from '../translations/worklist';
-import { globalCategory, globalKey, globalNoun, publishedCell } from './globalsPending';
+import {
+  globalCategory,
+  globalKey,
+  globalNoun,
+  namedWithdrawals,
+  publishedCell,
+  withdrawalNotice,
+} from './globalsPending';
 import type { PendingTooltip } from './model';
 import type { Published } from './published';
 
@@ -94,6 +101,31 @@ export function laneEntries(
         if (stale || !settled.has(key)) rows.push(globalLane(data, row.id, lang, row, stale));
       }
     }
+  const withdrawals = bundle.translationFallbacks;
+  for (const lang of langs) {
+    for (const hash of Object.keys(withdrawals?.exportWithdrawals ?? {}).map(Number)) {
+      if (listed.has(`${hash}:${lang}`)) continue;
+      const removals = namedWithdrawals(data, hash)
+        .filter((entry) => entry.languages.includes(lang))
+        .map((entry) => ({ ...entry, languages: [lang] }));
+      if (!removals.length) continue;
+      listed.add(`${hash}:${lang}`);
+      rows.push(tooltipLane(data, hash, lang, {
+        kind: 'tooltip', hash, lang, status: 'waiting',
+        reason: removals.map((entry) => withdrawalNotice(entry)).join(' '),
+      }, false));
+    }
+    for (const [id, removal] of Object.entries(withdrawals?.globalWithdrawals ?? {})) {
+      if (listed.has(`${id}:${lang}`) || !removal.languages.includes(lang)) continue;
+      const name = bundle.globals?.entries.find((entry) => entry.id === id)?.name;
+      if (!name) continue;
+      listed.add(`${id}:${lang}`);
+      rows.push(globalLane(data, id, lang, {
+        kind: 'global', id, lang, status: 'waiting',
+        reason: withdrawalNotice({ name, withdrawnAt: removal.withdrawnAt, languages: [lang] }),
+      }, false));
+    }
+  }
   // Saved in this tab after the bundle was built: listed at once, publishable after a refresh.
   if (built !== bundle.tooltips)
     for (const tooltip of Object.values(bundle.tooltips)) {
@@ -178,7 +210,7 @@ function tooltipLane(
   const category =
     data.categories.find(({ id }) => id === categoryId) ?? categoryDisplay(categoryId);
   const pushed = data.bundle.pushed[hash];
-  return laneEntry(
+  const entry = laneEntry(
     {
       key: `${hash}:${lang}`,
       lang,
@@ -200,6 +232,10 @@ function tooltipLane(
     },
     stale,
   );
+  const pending = namedWithdrawals(data, hash)
+    .filter((withdrawal) => withdrawal.languages.includes(lang))
+    .map((withdrawal) => ({ ...withdrawal, languages: [lang] }));
+  return pending.length ? { ...entry, pendingWithdrawals: pending } : entry;
 }
 
 function globalLane(
@@ -216,7 +252,7 @@ function globalLane(
   const cell = pending?.languages[lang];
   const kind = pending?.kind ?? record?.kind;
   const key = `${id}:${lang}`;
-  return laneEntry(
+  const entry = laneEntry(
     {
       key,
       lang,
@@ -242,6 +278,14 @@ function globalLane(
     },
     stale,
   );
+  const removal = bundle.translationFallbacks?.globalWithdrawals?.[id];
+  if (!removal?.languages.includes(lang)) return entry;
+  const pendingWithdrawals = [{ name: entry.name, withdrawnAt: removal.withdrawnAt, languages: [lang] }];
+  return {
+    ...entry,
+    pendingWithdrawals,
+    ...(!stale && row.status === 'waiting' && { unpublishable: withdrawalNotice(pendingWithdrawals[0]) }),
+  };
 }
 
 export interface LaneText {

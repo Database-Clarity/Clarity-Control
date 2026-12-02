@@ -813,11 +813,15 @@ function globalUses(
 
 function globalUseRefusal(name: string, uses: GlobalUses, lanes: readonly Lang[]) {
   if (!lanes.some((lang) => uses.has(lang))) return;
+  const english = lanes.includes('en');
   const details = languages.flatMap((lang) => {
     const readers = uses.get(lang);
-    return readers?.size ? [`${languageLabel(lang)} (${[...readers].join(', ')})`] : [];
+    return readers?.size && (english || lanes.includes(lang))
+      ? [`${languageLabel(lang)} (${[...readers].join(', ')})`]
+      : [];
   });
-  return `Cannot remove ${name} while it is still used in ${details.join(' and ')}. Remove those uses first.`;
+  const action = english && details.length > 1 ? 'the English uses' : 'those uses';
+  return `Cannot remove ${name} while it is still used in ${details.join(' and ')}. Remove ${action} first.`;
 }
 
 export function globalLanguageWithdrawalIssue(
@@ -955,7 +959,7 @@ function selectedRelease(
   });
   const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
   const candidates = [...selected, ...implicit];
-  const historical = new Map<string, { hash: number; lang: Lang; issue: string }[]>();
+  const historical = new Map<string, { hash: number; lang: Lang }[]>();
   const historicWithdrawals = new Set(candidates.filter((entry) => {
     const prior = previous.get(entry.id);
     return pending?.[entry.id] || withdrawals.includes(entry) ||
@@ -968,10 +972,11 @@ function selectedRelease(
     candidates,
     undefined,
     age ? historicWithdrawals : undefined,
-    age && ((id, issue, hash, lang) => {
+    age && ((id, _issue, hash, lang) => {
       const uses = historical.get(id) ?? [];
-      if ((!replacements.has(hash) || age.scope) && !uses.some((use) => use.issue === issue))
-        uses.push({ hash, lang, issue });
+      if ((!replacements.has(hash) || age.scope) &&
+          !uses.some((use) => use.hash === hash && use.lang === lang))
+        uses.push({ hash, lang });
       historical.set(id, uses);
     }),
   );
@@ -1026,7 +1031,9 @@ function selectedRelease(
           const current = globalUses(entry, old, removalDocs, [...saved.entries, ...affectedEntries], []);
           const issue = globalUseRefusal(entry.name, current, ['en']) ??
             globalUseRefusal(entry.name, englishUses, ['en']);
-          throw new Error([issue, ...historic.map((use) => use.issue)].join(' '));
+          const older = historic.map(({ hash, lang }) =>
+            `Tooltip #${hash} still uses ${entry.name} in its older ${languageLabel(lang)} text.`);
+          throw new Error([issue, ...older].join(' '));
         }
       }
       const withdrawnAt = withdrawal?.withdrawnAt ?? age.evaluationAt;
@@ -1580,10 +1587,13 @@ function namedWithdrawalRefusal(
   if (!uses.has(lane)) return;
   const readers = languages.flatMap((lang) => {
     const hashes = uses.get(lang);
-    return hashes ? [`${languageLabel(lang)} (${[...hashes].join(', ')})`] : [];
+    return hashes && (lane === 'en' || lang === lane)
+      ? [`${languageLabel(lang)} (${[...hashes].join(', ')})`]
+      : [];
   });
+  const action = lane === 'en' && readers.length > 1 ? 'the English uses' : 'those uses';
   throw new Error(
-    `Cannot remove export ${name} from tooltip #${source} while it is still used in ${readers.join(' and ')}. Remove those uses and publish the updated tooltips first.`,
+    `Cannot remove export ${name} from tooltip #${source} while it is still used in ${readers.join(' and ')}. Remove ${action} and publish the updated tooltips first.`,
   );
 }
 

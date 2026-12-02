@@ -18,6 +18,7 @@ import {
   withdrawalNotice,
 } from './globalsPending';
 import { classifyTooltip, localKind } from './kinds';
+import { laneEntries } from './lanes';
 import { pendingTooltips, publishableHashes, publishSelection } from './model';
 import { settledFolds, settleFolds } from './folds';
 import { planReviewedPublish, queuePublish, withNeededGlobals } from './publishAction';
@@ -88,6 +89,9 @@ it('shows a pending export on an unchanged source and previews the reader at the
   const rows = await pendingTooltips(data, undefined, undefined, deadline);
   const pending = rows.find(({ tooltip }) => tooltip.hash === 13)?.pendingWithdrawals;
   expect(pending).toEqual([{ name: 'Info', withdrawnAt, languages: ['de'] }]);
+  expect(laneEntries(data, ['de', 'fr'], new Set()).filter(({ lane }) => lane.hash === 13)).toMatchObject([
+    { lane: { lang: 'de', row: { status: 'waiting' } }, pendingWithdrawals: pending },
+  ]);
   expect(withdrawalNotice(pending![0], deadline)).toMatch(/pending removal in German/);
   expect(withdrawalNotice(pending![0], deadline + 1)).toMatch(/remaining German uses to English/);
   expect(publishedCell(data, reader, 'de', 'live', new Set([12]), deadline + 1).language).toBe('de');

@@ -643,7 +643,7 @@ describe('in-place shared text publication', () => {
     delete f.entry.definitions.en;
     f.change({ [f.entryPath]: f.entry });
     const row = pending(f).find(({ id }) => id === f.entry.id)!;
-    const message = /Beta.*English.*#140.*#141.*Beta.*German.*publish the updated tooltip first/;
+    const message = /Beta.*English.*#140.*Remove.*#141.*Beta.*German/;
     expect(row.refusal).toMatch(message);
     const previous = f.git.head(L);
     const op = A.replace(/1$/, '2');
