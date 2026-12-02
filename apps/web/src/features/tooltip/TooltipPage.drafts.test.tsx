@@ -177,14 +177,18 @@ async function clickAssociation(page: Awaited<ReturnType<typeof mount>>, label: 
 }
 
 async function selectAssociation(page: Awaited<ReturnType<typeof mount>>, name: string) {
-  const field = page.host.querySelector<HTMLInputElement>('[aria-label="Search name or hash"]')!;
+  const field = page.host.querySelector<HTMLInputElement>(
+    '[aria-label="Search associated tooltips"]',
+  )!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, name);
     field.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  const option = [
-    ...page.host.querySelectorAll<HTMLButtonElement>('button[aria-label^="Add "]'),
-  ].find((button) => button.getAttribute('aria-label')?.startsWith(`Add ${name} (`));
+  const listId = field.getAttribute('aria-controls')!;
+  const list = document.getElementById(listId)!;
+  const option = [...list.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
+    row.textContent?.includes(name),
+  );
   expect(option).toBeDefined();
   await act(async () => option!.click());
 }

@@ -1,18 +1,19 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { AssociationsPanel } from './AssociationsPanel';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { associationCandidates } from './associations';
+import { associationTargetItems } from './associations';
+import { useSaveState } from '../../services/save/state';
 
 vi.mock('./associations', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./associations')>();
-  return { ...actual, associationCandidates: vi.fn(actual.associationCandidates) };
+  return { ...actual, associationTargetItems: vi.fn(actual.associationTargetItems) };
 });
 
 vi.mock('../../services/api', async (importOriginal) => ({
@@ -39,13 +40,24 @@ const originals = {
   drafts: useDraftStore.getState(),
 };
 beforeEach(() => {
-  vi.mocked(associationCandidates).mockClear();
+  vi.mocked(associationTargetItems).mockClear();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   useDataStore.setState({
     data: {
-      categories: [{ id: 'c', label: 'C', group: 'G', order: 1 }],
-      items: { 10: item(10, 'Alpha'), 20: item(20, 'Beta'), 21: item(21, 'Gamma') },
-      aliases: {},
+      categories: [
+        { id: 'c', label: 'C', group: 'G', order: 1 },
+        { id: 'd', label: 'D', group: 'G', order: 2 },
+      ],
+      items: {
+        10: item(10, 'Alpha'),
+        20: item(20, 'Beta'),
+        21: item(21, 'Gamma'),
+        22: { ...item(22, 'Delta'), categoryId: 'd', icon: '/delta.png' },
+        23: { ...item(23, 'Echo'), categoryId: 'd' },
+        99: item(99, 'Alias for Beta'),
+        100: item(100, 'Alias for Delta'),
+      },
+      aliases: { 99: { to: 20, kind: 'frame' }, 100: { to: 22, kind: 'sandbox' } },
       bundle: { tooltips: { 10: tip(10, [20, 21]), 20: tip(20), 21: tip(21) } },
     } as unknown as EditorData,
   });
@@ -61,15 +73,43 @@ afterEach(async () => {
   useDataStore.setState(originals.data);
   useAuthStore.setState(originals.auth);
   useDraftStore.setState(originals.drafts);
+  useSaveState.setState({ locked: false });
 });
+function Route() {
+  return <output>{useLocation().pathname}</output>;
+}
 const render = (hash = 10, suspended = false) =>
   act(async () =>
     root.render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/t/10']}>
         <AssociationsPanel hash={hash} suspended={suspended} />
+        <Route />
       </MemoryRouter>,
     ),
   );
+const add = () => host.querySelector<HTMLButtonElement>('[aria-label="Add associated tooltip"]')!;
+const toggleRow = () =>
+  host.querySelector<HTMLButtonElement>('button[aria-controls]:not([role])') ??
+  host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+const field = () =>
+  host.querySelector<HTMLInputElement>('[aria-label="Search associated tooltips"]')!;
+const options = () => [
+  ...document.querySelectorAll<HTMLElement>(
+    '[aria-label="Tooltips"][role="listbox"] [role="option"]',
+  ),
+];
+const click = (element: HTMLElement) => act(async () => element.click());
+const press = (element: HTMLElement, key: string, shiftKey = false) =>
+  act(async () =>
+    void element.dispatchEvent(
+      new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }),
+    ),
+  );
+const enterQuery = (value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), value);
+    field().dispatchEvent(new Event('input', { bubbles: true }));
+  });
 
 it('is a compact row: count, the names, and Add; the list opens in place', async () => {
   await render();
@@ -82,75 +122,135 @@ it('is a compact row: count, the names, and Add; the list opens in place', async
   expect(host.querySelector('[aria-label="Remove Beta"]')).not.toBeNull();
 });
 
-it('Add opens the row with the search; signed out hides Add and nothing else', async () => {
+it('mounts Finder only while Add is available and the picker is shown', async () => {
   await render();
-  await act(async () =>
-    host.querySelector<HTMLButtonElement>('[aria-label="Add associated tooltip"]')!.click(),
-  );
-  expect(host.querySelector('input[type="search"]')).not.toBeNull();
-  useAuthStore.setState({ user: null });
-  await render();
-  expect(host.querySelector('[aria-label="Add associated tooltip"]')).toBeNull();
-  expect(host.textContent).toContain('Associated tooltips (2)');
-  expect(host.textContent).toContain('Beta · Gamma');
-  expect(host.querySelector('button[aria-expanded]')).not.toBeNull();
-});
-
-it('scans candidates only while the add picker is visible, including after draft updates', async () => {
-  await render();
-  await act(async () =>
-    useDraftStore.setState({ drafts: { 10: { base: tip(10), next: tip(10, [20]) } } }),
-  );
-  expect(associationCandidates).not.toHaveBeenCalled();
-  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
-  expect(associationCandidates).not.toHaveBeenCalled();
-  await act(async () =>
-    host.querySelector<HTMLButtonElement>('[aria-label="Add associated tooltip"]')!.click(),
-  );
-  expect(associationCandidates).toHaveBeenCalledTimes(1);
-  expect(host.querySelector('[aria-label^="Add Gamma ("]')).not.toBeNull();
-  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
-  vi.mocked(associationCandidates).mockClear();
-  await act(async () =>
-    useDraftStore.setState({ drafts: { 10: { base: tip(10), next: tip(10) } } }),
-  );
-  expect(associationCandidates).not.toHaveBeenCalled();
-  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
-  expect(host.querySelector('[aria-label^="Add Beta ("]')).not.toBeNull();
-  expect(associationCandidates).toHaveBeenCalledTimes(1);
-});
-
-it('pauses an open picker during stepping and filters only the landed tooltip', async () => {
-  await render();
-  await act(async () =>
-    host.querySelector<HTMLButtonElement>('[aria-label="Add associated tooltip"]')!.click(),
-  );
-  vi.mocked(associationCandidates).mockClear();
+  await click(toggleRow());
+  expect(associationTargetItems).not.toHaveBeenCalled();
+  await click(add());
+  expect(field()).toBe(document.activeElement);
+  expect(associationTargetItems).toHaveBeenCalledOnce();
   await render(20, true);
   await render(21, true);
-  expect(associationCandidates).not.toHaveBeenCalled();
+  expect(field()).toBeNull();
+  expect(associationTargetItems).toHaveBeenCalledOnce();
   await render(21, false);
-  expect(associationCandidates).toHaveBeenCalledOnce();
-  expect(host.querySelector('[aria-label^="Add Alpha ("]')).not.toBeNull();
-  expect(host.querySelector('[aria-label^="Add Beta ("]')).not.toBeNull();
+  expect(options().map((row) => row.textContent)).toEqual(['Alpha', 'Beta×2']);
+  expect(associationTargetItems).toHaveBeenCalledTimes(2);
+  await act(async () => useSaveState.setState({ locked: true }));
+  expect(field()).toBeNull();
+  expect(options()).toHaveLength(0);
+  expect(add()).toBeNull();
+  await act(async () => {
+    useSaveState.setState({ locked: false });
+    useAuthStore.setState({ user: null });
+  });
+  expect(field()).toBeNull();
+  expect(add()).toBeNull();
 });
 
-it('keeps open picker results through text edits and refreshes changed membership', async () => {
+it('selects an icon row by click or key without changing the route, existing kinds, or order', async () => {
+  const base = tip(10, [99, 21]);
+  base.associated[0].kind = 'key-context';
+  const updateDraft = vi.fn((_base: Tooltip, update: (tooltip: Tooltip) => Tooltip) => {
+    const next = update(useDraftStore.getState().drafts[10]?.next ?? base);
+    useDraftStore.setState({ drafts: { 10: { base, next } } });
+  });
+  useDraftStore.setState({ drafts: { 10: { base, next: base } }, updateDraft });
   await render();
-  await act(async () =>
-    host.querySelector<HTMLButtonElement>('[aria-label="Add associated tooltip"]')!.click(),
-  );
-  vi.mocked(associationCandidates).mockClear();
+  await click(add());
+  expect(options()).toHaveLength(0); // Self, both selected entries, and the selected alias.
+  await enterQuery('99');
+  expect(options()).toHaveLength(0);
+  await enterQuery('Alias for Delta');
+  expect(options()[0]?.textContent).toContain('Delta');
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(options()[0]?.querySelector('img')?.src).toContain('/delta.png');
+  await click(options()[0]);
+  expect(options()).toHaveLength(0);
+  expect(document.activeElement).toBe(field());
+  await enterQuery('Echo');
+  await press(field(), 'Enter');
+  expect(updateDraft).toHaveBeenCalledTimes(2);
+  expect(useDraftStore.getState().drafts[10]?.next.associated).toEqual([
+    { hash: 99, kind: 'key-context' },
+    { hash: 21, kind: 'related' },
+    { hash: 22, kind: 'related' },
+    { hash: 23, kind: 'related' },
+  ]);
+  expect(host.querySelector('output')?.textContent).toBe('/t/10');
+  expect(document.activeElement).toBe(field());
+  await press(field(), 'Escape');
+  expect(field().value).toBe('');
+  expect(options()).toHaveLength(0);
+  await press(field(), 'Escape');
+  expect(field()).toBeNull();
+  expect(document.activeElement).toBe(add());
+});
+
+it('keeps search and catalogue identity through unrelated draft edits and refreshes membership', async () => {
+  await render();
+  await click(add());
+  await enterQuery('Gamma');
+  expect(options()).toHaveLength(0);
   const base = tip(10, [20, 21]);
   const next = {
-    ...tip(10, [20, 21]),
+    ...base,
     text: { en: { text: 'Typed text', updatedAt: '2026-11-04T00:00:00Z', updatedBy: 'ann' } },
   };
   await act(async () => useDraftStore.setState({ drafts: { 10: { base, next } } }));
-  expect(associationCandidates).not.toHaveBeenCalled();
+  expect(field().value).toBe('Gamma');
+  expect(associationTargetItems).toHaveBeenCalledOnce();
   await act(async () =>
-    useDraftStore.setState({ drafts: { 10: { base, next: { ...next, associated: [{ hash: 20, kind: 'related' as const }] } } } }),
+    useDraftStore.setState({
+      drafts: { 10: { base, next: { ...next, associated: tip(10, [20]).associated } } },
+    }),
   );
-  expect(associationCandidates).toHaveBeenCalledTimes(1);
-  expect(host.querySelector('[aria-label^="Add Gamma ("]')).not.toBeNull();
+  expect(options()[0]?.textContent).toContain('Gamma');
+  expect(associationTargetItems).toHaveBeenCalledOnce();
+  await click(toggleRow());
+  expect(field()).toBeNull();
+  expect(options()).toHaveLength(0);
+});
+
+it('changes category locally and resets the dropdown on blur', async () => {
+  await render();
+  await click(add());
+  const category = host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!;
+  await act(async () => category.focus());
+  expect(options()).toHaveLength(0);
+  await click(category);
+  const pick = document.querySelector<HTMLElement>('[role="option"][data-value="d"]')!;
+  await click(pick);
+  expect(document.activeElement).toBe(field());
+  expect(options().map((row) => row.textContent)).toEqual(['Delta', 'Echo']);
+  expect(host.querySelector('output')?.textContent).toBe('/t/10');
+  await enterQuery('absent');
+  expect(options()).toHaveLength(0);
+  await act(async () => add().focus());
+  expect(field().value).toBe('');
+  await press(field(), 'ArrowDown');
+  expect(options()).toHaveLength(2);
+});
+
+it('reaches and activates the portalled scope control by keyboard when matches exist', async () => {
+  await render();
+  await click(add());
+  const category = host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!;
+  await click(category);
+  await click(document.querySelector<HTMLElement>('[role="option"][data-value="d"]')!);
+  await enterQuery('Delta');
+  expect(options()).toHaveLength(1);
+  const widen = [...document.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Search all categories',
+  )!;
+  await press(field(), 'Tab');
+  expect(document.activeElement).toBe(widen);
+  await press(widen, 'Tab', true);
+  expect(document.activeElement).toBe(field());
+  await press(field(), 'Tab');
+  await click(widen);
+  expect(document.activeElement).toBe(field());
+  expect(field().value).toBe('Delta');
+  expect(widen.isConnected).toBe(false);
+  expect(options()).toHaveLength(1);
 });

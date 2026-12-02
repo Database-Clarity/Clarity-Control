@@ -18,13 +18,13 @@ export function FinderFrame({
   children,
   feedback,
 }: {
-  variant: 'bar' | 'sheet';
+  variant: 'bar' | 'sheet' | 'selection';
   children: ReactNode;
   feedback?: boolean;
 }) {
   return (
     <section
-      aria-label="Tooltip navigation"
+      aria-label={variant === 'selection' ? 'Add an association' : 'Tooltip navigation'}
       className={styles.finder}
       data-variant={variant}
       data-feedback={feedback || undefined}
@@ -52,11 +52,11 @@ export function FinderField({
         </span>
       )}
       <input
+        aria-label="Tooltip"
         {...inputProps}
         ref={fieldRef}
         type="text"
         role="combobox"
-        aria-label="Tooltip"
         aria-autocomplete="list"
         aria-haspopup="listbox"
         autoComplete="off"

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { resolveAlias, type Association, type AssociationKind, type Lang } from '@clarity/core';
 import { apiUrl } from '../../services/api';
@@ -8,7 +8,8 @@ import { useAuthStore } from '../../stores/auth';
 import { useSaveState } from '../../services/save/state';
 import { canEditTooltipFields } from '../auth/permissions';
 import { canonicalHash, itemFor, tooltipFor } from '../navigation/catalog';
-import { associationCandidates, associationKindLabels, moveAssociation } from './associations';
+import { TooltipSelectionFinder } from '../navigation/TooltipNavigation';
+import { associationTargetItems, associationKindLabels, moveAssociation } from './associations';
 import { PanelRow } from '../../ui/PanelRow';
 import styles from './AssociationsPanel.module.scss';
 
@@ -27,24 +28,27 @@ export function AssociationsPanel({
   const updateDraft = useDraftStore((state) => state.updateDraft);
   const user = useAuthStore((state) => state.user);
   const saving = useSaveState((state) => state.locked);
-  const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
   const tooltip = data ? (draft?.next ?? tooltipFor(hash, data)) : undefined;
   const membership = tooltip?.associated.map(({ hash }) => hash).join(',') ?? '';
-  const associated = useMemo(
-    () => (membership ? membership.split(',').map(Number) : []),
-    [membership],
-  );
   const editable = Boolean(apiUrl && hydrated && !saving && canEditTooltipFields(user));
-  const candidates = useMemo(
-    // PanelRow does not mount its body while collapsed. Do not scan and sort the entire
-    // catalogue on every item switch or keystroke for a picker that is not being shown.
+  const showPicker = !suspended && open && adding && editable;
+  const excluded = useMemo(
     () =>
-      !suspended && open && adding && editable && data
-        ? associationCandidates(data, query, hash, associated)
-        : [],
-    [suspended, open, adding, editable, data, associated, query, hash],
+      new Set(
+        data && showPicker
+          ? [hash, ...(membership ? membership.split(',').map(Number) : [])].map((entry) =>
+              resolveAlias(entry, data.aliases),
+            )
+          : [],
+      ),
+    [data, hash, membership, showPicker],
+  );
+  const targets = useMemo(
+    () => (data && showPicker ? associationTargetItems(data) : undefined),
+    [data, showPicker],
   );
   if (!data || !tooltip) return null;
   function change(update: (associated: Association[]) => Association[]) {
@@ -70,11 +74,13 @@ export function AssociationsPanel({
         actions={
           editable && (
             <button
+              ref={addButton}
               type="button"
               aria-label="Add associated tooltip"
+              aria-expanded={showPicker}
               onClick={() => {
                 setOpen(true);
-                setAdding(true);
+                setAdding(!showPicker);
               }}
             >
               Add
@@ -142,52 +148,34 @@ export function AssociationsPanel({
             );
           })}
         </ol>
-        {editable
-          ? adding && (
-              <div className={styles.add}>
-                <input
-                  type="search"
-                  aria-label="Search name or hash"
-                  placeholder="Search name or hash"
-                  autoFocus
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                />
-                <p className={styles.hint}>
-                  {candidates.length} matches
-                  {candidates.length > 30 && ' (showing the first 30; narrow your search)'}
-                </p>
-                <ul className={styles.results}>
-                  {candidates.slice(0, 30).map((target) => {
-                    const name = itemFor(target, data)?.name ?? `Tooltip ${target}`;
-                    return (
-                      <li key={target}>
-                        <button
-                          type="button"
-                          aria-label={`Add ${name} (${target})`}
-                          onClick={() =>
-                            change((entries) => [...entries, { hash: target, kind: 'related' }])
-                          }
-                        >
-                          <span className={styles.plus} aria-hidden="true">
-                            +
-                          </span>
-                          <span className={styles.name}>{name}</span>
-                          <span className={styles.hash}>{target}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )
-          : user?.role !== 'translator' && (
-              <p>
-                {saving
-                  ? 'Finish the open save review before editing associations.'
-                  : 'Association editing requires an editor account and a connected API.'}
-              </p>
-            )}
+        {targets && (
+          <TooltipSelectionFinder
+            key={hash}
+            data={data}
+            sourceHash={hash}
+            targets={targets}
+            excluded={excluded}
+            onSelect={(target) => {
+              if (excluded.has(target)) return;
+              change((entries) =>
+                entries.some((entry) => resolveAlias(entry.hash, data.aliases) === target)
+                  ? entries
+                  : [...entries, { hash: target, kind: 'related' }],
+              );
+            }}
+            onDismiss={() => {
+              setAdding(false);
+              addButton.current?.focus();
+            }}
+          />
+        )}
+        {!editable && user?.role !== 'translator' && (
+          <p>
+            {saving
+              ? 'Finish the open save review before editing associations.'
+              : 'Association editing requires an editor account and a connected API.'}
+          </p>
+        )}
       </PanelRow>
     </section>
   );
