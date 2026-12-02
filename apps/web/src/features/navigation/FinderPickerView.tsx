@@ -285,18 +285,19 @@ export function FinderPickerView({
       </li>
     );
   };
-  const content: ReactNode = sections.map((section, i) =>
-    section.label ? (
-      <li key={`s${i}`} role="group" aria-labelledby={`${base}-g${i}`} className={styles.section}>
-        <div id={`${base}-g${i}`} role="presentation" className={styles.heading}>
-          {section.label}
-        </div>
-        <ul role="presentation">{section.options.map(row)}</ul>
-      </li>
-    ) : (
-      section.options.map(row)
-    ),
-  );
+  const renderOptions = () =>
+    sections.map((section, i) =>
+      section.label ? (
+        <li key={`s${i}`} role="group" aria-labelledby={`${base}-g${i}`} className={styles.section}>
+          <div id={`${base}-g${i}`} role="presentation" className={styles.heading}>
+            {section.label}
+          </div>
+          <ul role="presentation">{section.options.map(row)}</ul>
+        </li>
+      ) : (
+        section.options.map(row)
+      ),
+    );
 
   return (
     <>
@@ -346,7 +347,7 @@ export function FinderPickerView({
               className={styles.listbox}
               data-icons={icons || undefined}
             >
-              {content}
+              {renderOptions()}
             </ul>
           </div>,
           document.body,

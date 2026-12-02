@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FinderPicker, type PickerSection } from './FinderPicker';
+import { FinderPicker, FinderPickerView, type PickerSection } from './FinderPicker';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -70,6 +70,35 @@ describe('FinderPicker', () => {
     expect(trigger().textContent).toBe('Gauntlets');
     expect(document.querySelector('input')).toBeNull();
     expect(listbox()).toBeNull();
+  });
+
+  it('only renders option markers while the list is open', async () => {
+    const renderMarkers = vi.fn(() => 'Marker');
+    const render = (value: string) =>
+      act(async () =>
+        root.render(
+          <FinderPickerView
+            label="Category"
+            sections={sections}
+            value={value}
+            onChange={change}
+            renderMarkers={renderMarkers}
+          />,
+        ),
+      );
+
+    await render('helm');
+    await render('gauntlets');
+    expect(renderMarkers).not.toHaveBeenCalled();
+    // Type-ahead from a closed picker still opens its list at the matching option.
+    await key('g');
+    expect(active()?.textContent).toBe('GunMarker');
+    expect(renderMarkers).toHaveBeenCalledTimes(4);
+    await key('Escape');
+    expect(renderMarkers).toHaveBeenCalledTimes(4);
+    await key('Enter');
+    expect(active()?.textContent).toBe('GauntletsMarker');
+    expect(renderMarkers).toHaveBeenCalledTimes(8);
   });
 
   it('opens on ArrowDown at the current option, in labelled groups, with icon boxes', async () => {
