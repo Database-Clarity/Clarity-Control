@@ -880,7 +880,7 @@ function TooltipWorkspace({
       usage={usage}
       onOpenTooltip={openDefinition}
       markupRow={markupRow.open}
-      rawControlRef={touchTools ? setRawControl : undefined}
+      rawControlRef={touchTools && variant === activeHash ? setRawControl : undefined}
       paused={pausedForOther}
       sourceText={
         lang === 'en'
