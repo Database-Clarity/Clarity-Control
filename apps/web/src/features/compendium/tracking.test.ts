@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
-import type { CompendiumData, Tooltip } from '@clarity/core';
-import { compendiumChanges } from './tracking';
+import { expect, it, vi } from 'vitest';
+import type { CompendiumCell, CompendiumData, Tooltip } from '@clarity/core';
+import { compendiumChanges, prepareCompendiumChanges, preparedCompendiumCount } from './tracking';
 import { guidedFixture } from '../../../test/guided-fixture';
 const cell = { plain: 'text', runs: [{ text: 'text', color: '#6fa8dc' }] };
 const data: CompendiumData = {
@@ -13,7 +13,11 @@ const data: CompendiumData = {
     },
   ],
 };
-const tooltip = (hash: number, snapshot = cell, date = '2026-10-01T00:00:00Z'): Tooltip => ({
+const tooltip = (
+  hash: number,
+  snapshot: CompendiumCell = cell,
+  date = '2026-10-01T00:00:00Z',
+): Tooltip => ({
   hash,
   text: {},
   associated: [],
@@ -44,4 +48,32 @@ it('lists style/text changes and relinks distinctly, newest snapshots first, wit
     [2, 'changed'],
     [3, 'missing'],
   ]);
+});
+
+it('prepares the same cached changes in later tasks and cancels superseded work', async () => {
+  vi.useFakeTimers();
+  try {
+    const { editor } = guidedFixture();
+    editor.bundle.tooltips = {
+      1: tooltip(1),
+      2: tooltip(2, { plain: 'Different', runs: [{ text: 'Different' }] }),
+    };
+    const ready = vi.fn();
+    const failed = vi.fn();
+    const cancel = prepareCompendiumChanges(editor, data, ready, failed);
+    expect(preparedCompendiumCount(editor, data)).toBeUndefined();
+    cancel();
+    await vi.runAllTimersAsync();
+    expect(ready).not.toHaveBeenCalled();
+    expect(preparedCompendiumCount(editor, data)).toBeUndefined();
+
+    prepareCompendiumChanges(editor, data, ready, failed);
+    await vi.runAllTimersAsync();
+    expect(ready).toHaveBeenCalledOnce();
+    expect(failed).not.toHaveBeenCalled();
+    expect(preparedCompendiumCount(editor, data)).toBe(1);
+    expect(compendiumChanges(editor, data).map(({ hash }) => hash)).toEqual([2]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

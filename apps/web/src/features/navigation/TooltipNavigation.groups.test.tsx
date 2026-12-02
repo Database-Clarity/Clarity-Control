@@ -100,6 +100,18 @@ const route = () => host.querySelector('[data-route]')!.textContent;
 const position = () => host.querySelector<HTMLElement>('span[role="status"]:not(.sr-only)')!;
 const rows = () => [...host.querySelectorAll<HTMLElement>('[role="option"]')];
 const rest = () => act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+function watchPreloads() {
+  const warm = vi.fn<(url: string) => void>();
+  vi.stubGlobal(
+    'Image',
+    class {
+      set src(url: string) {
+        warm(url);
+      }
+    },
+  );
+  return warm;
+}
 async function choose(target: HTMLButtonElement, value: string) {
   await pickOption(target, value);
   await rest();
@@ -245,15 +257,7 @@ describe('Exotic Weapons stepping', () => {
   });
 
   it('warms the previous and next entry icons before stepping across weapons', async () => {
-    const warm = vi.fn<(url: string) => void>();
-    vi.stubGlobal(
-      'Image',
-      class {
-        set src(url: string) {
-          warm(url);
-        }
-      },
-    );
+    const warm = watchPreloads();
     const source = {
       ...data,
       items: {
@@ -274,6 +278,44 @@ describe('Exotic Weapons stepping', () => {
     await wheel({ shiftKey: true, deltaY: -100 });
     expect(route()).toBe('/t/102?g=all');
     expect(warm).toHaveBeenCalledTimes(2);
+  });
+
+  it('warms the first entry of the adjacent weapon from a single-weapon scope', async () => {
+    const warm = watchPreloads();
+    const source = {
+      ...data,
+      items: {
+        ...data.items,
+        103: { ...data.items[103], icon: '/common/step-adjacent-weapon.png' },
+        104: { ...data.items[104], icon: '/common/step-distant-weapon.png' },
+      },
+    };
+    await mount('/t/102', false, source);
+    await rest();
+    expect(warm.mock.calls).toEqual([['https://www.bungie.net/common/step-adjacent-weapon.png']]);
+    await wheel({ shiftKey: true, altKey: true });
+    expect(route()).toBe('/t/103');
+  });
+
+  it('cancels a queued preload when the finder unmounts before paint', async () => {
+    const warm = watchPreloads();
+    const callbacks: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      callbacks.push(callback),
+    );
+    const source = {
+      ...data,
+      items: {
+        ...data.items,
+        101: { ...data.items[101], icon: '/common/step-cancelled.png' },
+      },
+    };
+    await mount('/t/100', false, source);
+    expect(callbacks.length).toBeGreaterThan(0);
+    await act(async () => root.render(null));
+    for (const callback of callbacks) callback(performance.now());
+    await rest();
+    expect(warm).not.toHaveBeenCalled();
   });
 
   it('Alt+Shift+wheel moves one weapon and stops at the last', async () => {

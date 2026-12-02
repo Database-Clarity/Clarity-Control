@@ -1,7 +1,7 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useDataStore } from '../../stores/data';
 import { useCompendiumStore } from './store';
-import { compendiumChanges } from './tracking';
+import { prepareCompendiumChanges, preparedCompendiumCount } from './tracking';
 import { useDisplayMatches } from './useDisplayMatches';
 import { useDraftStore } from '../../stores/drafts';
 import { useAuthStore } from '../../stores/auth';
@@ -51,12 +51,26 @@ export function useCompendiumCount(loads = true): CompendiumCount {
     const id = setTimeout(start, 0);
     return () => clearTimeout(id);
   }, [loads, load]);
-  const count = useMemo(
-    () => (editor && data ? compendiumChanges(editor, data, shared).length : null),
-    [editor, data, shared],
-  );
-  if (error) return { state: 'error' };
-  return count === null ? { state: 'loading' } : { state: 'ready', count };
+  const [completion, setCompletion] = useState<{
+    editor: typeof editor;
+    data: typeof data;
+    failed: boolean;
+  }>();
+  useEffect(() => {
+    if (!editor || !data) return;
+    return prepareCompendiumChanges(
+      editor,
+      data,
+      () => setCompletion({ editor, data, failed: false }),
+      () => setCompletion({ editor, data, failed: true }),
+    );
+  }, [editor, data]);
+  const count = useMemo(() => {
+    if (completion?.failed && completion.editor === editor && completion.data === data) return null;
+    return editor && data ? preparedCompendiumCount(editor, data, shared) : undefined;
+  }, [editor, data, shared, completion]);
+  if (error || count === null) return { state: 'error' };
+  return count === undefined ? { state: 'loading' } : { state: 'ready', count };
 }
 
 /**
