@@ -1958,12 +1958,27 @@ export function planNamedWithdrawals(
           if (block !== undefined) retained[lang] = block;
         }
         if (!decision.availableToSelection && decision.related && priorWithdrawal?.retained[lang]) {
+          const { importFallback } = withImportedGlobalsFallback({
+            definitions: {},
+            withdrawnExport(target, imported, language) {
+              return canonical(target) === hash && imported === name
+                ? 'retired'
+                : inspection.withdrawnExport?.(target, imported, language);
+            },
+          }, (target) => {
+            const resolved = canonical(target);
+            if (selected.has(resolved))
+              return { editor: { [lang]: inspection.importedCell?.(target, lang) } };
+            const row = live.perks[resolved];
+            if (row && 'editor' in row) return { editor: { [lang]: row.editor[lang] } };
+          }, { translationFallback: age });
           for (const row of Object.values(live.perks)) {
             if (!('editor' in row) || (selected.has(row.hash) && !age.scope)) continue;
             const cell = row.editor[lang];
-            if (!cell || cell.englishFallback || !independentSecondary(cell) ||
-                !readsNamedExport(cell.secondary, canonical, hash, name))
-              continue;
+            if (!cell || cell.englishFallback || !independentSecondary(cell)) continue;
+            const cause = importFallback?.(cell.secondary, lang);
+            if (cause?.sourceHash === undefined || canonical(cause.sourceHash) !== hash ||
+                cause.globalName !== `${name} from ${cause.sourceHash}`) continue;
             const lanes = historical.get(row.hash) ?? new Set<Lang>();
             lanes.add(lang);
             historical.set(row.hash, lanes);

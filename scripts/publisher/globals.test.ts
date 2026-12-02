@@ -756,6 +756,55 @@ describe('in-place shared text publication', () => {
     expect(withdrawal()).toEqual({ withdrawnAt: now, retained: {} });
   });
 
+  it('refills a historical secondary that reaches an expired export through a nested import', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    let time = now;
+    f.options.now = () => time;
+    const { source, reader: bridge } = namedReader();
+    bridge.text.en = cell('English bridge');
+    const historical = tooltip(141, 'English outer');
+    historical.text.de = cell('Deutscher Haupttext');
+    f.change({ 'tooltips/140.json': source, 'tooltips/141.json': historical, 'tooltips/142.json': bridge });
+    await pushArmed(f, '1', [140, 141, 142]);
+    const input = live(f);
+    const row = input.perks[141];
+    if (!('editor' in row)) throw new Error('Missing published reader');
+    row.editor.en!.secondary = 'Independent historical English secondary';
+    row.editor.de!.secondary = 'Unabhängiger älterer Text\nimport main from 142';
+    const parent = f.git.head(L)!;
+    f.git.cas(L, parent, f.git.commit(parent, {
+      ...f.git.tree(parent), 'liveDescriptions.json': f.git.writeBlob(encode(input)),
+    }));
+    source.text.en = cell('English without Info');
+    source.text.de = cell('Deutsch ohne Info');
+    f.change({ 'tooltips/140.json': source });
+    await pushArmed(f, '2', [140]);
+    const retained = () => f.read(translationFallbacksPath).exportWithdrawals[140].Info.retained;
+    expect(retained()).toHaveProperty('de');
+    const consumer = tooltip(143, 'English secondary reader\nimport secondary from 141');
+    consumer.text.de = cell('Deutscher Sekundärleser\nimport secondary from 141');
+    f.options.facts[143] = { name: 'Historical secondary reader', type: 'Weapon Perk' };
+    f.change({ 'tooltips/143.json': consumer });
+    await pushArmed(f, '3', [143]);
+    const legacy = (current: LegacyInput, hash: number) =>
+      JSON.stringify(JSON.parse(Buffer.from(buildLegacy(current, 'clarity')).toString())[hash].descriptions.de);
+    const before = live(f);
+    expect(legacy(before, 143)).toContain('Deutsche Zeile');
+    expect(formatV2Text(before, 141, 'de')).toContain('Deutscher Haupttext');
+
+    time += translationMaxAge + 1;
+    await pushArmed(f, '4', [140]);
+    expect(retained()).not.toHaveProperty('de');
+    const after = live(f);
+    expect(legacy(after, 141)).toContain('English outer');
+    expect(formatV2Text(after, 141, 'de')).toContain('English outer');
+    expect(legacy(after, 143)).toContain('English secondary reader');
+    expect(legacy(after, 143)).toContain('Independent historical English secondary');
+    expect(legacy(after, 143)).not.toContain('Deutscher Sekundärleser');
+    expect(formatV2Text(after, 143, 'de')).toContain('English secondary reader');
+  });
+
   it.each([false, true])('holds only blocked export withdrawals in a whole publish, English use %s', async (englishUse) => {
     const f = await inPlaceFixture();
     arm(f);
