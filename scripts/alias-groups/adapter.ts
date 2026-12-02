@@ -60,8 +60,9 @@ export async function validate(
       return value;
     },
     files: async (paths: string[]) => Promise.all(paths.map(read)),
-    publishSnapshot: async () => ({
+    publishSnapshot: async (paths: readonly string[]) => ({
       head,
+      files: await Promise.all(paths.map(read)),
       trees: [
         [...files.keys()]
           .filter((path) => /^tooltips\/[0-9]+\.json$/.test(path))
