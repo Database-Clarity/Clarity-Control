@@ -19,6 +19,8 @@ const data: EditorData = {
     21: { ...item(21, 'Enhanced Scorch'), baseHash: 20 },
     30: item(30, 'Blind'),
     40: item(40, 'Gone'),
+    41: item(41, 'Moved inactive'),
+    42: item(42, 'Restored active'),
     99: item(99, 'Alias scorch'),
   },
   aliases: {
@@ -41,6 +43,10 @@ const data: EditorData = {
       },
       50: { hash: 50, text: {}, associated: [] },
     },
+    inactiveMoves: {
+      41: { by: 1, at: '2026-10-01T00:00:00.000Z' },
+      42: { by: 1, at: '2026-10-01T00:00:00.000Z', inactive: false },
+    },
     pushed: {},
     permissions: { users: {} },
   },
@@ -50,7 +56,7 @@ describe('association picker', () => {
   it('keeps textless, stored-only, and unaliased enhanced targets, excluding invalid targets', () => {
     const targets = associationTargetItems(data);
     expect(associationTargetItems(data)).toBe(targets);
-    expect(targets.map(({ hash }) => hash)).toEqual([10, 20, 21, 30, 50]);
+    expect(targets.map(({ hash }) => hash)).toEqual([10, 20, 21, 30, 42, 50]);
     expect(targets.at(-1)?.name).toBe('Tooltip 50');
   });
 
@@ -73,6 +79,8 @@ describe('association picker', () => {
     expect(find('blind')).toEqual([30]);
     expect(find('50')).toEqual([50]);
     expect(find('Gone')).toEqual([]);
+    expect(find('41')).toEqual([]);
+    expect(find('42')).toEqual([42]);
   });
 
   it('reorders without mutating input and leaves boundary moves unchanged', () => {

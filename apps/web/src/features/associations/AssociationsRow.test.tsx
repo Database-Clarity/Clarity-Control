@@ -99,8 +99,12 @@ const options = () => [
   ),
 ];
 const click = (element: HTMLElement) => act(async () => element.click());
-const press = (element: HTMLElement, key: string) =>
-  act(async () => void element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
+const press = (element: HTMLElement, key: string, shiftKey = false) =>
+  act(async () =>
+    void element.dispatchEvent(
+      new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }),
+    ),
+  );
 const enterQuery = (value: string) =>
   act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), value);
@@ -226,4 +230,27 @@ it('changes category locally and resets the dropdown on blur', async () => {
   expect(field().value).toBe('');
   await press(field(), 'ArrowDown');
   expect(options()).toHaveLength(2);
+});
+
+it('reaches and activates the portalled scope control by keyboard when matches exist', async () => {
+  await render();
+  await click(add());
+  const category = host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!;
+  await click(category);
+  await click(document.querySelector<HTMLElement>('[role="option"][data-value="d"]')!);
+  await enterQuery('Delta');
+  expect(options()).toHaveLength(1);
+  const widen = [...document.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Search all categories',
+  )!;
+  await press(field(), 'Tab');
+  expect(document.activeElement).toBe(widen);
+  await press(widen, 'Tab', true);
+  expect(document.activeElement).toBe(field());
+  await press(field(), 'Tab');
+  await click(widen);
+  expect(document.activeElement).toBe(field());
+  expect(field().value).toBe('Delta');
+  expect(widen.isConnected).toBe(false);
+  expect(options()).toHaveLength(1);
 });

@@ -1521,6 +1521,11 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
               if (!(event.target instanceof Element && event.target.closest('button')))
                 event.preventDefault();
             }}
+            onClickCapture={(event) => {
+              // A scope action can remove its own button. Keep search focused through that update.
+              if (event.target instanceof Element && event.target.closest('button'))
+                field.current?.focus({ preventScroll: true });
+            }}
           >
             {listContents}
           </div>,
@@ -1677,6 +1682,30 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     <div
       ref={root}
       className={styles.combo}
+      onKeyDown={(event) => {
+        const popup = selectionPopup.current;
+        if (!popup) return;
+        if (event.key === 'Escape' && popup.contains(document.activeElement)) {
+          event.preventDefault();
+          event.stopPropagation();
+          field.current?.focus({ preventScroll: true });
+          restore();
+        }
+        if (event.key !== 'Tab') return;
+        const buttons = popup.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+        if (!buttons.length) return;
+        const active = document.activeElement;
+        if (!event.shiftKey && active === field.current) {
+          event.preventDefault();
+          buttons[0].focus();
+        } else if (event.shiftKey && active === buttons[0]) {
+          event.preventDefault();
+          field.current?.focus({ preventScroll: true });
+        } else if (!event.shiftKey && active === buttons[buttons.length - 1]) {
+          // Resume native Tab after the search field in the original document order.
+          field.current?.focus({ preventScroll: true });
+        }
+      }}
       onBlur={(event) => {
         const inside =
           event.currentTarget.contains(event.relatedTarget) ||

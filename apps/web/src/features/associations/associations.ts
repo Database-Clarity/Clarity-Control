@@ -16,7 +16,8 @@ export function associationTargetItems(data: EditorData) {
       !Number.isInteger(hash) ||
       hash > 0xffffffff ||
       data.aliases[hash] ||
-      data.bundle.tooltips[hash]?.archive
+      data.bundle.tooltips[hash]?.archive ||
+      isMovedInactive(hash, data.bundle.inactiveMoves)
     )
       continue;
     // Stored tooltips can survive without a catalogue entry. Text is optional for targets.
