@@ -506,19 +506,11 @@ it('lists each type with its scope and use, and renames and recolours one in pla
     at,
   });
 });
-it('creates a new mark type with an optional colour and scope', async () => {
+it('starts every new mark type with both permission lists empty', async () => {
   await act(async () => root.render(<MarkTypes />));
   await click('New mark type');
   await act(async () => input(document.querySelector('form input')!, 'Needs testing'));
-  // Unticking Everyone lists the roles, all ticked; take translators out.
-  const everyone = [...document.querySelectorAll('label')].find(
-    (label) => label.textContent === 'Everyone',
-  )!;
-  await act(async () => everyone.querySelector('input')!.click());
-  const translators = [...document.querySelectorAll('label')].find(
-    (label) => label.textContent === 'Translators',
-  )!;
-  await act(async () => translators.querySelector('input')!.click());
+  expect(document.querySelector('form input[type=checkbox]:checked')).toBeNull();
   await act(async () =>
     document
       .querySelector('form')!
@@ -528,10 +520,40 @@ it('creates a new mark type with an optional colour and scope', async () => {
   expect(useMarksStore.getState().marks.types[1]).toMatchObject({
     label: 'Needs testing',
     colour: 'neutral',
-    scope: { roles: ['maintainer', 'editor', 'trial'] },
+    scope: { roles: [], languages: [] },
     by: 1,
   });
 });
+it.each(['roles', 'languages'] as const)(
+  'clears only %s, keeps the type configurable, and hides its marks and add option',
+  async (field) => {
+    state.types[0].scope = { roles: ['maintainer', 'editor'], languages: ['en'] };
+    useMarksStore.getState().accept(structuredClone(state), revision);
+    await act(async () => root.render(<MarkTypes />));
+    await click('Edit Needs retesting');
+    expect(document.querySelectorAll('form input[type=checkbox]:checked')).toHaveLength(3);
+    await click(field === 'roles' ? 'Clear roles' : 'Clear languages');
+    expect(document.querySelectorAll('form input[type=checkbox]:checked')).toHaveLength(
+      field === 'roles' ? 1 : 2,
+    );
+    await click('Cancel');
+    await click('Edit Needs retesting');
+    expect(document.querySelectorAll('form input[type=checkbox]:checked')).toHaveLength(3);
+    await click(field === 'roles' ? 'Clear roles' : 'Clear languages');
+    await click('Save type');
+    expect(state.types[0].scope).toEqual({
+      roles: ['maintainer', 'editor'],
+      languages: ['en'],
+      [field]: [],
+    });
+    expect(button('Edit Needs retesting')).toBeDefined();
+    expect(state.entries[42]).toEqual(marks.entries[42]);
+    await render();
+    await click('Entry marks');
+    expect(document.body.textContent).not.toContain('Arc damage');
+    expect(document.querySelector('select option[value=retest]')).toBeNull();
+  },
+);
 it('closes the mark editor when navigation changes the current entry', async () => {
   await render();
   await click('Needs retesting');
