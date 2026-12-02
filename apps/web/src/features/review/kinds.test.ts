@@ -10,6 +10,7 @@ import {
   kindOf,
   localKind,
   publishedKind,
+  rowKinds,
   textLanguages,
   useKinds,
 } from './kinds';
@@ -59,6 +60,29 @@ describe('row words known without the published text', () => {
     // The server has no published version: new.
     expect(kindOf(entry(saved), { status: 'ready', tooltip: null }, {})?.kind).toBe('New');
   });
+});
+
+it('reuses locally known words across published replies and replaces changed snapshots', () => {
+  let localChecks = 0;
+  const rows = [entry(tooltip('Saved')), entry(tooltip('Local', { hash: 8 }))];
+  Object.defineProperty(rows[1], 'markerOnly', {
+    get: () => {
+      localChecks++;
+      return true;
+    },
+  });
+  const initial = rowKinds(rows, {}, {});
+  expect([...initial]).toEqual([[7, undefined], [8, 'Leftover']]);
+  expect(rowKinds(rows, { 7: { status: 'loading', marker: 'marker' } }, {})).toBe(initial);
+  const live = { 7: { status: 'ready' as const, marker: 'marker', tooltip: null } };
+  const ready = rowKinds(rows, live, {});
+  expect([...ready]).toEqual([[7, 'New'], [8, 'Leftover']]);
+  expect(initial.get(7)).toBeUndefined();
+  expect(rowKinds(rows, { ...live }, {})).toBe(ready);
+  expect(localChecks).toBe(1);
+  expect(
+    rowKinds([rows[0], entry(tooltip('Added', { hash: 8 }), { isNew: true })], live, {}).get(8),
+  ).toBe('New');
 });
 
 describe('row words from the published text (real renderer)', () => {

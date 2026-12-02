@@ -229,8 +229,14 @@ export function kindOf(
   published: Published | undefined,
   byHash: KindsState['byHash'],
 ): Classification | undefined {
-  const local = localKind(entry);
-  if (local) return local;
+  return localKind(entry) ?? backgroundKind(entry, published, byHash);
+}
+
+function backgroundKind(
+  entry: PendingTooltip,
+  published: Published | undefined,
+  byHash: KindsState['byHash'],
+): Classification | undefined {
   if (published?.status !== 'ready') return undefined;
   if (!published.tooltip) return { kind: 'New' };
   const done = byHash[rowKey(entry)];
@@ -328,14 +334,13 @@ export function classifyRows(
   }
 }
 
-let rowMemo:
-  | {
-      entries: readonly PendingTooltip[];
-      published: PublishedState['byHash'];
-      kinds: KindsState['byHash'];
-      value: Map<RowKey, Kind | undefined>;
-    }
-  | undefined;
+interface RowKindSnapshot {
+  published: PublishedState['byHash'];
+  kinds: KindsState['byHash'];
+  value: Map<RowKey, Kind | undefined>;
+  background: Map<RowKey, PendingTooltip>;
+}
+const rowSnapshots = new WeakMap<readonly PendingTooltip[], RowKindSnapshot>();
 
 /** Every row's word by its key; one shared result per state, so the list and page agree. */
 export function rowKinds(
@@ -343,12 +348,28 @@ export function rowKinds(
   published: PublishedState['byHash'],
   kinds: KindsState['byHash'],
 ): RowKinds {
-  if (rowMemo?.entries === entries && rowMemo.published === published && rowMemo.kinds === kinds)
-    return rowMemo.value;
-  const value = new Map<RowKey, Kind | undefined>();
-  for (const entry of entries)
-    value.set(rowKey(entry), kindOf(entry, publishedOf(entry, published), kinds)?.kind);
-  rowMemo = { entries, published, kinds, value };
+  const cached = rowSnapshots.get(entries);
+  if (cached?.published === published && cached.kinds === kinds) return cached.value;
+  // The pending list is replaced when saved facts change. A reply about live
+  // text can only change the words of rows that have no local classification.
+  let value = cached?.value ?? new Map<RowKey, Kind | undefined>();
+  const background = cached?.background ?? new Map<RowKey, PendingTooltip>();
+  if (!cached) {
+    for (const entry of entries) {
+      const key = rowKey(entry);
+      const local = localKind(entry);
+      value.set(key, local?.kind);
+      if (local) background.delete(key);
+      else background.set(key, entry);
+    }
+  }
+  for (const [key, entry] of background) {
+    const word = backgroundKind(entry, publishedOf(entry, published), kinds)?.kind;
+    if (word === value.get(key)) continue;
+    if (value === cached?.value) value = new Map(value);
+    value.set(key, word);
+  }
+  rowSnapshots.set(entries, { published, kinds, value, background });
   return value;
 }
 
