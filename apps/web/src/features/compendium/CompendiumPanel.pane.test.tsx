@@ -3,7 +3,7 @@
 // scrolling body; the zoom is a device setting; the diff view moves above the diff in a narrow pane.
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompendiumCell, Tooltip } from '@clarity/core';
 import * as core from '@clarity/core';
@@ -114,7 +114,9 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
-  act(() => useSteppingActivity.setState({ active: false, deferWorkspace: false }));
+  act(() =>
+    useSteppingActivity.setState({ active: false, deferWorkspace: false, target: undefined }),
+  );
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
   vi.restoreAllMocks();
@@ -140,6 +142,45 @@ const diffViews = (host: ParentNode) =>
   host.querySelectorAll('[aria-label="Compendium diff view"]');
 
 describe('Compendium pane', () => {
+  it('hides the sheet in the published finder frame while the workspace stays on the old entry', async () => {
+    let navigate: NavigateFunction;
+    function DeferredPane() {
+      navigate = useNavigate();
+      const stepping = useSteppingActivity((state) => state.active);
+      return createElement(RoutedCompendiumPanel, { base: linked, target: linked.hash, stepping });
+    }
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    await act(async () =>
+      root.render(
+        createElement(MemoryRouter, { initialEntries: ['/t/5'] }, createElement(DeferredPane)),
+      ),
+    );
+    const pane = host.querySelector('aside')!;
+    const sheet = host.querySelector('[data-match-hash="5"]')!;
+    const expectDestination = () => {
+      expect(pane.getAttribute('aria-label')).toBe('Compendium for 6');
+      expect(sheet.getAttribute('aria-hidden')).toBe('true');
+      expect(host.querySelector('[data-pane-skeleton]')).toBeNull();
+      expect(button(host, 'Relink')?.getAttribute('aria-disabled')).toBe('true');
+    };
+    await act(async () => {
+      useSteppingActivity.setState({ active: true, deferWorkspace: true, target: '/t/6' });
+    });
+    expectDestination();
+    await act(async () => navigate('/t/6'));
+    expectDestination();
+    await act(async () => navigate('/t/5'));
+    await act(async () => {
+      useSteppingActivity.setState({ active: false, deferWorkspace: false, target: undefined });
+    });
+    expect(pane.getAttribute('aria-label')).toBe('Compendium for 5');
+    expect(sheet.hasAttribute('aria-hidden')).toBe(false);
+    expect(button(host, 'Relink')?.hasAttribute('aria-disabled')).toBe(false);
+  });
+
   it('keeps decoding live for language history on an unchanged active override', async () => {
     vi.useFakeTimers();
     const frames = new Map<number, FrameRequestCallback>();
@@ -567,9 +608,12 @@ describe('Compendium pane', () => {
         root.render(createElement(CompendiumPanel, { base: { ...linked, hash }, stepping: true })),
       );
       expect(host.querySelector('[data-scale]')).toBe(content);
-      // Its name stays with the held entry it still shows (U26), not the next one.
-      expect(host.querySelector('aside')?.getAttribute('aria-label')).toBe('Compendium for 5');
+      // The pane identifies the destination immediately; the old sheet stays mounted but hidden.
+      expect(host.querySelector('aside')?.getAttribute('aria-label')).toBe(
+        `Compendium for ${hash}`,
+      );
       expect(content.getAttribute('data-match-hash')).toBe('5');
+      expect(content.getAttribute('aria-hidden')).toBe('true');
       expect(host.querySelector('aside')?.getAttribute('aria-busy')).toBe('true');
       expect(content.hasAttribute('inert')).toBe(true);
       // U-OWN1: the header controls stay painted and unchanged; only Link ignores clicks.
@@ -682,8 +726,10 @@ describe('Compendium pane', () => {
     matchState.loading = true;
     await act(async () => roots.at(-1)!.render(createElement(CompendiumPanel, { base: nextBase })));
     expect(frames.size).toBe(0);
-    expect(host.textContent).toContain('New text');
-    expect(host.querySelector('aside')?.getAttribute('aria-label')).toBe('Compendium for 5');
+    expect(host.querySelector('[data-match-hash="5"][aria-hidden="true"]')?.textContent).toContain(
+      'New text',
+    );
+    expect(host.querySelector('aside')?.getAttribute('aria-label')).toBe('Compendium for 6');
     expect(host.querySelector('aside')?.getAttribute('aria-busy')).toBe('true');
     expect(button(host, 'Accept match (local draft)')?.disabled).toBe(true);
     matchState.rows = new Map([[6, { ...oldMatch, row: { ...row, cell: cell('Incoming row') } }]]);
@@ -764,7 +810,7 @@ describe('Compendium pane', () => {
     expect(host.querySelector('aside')?.hasAttribute('aria-busy')).toBe(false);
   });
 
-  it('commits only the latest frame target and pauses actions while older content is visible', async () => {
+  it('hides the old sheet immediately and commits only the latest frame target', async () => {
     const frames = new Map<number, FrameRequestCallback>();
     let nextFrame = 0;
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -790,7 +836,9 @@ describe('Compendium pane', () => {
       const root = roots.at(-1)!;
       expect(host.querySelector('aside')!.hasAttribute('aria-busy')).toBe(false);
       await act(async () => root.render(createElement(CompendiumPanel, { base: intermediate })));
-      expect(host.textContent).toContain('Old text');
+      expect(host.querySelector('[data-match-hash="5"]')?.getAttribute('aria-hidden')).toBe('true');
+      expect(host.querySelector('aside')?.getAttribute('aria-label')).toBe('Compendium for 6');
+      expect(host.querySelector('[data-pane-skeleton]')).toBeNull();
       expect(host.querySelector('aside')!.getAttribute('aria-busy')).toBe('true');
       expect(button(host, 'Relink')?.getAttribute('aria-disabled')).toBe('true');
       expect((button(host, 'Unlink (local draft)') as HTMLButtonElement).disabled).toBe(true);
@@ -802,7 +850,8 @@ describe('Compendium pane', () => {
       // Even a callback already dispatched by the browser must reject its
       // superseded target, without clearing the newer frame's cancellation.
       await act(async () => pending(0));
-      expect(host.textContent).toContain('Old text');
+      expect(host.querySelector('[data-match-hash="5"]')?.getAttribute('aria-hidden')).toBe('true');
+      expect(host.querySelector('aside')?.getAttribute('aria-label')).toBe('Compendium for 7');
       expect(host.textContent).not.toContain('Intermediate snapshot');
       expect((button(host, 'Unlink (local draft)') as HTMLButtonElement).disabled).toBe(true);
       const finalFrame = [...frames.values()][0];

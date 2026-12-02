@@ -45,6 +45,24 @@ function matchesQuery(row: QueueRow, query: string): boolean {
   return `${row.name} ${row.hash}`.toLowerCase().includes(query);
 }
 
+function matchesFilters(row: QueueRow, filters: QueueFilters, query: string): boolean {
+  return (
+    showMatches(filters.show, row.kind) &&
+    (!filters.group || row.category === filters.group) &&
+    matchesQuery(row, query)
+  );
+}
+
+/** Selection changes the list only when it pins a row that the main filters exclude. */
+export function pinnedQueueHash(row: QueueRow | undefined, filters: QueueFilters) {
+  if (
+    row &&
+    !asideKinds.includes(row.kind) &&
+    !matchesFilters(row, filters, filters.query.trim().toLowerCase())
+  )
+    return row.hash;
+}
+
 /**
  * Rows passing the filters, in catalog order then name. `rows` is already sorted that way. The
  * `keep` entry (the open one) stays listed in its place when the filters would drop it, so a
@@ -59,10 +77,7 @@ export function filterRows(
   return rows.filter(
     (row) =>
       !asideKinds.includes(row.kind) &&
-      ((showMatches(filters.show, row.kind) &&
-        (!filters.group || row.category === filters.group) &&
-        matchesQuery(row, query)) ||
-        row.hash === keep),
+      (matchesFilters(row, filters, query) || row.hash === keep),
   );
 }
 
@@ -121,13 +136,8 @@ export function buildQueue({ rows, filters, categories, toggled, hash }: BuildIn
   const shown = filterRows(rows, filters, hash);
   const items: QueueItem[] = [];
   const steps: QueueRow[] = [];
-  const hidden = (row: QueueRow) =>
-    row.hash === hash &&
-    !(
-      showMatches(filters.show, row.kind) &&
-      (!filters.group || row.category === filters.group) &&
-      matchesQuery(row, filters.query.trim().toLowerCase())
-    );
+  const query = filters.query.trim().toLowerCase();
+  const hidden = (row: QueueRow) => row.hash === hash && !matchesFilters(row, filters, query);
   let index = 0;
   while (index < shown.length) {
     const category = shown[index].category;
@@ -182,15 +192,6 @@ export function buildQueue({ rows, filters, categories, toggled, hash }: BuildIn
     steps,
     visible,
   };
-}
-
-/** The row to select: the route's, else the first stepped row. */
-export function selectedRow(
-  rows: readonly QueueRow[],
-  steps: readonly QueueRow[],
-  hash?: number,
-): QueueRow | undefined {
-  return (hash !== undefined ? rows.find((row) => row.hash === hash) : undefined) ?? steps[0];
 }
 
 /** The row to move to after a decision, skipping rows that no longer need the user. */

@@ -162,6 +162,19 @@ afterEach(async () => {
 });
 
 describe('keyboard review flow', () => {
+  it('reuses the queue model while stepping among rows already in the list', async () => {
+    await mount('/compendium', true);
+    const model = useCompendiumQueueStore.getState().model;
+    await press('ArrowDown');
+    expect(title()).toContain('Sample 101');
+    expect(useCompendiumQueueStore.getState().selected).toBe(101);
+    expect(useCompendiumQueueStore.getState().model).toBe(model);
+    await press('ArrowDown');
+    expect(title()).toContain('Sample 102');
+    expect(useCompendiumQueueStore.getState().selected).toBe(102);
+    expect(useCompendiumQueueStore.getState().model).toBe(model);
+  });
+
   it('drafts the first proposal with one Enter, then moves to the next open entry', async () => {
     await mount();
     expect(title()).toContain('Sample 100');

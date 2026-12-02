@@ -44,7 +44,7 @@ import {
   asideKinds,
   buildQueue,
   nextOpenRow,
-  selectedRow,
+  pinnedQueueHash,
   type CategoryInfo,
   type QueueFilters,
 } from './queueView';
@@ -398,6 +398,9 @@ function Workspace({
           : undefined;
   const startsOnEditor = routeHash === undefined && !!startRow && openKinds.includes(startRow.kind);
   const currentHash = startsOnEditor ? startHash : routeHash;
+  const currentRow =
+    currentHash === undefined ? undefined : rows?.find((row) => row.hash === currentHash);
+  const pinnedHash = pinnedQueueHash(currentRow, filters);
   const model = useMemo(
     () =>
       buildQueue({
@@ -405,13 +408,13 @@ function Workspace({
         filters,
         categories,
         toggled,
-        hash: currentHash,
+        hash: pinnedHash,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, filters.show, filters.query, filters.group, categories, toggled, currentHash],
+    [rows, filters.show, filters.query, filters.group, categories, toggled, pinnedHash],
   );
   const selected = rows
-    ? selectedRow(rows, model.steps, currentHash)
+    ? currentRow ?? model.steps[0]
     : early && early.row.hash === currentHash
       ? early.row
       : undefined;
