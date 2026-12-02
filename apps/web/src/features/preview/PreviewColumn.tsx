@@ -477,7 +477,6 @@ function drawRewrite(
 
 interface ComparisonSpan extends MarkupSpan {
   compareClass?: string;
-  compareArrow?: string;
   compareSide?: 'base' | 'enhanced';
   compareOrigins?: CompareOrigin[];
 }
@@ -546,7 +545,8 @@ function ComparePlain({
       );
     });
   const slice = (part: MarkupSpan, slice: MarkupSpan, from: number) => {
-    slices.set(slice, { part, from });
+    const prior = slices.get(part);
+    slices.set(slice, { part: prior?.part ?? part, from: (prior?.from ?? 0) + from });
     return slice;
   };
   return line.table ? (
@@ -592,14 +592,7 @@ function compareParts(parts: MarkupSpan[], inSymbolRun?: boolean, decorate?: Com
         mark
       );
     }
-    return part.compareArrow ? (
-      <span
-        key={index}
-        className={previewStyles.enhancedArrow}
-        role="img"
-        aria-label={part.compareArrow}
-      />
-    ) : part.compareClass ? (
+    return part.compareClass ? (
       <span key={index} className={part.compareClass}>
         <PreviewSpan part={part} />
       </span>
@@ -657,15 +650,14 @@ const CompareRow = memo(
             return { ...part, compareOrigins };
           });
         }
-        const hasOld = preview ? segment.was.some(hasInk) : segment.was.length > 0;
-        const arrow = hasOld && (!preview || segment.now.some(hasInk));
+        const separate = segment.was.some(hasInk) && segment.now.some(hasInk);
         return [
           ...segment.was.map((part, index) => {
             const offset = x;
             x += part.text?.length ?? 0;
             return {
               ...part,
-              text: arrow && index === segment.was.length - 1 ? part.text?.trimEnd() : part.text,
+              text: separate && index === segment.was.length - 1 ? part.text?.trimEnd() : part.text,
               ...(decorate && {
                 compareOrigins: [{ side: 'base' as const, line: baseLine, offset }],
               }),
@@ -674,14 +666,7 @@ const CompareRow = memo(
                 : { compareClass: previewStyles.was }),
             };
           }),
-          ...(arrow
-            ? [
-                {
-                  classNames: ['arrow'],
-                  compareArrow: 'becomes',
-                },
-              ]
-            : []),
+          ...(separate ? [{ text: ' ' }] : []),
           ...segment.now.map((part) => {
             const offset = y;
             y += part.text?.length ?? 0;

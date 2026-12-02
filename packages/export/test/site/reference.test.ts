@@ -891,6 +891,37 @@ test('the showcase matches the editor preview text, styles, icon sequence, and n
     expect(actual.querySelector('.clarity-' + style)).not.toBeNull();
 });
 
+test('the showcase renders enhanced arrows inside colour tags with the standalone artwork', () => {
+  const source =
+    showcaseText +
+    '\n\n<enhanced/> <pve <enhanced/>31% /> <pvp [<enhanced/>17%] /> <exotic <enhanced/>Name />';
+  const local = compile({ ...input, showcase: { name: 'Feature showcase', text: source } }, file, {
+    catalog: { items: {}, categories: [] },
+  });
+  const wire = local.expanded!['-1'].descriptions.en!;
+  const actual: HTMLElement = renderer.renderDom(wire, { notes: 'inline', interactive: false });
+  const icons = Array.from(
+    actual.lastElementChild!.querySelectorAll('.clarity-icon-enhancedArrow'),
+  );
+  expect(icons).toHaveLength(4);
+  const art = (icon: Element) => Array.from(icon.querySelectorAll('img'), (img) => img.src);
+  for (const icon of icons) {
+    expect(art(icon)).toEqual(art(icons[0]));
+    expect(icon.matches('.clarity-pve, .clarity-pvp, .clarity-exotic')).toBe(false);
+  }
+  const editor = document.createElement('div');
+  editor.innerHTML = renderToStaticMarkup(
+    createElement(preview, { lines: parseMarkup(source, showcaseGlobals).lines }),
+  );
+  const last = editor.lastElementChild!;
+  expect(last.querySelectorAll('[class*="_enhancedArrow"]')).toHaveLength(4);
+  expect(last.querySelector('[class*="_pve"]')?.textContent).not.toContain('🡅');
+  expect(last.querySelector('[class*="_pvp"]')?.textContent).not.toContain('🡅');
+  expect(last.querySelector('[class*="_exotic"], [class*="_yellow"]')?.textContent).not.toContain(
+    '🡅',
+  );
+});
+
 test('page type lookup is restricted to published hashes and leaves kit bytes unchanged', () => {
   const published = JSON.parse(Buffer.from(plan.bytes).toString());
   published.perks['1001'] = { name: 'Published', description: 0 };

@@ -12,6 +12,7 @@ import {
 import type { MarkupLine, MarkupSpan } from '@clarity/core';
 import {
   arrowGlueLimit,
+  enhancedArrowSlices,
   symbolWrapEdges,
   symbolWrapRuns,
   type WrapPart,
@@ -246,11 +247,28 @@ const normalParts: RenderParts = (parts) =>
 const inertLinkParts: RenderParts = (parts) =>
   parts.map((part, index) => <PreviewSpan key={index} part={part} inertLinks />);
 
+const hasInlineEnhancedArrow = (part: MarkupSpan) =>
+  !part.title &&
+  !part.link &&
+  !part.classNames?.includes('enhancedArrow') &&
+  part.text?.includes('🡅');
+
 export function renderWrappedParts(
   parts: MarkupSpan[],
   draw: RenderParts = normalParts,
   slicePart?: SlicePart,
 ) {
+  if (parts.some(hasInlineEnhancedArrow)) {
+    parts = parts.flatMap((part) =>
+      hasInlineEnhancedArrow(part)
+        ? enhancedArrowSlices(part.text!).map(({ from, to, arrow }) => {
+            const slice = textPart(part, from, to);
+            if (arrow) slice.classNames = ['enhancedArrow'];
+            return slicePart ? slicePart(part, slice, from) : slice;
+          })
+        : [part],
+    );
+  }
   if (!parts.some(previewSymbol)) return draw(parts);
   const layout = parts.map((part) => ({
     text: part.text,

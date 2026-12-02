@@ -698,7 +698,7 @@ $symbol: 0.75rem;
   @include symbol-centre(0.857143em, -0.071429em);
 }
 .arrow::before {
-  background: currentColor;
+  background: var(--tp-text, var(--text));
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M11.25 6 6.75 9.5V7h-6V5h6V2.5Z'/%3E%3C/svg%3E")
     center / contain no-repeat;
 }

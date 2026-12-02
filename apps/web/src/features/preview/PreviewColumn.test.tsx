@@ -263,9 +263,8 @@ describe('PreviewColumn', () => {
         .trim();
     expect(ink('del[title="Base only"]')).toBe('14');
     expect(ink('ins[title="Enhanced only"]')).toBe('🡅13');
-    expect(
-      row.querySelector('[aria-label="becomes"]')?.closest('[class*=iconGlue]')?.textContent,
-    ).toContain('14🡅13');
+    expect(row.textContent).toContain('14 🡅13');
+    expect(row.querySelectorAll(`.${styles.enhancedArrow}, .${styles.arrow}`)).toHaveLength(1);
     // Compare is one body under the one header: no second perk header.
     expect(host.querySelectorAll('header')).toHaveLength(1);
   });
@@ -292,6 +291,23 @@ describe('PreviewColumn', () => {
     expect(body.textContent).toBe('Grants extra damage for several seconds.');
   });
 
+  it('separates changed values with a space and renders only authored arrow artwork', async () => {
+    const before = parseMarkup('Grants 20% damage for several seconds.').lines;
+    const selector = `.${styles.enhancedArrow}, .${styles.arrow}, [aria-label="becomes"]`;
+    for (const [prefix, arrows] of [
+      ['', 0],
+      ['<enhanced/> <arrow/> ', 2],
+    ] as const) {
+      const after = parseMarkup(`Grants ${prefix}15% damage for several seconds.`).lines;
+      await act(async () =>
+        root.render(<CompareLines comparison={compareRenders(before, after)} preview />),
+      );
+      const body = host.querySelector('[data-compare]')!;
+      expect(body.querySelectorAll(selector)).toHaveLength(arrows);
+      if (!arrows) expect(body.textContent).toBe('Grants 20% 15% damage for several seconds.');
+    }
+  });
+
   it('renders the authored enhanced arrow and tracks its source offset', async () => {
     const before = parseMarkup('Grants damage for several seconds.').lines;
     const after = parseMarkup('Grants <enhanced/> extra damage for several seconds.').lines;
@@ -314,6 +330,27 @@ describe('PreviewColumn', () => {
     expect(altered).toHaveLength(1);
     expect(altered[0][1]).toEqual([
       { side: 'enhanced', line: after[0], offset: 'Grants '.length + arrow.text!.length + 1 },
+    ]);
+  });
+
+  it('keeps report origins when a coloured span splits at an enhanced glyph', async () => {
+    const markup = parseMarkup('Grants <pve <enhanced/>20% damage /> for several seconds.').lines;
+    const decorate = vi.fn<CompareDecoration>((part) => part.text);
+    await act(async () =>
+      root.render(
+        <CompareLines
+          comparison={compareRenders(markup, markup, true)}
+          preview
+          decorate={decorate}
+        />,
+      ),
+    );
+    expect(host.querySelectorAll(`.${styles.enhancedArrow}`)).toHaveLength(1);
+    const styled = markup[0].linesContent!.find((part) => part.text?.includes('🡅'))!;
+    const value = decorate.mock.calls.find(([part]) => part.text?.startsWith('0%'));
+    expect(value?.[1]).toEqual([
+      { side: 'base', part: styled, offset: '🡅2'.length },
+      { side: 'enhanced', part: styled, offset: '🡅2'.length },
     ]);
   });
 

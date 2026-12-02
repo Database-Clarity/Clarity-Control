@@ -159,7 +159,7 @@ describe('report form states', () => {
       host.querySelector('[aria-label="Compare Base and Enhanced tooltip text"]');
     const value = (side: string) =>
       [...(compare()?.querySelectorAll<HTMLElement>(`[data-report-side="${side}"]`) ?? [])]
-        .find((node) => node.textContent === (side === 'base' ? '5' : '1'))
+        .find((node) => node.textContent?.trim() === (side === 'base' ? '5%' : '10%'))
         ?.closest<HTMLElement>('[role="button"]');
     await until(() => Boolean(value('base') && value('enhanced')), 'both values in one Compare');
     expect(compare()?.querySelector('[aria-label="Base version"]')).toBeNull();
@@ -183,11 +183,11 @@ describe('report form states', () => {
       notes: [
         {
           source: { viewed_hash: 100, variant: 'base' },
-          anchor: { exact: '5' },
+          anchor: { exact: '5%' },
         },
         {
           source: { viewed_hash: 101, variant: 'enhanced' },
-          anchor: { exact: '1' },
+          anchor: { exact: '10%' },
         },
       ],
     });
