@@ -49,8 +49,16 @@ export async function validate(
     }
     return value;
   };
+  const publisher = (await read('.publisher/config.json'))?.value as
+    | { liveBranch?: string }
+    | undefined;
   const repo = {
-    env: { GENERATOR_OWNER: 'offline', GENERATOR_REPO: 'facts', GENERATOR_BRANCH: 'a'.repeat(40) },
+    env: {
+      GENERATOR_OWNER: 'offline',
+      GENERATOR_REPO: 'facts',
+      GENERATOR_BRANCH: 'a'.repeat(40),
+      LIVE_BRANCH: publisher?.liveBranch,
+    },
     spend() {},
     head: async () => head,
     file: read,

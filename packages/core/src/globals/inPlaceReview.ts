@@ -22,13 +22,13 @@ export const globalsInPlaceFenceSchema = z
   .strict();
 export type GlobalsInPlaceFence = z.infer<typeof globalsInPlaceFenceSchema>;
 
-export function translationAgeEnabled(fence: unknown, pin: unknown, destination?: string) {
+export function translationAgeEnabled(fence: unknown, pin: unknown, destination: string | undefined) {
   const parsed = globalsInPlaceFenceSchema.safeParse(fence).data;
   const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
   return (
     parsed?.state === 'active' &&
     parsed.translationAge === true &&
-    (destination === undefined || parsed.destination === destination) &&
+    parsed.destination === destination &&
     Array.isArray(capabilities) &&
     capabilities.includes(translationAgeCapability)
   );

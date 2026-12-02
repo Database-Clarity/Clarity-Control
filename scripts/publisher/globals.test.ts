@@ -447,6 +447,45 @@ describe('in-place shared text publication', () => {
   const live = (f: Awaited<ReturnType<typeof inPlaceFixture>>) =>
     f.pub.read<LegacyInput>(f.git.tree(f.pub.head(f.options.liveBranch)), 'liveDescriptions.json')!;
 
+  it('keeps the legacy nested named-import fallback before the translation age fence', async () => {
+    const f = await inPlaceFixture();
+    const pin = f.read('.publisher/PIN');
+    pin.capabilities.push('translationAgeV1');
+    const beta = structuredClone(f.published.entries.find(({ id }) => id === f.entry.id)!);
+    delete beta.definitions.de;
+    f.change({ [f.entryPath]: beta, '.publisher/PIN': pin });
+    const publish = async (n: string, hashes: number[], globals?: ReturnType<typeof selection>) => {
+      const op = A.replace(/1$/, n);
+      await f.request(hashes, op, globals);
+      await f.pub.run(false);
+      const outcome = f.read(paths(op).log).result;
+      expect(outcome, JSON.stringify(outcome)).toMatchObject({ status: 'done' });
+    };
+    await publish('1', [], selection(pending(f).find(({ id }) => id === beta.id)!));
+    const byLanguage = (hash: number, en: string, de: string): Tooltip => ({
+      ...tooltip(hash, en),
+      text: { en: cell(en), de: cell(de) },
+    });
+    const leaf = byLanguage(140, 'English value #{Beta}', 'Deutscher Wert #{Beta}');
+    const source = byLanguage(
+      141,
+      'Source\nexport Clean (\nEnglish details\n)\nexport hidden Extra (\nimport main from 140\n)',
+      'Quelle\nexport Clean (\nDeutsche Details\n)\nexport hidden Extra (\nimport main from 140\n)',
+    );
+    const reader = byLanguage(
+      142,
+      'English intro\nimport Clean from 141',
+      'Deutsche Einleitung\nimport Clean from 141',
+    );
+    f.change({ 'tooltips/140.json': leaf, 'tooltips/141.json': source, 'tooltips/142.json': reader });
+    await publish('2', [140, 141]);
+    expect(live(f).perks[141]).toMatchObject({ editor: { de: { englishFallback: true } } });
+    await publish('3', [142]);
+    expect(live(f).perks[142]).toMatchObject({
+      editor: { de: { main: expect.stringContaining('English intro'), englishFallback: true } },
+    });
+  });
+
   it.each([
     'verified TEST',
     'no publisher capability',

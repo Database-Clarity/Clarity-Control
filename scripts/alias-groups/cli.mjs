@@ -32,9 +32,9 @@ export function frozen(data, head, clean = true) {
 }
 export function snapshot(data, head) {
   const paths = git(data, ['ls-tree', '-rz', '--name-only', head]).split('\0').filter(Boolean);
-  // Only the JSON documents needed by S2. The installed runtime is verified separately.
+  // Only the documents needed by S2, including the installed publisher's destination.
   const selected = paths.filter((p) =>
-    /^(tooltips\/\d+\.json|config\/.*\.json|\.publisher\/PIN|migration-archives\/alias-groups\/.*\.json)$/.test(
+    /^(tooltips\/\d+\.json|config\/.*\.json|\.publisher\/(?:PIN|config\.json)|migration-archives\/alias-groups\/.*\.json)$/.test(
       p,
     ),
   );

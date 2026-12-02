@@ -541,7 +541,7 @@ export function authoredInPlaceOptions(
           translationFallback: { evaluationAt: plan.age.evaluationAt },
           testNativeBaseEnhanced: true,
         }
-      : undefined,
+      : { legacyImportTraversal: true },
   );
 }
 
@@ -880,6 +880,7 @@ function selectedRelease(
               const document = priorDocument(hash);
               if (document) return { document };
             },
+            { legacyImportTraversal: !age },
           );
           try {
             const filled = exportLegacy(
@@ -990,10 +991,12 @@ function selectedRelease(
   const oldOptions = withImportedGlobalsFallback(
     { definitions: globalsInPlaceDefinitions(before.entries) },
     source,
+    { legacyImportTraversal: !age },
   );
   const publishedOptions = withImportedGlobalsFallback(
     { definitions: options.definitions },
     source,
+    { legacyImportTraversal: !age },
   );
   const refills = refillPublishedDocuments(
     live,

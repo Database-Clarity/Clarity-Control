@@ -113,6 +113,53 @@ test('explicit canonical, exact archives, staged diff, backup, and byte restore'
   assert.equal(git(data, ['status', '--porcelain']), '');
   assert.equal(readFileSync(join(data, 'tooltips/42.json'), 'utf8'), original);
 });
+
+test('plan and apply use the pinned publisher destination for the translation age fence', async () => {
+  for (const [destination, liveBranch] of [
+    ['other', 'live'],
+    ['live', 'live'],
+    ['live', undefined],
+  ]) {
+    const { data, input, put } = fixture();
+    if (liveBranch) put('.publisher/config.json', { liveBranch });
+    put('.publisher/PIN', { capabilities: ['aliasGroups', 'translationAgeV1'] });
+    put('config/globals-in-place.json', {
+      state: 'active',
+      destination,
+      legacyData: '1'.repeat(40),
+      legacyLive: '2'.repeat(40),
+      migratedLive: '3'.repeat(40),
+      translationAge: true,
+    });
+    const path = 'tooltips/42.json';
+    const root = JSON.parse(readFileSync(join(data, path), 'utf8'));
+    root.text.de = {
+      ...root.text.en,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      sourceUpdatedAt: '2026-01-01T00:00:00.000Z',
+      text: 'Zusätzliche Information:\nimport main from 60',
+    };
+    put(path, root);
+    git(data, ['add', '.']);
+    git(data, ['commit', '-m', 'Arm translation age and add a stale translation']);
+    input.head = git(data, ['rev-parse', 'HEAD']).trim();
+    input.groups = [{ canonical: 42, members: [42, 43], acknowledgeConflicts: true }];
+    const out = join(data, '..', `destination-${liveBranch ?? 'absent'}-${Date.now()}`);
+    if (destination === liveBranch) {
+      await assert.rejects(makePlan(data, input, out), {
+        status: 422,
+        message: 'Tooltip 42 (de) has invalid markup after grouping',
+      });
+    } else {
+      const plan = await makePlan(data, input, out);
+      assert.deepEqual(plan.responses[0].affectedCanonicals, [42, 43]);
+      const bytes = JSON.stringify(plan, null, 2) + '\n';
+      writeFileSync(join(out, 'plan.json'), bytes);
+      await main(['apply', '--data', data, '--plan', out, '--sha', digest(bytes)]);
+    }
+  }
+});
+
 test('rejects stale head, dirty clone, implicit canonical, overlap, and unauthorized actor', async () => {
   for (const change of [
     (f) => {

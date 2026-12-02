@@ -476,6 +476,7 @@ export function withImportedGlobalsFallback(
     preserveMarkupForPreview?: boolean;
     translationFallback?: TranslationFallbackMode;
     testNativeBaseEnhanced?: boolean;
+    legacyImportTraversal?: boolean;
   },
 ): GlobalsInPlaceOptions {
   const cache = new Map<
@@ -520,6 +521,34 @@ export function withImportedGlobalsFallback(
     cache.set(hash, inspected);
     return inspected;
   };
+  if (exportOptions?.legacyImportTraversal) {
+    // Before translation age, a numeric import inherited fallback through both cells.
+    const inherited = (
+      text: string,
+      lang: Lang,
+      visited: Set<number>,
+    ): MissingGlobalTranslation | undefined => {
+      for (const line of markupImports(text)) {
+        const target = / from (\d+) *$/.exec(line)?.[1];
+        if (!target || visited.has(Number(target))) continue;
+        const hash = Number(target);
+        visited.add(hash);
+        const { editor, causes } = inspect(hash);
+        const local = editor?.[lang];
+        const cause =
+          causes.get(lang) ??
+          (local && !local.englishFallback
+            ? inherited(`${local.main}\n${local.secondary}`, lang, visited)
+            : undefined);
+        if (cause) return cause;
+      }
+    };
+    return {
+      ...options,
+      importFallback: (text, lang) =>
+        text.includes('import ') ? inherited(text, lang, new Set()) : undefined,
+    };
+  }
   const inherited = (
     text: string,
     lang: Lang,
