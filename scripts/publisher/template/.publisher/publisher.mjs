@@ -23161,7 +23161,7 @@ var init_model = __esm({
 function translationAgeEnabled(fence, pin, destination) {
   const parsed = globalsInPlaceFenceSchema.safeParse(fence).data;
   const capabilities = pin?.capabilities;
-  return parsed?.state === "active" && parsed.translationAge === true && (destination === void 0 || parsed.destination === destination) && Array.isArray(capabilities) && capabilities.includes(translationAgeCapability);
+  return parsed?.state === "active" && parsed.translationAge === true && parsed.destination === destination && Array.isArray(capabilities) && capabilities.includes(translationAgeCapability);
 }
 var oid, globalsInPlacePath, globalsInPlaceCapability, translationAgeCapability, globalsInPlaceFenceSchema, globalsPendingSchema, globalPublishSelectionSchema;
 var init_inPlaceReview = __esm({
@@ -27398,6 +27398,25 @@ function withImportedGlobalsFallback(options, source2, exportOptions) {
     cache.set(hash2, inspected);
     return inspected;
   };
+  if (exportOptions?.legacyImportTraversal) {
+    const inherited2 = (text, lang, visited) => {
+      for (const line of markupImports(text)) {
+        const target = / from (\d+) *$/.exec(line)?.[1];
+        if (!target || visited.has(Number(target))) continue;
+        const hash2 = Number(target);
+        visited.add(hash2);
+        const { editor, causes } = inspect(hash2);
+        const local = editor?.[lang];
+        const cause = causes.get(lang) ?? (local && !local.englishFallback ? inherited2(`${local.main}
+${local.secondary}`, lang, visited) : void 0);
+        if (cause) return cause;
+      }
+    };
+    return {
+      ...options,
+      importFallback: (text, lang) => text.includes("import ") ? inherited2(text, lang, /* @__PURE__ */ new Set()) : void 0
+    };
+  }
   const inherited = (text, lang, visited, part = "main") => {
     for (const line of markupImports(text)) {
       const match = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
@@ -33604,7 +33623,7 @@ function authoredInPlaceOptions(pub, tree, live, plan, documents, aliases) {
     plan.age ? {
       translationFallback: { evaluationAt: plan.age.evaluationAt },
       testNativeBaseEnhanced: true
-    } : void 0
+    } : { legacyImportTraversal: true }
   );
 }
 function assertScheduledGlobalNames(documents, plan) {
@@ -33847,7 +33866,8 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
             (hash2) => {
               const document = priorDocument(hash2);
               if (document) return { document };
-            }
+            },
+            { legacyImportTraversal: !age }
           );
           try {
             const filled = exportLegacy(
@@ -33949,11 +33969,13 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
   };
   const oldOptions = withImportedGlobalsFallback(
     { definitions: globalsInPlaceDefinitions(before.entries) },
-    source2
+    source2,
+    { legacyImportTraversal: !age }
   );
   const publishedOptions = withImportedGlobalsFallback(
     { definitions: options.definitions },
-    source2
+    source2,
+    { legacyImportTraversal: !age }
   );
   const refills = refillPublishedDocuments(
     live,
