@@ -1029,12 +1029,11 @@ export function ClarityEditor({
       previous.globals.titles === globals.titles &&
       previous.globals.type === globals.type &&
       offersBaseEnhanced(previous.globals) === offersBaseEnhanced(globals);
-    const importFree = !hasImportDependencies(value, globals);
     if (
       previous.lang === lang &&
-      (previous.globals === globals || (sameDefinitions && importFree)) &&
       previous.readOnly === readOnly &&
-      previous.requireEnglish === requireEnglish
+      previous.requireEnglish === requireEnglish &&
+      (previous.globals === globals || (sameDefinitions && !hasImportDependencies(value, globals)))
     )
       return;
     configured.current = { lang, globals, readOnly, requireEnglish };

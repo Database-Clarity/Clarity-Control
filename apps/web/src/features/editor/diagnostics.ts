@@ -14,9 +14,24 @@ import { numberVariableIssues } from './numbers/diagnostics';
 
 const validation = new WeakMap<MarkupGlobals, Map<string, ReturnType<typeof validateText>>>();
 const importFreeValidation = new Map<string, ReturnType<typeof validateText>>();
+let scannedDefinitions: { variables: string; titles: string; hasImports: boolean } | undefined;
 
 export function hasImportDependencies(text: string, globals: MarkupGlobals): boolean {
-  return [text, globals.variables, globals.titles].some((source) => source.includes('import '));
+  if (text.includes('import ')) return true;
+  const { variables, titles } = globals;
+  // A new draft creates a new import catalogue, but usually keeps the shared definitions.
+  if (
+    !scannedDefinitions ||
+    scannedDefinitions.variables !== variables ||
+    scannedDefinitions.titles !== titles
+  ) {
+    scannedDefinitions = {
+      variables,
+      titles,
+      hasImports: variables.includes('import ') || titles.includes('import '),
+    };
+  }
+  return scannedDefinitions.hasImports;
 }
 /** Status and decorations validate the same immutable globals snapshot during a render. */
 export function validateEditorText(
