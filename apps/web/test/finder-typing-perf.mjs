@@ -97,7 +97,10 @@ async function capture(url, arm, rate, round, { surface, route, field, query }) 
 
     const trace = `${surface}-${arm}-${rate}x-${round}.json`;
     await endTrace(cdp, trace);
-    const events = traceEvents(resolve(out, trace));
+    // Recent Chromium builds give the thread's top-level task a qualified name.
+    const events = Array.from(traceEvents(resolve(out, trace)), (event) =>
+      event.name === 'ThreadControllerImpl::RunTask' ? { ...event, name: 'RunTask' } : event,
+    );
     const start = events.find((event) => event.name === 'finder-typing-start');
     assert(start, 'Missing typing start marker');
     const main = (event) => event.pid === start.pid && event.tid === start.tid;
@@ -119,7 +122,7 @@ async function capture(url, arm, rate, round, { surface, route, field, query }) 
       .sort((a, b) => a.timeStamp - b.timeStamp);
     assert.equal(keys.length, query.length, 'EventTiming key count');
     // The shared matcher treats editor Paint nodes as its fallback. Admit only Finder nodes here.
-    const scopedPaints = Array.from(events, (event) => {
+    const scopedPaints = events.map((event) => {
       if (event.name !== 'Paint' || !event.args?.data) return event;
       const data = event.args.data;
       const nodeName = classes.some((name) => data.nodeName?.includes(name)) ? 'cm-finder' : '';
