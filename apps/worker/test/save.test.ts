@@ -890,6 +890,47 @@ describe('still correct', () => {
     });
   });
 
+  it('keeps the later accepted confirmation when both sources have been superseded', async () => {
+    const { base } = setup();
+    const original = '2025-12-01T00:00:00Z';
+    const historical: Tooltip = {
+      ...base,
+      englishSuccessors: { [original]: old },
+      text: {
+        en: { ...base.text.en!, text: 'Original English', updatedAt: old },
+        de: { ...base.text.de!, updatedAt: original, sourceUpdatedAt: original },
+      },
+    };
+    const head: Tooltip = {
+      ...base,
+      englishSuccessors: { [original]: old, [old]: reviewedAt, [reviewedAt]: revised },
+      text: {
+        en: { ...base.text.en!, text: 'Third English', updatedAt: revised },
+        de: { ...base.text.de!, updatedAt: reviewedAt, sourceUpdatedAt: reviewedAt },
+      },
+    };
+    const next: Tooltip = {
+      ...head,
+      text: {
+        ...head.text,
+        de: { ...base.text.de!, updatedAt: sentAt, updatedBy: 'dan', sourceUpdatedAt: old },
+      },
+    };
+    await expect(planSaveChanges(
+      { changes: [{ hash: 123, base: head, next, translationAge: true, translationRevisions: {
+        de: { commit: sha(3), sourceUpdatedAt: old },
+      } }], message: 'Confirm earlier German' },
+      { role: 'translator', login: 'dan', languages: ['de'] },
+      [{ value: head }],
+      {},
+      () => undefined,
+      Date.parse(sentAt),
+      { login: 'dan', headCommit: sha(4), read: () => historical },
+      undefined,
+      true,
+    )).resolves.toMatchObject({ writes: {}, tooltips: [head] });
+  });
+
   it.each([
     ['unknown historical source', old, undefined, false],
     ['future source, even with an edge', revised, { [revised]: sentAt }, false],

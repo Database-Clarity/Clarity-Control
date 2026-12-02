@@ -470,10 +470,14 @@ async function verifyTranslationRevisions(
       // A later confirmation (or a retry of this one) already covers what was reviewed.
       const priorSource = before.sourceUpdatedAt;
       const reviewedSource = proof.sourceUpdatedAt;
+      const successors = merged.englishSuccessors;
       if (
         priorSource === reviewedSource ||
         (knowsSource
-          ? priorSource === head.text.en.updatedAt && reviewedSource !== priorSource
+          ? priorSource === head.text.en.updatedAt ||
+            (priorSource !== undefined &&
+              Date.parse(successors?.[priorSource] ?? '') >=
+                Date.parse(successors?.[reviewedSource] ?? ''))
           : Date.parse(priorSource ?? '') >= sourceAt)
       ) {
         merged.text[lang] = before;
