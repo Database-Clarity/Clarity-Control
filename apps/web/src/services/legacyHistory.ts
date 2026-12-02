@@ -1,7 +1,7 @@
 import { languages, type Tooltip } from '@clarity/core';
 import { z } from 'zod';
 import type { HistoryCommit } from './history';
-import type { RevisionCache } from '../features/history/revisions';
+import type { RevisionCache, RevisionDiffSource } from '../features/history/revisions';
 
 // Frozen artifact commit; publication requires independent data verification.
 export const legacyHistoryCommit = 'ca7d872d64512bc9ecba094dac6e368f65e1fea5';
@@ -125,6 +125,16 @@ export function legacyRevisionCache(lane: LegacyLane): RevisionCache {
   const versions = new Map(
     lane.revisions.map((revision) => [revision.commit, legacyTooltip(lane.hash, revision)]),
   );
+  // Each publish against the one before it (owner 2026-11-28), like every other revision.
+  const peekSource = (entries: HistoryCommit[], index: number): RevisionDiffSource => {
+    const prior = entries[index + 1];
+    return {
+      revision: versions.get(entries[index].commit) ?? null,
+      previous: prior ? (versions.get(prior.commit) ?? null) : null,
+      hasPredecessor: Boolean(prior),
+      previousCommit: prior ?? null,
+    };
+  };
   return {
     identity: -lane.sourceHash,
     // This adapter reads already-loaded immutable values; no request is pending.
@@ -132,15 +142,7 @@ export function legacyRevisionCache(lane: LegacyLane): RevisionCache {
     version: async (commit) => versions.get(commit) ?? null,
     page: async () => commits,
     peekPage: () => commits,
-    // Each publish against the one before it (owner 2026-11-28), like every other revision.
-    async load(entries, index) {
-      const prior = entries[index + 1];
-      return {
-        revision: versions.get(entries[index].commit) ?? null,
-        previous: prior ? (versions.get(prior.commit) ?? null) : null,
-        hasPredecessor: Boolean(prior),
-        previousCommit: prior ?? null,
-      };
-    },
+    peekSource,
+    load: async (entries, index) => peekSource(entries, index),
   };
 }

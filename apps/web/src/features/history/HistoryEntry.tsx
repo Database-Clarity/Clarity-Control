@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -199,11 +200,12 @@ export const HistoryEntry = memo(function HistoryEntry(props: HistoryEntryProps)
         window.clearTimeout(timers.current.leave);
         window.clearTimeout(timers.current.intent);
         window.clearTimeout(timers.current.enter);
-        timers.current.intent = window.setTimeout(() => {
-          void props.cache
-            .load(props.commits, props.index, props.page, props.hasMore)
-            .catch(() => undefined);
-        }, 60);
+        if (!props.cache.peekSource)
+          timers.current.intent = window.setTimeout(() => {
+            void props.cache
+              .load(props.commits, props.index, props.page, props.hasMore)
+              .catch(() => undefined);
+          }, 60);
         timers.current.enter = window.setTimeout(() => {
           captureAnchor();
           setHover(true);
@@ -399,7 +401,9 @@ function RevisionPopover({
   enterLast: boolean;
   onEnteredLast(): void;
 }) {
-  const [source, setSource] = useState<RevisionDiffSource>();
+  const immediate = useMemo(() => cache.peekSource?.(commits, index), [cache, commits, index]);
+  const [loaded, setSource] = useState<RevisionDiffSource>();
+  const source = immediate ?? loaded;
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [mode, setMode] = useState<'previous' | 'current'>('previous');
@@ -527,6 +531,7 @@ function RevisionPopover({
     };
   }, [anchor, initialGeometry, surface]);
   useEffect(() => {
+    if (cache.peekSource) return;
     let live = true;
     setError(undefined);
     cache.load(commits, index, page, hasMore).then(

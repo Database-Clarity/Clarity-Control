@@ -4,6 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { HistoryPanel } from './HistoryPanel';
+import { HistoryEntry } from './HistoryEntry';
+import { legacyRevisionCache } from '../../services/legacyHistory';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
@@ -114,6 +116,38 @@ it('waits for click after pointer focus instead of opening twice', async () => {
   await act(async () => entries()[1].click());
   expect(dialog()).not.toBeNull();
   expect(entries()[1].getAttribute('aria-expanded')).toBe('true');
+});
+
+it('opens an in-memory revision with its comparison in the first commit', () => {
+  const cache = legacyRevisionCache({
+    hash: 10,
+    sourceHash: 10,
+    verified: true,
+    revisions: [{ ...commit(1), text: { en: 'Old' } }, { ...commit(2), text: { en: 'New' } }],
+  });
+  const load = vi.spyOn(cache, 'load');
+  const commits = cache.peekPage(1)!;
+  act(() => {
+    root.render(
+      <ol>
+        <HistoryEntry
+          entry={commits[0]}
+          index={0}
+          commits={commits}
+          page={1}
+          hasMore={false}
+          cache={cache}
+          translator={false}
+          canRestore={false}
+          onRestore={() => undefined}
+          legacy
+        />
+      </ol>,
+    );
+  });
+  act(() => entries()[0].click());
+  expect(dialog()?.querySelector('[data-rendered-body] ins')?.textContent).toBe('New');
+  expect(load).not.toHaveBeenCalled();
 });
 
 it('keeps History open for a press inside an owned portaled dialog', async () => {

@@ -73,11 +73,13 @@ it('compares each publish with the publish before it', async () => {
   const entries = cache.peekPage(1)!;
   // Newest first: the deletion, then the older text.
   const deletion = await cache.load(entries, 0, 1, false);
+  expect(cache.peekSource?.(entries, 0)).toEqual(deletion);
   expect(deletion.revision).toBeNull();
   expect(deletion.previous?.text.en?.text).toBe('Old');
   expect(deletion.hasPredecessor).toBe(true);
   expect(deletion.previousCommit?.commit).toBe(sha);
   const earliest = await cache.load(entries, 1, 1, false);
+  expect(cache.peekSource?.(entries, 1)).toEqual(earliest);
   expect(earliest.revision?.text.en?.text).toBe('Old');
   expect(earliest.hasPredecessor).toBe(false);
 });

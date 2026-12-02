@@ -229,7 +229,10 @@ export function createRevisionCache(hash: number) {
 }
 
 type ScopedRevisionCache = ReturnType<typeof createRevisionCache>;
-export type RevisionCache = Omit<ScopedRevisionCache, 'classify' | 'peekChanges'>;
+export type RevisionCache = Omit<ScopedRevisionCache, 'classify' | 'peekChanges'> & {
+  /** Present only when this cache can read every revision pair without a request. */
+  peekSource?(commits: HistoryCommit[], index: number): RevisionDiffSource;
+};
 const caches = new Map<string, ScopedRevisionCache>();
 // Never reuse authenticated responses across sign-in or permission changes.
 useAuthStore.subscribe((state, previous) => {
