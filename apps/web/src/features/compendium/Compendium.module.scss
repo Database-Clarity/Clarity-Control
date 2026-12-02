@@ -82,6 +82,10 @@
   min-width: 0;
   padding-bottom: 0.5rem;
   font-size: 0.8125rem;
+  // Keep the pane's scroll geometry during the grace before the skeleton can show.
+  &[aria-hidden='true'] {
+    visibility: hidden;
+  }
   p {
     margin: 0 0 0.375rem;
   }

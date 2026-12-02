@@ -286,7 +286,7 @@ export function CompendiumPanel({
   }, [base, incomingLink, source, incomingMatch, incomingApproval, editor, stepping]);
   const prepare = useCallback(
     (signal: AbortSignal) => {
-      // Keep the old pane until the incoming row can be prepared. Committing an
+      // Wait until the incoming row can be prepared. Committing an
       // empty pane first would paint its plain cell and then replace it again
       // when the worker projection arrives.
       if (stepping || awaitingMatch) return false;
@@ -318,8 +318,8 @@ export function CompendiumPanel({
     displayed.compendium || drafts[displayed.hash]?.next.compendium
       ? undefined
       : (matches?.get(displayed.hash) ?? displayedApproval?.resolution);
-  // A priority reply may contain only the incoming row. Preserve the visible
-  // row until the handoff commits.
+  // A priority reply may contain only the incoming row. Retain the mounted row's
+  // data until the handoff commits.
   const previousMatch = useRef({ base: displayed, value: currentMatch });
   const navigating = displayed !== base;
   // Entries the shipped decisions rule out need no Compendium row: the pane then offers the tab, not a review.
@@ -370,7 +370,7 @@ export function CompendiumPanel({
   );
 }
 
-// Rapid finder navigation keeps the previous styled cell until React can paint the final item.
+// Rapid finder navigation retains the mounted cell until React can paint the final item.
 // The cheap wrapper absorbs intermediate items; link/review actions pause while it catches up.
 const PaneContents = memo(function PaneContents({
   base,
@@ -536,7 +536,7 @@ const PaneContents = memo(function PaneContents({
   useEffect(() => {
     if (!waiting) onCommitted(base.hash);
   }, [base.hash, waiting, onCommitted]);
-  const retainedPane = useRef<ReturnType<typeof RightPane>>();
+  const retainedPane = useRef<{ hash: number; pane: ReturnType<typeof RightPane> }>();
   const wasStepping = useRef(false);
   const hasContent = useRef(false);
   // One discrete step (a finder pick, one Shift+wheel notch) holds the pane through the
@@ -616,6 +616,7 @@ const PaneContents = memo(function PaneContents({
   }, [waiting, base.hash, compendium?.fetchedAt, comparisonBefore, comparisonAfter]);
 
   const diffToggle = <CompendiumDiffModeToggle mode={diffMode} onChange={setDiffMode} />;
+  const stale = base.hash !== target;
   // One header for the loaded and the loading pane, so its controls stay painted and unchanged
   // through every entry switch (U-OWN1). Sheet colours, zoom, and the diff view are device
   // settings and never disable; Link keeps its look and only ignores clicks while the entry is
@@ -653,6 +654,7 @@ const PaneContents = memo(function PaneContents({
         className={styles.zoom}
         data-scale={scale}
         data-match-hash={base.hash}
+        aria-hidden={stale || undefined}
         data-match-state={
           matchError ? 'error' : loading || (!link && matching && !matched) ? 'loading' : 'ready'
         }
@@ -927,15 +929,18 @@ const PaneContents = memo(function PaneContents({
   const shownHeader = useRef<{ comparison: boolean; linked: boolean }>();
   useLayoutEffect(() => {
     if (!waiting) {
-      retainedPane.current = pane;
+      retainedPane.current = { hash: base.hash, pane };
       hasContent.current = true;
     }
     if (!holding) shownHeader.current = { comparison: !!(match || approved), linked: !!link };
   });
   if (!holding) return pane;
+  const targetItem = data && itemFor(target, data);
+  const targetLabel = `Compendium for ${targetItem?.name ?? target}`;
   if (!stepping && !wasStepping.current && !showSkeleton)
     return cloneElement(pane, {
       busy: true,
+      label: targetLabel,
       children: (
         <>
           {pane.props.children}
@@ -944,7 +949,7 @@ const PaneContents = memo(function PaneContents({
       ),
     });
   const previous = retainedPane.current;
-  const oldContent = previous?.props.children;
+  const oldContent = previous?.pane.props.children;
   const pendingItem = data && itemFor(pendingBase.hash, data);
   // A matched entry with approval evidence compares like a link: reserve its switch and rows.
   const expectComparison =
@@ -955,22 +960,18 @@ const PaneContents = memo(function PaneContents({
   const loadingHeader = shownHeader.current
     ? paneHeader(shownHeader.current.comparison, shownHeader.current.linked, true)
     : paneHeader(expectComparison, !!pendingLink, true);
-  // The skeleton stands for the route's entry, which can be ahead of the incoming document.
-  const targetItem = data && itemFor(target, data);
-  return cloneElement(previous ?? pane, {
+  // Keep the previous body mounted during the handoff, outside the paint and accessibility tree.
+  const hidePrevious = previous?.hash !== target || showSkeleton;
+  return cloneElement(previous?.pane ?? pane, {
     busy: true,
-    // The pane's name follows what it shows: the held entry until the skeleton replaces it.
-    label:
-      showSkeleton || !previous
-        ? `Compendium for ${targetItem?.name ?? target}`
-        : previous.props.label,
+    label: targetLabel,
     header: loadingHeader,
     children: (
       <>
         {isValidElement<{ hidden?: boolean; 'aria-hidden'?: boolean }>(oldContent) &&
           cloneElement(oldContent, {
             hidden: showSkeleton,
-            'aria-hidden': showSkeleton || undefined,
+            'aria-hidden': hidePrevious || undefined,
           })}
         <SkeletonStatus>Loading Compendium…</SkeletonStatus>
         {showSkeleton && (
