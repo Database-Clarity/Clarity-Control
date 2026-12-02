@@ -144,10 +144,13 @@ export const useDataStore = create<DataState>((set, get) => ({
           ? await conflicts
           : undefined;
       const assemble = (): EditorData => {
+        const savedBundle = applySavedOverlay(bundle);
+        // Loaded markers are shared by Review snapshots. Replacements get a new map.
+        Object.freeze(savedBundle.pushed);
         const base: EditorData = {
           ...catalog,
           generatorAliases: catalog.aliases,
-          bundle: applySavedOverlay(bundle),
+          bundle: savedBundle,
           tooltipSnapshot: bundle,
         };
         return hasSandboxTargets(bundle.sandboxPointers) || bundle.aliasGroups

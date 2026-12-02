@@ -96,6 +96,7 @@ export function publishSidebar(
   sidebar.setPendingChanges(sidebarChanges(entries));
 }
 function sameMarkers(a: Record<string, string>, b: Record<string, string>): boolean {
+  if (a === b) return true;
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
@@ -155,7 +156,7 @@ export function pendingTooltips(
   )
     return existing.pending;
   const snapshot = {
-    markers: { ...pushed },
+    markers: Object.isFrozen(pushed) ? pushed : { ...pushed },
     pending: computePending(data, pushed, settled),
     entries: undefined as PendingTooltip[] | undefined,
     aliases: data.aliases,

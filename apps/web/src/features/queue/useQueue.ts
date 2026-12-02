@@ -104,12 +104,12 @@ export function useWorkThrough(routeState: unknown, allowPaused = true): WorkThr
  * The queue ends only once the list is reached: a Leave the leave guard refuses, or one opened in
  * another tab, leaves it running. Back to the queue's entry works it again; Forward here leaves.
  */
-export function useLeftQueue(): void {
+export function useLeftQueue(enabled = true): void {
   const { key, state } = useLocation();
   const left = (state as { workThroughLeft?: unknown } | null)?.workThroughLeft;
   useEffect(() => {
-    if (typeof left !== 'string') return;
+    if (!enabled || typeof left !== 'string') return;
     const store = useWorkQueues.getState();
     if (store.active === left) store.end(left);
-  }, [key, left]);
+  }, [enabled, key, left]);
 }

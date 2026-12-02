@@ -88,10 +88,12 @@ export function finderWorklistKey(
 /** The only finder container change: keep all picker UI inside the existing blur boundary. */
 export function FinderWorklistScope({
   controller,
+  enabled = true,
   children,
   ...props
 }: HTMLAttributes<HTMLDivElement> & {
   controller: FinderWorklistController;
+  enabled?: boolean;
   children: ReactNode;
 }) {
   // Rows need no subscriptions. One boundary owns selection updates, and rows render their
@@ -99,6 +101,7 @@ export function FinderWorklistScope({
   const selection = useStore(controller);
   const user = useAuthStore((state) => Boolean(state.user));
   const value = useMemo(() => ({ controller, selection, user }), [controller, selection, user]);
+  if (!enabled) return <div {...props}>{children}</div>;
   const selecting = user && selection.selecting;
   return (
     <Context.Provider value={value}>
@@ -134,8 +137,9 @@ export function FinderWorklistRow({
   global?: boolean;
   children: ReactNode;
 }) {
-  const { controller, selection, user } = useContext(Context)!;
-  if (global || !user || !selection.selecting) return children;
+  const context = useContext(Context);
+  if (global || !context?.user || !context.selection.selecting) return children;
+  const { controller, selection } = context;
   const selected = selection.selected.some((item) => item.hash === hash);
   return (
     // While selecting, the checkbox takes the row icon's place: the row keeps its width.

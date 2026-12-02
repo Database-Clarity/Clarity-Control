@@ -1,57 +1,38 @@
 import { isMovedInactive, resolveAlias, type Association, type Lang } from '@clarity/core';
+import type { Item } from '../../services/generator';
 import type { EditorData } from '../../stores/data';
 import { itemFor } from '../navigation/catalog';
 
-interface Candidate {
-  hash: number;
-  name: string;
-  search: string[];
-}
-const candidateIndexes = new WeakMap<EditorData, Candidate[]>();
+const targetItems = new WeakMap<EditorData, Item[]>();
 
-function candidateIndex(data: EditorData) {
-  const cached = candidateIndexes.get(data);
+export function associationTargetItems(data: EditorData) {
+  const cached = targetItems.get(data);
   if (cached) return cached;
-  const candidates = new Map<number, Candidate>();
-  const hashes = new Set([
-    ...Object.keys(data.items),
-    ...Object.keys(data.bundle.tooltips),
-    ...Object.keys(data.aliases),
-  ]);
-  for (const hash of hashes) {
-    const canonical = resolveAlias(Number(hash), data.aliases);
-    if (canonical <= 3 || data.bundle.tooltips[canonical]?.archive) continue;
-    let candidate = candidates.get(canonical);
-    if (!candidate) {
-      candidate = { hash: canonical, name: itemFor(canonical, data)?.name ?? '', search: [] };
-      candidates.set(canonical, candidate);
-    }
-    const item = itemFor(Number(hash), data) ?? itemFor(canonical, data);
-    candidate.search.push(hash);
-    if (item) candidate.search.push(item.name.toLowerCase());
-  }
-  const index = [...candidates.values()].sort(
-    (left, right) => left.name.localeCompare(right.name) || left.hash - right.hash,
-  );
-  candidateIndexes.set(data, index);
-  return index;
-}
-
-export function associationCandidates(
-  data: EditorData,
-  query: string,
-  self: number,
-  selected: readonly number[],
-) {
-  const search = query.trim().toLowerCase();
-  const excluded = new Set([self, ...selected].map((hash) => resolveAlias(hash, data.aliases)));
-  return candidateIndex(data)
-    .filter(
-      (candidate) =>
-        !excluded.has(candidate.hash) &&
-        (!search || candidate.search.some((token) => token.includes(search))),
+  const items: Item[] = [];
+  for (const key of new Set([...Object.keys(data.items), ...Object.keys(data.bundle.tooltips)])) {
+    const hash = Number(key);
+    if (
+      hash <= 3 ||
+      !Number.isInteger(hash) ||
+      hash > 0xffffffff ||
+      data.aliases[hash] ||
+      data.bundle.tooltips[hash]?.archive ||
+      isMovedInactive(hash, data.bundle.inactiveMoves)
     )
-    .map((candidate) => candidate.hash);
+      continue;
+    // Stored tooltips can survive without a catalogue entry. Text is optional for targets.
+    items.push(
+      itemFor(hash, data) ?? {
+        hash,
+        name: `Tooltip ${hash}`,
+        categoryId: 'other',
+        icon: '',
+        inGameDescription: '',
+      },
+    );
+  }
+  targetItems.set(data, items);
+  return items;
 }
 
 export const associationKindLabels = {

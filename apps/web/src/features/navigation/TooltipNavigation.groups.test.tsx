@@ -10,7 +10,7 @@ import { useDraftStore } from '../../stores/drafts';
 import { defaultDeviceSettings, useSettingsStore } from '../../stores/settings';
 import { FinderSheetContext } from './FinderSheetContext';
 import * as finderIcon from './FinderIcon';
-import { TooltipNavigation } from './TooltipNavigation';
+import { TooltipNavigation, TooltipSelectionFinder } from './TooltipNavigation';
 
 const item = (hash: number, name: string, categoryId: string, extra = {}) => ({
   hash,
@@ -313,6 +313,34 @@ describe('Exotic Weapons stepping', () => {
     expect(queued).toHaveBeenCalledOnce();
     await act(async () => root.render(null));
     queued.mock.calls[0][0]();
+    expect(warm).not.toHaveBeenCalled();
+  });
+
+  it('does not warm stepping neighbors when the association finder selects a weapon', async () => {
+    const warm = watchPreloads();
+    const source = {
+      ...data,
+      items: {
+        ...data.items,
+        101: { ...data.items[101], icon: '/common/step-association.png' },
+      },
+    };
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={['/t/100']}>
+          <TooltipSelectionFinder
+            data={source}
+            sourceHash={100}
+            targets={Object.values(source.items)}
+            excluded={new Set([100])}
+            onSelect={vi.fn()}
+            onDismiss={vi.fn()}
+          />
+        </MemoryRouter>,
+      ),
+    );
+    await choose(select('Weapon')!, '1001');
+    expect(select('Weapon')?.dataset.value).toBe('1001');
     expect(warm).not.toHaveBeenCalled();
   });
 

@@ -10,6 +10,10 @@
   min-width: 0;
   width: 100%;
 
+  &[data-variant='selection'] {
+    flex-wrap: wrap;
+  }
+
   // The phone finder: the controls on top, then the field, and the list open and filling the rest.
   &[data-variant='sheet'] {
     flex: 1 1 auto;
@@ -41,6 +45,15 @@
     flex: none;
     height: var(--tap);
   }
+
+  .finder[data-variant='selection'] & {
+    flex: 1 1 0;
+    min-width: min(100%, 7.5rem);
+  }
+}
+
+.finder[data-variant='selection'] .group {
+  flex-basis: 1.25rem;
 }
 
 .finder[data-variant='bar'] .artifactGroup {
@@ -66,6 +79,12 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+  }
+
+  .finder[data-variant='selection'] & {
+    flex-basis: 100%;
+    min-width: 0;
+    max-width: none;
   }
 }
 
@@ -140,6 +159,14 @@
     overscroll-behavior-y: contain;
   }
 
+  &[data-variant='selection'] {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    max-height: inherit;
+  }
+
   &[data-variant='sheet'] {
     position: static;
     flex: 1 1 auto;
@@ -149,6 +176,11 @@
     margin-top: 0.375rem;
     box-shadow: none;
   }
+}
+
+.selectionPopup {
+  position: fixed;
+  z-index: 40;
 }
 
 .listbox {
@@ -476,6 +508,7 @@
 // On the sheet, markers take only the space they draw. In a grouped row the context
 // runs underneath them, across the full text width.
 .popup[data-variant='sheet'] .option,
+.popup[data-variant='selection'] .option,
 .option[data-two-line] {
   --finder-marker-width: auto;
 
