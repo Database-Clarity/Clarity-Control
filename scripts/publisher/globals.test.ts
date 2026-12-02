@@ -613,6 +613,46 @@ describe('in-place shared text publication', () => {
     expect(f.git.head(L)).toBe(previous);
   });
 
+  it('names current and historical users together when a global withdrawal is refused', async () => {
+    const f = await inPlaceFixture('', false, 'Historisch #Beta', 'de');
+    arm(f);
+    f.change({ 'tooltips/140.json': tooltip(140, 'Current English #Beta') });
+    await pushArmed(f, '1', [140]);
+    delete f.entry.definitions.en;
+    f.change({ [f.entryPath]: f.entry });
+    const row = pending(f).find(({ id }) => id === f.entry.id)!;
+    const message = /Beta.*English.*#140.*#141.*Beta.*German.*publish the updated tooltip first/;
+    expect(row.refusal).toMatch(message);
+    const previous = f.git.head(L);
+    const op = A.replace(/1$/, '2');
+    await f.request([], op, selection(row), {}, undefined, { tooltips: {}, globals: {} });
+    await f.pub.run(false);
+    expect(f.read(paths(op).log).result).toMatchObject({
+      status: 'rejected', error: expect.stringMatching(message),
+    });
+    expect(f.git.head(L)).toBe(previous);
+  });
+
+  it('asks the German translator to publish removal of the reader before withdrawing an export', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const source = tooltip(140, 'English source');
+    source.text.de = cell('Deutsche Quelle\nexport Info (\nDeutsche Zeile\n)');
+    const reader = tooltip(142, 'English description');
+    reader.text.de = cell('Deutsche Einleitung\nimport Info from 140');
+    f.change({ 'tooltips/140.json': source, 'tooltips/142.json': reader });
+    await pushArmed(f, '1', [140, 142]);
+    const withdrawn = { ...source, text: { ...source.text, de: cell('Deutsche Quelle ohne Info') } };
+    f.change({ 'tooltips/140.json': withdrawn });
+    const previous = f.git.head(L)!;
+    const summary = await bundleTranslations(f.pub, f.current(), previous, { 140: withdrawn, 142: reader });
+    expect(summary.lanes.de?.find((row) => row.kind === 'tooltip' && row.hash === 140)).toMatchObject({
+      status: 'refused',
+      reason: expect.stringMatching(/Missing export Info from 140 for 142\/de.*Remove that use and publish/),
+    });
+    expect(f.git.head(L)).toBe(previous);
+  });
+
   it('refills a named reader when a source-only push removes, renames, and restores German Info', async () => {
     const f = await inPlaceFixture();
     arm(f);

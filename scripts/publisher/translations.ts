@@ -55,7 +55,11 @@ import {
 import { schedulePaths } from '@clarity/core/schedule';
 import { expandAliases } from '../../packages/export/src/converter/index.js';
 import { convertDescription } from '../../packages/export/src/converter/descriptionConverter.js';
-import { loadExports } from '../../packages/export/src/converter/converterFunctions/loadExports.js';
+import {
+  loadExports,
+  MissingNamedExport,
+  readNamedExport,
+} from '../../packages/export/src/converter/converterFunctions/loadExports.js';
 import type { LegacyInput } from '../../packages/export/src/legacy.js';
 import { readFormatV2Lines } from '../../packages/export/src/v2/compile.js';
 import { unloweredEntry } from './consumerOutput.js';
@@ -734,8 +738,25 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
           };
       }
     }
-    const fact = (data: LegacyInput, hash: number, expanded: ReturnType<typeof expandAliases>) =>
-      effectFacts(data, hash, lang, aliases, pub.options.facts, expanded);
+    const fact = (data: LegacyInput, hash: number, expanded: ReturnType<typeof expandAliases>) => {
+      try {
+        return effectFacts(data, hash, lang, aliases, pub.options.facts, expanded);
+      } catch (error) {
+        if (
+          age &&
+          data === next &&
+          row.kind === 'tooltip' &&
+          error instanceof MissingNamedExport &&
+          error.from !== 'global' &&
+          resolveAlias(Number(error.from), aliases) === row.hash &&
+          readNamedExport(beforeLookup, error.exportName, error.from, error.language, error.part) !==
+            undefined
+        ) {
+          throw new Error(`${error.message}. Remove that use and publish the updated tooltip first.`);
+        }
+        throw error;
+      }
+    };
     const facts = changed.map((hash) => [hash, fact(next, hash, lookup)] as const);
     if (changed.length) {
       // Outgoing reads introduced by a changed row already start from an affected root.

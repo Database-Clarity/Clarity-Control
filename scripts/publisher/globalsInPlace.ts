@@ -683,6 +683,7 @@ export function assertHistoricalSecondaries(
   selected: readonly GlobalRecord[],
   language?: Lang,
   withdrawals?: ReadonlySet<string>,
+  onWithdrawal?: (id: string, issue: string) => void,
 ) {
   if (
     !Object.values(live.perks).some(
@@ -708,12 +709,14 @@ export function assertHistoricalSecondaries(
         item.kind === kind &&
         (item.name === name || item.nameHistory.some((former) => former.name === name)),
     );
-    if (entry)
-      throw new Error(
-        withdrawals?.has(entry.id)
-          ? `Tooltip #${hash} still uses ${entry.name} in its older ${languageLabel(lang)} text. Remove that use and publish the updated tooltip first.`
-          : `Publish ${row.name || hash} first: its older text still uses ${entry.name}.`,
-      );
+    if (!entry) continue;
+    if (withdrawals?.has(entry.id)) {
+      const issue = `Tooltip #${hash} still uses ${entry.name} in its older ${languageLabel(lang)} text. Remove that use and publish the updated tooltip first.`;
+      if (onWithdrawal) onWithdrawal(entry.id, issue);
+      else throw new Error(issue);
+    } else {
+      throw new Error(`Publish ${row.name || hash} first: its older text still uses ${entry.name}.`);
+    }
   }
 }
 
@@ -829,6 +832,7 @@ function selectedRelease(
     return entry;
   });
   const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
+  const historical = new Map<string, string[]>();
   assertHistoricalSecondaries(
     pub,
     tree,
@@ -836,6 +840,11 @@ function selectedRelease(
     selected,
     undefined,
     age ? new Set(withdrawals.map(({ id }) => id)) : undefined,
+    age && ((id, issue) => {
+      const uses = historical.get(id) ?? [];
+      if (!uses.includes(issue)) uses.push(issue);
+      historical.set(id, uses);
+    }),
   );
   const liveDocs = publishedDocuments(pub, tree, live);
   const globals = new GlobalsPublisher(pub);
@@ -856,6 +865,8 @@ function selectedRelease(
       live,
       !!age,
     );
+    const uses = historical.get(entry.id);
+    if (uses) throw new Error([issue, ...uses].filter(Boolean).join(' '));
     if (issue) throw new Error(issue);
   }
 
