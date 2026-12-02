@@ -1,3 +1,5 @@
+@use 'wrappedInsertion';
+
 .comparison {
   min-width: 0;
   container: arms-diff / inline-size;
@@ -24,6 +26,16 @@
   background-position: 0 100%;
   background-size: 100% 3px;
   background-repeat: no-repeat;
+
+  &[data-continues-before],
+  &[data-continues-after],
+  &[data-contains-symbol] {
+    $gold: var(--tp-arrow, var(--enhanced));
+    @include wrappedInsertion.mark(
+      (var(--enhanced-underline-image), linear-gradient($gold, $gold)),
+      (100% 3px, 100% 1px)
+    );
+  }
 }
 
 .pair {

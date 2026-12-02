@@ -24,7 +24,13 @@ import {
   type Comparison,
 } from './compare';
 import { classNames, Lines, PreviewSpan, TooltipPreview } from './TooltipPreview';
-import { MarkupLines, renderWrappedParts, TitleAnchor } from './MarkupRenderer';
+import {
+  MarkupLines,
+  previewSymbol,
+  renderWrappedParts,
+  TitleAnchor,
+  type PartBoundaries,
+} from './MarkupRenderer';
 import styles from './PreviewColumn.module.scss';
 import previewStyles from './TooltipPreview.module.scss';
 import { Segmented } from '../../ui/RightPane';
@@ -492,7 +498,7 @@ function shiftedOrigins(origins: readonly CompareOrigin[], from: number) {
 function drawCompareParts(parts: MarkupSpan[], decorate?: CompareDecoration) {
   return renderWrappedParts(
     parts,
-    (parts, inSymbolRun) => compareParts(parts, inSymbolRun, decorate),
+    (parts, inSymbolRun, boundaries) => compareParts(parts, inSymbolRun, boundaries, decorate),
     decorate &&
       ((source: ComparisonSpan, slice, from) => ({
         ...slice,
@@ -556,7 +562,12 @@ function ComparePlain({
   );
 }
 
-function compareParts(parts: MarkupSpan[], inSymbolRun?: boolean, decorate?: CompareDecoration) {
+function compareParts(
+  parts: MarkupSpan[],
+  inSymbolRun?: boolean,
+  boundaries?: PartBoundaries,
+  decorate?: CompareDecoration,
+) {
   const span = (part: ComparisonSpan, key?: number) => (
     <PreviewSpan
       key={key}
@@ -568,29 +579,43 @@ function compareParts(parts: MarkupSpan[], inSymbolRun?: boolean, decorate?: Com
   const groups: ComparisonSpan[][] = [];
   for (const part of parts as ComparisonSpan[]) {
     const previous = groups.at(-1);
-    if (inSymbolRun && part.compareSide && previous?.[0].compareSide === part.compareSide)
+    if (
+      (part.compareSide === 'enhanced' || (inSymbolRun && part.compareSide === 'base')) &&
+      previous?.[0].compareSide === part.compareSide
+    )
       previous.push(part);
     else groups.push([part]);
   }
   return groups.map((group, index) => {
     const [part] = group;
-    if (part.compareSide) {
-      const Mark = part.compareSide === 'base' ? 'del' : 'ins';
+    if (part.compareSide === 'base')
+      return (
+        <del key={index} className={arms.base} title="Base only">
+          {group.map(span)}
+        </del>
+      );
+    if (part.compareSide === 'enhanced') {
+      const continuesBefore =
+        index === 0 &&
+        (boundaries?.before as ComparisonSpan | undefined)?.compareSide === 'enhanced';
+      const continuesAfter =
+        index === groups.length - 1 &&
+        (boundaries?.after as ComparisonSpan | undefined)?.compareSide === 'enhanced';
+      const containsSymbol = group.some(previewSymbol);
       const mark = (
-        <Mark
+        <ins
           key={index}
-          className={arms[part.compareSide]}
-          title={part.compareSide === 'base' ? 'Base only' : 'Enhanced only'}
+          className={arms.enhanced}
+          title="Enhanced only"
+          data-continues-before={continuesBefore || undefined}
+          data-continues-after={continuesAfter || undefined}
+          data-contains-symbol={containsSymbol || undefined}
         >
           {group.map(span)}
-        </Mark>
+        </ins>
       );
       // Let the wrapper take the flex alignment so the stripe stays on an inline text box.
-      return inSymbolRun && part.compareSide === 'enhanced' ? (
-        <span key={index}>{mark}</span>
-      ) : (
-        mark
-      );
+      return boundaries?.inSymbolJoin ? <span key={index}>{mark}</span> : mark;
     }
     return part.compareClass ? (
       <span key={index} className={part.compareClass}>

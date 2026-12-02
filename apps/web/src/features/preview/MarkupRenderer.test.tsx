@@ -230,14 +230,17 @@ it('keeps unchanged text between diff marks in a symbol run', async () => {
     );
     const glue = host.querySelector('[class*=iconGlue]')!;
     const [edge, tail, unchanged, last] = glue.children;
-    expect(edge.firstElementChild?.matches('ins')).toBe(true);
+    expect(edge.querySelector('ins[data-continues-after]')).not.toBeNull();
     expect(edge.textContent).toBe('K');
     expect(tail.matches('ins')).toBe(true);
     expect(tail.textContent).toBe('ine');
+    expect(tail.hasAttribute('data-continues-before')).toBe(true);
+    expect(tail.hasAttribute('data-continues-after')).toBe(false);
     expect(unchanged.matches('span')).toBe(true);
     expect(unchanged.textContent).toBe('t');
     expect(last.matches('ins')).toBe(true);
     expect(last.textContent).toBe('ic');
+    expect(last.hasAttribute('data-continues-before')).toBe(false);
     expect(glue.textContent).toBe('Kinetic');
     expect(glue.nextSibling?.textContent).toBe(' weapon');
   } finally {

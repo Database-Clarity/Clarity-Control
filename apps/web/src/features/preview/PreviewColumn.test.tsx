@@ -99,6 +99,39 @@ it('groups a changed element icon and its touching grapheme in Compare', async (
   expect(glue.textContent).toBe('Kinetic');
 });
 
+it('continues the Enhanced mark through a tagged Prismatic Facet in Compare', async () => {
+  const before = parseMarkup('Collecting a pickup grants the buff.').lines;
+  const after = parseMarkup('Collecting <prismatic Facet of Awakening /> grants the buff.').lines;
+  const decorate = vi.fn<CompareDecoration>((part) => part.text);
+  await act(async () =>
+    root.render(
+      <CompareLines comparison={compareRenders(before, after, true)} preview decorate={decorate} />,
+    ),
+  );
+  const [head, word, tail] = host.querySelectorAll('ins');
+  expect([head?.textContent, word?.textContent, tail?.textContent].join('')).toContain(
+    'Facet of Awakening',
+  );
+  expect(head.querySelector(`.${styles.prismatic}:not(.${styles.elementText})`)).not.toBeNull();
+  expect(head.hasAttribute('data-continues-before')).toBe(false);
+  expect(head.hasAttribute('data-continues-after')).toBe(true);
+  expect(word.hasAttribute('data-continues-before')).toBe(true);
+  expect(word.hasAttribute('data-continues-after')).toBe(true);
+  expect(tail.hasAttribute('data-continues-before')).toBe(true);
+  expect(tail.hasAttribute('data-continues-after')).toBe(false);
+  expect(host.querySelector('del')?.textContent).toBe('a ');
+  const offset = 'Collecting '.length;
+  for (const [text, start] of [
+    ['F', offset],
+    ['acet', offset + 1],
+    ['Awakening', offset + 'Facet of '.length],
+  ] as const) {
+    expect(decorate.mock.calls.find(([part]) => part.text === text)?.[1]).toEqual([
+      { side: 'enhanced', line: after[0], offset: start },
+    ]);
+  }
+});
+
 describe('PreviewColumn', () => {
   it('defaults to the pane width and keeps the cap when the version changes', async () => {
     await render();
