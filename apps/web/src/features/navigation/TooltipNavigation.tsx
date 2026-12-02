@@ -90,7 +90,8 @@ import { touchQuery, useMedia } from '../../ui/useMedia';
 import { useScaleFactor } from '../../ui/usePaneDivider';
 import styles from './TooltipFinder.module.scss';
 import { FinderPicker, type PickerSection } from './FinderPicker';
-import { FinderIcon } from './FinderIcon';
+import { afterPaint, FinderIcon } from './FinderIcon';
+import { warmStepIcons } from './stepIcons';
 import {
   FinderField,
   FinderFrame,
@@ -653,6 +654,16 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const scope = scopeLists(place.all, place.group);
   const entry: Entry = { hash, group: place.group };
   const position = categoryPosition(entry, scope.list, scope.index);
+  useEffect(() => {
+    if (queueMode || !position.index || selectedCategory?.id.startsWith('globals-')) return;
+    let active = true;
+    afterPaint(() => {
+      if (active) warmStepIcons(data, scope.list, position.index - 1, grouped, place.group);
+    });
+    return () => {
+      active = false;
+    };
+  }, [data, scope.list, position.index, grouped, place.group, queueMode, selectedCategory?.id]);
   const current = useRef({
     pathname: location.pathname,
     search: location.search,

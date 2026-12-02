@@ -140,6 +140,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.unstubAllGlobals();
   useDraftStore.setState(originalDrafts);
   useSettingsStore.setState({ device: originalSettings });
 });
@@ -241,6 +242,38 @@ describe('Exotic Weapons stepping', () => {
     expect(route()).toBe('/t/101?g=all:1002');
     expect(position().textContent).toBe('5 of 6');
     expect(select('Weapon')!.dataset.value).toBe('all');
+  });
+
+  it('warms the previous and next entry icons before stepping across weapons', async () => {
+    const warm = vi.fn<(url: string) => void>();
+    vi.stubGlobal(
+      'Image',
+      class {
+        set src(url: string) {
+          warm(url);
+        }
+      },
+    );
+    const source = {
+      ...data,
+      items: {
+        ...data.items,
+        101: { ...data.items[101], icon: '/common/test-step-previous.png' },
+        103: { ...data.items[103], icon: '/common/test-step-next.png' },
+        12: { ...data.items[12], icon: '/common/test-step-other-category.png' },
+      },
+    };
+    await mount('/t/102?g=all', false, source);
+    await rest();
+    expect(warm.mock.calls).toEqual([
+      ['https://www.bungie.net/common/test-step-next.png'],
+      ['https://www.bungie.net/common/test-step-previous.png'],
+    ]);
+
+    await wheel({ shiftKey: true });
+    await wheel({ shiftKey: true, deltaY: -100 });
+    expect(route()).toBe('/t/102?g=all');
+    expect(warm).toHaveBeenCalledTimes(2);
   });
 
   it('Alt+Shift+wheel moves one weapon and stops at the last', async () => {
