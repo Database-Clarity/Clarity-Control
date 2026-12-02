@@ -15,6 +15,8 @@ A draft that itself falls back to English supplies only its English uses. A tran
 
 Evaluate at the signed or claimed publication instant. Compare `now > withdrawnAt + 90 UTC days`. Scope is the selected language for a translation publish and all languages for a whole publish. A source is a stable global ID or a canonical tooltip hash and export name. A reader can be a published tooltip or a shared definition that reads the source, including through other same-language text. A historical secondary that remains in output counts in its own language.
 
+The existing English global removal proof also protects saved and scheduled English definitions. The Worker uses that verified proof for the requested source and language. This safeguard only refuses withdrawal while the evidence is current.
+
 Use two internally consistent views. The published view uses published effective cells, aliases, and shared definitions. The prospective view substitutes the actual selection and its effective cells, aliases, and shared definitions. English copies, missing translations, and stale drafts replaced by English supply no translated edges. A selected reader removing a use can still qualify through its published path. An alias retarget itself qualifies for last-use cleanup if its old target was used and no effective published use will remain. Unselected scope and retained blocks carry forward their original timestamps. Below, **retire** means remove the retained declaration from that language, preserve the removal record, and refill that language's remaining affected output in English if needed.
 
 | Row | Change and selection | Language and use state | Result |
@@ -37,3 +39,5 @@ Use two internally consistent views. The published view uses published effective
 | 16 | Retarget onto a source in the same selection as its first English removal | Prospective translated use of that source | Apply rows 1–3 using the new alias identity and the source's retained translated line. Review Next uses the same translated line. |
 | 17 | Publish restored English text | The same declaration is available again | Clear its pending removal. Subsequent withdrawals start a new clock. |
 | 18 | Publish before the translation-age fence is active | Any selection or language | Use the legacy rules and outputs. |
+
+The publisher's source transition matrix covers rows 1–5, 17, and 18. The named and global withdrawal matrices cover rows 6–16. Each runs the signed publish and checks both converters. Scheduled publication uses the same decision at activation.

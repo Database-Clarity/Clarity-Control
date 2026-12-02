@@ -449,6 +449,7 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
         options: age ? namedOptions(readerGlobals(options, store, age.state, age.evaluationAt)) : options,
         rewritten: new Map(),
         age,
+        published: { store },
       },
       drafts,
       aliases,

@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { langSchema } from './languages.js';
+import { langSchema, type Lang } from './languages.js';
 import { globalIdSchema, globalRecordSchema, globalRevisionSchema } from './globals/model.js';
+import { translationMaxAge } from './translationAge.js';
 
 const hashKey = z
   .string()
@@ -56,6 +57,36 @@ export const translationFallbacksSchema = z
   })
   .strict();
 export type TranslationFallbacks = z.infer<typeof translationFallbacksSchema>;
+
+/** Relatedness belongs to one source and language, using the published selection's edges. */
+export function withdrawalLane({
+  language,
+  scope,
+  sourceSelected,
+  publishedReaderSelected,
+  lastAliasUseRemoved,
+  hasUse,
+  pending,
+}: {
+  language: Lang;
+  scope?: Lang;
+  sourceSelected?: boolean;
+  publishedReaderSelected?: boolean;
+  lastAliasUseRemoved?: boolean;
+  hasUse?: boolean;
+  pending?: { withdrawnAt: number; evaluationAt: number };
+}) {
+  const related = (!scope || scope === language) &&
+    (!!sourceSelected || !!publishedReaderSelected || !!lastAliasUseRemoved);
+  const expired = !!pending && pending.evaluationAt > pending.withdrawnAt + translationMaxAge;
+  return {
+    related,
+    refuses: related && !pending && !!hasUse,
+    keep: !related || (!!hasUse && !expired),
+    availableToSelection: !expired,
+  };
+}
+
 export const translationFallbacksPath = 'live/translation-fallbacks.json';
 export const translationReadinessDeadlinePath = 'translation-readiness-deadline.json';
 export const translationReadinessDeadlineSchema = z.object({

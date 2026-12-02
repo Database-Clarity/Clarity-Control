@@ -17,6 +17,7 @@ import {
   usesEnglishFallback,
   withGlobalTranslationAge,
   withImportedGlobalsFallback,
+  withPendingGlobalDeadlines,
   withWithdrawnExports,
   translationAge,
   translationMaxAge,
@@ -229,24 +230,12 @@ function reviewDefinitions(
   const saved = bundle.globals?.entries ?? [];
   const bind = (options: GlobalsInPlaceOptions) => {
     if (!fallbacks) return options;
-    const definitions = { ...options.definitions };
-    if (side === 'next' && evaluationAt !== undefined) {
-      for (const [id, withdrawal] of Object.entries(fallbacks.globalWithdrawals ?? {})) {
-        if (evaluationAt <= withdrawal.withdrawnAt + translationMaxAge) continue;
-        const entry = published.translated.get(id);
-        const draft = selected?.has(globalKey(id)) && saved.find((record) => record.id === id);
-        if (!entry || (draft && !draft.tombstone && draft.definitions.en))
-          continue;
-        if (!Object.hasOwn(definitions[entry.kind] ?? {}, entry.name)) continue;
-        definitions[entry.kind] = { ...definitions[entry.kind], [entry.name]: {} };
-      }
-    }
-    return withGlobalTranslationAge(
-        { ...options, definitions },
-        [
-          ...[...published.translated.values()].filter((entry) => !selected?.has(globalKey(entry.id))),
-          ...saved.filter((entry) => selected?.has(globalKey(entry.id))),
-        ],
+    const entries = [
+      ...[...published.translated.values()].filter((entry) => !selected?.has(globalKey(entry.id))),
+      ...saved.filter((entry) => selected?.has(globalKey(entry.id))),
+    ];
+    const aged = withGlobalTranslationAge(
+        options, entries,
         (id, lang) => Math.max(
           evaluationAt ?? 0,
           (lang !== 'en' ? fallbacks.globalLanes?.[id]?.[lang] : undefined) ??
@@ -254,6 +243,9 @@ function reviewDefinitions(
         ),
         (id) => fallbacks.globalWithdrawals?.[id]?.englishRevision,
       );
+    return side === 'next' && evaluationAt !== undefined
+      ? withPendingGlobalDeadlines(aged, entries, fallbacks.globalWithdrawals, evaluationAt)
+      : aged;
   };
   if (side === 'live' || !selected)
     return { ...bind({ definitions: published[side] }), renames: [] };
@@ -676,27 +668,27 @@ function reviewImportOptions(
         }),
       }
     : undefined;
-  const committed = fallbacks?.exportWithdrawals;
-  const withdrawals = side === 'next' && committed
-    ? Object.fromEntries(Object.entries(committed).map(([hash, entries]) => [hash,
-        Object.fromEntries(Object.entries(entries).map(([name, withdrawal]) => [
-          name,
-          evaluationAt > withdrawal.withdrawnAt + translationMaxAge
-            ? { ...withdrawal, retained: {} }
-            : withdrawal,
-        ])),
-      ]))
-    : committed;
   const { globalsReviewImports, globalsReviewImportCells } = data.bundle;
   const alias = (hash: number) => resolveAlias(hash, data.aliases);
-  const canonical = (hash: number) => globalsReviewImports?.[hash]?.hash ?? alias(hash);
-  const options = withWithdrawnExports(definitions, withdrawals, canonical);
   const draftFor = (hash: number) => {
     const target = alias(hash);
     if (side === 'next' && hash !== showcaseTooltipHash && target !== showcaseTooltipHash &&
         selected?.has(target))
       return data.bundle.tooltips[target];
   };
+  const committed = fallbacks?.exportWithdrawals;
+  const deadlineAt = side === 'next' ? evaluationAt : undefined;
+  const canonical = (hash: number) =>
+    draftFor(hash)?.hash ?? globalsReviewImports?.[hash]?.hash ?? alias(hash);
+  const withdrawals = side === 'next' && committed
+    ? Object.fromEntries(Object.entries(committed).map(([hash, entries]) => {
+        const draft = draftFor(Number(hash));
+        if (!draft) return [hash, entries];
+        const restored = new Set([...namedExportBlocks(draft.text.en?.text ?? '')].map(({ name }) => name));
+        return [hash, Object.fromEntries(Object.entries(entries).filter(([name]) => !restored.has(name)))];
+      }))
+    : committed;
+  const options = withWithdrawnExports(definitions, withdrawals, canonical, deadlineAt);
   const projected = new Map<number, GlobalsInPlaceOptions | undefined>();
   let liveSources: Record<string, { editor: LegacyEntry['editor']; document?: Tooltip }> | undefined;
   const publishedDatabase = () => {
@@ -737,7 +729,7 @@ function reviewImportOptions(
     if (first.size)
       return withWithdrawnExports(definitions, {
         [hash]: { ...withdrawals?.[hash], ...Object.fromEntries(first) },
-      }, () => hash);
+      }, canonical, deadlineAt);
   };
   const forDraft = (draft: Tooltip) => {
     if (!fallbacks) return;
@@ -747,13 +739,13 @@ function reviewImportOptions(
   const source = (
     hash: number,
   ): { document: Tooltip; draft?: boolean; options?: GlobalsInPlaceOptions } |
-     { editor: LegacyEntry['editor'] } | undefined => {
+     { editor: LegacyEntry['editor']; authored?: () => Tooltip | undefined } | undefined => {
     if (hash === showcaseTooltipHash || alias(hash) === showcaseTooltipHash) return;
     const draft = draftFor(hash);
     if (draft) return { document: draft, draft: true, options: forDraft(draft) };
-    const editor = fallbacks && globalsReviewImportCells?.[hash];
-    if (editor) return { editor };
     const published = globalsReviewImports?.[hash];
+    const editor = fallbacks && globalsReviewImportCells?.[hash];
+    if (editor) return { editor, ...(published && { authored: () => published }) };
     if (published && published.hash !== showcaseTooltipHash)
       return { document: renames.length ? rewriteTooltipGlobals(published, renames) : published };
   };

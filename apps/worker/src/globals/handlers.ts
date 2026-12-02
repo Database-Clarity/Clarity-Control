@@ -12,6 +12,7 @@ import {
   translationAgeCapability,
 } from '../../../../packages/core/src/globals/inPlaceReview.js';
 import { appendEnglishSuccessor } from '../../../../packages/core/src/englishSuccessors.js';
+import { withdrawalLane } from '../../../../packages/core/src/translationFallbacks.js';
 import { isMarkupOnly, reservedNamePattern } from '../../../../packages/core/src/markup/braces.js';
 import { extractBlocks, extractVariables } from '../../../../packages/core/src/markup/syntax.js';
 import type { Lang } from '../../../../packages/core/src/languages.js';
@@ -434,7 +435,14 @@ async function mutate(ctx: GlobalsContext, mutation: Mutation, sync: SyncState, 
           proof.lang !== (mutation.lang ?? null)
         )
           throw new HttpError(503, 'Sync pending: removal proof does not match');
-        if ('refusal' in proof) throw new HttpError(422, proof.refusal);
+        // The verified proof supplies the surviving uses for this exact removal.
+        const refusal = 'refusal' in proof ? proof.refusal : undefined;
+        if (refusal && withdrawalLane({
+          language: proof.lang ?? 'en',
+          scope: mutation.lang ?? 'en',
+          sourceSelected: true,
+          hasUse: !!refusal,
+        }).refuses) throw new HttpError(422, refusal);
       }
       if (mutation.lang) delete next.definitions[mutation.lang];
       else next.tombstone = { by: ctx.user.login, at };

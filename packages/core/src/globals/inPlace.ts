@@ -15,7 +15,7 @@ import { globalReferenceSpans } from './references.js';
 import type { MarkupGlobals } from '../markup/types.js';
 import { globalEnglishRevision, type GlobalRecord } from './model.js';
 import { translationAge, type TranslationFallbackMode } from '../translationAge.js';
-import type { TranslationFallbacks } from '../translationFallbacks.js';
+import { withdrawalLane, type TranslationFallbacks } from '../translationFallbacks.js';
 import { importsShowcase } from '../showcasePublication.js';
 import { showcaseTooltipHash } from '../markup/showcase.js';
 
@@ -36,12 +36,14 @@ export interface GlobalsInPlaceOptions {
   withdrawnExport?: (hash: number, name: string, language: Lang) => 'retained' | 'retired' | undefined;
   withdrawnGlobal?: (kind: Kind, name: string) => boolean;
   forcedFallback?: (hash: number, language: Lang) => MissingGlobalTranslation | undefined;
+  inspectImported?: (authored: string, language: Lang) => MissingGlobalTranslation | undefined;
 }
 
 export function withWithdrawnExports(
   options: GlobalsInPlaceOptions,
   withdrawals: TranslationFallbacks['exportWithdrawals'],
   canonical: (hash: number) => number,
+  evaluationAt?: number,
 ): GlobalsInPlaceOptions {
   if (!withdrawals || !Object.keys(withdrawals).length) return options;
   return {
@@ -73,8 +75,12 @@ export function withWithdrawnExports(
     withdrawnExport(hash, name, lang) {
       if (lang === 'en') return;
       const entries = withdrawals[canonical(hash)];
-      if (entries && Object.hasOwn(entries, name))
-        return entries[name].retained[lang] === undefined ? 'retired' : 'retained';
+      if (!entries || !Object.hasOwn(entries, name)) return;
+      const { withdrawnAt, retained } = entries[name];
+      const pending = evaluationAt === undefined ? undefined : { withdrawnAt, evaluationAt };
+      return retained[lang] && withdrawalLane({ language: lang, pending }).availableToSelection
+        ? 'retained'
+        : 'retired';
     },
   };
 }
@@ -321,6 +327,44 @@ export function withGlobalTranslationAge(
   };
 }
 
+/** A selected reader evaluates the pending deadline without altering published definitions. */
+export function withPendingGlobalDeadlines(
+  options: GlobalsInPlaceOptions,
+  entries: readonly GlobalRecord[],
+  withdrawals: TranslationFallbacks['globalWithdrawals'],
+  evaluationAt: number,
+): GlobalsInPlaceOptions {
+  if (!withdrawals) return options;
+  const pending = new Map(
+    entries.flatMap(({ id, kind, name, definitions }) => {
+      const withdrawal = withdrawals[id];
+      if (!withdrawal || definitions.en) return [];
+      const expired = withdrawal.languages.filter((language) => !withdrawalLane({
+        language, pending: { withdrawnAt: withdrawal.withdrawnAt, evaluationAt },
+      }).availableToSelection);
+      return expired.length ? [[`${kind}:${name}`, expired] as const] : [];
+    }),
+  );
+  if (!pending.size) return options;
+  const expired = (kind: Kind, name: string, lang: Lang) =>
+    lang !== 'en' && !!pending.get(`${kind}:${name}`)?.includes(lang);
+  const publishedImport = { ...options, translationExpired: expired };
+  return {
+    ...options,
+    translationExpired: (kind, name, lang) =>
+      expired(kind, name, lang) || options.translationExpired?.(kind, name, lang),
+    inspectImported(text, lang) {
+      try {
+        resolveGlobalsInPlace(text, lang, publishedImport);
+      } catch (error) {
+        // The published cell already passed validation. Look only for this withdrawal.
+        if (error instanceof MissingGlobalTranslation && expired(error.kind, error.globalName, lang))
+          return error;
+      }
+    },
+  };
+}
+
 /** Observe which shared note names the real markup resolver reads from a cell. */
 export function effectiveSharedNotes(
   source: string,
@@ -523,7 +567,7 @@ export function withImportedGlobalsFallback(
         options?: GlobalsInPlaceOptions;
         translationFallback?: TranslationFallbackMode;
       }
-    | { editor: LegacyEntry['editor'] }
+    | { editor: LegacyEntry['editor']; authored?: () => Tooltip | undefined }
     | undefined,
   exportOptions?: {
     preserveMarkupForPreview?: boolean;
@@ -535,7 +579,11 @@ export function withImportedGlobalsFallback(
 } {
   const cache = new Map<
     string | number,
-    { editor?: LegacyEntry['editor']; causes: Map<Lang, MissingGlobalTranslation> }
+    {
+      editor?: LegacyEntry['editor'];
+      authored?: () => Tooltip | undefined;
+      causes: Map<Lang, MissingGlobalTranslation>;
+    }
   >();
   const active = new Set<string | number>();
   const armed = exportOptions?.translationFallback !== undefined;
@@ -581,7 +629,7 @@ export function withImportedGlobalsFallback(
         })[document.hash];
         if (row && !isLegacyAliasStub(row)) editor = row.editor;
       }
-      const inspected = { editor, causes };
+      const inspected = { editor, causes, authored: input && 'editor' in input ? input.authored : undefined };
       cache.set(key, inspected);
       return inspected;
     } finally {
@@ -638,20 +686,20 @@ export function withImportedGlobalsFallback(
         return new MissingGlobalTranslation('exports', `${name} from ${hash}`, lang, 'stale', hash);
       const targetCell = inspect(hash, lang);
       if (!targetCell) continue;
-      const { editor, causes } = targetCell;
+      const { editor, causes, authored } = targetCell;
       const local = editor?.[lang];
       const cause = causes.get(lang);
-      const read = (cell: NonNullable<LegacyEntry['editor'][Lang]>) =>
+      const read = (text: string) =>
         name === 'main' || name === 'secondary'
-          ? cell[importPart]
-          : extractBlocks(cell[importPart], 'export')[name];
+          ? text
+          : extractBlocks(text, 'export')[name];
       const imported = local && (!local.englishFallback || withdrawal === 'retained')
-        ? read(local)
+        ? read(local[importPart])
         : undefined;
       if (cause && !(withdrawal === 'retained' && imported?.trim())) return cause;
       if (
         !imported?.trim() &&
-        ((editor?.en && read(editor.en)?.trim()) ||
+        ((editor?.en && read(editor.en[importPart])?.trim()) ||
           (withdrawal === 'retained' && local?.englishFallback))
       )
         return new MissingGlobalTranslation(
@@ -662,6 +710,15 @@ export function withImportedGlobalsFallback(
           hash,
         );
       if (imported) {
+        if (options.inspectImported && authored && local && !local.englishFallback) {
+          // An independent older secondary has its own publication history.
+          const text = importPart === 'secondary' && local.secondary !== local.main
+            ? local.secondary
+            : authored()?.text[lang]?.text;
+          const original = text && read(text);
+          const found = original && options.inspectImported(original, lang);
+          if (found) return found;
+        }
         const inheritedCause = inherited(imported, lang, visited, part);
         if (inheritedCause) return inheritedCause;
       }

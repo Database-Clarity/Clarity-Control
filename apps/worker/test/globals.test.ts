@@ -507,6 +507,18 @@ describe('bounded global admission and durable Sync pending', () => {
     expect(result.data.value.status).toBe('sync-pending');
   });
 
+  it('refuses the selected English removal with its verified surviving-use proof', async () => {
+    const f = await fixture();
+    f.ctx.access = { login: 'editor', role: 'maintainer' };
+    const refusal = 'Cannot remove Damage while it is still used in English (#142). Remove those uses first.';
+    f.files.set(paths.removal(id, 'en'), {
+      ...proof, id, revision: entry.revision, lang: 'en', refusal,
+    });
+    const result = await f.call({ operation: 'remove', id, revision: entry.revision, lang: 'en' });
+    expect(result).toMatchObject({ status: 422, data: { message: refusal } });
+    expect(f.ctx.storage.commit).not.toHaveBeenCalled();
+  });
+
   it('bounds requests, records, response pages, pending backlog, and route identities', async () => {
     const f = await fixture();
     expect((await f.call({ ...edit, body: 'x'.repeat(limits.requestBytes) })).status).toBe(413);
