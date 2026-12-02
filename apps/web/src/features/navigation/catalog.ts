@@ -606,6 +606,15 @@ export function navigationGroups(
 
 /** The item categories (without Globals) whose entries match `search` (lower-cased). */
 function itemGroups(data: FinderCatalog, search: string, targets?: readonly Item[]): CategoryGroup[] {
+  // The unfiltered header catalogue already classified most association targets.
+  // Reuse those listings and classify the additional targets only as needed.
+  const prepared = !search && targets ? browseGroups.get(data) : undefined;
+  const listings = prepared && new Map<number, ListedItem>();
+  if (prepared && listings)
+    for (const group of prepared)
+      for (const { items } of group.sections)
+        for (const item of items) listings.set(item.hash, item);
+
   const matchingAliases = new Set<number>();
   if (search) {
     for (const alias of Object.keys(data.aliases)) {
@@ -656,39 +665,45 @@ function itemGroups(data: FinderCatalog, search: string, targets?: readonly Item
       matchingAliases.has(item.hash)
     );
   });
-  const classifiedItems = items.map((item): ListedItem => {
-    const id = listingCategoryId(
-      item,
-      classifyItem(item, data.bundle.tooltips[item.hash], data.bundle.inactiveMoves),
-    );
-    return listedItem(id === item.categoryId ? item : { ...item, categoryId: id }, data);
-  });
   const categories = [
     ...data.categories.filter((category) => !(category.id in exoticWeaponKinds)),
     ...derivedCategories.filter((c) => !data.categories.some((existing) => existing.id === c.id)),
     exoticWeaponsSpec,
   ];
-  for (const item of classifiedItems) {
-    const id = finderCategoryId(item.categoryId);
-    if (!categories.some((category) => category.id === id)) {
-      categories.push({ id, ...categoryDisplay(id) });
+  const knownCategories = new Set(categories.map(({ id }) => id));
+  const itemsByCategory = new Map<string, ListedItem[]>();
+  for (const item of items) {
+    let listing = listings?.get(item.hash);
+    if (!listing) {
+      const id = listingCategoryId(
+        item,
+        classifyItem(item, data.bundle.tooltips[item.hash], data.bundle.inactiveMoves),
+      );
+      listing = listedItem(id === item.categoryId ? item : { ...item, categoryId: id }, data);
     }
+    const id = finderCategoryId(listing.categoryId);
+    if (!knownCategories.has(id)) {
+      categories.push({ id, ...categoryDisplay(id) });
+      knownCategories.add(id);
+    }
+    const entries = itemsByCategory.get(id);
+    if (entries) entries.push(listing);
+    else itemsByCategory.set(id, [listing]);
   }
   const groups = new Map<string, CategoryGroup>();
   const ranked = categories.sort(
     (a, b) => groupRank(a.group) - groupRank(b.group) || a.order - b.order,
   );
   for (const category of ranked) {
-    const entries = classifiedItems
-      .filter((item) => finderCategoryId(item.categoryId) === category.id)
-      .sort(
-        (a, b) =>
-          (a.setName ?? a.name).localeCompare(b.setName ?? b.name) ||
-          (a.pieceCount ?? 0) - (b.pieceCount ?? 0) ||
-          a.name.localeCompare(b.name) ||
-          a.hash - b.hash,
-      );
-    if (!entries.length) continue;
+    const entries = itemsByCategory.get(category.id);
+    if (!entries) continue;
+    entries.sort(
+      (a, b) =>
+        (a.setName ?? a.name).localeCompare(b.setName ?? b.name) ||
+        (a.pieceCount ?? 0) - (b.pieceCount ?? 0) ||
+        a.name.localeCompare(b.name) ||
+        a.hash - b.hash,
+    );
     const group = groups.get(category.group) ?? { name: category.group, sections: [] };
     group.sections.push({
       ...category,

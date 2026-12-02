@@ -1,4 +1,4 @@
-import { hashSchema, isMovedInactive, resolveAlias, type Association, type Lang } from '@clarity/core';
+import { isMovedInactive, resolveAlias, type Association, type Lang } from '@clarity/core';
 import type { Item } from '../../services/generator';
 import type { EditorData } from '../../stores/data';
 import { itemFor } from '../navigation/catalog';
@@ -13,8 +13,9 @@ export function associationTargetItems(data: EditorData) {
     const hash = Number(key);
     if (
       hash <= 3 ||
-      !hashSchema.safeParse(hash).success ||
-      resolveAlias(hash, data.aliases) !== hash ||
+      !Number.isInteger(hash) ||
+      hash > 0xffffffff ||
+      data.aliases[hash] ||
       data.bundle.tooltips[hash]?.archive
     )
       continue;

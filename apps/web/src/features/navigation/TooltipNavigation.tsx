@@ -662,11 +662,11 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   groupedRef.current = grouped;
   // A category without groups lists its items as entries of no group.
   const plain = useMemo(() => {
-    const list: Entry[] = grouped
+    const list: Entry[] = selecting || grouped
       ? []
       : items.map((item) => ({ hash: item.hash, group: item.global?.name ?? '' }));
     return { list, index: new Map(list.map((entry, i) => [keyOf(entry), i])) };
-  }, [grouped, items]);
+  }, [grouped, items, selecting]);
   /** The scope and group of a route: from `?g=`, else the item's first owner. */
   const placeOf = (itemHash: number, search: string) => {
     if (!grouped)

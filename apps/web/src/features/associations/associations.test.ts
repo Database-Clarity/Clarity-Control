@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EditorData } from '../../stores/data';
-import { navigationGroups } from '../navigation/catalog';
+import { navigationGroups, prepareNavigationGroups } from '../navigation/catalog';
 import { associationTargetItems, moveAssociation } from './associations';
 
 const item = (hash: number, name: string) => ({
@@ -52,6 +52,15 @@ describe('association picker', () => {
     expect(associationTargetItems(data)).toBe(targets);
     expect(targets.map(({ hash }) => hash)).toEqual([10, 20, 21, 30, 50]);
     expect(targets.at(-1)?.name).toBe('Tooltip 50');
+  });
+
+  it('keeps the same targets and categories when sharing the prepared header catalogue', () => {
+    const unprepared = { ...data };
+    const prepared = { ...data };
+    prepareNavigationGroups(prepared);
+    const browse = (source: EditorData) =>
+      navigationGroups(source, '', [], false, false, associationTargetItems(source));
+    expect(browse(prepared)).toEqual(browse(unprepared));
   });
 
   it('finds canonical targets by alias names and hashes through Finder search', () => {
