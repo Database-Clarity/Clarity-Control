@@ -23186,11 +23186,15 @@ var init_translationFallbacks = __esm({
     globalWithdrawalSchema = external_exports.object({
       withdrawnAt: instant,
       languages: languages3,
-      englishRevision: globalRevisionSchema.optional()
+      englishRevision: globalRevisionSchema.optional(),
+      tombstone: globalRecordSchema.shape.tombstone
     }).strict();
     exportWithdrawalSchema = external_exports.object({
       withdrawnAt: instant,
-      retained: external_exports.partialRecord(language, external_exports.string())
+      retained: external_exports.partialRecord(language, external_exports.object({
+        main: external_exports.string().optional(),
+        secondary: external_exports.string().optional()
+      }).strict())
     }).strict();
     translationFallbacksSchema = external_exports.object({
       tooltips: external_exports.record(
@@ -23262,7 +23266,8 @@ var init_inPlaceReview = __esm({
         ),
         affected: external_exports.array(hashSchema),
         refusal: external_exports.string().optional(),
-        withdrawal: globalWithdrawalSchema.optional()
+        withdrawal: globalWithdrawalSchema.optional(),
+        retainsTranslation: external_exports.literal(true).optional()
       })
     );
     globalPublishSelectionSchema = external_exports.object({
@@ -27078,23 +27083,29 @@ function withWithdrawnExports(options, withdrawals, canonical) {
   if (!withdrawals || !Object.keys(withdrawals).length) return options;
   return {
     ...options,
-    projectExports(hash2, lang, text) {
+    projectExports(hash2, lang, text, part = "main", hidden = false) {
       if (lang === "en") return text;
       const entries = withdrawals[hash2];
       if (!entries) return text;
       const seen = /* @__PURE__ */ new Set();
       let out = "", at = 0;
+      const blockFor = (name2) => {
+        const block = entries[name2].retained[lang]?.[part];
+        return hidden ? block?.replace(/^export (?:hidden )?/, "export hidden ") : block;
+      };
       for (const { from, to, name: name2 } of namedExportBlocks(text)) {
         if (!Object.hasOwn(entries, name2)) continue;
         out += text.slice(at, from);
-        if (!seen.has(name2)) out += entries[name2].retained[lang] ?? "";
+        if (!seen.has(name2)) out += blockFor(name2) ?? "";
         seen.add(name2);
         at = to;
       }
       out += text.slice(at);
-      for (const [name2, { retained }] of Object.entries(entries))
-        if (retained[lang] !== void 0 && !seen.has(name2)) out += `
-${retained[lang]}`;
+      for (const name2 of Object.keys(entries)) {
+        const block = blockFor(name2);
+        if (block !== void 0 && !seen.has(name2)) out += `
+${block}`;
+      }
       return out;
     },
     withdrawnExport(hash2, name2, lang) {
@@ -27331,7 +27342,7 @@ function protectCommentedGlobalImports(source2) {
     (line, offset) => comments.some(({ from, to }) => from <= offset && offset < to) ? ` ${line}` : line
   );
 }
-function resolveGlobalsInPlace(source2, language2, { definitions, unavailable, translationExpired }) {
+function resolveGlobalsInPlace(source2, language2, { definitions, unavailable, translationExpired, withdrawnGlobal }) {
   source2 = bindInPlaceLocalVariables(source2, { definitions, unavailable });
   const requirePublished = (kind2, name2) => {
     if (unavailable?.[kind2]?.has(name2) && !Object.hasOwn(definitions[kind2] ?? {}, name2))
@@ -27346,6 +27357,8 @@ function resolveGlobalsInPlace(source2, language2, { definitions, unavailable, t
       language2,
       translationExpired?.(kind2, name2, language2)
     );
+    if (!selected && needed && language2 === "en" && withdrawnGlobal?.(kind2, name2))
+      throw new Error(`The English definition of ${name2} was removed. Remove this use first.`);
     if (!selected && needed)
       throw new MissingGlobalTranslation(
         kind2,
@@ -27446,6 +27459,7 @@ function withImportedGlobalsFallback(options, source2, exportOptions) {
           definitions: options.definitions,
           translationExpired: options.translationExpired,
           projectExports: options.projectExports,
+          withdrawnGlobal: options.withdrawnGlobal,
           forcedFallback: options.forcedFallback
         });
         const tooltip = lang === void 0 ? document : {
@@ -27508,9 +27522,9 @@ ${local.secondary}`, lang, visited) : void 0);
       const { editor, causes } = targetCell;
       const local = editor?.[lang];
       const cause = causes.get(lang);
-      if (cause) return cause;
       const read = (cell) => name2 === "main" || name2 === "secondary" ? cell[importPart] : extractBlocks(cell[importPart], "export")[name2];
-      const imported = local && !local.englishFallback ? read(local) : void 0;
+      const imported = local && (!local.englishFallback || withdrawal === "retained") ? read(local) : void 0;
+      if (cause && !(withdrawal === "retained" && imported?.trim())) return cause;
       if (!imported?.trim() && (editor?.en && read(editor.en)?.trim() || withdrawal === "retained" && local?.englishFallback))
         return new MissingGlobalTranslation(
           "exports",
@@ -27674,7 +27688,8 @@ function exportLegacy(tooltips, now, catalog, aliases = {}, options) {
     };
     for (const language2 of languages2) {
       const authoredTranslation = tooltip.text[language2];
-      const retained = !authoredTranslation && globals?.projectExports?.(tooltip.hash, language2, "");
+      const project = globals?.projectExports;
+      const retained = !authoredTranslation && (project?.(tooltip.hash, language2, "") || project?.(tooltip.hash, language2, "", "secondary"));
       const translation = authoredTranslation ?? (retained && english ? { ...english, text: retained } : void 0);
       if (!translation) continue;
       let englishFallback = usesEnglishFallback(tooltip, language2, options?.translationFallback);
@@ -27711,9 +27726,11 @@ function exportLegacy(tooltips, now, catalog, aliases = {}, options) {
           }
         }
         const text = options?.preserveMarkupForPreview ? source2 : lowerConsumerMarkup(source2);
+        const main2 = englishFallback ? project?.(tooltip.hash, language2, text, "main", true) ?? text : text;
+        const secondary = project?.(tooltip.hash, language2, text, "secondary", englishFallback) ?? text;
         editor[language2] = {
-          main: text,
-          secondary: text,
+          main: main2,
+          secondary,
           ...englishFallback ? { englishFallback: true } : {}
         };
       } else if (libraryText) {
@@ -33395,13 +33412,20 @@ function languageLabel(lang) {
 }
 function readerGlobals(options, store, state, authored, selected = /* @__PURE__ */ new Set(), selectedAt = 0) {
   const definitions = { ...options.definitions };
+  const withdrawn = /* @__PURE__ */ new Set();
   for (const entry of store.entries) {
-    if (!entry.tombstone || !state.globalWithdrawals?.[entry.id]) continue;
+    if (!state.globalWithdrawals?.[entry.id] || !entry.tombstone && entry.definitions.en) continue;
+    withdrawn.add(`${entry.kind}/${entry.name}`);
+    if (!entry.tombstone) continue;
     const sameName = definitions[entry.kind];
     if (!Object.hasOwn(sameName ?? {}, entry.name))
       definitions[entry.kind] = { ...sameName, [entry.name]: {} };
   }
-  return withGlobalTranslationAge({ ...options, definitions }, store.entries, (id, lang) => {
+  return withGlobalTranslationAge({
+    ...options,
+    definitions,
+    ...withdrawn.size && { withdrawnGlobal: (kind2, name2) => withdrawn.has(`${kind2}/${name2}`) }
+  }, store.entries, (id, lang) => {
     const authoredAt = typeof authored === "number" ? authored : (lang === "en" ? void 0 : authored?.laneEvaluatedAt?.[lang]) ?? authored?.evaluatedAt;
     const committed = (lang === "en" ? void 0 : state.globalLanes?.[id]?.[lang]) ?? state.globals[id];
     return Math.max(authoredAt ?? 0, selected.has(id) ? selectedAt : committed ?? 0) || void 0;
@@ -33998,8 +34022,8 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
   let nextState = age?.state;
   const atRoot = (options2, store) => age ? readerGlobals(options2, store, nextState, age.evaluationAt) : options2;
   const pending = age?.state.globalWithdrawals;
-  const requested = new Set(selection2.map(({ id }) => id));
-  const proposedGlobals = saved.entries.filter(({ id }) => requested.has(id));
+  const requested = new Set([...selection2, ...age?.scopeGlobals ?? []].map(({ id }) => id));
+  const proposedGlobals = [...saved.entries.filter(({ id }) => requested.has(id)), ...age?.scopeGlobals ?? []];
   const replacements = new Map(documents.map((doc) => [doc.hash, doc]));
   const pendingEntries2 = published.store.entries.filter((entry) => pending?.[entry.id]?.languages.length);
   const olderReaders = /* @__PURE__ */ new Set();
@@ -34032,7 +34056,7 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
       });
     });
   });
-  if (!selection2.length && !implicit.length)
+  if (!selection2.length && !implicit.length && !age?.scopeGlobals?.length)
     return {
       options: atRoot(releaseOptions(published.store, saved), published.store),
       published,
@@ -34049,6 +34073,7 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
       throw new Error(`Only a maintainer can publish the removal of ${entry.name}.`);
     return entry;
   });
+  if (age?.scopeGlobals) selected.push(...age.scopeGlobals);
   const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
   const candidates = [...selected, ...implicit];
   const historical2 = /* @__PURE__ */ new Map();
@@ -34136,16 +34161,19 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
           expiredHistorical.set(hash2, lanes);
         }
       const englishRevision = withdrawal?.englishRevision ?? globalEnglishRevision(old.definitions.en);
+      const tombstone = withdrawal?.tombstone ?? entry.tombstone;
       updatedWithdrawals[entry.id] = {
         withdrawnAt,
         languages: retained,
-        ...englishRevision && { englishRevision }
+        ...englishRevision && { englishRevision },
+        ...tombstone && { tombstone }
       };
       if (!requested.has(entry.id) && retained.length === possible.length) return [];
       const definitions = Object.fromEntries(retained.map((lang) => [lang, old.definitions[lang]]));
-      if (!retained.length) return [{ ...entry, definitions }];
-      const { tombstone: _tombstone, ...active } = entry;
-      return [{ ...active, definitions }];
+      if (!retained.length) return [{ ...entry, definitions, ...tombstone && { tombstone } }];
+      const active = { ...entry, definitions };
+      delete active.tombstone;
+      return [active];
     });
     if (stableStringify(pending ?? {}) !== stableStringify(updatedWithdrawals))
       nextState = { ...age.state, globalWithdrawals: updatedWithdrawals };
@@ -34261,7 +34289,7 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
     ],
     beforeEntries
   );
-  const next = nextState !== age?.state || implicit.length || selected.some(({ id }) => pending?.[id]) ? reconcileGlobalStore(
+  const next = nextState !== age?.state || implicit.length || age?.scopeGlobals?.length || selected.some(({ id }) => pending?.[id]) ? reconcileGlobalStore(
     before.aggregates,
     [...new Map([...before.entries, ...selected].map((entry) => [entry.id, entry])).values()]
   ) : composeGlobalRelease(before, saved, selected.map(({ id }) => id));
@@ -34407,6 +34435,7 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
   const wholeCells = /* @__PURE__ */ new Map();
   const refills = {};
   const expectedBefore = { ...live, perks: { ...live.perks } };
+  const wholeFallback = (approved, currentEnglish) => approved && currentEnglish && independentSecondary(currentEnglish) ? { ...approved, secondary: currentEnglish.secondary } : approved;
   for (const doc of documents) {
     const policy = contexts?.policy(doc);
     const previous = contexts?.old(doc) ?? oldOptions;
@@ -34449,7 +34478,7 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
     for (const lang of changed) {
       const replace2 = contexts?.replaceSecondary?.(doc.hash, lang) || contexts?.replaceNewFallback && filled.editor[lang]?.englishFallback && !old.editor[lang]?.englishFallback;
       if (replace2) whole.add(lang);
-      editor[lang] = replace2 ? filled.editor[lang] : refillLanguage(perk.editor[lang], filled.editor[lang]);
+      editor[lang] = replace2 ? wholeFallback(filled.editor[lang], perk.editor.en) : refillLanguage(perk.editor[lang], filled.editor[lang]);
       beforeEditor[lang] = refillLanguage(perk.editor[lang], old.editor[lang]);
     }
     if (whole.size) wholeCells.set(doc.hash, whole);
@@ -34489,7 +34518,7 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
           throw new Error(`Missing shared text proof input for ${doc.hash}.`);
         const editor = { ...existing2.editor };
         for (const lang of changedLanguages.get(doc.hash))
-          editor[lang] = wholeCells.get(doc.hash)?.has(lang) ? rawSource.editor[lang] : refillLanguage(existing2.editor[lang], rawSource.editor[lang]);
+          editor[lang] = wholeCells.get(doc.hash)?.has(lang) ? wholeFallback(rawSource.editor[lang], existing2.editor.en) : refillLanguage(existing2.editor[lang], rawSource.editor[lang]);
         const raw2 = { ...after, perks: { ...after.perks, [doc.hash]: { ...existing2, editor } } };
         proveInPlaceInputs(live, raw2, after, context2, [doc.hash], true);
       }
@@ -34585,6 +34614,13 @@ function namedUses(live, documents, replacements, canonical, source2, name2, glo
   }
   return uses;
 }
+var NamedWithdrawalRefusal = class extends Error {
+  constructor(hash2, message2) {
+    super(message2);
+    this.hash = hash2;
+  }
+  hash;
+};
 function namedWithdrawalRefusal(source2, name2, uses, lane3) {
   if (!uses.has(lane3)) return;
   const readers = languages2.flatMap((lang) => {
@@ -34592,7 +34628,8 @@ function namedWithdrawalRefusal(source2, name2, uses, lane3) {
     return hashes && (lane3 === "en" || lang === lane3) ? [`${languageLabel(lang)} (${[...hashes].join(", ")})`] : [];
   });
   const action = lane3 === "en" && readers.length > 1 ? "the English uses" : "those uses";
-  throw new Error(
+  throw new NamedWithdrawalRefusal(
+    source2,
     `Cannot remove export ${name2} from tooltip #${source2} while it is still used in ${readers.join(" and ")}. Remove ${action} and publish the updated tooltips first.`
   );
 }
@@ -34605,12 +34642,46 @@ function planNamedWithdrawals(pub, tree, plan, documents, aliases) {
   const age = plan.age;
   if (!age) return;
   const { live } = plan;
+  const baseline = plan.baseline ?? live;
   const previous = age.state.exportWithdrawals;
   const withdrawals = { ...previous };
   const selected = new Map(documents.map((doc) => [doc.hash, doc]));
+  const chosenGlobals = /* @__PURE__ */ new Set([...plan.globals, ...(age.scopeGlobals ?? []).map(({ id }) => id)]);
+  const globalNames = new Set(plan.published.store.entries.filter(({ id }) => chosenGlobals.has(id)).map(({ name: name2 }) => name2));
   const canonical = (hash2) => {
     const proposed2 = resolveAlias(hash2, aliases);
     return selected.has(proposed2) ? proposed2 : canonicalImport(live, hash2);
+  };
+  const retargeted = new Set(
+    Object.entries(live.perks).flatMap(([hash2, row]) => "aliasOf" in row && canonical(Number(hash2)) !== row.aliasOf ? [row.aliasOf] : [])
+  );
+  let lookup;
+  const publishedBlocks = (hash2, lang, name2) => {
+    const row = baseline.perks[hash2];
+    const cell = row && "editor" in row ? row.editor[lang] : void 0;
+    if (!cell || cell.englishFallback) return;
+    const blocks = {};
+    for (const part of ["main", "secondary"]) {
+      const block = authoredExportBlocks(cell[part]).get(name2);
+      if (!block) continue;
+      const body2 = extractBlocks(block, "export")[name2];
+      if (!body2?.trim()) continue;
+      if (!body2.includes("import ")) {
+        blocks[part] = block;
+        continue;
+      }
+      const expanded = loadExports({
+        database: lookup ??= expandAliases(baseline.perks),
+        editorType: part === "main" ? "secondary" : "main",
+        hash: hash2,
+        language: lang,
+        descriptionString: body2
+      });
+      blocks[part] = `${block.slice(0, block.indexOf("\n"))}
+${expanded}
+)`;
+    }
+    if (Object.keys(blocks).length) return blocks;
   };
   let published;
   let proposed;
@@ -34658,16 +34729,15 @@ function planNamedWithdrawals(pub, tree, plan, documents, aliases) {
       if (priorWithdrawal && !Object.keys(priorWithdrawal.retained).length) continue;
       const readers = uses(hash2, name2);
       if (started.has(name2)) namedWithdrawalRefusal(hash2, name2, readers, "en");
-      if (!draft) {
+      if (!draft && !retargeted.has(hash2)) {
         const oldReaders = uses(hash2, name2, true);
         const related = languages2.flatMap((lang) => {
           if (lang === "en" || age.scope && lang !== age.scope) return [];
-          return [...oldReaders.get(lang) ?? [], ...readers.get(lang) ?? []].flatMap(
-            (id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []
-          );
+          return [...oldReaders.get(lang) ?? [], ...readers.get(lang) ?? []];
         });
-        const affected = (importers ??= publicationReaders(live))(related, published);
-        if (!documents.some(({ hash: hash3 }) => affected.has(String(hash3)))) continue;
+        const readerHashes = related.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
+        const affected = (importers ??= publicationReaders(live))(readerHashes, published);
+        if (!related.some((name3) => globalNames.has(name3)) && !documents.some(({ hash: hash3 }) => affected.has(String(hash3)))) continue;
       }
       const withdrawnAt = priorWithdrawal?.withdrawnAt ?? age.evaluationAt;
       const expired = age.evaluationAt > withdrawnAt + translationMaxAge;
@@ -34676,7 +34746,7 @@ function planNamedWithdrawals(pub, tree, plan, documents, aliases) {
       if (!expired)
         for (const lang of languages2) {
           if (lang === "en" || !readers.has(lang) || age.scope && lang !== age.scope) continue;
-          const block = priorWithdrawal ? priorWithdrawal.retained[lang] : authoredExportBlocks(liveDoc?.text[lang]?.text).get(name2);
+          const block = priorWithdrawal ? priorWithdrawal.retained[lang] : publishedBlocks(hash2, lang, name2);
           if (block !== void 0) retained[lang] = block;
         }
       if (expired && priorWithdrawal) {
@@ -35100,6 +35170,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
     let refusal2;
     let renameOnly = false;
     const withdrawal = translationFallbacks?.globalWithdrawals?.[entry.id];
+    let retainsTranslation = false;
     let projected = entry;
     try {
       testNativeBaseEnhanced ??= pub.testNativeBaseEnhancedAt(tree, live);
@@ -35115,8 +35186,10 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
         translationFallbacks && { state: translationFallbacks, evaluationAt }
       );
       affected = [.../* @__PURE__ */ new Set([...Object.keys(plan.refills).map(Number), ...plan.rewritten.keys()])];
-      if (withdrawal || plan.globalWithdrawals?.[entry.id])
+      const projection = plan.globalWithdrawals?.[entry.id];
+      if (withdrawal || projection)
         projected = plan.published.store.entries.find(({ id }) => id === entry.id) ?? entry;
+      retainsTranslation = !!projection?.languages.length;
       renameOnly = !!renamed && Object.keys(plan.refills).length === 0 && stableStringify(sourceIdentity2({ ...previous, name: entry.name }, !!translationFallbacks)) === stableStringify(sourceIdentity2(entry, !!translationFallbacks));
     } catch (error62) {
       refusal2 = refusalMessage(error62);
@@ -35158,7 +35231,8 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
         })
       ),
       ...refusal2 ? { refusal: refusal2 } : {},
-      ...withdrawal?.languages.length && { withdrawal }
+      ...withdrawal?.languages.length && { withdrawal },
+      ...retainsTranslation && { retainsTranslation: true }
     };
   });
   const pushed = pushedSchema.parse(pub.read(tree, "live/pushed.json"));
@@ -36064,7 +36138,7 @@ var GlobalsPublisher = class _GlobalsPublisher {
     const publishedById = new Map(captured.published.entries.map((entry) => [entry.id, entry]));
     for (const entry of captured.saved.entries) {
       const previous = publishedById.get(entry.id) ?? entry;
-      const englishOnly = ageArmed && entry.name !== "e";
+      const englishOnly = ageArmed && entry.id !== legacyEnhancedArrowGlobalId;
       let issue2 = englishOnly ? globalLanguageWithdrawalIssue(
         entry,
         previous,
@@ -36101,7 +36175,8 @@ var GlobalsPublisher = class _GlobalsPublisher {
             }
           }
         });
-        if (issue2 && Buffer.byteLength(json4(proof2), "utf8") > limits.metadataBytes) continue;
+        if ("refusal" in proof2 && Buffer.byteLength(json4(proof2), "utf8") > limits.metadataBytes)
+          proof2.refusal = `${proof2.refusal.slice(0, 512).trimEnd()}\u2026 Remove the English uses first.`;
         this.write(
           tree,
           path,
@@ -38223,21 +38298,25 @@ async function heldRows(inputs, payload) {
   for (const [hash2, reason] of retained) hold({ hash: hash2, code: "refused", reason });
   close();
   if (inputs.inPlace) {
-    const kept = [...roots.keys()].filter((hash2) => !held.has(hash2));
-    const documents = kept.flatMap(
-      (hash2) => isMovedInactive(hash2, moves) ? [] : saved.get(hash2) ?? []
-    );
-    for (const [hash2, reason] of inputs.inPlace(kept, documents))
-      hold({ hash: hash2, code: "refused", reason });
-    close();
+    let before;
+    do {
+      before = held.size;
+      const kept = [...roots.keys()].filter((hash2) => !held.has(hash2));
+      const documents = kept.flatMap(
+        (hash2) => isMovedInactive(hash2, moves) ? [] : saved.get(hash2) ?? []
+      );
+      for (const [hash2, reason] of inputs.inPlace(kept, documents))
+        hold({ hash: hash2, code: "refused", reason });
+      close();
+    } while (inputs.calendarWithdrawals && held.size !== before);
   }
   return [...held.values()].sort((a, b) => a.hash - b.hash);
 }
-function retainedReaders({ tree, aliases, moves, publishedAssociations }, document, kept, stays, saved) {
+function retainedReaders({ tree, aliases, moves, publishedAssociations, calendarWithdrawals }, document, kept, stays, saved) {
   const removals = new Set(kept.filter((hash2) => isMovedInactive(hash2, moves)));
   const dropped = /* @__PURE__ */ new Map();
   for (const hash2 of kept) {
-    if (removals.has(hash2)) continue;
+    if (calendarWithdrawals || removals.has(hash2)) continue;
     const before = document("live/tooltips", hash2);
     const after = saved.get(hash2);
     if (!before || !after) continue;
@@ -38577,7 +38656,7 @@ function context(pub, tree, live, evaluationAt) {
   let readers;
   const document = (hash2) => pub.read(tree, snapshotPath(hash2));
   const namedOptions = (options) => withWithdrawnExports(options, age?.state.exportWithdrawals, (hash2) => resolveAlias(hash2, aliases));
-  const withdrawalPlan = (documents, lang) => {
+  const withdrawalPlan = (documents, lang, scopeGlobals) => {
     if (!age) return;
     const release = planInPlaceRelease(
       pub,
@@ -38588,7 +38667,7 @@ function context(pub, tree, live, evaluationAt) {
       true,
       false,
       false,
-      { ...age, scope: lang },
+      { ...age, scope: lang, scopeGlobals },
       documents
     );
     const globalRefills = new Set(Object.keys(release.refills));
@@ -38839,7 +38918,9 @@ function context(pub, tree, live, evaluationAt) {
           lang,
           age && !entry ? /* @__PURE__ */ new Set([global.id]) : void 0
         );
-        const store = {
+        const retirement = age && (age.state.globalWithdrawals || age.state.exportWithdrawals) ? withdrawalPlan([], lang, [global]) : void 0;
+        if (retirement) withdrawals = retirement;
+        const store = retirement?.published.store ?? {
           ...published.store,
           entries: published.store.entries.map((old) => old.id === global.id ? global : old)
         };
@@ -38866,7 +38947,7 @@ function context(pub, tree, live, evaluationAt) {
           if (issue2) throw new Error(issue2);
         }
         refill(
-          refillPublishedDocuments(
+          retirement?.refills ?? refillPublishedDocuments(
             input2,
             next,
             readers2,
@@ -38975,7 +39056,8 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
       const index = catalog.store.entries.findIndex((entry) => entry.id === id);
       const current2 = catalog.store.entries[index];
       changedGlobalLanes.add(`${current2.kind}/${lang}`);
-      catalog.store.entries[index] = composeGlobalTranslation(current2, lang, void 0);
+      const projected = composeGlobalTranslation(current2, lang, void 0);
+      catalog.store.entries[index] = !prior.languages.length && prior.tombstone ? { ...projected, tombstone: prior.tombstone } : projected;
     }
     for (const [hash2, entries2] of Object.entries(plan?.exportWithdrawals ?? {}))
       for (const [name2, removal] of Object.entries(entries2)) {
@@ -39098,7 +39180,8 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
           if (!same(before, after))
             throw new Error(`Combined translation changes affect tooltip ${hash2}.`);
         }
-        const completion = (globalWithdrawals || exportWithdrawals) && documents.length > 1 ? ctx.withdrawalPlan(documents, lang) : void 0;
+        const scopeGlobals = selected2.flatMap((id) => id.kind === "global" ? catalog.store.entries.filter((entry) => entry.id === id.id) : []);
+        const completion = (globalWithdrawals || exportWithdrawals) && selected2.length > 1 ? ctx.withdrawalPlan(documents, lang, scopeGlobals) : void 0;
         if (completion) {
           for (const [key, row] of Object.entries(completion.refills)) {
             if (isLegacyAliasStub(row)) continue;
@@ -40567,6 +40650,7 @@ var Publisher = class _Publisher {
         moves,
         facts: publisher.options.facts,
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
+        calendarWithdrawals: payload.fallbackReview !== void 0,
         ...associationParent && {
           checkAssociations: (document) => publisher.checkAssociatedDescriptions(tree, [document], aliases, associationParent),
           publishedAssociations: (hash2) => {
@@ -40605,17 +40689,21 @@ var Publisher = class _Publisher {
               documents2
             );
             const selected = selectedInactiveMoves(moves, kept, aliases);
+            const active = documents2.filter(
+              ({ hash: hash2 }) => hash2 !== showcaseTooltipHash && !isMovedInactive(hash2, selected)
+            );
+            const scopedAliases2 = activeAliases(aliases, selected);
+            planNamedWithdrawals(publisher, tree, inPlace, active, scopedAliases2);
             options = authoredInPlaceOptions(
               publisher,
               tree,
               inPlace.live,
               inPlace,
-              documents2.filter(
-                ({ hash: hash2 }) => hash2 !== showcaseTooltipHash && !isMovedInactive(hash2, selected)
-              ),
-              activeAliases(aliases, selected)
+              active,
+              scopedAliases2
             );
-          } catch {
+          } catch (error62) {
+            if (error62 instanceof NamedWithdrawalRefusal) refused.set(error62.hash, error62.message);
             return refused;
           }
           for (const document of documents2.filter(({ hash: hash2 }) => hash2 !== showcaseTooltipHash))
