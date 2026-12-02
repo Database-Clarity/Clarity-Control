@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { showcaseCategory, showcaseName, showcaseTooltipHash, type Tooltip } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { armorStatCategory, classifyItem } from '../compendium/itemClassification';
@@ -83,6 +83,35 @@ const section = (id: string, source = data, query = '') =>
     .flatMap((group) => group.sections)
     .find((candidate) => candidate.id === id);
 const names = (hashes: { hash: number }[]) => hashes.map((entry) => entry.hash);
+
+it('narrows Finder search without enumerating the catalogue again', () => {
+  const ownKeys = vi.fn(Reflect.ownKeys);
+  const source = { ...data, items: new Proxy<EditorData['items']>(data.items, { ownKeys }) };
+  navigationGroups(source, 'w', []);
+  ownKeys.mockClear();
+
+  for (const query of ['WH', 'whi', 'whisper of the worm']) {
+    expect(navigationGroups(source, query, [])).toEqual(navigationGroups({ ...data }, query, []));
+  }
+  expect(ownKeys).not.toHaveBeenCalled();
+
+  for (const query of ['w', 'Dead Part']) {
+    expect(navigationGroups(source, query, [])).toEqual(navigationGroups({ ...data }, query, []));
+  }
+  expect(ownKeys).toHaveBeenCalledTimes(2);
+});
+
+it('rechecks Add targets against the current catalogue after an alias changes', () => {
+  const targets = [items[104], items[107]];
+  const matching = (to: number, query: string) => {
+    const source = { ...data, aliases: { 9900: { to, kind: 'sandbox' as const } } };
+    return navigationGroups(source, query, [], false, false, targets).flatMap((group) =>
+      group.sections.flatMap((section) => names(section.items)),
+    );
+  };
+  expect(matching(104, '99')).toEqual([104]);
+  expect(matching(107, '990')).toEqual([107]);
+});
 
 it('gives maintainers one final showcase category and keeps the ordinary Finder intact', () => {
   const source = {

@@ -530,6 +530,10 @@ export function groupedSection(
  * Translations would otherwise pay that again for the same data.
  */
 const browseGroups = new WeakMap<FinderCatalog | readonly Item[], CategoryGroup[]>();
+const lastSearch = new WeakMap<
+  FinderCatalog | readonly Item[],
+  { data: FinderCatalog; query: string; items: readonly Item[] }
+>();
 
 /**
  * Groups `data` for the finder ahead of its first render. The data store calls it in a task of
@@ -626,8 +630,14 @@ function itemGroups(data: FinderCatalog, search: string, targets?: readonly Item
       }
     }
   }
+  const searchKey = targets ?? data;
+  const previous = search ? lastSearch.get(searchKey) : undefined;
+  // Every matcher below uses substring matching. Extending the normalized query can only
+  // remove matches. Keep the original raw item order for category and section tie breaks.
+  const candidates =
+    previous?.data === data && search.startsWith(previous.query) ? previous.items : targets;
   const items = (
-    targets ??
+    candidates ??
     Object.values(data.items).concat(
       Object.values(data.bundle.tooltips)
         .filter(
@@ -665,6 +675,7 @@ function itemGroups(data: FinderCatalog, search: string, targets?: readonly Item
       matchingAliases.has(item.hash)
     );
   });
+  if (search) lastSearch.set(searchKey, { data, query: search, items });
   const categories = [
     ...data.categories.filter((category) => !(category.id in exoticWeaponKinds)),
     ...derivedCategories.filter((c) => !data.categories.some((existing) => existing.id === c.id)),
