@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { showcaseCategory, showcaseName, showcaseTooltipHash, type Tooltip } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
+import type { Item } from '../../services/generator';
 import { armorStatCategory, classifyItem } from '../compendium/itemClassification';
 import { activityDisplay } from '../../services/activityLabels';
 import { artifactOrder, artifactSeasons } from '../../services/artifactLabels';
@@ -12,6 +13,7 @@ import {
   groupedSection,
   itemFor,
   navigationGroups,
+  prepareNavigationGroups,
 } from './catalog';
 
 const item = (hash: number, name: string, categoryId: string, extra = {}) => ({
@@ -111,6 +113,24 @@ it('rechecks Add targets against the current catalogue after an alias changes', 
   };
   expect(matching(104, '99')).toEqual([104]);
   expect(matching(107, '990')).toEqual([107]);
+});
+
+it('reuses browse classifications for catalogue items without substituting alternate Add targets', () => {
+  const getTooltip = vi.fn(Reflect.get);
+  const tooltips = new Proxy<EditorData['bundle']['tooltips']>(data.bundle.tooltips, {
+    get: getTooltip,
+  });
+  const source = { ...data, bundle: { ...data.bundle, tooltips } };
+  prepareNavigationGroups(source);
+  getTooltip.mockClear();
+  const find = (targets: readonly Item[]) =>
+    navigationGroups(source, 'precise oracle', [], false, false, targets).flatMap((group) =>
+      group.sections.flatMap((section) => section.items),
+    );
+  expect(find([items[518521232]])).toEqual([items[518521232]]);
+  expect(getTooltip).not.toHaveBeenCalled();
+  const alternate = { ...items[518521232], name: 'Precise Oracle (alternate)', categoryId: 'other' };
+  expect(find([alternate])).toEqual([alternate]);
 });
 
 it('gives maintainers one final showcase category and keeps the ordinary Finder intact', () => {

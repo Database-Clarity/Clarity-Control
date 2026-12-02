@@ -530,6 +530,7 @@ export function groupedSection(
  * Translations would otherwise pay that again for the same data.
  */
 const browseGroups = new WeakMap<FinderCatalog | readonly Item[], CategoryGroup[]>();
+const browseListings = new WeakMap<FinderCatalog, Map<number, ListedItem>>();
 const lastSearch = new WeakMap<
   FinderCatalog | readonly Item[],
   { data: FinderCatalog; query: string; items: readonly Item[] }
@@ -542,6 +543,19 @@ const lastSearch = new WeakMap<
  */
 export function prepareNavigationGroups(data: FinderCatalog): void {
   if (!browseGroups.has(data)) browseGroups.set(data, itemGroups(data, ''));
+}
+
+function preparedListings(data: FinderCatalog): Map<number, ListedItem> | undefined {
+  const cached = browseListings.get(data);
+  if (cached) return cached;
+  const prepared = browseGroups.get(data);
+  if (!prepared) return undefined;
+  const listings = new Map<number, ListedItem>();
+  for (const group of prepared)
+    for (const { items } of group.sections)
+      for (const item of items) listings.set(item.hash, item);
+  browseListings.set(data, listings);
+  return listings;
 }
 
 export function navigationGroups(
@@ -610,14 +624,8 @@ export function navigationGroups(
 
 /** The item categories (without Globals) whose entries match `search` (lower-cased). */
 function itemGroups(data: FinderCatalog, search: string, targets?: readonly Item[]): CategoryGroup[] {
-  // The unfiltered header catalogue already classified most association targets.
-  // Reuse those listings and classify the additional targets only as needed.
-  const prepared = !search && targets ? browseGroups.get(data) : undefined;
-  const listings = prepared && new Map<number, ListedItem>();
-  if (prepared && listings)
-    for (const group of prepared)
-      for (const { items } of group.sections)
-        for (const item of items) listings.set(item.hash, item);
+  // The unfiltered header catalogue already classified most entries found by a query or Add.
+  const listings = search || targets ? preparedListings(data) : undefined;
 
   const matchingAliases = new Set<number>();
   if (search) {
@@ -684,7 +692,9 @@ function itemGroups(data: FinderCatalog, search: string, targets?: readonly Item
   const knownCategories = new Set(categories.map(({ id }) => id));
   const itemsByCategory = new Map<string, ListedItem[]>();
   for (const item of items) {
-    let listing = listings?.get(item.hash);
+    const prepared = listings?.get(item.hash);
+    // Search still classifies custom and alternate Add targets from their own raw metadata.
+    let listing = prepared && (!search || data.items[item.hash] === item) ? prepared : undefined;
     if (!listing) {
       const id = listingCategoryId(
         item,
