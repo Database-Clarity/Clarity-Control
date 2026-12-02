@@ -156,7 +156,7 @@ function useTooltipText(hash: number, lang: Lang, data: EditorData | null) {
       ...globalsFor(data, noDrafts, lang),
       type: categoryMarkupType(data.categories.find((category) => category.id === categoryId)),
       allowBaseEnhanced: categoriesWithEnhanced(data).has(categoryId ?? ''),
-    } as MarkupGlobals);
+    } as MarkupGlobals, !!data.bundle.translationFallbacks);
     return { text: tooltip?.text[lang]?.text ?? '', globals };
   }, [hash, lang, data]);
 }

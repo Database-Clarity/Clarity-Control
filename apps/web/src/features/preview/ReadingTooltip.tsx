@@ -76,7 +76,9 @@ export function globalsFor(data: EditorData | null, drafts: Drafts, lang: Lang) 
   if (!languages) snapshots.set(drafts, (languages = new Map()));
   let globals = languages.get(lang);
   if (!globals) {
-    const imports = tooltipImports(data.bundle.tooltips, previewDrafts(drafts), lang, data.aliases);
+    const imports = tooltipImports(data.bundle.tooltips, previewDrafts(drafts), lang, data.aliases, {
+      calendarFallback: !!data.bundle.translationFallbacks,
+    });
     globals = { variables: imports[2] ?? '', titles: imports[3] ?? '', imports };
     languages.set(lang, globals);
   }

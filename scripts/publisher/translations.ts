@@ -5,6 +5,7 @@ import {
   composeTooltipTranslation,
   exportLegacy,
   globalAggregateKind,
+  globalEnglishRevision,
   globalTranslationExpired,
   globalPublishedSchema,
   globalsReleasePaths,
@@ -26,6 +27,7 @@ import {
   setBonusHoldMessage,
   stableStringify,
   translationAffectedDigest,
+  translationAge,
   translationAgeEnabled,
   translationFallbacksPath,
   translationBeforeDigest,
@@ -1030,7 +1032,18 @@ export async function bundleTranslations(
     pub.read(tree, '.publisher/PIN'),
     pub.options.liveBranch,
   );
-  const ctx = context(pub, tree, liveCommit, age ? pub.options.now() : undefined);
+  const evaluatedAt = age ? pub.options.now() : undefined;
+  const ctx = context(pub, tree, liveCommit, evaluatedAt);
+  let nextEvaluationAt = Infinity;
+  const deadline = (
+    english: string | undefined,
+    source: string | undefined,
+    successors: Tooltip['englishSuccessors'],
+  ) => {
+    if (evaluatedAt === undefined) return;
+    const age = translationAge(english, source, successors, evaluatedAt);
+    if (age && !age.expired) nextEvaluationAt = Math.min(nextEvaluationAt, age.deadline + 1);
+  };
   const lanes: Partial<Record<TranslationLanguage, (Ready | Blocked)[]>> = {};
   const only: { tooltips: number[]; globals: string[] } = { tooltips: [], globals: [] };
   const add = async (id: Identity, sameEntry: boolean, snapshot?: string) => {
@@ -1073,6 +1086,7 @@ export async function bundleTranslations(
     let pending = false;
     for (const lang of languages) {
       if (lang === 'en') continue;
+      deadline(tooltip.text.en?.updatedAt, tooltip.text[lang]?.sourceUpdatedAt, tooltip.englishSuccessors);
       if (
         await add(
           { kind: 'tooltip', hash, lang },
@@ -1122,6 +1136,7 @@ export async function bundleTranslations(
     let pending = false;
     for (const lang of languages) {
       if (lang === 'en') continue;
+      deadline(globalEnglishRevision(entry.definitions.en), entry.definitions[lang]?.sourceRevision, entry.englishSuccessors);
       if (
         await add(
           { kind: 'global', id, lang },
@@ -1138,7 +1153,19 @@ export async function bundleTranslations(
     void _publishedRevision;
     if (same(saved, published) && same(definitions.en, oldDefinitions.en)) only.globals.push(id);
   }
-  return { version: translationPublishContract, liveCommit, lanes, only };
+  if (age)
+    for (const entry of ctx.liveGlobals.values())
+      for (const lang of languages)
+        if (lang !== 'en')
+          deadline(globalEnglishRevision(entry.definitions.en), entry.definitions[lang]?.sourceRevision, entry.englishSuccessors);
+  return {
+    version: translationPublishContract,
+    liveCommit,
+    lanes,
+    only,
+    ...(evaluatedAt === undefined ? {} : { evaluatedAt }),
+    ...(Number.isFinite(nextEvaluationAt) ? { nextEvaluationAt } : {}),
+  };
 }
 
 export function assertTranslationTree(

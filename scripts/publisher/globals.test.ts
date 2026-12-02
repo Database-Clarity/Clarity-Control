@@ -25,6 +25,7 @@ import {
   translationPublishCapability,
   translationAgeCapability,
   translationFallbacksPath,
+  translationReadinessDeadlinePath,
   translationMaxAge,
   translationPublishIntentDigest,
   type TranslationPublishPayload,
@@ -1325,8 +1326,27 @@ describe('in-place shared text publication', () => {
     expect(before).toMatchObject({
       editor: { de: { main: 'Deutscher Text' }, fr: { main: 'Texte français' } },
     });
+    await f.pub.refreshTranslationBundle();
+    const bundleTree = () => f.git.tree(f.pub.head('editor-data-bundle'));
+    const summary = () => f.pub.read<{ translationPublish: Awaited<ReturnType<typeof bundleTranslations>> }>(
+      bundleTree(), 'bundle.json',
+    )!.translationPublish;
+    const dataBefore = f.git.head(D);
+    const liveBefore = f.git.head(L);
+    expect(summary().lanes.de?.some((row) => row.kind === 'tooltip' && row.hash === 142)).not.toBe(true);
+    expect(f.pub.read(bundleTree(), translationReadinessDeadlinePath)).toMatchObject({
+      nextEvaluationAt: now + 1,
+      destination: f.options.liveBranch,
+    });
+    const bundleBefore = f.pub.head('editor-data-bundle');
+    await f.pub.refreshTranslationBundle();
+    expect(f.pub.head('editor-data-bundle')).toBe(bundleBefore);
     f.options.now = () => now + 1;
-    const bundle = await bundleTranslations(f.pub, f.current(), f.git.head(L)!, { 142: doc });
+    await f.pub.refreshTranslationBundle();
+    expect(f.git.head(D)).toBe(dataBefore);
+    expect(f.git.head(L)).toBe(liveBefore);
+    expect(bundleTree()[translationReadinessDeadlinePath]).toBeUndefined();
+    const bundle = summary();
     const ready = bundle.lanes.de?.find((row) => row.kind === 'tooltip' && row.hash === 142);
     if (ready?.status !== 'ready') throw new Error('Expected German fallback to be due');
     const request = {

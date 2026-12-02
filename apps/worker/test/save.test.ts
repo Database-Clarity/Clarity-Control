@@ -860,6 +860,36 @@ describe('still correct', () => {
       4,
     );
 
+  it('confirms Current English after a newer Upcoming translation lost its English in resolution', async () => {
+    const { base } = setup();
+    const head: Tooltip = {
+      ...base,
+      englishSuccessors: { [old]: reviewedAt, [revised]: sentAt },
+      text: { ...base.text, de: { ...base.text.de!, updatedAt: revised, sourceUpdatedAt: revised } },
+    };
+    const next: Tooltip = {
+      ...head,
+      text: { ...head.text, de: { ...head.text.de!, updatedAt: sentAt, updatedBy: 'dan', sourceUpdatedAt: reviewedAt } },
+    };
+    const save = (reviewed: Tooltip) => planSaveChanges(
+      { changes: [{ hash: 123, base: head, next, translationAge: true, translationRevisions: {
+        de: { commit: sha(3), sourceUpdatedAt: reviewedAt },
+      } }], message: 'Confirm German' },
+      { role: 'translator', login: 'dan', languages: ['de'] },
+      [{ value: head }],
+      {},
+      () => undefined,
+      Date.parse(sentAt),
+      { login: 'dan', headCommit: sha(4), read: () => reviewed },
+      undefined,
+      true,
+    );
+    await expect(save(head)).resolves.toMatchObject({ writes: { [path]: next } });
+    await expect(save({ ...head, text: { de: head.text.de } })).rejects.toMatchObject({
+      status: 422, message: 'Tooltip 123: invalid de translation revision',
+    });
+  });
+
   it.each([
     ['unknown historical source', old, undefined, false],
     ['future source, even with an edge', revised, { [revised]: sentAt }, false],

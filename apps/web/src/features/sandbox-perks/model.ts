@@ -15,6 +15,7 @@ import {
   type SandboxDecision,
   type SandboxPointers,
   type Tooltip,
+  type TranslationFallbacks,
 } from '@clarity/core';
 import type { Item } from '../../services/generatorSchema';
 import type { SandboxPerkText } from '../manifest/manifestText';
@@ -255,13 +256,14 @@ const forms = [undefined, enhancedMarkupType] as const;
 export interface CompileContext {
   tooltips: Readonly<Record<string, Tooltip>>;
   aliases: Aliases;
+  committed?: TranslationFallbacks;
 }
 
 interface Memo {
   outputs: Map<string, string>;
   imports: Map<Lang, Record<string, string>>;
 }
-const memos = new WeakMap<object, WeakMap<object, Memo>>();
+const memos = new WeakMap<object, WeakMap<object, WeakMap<object, Memo>>>();
 /**
  * Results for exactly these tooltips and aliases: a refreshed bundle or alias map is a new object,
  * so nothing computed from older text (a dependency, a global, or the document itself) is reused.
@@ -269,18 +271,23 @@ const memos = new WeakMap<object, WeakMap<object, Memo>>();
 function memo(context: CompileContext): Memo {
   let byAliases = memos.get(context.tooltips);
   if (!byAliases) memos.set(context.tooltips, (byAliases = new WeakMap()));
-  let found = byAliases.get(context.aliases);
-  if (!found) byAliases.set(context.aliases, (found = { outputs: new Map(), imports: new Map() }));
+  let byFallback = byAliases.get(context.aliases);
+  if (!byFallback) byAliases.set(context.aliases, (byFallback = new WeakMap()));
+  const key = context.committed ?? context.tooltips;
+  let found = byFallback.get(key);
+  if (!found) byFallback.set(key, (found = { outputs: new Map(), imports: new Map() }));
   return found;
 }
 
 const compileError = '\u0000error ';
 
 /** The saved sandbox form, with immediate number fallback. */
-function consumerText(tooltip: Tooltip, lang: Lang): string | undefined {
+function consumerText(tooltip: Tooltip, lang: Lang, { committed }: CompileContext): string | undefined {
   const english = tooltip.text.en;
-  return (usesEnglishFallback(tooltip, lang, 'validation') && english ? english : tooltip.text[lang])
-    ?.text;
+  const fallback = lang !== 'en' &&
+    (!!committed?.tooltips[tooltip.hash]?.languages[lang] ||
+      usesEnglishFallback(tooltip, lang, committed ? 'validation' : undefined));
+  return (fallback && english ? english : tooltip.text[lang])?.text;
 }
 
 /** Imports as consumers resolve them: aliases to their tooltip, each with the fallback applied. */
@@ -293,7 +300,7 @@ function consumerImports(context: CompileContext, lang: Lang): Record<string, st
       const hash = Number(key);
       if (!Number.isInteger(hash) || String(hash) !== key) return undefined;
       const tooltip = context.tooltips[resolveAlias(hash, context.aliases)];
-      return tooltip ? (consumerText(tooltip, lang) ?? '') : undefined;
+      return tooltip ? (consumerText(tooltip, lang, context) ?? '') : undefined;
     };
     imports = new Proxy<Record<string, string>>(
       {},
@@ -329,7 +336,7 @@ export function compiled(
   if (hit !== undefined) return hit;
   const tooltip = context.tooltips[resolveAlias(hash, context.aliases)];
   // Missing or blank is decided on what consumers get: a stale blank translation exports English.
-  const text = tooltip ? consumerText(tooltip, lang) : undefined;
+  const text = tooltip ? consumerText(tooltip, lang, context) : undefined;
   let result = '\u0000missing';
   if (text?.trim()) {
     const imports = consumerImports(context, lang);

@@ -108,9 +108,10 @@ export function TooltipPreview({
       ? undefined
       : state.drafts[tooltipHash]?.next,
   );
+  const calendarFallback = useDataStore((state) => !!state.data?.bundle.translationFallbacks);
   const renderGlobals = useMemo(
-    () => (globals.numberInput ? globals : previewNumberGlobals(draft ?? saved, lang, globals)),
-    [draft, saved, lang, globals],
+    () => (globals.numberInput ? globals : previewNumberGlobals(draft ?? saved, lang, globals, calendarFallback)),
+    [draft, saved, lang, globals, calendarFallback],
   );
   // Compare supplies its already-rendered body and hides these diagnostics. Do not
   // parse the base a third time only to discard that result on every keystroke.

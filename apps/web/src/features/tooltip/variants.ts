@@ -36,7 +36,9 @@ function importsFor(data: EditorData, lang: Lang): Record<string, string> {
   if (!catalogs) importCatalogs.set(data, (catalogs = new Map()));
   let imports = catalogs.get(lang);
   if (!imports) {
-    imports = tooltipImports(data.bundle.tooltips, {}, lang, data.aliases);
+    imports = tooltipImports(data.bundle.tooltips, {}, lang, data.aliases, {
+      calendarFallback: !!data.bundle.translationFallbacks,
+    });
     catalogs.set(lang, imports);
   }
   return imports;

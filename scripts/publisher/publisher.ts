@@ -55,6 +55,7 @@ import {
   globalsInPlaceCapability,
   globalsInPlacePath,
   translationAgeEnabled,
+  translationReadinessDeadlinePath,
   globalTranslationExpired,
   globalsReleasePaths,
   applyInactiveLive,
@@ -214,6 +215,22 @@ import {
 } from '../schedule-prepare/intents.js';
 import type { TranslationWork } from './translationWork.js';
 import { committedFallbacks, fallbackLanguages, recordFallbacks } from './fallback.js';
+
+type TranslationReadiness = Pick<
+  Awaited<ReturnType<typeof bundleTranslations>>,
+  'liveCommit' | 'evaluatedAt' | 'nextEvaluationAt'
+>;
+
+function currentTranslationReadiness(
+  prior: TranslationReadiness | undefined,
+  liveCommit: string,
+  evaluationAt?: number,
+) {
+  return prior?.liveCommit === liveCommit &&
+    (evaluationAt === undefined
+      ? prior.evaluatedAt === undefined
+      : prior.evaluatedAt !== undefined && evaluationAt < (prior.nextEvaluationAt ?? Infinity));
+}
 
 const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n';
 
@@ -1917,7 +1934,7 @@ export class Publisher {
         (selection && selection[1] !== opId) ||
         publishOpIdSchema.safeParse(kick).success ||
         publishOpIdSchema.safeParse(saveKick).success ||
-        /^publish\/kicks\/due-[0-9]{12}-[0-9]+\.json$/.test(path) ||
+        /^publish\/kicks\/(?:due-[0-9]{12}|translation-age-[0-9]+)-[0-9]+\.json$/.test(path) ||
         (log &&
           log[2] !== opId &&
           publishOpIdSchema.safeParse(log[2]).success &&
@@ -4449,14 +4466,16 @@ export class Publisher {
     if (!fence) return;
     if (scoped && scoped.sourceCommit !== h) throw new RefRace('Translation bundle source moved');
     const prior = old
-      ? this.read<{ sourceCommit: string; translationPublish?: { liveCommit: string } }>(
+      ? this.read<{ sourceCommit: string; translationPublish?: TranslationReadiness }>(
           oldTree,
           'bundle.json',
         )
       : undefined;
     if (
       prior?.sourceCommit === h &&
-      (!scoped || prior.translationPublish?.liveCommit === scoped.value.liveCommit)
+      (!scoped || currentTranslationReadiness(
+        prior.translationPublish, scoped.value.liveCommit, scoped.value.evaluatedAt,
+      ))
     )
       return;
     if (prior && !this.git.ancestor(prior.sourceCommit, h))
@@ -4573,12 +4592,18 @@ export class Publisher {
           }
         : {}),
     };
-    // The publisher owns only bundle.json: every other file on the bundle branch (the report
-    // catalogs report-items*.json, rebuilt by the pipeline's report-items job) is carried
-    // forward byte-identical, so no bundle push can delete them.
+    // The report catalogs and all other independently built bundle files carry forward.
+    const bundleTree: Tree = { ...oldTree, 'bundle.json': this.git.writeBlob(json(bundle)) };
+    if (!inPlace.translationFallbacks || (scoped && scoped.value.nextEvaluationAt === undefined))
+      delete bundleTree[translationReadinessDeadlinePath];
+    else if (scoped?.value.nextEvaluationAt !== undefined)
+      bundleTree[translationReadinessDeadlinePath] = this.git.writeBlob(json({
+        destination: this.options.liveBranch,
+        nextEvaluationAt: scoped.value.nextEvaluationAt,
+      }));
     const c = this.git.commit(
       old,
-      { ...oldTree, 'bundle.json': this.git.writeBlob(json(bundle)) },
+      bundleTree,
       `Bundle ${h}`,
       appCredits,
     );
@@ -4622,7 +4647,8 @@ export class Publisher {
     try {
       const sourceCommit = this.head(this.options.dataBranch);
       const tree = this.git.tree(sourceCommit);
-      if (!activeGlobalsFence(this, tree) || !translationRuntimeInstalled(this, tree)) return;
+      const fence = activeGlobalsFence(this, tree);
+      if (!fence || !translationRuntimeInstalled(this, tree)) return;
       const live = this.head(this.options.liveBranch);
       const index = this.read<{ destination: string; liveCommit: string }>(
         tree,
@@ -4634,12 +4660,15 @@ export class Publisher {
         bundle &&
         this.read<{
           sourceCommit: string;
-          translationPublish?: { liveCommit: string };
+          translationPublish?: TranslationReadiness;
         }>(this.git.tree(bundle), 'bundle.json');
+      const evaluationAt = translationAgeEnabled(
+        fence, this.read(tree, '.publisher/PIN'), this.options.liveBranch,
+      ) ? this.options.now() : undefined;
       if (
         prior &&
         prior.sourceCommit === sourceCommit &&
-        prior.translationPublish?.liveCommit === live
+        currentTranslationReadiness(prior.translationPublish, live, evaluationAt)
       )
         return;
       const value = this.translationWork

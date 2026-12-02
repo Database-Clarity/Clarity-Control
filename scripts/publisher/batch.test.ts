@@ -1963,6 +1963,7 @@ describe('scheduled batches (simulator)', () => {
       'translationPublishV1',
       'clearedRemovals',
       'wholeSelectionV1',
+      'translationAgeV1',
       'enhancedSymbolV1',
       'enhancedPairPublishV1',
       'generatedPublishImpactV1',

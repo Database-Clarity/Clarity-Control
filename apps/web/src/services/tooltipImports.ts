@@ -15,13 +15,14 @@ import type { Drafts } from './draftStorage';
 type NumberInput = NonNullable<MarkupGlobals['numberInput']>;
 const numberInputs = new Map<string, Omit<NumberInput, 'fallback'>>();
 const numberedImports = new WeakMap<object, (hash: string) => boolean>();
-const numberGlobals = new WeakMap<MarkupGlobals, WeakMap<Tooltip, Map<Lang, MarkupGlobals>>>();
+const numberGlobals = new WeakMap<MarkupGlobals, WeakMap<Tooltip, Map<string, MarkupGlobals>>>();
 
 /** One cached English map per source revision and language, never detected on a typing key. */
 export function previewNumberGlobals(
   tooltip: Tooltip | undefined,
   lang: Lang,
   globals: MarkupGlobals,
+  calendarFallback = false,
 ): MarkupGlobals {
   if (lang === 'en' || !tooltip?.text.en) return globals;
   const english = tooltip.text.en;
@@ -43,7 +44,8 @@ export function previewNumberGlobals(
   if (!byTooltip) numberGlobals.set(globals, (byTooltip = new WeakMap()));
   let byLanguage = byTooltip.get(tooltip);
   if (!byLanguage) byTooltip.set(tooltip, (byLanguage = new Map()));
-  let result = byLanguage.get(lang);
+  const renderKey = `${lang}:${calendarFallback}`;
+  let result = byLanguage.get(renderKey);
   if (!result) {
     result = {
       ...globals,
@@ -51,20 +53,21 @@ export function previewNumberGlobals(
         ...input,
         // Only the deferred parser reads this; constructing editor globals never scans a draft.
         get fallback() {
-          return usesEnglishFallback(tooltip, lang, 'validation');
+          return usesEnglishFallback(tooltip, lang, calendarFallback ? 'validation' : undefined);
         },
         hasImportedNumbers: (hash) =>
           !!globals.imports && !!numberedImports.get(globals.imports)?.(hash),
       },
     };
-    byLanguage.set(lang, result);
+    byLanguage.set(renderKey, result);
   }
   return result;
 }
 
-function resolvedImport(tooltip: Tooltip, lang: Lang, text: string): string {
+function resolvedImport(tooltip: Tooltip, lang: Lang, text: string, calendarFallback = false): string {
   if (lang === 'en' || !text.includes('#{=')) return text;
-  if (usesEnglishFallback(tooltip, lang, 'validation')) return tooltip.text.en?.text ?? '?';
+  if (usesEnglishFallback(tooltip, lang, calendarFallback ? 'validation' : undefined))
+    return tooltip.text.en?.text ?? '?';
   try {
     return resolveNumberTokens(
       text,
@@ -120,8 +123,9 @@ export function tooltipImports(
   drafts: Drafts,
   lang: Lang,
   aliases: Aliases,
-  options?: { lookupOnly?: boolean; live?: boolean; authored?: boolean; committed?: TranslationFallbacks },
+  options?: { lookupOnly?: boolean; live?: boolean; authored?: boolean; committed?: TranslationFallbacks; calendarFallback?: boolean },
 ): Record<string, string> {
+  const calendarFallback = options?.calendarFallback ?? Boolean(options?.committed);
   // Render-only consumers resolve individual documents, never a suggestion
   // catalogue. Keep their first lookup independent of catalogue size.
   if (options?.lookupOnly) {
@@ -143,7 +147,7 @@ export function tooltipImports(
         if (options.committed.tooltips[tooltip.hash]?.languages[lang])
           return tooltip.text.en?.text ?? '';
       }
-      return resolvedImport(tooltip, lang, text);
+      return resolvedImport(tooltip, lang, text, calendarFallback);
     };
     const proxy = new Proxy<Record<string, string>>(
       {},
@@ -205,7 +209,7 @@ export function tooltipImports(
       drafts[canonical]?.next.text[lang]?.text ?? (drafts[canonical] ? '' : text[canonical]);
     return raw === undefined || options?.authored || lang === 'en' || !raw.includes('#{=')
       ? raw
-      : resolvedImport(tooltipAt(key)!, lang, raw);
+      : resolvedImport(tooltipAt(key)!, lang, raw, calendarFallback);
   };
   const proxy = new Proxy<Record<string, string>>(
     {},
@@ -242,10 +246,12 @@ export function tooltipImports(
 
 /** Shared variables, titles, and the import catalogue of one language, drafts over saved text. */
 export function importGlobals(
-  data: { bundle: { tooltips: Record<string, Tooltip> }; aliases: Aliases } | null,
+  data: { bundle: { tooltips: Record<string, Tooltip>; translationFallbacks?: TranslationFallbacks }; aliases: Aliases } | null,
   source: Drafts,
   lang: Lang,
 ): MarkupGlobals {
-  const imports = tooltipImports(data?.bundle.tooltips ?? {}, source, lang, data?.aliases ?? {});
+  const imports = tooltipImports(data?.bundle.tooltips ?? {}, source, lang, data?.aliases ?? {}, {
+    calendarFallback: !!data?.bundle.translationFallbacks,
+  });
   return { variables: imports[2] ?? '', titles: imports[3] ?? '', imports };
 }

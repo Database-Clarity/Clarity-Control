@@ -43,6 +43,8 @@ export type ReadyTranslation = Extract<PendingTranslation, { status: 'ready' }>;
 export const translationPublishSchema = z.object({
   version: z.literal(translationPublishContract),
   liveCommit: z.string(),
+  evaluatedAt: z.number().int().nonnegative().optional(),
+  nextEvaluationAt: z.number().int().nonnegative().optional(),
   lanes: z
     .partialRecord(translationLanguageSchema, z.array(rowSchema))
     .refine(

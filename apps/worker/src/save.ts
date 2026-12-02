@@ -419,14 +419,16 @@ async function verifyTranslationRevisions(
     const submitted = change.base?.text[lang];
     const after = merged.text[lang];
     const sourceAt = Date.parse(proof.sourceUpdatedAt);
+    const futureSource =
+      (head?.text.en && sourceAt > Date.parse(head.text.en.updatedAt)) ||
+      (merged.text.en && sourceAt > Date.parse(merged.text.en.updatedAt));
     if (
       !history ||
       !after ||
       after.updatedBy !== history.login ||
       Date.parse(after.updatedAt) > now + 5 * 60_000 ||
       after.sourceUpdatedAt !== proof.sourceUpdatedAt ||
-      (head?.text.en && sourceAt > Date.parse(head.text.en.updatedAt)) ||
-      (merged.text.en && sourceAt > Date.parse(merged.text.en.updatedAt))
+      ((proof.restore || !knowsSource) && futureSource)
     )
       throw invalid(lang);
     if (!snapshots.has(proof.commit))
@@ -448,7 +450,6 @@ async function verifyTranslationRevisions(
       }
       restored.push(lang);
     } else {
-      const state = translationStateOf(reviewed, lang);
       if (
         !before ||
         !head?.text.en ||
@@ -456,18 +457,25 @@ async function verifyTranslationRevisions(
         submitted?.text !== after.text ||
         before.text !== after.text ||
         !isTranslatable(reviewed) ||
-        reviewedEnglish !== proof.sourceUpdatedAt ||
-        state.state !== 'outdated' ||
-        state.reason === 'numbers'
+        reviewedEnglish !== proof.sourceUpdatedAt
       )
         throw invalid(lang);
-      if (!isTranslatable(merged) || translationStateOf(merged, lang).reason === 'numbers') {
+      const state = translationStateOf(reviewed, lang, knowsSource ? now : undefined);
+      if (state.state !== 'outdated' || state.reason === 'numbers') throw invalid(lang);
+      if (!isTranslatable(merged) || translationStateOf(merged, lang, now).reason === 'numbers') {
         merged.text[lang] = before;
         verified.push(lang);
         continue;
       }
       // A later confirmation (or a retry of this one) already covers what was reviewed.
-      if (Date.parse(before.sourceUpdatedAt ?? '') >= Date.parse(proof.sourceUpdatedAt)) {
+      const priorSource = before.sourceUpdatedAt;
+      const reviewedSource = proof.sourceUpdatedAt;
+      if (
+        priorSource === reviewedSource ||
+        (knowsSource
+          ? priorSource === head.text.en.updatedAt && reviewedSource !== priorSource
+          : Date.parse(priorSource ?? '') >= sourceAt)
+      ) {
         merged.text[lang] = before;
         continue;
       }

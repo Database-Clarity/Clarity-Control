@@ -168,6 +168,7 @@ export function ReviewPage() {
   const translator = canPublishTranslations(user);
   const mayPublish = canPush(user) || translator;
   const [evaluationAt, setEvaluationAt] = useState(Date.now);
+  const readinessDeadline = translator ? data?.bundle.translationPublish?.nextEvaluationAt : undefined;
   useEffect(() => {
     if (!data?.bundle.translationFallbacks) return;
     const refresh = () => setEvaluationAt(Date.now());
@@ -183,8 +184,11 @@ export function ReviewPage() {
     };
   }, [data, acknowledgments, publishedGlobals, publishedTranslations]);
   const nextDeadline = useMemo(
-    () => data ? nextReviewFallbackDeadline(data, evaluationAt) : Infinity,
-    [data, evaluationAt],
+    () => Math.min(
+      data ? nextReviewFallbackDeadline(data, evaluationAt) : Infinity,
+      readinessDeadline !== undefined && readinessDeadline > evaluationAt ? readinessDeadline : Infinity,
+    ),
+    [data, evaluationAt, readinessDeadline],
   );
   useEffect(() => {
     if (!Number.isFinite(nextDeadline)) return;
@@ -195,23 +199,26 @@ export function ReviewPage() {
     return () => window.clearTimeout(timer);
   }, [nextDeadline, evaluationAt]);
   // A bundle can come without them for a while: the list, its ticks, and Publish wait for the next.
-  const lanesMissing = translator && !!data && !data.bundle.translationPublish;
+  const readinessDue = readinessDeadline !== undefined && readinessDeadline <= evaluationAt;
+  const lanesMissing = translator && !!data && (!data.bundle.translationPublish || readinessDue);
   useEffect(() => {
     if (!lanesMissing) return;
     useReviewQueue.setState({ entries: null });
-    const timer = setInterval(() => {
+    const refresh = () => {
       if (document.visibilityState !== 'hidden') void load({ background: true });
-    }, 30_000);
+    };
+    if (readinessDue) refresh();
+    const timer = setInterval(refresh, 30_000);
     return () => clearInterval(timer);
-  }, [lanesMissing, load]);
+  }, [lanesMissing, load, readinessDue]);
   const lanes = useMemo(
     () =>
-      translator && data?.bundle.translationPublish
+      translator && !lanesMissing && data?.bundle.translationPublish
         ? { entries: laneEntries(data, languages, acknowledgedTranslations(data)), data }
         : undefined,
     // The session's published rows leave the list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [translator, data, languages, publishedTranslations],
+    [translator, data, languages, publishedTranslations, lanesMissing],
   );
   useEffect(() => {
     if (translator && data) retireTranslations(data);

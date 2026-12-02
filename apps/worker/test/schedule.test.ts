@@ -7,6 +7,9 @@ import {
   inactiveRemovalHash,
   usesEnglishFallback,
   numberValues,
+  globalsInPlacePath,
+  translationAgeCapability,
+  translationReadinessDeadlinePath,
   type Tooltip,
 } from '@clarity/core';
 import {
@@ -1444,6 +1447,31 @@ describe('cron tick', () => {
     const pending: Promise<unknown>[] = [];
     worker.scheduled({ cron: '* * * * *' }, f.env, { waitUntil: (p) => pending.push(p) });
     expect(await Promise.all(pending)).toEqual([{ status: 'idle' }]);
+  });
+  it('kicks an armed translation readiness deadline once without a batch or publish request', async () => {
+    f.env.TRANSLATION_PUBLISH = '1';
+    const now = Date.parse('2026-12-02T03:00:00.001Z');
+    const destination = f.env.LIVE_BRANCH;
+    const fence = {
+      state: 'active', destination, translationAge: true,
+      legacyData: 'a'.repeat(40), legacyLive: 'b'.repeat(40), migratedLive: 'c'.repeat(40),
+    };
+    f.moveData({
+      '.publisher/PIN': { capabilities: [translationAgeCapability] },
+      [globalsInPlacePath]: fence,
+    });
+    f.snapshots.set('editor-data-bundle', {
+      [translationReadinessDeadlinePath]: { destination, nextEvaluationAt: now },
+    });
+    expect(await scheduleTick(f.env, now - 1)).toEqual({ status: 'idle' });
+    expect(await scheduleTick(f.env, now)).toMatchObject({
+      status: 'kicked',
+      path: `publish/kicks/translation-age-${now}-${Math.floor(now / 600_000)}.json`,
+    });
+    expect((await scheduleTick(f.env, now)).status).toBe('duplicate');
+    f.moveData({ [globalsInPlacePath]: { ...fence, translationAge: undefined } });
+    expect(await scheduleTick(f.env, now + 600_000)).toEqual({ status: 'idle' });
+    expect(f.kicks.size).toBe(1);
   });
 });
 

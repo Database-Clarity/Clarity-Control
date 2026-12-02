@@ -226,6 +226,8 @@ then the rebuilt publisher, Worker, and web before enabling it. Drain outstandin
 publication journals first. Reprepare and reapprove parked batches with translated content.
 The publisher records applied language decisions alongside the authored snapshots and emits
 the flags in the existing LIVE format.
+The existing Worker minute trigger kicks the pipeline for the next scoped Review deadline.
+The kick refreshes Review evidence without creating a publish request.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,

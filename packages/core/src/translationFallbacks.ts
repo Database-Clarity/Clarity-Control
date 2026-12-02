@@ -40,3 +40,8 @@ export const translationFallbacksSchema = z
   .strict();
 export type TranslationFallbacks = z.infer<typeof translationFallbacksSchema>;
 export const translationFallbacksPath = 'live/translation-fallbacks.json';
+export const translationReadinessDeadlinePath = 'translation-readiness-deadline.json';
+export const translationReadinessDeadlineSchema = z.object({
+  destination: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
+  nextEvaluationAt: instant,
+}).strict();

@@ -90,7 +90,7 @@ export function saveDependencies(
             {},
             lang,
             data.aliases,
-            { authored },
+            { authored, calendarFallback: !!data.bundle.translationFallbacks },
           )),
         );
       return catalog;

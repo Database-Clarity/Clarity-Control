@@ -563,6 +563,7 @@ function TooltipWorkspace({
       source?.[numberHash]?.next ?? tooltipFor(numberHash, model),
       lang,
       globals,
+      !!model.bundle.translationFallbacks,
     );
   };
   const textOf = (variant: number) =>

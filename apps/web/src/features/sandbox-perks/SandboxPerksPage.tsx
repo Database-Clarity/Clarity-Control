@@ -226,7 +226,7 @@ export function SandboxPerksPage() {
     try {
       const result = await bulkCheck(
         candidates,
-        { tooltips: data.bundle.tooltips, aliases: textAliases },
+        { tooltips: data.bundle.tooltips, aliases: textAliases, committed: data.bundle.translationFallbacks },
         (done) => setProgress({ done, total: candidates.length }),
       );
       const byHash = new Map(candidates.map((row) => [row.hash, row]));
@@ -249,7 +249,7 @@ export function SandboxPerksPage() {
     return row.hash === expanded ? base + 0.5 + (row.candidates.length + 1) * choice : base;
   };
   const compileContext =
-    data && textAliases ? { tooltips: data.bundle.tooltips, aliases: textAliases } : null;
+    data && textAliases ? { tooltips: data.bundle.tooltips, aliases: textAliases, committed: data.bundle.translationFallbacks } : null;
   const preview = (hash: number) => (compileContext ? previewLine(hash, compileContext) : '');
 
   return (

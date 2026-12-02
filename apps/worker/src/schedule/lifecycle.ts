@@ -10,6 +10,8 @@ import {
   unreviewedInactiveMessage,
   showcaseTooltipHash,
   translationAgeEnabled,
+  translationReadinessDeadlinePath,
+  translationReadinessDeadlineSchema,
 } from '@clarity/core';
 import {
   approvedDigest,
@@ -36,6 +38,7 @@ import { GitHub, RefRace, type RepoFile } from '../github.js';
 import { body, HttpError, json } from '../http.js';
 import { requireShowcasePublication } from '../permissions.js';
 import { signingKey } from '../publish.js';
+import { translationPublishEnabled } from '../translationPublish.js';
 import { endBatchRequest } from './admission.js';
 import {
   pinMergesSandboxPointers,
@@ -476,19 +479,40 @@ export async function kickBatch(
  * entry is due (claimed entries count, R11), writes AT MOST ONE kick per tick, named
  * `publish/kicks/due-<latest due notBefore minute>-<floor(epoch minute / 10)>.json`: a newly due
  * batch changes the name and kicks at once; a stuck set re-kicks every 10 minutes.
- * Switch OFF (scheduled or publisher): no I/O at all (I6).
+ * A due translation-readiness deadline also uses the existing pipeline kick. It refreshes
+ * review evidence. Only signed publish requests can change LIVE.
+ * With both features off, or with the publisher off, the tick makes no I/O.
  */
 export async function scheduleTick(env: Env, now = Date.now()) {
-  if (!switches.scheduled() || !switches.publisher()) return { status: 'off' as const };
+  const scheduled = switches.scheduled();
+  const translations = translationPublishEnabled(env);
+  if ((!scheduled && !translations) || !switches.publisher()) return { status: 'off' as const };
   const github = new GitHub(env);
-  const snapshot = await github.publishSnapshot([schedulePaths.due]);
-  const due = snapshot.files[0] ? dueSchema.parse(snapshot.files[0].value) : { entries: [] };
+  const snapshot = await github.publishSnapshot([
+    ...(scheduled ? [schedulePaths.due] : []),
+    ...(translations ? [globalsInPlacePath, '.publisher/PIN'] : []),
+  ]);
+  const dueFile = scheduled ? snapshot.files[0] : null;
+  const due = dueFile ? dueSchema.parse(dueFile.value) : { entries: [] };
   let latest: string | undefined;
   for (const entry of due.entries)
     if (Date.parse(entry.notBefore) <= now && (!latest || entry.notBefore > latest))
       latest = entry.notBefore;
-  if (!latest) return { status: 'idle' as const };
-  const path = `publish/kicks/due-${compactMinute(latest)}-${Math.floor(now / 600_000)}.json`;
-  const created = await createKick(github, path, { due: latest });
-  return { status: created ? ('kicked' as const) : ('duplicate' as const), path };
+  const slot = Math.floor(now / 600_000);
+  if (latest) {
+    const path = `publish/kicks/due-${compactMinute(latest)}-${slot}.json`;
+    const created = await createKick(github, path, { due: latest });
+    return { status: created ? ('kicked' as const) : ('duplicate' as const), path };
+  }
+  const ageFiles = snapshot.files.slice(scheduled ? 1 : 0);
+  if (translations && translationAgeEnabled(ageFiles[0]?.value, ageFiles[1]?.value, env.LIVE_BRANCH)) {
+    const file = await github.file(translationReadinessDeadlinePath, 'editor-data-bundle');
+    const deadline = translationReadinessDeadlineSchema.safeParse(file?.value).data;
+    if (deadline?.destination === env.LIVE_BRANCH && deadline.nextEvaluationAt <= now) {
+      const path = `publish/kicks/translation-age-${deadline.nextEvaluationAt}-${slot}.json`;
+      const created = await createKick(github, path, deadline);
+      return { status: created ? ('kicked' as const) : ('duplicate' as const), path };
+    }
+  }
+  return { status: 'idle' as const };
 }
