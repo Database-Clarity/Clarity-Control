@@ -307,6 +307,7 @@ function HistoryContent({
   const rollbackLang = readOnly
     ? undefined
     : scope.languages.find((language) => canRollBackUpload(user, language));
+  const ageArmed = data?.bundle.translationFallbacks !== undefined;
   const restore = useCallback(
     (version: Tooltip, commit: string) => {
       setNotice(undefined);
@@ -323,7 +324,9 @@ function HistoryContent({
           const sourceUpdatedAt = entry?.sourceUpdatedAt;
           if (
             sourceUpdatedAt &&
-            (saved?.text !== entry.text || saved.sourceUpdatedAt !== sourceUpdatedAt)
+            (ageArmed
+              ? saved?.text !== entry.text || saved.sourceUpdatedAt !== sourceUpdatedAt
+              : saved?.text === entry.text && saved.sourceUpdatedAt !== sourceUpdatedAt)
           )
             revisions[lang] = { commit, sourceUpdatedAt, restore: true };
         }
@@ -332,7 +335,7 @@ function HistoryContent({
         'Historical version loaded as a local draft. Review it in the editor and use the normal save flow to commit it; nothing was saved or pushed automatically.',
       );
     },
-    [base, current, draft?.base, draft?.translationRevisions, user, hydrated, scope],
+    [base, current, draft?.base, draft?.translationRevisions, user, hydrated, scope, ageArmed],
   );
 
   return (

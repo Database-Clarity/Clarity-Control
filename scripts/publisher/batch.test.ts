@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   approvedDigest,
@@ -37,6 +38,8 @@ import {
   inactiveRemovalHash,
   currentSaveStagePaths,
   currentSaveStagingCapability,
+  globalsInPlacePath,
+  translationAgeCapability,
   stableStringify,
   testNativeBaseEnhancedCapability,
   type PublishPayload,
@@ -220,6 +223,7 @@ async function setup(transport: 'simulator' | 'remote' = 'simulator') {
     contentRevision: number,
     createdAt: string,
     batchId = BATCH,
+    translationAge = false,
   ) {
     const intent: BatchPublishIntent = {
       kind: 'batch',
@@ -233,6 +237,7 @@ async function setup(transport: 'simulator' | 'remote' = 'simulator') {
       notBefore,
       hashes: members.map((m) => m.hash).sort((a, b) => a - b),
       approvedDigest: await approvedDigest(members),
+      ...(translationAge && { translationAge: true as const }),
     };
     return signEnvelope({ ...intent, createdAt, intentDigest: await batchIntentDigest(intent) });
   }
@@ -259,7 +264,8 @@ async function setup(transport: 'simulator' | 'remote' = 'simulator') {
       notBefore = DUE,
       createdAt = '2030-03-17T12:00:00.000Z',
       events = 1,
-    }: { opId?: string; notBefore?: string; createdAt?: string; events?: number } = {},
+      translationAge = false,
+    }: { opId?: string; notBefore?: string; createdAt?: string; events?: number; translationAge?: boolean } = {},
   ) {
     const hashes = members.map((m) => m.hash).sort((a, b) => a - b);
     const batch: Batch = batchSchema.parse({
@@ -287,7 +293,7 @@ async function setup(transport: 'simulator' | 'remote' = 'simulator') {
     const files: Record<string, unknown> = {
       ...memberFiles(members),
       [`schedule/batches/${BATCH}/batch.json`]: batch,
-      [paths(opId).request]: await signedBatch(opId, members, notBefore, 1, createdAt),
+      [paths(opId).request]: await signedBatch(opId, members, notBefore, 1, createdAt, BATCH, translationAge),
       'schedule/due.json': dueWith([{ batchId: BATCH, opId, notBefore, claimed: false }]),
       'schedule/index.json': indexWith(batch, hashes),
     };
@@ -679,6 +685,76 @@ describe.each(['simulator', 'remote'] as const)('%s: scheduled batch core path',
 });
 
 describe('scheduled batches (simulator)', () => {
+  it('refills a published reader when an armed source-only batch removes a named translation', async () => {
+    const f = await setup();
+    const source = tip({ text: {
+      en: entry('English source\nexport Info (\nEnglish line\n)'),
+      de: entry('Deutsche Quelle\nexport Info (\nDeutsche Zeile\n)'),
+    } });
+    const reader = tip({ text: {
+      en: entry('English introduction\nimport Info from 123'),
+      de: entry('Deutsche Einleitung\nimport Info from 123'),
+    } }, 124);
+    const liveBefore = f.live();
+    f.change(L, {
+      'liveDescriptions.json': {
+        ...liveBefore,
+        perks: { ...liveBefore.perks, ...exportLegacy([source, reader], START, f.options.facts) },
+      },
+    });
+    const pin = f.read<{ capabilities: string[] }>('.publisher/PIN')!;
+    f.change(D, {
+      '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, translationAgeCapability] },
+      [globalsInPlacePath]: { ...f.read<object>(globalsInPlacePath), translationAge: true },
+      'tooltips/123.json': source,
+      'tooltips/124.json': reader,
+      'live/tooltips/123.json': source,
+      'live/tooltips/124.json': reader,
+      'live/pushed.json': {
+        123: await publishableHash(source, {}, 'validation'),
+        124: await publishableHash(reader, {}, 'validation'),
+      },
+    });
+    const proposed = { ...source, text: {
+      ...source.text,
+      de: {
+        ...entry('Deutsche Quelle ohne Info', '2030-03-17T12:00:00.000Z'),
+        sourceUpdatedAt: source.text.en!.updatedAt,
+      },
+    } };
+    await f.schedule([{ hash: 123, base: source, proposed }], { translationAge: true });
+    await f.pub.run(false);
+    const result = f.batchFile().result;
+    expect(result, JSON.stringify(result)).toMatchObject({ status: 'published' });
+    expect(f.live().perks[124]).toMatchObject({
+      editor: { de: { main: reader.text.en!.text, englishFallback: true } },
+    });
+    const [published] = f.receipts();
+    expect(f.pub.receipt(published, OP)?.ageAt).toBe(START);
+    expect(f.read('live/tooltips/124.json')).toEqual(reader);
+    // Replay the real receipt with the parity CLI. The adapter controls here isolate the
+    // receipt check. Pinned real data covers the separate converter-byte controls.
+    const config = join(f.root, 'parity-config.json');
+    const adapter = join(f.root, 'parity-adapter.mjs');
+    const cli = join(f.root, 'parity.mjs');
+    const out = join(f.root, 'parity-out');
+    writeFileSync(config, JSON.stringify(f.options));
+    writeFileSync(adapter, [
+      'export const production = Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`test${i}.json`, "{}"]));',
+      'export const adapters = ["a", "b"].map((char) => ({ sha: char.repeat(40), convert: () => production }));',
+    ].join('\n'));
+    await build({
+      entryPoints: ['scripts/publisher/parity.ts'],
+      outfile: cli, bundle: true, platform: 'node', format: 'esm',
+    });
+    execFileSync(
+      process.execPath,
+      [cli, (f.git as LocalRepository).path, published, paths(OP).receipt, config, adapter, out],
+      { stdio: 'pipe', maxBuffer },
+    );
+    expect(JSON.parse(readFileSync(join(out, 'parity.json'), 'utf8')).byteParity).toBe(true);
+  });
+
   it.each([
     ['tooltips/124.json', true],
     ['config/marks.json', false],

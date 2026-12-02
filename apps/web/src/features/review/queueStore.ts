@@ -466,6 +466,7 @@ subscribeSavedRows((saved) => {
     return;
   }
   const changed = new Set<RowKey>(saved.deleted.filter(tracked));
+  const mode = bundle?.translationFallbacks ? 'validation' : undefined;
   for (const tooltip of saved.tooltips) {
     const { hash } = tooltip;
     if (!tracked(hash)) continue;
@@ -473,7 +474,7 @@ subscribeSavedRows((saved) => {
       (state.entries && indexOf(state.entries).byKey.get(hash)?.tooltip) ?? bundle?.tooltips[hash];
     // Compare existing fingerprint inputs for the saved rows only. The pending comparison
     // still checks aliases and movement once it installs the next snapshot.
-    if (!previous || publishableHashInput(previous) !== publishableHashInput(tooltip))
+    if (!previous || publishableHashInput(previous, {}, mode) !== publishableHashInput(tooltip, {}, mode))
       changed.add(hash);
   }
   if (changed.size) useReviewQueue.setState(retainRows(state, ({ key }) => !changed.has(key)));

@@ -285,6 +285,7 @@ export function neededGlobals(
   chosen: readonly PendingTooltip[],
   pending: readonly PendingTooltip[],
   data: EditorData,
+  evaluationAt = Date.now(),
 ): { global: PendingTooltip; by: PendingTooltip }[] {
   const fresh = new Map(
     pending
@@ -294,19 +295,22 @@ export function neededGlobals(
   if (!fresh.size) return [];
   const included = new Set(chosen);
   const selected = new Set(chosen.map(({ tooltip }) => tooltip.hash));
-  let options = reviewDefinitions(data.bundle, 'next', selected);
+  const context = () => data.bundle.translationFallbacks
+    ? reviewImportOptions(data, 'next', selected, evaluationAt)
+    : { options: reviewDefinitions(data.bundle, 'next', selected), translationFallback: undefined };
+  let { options, translationFallback } = context();
   const needed: { global: PendingTooltip; by: PendingTooltip }[] = [];
   for (const by of included) {
     if (by.inactiveChange === 'remove') continue;
     for (let found = true; found;) {
       found = false;
       // The publisher's own reading of the text, and its reason when a name is not published.
-      const reason = refusalOf(by, options);
+      const reason = refusalOf(by, options, translationFallback);
       const global = reason && fresh.get(`${reason.kind}:${reason.globalName}`);
       if (global && !included.has(global)) {
         included.add(global);
         selected.add(global.tooltip.hash);
-        options = reviewDefinitions(data.bundle, 'next', selected);
+        ({ options, translationFallback } = context());
         needed.push({ global, by });
         found = true;
       }
@@ -315,10 +319,18 @@ export function neededGlobals(
   return needed;
 }
 
-function refusalOf({ tooltip, part }: PendingTooltip, options: GlobalsInPlaceOptions) {
+function refusalOf(
+  { tooltip, part }: PendingTooltip,
+  options: GlobalsInPlaceOptions,
+  translationFallback?: TranslationFallbackMode,
+) {
   if (tooltip.hash === showcaseTooltipHash) return;
   try {
-    if (!part?.pending) exportLegacy([tooltip], 0, undefined, {}, { globalsInPlace: options });
+    if (!part?.pending) exportLegacy([tooltip], 0, undefined, {}, {
+      globalsInPlace: options,
+      translationFallback,
+      testNativeBaseEnhanced: !!translationFallback,
+    });
     else
       for (const lang of languages) {
         const text = tooltip.text[lang]?.text;
@@ -427,6 +439,7 @@ function tooltipFallbacks(
     const entry = exportLegacy([tooltip], 0, undefined, {}, {
       globalsInPlace: options,
       translationFallback,
+      testNativeBaseEnhanced: true,
     })[tooltip.hash];
     if (!entry || isLegacyAliasStub(entry)) return {};
     return Object.fromEntries(
@@ -500,7 +513,15 @@ export async function reviewGlobalsAt(data: EditorData, evaluationAt: number) {
     );
     if (!changed.length) return;
     changes.set(entry.id, changed);
-    if (pending.has(entry.id) || !before || entry.tombstone) return;
+    const existing = pending.get(entry.id);
+    const refresh = 'Refreshing the list of affected published tooltips.';
+    if (existing) {
+      const built = globalFallbacks(entry, () => Date.parse(bundle.generatedAt));
+      if (changesFrom(built, candidate).length)
+        pending.set(entry.id, { ...existing, refusal: refresh });
+      return;
+    }
+    if (!before || entry.tombstone) return;
     const definitions = entry.definitions;
     pending.set(entry.id, {
       id: entry.id,
@@ -519,6 +540,7 @@ export async function reviewGlobalsAt(data: EditorData, evaluationAt: number) {
         }]];
       })),
       affected: [],
+      refusal: refresh,
     });
   }));
   return { pending: [...pending.values()], changes };
@@ -646,6 +668,7 @@ export function publishedGlobals(
       let text: string | undefined;
       try {
         const row =
+          !options.importedCell &&
           input && 'document' in input &&
           exportLegacy(
             [input.document],
@@ -658,7 +681,9 @@ export function publishedGlobals(
               translationFallback,
             },
           )[input.document.hash];
-        text = input && 'editor' in input
+        text = options.importedCell
+          ? options.importedCell(hash, lang)?.main
+          : input && 'editor' in input
           ? input.editor[lang]?.main
           : row && !isLegacyAliasStub(row) ? row.editor[lang]?.main : undefined;
       } catch {

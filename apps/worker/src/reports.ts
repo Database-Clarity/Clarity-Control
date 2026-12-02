@@ -8,6 +8,8 @@ import {
   reportFileMetadataHeader,
   stableStringify,
   publishableHash,
+  globalsInPlacePath,
+  translationAgeEnabled,
   tooltipSchema,
   aliasesSchema,
   pushedSchema,
@@ -30,6 +32,7 @@ import { identity, siteOrigins } from './auth.js';
 import { GitHub } from './github.js';
 import { body as jsonBody, hashParam, HttpError, json } from './http.js';
 import { permissions, type Access } from './permissions.js';
+import { exporter, publisherPinPath } from './elementTags.js';
 import type { Env, Identity } from './types.js';
 
 /** Narrow structural binding contract; no dependency on global Workers DOM types. */
@@ -1355,8 +1358,11 @@ export async function reports(request: Request, env: Env): Promise<Response> {
           per_page: '1',
         });
         const history = historySchema.parse(await github.result(`/commits?${query}`));
-        const [file, aliases] = await github.files(
-          [`tooltips/${row.owner_hash}.json`, 'aliases.json'],
+        const [file, aliases, fence, pin] = await github.files(
+          [
+            `tooltips/${row.owner_hash}.json`, 'aliases.json',
+            ...(exporter.publisherEnabled() ? [globalsInPlacePath, publisherPinPath] : []),
+          ],
           head,
         );
         if (
@@ -1365,6 +1371,7 @@ export async function reports(request: Request, env: Env): Promise<Response> {
           (await publishableHash(
             tooltipSchema.parse(file.value),
             aliasesSchema.parse(aliases?.value ?? {}),
+            translationAgeEnabled(fence?.value, pin?.value, env.LIVE_BRANCH) ? 'validation' : undefined,
           )) !== input.publishable
         )
           throw new HttpError(409, 'Fix does not match the latest tooltip save');

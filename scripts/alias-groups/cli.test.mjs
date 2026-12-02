@@ -115,10 +115,11 @@ test('explicit canonical, exact archives, staged diff, backup, and byte restore'
 });
 
 test('plan and apply use the pinned publisher destination for the translation age fence', async () => {
-  for (const [destination, liveBranch] of [
-    ['other', 'live'],
-    ['live', 'live'],
-    ['live', undefined],
+  for (const [destination, liveBranch, armed] of [
+    ['other', 'live', true],
+    ['live', 'live', true],
+    ['live', undefined, true],
+    ['live', undefined, false],
   ]) {
     const { data, input, put } = fixture();
     if (liveBranch) put('.publisher/config.json', { liveBranch });
@@ -129,7 +130,7 @@ test('plan and apply use the pinned publisher destination for the translation ag
       legacyData: '1'.repeat(40),
       legacyLive: '2'.repeat(40),
       migratedLive: '3'.repeat(40),
-      translationAge: true,
+      ...(armed && { translationAge: true }),
     });
     const path = 'tooltips/42.json';
     const root = JSON.parse(readFileSync(join(data, path), 'utf8'));
@@ -145,7 +146,9 @@ test('plan and apply use the pinned publisher destination for the translation ag
     input.head = git(data, ['rev-parse', 'HEAD']).trim();
     input.groups = [{ canonical: 42, members: [42, 43], acknowledgeConflicts: true }];
     const out = join(data, '..', `destination-${liveBranch ?? 'absent'}-${Date.now()}`);
-    if (destination === liveBranch) {
+    if (armed && !liveBranch) {
+      await assert.rejects(makePlan(data, input, out), /requires a pinned publisher LIVE branch/);
+    } else if (destination === liveBranch) {
       await assert.rejects(makePlan(data, input, out), {
         status: 422,
         message: 'Tooltip 42 (de) has invalid markup after grouping',

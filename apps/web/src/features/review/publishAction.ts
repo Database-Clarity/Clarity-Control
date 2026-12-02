@@ -50,8 +50,9 @@ export function withNeededGlobals(
   pending: PendingTooltip[],
   inFlight: ReadonlySet<number>,
   data: EditorData,
+  evaluationAt = Date.now(),
 ) {
-  const needed = neededGlobals(chosen, pending, data);
+  const needed = neededGlobals(chosen, pending, data, evaluationAt);
   for (const { global, by } of needed) {
     if (global.unpublishable)
       throw new Error(

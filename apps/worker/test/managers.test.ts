@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { permissionsSchema, type Permissions, type Tooltip } from '@clarity/core';
+import { globalsInPlacePath, permissionsSchema, usesEnglishFallback, type Permissions, type Tooltip } from '@clarity/core';
 import { config, Fixture, makePrivateKey, sha } from './fixture.js';
+import { exporter } from '../src/elementTags.js';
 
 vi.mock('../../../config/publisher.json', () => ({ default: { enabled: false } }));
 
@@ -276,6 +277,44 @@ describe('upload rollback', () => {
   const apply = (id: number, lang = 'de', commit = upload) =>
     as(id, '/rollback/upload', 'POST', { commit, lang });
   const head = (hash: number) => fixture.current()[`tooltips/${hash}.json`] as Tooltip;
+
+  it.each([false, true])('uses the pinned restore policy for markup-only rollback, armed %s', async (armed) => {
+    const old = '2026-01-01T00:00:00.000Z';
+    const current = '2026-07-01T00:00:00.000Z';
+    const before: Tooltip = {
+      ...perk(123, { en: entry('Solar damage', current, 'alice'),
+        de: entry('<solar/>Stapel', old, 'dan', old) }),
+      ...(armed && { englishSuccessors: { [old]: current } }),
+    };
+    const path = 'tooltips/123.json';
+    fixture.moveData({
+      [path]: before,
+      ...(armed && {
+        '.publisher/PIN': { capabilities: ['translationAgeV1'] },
+        [globalsInPlacePath]: {
+          state: 'active', destination: fixture.env.LIVE_BRANCH, translationAge: true,
+          legacyData: sha(1), legacyLive: sha(1), migratedLive: sha(1),
+        },
+      }),
+    });
+    const next = { ...before, text: {
+      ...before.text, de: entry('<solar Stapel />', current, 'dan', current),
+    } };
+    fixture.moveData({ [path]: next }, 'Translate\n\nClarity-Changed: 123=de');
+    const enabled = vi.spyOn(exporter, 'publisherEnabled').mockReturnValue(armed);
+    try {
+      const response = await apply(5, 'de', fixture.dataHead);
+      expect(response.status, await response.text()).toBe(200);
+      const saved = head(123);
+      expect(saved.text.de?.text).toBe(before.text.de!.text);
+      expect(saved.text.de?.sourceUpdatedAt).toBe(armed ? old : current);
+      expect(usesEnglishFallback(saved, 'de', armed
+        ? { evaluationAt: Date.parse('2026-11-01T00:00:00.000Z') }
+        : undefined)).toBe(armed);
+    } finally {
+      enabled.mockRestore();
+    }
+  });
 
   it('rolls back a confirmation and its restoration on an archived tooltip', async () => {
     const prior = head(123);

@@ -27,6 +27,7 @@ import { preservePublishedConsumerData } from './consumerOutput.js';
 import { maxBuffer } from './childProcess.mjs';
 import { Publisher, paths, translationRecordLog, type Options, type Receipt } from './publisher.js';
 import { GlobalsPublisher } from './globals.js';
+import { committedFallbacks } from './fallback.js';
 import { assertTranslationTree, translationRoots, translationRootsPath } from './translations.js';
 import {
   assertInPlaceDocuments,
@@ -209,6 +210,8 @@ async function ordinaryParity() {
     liveBranch: payload.liveBranch,
   } as Options);
   const testNativeBaseEnhanced = source.testNativeBaseEnhancedAt(sourceTree(), receipt.liveParent);
+  const ageAt = source.publicationAgeAt(sourceTree(), payload);
+  if (ageAt !== receipt.ageAt) throw new Error('Receipt evaluation instant differs from the request');
   const moves =
     payload.kind === 'push'
       ? source.movesWithCleared(sourceTree(), tooltips)
@@ -247,15 +250,20 @@ async function ordinaryParity() {
         selections,
         role === 'maintainer',
         hashes.length > 0,
-        false,
+        payload.kind === 'push' && !!payload.impact,
         testNativeBaseEnhanced,
+        ageAt === undefined
+          ? undefined
+          : { evaluationAt: ageAt, state: committedFallbacks(publisher, tree, base) },
       );
       if (
         stableStringify(release.globals) !== stableStringify(receipt.inPlace!.globals) ||
         stableStringify(release.refusals) !== stableStringify(receipt.inPlace!.refusals ?? [])
       )
         throw new Error('Receipt shared definitions differ from the request');
-      const neutral = neutralRenameHashes(publisher, tree, receipt.entries, release.rewritten);
+      const neutral = ageAt === undefined
+        ? neutralRenameHashes(publisher, tree, receipt.entries, release.rewritten)
+        : new Set<number>();
       const documents = tooltips.filter(({ hash }) => !neutral.has(hash));
       const selectedMoves = selectedInactiveMoves(
         moves,
@@ -264,18 +272,18 @@ async function ordinaryParity() {
       );
       const active = documents.filter(({ hash }) => !isMovedInactive(hash, selectedMoves));
       if (payload.kind === 'batch') assertScheduledGlobalNames(active, release);
-      const options = authoredInPlaceOptions(
-        publisher,
-        tree,
-        base,
-        release,
-        active,
-        activeAliases(aliases, selectedMoves),
-      );
       const live = {
         ...base,
         perks: { ...base.perks, ...release.refills } as LegacyInput['perks'],
       };
+      const options = authoredInPlaceOptions(
+        publisher,
+        tree,
+        ageAt === undefined ? base : live,
+        release,
+        active,
+        activeAliases(aliases, selectedMoves),
+      );
       return {
         ...release,
         options,
@@ -298,7 +306,7 @@ async function ordinaryParity() {
     config.facts,
     aliases,
     selectedMoves,
-    globalsInPlace && { globalsInPlace, testNativeBaseEnhanced },
+    globalsInPlace && { globalsInPlace, testNativeBaseEnhanced, translationFallback: plan?.age },
   );
   if (plan)
     refillImportedTooltips(
@@ -356,6 +364,7 @@ async function ordinaryParity() {
       selectedMoves,
       globalsInPlace,
       testNativeBaseEnhanced,
+      plan?.age,
     );
     proveInPlaceInputs(
       base,

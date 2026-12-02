@@ -24,6 +24,7 @@ import {
 } from '../compendium/itemClassification';
 import { archiveChangeLine } from '../archive/archiveFormat';
 import { useSyncedSettings } from '../../stores/settings';
+import { useDataStore } from '../../stores/data';
 import { associationKindLabels } from '../associations/associations';
 import styles from './History.module.scss';
 
@@ -85,6 +86,7 @@ export function TooltipDiff({
   working?: boolean;
   raw?: boolean;
 }) {
+  const ageArmed = useDataStore((state) => state.data?.bundle.translationFallbacks !== undefined);
   const changed = languages.filter((lang) => before?.text[lang]?.text !== current.text[lang]?.text);
   const [rendered, setRendered] = useState(1);
   const busy = !eagerLanguages && rendered < changed.length;
@@ -154,7 +156,7 @@ export function TooltipDiff({
         .map((lang) => (
           <p key={`numbers-${lang}`}>
             {languageLabel(lang)}. Numbers removed from English.{' '}
-            {usesEnglishFallback(current, lang, 'validation')
+            {usesEnglishFallback(current, lang, ageArmed ? 'validation' : undefined)
               ? 'On publish, this translation exports in English.'
               : 'Tokens keep their frozen old values until removed.'}
           </p>

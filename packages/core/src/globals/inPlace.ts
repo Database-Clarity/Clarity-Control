@@ -476,52 +476,60 @@ export function withImportedGlobalsFallback(
     preserveMarkupForPreview?: boolean;
     translationFallback?: TranslationFallbackMode;
     testNativeBaseEnhanced?: boolean;
-    legacyImportTraversal?: boolean;
   },
-): GlobalsInPlaceOptions {
+): GlobalsInPlaceOptions & {
+  importedCell?: (hash: number, lang: Lang) => LegacyEntry['editor'][Lang];
+} {
   const cache = new Map<
-    number,
+    string | number,
     { editor?: LegacyEntry['editor']; causes: Map<Lang, MissingGlobalTranslation> }
   >();
-  const inspect = (hash: number) => {
-    const cached = cache.get(hash);
+  const active = new Set<string | number>();
+  const armed = exportOptions?.translationFallback !== undefined;
+  const inspect = (hash: number, lang?: Lang) => {
+    const key = lang === undefined ? hash : `${hash}:${lang}`;
+    const cached = cache.get(key);
     if (cached) return cached;
-    const input = hash === showcaseTooltipHash ? undefined : source(hash);
-    const causes = new Map<Lang, MissingGlobalTranslation>();
-    const row =
-      input &&
-      'document' in input &&
-      input.document.hash !== showcaseTooltipHash &&
-      exportLegacy(
-        [input.document],
-        0,
-        undefined,
-        {},
-        {
+    // Let the consumer's import validation reject cycles. A partial cell must not be cached.
+    if (active.has(key)) return;
+    active.add(key);
+    try {
+      const input = hash === showcaseTooltipHash ? undefined : source(hash);
+      const causes = new Map<Lang, MissingGlobalTranslation>();
+      let editor = input && 'editor' in input ? input.editor : undefined;
+      if (input && 'document' in input && input.document.hash !== showcaseTooltipHash) {
+        const { document } = input;
+        const sourceOptions =
+          input.options ??
+          (input.draft
+            ? options
+            : { definitions: options.definitions, translationExpired: options.translationExpired });
+        const tooltip =
+          lang === undefined
+            ? document
+            : {
+                ...document,
+                text: {
+                  ...(document.text.en && { en: document.text.en }),
+                  ...(document.text[lang] && { [lang]: document.text[lang] }),
+                },
+              };
+        const row = exportLegacy([tooltip], 0, undefined, {}, {
           ...exportOptions,
           translationFallback: input.translationFallback ?? exportOptions?.translationFallback,
-          globalsInPlace:
-            input.options ??
-            (input.draft
-              ? options
-              : {
-                  definitions: options.definitions,
-                  translationExpired: options.translationExpired,
-                }),
+          globalsInPlace: armed ? { ...sourceOptions, importFallback } : sourceOptions,
           onGlobalsFallback: (_hash, cause) => causes.set(cause.language, cause),
-        },
-      )[input.document.hash];
-    const editor =
-      input && 'editor' in input
-        ? input.editor
-        : row && !isLegacyAliasStub(row)
-          ? row.editor
-          : undefined;
-    const inspected = { editor, causes };
-    cache.set(hash, inspected);
-    return inspected;
+        })[document.hash];
+        if (row && !isLegacyAliasStub(row)) editor = row.editor;
+      }
+      const inspected = { editor, causes };
+      cache.set(key, inspected);
+      return inspected;
+    } finally {
+      active.delete(key);
+    }
   };
-  if (exportOptions?.legacyImportTraversal) {
+  if (!armed) {
     // Before translation age, a numeric import inherited fallback through both cells.
     const inherited = (
       text: string,
@@ -533,7 +541,7 @@ export function withImportedGlobalsFallback(
         if (!target || visited.has(Number(target))) continue;
         const hash = Number(target);
         visited.add(hash);
-        const { editor, causes } = inspect(hash);
+        const { editor, causes } = inspect(hash)!;
         const local = editor?.[lang];
         const cause =
           causes.get(lang) ??
@@ -566,7 +574,9 @@ export function withImportedGlobalsFallback(
       if (visited.has(key)) continue;
       visited.add(key);
       const hash = Number(target);
-      const { editor, causes } = inspect(hash);
+      const targetCell = inspect(hash, lang);
+      if (!targetCell) continue;
+      const { editor, causes } = targetCell;
       const local = editor?.[lang];
       const cause = causes.get(lang);
       if (cause) return cause;
@@ -576,7 +586,6 @@ export function withImportedGlobalsFallback(
           : extractBlocks(cell[importPart], 'export')[name];
       const imported = local && !local.englishFallback ? read(local) : undefined;
       if (
-        exportOptions?.translationFallback &&
         !imported?.trim() &&
         editor?.en &&
         read(editor.en)?.trim()
@@ -593,11 +602,13 @@ export function withImportedGlobalsFallback(
       }
     }
   };
+  const importFallback: NonNullable<GlobalsInPlaceOptions['importFallback']> = (text, lang) =>
+    text.includes('import ')
+      ? (inherited(text, lang, new Set()) ?? inherited(text, lang, new Set(), 'secondary'))
+      : undefined;
   return {
     ...options,
-    importFallback: (text, lang) =>
-      text.includes('import ')
-        ? (inherited(text, lang, new Set()) ?? inherited(text, lang, new Set(), 'secondary'))
-        : undefined,
+    importFallback,
+    importedCell: (hash, lang) => inspect(hash, lang)?.editor?.[lang],
   };
 }

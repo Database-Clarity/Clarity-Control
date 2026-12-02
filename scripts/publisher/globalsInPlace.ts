@@ -252,18 +252,22 @@ export function publicationReaders(...inputs: LegacyInput[]) {
     if (!parents.has(to)) parents.set(to, new Set());
     parents.get(to)!.add(from);
   };
+  const linkImports = (hash: string, text: string) => {
+    if (!text.includes('import ')) return;
+    for (const match of text.matchAll(/^import [A-z0-9 ]+? from (\d+) *\r?$/gm))
+      link(hash, String(Number(match[1])));
+  };
   for (const { perks } of inputs)
     for (const [hash, row] of Object.entries(perks)) {
       if ('aliasOf' in row) link(hash, String(row.aliasOf));
       else
         for (const { main, secondary } of Object.values(row.editor))
-          for (const cell of [main, secondary]) {
-            if (!cell.includes('import ')) continue;
-            for (const match of cell.matchAll(/^import [A-z0-9 ]+? from (\d+) *\r?$/gm))
-              link(hash, String(Number(match[1])));
-          }
+          for (const cell of [main, secondary]) linkImports(hash, cell);
     }
-  return (roots: readonly number[]) => {
+  return (roots: readonly number[], authored: readonly Tooltip[] = []) => {
+    for (const document of authored)
+      for (const { text } of Object.values(document.text))
+        linkImports(String(document.hash), text);
     const affected = new Set(roots.map(String));
     for (const root of affected) for (const parent of parents.get(root) ?? []) affected.add(parent);
     return affected;
@@ -536,12 +540,10 @@ export function authoredInPlaceOptions(
         plan.rewritten.get(published) ?? pub.read<Tooltip>(tree, `live/tooltips/${published}.json`);
       if (document) return { document };
     },
-    plan.age
-      ? {
-          translationFallback: { evaluationAt: plan.age.evaluationAt },
-          testNativeBaseEnhanced: true,
-        }
-      : { legacyImportTraversal: true },
+    plan.age && {
+      translationFallback: { evaluationAt: plan.age.evaluationAt },
+      testNativeBaseEnhanced: true,
+    },
   );
 }
 
@@ -590,28 +592,32 @@ function rewriteEntries(entries: readonly GlobalRecord[], renames: readonly Rena
   });
 }
 
-function sourceIdentity(entry: GlobalRecord | undefined) {
+function sourceIdentity(entry: GlobalRecord | undefined, ageArmed = false) {
   if (!entry || entry.tombstone) return null;
   return {
     name: entry.name,
     definitions: Object.fromEntries(
       Object.entries(entry.definitions).map(([lang, definition]) => [
         lang,
-        [definition.body, globalsInPlaceDefinition(entry.definitions, lang as Lang) !== undefined],
+        [
+          definition.body,
+          globalsInPlaceDefinition(entry.definitions, lang as Lang, ageArmed ? false : undefined) !==
+            undefined,
+        ],
       ]),
     ),
   };
 }
 
-function pendingEntries(published: GlobalStore, saved: GlobalStore) {
+function pendingEntries(published: GlobalStore, saved: GlobalStore, ageArmed: boolean) {
   const renames = renamesOf(published, saved.entries);
   const normalized = rewriteEntries(published.entries, renames);
   return saved.entries.filter((entry) => {
     const old = published.entries.find(({ id }) => id === entry.id);
     if (old && old.name !== entry.name && !old.tombstone && !entry.tombstone) return true;
     return (
-      stableStringify(sourceIdentity(normalized.find(({ id }) => id === entry.id))) !==
-      stableStringify(sourceIdentity(entry))
+      stableStringify(sourceIdentity(normalized.find(({ id }) => id === entry.id), ageArmed)) !==
+      stableStringify(sourceIdentity(entry, ageArmed))
     );
   });
 }
@@ -880,7 +886,6 @@ function selectedRelease(
               const document = priorDocument(hash);
               if (document) return { document };
             },
-            { legacyImportTraversal: !age },
           );
           try {
             const filled = exportLegacy(
@@ -991,12 +996,10 @@ function selectedRelease(
   const oldOptions = withImportedGlobalsFallback(
     { definitions: globalsInPlaceDefinitions(before.entries) },
     source,
-    { legacyImportTraversal: !age },
   );
   const publishedOptions = withImportedGlobalsFallback(
     { definitions: options.definitions },
     source,
-    { legacyImportTraversal: !age },
   );
   const refills = refillPublishedDocuments(
     live,
@@ -1201,7 +1204,28 @@ export function refillPublishedDocuments(
   return refills;
 }
 
-/** A selected author's fallback can change the language read by its published importers. */
+/** A source can gain or lose an importable translation without withdrawing its whole cell. */
+export function importAvailabilityChanged(
+  before: LegacyEntry['editor'][Lang],
+  after: LegacyEntry['editor'][Lang],
+  armed: boolean,
+) {
+  if (before?.englishFallback !== after?.englishFallback) return true;
+  if (!armed) return false;
+  if (!before || !after) return Boolean(before) !== Boolean(after);
+  if (before.englishFallback) return false;
+  return (['main', 'secondary'] as const).some((part) => {
+    if (before[part] === after[part]) return false;
+    if (Boolean(before[part].trim()) !== Boolean(after[part].trim())) return true;
+    const names = (text: string) => Object.entries(extractBlocks(text, 'export'))
+      .filter(([, body]) => body.trim())
+      .map(([name]) => name)
+      .sort();
+    return stableStringify(names(before[part])) !== stableStringify(names(after[part]));
+  });
+}
+
+/** Recompute published readers only where a changed source can alter their language. */
 export function refillImportedTooltips(
   pub: Publisher,
   tree: Tree,
@@ -1213,6 +1237,10 @@ export function refillImportedTooltips(
   aliases: Aliases,
   exported: Receipt['exported'],
 ) {
+  const withAuthoredRows = {
+    ...plan.live,
+    perks: { ...plan.live.perks, ...exported } as LegacyInput['perks'],
+  };
   const roots = documents.flatMap(({ hash }) => {
     const previous = plan.live.perks[hash];
     const next = exported[hash];
@@ -1221,21 +1249,23 @@ export function refillImportedTooltips(
       next &&
       !isLegacyAliasStub(next) &&
       languages.some(
-        (lang) =>
-          previous.editor[lang]?.englishFallback !== next.editor[lang]?.englishFallback ||
-          (plan.age && Boolean(previous.editor[lang]) !== Boolean(next.editor[lang])),
+        (lang) => importAvailabilityChanged(previous.editor[lang], next.editor[lang], !!plan.age),
       )
       ? [hash]
       : [];
   });
+  if (plan.age)
+    for (const [hash, entry] of Object.entries(exported)) {
+      if (!isLegacyAliasStub(entry)) continue;
+      const previous = plan.live.perks[hash];
+      if (!previous || !('aliasOf' in previous) || previous.aliasOf !== entry.aliasOf)
+        roots.push(Number(hash));
+    }
   if (!roots.length) return;
-  const withAuthoredRows = {
-    ...plan.live,
-    perks: { ...plan.live.perks, ...exported } as LegacyInput['perks'],
-  };
-  const importers = affectedRows(plan.live, withAuthoredRows, roots);
+  const published = publishedDocuments(pub, tree, plan.live, 'optional');
+  const importers = publicationReaders(plan.live, withAuthoredRows)(roots, plan.age ? published : []);
   // English output can hide a different import in the published translation.
-  for (const document of publishedDocuments(pub, tree, plan.live, 'optional')) {
+  for (const document of plan.age ? [] : published) {
     const row = plan.live.perks[document.hash];
     if (
       'editor' in row &&
@@ -1280,8 +1310,8 @@ export function refillImportedTooltips(
         const { state, evaluationAt } = plan.age;
         const ids = new Set(plan.globals);
         const affected = new Map(snapshots.map((doc) => [doc.hash, doc]));
-        const resolve = (hash: number) => {
-          const row = plan.live.perks[hash];
+        const resolve = (input: LegacyInput, hash: number) => {
+          const row = input.perks[hash];
           return row && 'aliasOf' in row ? row.aliasOf : hash;
         };
         const cell = (hash: number) => {
@@ -1305,7 +1335,7 @@ export function refillImportedTooltips(
           old: (doc: Tooltip) =>
             withImportedGlobalsFallback(
               contextFor(doc.hash),
-              (hash) => cell(resolve(hash)),
+              (hash) => cell(resolve(plan.live, hash)),
               exportOptions,
             ),
           next: (doc: Tooltip) =>
@@ -1316,7 +1346,7 @@ export function refillImportedTooltips(
                 const authored = exported[canonical];
                 if (selected.has(canonical) && authored && !isLegacyAliasStub(authored))
                   return { editor: authored.editor };
-                const target = resolve(hash);
+                const target = resolve(withAuthoredRows, hash);
                 const document = affected.get(target);
                 return document
                   ? {
@@ -1384,7 +1414,7 @@ export function inPlacePublishError(
   pub: Publisher,
   tree: Tree,
   live: LegacyInput,
-  plan: ReturnType<typeof planInPlaceRelease>,
+  plan: ReturnType<typeof planInPlaceRelease> & { testNativeBaseEnhanced?: boolean },
 ) {
   const dependency = error instanceof Error ? error.cause : undefined;
   if (!(dependency instanceof UnpublishedGlobal)) return String(error);
@@ -1399,7 +1429,10 @@ export function inPlacePublishError(
   const refused = plan.refusals.find(({ id }) => id === entry.id);
   if (refused) return `The rename to ${globalName} cannot be published. ${refused.error}`;
   try {
-    selectedRelease(pub, tree, live, [{ id: entry.id, expected: definitionDigest(entry) }], true);
+    selectedRelease(
+      pub, tree, live, [{ id: entry.id, expected: definitionDigest(entry) }], true,
+      plan.age && plan.testNativeBaseEnhanced, plan.age,
+    );
   } catch (reason) {
     return `The rename to ${globalName} cannot be published. ${refusalMessage(reason)}`;
   }
@@ -1454,6 +1487,7 @@ export function bundleInPlaceReview(
   tree: Tree,
   fence: GlobalsInPlaceFence,
   current = new GlobalsPublisher(pub).documents(tree, 'tooltips'),
+  evaluationAt = pub.options.now(),
 ) {
   const live = pub.head(pub.options.liveBranch);
   if (!pub.git.ancestor(fence.migratedLive, live))
@@ -1468,7 +1502,6 @@ export function bundleInPlaceReview(
   )
     ? committedFallbacks(pub, tree, input)
     : undefined;
-  const evaluationAt = pub.options.now();
   const targets = new Set<number>();
   const collect = (text: string) => {
     if (!text.includes('import ')) return;
@@ -1506,7 +1539,23 @@ export function bundleInPlaceReview(
       // The review can omit an unreadable import. Release planning still refuses it.
     }
   }
-  const pending = pendingEntries(published.store, saved);
+  const pending = pendingEntries(published.store, saved, !!translationFallbacks);
+  if (translationFallbacks) {
+    const listed = new Set(pending.map(({ id }) => id));
+    const previous = new Map(published.store.entries.map((entry) => [entry.id, entry]));
+    for (const entry of saved.entries) {
+      const old = previous.get(entry.id);
+      if (listed.has(entry.id) || !old || entry.tombstone || old.tombstone) continue;
+      if (languages.some((lang) => lang !== 'en' && entry.definitions[lang] &&
+        globalTranslationExpired(entry, lang, evaluationAt) !== globalTranslationExpired(
+          old,
+          lang,
+          translationFallbacks.globalLanes?.[entry.id]?.[lang] ??
+            translationFallbacks.globals[entry.id] ?? 0,
+        )
+      )) pending.push(entry);
+    }
+  }
   let testNativeBaseEnhanced: boolean | undefined;
   const globalsPending: GlobalsPending = pending.map((entry) => {
     const previous = published.store.entries.find(({ id }) => id === entry.id);
@@ -1533,8 +1582,8 @@ export function bundleInPlaceReview(
       renameOnly =
         !!renamed &&
         Object.keys(plan.refills).length === 0 &&
-        stableStringify(sourceIdentity({ ...previous, name: entry.name })) ===
-          stableStringify(sourceIdentity(entry));
+        stableStringify(sourceIdentity({ ...previous, name: entry.name }, !!translationFallbacks)) ===
+          stableStringify(sourceIdentity(entry, !!translationFallbacks));
     } catch (error) {
       refusal = refusalMessage(error);
     }

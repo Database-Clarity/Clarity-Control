@@ -283,18 +283,20 @@ export function PlainText({
   hash,
   side,
   selected,
+  evaluationAt,
 }: {
   text: string;
   lang: Lang;
   hash: number;
   side: 'live' | 'next';
   selected?: ReadonlySet<number>;
+  evaluationAt?: number;
 }) {
   const data = useDataStore((state) => state.data);
   const [all, setAll] = useState(false);
   const { base, enhanced } = useMemo(() => {
     const globals = data?.bundle.globalsPending
-      ? reviewGlobals(data, lang, hash, side, selected)
+      ? reviewGlobals(data, lang, hash, side, selected, evaluationAt)
       : diffGlobals(data, {}, lang, hash);
     const render = (variant: boolean) => parseMarkup(text, variantGlobals(globals, variant)).lines;
     const base = render(false),
@@ -303,7 +305,7 @@ export function PlainText({
       base,
       enhanced: JSON.stringify(base) === JSON.stringify(enhanced) ? undefined : enhanced,
     };
-  }, [data, lang, hash, text, side, selected]);
+  }, [data, lang, hash, text, side, selected, evaluationAt]);
   const cut = (lines: MarkupLine[]) => (all ? lines : lines.slice(0, 12));
   const longest = Math.max(base.length, enhanced?.length ?? 0);
   return (
@@ -362,6 +364,7 @@ export function TextChange({
   previousLanguage,
   currentLanguage,
   selected,
+  evaluationAt,
   lang,
   hash,
   side = 'next',
@@ -375,6 +378,7 @@ export function TextChange({
   previousLanguage: Lang;
   currentLanguage: Lang;
   selected?: ReadonlySet<number>;
+  evaluationAt?: number;
   lang: Lang;
   hash: number;
   /** Kept for callers; the diff finds Base and Enhanced changes itself. */
@@ -390,8 +394,8 @@ export function TextChange({
 }) {
   const data = useDataStore((state) => state.data);
   const globals = useMemo(
-    () => (raw ? undefined : reviewGlobals(data, currentLanguage, hash, side, selected)),
-    [raw, data, currentLanguage, hash, side, selected],
+    () => (raw ? undefined : reviewGlobals(data, currentLanguage, hash, side, selected, evaluationAt)),
+    [raw, data, currentLanguage, hash, side, selected, evaluationAt],
   );
   const previous = useMemo(
     () =>
@@ -435,6 +439,7 @@ function WholeDetail({
   published,
   classification: listedClassification,
   selected,
+  evaluationAt,
   raw,
   onRetry,
 }: {
@@ -442,6 +447,7 @@ function WholeDetail({
   published: Published | undefined;
   classification: Classification | undefined;
   selected?: ReadonlySet<number>;
+  evaluationAt?: number;
   /** Raw markup on (R). */
   raw: boolean;
   onRetry(): void;
@@ -474,7 +480,8 @@ function WholeDetail({
       selected &&
       !entry.part &&
       !localKind(entry) &&
-      data.bundle.globalsPending?.some(({ id, refusal }) => !refusal && selected.has(globalKey(id)))
+      ((data.bundle.translationFallbacks && selected.size > 1) ||
+        data.bundle.globalsPending?.some(({ id, refusal }) => !refusal && selected.has(globalKey(id))))
         ? { data, live, tooltip: entry.tooltip, selected }
         : undefined,
     [data, live, selected, entry],
@@ -487,13 +494,13 @@ function WholeDetail({
     if (!comparison) return;
     let active = true;
     const { data, live, tooltip, selected } = comparison;
-    void classifyTooltip(data, live, tooltip, selected).then((classification) => {
+    void classifyTooltip(data, live, tooltip, selected, evaluationAt).then((classification) => {
       if (active) setMixed({ comparison, classification });
     });
     return () => {
       active = false;
     };
-  }, [comparison]);
+  }, [comparison, evaluationAt]);
   const classification = comparison
     ? mixed?.comparison === comparison
       ? mixed.classification
@@ -517,7 +524,7 @@ function WholeDetail({
           .filter(([, value]) => value?.text)
           .map(([lang, value], _, all) => {
             const cell = data?.bundle.globalsPending
-              ? publishedCell(data, tooltip, lang, side, selected)
+              ? publishedCell(data, tooltip, lang, side, selected, evaluationAt)
               : { text: value.text, language: lang };
             return (
               <section key={lang} lang={lang} aria-label={`${languageLabel(lang)} comparison`}>
@@ -528,6 +535,7 @@ function WholeDetail({
                   hash={entry.tooltip.hash}
                   side={side}
                   selected={selected}
+                  evaluationAt={evaluationAt}
                 />
               </section>
             );
@@ -576,7 +584,7 @@ function WholeDetail({
             : publishedCell(data, live, lang, 'live');
           const after = raw
             ? { text: rawSource('after', lang), language: lang }
-            : publishedCell(data, entry.tooltip, lang, 'next', selected);
+            : publishedCell(data, entry.tooltip, lang, 'next', selected, evaluationAt);
           // A dormant translation is visible in Raw. Equal fallback text has no
           // rendered evidence to show for that language.
           return !raw &&
@@ -609,6 +617,7 @@ function WholeDetail({
             previousLanguage={before.language}
             currentLanguage={after.language}
             selected={selected}
+            evaluationAt={evaluationAt}
             lang={lang}
             hash={entry.tooltip.hash}
             afterLabel={pending ? 'Saved' : savedLabel}

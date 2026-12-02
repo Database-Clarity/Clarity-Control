@@ -12,10 +12,12 @@ import {
   publishedText,
   publishedCell,
   rowIdentity,
+  reviewGlobalsAt,
   reviewedFallbacks,
 } from './globalsPending';
 import { classifyTooltip, localKind } from './kinds';
 import { pendingTooltips, publishableHashes, publishSelection } from './model';
+import { settledFolds, settleFolds } from './folds';
 import { planReviewedPublish, queuePublish, withNeededGlobals } from './publishAction';
 import { publishedRows } from './published';
 import { publishDriver } from './publisher';
@@ -53,6 +55,73 @@ it('lists a published global at its own deadline while keeping the committed ava
     { fallbackChanges: [{ lang: 'de', english: true, cause: 'age' }], part: { pending: { id: global.id } } },
   ]);
   expect(reviewedFallbacks(data, pending, before + 1)?.globals).toEqual({ [global.id]: ['de'] });
+  expect(pending[0]?.unpublishable).toMatch(/Refreshing .*affected published tooltips/);
+  data.bundle.generatedAt = new Date(before + 1).toISOString();
+  data.bundle.globalsPending = [{
+    ...row(global.id, 'titles', global.name, 'changed', english.body, english.body),
+    affected: [10],
+  }];
+  expect((await reviewGlobalsAt(data, before + 1)).pending[0]).toMatchObject({ affected: [10] });
+});
+
+it('matches v2 when a nested import outside the requested export lacks German before the fence', async () => {
+  const data = await state([]);
+  const bilingual = (hash: number, en: string, de: string) => {
+    const doc = make(hash, en);
+    doc.text.de = { ...doc.text.en!, text: de };
+    return doc;
+  };
+  const leaf = bilingual(140, 'English <title Details [G_refill] />', 'Deutsch <title Details [G_refill] />');
+  const exports = '\nexport Clean (\nStable\n)\nexport hidden Extra (\nimport main from 140\n)';
+  const source = bilingual(141, 'Source' + exports, 'Quelle' + exports);
+  const reader = bilingual(142, 'English\nimport Clean from 141', 'Deutsch\nimport Clean from 141');
+  data.bundle.globalsReviewImports = { 140: leaf, 141: source };
+  expect(publishedCell(data, reader, 'de', 'next', new Set([142])).language).toBe('en');
+  data.bundle.translationFallbacks = { tooltips: {}, globals: {} };
+  Object.assign(data.bundle.tooltips, { 140: leaf, 141: source, 142: reader });
+  const selected = new Set([140, 141, 142]);
+  expect(publishedCell(data, reader, 'de', 'next', selected).language).toBe('en');
+  expect(
+    publishedGlobals({ variables: '', titles: '' }, data, 'de', 'next', selected).imports?.[141],
+  ).toContain('Source');
+});
+
+it('ignores a saved-only global in an expired translation and confirms native variant fallback', async () => {
+  const data = await state(pending());
+  const tip = make(12, 'Duration: {{10 seconds}{11 seconds}}.');
+  const old = '2025-12-31T00:00:00Z';
+  tip.text.de = { ...tip.text.en!, sourceUpdatedAt: old, text: 'Deutsch #{Fresh}' };
+  tip.englishSuccessors = { [old]: at };
+  data.bundle.tooltips[12] = tip;
+  data.bundle.translationFallbacks = { tooltips: {}, globals: {} };
+  const expiredAt = Date.parse(at) + translationMaxAge + 1;
+  const rows = await pendingTooltips(data, undefined, undefined, expiredAt);
+  const chosen = rows.filter(({ tooltip }) => tooltip.hash === 12);
+  expect(chosen).toHaveLength(1);
+  expect(neededGlobals(chosen, rows, data, expiredAt)).toEqual([]);
+  expect(neededGlobals(chosen, rows, data, expiredAt - 1).map(({ global }) => global.name))
+    .toEqual(['Fresh']);
+  expect(publishedCell(data, tip, 'de', 'next', new Set([12]), expiredAt).language).toBe('en');
+  expect(reviewedFallbacks(data, chosen, expiredAt)?.tooltips).toEqual({ 12: ['de'] });
+});
+
+it('folds a translation-only migration row against its authored LIVE marker', async () => {
+  const live = make(12, 'English changed');
+  live.text.en!.updatedAt = '2026-10-01T00:00:00Z';
+  live.text.de = { ...live.text.en!, text: 'Alter Text', sourceUpdatedAt: at };
+  const tooltip = structuredClone(live);
+  tooltip.text.de!.text = 'Neuer Text';
+  const marker = await publishableHash(live, {}, 'validation');
+  expect(marker).not.toBe(await publishableHash(live));
+  const entries = [{
+    tooltip, name: 'Perk 12', category: 'Perks', categoryId: 'perk', categoryOrder: 1,
+    isNew: false, markerOnly: false, mayFold: true as const, pushed: marker,
+  }];
+  const published = { 12: { marker, status: 'ready' as const, tooltip: live } };
+  expect(await settleFolds(entries, published)).toBe(false);
+  const armed = [...entries];
+  expect(await settleFolds(armed, published, true)).toBe(true);
+  expect(settledFolds(armed)[0]?.translationOnly).toBe(true);
 });
 
 it('uses committed import cells until the imported tooltip is selected', async () => {

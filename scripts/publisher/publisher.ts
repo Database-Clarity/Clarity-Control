@@ -3741,7 +3741,7 @@ export class Publisher {
     }
   }
 
-  private publicationAgeAt(tree: Tree, payload: PublishRequestPayload, claimAt?: number) {
+  publicationAgeAt(tree: Tree, payload: PublishRequestPayload, claimAt?: number) {
     const active =
       payload.kind === 'push'
         ? payload.fallbackReview !== undefined
@@ -4538,10 +4538,11 @@ export class Publisher {
       // Invalid JSON and invalid shapes must not wedge terminal rejection or bundle refresh.
     }
     const englishChanged = this.englishChanged(t, tooltips);
-    const inPlace = bundleInPlaceReview(this, t, fence, tooltips);
+    const evaluationAt = this.options.now();
+    const inPlace = bundleInPlaceReview(this, t, fence, tooltips, evaluationAt);
     const bundle = {
       sourceCommit: h,
-      generatedAt: new Date(this.options.now()).toISOString(),
+      generatedAt: new Date(inPlace.translationFallbacks ? evaluationAt : this.options.now()).toISOString(),
       tooltips,
       permissions: permissionsSchema.parse(this.read(t, 'config/permissions.json')),
       pushed: inPlace.pushed,

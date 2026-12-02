@@ -168,7 +168,7 @@ export function ReviewPage() {
   const translator = canPublishTranslations(user);
   const mayPublish = canPush(user) || translator;
   const [evaluationAt, setEvaluationAt] = useState(Date.now);
-  const readinessDeadline = translator ? data?.bundle.translationPublish?.nextEvaluationAt : undefined;
+  const readinessDeadline = data?.bundle.translationPublish?.nextEvaluationAt;
   useEffect(() => {
     if (!data?.bundle.translationFallbacks) return;
     const refresh = () => setEvaluationAt(Date.now());
@@ -202,8 +202,8 @@ export function ReviewPage() {
   const readinessDue = readinessDeadline !== undefined && readinessDeadline <= evaluationAt;
   const lanesMissing = translator && !!data && (!data.bundle.translationPublish || readinessDue);
   useEffect(() => {
-    if (!lanesMissing) return;
-    useReviewQueue.setState({ entries: null });
+    if (!lanesMissing && !readinessDue) return;
+    if (lanesMissing) useReviewQueue.setState({ entries: null });
     const refresh = () => {
       if (document.visibilityState !== 'hidden') void load({ background: true });
     };
@@ -344,16 +344,17 @@ export function ReviewPage() {
     }
   }, [entries, liveAvailable, pairCandidates, user]);
   const comparedEntries = compared?.entries;
+  const comparedAgeArmed = !!compared?.data.bundle.translationFallbacks;
   useEffect(() => {
     if (!comparedEntries) return;
     let active = true;
-    void settleFolds(comparedEntries, published).then((changed) => {
+    void settleFolds(comparedEntries, published, comparedAgeArmed).then((changed) => {
       if (active && changed) setFolded((count) => count + 1);
     });
     return () => {
       active = false;
     };
-  }, [comparedEntries, published]);
+  }, [comparedEntries, published, comparedAgeArmed]);
   useEffect(() => {
     if (!entries || !data) return;
     classifyRows(
@@ -458,11 +459,11 @@ export function ReviewPage() {
       return undefined;
     const hashes = new Set(chosen.map(({ tooltip }) => tooltip.hash));
     const preview = hashes.has(current.tooltip.hash) ? chosen : [...chosen, current];
-    for (const { global } of neededGlobals(preview, entries, data))
+    for (const { global } of neededGlobals(preview, entries, data, evaluationAt))
       if (!global.unpublishable && !inFlight.has(global.tooltip.hash))
         hashes.add(global.tooltip.hash);
     return hashes;
-  }, [chosen, current, data, entries, inFlight]);
+  }, [chosen, current, data, entries, inFlight, evaluationAt]);
   useEffect(() => {
     // Manual inclusion can select migration leftovers skipped by the background comparisons.
     if (publisher && liveAvailable)
@@ -576,7 +577,7 @@ export function ReviewPage() {
       return;
     }
     try {
-      const { picked, needed } = withNeededGlobals(chosen, entries, inFlight, data);
+      const { picked, needed } = withNeededGlobals(chosen, entries, inFlight, data, evaluationAt);
       const fallbackReview = reviewedFallbacks(data, picked, evaluationAt);
       const inputs = publisher ? planReviewedPublish(picked, entries, data, fallbackReview) : undefined;
       setConfirming({
@@ -1030,6 +1031,7 @@ export function ReviewPage() {
               published={currentPublished}
               classification={classification}
               selected={previewSelection}
+              evaluationAt={data?.bundle.translationFallbacks ? evaluationAt : undefined}
               raw={raw}
               onRetry={retry}
             />

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { reportBudget } from './reportsBudget.js';
 import { reportBudgetCases, mergeBudgetRows } from './reportsBudgetCases.js';
 import { generateKeyPairSync } from 'node:crypto';
-import { displayRevision, stableStringify } from '@clarity/core';
+import { displayRevision, globalsInPlacePath, publishableHash, stableStringify } from '@clarity/core';
 import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
@@ -180,6 +180,40 @@ beforeEach(async () => {
   );
 });
 describe('reports local D1', () => {
+  it('resolves and confirms a fix with the destination’s authored publish marker', async () => {
+    const report = await call('/reports', 'POST', payload(), 5);
+    expect(report.status).toBe(201);
+    const { id } = (await report.json()) as { id: string };
+    const doc = {
+      hash: 123,
+      associated: [],
+      text: {
+        en: { text: 'Corrected English', updatedAt: '2026-07-01T00:00:00.000Z', updatedBy: 'alice' },
+        de: { text: 'Alter Text', updatedAt: '2026-01-01T00:00:00.000Z', updatedBy: 'dan',
+          sourceUpdatedAt: '2026-01-01T00:00:00.000Z' },
+      },
+    };
+    const marker = await publishableHash(doc, {}, 'validation');
+    const legacy = await publishableHash(doc);
+    expect(marker).not.toBe(legacy);
+    fixture.moveData({
+      'tooltips/123.json': doc,
+      '.publisher/PIN': { capabilities: ['translationAgeV1'] },
+      [globalsInPlacePath]: {
+        state: 'active', destination: fixture.env.LIVE_BRANCH, translationAge: true,
+        legacyData: '1'.repeat(40), legacyLive: '2'.repeat(40), migratedLive: '3'.repeat(40),
+      },
+      'live/pushed.json': { 123: marker },
+    });
+    const commit = fixture.dataHead;
+    fixture.history[0] = { ...fixture.history[0], sha: commit };
+    const action = (action: string, expected_version: number, publishable: string) =>
+      call(`/reports/${id}/action`, 'POST', { action, expected_version, publishable, commit }, 2);
+    expect((await action('resolve', 1, legacy)).status).toBe(409);
+    expect((await action('resolve', 1, marker)).status).toBe(200);
+    expect((await action('confirmPublished', 2, marker)).status).toBe(200);
+  });
+
   it('refuses Showcase feedback before admission and hides public selectors', async () => {
     const hash = showcaseTooltipHash;
     const override = `override:${hash}`;

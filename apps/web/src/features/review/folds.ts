@@ -19,7 +19,7 @@ const settled = new WeakMap<PendingTooltip[], Settled>();
 export const settledFolds = (entries: PendingTooltip[]) => settled.get(entries)?.list ?? entries;
 
 /** Is the saved tooltip the published one, apart from its translations and the alias marker? */
-async function onlyTranslations(saved: Tooltip, live: Tooltip, pushed: string): Promise<boolean> {
+async function onlyTranslations(saved: Tooltip, live: Tooltip, pushed: string, ageArmed: boolean) {
   try {
     let neutral = saved;
     for (const lang of languages)
@@ -35,7 +35,8 @@ async function onlyTranslations(saved: Tooltip, live: Tooltip, pushed: string): 
           {},
         ));
       }
-    return (await publishableHash(neutral, {})) === pushed;
+    return (ageArmed && (await publishableHash(neutral, {}, 'validation')) === pushed) ||
+      (await publishableHash(neutral, {})) === pushed;
   } catch {
     return false;
   }
@@ -49,6 +50,7 @@ async function onlyTranslations(saved: Tooltip, live: Tooltip, pushed: string): 
 export async function settleFolds(
   entries: PendingTooltip[],
   byHash: ReturnType<typeof usePublished.getState>['byHash'],
+  ageArmed = false,
 ): Promise<boolean> {
   const known = settled.get(entries);
   const open = entries.flatMap((entry) => {
@@ -58,7 +60,7 @@ export async function settleFolds(
   });
   if (!open.length) return false;
   const proved = await Promise.all(
-    open.map(({ entry, live }) => onlyTranslations(entry.tooltip, live, entry.pushed!)),
+    open.map(({ entry, live }) => onlyTranslations(entry.tooltip, live, entry.pushed!, ageArmed)),
   );
   const state = settled.get(entries) ?? {
     decided: new Set<PendingTooltip>(),

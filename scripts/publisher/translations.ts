@@ -67,6 +67,7 @@ import {
   authoredInPlaceOptions,
   inPlaceStores,
   liveGlobalsInput,
+  importAvailabilityChanged,
   refillLanguage,
   refillPublishedDocuments,
   releaseOptions,
@@ -625,11 +626,10 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
             },
           );
           changed.push(hash);
-          if (
-            Boolean(current.editor[lang]?.englishFallback) !==
-              Boolean(filled.editor[lang]?.englishFallback) ||
-            (age && Boolean(current.editor[lang]) !== Boolean(filled.editor[lang]))
-          ) {
+          if (age
+            ? importAvailabilityChanged(current.editor[lang], filled.editor[lang], true)
+            : Boolean(current.editor[lang]?.englishFallback) !==
+              Boolean(filled.editor[lang]?.englishFallback)) {
             const selected = new Set([hash]);
             const readers = snapshots(lang, selected);
             refill(
@@ -1115,7 +1115,7 @@ export async function bundleTranslations(
           tooltip.text.en.numbers.retired[id] !== null,
       );
       neutral = (
-        await composeTooltipTranslation(neutral, lang, verified.text[lang], fallback, reviewAliases)
+        await composeTooltipTranslation(neutral, lang, verified.text[lang], fallback, reviewAliases, ctx.mode)
       ).tooltip;
     }
     if (

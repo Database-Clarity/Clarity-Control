@@ -2,7 +2,13 @@
 // No network or Git write is available to this adapter.
 import { aliasGroupsRoute } from '../../apps/worker/src/aliasGroups.js';
 import { blobContent, blobSha, type GitHub, type RepoFile } from '../../apps/worker/src/github.js';
-import { aliasGroupFactsDigest, type AliasItems } from '../../packages/core/src/index.js';
+import {
+  aliasGroupFactsDigest,
+  globalsInPlaceFenceSchema,
+  globalsInPlacePath,
+  translationAgeEnabled,
+  type AliasItems,
+} from '../../packages/core/src/index.js';
 export {
   composeAliases,
   emptyAliasGroups,
@@ -50,14 +56,21 @@ export async function validate(
     return value;
   };
   const publisher = (await read('.publisher/config.json'))?.value as
-    | { liveBranch?: string }
+    | { liveBranch?: unknown }
     | undefined;
+  const liveBranch = typeof publisher?.liveBranch === 'string' ? publisher.liveBranch : undefined;
+  if (!liveBranch) {
+    const fence = globalsInPlaceFenceSchema.safeParse((await read(globalsInPlacePath))?.value).data;
+    if (fence?.translationAge &&
+      translationAgeEnabled(fence, (await read('.publisher/PIN'))?.value, fence.destination))
+      throw new Error('The translation age fence requires a pinned publisher LIVE branch.');
+  }
   const repo = {
     env: {
       GENERATOR_OWNER: 'offline',
       GENERATOR_REPO: 'facts',
       GENERATOR_BRANCH: 'a'.repeat(40),
-      LIVE_BRANCH: publisher?.liveBranch,
+      LIVE_BRANCH: liveBranch,
     },
     spend() {},
     head: async () => head,

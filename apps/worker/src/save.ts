@@ -428,13 +428,22 @@ async function verifyTranslationRevisions(
       after.updatedBy !== history.login ||
       Date.parse(after.updatedAt) > now + 5 * 60_000 ||
       after.sourceUpdatedAt !== proof.sourceUpdatedAt ||
-      ((proof.restore || !knowsSource) && futureSource)
+      ((proof.restore || !knowsSource) && futureSource) ||
+      (!knowsSource &&
+        (!before || !head?.text.en || !merged.text.en || submitted?.text !== after.text ||
+          stableStringify({
+            ...after,
+            updatedAt: before.updatedAt,
+            updatedBy: before.updatedBy,
+            sourceUpdatedAt: before.sourceUpdatedAt,
+          }) !== stableStringify(before)))
     )
       throw invalid(lang);
     if (!snapshots.has(proof.commit))
       snapshots.set(proof.commit, await history.read(proof.commit, change.hash));
     const reviewed = snapshots.get(proof.commit);
-    if (!reviewed || reviewed.hash !== change.hash || reviewed.text[lang]?.text !== after.text)
+    if (!reviewed || reviewed.hash !== change.hash || (!knowsSource && !reviewed.text.en) ||
+      reviewed.text[lang]?.text !== after.text)
       throw invalid(lang);
     const reviewedEnglish = reviewed.text.en?.updatedAt;
     if (proof.restore) {

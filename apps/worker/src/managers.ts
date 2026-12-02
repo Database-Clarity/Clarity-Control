@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   langSchema,
+  globalsInPlacePath,
+  translationAgeEnabled,
   permissionsSchema,
   stableStringify,
   tooltipSchema,
@@ -13,6 +15,7 @@ import { RefRace, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
 import { keepsTranslationRevision, managedLanguages, type Access } from './permissions.js';
 import { saveChanges, type SaveInput } from './save.js';
+import { exporter, publisherPinPath } from './elementTags.js';
 import type { Identity } from './types.js';
 
 /**
@@ -232,6 +235,12 @@ export async function rollbackUpload(
   if (!hashes || upload.parents.length !== 1)
     throw new HttpError(422, 'Only uploads (saves by people) can be rolled back as a whole');
   const parent = upload.parents[0]!.sha;
+  const fence = exporter.publisherEnabled() ? await github.file(globalsInPlacePath, head) : null;
+  const ageArmed = !!fence && translationAgeEnabled(
+    fence.value,
+    (await github.file(publisherPinPath, head))?.value,
+    github.env.LIVE_BRANCH,
+  );
   const marked = new Set([
     ...(trailerHashes(upload.message, lang, 'Clarity-Still-Correct') ?? []),
     ...(trailerHashes(upload.message, lang, 'Clarity-Restored-Translation-Revision') ?? []),
@@ -265,8 +274,12 @@ export async function rollbackUpload(
       if (
         sourceUpdatedAt &&
         oldText &&
-        (current.text[lang]?.text !== oldText.text ||
-          (marked.has(hash) && current.text[lang]?.sourceUpdatedAt !== sourceUpdatedAt))
+        (ageArmed
+          ? current.text[lang]?.text !== oldText.text ||
+            (marked.has(hash) && current.text[lang]?.sourceUpdatedAt !== sourceUpdatedAt)
+          : marked.has(hash) &&
+            current.text[lang]?.text === oldText.text &&
+            current.text[lang]?.sourceUpdatedAt !== sourceUpdatedAt)
       ) {
         next.text[lang] = {
           ...oldText,
@@ -278,11 +291,11 @@ export async function rollbackUpload(
           hash,
           base: current,
           next,
-          translationAge: true,
+          ...(ageArmed && { translationAge: true as const }),
           translationRevisions: { [lang]: { commit: parent, sourceUpdatedAt, restore: true } },
         });
       } else if (entry(next) !== entry(current))
-        changes.push({ hash, base: current, next, translationAge: true });
+        changes.push({ hash, base: current, next, ...(ageArmed && { translationAge: true as const }) });
     }
   }
   const plan = { upload: input.commit, lang, reverted: changes.map(({ hash }) => hash), skipped };
