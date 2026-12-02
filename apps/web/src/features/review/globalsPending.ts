@@ -228,11 +228,23 @@ function reviewDefinitions(
   const published = publishedDefinitions(bundle);
   const fallbacks = bundle.translationFallbacks;
   const saved = bundle.globals?.entries ?? [];
+  const choices = side === 'next' && selected
+    ? bundle.globalsPending?.filter((entry) => !entry.refusal && selected.has(globalKey(entry.id))) ?? []
+    : [];
+  // The global row projects its release by itself. A reader selected alongside the first
+  // English withdrawal can still use the published translation and make it survive.
+  const firstWithdrawals = new Map(choices.flatMap(({ id, name, languages }) => {
+    const prior = published.translated.get(id);
+    return fallbacks && prior?.definitions.en && languages.en?.after === null
+      ? [[id, { ...prior, name }] as const]
+      : [];
+  }));
   const bind = (options: GlobalsInPlaceOptions) => {
     if (!fallbacks) return options;
     const entries = [
       ...[...published.translated.values()].filter((entry) => !selected?.has(globalKey(entry.id))),
-      ...saved.filter((entry) => selected?.has(globalKey(entry.id))),
+      ...saved.filter((entry) => selected?.has(globalKey(entry.id)) && !firstWithdrawals.has(entry.id)),
+      ...firstWithdrawals.values(),
     ];
     const aged = withGlobalTranslationAge(
         options, entries,
@@ -249,9 +261,6 @@ function reviewDefinitions(
   };
   if (side === 'live' || !selected)
     return { ...bind({ definitions: published[side] }), renames: [] };
-  const choices =
-    bundle.globalsPending?.filter((entry) => !entry.refusal && selected.has(globalKey(entry.id))) ??
-    [];
   const renames = choices.flatMap(({ kind, name, change, previousName }) =>
     change === 'renamed' && previousName ? [{ kind, from: previousName, to: name }] : [],
   );
@@ -269,10 +278,20 @@ function reviewDefinitions(
     }
   }
   for (const { kind, from } of renames) delete next[kind][from];
-  for (const { kind, name, change, withdrawal, retainsTranslation } of choices)
-    if (change === 'removed' && !withdrawal && !retainsTranslation) delete next[kind][name];
+  for (const { id, kind, name, change, withdrawal, retainsTranslation } of choices)
+    if (change === 'removed' && !withdrawal && !retainsTranslation && !firstWithdrawals.has(id))
+      delete next[kind][name];
 
   for (const { id, kind, name, change, languages: cells, withdrawal, retainsTranslation } of choices) {
+    const first = firstWithdrawals.get(id);
+    if (first) {
+      next[kind][name] = Object.fromEntries(
+        Object.entries(first.definitions).flatMap(([lang, { body }]) =>
+          lang === 'en' ? [] : [[lang, { body: renames.length ? rewriteGlobalRenames(body, renames) : body }]],
+        ),
+      );
+      continue;
+    }
     if (change === 'removed' && !withdrawal && !retainsTranslation) continue;
     const definition = {
       ...(withdrawal || retainsTranslation ? next[kind][name] : (published.saved.get(id) ?? next[kind][name])),

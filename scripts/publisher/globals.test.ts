@@ -76,7 +76,7 @@ import {
   type GlobalsContext,
 } from '../../apps/worker/src/globals/handlers.js';
 import type { GlobalsStorage } from '../../apps/worker/src/globals/storage.js';
-import { publishedCell, publishedGlobals } from '../../apps/web/src/features/review/globalsPending.js';
+import { globalKey, publishedCell, publishedGlobals } from '../../apps/web/src/features/review/globalsPending.js';
 import { laneComparison, laneEntries } from '../../apps/web/src/features/review/lanes.js';
 import { presentGeneratorCatalog } from '../../apps/web/src/services/generatorCatalog.js';
 import type { EditorData } from '../../apps/web/src/stores/data.js';
@@ -1415,8 +1415,8 @@ describe('in-place shared text publication', () => {
     const row = pending(f).find(({ id }) => id === f.entry.id)!;
     const bundle = f.pub.read<EditorData['bundle']>(f.git.tree(f.pub.head('editor-data-bundle')), 'bundle.json')!;
     const review = { ...presentGeneratorCatalog([], {}), aliases: f.options.aliases, bundle };
-    const next = publishedCell(review, reader, 'de', 'next', new Set([145, row.hash]), now);
-    expect(next.language).toBe('de');
+    const next = publishedCell(review, reader, 'de', 'next', new Set([145, globalKey(row.id)]), now);
+    expect(next).toEqual({ text: 'Wert 80', language: 'de' });
     await pushArmed(f, '1', [145], {}, selection(row));
     expect(f.read(translationFallbacksPath).globalWithdrawals[f.entry.id]).toMatchObject({
       withdrawnAt: now, languages: ['de'],
