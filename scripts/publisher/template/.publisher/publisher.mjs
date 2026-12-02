@@ -31324,6 +31324,33 @@ var loadExports = (descriptionData) => {
   if (getImports(description)?.length) throw new Error(`Unresolved or cyclic imports for ${hash2}/${language2} after 5 passes`);
   return description;
 };
+function freezePublishedExport(hash2, name2, language2, cell, database) {
+  if (!cell || cell.englishFallback) return;
+  const blocks = {};
+  for (const part of ["main", "secondary"]) {
+    let block;
+    for (const candidate of namedExportBlocks(cell[part]))
+      if (candidate.name === name2) block = candidate.block;
+    if (!block) continue;
+    const body2 = extractBlocks(block, "export")[name2];
+    if (!body2?.trim()) continue;
+    if (!body2.includes("import ")) {
+      blocks[part] = block;
+      continue;
+    }
+    const expanded = loadExports({
+      database: database(),
+      editorType: part === "main" ? "secondary" : "main",
+      hash: hash2,
+      language: language2,
+      descriptionString: body2
+    });
+    blocks[part] = `${block.slice(0, block.indexOf("\n"))}
+${expanded}
+)`;
+  }
+  if (Object.keys(blocks).length) return blocks;
+}
 
 // packages/export/src/converter/converterFunctions/removePerkSpecificText.ts
 init_braces();
@@ -34086,7 +34113,7 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
     tree,
     live,
     candidates,
-    void 0,
+    age?.scope,
     age ? historicWithdrawals : void 0,
     age && ((id, _issue, hash2, lang) => {
       const uses = historical2.get(id) ?? [];
@@ -34658,30 +34685,14 @@ function planNamedWithdrawals(pub, tree, plan, documents, aliases) {
   let lookup;
   const publishedBlocks = (hash2, lang, name2) => {
     const row = baseline.perks[hash2];
-    const cell = row && "editor" in row ? row.editor[lang] : void 0;
-    if (!cell || cell.englishFallback) return;
-    const blocks = {};
-    for (const part of ["main", "secondary"]) {
-      const block = authoredExportBlocks(cell[part]).get(name2);
-      if (!block) continue;
-      const body2 = extractBlocks(block, "export")[name2];
-      if (!body2?.trim()) continue;
-      if (!body2.includes("import ")) {
-        blocks[part] = block;
-        continue;
-      }
-      const expanded = loadExports({
-        database: lookup ??= expandAliases(baseline.perks),
-        editorType: part === "main" ? "secondary" : "main",
-        hash: hash2,
-        language: lang,
-        descriptionString: body2
-      });
-      blocks[part] = `${block.slice(0, block.indexOf("\n"))}
-${expanded}
-)`;
-    }
-    if (Object.keys(blocks).length) return blocks;
+    if (!row || !("editor" in row)) return;
+    return freezePublishedExport(
+      hash2,
+      name2,
+      lang,
+      row.editor[lang],
+      () => lookup ??= expandAliases(baseline.perks)
+    );
   };
   let published;
   let proposed;
@@ -34729,7 +34740,7 @@ ${expanded}
       if (priorWithdrawal && !Object.keys(priorWithdrawal.retained).length) continue;
       const readers = uses(hash2, name2);
       if (started.has(name2)) namedWithdrawalRefusal(hash2, name2, readers, "en");
-      if (!draft && !retargeted.has(hash2)) {
+      if (!draft) {
         const oldReaders = uses(hash2, name2, true);
         const related = languages2.flatMap((lang) => {
           if (lang === "en" || age.scope && lang !== age.scope) return [];
@@ -34737,7 +34748,16 @@ ${expanded}
         });
         const readerHashes = related.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
         const affected = (importers ??= publicationReaders(live))(readerHashes, published);
-        if (!related.some((name3) => globalNames.has(name3)) && !documents.some(({ hash: hash3 }) => affected.has(String(hash3)))) continue;
+        if (!related.some((name3) => globalNames.has(name3)) && !documents.some(({ hash: hash3 }) => affected.has(String(hash3)))) {
+          if (priorWithdrawal && retargeted.has(hash2)) {
+            const retained2 = { ...priorWithdrawal.retained };
+            for (const lang of languages2)
+              if (lang !== "en" && (!age.scope || lang === age.scope) && oldReaders.has(lang) && !readers.has(lang))
+                delete retained2[lang];
+            next.set(name2, { ...priorWithdrawal, retained: retained2 });
+          }
+          continue;
+        }
       }
       const withdrawnAt = priorWithdrawal?.withdrawnAt ?? age.evaluationAt;
       const expired = age.evaluationAt > withdrawnAt + translationMaxAge;
