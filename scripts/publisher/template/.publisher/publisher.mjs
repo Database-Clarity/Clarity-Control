@@ -34723,6 +34723,9 @@ function planNamedWithdrawals(pub, tree, plan, documents, aliases) {
   const roots = /* @__PURE__ */ new Set([...Object.keys(previous ?? {}).map(Number), ...selected.keys()]);
   const changed = [];
   const historical2 = /* @__PURE__ */ new Map();
+  const scopedLanguages = languages2.filter(
+    (lang) => lang !== "en" && (!age.scope || lang === age.scope)
+  );
   for (const hash2 of roots) {
     const draft = selected.get(hash2);
     const prior = previous?.[hash2];
@@ -34735,8 +34738,7 @@ function planNamedWithdrawals(pub, tree, plan, documents, aliases) {
     const started = new Set([...priorEnglish.keys()].filter((name2) => draft && !english.has(name2)));
     if (draft && liveDoc) {
       for (const name2 of next.keys()) if (english.has(name2)) next.delete(name2);
-      for (const lang of languages2) {
-        if (lang === "en" || age.scope && lang !== age.scope) continue;
+      for (const lang of scopedLanguages) {
         const now = authoredExportBlocks(draft.text[lang]?.text);
         for (const name2 of authoredExportBlocks(liveDoc.text[lang]?.text).keys()) {
           if (now.has(name2) || started.has(name2) || next.has(name2)) continue;
@@ -34749,47 +34751,40 @@ function planNamedWithdrawals(pub, tree, plan, documents, aliases) {
       if (priorWithdrawal && !Object.keys(priorWithdrawal.retained).length) continue;
       const readers = uses(hash2, name2);
       if (started.has(name2)) namedWithdrawalRefusal(hash2, name2, readers, "en");
-      if (!draft) {
-        const oldReaders = uses(hash2, name2, true);
-        const related = languages2.some((lang) => {
-          if (lang === "en" || age.scope && lang !== age.scope || !priorWithdrawal?.retained[lang])
-            return false;
-          const lane3 = [...oldReaders.get(lang) ?? [], ...readers.get(lang) ?? []];
-          if (lane3.some((id) => globalNames.has(id))) return true;
-          const readerHashes = lane3.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
-          if (!readerHashes.length) return false;
-          let closure = importers.get(lang);
-          if (!closure) importers.set(lang, closure = readerClosure([live], lang));
-          const affected = closure(readerHashes, published);
-          return documents.some(({ hash: hash3 }) => affected.has(String(hash3)));
-        });
-        if (!related) {
-          if (priorWithdrawal && retargeted.has(hash2)) {
-            const retained2 = { ...priorWithdrawal.retained };
-            for (const lang of languages2)
-              if (lang !== "en" && (!age.scope || lang === age.scope) && oldReaders.has(lang) && !readers.has(lang))
-                delete retained2[lang];
-            next.set(name2, { ...priorWithdrawal, retained: retained2 });
-          }
-          continue;
+      const oldReaders = draft ? void 0 : uses(hash2, name2, true);
+      const related = oldReaders ? scopedLanguages.filter((lang) => {
+        if (!priorWithdrawal?.retained[lang]) return false;
+        const lane3 = [...oldReaders.get(lang) ?? [], ...readers.get(lang) ?? []];
+        if (lane3.some((id) => globalNames.has(id))) return true;
+        const readerHashes = lane3.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
+        if (!readerHashes.length) return false;
+        let closure = importers.get(lang);
+        if (!closure) {
+          closure = readerClosure([live], lang);
+          closure([], [...published ?? [], ...documents]);
+          importers.set(lang, closure);
         }
-      }
+        const affected = closure(readerHashes);
+        return documents.some(({ hash: hash3 }) => affected.has(String(hash3)));
+      }) : scopedLanguages;
       const withdrawnAt = priorWithdrawal?.withdrawnAt ?? age.evaluationAt;
       const expired = age.evaluationAt > withdrawnAt + translationMaxAge;
-      const retained = age.scope ? { ...priorWithdrawal?.retained } : {};
-      if (age.scope) delete retained[age.scope];
-      if (!expired)
-        for (const lang of languages2) {
-          if (lang === "en" || !readers.has(lang) || age.scope && lang !== age.scope) continue;
-          const block = priorWithdrawal ? priorWithdrawal.retained[lang] : publishedBlocks(hash2, lang, name2);
-          if (block !== void 0) retained[lang] = block;
-        }
-      if (expired && priorWithdrawal) {
+      const retained = { ...priorWithdrawal?.retained };
+      for (const lang of related) {
+        delete retained[lang];
+        if (expired || !readers.has(lang)) continue;
+        const block = priorWithdrawal ? priorWithdrawal.retained[lang] : publishedBlocks(hash2, lang, name2);
+        if (block !== void 0) retained[lang] = block;
+      }
+      if (oldReaders && retargeted.has(hash2)) {
+        for (const lang of scopedLanguages)
+          if (!related.includes(lang) && oldReaders.has(lang) && !readers.has(lang)) delete retained[lang];
+      }
+      if (expired && priorWithdrawal && related.length) {
         for (const row of Object.values(live.perks)) {
           if (!("editor" in row) || selected.has(row.hash) && !age.scope) continue;
-          for (const lang of languages2) {
-            if (lang === "en" || age.scope && lang !== age.scope || !priorWithdrawal.retained[lang])
-              continue;
+          for (const lang of related) {
+            if (!priorWithdrawal.retained[lang]) continue;
             const cell = row.editor[lang];
             if (!cell || !independentSecondary(cell) || !readsNamedExport(cell.secondary, canonical, hash2, name2))
               continue;
@@ -35152,6 +35147,16 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
       }
   for (const entry of [...published.store.entries, ...saved.entries])
     for (const { body: body2 } of Object.values(entry.definitions)) collect(body2);
+  if (translationFallbacks && targets.size) {
+    try {
+      const aliases = pub.aliasesAt(tree);
+      for (const hash2 of [...targets]) {
+        const target = resolveAlias(hash2, aliases);
+        if (target !== canonicalImport(input2, hash2) && current2[target]) targets.add(target);
+      }
+    } catch {
+    }
+  }
   const reviewImports = {};
   const reviewImportCells = {};
   for (const hash2 of targets) {
