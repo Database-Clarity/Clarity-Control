@@ -242,7 +242,7 @@ describe('mounted Editor navigation interaction ownership', () => {
     root = undefined;
     expect(workspaceShortcutsBlocked(new Event('wheel'))).toBe(false);
   });
-  it('retains the latest header through history consolidation during a held boundary', async () => {
+  it('keeps the header and editor together through history consolidation (PRODUCT Live stepping)', async () => {
     vi.useFakeTimers();
     const scheduling = Object.getOwnPropertyDescriptor(navigator, 'scheduling');
     Object.defineProperty(navigator, 'scheduling', {
@@ -259,11 +259,11 @@ describe('mounted Editor navigation interaction ownership', () => {
       });
       expect(host.querySelector('[data-preview]')?.textContent).toBe('Deutsch 100');
       expect(host.querySelector('[data-shell-slot="left"] header')?.textContent).toContain(
-        'Sample 101',
+        'Sample 100',
       );
       await act(async () => vi.advanceTimersByTimeAsync(1100));
       expect(useSteppingActivity.getState().active).toBe(true);
-      expect(host.querySelector('[data-preview]')?.textContent).toBe('Deutsch 100');
+      expect(host.querySelector('[data-preview]')?.textContent).toBe('Deutsch 101');
       expect(host.querySelector('[data-shell-slot="left"] header')?.textContent).toContain(
         'Sample 101',
       );
@@ -279,7 +279,7 @@ describe('mounted Editor navigation interaction ownership', () => {
       vi.useRealTimers();
     }
   });
-  it('lands the URL synchronously on the first free frame while retaining the document', async () => {
+  it('lands the URL and editor synchronously on the first free frame', async () => {
     vi.useFakeTimers();
     let pending = true;
     const scheduling = Object.getOwnPropertyDescriptor(navigator, 'scheduling');
@@ -312,7 +312,7 @@ describe('mounted Editor navigation interaction ownership', () => {
         callbacks.delete(id);
         frame(2);
         expect(route()).toBe('/t/101?lang=de');
-        expect(host.querySelector('[data-preview]')?.textContent).toBe('Deutsch 100');
+        expect(host.querySelector('.cm-editor')?.textContent).toBe('Deutsch 101');
       });
     } finally {
       if (scheduling) Object.defineProperty(navigator, 'scheduling', scheduling);
@@ -440,16 +440,19 @@ describe('mounted Editor navigation interaction ownership', () => {
     useAuthStore.setState({ user: { id: 1, login: 'local draft', role: 'editor', languages: ['de'] } });
     await mount();
     const edit = vi.fn();
-    useDraftStore.setState({ edit });
     await act(async () => {
+      useDraftStore.setState({ edit });
       useSteppingActivity.setState({ active: true, deferWorkspace: true });
-      navigate('/t/101?lang=de');
+      publishSteppingTarget('/t/101?lang=de', () =>
+        navigate('/t/101?lang=de', { flushSync: true }),
+      );
     });
     const editor = host.querySelector<HTMLElement>('.cm-editor')!;
-    expect(route()).toBe('/t/101?lang=de');
+    expect(route()).toBe('/t/100?lang=de');
     expect(editor.dataset.documentHash).toBe('100');
     expect(editor.textContent).toBe('Deutsch 100');
     await act(async () => editor.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+    expect(route()).toBe('/t/101?lang=de');
     expect(host.querySelector('.cm-editor')).toBe(editor);
     expect(editor.dataset.documentHash).toBe('101');
     await act(async () => {
@@ -509,7 +512,7 @@ describe('mounted Editor navigation interaction ownership', () => {
           down();
           await vi.advanceTimersByTimeAsync(17);
         });
-        expect(document.querySelector('[data-preview]')?.textContent).toBe('Deutsch 100');
+        expect(document.querySelector('.cm-editor')?.textContent).toBe('Deutsch 101');
         await act(async () => {
           await vi.advanceTimersByTimeAsync(16);
         });

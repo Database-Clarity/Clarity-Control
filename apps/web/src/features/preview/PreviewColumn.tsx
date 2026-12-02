@@ -118,57 +118,47 @@ const labels: Record<PreviewMode, string> = {
 export function PreviewColumn(props: PreviewColumnProps) {
   const [settled, setSettled] = useState(props);
   const changedDocument = settled.hash !== props.hash || settled.lang !== props.lang;
-  // A route change starts with the correct document immediately. Live edits wait
-  // for a short input pause, so skipped text snapshots never parse or relayout.
-  if (changedDocument && !props.stepping) setSettled(props);
+  const deferDocument = props.stepping || (changedDocument && Boolean(props.onDocumentPaint));
+  // The workspace gives its editor one frame before preview parsing on a new
+  // entry. Standalone previews without that handoff update on navigation.
+  if (changedDocument && !deferDocument) setSettled(props);
   useEffect(() => {
     if (settled === props) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settle = () => {
-      timer = setTimeout(() => startTransition(() => setSettled(props)), props.stepping ? 0 : 40);
+      timer = setTimeout(() => startTransition(() => setSettled(props)), deferDocument ? 0 : 40);
     };
     // Paint the urgent editor and header before parsing the preview. New input
     // cancels this snapshot instead of queuing intermediate documents.
-    const frame = props.stepping ? requestAnimationFrame(settle) : undefined;
-    if (!props.stepping) settle();
+    const frame = deferDocument ? requestAnimationFrame(settle) : undefined;
+    if (!deferDocument) settle();
     return () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [props, settled]);
+  }, [props, settled, deferDocument]);
   const deferred = useDeferredValue(settled);
   // A different document/language must never display the previous one's contents.
   // Same-document typing can let the editor paint before parsing its live preview.
   const content =
-    props.stepping || (deferred.hash === props.hash && deferred.lang === props.lang)
+    deferDocument || (deferred.hash === props.hash && deferred.lang === props.lang)
       ? deferred
       : props;
   const pendingDocument = content.hash !== props.hash || content.lang !== props.lang;
-  const onDocumentPaint = props.onDocumentPaint;
-  useEffect(() => {
-    if (pendingDocument || !onDocumentPaint) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => onDocumentPaint(content.hash), 0);
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
-    };
-  }, [pendingDocument, content.hash, content.lang, onDocumentPaint]);
   return (
     <>
       {props.source}
       <PreviewColumnBody
-        {...content}
+        {...(pendingDocument ? props : content)}
         source={undefined}
-        mode={content.hash === props.hash ? props.mode : content.mode}
-        variant={content.hash === props.hash ? props.variant : content.variant}
+        mode={props.mode}
+        variant={props.variant}
         onMode={props.onMode}
         onVariant={props.onVariant}
+        onDocumentPaint={props.onDocumentPaint}
         pendingDocument={pendingDocument}
+        acknowledgement={content === props ? props.acknowledgement : undefined}
       />
-      {content === props && props.acknowledgement}
     </>
   );
 }
@@ -191,21 +181,38 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
   onVariant,
   pendingDocument,
   loadingContent,
+  onDocumentPaint,
+  acknowledgement,
 }: PreviewColumnProps) {
   const [capWidth, setCapWidth] = useState(false);
-  // Held past `loadingContent` until a painted skeleton has had its minimum (ui/Skeleton rule).
-  const skeletonShown = useSkeletonVisible(Boolean(loadingContent), hash, true);
+  // PRODUCT: remove the previous entry on navigation, then show a skeleton
+  // only if the new preview misses its second frame. Use the shared minimum.
+  const pending = Boolean(loadingContent || pendingDocument);
+  const skeletonShown = useSkeletonVisible(pending, hash, true);
+  const showingContent = !pending && !skeletonShown;
+  useEffect(() => {
+    if (!showingContent || !onDocumentPaint) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => onDocumentPaint(hash), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [showingContent, hash, lang, onDocumentPaint]);
   const selected = enhanced.find((entry) => entry.hash === variant) ?? enhanced[0];
   const effective: PreviewMode = selected ? mode : 'base';
   const selectedText = selected?.text;
   const selectedGlobals = selected?.globals;
   const comparison = useMemo<Comparison | undefined>(() => {
-    if (selectedText === undefined || !selectedGlobals || effective !== 'compare') return undefined;
+    if (!showingContent || selectedText === undefined || !selectedGlobals || effective !== 'compare')
+      return undefined;
     return compareRenders(
       parseMarkup(baseText, baseGlobals).lines,
       parseMarkup(selectedText, selectedGlobals).lines,
     );
-  }, [baseText, baseGlobals, selectedText, selectedGlobals, effective]);
+  }, [baseText, baseGlobals, selectedText, selectedGlobals, effective, showingContent]);
 
   const shown = effective === 'enhanced' && selected ? selected : undefined;
   // "n changes" always; " vs Base" while the strip has room (a narrow column drops it).
@@ -271,7 +278,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
     <section
       className={styles.column}
       aria-label={`${name} preview`}
-      aria-busy={pendingDocument || undefined}
+      aria-busy={!showingContent || undefined}
       data-tooltip-hash={hash}
     >
       <TooltipPreview
@@ -289,8 +296,9 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
         bar={bar}
         fill
         capWidth={capWidth}
+        pending={!showingContent}
       >
-        {loadingContent || skeletonShown ? (
+        {!showingContent ? (
           <LoadingSkeleton
             label="Loading preview text…"
             count={12}
@@ -301,6 +309,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
           comparison && <CompareLines comparison={comparison} preview />
         )}
       </TooltipPreview>
+      {showingContent && acknowledgement}
     </section>
   );
 });

@@ -206,8 +206,7 @@ function TooltipPageContent({
   readOnly?: boolean;
 }) {
   const active = useSteppingActivity((state) => state.active);
-  const deferWorkspace = useSteppingActivity((state) => state.deferWorkspace);
-  const urgentTarget = useSteppingActivity((state) => state.target);
+  const waiting = useSteppingActivity((state) => state.deferWorkspace);
   const { hash: parameter } = useParams();
   const [search, setSearch] = useSearchParams();
   const navigate = useNavigate();
@@ -217,25 +216,13 @@ function TooltipPageContent({
   const draftError = useDraftStore((state) => state.error);
   const dataError = useDataStore((state) => state.error);
   const stepping = active && hashOverride === undefined;
-  const targetHash =
-    hashOverride === undefined && urgentTarget
-      ? Number(urgentTarget.split('/')[2].split('?')[0])
-      : undefined;
-  const current = useMemo(
+  const route = useMemo(
     () => ({ parameter, search, state, setSearch, navigate }),
     [parameter, search, state, setSearch, navigate],
   );
-  const paintedRoute = useRef(current);
-  const route =
-    (stepping && deferWorkspace) || (targetHash !== undefined && targetHash !== Number(parameter))
-      ? paintedRoute.current
-      : current;
-  useLayoutEffect(() => {
-    paintedRoute.current = route;
-  }, [route]);
   const catchUp = (target: EventTarget) => {
     if (
-      (active || urgentTarget) &&
+      active &&
       target instanceof Element &&
       target.closest(
         '.cm-editor, section[aria-label*=" editor ("], section[aria-label^="Associations for "]',
@@ -243,31 +230,23 @@ function TooltipPageContent({
     )
       flushSync(settleStepping);
   };
-  // Identity lands each frame. Route and document work can coalesce behind it,
-  // and interaction synchronously catches up before the editor handles input.
+  // The committed route drives both the header and the editor. Pending steps
+  // never publish a title for a document the editor has yet to open.
   const hash =
     data && !readOnly
       ? canonicalHash(hashOverride ?? Number(route.parameter), data)
       : (hashOverride ?? Number(route.parameter));
-  // Keep the workspace context stable while its document is retained. The
-  // header leaf subscribes to urgent targets without propagating through it.
   const identity = useMemo(() => previewIdentityFor(hash, data, readOnly), [hash, data, readOnly]);
   return (
     <LivePreviewIdentity.Provider value={identity}>
       <article
         className={styles.page}
-        aria-busy={
-          route !== current ||
-          (targetHash !== undefined && targetHash !== Number(route.parameter)) ||
-          undefined
-        }
-        onFocusCapture={active || urgentTarget ? (event) => catchUp(event.target) : undefined}
-        onPointerDownCapture={active || urgentTarget ? (event) => catchUp(event.target) : undefined}
-        onKeyDownCapture={active || urgentTarget ? (event) => catchUp(event.target) : undefined}
-        onBeforeInputCapture={active || urgentTarget ? (event) => catchUp(event.target) : undefined}
-        onCompositionStartCapture={
-          active || urgentTarget ? (event) => catchUp(event.target) : undefined
-        }
+        aria-busy={(stepping && waiting) || undefined}
+        onFocusCapture={active ? (event) => catchUp(event.target) : undefined}
+        onPointerDownCapture={active ? (event) => catchUp(event.target) : undefined}
+        onKeyDownCapture={active ? (event) => catchUp(event.target) : undefined}
+        onBeforeInputCapture={active ? (event) => catchUp(event.target) : undefined}
+        onCompositionStartCapture={active ? (event) => catchUp(event.target) : undefined}
       >
         <SkeletonBoundary
           pending={!data || (!hydrated && !draftError)}

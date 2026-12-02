@@ -18,11 +18,13 @@ afterEach(() => {
 
 it('gives a costly frame and pending physical input room without extending the burst', () => {
   vi.useFakeTimers();
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
   let pending = false;
   vi.stubGlobal('navigator', { scheduling: { isInputPending: () => pending } });
   pulseStepping();
   const finish = beginSteppingFrame();
-  expect(useSteppingActivity.getState().deferWorkspace).toBe(true);
+  expect(useSteppingActivity.getState().deferWorkspace).toBe(false);
   vi.advanceTimersByTime(17);
   finish();
   recordSteppingWorkspaceWork(17);
@@ -76,32 +78,33 @@ it('coalesces input activity without notifying React until the route frame', () 
   expect(changed).not.toHaveBeenCalled();
   beginSteppingFrame()();
   expect(changed).toHaveBeenCalledTimes(1);
-  expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
+  expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
   unsubscribe();
 });
 
-it('resumes the URL on a free frame while a costly async document still waits', () => {
+it('lands the URL only when the editor budget admits the document', () => {
   vi.useFakeTimers();
-  let pending = true;
   let nextId = 0;
   const callbacks = new Map<number, FrameRequestCallback>();
-  vi.stubGlobal('navigator', { scheduling: { isInputPending: () => pending } });
+  vi.stubGlobal('navigator', { scheduling: { isInputPending: () => false } });
   vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
     callbacks.set(++nextId, run);
     return nextId;
   });
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
   const resume = vi.fn();
-  pulseStepping(undefined, resume);
+  pulseStepping(resume);
   beginSteppingFrame()();
   recordSteppingWorkspaceWork(30);
-  pending = false;
+  pulseStepping();
+  beginSteppingFrame()();
   vi.advanceTimersByTime(9);
   callbacks.get(nextId)!(0);
-  expect(resume).toHaveBeenCalledOnce();
+  expect(resume).not.toHaveBeenCalled();
   expect(useSteppingActivity.getState().deferWorkspace).toBe(true);
   vi.advanceTimersByTime(29);
   callbacks.get(nextId)!(0);
+  expect(resume).toHaveBeenCalledOnce();
   expect(useSteppingActivity.getState().deferWorkspace).toBe(false);
 });
 
@@ -117,9 +120,8 @@ it('uses the boundary fallback frame directly instead of adding another URL hand
   });
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
   const resume = vi.fn();
-  pulseStepping(undefined, resume);
+  pulseStepping(resume);
   beginSteppingFrame()();
-  recordSteppingWorkspaceWork(30);
   pending = false;
   vi.advanceTimersByTime(4);
   pulseStepping();
@@ -127,7 +129,7 @@ it('uses the boundary fallback frame directly instead of adding another URL hand
   vi.advanceTimersByTime(8);
   callbacks.get(fallback)!(0);
   expect(resume).toHaveBeenCalledOnce();
-  expect(useSteppingActivity.getState().deferWorkspace).toBe(true);
+  expect(useSteppingActivity.getState().deferWorkspace).toBe(false);
 });
 
 describe('physical navigation key holds', () => {
@@ -176,11 +178,11 @@ describe('physical navigation key holds', () => {
 
 it.each([false, true])('disposes pending activity and quiet work (held: %s)', (held) => {
   vi.useFakeTimers();
+  vi.stubGlobal('navigator', { scheduling: { isInputPending: () => true } });
   const land = vi.fn();
-  const resume = vi.fn();
   const release = held ? holdSteppingKey('ArrowDown') : undefined;
-  pulseStepping(land, resume);
-  publishSteppingTarget('/t/11', land, resume);
+  pulseStepping(land);
+  publishSteppingTarget('/t/11', land);
   beginSteppingFrame()();
   expect(vi.getTimerCount()).toBeGreaterThan(0);
   disposeSteppingActivity();
@@ -196,14 +198,13 @@ it.each([false, true])('disposes pending activity and quiet work (held: %s)', (h
   vi.runAllTimers();
   expect(vi.getTimerCount()).toBe(0);
   expect(land).not.toHaveBeenCalled();
-  expect(resume).not.toHaveBeenCalled();
   disposeSteppingActivity();
   pulseStepping();
   vi.advanceTimersByTime(40);
   expect(useSteppingActivity.getState().active).toBe(false);
 });
 
-describe('a first frame that overran a frame', () => {
+describe('frame budget during an ongoing wheel burst', () => {
   function frames() {
     let nextId = 0;
     const callbacks = new Map<number, FrameRequestCallback>();
@@ -220,47 +221,46 @@ describe('a first frame that overran a frame', () => {
     };
   }
 
-  it('keeps the next frame free of document work, then admits it', () => {
+  it('admits a newer document when the previous commit has had time to paint', () => {
     vi.useFakeTimers();
     const nextFrame = frames();
-    const resume = vi.fn();
-    pulseStepping(undefined, resume);
+    const land = vi.fn();
+    pulseStepping(land);
     const finish = beginSteppingFrame();
     vi.advanceTimersByTime(30);
     finish();
-    // The following frame catches the address up but still holds the document.
-    nextFrame();
-    expect(resume).toHaveBeenCalledTimes(1);
-    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
-    // The burst stays open past the 40 ms quiet timer while the frame is held.
-    vi.advanceTimersByTime(16);
-    nextFrame();
-    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
-  });
-
-  it('lets a second packet that arrives in the held frame keep the document deferred', () => {
-    vi.useFakeTimers();
-    const nextFrame = frames();
-    pulseStepping();
-    const finish = beginSteppingFrame();
-    vi.advanceTimersByTime(30);
-    finish();
-    nextFrame();
-    vi.advanceTimersByTime(16);
     pulseStepping();
     beginSteppingFrame()();
     expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
+    vi.advanceTimersByTime(8);
+    nextFrame();
+    expect(land).toHaveBeenCalledOnce();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
+  });
+
+  it('does not let recent packets starve an affordable document', () => {
+    vi.useFakeTimers();
+    frames();
+    pulseStepping();
+    const finish = beginSteppingFrame();
+    vi.advanceTimersByTime(30);
+    finish();
+    vi.advanceTimersByTime(8);
+    pulseStepping();
+    beginSteppingFrame()();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
   });
 
   it('does not hold after a cheap first frame', () => {
     vi.useFakeTimers();
-    const nextFrame = frames();
+    frames();
     pulseStepping();
     const finish = beginSteppingFrame();
     vi.advanceTimersByTime(8);
     finish();
     vi.advanceTimersByTime(8);
-    nextFrame();
+    pulseStepping();
+    beginSteppingFrame()();
     expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
   });
 });

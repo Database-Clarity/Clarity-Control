@@ -10,9 +10,6 @@ import { useSettingsPanel } from '../settings/panel';
 import { ShellOverlay } from './ShellOverlay';
 import { FinderSheetCloseContext, FinderSheetContext } from './FinderSheetContext';
 import { WorkspaceList } from './WorkspaceTabs';
-import { useSteppingActivity } from './steppingActivity';
-import { useDataStore } from '../../stores/data';
-import { editorName, exoticPiece, itemFor } from './catalog';
 import { titleWidthEm } from '../preview/nameFit';
 import styles from './PhoneHeader.module.scss';
 import { globalsEnabled } from '../../services/globalsFlag';
@@ -53,21 +50,11 @@ export function PhoneHeader({
   /** Notices that hang from the header's lower edge without taking space. */
   overlay?: ReactNode;
 }) {
-  const target = useSteppingActivity((state) => state.target);
-  const data = useDataStore((state) => state.data);
-  const item =
-    target && pathname.startsWith('/t/') && data
-      ? itemFor(Number(target.split('/')[2].split('?')[0]), data)
-      : undefined;
-  if (item) {
-    title = exoticPiece(item) ? item.name : editorName(item);
-    kicker = exoticPiece(item) || undefined;
-  }
   const location = useLocation();
   const identities = useGlobalIdentities((state) =>
     globalsEnabled ? state.identities : noIdentities,
   );
-  const globalRoute = target ?? `${location.pathname}${location.search}`;
+  const globalRoute = `${location.pathname}${location.search}`;
   // A stable-ID entry (`/globals/:id`) is named like the declaration it opens.
   const entryRoute = globalsEnabled
     ? aggregateGlobalRoute(globalRoute.split('?')[0], globalRoute.split('?')[1] ?? '', identities)

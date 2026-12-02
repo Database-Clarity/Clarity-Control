@@ -322,8 +322,7 @@ export function createStepping(
         frame = frames.request(() => {
           if (generation !== frameGeneration) return;
           frame = undefined;
-          // The adapter publishes identity synchronously while the router can
-          // coalesce document work. A newly opened overlay still owns input.
+          // A newly opened overlay still owns input during the handoff.
           land(navigate);
         });
       }

@@ -1,12 +1,7 @@
 import { ArchiveIcon } from '../archive/ArchiveIcon';
 import { languageLabel } from '../../languageLabels';
 import { memo, useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import {
-  LivePreviewIdentity,
-  previewIdentityFor,
-  type PreviewIdentity,
-} from './LivePreviewIdentity';
-import { useSteppingActivity } from '../navigation/steppingActivity';
+import { LivePreviewIdentity, type PreviewIdentity } from './LivePreviewIdentity';
 import { nameWidthEm } from './nameFit';
 import { Link } from 'react-router-dom';
 import {
@@ -58,6 +53,8 @@ export interface TooltipPreviewProps {
   fill?: boolean;
   /** The live editor's width control. Other full-width headers keep their existing body measure. */
   capWidth?: boolean;
+  /** While this item's preview is pending, defer its associated tooltips too. */
+  pending?: boolean;
   /** Replaces the rendered description (the column's Compare view); markup issues are hidden. */
   children?: ReactNode;
 }
@@ -95,6 +92,7 @@ export function TooltipPreview({
   bar,
   fill = false,
   capWidth,
+  pending = false,
   children,
 }: TooltipPreviewProps) {
   const replaced = Boolean(children);
@@ -161,7 +159,7 @@ export function TooltipPreview({
           </ul>
         </details>
       )}
-      {tooltipHash !== undefined && (
+      {!pending && tooltipHash !== undefined && (
         <AssociatedTooltips hash={tooltipHash} lang={lang} globals={globals} />
       )}
     </section>
@@ -172,8 +170,7 @@ function bungieUrl(icon: string | undefined): string | undefined {
   return icon?.startsWith('/common/') ? `https://www.bungie.net${icon}` : icon;
 }
 
-// Text-only updates can reuse the header. Route, stepping, and catalog subscriptions still
-// update its identity independently of the deferred preview body.
+// Text-only updates can reuse the header. It follows the committed editor identity.
 const PreviewHeader = memo(function PreviewHeader(
   props: PreviewIdentity & {
     live: boolean;
@@ -183,24 +180,8 @@ const PreviewHeader = memo(function PreviewHeader(
   },
 ) {
   const identity = useContext(LivePreviewIdentity);
-  // Only tooltip targets carry a hash; a global entry (`/globals/<id>`) keeps its own header.
-  const target = useSteppingActivity((state) =>
-    props.live && state.target?.startsWith('/t/') ? state.target : undefined,
-  );
-  const data = useDataStore((state) => (target ? state.data : null));
-  const urgent = useMemo(
-    () =>
-      target && data
-        ? previewIdentityFor(
-            canonicalHash(Number(target.split('/')[2].split('?')[0]), data),
-            data,
-            identity?.archiveIcon,
-          )
-        : undefined,
-    [target, data, identity?.archiveIcon],
-  );
   const { hash, name, piece, pieceIcon, icon, categoryLabel, archiveIcon } =
-    urgent || (props.live && identity) || props;
+    (props.live && identity) || props;
   const manifestHash = hash === props.identityHash ? (props.variantHash ?? hash) : hash;
   const manifestLabel =
     manifestHash !== undefined && manifestHash !== hash

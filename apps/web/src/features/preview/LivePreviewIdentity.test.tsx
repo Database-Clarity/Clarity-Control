@@ -22,12 +22,12 @@ it('shows the live identity in the preview language, with English available to r
     itemNames: {},
     setNames: {},
   };
-  const markup = (lang: 'en' | 'de') =>
+  const markup = (lang: 'en' | 'de', hash = 20) =>
     createElement(
       LivePreviewIdentity.Provider,
-      { value: { hash: 20, name: 'Newest item' } },
+      { value: { hash, name: hash === 20 ? 'Newest item' : 'Next item' } },
       createElement(TooltipPreview, {
-        name: 'Previous item',
+        name: hash === 20 ? 'Newest item' : 'Next item',
         text: 'Body',
         lang,
         globals: { variables: '', titles: '' },
@@ -61,6 +61,8 @@ it('shows the live identity in the preview language, with English available to r
       }),
     );
     act(() => publishSteppingTarget('/t/21?lang=de', () => {}));
+    expect(host.querySelector('header')?.textContent).toContain('Neuer Gegenstand');
+    await act(async () => root.render(markup('de', 21)));
     expect(host.querySelector('header')?.textContent).toContain('Nächster Gegenstand');
     expect(host.textContent).toContain('Body');
     act(settleStepping);
@@ -74,10 +76,10 @@ it('shows the live identity in the preview language, with English available to r
   }
 });
 
-it('paints the newest workspace header while keeping the previous description visible', () => {
+it('renders the committed workspace header and leaves popovers independent', () => {
   const props = {
     name: 'Previous item',
-    text: 'Previous description stays on screen',
+    text: 'Current description',
     lang: 'en' as const,
     globals: { variables: '', titles: '' },
   };
@@ -91,12 +93,12 @@ it('paints the newest workspace header while keeping the previous description vi
   );
   expect(markup).toContain('Newest item');
   expect(markup).toContain('https://example.com/new.png');
-  expect(markup).toContain('Previous description stays on screen');
+  expect(markup).toContain('Current description');
   expect(markup).toContain('Independent popover');
   expect(markup).not.toContain('Opening');
 });
 
-it('updates the urgent header leaf while the document component stays retained', () => {
+it('keeps the current header icon until the editor admits the target (PRODUCT Live stepping)', () => {
   const original = useDataStore.getState();
   const host = document.createElement('div');
   document.body.append(host);
@@ -141,10 +143,10 @@ it('updates the urgent header leaf while the document component stays retained',
     );
     const previousIcon = host.querySelector('header img')!;
     act(() => publishSteppingTarget('/t/20', () => {}));
-    expect(previousIcon.isConnected).toBe(false);
-    expect(host.querySelector('header')?.textContent).toContain('Newest item');
+    expect(previousIcon.isConnected).toBe(true);
+    expect(host.querySelector('header')?.textContent).toContain('Previous item');
     expect(host.querySelector('header img')?.getAttribute('src')).toBe(
-      'https://example.com/new.png',
+      'https://example.com/previous.png',
     );
     expect(host.textContent).toContain('Previous description stays visible');
     expect(documents).toBe(1);

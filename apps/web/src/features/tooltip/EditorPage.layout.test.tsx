@@ -306,7 +306,7 @@ it('keeps the editor mounted while replacing an alias URL with its canonical rou
   expect(useDraftStore.getState().edit).not.toHaveBeenCalled();
 });
 
-it('retains skipped content, paints the latest admitted document, and completes its pane after preview paint', async () => {
+it('keeps the existing entry until admission, then commits the route and editor together (PRODUCT Live stepping)', async () => {
   vi.useFakeTimers();
   useDataStore.setState({
     data: {
@@ -326,15 +326,21 @@ it('retains skipped content, paints the latest admitted document, and completes 
   expect(host.querySelector('[data-history]')?.getAttribute('data-suspended')).toBe('true');
   vi.mocked(ClarityEditor).mockClear();
   vi.mocked(PreviewColumn).mockClear();
-  await act(async () => navigateRoute('/t/20'));
+  await act(async () =>
+    useSteppingActivity.setState({ active: true, deferWorkspace: true, target: '/t/21' }),
+  );
   expect(ClarityEditor).not.toHaveBeenCalled();
   expect(PreviewColumn).not.toHaveBeenCalled();
   expect(editors()[0]).toBe(editor);
   expect(editor.textContent).toBe(BASE);
   expect(host.querySelector('[data-preview]')?.textContent).toBe(BASE);
-  expect(currentLocation.pathname).toBe('/t/20');
+  expect(currentLocation.pathname).toBe('/t/10');
   expect(host.querySelector('article[aria-busy=true]')).not.toBeNull();
-  await act(async () => useSteppingActivity.setState({ deferWorkspace: false }));
+  await act(async () => {
+    useSteppingActivity.setState({ deferWorkspace: false, target: '/t/20' });
+    navigateRoute('/t/20');
+  });
+  expect(currentLocation.pathname).toBe('/t/20');
   expect(editors()[0]).toBe(editor);
   expect(editor.dataset.editor).toBe('20');
   expect(editor.textContent).toBe('Next text');

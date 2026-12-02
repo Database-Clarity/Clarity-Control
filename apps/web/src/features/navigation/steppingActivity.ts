@@ -12,15 +12,11 @@ export const useSteppingActivity = create<{
 }));
 let previousFrameWork = 0;
 let workspaceWork = 0;
-let lastInputAt = -Infinity;
-let fastInput = false;
+let workspaceStarted = -Infinity;
 let burst = false;
-let firstFrame = false;
-let holdFirstDocument = false;
 let activityFrame: number | undefined;
 let catchUpFrame: number | undefined;
 let landLatest: (() => void) | undefined;
-let resumeLatest: (() => void) | undefined;
 const interactionEvents = [
   'pointerdown',
   'click',
@@ -50,10 +46,9 @@ function catchEditorInteraction(event: Event) {
   flushSync(settleStepping);
 }
 
-/** The frame publishes identity independently of the router's coalesced document render. */
-export function publishSteppingTarget(target: string, land: () => void, resume?: () => void) {
+/** Publish the pending finder selection and cancel obsolete optional work. */
+export function publishSteppingTarget(target: string, land: () => void) {
   landLatest = land;
-  resumeLatest = resume;
   useSteppingActivity.setState({ target });
 }
 
@@ -62,7 +57,6 @@ export function clearSteppingTarget(committed = false) {
   // Its final target remains the live identity until the physical burst ends.
   if (committed && useSteppingActivity.getState().active) return;
   landLatest = undefined;
-  resumeLatest = undefined;
   if (useSteppingActivity.getState().target !== undefined)
     useSteppingActivity.setState({ target: undefined });
 }
@@ -83,13 +77,14 @@ function inputPending() {
       scheduling?: { isInputPending(options: { includeContinuous: boolean }): boolean };
     }
   ).scheduling;
-  return scheduling?.isInputPending({ includeContinuous: true }) ?? false;
+  return scheduling?.isInputPending({ includeContinuous: false }) ?? false;
 }
 
-function admissionGap() {
-  // A cheap header frame does not make the last expensive document affordable.
-  // Keep its cost until a newer document actually commits, or the burst stops.
-  return workspaceWork > 16 ? workspaceWork + 8 : 8;
+function shouldDeferWorkspace(now: number) {
+  const cost = Math.max(workspaceWork, previousFrameWork);
+  // Give an over-budget commit room for input and paint. The next document can
+  // still land during a long burst, because fresh packets never extend this gap.
+  return inputPending() || (cost > 16 && now - workspaceStarted < cost + 8);
 }
 
 /** Async router commits are outside the urgent frame and still consume its budget. */
@@ -100,25 +95,14 @@ export function recordSteppingWorkspaceWork(duration: number) {
 function catchUp() {
   const state = useSteppingActivity.getState();
   if (!state.active || !state.deferWorkspace) return;
-  if (inputPending()) {
-    scheduleCatchUp();
-    return;
-  }
-  // The address catches up on the first frame without new input. Only document
-  // admission waits for a quiet gap; new packets cancel this handoff.
-  resumeLatest?.();
-  if (holdFirstDocument) {
-    holdFirstDocument = false;
-    extendQuiet(40);
-    scheduleCatchUp();
-    return;
-  }
-  if (performance.now() - lastInputAt < admissionGap()) {
-    scheduleCatchUp();
-    return;
-  }
   const started = performance.now();
-  flushSync(() => useSteppingActivity.setState({ deferWorkspace: false }));
+  if (shouldDeferWorkspace(started)) {
+    scheduleCatchUp();
+    return;
+  }
+  workspaceStarted = started;
+  useSteppingActivity.setState({ deferWorkspace: false });
+  landLatest?.();
   previousFrameWork = performance.now() - started;
 }
 
@@ -133,34 +117,19 @@ function scheduleCatchUp() {
   catchUpFrame = frame;
 }
 let quiet: ReturnType<typeof setTimeout> | undefined;
-let quietDue = 0;
-function armQuiet(due: number) {
-  clearTimeout(quiet);
-  quietDue = due;
-  quiet = setTimeout(settleStepping, Math.max(0, due - performance.now()));
-}
-/** Our own long frame is not physical quiet: input sent meanwhile is still on its way. */
-function extendQuiet(room: number) {
-  if (quiet !== undefined) armQuiet(Math.max(quietDue, performance.now() + room));
-}
 const holds = new Map<symbol, () => void>();
-export function pulseStepping(land?: () => void, resume?: () => void) {
+export function pulseStepping(land?: () => void) {
   const continuing = burst;
   if (!continuing) {
-    firstFrame = true;
     workspaceWork = previousFrameWork = 0;
+    workspaceStarted = -Infinity;
     // This temporary capture also covers interaction before the first route
     // frame. Ordinary typing has no listener once the burst has settled.
     for (const type of interactionEvents)
       window.addEventListener(type, catchEditorInteraction, true);
   }
   if (land) landLatest = land;
-  if (resume) resumeLatest = resume;
   burst = true;
-  holdFirstDocument = false;
-  const now = performance.now();
-  fastInput = continuing && now - lastInputAt < 12;
-  lastInputAt = now;
   cancelCatchUp();
   // Input handlers only record activity. The existing route frame publishes it
   // before landing; clicks and key holds without a route get one fallback frame.
@@ -176,13 +145,11 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
     activityFrame = frame;
   }
   clearTimeout(quiet);
-  quiet = undefined;
-  if (!holds.size) armQuiet(now + 40);
+  quiet = holds.size ? undefined : setTimeout(settleStepping, 40);
 }
 
 export function settleStepping() {
   burst = false;
-  holdFirstDocument = false;
   for (const type of interactionEvents)
     window.removeEventListener(type, catchEditorInteraction, true);
   clearTimeout(quiet);
@@ -191,7 +158,6 @@ export function settleStepping() {
   cancelCatchUp();
   const land = landLatest;
   landLatest = undefined;
-  resumeLatest = undefined;
   useSteppingActivity.setState({ active: false, deferWorkspace: false });
   land?.();
   clearSteppingTarget();
@@ -201,28 +167,15 @@ export function settleStepping() {
 export function beginSteppingFrame() {
   cancelActivityFrame();
   const started = performance.now();
-  const deferWorkspace =
-    firstFrame ||
-    inputPending() ||
-    ((previousFrameWork > 16 || workspaceWork > 16 || fastInput) &&
-      started - lastInputAt < admissionGap());
+  const deferWorkspace = shouldDeferWorkspace(started);
+  if (!deferWorkspace) workspaceStarted = started;
   useSteppingActivity.setState({
     active: true,
     deferWorkspace,
   });
-  const first = firstFrame;
   return () => {
-    firstFrame = false;
-    previousFrameWork = performance.now() - started;
-    // A gesture's next packet reaches the page only after the frame that follows this one.
-    // When this first frame already overran a frame, keep that next frame free of document
-    // work, and the gesture open, so a fast gesture's second packet is not queued behind a
-    // document it would skip. A single notch gets its document one frame later.
-    if (first && previousFrameWork > 16 && useSteppingActivity.getState().deferWorkspace) {
-      holdFirstDocument = true;
-      extendQuiet(24);
-    }
-    if (useSteppingActivity.getState().deferWorkspace) scheduleCatchUp();
+    if (deferWorkspace) scheduleCatchUp();
+    else previousFrameWork = performance.now() - started;
   };
 }
 
@@ -265,7 +218,6 @@ export function holdSteppingKey(key: string) {
 export function disposeSteppingActivity() {
   for (const detach of holds.values()) detach();
   burst = false;
-  holdFirstDocument = false;
   for (const type of interactionEvents)
     window.removeEventListener(type, catchEditorInteraction, true);
   clearTimeout(quiet);
@@ -273,9 +225,7 @@ export function disposeSteppingActivity() {
   cancelActivityFrame();
   cancelCatchUp();
   landLatest = undefined;
-  resumeLatest = undefined;
   previousFrameWork = workspaceWork = 0;
-  lastInputAt = -Infinity;
-  fastInput = firstFrame = false;
+  workspaceStarted = -Infinity;
   useSteppingActivity.setState({ active: false, deferWorkspace: false, target: undefined });
 }

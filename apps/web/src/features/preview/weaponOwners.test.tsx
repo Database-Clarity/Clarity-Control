@@ -67,7 +67,7 @@ it('uses generator hashes, deduplicates weapon definitions, and keeps missing ic
   ]);
 });
 
-it('keeps the perk icon and switches owner identity immediately during deferred stepping', async () => {
+it('keeps the perk icon and switches owners with the admitted entry', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -79,14 +79,14 @@ it('keeps the perk icon and switches owner identity immediately during deferred 
       bundle: { tooltips: {} },
     } as unknown as EditorData,
   });
-  const render = (lang: 'en' | 'de') =>
+  const render = (lang: 'en' | 'de', item = shared) =>
     root.render(
       <LivePreviewIdentity.Provider
         value={{
-          hash: shared.hash,
-          name: shared.name,
-          icon: shared.icon,
-          categoryLabel: 'Exotic Weapon Perks · 2620589274',
+          hash: item.hash,
+          name: item.name,
+          icon: item.icon,
+          categoryLabel: `Exotic Weapon Perks · ${item.hash}`,
         }}
       >
         <TooltipPreview
@@ -94,7 +94,7 @@ it('keeps the perk icon and switches owner identity immediately during deferred 
           text="Deferred body"
           lang={lang}
           globals={{ variables: '', titles: '' }}
-          identityHash={shared.hash}
+          identityHash={item.hash}
           fill
         />
       </LivePreviewIdentity.Provider>,
@@ -119,10 +119,13 @@ it('keeps the perk icon and switches owner identity immediately during deferred 
       ),
     );
     act(() => publishSteppingTarget('/t/20', () => {}));
+    expect(header().textContent).toContain('Shared perk');
+    await act(async () => render('en', single));
     expect(header().textContent).toContain('Hard Light');
     expect(header().textContent).not.toContain('Shared perk');
     expect(header().querySelectorAll('img')).toHaveLength(2);
     act(() => publishSteppingTarget('/t/21', () => {}));
+    await act(async () => render('en', ownerless));
     expect(header().textContent).not.toContain('Hard Light');
     expect(header().textContent).not.toContain('Unowned name');
     expect(header().querySelectorAll('img')).toHaveLength(1);

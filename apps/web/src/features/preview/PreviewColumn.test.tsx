@@ -170,7 +170,7 @@ describe('PreviewColumn', () => {
     }
   });
 
-  it('retains visible text and cancels obsolete preview documents while stepping', async () => {
+  it.each([false, true])('removes old text immediately and cancels obsolete previews with stepping %s (PRODUCT Live stepping)', async (stepping) => {
     vi.useFakeTimers();
     vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) =>
       setTimeout(() => run(0), 16),
@@ -184,19 +184,20 @@ describe('PreviewColumn', () => {
         baseText: 'Skipped content',
         enhanced: [],
         mode: 'base',
-        stepping: true,
+        stepping,
         onDocumentPaint: painted,
       });
-      expect(host.textContent).toContain('Previous content');
+      expect(host.textContent).not.toContain('Previous content');
+      expect(host.querySelector('[data-tooltip-hash="11"]')?.getAttribute('aria-busy')).toBe('true');
       await render({
         hash: 12,
         baseText: 'Newest content',
         enhanced: [],
         mode: 'base',
-        stepping: true,
+        stepping,
         onDocumentPaint: painted,
       });
-      expect(host.textContent).toContain('Previous content');
+      expect(host.textContent).not.toContain('Previous content');
       await act(async () => {
         await vi.advanceTimersByTimeAsync(17);
       });

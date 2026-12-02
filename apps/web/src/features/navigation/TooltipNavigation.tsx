@@ -34,7 +34,7 @@ import {
   type MutableRefObject,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { createPortal, flushSync } from 'react-dom';
+import { createPortal } from 'react-dom';
 import type { EditorData } from '../../stores/data';
 import type { Item } from '../../services/generator';
 import { useDraftStore } from '../../stores/drafts';
@@ -762,11 +762,10 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     createStepping(
       (target, options) => {
         if (!options.flushSync) return goRef.current(target, options);
-        flushSync(() => publishSteppingTarget(target, landNewest, resumeNewest));
-        // Identity lands now; route work waits when the document is deferred.
-        // A free frame resumes only the newest target. History replaces the
-        // intermediate entry and pushes exactly once at gesture commit.
-        if (!useSteppingActivity.getState().deferWorkspace) resumeNewest();
+        publishSteppingTarget(target, landNewest);
+        // The finder can show the pending selection. The address, title, and
+        // editor change together when the workspace admits the document.
+        if (!useSteppingActivity.getState().deferWorkspace) goRef.current(target, options);
       },
       steppingGuard,
       typeof requestAnimationFrame === 'function'
@@ -810,11 +809,6 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       if (target) land(target, { replace: true, flushSync: true });
     }
   }, [stepping]);
-  const resumeNewest = useCallback(() => {
-    const target = stepping.target ?? useSteppingActivity.getState().target;
-    if (target && `${current.current.pathname}${current.current.search}` !== target)
-      goRef.current(target, { replace: true, flushSync: true });
-  }, [stepping]);
   const [wheelStepper] = useState(createWheelStepper);
   const step = useRef<(direction: number) => boolean>(() => false);
   const stepGroup = useRef<(direction: number) => boolean>(() => false);
@@ -847,7 +841,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     rememberStep(target.to.path, state);
     // Refused before anything moves: the selection, the pending history entry and the timer stay.
     if (!stepping.step(target.from, target.to.path)) return false;
-    pulseStepping(landNewest, resumeNewest);
+    pulseStepping(landNewest);
     return true;
   };
   const scopeRoute = (entry: Entry, all: boolean, search: string) =>
