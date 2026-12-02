@@ -1,7 +1,33 @@
 import { extractBlocks } from '@clarity/core'
-import { DescriptionData } from '../types.js'
+import { DescriptionData, ExpandedPerks } from '../types.js'
 
 const getExports = (description: string) => new Map(Object.entries(extractBlocks(description, 'export')))
+
+export const readNamedExport = (
+  database: ExpandedPerks,
+  name: string,
+  from: string,
+  language: DescriptionData['language'],
+  part: 'main' | 'secondary'
+) => {
+  if (from === 'global') {
+    const cell = database[1]?.editor[language]
+    return new Map([...getExports(cell?.main || ''), ...getExports(cell?.secondary || '')]).get(name)
+  }
+  return getExports(database[from]?.editor[language]?.[part] || '').get(name)
+}
+
+export class MissingNamedExport extends Error {
+  constructor(
+    message: string,
+    readonly exportName: string,
+    readonly from: string,
+    readonly language: DescriptionData['language'],
+    readonly part: 'main' | 'secondary'
+  ) {
+    super(message)
+  }
+}
 
 export const loadExports = (descriptionData: DescriptionData): string => {
   const { descriptionString, editorType, language, hash, database } = descriptionData
@@ -56,19 +82,14 @@ export const loadExports = (descriptionData: DescriptionData): string => {
         return
       }
 
-      if (from === 'global') {
-        const globalExports = new Map([
-          ...getExports(database[1]?.editor[language]?.main || ''),
-          ...getExports(database[1]?.editor[language]?.secondary || '')
-        ])
-        const imported = globalExports.get(name)
-        if (imported === undefined) throw new Error(`Missing global export ${name} for ${hash}/${language}`)
-        description = description.replace(line, () => imported)
-        return
+      const sourceLanguage = from === 'global' ? language : importLanguage
+      const imported = readNamedExport(database, name, from, sourceLanguage, editorToImportFrom)
+      if (imported === undefined) {
+        const message = from === 'global'
+          ? `Missing global export ${name} for ${hash}/${language}`
+          : `Missing export ${name} from ${from} for ${hash}/${language}`
+        throw new MissingNamedExport(message, name, from, sourceLanguage, editorToImportFrom)
       }
-
-      const imported = getExports(database[from]?.editor[importLanguage]?.[editorToImportFrom] || '').get(name)
-      if (imported === undefined) throw new Error(`Missing export ${name} from ${from} for ${hash}/${language}`)
       description = description.replace(line, () => imported)
     })
   }

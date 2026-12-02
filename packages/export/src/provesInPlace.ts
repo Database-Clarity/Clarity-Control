@@ -1,5 +1,6 @@
 import { effectiveSharedNotes, extractBlocks, markupTypeFor } from '@clarity/core';
 import { descriptionConverter } from './converter/descriptionConverter.js';
+import { MissingNamedExport, readNamedExport } from './converter/converterFunctions/loadExports.js';
 import { expandAliases } from './converter/index.js';
 import { lowerInput } from './elementTags.js';
 import type { LegacyInput } from './legacy.js';
@@ -12,6 +13,7 @@ export type InPlaceRefusal = {
   language: ExportLanguage;
   part: Part;
   message: string;
+  withdrawal?: { name: string; from: string; language: ExportLanguage };
 };
 
 function readerInputs(input: LegacyInput) {
@@ -146,10 +148,12 @@ export function provesInPlace(
     ...Object.keys(after.perks),
   ]),
   includesLanguage?: (hash: string, language: ExportLanguage) => boolean,
+  published?: LegacyInput,
 ): InPlaceRefusal[] {
   const original = readerInputs(before);
   const transformed = readerInputs(after);
   const refusals: InPlaceRefusal[] = [];
+  let publishedRows: ReaderInputs['legacy'] | undefined;
   tooltip: for (const value of hashes) {
     const hash = String(value);
     if (Number(hash) < 50) continue;
@@ -160,6 +164,7 @@ export function provesInPlace(
       refusals.push(refusal(original, transformed, hash, 'en', 'main'));
       continue;
     }
+    let withdrawalReported = false;
     for (const language of exportLanguages) {
       if (includesLanguage && !includesLanguage(hash, language)) continue;
       if (!source?.editor[language] && !target?.editor[language]) continue;
@@ -174,16 +179,33 @@ export function provesInPlace(
       }
       for (const part of ['main', 'secondary'] as const) {
         let equalLegacy = false;
+        let withdrawal: InPlaceRefusal['withdrawal'];
         try {
           equalLegacy =
             JSON.stringify(legacyLines(original, hash, language, part)) ===
             JSON.stringify(legacyLines(transformed, hash, language, part));
-        } catch {
+        } catch (error) {
           // A reader error cannot prove publication safe.
+          if (published && error instanceof MissingNamedExport) {
+            const { exportName, from, language, part } = error;
+            publishedRows ??= expandAliases(lowerInput(published, 'legacy').perks);
+            if (
+              readNamedExport(publishedRows, exportName, from, language, part) !== undefined &&
+              readNamedExport(transformed.legacy, exportName, from, language, part) === undefined
+            )
+              withdrawal = { name: exportName, from, language };
+          }
         }
         if (!equalLegacy || (part === 'main' && !equalV2)) {
-          refusals.push(refusal(original, transformed, hash, language, part));
-          continue tooltip;
+          if (!withdrawalReported || withdrawal) {
+            const failure = refusal(original, transformed, hash, language, part);
+            if (withdrawal) failure.withdrawal = withdrawal;
+            refusals.push(failure);
+          }
+          if (!withdrawalReported && !withdrawal) continue tooltip;
+          // Once a withdrawal has blocked this tooltip, report other affected languages too.
+          withdrawalReported = true;
+          break;
         }
       }
     }

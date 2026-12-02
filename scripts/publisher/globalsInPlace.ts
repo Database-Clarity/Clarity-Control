@@ -23,6 +23,7 @@ import {
   isLegacyAliasStub,
   isTextlessDescription,
   languages,
+  type MissingGlobalTranslation,
   legacyEnhancedArrowGlobalId,
   legacyGlobalsInPlaceDefinitions,
   lowerConsumerMarkup,
@@ -73,6 +74,11 @@ import { ConsumerOutputRejected, type Publisher, type Receipt } from './publishe
 import { committedFallbacks, frozenOwnFallback } from './fallback.js';
 
 export type AgePublication = { evaluationAt: number; state: TranslationFallbacks };
+
+function languageLabel(lang: Lang) {
+  const code = lang === 'zh-chs' ? 'zh-Hans' : lang === 'zh-cht' ? 'zh-Hant' : lang;
+  return new Intl.DisplayNames('en', { type: 'language' }).of(code) ?? lang;
+}
 
 export function readerGlobals(
   options: GlobalsInPlaceOptions,
@@ -349,6 +355,7 @@ export function provePublication(
     { ...live, perks: merge(exported) },
     options,
     hashes,
+    translationFallback !== undefined,
   );
 }
 
@@ -376,6 +383,7 @@ export function proveInPlaceInputs(
   after: LegacyInput,
   options: GlobalsInPlaceOptions,
   hashes: readonly number[],
+  describeWithdrawals = false,
 ) {
   const before = { ...raw, perks: { ...raw.perks, ...proofLibraries(live, options) } };
   assertInPlaceLibraries(after);
@@ -406,8 +414,32 @@ export function proveInPlaceInputs(
     fallbackBefore.perks[hash] = { ...filled, editor: fallbackEditor };
   }
   const prove = (baseline: LegacyInput, includes?: (hash: string, lang: Lang) => boolean) => {
-    const [failure] = provesInPlace(baseline, after, affected, includes);
-    if (failure) throw new Error(failure.message);
+    const failures = provesInPlace(
+      baseline,
+      after,
+      affected,
+      includes,
+      describeWithdrawals ? live : undefined,
+    );
+    const [failure] = failures;
+    if (!failure) return;
+    if (!failure.withdrawal) throw new Error(failure.message);
+    const { name, from } = failure.withdrawal;
+    const uses = new Map<Lang, Set<string>>();
+    for (const { hash, withdrawal } of failures) {
+      if (withdrawal?.name !== name || withdrawal.from !== from) continue;
+      const { language } = withdrawal;
+      const readers = uses.get(language) ?? new Set<string>();
+      readers.add(`#${hash}`);
+      uses.set(language, readers);
+    }
+    const source = from === 'global' ? `global export ${name}` : `export ${name} from tooltip #${from}`;
+    const readers = [...uses].map(
+      ([lang, hashes]) => `${languageLabel(lang)} (${[...hashes].join(', ')})`,
+    );
+    throw new Error(
+      `Cannot remove ${source} while it is still used in ${readers.join(' and ')}. Remove those uses and publish the updated tooltips first.`,
+    );
   };
   if (!english.size) return prove(before);
   const aliasSource = (hash: string) => {
@@ -650,6 +682,7 @@ export function assertHistoricalSecondaries(
   live: LegacyInput,
   selected: readonly GlobalRecord[],
   language?: Lang,
+  withdrawals?: ReadonlySet<string>,
 ) {
   if (
     !Object.values(live.perks).some(
@@ -677,7 +710,9 @@ export function assertHistoricalSecondaries(
     );
     if (entry)
       throw new Error(
-        `Publish ${row.name || hash} first: its older text still uses ${entry.name}.`,
+        withdrawals?.has(entry.id)
+          ? `Tooltip #${hash} still uses ${entry.name} in its older ${languageLabel(lang)} text. Remove that use and publish the updated tooltip first.`
+          : `Publish ${row.name || hash} first: its older text still uses ${entry.name}.`,
       );
   }
 }
@@ -697,6 +732,7 @@ export function withdrawalIssue(
   published: GlobalStore,
   documents: readonly Tooltip[],
   live: LegacyInput,
+  describeWithdrawals = false,
 ) {
   if (!previous || previous.tombstone) return;
   const names = new Set([selected.name, previous.name]);
@@ -710,12 +746,13 @@ export function withdrawalIssue(
   if (legacyArrow) {
     for (const row of Object.values(live.perks)) {
       if (globalsInPlaceLibraryText(row.hash) !== undefined || !('editor' in row)) continue;
-      if (
-        Object.values(row.editor).some(
-          (cell) => readsArrow(cell.main) || readsArrow(cell.secondary),
-        )
-      )
-        return `Published tooltip ${row.name || row.hash} still uses e.`;
+      const use = Object.entries(row.editor).find(
+        ([, cell]) => readsArrow(cell.main) || readsArrow(cell.secondary),
+      );
+      if (use)
+        return describeWithdrawals
+          ? `Published tooltip #${row.hash} still uses e in ${languageLabel(use[0] as Lang)}. Remove that use first.`
+          : `Published tooltip ${row.name || row.hash} still uses e.`;
     }
   }
   const reads = (text: string) =>
@@ -732,14 +769,34 @@ export function withdrawalIssue(
       effectiveSharedNotes(lowerConsumerMarkup(text), { variables: '', titles: '' }, names).length >
         0);
   const reader = documents.find((doc) => Object.values(doc.text).some((cell) => reads(cell.text)));
-  if (reader) return `Tooltip ${reader.custom?.name || reader.hash} still uses ${selected.name}.`;
+  if (reader) {
+    if (!describeWithdrawals)
+      return `Tooltip ${reader.custom?.name || reader.hash} still uses ${selected.name}.`;
+    const uses = languages.flatMap((lang) => {
+      const hashes = new Set(
+        documents.flatMap(({ hash, text }) => {
+          const cell = text[lang];
+          return cell && reads(cell.text) ? [`#${hash}`] : [];
+        }),
+      );
+      return hashes.size ? [`${languageLabel(lang)} (${[...hashes].join(', ')})`] : [];
+    });
+    return `Cannot remove ${selected.name} while it is still used in ${uses.join(' and ')}. Remove those uses first.`;
+  }
   const dependency = [...saved.entries, ...published.entries].find(
     (entry) =>
       entry.id !== selected.id &&
       !entry.tombstone &&
       Object.values(entry.definitions).some((cell) => reads(cell.body)),
   );
-  if (dependency) return `${dependency.name} still uses ${selected.name}.`;
+  if (dependency) {
+    if (!describeWithdrawals) return `${dependency.name} still uses ${selected.name}.`;
+    const langs = languages.filter((lang) => {
+      const definition = dependency.definitions[lang];
+      return definition && reads(definition.body);
+    });
+    return `${dependency.name} still uses ${selected.name} in ${langs.map(languageLabel).join(' and ')}. Remove those uses first.`;
+  }
 }
 
 function selectedRelease(
@@ -771,10 +828,17 @@ function selectedRelease(
       throw new Error(`Only a maintainer can publish the removal of ${entry.name}.`);
     return entry;
   });
-  assertHistoricalSecondaries(pub, tree, live, selected);
+  const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
+  assertHistoricalSecondaries(
+    pub,
+    tree,
+    live,
+    selected,
+    undefined,
+    age ? new Set(withdrawals.map(({ id }) => id)) : undefined,
+  );
   const liveDocs = publishedDocuments(pub, tree, live);
   const globals = new GlobalsPublisher(pub);
-  const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
   const removalDocs = withdrawals.length
     ? [
         ...liveDocs,
@@ -790,6 +854,7 @@ function selectedRelease(
       published.store,
       removalDocs,
       live,
+      !!age,
     );
     if (issue) throw new Error(issue);
   }
@@ -1074,6 +1139,7 @@ export function refillPublishedDocuments(
     old: (doc: Tooltip) => GlobalsInPlaceOptions;
     next: (doc: Tooltip) => GlobalsInPlaceOptions;
     policy: (doc: Tooltip) => TranslationFallbackMode;
+    onGlobalsFallback?: (hash: number, cause: MissingGlobalTranslation) => void;
   },
 ) {
   const affected: Tooltip[] = [];
@@ -1104,6 +1170,7 @@ export function refillPublishedDocuments(
         globalsInPlace: next,
         translationFallback: policy,
         testNativeBaseEnhanced,
+        onGlobalsFallback: contexts?.onGlobalsFallback,
       },
     )[doc.hash];
     if (
@@ -1164,7 +1231,7 @@ export function refillPublishedDocuments(
         for (const lang of changedLanguages.get(doc.hash)!)
           editor[lang] = refillLanguage(existing.editor[lang], rawSource.editor[lang]);
         const raw = { ...after, perks: { ...after.perks, [doc.hash]: { ...existing, editor } } };
-        proveInPlaceInputs(live, raw, after, context, [doc.hash]);
+        proveInPlaceInputs(live, raw, after, context, [doc.hash], true);
       }
       return refills;
     }
@@ -1298,6 +1365,7 @@ export function refillImportedTooltips(
     documents,
     aliases,
   );
+  const refillSources = new Map<string, number>();
   const refills = refillPublishedDocuments(
     plan.live,
     withAuthoredRows,
@@ -1360,6 +1428,9 @@ export function refillImportedTooltips(
               exportOptions,
             ),
           policy: (doc: Tooltip) => frozenOwnFallback(state, doc.hash, evaluationAt),
+          onGlobalsFallback: (hash, { language, sourceHash }) => {
+            if (sourceHash !== undefined) refillSources.set(`${hash}:${language}`, sourceHash);
+          },
         };
       })(),
   );
@@ -1380,23 +1451,47 @@ export function refillImportedTooltips(
       if (!refilledReaders.has(String(doc.hash))) continue;
       const reviewed = exported[doc.hash];
       if (!reviewed || isLegacyAliasStub(reviewed)) continue;
+      const causes = new Map<Lang, number>();
       const final = exportLegacy([doc], 0, undefined, {}, {
         globalsInPlace,
         translationFallback: plan.age,
         testNativeBaseEnhanced: plan.testNativeBaseEnhanced,
+        onGlobalsFallback: (_hash, { language, sourceHash }) => {
+          if (sourceHash !== undefined) causes.set(language, sourceHash);
+        },
       })[doc.hash];
-      if (!final || isLegacyAliasStub(final) || !languages.some(
+      if (!final || isLegacyAliasStub(final)) continue;
+      const changed = languages.filter(
         (lang) => final.editor[lang]?.englishFallback && !reviewed.editor[lang]?.englishFallback,
-      )) continue;
-      const source = roots.find(
-        (hash) => resolveAlias(hash, aliases) !== doc.hash && readers([hash]).has(String(doc.hash)),
       );
+      if (!changed.length) continue;
       const label = (hash: number) => {
         const row = exported[hash];
         return row?.name ? `${row.name} (#${hash})` : `tooltip #${hash}`;
       };
+      const sources = new Map<number, Lang[]>();
+      // The resolver reports the import that failed. Follow it through any newly refilled
+      // cells until the change can be attributed to a selected source.
+      for (const lang of changed) {
+        const visited = new Set<number>();
+        let hash = causes.get(lang);
+        while (hash !== undefined && !visited.has(hash)) {
+          visited.add(hash);
+          const canonical = resolveAlias(hash, aliases);
+          if (canonical !== doc.hash && (roots.includes(hash) || roots.includes(canonical))) {
+            sources.set(canonical, [...(sources.get(canonical) ?? []), lang]);
+            break;
+          }
+          hash = refillSources.get(`${canonical}:${lang}`);
+        }
+      }
       const reader = label(doc.hash);
-      const first = source === undefined ? 'the changed import sources separately' : label(resolveAlias(source, aliases));
+      const attributed = [...sources.values()].flat().length === changed.length;
+      const first = attributed
+        ? [...sources].map(([hash, langs]) =>
+            sources.size === 1 ? label(hash) : `${label(hash)} (${langs.map(languageLabel).join(', ')})`,
+          ).join(' and ')
+        : 'the changed import sources separately';
       throw new Error(
         `Automatic refill changes the translation for ${reader}. Publish ${first} first, then review ${reader} again.`,
       );

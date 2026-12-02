@@ -677,7 +677,9 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
       }
       if (!unchanged) {
         global = composeGlobalTranslation(previous!, lang, entry);
-        assertHistoricalSecondaries(pub, tree, input, [global], lang);
+        assertHistoricalSecondaries(
+          pub, tree, input, [global], lang, age && !entry ? new Set([global.id]) : undefined,
+        );
         const store = {
           ...published.store,
           entries: published.store.entries.map((old) => (old.id === global!.id ? global! : old)),

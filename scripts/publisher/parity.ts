@@ -372,6 +372,7 @@ async function ordinaryParity() {
       merged,
       globalsInPlace,
       publishable.map(({ hash }) => hash),
+      plan?.age !== undefined,
     );
   }
   return JSON.stringify(merged, null, 2) + '\n';

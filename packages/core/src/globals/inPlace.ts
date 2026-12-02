@@ -37,6 +37,7 @@ export class MissingGlobalTranslation extends Error {
     readonly globalName: string,
     readonly language: Lang,
     readonly reason: 'missing' | 'stale',
+    readonly sourceHash?: number,
   ) {
     super(`Add or update the translation for shared ${globalName}.`);
     this.name = 'MissingGlobalTranslation';
@@ -595,6 +596,7 @@ export function withImportedGlobalsFallback(
           `${name} from ${hash}`,
           lang,
           local?.englishFallback ? 'stale' : 'missing',
+          hash,
         );
       if (imported) {
         const inheritedCause = inherited(imported, lang, visited, part);

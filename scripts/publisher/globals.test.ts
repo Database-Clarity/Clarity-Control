@@ -517,6 +517,102 @@ describe('in-place shared text publication', () => {
     expect(formatV2Text(live(f), 142, 'de')).not.toContain('deutsche Einleitung');
   });
 
+  it('names the source that changes the reader when another selected source adds an export', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const { source } = namedReader();
+    const anchor = tooltip(139, 'English anchor\nexport Anchor (\nEnglish anchor line\n)');
+    anchor.text.de = cell('Deutscher Anker\nexport Anchor (\nDeutscher Ankertext\n)');
+    f.options.facts[139] = { name: 'Other edited source', type: 'Weapon Perk' };
+    const bridge = tooltip(141, 'English bridge\nexport Clean (\nEnglish Clean\n)\nexport hidden Extra (\nimport Info from 140\n)');
+    bridge.text.de = cell('Deutsche Brücke\nexport Clean (\nDeutsches Clean\n)\nexport hidden Extra (\nimport Info from 140\n)');
+    const reader = tooltip(142, 'English outer\nimport Clean from 141\nimport Anchor from 139');
+    reader.text.de = cell('Deutsche Einleitung außen\nimport Clean from 141\nimport Anchor from 139');
+    f.change(
+      Object.fromEntries([anchor, source, bridge, reader].map((doc) => [`tooltips/${doc.hash}.json`, doc])),
+    );
+    await pushArmed(f, '1', [139, 140, 141, 142]);
+    expect(formatV2Text(live(f), 142, 'de')).toContain('Deutsches Clean');
+    f.change({
+      'tooltips/139.json': {
+        ...anchor,
+        text: { ...anchor.text, de: cell(`${anchor.text.de.text}\nexport Extra (\nZusätzlicher Text\n)`) },
+      },
+      'tooltips/140.json': { ...source, text: { ...source.text, de: cell('Deutsche Quelle ohne Info') } },
+      'tooltips/142.json': {
+        ...reader,
+        text: { ...reader.text, en: cell(`Revised ${reader.text.en!.text}`) },
+      },
+    });
+    const previous = f.git.head(L);
+    const op = A.replace(/1$/, '2');
+    await f.request([139, 140, 142], op, undefined, {}, undefined, { tooltips: {}, globals: {} });
+    await f.pub.run(false);
+    expect(f.read(paths(op).log).result).toMatchObject({
+      status: 'rejected',
+      error: expect.stringMatching(/Publish .*#140.* first, then review .*#142/),
+    });
+    expect(f.git.head(L)).toBe(previous);
+    await pushArmed(f, '3', [140]);
+    await pushArmed(f, '4', [139, 142], { 142: ['de'] });
+    expect(formatV2Text(live(f), 142, 'de')).toContain('Revised English outer');
+    expect(formatV2Text(live(f), 142, 'de')).toContain('English Clean');
+  });
+
+  it.each([
+    { used: ['en'] as const, names: 'English \\(#142\\)' },
+    { used: ['de'] as const, names: 'German \\(#142\\)' },
+    { used: ['en', 'de'] as const, names: 'English \\(#142\\) and German \\(#142\\)' },
+  ])('names the remaining $used uses when a named export is withdrawn', async ({ used, names }) => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const { source } = namedReader();
+    const reader = tooltip(142, 'English introduction');
+    reader.text.de = cell('Deutsche Einleitung');
+    for (const lang of used) reader.text[lang]!.text += '\nimport Info from 140';
+    f.change({ 'tooltips/140.json': source, 'tooltips/142.json': reader });
+    await pushArmed(f, '1', [140, 142]);
+    f.change({ 'tooltips/140.json': { ...source, text: {
+      en: cell('English source without Info'), de: cell('Deutsche Quelle ohne Info'),
+    } } });
+    const previous = f.git.head(L);
+    const op = A.replace(/1$/, '2');
+    await f.request([140], op, undefined, {}, undefined, { tooltips: {}, globals: {} });
+    await f.pub.run(false);
+    expect(f.read(paths(op).log).result).toMatchObject({
+      status: 'rejected',
+      error: expect.stringMatching(new RegExp(`export Info.*${names}.*Remove`, 'i')),
+    });
+    expect(f.git.head(L)).toBe(previous);
+    for (const lang of used) reader.text[lang]!.text = reader.text[lang]!.text.replace('\nimport Info from 140', '');
+    f.change({ 'tooltips/142.json': reader });
+    await pushArmed(f, '3', [142]);
+    await pushArmed(f, '4', [140]);
+  });
+
+  it('names the languages and published tooltips still using a withdrawn global', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    f.change({
+      'tooltips/142.json': tooltip(142, '#Beta'),
+      'tooltips/140.json': tooltip(140, '#Beta'),
+    });
+    await pushArmed(f, '1', [140, 142]);
+    delete f.entry.definitions.en;
+    f.change({ [f.entryPath]: f.entry });
+    const row = pending(f).find(({ id }) => id === f.entry.id)!;
+    const message = /Cannot remove Beta.*English.*#140.*#142.*Remove those uses first/;
+    expect(row.refusal).toMatch(message);
+    const previous = f.git.head(L);
+    const op = A.replace(/1$/, '2');
+    await f.request([], op, selection(row), {}, undefined, { tooltips: {}, globals: {} });
+    await f.pub.run(false);
+    expect(f.read(paths(op).log).result).toMatchObject({
+      status: 'rejected', error: expect.stringMatching(message),
+    });
+    expect(f.git.head(L)).toBe(previous);
+  });
+
   it('refills a named reader when a source-only push removes, renames, and restores German Info', async () => {
     const f = await inPlaceFixture();
     arm(f);
