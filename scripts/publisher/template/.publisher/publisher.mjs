@@ -36706,7 +36706,8 @@ async function verifyTranslationRevisions(change, head, merged, access, now, his
       }
       const priorSource = before.sourceUpdatedAt;
       const reviewedSource = proof2.sourceUpdatedAt;
-      if (priorSource === reviewedSource || (knowsSource ? priorSource === head.text.en.updatedAt && reviewedSource !== priorSource : Date.parse(priorSource ?? "") >= sourceAt)) {
+      const successors = merged.englishSuccessors;
+      if (priorSource === reviewedSource || (knowsSource ? priorSource === head.text.en.updatedAt || priorSource !== void 0 && Date.parse(successors?.[priorSource] ?? "") >= Date.parse(successors?.[reviewedSource] ?? "") : Date.parse(priorSource ?? "") >= sourceAt)) {
         merged.text[lang] = before;
         continue;
       }
