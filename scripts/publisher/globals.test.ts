@@ -1575,6 +1575,50 @@ describe('in-place shared text publication', () => {
       .toEqual(f.entry.tombstone);
   });
 
+  it('allows a scoped global removal when the dormant reader already renders English', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    const reader = tooltip(141, 'English reader without Beta');
+    reader.text.de = cell('Wert #Beta\nimport main from 142');
+    const dependency = tooltip(142, 'English-only dependency');
+    f.change({ 'tooltips/141.json': reader, 'tooltips/142.json': dependency });
+    await pushArmed(f, '1', [141, 142], { 141: ['de'] });
+    const before = live(f);
+    const legacy = (input: LegacyInput) =>
+      JSON.stringify(JSON.parse(Buffer.from(buildLegacy(input, 'clarity')).toString())[141].descriptions.de);
+    expect(legacy(before)).toContain('English reader without Beta');
+    expect(formatV2Text(before, 141, 'de')).toContain('English reader without Beta');
+
+    const global = structuredClone(f.published.entries.find(({ id }) => id === f.entry.id)!);
+    delete global.definitions.de;
+    f.change({ [f.entryPath]: global });
+    const summary = await bundleTranslations(f.pub, f.current(), f.pub.head(f.options.liveBranch), {
+      141: reader, 142: dependency,
+    });
+    const ready = summary.lanes.de?.find((row) => row.kind === 'global' && row.id === global.id);
+    expect(ready).toMatchObject({ status: 'ready' });
+    if (ready?.status !== 'ready' || ready.kind !== 'global') throw new Error('Expected Beta ready');
+    const request = {
+      kind: 'push' as const, scope: 'translations' as const, opId: opAt('2', now),
+      repo: f.options.repo, dataBranch: f.options.dataBranch, liveBranch: f.options.liveBranch,
+      requester: { id: 2, login: 'translator' }, createdAt: new Date(now).toISOString(),
+      rows: [{ kind: 'global' as const, id: global.id, lang: 'de' as const,
+        expected: ready.expected, english: ready.english, before: ready.before,
+        effects: ready.effects, affected: ready.affected,
+        expectedEnglishFallback: ready.englishFallback }],
+    };
+    const payload = stableStringify({ ...request, intentDigest: await translationPublishIntentDigest(request) });
+    f.change({ [paths(request.opId).request]: { payload, sig: f.sign(payload) } });
+    await f.pub.run(false);
+    expect(f.read(paths(request.opId).log).result).toMatchObject({ status: 'done' });
+    const released = f.read('globals/live/converter-v2-test.json').store.entries
+      .find(({ id }: { id: string }) => id === global.id);
+    expect(released.definitions).not.toHaveProperty('de');
+    const after = live(f);
+    expect(legacy(after)).toBe(legacy(before));
+    expect(formatV2Text(after, 141, 'de')).toBe(formatV2Text(before, 141, 'de'));
+  });
+
   it('a scoped global translation can clear the final use of a pending global', async () => {
     const f = await inPlaceFixture();
     arm(f);

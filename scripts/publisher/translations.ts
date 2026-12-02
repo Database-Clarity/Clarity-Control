@@ -756,7 +756,11 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
         }
         const readers = snapshots(lang);
         if (age && !entry) {
-          const issue = globalLanguageWithdrawalIssue(global, previous!, lang, readers, store.entries);
+          const effectiveReaders = readers.filter(({ hash }) => {
+            const cell = liveEntry(input, hash).editor[lang];
+            return cell && !cell.englishFallback;
+          });
+          const issue = globalLanguageWithdrawalIssue(global, previous!, lang, effectiveReaders, store.entries);
           if (issue) throw new Error(issue);
         }
         refill(retirement?.refills ??
