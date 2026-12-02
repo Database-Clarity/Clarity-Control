@@ -1,12 +1,30 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Popover } from '../../ui/Popover';
+import { scaledPx } from '../../ui/scale';
 import { useScaleFactor } from '../../ui/usePaneDivider';
 import type { GroupedPerk } from './grouping';
 import { groupedLabel, groupedTitle } from './GroupedPerks';
 import { editLabel, type OverrideTarget } from './variants';
 import styles from './EditorMore.module.scss';
+
+function EditorToolsPopover({
+  width,
+  ...props
+}: Omit<ComponentProps<typeof Popover>, 'width' | 'open' | 'onOpenChange'> & { width: number }) {
+  const [open, setOpen] = useState(false);
+  const scale = useScaleFactor();
+  return (
+    <Popover
+      {...props}
+      open={open}
+      onOpenChange={setOpen}
+      // Browser font preferences can change without the app's scale event.
+      width={open ? scaledPx(width) : width * scale}
+    />
+  );
+}
 
 /** The way back from queue mode to its list (the phone's More sheet). */
 export interface QueueBack {
@@ -56,7 +74,6 @@ export function EditorMore({
   extra?: React.ReactNode;
 }) {
   const [groupedOpen, setGroupedOpen] = useState(false);
-  const scale = useScaleFactor();
   if (rows) {
     markup = rows.has('markup') ? markup : undefined;
     draft = draft && rows.has('discard');
@@ -65,13 +82,13 @@ export function EditorMore({
   }
   if (!markup && !draft && !grouped && !overrides.length && !queueBack && !extra) return null;
   return (
-    <Popover
+    <EditorToolsPopover
       label="Editor tools"
       className={styles.trigger}
       flush
       contain
       // A short menu of actions; the grouped list needs room for its kind, hash, and name columns.
-      width={(grouped ? 460 : 280) * scale}
+      width={grouped ? 460 : 280}
       triggerLabel="More editor tools"
       triggerTitle="More editor tools"
       trigger={<span className={styles.dots} aria-hidden="true" />}
@@ -161,7 +178,7 @@ export function EditorMore({
           </ul>
         </div>
       )}
-    </Popover>
+    </EditorToolsPopover>
   );
 }
 
@@ -239,7 +256,6 @@ export function DiscardConfirm({
   saving: boolean;
   onDiscard(): void;
 }) {
-  const scale = useScaleFactor();
   // While saving, the same button, disabled (nothing to ask).
   if (saving)
     return (
@@ -248,13 +264,13 @@ export function DiscardConfirm({
       </button>
     );
   return (
-    <Popover
+    <EditorToolsPopover
       label="Discard draft"
       className={className}
       flush
       contain
       // A short question on one line, its buttons below: no wide bar beside the header.
-      width={320 * scale}
+      width={320}
       triggerLabel="Discard this draft"
       trigger="Discard"
     >
@@ -271,7 +287,7 @@ export function DiscardConfirm({
           />
         </ul>
       )}
-    </Popover>
+    </EditorToolsPopover>
   );
 }
 

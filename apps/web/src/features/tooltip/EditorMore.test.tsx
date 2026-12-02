@@ -232,9 +232,14 @@ describe('More (phone tool row)', () => {
       expect(more.style.width).toBe('575px');
       await click(button('Close Editor tools'));
 
+      // A browser default-font change does not dispatch the app's scale event.
+      rootStyle.fontSize = '24px';
+      await openMore();
+      expect(q('[role="dialog"][aria-label="Editor tools"]')?.style.width).toBe('690px');
+      await click(button('Close Editor tools'));
       await click(button('Discard this draft'));
       const discard = q('[role="dialog"][aria-label="Discard draft"]')!;
-      expect(discard.style.width).toBe('400px');
+      expect(discard.style.width).toBe('480px');
       await click(button('Cancel'));
       expect(document.activeElement).toBe(button('Discard this draft'));
       expect(spies.onDiscard).not.toHaveBeenCalled();
