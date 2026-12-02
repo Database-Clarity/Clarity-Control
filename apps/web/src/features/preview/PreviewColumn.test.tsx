@@ -263,9 +263,8 @@ describe('PreviewColumn', () => {
         .trim();
     expect(ink('del[title="Base only"]')).toBe('14');
     expect(ink('ins[title="Enhanced only"]')).toBe('🡅13');
-    expect(
-      row.querySelector('[aria-label="becomes"]')?.closest('[class*=iconGlue]')?.textContent,
-    ).toContain('14🡅13');
+    expect(row.textContent).toContain('14 🡅13');
+    expect(row.querySelectorAll(`.${styles.enhancedArrow}, .${styles.arrow}`)).toHaveLength(1);
     // Compare is one body under the one header: no second perk header.
     expect(host.querySelectorAll('header')).toHaveLength(1);
   });
@@ -290,6 +289,23 @@ describe('PreviewColumn', () => {
     expect(body.querySelector('[aria-label="enhanced"]')).toBeNull();
     expect(body.querySelector('ins[title="Enhanced only"]')?.textContent?.trim()).toBe('extra');
     expect(body.textContent).toBe('Grants extra damage for several seconds.');
+  });
+
+  it('separates changed values with a space and renders only authored arrow artwork', async () => {
+    const before = parseMarkup('Grants 20% damage for several seconds.').lines;
+    const selector = `.${styles.enhancedArrow}, .${styles.arrow}, [aria-label="becomes"]`;
+    for (const [prefix, arrows] of [
+      ['', 0],
+      ['<enhanced/> <arrow/> ', 2],
+    ] as const) {
+      const after = parseMarkup(`Grants ${prefix}15% damage for several seconds.`).lines;
+      await act(async () =>
+        root.render(<CompareLines comparison={compareRenders(before, after)} preview />),
+      );
+      const body = host.querySelector('[data-compare]')!;
+      expect(body.querySelectorAll(selector)).toHaveLength(arrows);
+      if (!arrows) expect(body.textContent).toBe('Grants 20% 15% damage for several seconds.');
+    }
   });
 
   it('renders the authored enhanced arrow and tracks its source offset', async () => {
