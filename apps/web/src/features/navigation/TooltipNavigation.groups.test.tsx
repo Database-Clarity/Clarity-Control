@@ -9,6 +9,7 @@ import type { EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { defaultDeviceSettings, useSettingsStore } from '../../stores/settings';
 import { FinderSheetContext } from './FinderSheetContext';
+import * as finderIcon from './FinderIcon';
 import { TooltipNavigation } from './TooltipNavigation';
 
 const item = (hash: number, name: string, categoryId: string, extra = {}) => ({
@@ -153,6 +154,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   useDraftStore.setState(originalDrafts);
   useSettingsStore.setState({ device: originalSettings });
 });
@@ -299,10 +301,7 @@ describe('Exotic Weapons stepping', () => {
 
   it('cancels a queued preload when the finder unmounts before paint', async () => {
     const warm = watchPreloads();
-    const callbacks: FrameRequestCallback[] = [];
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
-      callbacks.push(callback),
-    );
+    const queued = vi.spyOn(finderIcon, 'afterPaint').mockImplementation(() => {});
     const source = {
       ...data,
       items: {
@@ -311,10 +310,9 @@ describe('Exotic Weapons stepping', () => {
       },
     };
     await mount('/t/100', false, source);
-    expect(callbacks.length).toBeGreaterThan(0);
+    expect(queued).toHaveBeenCalledOnce();
     await act(async () => root.render(null));
-    for (const callback of callbacks) callback(performance.now());
-    await rest();
+    queued.mock.calls[0][0]();
     expect(warm).not.toHaveBeenCalled();
   });
 
