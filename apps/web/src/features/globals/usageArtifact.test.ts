@@ -114,3 +114,16 @@ it.each([
     await expect(loadUsageArtifact(loaded(data))).resolves.toBeUndefined();
   },
 );
+
+it('preserves the disposable role sandbox’s relative bundle URL', async () => {
+  vi.resetModules();
+  vi.doMock('../../services/bundle', () => ({
+    bundleUrl: '/sandbox/editor-data-bundle/bundle.json',
+  }));
+  try {
+    const { globalUsagesUrl } = await import('./usageArtifact');
+    expect(globalUsagesUrl).toBe('/sandbox/editor-data-bundle/global-usages.json');
+  } finally {
+    vi.doUnmock('../../services/bundle');
+  }
+});

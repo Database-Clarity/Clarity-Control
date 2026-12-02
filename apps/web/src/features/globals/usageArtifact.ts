@@ -36,7 +36,7 @@ const artifactSchema = z.object({
   usages: z.record(globalIdSchema, usagesSchema),
 });
 
-export const globalUsagesUrl = new URL(globalUsagesFile, bundleUrl).href;
+export const globalUsagesUrl = bundleUrl.replace(/bundle\.json$/, globalUsagesFile);
 
 async function sha256(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
