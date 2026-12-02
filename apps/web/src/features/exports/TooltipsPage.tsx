@@ -2,7 +2,7 @@ import { SkeletonBoundary } from '../../ui/Skeleton';
 // Partners' read-only "Tooltips" view (spec section 8): a finder and the preview pane on the
 // published data (the snapshot the data site was built from), with no editor, drafts, or
 // Compendium. The pick lives in the URL (`?hash=`), so Back returns to the previous tooltip.
-import { languages, type Lang, type MarkupGlobals } from '@clarity/core';
+import { languages, showcaseTooltipHash, type Lang, type MarkupGlobals } from '@clarity/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { languageLabel } from '../../languageLabels';
@@ -37,7 +37,11 @@ export function TooltipsPage() {
   const lang = (languages as readonly string[]).includes(params.get('lang') ?? '')
     ? (params.get('lang') as Lang)
     : 'en';
-  const hash = params.get('hash') ?? recent[0]?.hash ?? null;
+  const requestedHash = params.get('hash');
+  const hash =
+    Number(requestedHash) === showcaseTooltipHash
+      ? null
+      : (requestedHash ?? recent[0]?.hash ?? null);
   const [published, setPublished] = useState<{ lang: Lang; value: Published } | null>(null);
   const client = preview.state.kind === 'ready' ? preview.state.client : null;
   useEffect(() => {

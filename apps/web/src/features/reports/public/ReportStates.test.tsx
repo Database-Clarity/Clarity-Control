@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -640,6 +641,9 @@ describe('editor report routes', () => {
     await act(async () => router.navigate(1));
     expect(href()).toBe(`${home}/218281600${search}`);
     expect(host.querySelector('a[aria-label="Feedback home"]')?.getAttribute('href')).toBe(home);
+
+    await act(async () => router.navigate(`/report/${showcaseTooltipHash}${search}`));
+    expect(href()).toBe(home);
   });
 
   it('never sends one report’s secret for another, and drops one account’s rows for the next', async () => {
@@ -711,4 +715,64 @@ describe('editor report routes', () => {
     await flush();
     expect(host.textContent).not.toContain('A only');
   });
+});
+
+it('hides the Showcase in Feedback with a stale public catalog and refuses direct item links', async () => {
+  const sample = { ...catalog.items['100'], name: 'Feature showcase', owner: showcaseTooltipHash };
+  const staleCatalog = {
+    ...catalog,
+    items: {
+      ...catalog.items,
+      [showcaseTooltipHash]: sample,
+      101: sample,
+      102: { ...sample, owner: 100, variant: `override:${showcaseTooltipHash}` },
+    },
+  };
+  const fetch = stubFetch((url) => new Response(`Unexpected ${url}`, { status: 404 }), {
+    catalog: staleCatalog,
+    tooltip,
+  });
+  const [{ ReportPublicPage }, { ReportBase, feedbackPath }] = await Promise.all([
+    import('./ReportPublicPage'),
+    import('./feedbackRoutes'),
+  ]);
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/feedback/*',
+        element: (
+          <ReportBase.Provider value={feedbackPath}>
+            <ReportPublicPage />
+          </ReportBase.Provider>
+        ),
+      },
+    ],
+    { initialEntries: [`/feedback/${showcaseTooltipHash}`] },
+  );
+  await act(async () => root.render(<RouterProvider router={router} />));
+  for (const hash of [showcaseTooltipHash, 101, 102]) {
+    await act(async () => router.navigate(`/feedback/${hash}`));
+    await until(
+      () => host.textContent!.includes(`Item ${hash} has no Clarity tooltip.`),
+      'the unavailable item',
+    );
+    expect(host.querySelector('form')).toBeNull();
+  }
+  expect(fetch.mock.calls.some(([url]) => url.includes('/tooltips/'))).toBe(false);
+
+  await act(async () => router.navigate('/feedback'));
+  const field = () => host.querySelector<HTMLInputElement>('input[placeholder="Find a tooltip"]');
+  await until(() => field()?.disabled === false, 'the Finder');
+  const search = async (value: string) => {
+    const input = field()!;
+    await act(async () => {
+      input.click();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  await search('Feature showcase');
+  expect(host.textContent).toContain('No tooltips match');
+  await search('Base Perk');
+  expect(host.querySelector('[role="option"]')?.textContent).toContain('Base Perk');
 });

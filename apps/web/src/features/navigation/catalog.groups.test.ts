@@ -10,6 +10,7 @@ import {
   exoticWeaponsCategory,
   finderCategoryId,
   groupedSection,
+  itemFor,
   navigationGroups,
 } from './catalog';
 
@@ -83,9 +84,10 @@ const section = (id: string, source = data, query = '') =>
     .find((candidate) => candidate.id === id);
 const names = (hashes: { hash: number }[]) => hashes.map((entry) => entry.hash);
 
-it('keeps the showcase out of the public Finder cache and search', () => {
+it('gives maintainers one final showcase category and keeps the ordinary Finder intact', () => {
   const source = {
     ...data,
+    items: { ...data.items, 120: item(120, 'Ordinary enhanced trait', 'weapon-trait-enhanced') },
     bundle: {
       ...data.bundle,
       tooltips: {
@@ -98,15 +100,24 @@ it('keeps the showcase out of the public Finder cache and search', () => {
       },
     },
   };
-  const listed = (query: string, maintainer: boolean) =>
-    navigationGroups(source, query, [], false, maintainer)
-      .flatMap(({ sections }) => sections.flatMap(({ items }) => items))
-      .map(({ hash }) => hash);
-  expect(listed('', false)).not.toContain(showcaseTooltipHash);
-  expect(listed('', true)).toContain(showcaseTooltipHash);
-  expect(listed('', false)).not.toContain(showcaseTooltipHash);
-  expect(listed(showcaseName, true)).toEqual([showcaseTooltipHash]);
-  expect(listed(showcaseName, false)).toEqual([]);
+  const sections = (query: string, maintainer: boolean) =>
+    navigationGroups(source, query, [], true, maintainer).flatMap((group) => group.sections);
+  const ordinary = sections('', false);
+  expect(ordinary.flatMap(({ items }) => names(items))).not.toContain(showcaseTooltipHash);
+  expect(names(ordinary.find(({ id }) => id === 'weapon-trait-enhanced')!.items)).toEqual([120]);
+  const maintainer = sections('', true);
+  expect(maintainer.slice(0, -1)).toEqual(ordinary);
+  const showcase = maintainer.at(-1)!;
+  expect(showcase.label).toBe(showcaseName);
+  expect(names(showcase.items)).toEqual([showcaseTooltipHash]);
+  expect(classifiedCategory(itemFor(showcaseTooltipHash, source), source)?.id).toBe(showcase.id);
+  expect(sections('', false)).toEqual(ordinary);
+  for (const query of [showcaseName, String(showcaseTooltipHash)]) {
+    expect(sections(query, true).find(({ id }) => id === showcase.id)).toEqual(showcase);
+    expect(sections(query, false).flatMap(({ items }) => names(items))).not.toContain(
+      showcaseTooltipHash,
+    );
+  }
 });
 
 describe('Exotic Weapons category', () => {

@@ -316,6 +316,25 @@ it('uses the same Upcoming showcase source for Base, Enhanced, and Compare', asy
   }
 });
 
+it('closes the reserved editor route when the session loses maintainer access', async () => {
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+  const { useAuthStore } = await import('../../stores/auth');
+  const page = await mount('maintainer', `/t/${showcaseTooltipHash}`);
+  try {
+    expect(page.preview().dataset.text).toBe(current[showcaseTooltipHash].text.en!.text);
+    await act(async () =>
+      useAuthStore.setState({ user: { id: 2, login: 'editor', role: 'editor', languages: [] } }),
+    );
+    expect(page.host.querySelector('h1')?.textContent).toBe(`Tooltip ${showcaseTooltipHash} not found`);
+    expect(page.preview()).toBeNull();
+    await act(async () => useAuthStore.setState({ user: null }));
+    expect(page.host.querySelector('h1')?.textContent).toBe(`Tooltip ${showcaseTooltipHash} not found`);
+    expect(page.preview()).toBeNull();
+  } finally {
+    await page.dispose();
+  }
+});
+
 it('switches the preview between current and the batch future state', async () => {
   vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
   const batch = await seedBatch();

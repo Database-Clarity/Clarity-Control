@@ -9,7 +9,7 @@ import type { useAuthStore } from '../../stores/auth';
 import type { useMarkupRow } from '../editor/markupRow/useMarkupRow';
 import { SkeletonBoundary } from '../../ui/Skeleton';
 import { RightPane, RightPaneHeader } from '../../ui/RightPane';
-import type { Lang } from '@clarity/core';
+import { showcaseTooltipHash, type Lang } from '@clarity/core';
 import styles from './TooltipPage.module.scss';
 import bannerStyles from './TranslationBanner.module.scss';
 
@@ -98,6 +98,7 @@ export function loadingWorkspace({
       reports={
         !readOnly &&
         hash > 3 &&
+        hash !== showcaseTooltipHash &&
         seesReports(user) &&
         (reportLanguages(user)?.includes(lang) ?? true) &&
         (lang !== 'en' || user?.role !== 'translator')
