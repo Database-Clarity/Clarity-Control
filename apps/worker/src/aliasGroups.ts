@@ -11,6 +11,7 @@ import {
   aliasesSchema,
   composeAliases,
   emptyAliasGroups,
+  globalsInPlacePath,
   hashSchema,
   historicalCategoryKey,
   languages,
@@ -21,6 +22,8 @@ import {
   sandboxPointersPath,
   stableStringify,
   tooltipSchema,
+  translationAgeEnabled,
+  usesEnglishFallback,
   validateTextWithReads,
   type AliasGroupArchive,
   type AliasGroupOperation,
@@ -184,11 +187,19 @@ async function checkImports(
   afterAliases: Aliases,
   items: AliasItems,
   types: ReadonlyMap<string, string>,
+  pin: RepoFile | null,
 ) {
   if (!changed.size) return;
-  const snapshot = await github.publishSnapshot([], [], [{ path: 'tooltips', depth: 1 }]);
+  const snapshot = await github.publishSnapshot([globalsInPlacePath], [], [
+    { path: 'tooltips', depth: 1 },
+  ]);
   if (snapshot.head !== head)
     throw new HttpError(409, 'Data branch moved; review alias groups again');
+  const checkAuthored = translationAgeEnabled(
+    snapshot.files[0]?.value,
+    pin?.value,
+    github.env.LIVE_BRANCH,
+  );
   const hashes = (snapshot.trees[0] ?? [])
     .filter(({ name }) => /^(0|[1-9]\d*)\.json$/.test(name))
     .map(({ name }) => hashSchema.parse(Number(name.slice(0, -5))));
@@ -197,6 +208,10 @@ async function checkImports(
   const after = new Map(before);
   for (const [hash, file] of changed) after.set(hash, tooltip(file, hash));
   for (const lang of languages) {
+    // Until the destination is armed, validate the same cells as the legacy publisher.
+    const textOf = (value: Tooltip) =>
+      (!checkAuthored && usesEnglishFallback(value, lang) ? value.text.en : value.text[lang])
+        ?.text ?? '';
     const catalog = (view: ReadonlyMap<number, Tooltip | null>, aliases: Aliases) =>
       new Proxy<Record<string, string>>(
         {},
@@ -206,7 +221,7 @@ async function checkImports(
             const hash = key === 'global' ? 1 : Number(key);
             if (!Number.isInteger(hash)) return undefined;
             const value = view.get(resolveAlias(hash, aliases));
-            return value ? (value.text[lang]?.text ?? '') : undefined;
+            return value ? textOf(value) : undefined;
           },
         },
       );
@@ -214,7 +229,7 @@ async function checkImports(
       newCatalog = catalog(after, afterAliases);
     const validate = (value: Tooltip, aliases: Aliases, imports: Record<string, string>) =>
       validateTextWithReads(
-        value.text[lang]?.text ?? '',
+        textOf(value),
         lang,
         {
           imports,
@@ -701,7 +716,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
   ];
   if ((await github.files(archivePaths, head)).some(Boolean))
     throw new HttpError(409, 'Archive already exists; refusing to overwrite it');
-  await checkImports(github, head, roots, changed, before.aliases, after.aliases, items, types);
+  await checkImports(github, head, roots, changed, before.aliases, after.aliases, items, types, pin);
   writes[aliasGroupsPath] = aliasGroupsSchema.parse(next);
   const commit = await commitDecisions(github, head, writes, input.ops.length, user, {
     blobRefs,

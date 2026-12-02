@@ -3,8 +3,10 @@ import {
   aliasGroupFactsDigest,
   aliasGroupsPath,
   emptyAliasGroups,
+  globalsInPlacePath,
   migrateLegacy,
   parseMarkup,
+  translationAgeCapability,
   type AliasGroups,
   type AliasGroupsResponse,
   type AliasItems,
@@ -80,15 +82,16 @@ beforeEach(async () => {
     GENERATOR_OWNER: 'org',
     GENERATOR_REPO: 'gen',
     GENERATOR_BRANCH: 'v2',
+    LIVE_BRANCH: 'live',
   } as GitHub['env']);
   vi.spyOn(repo, 'head').mockImplementation(async () => head);
   vi.spyOn(repo, 'generatorRevision').mockResolvedValue(sha(100));
   vi.spyOn(repo, 'file').mockImplementation(async (path) => read(path));
   vi.spyOn(repo, 'files').mockImplementation(async (paths) => paths.map(read));
-  vi.spyOn(repo, 'publishSnapshot').mockImplementation(async () => ({
+  vi.spyOn(repo, 'publishSnapshot').mockImplementation(async (paths) => ({
     head,
     tree: head,
-    files: [],
+    files: paths.map(read),
     trees: [
       [...files.keys()]
         .filter((path) => /^tooltips\/[0-9]+\.json$/.test(path))
@@ -408,6 +411,65 @@ it.each([
     run([{ ...(await intent()), acknowledgeConflicts: true } as AliasGroupOperation]),
   ).rejects.toMatchObject({ status: 422, message: expect.stringContaining('invalid markup') });
   expect(writes).not.toHaveBeenCalled();
+});
+
+it.each([
+  { stage: 'no fence', state: null, destination: 'live', capable: true, rejects: false },
+  { stage: 'held fence', state: 'hold', destination: 'live', capable: true, rejects: false },
+  { stage: 'other destination', state: 'active', destination: 'other', capable: true, rejects: false },
+  {
+    stage: 'globals only',
+    state: 'active',
+    destination: 'live',
+    capable: true,
+    rejects: false,
+    globalsOnly: true,
+  },
+  { stage: 'old publisher', state: 'active', destination: 'live', capable: false, rejects: false },
+  { stage: 'armed fence', state: 'active', destination: 'live', capable: true, rejects: true },
+])('checks authored German alias imports only after activation ($stage)', async ({
+  state,
+  destination,
+  capable,
+  rejects,
+  globalsOnly,
+}) => {
+  const early = '2026-01-01T00:00:00.000Z';
+  const late = '2026-05-01T00:00:00.000Z';
+  const root = document(42, 'Current English wording.');
+  root.text = {
+    en: { ...root.text.en!, updatedAt: late },
+    de: {
+      ...root.text.en!,
+      updatedAt: early,
+      sourceUpdatedAt: early,
+      text: 'Zusätzliche Information:\nimport main from 60',
+    },
+  };
+  await put('tooltips/42.json', root);
+  if (state) {
+    await put(globalsInPlacePath, {
+      state,
+      destination,
+      legacyData: sha(1),
+      legacyLive: sha(2),
+      migratedLive: sha(3),
+      ...(!globalsOnly && { translationAge: true }),
+    });
+  }
+  if (capable)
+    await put('.publisher/PIN', { capabilities: ['aliasGroups', translationAgeCapability] });
+  const response = run([{ ...(await intent()), acknowledgeConflicts: true } as AliasGroupOperation]);
+  if (rejects) {
+    await expect(response).rejects.toMatchObject({
+      status: 422,
+      message: 'Tooltip 42 (de) has invalid markup after grouping',
+    });
+    expect(writes).not.toHaveBeenCalled();
+  } else {
+    await expect(response).resolves.toMatchObject({ affectedCanonicals: [42, 43] });
+    expect(writes).toHaveBeenCalledTimes(1);
+  }
 });
 
 it('preserves nested imports and shared titles/variables through the real resolver', async () => {

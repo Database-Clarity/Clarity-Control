@@ -10,8 +10,11 @@ import {
   type Permissions,
   type Tooltip,
 } from '@clarity/core';
+import { rebaseConflict } from '../../web/src/features/conflicts/rebase';
+import { retainedRevisions } from '../../web/src/services/draftStorage';
+import { stampRevisions } from '../../web/src/services/save/enrichers/metadata';
+import { planSaveChanges, type SaveInput } from '../src/save.js';
 import { config, Fixture, makePrivateKey, sha, tooltip } from './fixture.js';
-import { planSaveChanges } from '../src/save.js';
 
 // The legacy /push-live exporter (switch OFF) under test; the checked-in switch is ON since
 // PUB-ENABLE, and these paths stay for the publisher rollback.
@@ -929,6 +932,67 @@ describe('still correct', () => {
       undefined,
       true,
     )).resolves.toMatchObject({ writes: {}, tooltips: [head] });
+  });
+
+  it('preserves the later confirmation when a translator rebases an older proof', async () => {
+    const source = '2026-01-01T00:00:00.000Z';
+    const successor = '2026-02-01T00:00:00.000Z';
+    const third = '2026-03-01T00:00:00.000Z';
+    const fourth = '2026-04-01T00:00:00.000Z';
+    const editedAt = '2026-06-01T00:00:00.000Z';
+    const now = Date.parse(editedAt);
+    const words = 'Deutsche Übersetzung';
+    const stamp = (text: string, updatedAt: string, sourceUpdatedAt?: string) => ({
+      text,
+      updatedAt,
+      updatedBy: 'alice',
+      ...(sourceUpdatedAt && { sourceUpdatedAt }),
+    });
+    const reviewed: Tooltip = {
+      ...tooltip('Second English', successor),
+      text: { en: stamp('Second English', successor), de: stamp(words, source, source) },
+      englishSuccessors: { [source]: successor },
+    };
+    const head: Tooltip = {
+      ...reviewed,
+      text: { en: stamp('Fourth English', fourth), de: stamp(words, third, third) },
+      englishSuccessors: { [source]: successor, [successor]: third, [third]: fourth },
+    };
+    const original = {
+      hash: head.hash,
+      base: reviewed,
+      next: { ...reviewed, text: { ...reviewed.text, de: stamp(words, editedAt, successor) } },
+      translationAge: true as const,
+      translationRevisions: { de: { commit: sha(3), sourceUpdatedAt: successor } },
+    };
+    const plan = (submitted: SaveInput['changes'][number]) =>
+      planSaveChanges(
+        { changes: [submitted], message: 'Save the older Still correct draft' },
+        { role: 'translator', login: 'alice', languages: ['de'] },
+        [{ value: head }],
+        {},
+        () => undefined,
+        now,
+        { headCommit: sha(4), login: 'alice', read: () => reviewed },
+        undefined,
+        true,
+      );
+    const first = await plan(original);
+    expect(first).toMatchObject({ conflicts: [{ fields: ['text.de'] }] });
+    if (!('conflicts' in first)) throw new Error('Expected the unsaved proof to conflict');
+    const rebased = rebaseConflict(first.conflicts[0])!;
+    const revisions = retainedRevisions(original.translationRevisions, reviewed, rebased.next);
+    expect(revisions).toEqual(original.translationRevisions);
+    const saved = await plan({
+      ...original,
+      base: rebased.base,
+      next: stampRevisions(rebased.base, rebased.next, 'alice', editedAt, false, revisions),
+    });
+    expect(usesEnglishFallback(head, 'de', { evaluationAt: now })).toBe(false);
+    if ('conflicts' in saved) throw new Error('Unexpected save conflict after rebase');
+    expect(saved.tooltips[0].text.de?.sourceUpdatedAt).toBe(third);
+    expect(usesEnglishFallback(saved.tooltips[0], 'de', { evaluationAt: now })).toBe(false);
+    expect(saved.writes).toEqual({});
   });
 
   it.each([
