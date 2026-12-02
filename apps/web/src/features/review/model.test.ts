@@ -17,6 +17,7 @@ import { queueView } from './queueModel';
 import {
   canPush,
   pendingTooltips,
+  preparedPending,
   publishableHashes,
   publishSelection,
   selectedPending,
@@ -128,6 +129,16 @@ describe('review pending content', () => {
     expect(await pendingTooltips(state, pushed)).toEqual([]);
     state.aliases = { 457: { to: 123, kind: 'frame' } };
     expect(await pendingTooltips(state, pushed)).toHaveLength(1);
+  });
+  it('discards a prepared comparison when a mutable marker map changes in place', async () => {
+    const state = data([tooltip]);
+    const entries = await pendingTooltips(state);
+    expect(preparedPending(state)).toBe(entries);
+
+    state.bundle.pushed[tooltip.hash] = await publishableHash(tooltip);
+
+    expect(preparedPending(state)).toBeUndefined();
+    expect(await pendingTooltips(state)).toEqual([]);
   });
   it('keeps canonical enhanced tooltips even when navigation pairs them with a base', async () => {
     const state = data([tooltip, { ...tooltip, hash: 456 }]);
