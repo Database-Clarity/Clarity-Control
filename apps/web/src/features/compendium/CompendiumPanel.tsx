@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -99,6 +100,58 @@ function reachBurstTarget(burst: Burst, target: number) {
 function steppingTargetHash(target: string | undefined) {
   const hash = target && /^\/t\/(\d+)/.exec(target)?.[1];
   return hash ? Number(hash) : undefined;
+}
+
+/** Follow the finder's published identity without rebuilding the sheet during a flick. */
+function PaneDisplay({
+  pane,
+  target,
+  bodyHash,
+  loading = false,
+  skeleton,
+  lockHeader,
+}: {
+  pane: ReturnType<typeof RightPane>;
+  target: number;
+  bodyHash?: number;
+  loading?: boolean;
+  skeleton?: ReactNode;
+  lockHeader?: () => ReactNode;
+}) {
+  const published = useSteppingActivity((state) => steppingTargetHash(state.target));
+  const data = useDataStore((state) => (published === undefined ? null : state.data));
+  const canonical = published !== undefined && data ? canonicalHash(published, data) : published;
+  const current =
+    canonical === undefined || (data && canonical === canonicalHash(target, data))
+      ? target
+      : canonical;
+  const obsolete = bodyHash !== undefined && bodyHash !== current;
+  if (!loading && !obsolete && current === target) return pane;
+  const body = pane.props.children;
+  const sheet =
+    bodyHash !== undefined && isValidElement<{ hidden?: boolean; 'aria-hidden'?: boolean }>(body)
+      ? cloneElement(body, {
+          hidden: !!skeleton,
+          'aria-hidden': obsolete || !!skeleton || undefined,
+        })
+      : undefined;
+  return cloneElement(pane, {
+    busy: loading || obsolete,
+    header: obsolete && lockHeader ? lockHeader() : pane.props.header,
+    label:
+      current === target
+        ? pane.props.label
+        : `Compendium for ${(data && itemFor(current, data)?.name) ?? current}`,
+    children: loading ? (
+      <>
+        {sheet}
+        <SkeletonStatus>Loading Compendium…</SkeletonStatus>
+        {skeleton}
+      </>
+    ) : (
+      sheet
+    ),
+  });
 }
 
 /**
@@ -616,7 +669,6 @@ const PaneContents = memo(function PaneContents({
   }, [waiting, base.hash, compendium?.fetchedAt, comparisonBefore, comparisonAfter]);
 
   const diffToggle = <CompendiumDiffModeToggle mode={diffMode} onChange={setDiffMode} />;
-  const stale = base.hash !== target;
   // One header for the loaded and the loading pane, so its controls stay painted and unchanged
   // through every entry switch (U-OWN1). Sheet colours, zoom, and the diff view are device
   // settings and never disable; Link keeps its look and only ignores clicks while the entry is
@@ -642,6 +694,7 @@ const PaneContents = memo(function PaneContents({
       <ScaleControl />
     </RightPaneHeader>
   );
+  const lockHeader = () => paneHeader(!!(match || approved), !!link, true);
   const pane = (
     <RightPane
       className={styles.pane}
@@ -654,7 +707,6 @@ const PaneContents = memo(function PaneContents({
         className={styles.zoom}
         data-scale={scale}
         data-match-hash={base.hash}
-        aria-hidden={stale || undefined}
         data-match-state={
           matchError ? 'error' : loading || (!link && matching && !matched) ? 'loading' : 'ready'
         }
@@ -934,22 +986,21 @@ const PaneContents = memo(function PaneContents({
     }
     if (!holding) shownHeader.current = { comparison: !!(match || approved), linked: !!link };
   });
-  if (!holding) return pane;
+  if (!holding)
+    return <PaneDisplay pane={pane} target={target} bodyHash={base.hash} lockHeader={lockHeader} />;
   const targetItem = data && itemFor(target, data);
   const targetLabel = `Compendium for ${targetItem?.name ?? target}`;
   if (!stepping && !wasStepping.current && !showSkeleton)
-    return cloneElement(pane, {
-      busy: true,
-      label: targetLabel,
-      children: (
-        <>
-          {pane.props.children}
-          <SkeletonStatus>Loading Compendium…</SkeletonStatus>
-        </>
-      ),
-    });
+    return (
+      <PaneDisplay
+        pane={cloneElement(pane, { label: targetLabel })}
+        target={target}
+        bodyHash={base.hash}
+        lockHeader={lockHeader}
+        loading
+      />
+    );
   const previous = retainedPane.current;
-  const oldContent = previous?.pane.props.children;
   const pendingItem = data && itemFor(pendingBase.hash, data);
   // A matched entry with approval evidence compares like a link: reserve its switch and rows.
   const expectComparison =
@@ -960,21 +1011,14 @@ const PaneContents = memo(function PaneContents({
   const loadingHeader = shownHeader.current
     ? paneHeader(shownHeader.current.comparison, shownHeader.current.linked, true)
     : paneHeader(expectComparison, !!pendingLink, true);
-  // Keep the previous body mounted during the handoff, outside the paint and accessibility tree.
-  const hidePrevious = previous?.hash !== target || showSkeleton;
-  return cloneElement(previous?.pane ?? pane, {
-    busy: true,
-    label: targetLabel,
-    header: loadingHeader,
-    children: (
-      <>
-        {isValidElement<{ hidden?: boolean; 'aria-hidden'?: boolean }>(oldContent) &&
-          cloneElement(oldContent, {
-            hidden: showSkeleton,
-            'aria-hidden': hidePrevious || undefined,
-          })}
-        <SkeletonStatus>Loading Compendium…</SkeletonStatus>
-        {showSkeleton && (
+  return (
+    <PaneDisplay
+      pane={cloneElement(previous?.pane ?? pane, { label: targetLabel, header: loadingHeader })}
+      target={target}
+      bodyHash={previous?.hash}
+      loading
+      skeleton={
+        showSkeleton && (
           <CompendiumPaneSkeleton
             base={pendingBase}
             link={pendingLink}
@@ -993,8 +1037,8 @@ const PaneContents = memo(function PaneContents({
             roomy={roomy}
             diffControl={diffToggle}
           />
-        )}
-      </>
-    ),
-  });
+        )
+      }
+    />
+  );
 });
