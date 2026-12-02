@@ -5,7 +5,7 @@ import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { countConflicts, writeConflictMarkers } from '@clarity/core';
 import { ClarityEditor } from './ClarityEditor';
-import { conflictsOf } from './conflicts';
+import { conflictHost, conflictsOf } from './conflicts';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -62,6 +62,22 @@ const mount = (props: Parameters<typeof Harness>[0] = {}) => {
 const view = () => EditorView.findFromDOM(q('.cm-editor')!)!;
 
 describe('inline conflicts in the editor', () => {
+  it('installs the conflict host in the initial state without a reconfiguration', () => {
+    const updates = vi.spyOn(EditorView.prototype, 'update');
+    try {
+      mount();
+      const transactions = updates.mock.calls.flatMap(([transactions]) => transactions);
+      expect(
+        transactions.some(
+          (tr) => tr.startState.facet(conflictHost) !== tr.state.facet(conflictHost),
+        ),
+      ).toBe(false);
+      expect(buttons(q('.cm-conflict-actions')!)).toContain('Compare');
+    } finally {
+      updates.mockRestore();
+    }
+  });
+
   it('colours the blocks and offers the full actions only on the active one', () => {
     mount();
     expect(all('.cm-conflict-mine').length).toBe(3); // mine 1, mine 2a, mine 2b

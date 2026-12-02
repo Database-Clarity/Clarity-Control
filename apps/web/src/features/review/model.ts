@@ -375,17 +375,28 @@ export async function prepareReviewQueue(data: EditorData) {
 
 // Prepare every saved snapshot equally, independent of the next workspace destination.
 if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
-  const warm = () => {
+  let queued = false;
+  const canWarm = () => {
     const role = useAuthStore.getState().user?.role;
-    if (!allowBackgroundCode() || (role !== 'editor' && role !== 'maintainer')) return;
+    return allowBackgroundCode() && (role === 'editor' || role === 'maintainer');
+  };
+  const warm = () => {
+    if (!canWarm()) return;
     // Initialize code while the bundle/catalogue are still loading, without sending data.
     try {
       prepareFingerprintWorker();
     } catch {
       return;
     }
-    const data = useDataStore.getState().data;
-    if (data) void prepareReviewQueue(data).catch(() => {});
+    if (queued || !useDataStore.getState().data) return;
+    // Let the active workspace render when data arrives. Review prepares on demand if opened
+    // before this idle callback, and both paths share the same pending result.
+    queued = true;
+    window.requestIdleCallback(() => {
+      queued = false;
+      const data = useDataStore.getState().data;
+      if (data && canWarm()) void prepareReviewQueue(data).catch(() => {});
+    });
   };
   useDataStore.subscribe((state, previous) => {
     if (state.data !== previous.data) warm();

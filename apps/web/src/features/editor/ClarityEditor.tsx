@@ -617,6 +617,18 @@ export function ClarityEditor({
   }
   const compareRef = useRef(openCompare);
   compareRef.current = openCompare;
+  const conflictHostConfig = useMemo(
+    () =>
+      conflictHost.of({
+        compact,
+        onCompare: (index) => compareRef.current(index),
+        onPanel(index) {
+          setConflictIndex(index);
+          setPanel('conflicts');
+        },
+      }),
+    [compact],
+  );
   const glyphs = useMemo(() => {
     const groups = new Map<
       string,
@@ -764,9 +776,7 @@ export function ClarityEditor({
         chipHooks.current,
       ),
     );
-    const initialConflicts = conflictConfig.current.of(
-      conflictHost.of({ compact: false, onCompare: () => undefined, onPanel: () => undefined }),
-    );
+    const initialConflicts = conflictConfig.current.of(conflictHostConfig);
     extensions.current = [
       lineNumbers(),
       highlightActiveLine(),
@@ -880,7 +890,7 @@ export function ClarityEditor({
     };
     // Find and replace carries over from the previous tooltip (or page) in this tab.
     if (remembersFind.current) restoreSearch(editor);
-  }, [cursor, tagMode, suspended]);
+  }, [cursor, tagMode, suspended, conflictHostConfig]);
   useEffect(
     () => () => {
       view.current?.destroy();
@@ -895,24 +905,12 @@ export function ClarityEditor({
     return followKeyboard(editor.dom, () => keepParagraphInView(editor, visibleBand()));
   }, [suspended]);
 
-  // The conflict actions' host: set again whenever the editor state is rebuilt for a new text.
-  const compactRef = useRef(compact);
-  compactRef.current = compact;
-  const conflictHostExtension = () =>
-    conflictHost.of({
-      compact: compactRef.current,
-      onCompare: (index) => compareRef.current(index),
-      onPanel(index) {
-        setConflictIndex(index);
-        setPanel('conflicts');
-      },
-    });
   useEffect(() => {
-    if (suspended) return;
-    view.current?.dispatch({
-      effects: conflictConfig.current.reconfigure(conflictHostExtension()),
-    });
-  }, [compact, suspended]);
+    const editor = view.current;
+    if (suspended || !editor || conflictConfig.current.get(editor.state) === conflictHostConfig)
+      return;
+    editor.dispatch({ effects: conflictConfig.current.reconfigure(conflictHostConfig) });
+  }, [conflictHostConfig, suspended]);
 
   useLayoutEffect(() => {
     if (suspended) return;
