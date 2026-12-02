@@ -204,13 +204,23 @@ function lineKey(line: MarkupLine) {
   }
   return key;
 }
-type RenderParts = (parts: MarkupSpan[], inSymbolRun?: boolean) => ReactNode;
+export interface PartBoundaries {
+  /** Adjacent input spans across a wrap boundary, including the same span when sliced. */
+  before?: MarkupSpan;
+  after?: MarkupSpan;
+  inSymbolJoin?: boolean;
+}
+type RenderParts = (
+  parts: MarkupSpan[],
+  inSymbolRun?: boolean,
+  boundaries?: PartBoundaries,
+) => ReactNode;
 type MarkupRow = NonNullable<MarkupLine['table']>[number];
 type SlicePart = (source: MarkupSpan, slice: MarkupSpan, start: number) => MarkupSpan;
 type MarkupAttributes = (
   block: MarkupLine | MarkupRow,
 ) => HTMLAttributes<HTMLDivElement | HTMLTableRowElement> | undefined;
-function previewSymbol(part: MarkupSpan): WrapPart['symbol'] {
+export function previewSymbol(part: MarkupSpan): WrapPart['symbol'] {
   if (part.classNames?.includes('arrow')) return 'arrow';
   if (
     (!part.text && !part.title && part.classNames?.length) ||
@@ -281,8 +291,15 @@ export function renderWrappedParts(
   }));
   const runs = symbolWrapRuns(layout, arrowGlueLimit);
   if (!runs.some((run) => run.glued)) return draw(parts);
-  const content = (slices: (typeof runs)[number]['slices'], inSymbolRun?: boolean) =>
-    draw(
+  const content = (
+    slices: (typeof runs)[number]['slices'],
+    inSymbolRun?: boolean,
+    inSymbolJoin?: boolean,
+  ) => {
+    const first = slices[0];
+    const last = slices[slices.length - 1];
+    const lastLength = parts[last.index].text?.length ?? 0;
+    return draw(
       slices.map(({ index, from, to }) => {
         const part = parts[index];
         if (from === 0 && to === (part.text?.length ?? 0)) return part;
@@ -290,7 +307,13 @@ export function renderWrappedParts(
         return slicePart ? slicePart(part, slice, from) : slice;
       }),
       inSymbolRun,
+      {
+        before: parts[first.from > 0 ? first.index : first.index - 1],
+        after: parts[last.to < lastLength ? last.index : last.index + 1],
+        inSymbolJoin,
+      },
     );
+  };
   return runs.map(({ glued, slices }, index) =>
     glued ? (
       <span key={index} className={styles.iconGlue}>
@@ -304,7 +327,7 @@ export function renderWrappedParts(
                   : styles.iconJoin
               }
             >
-              {content(edge.slices, true)}
+              {content(edge.slices, true, true)}
             </span>
           ) : (
             <Fragment key={key}>{content(edge.slices, true)}</Fragment>

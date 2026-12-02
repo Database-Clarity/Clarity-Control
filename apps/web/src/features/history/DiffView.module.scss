@@ -1,4 +1,5 @@
 @use '../../ui/controls';
+@use '../../ui/diff/wrappedInsertion';
 
 // The one diff (R1128 diff design). Marks: removed text keeps a readable red ink on a faint red
 // wash with a dotted underline; added text keeps its colour on a faint green wash with a thin
@@ -91,6 +92,12 @@
   }
   ins {
     @include ins-mark;
+
+    &[data-continues-before],
+    &[data-continues-after],
+    &[data-contains-symbol] {
+      @include wrappedInsertion.mark(linear-gradient(var(--ins-line), var(--ins-line)));
+    }
   }
 }
 

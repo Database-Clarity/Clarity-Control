@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
+import preview from '../preview/TooltipPreview.module.scss';
 import { TooltipDiff } from './TooltipDiff';
 
 it('finishes every language without leaving offscreen text hidden', async () => {
@@ -48,6 +49,59 @@ it('finishes every language without leaving offscreen text hidden', async () => 
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  }
+});
+
+it('joins the rendered insertion through a tagged Prismatic Facet and keeps the raw tag', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const tooltip = (text: string) => ({
+    hash: 1,
+    associated: [],
+    text: { en: { text, updatedAt: '2026-11-04T00:00:00Z', updatedBy: 'test' } },
+  });
+  const tag = '<prismatic Facet of Awakening />';
+  const before = tooltip('Collecting a pickup grants the buff.\nUnchanged neighbour.');
+  const current = tooltip(`Collecting ${tag} grants the buff.\nUnchanged neighbour.`);
+  const render = (raw: boolean) =>
+    act(async () => root.render(<TooltipDiff before={before} current={current} raw={raw} />));
+  try {
+    await render(false);
+    const body = host.querySelector('[data-rendered-body]')!;
+    const marks = [...body.querySelectorAll('ins')];
+    expect(marks.map((mark) => mark.textContent)).toEqual(['F', 'acet', ' of Awakening']);
+    expect(
+      marks.map((mark) => [
+        mark.hasAttribute('data-continues-before'),
+        mark.hasAttribute('data-continues-after'),
+      ]),
+    ).toEqual([
+      [false, true],
+      [true, true],
+      [true, false],
+    ]);
+    expect(
+      marks[0].querySelector(`.${preview.prismatic}:not(.${preview.elementText})`),
+    ).not.toBeNull();
+    expect(
+      marks
+        .flatMap((mark) =>
+          [...mark.querySelectorAll(`.${preview.elementText}.${preview.prismatic}`)].map(
+            (part) => part.textContent,
+          ),
+        )
+        .join(''),
+    ).toBe('Facet of Awakening');
+    expect(body.querySelector('del')?.textContent).toBe('a pickup');
+    expect(body.textContent).toContain('Unchanged neighbour.');
+
+    await render(true);
+    const raw = host.querySelector('[data-raw-body] ins')!;
+    expect(raw.textContent).toBe(tag);
+    expect(raw.getAttributeNames()).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 

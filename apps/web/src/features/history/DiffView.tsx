@@ -16,7 +16,12 @@ import { Segmented } from '../../ui/RightPane';
 import { SkeletonBoundary } from '../../ui/Skeleton';
 import { diffWords } from '../../ui/diff/diffWords';
 import { previewDrafts } from '../conflicts/previewDrafts';
-import { MarkupLines, PreviewSpan } from '../preview/MarkupRenderer';
+import {
+  MarkupLines,
+  PreviewSpan,
+  previewSymbol,
+  type PartBoundaries,
+} from '../preview/MarkupRenderer';
 import preview from '../preview/TooltipPreview.module.scss';
 import { useRawDiff } from './diffPreference';
 import { rawDiff, type RawLine } from './rawDiff';
@@ -351,10 +356,12 @@ function Parts({
   parts,
   plain,
   inSymbolRun,
+  boundaries,
 }: {
   parts: MarkupSpan[];
   plain?: boolean;
   inSymbolRun?: boolean;
+  boundaries?: PartBoundaries;
 }) {
   const groups: { kind: DiffSpan['diffKind']; parts: MarkupSpan[] }[] = [];
   for (const part of parts) {
@@ -378,18 +385,31 @@ function Parts({
         <PreviewSpan key={p} part={part} />
       ),
     );
-    return group.kind === 'delete' ? (
-      <del key={i}>{content}</del>
-    ) : group.kind === 'insert' ? (
-      <ins key={i}>{content}</ins>
-    ) : (
-      <Fragment key={i}>{content}</Fragment>
+    if (group.kind === 'delete') return <del key={i}>{content}</del>;
+    if (group.kind !== 'insert') return <Fragment key={i}>{content}</Fragment>;
+    const continuesBefore =
+      i === 0 && (boundaries?.before as DiffSpan | undefined)?.diffKind === 'insert';
+    const continuesAfter =
+      i === groups.length - 1 && (boundaries?.after as DiffSpan | undefined)?.diffKind === 'insert';
+    const containsSymbol = group.parts.some(previewSymbol);
+    const mark = (
+      <ins
+        key={i}
+        data-continues-before={continuesBefore || undefined}
+        data-continues-after={continuesAfter || undefined}
+        data-contains-symbol={containsSymbol || undefined}
+      >
+        {content}
+      </ins>
     );
+    return boundaries?.inSymbolJoin ? <span key={i}>{mark}</span> : mark;
   });
 }
-export const diffParts = (parts: MarkupSpan[], inSymbolRun?: boolean) => (
-  <Parts parts={parts} inSymbolRun={inSymbolRun} />
-);
+export const diffParts = (
+  parts: MarkupSpan[],
+  inSymbolRun?: boolean,
+  boundaries?: PartBoundaries,
+) => <Parts parts={parts} inSymbolRun={inSymbolRun} boundaries={boundaries} />;
 const plainParts = (parts: MarkupSpan[]) => <Parts parts={parts} plain />;
 
 type Rendered = ReturnType<typeof useRenderedDiff>['result'];
