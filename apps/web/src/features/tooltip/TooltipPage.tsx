@@ -4,6 +4,7 @@ import { AddToWorklist, RemoveFromWorklist } from '../queue/WorklistsMenu';
 import { SkeletonBoundary, useSkeletonVisible } from '../../ui/Skeleton';
 import { loadingWorkspace } from './TooltipLoadingWorkspace';
 import type { ScopedMarkupGlobals } from '../editor/markupScope';
+import type { RawMarkupControl } from '../editor/ClarityEditor';
 import { archiveCategoryLabel, archivedItemFor } from '../archive/archive';
 import { AttachmentCategoryControl } from './AttachmentCategoryControl';
 import {
@@ -328,6 +329,8 @@ function TooltipWorkspace({
     [hashOverride, parameter],
   );
   const phone = useMedia(phoneQuery);
+  const touchTools = useMedia(`${phoneQuery}, (pointer: coarse)`);
+  const [rawControl, setRawControl] = useState<RawMarkupControl | null>(null);
   const markupRow = useMarkupRow();
   const user = useAuthStore((state) => state.user);
   const isShowcase = (hashOverride ?? Number(parameter)) === showcaseTooltipHash;
@@ -877,6 +880,7 @@ function TooltipWorkspace({
       usage={usage}
       onOpenTooltip={openDefinition}
       markupRow={markupRow.open}
+      rawControlRef={touchTools ? setRawControl : undefined}
       paused={pausedForOther}
       sourceText={
         lang === 'en'
@@ -1011,6 +1015,7 @@ function TooltipWorkspace({
           onEditOverride={(variant) => setPicked({ hash, at: pickedAt, variant })}
           onBack={() => setPicked({ hash, at: pickedAt, variant: null })}
           grouped={grouped}
+          rawControl={touchTools ? (loading ? null : rawControl) : undefined}
           destination={
             <>
               {upcoming.badge}

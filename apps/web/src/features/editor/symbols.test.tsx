@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseMarkup, type MarkupGlobals } from '@clarity/core';
-import { ClarityEditor } from './ClarityEditor';
+import { ClarityEditor, type RawMarkupControl } from './ClarityEditor';
 import { useSettingsStore } from '../../stores/settings';
 import {
   drawnSymbolAt,
@@ -335,6 +335,23 @@ describe('symbol view', () => {
       key(view, { key: '.', code: 'Period', ctrlKey: true, shiftKey: true });
     });
     expect(host.querySelectorAll('.cm-symbol')).toHaveLength(1);
+  });
+
+  it('lets the touch toolbar toggle raw markup in a read-only editor and reflects the shortcut', () => {
+    const rawControlRef = createRef<RawMarkupControl>();
+    const { view, changes } = mount(doc, { readOnly: true, rawControlRef });
+    expect(rawControlRef.current?.active).toBe(false);
+    expect(host.querySelector('button[title^="Show the raw markup"]')).toBeNull();
+    act(() => rawControlRef.current!.toggle());
+    expect(rawControlRef.current?.active).toBe(true);
+    expect(content()).toContain('<arc/>');
+    act(() => {
+      key(view, { key: '.', code: 'Period', ctrlKey: true, shiftKey: true });
+    });
+    expect(rawControlRef.current?.active).toBe(false);
+    expect(symbols()).toHaveLength(3);
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(changes).toEqual([]);
   });
 
   it('popover mode: a selected symbol shows its markup, Enter edits it, Esc cancels', () => {
