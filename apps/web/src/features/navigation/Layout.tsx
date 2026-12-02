@@ -145,18 +145,23 @@ function LayoutContent() {
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, []);
   // Sticky page columns sit under the header, whatever height it has at this width.
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (phone || !contextual) return;
     const element = layout.current;
     const header = element?.querySelector('header');
     if (!element || !header) return;
-    const measure = () =>
-      element.style.setProperty('--header-h', `${header.getBoundingClientRect().height}px`);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(header);
+    const setHeight = (height: number) => element.style.setProperty('--header-h', `${height}px`);
+    if (typeof ResizeObserver === 'undefined') {
+      setHeight(header.getBoundingClientRect().height);
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry)
+        setHeight(entry.borderBoxSize?.[0]?.blockSize ?? header.getBoundingClientRect().height);
+    });
+    observer.observe(header, { box: 'border-box' });
     return () => observer.disconnect();
-  }, [phone]);
+  }, [contextual, phone]);
 
   const pane = usePaneDivider({
     storeKey: editorPage

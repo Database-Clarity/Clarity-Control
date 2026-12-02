@@ -99,7 +99,15 @@ let width = 1366;
 
 async function mount(path = '/t/100') {
   const router = createMemoryRouter(
-    [{ element: <Layout />, children: [{ path: '/t/:hash', element: <TooltipPage /> }] }],
+    [
+      {
+        element: <Layout />,
+        children: [
+          { path: '/t/:hash', element: <TooltipPage /> },
+          { path: '/reports', element: <h1>Reports</h1> },
+        ],
+      },
+    ],
     { initialEntries: [path] },
   );
   root = createRoot(host);
@@ -166,6 +174,48 @@ afterEach(async () => {
   useDraftStore.setState(originals.drafts);
   useAuthStore.setState(originals.auth);
   vi.unstubAllGlobals();
+});
+
+it('measures the header only for the sticky sidebar and keeps its border-box height current', async () => {
+  let resizeHeader: ResizeObserverCallback | undefined;
+  const disconnectHeader = vi.fn();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private target?: Element;
+
+      constructor(private readonly callback: ResizeObserverCallback) {}
+
+      observe(target: Element) {
+        this.target = target;
+        if (target.tagName === 'HEADER') resizeHeader = this.callback;
+      }
+
+      disconnect() {
+        if (this.target?.tagName === 'HEADER') disconnectHeader();
+      }
+    },
+  );
+
+  const router = await mount();
+  const shell = host.querySelector<HTMLElement>('#shell-root')!;
+  expect(shell.style.getPropertyValue('--header-h')).toBe('');
+  expect(resizeHeader).toBeUndefined();
+
+  await act(async () => router.navigate('/reports'));
+  expect(aside()?.hasAttribute('data-list')).toBe(true);
+  expect(resizeHeader).toBeDefined();
+  for (const height of [37, 46]) {
+    resizeHeader!(
+      [{ borderBoxSize: [{ blockSize: height }] } as ResizeObserverEntry],
+      {} as ResizeObserver,
+    );
+    expect(shell.style.getPropertyValue('--header-h')).toBe(`${height}px`);
+  }
+
+  await act(async () => router.navigate(-1));
+  expect(aside()?.hasAttribute('data-list')).toBe(false);
+  expect(disconnectHeader).toHaveBeenCalledOnce();
 });
 
 describe('the preview column', () => {
