@@ -333,6 +333,27 @@ describe('PreviewColumn', () => {
     ]);
   });
 
+  it('keeps report origins when a coloured span splits at an enhanced glyph', async () => {
+    const markup = parseMarkup('Grants <pve <enhanced/>20% damage /> for several seconds.').lines;
+    const decorate = vi.fn<CompareDecoration>((part) => part.text);
+    await act(async () =>
+      root.render(
+        <CompareLines
+          comparison={compareRenders(markup, markup, true)}
+          preview
+          decorate={decorate}
+        />,
+      ),
+    );
+    expect(host.querySelectorAll(`.${styles.enhancedArrow}`)).toHaveLength(1);
+    const styled = markup[0].linesContent!.find((part) => part.text?.includes('🡅'))!;
+    const value = decorate.mock.calls.find(([part]) => part.text?.startsWith('0%'));
+    expect(value?.[1]).toEqual([
+      { side: 'base', part: styled, offset: '🡅2'.length },
+      { side: 'enhanced', part: styled, offset: '🡅2'.length },
+    ]);
+  });
+
   it('shows unrelated replacement lines together and keeps common lines once', async () => {
     await render({
       baseText:

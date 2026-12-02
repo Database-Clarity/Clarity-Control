@@ -545,7 +545,8 @@ function ComparePlain({
       );
     });
   const slice = (part: MarkupSpan, slice: MarkupSpan, from: number) => {
-    slices.set(slice, { part, from });
+    const prior = slices.get(part);
+    slices.set(slice, { part: prior?.part ?? part, from: (prior?.from ?? 0) + from });
     return slice;
   };
   return line.table ? (

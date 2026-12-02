@@ -7,6 +7,20 @@ export interface WrapPart {
 
 export const arrowGlueLimit = 12;
 
+/** A styled text part can still carry the enhanced glyph on the wire. Split it for display only. */
+export function enhancedArrowSlices(text: string) {
+  const slices: { from: number; to: number; arrow: boolean }[] = [];
+  let from = 0;
+  for (const match of text.matchAll(/🡅/gu)) {
+    const start = match.index;
+    if (from < start) slices.push({ from, to: start, arrow: false });
+    from = start + match[0].length;
+    slices.push({ from: start, to: from, arrow: true });
+  }
+  if (from < text.length) slices.push({ from, to: text.length, arrow: false });
+  return slices;
+}
+
 interface Slice {
   index: number;
   from: number;

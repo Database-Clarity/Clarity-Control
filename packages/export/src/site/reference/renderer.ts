@@ -3,6 +3,7 @@ import assets from './assets.json';
 import { iconSymbols } from '../../v2/vocabulary.js';
 import {
   arrowGlueLimit,
+  enhancedArrowSlices,
   symbolWrapEdges,
   symbolWrapRuns,
 } from '../../../../core/src/markup/renderWrapping.js';
@@ -26,7 +27,7 @@ const symbols = Object.fromEntries(
 // Shipped as one readable, dependency-free ES module. No HTML from the data is interpreted.
 export const rendererSource =
   referenceDecoderSource() +
-  `// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport { decodeV2 as decode };\nconst arrowGlueLimit = ${arrowGlueLimit};\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst artwork = ${JSON.stringify(symbols)};\n` +
+  `// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport { decodeV2 as decode };\nconst arrowGlueLimit = ${arrowGlueLimit};\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst enhancedArrowSlices = ${enhancedArrowSlices.toString()};\nconst artwork = ${JSON.stringify(symbols)};\n` +
   notePlacementSource +
   String.raw`
 const styles = new Set(['bold', 'exotic', 'pve', 'pvp']);
@@ -281,14 +282,19 @@ export function renderDom(lines, options = {}) {
     }
     if (entry) result.dataset.clarityDetail = String(entry.n);
     if (entry && opts.notes === 'numbered') result.append(node('sup', '[' + entry.n + ']', 'clarity-marker'));
-    decorate(result, part); return result;
+    if (!hasIcon(symbol)) decorate(result, part);
+    return result;
   };
   for (const line of lines || []) {
     expansions = [];
     if (opts.nested && root.childNodes.length) root.append(document.createTextNode(' '));
     const row = node(opts.nested ? 'span' : 'div', null, line.spacer ? 'clarity-line clarity-spacer' : 'clarity-line');
     decorate(row, line);
-    const parts = line.parts || [];
+    const parts = (line.parts || []).flatMap(part => !part.symbol && !part.note && !part.link && part.text?.includes('🡅')
+      ? enhancedArrowSlices(part.text).map(({ from, to, arrow }) => arrow
+        ? { symbol: 'enhancedArrow' }
+        : { ...part, text: part.text.slice(from, to) })
+      : [part]);
     if (parts.some(part => hasIcon(symbolOf(part)))) {
       const layout = parts.map(part => ({
         text: part.text,
