@@ -901,6 +901,57 @@ describe('in-place shared text publication', () => {
     expect({ v2: formatV2Text(live(f), 142, 'de').includes('Deutsche Zeile'), legacy: Buffer.from(buildLegacy(live(f), 'clarity')).toString().includes('Deutsche Zeile') }).toEqual({ v2: true, legacy: true });
   });
 
+  it.each(['unused', 'also read'])('does not expire direct readers when retargeting an alias that is %s', async (uses) => {
+    const f = await inPlaceFixture();
+    arm(f);
+    let time = now;
+    f.options.now = () => time;
+    const { source, reader } = namedReader();
+    reader.text.en = cell('English does not import Info');
+    f.options.aliases = { 999: { to: 140, kind: 'sandbox' } };
+    f.options.facts[999] = { name: 'Alias', type: 'Weapon Perk' };
+    const aliasReader = tooltip(143, 'English does not import Info');
+    aliasReader.text.de = cell('Deutsche Einleitung\nimport Info from 999');
+    const sharedRead = uses === 'also read';
+    if (sharedRead) f.options.facts[143] = { name: 'Alias reader', type: 'Weapon Perk' };
+    f.change({
+      'tooltips/140.json': source,
+      'tooltips/142.json': reader,
+      ...(sharedRead && { 'tooltips/143.json': aliasReader }),
+    });
+    await pushArmed(f, '1', sharedRead ? [140, 142, 143] : [140, 142]);
+    source.text.en = cell('English source without Info');
+    f.change({ 'tooltips/140.json': source });
+    await pushArmed(f, '2', [140]);
+    const withdrawal = () => f.read(translationFallbacksPath).exportWithdrawals[140].Info;
+    const rendered = () => {
+      const input = live(f);
+      const legacy = JSON.parse(Buffer.from(buildLegacy(input, 'clarity')).toString());
+      return {
+        v2: formatV2Text(input, 142, 'de'),
+        legacy: JSON.stringify(legacy[142].descriptions.de),
+      };
+    };
+    const before = withdrawal();
+    const beforeRendered = rendered();
+    expect(before.retained).toHaveProperty('de');
+    expect(beforeRendered.v2).toContain('Deutsche Zeile');
+    expect(beforeRendered.legacy).toContain('Deutsche Zeile');
+
+    time += translationMaxAge + 1;
+    f.options.aliases = { 999: { to: 141, kind: 'sandbox' } };
+    const replacement = tooltip(141, sharedRead
+      ? 'Replacement\nexport Info (\nReplacement line\n)'
+      : 'Replacement unrelated to Info');
+    if (sharedRead) replacement.text.de = cell('Ersatz\nexport Info (\nNeue Zeile\n)');
+    f.change({ 'tooltips/141.json': replacement });
+    await pushArmed(f, '3', [141]);
+    expect(live(f).perks[999]).toMatchObject({ aliasOf: 141 });
+    expect({ withdrawal: withdrawal(), rendered: rendered() })
+      .toEqual({ withdrawal: before, rendered: beforeRendered });
+    if (sharedRead) expect(formatV2Text(live(f), 143, 'de')).toContain('Neue Zeile');
+  });
+
   it('source aliases retargeted to a new tooltip clear their last pending use', async () => {
     const f = await inPlaceFixture();
     arm(f);
@@ -980,6 +1031,52 @@ describe('in-place shared text publication', () => {
     expect(f.read(paths(request.opId).log).result).toMatchObject({ status: 'done' });
     expect(f.read('globals/live/converter-v2-test.json').store.entries.find(({ id }: { id: string }) => id === alpha.id).definitions.de.body).toBe('55%');
     expect(f.read(translationFallbacksPath).globalWithdrawals[f.entry.id].languages).toEqual([]);
+  });
+
+  it('allows a scoped German global publish with English historical text and an unrelated pending export', async () => {
+    const f = await inPlaceFixture('', false, 'Historic #Beta', 'en');
+    arm(f);
+    const catalogPath = 'globals/live/converter-v2-test.json';
+    const changed = f.read(catalogPath).store.entries.find(({ id }: { id: string }) => id === f.entry.id);
+    changed.definitions.de.body = '35';
+    f.change({ [f.entryPath]: changed });
+    const review = async () => {
+      const summary = await bundleTranslations(f.pub, f.current(), f.pub.head(f.options.liveBranch), {});
+      return summary.lanes.de?.find((row) => row.kind === 'global' && row.id === f.entry.id);
+    };
+    expect(await review()).toMatchObject({ status: 'ready' });
+
+    const { source, reader } = namedReader();
+    reader.text.en = cell('English does not import Info');
+    f.change({ 'tooltips/140.json': source, 'tooltips/142.json': reader });
+    await pushArmed(f, '1', [140, 142]);
+    source.text.en = cell('English source without Info');
+    f.change({ 'tooltips/140.json': source });
+    await pushArmed(f, '2', [140]);
+    const pending = f.read(translationFallbacksPath).exportWithdrawals;
+    expect(pending[140].Info.retained).toHaveProperty('de');
+    const row = await review();
+    expect(row).toMatchObject({ status: 'ready' });
+    if (row?.status !== 'ready' || row.kind !== 'global') throw new Error('Expected Beta ready');
+
+    const request = {
+      kind: 'push' as const, scope: 'translations' as const, opId: opAt('3', now),
+      repo: f.options.repo, dataBranch: f.options.dataBranch, liveBranch: f.options.liveBranch,
+      requester: { id: 2, login: 'translator' }, createdAt: new Date(now).toISOString(),
+      rows: [{ kind: 'global' as const, id: f.entry.id, lang: 'de' as const,
+        expected: row.expected, english: row.english, before: row.before,
+        effects: row.effects, affected: row.affected, expectedEnglishFallback: row.englishFallback }],
+    };
+    const beforeEnglish = f.read(catalogPath).store.entries.find(({ id }: { id: string }) => id === f.entry.id).definitions.en;
+    const beforeReader = live(f).perks[142];
+    const payload = stableStringify({ ...request, intentDigest: await translationPublishIntentDigest(request) });
+    f.change({ [paths(request.opId).request]: { payload, sig: f.sign(payload) } });
+    await f.pub.run(false);
+    expect(f.read(paths(request.opId).log).result).toMatchObject({ status: 'done' });
+    expect(f.read(catalogPath).store.entries.find(({ id }: { id: string }) => id === f.entry.id).definitions)
+      .toMatchObject({ en: beforeEnglish, de: { body: '35' } });
+    expect(f.read(translationFallbacksPath).exportWithdrawals).toEqual(pending);
+    expect(live(f).perks[142]).toEqual(beforeReader);
   });
 
   it('asks the German translator to publish removal of the reader before withdrawing an export', async () => {

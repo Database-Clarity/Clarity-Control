@@ -8,6 +8,7 @@ import {
   globalsInPlaceLibraryText,
   languages,
   isLegacyAliasStub,
+  namedExportBlocks,
   resolveAlias,
   resolveGlobalsInPlace,
   rewriteGlobalRenames,
@@ -20,6 +21,7 @@ import {
   translationAge,
   translationMaxAge,
   type FallbackReview,
+  type ExportWithdrawal,
   type GlobalRecord,
   type GlobalsInPlaceOptions,
   type GlobalsPending,
@@ -31,6 +33,7 @@ import {
   type TranslationFallbackMode,
   type Tooltip,
 } from '@clarity/core';
+import { freezePublishedExport } from '@clarity/export';
 import type { Bundle } from '../../services/bundle';
 import { languageLabel } from '../../languageLabels';
 import { categoryDisplay } from '../../services/categoryLabels';
@@ -673,19 +676,6 @@ function reviewImportOptions(
         }),
       }
     : undefined;
-  const source = (
-    hash: number,
-  ): { document: Tooltip; draft?: boolean } | { editor: LegacyEntry['editor'] } | undefined => {
-    const canonical = resolveAlias(hash, data.aliases);
-    if (hash === showcaseTooltipHash || canonical === showcaseTooltipHash) return;
-    const draft = side === 'next' && selected?.has(canonical) && data.bundle.tooltips[canonical];
-    if (draft) return { document: draft, draft: true };
-    const editor = fallbacks && data.bundle.globalsReviewImportCells?.[hash];
-    if (editor) return { editor };
-    const published = data.bundle.globalsReviewImports?.[hash];
-    if (published && published.hash !== showcaseTooltipHash)
-      return { document: renames.length ? rewriteTooltipGlobals(published, renames) : published };
-  };
   const committed = fallbacks?.exportWithdrawals;
   const withdrawals = side === 'next' && committed
     ? Object.fromEntries(Object.entries(committed).map(([hash, entries]) => [hash,
@@ -697,10 +687,85 @@ function reviewImportOptions(
         ])),
       ]))
     : committed;
+  const { globalsReviewImports, globalsReviewImportCells } = data.bundle;
+  const alias = (hash: number) => resolveAlias(hash, data.aliases);
+  const canonical = (hash: number) => globalsReviewImports?.[hash]?.hash ?? alias(hash);
+  const options = withWithdrawnExports(definitions, withdrawals, canonical);
+  const draftFor = (hash: number) => {
+    const target = alias(hash);
+    if (side === 'next' && hash !== showcaseTooltipHash && target !== showcaseTooltipHash &&
+        selected?.has(target))
+      return data.bundle.tooltips[target];
+  };
+  const projected = new Map<number, GlobalsInPlaceOptions | undefined>();
+  let liveSources: Record<string, { editor: LegacyEntry['editor']; document?: Tooltip }> | undefined;
+  const publishedDatabase = () => {
+    if (liveSources) return liveSources;
+    liveSources = {};
+    for (const [id, editor] of Object.entries(globalsReviewImportCells ?? {})) {
+      const document = globalsReviewImports?.[id];
+      liveSources[id] = { editor, document };
+      liveSources[document?.hash ?? id] ??= liveSources[id];
+    }
+    return liveSources;
+  };
+  // An import of a first withdrawal reads the old localized declaration, even when its
+  // source is selected and the draft no longer contains that declaration.
+  const projectFirstRemoval = (draft: Tooltip) => {
+    const { hash } = draft;
+    const snapshot = globalsReviewImportCells?.[hash] ? undefined : publishedDatabase()[hash];
+    const published = globalsReviewImportCells?.[hash] ?? snapshot?.editor;
+    const document = globalsReviewImports?.[hash] ?? snapshot?.document;
+    const previousEnglish = document?.text.en?.text ?? published?.en?.main;
+    if (!published || !previousEnglish?.includes('export ')) return;
+    const candidateNames = new Set([...namedExportBlocks(draft.text.en?.text ?? '')].map(({ name }) => name));
+    const first = new Map<string, ExportWithdrawal>();
+    for (const { name } of namedExportBlocks(previousEnglish)) {
+      if (name === 'main' || name === 'secondary' || candidateNames.has(name) ||
+          Object.hasOwn(committed?.[hash] ?? {}, name)) continue;
+      const retained: ExportWithdrawal['retained'] = {};
+      for (const lang of translatedLanguages) {
+        try {
+          const parts = freezePublishedExport(hash, name, lang, published[lang], publishedDatabase);
+          if (parts) retained[lang] = parts;
+        } catch {
+          // A partial preview bundle may omit a nested published import.
+        }
+      }
+      first.set(name, { withdrawnAt: evaluationAt, retained });
+    }
+    if (first.size)
+      return withWithdrawnExports(definitions, {
+        [hash]: { ...withdrawals?.[hash], ...Object.fromEntries(first) },
+      }, () => hash);
+  };
+  const forDraft = (draft: Tooltip) => {
+    if (!fallbacks) return;
+    if (!projected.has(draft.hash)) projected.set(draft.hash, projectFirstRemoval(draft));
+    return projected.get(draft.hash);
+  };
+  const source = (
+    hash: number,
+  ): { document: Tooltip; draft?: boolean; options?: GlobalsInPlaceOptions } |
+     { editor: LegacyEntry['editor'] } | undefined => {
+    if (hash === showcaseTooltipHash || alias(hash) === showcaseTooltipHash) return;
+    const draft = draftFor(hash);
+    if (draft) return { document: draft, draft: true, options: forDraft(draft) };
+    const editor = fallbacks && globalsReviewImportCells?.[hash];
+    if (editor) return { editor };
+    const published = globalsReviewImports?.[hash];
+    if (published && published.hash !== showcaseTooltipHash)
+      return { document: renames.length ? rewriteTooltipGlobals(published, renames) : published };
+  };
   return {
-    options: withImportedGlobalsFallback(withWithdrawnExports(
-      definitions, withdrawals, (hash) => data.bundle.globalsReviewImports?.[hash]?.hash ?? resolveAlias(hash, data.aliases),
-    ), source, {
+    options: withImportedGlobalsFallback(fallbacks && side === 'next' ? {
+      ...options,
+      withdrawnExport(hash, name, lang) {
+        const draft = draftFor(hash);
+        return (draft && forDraft(draft)?.withdrawnExport?.(hash, name, lang)) ??
+          options.withdrawnExport?.(hash, name, lang);
+      },
+    } : options, source, {
       preserveMarkupForPreview: true,
       translationFallback,
     }),

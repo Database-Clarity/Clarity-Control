@@ -1,10 +1,12 @@
-import { extractBlocks } from '@clarity/core'
-import { DescriptionData, ExpandedPerks } from '../types.js'
+import { extractBlocks, namedExportBlocks } from '@clarity/core'
+import type { DescriptionData, Editor } from '../types.js'
+
+type ImportDatabase = Readonly<Record<string, { editor: Editor }>>
 
 const getExports = (description: string) => new Map(Object.entries(extractBlocks(description, 'export')))
 
 export const readNamedExport = (
-  database: ExpandedPerks,
+  database: ImportDatabase,
   name: string,
   from: string,
   language: DescriptionData['language'],
@@ -29,7 +31,9 @@ export class MissingNamedExport extends Error {
   }
 }
 
-export const loadExports = (descriptionData: DescriptionData): string => {
+export const loadExports = (descriptionData: Omit<DescriptionData, 'database'> & {
+  database: ImportDatabase
+}): string => {
   const { descriptionString, editorType, language, hash, database } = descriptionData
   const importLanguage = database[hash]?.editor[language]?.englishFallback ? 'en' : language
   let description = descriptionString
@@ -104,4 +108,37 @@ export const loadExports = (descriptionData: DescriptionData): string => {
   if (getImports(description)?.length) throw new Error(`Unresolved or cyclic imports for ${hash}/${language} after 5 passes`)
 
   return description
+}
+
+/** Snapshot both parts of the published declaration with their previous numeric imports filled. */
+export function freezePublishedExport(
+  hash: number,
+  name: string,
+  language: DescriptionData['language'],
+  cell: Editor[DescriptionData['language']],
+  database: () => ImportDatabase
+) {
+  if (!cell || cell.englishFallback) return
+  const blocks: Partial<Record<'main' | 'secondary', string>> = {}
+  for (const part of ['main', 'secondary'] as const) {
+    let block: string | undefined
+    for (const candidate of namedExportBlocks(cell[part]))
+      if (candidate.name === name) block = candidate.block
+    if (!block) continue
+    const body = extractBlocks(block, 'export')[name]
+    if (!body?.trim()) continue
+    if (!body.includes('import ')) {
+      blocks[part] = block
+      continue
+    }
+    const expanded = loadExports({
+      database: database(),
+      editorType: part === 'main' ? 'secondary' : 'main',
+      hash,
+      language,
+      descriptionString: body
+    })
+    blocks[part] = `${block.slice(0, block.indexOf('\n'))}\n${expanded}\n)`
+  }
+  if (Object.keys(blocks).length) return blocks
 }

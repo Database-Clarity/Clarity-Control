@@ -64,9 +64,8 @@ import {
   tooltipSchema,
   type Tooltip,
 } from '../../packages/core/src/index.js';
-import { provesInPlace, type LegacyInput } from '../../packages/export/src/index.js';
+import { freezePublishedExport, provesInPlace, type LegacyInput } from '../../packages/export/src/index.js';
 import { expandAliases } from '../../packages/export/src/converter/index.js';
-import { loadExports } from '../../packages/export/src/converter/converterFunctions/loadExports.js';
 import { variableReferences } from '../../packages/core/src/markup/braces.js';
 import { removeMarkupComments } from '../../packages/core/src/markup/comments.js';
 import { markupImports } from '../../packages/core/src/markup/prepare.js';
@@ -981,7 +980,7 @@ function selectedRelease(
     tree,
     live,
     candidates,
-    undefined,
+    age?.scope,
     age ? historicWithdrawals : undefined,
     age && ((id, _issue, hash, lang) => {
       const uses = historical.get(id) ?? [];
@@ -1671,28 +1670,10 @@ export function planNamedWithdrawals(
   let lookup: ReturnType<typeof expandAliases> | undefined;
   const publishedBlocks = (hash: number, lang: Lang, name: string) => {
     const row = baseline.perks[hash];
-    const cell = row && 'editor' in row ? row.editor[lang] : undefined;
-    if (!cell || cell.englishFallback) return;
-    const blocks: NonNullable<ExportWithdrawal['retained'][TranslationLanguage]> = {};
-    for (const part of ['main', 'secondary'] as const) {
-      const block = authoredExportBlocks(cell[part]).get(name);
-      if (!block) continue;
-      const body = extractBlocks(block, 'export')[name];
-      if (!body?.trim()) continue;
-      if (!body.includes('import ')) {
-        blocks[part] = block;
-        continue;
-      }
-      const expanded = loadExports({
-        database: lookup ??= expandAliases(baseline.perks),
-        editorType: part === 'main' ? 'secondary' : 'main',
-        hash,
-        language: lang,
-        descriptionString: body,
-      });
-      blocks[part] = `${block.slice(0, block.indexOf('\n'))}\n${expanded}\n)`;
-    }
-    if (Object.keys(blocks).length) return blocks;
+    if (!row || !('editor' in row)) return;
+    return freezePublishedExport(hash, name, lang, row.editor[lang], () =>
+      lookup ??= expandAliases(baseline.perks),
+    );
   };
   let published: Tooltip[] | undefined;
   let proposed: Tooltip[] | undefined;
@@ -1737,7 +1718,7 @@ export function planNamedWithdrawals(
       if (priorWithdrawal && !Object.keys(priorWithdrawal.retained).length) continue;
       const readers = uses(hash, name);
       if (started.has(name)) namedWithdrawalRefusal(hash, name, readers, 'en');
-      if (!draft && !retargeted.has(hash)) {
+      if (!draft) {
         const oldReaders = uses(hash, name, true);
         const related = languages.flatMap((lang) => {
           if (lang === 'en' || (age.scope && lang !== age.scope)) return [];
@@ -1746,7 +1727,19 @@ export function planNamedWithdrawals(
         const readerHashes = related.flatMap((id) => /^#\d+$/.test(id) ? [Number(id.slice(1))] : []);
         const affected = (importers ??= publicationReaders(live))(readerHashes, published);
         if (!related.some((name) => globalNames.has(name)) &&
-            !documents.some(({ hash }) => affected.has(String(hash)))) continue;
+            !documents.some(({ hash }) => affected.has(String(hash)))) {
+          // A retarget can remove the last use of a lane without selecting one of its readers.
+          // Any remaining reader still needs a related publish before its translation can expire.
+          if (priorWithdrawal && retargeted.has(hash)) {
+            const retained = { ...priorWithdrawal.retained };
+            for (const lang of languages)
+              if (lang !== 'en' && (!age.scope || lang === age.scope) &&
+                  oldReaders.has(lang) && !readers.has(lang))
+                delete retained[lang];
+            next.set(name, { ...priorWithdrawal, retained });
+          }
+          continue;
+        }
       }
       const withdrawnAt = priorWithdrawal?.withdrawnAt ?? age.evaluationAt;
       const expired = age.evaluationAt > withdrawnAt + translationMaxAge;

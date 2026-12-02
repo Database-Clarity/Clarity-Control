@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { publishableHash, translationMaxAge, type GlobalsPending, type Tooltip } from '@clarity/core';
+import { parseMarkup, publishableHash, translationMaxAge, type GlobalsPending, type Tooltip } from '@clarity/core';
 import { bundleSchema } from '../../services/bundleSchema';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
@@ -97,6 +97,50 @@ it('shows a pending export on an unchanged source and previews the reader at the
   expect(publishedCell(data, reader, 'de', 'live', new Set([12]), deadline + 1).language).toBe('de');
   expect(publishedCell(data, reader, 'de', 'next', new Set([12]), deadline).language).toBe('de');
   expect(publishedCell(data, reader, 'de', 'next', new Set([12]), deadline + 1).language).toBe('en');
+});
+
+it.each(['direct', 'aliased', 'nested'])('previews a %s retained German import on its first removal', async (kind) => {
+  const data = await state([]);
+  const source = make(13, 'English without the export');
+  source.text.de = { ...source.text.en!, text: 'Deutsch ohne Export' };
+  const reader = make(12, 'English reader');
+  const importHash = kind === 'aliased' ? 99 : 13;
+  reader.text.de = { ...reader.text.en!, text: `Deutsch\nimport Info from ${importHash}` };
+  Object.assign(data.bundle.tooltips, { 12: reader, 13: source });
+  const english = 'export Info (\nEnglish line\n)';
+  const german = kind === 'nested'
+    ? 'export Info (\nimport Detail from 14\n)'
+    : 'export Info (\nDeutsche Zeile\n)';
+  data.bundle.globalsReviewImportCells = {
+    [importHash]: { en: { main: english, secondary: english }, de: { main: german, secondary: german } },
+  };
+  if (kind === 'aliased') {
+    data.aliases = { 99: { to: 13, kind: 'sandbox' } };
+    data.bundle.globalsReviewImports = { 99: make(13, english) };
+  }
+  const selected = new Set([12, 13]);
+  if (kind === 'nested') {
+    const oldDetail = 'export Detail (\nDeutsche Zeile\n)';
+    data.bundle.globalsReviewImportCells[14] = { de: { main: oldDetail, secondary: oldDetail } };
+    const detail = make(14, 'English detail');
+    detail.text.de = { ...detail.text.en!, text: 'export Detail (\nNeue Zeile\n)' };
+    data.bundle.tooltips[14] = detail;
+    selected.add(14);
+  }
+  data.bundle.translationFallbacks = { tooltips: {}, globals: {} };
+
+  const render = (side: 'live' | 'next', selected: ReadonlySet<number>) => {
+    const evaluationAt = Date.parse(at);
+    const cell = publishedCell(data, reader, 'de', side, selected, evaluationAt);
+    const globals = publishedGlobals(
+      { variables: '', titles: '' }, data, cell.language, side, selected, reader.hash, evaluationAt,
+    );
+    return JSON.stringify(parseMarkup(cell.text, globals).lines);
+  };
+  expect(render('live', new Set([12]))).toContain('Deutsche Zeile');
+  const next = render('next', selected);
+  expect(next).toContain('Deutsche Zeile');
+  expect(next).not.toContain('Neue Zeile');
 });
 
 it('matches v2 when a nested import outside the requested export lacks German before the fence', async () => {
