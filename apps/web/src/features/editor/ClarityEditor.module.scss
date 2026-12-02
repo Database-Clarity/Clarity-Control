@@ -55,15 +55,22 @@
     flex: 1 1 auto;
     background: var(--editor);
     color: var(--editor-text);
-    min-height: 13.75rem;
     // The Editor text size setting (px, independent of the interface scale); unset keeps 0.875rem.
     font-size: var(--editor-font-size, 0.875rem);
   }
+  // The loading workspace has an empty host in place of CodeMirror.
+  :global(.cm-editor),
+  &[data-loading] .host:empty {
+    min-height: 13.75rem;
+  }
   @include theme.mobile-or-coarse {
+    :global(.cm-editor),
+    &[data-loading] .host:empty {
+      min-height: max(13.75rem, calc(0.4 * var(--app-h)));
+    }
     // The text follows the interface scale and the Editor text size setting; only iOS gets the
     // 16px floor that stops its focus zoom. The gutter's width is better spent on text on a phone.
     :global(.cm-editor) {
-      min-height: max(13.75rem, calc(0.4 * var(--app-h)));
       font-size: var(--editor-font-size, 1rem);
       @supports (-webkit-touch-callout: none) {
         font-size: max(16px, var(--editor-font-size, 1rem));
@@ -76,7 +83,8 @@
   // In the fixed desktop frame the shell sizes this slot. On a short screen (a phone on its side,
   // a large interface scale) the slot can be shorter than the minimum above, and the text box then
   // painted over the status bar; there it fills the slot and scrolls instead.
-  :global(#shell-root[data-fixed]) & :global(.cm-editor) {
+  :global(#shell-root[data-fixed]) & :global(.cm-editor),
+  :global(#shell-root[data-fixed]) &[data-loading] .host:empty {
     min-height: 0;
   }
   :global(.cm-scroller) {

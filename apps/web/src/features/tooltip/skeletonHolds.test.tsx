@@ -135,16 +135,19 @@ describe('editor route first load (navigation position and loading workspace pan
     await paint();
     expect(navigationSkeleton()).not.toBeNull();
     expect(paneSkeleton()).not.toBeNull();
+    expect(host.querySelector('.cm-editor')).toBeNull();
     await wait(50);
     await act(async () => useDataStore.setState({ data, status: 'ready' }));
     expect(navigationSkeleton()).not.toBeNull();
     expect(paneSkeleton()).not.toBeNull();
+    expect(host.querySelector('.cm-editor')).toBeNull();
     await wait(skeletonMinimumMs - 51);
     expect(navigationSkeleton()).not.toBeNull();
     expect(paneSkeleton()).not.toBeNull();
     await wait(1);
     expect(loadingFrame()).toBeNull();
     expect(paneSkeleton()).toBeNull();
+    expect(host.querySelector('.cm-content')?.textContent).toBe('English 100');
   });
 
   it('never shows the skeletons when the data is ready before they would paint', async () => {

@@ -10,6 +10,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import styles from './RightPane.module.scss';
 
 /**
@@ -83,8 +84,8 @@ let lastTabsWidth: number | undefined;
  * there are none. A pane whose header holds optional controls uses it to know how much room the
  * tabs take. `bodyRef` is the pane body; the header is the element just before it. Widths are
  * remembered per label set, and a new label set (another report count) starts from the last
- * measured width until its observer reports, so stepping never forces a layout; only the first
- * pane of a session measures before paint.
+ * measured width until its observer reports. The first observer callback can position the
+ * controls before paint, without reading geometry during the workspace commit.
  */
 export function usePaneTabsWidth(bodyRef: RefObject<HTMLElement | null>): number {
   const tabs = useContext(RightPaneTabsContext);
@@ -103,14 +104,14 @@ export function usePaneTabsWidth(bodyRef: RefObject<HTMLElement | null>): number
       lastTabsWidth = next;
       setWidth(next);
     };
-    const known = tabsWidths.get(key) ?? lastTabsWidth;
-    if (known === undefined || typeof ResizeObserver === 'undefined')
+    if (typeof ResizeObserver === 'undefined') {
       remember(list.getBoundingClientRect().width);
-    else setWidth(known);
-    if (typeof ResizeObserver === 'undefined') return;
+      return;
+    }
+    setWidth(tabsWidths.get(key) ?? lastTabsWidth ?? 0);
     const observer = new ResizeObserver(([entry]) => {
       const next = entry?.borderBoxSize?.[0]?.inlineSize;
-      if (next) remember(next);
+      if (next) flushSync(() => remember(next));
     });
     observer.observe(list, { box: 'border-box' });
     return () => observer.disconnect();

@@ -85,6 +85,7 @@ export function loadingWorkspace({
               onChange={noop}
               readOnly
               pending
+              suspended
               markupRow={markup.open}
               preview={column ? { collapsed: column.collapsed, onShow: column.show } : undefined}
             />

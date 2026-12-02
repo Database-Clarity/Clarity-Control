@@ -1139,6 +1139,7 @@ export function ClarityEditor({
       {...(pending || skeletonShown ? { inert: '' } : {})}
       data-editor-root
       data-docked={docked || undefined}
+      data-loading={pending || undefined}
       data-validation-pending={diagnostics.pending || undefined}
     >
       {rowShown && (
