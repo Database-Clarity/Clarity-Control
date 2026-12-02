@@ -8,12 +8,14 @@ import { editorPath, publishedOf, rowKey } from './globalRows';
 import {
   globalKey,
   neededGlobals,
+  nextReviewFallbackDeadline,
   publishedGlobals,
   publishedText,
   publishedCell,
   rowIdentity,
   reviewGlobalsAt,
   reviewedFallbacks,
+  withdrawalNotice,
 } from './globalsPending';
 import { classifyTooltip, localKind } from './kinds';
 import { pendingTooltips, publishableHashes, publishSelection } from './model';
@@ -62,6 +64,35 @@ it('lists a published global at its own deadline while keeping the committed ava
     affected: [10],
   }];
   expect((await reviewGlobalsAt(data, before + 1)).pending[0]).toMatchObject({ affected: [10] });
+});
+
+it('shows a pending export on an unchanged source and previews the reader at the deadline', async () => {
+  const data = await state([]);
+  const source = make(13, 'English without the export');
+  const reader = make(12, 'English reader');
+  reader.text.de = { ...reader.text.en!, text: 'Deutsch\nimport Info from 13' };
+  Object.assign(data.bundle.tooltips, { 12: reader, 13: source });
+  const block = 'export Info (\nDeutsche Zeile\n)';
+  data.bundle.pushed[13] = await publishableHash(source, {}, 'validation');
+  data.bundle.globalsReviewImportCells = {
+    13: { de: { main: block, secondary: block } },
+  };
+  const withdrawnAt = Date.parse(at);
+  data.bundle.translationFallbacks = {
+    tooltips: {},
+    globals: {},
+    exportWithdrawals: { 13: { Info: { withdrawnAt, retained: { de: block } } } },
+  };
+  const deadline = withdrawnAt + translationMaxAge;
+  expect(nextReviewFallbackDeadline(data, deadline)).toBe(deadline + 1);
+  const rows = await pendingTooltips(data, undefined, undefined, deadline);
+  const pending = rows.find(({ tooltip }) => tooltip.hash === 13)?.pendingWithdrawals;
+  expect(pending).toEqual([{ name: 'Info', withdrawnAt, languages: ['de'] }]);
+  expect(withdrawalNotice(pending![0], deadline)).toMatch(/pending removal in German/);
+  expect(withdrawalNotice(pending![0], deadline + 1)).toMatch(/remaining German uses to English/);
+  expect(publishedCell(data, reader, 'de', 'live', new Set([12]), deadline + 1).language).toBe('de');
+  expect(publishedCell(data, reader, 'de', 'next', new Set([12]), deadline).language).toBe('de');
+  expect(publishedCell(data, reader, 'de', 'next', new Set([12]), deadline + 1).language).toBe('en');
 });
 
 it('matches v2 when a nested import outside the requested export lacks German before the fence', async () => {

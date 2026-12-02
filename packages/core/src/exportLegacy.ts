@@ -272,17 +272,21 @@ export function exportLegacy(
       ...tooltip.legacy?.updateTracker?.descriptions,
     };
     for (const language of languages) {
-      const translation = tooltip.text[language];
+      const authoredTranslation = tooltip.text[language];
+      const retained = !authoredTranslation && globals?.projectExports?.(tooltip.hash, language, '');
+      const translation = authoredTranslation ?? (retained && english ? { ...english, text: retained } : undefined);
       if (!translation) continue;
       let englishFallback = usesEnglishFallback(tooltip, language, options?.translationFallback);
       let exported = englishFallback && english ? english : translation;
       const resolvedLanguage = englishFallback && options?.translationFallback ? 'en' : language;
       // Lower element-tagged text and delimited variables for the converter. Keep the
       // enhanced arrow marker through variant selection so it renders independently of globals.
+      const authored = globals?.projectExports?.(tooltip.hash, resolvedLanguage, exported.text) ??
+        exported.text;
       let resolved =
-        exported.text.includes('#{=') && english
-          ? resolveNumberTokens(exported.text, numberValues(english, resolvedLanguage))
-          : exported.text;
+        authored.includes('#{=') && english
+          ? resolveNumberTokens(authored, numberValues(english, resolvedLanguage))
+          : authored;
       if (libraryText === undefined) {
         let source = resolved;
         if (globals) {
@@ -290,7 +294,8 @@ export function exportLegacy(
             try {
               source = resolveGlobalsInPlace(resolved, resolvedLanguage, globals);
               if (language !== 'en' && !englishFallback) {
-                const imported = globals.importFallback?.(source, language);
+                const imported = globals.forcedFallback?.(tooltip.hash, language) ??
+                  globals.importFallback?.(source, language);
                 if (imported) throw imported;
               }
             } catch (cause) {

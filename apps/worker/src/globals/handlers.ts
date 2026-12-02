@@ -434,6 +434,7 @@ async function mutate(ctx: GlobalsContext, mutation: Mutation, sync: SyncState, 
           proof.lang !== (mutation.lang ?? null)
         )
           throw new HttpError(503, 'Sync pending: removal proof does not match');
+        if ('refusal' in proof) throw new HttpError(422, proof.refusal);
       }
       if (mutation.lang) delete next.definitions[mutation.lang];
       else next.tombstone = { by: ctx.user.login, at };

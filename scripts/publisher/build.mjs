@@ -130,6 +130,7 @@ for (const marker of [
 for (const marker of [
   'publicationAgeAt(',
   'assertReviewedFallbacks(',
+  'planNamedWithdrawals(',
   'live/translation-fallbacks.json',
 ]) {
   if (!runtime.includes(marker))

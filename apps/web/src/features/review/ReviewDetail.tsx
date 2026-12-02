@@ -19,7 +19,7 @@ import { When } from '../../ui/When';
 import { revertDraft } from '../history/revert';
 import { CompendiumChanges, FieldChanges } from '../history/TooltipDiff';
 import { itemFor, listName } from '../navigation/catalog';
-import { fallbackNotice, globalKey, publishedCell, type PendingGlobal } from './globalsPending';
+import { fallbackNotice, globalKey, publishedCell, withdrawalNotice, type PendingGlobal } from './globalsPending';
 import {
   classifyTooltip,
   localKind,
@@ -73,10 +73,13 @@ export function Sentence({
         <b>Can&apos;t be published yet.</b> {entry.unpublishable}
       </p>
     );
-  if (entry.fallbackChanges?.length)
+  if (entry.fallbackChanges?.length || entry.pendingWithdrawals?.length)
     return (
       <p className={styles.sentence} data-tone="warn">
-        {entry.fallbackChanges.map(fallbackNotice).join(' ')}
+        {[
+          ...(entry.pendingWithdrawals ?? []).map((withdrawal) => withdrawalNotice(withdrawal)),
+          ...(entry.fallbackChanges ?? []).map(fallbackNotice),
+        ].join(' ')}
       </p>
     );
   if (isLane(entry) && classification) {

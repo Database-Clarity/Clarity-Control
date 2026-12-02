@@ -139,12 +139,15 @@ export const clashSchema = z
     coverage: z.literal('authored-live-upcoming-fallback'),
   })
   .strict();
-export const removalSchema = z
-  .object({
-    ...proof,
-    id: globalIdSchema,
-    revision: globalRevisionSchema,
-    lang: langSchema.nullable(),
+const removalIdentity = {
+  ...proof,
+  id: globalIdSchema,
+  revision: globalRevisionSchema,
+  lang: langSchema.nullable(),
+};
+export const removalSchema = z.union([
+  z.strictObject({
+    ...removalIdentity,
     references: z
       .object({
         authored: z.literal(0),
@@ -155,8 +158,9 @@ export const removalSchema = z
         conservativeTitles: z.literal(0),
       })
       .strict(),
-  })
-  .strict();
+  }),
+  z.strictObject({ ...removalIdentity, refusal: z.string().min(1) }),
+]);
 export const pageSchema = z
   .object({
     version: z.literal(1),

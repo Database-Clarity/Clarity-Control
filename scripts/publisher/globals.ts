@@ -18,6 +18,7 @@ import { assertGlobalTransition } from '../../packages/core/src/globals/transiti
 import { globalSourceText } from '../../packages/core/src/globals/source.js';
 import {
   assertHistoricalSecondaries,
+  globalLanguageWithdrawalIssue,
   globalsFence,
   requireGlobalsMode,
   liveGlobalsInput,
@@ -732,39 +733,37 @@ export class GlobalsPublisher {
       ...this.upcoming(tree).flatMap(Object.values),
     ].filter(({ hash }) => hash > 3);
     const liveInput = liveGlobalsInput(this.publisher, live);
+    const ageArmed = translationAgeEnabled(
+      this.read(tree, globalsInPlacePath), this.read(tree, '.publisher/PIN'), this.options.liveBranch,
+    );
     const publishedById = new Map(captured.published.entries.map((entry) => [entry.id, entry]));
     for (const entry of captured.saved.entries) {
       const previous = publishedById.get(entry.id) ?? entry;
-      const issue = withdrawalIssue(
-        entry,
-        previous,
-        captured.saved,
-        captured.published,
-        removalDocs,
-        liveInput,
-      );
-      let clear = !issue;
-      if (clear) {
+      const englishOnly = ageArmed && entry.name !== 'e';
+      let issue = englishOnly
+        ? globalLanguageWithdrawalIssue(
+            entry, previous, 'en', removalDocs, [...captured.saved.entries, ...captured.published.entries],
+          )
+        : withdrawalIssue(entry, previous, captured.saved, captured.published, removalDocs, liveInput);
+      if (!issue) {
         try {
-          assertHistoricalSecondaries(this.publisher, tree, liveInput, [entry]);
-        } catch {
-          clear = false;
+          assertHistoricalSecondaries(this.publisher, tree, liveInput, [entry], englishOnly ? 'en' : undefined);
+        } catch (error) {
+          issue = error instanceof Error ? error.message : String(error);
         }
       }
       for (const lang of [undefined, ...(Object.keys(entry.definitions) as Lang[])]) {
         const path = `globals/proofs/removal/${entry.id}-${lang ?? 'all'}.json`;
         delete tree[path];
-        if (!clear || (lang && lang !== 'en')) continue;
-        this.write(
-          tree,
-          path,
-          removalSchema.parse({
-            version: 1,
-            complete: true,
-            sources,
-            id: entry.id,
-            revision: entry.revision,
-            lang: lang ?? null,
+        if ((issue && !englishOnly) || (lang && lang !== 'en')) continue;
+        const proof = removalSchema.parse({
+          version: 1,
+          complete: true,
+          sources,
+          id: entry.id,
+          revision: entry.revision,
+          lang: lang ?? null,
+          ...(issue ? { refusal: issue } : {
             references: {
               authored: 0,
               effective: 0,
@@ -774,6 +773,12 @@ export class GlobalsPublisher {
               conservativeTitles: 0,
             },
           }),
+        });
+        if (issue && Buffer.byteLength(json(proof), 'utf8') > limits.metadataBytes) continue;
+        this.write(
+          tree,
+          path,
+          proof,
           limits.metadataBytes,
         );
       }

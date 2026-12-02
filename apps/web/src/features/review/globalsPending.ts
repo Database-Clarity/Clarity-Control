@@ -16,7 +16,9 @@ import {
   usesEnglishFallback,
   withGlobalTranslationAge,
   withImportedGlobalsFallback,
+  withWithdrawnExports,
   translationAge,
+  translationMaxAge,
   type FallbackReview,
   type GlobalRecord,
   type GlobalsInPlaceOptions,
@@ -106,7 +108,7 @@ export function globalEntries(
       name: pending.name,
       ...globalCategory(data),
       markerOnly: false,
-      ...(only.has(pending.id) && unpublishable === undefined && !fallbackChanges?.has(pending.id)
+      ...(only.has(pending.id) && !pending.withdrawal && unpublishable === undefined && !fallbackChanges?.has(pending.id)
         ? { translationOnly: true }
         : {}),
       isNew: pending.change === 'new',
@@ -114,6 +116,10 @@ export function globalEntries(
         ? {}
         : { savedVersion: fallbackVersion(pending.digest, fallbackChanges?.get(pending.id)) }),
       ...(fallbackChanges?.has(pending.id) && { fallbackChanges: fallbackChanges.get(pending.id) }),
+      ...(pending.withdrawal && { pendingWithdrawals: [{
+        name: pending.name,
+        ...pending.withdrawal,
+      }] }),
       ...(unpublishable === undefined ? {} : { unpublishable }),
     };
     entry.part = {
@@ -170,7 +176,7 @@ function publishedDefinitions(bundle: Bundle) {
     const entry = saved.get(id);
     const change = pending.get(id);
     const publishedBodies = bundle.globalsReviewDefinitions?.[id];
-    if (!change && entry?.tombstone) continue;
+    if (!change && entry?.tombstone && !bundle.translationFallbacks?.globalWithdrawals?.[id]) continue;
     const { kind, name } = change ?? entry!;
     const before: Definitions['titles'][string] = {};
     const after: Definitions['titles'][string] = {};
@@ -217,9 +223,22 @@ function reviewDefinitions(
   const published = publishedDefinitions(bundle);
   const fallbacks = bundle.translationFallbacks;
   const saved = bundle.globals?.entries ?? [];
-  const bind = (options: GlobalsInPlaceOptions) => fallbacks
-    ? withGlobalTranslationAge(
-        options,
+  const bind = (options: GlobalsInPlaceOptions) => {
+    if (!fallbacks) return options;
+    const definitions = { ...options.definitions };
+    if (side === 'next' && evaluationAt !== undefined) {
+      for (const [id, withdrawal] of Object.entries(fallbacks.globalWithdrawals ?? {})) {
+        if (evaluationAt <= withdrawal.withdrawnAt + translationMaxAge) continue;
+        const entry = published.translated.get(id);
+        const draft = selected?.has(globalKey(id)) && saved.find((record) => record.id === id);
+        if (!entry || (draft && !draft.tombstone && draft.definitions.en))
+          continue;
+        if (!Object.hasOwn(definitions[entry.kind] ?? {}, entry.name)) continue;
+        definitions[entry.kind] = { ...definitions[entry.kind], [entry.name]: {} };
+      }
+    }
+    return withGlobalTranslationAge(
+        { ...options, definitions },
         [
           ...[...published.translated.values()].filter((entry) => !selected?.has(globalKey(entry.id))),
           ...saved.filter((entry) => selected?.has(globalKey(entry.id))),
@@ -229,8 +248,9 @@ function reviewDefinitions(
           (lang !== 'en' ? fallbacks.globalLanes?.[id]?.[lang] : undefined) ??
             fallbacks.globals[id] ?? 0,
         ),
-      )
-    : options;
+        (id) => fallbacks.globalWithdrawals?.[id]?.englishRevision,
+      );
+  };
   if (side === 'live' || !selected)
     return { ...bind({ definitions: published[side] }), renames: [] };
   const choices =
@@ -253,11 +273,14 @@ function reviewDefinitions(
     }
   }
   for (const { kind, from } of renames) delete next[kind][from];
-  for (const { kind, name, change } of choices) if (change === 'removed') delete next[kind][name];
+  for (const { kind, name, change, withdrawal } of choices)
+    if (change === 'removed' && !withdrawal) delete next[kind][name];
 
-  for (const { id, kind, name, change, languages: cells } of choices) {
-    if (change === 'removed') continue;
-    const definition = { ...(published.saved.get(id) ?? next[kind][name]) };
+  for (const { id, kind, name, change, languages: cells, withdrawal } of choices) {
+    if (change === 'removed' && !withdrawal) continue;
+    const definition = {
+      ...(withdrawal ? next[kind][name] : (published.saved.get(id) ?? next[kind][name])),
+    };
     for (const lang of languages) {
       const cell = cells[lang];
       if (!cell) continue;
@@ -400,6 +423,28 @@ export interface FallbackChange {
   lang: Exclude<Lang, 'en'>;
   english: boolean;
   cause: TranslationFallbackCause;
+}
+
+export interface PendingWithdrawal {
+  name: string;
+  withdrawnAt: number;
+  languages: readonly Exclude<Lang, 'en'>[];
+}
+
+export function withdrawalNotice({ name, withdrawnAt, languages }: PendingWithdrawal, now = Date.now()) {
+  const deadline = withdrawnAt + translationMaxAge;
+  const listed = new Intl.ListFormat('en').format(languages.map(languageLabel));
+  if (now > deadline) return `${name} is pending removal. Publishing will switch the remaining ${listed} uses to English.`;
+  const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(deadline);
+  return `${name} is pending removal in ${listed} until the uses are removed or the deadline passes on ${date} UTC.`;
+}
+
+export function namedWithdrawals(data: EditorData, hash: number): PendingWithdrawal[] {
+  return Object.entries(data.bundle.translationFallbacks?.exportWithdrawals?.[hash] ?? {})
+    .flatMap(([name, { withdrawnAt, retained }]) => {
+      const languages = translatedLanguages.filter((lang) => retained[lang] !== undefined);
+      return languages.length ? [{ name, withdrawnAt, languages }] : [];
+    });
 }
 
 export function fallbackNotice({ lang, english, cause }: FallbackChange): string {
@@ -574,8 +619,16 @@ export function reviewedFallbacks(
 }
 
 export function nextReviewFallbackDeadline(data: EditorData, evaluationAt: number): number {
-  if (!data.bundle.translationFallbacks) return Infinity;
+  const state = data.bundle.translationFallbacks;
+  if (!state) return Infinity;
   let next = Infinity;
+  for (const { withdrawnAt, languages } of Object.values(state.globalWithdrawals ?? {}))
+    if (languages.length && evaluationAt <= withdrawnAt + translationMaxAge)
+      next = Math.min(next, withdrawnAt + translationMaxAge + 1);
+  for (const entries of Object.values(state.exportWithdrawals ?? {}))
+    for (const { withdrawnAt, retained } of Object.values(entries))
+      if (Object.keys(retained).length && evaluationAt <= withdrawnAt + translationMaxAge)
+        next = Math.min(next, withdrawnAt + translationMaxAge + 1);
   const collect = (
     english: string | undefined,
     source: string | undefined,
@@ -630,8 +683,21 @@ function reviewImportOptions(
     if (published && published.hash !== showcaseTooltipHash)
       return { document: renames.length ? rewriteTooltipGlobals(published, renames) : published };
   };
+  const committed = fallbacks?.exportWithdrawals;
+  const withdrawals = side === 'next' && committed
+    ? Object.fromEntries(Object.entries(committed).map(([hash, entries]) => [hash,
+        Object.fromEntries(Object.entries(entries).map(([name, withdrawal]) => [
+          name,
+          evaluationAt > withdrawal.withdrawnAt + translationMaxAge
+            ? { ...withdrawal, retained: {} }
+            : withdrawal,
+        ])),
+      ]))
+    : committed;
   return {
-    options: withImportedGlobalsFallback(definitions, source, {
+    options: withImportedGlobalsFallback(withWithdrawnExports(
+      definitions, withdrawals, (hash) => data.bundle.globalsReviewImports?.[hash]?.hash ?? resolveAlias(hash, data.aliases),
+    ), source, {
       preserveMarkupForPreview: true,
       translationFallback,
     }),

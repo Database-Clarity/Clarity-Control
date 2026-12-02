@@ -103,9 +103,9 @@ const QueueRow = memo(function QueueRow({
             )}
           </span>
         )}
-        {kind && (
+        {(entry.pendingWithdrawals?.length || kind) && (
           <small className={styles.kind} data-kind={kind}>
-            {kind}
+            {entry.pendingWithdrawals?.length ? 'Pending removal' : kind}
           </small>
         )}
       </a>

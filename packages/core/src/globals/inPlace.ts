@@ -10,11 +10,12 @@ import { lowerConsumerMarkup, variableReferences } from '../markup/braces.js';
 import { markupCommentContext, removeMarkupComments } from '../markup/comments.js';
 import { markupInlineRanges, parseLines } from '../markup/lines.js';
 import { markupConditions, markupImports, prepareMarkup } from '../markup/prepare.js';
-import { extractBlocks, extractVariables } from '../markup/syntax.js';
+import { extractBlocks, extractVariables, namedExportBlocks } from '../markup/syntax.js';
 import { globalReferenceSpans } from './references.js';
 import type { MarkupGlobals } from '../markup/types.js';
 import { globalEnglishRevision, type GlobalRecord } from './model.js';
 import { translationAge, type TranslationFallbackMode } from '../translationAge.js';
+import type { TranslationFallbacks } from '../translationFallbacks.js';
 import { importsShowcase } from '../showcasePublication.js';
 import { showcaseTooltipHash } from '../markup/showcase.js';
 
@@ -29,6 +30,44 @@ export interface GlobalsInPlaceOptions {
   unavailable?: Partial<Record<Kind, ReadonlySet<string>>>;
   importFallback?: (source: string, language: Lang) => MissingGlobalTranslation | undefined;
   translationExpired?: (kind: Kind, name: string, language: Lang) => boolean | undefined;
+  projectExports?: (hash: number, language: Lang, text: string) => string;
+  withdrawnExport?: (hash: number, name: string, language: Lang) => 'retained' | 'retired' | undefined;
+  forcedFallback?: (hash: number, language: Lang) => MissingGlobalTranslation | undefined;
+}
+
+export function withWithdrawnExports(
+  options: GlobalsInPlaceOptions,
+  withdrawals: TranslationFallbacks['exportWithdrawals'],
+  canonical: (hash: number) => number,
+): GlobalsInPlaceOptions {
+  if (!withdrawals || !Object.keys(withdrawals).length) return options;
+  return {
+    ...options,
+    projectExports(hash, lang, text) {
+      if (lang === 'en') return text;
+      const entries = withdrawals[hash];
+      if (!entries) return text;
+      const seen = new Set<string>();
+      let out = '', at = 0;
+      for (const { from, to, name } of namedExportBlocks(text)) {
+        if (!Object.hasOwn(entries, name)) continue;
+        out += text.slice(at, from);
+        if (!seen.has(name)) out += entries[name].retained[lang] ?? '';
+        seen.add(name);
+        at = to;
+      }
+      out += text.slice(at);
+      for (const [name, { retained }] of Object.entries(entries))
+        if (retained[lang] !== undefined && !seen.has(name)) out += `\n${retained[lang]}`;
+      return out;
+    },
+    withdrawnExport(hash, name, lang) {
+      if (lang === 'en') return;
+      const entries = withdrawals[canonical(hash)];
+      if (entries && Object.hasOwn(entries, name))
+        return entries[name].retained[lang] === undefined ? 'retired' : 'retained';
+    },
+  };
 }
 
 export class MissingGlobalTranslation extends Error {
@@ -237,11 +276,12 @@ export function globalTranslationExpired(
   entry: GlobalRecord,
   language: Lang,
   evaluationAt: number,
+  withdrawnRevision?: string,
 ) {
   return (
     language !== 'en' &&
     translationAge(
-      globalEnglishRevision(entry.definitions.en),
+      globalEnglishRevision(entry.definitions.en) ?? withdrawnRevision,
       entry.definitions[language]?.sourceRevision,
       entry.englishSuccessors,
       evaluationAt,
@@ -253,6 +293,7 @@ export function withGlobalTranslationAge(
   options: GlobalsInPlaceOptions,
   entries: readonly GlobalRecord[],
   evaluationAt: (id: string, language: Lang) => number | undefined,
+  withdrawnRevision?: (id: string) => string | undefined,
 ): GlobalsInPlaceOptions {
   const records = new Map(
     entries
@@ -265,7 +306,7 @@ export function withGlobalTranslationAge(
       const entry = records.get(`${kind}:${name}`);
       const instant = entry && evaluationAt(entry.id, language);
       return entry !== undefined && instant !== undefined
-        ? globalTranslationExpired(entry, language, instant)
+        ? globalTranslationExpired(entry, language, instant, withdrawnRevision?.(entry.id))
         : undefined;
     },
   };
@@ -504,7 +545,12 @@ export function withImportedGlobalsFallback(
           input.options ??
           (input.draft
             ? options
-            : { definitions: options.definitions, translationExpired: options.translationExpired });
+            : {
+                definitions: options.definitions,
+                translationExpired: options.translationExpired,
+                projectExports: options.projectExports,
+                forcedFallback: options.forcedFallback,
+              });
         const tooltip =
           lang === undefined
             ? document
@@ -575,6 +621,9 @@ export function withImportedGlobalsFallback(
       if (visited.has(key)) continue;
       visited.add(key);
       const hash = Number(target);
+      const withdrawal = options.withdrawnExport?.(hash, name, lang);
+      if (withdrawal === 'retired')
+        return new MissingGlobalTranslation('exports', `${name} from ${hash}`, lang, 'stale', hash);
       const targetCell = inspect(hash, lang);
       if (!targetCell) continue;
       const { editor, causes } = targetCell;
@@ -588,8 +637,8 @@ export function withImportedGlobalsFallback(
       const imported = local && !local.englishFallback ? read(local) : undefined;
       if (
         !imported?.trim() &&
-        editor?.en &&
-        read(editor.en)?.trim()
+        ((editor?.en && read(editor.en)?.trim()) ||
+          (withdrawal === 'retained' && local?.englishFallback))
       )
         return new MissingGlobalTranslation(
           'exports',

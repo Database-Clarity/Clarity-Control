@@ -109,5 +109,9 @@ export function recordFallbacks(
     state.globals[id] = receipt.ageAt;
     if (state.globalLanes) delete state.globalLanes[id];
   }
+  if (receipt.inPlace?.globalWithdrawals)
+    state.globalWithdrawals = receipt.inPlace.globalWithdrawals;
+  if (receipt.inPlace?.exportWithdrawals)
+    state.exportWithdrawals = receipt.inPlace.exportWithdrawals;
   tree[translationFallbacksPath] = pub.git.writeBlob(JSON.stringify(state, null, 2) + '\n');
 }

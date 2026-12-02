@@ -36,6 +36,7 @@ import {
   exportGlobalsProof,
   neutralRenameHashes,
   planInPlaceRelease,
+  planNamedWithdrawals,
   proveInPlaceInputs,
   refillImportedTooltips,
 } from './globalsInPlace.js';
@@ -255,10 +256,13 @@ async function ordinaryParity() {
         ageAt === undefined
           ? undefined
           : { evaluationAt: ageAt, state: committedFallbacks(publisher, tree, base) },
+        tooltips,
       );
       if (
         stableStringify(release.globals) !== stableStringify(receipt.inPlace!.globals) ||
-        stableStringify(release.refusals) !== stableStringify(receipt.inPlace!.refusals ?? [])
+        stableStringify(release.refusals) !== stableStringify(receipt.inPlace!.refusals ?? []) ||
+        stableStringify(release.globalWithdrawals ?? {}) !==
+          stableStringify(receipt.inPlace!.globalWithdrawals ?? {})
       )
         throw new Error('Receipt shared definitions differ from the request');
       const neutral = ageAt === undefined
@@ -276,16 +280,22 @@ async function ordinaryParity() {
         ...base,
         perks: { ...base.perks, ...release.refills } as LegacyInput['perks'],
       };
+      const scopedAliases = activeAliases(aliases, selectedMoves);
+      const plan = { ...release, live };
+      planNamedWithdrawals(publisher, tree, plan, active, scopedAliases);
+      if (stableStringify(plan.exportWithdrawals ?? {}) !==
+        stableStringify(receipt.inPlace!.exportWithdrawals ?? {}))
+        throw new Error('Receipt withdrawn exports differ from its snapshots');
       const options = authoredInPlaceOptions(
         publisher,
         tree,
         ageAt === undefined ? base : live,
-        release,
+        plan,
         active,
-        activeAliases(aliases, selectedMoves),
+        scopedAliases,
       );
       return {
-        ...release,
+        ...plan,
         options,
         documents,
         active,

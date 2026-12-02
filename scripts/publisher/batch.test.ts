@@ -685,7 +685,7 @@ describe.each(['simulator', 'remote'] as const)('%s: scheduled batch core path',
 });
 
 describe('scheduled batches (simulator)', () => {
-  it.each([false, true])('handles an armed named export removal, with selected downstream reader %s', async (mixed) => {
+  it.each([false, true])('handles a scheduled English export withdrawal with an English user %s', async (mixed) => {
     const f = await setup();
     const source = tip({ text: {
       en: entry('English source\nexport Info (\nEnglish line\n)'),
@@ -695,7 +695,7 @@ describe('scheduled batches (simulator)', () => {
       en: entry('English bridge\nexport Clean (\nEnglish Clean\n)\nexport hidden Extra (\nimport Info from 123\n)'),
       de: entry('Deutsche Brücke\nexport Clean (\nDeutsches Clean\n)\nexport hidden Extra (\nimport Info from 123\n)'),
     } : {
-      en: entry('English introduction\nimport Info from 123'),
+      en: entry('English introduction without Info'),
       de: entry('Deutsche Einleitung\nimport Info from 123'),
     } }, 124);
     const downstream = tip({ text: {
@@ -723,12 +723,11 @@ describe('scheduled batches (simulator)', () => {
     });
     const proposed = { ...source, text: {
       ...source.text,
-      de: {
-        ...entry('Deutsche Quelle ohne Info', '2030-03-17T12:00:00.000Z'),
-        sourceUpdatedAt: source.text.en!.updatedAt,
-      },
+      en: entry('English source without Info', '2030-03-17T12:00:00.000Z'),
     } };
-    const members = [{ hash: 123, base: source, proposed }];
+    const members: { hash: number; base: Tooltip; proposed: Tooltip }[] = [
+      { hash: 123, base: source, proposed },
+    ];
     if (mixed) members.push({ hash: 125, base: downstream, proposed: {
       ...downstream,
       text: {
@@ -748,7 +747,7 @@ describe('scheduled batches (simulator)', () => {
         status: 'draft', claim: null,
         result: {
           status: 'rejected',
-          error: expect.stringMatching(/Publish .*#123.* first, then review .*#125/),
+          error: expect.stringMatching(/export Info from tooltip #123.*English.*#124/),
         },
       });
       expect(f.git.head(L)).toBe(previous);
@@ -756,10 +755,14 @@ describe('scheduled batches (simulator)', () => {
     }
     expect(result, JSON.stringify(result)).toMatchObject({ status: 'published' });
     expect(f.live().perks[124]).toMatchObject({
-      editor: { de: { main: reader.text.en!.text, englishFallback: true } },
+      editor: { de: { main: reader.text.de!.text } },
     });
     const [published] = f.receipts();
     expect(f.pub.receipt(published, OP)?.ageAt).toBe(START);
+    expect(f.pub.receipt(published, OP)?.inPlace?.exportWithdrawals?.[123].Info).toMatchObject({
+      withdrawnAt: START,
+      retained: { de: expect.stringContaining('Deutsche Zeile') },
+    });
     expect(f.read('live/tooltips/124.json')).toEqual(reader);
     // Replay the real receipt with the parity CLI. The adapter controls here isolate the
     // receipt check. Pinned real data covers the separate converter-byte controls.

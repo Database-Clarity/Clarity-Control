@@ -190,6 +190,7 @@ import {
   neutralRenameHashes,
   provePublication,
   planInPlaceRelease,
+  planNamedWithdrawals,
   refillImportedTooltips,
   requireGlobalsMode,
   rewritePushed,
@@ -273,7 +274,13 @@ export interface Receipt {
   batchId?: string;
   contentRevision?: number;
   globals?: GlobalReleaseReceipt;
-  inPlace?: { globals: string[]; refills: number[]; refusals?: { id: string; error: string }[] };
+  inPlace?: {
+    globals: string[];
+    refills: number[];
+    refusals?: { id: string; error: string }[];
+    globalWithdrawals?: ReturnType<typeof planInPlaceRelease>['globalWithdrawals'];
+    exportWithdrawals?: ReturnType<typeof planInPlaceRelease>['exportWithdrawals'];
+  };
   /** Whole-selection requests only: the rows held back, derived again at RECORD. */
   held?: HeldRow[];
   translations?: {
@@ -1719,7 +1726,9 @@ export class Publisher {
       bytes,
       outcome:
         bytes === this.git.blob(tree['liveDescriptions.json']) &&
-        !Object.keys(r.translations?.data ?? {}).length
+        !Object.keys(r.translations?.data ?? {}).length &&
+        !r.inPlace?.globalWithdrawals &&
+        !r.inPlace?.exportWithdrawals
           ? 'unchanged'
           : 'published',
     };
@@ -2040,6 +2049,8 @@ export class Publisher {
               },
               live,
               checkInstalledPin,
+              undefined,
+              documents,
             );
             const selected = selectedInactiveMoves(moves, kept, aliases);
             options = authoredInPlaceOptions(
@@ -2258,7 +2269,7 @@ export class Publisher {
       const ageAt = verifier.publicationAgeAt(frozen, signed);
       if (ageAt !== receipt.ageAt)
         throw new Error('Receipt evaluation instant differs from its request');
-      const inPlace = verifier.inPlaceOptions(frozen, signed, receipt.liveParent, false, ageAt);
+      const inPlace = verifier.inPlaceOptions(frozen, signed, receipt.liveParent, false, ageAt, documents);
       const neutral =
         ageAt === undefined
           ? neutralRenameHashes(this, frozen, receipt.entries, inPlace.rewritten)
@@ -2272,13 +2283,15 @@ export class Publisher {
         aliases,
       );
       const active = publishable.filter(({ hash }) => !isMovedInactive(hash, selected));
+      const liveAliases = activeAliases(aliases, selected);
+      planNamedWithdrawals(verifier, frozen, inPlace, active, liveAliases);
       const globalsInPlace = authoredInPlaceOptions(
         verifier,
         frozen,
         inPlace.live,
         inPlace,
         active,
-        activeAliases(aliases, selected),
+        liveAliases,
       );
       assertInPlaceDocuments(active, globalsInPlace);
       if (signed.kind === 'batch') assertScheduledGlobalNames(active, inPlace);
@@ -2300,7 +2313,7 @@ export class Publisher {
           frozen,
           inPlace,
           active,
-          activeAliases(aliases, selected),
+          liveAliases,
           exported,
         );
         provePublication(
@@ -2758,7 +2771,7 @@ export class Publisher {
           receipt.ageAt === undefined && inPlace
             ? neutralRenameHashes(this, tree, receipt.entries, inPlace.rewritten)
             : undefined;
-        if (inPlace && receipt.inPlace?.globals.length) {
+        if (inPlace && (receipt.inPlace?.globals.length || receipt.inPlace?.globalWithdrawals)) {
           rewritePushed(this, tree, pushed, inPlace.rewritten);
           for (const [hash, tooltip] of inPlace.rewritten)
             tree[`live/tooltips/${hash}.json`] = this.git.writeBlob(json(tooltip));
@@ -3378,7 +3391,7 @@ export class Publisher {
           );
           if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
           const ageAt = this.publicationAgeAt(tree, push);
-          const inPlace = this.inPlaceOptions(tree, push, live, true, ageAt);
+          const inPlace = this.inPlaceOptions(tree, push, live, true, ageAt, tooltips);
           const neutral =
             ageAt === undefined
               ? neutralRenameHashes(this, tree, entries, inPlace.rewritten)
@@ -3620,13 +3633,15 @@ export class Publisher {
       return { error: setBonusHoldMessage, proposalRejected: true };
     let exported: ReturnType<typeof exportLegacy>;
     try {
+      const liveAliases = activeAliases(aliases, moves);
+      planNamedWithdrawals(this, tree, inPlace, active, liveAliases);
       const globalsInPlace = authoredInPlaceOptions(
         this,
         tree,
         inPlace.live,
         inPlace,
         active,
-        activeAliases(aliases, moves),
+        liveAliases,
       );
       assertInPlaceDocuments(active, globalsInPlace);
       exported = exportWithInactiveMoves(tooltips, now, this.options.facts, aliases, moves, {
@@ -3640,7 +3655,7 @@ export class Publisher {
           tree,
           inPlace,
           active,
-          activeAliases(aliases, moves),
+          liveAliases,
           exported,
         );
         provePublication(
@@ -3700,6 +3715,7 @@ export class Publisher {
     live: string,
     checkInstalledPin = true,
     ageAt = this.publicationAgeAt(tree, payload),
+    documents: readonly Tooltip[] = [],
   ) {
     try {
       const selection = payload.kind === 'push' ? (payload.globals ?? []) : [];
@@ -3729,6 +3745,7 @@ export class Publisher {
         ageAt === undefined
           ? undefined
           : { evaluationAt: ageAt, state: committedFallbacks(this, tree, input) },
+        documents,
       );
       return {
         ...plan,
@@ -3814,6 +3831,8 @@ export class Publisher {
           .filter((hash) => !exported[hash])
           .map(Number),
         ...(plan.refusals.length ? { refusals: plan.refusals } : {}),
+        ...(plan.globalWithdrawals && { globalWithdrawals: plan.globalWithdrawals }),
+        ...(plan.exportWithdrawals && { exportWithdrawals: plan.exportWithdrawals }),
       },
     };
   }
@@ -3999,7 +4018,7 @@ export class Publisher {
       return { failure: { status: 'rejected', error: proposedPairError.message } };
     let inPlace;
     try {
-      inPlace = this.inPlaceOptions(tree, payload, live, true, ageAt);
+      inPlace = this.inPlaceOptions(tree, payload, live, true, ageAt, tooltips);
     } catch (error) {
       return { failure: { status: 'rejected', error: String(error), retryable: true } };
     }

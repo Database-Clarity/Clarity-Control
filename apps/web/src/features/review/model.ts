@@ -15,10 +15,12 @@ import { clearedTooltips } from './cleared';
 import {
   fallbackVersion,
   globalEntries,
+  namedWithdrawals,
   nextReviewFallbackDeadline,
   reviewGlobalsAt,
   tooltipFallbackChanges,
   type FallbackChange,
+  type PendingWithdrawal,
 } from './globalsPending';
 import { heldSetBonus } from './setBonusHold';
 import { useReviewQueue } from './queueStore';
@@ -51,6 +53,7 @@ export interface PendingTooltip {
   /** Saved version from the existing pending comparison; absent if the saved text is unavailable. */
   savedVersion?: string;
   fallbackChanges?: readonly FallbackChange[];
+  pendingWithdrawals?: readonly PendingWithdrawal[];
   inactiveChange?: 'remove' | 'restore';
   /** The removal is of cleared English text, not of a move to Inactive. */
   cleared?: true;
@@ -269,9 +272,10 @@ async function computePending(
       ? []
       : tooltipFallbackChanges(data, tooltip, evaluationAt,
         freshlyPublished ? acknowledgment.fallback : undefined);
+    const pendingWithdrawals = removing ? [] : namedWithdrawals(data, tooltip.hash);
     if (
       (removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker &&
-      !fallbackChanges.length
+      !fallbackChanges.length && !pendingWithdrawals.length
     )
       return null;
     const item = data.items[tooltip.hash];
@@ -290,6 +294,7 @@ async function computePending(
       pushedMarker !== undefined &&
       pushedMarker === data.bundle.pushed[tooltip.hash] &&
       !fallbackChanges.length &&
+      !pendingWithdrawals.length &&
       !removing &&
       !restoring &&
       !inactiveAliases.length;
@@ -303,12 +308,14 @@ async function computePending(
         !removing &&
         !restoring &&
         !fallbackChanges.length &&
+        !pendingWithdrawals.length &&
         !inactiveAliases.length &&
         pushedMarker !== undefined &&
         saved.bare === pushedMarker,
       isNew: pushedMarker === undefined,
       savedVersion: removing ? `remove:${saved.hash}` : fallbackVersion(saved.hash, fallbackChanges),
       ...(fallbackChanges.length ? { fallbackChanges } : {}),
+      ...(pendingWithdrawals.length ? { pendingWithdrawals } : {}),
       ...(pushedMarker !== undefined ? { pushed: pushedMarker } : {}),
       ...(removing
         ? { inactiveChange: 'remove' as const }

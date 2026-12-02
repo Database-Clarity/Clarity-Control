@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { langSchema } from './languages.js';
-import { globalIdSchema } from './globals/model.js';
+import { globalIdSchema, globalRevisionSchema } from './globals/model.js';
 
 const hashKey = z
   .string()
@@ -22,6 +22,17 @@ export const fallbackReviewSchema = z
 export type FallbackReview = z.infer<typeof fallbackReviewSchema>;
 
 const instant = z.number().int().nonnegative();
+export const globalWithdrawalSchema = z.object({
+  withdrawnAt: instant,
+  languages,
+  englishRevision: globalRevisionSchema.optional(),
+}).strict();
+export type GlobalWithdrawal = z.infer<typeof globalWithdrawalSchema>;
+export const exportWithdrawalSchema = z.object({
+  withdrawnAt: instant,
+  retained: z.partialRecord(language, z.string()),
+}).strict();
+export type ExportWithdrawal = z.infer<typeof exportWithdrawalSchema>;
 export const translationFallbacksSchema = z
   .object({
     tooltips: z.record(
@@ -36,6 +47,8 @@ export const translationFallbacksSchema = z
     ),
     globals: z.record(globalIdSchema, instant),
     globalLanes: z.record(globalIdSchema, z.partialRecord(language, instant)).optional(),
+    globalWithdrawals: z.record(globalIdSchema, globalWithdrawalSchema).optional(),
+    exportWithdrawals: z.record(hashKey, z.record(z.string(), exportWithdrawalSchema)).optional(),
   })
   .strict();
 export type TranslationFallbacks = z.infer<typeof translationFallbacksSchema>;

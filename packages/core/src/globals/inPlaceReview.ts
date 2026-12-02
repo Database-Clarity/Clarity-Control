@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { langSchema } from '../languages.js';
 import { hashSchema } from '../legacy.js';
+import { globalWithdrawalSchema } from '../translationFallbacks.js';
 import { globalDigestSchema, globalIdSchema, globalKindSchema } from './model.js';
 
 const oid = z.string().regex(/^[0-9a-f]{40}$/);
@@ -55,6 +56,7 @@ export const globalsPendingSchema = z.array(
     ),
     affected: z.array(hashSchema),
     refusal: z.string().optional(),
+    withdrawal: globalWithdrawalSchema.optional(),
   }),
 );
 export type GlobalsPending = z.infer<typeof globalsPendingSchema>;
