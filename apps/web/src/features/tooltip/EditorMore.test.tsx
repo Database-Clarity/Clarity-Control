@@ -204,6 +204,45 @@ describe('More (phone tool row)', () => {
     expect(button('Add to worklist')?.closest('[role=dialog]')).toBe(sheet);
     expect(button('Move to Inactive')?.closest('[role=dialog]')).toBe(sheet);
   });
+
+  it('reuses the interface scale across closed header renders and keeps both popovers sized', async () => {
+    phone(false);
+    const rootStyle = document.documentElement.style;
+    const before = rootStyle.fontSize;
+    const computedStyle = vi.spyOn(window, 'getComputedStyle');
+    const spies = handlers();
+    const setScale = (fontSize: string) =>
+      act(() => {
+        rootStyle.fontSize = fontSize;
+        window.dispatchEvent(new Event('clarity-ui-scale'));
+      });
+    try {
+      setScale('16px');
+      await mount(spies);
+      computedStyle.mockClear();
+      await mount(spies, { inactive: true });
+      expect(
+        computedStyle.mock.calls.filter(([element]) => element === document.documentElement),
+      ).toHaveLength(0);
+
+      await openMore();
+      const more = q('[role="dialog"][aria-label="Editor tools"]')!;
+      expect(more.style.width).toBe('460px');
+      setScale('20px');
+      expect(more.style.width).toBe('575px');
+      await click(button('Close Editor tools'));
+
+      await click(button('Discard this draft'));
+      const discard = q('[role="dialog"][aria-label="Discard draft"]')!;
+      expect(discard.style.width).toBe('400px');
+      await click(button('Cancel'));
+      expect(document.activeElement).toBe(button('Discard this draft'));
+      expect(spies.onDiscard).not.toHaveBeenCalled();
+    } finally {
+      computedStyle.mockRestore();
+      setScale(before);
+    }
+  });
 });
 
 describe('inline tools (phone tool row)', () => {

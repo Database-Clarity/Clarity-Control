@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Popover } from '../../ui/Popover';
-import { scaledPx } from '../../ui/scale';
+import { useScaleFactor } from '../../ui/usePaneDivider';
 import type { GroupedPerk } from './grouping';
 import { groupedLabel, groupedTitle } from './GroupedPerks';
 import { editLabel, type OverrideTarget } from './variants';
@@ -56,6 +56,7 @@ export function EditorMore({
   extra?: React.ReactNode;
 }) {
   const [groupedOpen, setGroupedOpen] = useState(false);
+  const scale = useScaleFactor();
   if (rows) {
     markup = rows.has('markup') ? markup : undefined;
     draft = draft && rows.has('discard');
@@ -70,7 +71,7 @@ export function EditorMore({
       flush
       contain
       // A short menu of actions; the grouped list needs room for its kind, hash, and name columns.
-      width={scaledPx(grouped ? 460 : 280)}
+      width={(grouped ? 460 : 280) * scale}
       triggerLabel="More editor tools"
       triggerTitle="More editor tools"
       trigger={<span className={styles.dots} aria-hidden="true" />}
@@ -238,6 +239,7 @@ export function DiscardConfirm({
   saving: boolean;
   onDiscard(): void;
 }) {
+  const scale = useScaleFactor();
   // While saving, the same button, disabled (nothing to ask).
   if (saving)
     return (
@@ -252,7 +254,7 @@ export function DiscardConfirm({
       flush
       contain
       // A short question on one line, its buttons below: no wide bar beside the header.
-      width={scaledPx(320)}
+      width={320 * scale}
       triggerLabel="Discard this draft"
       trigger="Discard"
     >
