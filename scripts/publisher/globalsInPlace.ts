@@ -1085,7 +1085,7 @@ function selectedRelease(
     }
   } else {
     const updatedWithdrawals = { ...pending };
-    const affectedDocs = liveDocs.map((doc) => replacements.get(doc.hash) ?? doc);
+    const affectedDocs = [...new Map([...liveDocs, ...documents].map((doc) => [doc.hash, doc])).values()];
     const affectedEntries = [...new Map(
       [...published.store.entries, ...selected].map((entry) => [entry.id, entry]),
     ).values()];

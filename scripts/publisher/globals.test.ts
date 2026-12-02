@@ -1352,6 +1352,32 @@ describe('in-place shared text publication', () => {
     }
   });
 
+  it('retains a global for a never-published reader in its first withdrawal', async () => {
+    const f = await inPlaceFixture();
+    arm(f);
+    f.change({ 'tooltips/141.json': tooltip(141, 'English control') });
+    await pushArmed(f, '0', [141]);
+    f.options.facts[145] = { name: 'New reader', type: 'Weapon Perk' };
+    expect(live(f).perks[145]).toBeUndefined();
+    const reader = tooltip(145, 'English without Beta');
+    reader.text.de = cell('Wert #Beta');
+    delete f.entry.definitions.en;
+    f.change({ 'tooltips/145.json': reader, [f.entryPath]: f.entry });
+    const row = pending(f).find(({ id }) => id === f.entry.id)!;
+    const bundle = f.pub.read<EditorData['bundle']>(f.git.tree(f.pub.head('editor-data-bundle')), 'bundle.json')!;
+    const review = { ...presentGeneratorCatalog([], {}), aliases: f.options.aliases, bundle };
+    const next = publishedCell(review, reader, 'de', 'next', new Set([145, row.hash]), now);
+    expect(next.language).toBe('de');
+    await pushArmed(f, '1', [145], {}, selection(row));
+    expect(f.read(translationFallbacksPath).globalWithdrawals[f.entry.id]).toMatchObject({
+      withdrawnAt: now, languages: ['de'],
+    });
+    const input = live(f);
+    const legacy = JSON.parse(Buffer.from(buildLegacy(input, 'clarity')).toString());
+    expect(JSON.stringify(legacy[145].descriptions.de)).toContain('Wert 80');
+    expect(formatV2Text(input, 145, 'de')).toContain('Wert 80');
+  });
+
   it.each([
     { label: 'a related German tooltip after the deadline', existing: true, offset: 1, remaining: ['fr'], language: 'en' },
     { label: 'a new German tooltip at the deadline', existing: false, offset: 0, remaining: ['de', 'fr'], language: 'de' },
