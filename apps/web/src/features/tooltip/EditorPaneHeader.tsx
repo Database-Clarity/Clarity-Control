@@ -10,6 +10,7 @@ import type { GroupedPerk } from './grouping';
 import { editLabel, type OverrideTarget } from './variants';
 import styles from './TooltipPage.module.scss';
 import { MarksControl, useHeaderMarks } from '../marks/MarksControl';
+import type { RawMarkupControl } from '../editor/ClarityEditor';
 
 /** "Read-only: sign in to edit." -> "Read-only". */
 export const shortReason = (reason: string) => reason.split(':')[0].trim();
@@ -34,6 +35,7 @@ export function EditorPaneHeader({
   onBack,
   grouped,
   markup,
+  rawControl,
   queue,
   queueBack,
   draftLoader,
@@ -62,6 +64,8 @@ export function EditorPaneHeader({
   grouped?: GroupedPerk[];
   /** Shows and hides the markup row; undefined where the text is read-only. */
   markup?: { open: boolean; toggle(): void };
+  /** Undefined off touch layouts. Null reserves the button while the editor loads. */
+  rawControl?: RawMarkupControl | null;
   /** Queue mode only: position, Previous, Next, and the way back to the Translations queue. */
   queue?: React.ReactNode;
   /** Queue mode only: the way back to the queue, for the phone's More sheet. */
@@ -91,6 +95,7 @@ export function EditorPaneHeader({
           onBack,
           grouped,
           markup,
+          rawControl,
           queue,
           queueBack,
           draftLoader,
@@ -113,6 +118,7 @@ export function EditorPaneHeader({
         onBack,
         grouped,
         markup,
+        rawControl,
         queue,
         queueBack,
         draftLoader,
@@ -124,6 +130,25 @@ export function EditorPaneHeader({
         reserveDraft,
       }}
     />
+  );
+}
+
+function RawMarkupButton({ control }: { control: RawMarkupControl | null }) {
+  return (
+    <button
+      type="button"
+      className={styles.ghost}
+      data-raw-toggle
+      aria-pressed={control?.active ?? false}
+      aria-label="Raw markup"
+      aria-keyshortcuts="Control+Shift+Period"
+      title="Show the raw markup instead of symbols and colours (Ctrl+Shift+.)"
+      disabled={!control}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={control?.toggle}
+    >
+      Raw
+    </button>
   );
 }
 
@@ -337,6 +362,7 @@ function DesktopToolRow({
   onBack,
   grouped,
   markup,
+  rawControl,
   queue,
   draftLoader,
   destination,
@@ -376,6 +402,7 @@ function DesktopToolRow({
       Boolean(queue),
       Boolean(draftLoader),
       Boolean(markup),
+      rawControl !== undefined,
       Boolean(worklistControl),
       marksShown,
     ].join('|'),
@@ -449,6 +476,7 @@ function DesktopToolRow({
           )}
         </span>
       )}
+      {rawControl !== undefined && <RawMarkupButton control={rawControl} />}
       {markupTools}
       {queue}
       <span
@@ -586,6 +614,7 @@ function PhoneToolRow({
   onBack,
   grouped,
   markup,
+  rawControl,
   queue,
   queueBack,
   draftLoader,
@@ -620,6 +649,7 @@ function PhoneToolRow({
         <span className={styles.dot} style={{ visibility: 'hidden' }} aria-hidden="true" />
       )}
       {draftLoader}
+      {rawControl !== undefined && <RawMarkupButton control={rawControl} />}
       <PhoneTools
         // The tools fit the room left of them: they measure again when the draft button comes or goes.
         key={draftLoader ? 'after-draft' : 'tools'}

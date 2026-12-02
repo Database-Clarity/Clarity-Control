@@ -7,10 +7,12 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type Ref,
 } from 'react';
 import {
   defaultKeymap,
@@ -203,6 +205,8 @@ function parkHelpWhenQuiet(ready: () => boolean, park: () => void): () => void {
 const documentLoad = Annotation.define<boolean>();
 const noTagSelection = { kind: 'none' } as const;
 
+export type RawMarkupControl = { active: boolean; toggle(): void };
+
 export interface ClarityEditorProps {
   value: string;
   lang: Lang;
@@ -244,6 +248,8 @@ export interface ClarityEditorProps {
   usage?: UsageCorpus;
   /** Draws icon and colour tags as symbols (Ctrl+Shift+. shows the raw markup). Off for stored forms. */
   symbols?: boolean;
+  /** Moves the raw markup toggle to the editor pane's touch toolbar. */
+  rawControlRef?: Ref<RawMarkupControl>;
   /** Carries find and replace across tooltips in this tab. Off for stored forms (a second editor). */
   findMemory?: boolean;
   /** Detach the expensive editor surface while selection input is still arriving. */
@@ -327,6 +333,7 @@ export function ClarityEditor({
   onOpenTooltip,
   usage,
   symbols = true,
+  rawControlRef,
   findMemory = true,
   suspended = false,
   stepping = false,
@@ -463,6 +470,10 @@ export function ClarityEditor({
   const rawRef = useRef(false);
   const [rawView, setRawView] = useState(false);
   const flipRawView = useCallback(() => view.current && toggleRawView(view.current), []);
+  useImperativeHandle(rawControlRef, () => ({ active: rawView, toggle: flipRawView }), [
+    rawView,
+    flipRawView,
+  ]);
   const symbolsOn = useRef(symbols);
   const chipHooks = useRef({
     acceptKey: () => acceptKeyRef.current,
@@ -1137,7 +1148,7 @@ export function ClarityEditor({
           view={view}
           globals={globals}
           usage={usage}
-          rawView={symbols && !docked ? rawView : undefined}
+          rawView={symbols && !docked && !rawControlRef ? rawView : undefined}
           onRawView={flipRawView}
           docked={docked}
           disabled={readOnly && !pending}
@@ -1297,8 +1308,8 @@ export function ClarityEditor({
         onPanel={onPanel}
         // The docked bar carries Suggest; the status bar keeps it otherwise.
         onSuggest={readOnly || docked ? undefined : suggestHere}
-        // The markup row carries this toggle; the bar keeps it while the row is not shown or docked.
-        rawView={symbols && (!rowShown || docked) ? rawView : undefined}
+        // The touch toolbar owns this toggle when attached. Else use the markup row or status bar.
+        rawView={symbols && !rawControlRef && (!rowShown || docked) ? rawView : undefined}
         onRawView={flipRawView}
       />
     </div>
