@@ -10,6 +10,7 @@ import {
   CompareLines,
   PreviewColumn,
   versionLabels,
+  type CompareDecoration,
   type EnhancedView,
   type PreviewColumnProps,
 } from './PreviewColumn';
@@ -261,10 +262,10 @@ describe('PreviewColumn', () => {
         .join('')
         .trim();
     expect(ink('del[title="Base only"]')).toBe('14');
-    expect(ink('ins[title="Enhanced only"]')).toBe('13');
+    expect(ink('ins[title="Enhanced only"]')).toBe('🡅13');
     expect(
       row.querySelector('[aria-label="becomes"]')?.closest('[class*=iconGlue]')?.textContent,
-    ).toContain('1413');
+    ).toContain('14🡅13');
     // Compare is one body under the one header: no second perk header.
     expect(host.querySelectorAll('header')).toHaveLength(1);
   });
@@ -278,6 +279,42 @@ describe('PreviewColumn', () => {
     expect(body.querySelector('del')?.textContent?.trim()).toBe('extra');
     expect(body.querySelector('ins, [role="img"]')).toBeNull();
     expect(body.textContent).toBe('Grants extra damage for several seconds.');
+  });
+
+  it('marks enhanced-only text without inserting an enhanced arrow', async () => {
+    await render({
+      baseText: 'Grants damage for several seconds.',
+      enhanced: [{ ...enhanced, text: 'Grants extra damage for several seconds.' }],
+    });
+    const body = host.querySelector('[data-compare]')!;
+    expect(body.querySelector('[aria-label="enhanced"]')).toBeNull();
+    expect(body.querySelector('ins[title="Enhanced only"]')?.textContent?.trim()).toBe('extra');
+    expect(body.textContent).toBe('Grants extra damage for several seconds.');
+  });
+
+  it('renders the authored enhanced arrow and tracks its source offset', async () => {
+    const before = parseMarkup('Grants damage for several seconds.').lines;
+    const after = parseMarkup('Grants <enhanced/> extra damage for several seconds.').lines;
+    const arrow = after[0].linesContent!.find((part) =>
+      part.classNames?.includes('enhancedArrow'),
+    )!;
+    const decorate = vi.fn<CompareDecoration>((part) => part.text);
+    await act(async () =>
+      root.render(
+        <CompareLines
+          comparison={compareRenders(before, after, true)}
+          preview
+          decorate={decorate}
+        />,
+      ),
+    );
+    expect(host.querySelectorAll(`.${styles.enhancedArrow}`)).toHaveLength(1);
+    expect(host.querySelector('[aria-label="enhanced"]')).toBeNull();
+    const altered = decorate.mock.calls.filter(([part]) => part.text?.trim() === 'extra');
+    expect(altered).toHaveLength(1);
+    expect(altered[0][1]).toEqual([
+      { side: 'enhanced', line: after[0], offset: 'Grants '.length + arrow.text!.length + 1 },
+    ]);
   });
 
   it('shows unrelated replacement lines together and keeps common lines once', async () => {

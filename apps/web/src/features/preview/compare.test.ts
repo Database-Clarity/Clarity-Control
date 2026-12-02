@@ -57,7 +57,7 @@ describe('compareRenders', () => {
     expect(change).toMatchObject({ kind: 'change' });
     if (change?.kind !== 'change') throw new Error('no change');
     expect(change.was.map((span) => span.text?.trim())).toEqual(['14']);
-    expect(change.now.map((span) => span.text?.trim())).toEqual(['13']);
+    expect(change.now.map((span) => span.text?.trim())).toEqual(['🡅', '13']);
     // The words around it stay as they are.
     const first = changed.segments![0];
     expect(first.kind).toBe('same');

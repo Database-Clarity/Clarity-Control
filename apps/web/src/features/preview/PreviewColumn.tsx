@@ -397,7 +397,10 @@ function isRewrite(segments: CompareSegment[]) {
   let changed = 0;
   for (const segment of segments) {
     if (segment.kind === 'same') same += ink(segment.spans);
-    else changed += ink(segment.was) + ink(segment.now);
+    else
+      changed +=
+        ink(segment.was) +
+        ink(segment.now.filter((span) => !span.classNames?.includes('enhancedArrow')));
   }
   return changed > (2 * same + changed) * INLINE_MAX_SHARE;
 }
@@ -654,8 +657,8 @@ const CompareRow = memo(
             return { ...part, compareOrigins };
           });
         }
-        const arrow = !preview || segment.now.some(hasInk) || segment.addedArrow;
         const hasOld = preview ? segment.was.some(hasInk) : segment.was.length > 0;
+        const arrow = hasOld && (!preview || segment.now.some(hasInk));
         return [
           ...segment.was.map((part, index) => {
             const offset = x;
@@ -674,26 +677,24 @@ const CompareRow = memo(
           ...(arrow
             ? [
                 {
-                  classNames: [hasOld ? 'arrow' : 'enhancedArrow'],
-                  compareArrow: hasOld ? 'becomes' : 'enhanced',
+                  classNames: ['arrow'],
+                  compareArrow: 'becomes',
                 },
               ]
             : []),
-          ...segment.now.map((part, index) => ({
-            ...part,
-            ...(decorate && {
-              compareOrigins: [
-                {
-                  side: 'enhanced' as const,
-                  line: enhancedLine,
-                  offset: y + (segment.nowOffsets?.[index] ?? 0),
-                },
-              ],
-            }),
-            ...(preview
-              ? hasInk(part) && { compareSide: 'enhanced' }
-              : { compareClass: previewStyles.now }),
-          })),
+          ...segment.now.map((part) => {
+            const offset = y;
+            y += part.text?.length ?? 0;
+            return {
+              ...part,
+              ...(decorate && {
+                compareOrigins: [{ side: 'enhanced' as const, line: enhancedLine, offset }],
+              }),
+              ...(preview
+                ? hasInk(part) && { compareSide: 'enhanced' }
+                : { compareClass: previewStyles.now }),
+            };
+          }),
         ];
       });
       return (

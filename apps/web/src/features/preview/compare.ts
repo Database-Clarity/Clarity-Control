@@ -18,8 +18,6 @@ export type CompareSegment =
       kind: 'change';
       was: MarkupSpan[];
       now: MarkupSpan[];
-      addedArrow: boolean;
-      nowOffsets?: number[];
       baseLength: number;
       enhancedLength: number;
     };
@@ -223,24 +221,11 @@ function segmentsOf(before: MarkupLine, after: MarkupLine, locations: boolean): 
       });
   };
   const change = (was: Token[], now: Token[]) => {
-    // The comparison draws its own arrow between the two values.
-    const shown = now.filter((token) => !token.arrow).map((token) => token.span);
-    // Only an arrow added still reads as a change: the enhanced version marks the spot.
     if (!was.length && !now.length) return;
-    let offset = 0;
-    const nowOffsets = locations
-      ? now.flatMap((token) => {
-          const start = offset;
-          offset += token.span.text?.length ?? 0;
-          return token.arrow ? [] : [start];
-        })
-      : undefined;
     segments.push({
       kind: 'change',
-      ...(nowOffsets && { nowOffsets }),
       was: was.map((token) => token.span),
-      now: shown,
-      addedArrow: now.some((token) => token.arrow),
+      now: now.map((token) => token.span),
       baseLength: length(was),
       enhancedLength: length(now),
     });
