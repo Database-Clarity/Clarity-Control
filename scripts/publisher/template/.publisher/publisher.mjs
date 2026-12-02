@@ -34082,7 +34082,7 @@ function globalUses(entry, previous, documents, entries, historic, activeCell = 
   for (const doc of documents)
     for (const lang of languages2) {
       const cell = doc.text[lang];
-      if (cell && activeCell(doc, lang) && reads(cell.text)) add(lang, `#${doc.hash}`);
+      if (cell && reads(cell.text) && activeCell(doc, lang)) add(lang, `#${doc.hash}`);
     }
   for (const other of entries) {
     if (other.id === entry.id || other.tombstone) continue;
@@ -34272,10 +34272,34 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
     }
   } else {
     const updatedWithdrawals = { ...pending };
-    const affectedDocs = liveDocs.map((doc) => replacements.get(doc.hash) ?? doc);
+    const affectedDocs = [...new Map([...liveDocs, ...documents].map((doc) => [doc.hash, doc])).values()];
     const affectedEntries = [...new Map(
       [...published.store.entries, ...selected].map((entry) => [entry.id, entry])
     ).values()];
+    const inspectDrafts = () => {
+      const entries = affectedEntries.map((entry) => {
+        const old = previous.get(entry.id);
+        if (!requested.has(entry.id) || !old || old.tombstone) return entry;
+        if (withdrawsEnglish(entry, old) || pending?.[entry.id] && !entry.definitions.en)
+          return { ...old, name: entry.name };
+        return { ...entry, definitions: { ...old.definitions, ...entry.definitions } };
+      });
+      const store = { ...published.store, entries };
+      const aliases = age.scopeAliases ?? pub.aliasesAt(tree);
+      const moves = age.scope ? {} : selectedInactiveMoves(
+        pub.movesWithCleared(tree, documents),
+        replacements.keys(),
+        aliases
+      );
+      const options2 = authoredInPlaceOptions(pub, tree, live, {
+        options: atRoot(releaseOptions(store, saved), store),
+        published: { store },
+        rewritten: /* @__PURE__ */ new Map(),
+        age
+      }, documents.filter(({ hash: hash2 }) => !isMovedInactive(hash2, moves)), activeAliases(aliases, moves));
+      return (hash2, lang) => isMovedInactive(hash2, moves) ? void 0 : options2.importedCell?.(hash2, lang);
+    };
+    let draftCell;
     selected = candidates.flatMap((entry) => {
       const old = previous.get(entry.id);
       if (requested.has(entry.id) && entry.definitions.en && !entry.tombstone)
@@ -34287,7 +34311,16 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
       const removedLanes = languages2.filter((lang) => old.definitions[lang] && (!entry.definitions[lang] || entry.tombstone));
       if (!withdrawal && !starts && !removedLanes.length) return [entry];
       const localizedUses = globalUses(entry, old, affectedDocs, affectedEntries, historic, (doc, lang) => {
-        if (replacements.has(doc.hash)) return !usesEnglishFallback(doc, lang, age);
+        if (replacements.has(doc.hash)) {
+          if (lang === "en") return true;
+          try {
+            draftCell ??= inspectDrafts();
+            const cell2 = draftCell(doc.hash, lang);
+            return !!cell2 && !cell2.englishFallback;
+          } catch {
+            return true;
+          }
+        }
         const row = live.perks[doc.hash];
         const cell = row && "editor" in row ? row.editor[lang] : void 0;
         return !!cell && !cell.englishFallback;
@@ -35007,11 +35040,24 @@ function planNamedWithdrawals(pub, tree, plan, documents, aliases) {
           if (block !== void 0) retained[lang] = block;
         }
         if (!decision.availableToSelection && decision.related && priorWithdrawal?.retained[lang]) {
+          const { importFallback } = withImportedGlobalsFallback({
+            definitions: {},
+            withdrawnExport(target, imported, language2) {
+              return canonical(target) === hash2 && imported === name2 ? "retired" : inspection.withdrawnExport?.(target, imported, language2);
+            }
+          }, (target) => {
+            const resolved = canonical(target);
+            if (selected.has(resolved))
+              return { editor: { [lang]: inspection.importedCell?.(target, lang) } };
+            const row = live.perks[resolved];
+            if (row && "editor" in row) return { editor: { [lang]: row.editor[lang] } };
+          }, { translationFallback: age });
           for (const row of Object.values(live.perks)) {
             if (!("editor" in row) || selected.has(row.hash) && !age.scope) continue;
             const cell = row.editor[lang];
-            if (!cell || cell.englishFallback || !independentSecondary(cell) || !readsNamedExport(cell.secondary, canonical, hash2, name2))
-              continue;
+            if (!cell || cell.englishFallback || !independentSecondary(cell)) continue;
+            const cause = importFallback?.(cell.secondary, lang);
+            if (cause?.sourceHash === void 0 || canonical(cause.sourceHash) !== hash2 || cause.globalName !== `${name2} from ${cause.sourceHash}`) continue;
             const lanes = historical2.get(row.hash) ?? /* @__PURE__ */ new Set();
             lanes.add(lang);
             historical2.set(row.hash, lanes);
@@ -38932,7 +38978,7 @@ function context(pub, tree, live, evaluationAt) {
       true,
       false,
       false,
-      { ...age, scope: lang, scopeGlobals },
+      { ...age, scope: lang, scopeGlobals, scopeAliases: aliases },
       documents
     );
     const globalRefills = new Set(Object.keys(release.refills));
@@ -39209,7 +39255,11 @@ function context(pub, tree, live, evaluationAt) {
         }
         const readers2 = snapshots(lang);
         if (age && !entry) {
-          const issue2 = globalLanguageWithdrawalIssue(global, previous, lang, readers2, store.entries);
+          const effectiveReaders = readers2.filter(({ hash: hash2 }) => {
+            const cell = liveEntry(input2, hash2).editor[lang];
+            return cell && !cell.englishFallback;
+          });
+          const issue2 = globalLanguageWithdrawalIssue(global, previous, lang, effectiveReaders, store.entries);
           if (issue2) throw new Error(issue2);
         }
         refill(
