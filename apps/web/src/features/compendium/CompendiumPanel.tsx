@@ -52,7 +52,7 @@ import { RightPane, RightPaneHeader, usePaneTabsWidth } from '../../ui/RightPane
 import { SkeletonStatus, useSkeletonVisible } from '../../ui/Skeleton';
 import { useElementWidth } from '../../ui/useElementWidth';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
-import { scaledPx } from '../../ui/scale';
+import { useScaleFactor } from '../../ui/usePaneDivider';
 import styles from './Compendium.module.scss';
 import { confirmCompendiumSelection } from './selection';
 import { mayDraftLink } from './reviewQueue';
@@ -69,7 +69,7 @@ import { InlineAlert } from '../../ui/InlineAlert';
 import { warmLinkPicker } from './LinkPicker';
 
 /**
- * Below this pane width (design pixels at 100 % interface scale; scaledPx() follows the scale) the
+ * Below this pane width (design pixels at 100 % interface scale) the
  * Changes / Before-After switch moves from the header to above the diff. Measured: title + switch +
  * Relink + sheet colours + zoom need 373px, so the default 384px pane keeps it in the header
  * with room to spare for font rounding.
@@ -432,17 +432,10 @@ const PaneContents = memo(function PaneContents({
   const phone = useMedia(phoneQuery);
   const coarse = useMedia('(pointer: coarse)');
   const touch = phone || coarse;
-  const [headerMin, setHeaderMin] = useState(HEADER_TOGGLE_MIN);
-  useEffect(() => {
-    const measure = () => setHeaderMin(scaledPx(HEADER_TOGGLE_MIN));
-    measure();
-    window.addEventListener('clarity-ui-scale', measure);
-    return () => window.removeEventListener('clarity-ui-scale', measure);
-  }, []);
+  const scaleFactor = useScaleFactor();
+  const headerMin = HEADER_TOGGLE_MIN * scaleFactor;
   const tabsWidth = usePaneTabsWidth(bodyRef);
-  const tabsExtra = tabsWidth
-    ? Math.max(0, tabsWidth - (headerMin / HEADER_TOGGLE_MIN) * HEADER_TITLE_WIDTH)
-    : 0;
+  const tabsExtra = Math.max(0, tabsWidth - HEADER_TITLE_WIDTH * scaleFactor);
   const roomy = !touch && (width === undefined || width >= headerMin + tabsExtra);
   // Disable pending actions in place. Removing them would dirty the old pane's
   // layout during the editor's read frame, defeating the content handoff.
@@ -984,7 +977,7 @@ const PaneContents = memo(function PaneContents({
             sourceFetchedAt={compendium?.fetchedAt}
             width={width}
             scale={scale}
-            remPx={(headerMin / HEADER_TOGGLE_MIN) * 16}
+            remPx={scaleFactor * 16}
             mode={diffMode}
             phone={phone}
             canEdit={canEdit}

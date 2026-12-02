@@ -17,6 +17,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { useCompendiumStore } from './store';
 import { CompendiumPanel as RoutedCompendiumPanel } from './CompendiumPanel';
 import * as diffCache from './compendiumDiffCache';
+import * as picker from './LinkPicker';
 import { useDisplayMatches } from './useDisplayMatches';
 import { backgroundDecodePaused } from './paneDecodeActivity';
 import { useSteppingActivity } from '../navigation/steppingActivity';
@@ -880,6 +881,8 @@ describe('Compendium pane', () => {
 
   it('does not remeasure the root or resolve an unchanged source while English drafts are typed', async () => {
     useCompendiumStore.setState({ data: { fetchedAt: '2026-11-01T00:00:00Z', tabs: [tab] } });
+    // The picker's idle warmup can resolve the same link independently of typing.
+    vi.spyOn(picker, 'warmLinkPicker').mockReturnValue(() => {});
     const resolve = vi.spyOn(core, 'resolveCompendiumLink');
     const css = vi.spyOn(globalThis, 'getComputedStyle');
     await mount();
@@ -1078,6 +1081,38 @@ describe('Compendium pane', () => {
     expect(host.textContent).toContain('Snapshot');
     expect(host.textContent).toContain('Current');
     expect(useSettingsStore.getState().device.remembered.compendiumDiff).toBe('before-after');
+  });
+
+  it('reuses the measured interface scale and moves the switch when that scale changes', async () => {
+    useCompendiumStore.setState({
+      data: { fetchedAt: '2026-11-01T00:00:00Z', tabs: [tab] },
+    } as never);
+    width = 430;
+    const root = document.documentElement;
+    const original = root.style.fontSize;
+    const computed = vi.spyOn(globalThis, 'getComputedStyle');
+    const readings = () => computed.mock.calls.filter(([element]) => element === root).length;
+    try {
+      root.style.fontSize = '16px';
+      const first = await mount();
+      expect(diffViews(header(first))).toHaveLength(1);
+      expect(readings()).toBe(1);
+      const second = await mount();
+      expect(diffViews(header(second))).toHaveLength(1);
+      expect(readings()).toBe(1);
+
+      await act(async () => {
+        root.style.fontSize = '20px';
+        window.dispatchEvent(new Event('clarity-ui-scale'));
+      });
+      for (const host of [first, second]) {
+        expect(diffViews(header(host))).toHaveLength(0);
+        expect(diffViews(host)).toHaveLength(1);
+      }
+      expect(readings()).toBe(2);
+    } finally {
+      root.style.fontSize = original;
+    }
   });
 
   describe('sheet colours', () => {
