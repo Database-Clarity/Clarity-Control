@@ -22,6 +22,7 @@ import {
   plainInPlaceDestination,
   globalsReleasePaths,
   isLegacyAliasStub,
+  isMovedInactive,
   isTextlessDescription,
   languages,
   MissingGlobalTranslation,
@@ -34,7 +35,6 @@ import {
   withPendingGlobalDeadlines,
   globalTranslationExpired,
   withdrawalLane,
-  usesEnglishFallback,
   publishableHashInput,
   protectCommentedGlobalImports,
   pushedSchema,
@@ -42,6 +42,7 @@ import {
   rewriteGlobalRenames as rewrite,
   rewriteTooltipGlobals as rewriteTooltip,
   resolveAlias,
+  selectedInactiveMoves,
   resolveGlobalsInPlace,
   stableStringify,
   UnpublishedGlobal,
@@ -86,6 +87,7 @@ export type AgePublication = {
   state: TranslationFallbacks;
   scope?: TranslationLanguage;
   scopeGlobals?: readonly GlobalRecord[];
+  scopeAliases?: Aliases;
 };
 
 function languageLabel(lang: Lang) {
@@ -852,7 +854,7 @@ function globalUses(
   for (const doc of documents)
     for (const lang of languages) {
       const cell = doc.text[lang];
-      if (cell && activeCell(doc, lang) && reads(cell.text)) add(lang, `#${doc.hash}`);
+      if (cell && reads(cell.text) && activeCell(doc, lang)) add(lang, `#${doc.hash}`);
     }
   for (const other of entries) {
     if (other.id === entry.id || other.tombstone) continue;
@@ -1089,6 +1091,31 @@ function selectedRelease(
     const affectedEntries = [...new Map(
       [...published.store.entries, ...selected].map((entry) => [entry.id, entry]),
     ).values()];
+    const inspectDrafts = () => {
+      // Start with the selected definitions, keeping the declarations under review
+      // available so a withdrawal cannot hide its own surviving uses.
+      const entries = affectedEntries.map((entry) => {
+        const old = previous.get(entry.id);
+        if (!requested.has(entry.id) || !old || old.tombstone) return entry;
+        if (withdrawsEnglish(entry, old) || (pending?.[entry.id] && !entry.definitions.en))
+          return { ...old, name: entry.name };
+        return { ...entry, definitions: { ...old.definitions, ...entry.definitions } };
+      });
+      const store = { ...published.store, entries };
+      const aliases = age.scopeAliases ?? pub.aliasesAt(tree);
+      const moves = age.scope ? {} : selectedInactiveMoves(
+        pub.movesWithCleared(tree, documents), replacements.keys(), aliases,
+      );
+      const options = authoredInPlaceOptions(pub, tree, live, {
+        options: atRoot(releaseOptions(store, saved), store),
+        published: { store },
+        rewritten: new Map(),
+        age,
+      }, documents.filter(({ hash }) => !isMovedInactive(hash, moves)), activeAliases(aliases, moves));
+      return (hash: number, lang: Lang) =>
+        isMovedInactive(hash, moves) ? undefined : options.importedCell?.(hash, lang);
+    };
+    let draftCell: ReturnType<typeof inspectDrafts> | undefined;
     selected = candidates.flatMap((entry) => {
       const old = previous.get(entry.id);
       if (requested.has(entry.id) && entry.definitions.en && !entry.tombstone)
@@ -1101,7 +1128,17 @@ function selectedRelease(
         (!entry.definitions[lang] || entry.tombstone));
       if (!withdrawal && !starts && !removedLanes.length) return [entry];
       const localizedUses = globalUses(entry, old, affectedDocs, affectedEntries, historic, (doc, lang) => {
-        if (replacements.has(doc.hash)) return !usesEnglishFallback(doc, lang, age);
+        if (replacements.has(doc.hash)) {
+          if (lang === 'en') return true;
+          try {
+            draftCell ??= inspectDrafts();
+            const cell = draftCell(doc.hash, lang);
+            return !!cell && !cell.englishFallback;
+          } catch {
+            // Normal publication validation handles invalid drafts.
+            return true;
+          }
+        }
         const row = live.perks[doc.hash];
         const cell = row && 'editor' in row ? row.editor[lang] : undefined;
         return !!cell && !cell.englishFallback;

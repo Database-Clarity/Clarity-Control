@@ -428,7 +428,7 @@ function context(pub: Publisher, tree: Tree, live: string, evaluationAt?: number
   ) => {
     if (!age) return;
     const release = planInPlaceRelease(
-      pub, tree, input, [], false, true, false, false, { ...age, scope: lang, scopeGlobals }, documents,
+      pub, tree, input, [], false, true, false, false, { ...age, scope: lang, scopeGlobals, scopeAliases: aliases }, documents,
     );
     const globalRefills = new Set(Object.keys(release.refills));
     const live = { ...input, perks: { ...input.perks, ...release.refills } as LegacyInput['perks'] };
