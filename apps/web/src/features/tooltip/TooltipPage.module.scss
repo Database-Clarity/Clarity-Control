@@ -49,6 +49,11 @@
   // document must not size the surrounding shell from its new editor contents.
   contain: size layout;
 }
+// Like the preview column's divider, the editor | Compendium one runs from the header to the
+// window's bottom: through the scroller's top and bottom padding (Layout .main).
+:global([data-fixed]) .workspace[data-split] .divider {
+  margin-block: -0.25rem -0.75rem;
+}
 .workspace[data-mode='toggle'] {
   grid-template-rows: auto minmax(0, 1fr);
   .paneHeader {
@@ -584,10 +589,12 @@ $queue-needed: 56.9rem;
   .side .panel[data-active='false'] {
     display: none;
   }
+  // Full height, beside the pane headers too (the grid aligns its items to the start).
   .divider {
     display: block;
     grid-column: 2;
     grid-row: 1 / -1;
+    align-self: stretch;
   }
   .paneToggles {
     display: none;
@@ -624,9 +631,13 @@ $queue-needed: 56.9rem;
   overflow: auto;
   background: var(--col);
   border-top: 1px solid var(--line);
-  // The shell column pads its host; the pinned rows run edge to edge of that padding.
+  // The shell column pads its host; the pinned rows run edge to edge of that padding (on the
+  // desktop editor the host has none on the divider's side: Layout .leftHost).
   margin-inline: -4px;
   padding-inline: 0.25rem;
+  :global([data-fixed]) & {
+    margin-right: 0;
+  }
 }
 .inlinePreview .rows {
   position: static;

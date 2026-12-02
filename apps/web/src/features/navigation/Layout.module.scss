@@ -80,10 +80,13 @@
   display: flex;
   min-width: 0;
   min-height: 0;
-  background: var(--col);
+  // The column's surface ends at the divider's line (ui/PaneDivider), so the divider reads as the
+  // edge between the two panes, like the editor | Compendium one.
+  background: linear-gradient(to right, var(--col) 0.4375rem, transparent 0);
 
   // Hidden column: the cell is the re-open tab, and the line closes it off.
   &[data-collapsed] {
+    background: var(--col);
     border-right: 1px solid var(--line);
     box-sizing: border-box;
   }
@@ -236,12 +239,16 @@
     }
   }
   // The editor sits close to the preview column: the divider's own 1rem is the gap between them
-  // (owner 2026-11-28 "Tighten that section up"), not two paddings beside it as well.
+  // (owner 2026-11-28 "Tighten that section up"), the same as beside the Compendium pane.
   .layout.editorMode[data-fixed] {
     .leftHost {
-      padding-right: 0.25rem;
+      padding-right: 0;
     }
     .main {
+      padding-left: 0;
+    }
+    // The hidden column's tab has its own edge: the editor keeps clear of it.
+    .dividerCell[data-collapsed] + .mainCol .main {
       padding-left: 0.25rem;
     }
   }
