@@ -5,7 +5,7 @@ import {
   type MarkupLine,
   type MarkupSpan,
 } from '@clarity/core';
-import { diffWords } from '../../ui/diff/diffWords';
+import { walkWordDiff } from '../../ui/diff/diffWords';
 
 export interface DiffSpan extends MarkupSpan {
   diffKind?: 'insert' | 'delete';
@@ -144,8 +144,7 @@ export function renderedDiff(
           tokens.push(span);
           lineOf.push(lineIndex);
           inks.push(inkOf(span));
-          // One whitespace-free diff token per rendered word, icon, link, or title.
-          keys.push(encodeURIComponent(JSON.stringify([span, context])));
+          keys.push(JSON.stringify([span, context]), ' ');
           return span;
         });
       });
@@ -173,14 +172,13 @@ export function renderedDiff(
       tokens.push(line);
       lineOf.push(lineIndex++);
       inks.push(0);
-      keys.push(
-        encodeURIComponent(
-          JSON.stringify(['¶', !!source.table, source.classNames?.includes('spacer')]),
-        ),
-      );
+      keys.push(JSON.stringify(['¶', !!source.table, source.classNames?.includes('spacer')]), ' ');
       return line;
     });
-    return { lines, tokens, lineOf, inks, keys: keys.join(' ') };
+    // Keep the separator tokens used by the word diff so tie-breaking and its
+    // size bound stay identical. Only the even indexes carry rendered markup.
+    keys.pop();
+    return { lines, tokens, lineOf, inks, keys };
   }
   const left = side(before, previous),
     right = side(after, globals);
@@ -189,20 +187,19 @@ export function renderedDiff(
   // Rendered lines that share an unchanged word, icon, link, or title:
   // [previous line, current line]. presentDiff aligns rows by them.
   const links: [number, number][] = [];
-  for (const part of diffWords(left.keys, right.keys)) {
-    const count = part.text.split(/\s+/).filter(Boolean).length;
-    for (let i = 0; i < count; i++) {
-      if (part.kind === 'equal' && left.inks[a]) links.push([left.lineOf[a], right.lineOf[b]]);
-      if (part.kind !== 'insert') {
-        if (part.kind === 'delete') left.tokens[a].diffKind = 'delete';
+  walkWordDiff(left.keys, right.keys, (kind, from, to) => {
+    for (let i = from + (from % 2); i < to; i += 2) {
+      if (kind === 'equal' && left.inks[a]) links.push([left.lineOf[a], right.lineOf[b]]);
+      if (kind !== 'insert') {
+        if (kind === 'delete') left.tokens[a].diffKind = 'delete';
         a++;
       }
-      if (part.kind !== 'delete') {
-        if (part.kind === 'insert') right.tokens[b].diffKind = 'insert';
+      if (kind !== 'delete') {
+        if (kind === 'insert') right.tokens[b].diffKind = 'insert';
         b++;
       }
     }
-  }
+  });
   for (const line of [...left.lines, ...right.lines]) eachRun(line, compact);
   const result: { before: DiffLine[]; after: DiffLine[]; rows?: DiffRow[] } = {
     before: left.lines,

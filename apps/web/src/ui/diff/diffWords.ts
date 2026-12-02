@@ -7,12 +7,22 @@ export function diffWords(before: string, after: string): WordChange[] {
   const left = before.match(/\s+|[^\s]+/g) ?? [];
   const right = after.match(/\s+|[^\s]+/g) ?? [];
   const changes: WordChange[] = [];
-  function add(kind: WordChange['kind'], text: string) {
-    if (!text) return;
+  walkWordDiff(left, right, (kind, from, to) => {
+    const tokens = kind === 'insert' ? right : left;
+    const text = to === from + 1 ? tokens[from] : tokens.slice(from, to).join('');
     const last = changes.at(-1);
     if (last?.kind === kind) last.text += text;
     else changes.push({ kind, text });
-  }
+  });
+  return changes;
+}
+
+/** Visit half-open token ranges in diff order, indexed on the right for insertions. */
+export function walkWordDiff(
+  left: readonly string[],
+  right: readonly string[],
+  visit: (kind: WordChange['kind'], from: number, to: number) => void,
+) {
   let start = 0;
   while (start < left.length && start < right.length && left[start] === right[start]) start++;
   let endLeft = left.length;
@@ -21,13 +31,13 @@ export function diffWords(before: string, after: string): WordChange[] {
     endLeft--;
     endRight--;
   }
-  add('equal', left.slice(0, start).join(''));
+  if (start) visit('equal', 0, start);
   const rows = endLeft - start;
   const cols = endRight - start;
   // Bound memory for unusually large descriptions; still preserve exact word/whitespace text.
   if ((rows + 1) * (cols + 1) > 1_000_000) {
-    add('delete', left.slice(start, endLeft).join(''));
-    add('insert', right.slice(start, endRight).join(''));
+    if (rows) visit('delete', start, endLeft);
+    if (cols) visit('insert', start, endRight);
   } else {
     const width = cols + 1;
     const table = new Uint32Array((rows + 1) * width);
@@ -43,16 +53,20 @@ export function diffWords(before: string, after: string): WordChange[] {
     let j = 0;
     while (i < rows || j < cols) {
       if (i < rows && j < cols && left[start + i] === right[start + j]) {
-        add('equal', left[start + i++]);
+        visit('equal', start + i, start + i + 1);
+        i++;
         j++;
       } else if (
         i < rows &&
         (j === cols || table[(i + 1) * width + j] >= table[i * width + j + 1])
       ) {
-        add('delete', left[start + i++]);
-      } else add('insert', right[start + j++]);
+        visit('delete', start + i, start + i + 1);
+        i++;
+      } else {
+        visit('insert', start + j, start + j + 1);
+        j++;
+      }
     }
   }
-  add('equal', left.slice(endLeft).join(''));
-  return changes;
+  if (endLeft < left.length) visit('equal', endLeft, left.length);
 }
