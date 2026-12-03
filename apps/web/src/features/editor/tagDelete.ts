@@ -16,7 +16,7 @@ import {
   isolateHistory,
 } from '@codemirror/commands';
 import { numberField } from './numbers/state';
-import { drawnMarkup, findTags, hiddenTags, rawMode } from './symbols';
+import { converterToken, drawnMarkup, hiddenTags, rawMode } from './symbols';
 
 /**
  * Deleting around markup the editor draws as something else (owner rule 2026-12-03). Deletions act
@@ -80,18 +80,32 @@ export interface Edit {
 
 /**
  * Text that lands inside a tag's text (owner 2026-12-03): line breaks go ("pretend there's no line
- * break"; one space where a break stood between words) and tags in it keep only their text, so a
- * paste or drop never splits or nests a tag.
+ * break"; one space where a break stood between words) and markup in it keeps only its text (tags
+ * and links their words, symbols nothing), so a paste or drop never splits or nests a tag. Markup
+ * is read per line, as the editor reads it, before the lines are joined.
  */
 function textForTag(text: string): string {
-  const joined = text.replace(/[ \t]*(?:\r?\n[ \t]*)+/g, (match: string, offset: number) =>
-    offset === 0 || offset + match.length === text.length ? '' : ' ',
+  const plain = text
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(
+          converterToken,
+          (token) => /^<\w+ (.*?)(?: \[[^\]]*\])? \/>$/s.exec(token)?.[1] ?? '',
+        )
+        .replace(/<\w+\/>|\/>/g, ''),
+    )
+    .join('\n');
+  return plain.replace(/[ \t\r]*(?:\n[ \t\r]*)+/g, (match: string, offset: number) =>
+    offset === 0 || offset + match.length === plain.length ? '' : ' ',
   );
-  let out = joined;
-  for (const tag of findTags(joined).reverse())
-    out = out.slice(0, tag.from) + out.slice(tag.openTo, tag.closeFrom) + out.slice(tag.to);
-  return out;
 }
+
+/**
+ * How an edit's inserted text is treated: `clean` for a paste or drop (made plain inside a tag's
+ * text), `enter` for Enter (no break inside a tag's text), and as typed otherwise.
+ */
+export type InsertKind = 'clean' | 'enter' | undefined;
 
 /**
  * One edit under the rule, in `state`'s positions. Returns the edits to make instead, where the
@@ -100,10 +114,11 @@ function textForTag(text: string): string {
 export function visibleDeletion(
   state: EditorState,
   edit: Edit,
+  kind?: InsertKind,
 ): { edits: Edit[]; at: number; length: number } | null {
-  // Plain typing never comes here: only deletions next to drawn markup, and insertions that hold
-  // a line break or markup (Enter, paste, drop).
-  const shaped = /[\n<]/.test(edit.insert);
+  // Typing never comes here: only deletions next to drawn markup, Enter, and pastes or drops that
+  // hold a line break or markup.
+  const shaped = kind === 'enter' || (kind === 'clean' && /[\n<>]/.test(edit.insert));
   if (edit.to <= edit.from ? !shaped : !shaped && !drawnAt(state, edit.from, edit.to).length)
     return null;
   const tags = hiddenTags(state, edit.from, edit.to);
@@ -124,7 +139,7 @@ export function visibleDeletion(
   }
   to = Math.max(from, to);
   const at = from;
-  const inTag = shaped ? textForTag(edit.insert) : edit.insert;
+  const inTag = shaped && kind === 'clean' ? textForTag(edit.insert) : edit.insert;
   let deleted: Interval[] = to > from ? [[from, to]] : [];
   let host: (typeof tags)[number] | undefined;
   for (const tag of tags) {
@@ -146,16 +161,24 @@ export function visibleDeletion(
   }
   let insert = edit.insert;
   let place = at;
-  if (host && insert) {
-    insert = inTag;
-    if (edit.insert.includes('\n') && !/\S/.test(insert)) {
-      // Enter: at an edge of the tag's text the break goes just outside the tag; inside the
-      // text it does nothing at all.
-      if (at === host.openTo) place = host.from;
-      else if (at === host.closeFrom) place = host.to;
-      insert = place === at ? '' : edit.insert;
+  if (kind === 'enter') {
+    // Enter with the caret or a selection inside a tag's text adds no break (the selection still
+    // goes by the rule), even when the deletion leaves the tag nothing but spaces. A caret at the
+    // start or end of the text puts the break just outside the tag. A selection of exactly all of
+    // the text replaces the tag, as typing over it does.
+    const inside =
+      tags.find(
+        (tag) =>
+          tag.openTo <= edit.from &&
+          edit.to <= tag.closeFrom &&
+          edit.to - edit.from < tag.closeFrom - tag.openTo,
+      ) ?? host;
+    if (inside) {
+      if (at === inside.closeFrom) place = inside.to;
+      else if (at === inside.openTo && edit.to === edit.from) place = inside.from;
+      else insert = '';
     }
-  }
+  } else if (host && insert) insert = inTag;
   if (
     place === edit.from &&
     insert === edit.insert &&
@@ -191,19 +214,26 @@ const deletionFilter = EditorState.transactionFilter.of((tr) => {
   )
     return tr;
   const state = tr.startState;
+  const userEvent = tr.annotation(Transaction.userEvent);
+  // A paste or drop is made plain inside a tag's text; typing is never rewritten.
+  const clean = ['input.paste', 'input.drop', 'move.drop'].some((event) => tr.isUserEvent(event));
   const edits: Edit[] = [];
   const places: { at: number; length: number; insertOnly: boolean }[] = [];
   let rewritten = false;
   let selfDrop = false;
   tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
     const edit = { from: fromA, to: toA, insert: inserted.toString() };
-    // Enter also takes the spaces after the caret; inside a tag's text, where it inserts no
-    // break, only the selection goes.
-    const range =
-      tr.annotation(Transaction.userEvent) === 'input' && /^\s*\n\s*$/.test(edit.insert)
-        ? state.selection.ranges.find((item) => item.from <= fromA && fromA <= item.to)
-        : undefined;
-    const next = visibleDeletion(state, range ? { ...edit, to: Math.min(toA, range.to) } : edit);
+    // Enter also takes the spaces around the caret; inside a tag's text, where it inserts no
+    // break, only the selection goes, so the edit is the selection it replaces.
+    const enter = userEvent === 'input' && /^\s*\n\s*$/.test(edit.insert);
+    const range = enter
+      ? state.selection.ranges.find((item) => item.from <= toA && fromA <= item.to)
+      : undefined;
+    const next = visibleDeletion(
+      state,
+      range ? { ...edit, from: Math.max(fromA, range.from), to: Math.min(toA, range.to) } : edit,
+      enter ? 'enter' : clean ? 'clean' : undefined,
+    );
     if (next) rewritten = true;
     // A drag dropped on its own selection's edge arrives as one replacement (its dragged text,
     // wrapped in its tag, differs from the source): it moves nothing.

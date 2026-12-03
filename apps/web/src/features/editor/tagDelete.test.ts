@@ -541,3 +541,66 @@ describe('line breaks, pastes, and drops landing inside tagged text', () => {
     expect(text(before)).toBe('x <solar Scorch Scorch /> and\n<yellow ab /> y');
   });
 });
+
+describe('review round 5', () => {
+  it('symbols and links pasted or dropped inside a tag’s text keep only their words', () => {
+    const view = editor();
+    input(view, solar.openTo + 3, solar.openTo + 3, '<arc/> Jolt', 'input.paste');
+    expect(text(view)).toBe('x <solar Sco Joltrch /> and <yellow ab /> y');
+    const link = editor();
+    input(
+      link,
+      solar.openTo + 3,
+      solar.openTo + 3,
+      '<link Ignition [https://example.com] />',
+      'input.paste',
+    );
+    expect(text(link)).toBe('x <solar ScoIgnitionrch /> and <yellow ab /> y');
+    const drop = editor();
+    drop.dispatch({
+      changes: { from: solar.openTo + 3, insert: '<arc/> Jolt <title Overload [G_overload] />' },
+      userEvent: 'input.drop',
+    });
+    expect(text(drop)).toBe('x <solar Sco Jolt Overloadrch /> and <yellow ab /> y');
+  });
+
+  it('markup is read line by line before the lines are joined', () => {
+    const view = editor();
+    input(
+      view,
+      yellow.openTo + 1,
+      yellow.openTo + 1,
+      'bonus if <50%\n<yellow Scorch />',
+      'input.paste',
+    );
+    expect(text(view)).toBe('x <solar Scorch /> and <yellow abonus if <50% Scorchb /> y');
+    const other = editor();
+    input(other, solar.openTo + 3, solar.openTo + 3, '\n<yellow long />\nburn\n', 'input.paste');
+    expect(text(other)).toBe('x <solar Scolong burnrch /> and <yellow ab /> y');
+  });
+
+  it('a paste of only line breaks at either edge of a tag’s text adds nothing', () => {
+    for (const at of [solar.openTo, solar.closeFrom]) {
+      const view = editor();
+      input(view, at, at, '\n\n', 'input.paste');
+      expect(text(view)).toBe(doc);
+    }
+  });
+
+  it('Enter over a selection inside a space-padded tag’s text adds no break', () => {
+    // x <solar  Scorch  /> y: the text " Scorch " runs from 9 to 17.
+    const view = editor('x <solar  Scorch  /> y');
+    view.dispatch({ selection: { anchor: 10, head: 16 } });
+    key(view, { key: 'Enter' });
+    expect(text(view)).toBe('x  y');
+  });
+
+  it('typed text is never rewritten, even when the browser sends it in one piece', () => {
+    const view = editor();
+    input(view, solar.openTo + 3, solar.openTo + 3, '<yellow Jolt />', 'input.type');
+    expect(text(view)).toBe('x <solar Sco<yellow Jolt />rch /> and <yellow ab /> y');
+    const lines = editor();
+    input(lines, solar.openTo + 3, solar.openTo + 3, 'a\nb', 'input.type');
+    expect(text(lines)).toBe('x <solar Scoa\nbrch /> and <yellow ab /> y');
+  });
+});

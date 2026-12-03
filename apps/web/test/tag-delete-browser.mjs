@@ -295,6 +295,28 @@ try {
     await page.evaluate(() => navigator.clipboard.writeText(' long\nburn'));
     await page.keyboard.press('Control+v');
     assert.equal(await text(page), 'x <solar Scorch long burn /> and <yellow ab /> y', 'paste');
+    // A symbol pasted inside keeps only its words; line breaks alone at an edge add nothing.
+    await reset(page, solar.openTo + 3);
+    await page.evaluate(() => navigator.clipboard.writeText('<arc/> Jolt'));
+    await page.keyboard.press('Control+v');
+    assert.equal(await text(page), 'x <solar Sco Joltrch /> and <yellow ab /> y', 'symbol paste');
+    await reset(page, solar.closeFrom);
+    await page.evaluate(() => navigator.clipboard.writeText('\n\n'));
+    await page.keyboard.press('Control+v');
+    assert.equal(await text(page), doc, 'breaks-only paste at the edge');
+    // Enter over the word of a space-padded tag: the tag goes, no break comes.
+    await reset(page, 0, 'x <solar  Scorch  /> y');
+    await page.evaluate(() => window.cm.dispatch({ selection: { anchor: 10, head: 16 } }));
+    await page.keyboard.press('Enter');
+    assert.equal(await text(page), 'x  y', 'Enter in a padded tag');
+    // Text the browser inserts in one piece is typing: never rewritten.
+    await reset(page, solar.openTo + 3);
+    await page.keyboard.insertText('<yellow Jolt />');
+    assert.equal(
+      await text(page),
+      'x <solar Sco<yellow Jolt />rch /> and <yellow ab /> y',
+      'one-piece insertText',
+    );
     // A typing burst next to tags.
     await reset(page, solar.to);
     await page.keyboard.type(' quick brown fox jumps over', { delay: 10 });
