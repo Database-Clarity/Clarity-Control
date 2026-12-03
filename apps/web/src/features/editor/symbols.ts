@@ -403,6 +403,40 @@ const symbolDecorations = lineDecorations(
 );
 
 /**
+ * The markup drawn as something else now that touches `from…to`: icons and element-tagged text's
+ * icon (`widget`), and hidden tag markup (no widget). None in the raw view.
+ */
+export function drawnMarkup(
+  state: EditorState,
+  from: number,
+  to = from,
+): { from: number; to: number; widget: boolean }[] {
+  const found: { from: number; to: number; widget: boolean }[] = [];
+  state.field(symbolDecorations, false)?.between(from, to, (start, end, value) => {
+    if (!value.spec.class) found.push({ from: start, to: end, widget: Boolean(value.spec.widget) });
+  });
+  return found;
+}
+
+/** The colour tags and element-tagged text on the lines of `from…to` whose markup is hidden now. */
+export function hiddenTags(state: EditorState, from: number, to = from): TagRange[] {
+  const decorations = state.field(symbolDecorations, false);
+  if (!decorations || state.field(rawMode)) return [];
+  const first = state.doc.lineAt(from);
+  const last = state.doc.lineAt(to);
+  const lines = first.number === last.number ? [first] : [first, last];
+  return lines
+    .flatMap((line) => findTags(line.text, line.from))
+    .filter((tag) => {
+      let hidden = false;
+      decorations.between(tag.closeFrom, tag.to, (start, end, value) => {
+        if (start === tag.closeFrom && end === tag.to && !value.spec.class) hidden = true;
+      });
+      return hidden;
+    });
+}
+
+/**
  * The icon-and-first-word runs, at the lowest precedence: CodeMirror draws lower-precedence marks
  * outside higher ones, so a longer tint or syntax mark (`<void Void Breaches />`) never splits the
  * run around the icon.

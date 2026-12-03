@@ -427,15 +427,16 @@ describe('symbol view', () => {
     expect(view.state.doc.toString()).toBe(doc.replace('<pve 3 />', '3'));
   });
 
-  it('selecting a tinted word (a double-click) does not pin the tag: no popover, Backspace is plain', () => {
+  it('selecting a tinted word (a double-click) does not pin the tag: no popover, Backspace deletes it', () => {
     const { view } = mount('x <yellow ab /> y');
     act(() => view.dispatch({ selection: { anchor: 10, head: 12 } }));
     expect(host.querySelector('.cm-symbol-popover')).toBeNull();
-    // Backspace deletes the selected word (the editor's own behaviour), not the tag around it.
+    // Backspace deletes the selected word; with all of its text gone the tag goes too (owner rule
+    // 2026-12-03, TAG-DELETE), never an empty "<yellow  />".
     act(() => {
       key(view, { key: 'Backspace' });
     });
-    expect(view.state.doc.toString()).toBe('x <yellow  /> y');
+    expect(view.state.doc.toString()).toBe('x  y');
     act(() =>
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: 'x <yellow ab /> y' },

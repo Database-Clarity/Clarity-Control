@@ -73,6 +73,7 @@ import { findWidgetExtension, findWidgetPanel, openReplace } from './findWidget'
 import { globalFindExtension } from './globalFind/host';
 import { rememberSearch, restoreSearch } from './searchMemory';
 import { rawMode, setSymbolReveal, symbolExtensions, toggleRaw, toggleRawView } from './symbols';
+import { tagDeletion } from './tagDelete';
 import { hasImportDependencies, validationDiagnostics } from './diagnostics';
 import { useEditorDiagnostics } from './useEditorDiagnostics';
 import { useTooltipTerms } from '../terms/useTooltipTerms';
@@ -805,7 +806,10 @@ export function ClarityEditor({
       numberExtension(),
       numberConfig.current.of(numberHost.of(numberLive.current)),
       ...(symbolsOn.current
-        ? symbolExtensions({ mode: () => revealRef.current, raw: () => rawRef.current })
+        ? [
+            symbolExtensions({ mode: () => revealRef.current, raw: () => rawRef.current }),
+            tagDeletion,
+          ]
         : []),
       keymap.of([
         { key: 'Escape', run: dismissNumberOffer },

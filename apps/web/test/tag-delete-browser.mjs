@@ -1,0 +1,224 @@
+/* global document, window, InputEvent, TextUpdateEvent, requestAnimationFrame */
+import assert from 'node:assert/strict';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { startHarnessServer } from './harness-server.mjs';
+
+// Deleting around hidden tag markup (TAG-DELETE) in a real CodeMirror on a production build of
+// the synthetic reference-hover page. Phone pass: an Android Chrome user agent, so CodeMirror
+// hands the keyboard its raw text through EditContext exactly as on a phone; a keyboard app's
+// swipe from Backspace is replayed as EditContext selection steps over the raw words, then the
+// deletion; Backspace arrives as a beforeinput deleteContentBackward. Desktop pass: real keys.
+// Long tasks over the whole run are reported (no task may exceed 100 ms). Usage: node
+// tag-delete-browser.mjs. Synthetic data only.
+const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const port = Number(process.env.TAG_DELETE_PORT ?? 5463);
+const url = `http://127.0.0.1:${port}/test/reference-hover.html`;
+const server = await startHarnessServer(web, port);
+const browser = await chromium.launch({
+  executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  headless: true,
+});
+const version = browser.version();
+
+const doc = 'x <solar Scorch /> and <yellow ab /> y';
+const solar = { from: 2, openTo: 9, closeFrom: 15, to: 18 };
+
+async function open(phone) {
+  const context = await browser.newContext(
+    phone
+      ? {
+          viewport: { width: 390, height: 844 },
+          isMobile: true,
+          hasTouch: true,
+          userAgent: `Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Mobile Safari/537.36`,
+        }
+      : { viewport: { width: 1280, height: 800 } },
+  );
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await page.addInitScript(() => {
+    window.longTasks = [];
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) window.longTasks.push(Math.round(entry.duration));
+    }).observe({ type: 'longtask', buffered: true });
+  });
+  await page.goto(url);
+  await page.locator('.cm-content').waitFor();
+  await page.evaluate(() => {
+    window.cm = document.querySelector('.cm-content').cmTile.root.view;
+  });
+  return { context, page, errors };
+}
+
+/** Replaces the text (programmatic, unfiltered) and puts the caret at `at`. */
+const reset = (page, at) =>
+  page.evaluate(
+    ([text, pos]) => {
+      const view = window.cm;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+      view.dispatch({ selection: { anchor: pos ?? text.length } });
+      view.focus();
+    },
+    [doc, at],
+  );
+const text = (page) => page.evaluate(() => window.cm.state.doc.toString());
+const settle = (page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
+/**
+ * The keyboard app's swipe: from the selection it was last told, one raw word to the left per
+ * step, stopping after `steps`; returns the selection head CodeMirror holds after each step.
+ */
+const swipe = (page, steps) =>
+  page.evaluate((count) => {
+    const view = window.cm;
+    const context = view.contentDOM.editContext;
+    const heads = [];
+    const anchor = context.selectionEnd;
+    for (let i = 0; i < count; i++) {
+      const before = context.text.slice(0, context.selectionStart);
+      const word = /\S+\s*$/.exec(before);
+      const head = word ? word.index : 0;
+      context.dispatchEvent(
+        new TextUpdateEvent('textupdate', {
+          updateRangeStart: head,
+          updateRangeEnd: head,
+          text: '',
+          selectionStart: head,
+          selectionEnd: anchor,
+        }),
+      );
+      heads.push(view.state.selection.main.from);
+    }
+    return heads;
+  }, steps);
+/** The keyboard app deletes what it selected. */
+const deleteSelection = (page) =>
+  page.evaluate(() => {
+    const context = window.cm.contentDOM.editContext;
+    const { selectionStart, selectionEnd } = context;
+    context.dispatchEvent(
+      new TextUpdateEvent('textupdate', {
+        updateRangeStart: selectionStart,
+        updateRangeEnd: selectionEnd,
+        text: '',
+        selectionStart,
+        selectionEnd: selectionStart,
+      }),
+    );
+  });
+
+const results = [];
+try {
+  // Phone.
+  {
+    const { context, page, errors } = await open(true);
+    assert.ok(
+      await page.evaluate(() => Boolean(window.cm.contentDOM.editContext)),
+      'CodeMirror uses EditContext under the Android user agent',
+    );
+    // Swipe from the end over "y", "/>", "ab", "<yellow", "and", "/>", "Scorch", "<solar".
+    await reset(page);
+    const heads = await swipe(page, 9);
+    results.push(`phone swipe: selection start after each step: ${heads.join(' ')}`);
+    assert.deepEqual(heads, [37, 33, 31, 23, 19, 15, 9, 2, 0], 'every step moves on the screen');
+    // Released after "and" and the yellow tag's "/>": the yellow tag keeps nothing hidden behind.
+    await reset(page);
+    await swipe(page, 2);
+    await deleteSelection(page);
+    await settle(page);
+    assert.equal(await text(page), 'x <solar Scorch /> and <yellow ab />', 'stops at a tag end');
+    await reset(page);
+    await swipe(page, 3);
+    await deleteSelection(page);
+    await settle(page);
+    assert.equal(await text(page), 'x <solar Scorch /> and ', 'all of the text takes the tag');
+    // Backspace (beforeinput deleteContentBackward) after the hidden " />".
+    await reset(page, solar.to);
+    await page.evaluate(() =>
+      window.cm.contentDOM.dispatchEvent(
+        new InputEvent('beforeinput', {
+          inputType: 'deleteContentBackward',
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    await page.waitForFunction(() => window.cm.state.doc.toString() !== document.title, null, {
+      timeout: 2000,
+    });
+    await settle(page);
+    assert.equal(await text(page), 'x <solar Scorc /> and <yellow ab /> y', 'Backspace on a phone');
+    await page.evaluate(() =>
+      window.cm.contentDOM.dispatchEvent(
+        new InputEvent('beforeinput', {
+          inputType: 'deleteContentBackward',
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    await settle(page);
+    await settle(page);
+    assert.equal(await text(page), 'x <solar Scor /> and <yellow ab /> y', 'a second Backspace');
+    results.push(
+      `phone long tasks: ${JSON.stringify(await page.evaluate(() => window.longTasks))}`,
+    );
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  // Desktop, real keys.
+  {
+    const { context, page, errors } = await open(false);
+    await reset(page, solar.to);
+    await page.keyboard.press('Backspace');
+    assert.equal(await text(page), 'x <solar Scorc /> and <yellow ab /> y', 'Backspace');
+    await page.keyboard.press('Control+z');
+    assert.equal(await text(page), doc, 'one undo');
+    // "rch and" with Shift+Left from after "and" (one press steps over the hidden " />"), then
+    // Backspace.
+    await reset(page, solar.to + 4);
+    for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.press('Backspace');
+    assert.equal(await text(page), 'x <solar Sco /> <yellow ab /> y', 'partial overlap');
+    await page.keyboard.press('Control+z');
+    assert.equal(await text(page), doc, 'one undo');
+    // Double-click a tinted word and Backspace: no empty tag is left.
+    await reset(page, 0);
+    await page.locator('.cm-tint-yellow').dblclick();
+    await page.keyboard.press('Backspace');
+    assert.equal(await text(page), 'x <solar Scorch /> and  y', 'whole tag');
+    // Typing at both edges of the tag's text stays inside it.
+    await reset(page, solar.openTo);
+    await page.keyboard.type('Q');
+    await page.evaluate(
+      (at) => window.cm.dispatch({ selection: { anchor: at } }),
+      solar.closeFrom + 1,
+    );
+    await page.keyboard.type('Z');
+    assert.equal(
+      await text(page),
+      'x <solar QScorchZ /> and <yellow ab /> y',
+      'typing at the edges',
+    );
+    // A typing burst next to tags.
+    await reset(page, solar.to);
+    await page.keyboard.type(' quick brown fox jumps over', { delay: 10 });
+    for (let i = 0; i < 12; i++) await page.keyboard.press('Backspace');
+    results.push(
+      `desktop long tasks: ${JSON.stringify(await page.evaluate(() => window.longTasks))}`,
+    );
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  console.log(results.join('\n'));
+  console.log('tag-delete-browser: PASS');
+} finally {
+  await browser.close();
+  await server.close();
+}
