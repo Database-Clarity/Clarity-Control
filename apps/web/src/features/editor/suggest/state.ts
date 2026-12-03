@@ -385,7 +385,7 @@ export function insertItem(
       : first
         ? EditorSelection.range(first.from, first.to)
         : EditorSelection.cursor(end),
-    effects: [closeEffect.of(null), setStops.of(keep ? [] : stops)],
+    effects: [closeEffect.of(null), setStops.of({ ranges: keep ? [] : stops, end })],
     annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')],
     scrollIntoView: true,
   });

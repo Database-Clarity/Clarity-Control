@@ -262,10 +262,12 @@ it('keeps suggestions, snippets, and Tab-configured markup chips ahead of number
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: 'AB' },
       selection: { anchor: 0, head: 1 },
-      effects: setStops.of([
-        { from: 0, to: 1 },
-        { from: 1, to: 2 },
-      ]),
+      effects: setStops.of({
+        ranges: [
+          { from: 0, to: 1 },
+          { from: 1, to: 2 },
+        ],
+      }),
     }),
   );
   key(view, 'Tab');

@@ -4,8 +4,10 @@ import { Decoration, EditorView, keymap } from '@codemirror/view';
 /**
  * Tab stops left over after a snippet is inserted. The first stop is selected by the insertion;
  * Tab and Shift+Tab move between the rest, and Esc, an edit elsewhere, or Tab past the last one
- * ends it. The stops are marked with a background and underline only (no padding or border), so
- * the text they sit in never moves.
+ * ends it. On touch, Enter steps forward too (past the last stop it leaves the caret after the
+ * snippet), and the on-screen keyboard's Enter reads "next" or "done" meanwhile. The stops are
+ * marked with a background and underline only (no padding or border), so the text they sit in
+ * never moves.
  */
 export interface StopRange {
   from: number;
@@ -14,9 +16,12 @@ export interface StopRange {
 interface Stops {
   ranges: StopRange[];
   active: number;
+  /** Where the inserted snippet ends. */
+  end: number;
 }
 
-export const setStops = StateEffect.define<StopRange[]>();
+/** `end`: where the inserted snippet ends (the last stop's end when absent). */
+export const setStops = StateEffect.define<{ ranges: StopRange[]; end?: number }>();
 const clearStops = StateEffect.define<null>();
 const activateStop = StateEffect.define<number>();
 
@@ -25,7 +30,10 @@ export const stopsField = StateField.define<Stops | null>({
   update(value, transaction) {
     for (const effect of transaction.effects) {
       if (effect.is(setStops)) {
-        return effect.value.length > 1 ? { ranges: effect.value, active: 0 } : null;
+        const { ranges, end } = effect.value;
+        return ranges.length > 1
+          ? { ranges, active: 0, end: end ?? ranges[ranges.length - 1]!.to }
+          : null;
       }
       if (effect.is(clearStops)) return null;
     }
@@ -38,23 +46,25 @@ export const stopsField = StateField.define<Stops | null>({
           to: transaction.changes.mapPos(range.to, 1),
         }))
       : value.ranges;
+    const end = transaction.docChanged ? transaction.changes.mapPos(value.end, 1) : value.end;
     // Selecting somewhere outside every stop means the author has moved on.
     const main = transaction.state.selection.main;
     const inside = ranges.some((range) => main.from >= range.from && main.to <= range.to);
-    return inside ? { ranges, active } : null;
+    return inside ? { ranges, active, end } : null;
   },
 });
 
-function go(view: EditorView, step: 1 | -1): boolean {
+/** Step to the next or previous stop; past the last one, finish at `finish` (or the stop's end). */
+function go(view: EditorView, step: 1 | -1, finish?: 'snippet'): boolean {
   const stops = view.state.field(stopsField, false);
   if (!stops) return false;
   const next = stops.active + step;
   const target = stops.ranges[next];
   if (!target) {
-    // Past the last stop: finish where that stop ends.
+    // Past the last stop: finish where that stop (or, for Enter, the snippet) ends.
     const last = stops.ranges[stops.ranges.length - 1]!;
     view.dispatch({
-      selection: EditorSelection.cursor(last.to),
+      selection: EditorSelection.cursor(finish === 'snippet' ? stops.end : last.to),
       effects: clearStops.of(null),
       scrollIntoView: true,
     });
@@ -66,6 +76,15 @@ function go(view: EditorView, step: 1 | -1): boolean {
     scrollIntoView: true,
   });
   return true;
+}
+
+/** Touch keyboards have no Tab: there, Enter steps through a snippet's stops. */
+const touch = () => !!globalThis.matchMedia?.('(pointer: coarse)').matches;
+
+/** Enter during a stop session on touch: the next stop, or done after the last. */
+export function enterStop(view: EditorView, isTouch = touch()): boolean {
+  if (!isTouch || !view.state.field(stopsField, false)) return false;
+  return go(view, 1, 'snippet');
 }
 
 export function stopsExtension(): Extension {
@@ -83,10 +102,17 @@ export function stopsExtension(): Extension {
           )
         : Decoration.none,
     ),
+    // On-screen keyboards label their Enter key from this while a session runs.
+    EditorView.contentAttributes.of((view): Record<string, string> => {
+      const stops = view.state.field(stopsField, false);
+      if (!stops) return {};
+      return { enterkeyhint: stops.active < stops.ranges.length - 1 ? 'next' : 'done' };
+    }),
     Prec.high(
       keymap.of([
         { key: 'Tab', run: (view) => go(view, 1) },
         { key: 'Shift-Tab', run: (view) => go(view, -1) },
+        { key: 'Enter', run: (view) => enterStop(view) },
         {
           key: 'Escape',
           run: (view) => {
