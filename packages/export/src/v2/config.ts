@@ -151,6 +151,8 @@ export const formatSchema = z.strictObject({
   titles: titlesRule,
   links: linksRule,
   elementTags: z.boolean(),
+  /** With element tags on, tagged text keeps its element symbol before it. Absent means on. */
+  elementSymbols: z.boolean().optional(),
   spacer: z.enum(['keep', 'drop']),
   pvpBrackets: pvpBracketsSchema.optional(),
 });

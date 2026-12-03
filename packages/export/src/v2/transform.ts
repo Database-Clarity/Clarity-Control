@@ -209,6 +209,13 @@ function compact(spans: OutSpan[]): OutSpan[] {
   return output;
 }
 
+/** Whether `part` is the symbol an element tag adds before its tinted text `next`. */
+const tagSymbol = (part: MarkupSpan, next: MarkupSpan | undefined) =>
+  part.text === undefined &&
+  part.classNames?.length === 1 &&
+  next?.classNames?.[0] === 'elementText' &&
+  next.classNames[1] === part.classNames[0];
+
 export function lines(input: readonly MarkupLine[], context: Context): OutLine[] {
   const output: OutLine[] = [];
   for (const line of input) {
@@ -222,6 +229,10 @@ export function lines(input: readonly MarkupLine[], context: Context): OutLine[]
       continue;
     }
     let parts = line.linesContent ?? [];
+    // Element symbols off: tagged text loses the symbol its tag adds (the parser puts it right
+    // before the tinted text); a symbol written by hand, or one before untinted text, stays.
+    if (context.format.elementSymbols === false)
+      parts = parts.filter((part, at) => !tagSymbol(part, parts[at + 1]));
     const brackets = context.format.pvpBrackets;
     if (brackets) {
       const wholeLine = names.includes('pvp') ? rebracket(parts, brackets) : undefined;
