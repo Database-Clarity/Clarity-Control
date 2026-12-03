@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   addAiKey,
   aiKeyLimit,
@@ -16,6 +16,7 @@ import { errorMessage } from '../../services/http';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
 import styles from '../snippets/Snippets.module.scss';
+import own from './AiKeys.module.scss';
 
 const readable = (entry: AiKeyEntry): entry is AiKey => !('unreadable' in entry);
 
@@ -132,7 +133,7 @@ export function AiKeys() {
                     <span className={styles.label}>
                       {readable(entry) ? entry.label : 'Unreadable key'}
                     </span>
-                    <span className={styles.text}>
+                    <span className={`${styles.text} ${own.detail}`}>
                       {readable(entry)
                         ? [
                             aiKindLabels[entry.kind],
@@ -143,7 +144,12 @@ export function AiKeys() {
                               : 'no default model',
                           ]
                             .filter(Boolean)
-                            .join(' · ')
+                            .map((part, index) => (
+                              <Fragment key={index}>
+                                {index > 0 && ' · '}
+                                <span className={index < 2 ? own.part : own.long}>{part}</span>
+                              </Fragment>
+                            ))
                         : 'Delete it and add the key again'}
                     </span>
                   </div>
@@ -250,7 +256,7 @@ function NewKeyForm({
           Provider
           <select value={kind} onChange={(event) => setKind(event.target.value as AiKind)}>
             <option value="anthropic">{aiKindLabels.anthropic}</option>
-            <option value="openai">{aiKindLabels.openai} (OpenAI, OpenRouter, OpenCode)</option>
+            <option value="openai">{aiKindLabels.openai}</option>
           </select>
         </label>
         <label className={styles.field}>
@@ -299,6 +305,8 @@ function NewKeyForm({
         </span>
       </label>
       <p className={styles.muted}>
+        {kind === 'openai' &&
+          'OpenAI-style covers OpenAI, OpenRouter, OpenCode, and other hosts with the same chat API. '}
         The key is stored encrypted with your account and never shown again. To change its host,
         delete it and add it again.
       </p>

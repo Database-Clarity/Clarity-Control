@@ -1,0 +1,13 @@
+// The key summary wraps between its parts instead of cutting off: the default model and base URL
+// matter on phones. Only a base URL or model id wider than the line breaks inside.
+.detail {
+  white-space: normal;
+}
+
+.part {
+  white-space: nowrap;
+}
+
+.long {
+  overflow-wrap: anywhere;
+}
