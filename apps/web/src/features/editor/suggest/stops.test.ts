@@ -57,6 +57,22 @@ it('on touch, Enter steps to the next field, then ends after the snippet', () =>
   expect(press(view, 'Enter')).toBe(false);
 });
 
+it('a tap into the last field reads done, and Enter then finishes after the snippet', () => {
+  const view = start(true);
+  view.dispatch({ selection: EditorSelection.cursor(second.from + 1) });
+  expect(hint(view)).toBe('done');
+  expect(press(view, 'Enter')).toBe(true);
+  expect(selected(view)).toEqual({ from: text.length, to: text.length });
+  expect(hint(view)).toBeNull();
+});
+
+it('Tab steps on from a field reached by a click', () => {
+  const view = start(false);
+  view.dispatch({ selection: EditorSelection.cursor(second.from) });
+  press(view, 'Tab', true);
+  expect(selected(view)).toEqual(first);
+});
+
 it('the snippet end follows edits inside the fields', () => {
   const view = start(true);
   view.dispatch({ changes: { from: first.from, to: first.to, insert: '12' } });

@@ -267,6 +267,7 @@ it('keeps suggestions, snippets, and Tab-configured markup chips ahead of number
           { from: 0, to: 1 },
           { from: 1, to: 2 },
         ],
+        end: 2,
       }),
     }),
   );

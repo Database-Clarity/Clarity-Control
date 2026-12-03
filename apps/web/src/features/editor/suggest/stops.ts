@@ -20,8 +20,8 @@ interface Stops {
   end: number;
 }
 
-/** `end`: where the inserted snippet ends (the last stop's end when absent). */
-export const setStops = StateEffect.define<{ ranges: StopRange[]; end?: number }>();
+/** `end`: where the inserted snippet ends. */
+export const setStops = StateEffect.define<{ ranges: StopRange[]; end: number }>();
 const clearStops = StateEffect.define<null>();
 const activateStop = StateEffect.define<number>();
 
@@ -31,15 +31,12 @@ export const stopsField = StateField.define<Stops | null>({
     for (const effect of transaction.effects) {
       if (effect.is(setStops)) {
         const { ranges, end } = effect.value;
-        return ranges.length > 1
-          ? { ranges, active: 0, end: end ?? ranges[ranges.length - 1]!.to }
-          : null;
+        return ranges.length > 1 ? { ranges, active: 0, end } : null;
       }
       if (effect.is(clearStops)) return null;
     }
     if (!value) return value;
     const activated = transaction.effects.find((effect) => effect.is(activateStop));
-    const active = activated ? (activated.value as number) : value.active;
     const ranges = transaction.docChanged
       ? value.ranges.map((range) => ({
           from: transaction.changes.mapPos(range.from, -1),
@@ -49,8 +46,15 @@ export const stopsField = StateField.define<Stops | null>({
     const end = transaction.docChanged ? transaction.changes.mapPos(value.end, 1) : value.end;
     // Selecting somewhere outside every stop means the author has moved on.
     const main = transaction.state.selection.main;
-    const inside = ranges.some((range) => main.from >= range.from && main.to <= range.to);
-    return inside ? { ranges, active, end } : null;
+    const inside = (index: number) =>
+      main.from >= ranges[index]!.from && main.to <= ranges[index]!.to;
+    // The active stop follows the selection (a tap into another field); a step names it.
+    const active = activated
+      ? (activated.value as number)
+      : inside(value.active)
+        ? value.active
+        : ranges.findIndex((_, index) => inside(index));
+    return active >= 0 ? { ranges, active, end } : null;
   },
 });
 
@@ -81,12 +85,6 @@ function go(view: EditorView, step: 1 | -1, finish?: 'snippet'): boolean {
 /** Touch keyboards have no Tab: there, Enter steps through a snippet's stops. */
 const touch = () => !!globalThis.matchMedia?.('(pointer: coarse)').matches;
 
-/** Enter during a stop session on touch: the next stop, or done after the last. */
-export function enterStop(view: EditorView, isTouch = touch()): boolean {
-  if (!isTouch || !view.state.field(stopsField, false)) return false;
-  return go(view, 1, 'snippet');
-}
-
 export function stopsExtension(): Extension {
   return [
     stopsField,
@@ -112,7 +110,7 @@ export function stopsExtension(): Extension {
       keymap.of([
         { key: 'Tab', run: (view) => go(view, 1) },
         { key: 'Shift-Tab', run: (view) => go(view, -1) },
-        { key: 'Enter', run: (view) => enterStop(view) },
+        { key: 'Enter', run: (view) => touch() && go(view, 1, 'snippet') },
         {
           key: 'Escape',
           run: (view) => {
