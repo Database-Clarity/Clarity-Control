@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { Permissions } from '@clarity/core';
+import type { AiGrants } from '@clarity/core/aiAccess';
 import { LoadingSkeleton, SkeletonBoundary, useSkeletonVisible } from '../../ui/Skeleton';
 import { apiUrl } from '../../services/api';
 import { errorMessage } from '../../services/http';
@@ -10,6 +11,7 @@ import {
   getPermissions,
   putPermissions,
   permissionsChangedMessage,
+  type LoadedGrants,
   type LoadedPermissions,
 } from '../../services/permissions';
 import { useAuthStore } from '../../stores/auth';
@@ -18,7 +20,7 @@ import { MarkTypes } from '../marks/MarkTypes';
 import { WorklistsManager } from '../queue/WorklistsMenu';
 import { SnippetsSection } from '../snippets/SnippetsSection';
 import { ManagementHeader, sectionOf } from './ManagementHeader';
-import { changeCount } from './permissions';
+import { aiGrants, changeCount } from './permissions';
 import { TeamSection } from './TeamSection';
 import { WorklistsSection } from './WorklistsSection';
 import styles from './Admin.module.scss';
@@ -28,6 +30,10 @@ export interface PermissionsDraft {
   config: Permissions;
   original: Permissions;
   set(next: Permissions): void;
+  /** AI grants as loaded and as edited; undefined when the Worker does not send them yet. */
+  grants?: AiGrants;
+  originalGrants?: AiGrants;
+  setGrant(id: string, granted: boolean): void;
   busy: boolean;
 }
 
@@ -37,6 +43,8 @@ export function AdminPage() {
   const [config, setConfig] = useState<Permissions | null>(null);
   const [original, setOriginal] = useState<Permissions | null>(null);
   const [revision, setRevision] = useState<string | null>(null);
+  const [grants, setGrants] = useState<AiGrants | undefined>();
+  const [loadedGrants, setLoadedGrants] = useState<LoadedGrants | undefined>();
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -55,6 +63,8 @@ export function AdminPage() {
         setConfig(value.permissions);
         setOriginal(value.permissions);
         setRevision(value.revision);
+        setGrants(value.ai?.users);
+        setLoadedGrants(value.ai);
         setStale(false);
       })
       .catch((cause: unknown) => {
@@ -66,7 +76,15 @@ export function AdminPage() {
     return () => controller.abort();
   }, [permitted, user?.id, reload]);
 
-  const changes = config && original ? changeCount(original, config) : 0;
+  const changes =
+    config && original
+      ? changeCount(
+          original,
+          config,
+          loadedGrants && aiGrants(original, loadedGrants.users),
+          grants && aiGrants(config, grants),
+        )
+      : 0;
   // Leaving Management with unsaved permission edits asks first (owner 2026-11-30); its own
   // sections keep the draft. A tab close or reload gets the browser's prompt.
   useEffect(() => {
@@ -113,10 +131,17 @@ export function AdminPage() {
     setError(null);
     setNotice(null);
     try {
-      const saved = await putPermissions(config, revision);
+      const saved = await putPermissions(
+        config,
+        revision,
+        loadedGrants &&
+          grants && { revision: loadedGrants.revision, users: aiGrants(config, grants) },
+      );
       setConfig(saved.permissions);
       setOriginal(saved.permissions);
       setRevision(saved.revision);
+      setGrants(saved.ai?.users);
+      setLoadedGrants(saved.ai);
       setStale(false);
       setNotice('Permissions saved.');
       await useAuthStore.getState().load();
@@ -145,6 +170,7 @@ export function AdminPage() {
         disabled={!changes || busy}
         onClick={() => {
           setConfig(original);
+          setGrants(loadedGrants?.users);
           setError(null);
           setNotice('Unsaved permission changes discarded.');
         }}
@@ -169,6 +195,19 @@ export function AdminPage() {
           busy: busy || loading,
           set: (next) => {
             setConfig(next);
+            setError(null);
+            setNotice(null);
+          },
+          grants,
+          originalGrants: loadedGrants?.users,
+          setGrant: (id, granted) => {
+            setGrants((value) => {
+              if (!value) return value;
+              const next = { ...value };
+              if (granted) next[id] = 'own-key';
+              else delete next[id];
+              return next;
+            });
             setError(null);
             setNotice(null);
           },

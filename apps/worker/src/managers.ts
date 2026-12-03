@@ -9,6 +9,8 @@ import {
   type Permissions,
   type Tooltip,
 } from '@clarity/core';
+import { aiAccessPath, teamGrants } from '@clarity/core/aiAccess';
+import { grantFile } from './ai.js';
 import { RefRace, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
 import { keepsTranslationRevision, managedLanguages, type Access } from './permissions.js';
@@ -91,6 +93,8 @@ export async function translatorsRoute(
     if (method === 'GET') return json({ lang, translators: translatorsOf(config, lang) });
     const users = { ...config.users };
     let message: string;
+    // Removing an account also drops its AI grant in the same commit (AI spec section 3).
+    let grants: Record<string, unknown> = {};
     if (add) {
       account ??= await github.account(add.login);
       const access = changeable(config, user, account.id);
@@ -108,12 +112,27 @@ export async function translatorsRoute(
         throw new HttpError(404, `That account is not a ${lang} translator`);
       const languages = access.languages.filter((value) => value !== lang);
       if (languages.length) users[String(removeId)] = { ...access, languages };
-      else delete users[String(removeId)];
+      else {
+        delete users[String(removeId)];
+        const stored = await grantFile(github, head);
+        if (Object.hasOwn(stored.grants, String(removeId)))
+          grants = {
+            [aiAccessPath]: {
+              schemaVersion: 1,
+              users: teamGrants(stored.grants, users),
+            },
+          };
+      }
       message = `Remove ${access.login} as ${lang} translator by ${user.login}`;
     }
     const next = permissionsSchema.parse({ ...config, users });
     try {
-      const commit = await github.commit(head, { [permissionsPath]: next }, message, user);
+      const commit = await github.commit(
+        head,
+        { [permissionsPath]: next, ...grants },
+        message,
+        user,
+      );
       return json({ commit, lang, translators: translatorsOf(next, lang) });
     } catch (error) {
       if (!(error instanceof RefRace)) throw error;

@@ -5,6 +5,7 @@ import {
   type Permissions,
   type WorklistRole,
 } from '@clarity/core';
+import type { AiGrants } from '@clarity/core/aiAccess';
 
 export type Access = Permissions['users'][string];
 export const roles: Access['role'][] = ['maintainer', 'editor', 'trial', 'translator'];
@@ -42,12 +43,41 @@ export function changeAccess(
   return next;
 }
 
-/** How many people and built-in worklists differ between the loaded and the edited document. */
-export function changeCount(original: Permissions, edited: Permissions): number {
+/**
+ * The grants a save stores: people on the team who are not maintainers (maintainers always have
+ * AI access, so they are never listed).
+ */
+export function aiGrants(permissions: Permissions, grants: AiGrants): AiGrants {
+  return Object.fromEntries(
+    Object.entries(grants).filter(
+      ([id]) => permissions.users[id] && permissions.users[id].role !== 'maintainer',
+    ),
+  );
+}
+
+/** Whether a person may use AI with their own key: maintainers always, others when ticked. */
+export function hasAi(access: Access, id: string, grants: AiGrants | undefined): boolean {
+  return access.role === 'maintainer' || grants?.[id] === 'own-key';
+}
+
+/**
+ * How many people and built-in worklists differ between the loaded and the edited document; a
+ * person whose AI tick changed counts once, with any other change to them.
+ */
+export function changeCount(
+  original: Permissions,
+  edited: Permissions,
+  originalGrants: AiGrants = {},
+  editedGrants: AiGrants = originalGrants,
+): number {
   const ids = new Set([...Object.keys(original.users), ...Object.keys(edited.users)]);
   let count = 0;
   for (const id of ids)
-    if (JSON.stringify(original.users[id]) !== JSON.stringify(edited.users[id])) count++;
+    if (
+      JSON.stringify(original.users[id]) !== JSON.stringify(edited.users[id]) ||
+      (edited.users[id] && originalGrants[id] !== editedGrants[id])
+    )
+      count++;
   for (const list of ['drafts', 'parity'] as const)
     if (
       JSON.stringify(worklistRoles(original, list)) !== JSON.stringify(worklistRoles(edited, list))
