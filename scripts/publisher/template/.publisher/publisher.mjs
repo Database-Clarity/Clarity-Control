@@ -32146,6 +32146,7 @@ function compact(spans2) {
   }
   return output2;
 }
+var tagSymbol = (part, next) => part.text === void 0 && part.classNames?.length === 1 && next?.classNames?.[0] === "elementText" && next.classNames[1] === part.classNames[0];
 function lines(input2, context2) {
   const output2 = [];
   for (const line of input2) {
@@ -32159,6 +32160,8 @@ function lines(input2, context2) {
       continue;
     }
     let parts = line.linesContent ?? [];
+    if (context2.format.elementSymbols === false)
+      parts = parts.filter((part, at) => !tagSymbol(part, parts[at + 1]));
     const brackets = context2.format.pvpBrackets;
     if (brackets) {
       const wholeLine = names.includes("pvp") ? rebracket(parts, brackets) : void 0;
