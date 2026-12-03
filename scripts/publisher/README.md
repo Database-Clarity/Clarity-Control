@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `262e8fff0bdfb44dbd012372ca613be6a9513885` (v2).
-Runtime SHA-256: `2783691169241d953615778efce9f78bc77cbae219f5d6d076fddb5e27c451d5`.
+Current template source: `852a188a24b66acb23fb35fb4c6dfea5e4af1493` (v2).
+Runtime SHA-256: `e34fd1c923fca85c05526c711ef1ead2845e04071a6b755e164f50e0da106767`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -496,6 +496,11 @@ Whole-record removal still requires maintainer access and that proof.
 tooltip snapshot. The publisher projects references against the final candidate. A later target
 publication uses those snapshots at the exact LIVE parent to update dependent reference lists
 without updating their text or upload stamps. Impact Preview checks that same candidate.
+
+`referenceUploadStampV1`: dormant references never restamp a row by themselves. When the saved
+references differ from the published snapshot, the stamp decision holds them at the snapshot
+value, so a real edit still stamps. The merge then stamps a held row whose published references
+change in the merged file. A change to dormant references alone keeps `lastUpload` and `uploadedBy`.
 
 Install the compatible `.exports/` engine before enabling this publisher. The publisher checks
 the installed engine and PIN blob IDs before exposing a new reference. A file that filters out a
