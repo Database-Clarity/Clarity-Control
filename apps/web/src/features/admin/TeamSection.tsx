@@ -18,6 +18,7 @@ import type { PermissionsDraft } from './AdminPage';
 import {
   changeAccess,
   extraLanguages,
+  hasAi,
   maintainerCount,
   roles,
   translatorAccess,
@@ -76,7 +77,7 @@ export function TeamSection({
   saveGroup: ReactNode;
   onError(message: string): void;
 }) {
-  const { config, original } = draft;
+  const { config, original, grants, originalGrants } = draft;
   const phone = useMedia(phoneQuery);
   // Below 1000px the filter list becomes two selects, so the people keep the width.
   const compact = useMedia('(max-width: 999px)');
@@ -103,14 +104,15 @@ export function TeamSection({
               access: now,
               state: !was
                 ? 'new'
-                : JSON.stringify(was) !== JSON.stringify(now)
+                : JSON.stringify(was) !== JSON.stringify(now) ||
+                    hasAi(was, id, originalGrants) !== hasAi(now, id, grants)
                   ? 'edited'
                   : undefined,
             }
           : { id, access: was!, state: 'removed' };
       })
       .sort((a, b) => a.access.login.localeCompare(b.access.login));
-  }, [config, original]);
+  }, [config, original, grants, originalGrants]);
 
   const main = useRef<HTMLDivElement>(null);
   const mainWidth = useElementWidth(main);
@@ -314,6 +316,7 @@ export function TeamSection({
                   original={original}
                   busy={draft.busy}
                   update={update}
+                  ai={grants && { granted: hasAi(row.access, row.id, grants), set: draft.setGrant }}
                 />
               )}
             />
@@ -369,6 +372,7 @@ function PersonRow({
   original,
   busy,
   update,
+  ai,
 }: {
   row: Row;
   phone: boolean;
@@ -378,6 +382,7 @@ function PersonRow({
   original: Permissions;
   busy: boolean;
   update(id: string, access: Access | undefined): void;
+  ai?: AiTick;
 }) {
   const { id, access, state } = row;
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
@@ -389,6 +394,7 @@ function PersonRow({
       id={id}
       access={access}
       last={last}
+      ai={ai}
       onChange={(next) => update(id, next)}
       onRemove={() => {
         update(id, undefined);
@@ -445,6 +451,7 @@ function PersonRow({
                     id={id}
                     access={access}
                     last={last}
+                    ai={ai}
                     focusOnOpen
                     onChange={(next) => update(id, next)}
                     onRemove={() => {
@@ -521,11 +528,18 @@ function PhoneSummary({
   );
 }
 
+/** The AI drafting tick of one person (absent while the Worker does not send grants). */
+interface AiTick {
+  granted: boolean;
+  set(id: string, granted: boolean): void;
+}
+
 /** The person editor: edits the local draft at once; Done closes it. */
 function PersonEditor({
   id,
   access,
   last,
+  ai,
   focusOnOpen = false,
   onChange,
   onRemove,
@@ -534,6 +548,7 @@ function PersonEditor({
   id: string;
   access: Access;
   last: boolean;
+  ai?: AiTick;
   /** An anchored (phone) editor takes focus itself: its trigger is the row, not a popover button. */
   focusOnOpen?: boolean;
   onChange(next: Access): void;
@@ -656,6 +671,21 @@ function PersonEditor({
         </>
       )}
       {access.role === 'trial' && <TrialChanges login={access.login} onOpen={() => close(false)} />}
+      {ai && (
+        <label className={styles.aiTick}>
+          <input
+            type="checkbox"
+            aria-label={`${access.login}: AI drafting`}
+            checked={ai.granted}
+            disabled={access.role === 'maintainer'}
+            onChange={(event) => ai.set(id, event.target.checked)}
+          />
+          AI drafting (own key)
+          {access.role === 'maintainer' && (
+            <span className={styles.muted}>· always for maintainers</span>
+          )}
+        </label>
+      )}
       <div className={styles.editorActions}>
         <button type="button" className={styles.remove} disabled={last} onClick={onRemove}>
           Remove from team

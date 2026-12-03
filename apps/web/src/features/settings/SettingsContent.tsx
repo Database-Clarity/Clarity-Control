@@ -15,6 +15,7 @@ import { settingLabels, syncStatusText, themeLabels, valueLabel } from './labels
 import { SettingsChoice } from './SettingsChoice';
 import { useAuthStore } from '../../stores/auth';
 import { MySnippets } from '../snippets/MySnippets';
+import { AiKeys } from './AiKeys';
 import styles from './Settings.module.scss';
 
 const example = '2023-02-12T20:12:00Z';
@@ -142,6 +143,8 @@ export function SettingsContent() {
   const [panesReset, setPanesReset] = useState(false);
   // Every editor role has personal snippets (partners read as no role).
   const snippets = useAuthStore((auth) => Boolean(auth.user?.role));
+  // Only people with AI access (maintainers, and anyone ticked on the Team page) see AI keys.
+  const ai = useAuthStore((auth) => auth.user?.ai === 'own-key' && Boolean(auth.user.role));
   // The size setting only does something where the touch sizes apply.
   const touch = useMedia(touchQuery);
   // Phones: a setting whose value is long (over 24 characters) takes the full line under its label.
@@ -326,6 +329,16 @@ export function SettingsContent() {
             Ctrl+Space. To save a snippet, select text and press Ctrl+Space.
           </p>
           <MySnippets />
+        </fieldset>
+      )}
+      {ai && (
+        <fieldset>
+          <legend>AI drafting</legend>
+          <p className={styles.hint}>
+            Use your own provider key. Drafting sends public data and your unsaved text to the
+            provider you choose.
+          </p>
+          <AiKeys />
         </fieldset>
       )}
       <fieldset>

@@ -445,6 +445,7 @@ select.field {
 
 .translates input,
 .languageGrid input,
+.aiTick input,
 .table input {
   width: 1rem;
   height: 1rem;
@@ -465,9 +466,19 @@ select.field {
   }
 }
 
+// The AI drafting tick: one checkbox line, like a language tick.
+.aiTick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+}
+
 @include theme.mobile-or-coarse {
   .translatesRow > span,
-  .languageGrid label {
+  .languageGrid label,
+  .aiTick {
     min-height: var(--tap);
     line-height: var(--tap);
   }

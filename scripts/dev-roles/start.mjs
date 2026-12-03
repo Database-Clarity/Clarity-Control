@@ -13,6 +13,7 @@ import {
   localChallenge,
 } from '../../apps/web/test/dev-role-web.mjs';
 import { makeRoleChoices } from './identities.mjs';
+import { aiStub } from './ai-stub.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const workerRoot = join(root, 'apps/worker');
@@ -90,6 +91,7 @@ export async function startRoleHarness({ port, prepareSandbox }) {
         SITE_ORIGINS: '',
         SITE_URL: `${origin}/`,
         SESSION_SECRET: secret,
+        AI_KEY_SECRET: randomBytes(32).toString('base64url'),
         COMPENDIUM_DECISION_WRITES: '1',
         OAUTH_CALLBACK_URL: `${origin}${localPath}/api/auth/callback`,
         TURNSTILE_SECRET: challengeSecret,
@@ -109,7 +111,7 @@ export async function startRoleHarness({ port, prepareSandbox }) {
             action: 'report',
           });
         } else {
-          response = await sandbox.fetch(request);
+          response = (await aiStub(request)) ?? (await sandbox.fetch(request));
         }
         return new WorkerResponse(response.body, {
           status: response.status,
