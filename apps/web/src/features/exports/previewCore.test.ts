@@ -188,6 +188,7 @@ describe('G-PREVIEW', () => {
           ...snapshot.engine,
           isGlyphSymbol: undefined,
           categoryAvailability: undefined,
+          formatOptions: undefined,
           compile(input, received, options) {
             expect(received).toMatchObject({
               format: { symbols: { arc: { mode: 'replace', before: 'A', after: 'B' } } },
@@ -201,6 +202,15 @@ describe('G-PREVIEW', () => {
     expect(old.options()).toBeNull();
     expect(await old.sample(file, '-1', null)).toMatchObject({ kind: 'entry' });
     expect(file.format.symbols.arc).toEqual(stored);
+    file.format.elementSymbols = false;
+    expect(await old.sample(file, '-1', null)).toEqual({
+      kind: 'error',
+      message: 'Element symbols off needs a newer data build',
+    });
+    file.format.elementTags = false;
+    expect(await old.sample(file, '-1', null)).toMatchObject({ kind: 'entry' });
+    file.format.elementTags = true;
+    delete file.format.elementSymbols;
     file.format.pvpBrackets = { open: '(' };
     expect(await old.sample(file, '-1', null)).toEqual({
       kind: 'error',

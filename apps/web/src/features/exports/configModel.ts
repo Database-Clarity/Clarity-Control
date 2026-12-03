@@ -94,9 +94,15 @@ export const urlFor = (projectId: string, file: ExportFile, language: string | n
 
 // Format rows ---------------------------------------------------------------------------------
 
-export type RuleRow = 'titles' | 'links' | 'elementTags' | 'spacer';
+export type RuleRow = 'titles' | 'links' | 'elementTags' | 'elementSymbols' | 'spacer';
 export type FormatRow = SymbolId | RuleRow;
-export const ruleRows: readonly RuleRow[] = ['titles', 'links', 'elementTags', 'spacer'];
+export const ruleRows: readonly RuleRow[] = [
+  'titles',
+  'links',
+  'elementTags',
+  'elementSymbols',
+  'spacer',
+];
 export const formatRows: readonly FormatRow[] = [...symbolIds, ...ruleRows];
 const isRuleRow = (row: FormatRow): row is RuleRow => (ruleRows as readonly string[]).includes(row);
 
@@ -105,6 +111,8 @@ export const presetFormat = (file: StyleFile): FileFormat =>
   newStyleFile(file.id, file.preset, file.data, file.shape).format;
 
 export function rowValue(format: FileFormat, row: FormatRow, shape: Shape = 'lines'): unknown {
+  // Element symbols are on unless a file turns them off (older configs have no key).
+  if (row === 'elementSymbols') return format.elementSymbols ?? true;
   if (isRuleRow(row)) return format[row];
   return (
     format.symbols[row] ??
@@ -135,6 +143,13 @@ export const changedRows = (file: StyleFile, rows: readonly FormatRow[] = format
   rows.filter((row) => rowChanged(file, row));
 
 function withRow(format: FileFormat, row: FormatRow, value: unknown): FileFormat {
+  if (row === 'elementSymbols') {
+    // On is the default: the key is written only to turn the symbols off.
+    if (value === false) return { ...format, elementSymbols: false };
+    const rest = { ...format };
+    delete rest.elementSymbols;
+    return rest;
+  }
   if (isRuleRow(row)) return { ...format, [row]: value } as FileFormat;
   const symbols = { ...format.symbols };
   if (value === undefined) delete symbols[row];
