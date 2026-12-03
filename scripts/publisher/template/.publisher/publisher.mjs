@@ -21460,7 +21460,7 @@ function spans(line, titles, options = {}) {
   }
   return out;
 }
-function lineSpans(text, titles, { groupInlinePvp, legacyEnhancedGlyph }) {
+function lineSpans(text, titles, { styleRuns: styleRuns2, legacyEnhancedGlyph }) {
   if (text === "\u{1F845}") return [{ text, classNames: ["enhancedArrow"] }];
   const wrapper2 = text.match(/<\w+/)?.[0].slice(1);
   if (wrapper2 === void 0) return [{ text }];
@@ -21468,13 +21468,13 @@ function lineSpans(text, titles, { groupInlinePvp, legacyEnhancedGlyph }) {
     const inner = text.replace(new RegExp(`^<${wrapper2} | />$`, "g"), "");
     const glyph = !legacyEnhancedGlyph && inner.includes("\u{1F845}");
     if (inner.includes("<arrow/>") || glyph) {
-      const pvpTag = groupInlinePvp && wrapper2 === "pvp" ? /* @__PURE__ */ Symbol() : void 0;
+      const styleRun = styleRuns2 ? /* @__PURE__ */ Symbol() : void 0;
       return inner.split(glyph ? /(<arrow\/>|🡅)/u : /(<arrow\/>)/).filter(Boolean).map(
-        (part) => part === "<arrow/>" ? { classNames: [wrapper2, "arrow"], ...pvpTag ? { pvpTag } : {} } : part === "\u{1F845}" ? {
+        (part) => part === "<arrow/>" ? { classNames: [wrapper2, "arrow"], ...styleRun ? { styleRun } : {} } : part === "\u{1F845}" ? {
           text: part,
           classNames: [wrapper2, "enhancedArrow"],
-          ...pvpTag ? { pvpTag } : {}
-        } : { text: part, classNames: [wrapper2], ...pvpTag ? { pvpTag } : {} }
+          ...styleRun ? { styleRun } : {}
+        } : { text: part, classNames: [wrapper2], ...styleRun ? { styleRun } : {} }
       );
     }
     return [{ text: text.replace(new RegExp(`<${wrapper2} | />`, "g"), ""), classNames: [wrapper2] }];
@@ -32049,11 +32049,34 @@ function inlinePvpBrackets(parts, rule) {
       continue;
     }
     let last = first;
-    const tag = part.pvpTag;
-    while (tag && parts[last + 1]?.pvpTag === tag) last++;
+    const tag = part.styleRun;
+    while (tag && parts[last + 1]?.styleRun === tag) last++;
     const run = parts.slice(first, last + 1);
     result.push(...rebracket(run, rule) ?? run);
     first = last;
+  }
+  return result;
+}
+function styleRuns(parts, context2) {
+  const result = [];
+  for (let first = 0; first < parts.length; first++) {
+    const run = parts[first].styleRun;
+    let last = first;
+    while (run && parts[last + 1]?.styleRun === run) last++;
+    const group = parts.slice(first, last + 1);
+    first = last;
+    const style = group[0].classNames?.[0];
+    const rule = group.length > 1 && style ? ruleFor(style, context2.format, context2.notes) : void 0;
+    if (rule?.mode !== "replace") result.push(...group);
+    else
+      result.push(
+        { text: rule.before ?? "" },
+        ...group.map((part) => ({
+          ...part,
+          classNames: part.classNames?.filter((name2) => name2 !== style)
+        })),
+        { text: rule.after ?? "" }
+      );
   }
   return result;
 }
@@ -32154,13 +32177,13 @@ function lines(input2, context2) {
           classNames: input3.classNames?.filter((name2) => name2 !== symbol2)
         } : input3;
         const last = joined.at(-1);
-        if (last && last.text !== void 0 && part.text !== void 0 && !last.link && !last.title && !part.link && !part.title && JSON.stringify(last.classNames ?? []) === JSON.stringify(part.classNames ?? []))
+        if (last && last.text !== void 0 && part.text !== void 0 && !last.link && !last.title && !part.link && !part.title && last.styleRun === part.styleRun && JSON.stringify(last.classNames ?? []) === JSON.stringify(part.classNames ?? []))
           joined[joined.length - 1] = { ...last, text: last.text + part.text };
         else joined.push(part);
       }
       parts = joined;
     }
-    let content = parts.flatMap((part) => span(part, context2));
+    let content = styleRuns(parts, context2).flatMap((part) => span(part, context2));
     const classNames = [];
     for (const name2 of names) {
       const rule = ruleFor(name2, context2.format, context2.notes);
@@ -32268,7 +32291,6 @@ function showcaseSource(input2) {
 }
 function compileStyle(input2, file2, options) {
   const { data, format, shape } = file2;
-  const groupInlinePvp = format.pvpBrackets !== void 0;
   const notices = [];
   const ran = [];
   validateReferences(input2.perks);
@@ -32293,7 +32315,7 @@ function compileStyle(input2, file2, options) {
       const markupGlobals = {
         ...globalsForCell(globals, language, cell.englishFallback),
         type: markupTypeFor(perk.type, perk.isEnhancedOrigin),
-        groupInlinePvp
+        styleRuns: true
       };
       const lines2 = readFormatV2Lines(cell.main, markupGlobals, hash2, language);
       if (lines2.length) rows[language] = lines2;
@@ -32392,7 +32414,7 @@ ${language}`;
   if (data.includeShowcase) {
     const { lines: lines2, diagnostics } = parseMarkup(
       format.elementTags ? sample.text : lowerConsumerMarkup(sample.text),
-      { ...showcaseGlobals, groupInlinePvp }
+      { ...showcaseGlobals, styleRuns: true }
     );
     if (diagnostics.length || !lines2.length) throw new Error("Invalid feature showcase markup");
     showcase = transform2(lines2, format, shape, notes);
