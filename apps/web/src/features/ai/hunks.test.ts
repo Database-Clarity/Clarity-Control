@@ -1,0 +1,199 @@
+// @vitest-environment jsdom
+import { history, redo, undo } from '@codemirror/commands';
+import { EditorState } from '@codemirror/state';
+import { EditorView, runScopeHandlers } from '@codemirror/view';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  applyProposal,
+  clearHunks,
+  hunkExtensions,
+  hunkHost,
+  hunksOf,
+  jumpToHunk,
+  keepHunks,
+  undoHunks,
+} from './hunks';
+
+let view: EditorView | undefined;
+afterEach(() => {
+  view?.destroy();
+  view?.dom.remove();
+  view = undefined;
+});
+
+function editor(doc: string, options: { compact?: boolean; readOnly?: boolean } = {}) {
+  const onPanel = vi.fn();
+  view = new EditorView({
+    state: EditorState.create({
+      doc,
+      extensions: [
+        history(),
+        hunkExtensions(),
+        hunkHost.of({ compact: options.compact ?? false, onPanel }),
+        EditorState.readOnly.of(options.readOnly ?? false),
+      ],
+    }),
+  });
+  document.body.append(view.dom);
+  return { view, onPanel };
+}
+
+const text = (v: EditorView) => v.state.doc.toString();
+const hunks = (v: EditorView) => hunksOf(v.state).hunks;
+const key = (v: EditorView, init: KeyboardEventInit) =>
+  runScopeHandlers(v, new KeyboardEvent('keydown', init), 'editor');
+const buttons = (v: EditorView, label: string) =>
+  [...v.dom.querySelectorAll<HTMLButtonElement>('.cm-ai-actions button')].filter(
+    (button) => button.textContent === label,
+  );
+
+const before = 'keep 1\nold a\nkeep 2\nold b\nkeep 3';
+const after = 'keep 1\nnew a\nkeep 2\nnew b\nkeep 3';
+
+describe('AI hunks', () => {
+  it('puts a proposal for an empty tooltip in place as one hunk with no old lines', () => {
+    const { view: v } = editor('');
+    expect(applyProposal(v, 'line one\nline two')).toBe(true);
+    expect(text(v)).toBe('line one\nline two');
+    expect(hunks(v)).toHaveLength(1);
+    expect(v.dom.querySelector('.cm-ai-old')).toBeNull();
+    expect(v.dom.querySelectorAll('.cm-ai-new')).toHaveLength(2);
+  });
+
+  it('shows each replaced line above its new line, outside the text', () => {
+    const { view: v } = editor(before);
+    applyProposal(v, after);
+    expect(text(v)).toBe(after);
+    expect(hunks(v)).toHaveLength(2);
+    const old = [...v.dom.querySelectorAll('.cm-ai-old-line')].map((line) => line.textContent);
+    expect(old).toEqual(['old a', 'old b']);
+    expect(buttons(v, 'Keep')).toHaveLength(2);
+    expect(buttons(v, 'Undo')).toHaveLength(2);
+  });
+
+  it('Keep leaves the text and drops the hunk; Ctrl+Z brings the hunk back', () => {
+    const { view: v } = editor(before);
+    applyProposal(v, after);
+    buttons(v, 'Keep')[0]!.click();
+    expect(text(v)).toBe(after);
+    expect(hunks(v)).toHaveLength(1);
+    undo(v);
+    expect(text(v)).toBe(after);
+    expect(hunks(v)).toHaveLength(2);
+    redo(v);
+    expect(hunks(v)).toHaveLength(1);
+  });
+
+  it('Undo puts the old line back; Ctrl+Z restores the new line and its hunk', () => {
+    const { view: v } = editor(before);
+    applyProposal(v, after);
+    buttons(v, 'Undo')[1]!.click();
+    expect(text(v)).toBe('keep 1\nnew a\nkeep 2\nold b\nkeep 3');
+    expect(hunks(v)).toHaveLength(1);
+    undo(v);
+    expect(text(v)).toBe(after);
+    expect(hunks(v)).toHaveLength(2);
+  });
+
+  it('Keep all and Undo all act on every hunk at once', () => {
+    const { view: v } = editor(before);
+    applyProposal(v, after);
+    undoHunks(v);
+    expect(text(v)).toBe(before);
+    expect(hunks(v)).toHaveLength(0);
+    undo(v);
+    keepHunks(v);
+    expect(text(v)).toBe(after);
+    expect(hunks(v)).toHaveLength(0);
+  });
+
+  it('undoing the proposal itself removes its text and its hunks in one step', () => {
+    const { view: v } = editor(before);
+    applyProposal(v, after);
+    undo(v);
+    expect(text(v)).toBe(before);
+    expect(hunks(v)).toHaveLength(0);
+  });
+
+  it('F8 and Shift+F8 move between hunks, wrapping round', () => {
+    const { view: v } = editor(before);
+    applyProposal(v, after);
+    const second = hunks(v)[1]!;
+    expect(key(v, { key: 'F8' })).toBe(true);
+    expect(v.state.selection.main.head).toBe(second.from);
+    expect(hunksOf(v.state).active).toBe(1);
+    key(v, { key: 'F8' });
+    expect(hunksOf(v.state).active).toBe(0);
+    key(v, { key: 'F8', shiftKey: true });
+    expect(hunksOf(v.state).active).toBe(1);
+  });
+
+  it('Ctrl+Enter keeps and Ctrl+Shift+Enter undoes the hunk at the caret, and nothing outside one', () => {
+    const { view: v } = editor(before);
+    applyProposal(v, after);
+    v.dispatch({ selection: { anchor: 2 } });
+    expect(key(v, { key: 'Enter', ctrlKey: true })).toBe(false);
+    v.dispatch({ selection: { anchor: hunks(v)[0]!.from + 1 } });
+    expect(key(v, { key: 'Enter', ctrlKey: true })).toBe(true);
+    expect(hunks(v)).toHaveLength(1);
+    v.dispatch({ selection: { anchor: hunks(v)[0]!.from + 1 } });
+    expect(key(v, { key: 'Enter', ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(text(v)).toBe('keep 1\nnew a\nkeep 2\nold b\nkeep 3');
+  });
+
+  it('typing inside a hunk stays part of it, and Undo still restores the old line', () => {
+    const { view: v } = editor(before);
+    applyProposal(v, after);
+    const first = hunks(v)[0]!;
+    v.dispatch({ changes: { from: first.from + 3, insert: 'XYZ' } });
+    expect(hunks(v)[0]!.to).toBe(first.to + 3);
+    undoHunks(v, [first.id]);
+    expect(text(v)).toBe('keep 1\nold a\nkeep 2\nnew b\nkeep 3');
+  });
+
+  it('a hunk at the end of the text keeps its old lines above the new ones', () => {
+    const { view: v } = editor('a\nb');
+    applyProposal(v, 'a\nc\nd');
+    expect([...v.dom.querySelectorAll('.cm-ai-old-line')].map((l) => l.textContent)).toEqual(['b']);
+    undoHunks(v);
+    expect(text(v)).toBe('a\nb');
+  });
+
+  it('a removed line shows Keep and Undo on its red block', () => {
+    const { view: v } = editor('a\nb\nc');
+    applyProposal(v, 'a\nc');
+    expect(v.dom.querySelector('.cm-ai-old .cm-ai-actions')).not.toBeNull();
+    buttons(v, 'Undo')[0]!.click();
+    expect(text(v)).toBe('a\nb\nc');
+  });
+
+  it('loading another text clears the hunks and keeps the text as it is', () => {
+    const { view: v } = editor(before);
+    applyProposal(v, after);
+    v.dispatch({ effects: clearHunks.of(null) });
+    expect(hunks(v)).toHaveLength(0);
+    expect(text(v)).toBe(after);
+    expect(v.dom.querySelector('.cm-ai-old, .cm-ai-new')).toBeNull();
+  });
+
+  it('a phone shows one Review chip that opens the panel', () => {
+    const { view: v, onPanel } = editor(before, { compact: true });
+    applyProposal(v, after);
+    expect(buttons(v, 'Keep')).toHaveLength(0);
+    buttons(v, 'Review')[1]!.click();
+    expect(onPanel).toHaveBeenCalledWith(1);
+  });
+
+  it('does nothing in a read-only editor or when the proposal is the same text', () => {
+    expect(applyProposal(editor(before, { readOnly: true }).view, after)).toBe(false);
+    view!.destroy();
+    view!.dom.remove();
+    const { view: v } = editor(before);
+    expect(applyProposal(v, before)).toBe(false);
+  });
+
+  it('jumping with no hunks is not handled, so the key falls through', () => {
+    const { view: v } = editor(before);
+    expect(jumpToHunk(v, 1)).toBe(false);
+  });
+});

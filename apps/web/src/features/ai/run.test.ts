@@ -1,0 +1,172 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { failureMessage, runDraft, type DraftRun } from './run';
+import type { AiKey } from './relay';
+import {
+  anthropicStream,
+  chatStream,
+  errorResponse,
+  proposalJson,
+  type StubReply,
+} from './stubProvider.testSupport';
+
+const apiRequest = vi.hoisted(() =>
+  vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(),
+);
+vi.mock('../../services/apiAuth', () => ({ apiRequest }));
+
+const anthropic: AiKey = { id: 'k1', kind: 'anthropic', label: 'Mine' };
+const openRouter: AiKey = {
+  id: 'k2',
+  kind: 'openai',
+  label: 'OpenRouter',
+  baseUrl: 'https://openrouter.ai/api/v1',
+};
+const pack = { stable: 'STABLE', entry: 'ENTRY' };
+// The editor's check, stood in for: a text with "<bad" fails.
+const validate = (text: string) => (text.includes('<bad') ? ['Unclosed tag "<bad".'] : []);
+
+const draft = (overrides: Partial<DraftRun> = {}) =>
+  runDraft({
+    key: anthropic,
+    model: { id: 'claude-opus-5-5', structured: true },
+    pack,
+    validate,
+    signal: new AbortController().signal,
+    ...overrides,
+  });
+
+/** The stub provider's next answers, in order. */
+function answers(...replies: (StubReply | Response)[]) {
+  for (const reply of replies)
+    apiRequest.mockImplementationOnce(async (path) =>
+      reply instanceof Response
+        ? reply
+        : new Response(path.endsWith('/chat') ? chatStream(reply) : anthropicStream(reply), {
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+    );
+}
+const sentBody = (call: number) =>
+  JSON.parse(apiRequest.mock.calls[call]![1]!.body as string) as Record<string, unknown>;
+
+beforeEach(() => apiRequest.mockReset());
+
+describe('runDraft', () => {
+  it('returns a valid proposal from one call, with the exact usage', async () => {
+    answers({
+      text: proposalJson('Grants <bold Stasis />.', 'Check the duration.'),
+      usage: { input: 812, output: 140, cacheRead: 6400, cacheWrite: 0 },
+    });
+    const result = await draft();
+    expect(result).toMatchObject({
+      kind: 'ok',
+      repaired: false,
+      proposal: { english: 'Grants <bold Stasis />.', notes: 'Check the duration.' },
+      usage: [{ input: 812, output: 140, cacheRead: 6400, cacheWrite: 0 }],
+    });
+    expect(apiRequest.mock.calls[0]![0]).toBe('/ai/relay/k1/messages');
+    expect(sentBody(0)).toMatchObject({ model: 'claude-opus-5-5', stream: true });
+  });
+
+  it('repairs invalid markup once, on the same cached prefix, with the issues', async () => {
+    answers({ text: proposalJson('Grants <bad') }, { text: proposalJson('Grants Stasis.') });
+    const result = await draft();
+    expect(result).toMatchObject({ kind: 'ok', repaired: true });
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+    const repair = sentBody(1) as { system: unknown; messages: { content: string }[] };
+    expect(repair.system).toEqual(sentBody(0).system);
+    expect(repair.messages).toHaveLength(1);
+    expect(repair.messages[0]!.content).toContain('<previous_attempt>\nGrants <bad\n');
+    expect(repair.messages[0]!.content).toContain('- Unclosed tag "<bad".');
+  });
+
+  it('refuses after one failed repair and keeps the text to copy', async () => {
+    answers({ text: proposalJson('<bad one') }, { text: proposalJson('<bad two') });
+    const result = await draft();
+    expect(result).toMatchObject({
+      kind: 'failed',
+      failure: { kind: 'invalid', text: '<bad two', issues: ['Unclosed tag "<bad".'] },
+    });
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+    if (result.kind === 'failed')
+      expect(failureMessage(result.failure)).toBe("The model's text failed markup checks.");
+  });
+
+  it('sends a reply that is not the JSON object to repair as well', async () => {
+    answers({ text: 'Sure! Here is the tooltip.' }, { text: proposalJson('Fine.') });
+    expect(await draft()).toMatchObject({ kind: 'ok', repaired: true });
+  });
+
+  it('never repairs a refusal or a cut reply', async () => {
+    answers({ text: '', stop: 'refusal', category: 'cyber' });
+    const refused = await draft();
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+    expect(refused.kind === 'failed' && failureMessage(refused.failure)).toBe(
+      'The model declined this request (cyber).',
+    );
+    answers({ text: '{"english":"half', stop: 'max_tokens' });
+    const cut = await draft();
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+    expect(cut.kind === 'failed' && failureMessage(cut.failure)).toBe('The reply was cut off.');
+    answers({ text: proposalJson('All of it'), cut: true });
+    expect(await draft()).toMatchObject({ kind: 'failed', failure: { kind: 'cut' } });
+  });
+
+  it.each([
+    [
+      errorResponse(401, { error: { message: 'invalid x-api-key' } }),
+      'Anthropic rejected the key.',
+    ],
+    [
+      errorResponse(400, { error: { message: 'model: <b>not found</b>' } }),
+      'Anthropic refused the request: model: <b>not found</b>',
+    ],
+    [
+      errorResponse(429, {}, { headers: { 'retry-after': '20' } }),
+      'Anthropic rate limit; try again in 20 s.',
+    ],
+    [errorResponse(404, { error: 'no key' }, { upstream: false }), 'No AI key saved.'],
+    [errorResponse(403, { error: 'forbidden' }, { upstream: false }), 'AI access was removed.'],
+    [errorResponse(429, { error: 'limit' }, { upstream: false }), 'AI limit reached.'],
+    [errorResponse(413, {}, { upstream: false }), 'The request is too long for this model.'],
+  ])('maps relay and provider errors to the spec 10 words (%#)', async (response, message) => {
+    answers(response);
+    const result = await draft();
+    expect(result.kind === 'failed' && failureMessage(result.failure)).toBe(message);
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('a network failure is a plain message', async () => {
+    apiRequest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const result = await draft();
+    expect(result.kind === 'failed' && failureMessage(result.failure)).toBe(
+      'Network error: the request did not reach the server.',
+    );
+  });
+
+  it('Cancel ends the run without a result', async () => {
+    const controller = new AbortController();
+    apiRequest.mockImplementationOnce(async (_, init) => {
+      controller.abort();
+      throw init?.signal?.reason ?? new DOMException('Aborted', 'AbortError');
+    });
+    expect(await draft({ signal: controller.signal })).toEqual({ kind: 'cancelled' });
+  });
+
+  it('OpenAI-style keys use the chat route and send response_format only when listed', async () => {
+    answers({ text: proposalJson('Hi.') }, { text: proposalJson('Hi.') });
+    await draft({ key: openRouter, model: { id: 'vendor/model', structured: false } });
+    expect(apiRequest.mock.calls[0]![0]).toBe('/ai/relay/k2/chat');
+    expect('response_format' in sentBody(0)).toBe(false);
+    await draft({ key: openRouter, model: { id: 'vendor/model', structured: true } });
+    expect('response_format' in sentBody(1)).toBe(true);
+  });
+
+  it('names the OpenAI-style provider by its host', async () => {
+    answers(errorResponse(401, { error: { message: 'bad key' } }));
+    const result = await draft({ key: openRouter, model: { id: 'x', structured: false } });
+    expect(result.kind === 'failed' && failureMessage(result.failure)).toBe(
+      'openrouter.ai rejected the key.',
+    );
+  });
+});

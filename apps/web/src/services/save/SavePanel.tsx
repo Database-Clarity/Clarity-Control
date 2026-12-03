@@ -59,6 +59,7 @@ import { changedSources, linksCompendium, sourceKey, type ChangedSource } from '
 import { SaveSummary, type RowState } from './SaveSummary';
 import { autoMessage, blocksOrClears, saveGroups, tooltipName } from './saveGroups';
 import type { Destination } from '../../features/review/batches/saveDestination';
+import { decideFirstMessage, useAiHunks } from '../../features/ai/hunkStore';
 
 // Scheduled changes (P3a): the Destination row and the batch save path. The build-switch test is
 // inline on the import, so a switch-OFF build has neither (I6).
@@ -526,9 +527,13 @@ function SaveSession({
     changes.some((change) => change.hash === conflict.hash),
   );
   const paused = usePausedForOtherTab();
+  // AI changes in the editor wait for Keep or Undo before their text can be saved (spec 9.4).
+  const aiCounts = useAiHunks((state) => state.counts);
+  const aiUndecided = changes.reduce((total, change) => total + (aiCounts[change.hash] ?? 0), 0);
   const blocked = Boolean(
     denied ||
     unresolved ||
+    aiUndecided ||
     paused ||
     !validation ||
     validation?.error ||
@@ -893,7 +898,7 @@ function SaveSession({
               </section>
             )}
           </div>
-          {(denied || validation?.error || error || unresolved || paused) && (
+          {(denied || validation?.error || error || unresolved || aiUndecided > 0 || paused) && (
             <div className={styles.alerts}>
               {(denied || validation?.error || error) && (
                 <p role="alert">{denied || validation?.error || error}</p>
@@ -919,6 +924,7 @@ function SaveSession({
                 </button>
               )}
               {unresolved && <p role="alert">Resolve the open conflicts before saving.</p>}
+              {aiUndecided > 0 && <p role="alert">{decideFirstMessage(aiUndecided)}</p>}
               {paused && (
                 <p role="alert">
                   Another tab changed your drafts. Choose Reload or Keep mine first.

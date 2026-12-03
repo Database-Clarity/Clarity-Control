@@ -8,6 +8,7 @@ import { useDraftStore } from '../../stores/drafts';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { workspaceShortcutsBlocked } from '../../ui/interaction';
 import { PreviewLeaveGuard } from './PreviewLeaveGuard';
+import { setUnsavedWork } from '../../stores/leaveGuard';
 
 type Router = ReturnType<typeof createMemoryRouter>;
 let host: HTMLDivElement;
@@ -126,6 +127,29 @@ describe('PreviewLeaveGuard', () => {
     expect(dialog()?.hasAttribute('open')).toBe(true);
     expect(dialog()?.textContent).toContain('Your changes to Demolitionist');
     expect(button('Show preview')?.hasAttribute('autofocus')).toBe(true);
+  });
+
+  it('undecided AI changes keep the person on the item: the prompt offers only Stay', async () => {
+    mount(['/t/12']);
+    setUnsavedWork({
+      what: '2 AI changes',
+      keeps: (to) => to === '/t/12',
+      refusal: { title: 'Decide the AI changes first', body: 'Keep or Undo each one.' },
+    });
+    try {
+      click('Review');
+      expect(path()).toBe('/t/12');
+      expect(dialog()?.textContent).toContain('Decide the AI changes first');
+      const names = [...dialog()!.querySelectorAll('footer button')].map((b) => b.textContent);
+      expect(names).toEqual(['StayEnter']);
+      click('Stay');
+      expect(dialog()).toBeNull();
+      expect(path()).toBe('/t/12');
+    } finally {
+      setUnsavedWork(null);
+    }
+    await go(() => router.navigate('/review'));
+    expect(path()).toBe('/review');
   });
 
   it('offers only Show preview and Stay, and Stay resets without replaying the target', async () => {
