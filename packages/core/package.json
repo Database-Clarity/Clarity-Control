@@ -16,7 +16,8 @@
     "./markup/showcase": "./src/markup/showcase.ts",
     "./markup/parse": "./src/markup/parse.ts",
     "./setBonus": "./src/setBonus.ts",
-    "./schedule": "./src/schedule/index.ts"
+    "./schedule": "./src/schedule/index.ts",
+    "./aiAccess": "./src/aiAccess.ts"
   },
   "scripts": {
     "test": "vitest run",

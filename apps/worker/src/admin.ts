@@ -1,14 +1,36 @@
 import { z } from 'zod';
-import { permissionsSchema, stableStringify, tooltipSchema } from '@clarity/core';
-import { RefRace, type GitHub } from './github.js';
+import { permissionsSchema, stableStringify, tooltipSchema, type Permissions } from '@clarity/core';
+import { aiAccessPath, aiGrantsSchema, teamGrants, type AiGrants } from '@clarity/core/aiAccess';
+import { deleteAiKeys, grantFile } from './ai.js';
+import { blobContent, blobSha, RefRace, type GitHub } from './github.js';
 import { body, hashParam, HttpError, json } from './http.js';
 import { requireAccess } from './permissions.js';
 import type { Identity } from './types.js';
 import { historySchema, pushedVersion } from './history.js';
 
 const permissionsUpdateSchema = z
-  .object({ revision: z.string().regex(/^[0-9a-f]{40}$/), permissions: permissionsSchema })
+  .object({
+    revision: z.string().regex(/^[0-9a-f]{40}$/),
+    permissions: permissionsSchema,
+    /** AI grants (ai/access.json) and that file's blob SHA when loaded (null: no file). */
+    ai: z
+      .object({
+        revision: z
+          .string()
+          .regex(/^[0-9a-f]{40}$/)
+          .nullable(),
+        users: aiGrantsSchema,
+      })
+      .strict()
+      .optional(),
+  })
   .strict();
+
+/** Who may use AI with their own key: maintainers always, anyone else only when granted. */
+const aiUsers = (config: Permissions, grants: AiGrants) =>
+  Object.keys(config.users).filter(
+    (id) => config.users[id]!.role === 'maintainer' || grants[id] === 'own-key',
+  );
 
 /**
  * GET returns the permissions with the blob SHA they were read at (`revision`). PUT must send that
@@ -26,8 +48,14 @@ export async function managePermissions(
     const file = await github.requiredFile('config/permissions.json', head);
     const current = permissionsSchema.parse(file.value);
     requireAccess(current, user, ['maintainer']);
-    if (!input) return json({ revision: file.sha, permissions: current });
-    if (input.revision !== file.sha) {
+    const stored = await grantFile(github, head);
+    if (!input)
+      return json({
+        revision: file.sha,
+        permissions: current,
+        ai: { revision: stored.sha, users: stored.grants },
+      });
+    if (input.revision !== file.sha || (input.ai && input.ai.revision !== stored.sha)) {
       throw new HttpError(409, 'Permissions changed since they were loaded; reload and retry');
     }
     // An older client's save has no `worklists` block (built-in worklist visibility): it keeps the
@@ -44,17 +72,40 @@ export async function managePermissions(
     if (!Object.values(next.users).some((access) => access.role === 'maintainer')) {
       throw new HttpError(400, 'At least one maintainer must remain');
     }
+    // An older client sends no grant map: the stored grants stay. Either way only people still
+    // on the team keep one, and maintainers are never listed (they always have access).
+    const grants = teamGrants(input.ai?.users ?? stored.grants, next.users);
+    for (const id of Object.keys(grants))
+      if (next.users[id]?.role === 'maintainer') delete grants[id];
+    const grantsChanged = stableStringify(grants) !== stableStringify(stored.grants);
+    const grantFileValue = { schemaVersion: 1, users: grants };
     try {
       const commit = await github.commit(
         head,
         {
           'config/permissions.json': next,
+          ...(grantsChanged ? { [aiAccessPath]: grantFileValue } : {}),
         },
         `Update editor permissions by ${user.login}`,
         user,
       );
       const saved = await github.requiredFile('config/permissions.json', commit);
-      return json({ commit, revision: saved.sha, permissions: next });
+      // People who lost AI access lose their stored keys, after the commit succeeded.
+      const kept = new Set(aiUsers(next, grants));
+      await deleteAiKeys(
+        github.env,
+        aiUsers(current, stored.grants).filter((id) => !kept.has(id)),
+      );
+      return json({
+        commit,
+        revision: saved.sha,
+        permissions: next,
+        // The commit writes exactly blobContent(value), so its blob SHA is known without a read.
+        ai: {
+          revision: grantsChanged ? await blobSha(blobContent(grantFileValue)) : stored.sha,
+          users: grants,
+        },
+      });
     } catch (error) {
       if (!(error instanceof RefRace)) throw error;
     }
