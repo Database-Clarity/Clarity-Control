@@ -2,14 +2,11 @@ import type { ContextPack } from './contextPack';
 
 /**
  * The two provider adapters (spec 6). The browser builds the whole provider request body; the
- * Worker relay adds the key and the provider headers (anthropic-version: ANTHROPIC_VERSION, one
- * shared value, N16) and passes both directions through untouched. Each adapter reads its stream
- * into one buffer, never into the editor: a reply is used only once it has ended cleanly.
+ * Worker relay adds the key and the provider headers (anthropic-version: ANTHROPIC_VERSION from
+ * @clarity/core, one shared value, N16) and passes both directions through untouched. Each
+ * adapter reads its stream into one buffer, never into the editor: a reply is used only once it
+ * has ended cleanly.
  */
-
-/** The Messages API version this request shape is written for; the relay sends the same one. */
-export const ANTHROPIC_VERSION = '2026-10-21';
-
 export type Op = 'messages' | 'chat';
 
 export interface Usage {
