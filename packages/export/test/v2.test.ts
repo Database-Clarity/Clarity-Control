@@ -29,6 +29,7 @@ import {
   type ExportConfig,
   type LanguageFiles,
   type LegacyInput,
+  type SymbolRule,
   type Line,
   type StyleFile,
 } from '../src/index.js';
@@ -1092,6 +1093,36 @@ describe('styles and symbol transforms (AC3)', () => {
     expect(accepts(64)).toBe(true);
     expect(accepts(65)).toBe(false);
   });
+
+  test.each(['lines', 'text'] as const)(
+    'an enhanced arrow inside a styled span resolves like <arrow/> (%s)',
+    (shape) => {
+      const parse = (arrow: string) =>
+        parseMarkup(
+          `Grant <pve ${arrow}33% /> <pvp [${arrow}11%] /> and <bold ${arrow} 10 /> more.`,
+          { variables: '', titles: '' },
+        ).lines;
+      const rules: SymbolRule[] = [
+        { mode: 'keep' },
+        { mode: 'replace', text: 'X' },
+        { mode: 'drop' },
+      ];
+      for (const rule of rules) {
+        const format = structuredClone(styleFormats[shape === 'lines' ? 'structured' : 'markdown']);
+        format.symbols.arrow = rule;
+        format.symbols.enhancedArrow = rule;
+        const expected = JSON.stringify(transform(parse('<arrow/>'), format, shape, emptyNotes()))
+          .replaceAll('"arrow"', '"enhancedArrow"')
+          .replaceAll('→', '🡅');
+        const actual = transform(parse('🡅'), format, shape, emptyNotes());
+        expect(JSON.stringify(actual), rule.mode).toBe(expected);
+        if (Array.isArray(actual))
+          for (const line of actual)
+            if ('parts' in line)
+              for (const part of line.parts) expect(part.symbol ?? part.text).toBeDefined();
+      }
+    },
+  );
 
   test('PvP brackets apply inside the text wrapper and pass a leading enhanced arrow', () => {
     const source = [

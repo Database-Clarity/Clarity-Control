@@ -199,19 +199,24 @@ export function lines(input: readonly MarkupLine[], context: Context): OutLine[]
       const wholeLine = names.includes('pvp') ? rebracket(parts, brackets) : undefined;
       parts = wholeLine ?? inlinePvpBrackets(parts, brackets);
     }
-    const arrowRule =
-      context.format.symbols.arrow ??
-      (context.shape === 'text' ? textArrows.arrow : { mode: 'keep' as const });
-    if (arrowRule.mode !== 'keep' && parts.some((part) => part.classNames?.includes('arrow'))) {
+    for (const symbol of ['arrow', 'enhancedArrow'] as const) {
+      if (!parts.some((part) => part.classNames?.includes(symbol))) continue;
+      // An unset enhanced arrow is unchosen (reported, dropped); an unset arrow is kept.
+      const arrowRule: SymbolRule =
+        symbol === 'arrow'
+          ? (context.format.symbols.arrow ??
+            (context.shape === 'text' ? textArrows.arrow : { mode: 'keep' }))
+          : (ruleFor(symbol, context.format, context.notes) ?? { mode: 'drop' });
+      if (arrowRule.mode === 'keep') continue;
       const joined: MarkupSpan[] = [];
       for (const input of parts) {
-        const arrow = input.classNames?.includes('arrow');
+        const arrow = input.classNames?.includes(symbol);
         if (arrow && arrowRule.mode === 'drop') continue;
         const part = arrow
           ? {
               ...input,
               text: arrowRule.mode === 'replace' ? glyphText(arrowRule) : '',
-              classNames: input.classNames?.filter((name) => name !== 'arrow'),
+              classNames: input.classNames?.filter((name) => name !== symbol),
             }
           : input;
         const last = joined.at(-1);
