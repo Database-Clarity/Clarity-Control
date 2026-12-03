@@ -32065,7 +32065,8 @@ function styleRuns(parts, context2) {
     while (run && parts[last + 1]?.styleRun === run) last++;
     const group = parts.slice(first, last + 1);
     first = last;
-    const style = group[0].classNames?.[0];
+    const tag = group[0].classNames?.[0];
+    const [style] = unique([tag]);
     const rule = group.length > 1 && style ? ruleFor(style, context2.format, context2.notes) : void 0;
     if (rule?.mode !== "replace") result.push(...group);
     else
@@ -32073,7 +32074,7 @@ function styleRuns(parts, context2) {
         { text: rule.before ?? "" },
         ...group.map((part) => ({
           ...part,
-          classNames: part.classNames?.filter((name2) => name2 !== style)
+          classNames: part.classNames?.filter((name2) => name2 !== tag)
         })),
         { text: rule.after ?? "" }
       );
