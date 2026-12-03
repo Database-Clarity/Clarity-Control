@@ -4,7 +4,7 @@ import { getPublishImpact } from '../../services/publisher/api';
 import { Dialog } from '../../ui/Dialog';
 import { rowKey } from './globalRows';
 import { rowIdentity } from './globalsPending';
-import { kindCounts, wordKinds } from './kinds';
+import { kindCounts, wordText } from './kinds';
 import { languageLabel } from '../../languageLabels';
 import { isLane, type LaneEntry } from './lanes';
 import type { PendingTooltip } from './model';
@@ -188,9 +188,7 @@ export function PushConfirm({
   const partial = impact?.value?.partial;
   const count = partial?.kept ?? entries.length;
   const checkingSelection = impact && !impact.value;
-  const wordOf = (entry: PendingTooltip) => kinds.get(rowKey(entry));
-  // Counted by its main kind: a mixed row is one tooltip with changed text.
-  const kindOf = (entry: PendingTooltip) => wordKinds(wordOf(entry))[0];
+  const kindOf = (entry: PendingTooltip) => kinds.get(rowKey(entry))?.kind;
   const translations = entries.filter(isLane);
   const removals = translations.filter(({ lane }) => !lane.saved);
   // A removal asks once more, in place of the buttons.
@@ -321,7 +319,7 @@ export function PushConfirm({
                 {entry.lane && ` · ${languageLabel(entry.lane.lang)}`}
                 {needed?.has(entry) && `, used by ${needed.get(entry)}`}
               </small>
-              <small className={styles.confirmKind}>{wordOf(entry) ?? ''}</small>
+              <small className={styles.confirmKind}>{wordText(kinds.get(rowKey(entry))) ?? ''}</small>
               {isLane(entry) && (
                 <AffectedTooltips entry={entry} open className={styles.confirmUpdates} />
               )}

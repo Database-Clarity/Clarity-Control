@@ -622,6 +622,36 @@ it('lists association changes with a word, filters them, and shows them in the d
   }
 });
 
+it('labels the association diff and tells apart targets that share a name', async () => {
+  // A stored custom tooltip named like Abacus 20 (no text, so not a change of its own).
+  bundle.tooltips[40] = {
+    hash: 40,
+    text: {},
+    associated: [],
+    custom: { name: 'Abacus 20', categoryId: 'other' },
+  } as Tooltip;
+  bundle.tooltips[10]!.associated = [
+    { hash: 20, kind: 'key-context' },
+    { hash: 40, kind: 'related' },
+  ];
+  const { router, requests } = await mountDelayedReview();
+  try {
+    await waitFor(() => expect(requests).toHaveLength(3));
+    await act(async () => requests.forEach((request) => request.resolve('Saved')));
+    const comparison = () =>
+      host.querySelector<HTMLElement>(
+        '[aria-label="Selected change"] [aria-label="Associated tooltips comparison"]',
+      );
+    await waitFor(() => expect(comparison()).not.toBeNull());
+    expect(comparison()!.querySelector('[data-diff-view]')?.textContent).toContain('Live now');
+    expect(comparison()!.textContent).toContain('Saved');
+    expect(comparison()!.textContent).toContain('Abacus 20 (20) · Builds on');
+    expect(comparison()!.textContent).toContain('Abacus 20 (40) · References');
+  } finally {
+    router.dispose();
+  }
+});
+
 it('E opens the selected change in the editor, never while typing', async () => {
   const { router } = await mountDelayedReview();
   await act(async () => router.navigate('/review?hash=20', { replace: true }));

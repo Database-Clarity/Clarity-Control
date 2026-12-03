@@ -380,7 +380,7 @@ export function ReviewPage() {
   const waitingRow = useMemo(() => {
     if (routedHash === null) return false;
     const row = rows.find((candidate) => String(rowKey(candidate)) === routedHash);
-    if (!row?.part || !kindFilter || kinds.get(rowKey(row))) return false;
+    if (!row?.part || !kindFilter || kinds.get(rowKey(row))?.kind) return false;
     const status = publishedOf(row, published)?.status;
     return status !== 'error' && status !== 'missing' && status !== 'changed';
   }, [routedHash, rows, published, kindFilter, kinds]);
@@ -630,7 +630,7 @@ export function ReviewPage() {
                 () => undefined,
               )
             : kindOf(entry, version, {});
-        return [rowKey(entry), rowWord(result)] as const;
+        return [rowKey(entry), rowWord(entry, version, result)] as const;
       }),
     ).then((words) => {
       if (active) setConfirmedWords({ comparison: confirmedComparison, kinds: new Map(words) });

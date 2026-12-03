@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PendingTooltip } from './model';
+import type { Kind, RowWord } from './kinds';
 import { markerGroup, queueView, stepRow, type QueueGroup } from './queueModel';
 
 const entry = (
@@ -68,18 +69,19 @@ describe('queueView', () => {
       ),
     ).toEqual([4]);
     // A kind filter shows rows of that word only, never leftovers.
-    const kinds = new Map([
-      [1, 'New' as const],
-      [2, 'On hold' as const],
-      [4, 'Text changed' as const],
-      [3, 'Leftover' as const],
-      [5, 'Leftover' as const],
+    const word = (kind: Kind) => ({ kind, associations: false });
+    const kinds = new Map<number, RowWord>([
+      [1, word('New')],
+      [2, word('On hold')],
+      [4, word('Text changed')],
+      [3, word('Leftover')],
+      [5, word('Leftover')],
     ]);
     const news = queueView(entries, '', 'New', new Set(), 'open', kinds);
     expect(news.ordered.map(({ tooltip }) => tooltip.hash)).toEqual([1]);
     expect(news.markerCount).toBe(0);
     // New words are a new view (the cache is per words map).
-    const later = new Map(kinds).set(4, 'New');
+    const later = new Map(kinds).set(4, word('New'));
     expect(
       queueView(entries, '', 'New', new Set(), 'open', later).ordered.map(
         ({ tooltip }) => tooltip.hash,

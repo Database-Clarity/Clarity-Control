@@ -329,7 +329,7 @@
 
   &[data-kind^='Text changed'],
   &[data-kind^='Links changed'],
-  &[data-kind='Associations changed'] {
+  &[data-kind^='Associations'] {
     color: var(--text);
   }
 

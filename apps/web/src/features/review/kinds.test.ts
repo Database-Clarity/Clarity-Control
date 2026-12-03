@@ -10,8 +10,11 @@ import {
   kindOf,
   localKind,
   publishedKind,
+  rowWord,
   textLanguages,
   useKinds,
+  wordMatches,
+  wordText,
 } from './kinds';
 import type { PendingTooltip } from './model';
 import { exportedText } from './published';
@@ -113,10 +116,7 @@ describe('row words from the published text (real renderer)', () => {
     expect(kind(saved, { ...saved, associated })).toEqual({ kind: 'Associations changed' });
     expect(
       kind(saved, { ...saved, associated, custom: { categoryId: 'effects' } } as Tooltip),
-    ).toEqual({
-      kind: 'Links changed',
-      associations: true,
-    });
+    ).toEqual({ kind: 'Links changed' });
     // A kind change or a reorder is an association change too.
     const two = { ...saved, associated: [...associated, { hash: 1, kind: 'related' as const }] };
     expect(
@@ -137,12 +137,37 @@ describe('row words from the published text (real renderer)', () => {
     });
     expect(
       kind(saved, tooltip('Different', { associated: [{ hash: 1, kind: 'related' as const }] })),
-    ).toMatchObject({
-      kind: 'Text changed',
-      associations: true,
-    });
-    expect(kind(saved, tooltip('Different'))).not.toHaveProperty('associations');
+    ).toMatchObject({ kind: 'Text changed' });
     expect(kind(null, saved)?.kind).toBe('New');
+  });
+
+  it('keeps the association signal apart from the text check, holds included', () => {
+    const live = tooltip('Live');
+    const saved = tooltip('Saved', { associated: [{ hash: 1, kind: 'related' as const }] });
+    const published = { status: 'ready' as const, tooltip: live };
+    const text = { kind: 'Text changed' as const };
+    // Mixed: its kind plus the association bit; filtered by either word.
+    const mixed = rowWord(entry(saved), published, text);
+    expect(wordText(mixed)).toBe('Text changed · Associations');
+    expect(wordMatches(mixed, 'Text changed')).toBe(true);
+    expect(wordMatches(mixed, 'Associations changed')).toBe(true);
+    // Still being checked (or the check failed): the association change still shows and filters.
+    const checking = rowWord(entry(saved), published, undefined);
+    expect(wordText(checking)).toBe('Associations');
+    expect(wordMatches(checking, 'Associations changed')).toBe(true);
+    // A hold keeps its word and gains the signal.
+    const held = entry(saved, { unpublishable: 'No generator entry' });
+    expect(wordText(rowWord(held, published, localKind(held)))).toBe('On hold · Associations');
+    // Association-only rows read the plain word once; text-only rows carry no signal.
+    const only = rowWord(entry({ ...live, associated: saved.associated }), published, {
+      kind: 'Associations changed',
+    });
+    expect(wordText(only)).toBe('Associations changed');
+    expect(wordText(rowWord(entry(tooltip('Other')), published, text))).toBe('Text changed');
+    // Removals and rows without a published version carry no signal.
+    const removal = entry(saved, { inactiveChange: 'remove' });
+    expect(rowWord(removal, published, localKind(removal))?.associations).toBe(false);
+    expect(rowWord(entry(saved), { status: 'loading' }, undefined)).toBeUndefined();
   });
 
   it('leaves the row without a word when the rendered check failed', () => {

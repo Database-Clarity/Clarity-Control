@@ -432,24 +432,47 @@ export function RawMarkup({ before, after }: { before: string; after: string }) 
   return <RawBody before={before} after={after} />;
 }
 
-/** One line per associated tooltip, in order: its name and kind ("(none)" when empty). */
-export function associationLines(tooltip: Tooltip, data: EditorData | null): string {
-  const lines = tooltip.associated.map(({ hash, kind }) => {
-    const target = data ? resolveAlias(hash, data.aliases) : hash;
-    const name = (data && itemFor(target, data)?.name) ?? `Tooltip ${target}`;
-    return `${name} · ${associationKindLabels.en[kind]}`;
-  });
-  return lines.length ? lines.join('\n') : '(none)';
-}
-
-/** Added, removed, re-kinded, or reordered associated tooltips, in the diff look. */
-function AssociationChanges({ before, current }: { before: Tooltip; current: Tooltip }) {
+/**
+ * Added, removed, re-kinded, or reordered associated tooltips in the shared diff: one line per
+ * entry, in order, with its name and kind ("(none)" when empty). Targets that share a name carry
+ * their hash, so swapping them still shows.
+ */
+function AssociationChanges({
+  before,
+  current,
+  afterLabel,
+}: {
+  before: Tooltip;
+  current: Tooltip;
+  afterLabel: ReactNode;
+}) {
   const data = useDataStore((state) => state.data);
   if (JSON.stringify(before.associated) === JSON.stringify(current.associated)) return null;
+  const entries = [...before.associated, ...current.associated].map(({ hash, kind }) => {
+    const target = data ? resolveAlias(hash, data.aliases) : hash;
+    return { target, kind, name: (data && itemFor(target, data)?.name) ?? `Tooltip ${target}` };
+  });
+  const lines = (side: typeof entries) =>
+    side
+      .map(({ target, kind, name }) => {
+        const shared = entries.some((entry) => entry.name === name && entry.target !== target);
+        return `${name}${shared ? ` (${target})` : ''} · ${associationKindLabels.en[kind]}`;
+      })
+      .join('\n') || '(none)';
+  const split = before.associated.length;
   return (
-    <section aria-label="Associated tooltips comparison">
-      <h4>Associated tooltips</h4>
-      <RawMarkup before={associationLines(before, data)} after={associationLines(current, data)} />
+    <section aria-label="Associated tooltips comparison" className={styles.diffBody}>
+      <DiffView
+        before={lines(entries.slice(0, split))}
+        after={lines(entries.slice(split))}
+        lang="en"
+        hash={current.hash}
+        beforeLabel="Live now"
+        afterLabel={afterLabel}
+        lead={<b className={styles.kind}>Associated tooltips</b>}
+        mode="raw"
+        toggle={false}
+      />
     </section>
   );
 }
@@ -584,10 +607,9 @@ function WholeDetail({
       ? (part.source[side][lang] ?? '')
       : ((side === 'before' ? live : entry.tooltip)?.text[lang]?.text ?? '');
   const sourceReady = !!part || live !== undefined;
-  const rawLanguages =
-    raw && sourceReady
-      ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
-      : [];
+  const rawLanguages = raw && sourceReady
+    ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
+    : [];
   const effectiveLanguages =
     classification?.languages ?? (live ? textLanguages(live, entry.tooltip) : []);
   const languageSignal = effectiveLanguages.some((lang) => lang !== 'en')
@@ -699,11 +721,15 @@ function WholeDetail({
       ) : null}
       <div className={styles.evidence} data-global={pending ? '' : undefined}>
         {evidence}
-        {live && kind !== 'Removed' && <AssociationChanges before={live} current={entry.tooltip} />}
+        {live && kind !== 'Removed' && (
+          <AssociationChanges
+            before={live}
+            current={entry.tooltip}
+            afterLabel={pending ? 'Saved' : savedLabel}
+          />
+        )}
       </div>
-      {raw && sourceReady && !rawLanguages.length && (
-        <p className={styles.note}>Markup unchanged.</p>
-      )}
+      {raw && sourceReady && !rawLanguages.length && <p className={styles.note}>Markup unchanged.</p>}
     </section>
   );
 }

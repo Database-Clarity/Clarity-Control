@@ -15,7 +15,7 @@ import { languageLabel } from '../../languageLabels';
 import styles from './ReviewQueue.module.scss';
 import { editorLabel, editorPath, rowKey } from './globalRows';
 import { rowIdentity } from './globalsPending';
-import type { RowWord } from './kinds';
+import { wordText } from './kinds';
 import {
   markerGroup,
   translationGroup,
@@ -53,7 +53,7 @@ const QueueRow = memo(function QueueRow({
   current: boolean;
   checked: boolean;
   /** The row's word; "Publishing…" while part of a publish that is still running. */
-  kind: RowWord | 'Publishing…' | undefined;
+  kind: string | undefined;
   /** Not selectable: unpublishable, or a publish is under way. */
   locked: string | undefined;
 }) {
@@ -631,7 +631,7 @@ export function ReviewQueue({
         editorHref={editorHref}
         current={currentHash === String(rowKey(item.entry))}
         checked={selected.has(hash)}
-        kind={publishing ? 'Publishing…' : kinds.get(rowKey(item.entry))}
+        kind={publishing ? 'Publishing…' : wordText(kinds.get(rowKey(item.entry)))}
         locked={
           item.entry.unpublishable ??
           (publishing ? 'Publishing…' : locked ? 'A publish is starting' : undefined)

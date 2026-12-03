@@ -1,6 +1,6 @@
 import { categorySearchAliases } from '../../services/categoryLabels';
 import { isFolded, rowKey, type RowKey } from './globalRows';
-import { wordKinds, type RowWord } from './kinds';
+import { wordMatches, type RowWord } from './kinds';
 import type { PendingTooltip } from './model';
 
 /** The one group that holds every migration leftover (marker-only); never a category id. */
@@ -48,8 +48,7 @@ export function matchesFilter(
   kind: string,
   kinds?: RowKinds,
 ): boolean {
-  // A mixed word ("Text changed · Associations") matches both of its kinds.
-  if (kind && !(wordKinds(kinds?.get(rowKey(entry))) as string[]).includes(kind)) return false;
+  if (kind && !wordMatches(kinds?.get(rowKey(entry)), kind)) return false;
   if (!query) return true;
   const { name, category, categoryId, tooltip, lane } = entry;
   const id = lane ? lane.identity : tooltip.hash;
