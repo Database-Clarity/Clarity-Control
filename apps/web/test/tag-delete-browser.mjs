@@ -36,6 +36,7 @@ async function open(phone) {
         }
       : { viewport: { width: 1280, height: 800 } },
   );
+  if (!phone) await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -74,29 +75,33 @@ const settle = (page) =>
  * The keyboard app's swipe: from the selection it was last told, one raw word to the left per
  * step, stopping after `steps`; returns the selection head CodeMirror holds after each step.
  */
-const swipe = (page, steps) =>
-  page.evaluate((count) => {
-    const view = window.cm;
-    const context = view.contentDOM.editContext;
-    const heads = [];
-    const anchor = context.selectionEnd;
-    for (let i = 0; i < count; i++) {
-      const before = context.text.slice(0, context.selectionStart);
-      const word = /\S+\s*$/.exec(before);
-      const head = word ? word.index : 0;
-      context.dispatchEvent(
-        new TextUpdateEvent('textupdate', {
-          updateRangeStart: head,
-          updateRangeEnd: head,
-          text: '',
-          selectionStart: head,
-          selectionEnd: anchor,
-        }),
-      );
-      heads.push(view.state.selection.main.from);
-    }
-    return heads;
-  }, steps);
+const swipe = (page, steps, right = false) =>
+  page.evaluate(
+    ([count, right]) => {
+      const view = window.cm;
+      const context = view.contentDOM.editContext;
+      const heads = [];
+      const anchor = context.selectionEnd;
+      for (let i = 0; i < count; i++) {
+        const start = context.selectionStart;
+        const before = context.text.slice(0, start);
+        const word = right ? /^\s*\S+/.exec(context.text.slice(start)) : /\S+\s*$/.exec(before);
+        const head = right ? start + (word ? word[0].length : 0) : word ? word.index : 0;
+        context.dispatchEvent(
+          new TextUpdateEvent('textupdate', {
+            updateRangeStart: head,
+            updateRangeEnd: head,
+            text: '',
+            selectionStart: head,
+            selectionEnd: anchor,
+          }),
+        );
+        heads.push(view.state.selection.main.from);
+      }
+      return heads;
+    },
+    [steps, right],
+  );
 /** The keyboard app deletes what it selected. */
 const deleteSelection = (page) =>
   page.evaluate(() => {
@@ -127,6 +132,10 @@ try {
     const heads = await swipe(page, 9);
     results.push(`phone swipe: selection start after each step: ${heads.join(' ')}`);
     assert.deepEqual(heads, [37, 33, 31, 23, 19, 15, 9, 2, 0], 'every step moves on the screen');
+    // And back to the right (the keyboard steps over "x", "<solar", "Scorch", "/>", "and").
+    const back = await swipe(page, 5, true);
+    results.push(`phone swipe back right: ${back.join(' ')}`);
+    assert.deepEqual(back, [1, 9, 15, 18, 22], 'every step back moves on the screen');
     // Released after "and" and the yellow tag's "/>": the yellow tag keeps nothing hidden behind.
     await reset(page);
     await swipe(page, 2);
@@ -149,7 +158,7 @@ try {
         }),
       ),
     );
-    await page.waitForFunction(() => window.cm.state.doc.toString() !== document.title, null, {
+    await page.waitForFunction((before) => window.cm.state.doc.toString() !== before, doc, {
       timeout: 2000,
     });
     await settle(page);
@@ -204,6 +213,14 @@ try {
     assert.equal(await text(page), 'x <solar Sco /> <yellow ab /> y', 'partial overlap');
     await page.keyboard.press('Control+z');
     assert.equal(await text(page), doc, 'one undo');
+    // Cut the same and paste it at the end: the cut part keeps its tag, no stray "/>".
+    await reset(page, solar.to + 4);
+    for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.press('Control+x');
+    assert.equal(await text(page), 'x <solar Sco /> <yellow ab /> y', 'cut');
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Control+v');
+    assert.equal(await text(page), 'x <solar Sco /> <yellow ab /> y<solar rch /> and', 'paste');
     // Double-click a tinted word and Backspace: no empty tag is left.
     await reset(page, 0);
     await page.locator('.cm-tint-yellow').dblclick();

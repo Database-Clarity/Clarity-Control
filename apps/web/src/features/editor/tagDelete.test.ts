@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { EditorState } from '@codemirror/state';
+import { EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, runScopeHandlers } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, undo } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, isolateHistory, undo } from '@codemirror/commands';
 import { afterEach, describe, expect, it } from 'vitest';
 import { symbolExtensions, toggleRaw } from './symbols';
 import { tagDeletion } from './tagDelete';
@@ -109,7 +109,7 @@ describe('Backspace and Delete next to hidden markup', () => {
 });
 
 describe('deleting a selection', () => {
-  it.each(['delete.selection', 'delete.cut', 'input.type', 'input.type.compose'])(
+  it.each(['delete.selection', 'delete.cut', 'input.type'])(
     'all of a tag’s text takes the whole tag (%s)',
     (event) => {
       const view = editor();
@@ -289,5 +289,101 @@ describe('a keyboard app setting the selection (Android swipe from Backspace)', 
     select(view, end, solar.closeFrom - 6 + 3); // "rch"
     view.dispatch(view.state.replaceSelection(''), { userEvent: 'input.type' });
     expect(text(view)).toBe('x <solar Sco />');
+  });
+});
+
+describe('review round 1', () => {
+  it('Enter or a pasted line break over all of a tag’s text removes the tag; the break is plain', () => {
+    for (const [insert, event] of [
+      ['\n', 'input'],
+      ['Ignition\nand Scorch', 'input.paste'],
+    ]) {
+      const view = editor();
+      input(view, solar.openTo, solar.closeFrom, insert, event);
+      expect(text(view)).toBe(`x ${insert} and <yellow ab /> y`);
+      expect(view.state.selection.main.head).toBe(solar.from + insert.length);
+    }
+  });
+
+  it('Ctrl+Delete of the only word leaves no tag around spaces', () => {
+    const view = editor('a <yellow Scorch  /> b');
+    caret(view, 10);
+    key(view, { key: 'Delete', ctrlKey: true });
+    expect(text(view)).toBe('a  b');
+  });
+
+  it('an unbound key (Alt+Backspace on Windows) leaves the caret where it was', () => {
+    const view = editor();
+    caret(view, solar.to);
+    key(view, { key: 'Backspace', altKey: true });
+    expect(view.state.selection.main.head).toBe(solar.to);
+    input(view, solar.to, solar.to, '!', 'input.type');
+    expect(text(view)).toBe('x <solar Scorch />! and <yellow ab /> y');
+  });
+
+  it('undo after Backspace past hidden markup puts the caret back outside the tag', () => {
+    const view = editor();
+    caret(view, solar.to);
+    key(view, { key: 'Backspace' });
+    undo(view);
+    expect(text(view)).toBe(doc);
+    expect(view.state.selection.main.head).toBe(solar.to);
+  });
+
+  it('a caret the keyboard app puts inside an opening stays a caret', () => {
+    const view = editor();
+    caret(view, solar.openTo);
+    view.dispatch({ selection: { anchor: solar.from + 3 }, userEvent: 'select' });
+    expect(view.state.selection.main).toMatchObject({ anchor: solar.from, head: solar.from });
+  });
+
+  it('IME compositions and single-step programmatic edits are left as the editor makes them', () => {
+    const view = editor();
+    input(view, solar.closeFrom - 3, solar.to + 4, '燃焼', 'input.type.compose');
+    expect(text(view)).toBe('x <solar Sco燃焼 <yellow ab /> y');
+    const other = editor();
+    other.dispatch({
+      changes: { from: yellow.openTo, to: yellow.closeFrom },
+      annotations: [isolateHistory.of('full'), Transaction.userEvent.of('input.paste')],
+    });
+    expect(text(other)).toBe('x <solar Scorch /> and <yellow  /> y');
+  });
+
+  it('a drag-move keeps the moved text selected and the source tag around what is left', () => {
+    const view = editor();
+    const moved = '<solar rch /> and';
+    view.dispatch({
+      changes: [
+        { from: 0, insert: moved },
+        { from: solar.closeFrom - 3, to: solar.to + 4 },
+      ],
+      userEvent: 'move.drop',
+    });
+    expect(text(view)).toBe(`${moved}x <solar Sco /> <yellow ab /> y`);
+    expect(view.state.selection.main).toMatchObject({ from: 0, to: moved.length });
+  });
+});
+
+describe('copy, cut, and drag of part of tagged text', () => {
+  const copied = (view: EditorView, from: number, to: number) => {
+    view.dispatch({ selection: { anchor: from, head: to } });
+    const raw = view.state.sliceDoc(from, to);
+    return view.state
+      .facet(EditorView.clipboardOutputFilter)
+      .reduce((value, filter) => filter(value, view.state), raw);
+  };
+
+  it('keeps the copied part in its tag; whole tags and plain text are unchanged', () => {
+    const view = editor();
+    expect(copied(view, solar.closeFrom - 3, solar.to + 4)).toBe('<solar rch /> and');
+    expect(copied(view, yellow.from - 4, yellow.openTo + 1)).toBe('and <yellow a />');
+    expect(copied(view, solar.openTo + 1, solar.openTo + 3)).toBe('<solar co />');
+    expect(copied(view, solar.from, yellow.to)).toBe('<solar Scorch /> and <yellow ab />');
+    expect(copied(view, solar.to, yellow.from)).toBe(' and ');
+  });
+
+  it('a copy that holds none of a tag’s text brings none of its markup', () => {
+    const view = editor();
+    expect(copied(view, solar.closeFrom, solar.to + 4)).toBe(' and');
   });
 });

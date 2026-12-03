@@ -4,11 +4,19 @@ import {
   Prec,
   Transaction,
   type Extension,
+  type StateCommand,
   type TransactionSpec,
 } from '@codemirror/state';
-import { keymap, type EditorView } from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
+import {
+  deleteCharBackward,
+  deleteCharForward,
+  deleteGroupBackward,
+  deleteGroupForward,
+  isolateHistory,
+} from '@codemirror/commands';
 import { numberField } from './numbers/state';
-import { drawnMarkup, hiddenTags } from './symbols';
+import { drawnMarkup, hiddenTags, rawMode } from './symbols';
 
 /**
  * Deleting around markup the editor draws as something else (owner rule 2026-12-03). Deletions act
@@ -16,8 +24,10 @@ import { drawnMarkup, hiddenTags } from './symbols';
  * takes all of a tag's text takes the whole tag; one that only cuts into the hidden markup leaves the
  * markup wrapping what is left; taking element-tagged text's icon removes the tag and keeps the text
  * plain (the popover's Remove). Text typed or pasted over the deletion goes where it starts, so it
- * stays in the tag when that is inside the tag's text. Only user input is filtered: programmatic
- * changes (snippets, suggestions, fixes, merges, other tabs) and the raw view are untouched.
+ * stays in the tag when that is inside the tag's text (one line of text with a letter in it).
+ * Only user input is filtered: programmatic changes (snippets, suggestions, fixes, merges, other
+ * tabs, single undo steps such as number insertion), IME compositions (rewriting one would leave the
+ * keyboard's copy of the text behind the editor's), and the raw view are untouched.
  */
 
 interface Span {
@@ -27,8 +37,9 @@ interface Span {
   widget: boolean;
 }
 
-/** Everything drawn in place of markup that touches `from…to`. */
+/** Everything drawn in place of markup that touches `from…to`; nothing in the raw view. */
 function drawnAt(state: EditorState, from: number, to = from): Span[] {
+  if (state.field(rawMode, false) !== false) return [];
   const found = drawnMarkup(state, from, to);
   state.field(numberField, false)?.decorations.between(from, to, (start, end) => {
     found.push({ from: start, to: end, widget: true });
@@ -96,8 +107,17 @@ export function visibleDeletion(
   let deleted: Interval[] = to > from ? [[from, to]] : [];
   for (const tag of tags) {
     if (tag.to <= from || tag.from >= to || (from <= tag.from && to >= tag.to)) continue;
-    const textLeft = from > tag.openTo || to < tag.closeFrom;
-    const typedInside = edit.insert !== '' && tag.openTo <= at && at <= tag.closeFrom;
+    // Only text with a letter in it counts: a tag around nothing but spaces is not a tag.
+    const left =
+      state.sliceDoc(tag.openTo, Math.max(tag.openTo, Math.min(from, tag.closeFrom))) +
+      state.sliceDoc(Math.min(tag.closeFrom, Math.max(to, tag.openTo)), tag.closeFrom);
+    const textLeft = /\S/.test(left);
+    // A tag is one line, so a line break never goes inside one.
+    const typedInside =
+      /\S/.test(edit.insert) &&
+      !edit.insert.includes('\n') &&
+      tag.openTo <= at &&
+      at <= tag.closeFrom;
     if (!textLeft && !typedInside) deleted = add(deleted, tag.from, tag.to);
     else if (tag.element && from <= tag.from && to >= tag.openTo)
       deleted = add(deleted, tag.closeFrom, tag.to);
@@ -112,28 +132,40 @@ export function visibleDeletion(
     return null;
   const edits: Edit[] = deleted.map(([a, b]) => ({ from: a, to: b, insert: '' }));
   if (edit.insert) {
-    const host = edits.find((piece) => piece.from === at);
+    const host = edits.find((piece) => piece.from <= at && at <= piece.to);
     if (host) host.insert = edit.insert;
     else edits.push({ from: at, to: at, insert: edit.insert });
   }
   return { edits, at };
 }
 
-/** The user input that deletes: keys, cut, typing or pasting over a selection, a moved drag. */
+/**
+ * The user input that deletes: keys, cut, typing (Enter is plain `input`) or pasting over a
+ * selection, a moved drag.
+ */
 const deletionEvents = ['delete', 'input.type', 'input.paste', 'move.drop'];
 
 const deletionFilter = EditorState.transactionFilter.of((tr) => {
-  if (!tr.docChanged || !deletionEvents.some((event) => tr.isUserEvent(event))) return tr;
+  if (
+    !tr.docChanged ||
+    !(
+      tr.annotation(Transaction.userEvent) === 'input' ||
+      deletionEvents.some((event) => tr.isUserEvent(event))
+    ) ||
+    tr.isUserEvent('input.type.compose') ||
+    tr.annotation(isolateHistory) !== undefined
+  )
+    return tr;
   const state = tr.startState;
   const edits: Edit[] = [];
-  const places: { at: number; length: number }[] = [];
+  const places: { at: number; length: number; insertOnly: boolean }[] = [];
   let rewritten = false;
   tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
     const edit = { from: fromA, to: toA, insert: inserted.toString() };
     const next = visibleDeletion(state, edit);
     if (next) rewritten = true;
     edits.push(...(next?.edits ?? [edit]));
-    places.push({ at: next?.at ?? fromA, length: edit.insert.length });
+    places.push({ at: next?.at ?? fromA, length: edit.insert.length, insertOnly: toA === fromA });
   });
   if (!rewritten) return tr;
   edits.sort((a, b) => a.from - b.from || a.to - b.to);
@@ -141,13 +173,20 @@ const deletionFilter = EditorState.transactionFilter.of((tr) => {
   if (edits.some((edit, i) => i > 0 && edit.from < edits[i - 1]!.to)) return tr;
   const changes = state.changes(edits);
   const cursors = places.map(({ at, length }) => changes.mapPos(at, -1) + length);
+  // A moved drag keeps the moved text selected, as the editor does.
+  const dropped = tr.isUserEvent('move.drop')
+    ? places.find((place) => place.insertOnly && place.length)
+    : undefined;
+  const start = dropped && changes.mapPos(dropped.at, -1);
   const selection =
-    cursors.length === state.selection.ranges.length
-      ? EditorSelection.create(
-          cursors.map((pos) => EditorSelection.cursor(pos)),
-          state.selection.mainIndex,
-        )
-      : EditorSelection.cursor(cursors.at(-1)!);
+    dropped && start !== undefined
+      ? EditorSelection.range(start, start + dropped.length)
+      : cursors.length === state.selection.ranges.length
+        ? EditorSelection.create(
+            cursors.map((pos) => EditorSelection.cursor(pos)),
+            state.selection.mainIndex,
+          )
+        : EditorSelection.cursor(cursors.at(-1)!);
   const spec: TransactionSpec = {
     changes,
     selection,
@@ -188,8 +227,11 @@ const selectionFilter = EditorState.transactionFilter.of((tr) => {
   let moved = false;
   const ranges = tr.selection.ranges.map((range, i) => {
     const old = before.ranges[i] ?? before.main;
-    const anchor = outOfMarkup(tr.startState, range.anchor, range.anchor - old.anchor);
     const head = outOfMarkup(tr.startState, range.head, range.head - old.head);
+    // A caret stays a caret.
+    const anchor = range.empty
+      ? head
+      : outOfMarkup(tr.startState, range.anchor, range.anchor - old.anchor);
     if (anchor === range.anchor && head === range.head) return range;
     moved = true;
     return EditorSelection.range(anchor, head);
@@ -204,11 +246,11 @@ const selectionFilter = EditorState.transactionFilter.of((tr) => {
 });
 
 /**
- * Backspace and Delete next to hidden markup act on the text beyond it: the caret first moves past
- * the markup (it sits at the same spot on screen), then the key runs as usual. Without this the key
- * would delete the hidden ` />` alone.
+ * Backspace and Delete next to hidden markup act on the text beyond it: the key's command runs from
+ * past the markup (the same spot on screen), as one transaction, so undo puts the caret back where it
+ * was. Without this the key would delete the hidden ` />` alone. Keys and commands are CodeMirror's.
  */
-function acrossHidden(forward: boolean) {
+function acrossHidden(forward: boolean, command: StateCommand) {
   return (view: EditorView) => {
     const { state } = view;
     const range = state.selection.main;
@@ -224,24 +266,81 @@ function acrossHidden(forward: boolean) {
         break;
       }
     }
-    if (pos !== range.head) view.dispatch({ selection: { anchor: pos } });
-    return false;
+    if (pos === range.head) return false;
+    let result: Transaction | null = null;
+    command({
+      state: state.update({ selection: { anchor: pos } }).state,
+      dispatch: (tr) => (result = tr),
+    });
+    const done = result as Transaction | null;
+    if (!done) return false;
+    view.dispatch({
+      changes: done.changes,
+      selection: done.selection,
+      scrollIntoView: true,
+      userEvent: done.annotation(Transaction.userEvent),
+    });
+    return true;
   };
 }
 
-const backward = acrossHidden(false);
-const forward = acrossHidden(true);
+/**
+ * `from…to` as copied: the part of a tag's text in the range keeps its tag around it, and none of
+ * the tag's markup comes along without its text.
+ */
+function copiedText(state: EditorState, from: number, to: number): string {
+  let out = '';
+  let pos = from;
+  for (const tag of hiddenTags(state, from, to)) {
+    if (tag.to <= from || tag.from >= to || (from <= tag.from && to >= tag.to)) continue;
+    out += state.sliceDoc(pos, Math.max(pos, tag.from));
+    const part = state.sliceDoc(
+      Math.max(from, tag.openTo),
+      Math.max(from, Math.min(to, tag.closeFrom)),
+    );
+    out += /\S/.test(part)
+      ? state.sliceDoc(tag.from, tag.openTo) + part + state.sliceDoc(tag.closeFrom, tag.to)
+      : part;
+    pos = Math.min(tag.to, to);
+  }
+  return out + state.sliceDoc(pos, to);
+}
+
+/**
+ * Copy, cut, and drag of part of tagged text carry that part in its tag (owner 2026-12-03), so a
+ * paste or drop keeps the icon and colour and never brings a stray `/>` along.
+ */
+const tagClipboard = EditorView.clipboardOutputFilter.of((text, state) => {
+  const ranges = state.selection.ranges.filter((range) => !range.empty);
+  for (const list of [ranges, [state.selection.main]]) {
+    if (list.map((range) => state.sliceDoc(range.from, range.to)).join(state.lineBreak) === text)
+      return list.map((range) => copiedText(state, range.from, range.to)).join(state.lineBreak);
+  }
+  return text;
+});
 
 export const tagDeletion: Extension = [
   Prec.highest(
     keymap.of([
-      ...['Backspace', 'Shift-Backspace', 'Mod-Backspace', 'Alt-Backspace'].map((key) => ({
-        key,
-        run: backward,
-      })),
-      ...['Delete', 'Mod-Delete', 'Alt-Delete'].map((key) => ({ key, run: forward })),
+      {
+        key: 'Backspace',
+        run: acrossHidden(false, deleteCharBackward as unknown as StateCommand),
+        shift: acrossHidden(false, deleteCharBackward as unknown as StateCommand),
+      },
+      { key: 'Delete', run: acrossHidden(true, deleteCharForward as unknown as StateCommand) },
+      {
+        key: 'Mod-Backspace',
+        mac: 'Alt-Backspace',
+        run: acrossHidden(false, deleteGroupBackward as unknown as StateCommand),
+      },
+      {
+        key: 'Mod-Delete',
+        mac: 'Alt-Delete',
+        run: acrossHidden(true, deleteGroupForward as unknown as StateCommand),
+      },
     ]),
   ),
   deletionFilter,
   selectionFilter,
+  tagClipboard,
 ];
