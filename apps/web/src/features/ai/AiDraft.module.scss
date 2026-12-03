@@ -1,17 +1,7 @@
 @use '../../ui/controls';
 @use '../../data/variables' as theme;
 
-// The header's AI group: the Draft trigger, then (while the editor holds AI changes) the count,
-// Keep all, Undo all, and Notes, all ordinary ghost buttons on the tool line.
-.group,
-.changes {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-// The popover: three labelled rows (key, model, instruction), then the action row.
+// The popovers: three labelled rows (key, model, instruction), then the action row.
 .form {
   display: flex;
   flex-direction: column;
@@ -65,6 +55,13 @@
 .note {
   margin: 0;
   color: var(--text2);
+}
+
+// A file path stays whole (no hyphenation inside it).
+.path {
+  font-family: var(--mono, monospace);
+  white-space: nowrap;
+  hyphens: none;
 }
 
 .link {

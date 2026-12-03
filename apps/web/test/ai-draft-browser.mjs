@@ -78,6 +78,15 @@ const trigger = (page) =>
     .getByRole('button', { name: /Draft with AI|Drafting/ })
     .filter({ visible: true })
     .first();
+/** While changes wait, the header's one AI control: their count, which opens the actions. */
+const changes = (page) =>
+  page
+    .getByRole('button', { name: /^\d+ changes?$/ })
+    .filter({ visible: true })
+    .first();
+/** Where the editor's text starts: the header never moves it. */
+const textTop = (page) =>
+  page.evaluate(() => document.querySelector('.cm-content').getBoundingClientRect().top);
 async function draft(page, instruction = '') {
   await trigger(page).click();
   const run = page.getByRole('button', { name: /^(Run|Retry)$/ });
@@ -112,9 +121,7 @@ const noOverflow = (page, label) =>
     .evaluate(() => {
       const ai = [
         ...[...document.querySelectorAll('button')].filter((button) =>
-          /^(Draft with AI|Drafting…|\d+ changes?|Keep all|Undo all|Notes)$/.test(
-            button.textContent,
-          ),
+          /^(Draft with AI|Drafting…|\d+ changes?)$/.test(button.textContent),
         ),
         ...document.querySelectorAll('[role=dialog] *, #editor-panel-ai *, .cm-ai-actions button'),
       ];
@@ -202,6 +209,7 @@ for (const theme of ['light', 'dark']) {
         try {
           await trigger(page).waitFor();
           await noOverflow(page, `${label} header`);
+          const top = await textTop(page);
           await trigger(page).click();
           await page.getByRole('button', { name: 'Run' }).waitFor();
           await page.waitForFunction(() =>
@@ -216,6 +224,7 @@ for (const theme of ['light', 'dark']) {
           await noOverflow(page, `${label} hunks`);
           assert.deepEqual(await lineHeights(page), [], `${label} line heights`);
           assert.equal(await hunkCount(page), 2, `${label} two changes`);
+          assert.equal(await textTop(page), top, `${label} the text stays put`);
           if (phone) {
             assert.equal(
               await page.locator('.cm-ai-actions button').first().textContent(),
@@ -223,7 +232,8 @@ for (const theme of ['light', 'dark']) {
             );
             const panel = page.locator('#editor-panel-ai');
             // The header's count opens the panel, with Keep all and Undo all.
-            await page.getByRole('button', { name: '2 changes' }).click();
+            await changes(page).click();
+            await page.getByRole('button', { name: 'Review one by one' }).click();
             await panel.waitFor();
             assert.match(await panel.textContent(), /AI change 1 of 2/);
             await panel.getByRole('button', { name: 'Keep all' }).waitFor();
@@ -241,9 +251,11 @@ for (const theme of ['light', 'dark']) {
             await panel.waitFor({ state: 'detached' });
             assert.equal(await hunkCount(page), 0);
           } else {
-            await page.getByRole('button', { name: 'Notes' }).click();
+            // The header's count opens Next change, Keep all, Undo all, and the notes.
+            await changes(page).click();
             await page.getByText('<b>check</b>', { exact: false }).waitFor();
-            await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-notes.png` });
+            await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-changes.png` });
+            await noOverflow(page, `${label} changes`);
             await page.keyboard.press('Escape');
           }
           await freeze(page, label);
@@ -310,10 +322,23 @@ await check('pointer: Keep, Undo, Keep all, Undo all', async () => {
     assert.equal(await hunkCount(page), 0);
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Control+z');
+    await changes(page).click();
+    await page.getByRole('button', { name: 'Next change' }).click();
+    assert.equal(
+      await page.evaluate(() =>
+        [...document.querySelectorAll('.cm-ai-new')].findIndex((line) =>
+          line.classList.contains('cm-ai-current'),
+        ),
+      ),
+      1,
+      'Next change goes to the second change',
+    );
+    await changes(page).click();
     await page.getByRole('button', { name: 'Undo all' }).click();
     assert.equal(await doc(page), before);
     await draft(page);
     await page.locator('.cm-ai-new').first().waitFor();
+    await changes(page).click();
     await page.getByRole('button', { name: 'Keep all' }).click();
     assert.equal(await hunkCount(page), 0);
     assert.match(await doc(page), /Lasts 5 seconds|Lasts/);
@@ -329,13 +354,13 @@ await check(
     try {
       await draft(page);
       await page.locator('.cm-ai-new').first().waitFor();
-      // A second run waits.
-      await trigger(page).click();
+      // A second run waits: the header holds the count instead of Draft.
+      assert.equal(await trigger(page).count(), 0);
+      await changes(page).click();
       await page
         .getByText(/Decide the 2 AI changes first/)
         .first()
         .waitFor();
-      assert.equal(await page.getByRole('button', { name: 'Run' }).isDisabled(), true);
       await page.keyboard.press('Escape');
       // Save waits.
       await page.locator('[data-drafts-button]').click();

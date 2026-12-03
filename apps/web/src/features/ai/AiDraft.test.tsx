@@ -158,12 +158,14 @@ describe('Draft with AI', () => {
     await settle();
     expect(editorText()).toBe('Grants damage resistance.\nLasts 5 seconds.');
     expect(host.querySelectorAll('.cm-ai-new')).toHaveLength(2);
-    expect(button('1 change')).toBeDefined();
+    // The header's one control is now the count (the text does not move for it).
+    expect(host.querySelector('[data-trigger]')?.textContent).toBe('1 change');
+    expect(button('Next change')).toBeDefined();
     // Notes are plain text too.
     expect(host.querySelector('b')).toBeNull();
     expect(host.textContent).toContain('<b>Check</b> it');
     // Another run, and leaving the entry, wait for the decision.
-    expect(button('Run')!.disabled).toBe(true);
+    expect(button('Run')).toBeUndefined();
     expect(host.textContent).toContain('Decide the AI change first');
     expect(useUnsavedWork.getState().work?.refusal?.title).toBe('Decide the AI changes first');
     act(() => button('Keep all')!.click());
@@ -171,6 +173,7 @@ describe('Draft with AI', () => {
     expect(editorText()).toBe('Grants damage resistance.\nLasts 5 seconds.');
     await settle();
     expect(useUnsavedWork.getState().work).toBeNull();
+    expect(host.querySelector('[data-trigger]')?.textContent).toBe('Draft with AI');
     expect(button('Run')!.disabled).toBe(false);
   });
 

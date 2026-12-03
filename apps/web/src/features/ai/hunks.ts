@@ -363,6 +363,20 @@ const theme = EditorView.baseTheme({
     // The line's own (opaque) colour: text running under the buttons does not show between them.
     background: 'var(--ins-wash)',
   },
+  // A short fade before the buttons: the line's words run on underneath them.
+  '.cm-ai-actions::before': {
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    right: '100%',
+    width: '1.5rem',
+    content: "''",
+    background: 'linear-gradient(to right, transparent, var(--ins-wash))',
+    pointerEvents: 'none',
+  },
+  '.cm-ai-old .cm-ai-actions::before': {
+    background: 'linear-gradient(to right, transparent, var(--del-wash))',
+  },
   '.cm-ai-old .cm-ai-actions': {
     background: 'var(--del-wash)',
   },

@@ -80,8 +80,8 @@ type Phase =
   | { kind: 'message'; text: string };
 
 /**
- * "Draft with AI" (spec 9.1) and, while the editor holds AI changes, their count with Keep all and
- * Undo all (9.4). The popover picks the key and model, takes an optional one-line instruction, and
+ * "Draft with AI" (spec 9.1) or, while the editor holds AI changes, their count, which opens Next
+ * change, Keep all, Undo all, and the model's notes (9.4). The Draft popover picks the key and model, takes an optional one-line instruction, and
  * runs; the editor stays editable meanwhile and the proposal is diffed against the text as it is
  * when the reply arrives. Nothing is saved: the changes are an ordinary unsaved draft.
  */
@@ -92,7 +92,7 @@ export function AiDraft(props: AiDraftProps) {
   const [notes, setNotes] = useState('');
   const count = useAiHunks((state) => state.counts[hash] ?? 0);
   const { pathname } = useLocation();
-  // A phone's header has room for one button: it opens the change panel, which has the rest.
+  // A phone reviews changes one by one in the editor's big-button panel.
   const phone = useMedia(phoneQuery);
 
   // Leaving the entry waits while changes are undecided (the route blocker shows why).
@@ -101,7 +101,13 @@ export function AiDraft(props: AiDraftProps) {
     setUnsavedWork({
       what: count === 1 ? '1 undecided AI change' : `${count} undecided AI changes`,
       keeps: (to) => to === pathname,
-      refusal: { title: 'Decide the AI changes first', body: decideFirstMessage(count) },
+      refusal: {
+        title: 'Decide the AI changes first',
+        body:
+          count === 1
+            ? 'Keep or undo the AI change before leaving (F8 goes to it).'
+            : `Keep or undo each of the ${count} AI changes before leaving (F8 goes to the next).`,
+      },
     });
     return () => setUnsavedWork(null);
   }, [count, pathname]);
@@ -118,84 +124,90 @@ export function AiDraft(props: AiDraftProps) {
     if (view) run(view);
   };
 
-  return (
-    <span className={styles.group}>
+  const changes = count === 1 ? '1 change' : `${count} changes`;
+  // While changes wait, the header holds one control, as the Draft button did: the text never
+  // moves for it. A new run waits for the decisions anyway.
+  if (count > 0)
+    return (
       <Popover
-        label="Draft with AI"
+        label="AI changes"
         className={pageStyles.ghost}
-        trigger={phase.kind === 'running' ? 'Drafting…' : 'Draft with AI'}
-        triggerTitle="Draft or rewrite this tooltip with your AI key; changes arrive as an unsaved draft to keep or undo"
-        width={360}
-        open={open}
-        onOpenChange={setOpen}
+        trigger={changes}
+        triggerTitle="Keep or undo the AI changes"
+        width={260}
       >
-        {(close) => (
-          <DraftForm
-            {...props}
-            notes={phone ? notes : ''}
-            phase={phase}
-            onPhase={setPhase}
-            onDone={(text) => {
-              setNotes(text);
-              close(false);
-              editor()?.focus();
-            }}
-          />
-        )}
+        {(close) => {
+          const then = (run: (view: EditorView) => boolean) => () => {
+            close(false);
+            act(run);
+          };
+          return (
+            <div className={styles.form}>
+              <p className={styles.note}>{decideFirstMessage(count)}</p>
+              <div className={styles.actions}>
+                {phone ? (
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    onClick={then((view) => {
+                      view.state.facet(hunkHost).onPanel(hunksOf(view.state).active);
+                      return true;
+                    })}
+                  >
+                    Review one by one
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    aria-keyshortcuts="F8"
+                    onClick={then((view) => jumpToHunk(view, 1))}
+                  >
+                    Next change
+                  </button>
+                )}
+                <button type="button" className={styles.secondary} onClick={then(keepHunks)}>
+                  Keep all
+                </button>
+                <button type="button" className={styles.secondary} onClick={then(undoHunks)}>
+                  Undo all
+                </button>
+              </div>
+              {notes && (
+                <section aria-label="Notes from the model">
+                  <p className={styles.note}>Notes from the model</p>
+                  <p className={styles.notes}>{notes}</p>
+                </section>
+              )}
+            </div>
+          );
+        }}
       </Popover>
-      {count > 0 && phone && (
-        <button
-          type="button"
-          className={pageStyles.ghost}
-          title="Keep or undo the AI changes"
-          onClick={() =>
-            act((view) => {
-              view.state.facet(hunkHost).onPanel(hunksOf(view.state).active);
-              return true;
-            })
-          }
-        >
-          {count === 1 ? '1 change' : `${count} changes`}
-        </button>
+    );
+
+  return (
+    <Popover
+      label="Draft with AI"
+      className={pageStyles.ghost}
+      trigger={phase.kind === 'running' ? 'Drafting…' : 'Draft with AI'}
+      triggerTitle="Draft or rewrite this tooltip with your AI key; changes arrive as an unsaved draft to keep or undo"
+      width={360}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {(close) => (
+        <DraftForm
+          {...props}
+          phase={phase}
+          onPhase={setPhase}
+          onDone={(text) => {
+            setNotes(text);
+            close(false);
+            editor()?.focus();
+          }}
+        />
       )}
-      {count > 0 && !phone && (
-        <span className={styles.changes} role="group" aria-label="AI changes">
-          <button
-            type="button"
-            className={pageStyles.ghost}
-            title="Go to the next AI change (F8)"
-            aria-keyshortcuts="F8"
-            onClick={() => act((view) => jumpToHunk(view, 1))}
-          >
-            {count === 1 ? '1 change' : `${count} changes`}
-          </button>
-          <button
-            type="button"
-            className={pageStyles.ghost}
-            onClick={() => act((view) => keepHunks(view))}
-          >
-            Keep all
-          </button>
-          <button
-            type="button"
-            className={pageStyles.ghost}
-            onClick={() => act((view) => undoHunks(view))}
-          >
-            Undo all
-          </button>
-          {notes && (
-            <Popover
-              label="Notes from the model"
-              trigger="Notes"
-              className={pageStyles.ghost}
-              width={360}
-            >
-              <p className={styles.notes}>{notes}</p>
-            </Popover>
-          )}
-        </span>
-      )}
-    </span>
+    </Popover>
   );
 }
 
@@ -206,13 +218,10 @@ function DraftForm({
   associated,
   compendiumLink,
   editor,
-  notes,
   phase,
   onPhase,
   onDone,
 }: AiDraftProps & {
-  /** The last run's notes, shown here on a phone (no room for a Notes button). */
-  notes: string;
   phase: Phase;
   onPhase(phase: Phase): void;
   onDone(notes: string): void;
@@ -366,7 +375,8 @@ function DraftForm({
   if (guide?.status === 'missing')
     return (
       <p className={styles.note}>
-        Style guide not set up yet. Draft with AI needs ai/style-guide.md in the editor data.
+        Style guide not set up yet. Draft with AI needs{' '}
+        <code className={styles.path}>ai/style-guide.md</code> in the editor data.
       </p>
     );
   if (keys && !keys.length)
@@ -434,7 +444,7 @@ function DraftForm({
           ref={input}
           value={instruction}
           disabled={running}
-          placeholder="Optional, e.g. shorter, focus on PvP"
+          placeholder="Optional, e.g. shorter"
           maxLength={200}
           onChange={(event) => setInstruction(event.target.value)}
           onKeyDown={onKey}
@@ -471,23 +481,12 @@ function DraftForm({
           </span>
         )}
       </div>
-      {undecided > 0 && !running && (
-        <p className={styles.note} role="status">
-          {decideFirstMessage(undecided)}
-        </p>
-      )}
       {phase.kind === 'message' && (
         <p className={styles.note} role="status">
           {phase.text}
         </p>
       )}
       {phase.kind === 'failed' && <FailureView failure={phase.failure} />}
-      {notes && (
-        <section aria-label="Notes from the model">
-          <p className={styles.note}>Notes from the model</p>
-          <p className={styles.notes}>{notes}</p>
-        </section>
-      )}
     </div>
   );
 }
