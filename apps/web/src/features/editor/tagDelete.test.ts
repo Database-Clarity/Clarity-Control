@@ -374,6 +374,20 @@ describe('review round 2', () => {
     input(view, 8, 8, '!', 'input.type');
     expect(text(view)).toBe('<yellow !Damage /> increased.');
   });
+
+  it('a drag dropped on its own selection’s edge changes nothing', () => {
+    const view = editor();
+    const from = solar.closeFrom - 3;
+    const to = solar.to + 4;
+    view.dispatch({ selection: { anchor: from, head: to } });
+    // The editor combines "delete the source, insert it at its end" into one replacement.
+    view.dispatch({
+      changes: { from, to, insert: '<solar rch /> and' },
+      userEvent: 'move.drop',
+    });
+    expect(text(view)).toBe(doc);
+    expect(view.state.selection.main).toMatchObject({ from, to });
+  });
 });
 
 describe('copy, cut, and drag of part of tagged text', () => {
