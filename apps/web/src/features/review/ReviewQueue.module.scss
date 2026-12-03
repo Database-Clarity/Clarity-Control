@@ -333,7 +333,7 @@
     color: var(--text);
   }
 
-  &[data-kind='On hold'] {
+  &[data-kind^='On hold'] {
     color: var(--warn);
   }
 
