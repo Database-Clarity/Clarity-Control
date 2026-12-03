@@ -1151,6 +1151,17 @@ describe('styles and symbol transforms (AC3)', () => {
           ],
         },
       ]);
+      // Exotic arrives as `yellow` from the parser: its rule applies, and nothing is retired.
+      const exotic = parse(`<exotic 10${glyph}20 />`);
+      const kept = emptyNotes();
+      transform(exotic, styleFormats.structured, 'lines', kept);
+      expect([...kept.retired]).toEqual([]);
+      lines.symbols.exotic = { mode: 'replace', before: '<', after: '>' };
+      const notes = emptyNotes();
+      expect(transform(exotic, lines, 'lines', notes)).toEqual([
+        { parts: [{ text: '<10' }, { symbol }, { text: '20>' }] },
+      ]);
+      expect([...notes.retired]).toEqual([]);
       const text = structuredClone(styleFormats.markdown);
       text.pvpBrackets = { open: '(', close: ')' };
       text.symbols.pvp = { mode: 'replace', before: '{', after: '}' };

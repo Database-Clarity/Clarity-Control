@@ -109,7 +109,9 @@ function styleRuns(parts: MarkupSpan[], context: Context): MarkupSpan[] {
     while (run && parts[last + 1]?.styleRun === run) last++;
     const group = parts.slice(first, last + 1);
     first = last;
-    const style = group[0]!.classNames?.[0];
+    // The parser writes Exotic as `yellow`; the rule is named `exotic`, as unique() maps it.
+    const tag = group[0]!.classNames?.[0];
+    const [style] = unique([tag]);
     const rule =
       group.length > 1 && style ? ruleFor(style, context.format, context.notes) : undefined;
     if (rule?.mode !== 'replace') result.push(...group);
@@ -118,7 +120,7 @@ function styleRuns(parts: MarkupSpan[], context: Context): MarkupSpan[] {
         { text: rule.before ?? '' },
         ...group.map((part) => ({
           ...part,
-          classNames: part.classNames?.filter((name) => name !== style),
+          classNames: part.classNames?.filter((name) => name !== tag),
         })),
         { text: rule.after ?? '' },
       );
