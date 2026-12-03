@@ -66,12 +66,7 @@ export const features: Feature[] = [
     iconSymbols.map((symbol) => '[' + symbol + ']').join(' '),
   ),
   feature('symbol-arrow', 'A value changes into another value.', { symbol: 'arrow' }, '→'),
-  feature(
-    'symbol-enhanced-arrow',
-    'An enhanced value. The text keeps its original glyph.',
-    { symbol: 'enhancedArrow', text: '🡅' },
-    '🡅',
-  ),
+  feature('symbol-enhanced-arrow', 'An enhanced value.', { symbol: 'enhancedArrow' }, '🡅'),
   feature(
     'element',
     'Text carries an element tint. The matching symbol is a separate preceding part.',
@@ -118,7 +113,7 @@ export function featureTable(symbols: readonly string[] = symbolIds) {
         id === 'elementText'
           ? { text: 'Scorch', element: 'solar' }
           : symbolDescription[id] || id === 'arrow' || id === 'enhancedArrow'
-            ? { symbol: id, ...(id === 'enhancedArrow' ? { text: '🡅' } : {}) }
+            ? { symbol: id }
             : { text: '30%', style: [id] },
       fallback:
         id === 'elementText'

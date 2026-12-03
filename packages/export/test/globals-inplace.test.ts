@@ -191,7 +191,9 @@ test('local notes preserve arrows, comments, and spacing through ordinary import
   const resolved = inlineFixtureGlobals(input);
   expect(render(resolved)).toEqual(render(input));
   expect(inlineFixtureGlobals(resolved, readFixtureGlobals(input))).toEqual(resolved);
-  expect(render(resolved).map((bytes) => bytes.toString().includes('🡅'))).toEqual([true, true]);
+  const [legacy, v2] = render(resolved).map(String);
+  expect(legacy).toContain('🡅');
+  expect(v2).toContain('{"symbol":"enhancedArrow"}');
 
   // The importer stays authored verbatim, but is refused when its target gains a generated note.
   const plainTarget = row(200, 'Text <title Read [Help] />');

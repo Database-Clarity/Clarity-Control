@@ -221,7 +221,7 @@ description is stored once in `descriptions`; a perk points at its one by index 
 An alias, a sandbox perk, or any tooltip with the same text shares that one entry. In the lines
 shape a description is a list of lines; a line is `{ "spacer": true }` or `{ "parts": [...] }`
 with an optional `style`. A part is one of: `{ "symbol": "heavy" }` (the 16 game symbols, `arrow`, and
-`enhancedArrow`, which keeps its glyph as `text`), or `{ "text": "..." }` with an optional
+`enhancedArrow`), or `{ "text": "..." }` with an optional
 `style` (`bold`, `exotic`, `pve`, `pvp`), `element` (`"solar"`, tagged element text), `link`
 (a URL), or `note` (the hover explanation, itself a list of lines). To get the older per-hash
 shape (`{ "123": { "hash": 123, "name": "Perk", "descriptions": { ... } } }`), copy

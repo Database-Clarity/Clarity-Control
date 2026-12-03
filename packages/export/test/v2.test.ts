@@ -1116,7 +1116,7 @@ describe('styles and symbol transforms (AC3)', () => {
     expect(transform(parsed.slice(2, 3), keep, 'lines', emptyNotes())).toEqual([
       {
         style: ['pvp'],
-        parts: [{ symbol: 'enhancedArrow', text: '🡅' }, { text: ' 30%' }],
+        parts: [{ symbol: 'enhancedArrow' }, { text: ' 30%' }],
       },
     ]);
   });

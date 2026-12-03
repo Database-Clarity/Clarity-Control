@@ -4,6 +4,7 @@
 // and reported, so a symbol added later never appears in an existing file until chosen.
 import type { MarkupLine, MarkupSpan } from '@clarity/core/markup/parse';
 import { elementTagNames } from '@clarity/core/markup/elementTags';
+import { enhancedArrowGlyph } from '@clarity/core/markup/braces';
 import type { FileFormat, PvpBrackets, SymbolRule } from './config.js';
 import { glyphSymbols, isGlyphSymbol, symbolIds, type Shape, type SymbolId } from './vocabulary.js';
 
@@ -46,7 +47,10 @@ const unique = (names: readonly (string | undefined)[] | undefined): string[] =>
 
 type Context = { format: FileFormat; shape: Shape; notes: TransformNotes };
 
-const replaceArrow: SymbolRule = { mode: 'replace', text: '→' };
+const textArrows: Record<'arrow' | 'enhancedArrow', SymbolRule> = {
+  arrow: { mode: 'replace', text: '→' },
+  enhancedArrow: { mode: 'replace', text: enhancedArrowGlyph },
+};
 const glyphText = (rule: Extract<SymbolRule, { mode: 'replace' }>) =>
   rule.text ?? (rule.before ?? '') + (rule.after ?? '');
 
@@ -142,14 +146,13 @@ function span(input: MarkupSpan, context: Context): OutSpan[] {
     }
     return [{ text }];
   }
-  let out: OutSpan = input.text === undefined ? {} : { text };
+  // A glyph symbol is the part itself: the enhanced arrow's source glyph is not part text.
+  let out: OutSpan = input.text === undefined || names.includes('enhancedArrow') ? {} : { text };
   for (const name of names) {
-    const rule =
-      name === 'arrow' &&
-      shape === 'text' &&
-      (!format.symbols.arrow || format.symbols.arrow.mode === 'keep')
-        ? replaceArrow
-        : ruleFor(name, format, context.notes);
+    let rule = ruleFor(name, format, context.notes);
+    // The text shape has no symbol parts: a kept arrow is printed as its character.
+    if (rule?.mode === 'keep' && shape === 'text' && Object.hasOwn(textArrows, name))
+      rule = textArrows[name as keyof typeof textArrows];
     if (rule?.mode === 'keep' && shape === 'lines') {
       out = { ...out, classNames: [...(out.classNames ?? []), name] };
     } else if (rule?.mode === 'replace') {
@@ -159,10 +162,6 @@ function span(input: MarkupSpan, context: Context): OutSpan[] {
           ? glyphText(rule)
           : (rule.before ?? '') + (out.text ?? '') + (rule.after ?? ''),
       };
-    } else if (name === 'enhancedArrow') {
-      // Dropping the arrow drops its glyph: the arrow is the whole text of its span.
-      out = { ...out };
-      delete out.text;
     }
   }
   if (tint && out.classNames?.includes('elementText')) out.classNames.push(tint);
@@ -203,7 +202,7 @@ export function lines(input: readonly MarkupLine[], context: Context): OutLine[]
     }
     const arrowRule =
       context.format.symbols.arrow ??
-      (context.shape === 'text' ? replaceArrow : { mode: 'keep' as const });
+      (context.shape === 'text' ? textArrows.arrow : { mode: 'keep' as const });
     if (arrowRule.mode !== 'keep' && parts.some((part) => part.classNames?.includes('arrow'))) {
       const joined: MarkupSpan[] = [];
       for (const input of parts) {
@@ -265,7 +264,7 @@ export function renderText(input: readonly OutLine[], separator = '\n'): string 
 
 /**
  * One part of a line in format v2 (spec section 7): a `symbol` (the 16 game symbols, `arrow`, and
- * `enhancedArrow`, which keeps its glyph as `text`), or `text` with an optional `style` (bold,
+ * `enhancedArrow`), or `text` with an optional `style` (bold,
  * exotic, pve, pvp), `element` (tagged element text), `link`, or `note` (the hover explanation).
  */
 export type Part = {

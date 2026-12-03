@@ -86,7 +86,7 @@ export const partDocs: Record<string, { description: string; lines: [number, num
     },
     'symbol-enhanced-arrow': {
       description:
-        'Marks what the Enhanced version of a perk adds or raises: a whole line only Enhanced perks have, or a single value that is higher on them. It never stands between two values. Its text keeps the original 🡅 glyph for apps that only print text.',
+        'Marks what the Enhanced version of a perk adds or raises: a whole line only Enhanced perks have, or a single value that is higher on them. It never stands between two values.',
       lines: [
         [64866129, 10],
         [23371658, 0],
