@@ -111,6 +111,8 @@ const data = {
 let fixture: BatchFixture;
 beforeEach(() => {
   vi.resetModules();
+  // The page's clock is the fixture Worker's (2026-11-13), so fixed schedule dates stay ahead.
+  vi.setSystemTime(new Date('2026-11-13T12:00:00.000Z'));
   vi.stubEnv('VITE_API_URL', 'https://worker.example/');
   vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
   for (const name of ['localStorage', 'sessionStorage'])
@@ -126,6 +128,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  vi.useRealTimers();
   document.body.innerHTML = '';
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
