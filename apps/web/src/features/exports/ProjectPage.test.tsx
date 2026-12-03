@@ -679,6 +679,21 @@ describe('ProjectPage state', () => {
     expect(buttons[0]!.tabIndex).toBe(0);
   });
 
+  it('tag symbols default to On and grey out while element tags is off', async () => {
+    await open('/exports/ps');
+    await resolveLoad(0, project('ps', 'Project S', 1));
+    await click(addButton());
+    const buttons = (label: string) => [
+      ...q(`[role="group"][aria-label="${label} mode"]`)!.querySelectorAll('button'),
+    ];
+    expect(buttons('Tag symbols').map((el) => el.textContent)).toEqual(['On', 'Off']);
+    expect(buttons('Tag symbols')[0]!.getAttribute('aria-pressed')).toBe('true');
+    expect(buttons('Tag symbols').every((el) => !el.disabled)).toBe(true);
+    await click(buttons('Element tags')[1]!);
+    expect(buttons('Tag symbols').every((el) => el.disabled)).toBe(true);
+    expect(host.textContent).toContain('Applies while Element tags is on.');
+  });
+
   it('F5: Old URLs stay manageable with no active file', async () => {
     await open('/exports/p5');
     const loaded = project('p5', 'Five', 0);

@@ -131,6 +131,9 @@ type FileRef = Pick<ExportFile, 'id' | 'formatVersion'> & Partial<Pick<StyleFile
 export const filePath = (projectId: string, file: FileRef) =>
   `${projectId}/v${file.formatVersion}/${file.id}${file.data?.languageFiles === 'perLanguage' ? '' : '.json'}`;
 
+/** Optional format keys this engine reads, so an older engine's preview can refuse them. */
+export const formatOptions = ['elementSymbols'] as const;
+
 /** Every URL of a file, with the languages each holds (legacy files hold every language). */
 export function fileUrls(
   projectId: string,

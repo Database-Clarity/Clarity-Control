@@ -29,6 +29,8 @@ export type Engine = Pick<
   decodeV1?: (typeof EngineModule)['decodeV1'];
   supportedFormatVersions?: readonly number[];
   itemKeys?: readonly string[];
+  /** Optional format keys the engine reads (engines that export it). */
+  formatOptions?: readonly string[];
   /** The showcase markup the engine builds perk -1 from (engines that export it). */
   showcaseText?: string;
   showcaseSource?: (typeof EngineModule)['showcaseSource'];
@@ -66,6 +68,12 @@ function fileForEngine(engine: Engine, file: StyleFile, catalog: Catalog): Style
     );
     file = { ...file, data: { ...file.data, frameAliases: true, keys } } as unknown as StyleFile;
   }
+  if (
+    file.format.elementTags &&
+    file.format.elementSymbols === false &&
+    !engine.formatOptions?.includes('elementSymbols')
+  )
+    throw new SnapshotMismatch('Element symbols off needs a newer data build');
   if (supportsOptions(engine)) return file;
   if (file.format.pvpBrackets !== undefined)
     throw new SnapshotMismatch('PvP brackets require a newer data build');
