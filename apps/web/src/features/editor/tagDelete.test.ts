@@ -293,16 +293,18 @@ describe('a keyboard app setting the selection (Android swipe from Backspace)', 
 });
 
 describe('review round 1', () => {
-  it('Enter or a pasted line break over all of a tag’s text removes the tag; the break is plain', () => {
-    for (const [insert, event] of [
-      ['\n', 'input'],
-      ['Ignition\nand Scorch', 'input.paste'],
-    ]) {
-      const view = editor();
-      input(view, solar.openTo, solar.closeFrom, insert, event);
-      expect(text(view)).toBe(`x ${insert} and <yellow ab /> y`);
-      expect(view.state.selection.main.head).toBe(solar.from + insert.length);
-    }
+  it('Enter over all of a tag’s text removes the tag; the break is plain', () => {
+    const view = editor();
+    input(view, solar.openTo, solar.closeFrom, '\n', 'input');
+    expect(text(view)).toBe('x \n and <yellow ab /> y');
+    expect(view.state.selection.main.head).toBe(solar.from + 1);
+  });
+
+  it('a pasted line break over all of a tag’s text: the text stays in the tag, on one line', () => {
+    const view = editor();
+    input(view, solar.openTo, solar.closeFrom, 'Ignition\nand Scorch', 'input.paste');
+    expect(text(view)).toBe('x <solar Ignition and Scorch /> and <yellow ab /> y');
+    expect(view.state.selection.main.head).toBe(solar.openTo + 'Ignition and Scorch'.length);
   });
 
   it('Ctrl+Delete of the only word leaves no tag around spaces', () => {
@@ -425,5 +427,117 @@ describe('copy, cut, and drag of part of tagged text', () => {
   it('a copy that holds none of a tag’s text brings none of its markup', () => {
     const view = editor();
     expect(copied(view, solar.closeFrom, solar.to + 4)).toBe(' and');
+  });
+});
+
+describe('line breaks, pastes, and drops landing inside tagged text', () => {
+  // Deals <solar damage on increased hits />.
+  //       6      13                      37 40
+  const line = 'Deals <solar damage on increased hits />.';
+  const dragged = (view: EditorView, from: number, to: number) => {
+    view.dispatch({ selection: { anchor: from, head: to } });
+    return view.state
+      .facet(EditorView.clipboardOutputFilter)
+      .reduce((value, filter) => filter(value, view.state), view.state.sliceDoc(from, to));
+  };
+
+  it('a drag within one tag’s text moves the plain text; no tag inside the tag', () => {
+    const view = editor(line);
+    const payload = dragged(view, 13, 20);
+    expect(payload).toBe('<solar damage  />');
+    view.dispatch({
+      changes: [
+        { from: 13, to: 20 },
+        { from: 33, insert: payload },
+      ],
+      userEvent: 'move.drop',
+    });
+    expect(text(view)).toBe('Deals <solar on increased damage hits />.');
+    expect(view.state.selection.main).toMatchObject({ from: 26, to: 33 });
+    undo(view);
+    expect(text(view)).toBe(line);
+  });
+
+  it('a drag from one tag into another tag’s text inserts the plain text', () => {
+    const view = editor();
+    const payload = dragged(view, solar.closeFrom - 3, solar.to + 4);
+    expect(payload).toBe('<solar rch /> and');
+    view.dispatch({
+      changes: [
+        { from: solar.closeFrom - 3, to: solar.to + 4 },
+        { from: yellow.openTo + 1, insert: payload },
+      ],
+      userEvent: 'move.drop',
+    });
+    expect(text(view)).toBe('x <solar Sco /> <yellow arch andb /> y');
+  });
+
+  it('a drop outside tags keeps the dragged part in its tag', () => {
+    const view = editor();
+    view.dispatch({
+      changes: [{ from: doc.length, insert: '<solar rch /> and' }],
+      userEvent: 'input.drop',
+    });
+    expect(text(view)).toBe(`${doc}<solar rch /> and`);
+  });
+
+  it('pasting a partial copy inside another tag’s text inserts it plain', () => {
+    const view = editor();
+    input(view, yellow.openTo + 1, yellow.openTo + 1, '<solar rch /> and', 'input.paste');
+    expect(text(view)).toBe('x <solar Scorch /> and <yellow arch andb /> y');
+    expect(view.state.selection.main.head).toBe(yellow.openTo + 1 + 'rch and'.length);
+  });
+
+  it('a paste with line breaks inside a tag’s text joins its lines with one space', () => {
+    const view = editor();
+    input(view, solar.closeFrom, solar.closeFrom, ' long\nburn\n', 'input.paste');
+    expect(text(view)).toBe('x <solar Scorch long burn /> and <yellow ab /> y');
+    const other = editor();
+    input(other, solar.openTo + 3, solar.openTo + 3, '\n\n', 'input.paste');
+    expect(text(other)).toBe(doc);
+  });
+
+  it('a paste with line breaks outside tags is unchanged', () => {
+    const view = editor();
+    input(view, solar.to + 4, solar.to + 4, ' one\ntwo', 'input.paste');
+    expect(text(view)).toBe('x <solar Scorch /> and one\ntwo <yellow ab /> y');
+  });
+
+  it('Enter inside a tag’s text does nothing; at its edges the break goes outside the tag', () => {
+    const view = editor();
+    caret(view, solar.openTo + 3);
+    key(view, { key: 'Enter' });
+    expect(text(view)).toBe(doc);
+    expect(view.state.selection.main.head).toBe(solar.openTo + 3);
+    caret(view, solar.closeFrom);
+    key(view, { key: 'Enter' });
+    expect(text(view)).toBe('x <solar Scorch />\n and <yellow ab /> y');
+    expect(view.state.selection.main.head).toBe(solar.to + 1);
+    const start = editor();
+    caret(start, solar.openTo);
+    key(start, { key: 'Enter' });
+    expect(text(start)).toBe('x \n<solar Scorch /> and <yellow ab /> y');
+    expect(start.state.selection.main.head).toBe(solar.from + 1);
+  });
+
+  it('Enter over a selection inside a tag’s text deletes it and inserts no break', () => {
+    const view = editor();
+    view.dispatch({ selection: { anchor: solar.openTo + 1, head: solar.openTo + 3 } });
+    key(view, { key: 'Enter' });
+    expect(text(view)).toBe('x <solar Srch /> and <yellow ab /> y');
+    expect(view.state.selection.main.head).toBe(solar.openTo + 1);
+    const across = editor();
+    across.dispatch({ selection: { anchor: solar.openTo + 2, head: solar.to + 4 } });
+    key(across, { key: 'Enter' });
+    expect(text(across)).toBe('x <solar Sc /> <yellow ab /> y');
+    const before = editor();
+    caret(before, solar.to + 4);
+    key(before, { key: 'Enter' });
+    expect(text(before)).toBe('x <solar Scorch /> and\n<yellow ab /> y');
+    caret(before, solar.openTo);
+    input(before, solar.openTo, solar.openTo, 'Scorch ', 'input.type');
+    caret(before, solar.openTo + 6);
+    key(before, { key: 'Enter' });
+    expect(text(before)).toBe('x <solar Scorch Scorch /> and\n<yellow ab /> y');
   });
 });

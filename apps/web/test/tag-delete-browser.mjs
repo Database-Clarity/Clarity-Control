@@ -239,6 +239,62 @@ try {
       'x <solar QScorchZ /> and <yellow ab /> y',
       'typing at the edges',
     );
+    // A real mouse drag of "damage " within one tag's text, dropped before "hits": the moved
+    // text stays plain inside the tag (no tag nested in the tag), and one undo restores it.
+    const line = 'Deals <solar damage on increased hits />.';
+    /** A real mouse drag of the selection `from…to`, dropped just after `target`'s left edge. */
+    const drag = async (from, to, target) => {
+      await page.evaluate(
+        ([a, b]) => window.cm.dispatch({ selection: { anchor: a, head: b } }),
+        [from, to],
+      );
+      const [grab, drop] = await page.evaluate(
+        ([middle, end]) => {
+          const box = window.cm.coordsAtPos(middle);
+          const target = window.cm.coordsAtPos(end);
+          const y = (box.top + box.bottom) / 2;
+          return [
+            { x: box.left, y },
+            { x: target.left + 1, y: (target.top + target.bottom) / 2 },
+          ];
+        },
+        [Math.floor((from + to) / 2), target],
+      );
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      // A few pixels first, as a hand does: the browser starts its drag before the editor takes
+      // a longer move as a new selection.
+      for (const step of [2, 4, 6]) await page.mouse.move(grab.x + step, grab.y);
+      for (let i = 1; i <= 10; i++)
+        await page.mouse.move(grab.x + 6 + ((drop.x - grab.x - 6) * i) / 10, drop.y);
+      await page.mouse.up();
+      await settle(page);
+    };
+    await reset(page, 0, line);
+    await drag(13, 20, 33);
+    const moved = await text(page);
+    results.push(`desktop drag within a tag: ${JSON.stringify(moved)}`);
+    assert.equal(moved, 'Deals <solar on increased damage hits />.', 'drag within a tag');
+    await page.keyboard.press('Control+z');
+    assert.equal(await text(page), line, 'one undo after the drag');
+    // Dropped outside tags, the dragged part keeps its tag.
+    await reset(page, 0, line);
+    await drag(13, 20, 3);
+    const outside = await text(page);
+    results.push(`desktop drag out of a tag: ${JSON.stringify(outside)}`);
+    assert.equal(outside, 'Dea<solar damage  />ls <solar on increased hits />.', 'drag out');
+    // Enter inside a tag's text does nothing; at its end the break goes after the tag.
+    await reset(page, solar.openTo + 3);
+    await page.keyboard.press('Enter');
+    assert.equal(await text(page), doc, 'Enter inside a tag');
+    await page.evaluate((p) => window.cm.dispatch({ selection: { anchor: p } }), solar.closeFrom);
+    await page.keyboard.press('Enter');
+    assert.equal(await text(page), 'x <solar Scorch />\n and <yellow ab /> y', 'Enter at the end');
+    // A real paste of two lines inside a tag's text: one line, one space.
+    await reset(page, solar.closeFrom);
+    await page.evaluate(() => navigator.clipboard.writeText(' long\nburn'));
+    await page.keyboard.press('Control+v');
+    assert.equal(await text(page), 'x <solar Scorch long burn /> and <yellow ab /> y', 'paste');
     // A typing burst next to tags.
     await reset(page, solar.to);
     await page.keyboard.type(' quick brown fox jumps over', { delay: 10 });
