@@ -146,6 +146,8 @@ if (!runtime.includes('uploadStampHashes(') || !runtime.includes('aliasUploadSta
   throw new Error('Publisher runtime lacks alias-only upload stamp checks; refusing its PIN');
 if (!runtime.includes('testNativeBaseEnhancedAt(') || !runtime.includes('testNativeBaseEnhancedV1'))
   throw new Error('Publisher runtime lacks TEST native base/enhanced checks; refusing its PIN');
+if (!runtime.includes('referenceUploadStampV1'))
+  throw new Error('Publisher runtime lacks reference-only upload stamp checks; refusing its PIN');
 if (!runtime.includes('projectShowcase(') || !runtime.includes('editableShowcaseV1'))
   throw new Error('Publisher runtime lacks editable showcase support; refusing its PIN');
 writeFileSync(
@@ -211,6 +213,7 @@ writeFileSync(
         'testNativeBaseEnhancedV1',
         'dormantAssociationsV1',
         'editableShowcaseV1',
+        'referenceUploadStampV1',
       ],
     },
     null,

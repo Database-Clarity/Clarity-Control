@@ -380,6 +380,7 @@ class NamedPartRefusal extends ConsumerOutputRejected {
 }
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const aliasUploadStampCapability = 'aliasUploadStampV1';
+const referenceUploadStampCapability = 'referenceUploadStampV1';
 const removalMarker = (hash: number) => sha256(inactiveRemovalInput(hash));
 
 type EmptyOutputs = Map<LegacyPreset, Set<string>>;
@@ -410,17 +411,42 @@ export class Publisher {
     documents: readonly Tooltip[],
     baseline: LegacyInput,
     exported: Receipt['exported'],
+    digestOf: (tooltip: Tooltip) => Promise<string>,
     neutral?: ReadonlySet<number>,
   ): Promise<number[]> {
     const pushed = pushedSchema.parse(this.read(tree, 'live/pushed.json'));
+    const pin = this.read<{ capabilities?: string[] }>(tree, '.publisher/PIN');
+    const capable = (name: string) =>
+      Array.isArray(pin?.capabilities) && pin.capabilities.includes(name);
+    const byHash = new Map(documents.map((tooltip) => [tooltip.hash, tooltip]));
+    // References never stamp by themselves: a row stamps exactly as it would with its
+    // associations held at their published snapshot value.
+    if (capable(referenceUploadStampCapability))
+      entries = await Promise.all(
+        entries.map(async (entry) => {
+          const document = byHash.get(entry.hash)!;
+          let snapshot: Tooltip | undefined;
+          try {
+            snapshot = tooltipSchema.parse(this.read(tree, `live/tooltips/${entry.hash}.json`));
+          } catch {
+            return entry;
+          }
+          if (
+            snapshot.hash !== entry.hash ||
+            sameAssociations(snapshot.associated, document.associated) ||
+            entry.digest === removalMarker(entry.hash)
+          )
+            return entry;
+          const held = { ...document, associated: snapshot.associated };
+          byHash.set(entry.hash, held);
+          return { ...entry, digest: await digestOf(held) };
+        }),
+      );
     const changed = entries.filter(
       ({ hash, digest }) => !neutral?.has(hash) && pushed[hash] !== digest,
     );
-    const pin = this.read<{ capabilities?: string[] }>(tree, '.publisher/PIN');
-    if (!Array.isArray(pin?.capabilities) || !pin.capabilities.includes(aliasUploadStampCapability))
-      return changed.map(({ hash }) => hash);
+    if (!capable(aliasUploadStampCapability)) return changed.map(({ hash }) => hash);
 
-    const byHash = new Map(documents.map((tooltip) => [tooltip.hash, tooltip]));
     let liveAliases: Aliases | undefined;
     const aliasOnly = async (hash: number, digest: string): Promise<boolean> => {
       const marker = pushed[hash];
@@ -2251,6 +2277,7 @@ export class Publisher {
             documents,
             inPlace.baseline,
             output.exported,
+            (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
             neutral,
           ),
         ) !== stableStringify(receipt.changed)
@@ -3318,6 +3345,7 @@ export class Publisher {
               tooltips,
               inPlace.baseline,
               checked.exported,
+              (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
               neutral,
             ),
             requester: push.requester,
@@ -3833,6 +3861,7 @@ export class Publisher {
         tooltips,
         inPlace.baseline,
         checked.exported,
+        (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
       ),
       inPlace: checked.inPlace,
     };

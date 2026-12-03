@@ -2016,6 +2016,109 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         expect(JSON.stringify(converted[124].descriptions.en)).not.toContain('10 seconds');
       }
     });
+    it.each([true, false])(
+      'stamps a row only for its non-reference changes (reference rule=%s)',
+      async (capable) => {
+        const f = await setup();
+        const docs = [123, 124, 125, 126].map((hash) => ({ ...f.tooltip, hash }));
+        f.options.facts = Object.fromEntries([
+          ...docs.map(({ hash }) => [hash, { name: `Thing ${hash}`, type: 'perk' }]),
+          [127, { name: 'Keyword', type: 'perk' }],
+        ]);
+        const text = (doc: Tooltip, value: string) => ({
+          ...doc,
+          text: { en: { ...doc.text.en!, text: value } },
+        });
+        // Published rows and snapshots carry no references; 127 has no text, so the new
+        // reference stays out of every output.
+        const published = docs.map((doc) => text(doc, '<solar/>Scorch'));
+        const reference = [{ hash: 127, kind: 'key-context' as const }];
+        const [rewrite, edited, plainEdit, referenceOnly] = published;
+        // 123: an equivalent text rewrite whose marker is already current, plus a reference.
+        const tagged = text(rewrite!, '<solar Scorch />');
+        const current = [
+          { ...tagged, associated: reference },
+          { ...text(edited!, 'authored edit'), associated: reference },
+          text(plainEdit!, 'authored edit'),
+          { ...referenceOnly!, associated: reference },
+        ];
+        const parent = f.git.head(L)!;
+        const live = f.git.tree(parent);
+        live[exportEnginePath] = f.git.writeBlob('fixture converter runtime');
+        live[exportEnginePinPath] = f.git.writeBlob('fixture converter source');
+        live[exportEngineCapabilitiesPath] = f.git.writeBlob(
+          JSON.stringify({
+            version: 1,
+            dormantAssociations: true,
+            engineOid: live[exportEnginePath],
+            pinOid: live[exportEnginePinPath],
+          }),
+        );
+        f.git.cas(
+          L,
+          parent,
+          f.git.commit(parent, live, 'Install reference-capable fixture engine'),
+        );
+        const baseline = f.pub.read<LegacyInput>(
+          f.git.tree(f.git.head(L)!),
+          'liveDescriptions.json',
+        )!;
+        const historical = published.map((doc) => ({
+          ...doc,
+          legacy: { lastUpload: pushTime - 1000, uploadedBy: 'original' },
+        }));
+        f.change(L, {
+          'liveDescriptions.json': {
+            ...baseline,
+            perks: { ...baseline.perks, ...exportLegacy(historical, pushTime, f.options.facts) },
+          },
+        });
+        const pin = f.pub.read<{ capabilities: string[] }>(
+          f.git.tree(f.git.head(D)!),
+          '.publisher/PIN',
+        )!;
+        f.change(D, {
+          '.publisher/PIN': {
+            ...pin,
+            capabilities: [
+              ...pin.capabilities,
+              'elementTags',
+              'aliasUploadStampV1',
+              'dormantAssociationsV1',
+              ...(capable ? ['referenceUploadStampV1'] : []),
+            ],
+          },
+          'live/pushed.json': {
+            123: await publishableHash(tagged),
+            ...Object.fromEntries(
+              await Promise.all(
+                published.slice(1).map(async (doc) => [doc.hash, await publishableHash(doc)]),
+              ),
+            ),
+          },
+          ...Object.fromEntries(published.map((doc) => [`live/tooltips/${doc.hash}.json`, doc])),
+          ...Object.fromEntries(current.map((doc) => [`tooltips/${doc.hash}.json`, doc])),
+          'tooltips/127.json': { ...f.tooltip, hash: 127, text: {} },
+        });
+        const hashes = current.map(({ hash }) => hash);
+        const expected = Object.fromEntries(
+          await Promise.all(current.map(async (doc) => [doc.hash, await publishableHash(doc)])),
+        );
+        await f.request(A, hashes, expected, whole);
+        await f.pub.operation(A);
+        f.assertDone(A);
+        const landed = f.git.head(L)!;
+        expect(f.pub.receipt(landed, A)?.changed).toEqual(capable ? [124, 125] : hashes);
+        const { perks } = f.pub.read<LegacyInput>(f.git.tree(landed), 'liveDescriptions.json')!;
+        const kept = { lastUpload: pushTime - 1000, uploadedBy: 'original' };
+        const stamped = { lastUpload: pushTime, uploadedBy: 'alice' };
+        expect(perks[123]).toMatchObject(capable ? kept : stamped);
+        expect(perks[124]).toMatchObject(stamped);
+        expect(perks[125]).toMatchObject(stamped);
+        expect(perks[126]).toMatchObject(capable ? kept : stamped);
+        for (const hash of hashes) expect(perks[hash]).not.toHaveProperty('associated');
+      },
+    );
     it('keeps alias-only stamps while previewing and publishing real edits and uncertain history', async () => {
       const f = await setup();
       f.tooltip.text.en!.text = '<solar Scorch />';
