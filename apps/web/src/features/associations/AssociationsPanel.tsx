@@ -69,7 +69,11 @@ export function AssociationsPanel({
           </span>
         }
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={(next) => {
+          setOpen(next);
+          // Collapsing ends an add, so expanding again shows the list without the picker.
+          if (!next) setAdding(false);
+        }}
         summary={names.join(' · ')}
         actions={
           editable && (

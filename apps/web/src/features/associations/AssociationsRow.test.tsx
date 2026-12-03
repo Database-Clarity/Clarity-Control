@@ -122,6 +122,23 @@ it('is a compact row: count, the names, and Add; the list opens in place', async
   expect(host.querySelector('[aria-label="Remove Beta"]')).not.toBeNull();
 });
 
+it('expanding the row never opens the picker, also after a collapsed add', async () => {
+  await render();
+  await click(toggleRow());
+  expect(field()).toBeNull();
+  await click(add());
+  expect(field()).not.toBeNull();
+  await click(toggleRow());
+  expect(field()).toBeNull();
+  // Keyboard activation of the toggle is a click on the same button.
+  await click(toggleRow());
+  expect(host.querySelectorAll('ol li')).toHaveLength(2);
+  expect(field()).toBeNull();
+  expect(associationTargetItems).toHaveBeenCalledOnce();
+  await click(add());
+  expect(field()).toBe(document.activeElement);
+});
+
 it('mounts Finder only while Add is available and the picker is shown', async () => {
   await render();
   await click(toggleRow());
