@@ -151,11 +151,53 @@ describe('Management', () => {
         worklists: { drafts: ['editor'], parity: ['editor', 'trial'] },
       },
       'a'.repeat(40),
+      // An older Worker sends no AI grants: the save sends none and the stored ones stay.
+      undefined,
     );
+    expect(named('ed: AI drafting')).toBeUndefined();
     expect(status()).toBe('Permissions saved.');
     // Saved: leaving no longer asks.
     await click('Translations');
     expect(router.state.location.pathname).toBe('/translations');
+  });
+
+  it('ticks AI drafting per person and saves the grants with their revision', async () => {
+    vi.mocked(permissionsApi.getPermissions).mockResolvedValue({
+      permissions: team,
+      revision: 'a'.repeat(40),
+      ai: { revision: 'c'.repeat(40), users: { 3: 'own-key' } },
+    });
+    vi.mocked(permissionsApi.putPermissions).mockImplementation(async (permissions, _, ai) => ({
+      permissions,
+      revision: 'b'.repeat(40),
+      ai: { revision: 'd'.repeat(40), users: ai!.users },
+    }));
+    await mount('/management/team');
+    await click('Edit boss');
+    const boss = named('boss: AI drafting') as HTMLInputElement;
+    expect(boss.checked).toBe(true);
+    expect(boss.disabled).toBe(true);
+    await click('Done');
+    await click('Edit ed');
+    expect((named('ed: AI drafting') as HTMLInputElement).checked).toBe(false);
+    await click('ed: AI drafting');
+    expect(status()).toBe('1 unsaved change');
+    expect(host.textContent).toContain('Edited');
+    await click('ed: AI drafting');
+    expect(status()).toBe('No unsaved changes');
+    await click('ed: AI drafting');
+    await click('Done');
+    // Unticking gerda and making ed a maintainer: maintainers are never listed.
+    await click('Edit gerda');
+    await click('gerda: AI drafting');
+    await click('Done');
+    expect(status()).toBe('2 unsaved changes');
+    await click('Save permissions');
+    expect(permissionsApi.putPermissions).toHaveBeenCalledWith(team, 'a'.repeat(40), {
+      revision: 'c'.repeat(40),
+      users: { 2: 'own-key' },
+    });
+    expect(status()).toBe('Permissions saved.');
   });
 
   it('discards on Leave and discard', async () => {

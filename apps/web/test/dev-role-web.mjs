@@ -31,6 +31,8 @@ function send(response, code, body, type = 'application/json') {
 const workerRequestHeaders = [
   'authorization',
   'content-type',
+  'content-length',
+  'accept',
   'if-none-match',
   'x-report-request-id',
 ];
@@ -105,6 +107,9 @@ export function rolePlugin({ origin, roles, issue, upstream, dispatch }) {
           'content-disposition',
           'retry-after',
           'x-report-file-metadata',
+          'x-ai-relay',
+          'request-id',
+          'x-request-id',
         ].includes(name)
       )
         res.setHeader(name, value);

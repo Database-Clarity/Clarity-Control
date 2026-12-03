@@ -964,6 +964,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       worklists: [],
       projects: ['dim'],
       schedulePreparation: true,
+      ai: null,
     });
     expect(await me(EDITOR)).toEqual({
       id: 2,
@@ -972,6 +973,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       languages: [],
       worklists: ['drafts', 'parity', 'trial-changes'],
       schedulePreparation: true,
+      ai: null,
     });
     expect(await me(NOBODY)).toEqual({
       id: 7,
@@ -980,6 +982,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       languages: [],
       worklists: [],
       schedulePreparation: true,
+      ai: null,
     });
     fixture.moveData({
       'config/permissions.json': {
@@ -996,6 +999,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       worklists: ['drafts', 'parity', 'trial-changes'],
       projects: ['dim'],
       schedulePreparation: true,
+      ai: null,
     });
     fixture.moveData({ 'config/permissions.json': config });
     expect(await me(PARTNER)).toEqual({
@@ -1005,6 +1009,7 @@ describe('PUT /exports/projects/:id/partners and permissions back-compat', () =>
       languages: [],
       worklists: [],
       schedulePreparation: true,
+      ai: null,
     });
     expect(await me(MAINTAINER)).toMatchObject({ role: 'maintainer' });
   });

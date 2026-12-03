@@ -69,6 +69,22 @@ test('loopback role sessions go through Worker auth and cannot sign in on the st
               content: Buffer.from(JSON.stringify(config)).toString('base64'),
             });
           }
+          // GraphQL blob reads (`/me` reads permissions and AI grants together): only the
+          // permissions exist; every other path is missing.
+          if (pathname.endsWith('/graphql')) {
+            const { variables } = await request.json();
+            const repository = Object.fromEntries(
+              Object.entries(variables)
+                .filter(([name]) => /^e\d+$/.test(name))
+                .map(([name, expression]) => [
+                  `o${name.slice(1)}`,
+                  expression === `${head}:config/permissions.json`
+                    ? { oid: head, isTruncated: false, text: JSON.stringify(config) }
+                    : null,
+                ]),
+            );
+            return Response.json({ data: { repository } });
+          }
           if (pathname === '/demo/value') return new Response('local data');
           if (pathname.endsWith('/report-items.worker.json'))
             return Response.json({

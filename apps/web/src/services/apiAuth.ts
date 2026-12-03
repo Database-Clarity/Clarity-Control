@@ -49,6 +49,11 @@ const userSchema = z.object({
     undefined,
   ),
   schedulePreparation: z.optional(z.boolean()),
+  /**
+   * AI drafting with the person's own key (maintainers always; others when ticked on the Team
+   * page). An older Worker leaves it out, which reads as no access.
+   */
+  ai: z.catch(z.optional(z.nullable(z.literal('own-key'))), undefined),
   /** The Worker accepts maintainers' Compendium decisions for everyone. */
   compendiumDecisions: z.optional(z.boolean()),
   /** The Worker accepts scoped translation publishes of this contract, in parts of this many rows. */
