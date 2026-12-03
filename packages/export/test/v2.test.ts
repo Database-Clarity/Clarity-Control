@@ -1124,6 +1124,48 @@ describe('styles and symbol transforms (AC3)', () => {
     },
   );
 
+  test.each(['arrow', 'enhancedArrow'] as const)(
+    'a style tag split around a kept %s is wrapped once, and adjacent tags stay apart',
+    (symbol) => {
+      const glyph = symbol === 'arrow' ? '<arrow/>' : '🡅';
+      const parse = (source: string) =>
+        parseMarkup(source, { variables: '', titles: '', styleRuns: true }).lines;
+      const lines = structuredClone(styleFormats.structured);
+      lines.symbols.pve = { mode: 'replace', before: '(', after: ')' };
+      lines.symbols.pvp = { mode: 'replace', before: '{', after: '}' };
+      expect(
+        transform(
+          parse(`Grant <pve ${glyph}33% /> <pvp [${glyph}11%] /> damage.`),
+          lines,
+          'lines',
+          emptyNotes(),
+        ),
+      ).toEqual([
+        {
+          parts: [
+            { text: 'Grant (' },
+            { symbol },
+            { text: '33%) {[' },
+            { symbol },
+            { text: '11%]} damage.' },
+          ],
+        },
+      ]);
+      const text = structuredClone(styleFormats.markdown);
+      text.pvpBrackets = { open: '(', close: ')' };
+      text.symbols.pvp = { mode: 'replace', before: '{', after: '}' };
+      const source = parse(`PvP: <pvp [${glyph}11%] /><pvp [5%] /> bonus damage.`);
+      text.symbols[symbol] = { mode: 'replace', text: 'X' };
+      expect(transform(source, text, 'text', emptyNotes())).toBe(
+        'PvP: {(X11%)}{(5%)} bonus damage.',
+      );
+      text.symbols[symbol] = { mode: 'drop' };
+      expect(transform(source, text, 'text', emptyNotes())).toBe(
+        'PvP: {(11%)}{(5%)} bonus damage.',
+      );
+    },
+  );
+
   test('PvP brackets apply inside the text wrapper and pass a leading enhanced arrow', () => {
     const source = [
       'Damage <pvp [20%] /> here',
@@ -1133,7 +1175,7 @@ describe('styles and symbol transforms (AC3)', () => {
       '<pvp [10<arrow/>20] />',
       '<pvp/>[20%]<arrow/>',
     ].join('\n');
-    const parsed = parseMarkup(source, { variables: '', titles: '', groupInlinePvp: true }).lines;
+    const parsed = parseMarkup(source, { variables: '', titles: '', styleRuns: true }).lines;
     const format = structuredClone(styleFormats.markdown);
     format.symbols.pvp = { mode: 'replace', before: '{', after: '}' };
     expect(transform(parsed, format, 'text', emptyNotes())).toBe(
@@ -1179,7 +1221,7 @@ describe('styles and symbol transforms (AC3)', () => {
       expect(rendered).toBe('(10)→20\n[10→20]\n(10→20)');
       const split = parseMarkup(source).lines[2]!.linesContent!;
       expect(split).toHaveLength(3);
-      expect(split.every((span) => !Object.hasOwn(span, 'pvpTag'))).toBe(true);
+      expect(split.every((span) => !Object.hasOwn(span, 'styleRun'))).toBe(true);
     },
   );
 

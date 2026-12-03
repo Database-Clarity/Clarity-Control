@@ -91,11 +91,37 @@ function inlinePvpBrackets(parts: MarkupSpan[], rule: PvpBrackets): MarkupSpan[]
     }
     // Adjacent PvP tags still have separate identities when arrows split them into spans.
     let last = first;
-    const tag = part.pvpTag;
-    while (tag && parts[last + 1]?.pvpTag === tag) last++;
+    const tag = part.styleRun;
+    while (tag && parts[last + 1]?.styleRun === tag) last++;
     const run = parts.slice(first, last + 1);
     result.push(...(rebracket(run, rule) ?? run));
     first = last;
+  }
+  return result;
+}
+
+/** A style tag split around kept arrows is one run: a replaced style wraps it once, not each part. */
+function styleRuns(parts: MarkupSpan[], context: Context): MarkupSpan[] {
+  const result: MarkupSpan[] = [];
+  for (let first = 0; first < parts.length; first++) {
+    const run = parts[first]!.styleRun;
+    let last = first;
+    while (run && parts[last + 1]?.styleRun === run) last++;
+    const group = parts.slice(first, last + 1);
+    first = last;
+    const style = group[0]!.classNames?.[0];
+    const rule =
+      group.length > 1 && style ? ruleFor(style, context.format, context.notes) : undefined;
+    if (rule?.mode !== 'replace') result.push(...group);
+    else
+      result.push(
+        { text: rule.before ?? '' },
+        ...group.map((part) => ({
+          ...part,
+          classNames: part.classNames?.filter((name) => name !== style),
+        })),
+        { text: rule.after ?? '' },
+      );
   }
   return result;
 }
@@ -229,6 +255,7 @@ export function lines(input: readonly MarkupLine[], context: Context): OutLine[]
           !last.title &&
           !part.link &&
           !part.title &&
+          last.styleRun === part.styleRun &&
           JSON.stringify(last.classNames ?? []) === JSON.stringify(part.classNames ?? [])
         )
           joined[joined.length - 1] = { ...last, text: last.text + part.text };
@@ -236,7 +263,7 @@ export function lines(input: readonly MarkupLine[], context: Context): OutLine[]
       }
       parts = joined;
     }
-    let content = parts.flatMap((part) => span(part, context));
+    let content = styleRuns(parts, context).flatMap((part) => span(part, context));
     const classNames: string[] = [];
     for (const name of names) {
       const rule = ruleFor(name, context.format, context.notes);

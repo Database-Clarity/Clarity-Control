@@ -18,7 +18,7 @@ import { inlineTokenRanges, markupInlineParts, markupTargetAndLabel } from './in
 const parserColors = markupColors.filter((name) => name !== 'exotic');
 const parserLineClasses = markupLineClasses.filter((name) => name !== 'exotic');
 
-type SpanOptions = Pick<MarkupGlobals, 'groupInlinePvp' | 'legacyEnhancedGlyph'>;
+type SpanOptions = Pick<MarkupGlobals, 'styleRuns' | 'legacyEnhancedGlyph'>;
 
 function lineClasses(line: string, allowed: string[], offsets?: number[]) {
   const classNames = allowed.filter((name) => line.includes(`<${name}/>`));
@@ -185,7 +185,7 @@ function spans(
 function lineSpans(
   text: string,
   titles: Record<string, MarkupLine[]>,
-  { groupInlinePvp, legacyEnhancedGlyph }: SpanOptions,
+  { styleRuns, legacyEnhancedGlyph }: SpanOptions,
 ): MarkupSpan[] {
   if (text === '🡅') return [{ text, classNames: ['enhancedArrow'] }];
   const wrapper = text.match(/<\w+/)?.[0].slice(1);
@@ -195,20 +195,20 @@ function lineSpans(
     // The enhanced arrow splits out like <arrow/>; the legacy files keep it in the text.
     const glyph = !legacyEnhancedGlyph && inner.includes('🡅');
     if (inner.includes('<arrow/>') || glyph) {
-      const pvpTag = groupInlinePvp && wrapper === 'pvp' ? Symbol() : undefined;
+      const styleRun = styleRuns ? Symbol() : undefined;
       return inner
         .split(glyph ? /(<arrow\/>|🡅)/u : /(<arrow\/>)/)
         .filter(Boolean)
         .map((part) =>
           part === '<arrow/>'
-            ? { classNames: [wrapper, 'arrow'], ...(pvpTag ? { pvpTag } : {}) }
+            ? { classNames: [wrapper, 'arrow'], ...(styleRun ? { styleRun } : {}) }
             : part === '🡅'
               ? {
                   text: part,
                   classNames: [wrapper, 'enhancedArrow'],
-                  ...(pvpTag ? { pvpTag } : {}),
+                  ...(styleRun ? { styleRun } : {}),
                 }
-              : { text: part, classNames: [wrapper], ...(pvpTag ? { pvpTag } : {}) },
+              : { text: part, classNames: [wrapper], ...(styleRun ? { styleRun } : {}) },
         );
     }
     return [{ text: text.replace(new RegExp(`<${wrapper} | />`, 'g'), ''), classNames: [wrapper] }];

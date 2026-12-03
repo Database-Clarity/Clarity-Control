@@ -7,8 +7,8 @@ export interface MarkupGlobals {
   lang?: import('../languages.js').Lang;
   /** Optional save-validation observer; never changes variable resolution. */
   onVariable?: (name: string) => void;
-  /** Keep the identity of inline PvP tags split across arrows for format-v2 export. */
-  groupInlinePvp?: boolean;
+  /** Format-v2 export: mark the spans one authored style tag splits into around arrows. */
+  styleRuns?: boolean;
   /** Keep an enhanced arrow inside styled text as text, as the legacy converter writes it. */
   legacyEnhancedGlyph?: boolean;
   /** Opt-in translation preview input; imports have already resolved their own maps. */
@@ -23,8 +23,8 @@ export interface MarkupGlobals {
 }
 
 export interface MarkupSpan {
-  /** Shared by spans split from one inline PvP tag when explicitly requested. */
-  pvpTag?: symbol;
+  /** Shared by the spans one style tag splits into around arrows (`styleRuns`). */
+  styleRun?: symbol;
   /** Optional identity of a number in this document's English source. */
   slots?: readonly { id: number; from: number; to: number }[];
   /** Source references only; never inferred from the digits a variable produces. */
