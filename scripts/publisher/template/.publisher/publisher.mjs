@@ -21414,7 +21414,7 @@ function markersPair(parts) {
   }
   return !open2;
 }
-function spans(line, titles, groupInlinePvp = false) {
+function spans(line, titles, options = {}) {
   const parts = markupInlineParts(line, "preview").map((part) => part.text);
   const tinting = parts.length > 1 && markersPair(parts);
   let tint;
@@ -21444,7 +21444,7 @@ function spans(line, titles, groupInlinePvp = false) {
     }
     const text = part.replace(elementTextMarkers, "");
     if (!text) continue;
-    for (const span2 of lineSpans(text, titles, groupInlinePvp)) {
+    for (const span2 of lineSpans(text, titles, options)) {
       if (tint && span2.text !== void 0 && !span2.classNames) {
         const spaces = lead >= 0 ? out.splice(lead).map((s) => s.text).join("") : "";
         lead = -1;
@@ -21460,16 +21460,21 @@ function spans(line, titles, groupInlinePvp = false) {
   }
   return out;
 }
-function lineSpans(text, titles, groupInlinePvp) {
+function lineSpans(text, titles, { groupInlinePvp, legacyEnhancedGlyph }) {
   if (text === "\u{1F845}") return [{ text, classNames: ["enhancedArrow"] }];
   const wrapper2 = text.match(/<\w+/)?.[0].slice(1);
   if (wrapper2 === void 0) return [{ text }];
   if ([...parserColors, "background", "bold"].includes(wrapper2)) {
     const inner = text.replace(new RegExp(`^<${wrapper2} | />$`, "g"), "");
-    if (inner.includes("<arrow/>")) {
+    const glyph = !legacyEnhancedGlyph && inner.includes("\u{1F845}");
+    if (inner.includes("<arrow/>") || glyph) {
       const pvpTag = groupInlinePvp && wrapper2 === "pvp" ? /* @__PURE__ */ Symbol() : void 0;
-      return inner.split(/(<arrow\/>)/).filter(Boolean).map(
-        (part) => part === "<arrow/>" ? { classNames: [wrapper2, "arrow"], ...pvpTag ? { pvpTag } : {} } : { text: part, classNames: [wrapper2], ...pvpTag ? { pvpTag } : {} }
+      return inner.split(glyph ? /(<arrow\/>|🡅)/u : /(<arrow\/>)/).filter(Boolean).map(
+        (part) => part === "<arrow/>" ? { classNames: [wrapper2, "arrow"], ...pvpTag ? { pvpTag } : {} } : part === "\u{1F845}" ? {
+          text: part,
+          classNames: [wrapper2, "enhancedArrow"],
+          ...pvpTag ? { pvpTag } : {}
+        } : { text: part, classNames: [wrapper2], ...pvpTag ? { pvpTag } : {} }
       );
     }
     return [{ text: text.replace(new RegExp(`<${wrapper2} | />`, "g"), ""), classNames: [wrapper2] }];
@@ -21483,7 +21488,7 @@ function lineSpans(text, titles, groupInlinePvp) {
     return [{ text: label.replace("<title ", ""), title: titles[target], classNames: ["title"] }];
   return [];
 }
-function tableRow(line, titles) {
+function tableRow(line, titles, options) {
   const { classNames, cleanLine } = lineClasses(line, markupEmpty);
   return {
     classNames,
@@ -21501,18 +21506,18 @@ function tableRow(line, titles) {
         colSpan: colSpan ? Number(colSpan) : void 0,
         rowSpan: rowSpan ? -Number(rowSpan) : void 0,
         classNames: cell.match(/\|[bchr\d-]+/)?.[0].split("").filter((char) => classes[char]).map((char) => classes[char]),
-        cellContent: spans(trimMarked(cell.replace(/\|[bchr\d-]+|\|/, "")), titles).flatMap(
-          (part) => {
-            if (!part.text?.trim() && !part.classNames?.some((name2) => typeof name2 === "string"))
-              return [];
-            return [{ text: part.text, classNames: part.classNames, title: part.title }];
-          }
-        )
+        cellContent: spans(trimMarked(cell.replace(/\|[bchr\d-]+|\|/, "")), titles, {
+          legacyEnhancedGlyph: options.legacyEnhancedGlyph
+        }).flatMap((part) => {
+          if (!part.text?.trim() && !part.classNames?.some((name2) => typeof name2 === "string"))
+            return [];
+          return [{ text: part.text, classNames: part.classNames, title: part.title }];
+        })
       };
     })
   };
 }
-function parseLines(text, titles, groupInlinePvp = false) {
+function parseLines(text, titles, options = {}) {
   const blocks = weaponSectionHeadings(text).match(/(< table [^]+?\n<\$>\n?)|(.+\n?|\n)/g) ?? [];
   return blocks.flatMap((block) => {
     block = block.trimEnd();
@@ -21522,7 +21527,7 @@ function parseLines(text, titles, groupInlinePvp = false) {
       const names = rows[0].replace(/< table | >/g, "").match(/(\w+)/g)?.filter((name2) => markupTableClasses.includes(name2));
       return [
         {
-          table: rows.slice(1, -1).map((row) => tableRow(row, titles)),
+          table: rows.slice(1, -1).map((row) => tableRow(row, titles, options)),
           classNames: [...names ?? [], "table"],
           isFormula: names?.includes("formula")
         }
@@ -21536,7 +21541,7 @@ function parseLines(text, titles, groupInlinePvp = false) {
         linesContent: spans(
           trimMarked(cleanLine, !block.includes("<breakSpaces/>")),
           titles,
-          groupInlinePvp
+          options
         )
       }
     ];
@@ -25673,10 +25678,10 @@ function parseWith(text, globals, lower2, numbered2 = false, indexed = false) {
         diagnostics.push({ severity: "warning", message: `Unknown variable ${variable}.` });
       }
     }
-    titles[name2] = parseLines(format(tidy(body2)), {}, globals.groupInlinePvp);
+    titles[name2] = parseLines(format(tidy(body2)), {}, globals);
   }
   return {
-    lines: parseLines(format(tidy(prepared.text)), titles, globals.groupInlinePvp),
+    lines: parseLines(format(tidy(prepared.text)), titles, globals),
     diagnostics
   };
 }
@@ -31153,7 +31158,8 @@ var nativeDescription = (descriptionData, description) => {
     titles,
     imports,
     type: markupTypeFor(type, isEnhancedOrigin),
-    lang: numberLanguage(descriptionData)
+    lang: numberLanguage(descriptionData),
+    legacyEnhancedGlyph: true
   });
   if (!native) return void 0;
   const error62 = parsed.diagnostics.find((diagnostic) => diagnostic.severity === "error");
@@ -31983,6 +31989,7 @@ var isSandboxItem = (item) => item.definitionType === "DestinySandboxPerkDefinit
 
 // packages/export/src/v2/transform.ts
 init_elementTags();
+init_braces();
 var emptyNotes = () => ({
   unchosen: /* @__PURE__ */ new Set(),
   retired: /* @__PURE__ */ new Set(),
@@ -32003,7 +32010,10 @@ var unique = (names) => [
     (names ?? []).filter((name2) => typeof name2 === "string").map((name2) => name2 === "yellow" ? "exotic" : name2)
   )
 ];
-var replaceArrow = { mode: "replace", text: "\u2192" };
+var textArrows = {
+  arrow: { mode: "replace", text: "\u2192" },
+  enhancedArrow: { mode: "replace", text: enhancedArrowGlyph }
+};
 var glyphText = (rule) => rule.text ?? (rule.before ?? "") + (rule.after ?? "");
 function rebracket(parts, rule) {
   let first = 0;
@@ -32016,8 +32026,7 @@ function rebracket(parts, rule) {
   const start = parts[first]?.text;
   const end = parts[last]?.text;
   if (start === void 0 || end === void 0) return void 0;
-  const prefix = leadingArrow ? /^\s*/ : /^🡅\s*/;
-  const offset = prefix.exec(start)?.[0].length ?? 0;
+  const offset = leadingArrow ? start.length - start.trimStart().length : 0;
   if (start[offset] !== "[" || !end.endsWith("]")) return void 0;
   const open2 = (rule.before ?? "") + (rule.open ?? "[");
   const close = (rule.close ?? "]") + (rule.after ?? "");
@@ -32054,7 +32063,8 @@ function span(input2, context2) {
   const names = unique(input2.classNames);
   const tint = names.includes("elementText") ? names.find((name2) => elementTagNames.includes(name2)) : void 0;
   if (tint) names.splice(names.indexOf(tint), 1);
-  if (names.includes("arrow")) names.unshift(...names.splice(names.indexOf("arrow"), 1));
+  for (const arrow of ["enhancedArrow", "arrow"])
+    if (names.includes(arrow)) names.unshift(...names.splice(names.indexOf(arrow), 1));
   if (names.includes("link") && input2.link !== void 0) {
     const rule = format.links;
     if (rule.mode === "keep" && shape === "lines")
@@ -32083,9 +32093,11 @@ function span(input2, context2) {
     }
     return [{ text }];
   }
-  let out = input2.text === void 0 ? {} : { text };
+  let out = input2.text === void 0 || names.includes("enhancedArrow") ? {} : { text };
   for (const name2 of names) {
-    const rule = name2 === "arrow" && shape === "text" && (!format.symbols.arrow || format.symbols.arrow.mode === "keep") ? replaceArrow : ruleFor(name2, format, context2.notes);
+    let rule = ruleFor(name2, format, context2.notes);
+    if (rule?.mode === "keep" && shape === "text" && Object.hasOwn(textArrows, name2))
+      rule = textArrows[name2];
     if (rule?.mode === "keep" && shape === "lines") {
       out = { ...out, classNames: [...out.classNames ?? [], name2] };
     } else if (rule?.mode === "replace") {
@@ -32093,9 +32105,6 @@ function span(input2, context2) {
         ...out,
         text: isGlyphSymbol(name2) ? glyphText(rule) : (rule.before ?? "") + (out.text ?? "") + (rule.after ?? "")
       };
-    } else if (name2 === "enhancedArrow") {
-      out = { ...out };
-      delete out.text;
     }
   }
   if (tint && out.classNames?.includes("elementText")) out.classNames.push(tint);
@@ -32131,7 +32140,7 @@ function lines(input2, context2) {
       const wholeLine = names.includes("pvp") ? rebracket(parts, brackets) : void 0;
       parts = wholeLine ?? inlinePvpBrackets(parts, brackets);
     }
-    const arrowRule = context2.format.symbols.arrow ?? (context2.shape === "text" ? replaceArrow : { mode: "keep" });
+    const arrowRule = context2.format.symbols.arrow ?? (context2.shape === "text" ? textArrows.arrow : { mode: "keep" });
     if (arrowRule.mode !== "keep" && parts.some((part) => part.classNames?.includes("arrow"))) {
       const joined = [];
       for (const input3 of parts) {
