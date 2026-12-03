@@ -54,7 +54,7 @@ async function open(phone) {
 }
 
 /** Replaces the text (programmatic, unfiltered) and puts the caret at `at`. */
-const reset = (page, at) =>
+const reset = (page, at, value = doc) =>
   page.evaluate(
     ([text, pos]) => {
       const view = window.cm;
@@ -62,7 +62,7 @@ const reset = (page, at) =>
       view.dispatch({ selection: { anchor: pos ?? text.length } });
       view.focus();
     },
-    [doc, at],
+    [value, at],
   );
 const text = (page) => page.evaluate(() => window.cm.state.doc.toString());
 const settle = (page) =>
@@ -166,6 +166,22 @@ try {
     await settle(page);
     await settle(page);
     assert.equal(await text(page), 'x <solar Scor /> and <yellow ab /> y', 'a second Backspace');
+    // A line of real Compendium text (precomputed.v1.json): every swipe length, then release.
+    const real =
+      'starts generating <pve 6.6 /> <pvp [1.1] /> <void Void Overshield /> HP per second';
+    for (let steps = 1; steps <= 12; steps++) {
+      await reset(page, undefined, real);
+      await swipe(page, steps);
+      await deleteSelection(page);
+      await settle(page);
+      const left = await text(page);
+      results.push(`phone real text, ${steps} steps: ${JSON.stringify(left)}`);
+      assert.doesNotMatch(
+        left.replace(/<\w+ [^<>]*? \/>/g, ''),
+        /<|\/>/,
+        `no markup fragment after ${steps} steps`,
+      );
+    }
     results.push(
       `phone long tasks: ${JSON.stringify(await page.evaluate(() => window.longTasks))}`,
     );
