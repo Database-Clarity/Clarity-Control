@@ -84,6 +84,13 @@ const changes = (page) =>
     .getByRole('button', { name: /^\d+ changes?$/ })
     .filter({ visible: true })
     .first();
+/** The named buttons sit on one row (a wrapped action row reads as misaligned). */
+const oneRow = async (page, names, label) => {
+  const tops = [];
+  for (const name of names)
+    tops.push((await page.getByRole('button', { name, exact: true }).boundingBox()).y);
+  assert.ok(Math.max(...tops) - Math.min(...tops) < 1, `${label}: ${names.join(' / ')} on one row`);
+};
 /** Where the editor's text starts: the header never moves it. */
 const textTop = (page) =>
   page.evaluate(() => document.querySelector('.cm-content').getBoundingClientRect().top);
@@ -233,6 +240,13 @@ for (const theme of ['light', 'dark']) {
             const panel = page.locator('#editor-panel-ai');
             // The header's count opens the panel, with Keep all and Undo all.
             await changes(page).click();
+            await oneRow(page, ['Keep all', 'Undo all'], label);
+            await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-changes.png` });
+            assert.equal(
+              await page.getByText('(F8 goes to the next)').count(),
+              0,
+              'no F8 on a phone',
+            );
             await page.getByRole('button', { name: 'Review one by one' }).click();
             await panel.waitFor();
             assert.match(await panel.textContent(), /AI change 1 of 2/);
@@ -254,6 +268,7 @@ for (const theme of ['light', 'dark']) {
             // The header's count opens Next change, Keep all, Undo all, and the notes.
             await changes(page).click();
             await page.getByText('<b>check</b>', { exact: false }).waitFor();
+            await oneRow(page, ['Next change', 'Keep all', 'Undo all'], label);
             await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-changes.png` });
             await noOverflow(page, `${label} changes`);
             await page.keyboard.press('Escape');

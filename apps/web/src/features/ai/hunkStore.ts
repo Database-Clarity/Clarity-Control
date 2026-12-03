@@ -55,5 +55,6 @@ export function undecidedAiChanges(hashes: Iterable<number>): number {
   return total;
 }
 
-export const decideFirstMessage = (count: number) =>
-  `Decide the ${count === 1 ? 'AI change' : `${count} AI changes`} first: Keep or Undo each one (F8 goes to the next).`;
+/** Why Save or a new run waits; `keys` false leaves out F8 (a phone has none). */
+export const decideFirstMessage = (count: number, keys = true) =>
+  `Decide the ${count === 1 ? 'AI change' : `${count} AI changes`} first: Keep or Undo each one${keys ? ' (F8 goes to the next)' : ''}.`;

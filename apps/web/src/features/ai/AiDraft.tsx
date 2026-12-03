@@ -134,7 +134,7 @@ export function AiDraft(props: AiDraftProps) {
         className={pageStyles.ghost}
         trigger={changes}
         triggerTitle="Keep or undo the AI changes"
-        width={260}
+        width={360}
       >
         {(close) => {
           const then = (run: (view: EditorView) => boolean) => () => {
@@ -143,9 +143,10 @@ export function AiDraft(props: AiDraftProps) {
           };
           return (
             <div className={styles.form}>
-              <p className={styles.note}>{decideFirstMessage(count)}</p>
-              <div className={styles.actions}>
-                {phone ? (
+              <p className={styles.note}>{decideFirstMessage(count, !phone)}</p>
+              {/* On a phone the long Review button has its own row, so the pair below stays whole. */}
+              {phone && (
+                <div className={styles.actions}>
                   <button
                     type="button"
                     className={styles.secondary}
@@ -156,7 +157,10 @@ export function AiDraft(props: AiDraftProps) {
                   >
                     Review one by one
                   </button>
-                ) : (
+                </div>
+              )}
+              <div className={styles.actions}>
+                {!phone && (
                   <button
                     type="button"
                     className={styles.secondary}
