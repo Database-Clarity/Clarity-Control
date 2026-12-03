@@ -5,6 +5,7 @@ import { SaveController } from './SavePanel';
 import { reviewSaveChanges, useSaveState, visitSaveTooltip } from './state';
 import { useAuthStore } from '../../stores/auth';
 import { tooltip } from './fixtures.testSupport';
+import { useAiHunks } from '../../features/ai/hunkStore';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
@@ -35,6 +36,17 @@ vi.mock('../../ui/Dialog', () => ({
       createElement('div', { 'data-footer': '' }, footer),
     ),
 }));
+vi.mock('../../features/ai/hunkStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../features/ai/hunkStore')>();
+  return {
+    ...actual,
+    useAiHunks: Object.assign(
+      (selector: (state: ReturnType<typeof actual.useAiHunks.getState>) => unknown) =>
+        selector(actual.useAiHunks.getState()),
+      actual.useAiHunks,
+    ),
+  };
+});
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
   return {
@@ -86,6 +98,23 @@ describe('SaveController review dialog', () => {
     // The message is written from the changes until the user types one.
     expect(foot).toContain('>Auto</span>');
     expect(foot).not.toContain('<textarea');
+  });
+
+  it('waits for every AI change in a saved tooltip to be kept or undone', () => {
+    useSaveState.setState({
+      review: { changes: [{ hash: tooltip.hash, base: null, next: tooltip }], submitted: {} },
+    });
+    useAiHunks.setState({ counts: { [tooltip.hash]: 2, 999: 5 } });
+    try {
+      const html = render();
+      expect(html).toContain('Decide the 2 AI changes first: Keep or Undo each one');
+      expect(html).toMatch(
+        /<button[^>]*disabled[^>]*data-save-primary|data-save-primary[^>]*disabled/,
+      );
+    } finally {
+      useAiHunks.setState({ counts: {} });
+    }
+    expect(render()).not.toContain('AI change');
   });
 
   it('draws no separate progress bar: progress lives in the Save button', () => {

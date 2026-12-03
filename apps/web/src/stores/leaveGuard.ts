@@ -10,6 +10,11 @@ export interface UnsavedWork {
   /** What would be lost, for the prompt ("3 unsaved permission changes"). */
   what: string;
   keeps(pathname: string): boolean;
+  /**
+   * Leaving waits instead (undecided AI changes): the prompt says why and offers only Stay, with
+   * no way to leave until the work is done.
+   */
+  refusal?: { title: string; body: string };
 }
 
 export const useUnsavedWork = create<{ work: UnsavedWork | null }>(() => ({ work: null }));

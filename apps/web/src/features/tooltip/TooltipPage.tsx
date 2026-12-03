@@ -98,6 +98,7 @@ import { requireEnglish } from './requireEnglish';
 import { publishedEnglish } from '../../services/publishedEnglish';
 import { LanguageSummary } from './LanguageSummary';
 import { EditorPaneHeader } from './EditorPaneHeader';
+import { AiDraft, hasAiAccess } from '../ai/AiDraft';
 import { useUpcoming } from './UpcomingSwitch';
 import type { BatchDestination } from './batchDestination';
 import batchStyles from './BatchDestination.module.scss';
@@ -954,6 +955,15 @@ function TooltipWorkspace({
     activeHash > 3 &&
     !/\S/.test(activeBase.text.en?.text ?? '') &&
     !/\S/.test(textOf(activeHash));
+  // Draft with AI: English, an editable text, and a user with AI access (spec 4).
+  const aiDraftable =
+    !readOnly &&
+    !isShowcase &&
+    lang === 'en' &&
+    access.reason === null &&
+    !!apiUrl &&
+    hasAiAccess(user) &&
+    activeHash > 3;
   const activeEditor = () => {
     const root = document.querySelector<HTMLElement>(
       `.cm-editor[data-tooltip-hash="${activeHash}"]`,
@@ -1054,17 +1064,38 @@ function TooltipWorkspace({
           inactiveHash={!readOnly && !batchEditing && !isShowcase ? activeHash : undefined}
           markHash={hash}
           draftLoader={
-            // A listed draft whose file failed keeps the button's room, hidden.
-            offer.slot === 'draft' && offer.draft !== null ? (
-              <DraftLoader
-                draft={offer.draft}
-                name={nameOf(activeHash)}
-                categoryLabel={baseCategory?.label}
-                globals={globalsFor(activeHash)}
-                onLoad={loadDraft}
-              />
-            ) : (
-              offer.slot !== 'none' && <DraftSlot />
+            (offer.slot !== 'none' || aiDraftable) && (
+              <>
+                {
+                  // A listed draft whose file failed keeps the button's room, hidden.
+                  offer.slot === 'draft' && offer.draft !== null ? (
+                    <DraftLoader
+                      draft={offer.draft}
+                      name={nameOf(activeHash)}
+                      categoryLabel={baseCategory?.label}
+                      globals={globalsFor(activeHash)}
+                      onLoad={loadDraft}
+                    />
+                  ) : (
+                    offer.slot !== 'none' && <DraftSlot />
+                  )
+                }
+                {aiDraftable && (
+                  <AiDraft
+                    key={activeHash}
+                    hash={activeHash}
+                    enhancedHash={
+                      activeHash === hash && selectedView && selectedView.hash !== hash
+                        ? selectedView.hash
+                        : undefined
+                    }
+                    globals={globalsFor(activeHash, batchEditing ? futureGlobals : typedGlobals)}
+                    associated={activeTooltip.associated}
+                    compendiumLink={activeTooltip.compendium}
+                    editor={activeEditor}
+                  />
+                )}
+              </>
             )
           }
           queue={

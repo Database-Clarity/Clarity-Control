@@ -106,6 +106,9 @@ import {
   jumpToConflict,
   resolveBlock,
 } from './conflicts';
+import { clearHunks, hunkExtensions, hunkHost } from '../ai/hunks';
+import { hunkReporter } from '../ai/hunkStore';
+import { HunkPanel } from '../ai/HunkPanel';
 import { referenceExtensions, type ReferenceHost, type TooltipTarget } from './referenceActions';
 import { SuggestMenu } from './suggest/SuggestMenu';
 import {
@@ -629,6 +632,12 @@ export function ClarityEditor({
       }),
     [compact],
   );
+  // AI changes (features/ai/hunks.ts): on a phone each one's chip opens the big-button panel.
+  const hunkConfig = useRef(new Compartment());
+  const hunkHostConfig = useMemo(
+    () => hunkHost.of({ compact, onPanel: () => setPanel('ai') }),
+    [compact],
+  );
   const glyphs = useMemo(() => {
     const groups = new Map<
       string,
@@ -791,6 +800,9 @@ export function ClarityEditor({
       editorScrollMargins(),
       conflictExtensions(),
       initialConflicts,
+      hunkExtensions(),
+      hunkReporter,
+      hunkConfig.current.of(hunkHostConfig),
       undo.current.of(history()),
       draftReferenceHistory((entries) => resolveDraftReferences.current?.(entries) ?? []),
       search({ top: true, createPanel: findWidgetPanel }),
@@ -890,7 +902,7 @@ export function ClarityEditor({
     };
     // Find and replace carries over from the previous tooltip (or page) in this tab.
     if (remembersFind.current) restoreSearch(editor);
-  }, [cursor, tagMode, suspended, conflictHostConfig]);
+  }, [cursor, tagMode, suspended, conflictHostConfig, hunkHostConfig]);
   useEffect(
     () => () => {
       view.current?.destroy();
@@ -911,6 +923,11 @@ export function ClarityEditor({
       return;
     editor.dispatch({ effects: conflictConfig.current.reconfigure(conflictHostConfig) });
   }, [conflictHostConfig, suspended]);
+  useEffect(() => {
+    const editor = view.current;
+    if (suspended || !editor || hunkConfig.current.get(editor.state) === hunkHostConfig) return;
+    editor.dispatch({ effects: hunkConfig.current.reconfigure(hunkHostConfig) });
+  }, [hunkHostConfig, suspended]);
 
   useLayoutEffect(() => {
     if (suspended) return;
@@ -982,6 +999,8 @@ export function ClarityEditor({
             ]
           : []),
         ...(switched ? [toggleRaw.of(false)] : []),
+        // AI changes belong to the text they were proposed on; the new text is a plain draft.
+        clearHunks.of(null),
         // Reading scrollTop during the React commit forces layout of the new
         // document. Let CodeMirror reset a scrolled view in its measure phase.
         // On a phone the page scrolls, not the editor: "start" would scroll the page until the
@@ -1247,6 +1266,9 @@ export function ClarityEditor({
             }}
             onClose={closeAndFocus}
           />
+        )}
+        {open === 'ai' && view.current && (
+          <HunkPanel view={view.current} readOnly={readOnly} onClose={closeAndFocus} />
         )}
         {compare && (
           <CompareView

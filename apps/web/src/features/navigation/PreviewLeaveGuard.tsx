@@ -57,6 +57,26 @@ function Blocking() {
   }
 
   if (!open) return null;
+  if (blocker.state === 'blocked' && unsaved.current?.refusal)
+    return (
+      <Dialog
+        title={unsaved.current.refusal.title}
+        onClose={() => blocker.reset()}
+        compact
+        footer={
+          <button
+            type="button"
+            data-primary
+            ref={(button) => button?.setAttribute('autofocus', '')}
+            onClick={() => blocker.reset()}
+          >
+            Stay<kbd className={dialogStyles.hint}>Enter</kbd>
+          </button>
+        }
+      >
+        <p>{unsaved.current.refusal.body}</p>
+      </Dialog>
+    );
   if (blocker.state === 'blocked' && unsaved.current)
     return (
       <Dialog

@@ -19,7 +19,16 @@ import { keyOf } from './help/reference';
 import { describeGap, type ParityGap } from './parity';
 
 export type StatusPanel =
-  'help' | 'issues' | 'glyphs' | 'conflicts' | 'retired' | 'diff' | 'parity' | 'terms' | 'numbers';
+  | 'help'
+  | 'issues'
+  | 'glyphs'
+  | 'conflicts'
+  | 'retired'
+  | 'diff'
+  | 'parity'
+  | 'terms'
+  | 'numbers'
+  | 'ai';
 
 export const CursorStatusBar = memo(function CursorStatusBar({
   cursor,

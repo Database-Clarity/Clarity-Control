@@ -1,0 +1,537 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import type { EditorView } from '@codemirror/view';
+import { validateText, type Association, type CompendiumLink } from '@clarity/core';
+import { Popover } from '../../ui/Popover';
+import { useDataStore } from '../../stores/data';
+import { setUnsavedWork } from '../../stores/leaveGuard';
+import { useCompendiumStore } from '../compendium/store';
+import { loadSandboxPerkText, useSandboxPerkText } from '../manifest/manifestText';
+import { loadManifestStats, useManifestStats } from '../manifest/manifestStats';
+import type { ScopedMarkupGlobals } from '../editor/markupScope';
+import pageStyles from '../tooltip/TooltipPage.module.scss';
+import { buildPack } from './contextPack';
+import { entryInputs, stableInputs } from './gather';
+import {
+  applyProposal,
+  hunkHost,
+  hunksOf,
+  jumpToHunk,
+  keepHunks,
+  loadedText,
+  undoHunks,
+} from './hunks';
+import { decideFirstMessage, useAiHunks } from './hunkStore';
+import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
+import { failureMessage, needsSettings, retryable, runDraft, type DraftFailure } from './run';
+import { loadStyleGuide, type StyleGuide } from './styleGuide';
+import { phoneQuery, useMedia } from '../../ui/useMedia';
+import styles from './AiDraft.module.scss';
+
+/** Who sees the AI actions: maintainers, and people a maintainer granted own-key AI (/me `ai`). */
+export function hasAiAccess(
+  user: { role: string | null; ai?: 'own-key' | null } | null | undefined,
+): boolean {
+  return !!user && (user.role === 'maintainer' || user.ai === 'own-key');
+}
+
+// The session's key list and the last choice, shared by every entry's popover.
+let keysOnce: Promise<AiKey[]> | undefined;
+const loadKeys = () => {
+  keysOnce ??= listAiKeys();
+  keysOnce.catch(() => (keysOnce = undefined));
+  return keysOnce;
+};
+const modelLists = new Map<string, Promise<ModelOption[]>>();
+const loadModels = (key: AiKey) => {
+  let list = modelLists.get(key.id);
+  if (!list) {
+    list = listModels(key);
+    modelLists.set(key.id, list);
+    list.catch(() => modelLists.delete(key.id));
+  }
+  return list;
+};
+let lastChoice: { keyId: string; model: string } | null = null;
+
+/** Tests: a fresh session (keys, model lists, and the last choice read again). */
+export function resetAiDraftSession() {
+  keysOnce = undefined;
+  modelLists.clear();
+  lastChoice = null;
+}
+
+export interface AiDraftProps {
+  hash: number;
+  /** The enhanced copy whose manifest text and stats join the context, if any. */
+  enhancedHash?: number;
+  globals: ScopedMarkupGlobals;
+  /** The draft's current associations and Compendium link. */
+  associated: readonly Association[];
+  compendiumLink: CompendiumLink | undefined;
+  /** The editor holding this tooltip, when mounted. */
+  editor(): EditorView | null;
+}
+
+type Phase =
+  | { kind: 'idle' }
+  | { kind: 'running'; controller: AbortController }
+  | { kind: 'failed'; failure: DraftFailure }
+  | { kind: 'message'; text: string };
+
+/**
+ * "Draft with AI" (spec 9.1) or, while the editor holds AI changes, their count, which opens Next
+ * change, Keep all, Undo all, and the model's notes (9.4). The Draft popover picks the key and model, takes an optional one-line instruction, and
+ * runs; the editor stays editable meanwhile and the proposal is diffed against the text as it is
+ * when the reply arrives. Nothing is saved: the changes are an ordinary unsaved draft.
+ */
+export function AiDraft(props: AiDraftProps) {
+  const { hash, editor } = props;
+  const [open, setOpen] = useState(false);
+  const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
+  const [notes, setNotes] = useState('');
+  const count = useAiHunks((state) => state.counts[hash] ?? 0);
+  const { pathname } = useLocation();
+  // A phone reviews changes one by one in the editor's big-button panel.
+  const phone = useMedia(phoneQuery);
+
+  // Leaving the entry waits while changes are undecided (the route blocker shows why).
+  useEffect(() => {
+    if (!count) return;
+    setUnsavedWork({
+      what: count === 1 ? '1 undecided AI change' : `${count} undecided AI changes`,
+      keeps: (to) => to === pathname,
+      refusal: {
+        title: 'Decide the AI changes first',
+        body:
+          count === 1
+            ? 'Keep or undo the AI change before leaving (F8 goes to it).'
+            : `Keep or undo each of the ${count} AI changes before leaving (F8 goes to the next).`,
+      },
+    });
+    return () => setUnsavedWork(null);
+  }, [count, pathname]);
+
+  // Leaving the entry (or the page) cancels a run in flight.
+  const running = phase.kind === 'running' ? phase.controller : null;
+  useEffect(() => () => running?.abort(), [running]);
+  useEffect(() => {
+    if (!count) setNotes('');
+  }, [count]);
+
+  const act = (run: (view: EditorView) => boolean) => {
+    const view = editor();
+    if (view) run(view);
+  };
+
+  const changes = count === 1 ? '1 change' : `${count} changes`;
+  // While changes wait, the header holds one control, as the Draft button did: the text never
+  // moves for it. A new run waits for the decisions anyway.
+  if (count > 0)
+    return (
+      <Popover
+        label="AI changes"
+        className={pageStyles.ghost}
+        trigger={changes}
+        triggerTitle="Keep or undo the AI changes"
+        width={360}
+      >
+        {(close) => {
+          const then = (run: (view: EditorView) => boolean) => () => {
+            close(false);
+            act(run);
+          };
+          return (
+            <div className={styles.form}>
+              <p className={styles.note}>{decideFirstMessage(count, !phone)}</p>
+              {/* On a phone the long Review button has its own row, so the pair below stays whole. */}
+              {phone && (
+                <div className={styles.actions}>
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    onClick={then((view) => {
+                      view.state.facet(hunkHost).onPanel(hunksOf(view.state).active);
+                      return true;
+                    })}
+                  >
+                    Review one by one
+                  </button>
+                </div>
+              )}
+              <div className={styles.actions}>
+                {!phone && (
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    aria-keyshortcuts="F8"
+                    onClick={then((view) => jumpToHunk(view, 1))}
+                  >
+                    Next change
+                  </button>
+                )}
+                <button type="button" className={styles.secondary} onClick={then(keepHunks)}>
+                  Keep all
+                </button>
+                <button type="button" className={styles.secondary} onClick={then(undoHunks)}>
+                  Undo all
+                </button>
+              </div>
+              {notes && (
+                <section aria-label="Notes from the model">
+                  <p className={styles.note}>Notes from the model</p>
+                  <p className={styles.notes}>{notes}</p>
+                </section>
+              )}
+            </div>
+          );
+        }}
+      </Popover>
+    );
+
+  return (
+    <Popover
+      label="Draft with AI"
+      className={pageStyles.ghost}
+      trigger={phase.kind === 'running' ? 'Drafting…' : 'Draft with AI'}
+      triggerTitle="Draft or rewrite this tooltip with your AI key; changes arrive as an unsaved draft to keep or undo"
+      width={360}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {(close) => (
+        <DraftForm
+          {...props}
+          phase={phase}
+          onPhase={setPhase}
+          onDone={(text) => {
+            setNotes(text);
+            close(false);
+            editor()?.focus();
+          }}
+        />
+      )}
+    </Popover>
+  );
+}
+
+function DraftForm({
+  hash,
+  enhancedHash,
+  globals,
+  associated,
+  compendiumLink,
+  editor,
+  phase,
+  onPhase,
+  onDone,
+}: AiDraftProps & {
+  phase: Phase;
+  onPhase(phase: Phase): void;
+  onDone(notes: string): void;
+}) {
+  const data = useDataStore((state) => state.data);
+  const perks = useSandboxPerkText();
+  const stats = useManifestStats();
+  const [guide, setGuide] = useState<StyleGuide | null>(null);
+  const [keys, setKeys] = useState<AiKey[] | null>(null);
+  const [keyError, setKeyError] = useState<DraftFailure | null>(null);
+  const [keyId, setKeyId] = useState(lastChoice?.keyId ?? '');
+  const [models, setModels] = useState<ModelOption[] | null>(null);
+  const [model, setModel] = useState(lastChoice?.model ?? '');
+  const [instruction, setInstruction] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+
+  // Opening the popover loads what the run needs; each piece once per session.
+  useEffect(() => {
+    let live = true;
+    void loadSandboxPerkText();
+    void loadManifestStats();
+    if (!useCompendiumStore.getState().data) void useCompendiumStore.getState().load();
+    // Without the style guide nothing AI is asked for, not even the key list (root Q1).
+    void loadStyleGuide()
+      .then((found) => {
+        if (live) setGuide(found);
+        return live && found.status === 'ready' ? loadKeys() : null;
+      })
+      .then(
+        (found) => {
+          if (!live || !found) return;
+          setKeys(found);
+          setKeyId((current) =>
+            found.some((key) => key.id === current) ? current : (found[0]?.id ?? ''),
+          );
+        },
+        (error: unknown) => {
+          if (!live) return;
+          setKeys([]);
+          setKeyError(
+            (error as { failure?: DraftFailure }).failure ?? {
+              kind: 'failed',
+              message: 'Could not load your AI keys.',
+            },
+          );
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const key = keys?.find((candidate) => candidate.id === keyId);
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    setModels(null);
+    loadModels(key).then(
+      (found) => {
+        if (!live) return;
+        setModels(found);
+        setModel((current) =>
+          found.some((option) => option.id === current) && lastChoice?.keyId === key.id
+            ? current
+            : found.find((option) => option.id === key.defaultModel)?.id ||
+              key.defaultModel ||
+              found[0]?.id ||
+              '',
+        );
+      },
+      () => {
+        if (!live) return;
+        // No list (a provider without one, or an error): the model name is typed.
+        setModels([]);
+        setModel((current) => (lastChoice?.keyId === key.id ? current : key.defaultModel));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [key]);
+
+  const running = phase.kind === 'running';
+  // A new run waits until the previous run's changes are decided, like Save.
+  const undecided = useAiHunks((state) => state.counts[hash] ?? 0);
+  const ready =
+    guide?.status === 'ready' && !!key && !!model.trim() && !!data && !running && !undecided;
+
+  // Whatever goes wrong, a run never stays on "Drafting…".
+  async function run() {
+    try {
+      await attempt();
+    } catch {
+      onPhase({ kind: 'message', text: 'Something went wrong while drafting. Run again.' });
+    }
+  }
+
+  async function attempt() {
+    if (!ready || !key || !data || guide?.status !== 'ready') return;
+    const view = editor();
+    if (!view || view.state.readOnly) {
+      onPhase({ kind: 'message', text: 'The editor is not open for editing.' });
+      return;
+    }
+    lastChoice = { keyId: key.id, model: model.trim() };
+    const asked = loadedText(view.state);
+    const controller = new AbortController();
+    onPhase({ kind: 'running', controller });
+    const option = models?.find((candidate) => candidate.id === model.trim());
+    const pack = buildPack(
+      stableInputs(guide.text, globals, data),
+      entryInputs({
+        hash,
+        enhancedHash,
+        data,
+        english: view.state.doc.toString(),
+        associated,
+        compendiumLink,
+        compendium: useCompendiumStore.getState().data,
+        perks,
+        manifestStats: stats,
+        instruction,
+      }),
+    );
+    const result = await runDraft({
+      key,
+      model: { id: model.trim(), structured: option?.structured ?? false },
+      pack,
+      validate: (text) =>
+        validateText(text, 'en', globals, true, hash)
+          .filter((issue) => issue.severity === 'error')
+          .map((issue) => issue.message),
+      signal: controller.signal,
+    });
+    if (result.kind === 'cancelled') return onPhase({ kind: 'idle' });
+    if (result.kind === 'failed') return onPhase({ kind: 'failed', failure: result.failure });
+    // The text as it is now: edits made while the model worked are kept and diffed against.
+    const live = editor();
+    if (!live || live.state.readOnly)
+      return onPhase({ kind: 'message', text: 'The editor closed before the reply arrived.' });
+    if (live !== view || loadedText(live.state) !== asked)
+      return onPhase({
+        kind: 'message',
+        text: 'The text was replaced while the model worked. Run again.',
+      });
+    const waiting = hunksOf(live.state).hunks.length;
+    if (waiting) return onPhase({ kind: 'message', text: decideFirstMessage(waiting) });
+    if (!applyProposal(live, result.proposal.english))
+      return onPhase({ kind: 'message', text: 'The model proposed no changes.' });
+    onPhase({ kind: 'idle' });
+    onDone(result.proposal.notes.trim());
+  }
+
+  const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    void run();
+  };
+
+  if (guide?.status === 'missing')
+    return (
+      <p className={styles.note}>
+        Style guide not set up yet. Draft with AI needs{' '}
+        <code className={styles.path}>ai/style-guide.md</code> in the editor data.
+      </p>
+    );
+  if (keys && !keys.length)
+    return (
+      <div className={styles.form}>
+        <p className={styles.note} role="alert">
+          {keyError ? failureMessage(keyError) : 'No AI key saved.'}
+        </p>
+        {(!keyError || needsSettings(keyError)) && (
+          <Link to="/settings" className={styles.link}>
+            Add a key in Settings
+          </Link>
+        )}
+      </div>
+    );
+  return (
+    <div className={styles.form}>
+      {keys && keys.length > 1 && (
+        <label className={styles.field}>
+          <span>Key</span>
+          <select
+            value={keyId}
+            disabled={running}
+            onChange={(event) => setKeyId(event.target.value)}
+          >
+            {keys.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className={styles.field}>
+        <span>Model</span>
+        {models && models.length ? (
+          <select
+            value={model}
+            disabled={running}
+            onChange={(event) => setModel(event.target.value)}
+          >
+            {!models.some((option) => option.id === model) && model && (
+              <option value={model}>{model}</option>
+            )}
+            {models.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            value={model}
+            disabled={running || !models}
+            placeholder={models ? 'Model name' : 'Loading models…'}
+            spellCheck={false}
+            onChange={(event) => setModel(event.target.value)}
+            onKeyDown={onKey}
+          />
+        )}
+      </label>
+      <label className={styles.field}>
+        <span>Instruction</span>
+        <input
+          ref={input}
+          value={instruction}
+          disabled={running}
+          placeholder="Optional, e.g. shorter"
+          maxLength={200}
+          onChange={(event) => setInstruction(event.target.value)}
+          onKeyDown={onKey}
+        />
+      </label>
+      <div className={styles.actions}>
+        {running ? (
+          <>
+            <span role="status" className={styles.status}>
+              Drafting…
+            </span>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => phase.controller.abort()}
+            >
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className={styles.primary}
+            disabled={!ready}
+            onClick={() => void run()}
+          >
+            {phase.kind === 'failed' && retryable(phase.failure) ? 'Retry' : 'Run'}
+          </button>
+        )}
+        {!guide && <span className={styles.status}>Loading the style guide…</span>}
+        {guide?.status === 'failed' && (
+          <span className={styles.status} role="alert">
+            Could not load the style guide. Try again.
+          </span>
+        )}
+      </div>
+      {phase.kind === 'message' && (
+        <p className={styles.note} role="status">
+          {phase.text}
+        </p>
+      )}
+      {phase.kind === 'failed' && <FailureView failure={phase.failure} />}
+    </div>
+  );
+}
+
+function FailureView({ failure }: { failure: DraftFailure }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className={styles.failure} role="alert">
+      <p>{failureMessage(failure)}</p>
+      {failure.kind === 'invalid' && (
+        <>
+          <ul>
+            {failure.issues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className={styles.secondary}
+            onClick={() =>
+              void navigator.clipboard?.writeText(failure.text).then(() => setCopied(true))
+            }
+          >
+            {copied ? 'Copied' : 'Copy text'}
+          </button>
+        </>
+      )}
+      {needsSettings(failure) && (
+        <Link to="/settings" className={styles.link}>
+          Open Settings
+        </Link>
+      )}
+    </div>
+  );
+}

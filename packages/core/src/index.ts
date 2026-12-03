@@ -40,3 +40,4 @@ export * from './numbers/map.js';
 export * from './numbers/freeze.js';
 export * from './numbers/carry.js';
 export * from './validation/numbers.js';
+export * from './aiProvider.js';

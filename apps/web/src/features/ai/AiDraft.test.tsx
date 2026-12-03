@@ -1,0 +1,276 @@
+// @vitest-environment jsdom
+import { act, useState, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { EditorView } from '@codemirror/view';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useDataStore, type EditorData } from '../../stores/data';
+import { useUnsavedWork } from '../../stores/leaveGuard';
+import { ClarityEditor } from '../editor/ClarityEditor';
+import { AiDraft, resetAiDraftSession } from './AiDraft';
+import { clearHunks } from './hunks';
+import { useAiHunks } from './hunkStore';
+import { setStyleGuideFetcher } from './styleGuide';
+import { anthropicStream, errorResponse, proposalJson } from './stubProvider.testSupport';
+
+const apiRequest = vi.hoisted(() =>
+  vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(),
+);
+vi.mock('../../services/apiAuth', () => ({ apiRequest }));
+// The popover's own placement is tested elsewhere: here its content is always shown.
+vi.mock('../../ui/Popover', () => ({
+  Popover: ({
+    trigger,
+    children,
+  }: {
+    trigger: ReactNode;
+    children: ReactNode | ((close: () => void) => ReactNode);
+  }) => (
+    <div data-popover>
+      <span data-trigger>{trigger}</span>
+      {typeof children === 'function' ? children(() => undefined) : children}
+    </div>
+  ),
+}));
+vi.mock('../manifest/manifestText', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../manifest/manifestText')>()),
+  loadSandboxPerkText: async () => undefined,
+  useSandboxPerkText: () => undefined,
+}));
+vi.mock('../manifest/manifestStats', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../manifest/manifestStats')>()),
+  loadManifestStats: async () => undefined,
+  useManifestStats: () => undefined,
+}));
+vi.mock('../compendium/store', () => ({
+  useCompendiumStore: { getState: () => ({ data: null, load: async () => undefined }) },
+}));
+
+const HASH = 1399216;
+const globals = { variables: '', titles: '' };
+let host: HTMLDivElement;
+let root: Root;
+
+function Harness({ initial }: { initial: string }) {
+  const [value, setValue] = useState(initial);
+  return (
+    <MemoryRouter initialEntries={[`/t/${HASH}`]}>
+      <AiDraft
+        hash={HASH}
+        globals={globals}
+        associated={[]}
+        compendiumLink={undefined}
+        editor={() => {
+          const dom = host.querySelector<HTMLElement>('.cm-editor');
+          return dom && EditorView.findFromDOM(dom);
+        }}
+      />
+      <ClarityEditor
+        value={value}
+        lang="en"
+        globals={globals}
+        tooltipHash={HASH}
+        onChange={setValue}
+      />
+    </MemoryRouter>
+  );
+}
+
+const settle = async () => {
+  for (let index = 0; index < 8; index++)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+};
+const button = (name: string) =>
+  [...host.querySelectorAll('button')].find((element) => element.textContent === name);
+const editorText = () =>
+  EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!.state.doc.toString();
+
+/** The stub relay: one Anthropic key, one model, and the replies given, in order. */
+function relay(...replies: (Parameters<typeof anthropicStream>[0] | Response)[]) {
+  apiRequest.mockImplementation(async (path) => {
+    if (path === '/ai/keys')
+      return Response.json({
+        keys: [
+          {
+            id: 'k1',
+            kind: 'anthropic',
+            label: 'Mine',
+            baseUrl: '',
+            last4: 'abcd',
+            defaultModel: '',
+            createdAt: '2026-12-01',
+          },
+          // A row the Worker cannot decrypt: Settings shows it, Draft skips it.
+          { id: 'k9', unreadable: true },
+        ],
+      });
+    if (path.endsWith('/models'))
+      return Response.json({
+        data: [{ id: 'claude-opus-5-5', display_name: '<img src=x onerror=alert(1)> Opus' }],
+      });
+    const reply = replies.shift();
+    if (!reply) throw new Error('unexpected call');
+    return reply instanceof Response ? reply : new Response(anthropicStream(reply));
+  });
+}
+
+async function mount(initial = '') {
+  act(() => root.render(<Harness initial={initial} />));
+  await settle();
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // jsdom measures no text: the editor's measuring pass gets empty rectangles.
+  const createRange = document.createRange.bind(document);
+  vi.spyOn(document, 'createRange').mockImplementation(() => {
+    const range = createRange();
+    range.getClientRects = () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect = () => new DOMRect();
+    return range;
+  });
+  resetAiDraftSession();
+  apiRequest.mockReset();
+  setStyleGuideFetcher(async () => new Response('# Guide\n- Short.'));
+  useDataStore.setState({
+    data: {
+      items: { [HASH]: { hash: HASH, name: 'Whisper of Chains', categoryId: 'x', icon: '' } },
+      aliases: {},
+      categories: [],
+      bundle: { tooltips: {}, sourceCommit: 'abc' },
+    } as unknown as EditorData,
+  });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  setStyleGuideFetcher();
+  useAiHunks.setState({ counts: {} });
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('Draft with AI', () => {
+  it('stays off with a plain message while the style guide is missing, and calls no model', async () => {
+    setStyleGuideFetcher(async () => new Response('', { status: 404 }));
+    relay();
+    await mount();
+    expect(host.textContent).toContain('Style guide not set up yet.');
+    expect(button('Run')).toBeUndefined();
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it('drafts an empty tooltip into hunks, waits for a decision, and Keep all keeps the text', async () => {
+    relay({ text: proposalJson('Grants damage resistance.\nLasts 5 seconds.', '<b>Check</b> it') });
+    await mount();
+    // One usable key: no key picker (the unreadable row is skipped).
+    expect(host.textContent).not.toContain('Key');
+    // Model names from the provider are plain text.
+    expect(host.querySelector('img')).toBeNull();
+    expect(host.textContent).toContain('<img src=x onerror=alert(1)> Opus');
+    act(() => button('Run')!.click());
+    await settle();
+    expect(editorText()).toBe('Grants damage resistance.\nLasts 5 seconds.');
+    expect(host.querySelectorAll('.cm-ai-new')).toHaveLength(2);
+    // The header's one control is now the count (the text does not move for it).
+    expect(host.querySelector('[data-trigger]')?.textContent).toBe('1 change');
+    expect(button('Next change')).toBeDefined();
+    // Notes are plain text too.
+    expect(host.querySelector('b')).toBeNull();
+    expect(host.textContent).toContain('<b>Check</b> it');
+    // Another run, and leaving the entry, wait for the decision.
+    expect(button('Run')).toBeUndefined();
+    expect(host.textContent).toContain('Decide the AI change first');
+    expect(useUnsavedWork.getState().work?.refusal?.title).toBe('Decide the AI changes first');
+    act(() => button('Keep all')!.click());
+    expect(host.querySelector('.cm-ai-new')).toBeNull();
+    expect(editorText()).toBe('Grants damage resistance.\nLasts 5 seconds.');
+    await settle();
+    expect(useUnsavedWork.getState().work).toBeNull();
+    expect(host.querySelector('[data-trigger]')?.textContent).toBe('Draft with AI');
+    expect(button('Run')!.disabled).toBe(false);
+  });
+
+  it('rewrites existing text line by line, and Undo all puts it back', async () => {
+    relay({ text: proposalJson('Keep this line.\nNew second line.') });
+    await mount('Keep this line.\nOld second line.');
+    act(() => button('Run')!.click());
+    await settle();
+    expect(host.querySelector('.cm-ai-old')?.textContent).toBe('Old second line.');
+    act(() => button('Undo all')!.click());
+    expect(editorText()).toBe('Keep this line.\nOld second line.');
+  });
+
+  it('a reply that only drops the last line becomes one change, and the run ends', async () => {
+    relay({ text: proposalJson('Keep this line.') });
+    await mount('Keep this line.\nGone line.');
+    act(() => button('Run')!.click());
+    await settle();
+    expect(editorText()).toBe('Keep this line.');
+    expect(host.querySelector('.cm-ai-old')?.textContent).toContain('Gone line.');
+    expect(host.textContent).not.toContain('Drafting…');
+    act(() => button('Undo all')!.click());
+    expect(editorText()).toBe('Keep this line.\nGone line.');
+  });
+
+  it('repairs invalid markup once and refuses with the issues when it stays invalid', async () => {
+    relay(
+      { text: proposalJson('import main from 999') },
+      { text: proposalJson('import main from 998') },
+    );
+    await mount('Old.');
+    act(() => button('Run')!.click());
+    await settle();
+    expect(host.textContent).toContain("The model's text failed markup checks.");
+    expect(button('Copy text')).toBeDefined();
+    expect(editorText()).toBe('Old.');
+    expect(apiRequest.mock.calls.filter(([path]) => path.endsWith('/messages'))).toHaveLength(2);
+  });
+
+  it('a rejected key says so and points to Settings, and leaves the text alone', async () => {
+    relay(errorResponse(401, { error: { message: 'invalid x-api-key' } }));
+    await mount('Old.');
+    act(() => button('Run')!.click());
+    await settle();
+    expect(host.textContent).toContain('Anthropic rejected the key.');
+    expect(host.querySelector('a[href="/settings"]')?.textContent).toBe('Open Settings');
+    expect(editorText()).toBe('Old.');
+  });
+
+  it('drops a reply when another text was loaded while the model worked', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    relay();
+    const base = apiRequest.getMockImplementation()!;
+    apiRequest.mockImplementation(async (path, init) => {
+      if (!path.endsWith('/messages')) return base(path, init);
+      await held;
+      return new Response(anthropicStream({ text: proposalJson('Proposed.') }));
+    });
+    await mount('Old.');
+    act(() => button('Run')!.click());
+    await settle();
+    const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
+    // What a load does (ClarityEditor's document load): new text, hunks cleared.
+    act(() =>
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: 'Reloaded.' },
+        effects: clearHunks.of(null),
+      }),
+    );
+    release();
+    await settle();
+    expect(host.textContent).toContain('The text was replaced while the model worked.');
+    expect(host.querySelector('.cm-ai-new')).toBeNull();
+  });
+
+  it('without a saved key it says so and links to Settings', async () => {
+    apiRequest.mockImplementation(async () => Response.json({ keys: [] }));
+    await mount();
+    expect(host.textContent).toContain('No AI key saved.');
+    expect(host.querySelector('a[href="/settings"]')).not.toBeNull();
+  });
+});
