@@ -8,6 +8,7 @@ import { useDataStore, type EditorData } from '../../stores/data';
 import { useUnsavedWork } from '../../stores/leaveGuard';
 import { ClarityEditor } from '../editor/ClarityEditor';
 import { AiDraft, resetAiDraftSession } from './AiDraft';
+import { clearHunks } from './hunks';
 import { useAiHunks } from './hunkStore';
 import { setStyleGuideFetcher } from './styleGuide';
 import { anthropicStream, errorResponse, proposalJson } from './stubProvider.testSupport';
@@ -205,6 +206,33 @@ describe('Draft with AI', () => {
     expect(host.textContent).toContain('Anthropic rejected the key.');
     expect(host.querySelector('a[href="/settings"]')?.textContent).toBe('Open Settings');
     expect(editorText()).toBe('Old.');
+  });
+
+  it('drops a reply when another text was loaded while the model worked', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    relay();
+    const base = apiRequest.getMockImplementation()!;
+    apiRequest.mockImplementation(async (path, init) => {
+      if (!path.endsWith('/messages')) return base(path, init);
+      await held;
+      return new Response(anthropicStream({ text: proposalJson('Proposed.') }));
+    });
+    await mount('Old.');
+    act(() => button('Run')!.click());
+    await settle();
+    const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
+    // What a load does (ClarityEditor's document load): new text, hunks cleared.
+    act(() =>
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: 'Reloaded.' },
+        effects: clearHunks.of(null),
+      }),
+    );
+    release();
+    await settle();
+    expect(host.textContent).toContain('The text was replaced while the model worked.');
+    expect(host.querySelector('.cm-ai-new')).toBeNull();
   });
 
   it('without a saved key it says so and links to Settings', async () => {

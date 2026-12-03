@@ -395,9 +395,25 @@ const theme = EditorView.baseTheme({
   },
 });
 
+/** Counts the texts loaded into the editor (each load clears the hunks). */
+const loads = StateField.define<number>({
+  create: () => 0,
+  update: (count, transaction) =>
+    transaction.effects.some((effect) => effect.is(clearHunks)) ? count + 1 : count,
+});
+
+/**
+ * Which loaded text the editor holds: a reply is applied only to the text it was asked about
+ * (typing in the meantime is fine; another text loaded in the meantime is not).
+ */
+export function loadedText(state: EditorState): number {
+  return state.field(loads, false) ?? 0;
+}
+
 export function hunkExtensions(): Extension {
   return [
     hunkState,
+    loads,
     hunkHistory,
     EditorView.decorations.compute([hunkState, hunkHost], decorate),
     theme,

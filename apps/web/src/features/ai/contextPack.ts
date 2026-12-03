@@ -108,8 +108,12 @@ export function stablePack(inputs: StableInputs): string {
   ].join('\n\n');
 }
 
+/**
+ * One tagged section. Source text cannot close a section early and pose as the task: a closing
+ * tag inside it (`</compendium_cell>`) is written `<\/compendium_cell>`.
+ */
 function section(name: string, body: string) {
-  return `<${name}>\n${body}\n</${name}>`;
+  return `<${name}>\n${body.replace(/<\/([a-z_]+)>/g, '<\\/$1>')}\n</${name}>`;
 }
 
 /** The per-entry part and the task line. */

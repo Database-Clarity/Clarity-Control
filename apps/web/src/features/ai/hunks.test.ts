@@ -11,6 +11,7 @@ import {
   hunksOf,
   jumpToHunk,
   keepHunks,
+  loadedText,
   undoHunks,
 } from './hunks';
 
@@ -170,7 +171,9 @@ describe('AI hunks', () => {
   it('loading another text clears the hunks and keeps the text as it is', () => {
     const { view: v } = editor(before);
     applyProposal(v, after);
+    const loadsBefore = loadedText(v.state);
     v.dispatch({ effects: clearHunks.of(null) });
+    expect(loadedText(v.state)).toBe(loadsBefore + 1);
     expect(hunks(v)).toHaveLength(0);
     expect(text(v)).toBe(after);
     expect(v.dom.querySelector('.cm-ai-old, .cm-ai-new')).toBeNull();

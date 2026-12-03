@@ -12,7 +12,15 @@ import type { ScopedMarkupGlobals } from '../editor/markupScope';
 import pageStyles from '../tooltip/TooltipPage.module.scss';
 import { buildPack } from './contextPack';
 import { entryInputs, stableInputs } from './gather';
-import { applyProposal, hunkHost, hunksOf, jumpToHunk, keepHunks, undoHunks } from './hunks';
+import {
+  applyProposal,
+  hunkHost,
+  hunksOf,
+  jumpToHunk,
+  keepHunks,
+  loadedText,
+  undoHunks,
+} from './hunks';
 import { decideFirstMessage, useAiHunks } from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
 import { failureMessage, needsSettings, retryable, runDraft, type DraftFailure } from './run';
@@ -301,6 +309,7 @@ function DraftForm({
       return;
     }
     lastChoice = { keyId: key.id, model: model.trim() };
+    const asked = loadedText(view.state);
     const controller = new AbortController();
     onPhase({ kind: 'running', controller });
     const option = models?.find((candidate) => candidate.id === model.trim());
@@ -335,6 +344,11 @@ function DraftForm({
     const live = editor();
     if (!live || live.state.readOnly)
       return onPhase({ kind: 'message', text: 'The editor closed before the reply arrived.' });
+    if (live !== view || loadedText(live.state) !== asked)
+      return onPhase({
+        kind: 'message',
+        text: 'The text was replaced while the model worked. Run again.',
+      });
     const waiting = hunksOf(live.state).hunks.length;
     if (waiting) return onPhase({ kind: 'message', text: decideFirstMessage(waiting) });
     if (!applyProposal(live, result.proposal.english))
