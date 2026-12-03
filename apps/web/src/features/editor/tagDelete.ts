@@ -165,14 +165,15 @@ const deletionFilter = EditorState.transactionFilter.of((tr) => {
     const edit = { from: fromA, to: toA, insert: inserted.toString() };
     const next = visibleDeletion(state, edit);
     if (next) rewritten = true;
-    // A drag dropped on its own selection's edge arrives as one replacement.
-    if (next && toA > fromA && inserted.length && tr.isUserEvent('move.drop')) selfDrop = true;
+    // A drag dropped on its own selection's edge arrives as one replacement (its dragged text,
+    // wrapped in its tag, differs from the source): it moves nothing.
+    if (toA > fromA && inserted.length && tr.isUserEvent('move.drop')) selfDrop = true;
     edits.push(...(next?.edits ?? [edit]));
     places.push({ at: next?.at ?? fromA, length: edit.insert.length, insertOnly: toA === fromA });
   });
-  if (!rewritten) return tr;
   if (selfDrop)
     return { selection: state.selection, userEvent: tr.annotation(Transaction.userEvent) };
+  if (!rewritten) return tr;
   // Nothing visible to delete (Backspace at the start of a tag at the start of the text): the
   // key does nothing, and the caret stays where typing went before.
   if (edits.every((edit) => edit.from === edit.to && !edit.insert))

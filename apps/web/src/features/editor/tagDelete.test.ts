@@ -388,6 +388,20 @@ describe('review round 2', () => {
     expect(text(view)).toBe(doc);
     expect(view.state.selection.main).toMatchObject({ from, to });
   });
+
+  it('so does one of text wholly inside a tag (either edge gives the same replacement)', () => {
+    const view = editor();
+    const from = solar.openTo + 1;
+    const to = solar.openTo + 4; // "cor"
+    view.dispatch({ selection: { anchor: from, head: to } });
+    const dragged = view.state
+      .facet(EditorView.clipboardOutputFilter)
+      .reduce((value, filter) => filter(value, view.state), view.state.sliceDoc(from, to));
+    expect(dragged).toBe('<solar cor />');
+    view.dispatch({ changes: { from, to, insert: dragged }, userEvent: 'move.drop' });
+    expect(text(view)).toBe(doc);
+    expect(view.state.selection.main).toMatchObject({ from, to });
+  });
 });
 
 describe('copy, cut, and drag of part of tagged text', () => {
