@@ -15,6 +15,23 @@ function withoutStats(lines: DescriptionLine[] | undefined): unknown {
       ...line,
       linesContent: line.linesContent
         ?.filter((part) => !part.formula)
+        // Unlike the converter, the parser splits an enhanced glyph out of a styled span, as it
+        // does `<arrow/>`.
+        .flatMap((part) =>
+          part.classNames?.length &&
+          !part.classNames.includes('enhancedArrow') &&
+          part.text?.includes('🡅')
+            ? part.text
+                .split(/(🡅)/u)
+                .filter(Boolean)
+                .map((text) => ({
+                  ...part,
+                  text,
+                  classNames:
+                    text === '🡅' ? [...part.classNames!, 'enhancedArrow'] : part.classNames,
+                }))
+            : [part],
+        )
         .map((part) => ({
           ...part,
           title: part.title ? withoutStats(part.title) : undefined,

@@ -379,11 +379,11 @@ describe('PreviewColumn', () => {
       ),
     );
     expect(host.querySelectorAll(`.${styles.enhancedArrow}`)).toHaveLength(1);
-    const styled = markup[0].linesContent!.find((part) => part.text?.includes('🡅'))!;
+    const styled = markup[0].linesContent!.find((part) => part.text === '20% damage')!;
     const value = decorate.mock.calls.find(([part]) => part.text?.startsWith('0%'));
     expect(value?.[1]).toEqual([
-      { side: 'base', part: styled, offset: '🡅2'.length },
-      { side: 'enhanced', part: styled, offset: '🡅2'.length },
+      { side: 'base', part: styled, offset: '2'.length },
+      { side: 'enhanced', part: styled, offset: '2'.length },
     ]);
   });
 

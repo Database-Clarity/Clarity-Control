@@ -66,9 +66,7 @@ function rebracket(parts: MarkupSpan[], rule: PvpBrackets): MarkupSpan[] | undef
   const start = parts[first]?.text;
   const end = parts[last]?.text;
   if (start === undefined || end === undefined) return undefined;
-  // The arrow can also arrive inside an inline PvP span.
-  const prefix = leadingArrow ? /^\s*/ : /^🡅\s*/;
-  const offset = prefix.exec(start)?.[0].length ?? 0;
+  const offset = leadingArrow ? start.length - start.trimStart().length : 0;
   if (start[offset] !== '[' || !end.endsWith(']')) return undefined;
   const open = (rule.before ?? '') + (rule.open ?? '[');
   const close = (rule.close ?? ']') + (rule.after ?? '');
@@ -113,7 +111,8 @@ function span(input: MarkupSpan, context: Context): OutSpan[] {
     : undefined;
   if (tint) names.splice(names.indexOf(tint), 1);
   // Resolve the standalone drawing before applying any surrounding text style.
-  if (names.includes('arrow')) names.unshift(...names.splice(names.indexOf('arrow'), 1));
+  for (const arrow of ['enhancedArrow', 'arrow'])
+    if (names.includes(arrow)) names.unshift(...names.splice(names.indexOf(arrow), 1));
   if (names.includes('link') && input.link !== undefined) {
     const rule = format.links;
     if (rule.mode === 'keep' && shape === 'lines')

@@ -11,12 +11,14 @@ import {
   markupLineClasses,
   markupTableClasses,
 } from './syntax.js';
-import type { MarkupLine, MarkupSpan } from './types.js';
+import type { MarkupGlobals, MarkupLine, MarkupSpan } from './types.js';
 import { weaponSectionHeadings } from './weaponHeadings.js';
 import { inlineTokenRanges, markupInlineParts, markupTargetAndLabel } from './inlineTokens.js';
 
 const parserColors = markupColors.filter((name) => name !== 'exotic');
 const parserLineClasses = markupLineClasses.filter((name) => name !== 'exotic');
+
+type SpanOptions = Pick<MarkupGlobals, 'groupInlinePvp' | 'legacyEnhancedGlyph'>;
 
 function lineClasses(line: string, allowed: string[], offsets?: number[]) {
   const classNames = allowed.filter((name) => line.includes(`<${name}/>`));
@@ -118,7 +120,11 @@ function markersPair(parts: readonly string[]): boolean {
  * off (between the icon and its text, or right after the text) join the tinted span, as they
  * stay in the text span of the lowered form; table cells drop whitespace-only spans.
  */
-function spans(line: string, titles: Record<string, MarkupLine[]>, groupInlinePvp = false): MarkupSpan[] {
+function spans(
+  line: string,
+  titles: Record<string, MarkupLine[]>,
+  options: SpanOptions = {},
+): MarkupSpan[] {
   const parts = markupInlineParts(line, 'preview').map((part) => part.text);
   const tinting = parts.length > 1 && markersPair(parts);
   let tint: string | undefined;
@@ -152,7 +158,7 @@ function spans(line: string, titles: Record<string, MarkupLine[]>, groupInlinePv
     }
     const text = part.replace(elementTextMarkers, '');
     if (!text) continue;
-    for (const span of lineSpans(text, titles, groupInlinePvp)) {
+    for (const span of lineSpans(text, titles, options)) {
       if (tint && span.text !== undefined && !span.classNames) {
         const spaces =
           lead >= 0
@@ -179,22 +185,30 @@ function spans(line: string, titles: Record<string, MarkupLine[]>, groupInlinePv
 function lineSpans(
   text: string,
   titles: Record<string, MarkupLine[]>,
-  groupInlinePvp: boolean,
+  { groupInlinePvp, legacyEnhancedGlyph }: SpanOptions,
 ): MarkupSpan[] {
   if (text === '🡅') return [{ text, classNames: ['enhancedArrow'] }];
   const wrapper = text.match(/<\w+/)?.[0].slice(1);
   if (wrapper === undefined) return [{ text }];
   if ([...parserColors, 'background', 'bold'].includes(wrapper)) {
     const inner = text.replace(new RegExp(`^<${wrapper} | />$`, 'g'), '');
-    if (inner.includes('<arrow/>')) {
+    // The enhanced arrow splits out like <arrow/>; the legacy files keep it in the text.
+    const glyph = !legacyEnhancedGlyph && inner.includes('🡅');
+    if (inner.includes('<arrow/>') || glyph) {
       const pvpTag = groupInlinePvp && wrapper === 'pvp' ? Symbol() : undefined;
       return inner
-        .split(/(<arrow\/>)/)
+        .split(glyph ? /(<arrow\/>|🡅)/u : /(<arrow\/>)/)
         .filter(Boolean)
         .map((part) =>
           part === '<arrow/>'
             ? { classNames: [wrapper, 'arrow'], ...(pvpTag ? { pvpTag } : {}) }
-            : { text: part, classNames: [wrapper], ...(pvpTag ? { pvpTag } : {}) },
+            : part === '🡅'
+              ? {
+                  text: part,
+                  classNames: [wrapper, 'enhancedArrow'],
+                  ...(pvpTag ? { pvpTag } : {}),
+                }
+              : { text: part, classNames: [wrapper], ...(pvpTag ? { pvpTag } : {}) },
         );
     }
     return [{ text: text.replace(new RegExp(`<${wrapper} | />`, 'g'), ''), classNames: [wrapper] }];
@@ -210,7 +224,7 @@ function lineSpans(
   return [];
 }
 
-function tableRow(line: string, titles: Record<string, MarkupLine[]>) {
+function tableRow(line: string, titles: Record<string, MarkupLine[]>, options: SpanOptions) {
   const { classNames, cleanLine } = lineClasses(line, markupEmpty);
   return {
     classNames,
@@ -232,14 +246,14 @@ function tableRow(line: string, titles: Record<string, MarkupLine[]>) {
           .split('')
           .filter((char) => classes[char])
           .map((char) => classes[char]),
-        cellContent: spans(trimMarked(cell.replace(/\|[bchr\d-]+|\|/, '')), titles).flatMap(
-          (part) => {
-            if (!part.text?.trim() && !part.classNames?.some((name) => typeof name === 'string'))
-              return [];
-            // Legacy tables omit link targets; preserve their output.
-            return [{ text: part.text, classNames: part.classNames, title: part.title }];
-          },
-        ),
+        cellContent: spans(trimMarked(cell.replace(/\|[bchr\d-]+|\|/, '')), titles, {
+          legacyEnhancedGlyph: options.legacyEnhancedGlyph,
+        }).flatMap((part) => {
+          if (!part.text?.trim() && !part.classNames?.some((name) => typeof name === 'string'))
+            return [];
+          // Legacy tables omit link targets; preserve their output.
+          return [{ text: part.text, classNames: part.classNames, title: part.title }];
+        }),
       };
     }),
   };
@@ -248,7 +262,7 @@ function tableRow(line: string, titles: Record<string, MarkupLine[]>) {
 export function parseLines(
   text: string,
   titles: Record<string, MarkupLine[]>,
-  groupInlinePvp = false,
+  options: SpanOptions = {},
 ): MarkupLine[] {
   const blocks = weaponSectionHeadings(text).match(/(< table [^]+?\n<\$>\n?)|(.+\n?|\n)/g) ?? [];
   return blocks.flatMap((block): MarkupLine[] => {
@@ -262,7 +276,7 @@ export function parseLines(
         ?.filter((name) => markupTableClasses.includes(name));
       return [
         {
-          table: rows.slice(1, -1).map((row) => tableRow(row, titles)),
+          table: rows.slice(1, -1).map((row) => tableRow(row, titles, options)),
           classNames: [...(names ?? []), 'table'],
           isFormula: names?.includes('formula'),
         },
@@ -276,7 +290,7 @@ export function parseLines(
         linesContent: spans(
           trimMarked(cleanLine, !block.includes('<breakSpaces/>')),
           titles,
-          groupInlinePvp,
+          options,
         ),
       },
     ];

@@ -9,6 +9,8 @@ export interface MarkupGlobals {
   onVariable?: (name: string) => void;
   /** Keep the identity of inline PvP tags split across arrows for format-v2 export. */
   groupInlinePvp?: boolean;
+  /** Keep an enhanced arrow inside styled text as text, as the legacy converter writes it. */
+  legacyEnhancedGlyph?: boolean;
   /** Opt-in translation preview input; imports have already resolved their own maps. */
   numberInput?: {
     values: ReadonlyMap<number, string | null>;

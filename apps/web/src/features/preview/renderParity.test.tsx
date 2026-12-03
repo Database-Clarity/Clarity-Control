@@ -247,3 +247,16 @@ it('marks the authored element style change and keeps the source spelling in Raw
   await mount(view(true));
   expect(host.querySelector('[data-raw-body]')?.textContent).toContain('<solar Scorch />');
 });
+
+it('draws an enhanced arrow inside a styled span as its own arrow, like <arrow/>', async () => {
+  // Collective Action (2562668800) wording, plus a bold span.
+  const text =
+    'Grant <pve <enhanced/>${30*#d}% /> <pvp [<enhanced/>${10*#d}%] /> damage.\n<bold <enhanced/> 10 <arrow/> 11 />\nenhanced (\nvar d = 1.1\n)';
+  const globals = { ...baseGlobals, type: 'Weapon Trait Enhanced' };
+  await mount(<MarkupSnippet text={text} lang="en" globals={globals} />);
+  const arrows = [...host.getElementsByClassName(styles.enhancedArrow)];
+  expect(arrows.map((arrow) => [arrow.className, arrow.textContent])).toEqual(
+    ['pve', 'pvp', 'bold'].map((style) => [`${styles[style]} ${styles.enhancedArrow}`, '🡅']),
+  );
+  expect(host.textContent).toBe('Grant 🡅33% [🡅11%] damage.🡅 10  11');
+});

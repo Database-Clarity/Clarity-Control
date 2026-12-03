@@ -608,9 +608,14 @@ test('closing a full readout keeps its perk open until the mouse moves', async (
   };
   const first = fixture('readout-tip');
   const other = fixture('underlying-tip');
-  const cleanup = touchReadout(first.trigger, first.tip, first.tip.querySelector('#readout-tip-details'), {
-    managed: true,
-  });
+  const cleanup = touchReadout(
+    first.trigger,
+    first.tip,
+    first.tip.querySelector('#readout-tip-details'),
+    {
+      managed: true,
+    },
+  );
   const dialog = document.querySelector<HTMLDialogElement>('.reference-full')!;
   first.trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
   dialog.open = true;
@@ -915,11 +920,16 @@ test('the showcase renders enhanced arrows inside colour tags with the standalon
   );
   const last = editor.lastElementChild!;
   expect(last.querySelectorAll('[class*="_enhancedArrow"]')).toHaveLength(4);
-  expect(last.querySelector('[class*="_pve"]')?.textContent).not.toContain('🡅');
-  expect(last.querySelector('[class*="_pvp"]')?.textContent).not.toContain('🡅');
-  expect(last.querySelector('[class*="_exotic"], [class*="_yellow"]')?.textContent).not.toContain(
-    '🡅',
-  );
+  expect(
+    last.querySelector('[class*="_pve"]:not([class*="_enhancedArrow"])')?.textContent,
+  ).not.toContain('🡅');
+  expect(
+    last.querySelector('[class*="_pvp"]:not([class*="_enhancedArrow"])')?.textContent,
+  ).not.toContain('🡅');
+  expect(
+    last.querySelector(':is([class*="_exotic"], [class*="_yellow"]):not([class*="_enhancedArrow"])')
+      ?.textContent,
+  ).not.toContain('🡅');
 });
 
 test('page type lookup is restricted to published hashes and leaves kit bytes unchanged', () => {
@@ -999,7 +1009,8 @@ test('Get started shows how to read Chill Clip and lists the Clarity structured 
   const htmlExample = page.querySelector('#start-code')!.textContent!;
   const markdownExample = source('reference.md').match(/```\n(\/\/ Chill Clip[^`]+)\n```/)?.[1];
   expect(markdownExample).toBe(htmlExample);
-  expect(htmlExample).toBe(`// Chill Clip from the Reference file. Use your project's file and your perk's hash instead.
+  expect(htmlExample)
+    .toBe(`// Chill Clip from the Reference file. Use your project's file and your perk's hash instead.
 const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
 const response = await fetch(url);
 if (!response.ok) throw new Error('Data unavailable');

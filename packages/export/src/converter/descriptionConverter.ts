@@ -39,7 +39,7 @@ const nativeDescription = (descriptionData: DescriptionData, description: string
   const { type, isEnhancedOrigin } = database[hash]
   const parsed = parseMarkup(description, {
     variables, titles, imports, type: markupTypeFor(type, isEnhancedOrigin),
-    lang: numberLanguage(descriptionData)
+    lang: numberLanguage(descriptionData), legacyEnhancedGlyph: true
   })
   if (!native) return undefined
   const error = parsed.diagnostics.find((diagnostic) => diagnostic.severity === 'error')
