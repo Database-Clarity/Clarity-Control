@@ -203,24 +203,30 @@ export function FieldChanges({
   before,
   current,
   item,
+  associations = true,
 }: {
   before: Tooltip | null;
   current: Tooltip;
   item?: Item;
+  /** False where the caller shows the associations itself (Review). */
+  associations?: boolean;
 }) {
   const dateSettings = useSyncedSettings();
   return (
     <>
-      {JSON.stringify(before?.associated ?? []) !== JSON.stringify(current.associated) && (
-        <p>
-          Associated tooltips:{' '}
-          {before?.associated.map(({ hash, kind }) => `${hash} (${associationKindLabels.en[kind]})`).join(', ') ||
-            '(none)'}{' '}
-          →{' '}
-          {current.associated.map(({ hash, kind }) => `${hash} (${associationKindLabels.en[kind]})`).join(', ') ||
-            '(none)'}
-        </p>
-      )}
+      {associations &&
+        JSON.stringify(before?.associated ?? []) !== JSON.stringify(current.associated) && (
+          <p>
+            Associated tooltips:{' '}
+            {before?.associated
+              .map(({ hash, kind }) => `${hash} (${associationKindLabels.en[kind]})`)
+              .join(', ') || '(none)'}{' '}
+            →{' '}
+            {current.associated
+              .map(({ hash, kind }) => `${hash} (${associationKindLabels.en[kind]})`)
+              .join(', ') || '(none)'}
+          </p>
+        )}
       {archiveChangeLine(before?.archive, current.archive, dateSettings) && (
         <p>{archiveChangeLine(before?.archive, current.archive, dateSettings)}</p>
       )}

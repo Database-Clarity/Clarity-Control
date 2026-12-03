@@ -554,6 +554,37 @@ it('selects pending changes from the sidebar and restores the selected item afte
   ).toContain('Tooltip 20');
 });
 
+it('lists association changes with a word and shows them in the diff look', async () => {
+  bundle.tooltips[10]!.associated = [{ hash: 20, kind: 'key-context' }];
+  const { router, requests } = await mountDelayedReview();
+  try {
+    await waitFor(() => expect(requests).toHaveLength(3));
+    // Tooltip 10: the published text matches; only its associations differ.
+    await act(async () => {
+      requests[0]!.resolve('Saved');
+      requests[1]!.resolve('Published before');
+      requests[2]!.resolve('Saved');
+    });
+    const word = (hash: number) =>
+      host.querySelector(`a[data-review-hash="${hash}"] small[data-kind]`)?.textContent;
+    await waitFor(() => expect(word(10)).toBe('Links changed'));
+    const comparison = () =>
+      host.querySelector(
+        '[aria-label="Selected change"] [aria-label="Associated tooltips comparison"]',
+      );
+    await waitFor(() => expect(comparison()).not.toBeNull());
+    expect(comparison()!.querySelector('del, ins')).not.toBeNull();
+    expect(comparison()!.textContent).toContain('(none)');
+    expect(comparison()!.textContent).toContain('Abacus 20 · Builds on');
+    // The plain hash line is not repeated under it.
+    expect(host.querySelector('[aria-label="Selected change"]')!.textContent).not.toContain(
+      'Associated tooltips: ',
+    );
+  } finally {
+    router.dispose();
+  }
+});
+
 it('E opens the selected change in the editor, never while typing', async () => {
   const { router } = await mountDelayedReview();
   await act(async () => router.navigate('/review?hash=20', { replace: true }));

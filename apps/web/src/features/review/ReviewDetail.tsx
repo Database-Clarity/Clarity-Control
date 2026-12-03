@@ -1,6 +1,14 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { languages, parseMarkup, type Lang, type MarkupLine, type Tooltip } from '@clarity/core';
+import {
+  languages,
+  parseMarkup,
+  resolveAlias,
+  type Lang,
+  type MarkupLine,
+  type Tooltip,
+} from '@clarity/core';
+import { associationKindLabels } from '../associations/associations';
 import { languageLabel } from '../../languageLabels';
 import { getHistory, type HistoryCommit } from '../../services/history';
 import { apiUrl } from '../../services/api';
@@ -418,6 +426,28 @@ export function RawMarkup({ before, after }: { before: string; after: string }) 
   return <RawBody before={before} after={after} />;
 }
 
+/** One line per associated tooltip, in order: its name and kind ("(none)" when empty). */
+export function associationLines(tooltip: Tooltip, data: EditorData | null): string {
+  const lines = tooltip.associated.map(({ hash, kind }) => {
+    const target = data ? resolveAlias(hash, data.aliases) : hash;
+    const name = (data && itemFor(target, data)?.name) ?? `Tooltip ${target}`;
+    return `${name} · ${associationKindLabels.en[kind]}`;
+  });
+  return lines.length ? lines.join('\n') : '(none)';
+}
+
+/** Added, removed, re-kinded, or reordered associated tooltips, in the diff look. */
+function AssociationChanges({ before, current }: { before: Tooltip; current: Tooltip }) {
+  const data = useDataStore((state) => state.data);
+  if (JSON.stringify(before.associated) === JSON.stringify(current.associated)) return null;
+  return (
+    <section aria-label="Associated tooltips comparison">
+      <h4>Associated tooltips</h4>
+      <RawMarkup before={associationLines(before, data)} after={associationLines(current, data)} />
+    </section>
+  );
+}
+
 /** The open change: one sentence, who saved it, and only the evidence its kind needs. */
 export const ReviewDetail = memo(function ReviewDetail(props: Parameters<typeof WholeDetail>[0]) {
   const { entry } = props;
@@ -548,9 +578,10 @@ function WholeDetail({
       ? (part.source[side][lang] ?? '')
       : ((side === 'before' ? live : entry.tooltip)?.text[lang]?.text ?? '');
   const sourceReady = !!part || live !== undefined;
-  const rawLanguages = raw && sourceReady
-    ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
-    : [];
+  const rawLanguages =
+    raw && sourceReady
+      ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
+      : [];
   const effectiveLanguages =
     classification?.languages ?? (live ? textLanguages(live, entry.tooltip) : []);
   const languageSignal = effectiveLanguages.some((lang) => lang !== 'en')
@@ -617,6 +648,7 @@ function WholeDetail({
           before={live}
           current={entry.tooltip}
           item={data ? itemFor(entry.tooltip.hash, data) : undefined}
+          associations={false}
         />
         {rawEvidence}
       </div>
@@ -661,8 +693,11 @@ function WholeDetail({
       ) : null}
       <div className={styles.evidence} data-global={pending ? '' : undefined}>
         {evidence}
+        {live && kind !== 'Removed' && <AssociationChanges before={live} current={entry.tooltip} />}
       </div>
-      {raw && sourceReady && !rawLanguages.length && <p className={styles.note}>Markup unchanged.</p>}
+      {raw && sourceReady && !rawLanguages.length && (
+        <p className={styles.note}>Markup unchanged.</p>
+      )}
     </section>
   );
 }
