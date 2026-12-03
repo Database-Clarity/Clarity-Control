@@ -47,14 +47,6 @@ export const hunkReporter = ViewPlugin.fromClass(
   },
 );
 
-/** Undecided AI changes among these tooltips. */
-export function undecidedAiChanges(hashes: Iterable<number>): number {
-  const { counts } = useAiHunks.getState();
-  let total = 0;
-  for (const hash of hashes) total += counts[hash] ?? 0;
-  return total;
-}
-
 /** Why Save or a new run waits; `keys` false leaves out F8 (a phone has none). */
 export const decideFirstMessage = (count: number, keys = true) =>
   `Decide the ${count === 1 ? 'AI change' : `${count} AI changes`} first: Keep or Undo each one${keys ? ' (F8 goes to the next)' : ''}.`;

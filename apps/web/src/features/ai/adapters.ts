@@ -230,5 +230,9 @@ export function parseProposal(text: string): Proposal | null {
   if (!value || typeof value !== 'object') return null;
   const { english, notes } = value as Record<string, unknown>;
   if (typeof english !== 'string') return null;
-  return { english, notes: typeof notes === 'string' ? notes : '' };
+  // The editor stores \n: a reply with \r\n would put its hunks past the text.
+  return {
+    english: english.replace(/\r\n?/g, '\n'),
+    notes: typeof notes === 'string' ? notes : '',
+  };
 }

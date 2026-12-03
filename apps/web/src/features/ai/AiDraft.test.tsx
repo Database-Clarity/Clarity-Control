@@ -187,6 +187,18 @@ describe('Draft with AI', () => {
     expect(editorText()).toBe('Keep this line.\nOld second line.');
   });
 
+  it('a reply that only drops the last line becomes one change, and the run ends', async () => {
+    relay({ text: proposalJson('Keep this line.') });
+    await mount('Keep this line.\nGone line.');
+    act(() => button('Run')!.click());
+    await settle();
+    expect(editorText()).toBe('Keep this line.');
+    expect(host.querySelector('.cm-ai-old')?.textContent).toContain('Gone line.');
+    expect(host.textContent).not.toContain('Drafting…');
+    act(() => button('Undo all')!.click());
+    expect(editorText()).toBe('Keep this line.\nGone line.');
+  });
+
   it('repairs invalid markup once and refuses with the issues when it stays invalid', async () => {
     relay(
       { text: proposalJson('import main from 999') },

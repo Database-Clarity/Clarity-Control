@@ -147,7 +147,10 @@ export function applyProposal(view: EditorView, proposal: string): boolean {
   view.dispatch({
     changes,
     effects: [addHunks.of(hunks), setActive.of(0)],
-    selection: { anchor: hunks[0]!.from + (hunks[0]!.lead ? 1 : 0) },
+    // A removal at the end leaves its hunk at the new end: the caret goes no further.
+    selection: {
+      anchor: Math.min(hunks[0]!.from + (hunks[0]!.lead ? 1 : 0), changes.newLength),
+    },
     annotations: [isolateHistory.of('full')],
     userEvent: 'input.ai',
     scrollIntoView: true,
@@ -454,15 +457,4 @@ export function hunkExtensions(): Extension {
       ]),
     ),
   ];
-}
-
-/** A hunk's new text and the text it replaced, for the phone panel. */
-export function hunkText(state: EditorState, hunk: Hunk): { now: string; old: string } {
-  const span = newLines(state.doc, hunk);
-  return {
-    now: span
-      ? state.doc.sliceString(state.doc.line(span[0]).from, state.doc.line(span[1]).to)
-      : '',
-    old: oldLines(hunk).join('\n'),
-  };
 }

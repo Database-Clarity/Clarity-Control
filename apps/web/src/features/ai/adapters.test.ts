@@ -97,4 +97,10 @@ describe('parseProposal', () => {
     expect(parseProposal('Here you go: {"english":"A"}')).toBeNull();
     expect(parseProposal('{"text":"A"}')).toBeNull();
   });
+
+  it("turns \\r\\n and \\r line breaks into the editor's \\n", () => {
+    expect(parseProposal(JSON.stringify({ english: 'a\r\nB\rc', notes: '' }))?.english).toBe(
+      'a\nB\nc',
+    );
+  });
 });

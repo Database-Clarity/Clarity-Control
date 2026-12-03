@@ -314,7 +314,16 @@ function DraftForm({
   const ready =
     guide?.status === 'ready' && !!key && !!model.trim() && !!data && !running && !undecided;
 
+  // Whatever goes wrong, a run never stays on "Drafting…".
   async function run() {
+    try {
+      await attempt();
+    } catch {
+      onPhase({ kind: 'message', text: 'Something went wrong while drafting. Run again.' });
+    }
+  }
+
+  async function attempt() {
     if (!ready || !key || !data || guide?.status !== 'ready') return;
     const view = editor();
     if (!view || view.state.readOnly) {

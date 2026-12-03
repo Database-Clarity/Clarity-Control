@@ -160,6 +160,24 @@ describe('AI hunks', () => {
     expect(text(v)).toBe('a\nb');
   });
 
+  it('dropping the last line, or the last lines, makes a hunk at the end that Undo restores', () => {
+    for (const [doc, proposal] of [
+      ['k1\ngone', 'k1'],
+      ['k1\ngone\nalso gone', 'k1'],
+    ] as const) {
+      const { view: v } = editor(doc);
+      expect(applyProposal(v, proposal)).toBe(true);
+      expect(text(v)).toBe(proposal);
+      expect(hunks(v)).toHaveLength(1);
+      expect(v.state.selection.main.head).toBeLessThanOrEqual(v.state.doc.length);
+      undoHunks(v);
+      expect(text(v)).toBe(doc);
+      v.destroy();
+      v.dom.remove();
+    }
+    view = undefined;
+  });
+
   it('a removed line shows Keep and Undo on its red block', () => {
     const { view: v } = editor('a\nb\nc');
     applyProposal(v, 'a\nc');
