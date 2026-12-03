@@ -94,7 +94,7 @@ export const partDocs: Record<string, { description: string; lines: [number, num
     },
     element: {
       description:
-        'Tints a word in its element colour. The element symbol before it is a separate part, unless the file turns Element symbols off.',
+        'Tints a word in its element colour. The element symbol before it is a separate part, unless the file turns Tag symbols off.',
       lines: [[-1, 17]],
     },
     link: {

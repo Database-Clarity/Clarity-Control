@@ -679,18 +679,18 @@ describe('ProjectPage state', () => {
     expect(buttons[0]!.tabIndex).toBe(0);
   });
 
-  it('element symbols default to On and grey out while element tags is off', async () => {
+  it('tag symbols default to On and grey out while element tags is off', async () => {
     await open('/exports/ps');
     await resolveLoad(0, project('ps', 'Project S', 1));
     await click(addButton());
     const buttons = (label: string) => [
       ...q(`[role="group"][aria-label="${label} mode"]`)!.querySelectorAll('button'),
     ];
-    expect(buttons('Element symbols').map((el) => el.textContent)).toEqual(['On', 'Off']);
-    expect(buttons('Element symbols')[0]!.getAttribute('aria-pressed')).toBe('true');
-    expect(buttons('Element symbols').every((el) => !el.disabled)).toBe(true);
+    expect(buttons('Tag symbols').map((el) => el.textContent)).toEqual(['On', 'Off']);
+    expect(buttons('Tag symbols')[0]!.getAttribute('aria-pressed')).toBe('true');
+    expect(buttons('Tag symbols').every((el) => !el.disabled)).toBe(true);
     await click(buttons('Element tags')[1]!);
-    expect(buttons('Element symbols').every((el) => el.disabled)).toBe(true);
+    expect(buttons('Tag symbols').every((el) => el.disabled)).toBe(true);
     expect(host.textContent).toContain('Applies while Element tags is on.');
   });
 

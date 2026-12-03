@@ -867,7 +867,7 @@ const symbolLabels: Record<string, string> = {
   titles: 'Notes',
   links: 'Links',
   elementTags: 'Element tags',
-  elementSymbols: 'Element symbols',
+  elementSymbols: 'Tag symbols',
   spacer: 'Spacer lines',
 };
 
@@ -1184,7 +1184,7 @@ const FormatRowView = memo(function FormatRowView({
   shape: StyleFile['shape'];
   advanced: boolean;
   restoreReplacement: boolean;
-  /** Greyed: the row only matters while another row is on (Element symbols needs Element tags). */
+  /** Greyed: the row only matters while another row is on (Tag symbols needs Element tags). */
   inactive?: boolean;
   markdown: boolean;
   changed: boolean;
