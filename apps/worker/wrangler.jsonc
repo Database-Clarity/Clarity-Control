@@ -3,9 +3,11 @@
   "name": "clarity-editor-api",
   "main": "src/index.ts",
   "compatibility_date": "2025-11-01",
-  // AI relay (spec section 5): fetches to a host in this Worker's own zone go out over the
-  // public internet instead of straight to that zone's origin.
-  "compatibility_flags": ["global_fetch_strictly_public"],
+  // AI relay (spec section 5): global_fetch_strictly_public sends fetches to a host in this
+  // Worker's own zone over the public internet instead of straight to that zone's origin;
+  // enable_request_signal makes request.signal fire when the caller disconnects (default only
+  // from compatibility date 2026-11-17), so a cancelled draft ends the provider call.
+  "compatibility_flags": ["global_fetch_strictly_public", "enable_request_signal"],
   "workers_dev": true,
   "observability": { "enabled": true, "head_sampling_rate": 1 },
   "account_id": "c5ec2772673dc72f5e58587ef4c80ff8",

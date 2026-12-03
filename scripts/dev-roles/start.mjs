@@ -84,7 +84,7 @@ export async function startRoleHarness({ port, prepareSandbox }) {
       modules: true,
       scriptPath: join(runner, 'index.mjs'),
       compatibilityDate: '2025-11-01',
-      compatibilityFlags: ['service_binding_extra_handlers'],
+      compatibilityFlags: ['service_binding_extra_handlers', 'enable_request_signal'],
       bindings: {
         ...sandbox.bindings,
         SITE_ORIGIN: origin,
