@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `262e8fff0bdfb44dbd012372ca613be6a9513885` (v2).
-Runtime SHA-256: `2783691169241d953615778efce9f78bc77cbae219f5d6d076fddb5e27c451d5`.
+Current template source: `a705c7830fd065f11e47b552490f75691c559922` (v2).
+Runtime SHA-256: `0a0696eb7a28e9da31bd41f31ca105ee1d62b4a12020d0e80545e4633dab84af`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -496,6 +496,10 @@ Whole-record removal still requires maintainer access and that proof.
 tooltip snapshot. The publisher projects references against the final candidate. A later target
 publication uses those snapshots at the exact LIVE parent to update dependent reference lists
 without updating their text or upload stamps. Impact Preview checks that same candidate.
+
+`referenceUploadStampV1`: references never restamp a row by themselves. A row stamps exactly as
+it would with its associations held at their published snapshot value, so a real edit still
+stamps, and adding, removing, or re-kinding references alone keeps `lastUpload` and `uploadedBy`.
 
 Install the compatible `.exports/` engine before enabling this publisher. The publisher checks
 the installed engine and PIN blob IDs before exposing a new reference. A file that filters out a
