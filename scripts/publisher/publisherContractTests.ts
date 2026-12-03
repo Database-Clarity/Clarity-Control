@@ -2020,7 +2020,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
       'stamps a row only for its non-reference changes (reference rule=%s)',
       async (capable) => {
         const f = await setup();
-        const docs = [123, 124, 125, 126].map((hash) => ({ ...f.tooltip, hash }));
+        const docs = [123, 124, 125, 126, 128].map((hash) => ({ ...f.tooltip, hash }));
         f.options.facts = Object.fromEntries([
           ...docs.map(({ hash }) => [hash, { name: `Thing ${hash}`, type: 'perk' }]),
           [127, { name: 'Keyword', type: 'perk' }],
@@ -2030,10 +2030,10 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
           text: { en: { ...doc.text.en!, text: value } },
         });
         // Published rows and snapshots carry no references; 127 has no text, so the new
-        // reference stays out of every output.
+        // reference stays out of every output. 126 has text, so a reference to it is visible.
         const published = docs.map((doc) => text(doc, '<solar/>Scorch'));
         const reference = [{ hash: 127, kind: 'key-context' as const }];
-        const [rewrite, edited, plainEdit, referenceOnly] = published;
+        const [rewrite, edited, plainEdit, referenceOnly, visibleOnly] = published;
         // 123: an equivalent text rewrite whose marker is already current, plus a reference.
         const tagged = text(rewrite!, '<solar Scorch />');
         const current = [
@@ -2041,6 +2041,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
           { ...text(edited!, 'authored edit'), associated: reference },
           text(plainEdit!, 'authored edit'),
           { ...referenceOnly!, associated: reference },
+          { ...visibleOnly!, associated: [{ hash: 126, kind: 'related' as const }] },
         ];
         const parent = f.git.head(L)!;
         const live = f.git.tree(parent);
@@ -2108,7 +2109,7 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         await f.pub.operation(A);
         f.assertDone(A);
         const landed = f.git.head(L)!;
-        expect(f.pub.receipt(landed, A)?.changed).toEqual(capable ? [124, 125] : hashes);
+        expect(f.pub.receipt(landed, A)?.changed).toEqual(capable ? [124, 125, 128] : hashes);
         const { perks } = f.pub.read<LegacyInput>(f.git.tree(landed), 'liveDescriptions.json')!;
         const kept = { lastUpload: pushTime - 1000, uploadedBy: 'original' };
         const stamped = { lastUpload: pushTime, uploadedBy: 'alice' };
@@ -2116,7 +2117,9 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         expect(perks[124]).toMatchObject(stamped);
         expect(perks[125]).toMatchObject(stamped);
         expect(perks[126]).toMatchObject(capable ? kept : stamped);
-        for (const hash of hashes) expect(perks[hash]).not.toHaveProperty('associated');
+        expect(perks[128]).toMatchObject({ ...stamped, associated: [126] });
+        for (const hash of [123, 124, 125, 126])
+          expect(perks[hash]).not.toHaveProperty('associated');
       },
     );
     it('keeps alias-only stamps while previewing and publishing real edits and uncertain history', async () => {

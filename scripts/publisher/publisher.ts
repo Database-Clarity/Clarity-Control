@@ -412,6 +412,7 @@ export class Publisher {
     baseline: LegacyInput,
     exported: Receipt['exported'],
     digestOf: (tooltip: Tooltip) => Promise<string>,
+    active: Aliases,
     neutral?: ReadonlySet<number>,
   ): Promise<number[]> {
     const pushed = pushedSchema.parse(this.read(tree, 'live/pushed.json'));
@@ -419,8 +420,10 @@ export class Publisher {
     const capable = (name: string) =>
       Array.isArray(pin?.capabilities) && pin.capabilities.includes(name);
     const byHash = new Map(documents.map((tooltip) => [tooltip.hash, tooltip]));
-    // References never stamp by themselves: a row stamps exactly as it would with its
-    // associations held at their published snapshot value.
+    const candidate = { ...baseline.perks, ...exported } as LegacyInput['perks'];
+    // Dormant references never stamp by themselves: when the saved and published references
+    // project to the same output, the row stamps exactly as it would with its associations
+    // held at their published snapshot value. A visible reference change stamps as before.
     if (capable(referenceUploadStampCapability))
       entries = await Promise.all(
         entries.map(async (entry) => {
@@ -436,6 +439,10 @@ export class Publisher {
             sameAssociations(snapshot.associated, document.associated) ||
             entry.digest === removalMarker(entry.hash)
           )
+            return entry;
+          const visible = (associated: Tooltip['associated']) =>
+            projectedAssociations(candidate, entry.hash, associated, active);
+          if (!sameAssociations(visible(snapshot.associated), visible(document.associated)))
             return entry;
           const held = { ...document, associated: snapshot.associated };
           byHash.set(entry.hash, held);
@@ -2278,6 +2285,7 @@ export class Publisher {
             inPlace.baseline,
             output.exported,
             (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
+            activeAliases(aliases, moves),
             neutral,
           ),
         ) !== stableStringify(receipt.changed)
@@ -3346,6 +3354,7 @@ export class Publisher {
               inPlace.baseline,
               checked.exported,
               (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
+              activeAliases(aliases, moves),
               neutral,
             ),
             requester: push.requester,
@@ -3862,6 +3871,7 @@ export class Publisher {
         inPlace.baseline,
         checked.exported,
         (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
+        activeAliases(aliases, moves),
       ),
       inPlace: checked.inPlace,
     };
