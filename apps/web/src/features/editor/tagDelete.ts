@@ -168,6 +168,10 @@ const deletionFilter = EditorState.transactionFilter.of((tr) => {
     places.push({ at: next?.at ?? fromA, length: edit.insert.length, insertOnly: toA === fromA });
   });
   if (!rewritten) return tr;
+  // Nothing visible to delete (Backspace at the start of a tag at the start of the text): the
+  // key does nothing, and the caret stays where typing went before.
+  if (edits.every((edit) => edit.from === edit.to && !edit.insert))
+    return { selection: state.selection, userEvent: tr.annotation(Transaction.userEvent) };
   edits.sort((a, b) => a.from - b.from || a.to - b.to);
   // Two rewritten deletions that meet (several cursors in one tag) keep the editor's own change.
   if (edits.some((edit, i) => i > 0 && edit.from < edits[i - 1]!.to)) return tr;

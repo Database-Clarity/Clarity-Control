@@ -364,6 +364,18 @@ describe('review round 1', () => {
   });
 });
 
+describe('review round 2', () => {
+  it('Backspace with nothing visible before a tag changes nothing, and typing stays in the tag', () => {
+    const view = editor('<yellow Damage /> increased.');
+    caret(view, 8);
+    key(view, { key: 'Backspace' });
+    expect(text(view)).toBe('<yellow Damage /> increased.');
+    expect(view.state.selection.main.head).toBe(8);
+    input(view, 8, 8, '!', 'input.type');
+    expect(text(view)).toBe('<yellow !Damage /> increased.');
+  });
+});
+
 describe('copy, cut, and drag of part of tagged text', () => {
   const copied = (view: EditorView, from: number, to: number) => {
     view.dispatch({ selection: { anchor: from, head: to } });
