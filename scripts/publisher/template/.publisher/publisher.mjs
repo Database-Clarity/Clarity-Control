@@ -37850,7 +37850,7 @@ var Publisher = class _Publisher {
     const pin = this.read(tree, ".publisher/PIN");
     const capable = (name2) => Array.isArray(pin?.capabilities) && pin.capabilities.includes(name2);
     const byHash = new Map(documents.map((tooltip) => [tooltip.hash, tooltip]));
-    if (capable(referenceUploadStampCapability))
+    if (capable(referenceUploadStampCapability) && pinProjectsDormantAssociations(pin))
       entries = await Promise.all(
         entries.map(async (entry) => {
           const document = byHash.get(entry.hash);
