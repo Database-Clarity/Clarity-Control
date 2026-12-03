@@ -1,3 +1,5 @@
+@use '../../data/variables' as theme;
+
 // The key summary wraps between its parts instead of cutting off: the default model and base URL
 // matter on phones. Only a base URL or model id wider than the line breaks inside.
 .detail {
@@ -10,4 +12,24 @@
 
 .long {
   overflow-wrap: anywhere;
+}
+
+// The spend-limit tick takes the whole row: the Settings sheet lays labels out as a name column
+// and a control column, which would squeeze this sentence into the narrow name column.
+.form .tick {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+
+  input {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+  }
+
+  @include theme.mobile-or-coarse {
+    min-height: var(--tap);
+  }
 }

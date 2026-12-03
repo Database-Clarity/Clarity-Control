@@ -43,53 +43,46 @@ export async function grantFile(
   github: GitHub,
   head: string,
 ): Promise<{ sha: string | null; grants: AiGrants }> {
-  const file = await tolerant(() => github.file(aiAccessPath, head));
+  const [file] = (await tolerant(() => github.files([aiAccessPath], head))) ?? [null];
   return { sha: file?.sha ?? null, grants: aiGrantsOf(file?.value) };
 }
 
-/** `/me`: maintainers always; anyone else on the team only when the grant file ticks them. */
-export async function meGrant(
-  github: GitHub,
-  head: string,
-  config: Permissions,
-  user: Identity,
-): Promise<'own-key' | null> {
-  const access = config.users[String(user.id)];
-  if (!access) return null;
-  if (access.role === 'maintainer') return 'own-key';
-  const [file] = (await tolerant(() => github.files([aiAccessPath], head))) ?? [null];
-  return aiGrantsOf(file?.value)[String(user.id)] === 'own-key' ? 'own-key' : null;
+export type AiTeam = { config: Permissions; grants: AiGrants };
+
+/** Permissions and grants at `head`, both from that commit in one read. */
+export async function readTeam(github: GitHub, head: string): Promise<AiTeam> {
+  const files = await tolerant(() => github.files(['config/permissions.json', aiAccessPath], head));
+  const read: [RepoFile | null, RepoFile | null] = files
+    ? [files[0] ?? null, files[1] ?? null]
+    : [await github.requiredFile('config/permissions.json', head), null];
+  if (!read[0])
+    throw new HttpError(502, 'Required repository file is missing: config/permissions.json');
+  return { config: permissionsSchema.parse(read[0].value), grants: aiGrantsOf(read[1]?.value) };
 }
 
-// The newest head's permissions and grants, parsed once per commit; only this one entry is kept.
-let grantCache: { root: string; head: string; config: Permissions; grants: AiGrants } | undefined;
+// The AI routes' read of the newest head, parsed once per commit; only this one entry is kept.
+let teamCache: { root: string; head: string; team: AiTeam } | undefined;
+async function aiTeam(github: GitHub, head: string): Promise<AiTeam> {
+  if (teamCache?.root !== github.root || teamCache.head !== head)
+    teamCache = { root: github.root, head, team: await readTeam(github, head) };
+  return teamCache.team;
+}
+
+/** AI spec section 3: maintainers always; anyone else on the team only when ticked. */
+export function aiGrantOf(team: AiTeam, user: Identity): 'own-key' | null {
+  const access = team.config.users[String(user.id)];
+  if (!access) return null;
+  return access.role === 'maintainer' || team.grants[String(user.id)] === 'own-key'
+    ? 'own-key'
+    : null;
+}
 
 /**
- * Every AI route: on the team at the CURRENT head AND (maintainer OR granted). Both files come
- * from that head in one read, so removing a tick or a person stops use at the next call.
+ * Every AI route: granted at the CURRENT head, so removing a tick or a person stops use at the
+ * next call.
  */
 export async function requireAi(github: GitHub, user: Identity): Promise<void> {
-  const head = await github.head();
-  let entry = grantCache?.root === github.root && grantCache.head === head ? grantCache : undefined;
-  if (!entry) {
-    const files = await tolerant(() =>
-      github.files(['config/permissions.json', aiAccessPath], head),
-    );
-    const read: [RepoFile | null, RepoFile | null] = files
-      ? [files[0] ?? null, files[1] ?? null]
-      : [await github.requiredFile('config/permissions.json', head), null];
-    if (!read[0])
-      throw new HttpError(502, 'Required repository file is missing: config/permissions.json');
-    entry = {
-      root: github.root,
-      head,
-      config: permissionsSchema.parse(read[0].value),
-      grants: aiGrantsOf(read[1]?.value),
-    };
-    grantCache = entry;
-  }
-  const access = entry.config.users[String(user.id)];
-  if (!access || (access.role !== 'maintainer' && entry.grants[String(user.id)] !== 'own-key'))
+  if (!aiGrantOf(await aiTeam(github, await github.head()), user))
     throw new HttpError(403, 'AI access is not granted');
 }
 
@@ -377,29 +370,29 @@ export async function aiKeysRoute(
     return json({ deleted: result.meta.changes === 1 });
   }
   // PUT changes the label and default model only: the key and its host stay bound together.
+  // A conditional write: an edit of the same key from another tab in between gives 409.
   const change = input as z.infer<typeof keyUpdate>;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const row = await keyRow(db, account, id);
-    const value = row && (await decryptKey(secret, account, id, row));
-    if (!row || !value) throw new HttpError(404, 'AI key not found');
-    const next = { ...value, label: change.label, defaultModel: change.defaultModel };
-    const sealed = await encryptKey(secret, account, id, next);
-    const result = await db
-      .prepare(
-        'UPDATE user_ai_keys SET iv = ?, ct = ?, revision = ? WHERE account_id = ? AND id = ? AND revision = ?',
-      )
-      .bind(
-        sealed.iv,
-        sealed.ct,
-        hex(crypto.getRandomValues(new Uint8Array(16))),
-        account,
-        id,
-        row.revision,
-      )
-      .run();
-    if (result.meta.changes === 1) return json({ key: publicKey(id, next) });
-  }
-  throw new HttpError(409, 'The AI key kept changing; try again');
+  const row = await keyRow(db, account, id);
+  const value = row && (await decryptKey(secret, account, id, row));
+  if (!row || !value) throw new HttpError(404, 'AI key not found');
+  const next = { ...value, label: change.label, defaultModel: change.defaultModel };
+  const sealed = await encryptKey(secret, account, id, next);
+  const result = await db
+    .prepare(
+      'UPDATE user_ai_keys SET iv = ?, ct = ?, revision = ? WHERE account_id = ? AND id = ? AND revision = ?',
+    )
+    .bind(
+      sealed.iv,
+      sealed.ct,
+      hex(crypto.getRandomValues(new Uint8Array(16))),
+      account,
+      id,
+      row.revision,
+    )
+    .run();
+  if (result.meta.changes !== 1)
+    throw new HttpError(409, 'The AI key changed in another tab; reload and try again');
+  return json({ key: publicKey(id, next) });
 }
 
 /**

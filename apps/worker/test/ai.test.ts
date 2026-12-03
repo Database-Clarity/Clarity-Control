@@ -229,6 +229,15 @@ describe('AI grants', () => {
     expect(await ai(1)).toBe('own-key');
     expect(await ai(2)).toBeNull();
     expect(await ai(3)).toBe('own-key');
+    // The grant comes with the permissions read: no extra GitHub call for anyone.
+    const reads = async (id: number) => {
+      const before = fixture.subrequests;
+      await ai(id);
+      return fixture.subrequests - before;
+    };
+    const maintainer = await reads(1);
+    expect(await reads(2)).toBe(maintainer);
+    expect(await reads(3)).toBe(maintainer);
   });
 });
 

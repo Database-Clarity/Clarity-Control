@@ -250,7 +250,7 @@ function NewKeyForm({
     });
   }
   return (
-    <form className={styles.form} onSubmit={submit} aria-label="Add an AI key">
+    <form className={`${styles.form} ${own.form}`} onSubmit={submit} aria-label="Add an AI key">
       <div className={styles.fields}>
         <label className={styles.field}>
           Provider
@@ -294,15 +294,13 @@ function NewKeyForm({
           />
         </label>
       </div>
-      <label>
-        <span>
-          <input
-            type="checkbox"
-            checked={limit}
-            onChange={(event) => setLimit(event.target.checked)}
-          />{' '}
-          I set a monthly spend limit for this key at the provider.
-        </span>
+      <label className={own.tick}>
+        <input
+          type="checkbox"
+          checked={limit}
+          onChange={(event) => setLimit(event.target.checked)}
+        />
+        I set a monthly spend limit for this key at the provider.
       </label>
       <p className={styles.muted}>
         {kind === 'openai' &&

@@ -2,7 +2,7 @@ import publisherConfig from '../../../config/publisher.json';
 import { permissionsSchema, translationPublishContract, visibleWorklists } from '@clarity/core';
 import { ZodError } from 'zod';
 import { agentGuidance } from './agentGuidance.js';
-import { aiRoute, meGrant } from './ai.js';
+import { aiGrantOf, aiRoute, readTeam } from './ai.js';
 import { callback, identity, login, siteOrigins } from './auth.js';
 import { managePermissions, history } from './admin.js';
 import { compendiumRefresh } from './compendium.js';
@@ -10,7 +10,7 @@ import { exportsRoute } from './exports.js';
 import { GitHub } from './github.js';
 import { glossaryRoute } from './glossary.js';
 import { HttpError, json } from './http.js';
-import { managedLanguages, partnerProjects, permissions, roleOf } from './permissions.js';
+import { managedLanguages, partnerProjects, roleOf } from './permissions.js';
 import { rollbackUpload, translatorsRoute } from './managers.js';
 import { publish, publishKey, publishStatus, publishKick } from './publish.js';
 import { publishAck, publishMine } from './publishAccount.js';
@@ -82,9 +82,9 @@ async function route(request: Request, env: Env): Promise<Response> {
         ? await github.publishSnapshot(['config/permissions.json', ...translationReadinessPaths])
         : undefined;
     const head = scoped ? scoped.head : await github.head();
-    const config = scoped
-      ? permissionsSchema.parse(scoped.files[0]?.value)
-      : await permissions(github, head);
+    // Permissions and AI grants come from one read (AI spec section 3).
+    const team = scoped ? undefined : await readTeam(github, head);
+    const config = team ? team.config : permissionsSchema.parse(scoped?.files[0]?.value);
     const projects = partnerProjects(config, user);
     const manages = managedLanguages(config.users[String(user.id)]);
     const role = roleOf(config, user);
@@ -98,7 +98,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       ...(github.env.COMPENDIUM_DECISION_WRITES === '1' ? { compendiumDecisions: true } : {}),
       languages: config.users[String(user.id)]?.languages ?? [],
       // AI drafting with the person's own key (AI spec section 3): read at this head.
-      ai: await meGrant(github, head, config, user),
+      ai: aiGrantOf(team ?? (await readTeam(github, head)), user),
       ...(manages.length ? { manages } : {}),
       // The shared built-in worklists this account sees (maintainers: all of them).
       worklists: visibleWorklists(config, role),
