@@ -1,0 +1,467 @@
+/* global document, window, getComputedStyle */
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { startHarnessServer } from './harness-server.mjs';
+import { collectPageErrors } from './known-defects.mjs';
+
+// AI draft S2 in the real shell on synthetic data, with the stub provider behind a fake relay
+// (shellFixture.aiServer): Draft with AI, the hunks (new lines in place, old lines above in red,
+// Keep / Undo, F8, Keep all / Undo all), Save and leaving blocked until every change is decided,
+// a reload keeping the text as a plain draft, repair and refusal, the missing style guide, and the
+// phone's panel. Render matrix: 390 / 768 / 1280, both themes, UI scale 100 and 125: no horizontal
+// overflow, nothing clipped, new lines exactly as tall as plain ones, and no long task over 100 ms.
+const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const shots = process.argv[2] ?? resolve(web, '../../.agents/reports/ai-draft-s2-shots');
+await mkdir(shots, { recursive: true });
+const port = Number(process.env.PORT ?? 5398);
+const url = `http://127.0.0.1:${port}/test/shell.html`;
+
+const server = await startHarnessServer(web, port);
+const browser = await chromium.launch({
+  executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  headless: true,
+});
+
+const proposal = {
+  replace: { 1: '<yellow 15% /> and <purple void /> damage resistance while sprinting.' },
+  append: ['Lasts <pve 5 /> seconds after the final blow.'],
+  notes: 'The duration comes from the Compendium cell; <b>check</b> it in game.',
+};
+
+async function open(
+  theme,
+  width,
+  { phone = false, scale = 100, replies = [proposal], ...server } = {},
+) {
+  const context = await browser.newContext({
+    viewport: { width, height: phone ? 844 : 900 },
+    colorScheme: theme,
+    hasTouch: phone,
+    isMobile: phone,
+  });
+  if (scale > 100)
+    await context.addInitScript((value) => {
+      try {
+        localStorage.setItem('clarity-settings:device:v1', JSON.stringify({ uiScale: value }));
+      } catch {
+        /* none */
+      }
+    }, scale);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', collectPageErrors(errors));
+  await page.goto(url);
+  await page.locator('header').first().waitFor();
+  await page.evaluate(
+    ([list, options]) => {
+      window.shellFixture.role('maintainer');
+      window.shellFixture.aiServer(list, options);
+      window.location.hash = '#/t/1000?lang=en';
+    },
+    [replies, server],
+  );
+  await page.locator('.cm-content').first().waitFor();
+  await page.evaluate(() => {
+    window.longTasks = [];
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) window.longTasks.push(Math.round(entry.duration));
+    }).observe({ type: 'longtask' });
+  });
+  return { context, page, errors };
+}
+
+const trigger = (page) =>
+  page
+    .getByRole('button', { name: /Draft with AI|Drafting/ })
+    .filter({ visible: true })
+    .first();
+async function draft(page, instruction = '') {
+  await trigger(page).click();
+  const run = page.getByRole('button', { name: /^(Run|Retry)$/ });
+  await run.waitFor();
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('button')].some(
+      (button) => /^(Run|Retry)$/.test(button.textContent) && !button.disabled,
+    ),
+  );
+  if (instruction) await page.getByPlaceholder(/Optional/).fill(instruction);
+  await run.click();
+}
+const doc = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.cm-content > .cm-line')]
+      .map((line) => {
+        const copy = line.cloneNode(true);
+        copy.querySelectorAll('.cm-ai-actions, .cm-widgetBuffer').forEach((node) => node.remove());
+        return copy.textContent;
+      })
+      .join('\n'),
+  );
+const hunkCount = (page) => page.evaluate(() => document.querySelectorAll('.cm-ai-actions').length);
+
+/**
+ * The page never scrolls sideways, and every AI control is inside the window and not clipped by
+ * its row (the point at its centre is the control itself). Other overflow in the shell (the top
+ * bar's end and the markup row at 768 px and 125 %) is there without the AI controls too.
+ */
+const noOverflow = (page, label) =>
+  page
+    .evaluate(() => {
+      const ai = [
+        ...[...document.querySelectorAll('button')].filter((button) =>
+          /^(Draft with AI|Drafting…|\d+ changes?|Keep all|Undo all|Notes)$/.test(
+            button.textContent,
+          ),
+        ),
+        ...document.querySelectorAll('[role=dialog] *, #editor-panel-ai *, .cm-ai-actions button'),
+      ];
+      const problems = [];
+      for (const el of ai) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || getComputedStyle(el).visibility === 'hidden') continue;
+        if (r.right > window.innerWidth + 1 || r.left < -1)
+          problems.push(`${el.tagName} "${el.textContent.slice(0, 20)}" outside the window`);
+        else if (el.tagName === 'BUTTON' && r.bottom < window.innerHeight && r.top > 0) {
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (!hit || !(el === hit || el.contains(hit)))
+            problems.push(`${el.textContent.slice(0, 20)} covered or clipped`);
+        }
+      }
+      return { page: document.documentElement.scrollWidth - window.innerWidth, problems };
+    })
+    .then((overflow) => {
+      assert.ok(overflow.page <= 0, `${label}: page scrolls sideways`);
+      assert.deepEqual(overflow.problems, [], label);
+    });
+
+/** New lines are as tall as plain ones (the Keep / Undo widget never makes a line taller). */
+const lineHeights = (page) =>
+  page.evaluate(() => {
+    const plain = [...document.querySelectorAll('.cm-content > .cm-line:not(.cm-ai-new)')]
+      .map((line) => line.getBoundingClientRect().height)
+      .filter((height) => height > 0);
+    const single = Math.min(...plain);
+    const problems = [];
+    for (const line of document.querySelectorAll('.cm-ai-new')) {
+      const actions = line.querySelector('.cm-ai-actions');
+      const height = line.getBoundingClientRect().height;
+      // A wrapped line is a whole number of rows; the first row holds the buttons.
+      if (Math.abs(height / single - Math.round(height / single)) > 0.05)
+        problems.push(`new line ${height}px vs ${single}px`);
+      if (actions) {
+        const a = actions.getBoundingClientRect();
+        const l = line.getBoundingClientRect();
+        if (a.top < l.top - 1 || a.bottom > l.top + single + 1)
+          problems.push('actions leave the row');
+        for (const button of actions.querySelectorAll('button')) {
+          const r = button.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const text = range.getBoundingClientRect();
+          if (text.left < r.left - 1 || text.right > r.right + 1)
+            problems.push(`${button.textContent} clipped`);
+        }
+      }
+    }
+    for (const old of document.querySelectorAll('.cm-ai-old-line')) {
+      const height = old.getBoundingClientRect().height;
+      if (Math.abs(height / single - Math.round(height / single)) > 0.05)
+        problems.push(`old line ${height}px vs ${single}px`);
+    }
+    return problems;
+  });
+
+const freeze = async (page, label) => {
+  const tasks = await page.evaluate(() => window.longTasks.filter((duration) => duration > 100));
+  assert.deepEqual(tasks, [], `${label}: long tasks over 100 ms`);
+};
+
+let failures = 0;
+async function check(label, run) {
+  try {
+    await run();
+    console.log(`ok   ${label}`);
+  } catch (error) {
+    failures++;
+    const at = error.stack?.split('\n').find((line) => line.includes('ai-draft-browser')) ?? '';
+    console.log(`FAIL ${label}: ${error.message.split('\n')[0]} ${at.trim()}`);
+  }
+}
+
+// Render matrix.
+for (const theme of ['light', 'dark']) {
+  for (const width of [1280, 768, 390]) {
+    for (const scale of [100, 125]) {
+      const phone = width === 390;
+      const label = `${theme} ${width} s${scale}`;
+      await check(`render ${label}`, async () => {
+        const { context, page, errors } = await open(theme, width, { phone, scale });
+        try {
+          await trigger(page).waitFor();
+          await noOverflow(page, `${label} header`);
+          await trigger(page).click();
+          await page.getByRole('button', { name: 'Run' }).waitFor();
+          await page.waitForFunction(() =>
+            document.querySelector('select option[value="claude-opus-5-5"]'),
+          );
+          await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-popover.png` });
+          await noOverflow(page, `${label} popover`);
+          await page.getByRole('button', { name: 'Run' }).click();
+          await page.locator('.cm-ai-new').first().waitFor();
+          await page.waitForTimeout(100);
+          await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-hunks.png` });
+          await noOverflow(page, `${label} hunks`);
+          assert.deepEqual(await lineHeights(page), [], `${label} line heights`);
+          assert.equal(await hunkCount(page), 2, `${label} two changes`);
+          if (phone) {
+            assert.equal(
+              await page.locator('.cm-ai-actions button').first().textContent(),
+              'Review',
+            );
+            const panel = page.locator('#editor-panel-ai');
+            // The header's count opens the panel, with Keep all and Undo all.
+            await page.getByRole('button', { name: '2 changes' }).click();
+            await panel.waitFor();
+            assert.match(await panel.textContent(), /AI change 1 of 2/);
+            await panel.getByRole('button', { name: 'Keep all' }).waitFor();
+            await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-panel.png` });
+            await noOverflow(page, `${label} panel`);
+            await panel.getByRole('button', { name: /^Close/ }).click();
+            await panel.waitFor({ state: 'detached' });
+            // A change's own chip opens the panel on that change.
+            await page.locator('.cm-ai-actions button').nth(1).click();
+            await panel.waitFor();
+            assert.match(await panel.textContent(), /AI change 2 of 2/);
+            await panel.getByRole('button', { name: 'Keep', exact: true }).click();
+            assert.match(await panel.textContent(), /AI change 1 of 1/);
+            await panel.getByRole('button', { name: 'Undo', exact: true }).click();
+            await panel.waitFor({ state: 'detached' });
+            assert.equal(await hunkCount(page), 0);
+          } else {
+            await page.getByRole('button', { name: 'Notes' }).click();
+            await page.getByText('<b>check</b>', { exact: false }).waitFor();
+            await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-notes.png` });
+            await page.keyboard.press('Escape');
+          }
+          await freeze(page, label);
+          assert.deepEqual(errors, [], `${label} page errors`);
+        } finally {
+          await context.close();
+        }
+      });
+    }
+  }
+}
+
+// State sweep (desktop, dark).
+await check(
+  'keyboard: F8 / Shift+F8, Ctrl+Enter keeps, Ctrl+Shift+Enter undoes, Ctrl+Z restores',
+  async () => {
+    const { context, page } = await open('dark', 1280);
+    try {
+      const before = await doc(page);
+      await draft(page);
+      await page.locator('.cm-ai-new').first().waitFor();
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.closest('.cm-editor') !== null),
+        true,
+      );
+      const active = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll('.cm-ai-new')].findIndex((line) =>
+            line.classList.contains('cm-ai-current'),
+          ),
+        );
+      assert.equal(await active(), 0);
+      await page.keyboard.press('F8');
+      assert.ok((await active()) > 0, 'F8 moves to the second change');
+      await page.keyboard.press('Shift+F8');
+      assert.equal(await active(), 0);
+      await page.keyboard.press('Control+Enter');
+      assert.equal(await hunkCount(page), 1);
+      await page.keyboard.press('F8');
+      await page.keyboard.press('Control+Shift+Enter');
+      assert.equal(await hunkCount(page), 0);
+      const kept = await doc(page);
+      assert.notEqual(kept, before);
+      assert.ok(!kept.includes('Lasts'), 'the undone line is gone');
+      await page.keyboard.press('Control+z');
+      assert.equal(await hunkCount(page), 1, 'Ctrl+Z brings the undone change back');
+      await page.keyboard.press('Control+z');
+      assert.equal(await hunkCount(page), 2, 'Ctrl+Z brings the kept change back');
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+await check('pointer: Keep, Undo, Keep all, Undo all', async () => {
+  const { context, page } = await open('light', 1280, { replies: [proposal, proposal] });
+  try {
+    const before = await doc(page);
+    await draft(page);
+    await page.locator('.cm-ai-new').first().waitFor();
+    await page.locator('.cm-ai-actions').first().getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await hunkCount(page), 1);
+    await page.locator('.cm-ai-actions').first().getByRole('button', { name: 'Keep' }).click();
+    assert.equal(await hunkCount(page), 0);
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await page.getByRole('button', { name: 'Undo all' }).click();
+    assert.equal(await doc(page), before);
+    await draft(page);
+    await page.locator('.cm-ai-new').first().waitFor();
+    await page.getByRole('button', { name: 'Keep all' }).click();
+    assert.equal(await hunkCount(page), 0);
+    assert.match(await doc(page), /Lasts 5 seconds|Lasts/);
+  } finally {
+    await context.close();
+  }
+});
+
+await check(
+  'Save, leaving, and a second run wait for every decision; reload keeps a plain draft',
+  async () => {
+    const { context, page } = await open('dark', 1280);
+    try {
+      await draft(page);
+      await page.locator('.cm-ai-new').first().waitFor();
+      // A second run waits.
+      await trigger(page).click();
+      await page
+        .getByText(/Decide the 2 AI changes first/)
+        .first()
+        .waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Run' }).isDisabled(), true);
+      await page.keyboard.press('Escape');
+      // Save waits.
+      await page.locator('[data-drafts-button]').click();
+      await page.getByRole('dialog', { name: 'Drafts' }).waitFor();
+      await page.locator('[data-drafts-review]').click();
+      await page
+        .getByText(/Decide the 2 AI changes first/)
+        .last()
+        .waitFor();
+      await page.screenshot({ path: `${shots}/save-blocked.png` });
+      assert.equal(await page.locator('[data-save-primary]').isDisabled(), true);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      // Leaving waits: only Stay.
+      await page.getByRole('link', { name: 'Review changes' }).first().click();
+      const refusal = page.getByRole('dialog', { name: 'Decide the AI changes first' });
+      await refusal.waitFor();
+      await page.screenshot({ path: `${shots}/leave-refused.png` });
+      assert.deepEqual(await refusal.locator('footer button').allTextContents(), ['StayEnter']);
+      await refusal.getByRole('button', { name: /Stay/ }).click();
+      assert.match(page.url(), /#\/t\/1000/);
+      assert.equal(await hunkCount(page), 2, 'the changes are still there');
+      // The proposal is an ordinary unsaved draft (what a reload restores; the harness's draft
+      // storage keeps nothing across a reload, so the draft store is read instead), and nothing
+      // was saved.
+      const draftText = await page.evaluate(() => window.shellFixture.draftText(1000));
+      assert.ok(
+        draftText.includes(proposal.replace[1]),
+        `the changed line is in the draft: ${draftText}`,
+      );
+      assert.ok(draftText.endsWith(`\n${proposal.append[0]}`), 'the added line is in the draft');
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+await check(
+  'typing while the model works: the reply is diffed against the text as it is then',
+  async () => {
+    const { context, page } = await open('light', 1280, { delay: 600 });
+    try {
+      await draft(page);
+      await page.getByRole('button', { name: 'Cancel' }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('.cm-content').click();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.insertText(' typed');
+      await page.locator('.cm-ai-new').first().waitFor();
+      // The model saw the earlier text; the typed word is outside the request, so its line differs.
+      assert.ok((await hunkCount(page)) >= 1);
+      await freeze(page, 'typing during a run');
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+await check('Cancel ends a run and leaves the text alone', async () => {
+  const { context, page } = await open('light', 1280, { delay: 2000 });
+  try {
+    const before = await doc(page);
+    await draft(page);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Run' }).waitFor();
+    assert.equal(await doc(page), before);
+    assert.equal(await hunkCount(page), 0);
+  } finally {
+    await context.close();
+  }
+});
+
+await check('invalid markup is repaired once, then refused with the issues', async () => {
+  const bad = { english: 'import main from 999', notes: '' };
+  const { context, page } = await open('dark', 1280, { replies: [bad, bad] });
+  try {
+    const before = await doc(page);
+    await draft(page);
+    await page.getByText("The model's text failed markup checks.").waitFor();
+    await page.getByRole('button', { name: 'Copy text' }).waitFor();
+    await page.screenshot({ path: `${shots}/invalid-refused.png` });
+    assert.equal(await doc(page), before);
+  } finally {
+    await context.close();
+  }
+});
+
+await check('provider errors read as spec 10 says, with Retry where it helps', async () => {
+  const { context, page } = await open('light', 1280, { replies: [{ status: 401 }] });
+  try {
+    await draft(page);
+    await page.getByText('Anthropic rejected the key.').waitFor();
+    await page.getByRole('link', { name: 'Open Settings' }).waitFor();
+    await page.screenshot({ path: `${shots}/key-rejected.png` });
+  } finally {
+    await context.close();
+  }
+});
+
+await check(
+  'a missing style guide keeps Draft off with a plain message and no AI call',
+  async () => {
+    const { context, page } = await open('dark', 768, { guide: false });
+    try {
+      await trigger(page).click();
+      await page.getByText('Style guide not set up yet.', { exact: false }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Run' }).count(), 0);
+      await page.screenshot({ path: `${shots}/guide-missing.png` });
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+await check('roles without AI access see no Draft action', async () => {
+  const { context, page } = await open('light', 1280);
+  try {
+    await page.evaluate(() => window.shellFixture.role('editor'));
+    await page.waitForTimeout(100);
+    assert.equal(await trigger(page).count(), 0);
+  } finally {
+    await context.close();
+  }
+});
+
+await browser.close();
+await server.close();
+console.log(failures ? `${failures} failed` : 'all passed');
+process.exit(failures ? 1 : 0);

@@ -203,13 +203,19 @@ export function jumpToHunk(view: EditorView, direction: 1 | -1): boolean {
     });
     if (target < 0) target = hunks.length - 1;
   }
-  const hunk = hunks[target]!;
-  view.dispatch({
-    selection: { anchor: Math.min(hunk.from + (hunk.lead ? 1 : 0), view.state.doc.length) },
-    effects: [setActive.of(target), EditorView.scrollIntoView(hunk.from, { y: 'center' })],
-  });
+  selectHunk(view, target);
   view.focus();
   return true;
+}
+
+/** Makes one hunk the active one, with the caret at its start. */
+function selectHunk(view: EditorView, index: number) {
+  const hunk = hunksOf(view.state).hunks[index];
+  if (!hunk) return;
+  view.dispatch({
+    selection: { anchor: Math.min(hunk.from + (hunk.lead ? 1 : 0), view.state.doc.length) },
+    effects: [setActive.of(index), EditorView.scrollIntoView(hunk.from, { y: 'center' })],
+  });
 }
 
 function atCaret(view: EditorView): Hunk | undefined {
@@ -251,9 +257,11 @@ class ActionsWidget extends WidgetType {
       root.append(button);
     };
     if (this.compact)
-      add('Review', 'Keep or undo this AI change', () =>
-        view.state.facet(hunkHost).onPanel(this.index),
-      );
+      add('Review', 'Keep or undo this AI change', () => {
+        // The panel acts on the change whose chip was tapped.
+        selectHunk(view, this.index);
+        view.state.facet(hunkHost).onPanel(this.index);
+      });
     else {
       add('Keep', 'Keep this change (Ctrl+Enter)', () => keepHunks(view, [this.id]));
       add('Undo', 'Put the old lines back (Ctrl+Shift+Enter)', () => undoHunks(view, [this.id]));
@@ -332,7 +340,8 @@ function decorate(state: EditorState): DecorationSet {
 }
 
 const theme = EditorView.baseTheme({
-  '.cm-ai-new': { background: 'var(--ins-wash)', position: 'relative' },
+  // Three classes: the wash stays on the line holding the caret (over the active-line colour).
+  '.cm-line.cm-ai-new': { background: 'var(--ins-wash)', position: 'relative' },
   '.cm-ai-old': {
     background: 'var(--del-wash)',
     color: 'var(--del-ink)',
@@ -349,7 +358,13 @@ const theme = EditorView.baseTheme({
     display: 'flex',
     alignItems: 'center',
     gap: '0.25rem',
+    paddingLeft: '0.25rem',
     whiteSpace: 'nowrap',
+    // The line's own (opaque) colour: text running under the buttons does not show between them.
+    background: 'var(--ins-wash)',
+  },
+  '.cm-ai-old .cm-ai-actions': {
+    background: 'var(--del-wash)',
   },
   '.cm-ai-actions button': {
     height: '1.125rem',

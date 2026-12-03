@@ -182,6 +182,7 @@ describe('AI hunks', () => {
     expect(buttons(v, 'Keep')).toHaveLength(0);
     buttons(v, 'Review')[1]!.click();
     expect(onPanel).toHaveBeenCalledWith(1);
+    expect(hunksOf(v.state).active).toBe(1);
   });
 
   it('does nothing in a read-only editor or when the proposal is the same text', () => {

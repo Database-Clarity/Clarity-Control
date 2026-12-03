@@ -5,8 +5,9 @@ import statusStyles from '../editor/StatusBar.module.scss';
 import { hunksOf, jumpToHunk, keepHunks, undoHunks } from './hunks';
 
 /**
- * The phone's big-button panel for one AI change (the conflict panel's shape): Keep, Undo, and
- * Previous / Next while there are several. Closes itself once no change is left.
+ * The phone's big-button panel for one AI change (the conflict panel's shape): Keep, Undo, and,
+ * while there are several, Keep all, Undo all, and Previous / Next (the phone header has room for
+ * only the count). Closes itself once no change is left.
  */
 export function HunkPanel({
   view,
@@ -51,6 +52,28 @@ export function HunkPanel({
               }}
             >
               Undo
+            </button>
+          </>
+        )}
+        {hunks.length > 1 && !readOnly && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                keepHunks(view);
+                onClose();
+              }}
+            >
+              Keep all
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                undoHunks(view);
+                onClose();
+              }}
+            >
+              Undo all
             </button>
           </>
         )}

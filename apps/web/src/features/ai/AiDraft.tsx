@@ -12,11 +12,12 @@ import type { ScopedMarkupGlobals } from '../editor/markupScope';
 import pageStyles from '../tooltip/TooltipPage.module.scss';
 import { buildPack } from './contextPack';
 import { entryInputs, stableInputs } from './gather';
-import { applyProposal, hunksOf, jumpToHunk, keepHunks, undoHunks } from './hunks';
+import { applyProposal, hunkHost, hunksOf, jumpToHunk, keepHunks, undoHunks } from './hunks';
 import { decideFirstMessage, useAiHunks } from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
 import { failureMessage, needsSettings, retryable, runDraft, type DraftFailure } from './run';
 import { loadStyleGuide, type StyleGuide } from './styleGuide';
+import { phoneQuery, useMedia } from '../../ui/useMedia';
 import styles from './AiDraft.module.scss';
 
 /** Who sees the AI actions: maintainers, and people a maintainer granted own-key AI (/me `ai`). */
@@ -83,6 +84,8 @@ export function AiDraft(props: AiDraftProps) {
   const [notes, setNotes] = useState('');
   const count = useAiHunks((state) => state.counts[hash] ?? 0);
   const { pathname } = useLocation();
+  // A phone's header has room for one button: it opens the change panel, which has the rest.
+  const phone = useMedia(phoneQuery);
 
   // Leaving the entry waits while changes are undecided (the route blocker shows why).
   useEffect(() => {
@@ -121,6 +124,7 @@ export function AiDraft(props: AiDraftProps) {
         {(close) => (
           <DraftForm
             {...props}
+            notes={phone ? notes : ''}
             phase={phase}
             onPhase={setPhase}
             onDone={(text) => {
@@ -131,7 +135,22 @@ export function AiDraft(props: AiDraftProps) {
           />
         )}
       </Popover>
-      {count > 0 && (
+      {count > 0 && phone && (
+        <button
+          type="button"
+          className={pageStyles.ghost}
+          title="Keep or undo the AI changes"
+          onClick={() =>
+            act((view) => {
+              view.state.facet(hunkHost).onPanel(hunksOf(view.state).active);
+              return true;
+            })
+          }
+        >
+          {count === 1 ? '1 change' : `${count} changes`}
+        </button>
+      )}
+      {count > 0 && !phone && (
         <span className={styles.changes} role="group" aria-label="AI changes">
           <button
             type="button"
@@ -179,10 +198,13 @@ function DraftForm({
   associated,
   compendiumLink,
   editor,
+  notes,
   phase,
   onPhase,
   onDone,
 }: AiDraftProps & {
+  /** The last run's notes, shown here on a phone (no room for a Notes button). */
+  notes: string;
   phase: Phase;
   onPhase(phase: Phase): void;
   onDone(notes: string): void;
@@ -446,6 +468,12 @@ function DraftForm({
         </p>
       )}
       {phase.kind === 'failed' && <FailureView failure={phase.failure} />}
+      {notes && (
+        <section aria-label="Notes from the model">
+          <p className={styles.note}>Notes from the model</p>
+          <p className={styles.notes}>{notes}</p>
+        </section>
+      )}
     </div>
   );
 }

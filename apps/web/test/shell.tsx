@@ -14,6 +14,7 @@ import { createDraftStore, useDraftStore } from '../src/stores/drafts';
 import { watchSystemTheme } from '../src/ui/theme';
 import { useSettingsStore } from '../src/stores/settings';
 import { useSaveNotice } from '../src/services/save/notice';
+import { anthropicStream } from '../src/features/ai/stubProvider.testSupport';
 import '../src/ui/global.scss';
 
 // The real app shell on synthetic data: roles, counts, long names, errors and drafts are driven
@@ -524,6 +525,84 @@ Object.assign(window, {
           200,
         );
       };
+    },
+    /**
+     * The AI relay and the style guide file (AI draft S2), with the stub provider behind them: each
+     * call answers with the next reply, built from the text the request carried (lines replaced,
+     * removed, or appended). `guide: false` is the missing style guide; `delay` holds each reply
+     * (Cancel aborts it). Every other request stays blocked.
+     */
+    aiServer(
+      replies: {
+        replace?: Record<number, string>;
+        remove?: number[];
+        append?: string[];
+        english?: string;
+        notes?: string;
+        status?: number;
+      }[],
+      { guide = true, delay = 0 }: { guide?: boolean; delay?: number } = {},
+    ) {
+      const queue = [...replies];
+      const previous = window.fetch;
+      window.fetch = async (input, init) => {
+        const url = String(input);
+        if (url.includes('/editor-data/ai/style-guide.md'))
+          return guide
+            ? new Response('# Style guide\n\n- Short sentences.\n- Numbers as digits.\n')
+            : new Response('404: Not Found', { status: 404 });
+        if (url.endsWith('/ai/keys'))
+          return Response.json([
+            { id: 'k1', kind: 'anthropic', label: 'Owner key' },
+            {
+              id: 'k2',
+              kind: 'openai',
+              label: 'OpenRouter',
+              baseUrl: 'https://openrouter.ai/api/v1',
+            },
+          ]);
+        if (url.endsWith('/models'))
+          return Response.json({
+            data: [
+              { id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' },
+              { id: 'claude-sonnet-5-5', display_name: 'Claude Sonnet 5.5' },
+            ],
+          });
+        if (!url.includes('/ai/relay/')) return previous(input, init);
+        await new Promise((done, fail) => {
+          const timer = setTimeout(done, delay);
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            fail(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+        const reply = queue.shift();
+        if (!reply || reply.status)
+          return new Response(JSON.stringify({ error: { message: 'Overloaded' } }), {
+            status: reply?.status ?? 529,
+            headers: { 'x-ai-relay': 'upstream' },
+          });
+        const body = JSON.parse(String(init?.body)) as {
+          messages: { role: string; content: string }[];
+        };
+        const entry = body.messages.find((message) => message.role === 'user')!.content;
+        const current = /<current_text>\n([\s\S]*?)\n<\/current_text>/.exec(entry)?.[1] ?? '';
+        let lines = current === '(empty)' ? [] : current.split('\n');
+        lines = lines.map((line, index) => reply.replace?.[index] ?? line);
+        lines = lines.filter((_, index) => !reply.remove?.includes(index));
+        const english = reply.english ?? [...lines, ...(reply.append ?? [])].join('\n');
+        return new Response(
+          anthropicStream({
+            text: JSON.stringify({ english, notes: reply.notes ?? '' }),
+            usage: { input: 812, output: 140, cacheRead: 6400, cacheWrite: 0 },
+          }),
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
+      };
+    },
+    /** The unsaved English draft of one tooltip, as the draft store holds it (null: none). */
+    draftText(hash: number) {
+      return useDraftStore.getState().drafts[hash]?.next.text.en?.text ?? null;
     },
     /** Another tab changes the account's drafts: the store's `external` flag, as the channel sets it. */
     otherTabWrote() {
