@@ -39,6 +39,7 @@ interface Case {
   sandboxConflicts?: Record<number, number[]>;
   config?: Record<string, unknown>;
   publish?: number[];
+  dormant?: false;
 }
 
 async function publish(c: Case) {
@@ -94,7 +95,7 @@ async function publish(c: Case) {
         'globalsRelease',
         'globalsInPlaceV1',
         'aliasUploadStampV1',
-        'dormantAssociationsV1',
+        ...(c.dormant === false ? [] : ['dormantAssociationsV1']),
         'referenceUploadStampV1',
       ],
     }),
@@ -219,6 +220,15 @@ describe('reference-only upload stamps', () => {
           },
           'config/inactive.json': { 200: { by: 1, at: AT } },
         },
+      }),
+    ).toEqual({ associated: [200], kept: false });
+  });
+  it('stamps a visible reference without dormantAssociationsV1', async () => {
+    expect(
+      await publish({
+        dormant: false,
+        live: [tip(100, 'Hello'), tip(200, 'Target 200')],
+        saved: [tip(100, 'Hello', related(200)), tip(200, 'Target 200')],
       }),
     ).toEqual({ associated: [200], kept: false });
   });

@@ -437,8 +437,9 @@ export class Publisher {
       Array.isArray(pin?.capabilities) && pin.capabilities.includes(name);
     const byHash = new Map(documents.map((tooltip) => [tooltip.hash, tooltip]));
     // Reference changes never stamp here: the row stamps as it would with its references held at
-    // their published value. merge() stamps a held row whose published references change.
-    if (capable(referenceUploadStampCapability))
+    // their published value. merge() stamps a held row whose published references change; it
+    // judges them only when it projects dormant associations, so the hold needs that too.
+    if (capable(referenceUploadStampCapability) && pinProjectsDormantAssociations(pin))
       entries = await Promise.all(
         entries.map(async (entry) => {
           const document = byHash.get(entry.hash)!;
