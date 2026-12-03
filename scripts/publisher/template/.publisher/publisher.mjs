@@ -37833,11 +37833,12 @@ var Publisher = class _Publisher {
     return tree[path] ? JSON.parse(this.git.blob(tree[path])) : void 0;
   }
   /** The stamp decision is shared by inspection, publication, and frozen receipt verification. */
-  async uploadStampHashes(tree, entries, documents, baseline, exported, digestOf, neutral) {
+  async uploadStampHashes(tree, entries, documents, baseline, exported, digestOf, active, neutral) {
     const pushed = pushedSchema.parse(this.read(tree, "live/pushed.json"));
     const pin = this.read(tree, ".publisher/PIN");
     const capable = (name2) => Array.isArray(pin?.capabilities) && pin.capabilities.includes(name2);
     const byHash = new Map(documents.map((tooltip) => [tooltip.hash, tooltip]));
+    const candidate = { ...baseline.perks, ...exported };
     if (capable(referenceUploadStampCapability))
       entries = await Promise.all(
         entries.map(async (entry) => {
@@ -37849,6 +37850,9 @@ var Publisher = class _Publisher {
             return entry;
           }
           if (snapshot.hash !== entry.hash || sameAssociations(snapshot.associated, document.associated) || entry.digest === removalMarker(entry.hash))
+            return entry;
+          const visible = (associated) => projectedAssociations(candidate, entry.hash, associated, active);
+          if (!sameAssociations(visible(snapshot.associated), visible(document.associated)))
             return entry;
           const held = { ...document, associated: snapshot.associated };
           byHash.set(entry.hash, held);
@@ -39219,6 +39223,7 @@ var Publisher = class _Publisher {
           inPlace.baseline,
           output2.exported,
           (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
+          activeAliases(aliases, moves),
           neutral
         )
       ) !== stableStringify(receipt.changed))
@@ -40071,6 +40076,7 @@ var Publisher = class _Publisher {
               inPlace.baseline,
               checked.exported,
               (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
+              activeAliases(aliases, moves),
               neutral
             ),
             requester: push.requester,
@@ -40513,7 +40519,8 @@ var Publisher = class _Publisher {
         tooltips,
         inPlace.baseline,
         checked.exported,
-        (tooltip) => inactivePublishableHash(tooltip, aliases, moves)
+        (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
+        activeAliases(aliases, moves)
       ),
       inPlace: checked.inPlace
     };

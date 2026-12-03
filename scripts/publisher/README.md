@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `a705c7830fd065f11e47b552490f75691c559922` (v2).
-Runtime SHA-256: `0a0696eb7a28e9da31bd41f31ca105ee1d62b4a12020d0e80545e4633dab84af`.
+Current template source: `369af5e5842adf6d75aa5c956a342356756b021d` (v2).
+Runtime SHA-256: `1250b48cbbf1a65b4c06e9c952d4a9ae8e5ec04593074358457a5222b5711763`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -497,9 +497,10 @@ tooltip snapshot. The publisher projects references against the final candidate.
 publication uses those snapshots at the exact LIVE parent to update dependent reference lists
 without updating their text or upload stamps. Impact Preview checks that same candidate.
 
-`referenceUploadStampV1`: references never restamp a row by themselves. A row stamps exactly as
-it would with its associations held at their published snapshot value, so a real edit still
-stamps, and adding, removing, or re-kinding references alone keeps `lastUpload` and `uploadedBy`.
+`referenceUploadStampV1`: dormant references never restamp a row by themselves. When the saved
+and published references project to the same output, the row stamps exactly as it would with its
+associations held at their published snapshot value: a real edit still stamps, and a change to
+dormant references alone keeps `lastUpload` and `uploadedBy`. A visible reference change stamps.
 
 Install the compatible `.exports/` engine before enabling this publisher. The publisher checks
 the installed engine and PIN blob IDs before exposing a new reference. A file that filters out a
