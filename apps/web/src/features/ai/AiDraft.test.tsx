@@ -88,7 +88,22 @@ const editorText = () =>
 /** The stub relay: one Anthropic key, one model, and the replies given, in order. */
 function relay(...replies: (Parameters<typeof anthropicStream>[0] | Response)[]) {
   apiRequest.mockImplementation(async (path) => {
-    if (path === '/ai/keys') return Response.json([{ id: 'k1', kind: 'anthropic', label: 'Mine' }]);
+    if (path === '/ai/keys')
+      return Response.json({
+        keys: [
+          {
+            id: 'k1',
+            kind: 'anthropic',
+            label: 'Mine',
+            baseUrl: '',
+            last4: 'abcd',
+            defaultModel: '',
+            createdAt: '2026-12-01',
+          },
+          // A row the Worker cannot decrypt: Settings shows it, Draft skips it.
+          { id: 'k9', unreadable: true },
+        ],
+      });
     if (path.endsWith('/models'))
       return Response.json({
         data: [{ id: 'claude-opus-5-5', display_name: '<img src=x onerror=alert(1)> Opus' }],
@@ -151,6 +166,8 @@ describe('Draft with AI', () => {
   it('drafts an empty tooltip into hunks, waits for a decision, and Keep all keeps the text', async () => {
     relay({ text: proposalJson('Grants damage resistance.\nLasts 5 seconds.', '<b>Check</b> it') });
     await mount();
+    // One usable key: no key picker (the unreadable row is skipped).
+    expect(host.textContent).not.toContain('Key');
     // Model names from the provider are plain text.
     expect(host.querySelector('img')).toBeNull();
     expect(host.textContent).toContain('<img src=x onerror=alert(1)> Opus');
@@ -251,7 +268,7 @@ describe('Draft with AI', () => {
   });
 
   it('without a saved key it says so and links to Settings', async () => {
-    apiRequest.mockImplementation(async () => Response.json([]));
+    apiRequest.mockImplementation(async () => Response.json({ keys: [] }));
     await mount();
     expect(host.textContent).toContain('No AI key saved.');
     expect(host.querySelector('a[href="/settings"]')).not.toBeNull();

@@ -14,12 +14,14 @@ const apiRequest = vi.hoisted(() =>
 );
 vi.mock('../../services/apiAuth', () => ({ apiRequest }));
 
-const anthropic: AiKey = { id: 'k1', kind: 'anthropic', label: 'Mine' };
+const stored = { last4: 'abcd', defaultModel: '', createdAt: '2026-12-01T00:00:00Z' };
+const anthropic: AiKey = { id: 'k1', kind: 'anthropic', label: 'Mine', baseUrl: '', ...stored };
 const openRouter: AiKey = {
   id: 'k2',
   kind: 'openai',
   label: 'OpenRouter',
   baseUrl: 'https://openrouter.ai/api/v1',
+  ...stored,
 };
 const pack = { stable: 'STABLE', entry: 'ENTRY' };
 // The editor's check, stood in for: a text with "<bad" fails.

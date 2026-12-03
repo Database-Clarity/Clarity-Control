@@ -29,10 +29,10 @@ import { phoneQuery, useMedia } from '../../ui/useMedia';
 import styles from './AiDraft.module.scss';
 
 /** Who sees the AI actions: maintainers, and people a maintainer granted own-key AI (/me `ai`). */
-export function hasAiAccess(user: { role: string | null } | null | undefined): boolean {
-  if (!user) return false;
-  const grant = (user as { ai?: unknown }).ai;
-  return user.role === 'maintainer' || grant === 'own-key';
+export function hasAiAccess(
+  user: { role: string | null; ai?: 'own-key' | null } | null | undefined,
+): boolean {
+  return !!user && (user.role === 'maintainer' || user.ai === 'own-key');
 }
 
 // The session's key list and the last choice, shared by every entry's popover.
@@ -290,17 +290,17 @@ function DraftForm({
         setModel((current) =>
           found.some((option) => option.id === current) && lastChoice?.keyId === key.id
             ? current
-            : (found.find((option) => option.id === key.defaultModel)?.id ??
-              key.defaultModel ??
-              found[0]?.id ??
-              ''),
+            : found.find((option) => option.id === key.defaultModel)?.id ||
+              key.defaultModel ||
+              found[0]?.id ||
+              '',
         );
       },
       () => {
         if (!live) return;
         // No list (a provider without one, or an error): the model name is typed.
         setModels([]);
-        setModel((current) => (lastChoice?.keyId === key.id ? current : (key.defaultModel ?? '')));
+        setModel((current) => (lastChoice?.keyId === key.id ? current : key.defaultModel));
       },
     );
     return () => {

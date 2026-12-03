@@ -552,15 +552,30 @@ Object.assign(window, {
             ? new Response('# Style guide\n\n- Short sentences.\n- Numbers as digits.\n')
             : new Response('404: Not Found', { status: 404 });
         if (url.endsWith('/ai/keys'))
-          return Response.json([
-            { id: 'k1', kind: 'anthropic', label: 'Owner key' },
-            {
-              id: 'k2',
-              kind: 'openai',
-              label: 'OpenRouter',
-              baseUrl: 'https://openrouter.ai/api/v1',
-            },
-          ]);
+          // S1's key list: the stored rows, never a key.
+          return Response.json({
+            keys: [
+              {
+                id: 'k1',
+                kind: 'anthropic',
+                label: 'Owner key',
+                baseUrl: '',
+                last4: 'abcd',
+                defaultModel: '',
+                createdAt: '2026-12-01T00:00:00Z',
+              },
+              {
+                id: 'k2',
+                kind: 'openai',
+                label: 'OpenRouter',
+                baseUrl: 'https://openrouter.ai/api/v1',
+                last4: 'wxyz',
+                defaultModel: '',
+                createdAt: '2026-12-01T00:00:00Z',
+              },
+              { id: 'k3', unreadable: true },
+            ],
+          });
         if (url.endsWith('/models'))
           return Response.json({
             data: [

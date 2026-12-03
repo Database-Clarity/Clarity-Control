@@ -1,18 +1,16 @@
 import { apiRequest } from '../../services/apiAuth';
+import { listAiKeys as listStoredKeys, type AiKey } from '../../services/ai/keys';
+import { plainError } from '../../services/httpError';
 import type { Op } from './adapters';
 
+export type { AiKey };
+
 /**
- * The browser side of the S1 relay contract (spec 4 and 5): the key list, a key's model list, and
- * one relayed provider call. The key itself never reaches the browser. A thin call on purpose:
- * S1's services/ai client replaces listAiKeys at rebase.
+ * The browser side of the S1 relay contract (spec 4 and 5): the key list (S1's services/ai client),
+ * a key's model list, and one relayed provider call. The key itself never reaches the browser.
+ * The model list is read here rather than with S1's listAiModels: Draft also needs whether an
+ * OpenAI-style model takes `response_format` (N18).
  */
-export interface AiKey {
-  id: string;
-  kind: 'anthropic' | 'openai';
-  label: string;
-  baseUrl?: string;
-  defaultModel?: string;
-}
 
 export interface ModelOption {
   id: string;
@@ -48,21 +46,6 @@ export function providerName(key: Pick<AiKey, 'kind' | 'baseUrl'>): string {
 }
 
 const string = (value: unknown) => (typeof value === 'string' ? value : undefined);
-
-function keyFrom(value: unknown): AiKey | null {
-  if (!value || typeof value !== 'object') return null;
-  const row = value as Record<string, unknown>;
-  const id = string(row.id);
-  const kind = row.kind === 'anthropic' || row.kind === 'openai' ? row.kind : null;
-  if (!id || !kind) return null;
-  return {
-    id,
-    kind,
-    label: string(row.label) ?? (kind === 'anthropic' ? 'Anthropic' : 'Key'),
-    baseUrl: string(row.baseUrl),
-    defaultModel: string(row.defaultModel),
-  };
-}
 
 /** The provider's error text, as plain text (never markup), or a generic one. */
 async function errorText(response: Response): Promise<string> {
@@ -125,12 +108,14 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   }
 }
 
+/** The person's usable keys; a row the Worker can no longer decrypt is left out (Settings shows it). */
 export async function listAiKeys(): Promise<AiKey[]> {
-  const response = await request('/ai/keys');
-  if (!response.ok) throw new RelayError(await failureOf(response, { kind: 'anthropic' }));
-  const body = (await response.json()) as unknown;
-  const rows = Array.isArray(body) ? body : (body as { keys?: unknown } | null)?.keys;
-  return Array.isArray(rows) ? rows.flatMap((row) => keyFrom(row) ?? []) : [];
+  try {
+    const entries = await listStoredKeys();
+    return entries.flatMap((entry) => ('unreadable' in entry ? [] : [entry]));
+  } catch (error) {
+    throw new RelayError({ kind: 'failed', message: plainError(error) });
+  }
 }
 
 /**
@@ -172,7 +157,10 @@ export async function listModels(key: AiKey): Promise<ModelOption[]> {
   });
 }
 
-/** One relayed provider call; the body is streamed back. Aborting ends the upstream call. */
+/**
+ * One relayed provider call; the body is streamed back. Aborting ends the upstream call (the
+ * Worker passes the request signal on; S1 turned on `enable_request_signal` for it).
+ */
 export async function relayCall(
   key: AiKey,
   op: Op,
