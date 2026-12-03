@@ -404,6 +404,23 @@ export class Publisher {
     return tree[path] ? (JSON.parse(this.git.blob(tree[path])) as T) : undefined;
   }
 
+  /**
+   * referenceUploadStampV1: the published references a row's reference change is held at, when
+   * its saved references differ from its readable published snapshot (not for a removal).
+   */
+  private heldReferences(tree: Tree, document: Tooltip, digest: string) {
+    try {
+      const snapshot = tooltipSchema.parse(this.read(tree, `live/tooltips/${document.hash}.json`));
+      return snapshot.hash === document.hash &&
+        !sameAssociations(snapshot.associated, document.associated) &&
+        digest !== removalMarker(document.hash)
+        ? snapshot.associated
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** The stamp decision is shared by inspection, publication, and frozen receipt verification. */
   private async uploadStampHashes(
     tree: Tree,
@@ -412,7 +429,6 @@ export class Publisher {
     baseline: LegacyInput,
     exported: Receipt['exported'],
     digestOf: (tooltip: Tooltip) => Promise<string>,
-    active: Aliases,
     neutral?: ReadonlySet<number>,
   ): Promise<number[]> {
     const pushed = pushedSchema.parse(this.read(tree, 'live/pushed.json'));
@@ -420,31 +436,15 @@ export class Publisher {
     const capable = (name: string) =>
       Array.isArray(pin?.capabilities) && pin.capabilities.includes(name);
     const byHash = new Map(documents.map((tooltip) => [tooltip.hash, tooltip]));
-    const candidate = { ...baseline.perks, ...exported } as LegacyInput['perks'];
-    // Dormant references never stamp by themselves: when the saved and published references
-    // project to the same output, the row stamps exactly as it would with its associations
-    // held at their published snapshot value. A visible reference change stamps as before.
+    // Reference changes never stamp here: the row stamps as it would with its references held at
+    // their published value. merge() stamps a held row whose published references change.
     if (capable(referenceUploadStampCapability))
       entries = await Promise.all(
         entries.map(async (entry) => {
           const document = byHash.get(entry.hash)!;
-          let snapshot: Tooltip | undefined;
-          try {
-            snapshot = tooltipSchema.parse(this.read(tree, `live/tooltips/${entry.hash}.json`));
-          } catch {
-            return entry;
-          }
-          if (
-            snapshot.hash !== entry.hash ||
-            sameAssociations(snapshot.associated, document.associated) ||
-            entry.digest === removalMarker(entry.hash)
-          )
-            return entry;
-          const visible = (associated: Tooltip['associated']) =>
-            projectedAssociations(candidate, entry.hash, associated, active);
-          if (!sameAssociations(visible(snapshot.associated), visible(document.associated)))
-            return entry;
-          const held = { ...document, associated: snapshot.associated };
+          const associated = this.heldReferences(tree, document, entry.digest);
+          if (!associated) return entry;
+          const held = { ...document, associated };
           byHash.set(entry.hash, held);
           return { ...entry, digest: await digestOf(held) };
         }),
@@ -1622,6 +1622,31 @@ export class Publisher {
           referenceDocuments,
         ),
       );
+      // A held reference change stamps once it changes the published references of the merged row.
+      const pin = this.read<{ capabilities?: unknown }>(sourceTree, '.publisher/PIN');
+      if (
+        referenceDocuments &&
+        !r.translations &&
+        Array.isArray(pin?.capabilities) &&
+        pin.capabilities.includes(referenceUploadStampCapability)
+      ) {
+        const changed = new Set(r.changed);
+        for (const [index, document] of referenceDocuments.entries()) {
+          const { hash, digest } = ordinaryEntries[index]!;
+          const old = (live.perks as LegacyInput['perks'])[hash];
+          const next = (perks as LegacyInput['perks'])[hash];
+          if (
+            !changed.has(hash) &&
+            old &&
+            'editor' in old &&
+            next &&
+            'editor' in next &&
+            !sameAssociations(old.associated ?? [], next.associated ?? []) &&
+            this.heldReferences(sourceTree, document, digest)
+          )
+            perks[hash] = { ...next, lastUpload: r.now, uploadedBy: r.requester.login };
+        }
+      }
       if (openedReferences || hasTypedAssociations(perks))
         requireDormantAssociationsEngine(this.git, tree);
       hasMoves ||= openedReferences;
@@ -2285,7 +2310,6 @@ export class Publisher {
             inPlace.baseline,
             output.exported,
             (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
-            activeAliases(aliases, moves),
             neutral,
           ),
         ) !== stableStringify(receipt.changed)
@@ -3354,7 +3378,6 @@ export class Publisher {
               inPlace.baseline,
               checked.exported,
               (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
-              activeAliases(aliases, moves),
               neutral,
             ),
             requester: push.requester,
@@ -3871,7 +3894,6 @@ export class Publisher {
         inPlace.baseline,
         checked.exported,
         (tooltip) => inactivePublishableHash(tooltip, aliases, moves),
-        activeAliases(aliases, moves),
       ),
       inPlace: checked.inPlace,
     };

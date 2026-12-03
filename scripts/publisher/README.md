@@ -498,9 +498,9 @@ publication uses those snapshots at the exact LIVE parent to update dependent re
 without updating their text or upload stamps. Impact Preview checks that same candidate.
 
 `referenceUploadStampV1`: dormant references never restamp a row by themselves. When the saved
-and published references project to the same output, the row stamps exactly as it would with its
-associations held at their published snapshot value: a real edit still stamps, and a change to
-dormant references alone keeps `lastUpload` and `uploadedBy`. A visible reference change stamps.
+references differ from the published snapshot, the stamp decision holds them at the snapshot
+value, so a real edit still stamps. The merge then stamps a held row whose published references
+change in the merged file. A change to dormant references alone keeps `lastUpload` and `uploadedBy`.
 
 Install the compatible `.exports/` engine before enabling this publisher. The publisher checks
 the installed engine and PIN blob IDs before exposing a new reference. A file that filters out a

@@ -2100,6 +2100,12 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
           ...Object.fromEntries(published.map((doc) => [`live/tooltips/${doc.hash}.json`, doc])),
           ...Object.fromEntries(current.map((doc) => [`tooltips/${doc.hash}.json`, doc])),
           'tooltips/127.json': { ...f.tooltip, hash: 127, text: {} },
+          // The published snapshots belong to the current LIVE parent.
+          [translationRootsPath]: {
+            destination: f.options.liveBranch,
+            liveCommit: f.git.head(L)!,
+            roots: {},
+          },
         });
         const hashes = current.map(({ hash }) => hash);
         const expected = Object.fromEntries(
@@ -2109,14 +2115,16 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         await f.pub.operation(A);
         f.assertDone(A);
         const landed = f.git.head(L)!;
-        expect(f.pub.receipt(landed, A)?.changed).toEqual(capable ? [124, 125, 128] : hashes);
+        // A held reference change (128) stamps in the merge, where its reference becomes visible.
+        expect(f.pub.receipt(landed, A)?.changed).toEqual(capable ? [124, 125] : hashes);
         const { perks } = f.pub.read<LegacyInput>(f.git.tree(landed), 'liveDescriptions.json')!;
         const kept = { lastUpload: pushTime - 1000, uploadedBy: 'original' };
         const stamped = { lastUpload: pushTime, uploadedBy: 'alice' };
         expect(perks[123]).toMatchObject(capable ? kept : stamped);
         expect(perks[124]).toMatchObject(stamped);
         expect(perks[125]).toMatchObject(stamped);
-        expect(perks[126]).toMatchObject(capable ? kept : stamped);
+        // Unchanged text with a dormant reference keeps its stamp under either rule (AC3).
+        expect(perks[126]).toMatchObject(kept);
         expect(perks[128]).toMatchObject({ ...stamped, associated: [126] });
         for (const hash of [123, 124, 125, 126])
           expect(perks[hash]).not.toHaveProperty('associated');
