@@ -32140,16 +32140,18 @@ function lines(input2, context2) {
       const wholeLine = names.includes("pvp") ? rebracket(parts, brackets) : void 0;
       parts = wholeLine ?? inlinePvpBrackets(parts, brackets);
     }
-    const arrowRule = context2.format.symbols.arrow ?? (context2.shape === "text" ? textArrows.arrow : { mode: "keep" });
-    if (arrowRule.mode !== "keep" && parts.some((part) => part.classNames?.includes("arrow"))) {
+    for (const symbol2 of ["arrow", "enhancedArrow"]) {
+      if (!parts.some((part) => part.classNames?.includes(symbol2))) continue;
+      const arrowRule = symbol2 === "arrow" ? context2.format.symbols.arrow ?? (context2.shape === "text" ? textArrows.arrow : { mode: "keep" }) : ruleFor(symbol2, context2.format, context2.notes) ?? { mode: "drop" };
+      if (arrowRule.mode === "keep") continue;
       const joined = [];
       for (const input3 of parts) {
-        const arrow = input3.classNames?.includes("arrow");
+        const arrow = input3.classNames?.includes(symbol2);
         if (arrow && arrowRule.mode === "drop") continue;
         const part = arrow ? {
           ...input3,
           text: arrowRule.mode === "replace" ? glyphText(arrowRule) : "",
-          classNames: input3.classNames?.filter((name2) => name2 !== "arrow")
+          classNames: input3.classNames?.filter((name2) => name2 !== symbol2)
         } : input3;
         const last = joined.at(-1);
         if (last && last.text !== void 0 && part.text !== void 0 && !last.link && !last.title && !part.link && !part.title && JSON.stringify(last.classNames ?? []) === JSON.stringify(part.classNames ?? []))
