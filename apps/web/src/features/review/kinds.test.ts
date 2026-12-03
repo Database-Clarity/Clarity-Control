@@ -109,7 +109,25 @@ describe('row words from the published text (real renderer)', () => {
 
   it('reads links-only and comment-only edits, and lets a text change win', () => {
     const saved = tooltip('Same');
-    expect(kind(saved, { ...saved, associated: [{ hash: 1596513538, kind: 'related' as const }] })?.kind).toBe('Links changed');
+    const associated = [{ hash: 1596513538, kind: 'related' as const }];
+    expect(kind(saved, { ...saved, associated })).toEqual({ kind: 'Associations changed' });
+    expect(
+      kind(saved, { ...saved, associated, custom: { categoryId: 'effects' } } as Tooltip),
+    ).toEqual({
+      kind: 'Links changed',
+      associations: true,
+    });
+    // A kind change or a reorder is an association change too.
+    const two = { ...saved, associated: [...associated, { hash: 1, kind: 'related' as const }] };
+    expect(
+      kind(two, {
+        ...two,
+        associated: [{ ...associated[0]!, kind: 'key-context' as const }, two.associated[1]!],
+      }),
+    ).toEqual({ kind: 'Associations changed' });
+    expect(kind(two, { ...two, associated: [...two.associated].reverse() })).toEqual({
+      kind: 'Associations changed',
+    });
     expect(kind(saved, { ...saved, custom: { categoryId: 'effects' } } as Tooltip)?.kind).toBe(
       'Links changed',
     );
@@ -117,7 +135,13 @@ describe('row words from the published text (real renderer)', () => {
       kind: 'No visible change',
       markupLines: 1,
     });
-    expect(kind(saved, tooltip('Different', { associated: [{ hash: 1, kind: 'related' as const }] }))?.kind).toBe('Text changed');
+    expect(
+      kind(saved, tooltip('Different', { associated: [{ hash: 1, kind: 'related' as const }] })),
+    ).toMatchObject({
+      kind: 'Text changed',
+      associations: true,
+    });
+    expect(kind(saved, tooltip('Different'))).not.toHaveProperty('associations');
     expect(kind(null, saved)?.kind).toBe('New');
   });
 

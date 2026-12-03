@@ -261,7 +261,7 @@ const withList = (page = <ReviewPage />) => (
 );
 
 async function mountDelayedReview(review = withList()) {
-  for (const hash of [20, 30]) bundle.tooltips[hash] = { ...structuredClone(tooltip), hash };
+  for (const hash of [20, 30]) bundle.tooltips[hash] ??= { ...structuredClone(tooltip), hash };
   // Published before: each change needs its published text (one background load for all).
   bundle.pushed = { 10: 'published', 20: 'published', 30: 'published' };
   vi.mocked(loadGenerator).mockResolvedValue({
@@ -554,8 +554,14 @@ it('selects pending changes from the sidebar and restores the selected item afte
   ).toContain('Tooltip 20');
 });
 
-it('lists association changes with a word and shows them in the diff look', async () => {
+it('lists association changes with a word, filters them, and shows them in the diff look', async () => {
   bundle.tooltips[10]!.associated = [{ hash: 20, kind: 'key-context' }];
+  // Tooltip 20 changes its text and its associations; 30 only its text.
+  bundle.tooltips[20] = {
+    ...structuredClone(tooltip),
+    hash: 20,
+    associated: [{ hash: 30, kind: 'related' }],
+  };
   const { router, requests } = await mountDelayedReview();
   try {
     await waitFor(() => expect(requests).toHaveLength(3));
@@ -563,11 +569,42 @@ it('lists association changes with a word and shows them in the diff look', asyn
     await act(async () => {
       requests[0]!.resolve('Saved');
       requests[1]!.resolve('Published before');
-      requests[2]!.resolve('Saved');
+      requests[2]!.resolve('Published before');
     });
     const word = (hash: number) =>
       host.querySelector(`a[data-review-hash="${hash}"] small[data-kind]`)?.textContent;
-    await waitFor(() => expect(word(10)).toBe('Links changed'));
+    await waitFor(() => expect(word(10)).toBe('Associations changed'));
+    await waitFor(() => expect(word(20)).toBe('Text changed · Associations'));
+    expect(word(30)).toBe('Text changed');
+    // The kind filter: Associations finds both rows; Text changed finds the mixed row too.
+    const filter = host.querySelector<HTMLSelectElement>('select[aria-label="Kind of change"]')!;
+    expect([...filter.options].map((option) => option.textContent)).toEqual([
+      'All kinds',
+      'Text changed (2)',
+      'Associations changed (2)',
+    ]);
+    const shown = () =>
+      [...host.querySelectorAll<HTMLElement>('a[data-review-hash]')].map(
+        (link) => link.dataset.reviewHash,
+      );
+    await act(async () => {
+      filter.value = 'Associations changed';
+      filter.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(shown()).toEqual(['10', '20']);
+    await act(async () => {
+      filter.value = 'Text changed';
+      filter.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(shown()).toEqual(['20', '30']);
+    await act(async () => {
+      filter.value = '';
+      filter.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => router.navigate('/review?hash=10', { replace: true }));
+    expect(host.querySelector('[aria-label="Selected change"]')!.textContent).toContain(
+      'Associations changed.',
+    );
     const comparison = () =>
       host.querySelector(
         '[aria-label="Selected change"] [aria-label="Associated tooltips comparison"]',

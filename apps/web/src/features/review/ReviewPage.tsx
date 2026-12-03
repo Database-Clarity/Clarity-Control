@@ -44,7 +44,15 @@ import {
   type LaneEntry,
 } from './lanes';
 import { neededGlobals, rowIdentity } from './globalsPending';
-import { classifyRows, classifyTooltip, kindOf, localKind, useKinds, useRowKinds } from './kinds';
+import {
+  classifyRows,
+  classifyTooltip,
+  kindOf,
+  localKind,
+  rowWord,
+  useKinds,
+  useRowKinds,
+} from './kinds';
 import {
   canPush,
   pendingTooltips,
@@ -622,7 +630,7 @@ export function ReviewPage() {
                 () => undefined,
               )
             : kindOf(entry, version, {});
-        return [rowKey(entry), result?.kind] as const;
+        return [rowKey(entry), rowWord(result)] as const;
       }),
     ).then((words) => {
       if (active) setConfirmedWords({ comparison: confirmedComparison, kinds: new Map(words) });

@@ -327,8 +327,9 @@
   font-size: 0.75rem;
   color: var(--text3);
 
-  &[data-kind='Text changed'],
-  &[data-kind='Links changed'] {
+  &[data-kind^='Text changed'],
+  &[data-kind^='Links changed'],
+  &[data-kind='Associations changed'] {
     color: var(--text);
   }
 

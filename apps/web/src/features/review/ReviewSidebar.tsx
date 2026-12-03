@@ -8,7 +8,7 @@ import { SkeletonRows } from '../../ui/Skeleton';
 import { languageLabel } from '../../languageLabels';
 import { canPublishTranslations, publishLanguages } from '../auth/permissions';
 import { isFolded, rowKey } from './globalRows';
-import { kindWords, rowKinds, useKinds, useRowKinds, type Kind } from './kinds';
+import { kindWords, rowKinds, useKinds, useRowKinds, wordKinds, type Kind } from './kinds';
 import { canPush, publishableHashes, type PendingTooltip } from './model';
 import { globalKey } from './globalsPending';
 import { filteredLanguage, inLanguage } from './lanes';
@@ -174,11 +174,13 @@ function SavedSidebar() {
   const present = useMemo(() => {
     const files = new Map<Kind, Set<number>>();
     for (const entry of rows) {
-      const word = kinds.get(rowKey(entry));
-      if (isFolded(entry) || !word) continue;
-      const hashes = files.get(word);
-      if (hashes) hashes.add(entry.tooltip.hash);
-      else files.set(word, new Set([entry.tooltip.hash]));
+      if (isFolded(entry)) continue;
+      // A mixed row counts under both of its kinds.
+      for (const word of wordKinds(kinds.get(rowKey(entry)))) {
+        const hashes = files.get(word);
+        if (hashes) hashes.add(entry.tooltip.hash);
+        else files.set(word, new Set([entry.tooltip.hash]));
+      }
     }
     return kindWords.filter((word) => files.has(word)).map((word) => [word, files.get(word)!.size]);
   }, [rows, kinds]);

@@ -145,6 +145,12 @@ export function Sentence({
           <b>No text change.</b> Only links or identity differ:
         </p>
       );
+    case 'Associations changed':
+      return (
+        <p className={styles.sentence}>
+          <b>Associations changed.</b> Its text is the same.
+        </p>
+      );
     case 'Renamed':
       return (
         <p className={styles.sentence}>

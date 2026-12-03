@@ -26,6 +26,7 @@ export const kindWords = [
   'Definition changed',
   'New',
   'Links changed',
+  'Associations changed',
   'Renamed',
   'Removed',
   'Restored',
@@ -33,6 +34,25 @@ export const kindWords = [
   'Leftover',
 ] as const;
 export type Kind = (typeof kindWords)[number];
+/** A row's word: its kind, plus " · Associations" when its associated tooltips changed too. */
+export type RowWord = Kind | `${Kind} · Associations`;
+const alsoAssociations = ' · Associations';
+
+/** The kinds a row's word counts under: a mixed word under its kind and Associations changed. */
+export function wordKinds(word: RowWord | undefined): Kind[] {
+  if (!word) return [];
+  return word.endsWith(alsoAssociations)
+    ? [word.slice(0, -alsoAssociations.length) as Kind, 'Associations changed']
+    : [word as Kind];
+}
+
+/** The row's word for a classification. */
+export function rowWord(classification: Classification | undefined): RowWord | undefined {
+  if (!classification) return undefined;
+  return classification.associations
+    ? `${classification.kind}${alsoAssociations}`
+    : classification.kind;
+}
 
 export interface Classification {
   kind: Kind;
@@ -46,6 +66,8 @@ export interface Classification {
   markupLines?: number;
   /** Text changed through the stored number values only. */
   numbers?: boolean;
+  /** Its associated tooltips changed as well (on a row whose word is another change). */
+  associations?: true;
 }
 
 /** What a row is without its published text, or undefined when that text decides. */
@@ -105,14 +127,14 @@ export function changedLines(before: string, after: string): number {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** Associated tooltips, custom identity (category, name), or the Compendium link differ. */
+/** Custom identity (category, name) or the Compendium link differ. */
 export function linksChanged(before: Tooltip, current: Tooltip): boolean {
-  return (
-    !same(before.associated, current.associated) ||
-    !same(before.custom, current.custom) ||
-    !same(before.compendium, current.compendium)
-  );
+  return !same(before.custom, current.custom) || !same(before.compendium, current.compendium);
 }
+
+/** The associated tooltips differ (added, removed, kind, or order). */
+export const associationsChanged = (before: Tooltip, current: Tooltip) =>
+  !same(before.associated, current.associated);
 
 type Output = { base: boolean; enhanced: boolean; variantsDiffer: boolean };
 
@@ -129,6 +151,7 @@ export function publishedKind(
 ): Classification | undefined {
   if (!before) return { kind: 'New' };
   if (outputs.some((output) => !output)) return undefined;
+  const associations = associationsChanged(before, current) ? { associations: true as const } : {};
   const visible = comparedLanguages.filter(
     (_, index) => outputs[index]!.base || outputs[index]!.enhanced,
   );
@@ -142,12 +165,20 @@ export function publishedKind(
       languages: visible,
       variants,
       ...(variants ? { scope: base && enhanced ? 'both' : base ? 'base' : 'enhanced' } : {}),
+      ...associations,
     };
   }
   // The stored number values feed the numbers players read; the publish digest covers them too.
   if (!same(before.text.en?.numbers, current.text.en?.numbers))
-    return { kind: 'Text changed', languages: ['en'], variants: false, numbers: true };
-  if (linksChanged(before, current)) return { kind: 'Links changed' };
+    return {
+      kind: 'Text changed',
+      languages: ['en'],
+      variants: false,
+      numbers: true,
+      ...associations,
+    };
+  if (linksChanged(before, current)) return { kind: 'Links changed', ...associations };
+  if (associations.associations) return { kind: 'Associations changed' };
   return {
     kind: 'No visible change',
     markupLines: comparedLanguages.reduce(
@@ -333,7 +364,7 @@ let rowMemo:
       entries: readonly PendingTooltip[];
       published: PublishedState['byHash'];
       kinds: KindsState['byHash'];
-      value: Map<RowKey, Kind | undefined>;
+      value: Map<RowKey, RowWord | undefined>;
     }
   | undefined;
 
@@ -345,9 +376,9 @@ export function rowKinds(
 ): RowKinds {
   if (rowMemo?.entries === entries && rowMemo.published === published && rowMemo.kinds === kinds)
     return rowMemo.value;
-  const value = new Map<RowKey, Kind | undefined>();
+  const value = new Map<RowKey, RowWord | undefined>();
   for (const entry of entries)
-    value.set(rowKey(entry), kindOf(entry, publishedOf(entry, published), kinds)?.kind);
+    value.set(rowKey(entry), rowWord(kindOf(entry, publishedOf(entry, published), kinds)));
   rowMemo = { entries, published, kinds, value };
   return value;
 }
@@ -380,6 +411,7 @@ export function kindCounts(kinds: readonly (Kind | undefined)[]): string {
         'Definition changed': `with a changed definition`,
         New: `new`,
         'Links changed': `with changed links`,
+        'Associations changed': `with changed associations`,
         Renamed: `renamed`,
         Removed: `removed`,
         Restored: `restored`,

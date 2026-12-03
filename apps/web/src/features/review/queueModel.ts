@@ -1,6 +1,6 @@
 import { categorySearchAliases } from '../../services/categoryLabels';
 import { isFolded, rowKey, type RowKey } from './globalRows';
-import type { Kind } from './kinds';
+import { wordKinds, type RowWord } from './kinds';
 import type { PendingTooltip } from './model';
 
 /** The one group that holds every migration leftover (marker-only); never a category id. */
@@ -9,7 +9,7 @@ export const markerGroup = '~marker-only';
 export const translationGroup = '~translation-only';
 
 /** Each row's word, by its key (undefined while not known). */
-export type RowKinds = ReadonlyMap<RowKey, Kind | undefined>;
+export type RowKinds = ReadonlyMap<RowKey, RowWord | undefined>;
 
 export interface QueueGroup {
   kind: 'group';
@@ -48,7 +48,8 @@ export function matchesFilter(
   kind: string,
   kinds?: RowKinds,
 ): boolean {
-  if (kind && kinds?.get(rowKey(entry)) !== kind) return false;
+  // A mixed word ("Text changed · Associations") matches both of its kinds.
+  if (kind && !(wordKinds(kinds?.get(rowKey(entry))) as string[]).includes(kind)) return false;
   if (!query) return true;
   const { name, category, categoryId, tooltip, lane } = entry;
   const id = lane ? lane.identity : tooltip.hash;
