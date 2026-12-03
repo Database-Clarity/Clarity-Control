@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiUrl } from '../../services/api';
 import { enhancedPairPublishMessage, type PublishImpact } from '@clarity/core';
 import { errorMessage } from '../../services/http';
@@ -644,8 +644,33 @@ export function ReviewPage() {
   }, [confirmedComparison, confirmedWords, kinds]);
 
   const [raw, setRaw] = useRawDiff();
-  const actions = useRef({ decide, skip, undo, askToPublish, selectIndex, raw, setRaw, pause });
-  actions.current = { decide, skip, undo, askToPublish, selectIndex, raw, setRaw, pause };
+  const navigate = useNavigate();
+  // E: the selected change's editor link (the same target as its "Open in editor").
+  const openEditor = () => {
+    if (current) void navigate(editorPath(current));
+  };
+  const actions = useRef({
+    decide,
+    skip,
+    undo,
+    askToPublish,
+    selectIndex,
+    raw,
+    setRaw,
+    pause,
+    openEditor,
+  });
+  actions.current = {
+    decide,
+    skip,
+    undo,
+    askToPublish,
+    selectIndex,
+    raw,
+    setRaw,
+    pause,
+    openEditor,
+  };
   const committedView = useRef(view);
   useLayoutEffect(() => {
     committedView.current = view;
@@ -705,6 +730,11 @@ export function ReviewPage() {
       if (lower === 's') {
         event.preventDefault();
         run.skip();
+        return;
+      }
+      if (lower === 'e') {
+        event.preventDefault();
+        run.openEditor();
         return;
       }
       // Enter, Space, and arrows belong to a focused control or the list.
@@ -956,7 +986,9 @@ export function ReviewPage() {
             <span className={styles.identityEnd}>
               {included && <span className={styles.included}>Included</span>}
               <span className={styles.muted}>{position}</span>
-              <Link to={editorPath(current)}>{editorLabel(current)} ↗</Link>
+              <Link to={editorPath(current)} title={`${editorLabel(current)} (E)`}>
+                {editorLabel(current)} ↗<kbd>E</kbd>
+              </Link>
             </span>
             {phone && (
               <button

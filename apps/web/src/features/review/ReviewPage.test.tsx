@@ -554,6 +554,31 @@ it('selects pending changes from the sidebar and restores the selected item afte
   ).toContain('Tooltip 20');
 });
 
+it('E opens the selected change in the editor, never while typing', async () => {
+  const { router } = await mountDelayedReview();
+  await act(async () => router.navigate('/review?hash=20', { replace: true }));
+  const editor = host.querySelector<HTMLAnchorElement>('article a[href="/t/20"]')!;
+  expect(editor.title).toBe('Open in editor (E)');
+  expect(editor.querySelector('kbd')?.textContent).toBe('E');
+  const press = (target: EventTarget, init: KeyboardEventInit = {}) =>
+    act(
+      async () =>
+        void target.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'e', bubbles: true, cancelable: true, ...init }),
+        ),
+    );
+  const search = await typeSearch('A');
+  await press(search);
+  expect(router.state.location.pathname).toBe('/review');
+  await press(document.body, { ctrlKey: true });
+  expect(router.state.location.pathname).toBe('/review');
+  search.blur();
+  await press(document.body, { key: 'E' });
+  expect(router.state.location.pathname).toBe('/t/20');
+  await act(async () => router.navigate(-1));
+  expect(router.state.location.search).toContain('hash=20');
+});
+
 it('keeps ticks, filters, and Undo on Back from the editor and drops them on an account change', async () => {
   const { router } = await mountDelayedReview();
   await act(async () => router.navigate('/review?hash=10&query=Abacus', { replace: true }));
