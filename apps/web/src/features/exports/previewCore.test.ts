@@ -207,6 +207,9 @@ describe('G-PREVIEW', () => {
       kind: 'error',
       message: 'Element symbols off needs a newer data build',
     });
+    file.format.elementTags = false;
+    expect(await old.sample(file, '-1', null)).toMatchObject({ kind: 'entry' });
+    file.format.elementTags = true;
     delete file.format.elementSymbols;
     file.format.pvpBrackets = { open: '(' };
     expect(await old.sample(file, '-1', null)).toEqual({

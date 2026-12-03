@@ -68,7 +68,11 @@ function fileForEngine(engine: Engine, file: StyleFile, catalog: Catalog): Style
     );
     file = { ...file, data: { ...file.data, frameAliases: true, keys } } as unknown as StyleFile;
   }
-  if (file.format.elementSymbols === false && !engine.formatOptions?.includes('elementSymbols'))
+  if (
+    file.format.elementTags &&
+    file.format.elementSymbols === false &&
+    !engine.formatOptions?.includes('elementSymbols')
+  )
     throw new SnapshotMismatch('Element symbols off needs a newer data build');
   if (supportsOptions(engine)) return file;
   if (file.format.pvpBrackets !== undefined)

@@ -209,12 +209,28 @@ function compact(spans: OutSpan[]): OutSpan[] {
   return output;
 }
 
-/** Whether `part` is the symbol an element tag adds before its tinted text `next`. */
-const tagSymbol = (part: MarkupSpan, next: MarkupSpan | undefined) =>
-  part.text === undefined &&
-  part.classNames?.length === 1 &&
-  next?.classNames?.[0] === 'elementText' &&
-  next.classNames[1] === part.classNames[0];
+/** The parser puts a tag's own icon before its tinted text, after any hand-written icon. */
+function withoutTagSymbols(parts: MarkupSpan[]): MarkupSpan[] {
+  return parts.map((part, index) => {
+    if (part.text !== undefined || part.classNames?.length !== 1) return part;
+    const element = part.classNames[0]!;
+    if (!(elementTagNames as readonly string[]).includes(element)) return part;
+    // A leading enhanced arrow splits out before the tag's first tinted span.
+    for (let at = index + 1; at < parts.length; at++) {
+      const next = parts[at]!;
+      if (
+        next.classNames?.[0] === 'enhancedArrow' ||
+        (next.text?.trim() === '' && !next.classNames?.length)
+      )
+        continue;
+      // Keep the boundary until span() drops the empty span: arrow handling must not join
+      // two separate tagged words merely because the icon between them is suppressed.
+      if (next.classNames?.[0] === 'elementText' && next.classNames[1] === element) return {};
+      break;
+    }
+    return part;
+  });
+}
 
 export function lines(input: readonly MarkupLine[], context: Context): OutLine[] {
   const output: OutLine[] = [];
@@ -229,10 +245,8 @@ export function lines(input: readonly MarkupLine[], context: Context): OutLine[]
       continue;
     }
     let parts = line.linesContent ?? [];
-    // Element symbols off: tagged text loses the symbol its tag adds (the parser puts it right
-    // before the tinted text); a symbol written by hand, or one before untinted text, stays.
-    if (context.format.elementSymbols === false)
-      parts = parts.filter((part, at) => !tagSymbol(part, parts[at + 1]));
+    if (context.format.elementTags && context.format.elementSymbols === false)
+      parts = withoutTagSymbols(parts);
     const brackets = context.format.pvpBrackets;
     if (brackets) {
       const wholeLine = names.includes('pvp') ? rebracket(parts, brackets) : undefined;

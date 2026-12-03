@@ -1110,11 +1110,11 @@ const ruleAbout: Record<RuleRow, Record<string, string>> = {
   },
   elementTags: {
     off: 'Words tagged with an element export as its symbol and plain text.',
-    on: 'Words tagged with an element export as its symbol, then text with "element":"arc" (see Element text above).',
+    on: 'Tagged words carry an element, such as "element":"arc", as set in Element text.',
   },
   elementSymbols: {
     on: 'Tagged words keep their element symbol before them, as the symbol row sets it.',
-    off: 'Tagged words export without their element symbol. Symbols written on their own stay.',
+    off: 'Tinted words lose their element symbol. Standalone symbols stay.',
   },
   spacer: {
     keep: 'A blank line between paragraphs stays, as a spacer line.',
@@ -1203,7 +1203,7 @@ const FormatRowView = memo(function FormatRowView({
   else if (markdown && row === 'elementTags')
     about =
       mode === 'on'
-        ? 'Export element symbols and apply the Element text wrapper.'
+        ? 'Apply the Element text wrapper to tagged words.'
         : 'Export element symbols with plain words.';
   else if (inactive) about = 'Applies while Element tags is on.';
   else if ((ruleRows as readonly string[]).includes(row)) about = ruleAbout[row as RuleRow][mode];

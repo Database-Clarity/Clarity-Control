@@ -358,6 +358,20 @@ describe('ELEMENT-SYMBOL: the elementSymbols option', () => {
     );
   });
 
+  test('markdown: off preserves separate tag wrappers when replacing an arrow on the line', () => {
+    const file = custom('markdown');
+    file.format.elementSymbols = false;
+    const data = inputOf('Gain <solar Cure /> <solar Restoration />. <arrow/>');
+    expect(description(compile(data, file, { catalog }))).toBe('Gain *Cure **Restoration*. →');
+  });
+
+  test('markdown: off drops the tag symbol before a leading enhanced arrow', () => {
+    const file = custom('markdown');
+    file.format.elementSymbols = false;
+    const data = inputOf('<solar/> Gain <solar 🡅Scorch />.');
+    expect(description(compile(data, file, { catalog }))).toBe('[Solar] Gain [enh]*Scorch*.');
+  });
+
   test('plain: symbols are dropped either way', () => {
     expect(build('plain', false).bytes).toEqual(build('plain').bytes);
   });
