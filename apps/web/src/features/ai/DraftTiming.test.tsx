@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { timingLine, type DraftTimingInfo } from './DraftTiming';
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
+import { DraftStatus, timingLine, type DraftTimingInfo } from './DraftTiming';
 import type { Usage } from './adapters';
+import type { DraftProgress } from './run';
 
 const usage = (value: Partial<Usage> = {}): Usage => ({
   input: 900,
@@ -39,6 +43,21 @@ describe('timingLine', () => {
     );
   });
 
+  it('shows thinking time without a count when the provider reports no reasoning tokens', () => {
+    expect(
+      timingLine(
+        run({
+          calls: [
+            { requestStart: 0, headers: 500, firstReasoning: 700, firstAnswer: 2700, end: 3100 },
+          ],
+          usage: [usage({ output: 60, reasoning: undefined })],
+        }),
+      ),
+    ).toBe(
+      'DeepSeek V4.1 Flash, low: first byte 0.5 s, thinking 2.0 s, writing 0.4 s (60 tokens), total 3.1 s',
+    );
+  });
+
   it('adds the repair call as its own duration', () => {
     expect(
       timingLine(
@@ -68,5 +87,45 @@ describe('timingLine', () => {
 
   it('has nothing to say for a cancelled run', () => {
     expect(timingLine(run({ calls: [] }))).toBeNull();
+  });
+});
+
+describe('DraftStatus', () => {
+  it('ticks the seconds and names each phase, with only the phase in the live region', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const progress: DraftProgress = { repair: false, phase: 'waiting', words: 0 };
+    const text = () => host.textContent;
+    const tick = (delta: number) => {
+      now += delta;
+      act(() => vi.advanceTimersByTime(delta));
+    };
+    act(() => root.render(<DraftStatus progress={progress} startedAt={0} />));
+    expect(text()).toBe('Waiting for the provider · 0 s');
+    progress.phase = 'thinking';
+    tick(1500);
+    expect(text()).toBe('Thinking · 1 s');
+    expect(host.querySelector('[role=status]')?.textContent).toBe('Thinking');
+    progress.phase = 'writing';
+    progress.words = 1;
+    tick(500);
+    expect(text()).toBe('Writing (1 word) · 2 s');
+    progress.words = 42;
+    tick(500);
+    expect(text()).toBe('Writing (42 words) · 2 s');
+    expect(host.querySelector('[role=status]')?.textContent).toBe('Writing');
+    progress.repair = true;
+    tick(500);
+    expect(text()).toBe('Fixing markup (second call) · 3 s');
+    act(() => root.unmount());
+    host.remove();
+    clock.mockRestore();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 });

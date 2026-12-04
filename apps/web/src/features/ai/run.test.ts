@@ -72,9 +72,7 @@ describe('runDraft', () => {
       proposal: { english: 'Grants <bold Stasis />.', notes: 'Check the duration.' },
       usage: [{ input: 812, output: 140, cacheRead: 6400, cacheWrite: 0 }],
     });
-    expect(apiRequest.mock.calls[0]![0]).toMatch(
-      /^\/ai\/relay\/k1\/messages\?session=[0-9a-f-]{36}$/,
-    );
+    expect(apiRequest.mock.calls[0]![0]).toMatch(/^\/ai\/relay\/k1\/messages\?session=[0-9a-f-]{36}$/);
     expect(sentBody(0)).toMatchObject({ model: 'claude-opus-5-5', stream: true });
   });
 
@@ -93,8 +91,8 @@ describe('runDraft', () => {
   it('sends one session id for the whole run, including the repair call', async () => {
     answers({ text: proposalJson('Grants <bad') }, { text: proposalJson('Grants Stasis.') });
     expect(await draft()).toMatchObject({ kind: 'ok', repaired: true });
-    const sessions = apiRequest.mock.calls.map((call) =>
-      new URL(call[0]!, 'https://api.example').searchParams.get('session')!,
+    const sessions = apiRequest.mock.calls.map(
+      (call) => new URL(call[0]!, 'https://api.example').searchParams.get('session')!,
     );
     expect(sessions).toHaveLength(2);
     expect(sessions[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
@@ -116,14 +114,11 @@ describe('runDraft', () => {
     const result = await draft({ clock, progress });
     expect(result).toMatchObject({ kind: 'ok', repaired: true });
     if (result.kind !== 'ok') return;
-    expect(result.timings).toHaveLength(2);
-    for (const timing of result.timings) {
-      expect(timing.requestStart).toBeLessThan(timing.headers!);
-      expect(timing.headers).toBeLessThanOrEqual(timing.firstAnswer!);
-      expect(timing.firstAnswer).toBeLessThanOrEqual(timing.end!);
-    }
-    // The repair call starts after the first call ended.
-    expect(result.timings[1]!.requestStart).toBeGreaterThan(result.timings[0]!.end!);
+    // Every mark comes from the injected clock, including the headers that name the first byte.
+    expect(result.timings).toEqual([
+      { requestStart: 1000, headers: 2000, firstAnswer: 3000, end: 4000 },
+      { requestStart: 5000, headers: 6000, firstAnswer: 7000, end: 8000 },
+    ]);
     expect(progress).toEqual({ repair: true, phase: 'writing', words: expect.any(Number) });
     expect(progress.words).toBeGreaterThan(0);
   });
@@ -222,11 +217,7 @@ describe('runDraft', () => {
   });
 
   it('sends the chosen effort per kind, and nothing for Provider default', async () => {
-    answers(
-      { text: proposalJson('Hi.') },
-      { text: proposalJson('Hi.') },
-      { text: proposalJson('Hi.') },
-    );
+    answers({ text: proposalJson('Hi.') }, { text: proposalJson('Hi.') }, { text: proposalJson('Hi.') });
     await draft({ effort: 'xhigh' });
     expect((sentBody(0).output_config as { effort: string }).effort).toBe('xhigh');
     await draft({

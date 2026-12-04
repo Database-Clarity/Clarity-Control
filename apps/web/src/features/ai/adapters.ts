@@ -78,11 +78,7 @@ export interface Proposal {
 }
 
 /** Anthropic Messages: stable pack as cached system blocks, the entry as one user message. */
-export function anthropicBody(
-  pack: ContextPack,
-  model: string,
-  effort: AnthropicEffort = 'medium',
-) {
+export function anthropicBody(pack: ContextPack, model: string, effort: AnthropicEffort = 'medium') {
   return {
     model,
     max_tokens: 16000,
@@ -100,7 +96,12 @@ export function anthropicBody(
  * `supported_parameters`, N18); otherwise the pack's own JSON instructions carry the shape.
  * No `reasoning_effort` at all when none is chosen ("provider default").
  */
-export function chatBody(pack: ContextPack, model: string, structured: boolean, effort?: string) {
+export function chatBody(
+  pack: ContextPack,
+  model: string,
+  structured: boolean,
+  effort?: string,
+) {
   return {
     model,
     stream: true,
@@ -264,7 +265,7 @@ export async function readChatStream(
       timing.firstReasoning ??= clock();
       hooks.onDelta?.('reasoning', reasoning);
     }
-    if (typeof delta?.content === 'string') {
+    if (typeof delta?.content === 'string' && delta.content) {
       timing.firstAnswer ??= clock();
       reply.text += delta.content;
       hooks.onDelta?.('answer', delta.content);

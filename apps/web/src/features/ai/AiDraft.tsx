@@ -31,7 +31,11 @@ import {
   useDraftNote,
 } from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
-import { anthropicEffortOf, anthropicEfforts, effortLabels } from '../../services/ai/keys';
+import {
+  anthropicEffortOf,
+  anthropicEfforts,
+  effortLabels,
+} from '../../services/ai/keys';
 import {
   failureMessage,
   needsSettings,

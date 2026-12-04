@@ -245,9 +245,9 @@ describe('Draft with AI', () => {
     expect(host.textContent).toContain("The model's text failed markup checks.");
     expect(button('Copy text')).toBeDefined();
     expect(editorText()).toBe('Old.');
-    expect(apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path))).toHaveLength(
-      2,
-    );
+    expect(
+      apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path)),
+    ).toHaveLength(2);
   });
 
   it('a rejected key says so and points to Settings, and leaves the text alone', async () => {
