@@ -21,6 +21,7 @@ describe('request bodies', () => {
     expect(body.messages).toEqual([{ role: 'user', content: 'ENTRY' }]);
     expect(body.thinking).toEqual({ type: 'adaptive' });
     expect(body.output_config.effort).toBe('medium');
+    expect(anthropicBody(pack, 'claude-opus-5-5', 'xhigh').output_config.effort).toBe('xhigh');
     expect(body.output_config.format.type).toBe('json_schema');
     expect(body.stream).toBe(true);
     expect('temperature' in body).toBe(false);
@@ -32,6 +33,8 @@ describe('request bodies', () => {
     expect('response_format' in plain).toBe(false);
     expect(plain.stream_options).toEqual({ include_usage: true });
     expect(plain.messages[0]).toEqual({ role: 'system', content: 'STABLE' });
+    expect(chatBody(pack, 'm', false, 'high')).toHaveProperty('reasoning_effort', 'high');
+    expect('reasoning_effort' in chatBody(pack, 'm', false, '')).toBe(false);
   });
 });
 

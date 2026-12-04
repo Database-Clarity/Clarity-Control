@@ -14,7 +14,12 @@ const apiRequest = vi.hoisted(() =>
 );
 vi.mock('../../services/apiAuth', () => ({ apiRequest }));
 
-const stored = { last4: 'abcd', defaultModel: '', createdAt: '2026-12-01T00:00:00Z' };
+const stored = {
+  last4: 'abcd',
+  defaultModel: '',
+  defaultEffort: '',
+  createdAt: '2026-12-01T00:00:00Z',
+};
 const anthropic: AiKey = { id: 'k1', kind: 'anthropic', label: 'Mine', baseUrl: '', ...stored };
 const openRouter: AiKey = {
   id: 'k2',
@@ -31,6 +36,7 @@ const draft = (overrides: Partial<DraftRun> = {}) =>
   runDraft({
     key: anthropic,
     model: { id: 'claude-opus-5-5', structured: true },
+    effort: 'medium',
     pack,
     validate,
     signal: new AbortController().signal,
@@ -66,7 +72,7 @@ describe('runDraft', () => {
       proposal: { english: 'Grants <bold Stasis />.', notes: 'Check the duration.' },
       usage: [{ input: 812, output: 140, cacheRead: 6400, cacheWrite: 0 }],
     });
-    expect(apiRequest.mock.calls[0]![0]).toBe('/ai/relay/k1/messages');
+    expect(apiRequest.mock.calls[0]![0]).toMatch(/^\/ai\/relay\/k1\/messages\?session=[0-9a-f-]{36}$/);
     expect(sentBody(0)).toMatchObject({ model: 'claude-opus-5-5', stream: true });
   });
 
@@ -80,6 +86,24 @@ describe('runDraft', () => {
     expect(repair.messages).toHaveLength(1);
     expect(repair.messages[0]!.content).toContain('<previous_attempt>\nGrants <bad\n');
     expect(repair.messages[0]!.content).toContain('- Unclosed tag "<bad".');
+  });
+
+  it('sends one session id for the whole run, including the repair call', async () => {
+    answers({ text: proposalJson('Grants <bad') }, { text: proposalJson('Grants Stasis.') });
+    expect(await draft()).toMatchObject({ kind: 'ok', repaired: true });
+    const sessions = apiRequest.mock.calls.map(
+      (call) => new URL(call[0]!, 'https://api.example').searchParams.get('session')!,
+    );
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(sessions[1]).toBe(sessions[0]);
+    // A second run is a new conversation.
+    answers({ text: proposalJson('Hi.') });
+    await draft();
+    const next = new URL(apiRequest.mock.calls[2]![0]!, 'https://api.example').searchParams.get(
+      'session',
+    );
+    expect(next).not.toBe(sessions[0]);
   });
 
   it('refuses after one failed repair and keeps the text to copy', async () => {
@@ -158,10 +182,28 @@ describe('runDraft', () => {
   it('OpenAI-style keys use the chat route and send response_format only when listed', async () => {
     answers({ text: proposalJson('Hi.') }, { text: proposalJson('Hi.') });
     await draft({ key: openRouter, model: { id: 'vendor/model', structured: false } });
-    expect(apiRequest.mock.calls[0]![0]).toBe('/ai/relay/k2/chat');
+    expect(apiRequest.mock.calls[0]![0]).toMatch(/^\/ai\/relay\/k2\/chat\?session=/);
     expect('response_format' in sentBody(0)).toBe(false);
     await draft({ key: openRouter, model: { id: 'vendor/model', structured: true } });
     expect('response_format' in sentBody(1)).toBe(true);
+  });
+
+  it('sends the chosen effort per kind, and nothing for Provider default', async () => {
+    answers({ text: proposalJson('Hi.') }, { text: proposalJson('Hi.') }, { text: proposalJson('Hi.') });
+    await draft({ effort: 'xhigh' });
+    expect((sentBody(0).output_config as { effort: string }).effort).toBe('xhigh');
+    await draft({
+      key: openRouter,
+      model: { id: 'vendor/model', structured: false },
+      effort: 'max',
+    });
+    expect(sentBody(1).reasoning_effort).toBe('max');
+    await draft({
+      key: openRouter,
+      model: { id: 'vendor/model', structured: false },
+      effort: '',
+    });
+    expect('reasoning_effort' in sentBody(2)).toBe(false);
   });
 
   it('names the OpenAI-style provider by its host', async () => {

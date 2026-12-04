@@ -142,6 +142,8 @@ const storedSchema = z
     baseUrl: z.string(),
     key: z.string(),
     defaultModel: z.string(),
+    /** The key's own reasoning default (item 5); an old row has none. */
+    defaultEffort: z.string().optional(),
     last4: z.string(),
     createdAt: z.string(),
   })
@@ -252,7 +254,13 @@ const keyInput = z
     spendLimit: z.literal(true),
   })
   .strict();
-const keyUpdate = z.object({ label: printable(40, 1), defaultModel: printable(100) }).strict();
+const keyUpdate = z
+  .object({
+    label: printable(40, 1),
+    defaultModel: printable(100),
+    defaultEffort: printable(20).optional(),
+  })
+  .strict();
 
 interface KeyRow {
   id: string;
@@ -267,6 +275,7 @@ const publicKey = (id: string, value: StoredKey) => ({
   baseUrl: value.baseUrl,
   last4: value.last4,
   defaultModel: value.defaultModel,
+  defaultEffort: value.defaultEffort ?? '',
   createdAt: value.createdAt,
 });
 
@@ -369,13 +378,18 @@ export async function aiKeysRoute(
       .run();
     return json({ deleted: result.meta.changes === 1 });
   }
-  // PUT changes the label and default model only: the key and its host stay bound together.
+  // PUT changes the label, default model, and default effort only: the key and its host stay bound.
   // A conditional write: an edit of the same key from another tab in between gives 409.
   const change = input as z.infer<typeof keyUpdate>;
   const row = await keyRow(db, account, id);
   const value = row && (await decryptKey(secret, account, id, row));
   if (!row || !value) throw new HttpError(404, 'AI key not found');
-  const next = { ...value, label: change.label, defaultModel: change.defaultModel };
+  const next = {
+    ...value,
+    label: change.label,
+    defaultModel: change.defaultModel,
+    defaultEffort: change.defaultEffort ?? value.defaultEffort,
+  };
   const sealed = await encryptKey(secret, account, id, next);
   const result = await db
     .prepare(
@@ -493,6 +507,7 @@ export async function aiRelay(
     throw new HttpError(400, 'Invalid base URL');
   // Built from scratch: no session token, Origin, Referer, or other incoming header goes out.
   const headers = new Headers();
+  headers.set('user-agent', 'clarity-control/1.0');
   if (post) headers.set('content-type', 'application/json');
   const accept = request.headers.get('Accept');
   if (accept === 'text/event-stream' || accept === 'application/json')
@@ -501,6 +516,15 @@ export async function aiRelay(
     headers.set('x-api-key', stored.key);
     headers.set('anthropic-version', anthropicVersion);
   } else headers.set('authorization', `Bearer ${stored.key}`);
+  // OpenCode Go asks for a per-conversation id on chat calls. The browser's query value when it
+  // is well formed, otherwise a fresh one; only opencode.ai itself, never a lookalike host.
+  if (post && stored.kind === 'openai' && new URL(base).hostname === 'opencode.ai') {
+    const asked = new URL(request.url).searchParams.get('session');
+    headers.set(
+      'x-opencode-session',
+      asked && /^[A-Za-z0-9-]{8,64}$/.test(asked) ? asked : crypto.randomUUID(),
+    );
+  }
   let upstream: Response;
   try {
     upstream = await fetch(target.href, {

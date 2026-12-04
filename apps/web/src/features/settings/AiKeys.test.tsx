@@ -24,6 +24,7 @@ const stored: keysApi.AiKey = {
   baseUrl: 'https://api.anthropic.com/v1/',
   last4: '1234',
   defaultModel: '',
+  defaultEffort: '',
   createdAt: '2026-12-03T00:00:00Z',
 };
 let host: HTMLDivElement;
@@ -57,6 +58,8 @@ const field = (label: string) =>
   [...host.querySelectorAll('label')]
     .find((element) => element.textContent?.startsWith(label))!
     .querySelector<HTMLInputElement | HTMLSelectElement>('input, select')!;
+const baseUrlField = () =>
+  [...host.querySelectorAll('label')].some((element) => element.textContent?.startsWith('Base URL'));
 async function type(element: HTMLInputElement | HTMLSelectElement, value: string) {
   await act(async () => {
     const prototype =
@@ -86,16 +89,22 @@ describe('AI keys in Settings', () => {
   });
 
   it('lists keys without the key itself and adds one only after the spend-limit confirmation', async () => {
-    const added = { ...stored, id: 'b'.repeat(32), label: 'Router', kind: 'openai' as const };
+    const added = {
+      ...stored,
+      id: 'b'.repeat(32),
+      label: 'Router',
+      kind: 'openai' as const,
+      baseUrl: 'https://openrouter.ai/api/v1/',
+    };
     vi.mocked(keysApi.addAiKey).mockResolvedValue(added);
     await act(async () => root.render(<AiKeys />));
     expect(host.textContent).toContain('Mine');
     expect(host.textContent).toContain('Anthropic · …1234 · no default model');
     expect(host.textContent).toContain('1 of 10');
     await click('Add key');
-    await type(field('Provider'), 'openai');
+    expect(baseUrlField()).toBe(false);
+    await type(field('Provider'), 'openrouter');
     await type(field('Label'), 'Router');
-    await type(field('Base URL'), 'https://openrouter.ai/api/v1');
     await type(field('Key'), 'sk-or-test-key-9999');
     expect(field('Key').type).toBe('password');
     expect(button('Save key')!.disabled).toBe(true);
@@ -112,6 +121,32 @@ describe('AI keys in Settings', () => {
     expect(host.querySelector('form')).toBeNull();
     expect(host.textContent).toContain('Saved “Router”.');
     expect(host.textContent).toContain('2 of 10');
+  });
+
+  it('types the Base URL only for a Custom preset', async () => {
+    const added = {
+      ...stored,
+      id: 'c'.repeat(32),
+      kind: 'openai' as const,
+      baseUrl: 'https://ai.example.com/v1/',
+    };
+    vi.mocked(keysApi.addAiKey).mockResolvedValue(added);
+    await act(async () => root.render(<AiKeys />));
+    await click('Add key');
+    await type(field('Provider'), 'custom');
+    expect(baseUrlField()).toBe(true);
+    await type(field('Label'), 'Mine host');
+    await type(field('Base URL'), 'https://ai.example.com/v1');
+    await type(field('Key'), 'sk-custom-test-0000');
+    await act(async () => host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+    await act(async () => host.querySelector('form')!.requestSubmit());
+    expect(keysApi.addAiKey).toHaveBeenCalledWith({
+      kind: 'openai',
+      label: 'Mine host',
+      baseUrl: 'https://ai.example.com/v1',
+      key: 'sk-custom-test-0000',
+      defaultModel: '',
+    });
   });
 
   it('keeps the form and shows the refusal when a save fails', async () => {
@@ -139,6 +174,7 @@ describe('AI keys in Settings', () => {
     expect(keysApi.updateAiKey).toHaveBeenCalledWith(stored.id, {
       label: 'Mine',
       defaultModel: 'claude-stub-5',
+      defaultEffort: 'medium',
     });
     expect(host.textContent).toContain('default claude-stub-5');
     vi.mocked(keysApi.listAiModels).mockRejectedValue(new Error('AI model list: refused'));

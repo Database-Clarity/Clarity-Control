@@ -1,4 +1,5 @@
 import type { ContextPack } from './contextPack';
+import type { AnthropicEffort } from '../../services/ai/keys';
 
 /**
  * The two provider adapters (spec 6). The browser builds the whole provider request body; the
@@ -46,7 +47,7 @@ export interface Proposal {
 }
 
 /** Anthropic Messages: stable pack as cached system blocks, the entry as one user message. */
-export function anthropicBody(pack: ContextPack, model: string) {
+export function anthropicBody(pack: ContextPack, model: string, effort: AnthropicEffort = 'medium') {
   return {
     model,
     max_tokens: 16000,
@@ -54,7 +55,7 @@ export function anthropicBody(pack: ContextPack, model: string) {
     system: [{ type: 'text', text: pack.stable, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: pack.entry }],
     thinking: { type: 'adaptive' },
-    output_config: { effort: 'medium', format: { type: 'json_schema', schema: resultSchema } },
+    output_config: { effort, format: { type: 'json_schema', schema: resultSchema } },
   };
 }
 
@@ -62,8 +63,14 @@ export function anthropicBody(pack: ContextPack, model: string) {
  * OpenAI-style chat: the same stable prefix first (automatic prefix caching). `structured` only
  * when the model list says the model takes `response_format` (OpenRouter's
  * `supported_parameters`, N18); otherwise the pack's own JSON instructions carry the shape.
+ * No `reasoning_effort` at all when none is chosen ("provider default").
  */
-export function chatBody(pack: ContextPack, model: string, structured: boolean) {
+export function chatBody(
+  pack: ContextPack,
+  model: string,
+  structured: boolean,
+  effort?: string,
+) {
   return {
     model,
     stream: true,
@@ -72,6 +79,7 @@ export function chatBody(pack: ContextPack, model: string, structured: boolean) 
       { role: 'system', content: pack.stable },
       { role: 'user', content: pack.entry },
     ],
+    ...(effort ? { reasoning_effort: effort } : {}),
     ...(structured
       ? {
           response_format: {
