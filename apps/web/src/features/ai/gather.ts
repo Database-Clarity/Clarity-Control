@@ -13,6 +13,7 @@ import { compareStats, type ManifestStats } from '../manifest/manifestStats';
 import { referenceMarkupEntries } from '../editor/markupRow/entries';
 import { offersBaseEnhanced, type ScopedMarkupGlobals } from '../editor/markupScope';
 import type { EntryInputs, GlobalLine, StableInputs } from './contextPack';
+import { annotatedCellText } from './cellStyle';
 
 /**
  * Collects the context pack's inputs from what the editor page already has loaded: the static
@@ -67,7 +68,10 @@ function compendiumCell(link: CompendiumLink | undefined, source: CompendiumData
   if (!link || !source) return null;
   const resolution = resolveCompendiumLink(link, source);
   if (!('row' in resolution)) return null;
-  return { text: resolution.row.cell.plain, location: matchLocation(resolution, source).label };
+  return {
+    text: annotatedCellText(resolution.row.cell),
+    location: matchLocation(resolution, source).label,
+  };
 }
 
 const normal = (text: string) =>
