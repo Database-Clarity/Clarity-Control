@@ -17,9 +17,11 @@ import {
   overlayServerSkewMs,
 } from '../../stores/savedOverlay';
 import { editorData, english, tooltip } from './fixtures.testSupport';
+import { recordDecisions, startProposal, useAiHunks } from '../../features/ai/hunkStore';
 
 const mocks = vi.hoisted(() => ({
   save: vi.fn(),
+  post: vi.fn(),
   token: 'token-a' as string | null,
 }));
 vi.mock('../api', async (importOriginal) => ({
@@ -27,6 +29,7 @@ vi.mock('../api', async (importOriginal) => ({
   apiUrl: 'https://api.example',
   save: mocks.save,
 }));
+vi.mock('../../features/ai/archive', () => ({ postArchivedProposal: mocks.post }));
 vi.mock('../session', () => ({ sessionToken: () => mocks.token }));
 vi.mock('./pipeline', () => ({
   permissionError: () => null,
@@ -204,6 +207,36 @@ describe('SaveController save submission', () => {
     await render();
     await openAndSave();
     expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves normally when the archive post is unavailable', async () => {
+    useAuthStore.setState({
+      user: { ...alice, aiArchive: true },
+      token: 'token-a',
+      loading: false,
+    });
+    useAiHunks.setState({ counts: {}, sessions: {} });
+    startProposal(123, {
+      model: 'claude-sonnet-5-5',
+      guideSha: 'a'.repeat(40),
+      proposed: 'New text.',
+      changes: [{ id: 1, old: 'Old text.', new: 'New text.' }],
+    });
+    recordDecisions([1], 'kept', 'New text.');
+    mocks.post.mockImplementation(() => {
+      throw new Error('offline');
+    });
+    mocks.save.mockResolvedValue({
+      kind: 'saved',
+      commit: 'c'.repeat(40),
+      tooltips: [edited],
+    });
+    await render();
+    await openAndSave();
+    expect(useSaveNotice.getState().notice).toContain('Saved 1 tooltip(s)');
+    expect(useSaveState.getState().review).toBeNull();
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    useAiHunks.setState({ counts: {}, sessions: {} });
   });
 
   it('refuses to save while the login status is reloading', async () => {

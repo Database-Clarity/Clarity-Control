@@ -59,7 +59,12 @@ import { changedSources, linksCompendium, sourceKey, type ChangedSource } from '
 import { SaveSummary, type RowState } from './SaveSummary';
 import { autoMessage, blocksOrClears, saveGroups, tooltipName } from './saveGroups';
 import type { Destination } from '../../features/review/batches/saveDestination';
-import { decideFirstMessage, useAiHunks } from '../../features/ai/hunkStore';
+import {
+  archiveConfirmedProposals,
+  archiveSavedProposals,
+  decideFirstMessage,
+  useAiHunks,
+} from '../../features/ai/hunkStore';
 
 // Scheduled changes (P3a): the Destination row and the batch save path. The build-switch test is
 // inline on the import, so a switch-OFF build has neither (I6).
@@ -638,6 +643,10 @@ function SaveSession({
         // a token change while /me loads). Asked before create, after awaits, and per chunk.
         const { saveReviewToBatch } = await destinationChunk();
         const reviewHashes = new Set(changes.map(({ hash }) => hash));
+        // The English prepared for each tooltip; a batch confirmation archives only its hashes.
+        const savedEnglish = new Map(
+          prepared.map(({ hash, next }) => [hash, next.text.en?.text ?? '']),
+        );
         const reportBatch = (total: number, done: number, uploading = false) => {
           if (!sameSession() || useSaveState.getState().review !== review) return;
           useSaveState.setState(({ progress: latest }) => ({
@@ -659,6 +668,11 @@ function SaveSession({
           (staged) => prepareChanges(staged, user, data, source),
           (members) => {
             for (const { hash } of members) if (reviewHashes.has(hash)) batchConfirmed.add(hash);
+            // A queued batch confirms here when its save actually lands; only those rows post.
+            archiveConfirmedProposals(
+              members.map(({ hash }) => hash),
+              savedEnglish,
+            );
             if (!staged) reportBatch(changes.length, batchConfirmed.size);
             // The queued path confirms after this review has closed. Only update the memory
             // created by this request, and only for the changes still awaiting confirmation.
@@ -740,6 +754,9 @@ function SaveSession({
           savedTranslation(changes, user),
         );
         close();
+        archiveSavedProposals(
+          new Map(prepared.map(({ hash, next }) => [hash, next.text.en?.text ?? ''])),
+        );
       }
     } catch (error) {
       if (!accountChanged(generation) && useSaveState.getState().review === review) {

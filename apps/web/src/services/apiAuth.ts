@@ -54,6 +54,11 @@ const userSchema = z.object({
    * page). An older Worker leaves it out, which reads as no access.
    */
   ai: z.catch(z.optional(z.nullable(z.literal('own-key'))), undefined),
+  /**
+   * The owner only: their AI drafts, notes, and saved English are archived for style-guide
+   * updates (S6). An older Worker leaves it out.
+   */
+  aiArchive: z.catch(z.optional(z.boolean()), undefined),
   /** The Worker accepts maintainers' Compendium decisions for everyone. */
   compendiumDecisions: z.optional(z.boolean()),
   /** The Worker accepts scoped translation publishes of this contract, in parts of this many rows. */

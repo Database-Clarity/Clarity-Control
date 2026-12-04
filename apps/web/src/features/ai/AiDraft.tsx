@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import type { EditorView } from '@codemirror/view';
 import { validateText, type Association, type CompendiumLink } from '@clarity/core';
 import { Popover } from '../../ui/Popover';
+import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { setUnsavedWork } from '../../stores/leaveGuard';
 import { useCompendiumStore } from '../compendium/store';
@@ -21,7 +22,14 @@ import {
   loadedText,
   undoHunks,
 } from './hunks';
-import { decideFirstMessage, useAiHunks } from './hunkStore';
+import {
+  aiNoteLimit,
+  decideFirstMessage,
+  setDraftNote,
+  startProposal,
+  useAiHunks,
+  useDraftNote,
+} from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
 import {
   anthropicEffortOf,
@@ -149,6 +157,7 @@ export function AiDraft(props: AiDraftProps) {
           return (
             <div className={styles.form}>
               <p className={styles.note}>{decideFirstMessage(count, !phone)}</p>
+              <DraftNoteField hash={hash} />
               {/* On a phone the long Review button has its own row, so the pair below stays whole. */}
               {phone && (
                 <div className={styles.actions}>
@@ -415,7 +424,16 @@ function DraftForm({
       });
     const waiting = hunksOf(live.state).hunks.length;
     if (waiting) return onPhase({ kind: 'message', text: decideFirstMessage(waiting) });
-    if (!applyProposal(live, result.proposal.english))
+    if (
+      !applyProposal(live, result.proposal.english, (hunks) =>
+        startProposal(hash, {
+          model: model.trim(),
+          guideSha: guide.sha,
+          proposed: result.proposal.english,
+          changes: hunks.map((hunk) => ({ id: hunk.id, old: hunk.old, new: hunk.next })),
+        }),
+      )
+    )
       return onPhase({ kind: 'message', text: 'The model proposed no changes.' });
     onPhase({ kind: 'idle' });
     onDone(result.proposal.notes.trim());
@@ -568,6 +586,25 @@ function DraftForm({
       )}
       {phase.kind === 'failed' && <FailureView failure={phase.failure} />}
     </div>
+  );
+}
+
+/** One note on the whole draft run (the owner's archive keeps it with the changes). */
+function DraftNoteField({ hash }: { hash: number }) {
+  const owner = useAuthStore((state) => state.user?.aiArchive === true);
+  const note = useDraftNote(hash);
+  if (!owner) return null;
+  return (
+    <label className={styles.draftNote}>
+      <span>Note on this draft</span>
+      <textarea
+        rows={2}
+        maxLength={aiNoteLimit}
+        value={note}
+        placeholder="What went wrong with the whole draft?"
+        onChange={(event) => setDraftNote(hash, event.target.value)}
+      />
+    </label>
   );
 }
 

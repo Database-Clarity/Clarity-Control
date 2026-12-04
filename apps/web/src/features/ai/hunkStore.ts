@@ -1,17 +1,56 @@
 import { create } from 'zustand';
-import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
-import { hunksOf } from './hunks';
+import { postArchivedProposal, type ArchivedProposal } from './archive';
+
+/** Both note fields stop here (the Worker refuses longer ones with 413). */
+export const aiNoteLimit = 500;
+
+export type ProposalDecision = 'kept' | 'undone';
+
+/** One proposed AI change: what it replaced, what the model wrote, the person's note, its fate. */
+export interface ProposalChange {
+  old: string;
+  /** The model's new text (as proposed; later typing is in the saved text). */
+  new: string;
+  note: string;
+  decision?: ProposalDecision;
+  /** The fate a Ctrl+Z reopened; a redo puts it back (the hunk is gone again). */
+  restored?: ProposalDecision;
+}
+
+/** One draft run: the context a later style comparison needs (owner archive, spec 13 Q2). */
+export interface ProposalSession {
+  hash: number;
+  model: string;
+  guideSha: string;
+  proposed: string;
+  /** A note on the whole draft. */
+  note: string;
+  changes: Readonly<Record<number, ProposalChange>>;
+}
+
+export interface ProposalStarted {
+  model: string;
+  guideSha: string;
+  proposed: string;
+  changes: readonly { id: number; old: string; new: string }[];
+}
 
 /**
  * Undecided AI changes per tooltip hash, for the places outside the editor that must wait for
  * them: Save (SavePanel) and leaving the entry (the route blocker). Only English is drafted (D6),
  * so the tooltip hash is the key. An editor that is destroyed or loads another text reports none.
+ *
+ * It also holds each draft run's notes and change records until Save stores them (S6). Notes are
+ * session state like the changes themselves: a reload keeps the ordinary unsaved draft but not the
+ * notes (listed OPEN in the S6 report).
  */
-export const useAiHunks = create<{ counts: Readonly<Record<number, number>> }>(() => ({
-  counts: {},
-}));
+export const useAiHunks = create<{
+  counts: Readonly<Record<number, number>>;
+  /** Pending draft runs per tooltip hash, oldest first; a posted run is removed. */
+  sessions: Readonly<Record<number, readonly ProposalSession[]>>;
+}>(() => ({ counts: {}, sessions: {} }));
 
-function report(hash: number | undefined, count: number) {
+export function reportHunkCount(hash: number | undefined, count: number) {
   if (hash === undefined || !Number.isFinite(hash)) return;
   const { counts } = useAiHunks.getState();
   if ((counts[hash] ?? 0) === count) return;
@@ -21,31 +60,264 @@ function report(hash: number | undefined, count: number) {
   useAiHunks.setState({ counts: next });
 }
 
-/** The tooltip an editor holds (ClarityEditor keeps it on its root element). */
-function hashOf(view: EditorView): number | undefined {
-  const value = view.dom.dataset.tooltipHash;
-  return value ? Number(value) : undefined;
+/** The note the person wrote on one proposed change, '' when there is none. */
+export function useChangeNote(hunkId: number): string {
+  return useAiHunks((state) => {
+    for (const list of Object.values(state.sessions))
+      for (const session of list) {
+        const change = session.changes[hunkId];
+        if (change) return change.note;
+      }
+    return '';
+  });
 }
 
-export const hunkReporter = ViewPlugin.fromClass(
-  class {
-    hash: number | undefined;
-    constructor(readonly view: EditorView) {
-      this.hash = hashOf(view);
+/** The latest draft run's note on the whole draft, '' when there is none. */
+export function useDraftNote(hash: number): string {
+  return useAiHunks((state) => state.sessions[hash]?.at(-1)?.note ?? '');
+}
+
+/** A new reply became hunks: its run waits here until Save (or a full Undo) archives it. */
+export function startProposal(hash: number, started: ProposalStarted): void {
+  const changes: Record<number, ProposalChange> = {};
+  for (const change of started.changes)
+    changes[change.id] = { old: change.old, new: change.new, note: '' };
+  const session: ProposalSession = {
+    hash,
+    model: started.model,
+    guideSha: started.guideSha,
+    proposed: started.proposed,
+    note: '',
+    changes,
+  };
+  const { sessions } = useAiHunks.getState();
+  useAiHunks.setState({
+    sessions: { ...sessions, [hash]: [...(sessions[hash] ?? []), session] },
+  });
+}
+
+const clampNote = (note: string) => note.slice(0, aiNoteLimit);
+
+/** The note field of the change whose Keep/Undo row is open. */
+export function setChangeNote(hunkId: number, note: string): void {
+  const text = clampNote(note);
+  const { sessions } = useAiHunks.getState();
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(sessions).map(([hash, list]) => [
+      hash,
+      list.map((session) => {
+        const change = session.changes[hunkId];
+        if (!change || change.note === text) return session;
+        changed = true;
+        return {
+          ...session,
+          changes: { ...session.changes, [hunkId]: { ...change, note: text } },
+        };
+      }),
+    ]),
+  );
+  if (changed) useAiHunks.setState({ sessions: next });
+}
+
+/** The note on the whole draft (its latest run, the one the panel shows). */
+export function setDraftNote(hash: number, note: string): void {
+  const text = clampNote(note);
+  const { sessions } = useAiHunks.getState();
+  const list = sessions[hash];
+  if (!list?.length) return;
+  const last = list[list.length - 1]!;
+  if (last.note === text) return;
+  useAiHunks.setState({
+    sessions: { ...sessions, [hash]: [...list.slice(0, -1), { ...last, note: text }] },
+  });
+}
+
+/** A Keep/Undo brought its hunks back (Ctrl+Z): their fate is reopened, and a redo restores it. */
+export function reopenChanges(ids: readonly number[]): void {
+  const { sessions } = useAiHunks.getState();
+  const reopened = new Set(ids);
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(sessions).map(([hash, list]) => [
+      hash,
+      list.map((session) => {
+        const changes = { ...session.changes };
+        let edited = false;
+        for (const id of reopened) {
+          const change = changes[id];
+          if (!change?.decision) continue;
+          const { decision, ...rest } = change;
+          changes[id] = { ...rest, restored: decision };
+          edited = true;
+        }
+        if (!edited) return session;
+        changed = true;
+        return { ...session, changes };
+      }),
+    ]),
+  );
+  if (changed) useAiHunks.setState({ sessions: next });
+}
+
+/**
+ * A hunk the editor no longer shows (a redo of its Keep/Undo, or a deleted line): a fate a Ctrl+Z
+ * reopened is what actually happened again. Keeps Save's record whole instead of dropping it.
+ */
+export function recoverDecisions(ids: readonly number[]): void {
+  const { sessions } = useAiHunks.getState();
+  const recovered = new Set(ids);
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(sessions).map(([hash, list]) => [
+      hash,
+      list.map((session) => {
+        const changes = { ...session.changes };
+        let edited = false;
+        for (const id of recovered) {
+          const change = changes[id];
+          if (!change || change.decision || !change.restored) continue;
+          changes[id] = { ...change, decision: change.restored, restored: undefined };
+          edited = true;
+        }
+        if (!edited) return session;
+        changed = true;
+        return { ...session, changes };
+      }),
+    ]),
+  );
+  if (changed) useAiHunks.setState({ sessions: next });
+}
+
+function archivedRow(session: ProposalSession, saved: string): ArchivedProposal | undefined {
+  const changes = Object.values(session.changes);
+  // Never store a half-record: the caller keeps the session instead of deleting it.
+  if (!changes.length || changes.some((change) => !change.decision)) return undefined;
+  return {
+    hash: session.hash,
+    model: session.model,
+    guideSha: session.guideSha,
+    proposed: session.proposed,
+    saved,
+    changes: changes.map((change) => ({
+      old: change.old,
+      new: change.new,
+      decision: change.decision!,
+      note: change.note.trim(),
+    })),
+    note: session.note.trim(),
+  };
+}
+
+/** Keep/Undo (and Undo all) record each change's fate; the current English travels with it. */
+export function recordDecisions(
+  ids: readonly number[],
+  decision: ProposalDecision,
+  english: string,
+): void {
+  const { sessions } = useAiHunks.getState();
+  const decided = new Set(ids);
+  const touched = new Set<string>();
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(sessions).map(([hash, list]) => [
+      hash,
+      list.map((session) => {
+        const changes = { ...session.changes };
+        let edited = false;
+        for (const id of decided) {
+          const change = changes[id];
+          if (!change || change.decision === decision) continue;
+          changes[id] = { ...change, decision, restored: undefined };
+          edited = true;
+        }
+        if (!edited) return session;
+        changed = true;
+        touched.add(hash);
+        return { ...session, changes };
+      }),
+    ]),
+  );
+  if (!changed) return;
+  // Every change undone and at least one note: send it now, with the English as it is now (the
+  // brief's main case: the person explains what the draft got wrong). Otherwise it waits for Save.
+  // Only this editor's sessions: its English is not the saved text of another tooltip's run.
+  const posted: ProposalSession[] = [];
+  for (const [hash, list] of Object.entries(next)) {
+    if (!touched.has(hash)) continue;
+    for (const session of list) {
+      const changes = Object.values(session.changes);
+      if (
+        changes.length &&
+        changes.every((change) => change.decision === 'undone') &&
+        (session.note.trim() !== '' || changes.some((change) => change.note.trim() !== ''))
+      )
+        posted.push(session);
     }
-    update(update: ViewUpdate) {
-      const before = hunksOf(update.startState).hunks;
-      const after = hunksOf(update.state).hunks;
-      if (before.length === after.length) return;
-      // Hunks are added only after the editor has its tooltip; a load clears them first.
-      if (after.length) this.hash = hashOf(this.view);
-      report(this.hash, after.length);
+  }
+  if (!posted.length) {
+    useAiHunks.setState({ sessions: next });
+    return;
+  }
+  const remaining = new Set(posted);
+  useAiHunks.setState({
+    sessions: Object.fromEntries(
+      Object.entries(next).flatMap(([hash, list]) => {
+        const kept = list.filter((session) => !remaining.has(session));
+        return kept.length ? [[hash, kept]] : [];
+      }),
+    ),
+  });
+  for (const session of posted) {
+    const row = archivedRow(session, english);
+    if (row) postArchivedProposal(row);
+  }
+}
+
+/**
+ * The Save that included these tooltips landed: store each waiting draft run once, beside the
+ * English that was actually saved. A run without every fate decided is kept, never silently
+ * deleted. Returns immediately; a failed post never affects Save.
+ */
+export function archiveSavedProposals(saved: ReadonlyMap<number, string>): void {
+  const { sessions } = useAiHunks.getState();
+  const next = { ...sessions };
+  const rows: ArchivedProposal[] = [];
+  for (const [hash, text] of saved) {
+    const list = sessions[hash];
+    if (!list?.length) continue;
+    const waiting: ProposalSession[] = [];
+    for (const session of list) {
+      const row = archivedRow(session, text);
+      if (row) rows.push(row);
+      else waiting.push(session);
     }
-    destroy() {
-      report(this.hash, 0);
+    if (waiting.length) next[hash] = waiting;
+    else delete next[hash];
+  }
+  if (!rows.length && Object.keys(next).length === Object.keys(sessions).length) return;
+  useAiHunks.setState({ sessions: next });
+  for (const row of rows) {
+    try {
+      postArchivedProposal(row);
+    } catch {
+      // Fire-and-forget: the archive never blocks or fails a save.
     }
-  },
-);
+  }
+}
+
+/** A batch confirmation names the hashes that landed; archive only those with prepared English. */
+export function archiveConfirmedProposals(
+  hashes: readonly number[],
+  saved: ReadonlyMap<number, string>,
+): void {
+  const landed = new Map<number, string>();
+  for (const hash of hashes) {
+    const text = saved.get(hash);
+    if (text !== undefined) landed.set(hash, text);
+  }
+  if (landed.size) archiveSavedProposals(landed);
+}
 
 /** Why Save or a new run waits; `keys` false leaves out F8 (a phone has none). */
 export const decideFirstMessage = (count: number, keys = true) =>

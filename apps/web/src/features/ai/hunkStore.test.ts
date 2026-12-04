@@ -1,0 +1,166 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  archiveConfirmedProposals,
+  archiveSavedProposals,
+  recordDecisions,
+  recoverDecisions,
+  reopenChanges,
+  setChangeNote,
+  setDraftNote,
+  startProposal,
+  useAiHunks,
+} from './hunkStore';
+
+const post = vi.hoisted(() => vi.fn());
+vi.mock('./archive', () => ({ postArchivedProposal: post }));
+
+const guideSha = 'a'.repeat(40);
+const started = (changes: { id: number; old: string; new: string }[]) => ({
+  model: 'claude-sonnet-5-5',
+  guideSha,
+  proposed: 'New text.',
+  changes,
+});
+
+beforeEach(() => {
+  useAiHunks.setState({ counts: {}, sessions: {} });
+  post.mockReset();
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('AI draft archive store', () => {
+  it('keeps a note on a kept change and stores it with the saved English after Save', () => {
+    startProposal(123, started([{ id: 1, old: 'Old text.', new: 'New text.' }]));
+    setChangeNote(1, '  Kept the wording; note stays.  ');
+    recordDecisions([1], 'kept', 'New text.');
+    expect(post).not.toHaveBeenCalled();
+    archiveSavedProposals(new Map([[123, 'New text.']]));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![0]).toEqual({
+      hash: 123,
+      model: 'claude-sonnet-5-5',
+      guideSha,
+      proposed: 'New text.',
+      saved: 'New text.',
+      changes: [
+        {
+          old: 'Old text.',
+          new: 'New text.',
+          decision: 'kept',
+          note: 'Kept the wording; note stays.',
+        },
+      ],
+      note: '',
+    });
+    expect(useAiHunks.getState().sessions).toEqual({});
+  });
+
+  it('keeps a note on an undone change, the main case', () => {
+    startProposal(123, started([{ id: 1, old: 'Old text.', new: 'New text.' }]));
+    setChangeNote(1, 'Too flowery.');
+    recordDecisions([1], 'undone', 'Old text.');
+    archiveSavedProposals(new Map([[123, 'Old text.']]));
+    expect(post.mock.calls[0]![0].changes).toEqual([
+      { old: 'Old text.', new: 'New text.', decision: 'undone', note: 'Too flowery.' },
+    ]);
+  });
+
+  it('adds the note on the whole draft', () => {
+    startProposal(123, started([{ id: 1, old: 'A', new: 'B' }]));
+    setDraftNote(123, 'Missed the set bonus.');
+    recordDecisions([1], 'kept', 'B');
+    archiveSavedProposals(new Map([[123, 'B']]));
+    expect(post.mock.calls[0]![0].note).toBe('Missed the set bonus.');
+  });
+
+  it('posts right after the last Undo when every change was undone and a note exists', () => {
+    startProposal(
+      123,
+      started([
+        { id: 1, old: 'one', new: 'ONE' },
+        { id: 2, old: 'two', new: 'TWO' },
+      ]),
+    );
+    setChangeNote(2, 'Wrong noun.');
+    recordDecisions([1], 'undone', 'one\ntwo');
+    expect(post).not.toHaveBeenCalled();
+    recordDecisions([2], 'undone', 'one\ntwo');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![0].saved).toBe('one\ntwo');
+    expect(post.mock.calls[0]![0].changes[1]).toEqual({
+      old: 'two',
+      new: 'TWO',
+      decision: 'undone',
+      note: 'Wrong noun.',
+    });
+    expect(useAiHunks.getState().sessions).toEqual({});
+  });
+
+  it('posts only the editor session whose change was undone, not another tooltip run', () => {
+    startProposal(111, started([{ id: 1, old: 'one', new: 'ONE' }]));
+    recordDecisions([1], 'undone', 'one');
+    startProposal(222, started([{ id: 2, old: 'two', new: 'TWO' }]));
+    setChangeNote(2, 'Wrong noun.');
+    recordDecisions([2], 'undone', 'two');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![0].hash).toBe(222);
+    expect(post.mock.calls[0]![0].saved).toBe('two');
+    expect(useAiHunks.getState().sessions[111]).toHaveLength(1);
+  });
+
+  it('waits for Save when every change was undone without a note', () => {
+    startProposal(123, started([{ id: 1, old: 'A', new: 'B' }]));
+    recordDecisions([1], 'undone', 'A');
+    expect(post).not.toHaveBeenCalled();
+    archiveSavedProposals(new Map([[123, 'Saved later.']]));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens a change whose hunks Ctrl+Z brought back, so Save stores no stale fate', () => {
+    startProposal(123, started([{ id: 1, old: 'A', new: 'B' }]));
+    recordDecisions([1], 'kept', 'B');
+    reopenChanges([1]);
+    archiveSavedProposals(new Map([[123, 'B']]));
+    expect(post).not.toHaveBeenCalled();
+    expect(useAiHunks.getState().sessions[123]).toHaveLength(1);
+  });
+
+  it('puts the reopened fate back when the redo drops the hunk again', () => {
+    startProposal(123, started([{ id: 1, old: 'A', new: 'B' }]));
+    setChangeNote(1, 'Kept it.');
+    recordDecisions([1], 'kept', 'B');
+    reopenChanges([1]);
+    recoverDecisions([1]);
+    archiveSavedProposals(new Map([[123, 'B']]));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![0].changes).toEqual([
+      { old: 'A', new: 'B', decision: 'kept', note: 'Kept it.' },
+    ]);
+  });
+
+  it('archives only the batch hashes the worker confirmed', () => {
+    startProposal(111, started([{ id: 1, old: 'one', new: 'ONE' }]));
+    recordDecisions([1], 'kept', 'ONE');
+    startProposal(222, started([{ id: 2, old: 'two', new: 'TWO' }]));
+    recordDecisions([2], 'kept', 'TWO');
+    archiveConfirmedProposals(
+      [111],
+      new Map([
+        [111, 'ONE'],
+        [222, 'TWO'],
+      ]),
+    );
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![0].hash).toBe(111);
+    expect(useAiHunks.getState().sessions[222]).toHaveLength(1);
+  });
+
+  it('a throwing post never escapes into the save path', () => {
+    startProposal(123, started([{ id: 1, old: 'A', new: 'B' }]));
+    recordDecisions([1], 'kept', 'B');
+    post.mockImplementation(() => {
+      throw new Error('offline');
+    });
+    expect(() => archiveSavedProposals(new Map([[123, 'B']]))).not.toThrow();
+  });
+});

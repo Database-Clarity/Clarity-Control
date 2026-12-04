@@ -25,6 +25,18 @@ export const aiBodyLimit = 256 * 1024;
 const anthropicBase = 'https://api.anthropic.com/v1/';
 const rowId = /^[0-9a-f]{32}$/;
 
+/**
+ * The proposal archive is the owner's alone (owner answer 2026-12-03: "Only mine"). It is a named
+ * GitHub id, not a role, so a second maintainer never starts archiving (owner answer 2026-12-04).
+ * StardustD2; change it only with an owner decision.
+ */
+export const ARCHIVE_OWNER_GITHUB_ID = 117_818_418;
+/** Archive caps (spec 13 Q2): 8 KB of UTF-8 per text, 500 characters per note, 200 rows a day. */
+export const proposalTextLimit = 8 * 1024;
+export const proposalNoteLimit = 500;
+export const proposalDayLimit = 200;
+const proposalBodyLimit = 64 * 1024;
+
 // --- grants -------------------------------------------------------------------------------
 
 const invalidGrantFile = `Invalid JSON in repository file ${aiAccessPath}`;
@@ -564,6 +576,101 @@ export async function aiRelay(
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }
 
+// --- proposal archive ----------------------------------------------------------------------
+
+const proposalChange = z
+  .object({
+    // The route's own caps below return the brief's 413; these only bound one field.
+    old: z.string().max(proposalBodyLimit),
+    new: z.string().max(proposalBodyLimit),
+    decision: z.enum(['kept', 'undone']),
+    note: z.string().max(proposalBodyLimit),
+  })
+  .strict();
+const proposalInput = z
+  .object({
+    hash: z.number().int().min(0).max(0xffffffff),
+    model: printable(100, 1),
+    guideSha: z.string().regex(/^[0-9a-f]{40}$/),
+    proposed: z.string().max(proposalBodyLimit),
+    saved: z.string().max(proposalBodyLimit),
+    changes: z.array(proposalChange).max(1_000),
+    note: z.string().max(proposalBodyLimit),
+  })
+  .strict();
+
+const characters = (text: string) => [...text].length;
+const bytes = (text: string) => encoder.encode(text).byteLength;
+
+/**
+ * POST /ai/proposals (spec 13 Q2, S6): one stored draft/final pair. Plain text (public-data-
+ * derived), owner only, AI grant required; the same HMAC account id as user_ai_keys. Refuses over
+ * a cap with 413 and over the daily row cap with 429, never cuts silently. Never part of /save.
+ */
+export async function aiProposalsRoute(
+  request: Request,
+  github: GitHub,
+  user: Identity,
+): Promise<Response> {
+  await requireAi(github, user);
+  if (user.id !== ARCHIVE_OWNER_GITHUB_ID)
+    throw new HttpError(403, 'Only the owner can store AI drafts');
+  const secret = secretOf(github.env);
+  const db = database(github.env);
+  const input = await body(request, proposalInput, proposalBodyLimit);
+  if (bytes(input.proposed) > proposalTextLimit)
+    throw new HttpError(413, 'The proposed text is over 8 KB');
+  if (bytes(input.saved) > proposalTextLimit)
+    throw new HttpError(413, 'The saved text is over 8 KB');
+  for (const change of input.changes) {
+    if (bytes(change.old) > proposalTextLimit || bytes(change.new) > proposalTextLimit)
+      throw new HttpError(413, 'A change is over 8 KB');
+    if (characters(change.note) > proposalNoteLimit)
+      throw new HttpError(413, 'A change note is over 500 characters');
+  }
+  if (characters(input.note) > proposalNoteLimit)
+    throw new HttpError(413, 'The draft note is over 500 characters');
+  const account = await aiAccountId(secret, user.id);
+  const now = Date.now();
+  const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
+  // The day cap sits inside the INSERT, so parallel requests cannot pass it together.
+  const result = await db
+    .prepare(
+      `INSERT INTO ai_proposals
+        (account_id, entry_hash, language, model, guide_sha, proposed, saved, changes, note, created)
+      SELECT ?, ?, 'en', ?, ?, ?, ?, ?, ?, ?
+      WHERE (SELECT count(*) FROM ai_proposals WHERE account_id = ? AND created >= ?) < ?`,
+    )
+    .bind(
+      account,
+      input.hash,
+      input.model,
+      input.guideSha,
+      input.proposed,
+      input.saved,
+      JSON.stringify(input.changes),
+      input.note,
+      now,
+      account,
+      dayStart,
+      proposalDayLimit,
+    )
+    .run();
+  if (result.meta.changes !== 1)
+    throw new HttpError(429, `You can store at most ${proposalDayLimit} AI drafts per day`);
+  return json({ stored: true }, 201);
+}
+
+/** The hourly cron: rows older than 180 days go (spec 13 Q2), served by the created index. */
+export async function purgeAiProposals(env: Env): Promise<void> {
+  const db = env.SETTINGS_DB;
+  if (!db) return;
+  await db
+    .prepare('DELETE FROM ai_proposals WHERE created < ?')
+    .bind(Date.now() - 180 * 86_400_000)
+    .run();
+}
+
 /** Routes under /ai/. */
 export function aiRoute(
   request: Request,
@@ -574,6 +681,8 @@ export function aiRoute(
   const keys = /^\/ai\/keys(?:\/([^/]+))?$/.exec(path);
   if (keys && ['GET', 'POST', 'PUT', 'DELETE'].includes(request.method))
     return aiKeysRoute(request, github, user, keys[1]);
+  if (path === '/ai/proposals' && request.method === 'POST')
+    return aiProposalsRoute(request, github, user);
   const relay = /^\/ai\/relay\/([^/]+)\/([^/]+)$/.exec(path);
   if (relay && ['GET', 'POST'].includes(request.method))
     return aiRelay(request, github, user, relay[1]!, relay[2]!);

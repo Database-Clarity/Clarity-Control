@@ -107,7 +107,8 @@ import {
   resolveBlock,
 } from './conflicts';
 import { clearHunks, hunkExtensions, hunkHost } from '../ai/hunks';
-import { hunkReporter } from '../ai/hunkStore';
+import { recordDecisions } from '../ai/hunkStore';
+import { hunkReporter } from '../ai/hunkReporter';
 import { HunkPanel } from '../ai/HunkPanel';
 import { referenceExtensions, type ReferenceHost, type TooltipTarget } from './referenceActions';
 import { SuggestMenu } from './suggest/SuggestMenu';
@@ -635,7 +636,12 @@ export function ClarityEditor({
   // AI changes (features/ai/hunks.ts): on a phone each one's chip opens the big-button panel.
   const hunkConfig = useRef(new Compartment());
   const hunkHostConfig = useMemo(
-    () => hunkHost.of({ compact, onPanel: () => setPanel('ai') }),
+    () =>
+      hunkHost.of({
+        compact,
+        onPanel: () => setPanel('ai'),
+        onDecided: recordDecisions,
+      }),
     [compact],
   );
   const glyphs = useMemo(() => {
