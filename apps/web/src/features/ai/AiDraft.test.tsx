@@ -81,7 +81,9 @@ const settle = async () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 };
 const button = (name: string) =>
-  [...host.querySelectorAll('button')].find((element) => element.textContent === name);
+  [...host.querySelectorAll('button')].find(
+    (element) => element.getAttribute('aria-label') === name || element.textContent === name,
+  );
 const editorText = () =>
   EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!.state.doc.toString();
 
@@ -185,7 +187,7 @@ describe('Draft with AI', () => {
     expect(button('Run')).toBeUndefined();
     expect(host.textContent).toContain('Decide the AI change first');
     expect(useUnsavedWork.getState().work?.refusal?.title).toBe('Decide the AI changes first');
-    act(() => button('Keep all')!.click());
+    act(() => button('Keep all changes')!.click());
     expect(host.querySelector('.cm-ai-new')).toBeNull();
     expect(editorText()).toBe('Grants damage resistance.\nLasts 5 seconds.');
     await settle();
@@ -202,7 +204,7 @@ describe('Draft with AI', () => {
     expect(host.querySelector('.cm-ai-old')).toBeNull();
     expect(host.querySelector('.cm-ai-del')?.textContent).toBe('Old');
     expect(host.querySelector('.cm-ai-ins')?.textContent).toBe('New');
-    act(() => button('Undo all')!.click());
+    act(() => button('Undo all changes')!.click());
     expect(editorText()).toBe('Keep this line.\nOld second line.');
   });
 
@@ -230,7 +232,7 @@ describe('Draft with AI', () => {
     expect(editorText()).toBe('Keep this line.');
     expect(host.querySelector('.cm-ai-old')?.textContent).toContain('Gone line.');
     expect(host.textContent).not.toContain('Drafting…');
-    act(() => button('Undo all')!.click());
+    act(() => button('Undo all changes')!.click());
     expect(editorText()).toBe('Keep this line.\nGone line.');
   });
 

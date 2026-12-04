@@ -27,8 +27,7 @@ export type StatusPanel =
   | 'diff'
   | 'parity'
   | 'terms'
-  | 'numbers'
-  | 'ai';
+  | 'numbers';
 
 export const CursorStatusBar = memo(function CursorStatusBar({
   cursor,

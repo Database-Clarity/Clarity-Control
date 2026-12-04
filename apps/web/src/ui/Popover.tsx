@@ -83,6 +83,7 @@ export function Popover({
   clearTop,
   open: controlledOpen,
   onOpenChange,
+  onClose,
   anchorElement,
   width = 560,
   rowAnchor,
@@ -119,6 +120,11 @@ export function Popover({
   /** Optional external control; an anchor keeps focus in an existing input. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /**
+   * After a dismissal that came from inside the page (Esc, Back, a press outside): whether focus
+   * went back to the trigger, so an editor-hosted popover can put it back in its own text.
+   */
+  onClose?: (restoredFocus: boolean) => void;
   anchorElement?: HTMLElement;
   /** Desktop surface width (a short menu of actions is narrower than a sheet). */
   width?: number;
@@ -131,8 +137,8 @@ export function Popover({
 }) {
   const [internalOpen, setOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
-  const external = useRef({ controlledOpen, onOpenChange, anchorElement });
-  external.current = { controlledOpen, onOpenChange, anchorElement };
+  const external = useRef({ controlledOpen, onOpenChange, onClose, anchorElement });
+  external.current = { controlledOpen, onOpenChange, onClose, anchorElement };
   const button = useRef<HTMLButtonElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -200,6 +206,7 @@ export function Popover({
       (anchor?.querySelector<HTMLElement>('input') ?? anchor ?? button.current)?.focus();
       restoringFocus.current = false;
     }
+    external.current.onClose?.(restoreFocus);
   }, []);
   const clearTopRef = useRef(clearTop);
   const rowAnchorRef = useRef(rowAnchor);

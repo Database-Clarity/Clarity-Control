@@ -109,7 +109,6 @@ import {
 import { clearHunks, hunkExtensions, hunkHost } from '../ai/hunks';
 import { recordDecisions } from '../ai/hunkStore';
 import { hunkReporter } from '../ai/hunkReporter';
-import { HunkPanel } from '../ai/HunkPanel';
 import { referenceExtensions, type ReferenceHost, type TooltipTarget } from './referenceActions';
 import { SuggestMenu } from './suggest/SuggestMenu';
 import {
@@ -633,16 +632,14 @@ export function ClarityEditor({
       }),
     [compact],
   );
-  // AI changes (features/ai/hunks.ts): on a phone each one's chip opens the big-button panel.
+  // AI changes (features/ai/hunks.ts): each change's own row holds its note, Keep, and Undo.
   const hunkConfig = useRef(new Compartment());
   const hunkHostConfig = useMemo(
     () =>
       hunkHost.of({
-        compact,
-        onPanel: () => setPanel('ai'),
         onDecided: recordDecisions,
       }),
-    [compact],
+    [],
   );
   const glyphs = useMemo(() => {
     const groups = new Map<
@@ -1272,9 +1269,6 @@ export function ClarityEditor({
             }}
             onClose={closeAndFocus}
           />
-        )}
-        {open === 'ai' && view.current && (
-          <HunkPanel view={view.current} readOnly={readOnly} onClose={closeAndFocus} />
         )}
         {compare && (
           <CompareView

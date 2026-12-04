@@ -20,6 +20,7 @@ import { INLINE_MAX_SHARE } from '../compendium/compendiumDiffProjection';
 import { Drawn } from '../editor/help/Drawn';
 import { rawMode } from '../editor/symbols';
 import { changedInkShare } from '../manifest/manifestText';
+import { aiIcon } from './aiIcons';
 import { HunkNote } from './HunkNote';
 import { lineEdits, oldLines, type LineEdit } from './lineDiff';
 
@@ -41,14 +42,11 @@ export interface Hunk extends Omit<LineEdit, 'insert'> {
 }
 
 export interface HunkHost {
-  /** A phone: the widget is one chip that opens the big-button panel. */
-  compact: boolean;
-  onPanel(index: number): void;
   /** A Keep/Undo was applied to these hunks: the draft run records their fate. */
   onDecided?(ids: readonly number[], decision: 'kept' | 'undone', english: string): void;
 }
 
-const noHost: HunkHost = { compact: false, onPanel: () => undefined };
+const noHost: HunkHost = {};
 export const hunkHost = Facet.define<HunkHost, HunkHost>({
   combine: (values) => values[values.length - 1] ?? noHost,
 });
@@ -72,7 +70,7 @@ const setActive = StateEffect.define<number>();
 
 interface HunkState {
   hunks: readonly Hunk[];
-  /** The hunk F8 and the phone panel act on: the one holding the caret, else the last visited. */
+  /** The hunk F8 acts on: the one holding the caret, else the last visited. */
   active: number;
 }
 
@@ -124,7 +122,7 @@ const hunkHistory = invertedEffects.of((transaction: Transaction) => {
   return inverted;
 });
 
-/** The hunks of the document and which one is active, for the pane header and the phone panel. */
+/** The hunks of the document and which one is active, for F8 and the pane header. */
 export function hunksOf(state: EditorState): HunkState {
   return state.field(hunkState, false) ?? empty;
 }
@@ -264,17 +262,11 @@ class ActionsWidget extends WidgetType {
     readonly id: number,
     readonly index: number,
     readonly count: number,
-    readonly compact: boolean,
   ) {
     super();
   }
   eq(other: ActionsWidget) {
-    return (
-      other.id === this.id &&
-      other.index === this.index &&
-      other.count === this.count &&
-      other.compact === this.compact
-    );
+    return other.id === this.id && other.index === this.index && other.count === this.count;
   }
   toDOM(view: EditorView) {
     // A row of its own above the change: the buttons never sit on the text.
@@ -286,31 +278,28 @@ class ActionsWidget extends WidgetType {
     caption.className = 'cm-ai-actions-label';
     caption.textContent = `AI change ${this.index + 1} of ${this.count}`;
     root.append(caption);
-    const add = (label: string, title: string, run: () => void) => {
+    // The note control comes first so Keep and Undo keep their places at the right edge.
+    const note = document.createElement('span');
+    note.className = 'cm-ai-note';
+    root.append(note);
+    drawLater(note, createElement(HunkNote, { hunkId: this.id, view }));
+    const add = (icon: 'keep' | 'undo', label: string, title: string, run: () => void) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = label;
+      button.setAttribute('aria-label', label);
       button.title = title;
+      button.append(aiIcon(icon));
       // The editor keeps focus and its caret: clicking an action is not leaving the text.
       button.addEventListener('mousedown', (event) => event.preventDefault());
       button.addEventListener('click', () => run());
       root.append(button);
     };
-    if (this.compact)
-      add('Review', 'Keep or undo this AI change', () => {
-        // The panel acts on the change whose chip was tapped.
-        selectHunk(view, this.index);
-        view.state.facet(hunkHost).onPanel(this.index);
-      });
-    else {
-      // The note control comes first so Keep and Undo keep their places at the right edge.
-      const note = document.createElement('span');
-      note.className = 'cm-ai-note';
-      root.append(note);
-      drawLater(note, createElement(HunkNote, { hunkId: this.id }));
-      add('Keep', 'Keep this change (Ctrl+Enter)', () => keepHunks(view, [this.id]));
-      add('Undo', 'Put the old lines back (Ctrl+Shift+Enter)', () => undoHunks(view, [this.id]));
-    }
+    add('keep', 'Keep this change', 'Keep this change (Ctrl+Enter)', () =>
+      keepHunks(view, [this.id]),
+    );
+    add('undo', 'Undo this change', 'Undo this change (Ctrl+Shift+Enter)', () =>
+      undoHunks(view, [this.id]),
+    );
     return root;
   }
   destroy(dom: HTMLElement) {
@@ -503,12 +492,11 @@ function wordMarks(start: number, parts: readonly WordChange[], raw: boolean): R
 function decorate(state: EditorState): DecorationSet {
   const { hunks, active } = hunksOf(state);
   if (!hunks.length) return Decoration.none;
-  const host = state.facet(hunkHost);
   const raw = state.field(rawMode, false) ?? false;
   const ranges: Range<Decoration>[] = [];
   hunks.forEach((hunk, index) => {
     const span = newLines(state.doc, hunk);
-    const actions = new ActionsWidget(hunk.id, index, hunks.length, host.compact);
+    const actions = new ActionsWidget(hunk.id, index, hunks.length);
     const old = oldLines(hunk);
     const words = inlineChanges(state.doc, hunk, span);
     if (span && words) {
@@ -619,9 +607,9 @@ const theme = EditorView.baseTheme({
     WebkitBoxDecorationBreak: 'clone',
     whiteSpace: 'pre-wrap',
   },
-  // Its own row, one text line tall: the change's buttons never sit on the words.
+  // Its own row above the change: the small caption left, the icon buttons at the right edge.
   '.cm-ai-actions': {
-    height: '1lh',
+    minHeight: '1.75rem',
     display: 'flex',
     alignItems: 'center',
     gap: '0.25rem',
@@ -640,32 +628,27 @@ const theme = EditorView.baseTheme({
     lineHeight: '1',
     color: 'var(--text2)',
   },
+  // One square icon button, the app's control height: 28px, 36px on phones and coarse pointers.
   '.cm-ai-actions button': {
-    height: '1.125rem',
-    padding: '0 0.375rem',
-    font: 'inherit',
-    fontFamily: 'system-ui, sans-serif',
-    fontSize: '0.6875rem',
-    lineHeight: '1',
+    position: 'relative',
+    boxSizing: 'border-box',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '1.75rem',
+    height: '1.75rem',
+    padding: 0,
     color: 'var(--text)',
     cursor: 'pointer',
     background: 'var(--ctl)',
     border: '1px solid var(--ctl-edge)',
     borderRadius: '3px',
   },
+  '.cm-ai-actions button svg': { display: 'block', width: '1rem', height: '1rem' },
   '.cm-ai-actions button:hover': { background: 'var(--hover)' },
-  // A touch-size hit area without making the line taller (as the conflict actions do).
   '@media (pointer: coarse), (max-width: 700px)': {
-    '.cm-ai-actions button': { position: 'relative' },
-    '.cm-ai-actions button::after': {
-      position: 'absolute',
-      top: '50%',
-      right: '-0.375rem',
-      left: '-0.375rem',
-      height: 'var(--tap)',
-      content: "''",
-      transform: 'translateY(-50%)',
-    },
+    '.cm-ai-actions': { minHeight: 'var(--tap)' },
+    '.cm-ai-actions button': { width: 'var(--tap)', height: 'var(--tap)' },
   },
 });
 
@@ -689,7 +672,7 @@ export function hunkExtensions(): Extension {
     hunkState,
     loads,
     hunkHistory,
-    EditorView.decorations.compute([hunkState, hunkHost, rawMode], decorate),
+    EditorView.decorations.compute([hunkState, rawMode], decorate),
     theme,
     // Ahead of the conflict keys: F8 means AI changes while there are any (they come first,
     // a save cannot leave conflicts in text that still has undecided AI changes).

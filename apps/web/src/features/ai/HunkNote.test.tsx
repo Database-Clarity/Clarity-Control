@@ -61,8 +61,8 @@ describe('AI change note control', () => {
       field().dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(useAiHunks.getState().sessions[123]![0]!.changes[7]!.note).toBe('Wrong tone.');
-    expect(host.querySelector('[data-trigger]')?.textContent).toContain('Note');
-    expect(host.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(host.querySelector('[data-trigger] svg')).not.toBeNull();
+    expect(host.querySelector('[data-trigger] span[aria-hidden="true"]')).not.toBeNull();
     expect(field().maxLength).toBe(500);
   });
 

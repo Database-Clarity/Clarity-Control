@@ -48,6 +48,37 @@
   @include controls.button;
 }
 
+// A square icon button, the same control height as the row's text button.
+.icon {
+  @include controls.button;
+  position: relative;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  padding: 0;
+
+  svg {
+    display: block;
+    width: 1rem;
+    height: 1rem;
+  }
+
+  @include theme.mobile-or-coarse {
+    width: var(--tap);
+    min-width: var(--tap);
+  }
+}
+
+// A note is attached: one quiet dot on the icon's upper right.
+.dot {
+  position: absolute;
+  top: 0.2rem;
+  right: 0.2rem;
+  width: 0.3rem;
+  height: 0.3rem;
+  border-radius: 50%;
+  background: var(--accent-ink);
+}
+
 .status {
   color: var(--text2);
 }
@@ -93,15 +124,11 @@
   white-space: pre-wrap;
 }
 
-// The whole-draft note: a compact multi-line field under its quiet caption.
+// The whole-draft note: a compact multi-line field in its own popover.
 .draftNote {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-
-  > span {
-    color: var(--text2);
-  }
 
   textarea {
     @include controls.field;
@@ -111,6 +138,12 @@
     padding-block: 0.25rem;
     resize: vertical;
   }
+}
+
+.count {
+  align-self: flex-end;
+  color: var(--text2);
+  font-size: 0.6875rem;
 }
 
 .failure {
