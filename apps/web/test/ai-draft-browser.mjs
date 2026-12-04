@@ -235,9 +235,14 @@ for (const theme of ['light', 'dark']) {
           if (phone) {
             // Each change carries its own icon buttons: keep and undo (the note is owner-only).
             assert.equal(
-              await page.locator('.cm-ai-actions button').count(),
-              4,
-              `${label} two icons per change`,
+              await page.locator('.cm-ai-actions [aria-label="Keep this change"]').count(),
+              2,
+              `${label} two keep buttons`,
+            );
+            assert.equal(
+              await page.locator('.cm-ai-actions [aria-label="Undo this change"]').count(),
+              2,
+              `${label} two undo buttons`,
             );
             await changes(page).click();
             await oneRow(page, ['Keep all changes', 'Undo all changes'], label);

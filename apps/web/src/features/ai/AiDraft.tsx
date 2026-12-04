@@ -597,6 +597,7 @@ function DraftNote({ hash, editor }: { hash: number; editor(): EditorView | null
   return (
     <Popover
       label="Note on this draft"
+      className={styles.icon}
       trigger={
         <>
           <AiIcon name="note" />
