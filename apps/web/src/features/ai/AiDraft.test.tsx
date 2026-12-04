@@ -194,12 +194,14 @@ describe('Draft with AI', () => {
     expect(button('Run')!.disabled).toBe(false);
   });
 
-  it('rewrites existing text line by line, and Undo all puts it back', async () => {
+  it('rewrites a line as an edit inside it, and Undo all puts it back', async () => {
     relay({ text: proposalJson('Keep this line.\nNew second line.') });
     await mount('Keep this line.\nOld second line.');
     act(() => button('Run')!.click());
     await settle();
-    expect(host.querySelector('.cm-ai-old')?.textContent).toBe('Old second line.');
+    expect(host.querySelector('.cm-ai-old')).toBeNull();
+    expect(host.querySelector('.cm-ai-del')?.textContent).toBe('Old');
+    expect(host.querySelector('.cm-ai-ins')?.textContent).toBe('New');
     act(() => button('Undo all')!.click());
     expect(editorText()).toBe('Keep this line.\nOld second line.');
   });

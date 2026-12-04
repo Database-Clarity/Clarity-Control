@@ -55,4 +55,24 @@ describe('lineEdits', () => {
       'd\n',
     ]);
   });
+
+  it('keeps a multi-paragraph draft as one insertion, blank lines included', () => {
+    const text = 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.';
+    const edits = lineEdits('', text);
+    expect(edits).toHaveLength(1);
+    expect(edits[0]).toMatchObject({ from: 0, to: 0, insert: text, old: '' });
+  });
+
+  it('keeps a rewrite that shares a blank line as one change', () => {
+    expect(
+      lineEdits(
+        'Old paragraph.\n\nOld second paragraph.',
+        'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('does not split a rewrite at the blank line after a trailing newline', () => {
+    expect(lineEdits('Old tooltip\n', 'First paragraph.\n\nSecond paragraph.')).toHaveLength(1);
+  });
 });

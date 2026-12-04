@@ -12,19 +12,24 @@ import {
   type Transaction,
 } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
-import { Fragment, createElement } from 'react';
+import { Fragment, createElement, type ReactElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
+import { diffWords, type WordChange } from '../../ui/diff/diffWords';
+import { INLINE_MAX_SHARE } from '../compendium/compendiumDiffProjection';
 import { Drawn } from '../editor/help/Drawn';
 import { rawMode } from '../editor/symbols';
+import { changedInkShare } from '../manifest/manifestText';
 import { lineEdits, oldLines, type LineEdit } from './lineDiff';
 
 /**
  * AI changes ("hunks") in the editor, Copilot-style (spec 9.4): the proposal is already in the
- * text, each run of changed lines is one hunk. Its new lines have a green background; the lines it
- * replaced show directly above them as a read-only red block (the one place where text moves for
- * something other than new text: it comes and goes with the change). Keep drops the red block,
- * Undo puts the old lines back with one undoable edit; both are undone by Ctrl+Z like any edit.
+ * text, each run of changed lines is one hunk. Its new lines have a green background. A small edit
+ * is drawn inside its line instead: added words marked green, removed words shown read-only in
+ * place; only a rewrite shows the replaced lines as a red block above (the one place where text
+ * moves for something other than new text: it comes and goes with the change). Keep drops the
+ * block, Undo puts the old lines back with one undoable edit; both are undone by Ctrl+Z like any
+ * edit.
  * Hunks are session state only: the text itself is an ordinary unsaved draft, so a reload keeps
  * the text and the Working diff shows every change against the saved version (owner Q3).
  */
@@ -286,8 +291,31 @@ class ActionsWidget extends WidgetType {
   }
 }
 
-/** The React roots of the drawn old lines, unmounted with their widget. */
-const oldLineRoots = new WeakMap<HTMLElement, { root: Root | null; destroyed: boolean }>();
+/** The React roots of Drawn text in widgets, unmounted with their widget. */
+const drawnRoots = new WeakMap<HTMLElement, { root: Root | null; destroyed: boolean }>();
+
+/**
+ * Draws Drawn text into a widget once the current update is over: a flushSync during the dispatch
+ * would flush the hunk count's React update before the AI draft closes its popover (AiDraft.tsx).
+ */
+function drawLater(host: HTMLElement, content: ReactElement, target = host) {
+  const entry: { root: Root | null; destroyed: boolean } = { root: null, destroyed: false };
+  drawnRoots.set(host, entry);
+  queueMicrotask(() => {
+    if (entry.destroyed) return;
+    const root = createRoot(target);
+    entry.root = root;
+    flushSync(() => root.render(content));
+  });
+}
+
+function undraw(host: HTMLElement) {
+  const entry = drawnRoots.get(host);
+  if (!entry) return;
+  entry.destroyed = true;
+  entry.root?.unmount();
+  drawnRoots.delete(host);
+}
 
 function oldLine(text: string) {
   const line = document.createElement('div');
@@ -297,70 +325,84 @@ function oldLine(text: string) {
   return line;
 }
 
+/** Removed words inside a new line: read-only, drawn as the editor draws text (never text). */
+class RemovedWordsWidget extends WidgetType {
+  constructor(
+    readonly text: string,
+    readonly raw: boolean,
+  ) {
+    super();
+  }
+  eq(other: RemovedWordsWidget) {
+    return other.text === this.text && other.raw === this.raw;
+  }
+  toDOM() {
+    const span = document.createElement('span');
+    span.className = 'cm-ai-del';
+    span.setAttribute('aria-label', 'Removed text');
+    drawLater(span, createElement(Drawn, { text: this.text, raw: this.raw, showMarkup: false }));
+    return span;
+  }
+  destroy(dom: HTMLElement) {
+    undraw(dom);
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
 /**
- * The action row, then the replaced lines: read-only, above the new ones. Never part of the text.
- * The lines are drawn as the editor shows text (Drawn: tags hidden, symbols and tints), or raw
- * with the editor's raw toggle.
+ * The replaced lines, with the hunk's action row when they head the change: read-only, above the
+ * new ones. Never part of the text. The lines are drawn as the editor shows text (Drawn: tags
+ * hidden, symbols and tints), or raw with the editor's raw toggle.
  */
 class OldLinesWidget extends WidgetType {
   constructor(
     readonly lines: readonly string[],
     readonly raw: boolean,
-    readonly actions: ActionsWidget,
+    /** The hunk's action row; null on a block below an inline part of the same hunk. */
+    readonly actions: ActionsWidget | null,
   ) {
     super();
   }
   eq(other: OldLinesWidget) {
-    return (
-      other.raw === this.raw &&
-      other.lines.join('\n') === this.lines.join('\n') &&
-      other.actions.eq(this.actions)
-    );
+    const actions =
+      this.actions === null
+        ? other.actions === null
+        : other.actions !== null && other.actions.eq(this.actions);
+    return other.raw === this.raw && other.lines.join('\n') === this.lines.join('\n') && actions;
   }
   toDOM(view: EditorView) {
     const root = document.createElement('div');
     root.className = 'cm-ai-old';
     root.setAttribute('aria-label', 'Replaced text');
-    root.append(this.actions.toDOM(view));
+    if (this.actions) root.append(this.actions.toDOM(view));
     if (this.raw) {
       for (const text of this.lines) root.append(oldLine(text));
     } else {
       const body = document.createElement('div');
       body.className = 'cm-ai-old-rendered';
-      const entry: { root: Root | null; destroyed: boolean } = { root: null, destroyed: false };
-      oldLineRoots.set(root, entry);
-      // After the dispatch: a flushSync here would flush the hunk count's React update before
-      // the AI draft closes its popover, leaving that popover open (AiDraft.tsx).
-      queueMicrotask(() => {
-        if (entry.destroyed) return;
-        const react = createRoot(body);
-        entry.root = react;
-        flushSync(() =>
-          react.render(
+      drawLater(
+        root,
+        createElement(
+          Fragment,
+          null,
+          this.lines.map((text, index) =>
             createElement(
-              Fragment,
-              null,
-              this.lines.map((text, index) =>
-                createElement(
-                  'div',
-                  { key: index, className: 'cm-ai-old-line' },
-                  createElement(Drawn, { text: text || '​', raw: false, showMarkup: false }),
-                ),
-              ),
+              'div',
+              { key: index, className: 'cm-ai-old-line' },
+              createElement(Drawn, { text: text || '​', raw: false, showMarkup: false }),
             ),
           ),
-        );
-      });
+        ),
+        body,
+      );
       root.append(body);
     }
     return root;
   }
   destroy(dom: HTMLElement) {
-    const entry = oldLineRoots.get(dom);
-    if (!entry) return;
-    entry.destroyed = true;
-    entry.root?.unmount();
-    oldLineRoots.delete(dom);
+    undraw(dom);
   }
   ignoreEvent() {
     return true;
@@ -369,6 +411,51 @@ class OldLinesWidget extends WidgetType {
 
 const newLine = Decoration.line({ class: 'cm-ai-new' });
 const newLineActive = Decoration.line({ class: 'cm-ai-new cm-ai-current' });
+const insMark = Decoration.mark({ class: 'cm-ai-ins' });
+
+interface LineWords {
+  at: number;
+  parts: WordChange[];
+}
+
+/**
+ * The word changes of each of the hunk's lines when they read as edits inside their lines: the
+ * same number of lines, and a line at most INLINE_MAX_SHARE changed (the Compendium Changes
+ * threshold) is an entry, a rewrite is null. Null for the whole hunk means the line counts differ.
+ */
+function inlineChanges(
+  doc: Text,
+  hunk: Hunk,
+  span: [number, number] | null,
+): (LineWords | null)[] | null {
+  if (!span || !hunk.old) return null;
+  const old = oldLines(hunk);
+  if (old.length !== span[1] - span[0] + 1) return null;
+  const lines: (LineWords | null)[] = [];
+  for (let index = 0; index < old.length; index++) {
+    const line = doc.line(span[0] + index);
+    if (!old[index] || !line.text) {
+      lines.push(null);
+      continue;
+    }
+    const parts = diffWords(old[index]!, line.text);
+    lines.push(changedInkShare(parts) > INLINE_MAX_SHARE ? null : { at: line.from, parts });
+  }
+  return lines;
+}
+
+/** The added words marked green, the removed words as read-only widgets at their place. */
+function wordMarks(start: number, parts: readonly WordChange[], raw: boolean): Range<Decoration>[] {
+  const ranges: Range<Decoration>[] = [];
+  let at = start;
+  for (const part of parts) {
+    if (part.kind === 'insert') ranges.push(insMark.range(at, at + part.text.length));
+    else if (part.kind === 'delete')
+      ranges.push(Decoration.widget({ widget: new RemovedWordsWidget(part.text, raw) }).range(at));
+    if (part.kind !== 'delete') at += part.text.length;
+  }
+  return ranges;
+}
 
 function decorate(state: EditorState): DecorationSet {
   const { hunks, active } = hunksOf(state);
@@ -380,6 +467,48 @@ function decorate(state: EditorState): DecorationSet {
     const span = newLines(state.doc, hunk);
     const actions = new ActionsWidget(hunk.id, index, hunks.length, host.compact);
     const old = oldLines(hunk);
+    const words = inlineChanges(state.doc, hunk, span);
+    if (span && words) {
+      const small = words.filter((line): line is LineWords => line !== null);
+      if (small.length === words.length) {
+        // Every changed line is a small edit: the action row above them, the words marked inside.
+        ranges.push(
+          Decoration.widget({ widget: actions, block: true, side: -1 }).range(small[0]!.at),
+        );
+        for (const line of small) ranges.push(...wordMarks(line.at, line.parts, raw));
+        return;
+      }
+      if (small.length) {
+        // Mixed: small lines marked inside, rewritten lines still shown as the old line above.
+        if (words[0]) {
+          ranges.push(
+            Decoration.widget({ widget: actions, block: true, side: -1 }).range(small[0]!.at),
+          );
+        }
+        for (const line of small) ranges.push(...wordMarks(line.at, line.parts, raw));
+        for (let start = 0; start < words.length;) {
+          if (words[start]) {
+            start++;
+            continue;
+          }
+          let end = start;
+          while (end < words.length && !words[end]) end++;
+          ranges.push(
+            Decoration.widget({
+              widget: new OldLinesWidget(old.slice(start, end), raw, start === 0 ? actions : null),
+              block: true,
+              side: -1,
+            }).range(state.doc.line(span[0] + start).from),
+          );
+          for (let number = span[0] + start; number < span[0] + end; number++)
+            ranges.push(
+              (index === active ? newLineActive : newLine).range(state.doc.line(number).from),
+            );
+          start = end;
+        }
+        return;
+      }
+    }
     if (old.length) {
       // The action row and the replaced lines, above the new lines: at the start of the first
       // one, or after the line the run follows.
@@ -421,6 +550,29 @@ const theme = EditorView.baseTheme({
     position: 'relative',
     padding: '0 2px 0 6px',
     background: 'var(--del-wash)',
+  },
+  // A small edit's marks (the app's one diff look): added words green with a thin underline,
+  // removed words red with a dotted one, never a strikethrough.
+  '.cm-ai-ins': {
+    color: 'inherit',
+    background: 'var(--ins-wash)',
+    textDecoration: 'underline solid var(--ins-line)',
+    textDecorationThickness: '1px',
+    textUnderlineOffset: '3px',
+    borderRadius: '2px',
+    boxDecorationBreak: 'clone',
+    WebkitBoxDecorationBreak: 'clone',
+  },
+  '.cm-ai-del': {
+    color: 'var(--del-ink)',
+    background: 'var(--del-wash)',
+    textDecoration: 'underline dotted var(--del-line)',
+    textDecorationThickness: '1px',
+    textUnderlineOffset: '3px',
+    borderRadius: '2px',
+    boxDecorationBreak: 'clone',
+    WebkitBoxDecorationBreak: 'clone',
+    whiteSpace: 'pre-wrap',
   },
   // Its own row, one text line tall: the change's buttons never sit on the words.
   '.cm-ai-actions': {

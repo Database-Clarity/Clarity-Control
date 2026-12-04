@@ -27,6 +27,10 @@ function starts(lines: readonly string[]): number[] {
  */
 export function lineEdits(before: string, after: string): LineEdit[] {
   if (before === after) return [];
+  // A text with no ink has no line worth keeping: a full draft (or a cleared text) is one change,
+  // so blank lines in it cannot anchor and split it into pieces.
+  if (!/\S/u.test(before) || !/\S/u.test(after))
+    return [{ from: 0, to: before.length, insert: after, old: before, lead: false, trail: false }];
   const left = before.split('\n');
   const right = after.split('\n');
   let head = 0;
@@ -86,7 +90,20 @@ export function lineEdits(before: string, after: string): LineEdit[] {
     i = nextI + 1;
     j = nextJ + 1;
   }
-  return edits;
+  // A blank line can match at the edge of a run (an empty line at the start or end of the text
+  // has no character to anchor), splitting one insertion into edits with no old text between
+  // them. Join those: the inserted text is one change, and every new line keeps its wash.
+  const joined: LineEdit[] = [];
+  for (const edit of edits) {
+    const previous = joined.at(-1);
+    if (previous && previous.to === edit.from) {
+      previous.to = edit.to;
+      previous.old += edit.old;
+      previous.insert += edit.insert;
+      previous.trail = edit.trail;
+    } else joined.push({ ...edit });
+  }
+  return joined;
 }
 
 /** The lines an old text showed, for the read-only block (no lines for an insertion). */

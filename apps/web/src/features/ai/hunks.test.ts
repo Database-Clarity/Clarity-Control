@@ -114,6 +114,91 @@ describe('AI hunks', () => {
     expect(buttons(v, 'Undo')).toHaveLength(1);
   });
 
+  it('washes every line of a multi-paragraph draft, blank lines included', async () => {
+    const { view: v } = editor('');
+    applyProposal(v, 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.');
+    await Promise.resolve();
+    expect(hunks(v)).toHaveLength(1);
+    expect(v.dom.querySelectorAll('.cm-line.cm-ai-new')).toHaveLength(5);
+    expect(v.dom.querySelectorAll('.cm-ai-actions')).toHaveLength(1);
+  });
+
+  it('washes every line of a multi-paragraph rewrite, blank lines included', async () => {
+    const { view: v } = editor('Old paragraph.\n\nOld second paragraph.');
+    applyProposal(v, 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.');
+    await Promise.resolve();
+    expect(hunks(v)).toHaveLength(1);
+    expect(v.dom.querySelectorAll('.cm-line.cm-ai-new')).toHaveLength(5);
+    expect(v.dom.querySelectorAll('.cm-ai-actions')).toHaveLength(1);
+  });
+
+  it('washes every line of a multi-paragraph append, blank lines included', async () => {
+    const { view: v } = editor('Old line.');
+    applyProposal(v, 'Old line.\n\nFirst paragraph.\n\nSecond paragraph.');
+    await Promise.resolve();
+    expect(hunks(v)).toHaveLength(1);
+    expect(v.dom.querySelectorAll('.cm-line.cm-ai-new')).toHaveLength(4);
+  });
+
+  it('draws a small edit inside its line: added words in the text, removed words read-only', async () => {
+    const { view: v } = editor('Hits with a long line of old text.');
+    applyProposal(v, 'Hits with a long line of new text.');
+    await Promise.resolve();
+    expect(v.dom.querySelector('.cm-ai-old')).toBeNull();
+    expect(v.dom.querySelectorAll('.cm-line.cm-ai-new')).toHaveLength(0);
+    expect(v.dom.querySelector('.cm-ai-del')?.textContent).toBe('old');
+    expect(v.dom.querySelector('.cm-ai-ins')?.textContent).toBe('new');
+    expect(text(v)).toBe('Hits with a long line of new text.');
+    expect(v.dom.querySelectorAll('.cm-ai-actions')).toHaveLength(1);
+    buttons(v, 'Undo')[0]!.click();
+    expect(text(v)).toBe('Hits with a long line of old text.');
+  });
+
+  it('marks small edits on each changed line inside the line', () => {
+    const { view: v } = editor('One long line here.\nAnother long line here.');
+    applyProposal(v, 'One long line changed here.\nAnother long line changed here.');
+    expect(v.dom.querySelector('.cm-ai-old')).toBeNull();
+    expect(v.dom.querySelectorAll('.cm-ai-ins')).toHaveLength(2);
+  });
+
+  it('draws the removed words as the editor does, and raw mode shows the markup', async () => {
+    const { view: v } = editor('Hits with <solar Scorch /> and <arc/>.');
+    applyProposal(v, 'Hits with <solar Scorch /> and <void/>.');
+    await Promise.resolve();
+    const removed = () => v.dom.querySelector('.cm-ai-del')!;
+    expect(removed().textContent).not.toContain('<arc');
+    expect(removed().querySelector('[data-symbol="arc"]')).not.toBeNull();
+    v.dispatch({ effects: toggleRaw.of(true) });
+    await Promise.resolve();
+    expect(removed().textContent).toContain('<arc/>');
+    expect(removed().querySelector('[data-symbol]')).toBeNull();
+    v.dispatch({ effects: toggleRaw.of(false) });
+    await Promise.resolve();
+    expect(removed().querySelector('[data-symbol="arc"]')).not.toBeNull();
+  });
+
+  it('shows a heavy rewrite as the old line above the new line', async () => {
+    const { view: v } = editor('Old second line.');
+    applyProposal(v, 'Completely different wording now.');
+    await Promise.resolve();
+    expect(v.dom.querySelector('.cm-ai-old')?.textContent).toContain('Old second line.');
+    expect(v.dom.querySelectorAll('.cm-line.cm-ai-new')).toHaveLength(1);
+  });
+
+  it('marks a small line inside and blocks a rewritten line in the same hunk', async () => {
+    const { view: v } = editor('A long line with one small edit here.\nTotally old wording now.');
+    applyProposal(v, 'A long line with one tiny edit here.\nCompletely different wording now.');
+    await Promise.resolve();
+    expect(hunks(v)).toHaveLength(1);
+    expect(v.dom.querySelector('.cm-ai-del')?.textContent).toBe('small');
+    expect(v.dom.querySelector('.cm-ai-ins')?.textContent).toBe('tiny');
+    expect(v.dom.querySelectorAll('.cm-line.cm-ai-new')).toHaveLength(1);
+    const block = v.dom.querySelector('.cm-ai-old');
+    expect(block?.textContent).toContain('Totally old wording now.');
+    expect(block?.textContent).not.toContain('A long line');
+    expect(v.dom.querySelectorAll('.cm-ai-actions')).toHaveLength(1);
+  });
+
   it('Keep leaves the text and drops the hunk; Ctrl+Z brings the hunk back', () => {
     const { view: v } = editor(before);
     applyProposal(v, after);
