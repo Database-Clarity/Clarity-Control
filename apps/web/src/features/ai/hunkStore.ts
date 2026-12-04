@@ -120,7 +120,7 @@ export function setChangeNote(hunkId: number, note: string): void {
   if (changed) useAiHunks.setState({ sessions: next });
 }
 
-/** The note on the whole draft (its latest run, the one the panel shows). */
+/** The note on the whole draft (its latest run, the one the draft popover shows). */
 export function setDraftNote(hash: number, note: string): void {
   const text = clampNote(note);
   const { sessions } = useAiHunks.getState();

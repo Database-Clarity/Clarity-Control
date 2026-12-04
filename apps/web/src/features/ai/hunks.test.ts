@@ -29,9 +29,8 @@ afterEach(() => {
 
 function editor(
   doc: string,
-  options: { compact?: boolean; readOnly?: boolean; raw?: boolean; reporter?: boolean } = {},
+  options: { readOnly?: boolean; raw?: boolean; reporter?: boolean } = {},
 ) {
-  const onPanel = vi.fn();
   view = new EditorView({
     state: EditorState.create({
       doc,
@@ -40,8 +39,6 @@ function editor(
         ...(options.reporter ? [hunkReporter] : []),
         hunkExtensions(),
         hunkHost.of({
-          compact: options.compact ?? false,
-          onPanel,
           ...(options.reporter ? { onDecided: recordDecisions } : {}),
         }),
         rawMode.init(() => options.raw ?? false),
@@ -50,7 +47,7 @@ function editor(
     }),
   });
   document.body.append(view.dom);
-  return { view, onPanel };
+  return { view };
 }
 
 const text = (v: EditorView) => v.state.doc.toString();
@@ -59,7 +56,7 @@ const key = (v: EditorView, init: KeyboardEventInit) =>
   runScopeHandlers(v, new KeyboardEvent('keydown', init), 'editor');
 const buttons = (v: EditorView, label: string) =>
   [...v.dom.querySelectorAll<HTMLButtonElement>('.cm-ai-actions button')].filter(
-    (button) => button.textContent === label,
+    (button) => button.getAttribute('aria-label') === label,
   );
 
 const before = 'keep 1\nold a\nkeep 2\nold b\nkeep 3';
@@ -83,8 +80,8 @@ describe('AI hunks', () => {
     expect(hunks(v)).toHaveLength(2);
     const old = [...v.dom.querySelectorAll('.cm-ai-old-line')].map((line) => line.textContent);
     expect(old).toEqual(['old a', 'old b']);
-    expect(buttons(v, 'Keep')).toHaveLength(2);
-    expect(buttons(v, 'Undo')).toHaveLength(2);
+    expect(buttons(v, 'Keep this change')).toHaveLength(2);
+    expect(buttons(v, 'Undo this change')).toHaveLength(2);
   });
 
   it('draws the old lines as the editor does, and raw mode shows the markup', async () => {
@@ -119,8 +116,11 @@ describe('AI hunks', () => {
     expect(row).not.toBeNull();
     expect(row!.closest('.cm-line')).toBeNull();
     expect(row!.textContent).toContain('AI change 1 of 1');
-    expect(buttons(v, 'Keep')).toHaveLength(1);
-    expect(buttons(v, 'Undo')).toHaveLength(1);
+    expect(buttons(v, 'Keep this change')).toHaveLength(1);
+    expect(buttons(v, 'Undo this change')).toHaveLength(1);
+    expect(row!.querySelectorAll('button svg')).toHaveLength(2);
+    expect(buttons(v, 'Keep this change')[0]!.title).toBe('Keep this change (Ctrl+Enter)');
+    expect(buttons(v, 'Undo this change')[0]!.title).toBe('Undo this change (Ctrl+Shift+Enter)');
   });
 
   it('washes every line of a multi-paragraph draft, blank lines included', async () => {
@@ -159,7 +159,7 @@ describe('AI hunks', () => {
     expect(v.dom.querySelector('.cm-ai-ins')?.textContent).toBe('new');
     expect(text(v)).toBe('Hits with a long line of new text.');
     expect(v.dom.querySelectorAll('.cm-ai-actions')).toHaveLength(1);
-    buttons(v, 'Undo')[0]!.click();
+    buttons(v, 'Undo this change')[0]!.click();
     expect(text(v)).toBe('Hits with a long line of old text.');
   });
 
@@ -232,7 +232,7 @@ describe('AI hunks', () => {
   it('Keep leaves the text and drops the hunk; Ctrl+Z brings the hunk back', () => {
     const { view: v } = editor(before);
     applyProposal(v, after);
-    buttons(v, 'Keep')[0]!.click();
+    buttons(v, 'Keep this change')[0]!.click();
     expect(text(v)).toBe(after);
     expect(hunks(v)).toHaveLength(1);
     undo(v);
@@ -245,7 +245,7 @@ describe('AI hunks', () => {
   it('Undo puts the old line back; Ctrl+Z restores the new line and its hunk', () => {
     const { view: v } = editor(before);
     applyProposal(v, after);
-    buttons(v, 'Undo')[1]!.click();
+    buttons(v, 'Undo this change')[1]!.click();
     expect(text(v)).toBe('keep 1\nnew a\nkeep 2\nold b\nkeep 3');
     expect(hunks(v)).toHaveLength(1);
     undo(v);
@@ -340,7 +340,7 @@ describe('AI hunks', () => {
     const { view: v } = editor('a\nb\nc');
     applyProposal(v, 'a\nc');
     expect(v.dom.querySelector('.cm-ai-old .cm-ai-actions')).not.toBeNull();
-    buttons(v, 'Undo')[0]!.click();
+    buttons(v, 'Undo this change')[0]!.click();
     expect(text(v)).toBe('a\nb\nc');
   });
 
@@ -355,13 +355,21 @@ describe('AI hunks', () => {
     expect(v.dom.querySelector('.cm-ai-old, .cm-ai-new')).toBeNull();
   });
 
-  it('a phone shows one Review chip that opens the panel', () => {
-    const { view: v, onPanel } = editor(before, { compact: true });
+  it('every change gets the same action row, with the note control ahead of keep and undo', () => {
+    const { view: v } = editor(before);
     applyProposal(v, after);
-    expect(buttons(v, 'Keep')).toHaveLength(0);
-    buttons(v, 'Review')[1]!.click();
-    expect(onPanel).toHaveBeenCalledWith(1);
-    expect(hunksOf(v.state).active).toBe(1);
+    const rows = [...v.dom.querySelectorAll('.cm-ai-actions')];
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.querySelector('.cm-ai-note')).not.toBeNull();
+      expect([...row.querySelectorAll('button')].map((button) => button.textContent)).toEqual([
+        '',
+        '',
+      ]);
+      expect(
+        [...row.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')),
+      ).toEqual(['Keep this change', 'Undo this change']);
+    }
   });
 
   it('does nothing in a read-only editor or when the proposal is the same text', () => {

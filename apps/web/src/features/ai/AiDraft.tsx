@@ -13,9 +13,9 @@ import type { ScopedMarkupGlobals } from '../editor/markupScope';
 import pageStyles from '../tooltip/TooltipPage.module.scss';
 import { buildPack } from './contextPack';
 import { entryInputs, stableInputs } from './gather';
+import { AiIcon } from './aiIcons';
 import {
   applyProposal,
-  hunkHost,
   hunksOf,
   jumpToHunk,
   keepHunks,
@@ -93,10 +93,11 @@ type Phase =
   | { kind: 'message'; text: string };
 
 /**
- * "Draft with AI" (spec 9.1) or, while the editor holds AI changes, their count, which opens Next
- * change, Keep all, Undo all, and the model's notes (9.4). The Draft popover picks the key and model, takes an optional one-line instruction, and
- * runs; the editor stays editable meanwhile and the proposal is diffed against the text as it is
- * when the reply arrives. Nothing is saved: the changes are an ordinary unsaved draft.
+ * "Draft with AI" (spec 9.1) or, while the editor holds AI changes, their count, which opens
+ * Next change, the note, Keep all, and Undo all (9.4). The Draft popover picks the key and model,
+ * takes an optional one-line instruction, and runs; the editor stays editable meanwhile and the
+ * proposal is diffed against the text as it is when the reply arrives. Nothing is saved: the
+ * changes are an ordinary unsaved draft.
  */
 export function AiDraft(props: AiDraftProps) {
   const { hash, editor } = props;
@@ -105,7 +106,7 @@ export function AiDraft(props: AiDraftProps) {
   const [notes, setNotes] = useState('');
   const count = useAiHunks((state) => state.counts[hash] ?? 0);
   const { pathname } = useLocation();
-  // A phone reviews changes one by one in the editor's big-button panel.
+  // Next change is desktop only: a phone decides each change in its own row.
   const phone = useMedia(phoneQuery);
 
   // Leaving the entry waits while changes are undecided (the route blocker shows why).
@@ -157,22 +158,6 @@ export function AiDraft(props: AiDraftProps) {
           return (
             <div className={styles.form}>
               <p className={styles.note}>{decideFirstMessage(count, !phone)}</p>
-              <DraftNoteField hash={hash} />
-              {/* On a phone the long Review button has its own row, so the pair below stays whole. */}
-              {phone && (
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    className={styles.secondary}
-                    onClick={then((view) => {
-                      view.state.facet(hunkHost).onPanel(hunksOf(view.state).active);
-                      return true;
-                    })}
-                  >
-                    Review one by one
-                  </button>
-                </div>
-              )}
               <div className={styles.actions}>
                 {!phone && (
                   <button
@@ -184,11 +169,24 @@ export function AiDraft(props: AiDraftProps) {
                     Next change
                   </button>
                 )}
-                <button type="button" className={styles.secondary} onClick={then(keepHunks)}>
-                  Keep all
+                <DraftNote hash={hash} editor={editor} />
+                <button
+                  type="button"
+                  className={styles.icon}
+                  aria-label="Keep all changes"
+                  title="Keep all changes"
+                  onClick={then(keepHunks)}
+                >
+                  <AiIcon name="keep" />
                 </button>
-                <button type="button" className={styles.secondary} onClick={then(undoHunks)}>
-                  Undo all
+                <button
+                  type="button"
+                  className={styles.icon}
+                  aria-label="Undo all changes"
+                  title="Undo all changes"
+                  onClick={then(undoHunks)}
+                >
+                  <AiIcon name="undo" />
                 </button>
               </div>
               {notes && (
@@ -590,21 +588,43 @@ function DraftForm({
 }
 
 /** One note on the whole draft run (the owner's archive keeps it with the changes). */
-function DraftNoteField({ hash }: { hash: number }) {
+function DraftNote({ hash, editor }: { hash: number; editor(): EditorView | null }) {
   const owner = useAuthStore((state) => state.user?.aiArchive === true);
   const note = useDraftNote(hash);
   if (!owner) return null;
+  const noted = note.trim() !== '';
+  const title = noted ? 'Edit the note on this draft' : 'Add a note on this draft';
   return (
-    <label className={styles.draftNote}>
-      <span>Note on this draft</span>
-      <textarea
-        rows={2}
-        maxLength={aiNoteLimit}
-        value={note}
-        placeholder="What went wrong with the whole draft?"
-        onChange={(event) => setDraftNote(hash, event.target.value)}
-      />
-    </label>
+    <Popover
+      label="Note on this draft"
+      trigger={
+        <>
+          <AiIcon name="note" />
+          {noted && <span className={styles.dot} aria-hidden="true" />}
+        </>
+      }
+      triggerLabel={title}
+      triggerTitle={title}
+      width={300}
+      onClose={(restoredFocus) => {
+        if (restoredFocus) editor()?.focus();
+      }}
+    >
+      <label className={styles.draftNote}>
+        <textarea
+          autoFocus
+          aria-label="Note on this draft"
+          rows={3}
+          maxLength={aiNoteLimit}
+          value={note}
+          placeholder="What went wrong with the whole draft?"
+          onChange={(event) => setDraftNote(hash, event.target.value)}
+        />
+        <span className={styles.count}>
+          {note.length} / {aiNoteLimit}
+        </span>
+      </label>
+    </Popover>
   );
 }
 
