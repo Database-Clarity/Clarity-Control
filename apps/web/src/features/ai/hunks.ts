@@ -20,6 +20,7 @@ import { INLINE_MAX_SHARE } from '../compendium/compendiumDiffProjection';
 import { Drawn } from '../editor/help/Drawn';
 import { rawMode } from '../editor/symbols';
 import { changedInkShare } from '../manifest/manifestText';
+import { HunkNote } from './HunkNote';
 import { lineEdits, oldLines, type LineEdit } from './lineDiff';
 
 /**
@@ -35,12 +36,16 @@ import { lineEdits, oldLines, type LineEdit } from './lineDiff';
  */
 export interface Hunk extends Omit<LineEdit, 'insert'> {
   id: number;
+  /** The model's new text for this change, as proposed (the archive keeps it). */
+  next: string;
 }
 
 export interface HunkHost {
   /** A phone: the widget is one chip that opens the big-button panel. */
   compact: boolean;
   onPanel(index: number): void;
+  /** A Keep/Undo was applied to these hunks: the draft run records their fate. */
+  onDecided?(ids: readonly number[], decision: 'kept' | 'undone', english: string): void;
 }
 
 const noHost: HunkHost = { compact: false, onPanel: () => undefined };
@@ -142,8 +147,13 @@ let nextId = 1;
  * Puts a proposal into the editor as hunks: one transaction (one undo step) that turns the text
  * as it is now into `proposal`, line by line. False when nothing would change or the editor is
  * read-only. The text then goes through the editor's ordinary change path: an unsaved draft.
+ * `onApplied` sees the hunks (their proposed new text) for the archive.
  */
-export function applyProposal(view: EditorView, proposal: string): boolean {
+export function applyProposal(
+  view: EditorView,
+  proposal: string,
+  onApplied?: (hunks: readonly Hunk[]) => void,
+): boolean {
   if (view.state.readOnly) return false;
   const edits = lineEdits(view.state.doc.toString(), proposal);
   if (!edits.length) return false;
@@ -151,6 +161,7 @@ export function applyProposal(view: EditorView, proposal: string): boolean {
   const hunks = edits.map(({ insert, ...edit }): Hunk => ({
     ...edit,
     id: nextId++,
+    next: insert,
     from: changes.mapPos(edit.from, -1),
     to: changes.mapPos(edit.from, -1) + insert.length,
   }));
@@ -165,6 +176,7 @@ export function applyProposal(view: EditorView, proposal: string): boolean {
     userEvent: 'input.ai',
     scrollIntoView: true,
   });
+  onApplied?.(hunks);
   return true;
 }
 
@@ -178,6 +190,11 @@ export function keepHunks(view: EditorView, ids?: readonly number[]): boolean {
     annotations: [isolateHistory.of('full')],
     userEvent: 'input.ai.keep',
   });
+  view.state.facet(hunkHost).onDecided?.(
+    chosen.map((hunk) => hunk.id),
+    'kept',
+    view.state.doc.toString(),
+  );
   return true;
 }
 
@@ -195,6 +212,11 @@ export function undoHunks(view: EditorView, ids?: readonly number[]): boolean {
     userEvent: 'input.ai.undo',
     scrollIntoView: true,
   });
+  view.state.facet(hunkHost).onDecided?.(
+    chosen.map((hunk) => hunk.id),
+    'undone',
+    view.state.doc.toString(),
+  );
   view.focus();
   return true;
 }
@@ -281,10 +303,19 @@ class ActionsWidget extends WidgetType {
         view.state.facet(hunkHost).onPanel(this.index);
       });
     else {
+      // The note control comes first so Keep and Undo keep their places at the right edge.
+      const note = document.createElement('span');
+      note.className = 'cm-ai-note';
+      root.append(note);
+      drawLater(note, createElement(HunkNote, { hunkId: this.id }));
       add('Keep', 'Keep this change (Ctrl+Enter)', () => keepHunks(view, [this.id]));
       add('Undo', 'Put the old lines back (Ctrl+Shift+Enter)', () => undoHunks(view, [this.id]));
     }
     return root;
+  }
+  destroy(dom: HTMLElement) {
+    const note = dom.querySelector<HTMLElement>('.cm-ai-note');
+    if (note) undraw(note);
   }
   ignoreEvent() {
     return true;
@@ -594,6 +625,8 @@ const theme = EditorView.baseTheme({
     padding: '0 2px 0 6px',
     whiteSpace: 'nowrap',
   },
+  // The note control's React root takes no box of its own: its button is one of the row's.
+  '.cm-ai-note': { display: 'contents' },
   // The row's quiet caption; the buttons take the right side.
   '.cm-ai-actions-label': {
     marginRight: 'auto',

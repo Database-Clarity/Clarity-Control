@@ -93,6 +93,26 @@
   white-space: pre-wrap;
 }
 
+// The whole-draft note: a compact multi-line field under its quiet caption.
+.draftNote {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+
+  > span {
+    color: var(--text2);
+  }
+
+  textarea {
+    @include controls.field;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 3.25rem;
+    padding-block: 0.25rem;
+    resize: vertical;
+  }
+}
+
 .failure {
   display: flex;
   flex-direction: column;

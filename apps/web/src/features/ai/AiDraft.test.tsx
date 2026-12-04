@@ -148,7 +148,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   setStyleGuideFetcher();
-  useAiHunks.setState({ counts: {} });
+  useAiHunks.setState({ counts: {}, sessions: {} });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });

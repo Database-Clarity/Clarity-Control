@@ -7,14 +7,25 @@
 export const styleGuideUrl =
   'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/editor-data/ai/style-guide.md';
 
+/** The guide and the Git blob SHA-1 a proposal record stores beside it (spec 13 Q2). */
 export type StyleGuide =
-  { status: 'ready'; text: string } | { status: 'missing' } | { status: 'failed' };
+  { status: 'ready'; text: string; sha: string } | { status: 'missing' } | { status: 'failed' };
 
 type Fetcher = (url: string) => Promise<Response>;
 const network: Fetcher = (url) =>
   fetch(`${url}?at=${Date.now()}`, { credentials: 'omit', cache: 'no-cache' });
 let fetcher: Fetcher = network;
 let session: Promise<StyleGuide> | undefined;
+
+/** Git's blob id of the exact bytes served: sha1("blob <length>\0" + content). */
+async function blobSha(bytes: ArrayBuffer): Promise<string> {
+  const header = new TextEncoder().encode(`blob ${bytes.byteLength}\0`);
+  const whole = new Uint8Array(header.length + bytes.byteLength);
+  whole.set(header);
+  whole.set(new Uint8Array(bytes), header.length);
+  const digest = await crypto.subtle.digest('SHA-1', whole);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 
 /** Tests: a stand-in for the network, and a fresh session. */
 export function setStyleGuideFetcher(next?: Fetcher) {
@@ -27,8 +38,11 @@ export function loadStyleGuide(): Promise<StyleGuide> {
     async (response): Promise<StyleGuide> => {
       if (response.status === 404) return { status: 'missing' };
       if (!response.ok) return { status: 'failed' };
-      const text = await response.text();
-      return text.trim() ? { status: 'ready', text } : { status: 'missing' };
+      const bytes = await response.arrayBuffer();
+      const text = new TextDecoder().decode(bytes);
+      return text.trim()
+        ? { status: 'ready', text, sha: await blobSha(bytes) }
+        : { status: 'missing' };
     },
     (): StyleGuide => ({ status: 'failed' }),
   );

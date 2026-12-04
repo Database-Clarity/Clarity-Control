@@ -145,6 +145,8 @@ export function SettingsContent() {
   const snippets = useAuthStore((auth) => Boolean(auth.user?.role));
   // Only people with AI access (maintainers, and anyone ticked on the Team page) see AI keys.
   const ai = useAuthStore((auth) => auth.user?.ai === 'own-key' && Boolean(auth.user.role));
+  // The owner's drafts, notes, and saved English are stored for style-guide updates (S6).
+  const aiArchive = useAuthStore((auth) => auth.user?.aiArchive === true);
   // The size setting only does something where the touch sizes apply.
   const touch = useMedia(touchQuery);
   // Phones: a setting whose value is long (over 24 characters) takes the full line under its label.
@@ -338,6 +340,11 @@ export function SettingsContent() {
             Use your own provider key. Drafting sends public data and your unsaved text to the
             provider you choose.
           </p>
+          {aiArchive && (
+            <p className={styles.hint}>
+              AI drafts, your notes, and the text you save are stored for style-guide updates.
+            </p>
+          )}
           <AiKeys />
         </fieldset>
       )}

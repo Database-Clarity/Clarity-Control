@@ -2,6 +2,7 @@ import { useReducer } from 'react';
 import type { EditorView } from '@codemirror/view';
 import { Overlay } from '../editor/StatusBar';
 import statusStyles from '../editor/StatusBar.module.scss';
+import { HunkNote } from './HunkNote';
 import { hunksOf, jumpToHunk, keepHunks, undoHunks } from './hunks';
 
 /**
@@ -53,6 +54,7 @@ export function HunkPanel({
             >
               Undo
             </button>
+            <HunkNote hunkId={hunk.id} />
           </>
         )}
         {hunks.length > 1 && !readOnly && (

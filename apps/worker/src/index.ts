@@ -2,7 +2,7 @@ import publisherConfig from '../../../config/publisher.json';
 import { permissionsSchema, translationPublishContract, visibleWorklists } from '@clarity/core';
 import { ZodError } from 'zod';
 import { agentGuidance } from './agentGuidance.js';
-import { aiGrantOf, aiRoute, readTeam } from './ai.js';
+import { aiGrantOf, aiRoute, readTeam, ARCHIVE_OWNER_GITHUB_ID, purgeAiProposals } from './ai.js';
 import { callback, identity, login, siteOrigins } from './auth.js';
 import { managePermissions, history } from './admin.js';
 import { compendiumRefresh } from './compendium.js';
@@ -99,6 +99,8 @@ async function route(request: Request, env: Env): Promise<Response> {
       languages: config.users[String(user.id)]?.languages ?? [],
       // AI drafting with the person's own key (AI spec section 3): read at this head.
       ai: aiGrantOf(team ?? (await readTeam(github, head)), user),
+      // The owner's AI drafts and notes go to the proposal archive (S6); nobody else's do.
+      ...(user.id === ARCHIVE_OWNER_GITHUB_ID ? { aiArchive: true } : {}),
       ...(manages.length ? { manages } : {}),
       // The shared built-in worklists this account sees (maintainers: all of them).
       worklists: visibleWorklists(config, role),
@@ -178,7 +180,11 @@ const worker: {
   // batches; every other trigger keeps today's hourly report purge, so it stays hourly.
   scheduled(event, env, context) {
     if (event?.cron === minuteCron) context.waitUntil(scheduleTick(env));
-    else context.waitUntil(purgeReports(env));
+    else {
+      context.waitUntil(purgeReports(env));
+      // The same hourly trigger drops proposal archive rows past 180 days (S6).
+      context.waitUntil(purgeAiProposals(env));
+    }
   },
   async fetch(request, env) {
     const origin = request.headers.get('Origin');
