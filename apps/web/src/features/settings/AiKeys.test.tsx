@@ -201,6 +201,36 @@ describe('AI keys in Settings', () => {
     expect(effort.value).toBe('low');
   });
 
+  it('keeps a saved effort when the model list reports no levels', async () => {
+    const openKey: keysApi.AiKey = {
+      ...stored,
+      kind: 'openai',
+      baseUrl: 'https://openrouter.ai/api/v1/',
+      defaultModel: 'gone',
+      defaultEffort: 'high',
+    };
+    vi.mocked(keysApi.listAiKeys).mockResolvedValue([openKey]);
+    vi.mocked(keysApi.listAiModels).mockResolvedValue([{ id: 'other', label: 'Other' }]);
+    vi.mocked(keysApi.updateAiKey).mockImplementation(async (id, change) => ({
+      ...openKey,
+      ...change,
+    }));
+    await act(async () => root.render(<AiKeys />));
+    await click('Edit Mine');
+    await act(async () => {});
+    expect(
+      [...host.querySelectorAll('form label')].some((element) =>
+        element.textContent?.startsWith('Default effort'),
+      ),
+    ).toBe(false);
+    await act(async () => host.querySelector('form')!.requestSubmit());
+    expect(keysApi.updateAiKey).toHaveBeenCalledWith(openKey.id, {
+      label: 'Mine',
+      defaultModel: 'gone',
+      defaultEffort: 'high',
+    });
+  });
+
   it('deletes only after a second confirmation', async () => {
     vi.mocked(keysApi.deleteAiKey).mockResolvedValue();
     await act(async () => root.render(<AiKeys />));

@@ -384,7 +384,12 @@ function EditKeyForm({
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!label.trim() || busy) return;
-    void onSave({ label: label.trim(), defaultModel: model.trim(), defaultEffort: chosen });
+    void onSave({
+      label: label.trim(),
+      defaultModel: model.trim(),
+      // A hidden effort control (no reported levels) leaves the stored value alone.
+      defaultEffort: efforts?.length ? chosen : entry.defaultEffort,
+    });
   }
   return (
     <form className={styles.form} onSubmit={submit} aria-label={`Edit ${entry.label}`}>
