@@ -174,7 +174,7 @@ export async function aiStub(request) {
           completion_tokens_details: { reasoning_tokens: 8 },
         },
       }),
-      data('[DONE]'),
+      'data: [DONE]\n\n',
     ];
     return stream(blocks, {
       'content-type': 'text/event-stream; charset=utf-8',
