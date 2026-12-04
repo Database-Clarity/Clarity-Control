@@ -35,7 +35,6 @@ describe('Compendium cell annotations', () => {
     { hex: '#fbbdec', sample: 'Prismatic', meaning: 'prismatic' },
     { hex: '#a4c2f4', sample: '71', meaning: 'pve' },
     { hex: '#ea9999', sample: '[24]', meaning: 'pvp' },
-    { hex: '#ffd966', sample: "Caliban's Hand", meaning: 'exotic' },
     { hex: '#fdd24d', sample: 'Vanishing Execution', meaning: 'exotic' },
   ];
 

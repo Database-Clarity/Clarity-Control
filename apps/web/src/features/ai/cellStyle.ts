@@ -62,9 +62,8 @@ const CELL_COLOURS: Readonly<Record<string, CellMeaning>> = {
   // The Landing key at R22C5/R22C12: PvP values red, PvE values light blue.
   '#a4c2f4': 'pve',
   '#ea9999': 'pvp',
-  // Yellow exotic names/traits (Caliban's Hand, Screaming Swarm, ↑Catalyst). Enhanced values
-  // carry the same yellow but start with ↑ and are skipped below.
-  '#ffd966': 'exotic',
+  // Exotic armor/class-item perk names (Vanishing Execution, Skittering Stinger). The general
+  // sheet yellow (#ffd966) also marks Super/orb terms, so it stays plain and is in the annex.
   '#fdd24d': 'exotic',
 };
 
@@ -78,7 +77,7 @@ const DESCRIPTIONS: Readonly<Record<CellMeaning | 'small', string>> = {
   prismatic: 'the sheet’s Prismatic colour',
   pve: 'PvE values',
   pvp: 'PvP values',
-  exotic: 'the sheet’s yellow exotic name or trait',
+  exotic: 'the sheet’s exotic perk-name colour',
   small: 'smaller extension text, e.g. the +X a subclass fragment adds',
 };
 
