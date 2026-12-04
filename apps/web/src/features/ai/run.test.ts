@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { failureMessage, runDraft, type DraftRun } from './run';
+import { failureMessage, runDraft, type DraftProgress, type DraftRun } from './run';
 import type { AiKey } from './relay';
 import {
   anthropicStream,
@@ -104,6 +104,34 @@ describe('runDraft', () => {
       'session',
     );
     expect(next).not.toBe(sessions[0]);
+  });
+
+  it('times both the call and its repair, and reports live phases and words', async () => {
+    let now = 0;
+    const clock = () => (now += 1000);
+    const progress: DraftProgress = { repair: false, phase: 'waiting', words: 0 };
+    answers({ text: proposalJson('Grants <bad') }, { text: proposalJson('Grants Stasis.') });
+    const result = await draft({ clock, progress });
+    expect(result).toMatchObject({ kind: 'ok', repaired: true });
+    if (result.kind !== 'ok') return;
+    // Every mark comes from the injected clock, including the headers that name the first byte.
+    expect(result.timings).toEqual([
+      { requestStart: 1000, headers: 2000, firstAnswer: 3000, end: 4000 },
+      { requestStart: 5000, headers: 6000, firstAnswer: 7000, end: 8000 },
+    ]);
+    expect(progress).toEqual({ repair: true, phase: 'writing', words: expect.any(Number) });
+    expect(progress.words).toBeGreaterThan(0);
+  });
+
+  it('keeps the timing of a call that fails before any reply', async () => {
+    let now = 0;
+    apiRequest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const result = await draft({ clock: () => (now += 1000) });
+    expect(result.kind).toBe('failed');
+    if (result.kind !== 'failed') return;
+    expect(result.timings).toHaveLength(1);
+    expect(result.timings[0]).toMatchObject({ requestStart: 1000, end: 2000 });
+    expect(result.timings[0]!.headers).toBeUndefined();
   });
 
   it('refuses after one failed repair and keeps the text to copy', async () => {
