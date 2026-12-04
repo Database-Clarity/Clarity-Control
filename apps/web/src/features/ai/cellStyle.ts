@@ -103,7 +103,6 @@ const BODY_COLOURS = new Set([
   '#f3f3f3', // near-white labels
   '#efefef', // near-white emphasis
   '#ffffff', // white
-  '#666666', // grey emphasis
   '#a7a7a7', // grey (blank runs only)
   '#a09fa4', // grey (blank runs only)
   '#353c45', // dark grey (blank runs only)
@@ -189,7 +188,7 @@ interface StyledRun {
   small: boolean;
 }
 
-/** The colour of the cell's dominant text: the most non-whitespace characters, not spaces. */
+/** The colour of the cell's dominant text: the most characters among non-blank runs. */
 function dominantColour(cell: CompendiumCell): string | undefined {
   const weights = new Map<string, number>();
   for (const run of cell.runs) {

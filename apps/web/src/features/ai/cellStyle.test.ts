@@ -262,7 +262,7 @@ const census: Record<CellTag | 'body', string[]> = {
     '#372a25',
     '#b85f02',
   ],
-  grey: ['#999999'],
+  grey: ['#999999', '#666666'],
   body: [
     '#cccccc',
     '#d9d9d9',
@@ -275,7 +275,6 @@ const census: Record<CellTag | 'body', string[]> = {
     '#353c45',
     '#ffffff',
     '#efefef',
-    '#666666',
     '#a09fa4',
     '#a7a7a7',
     '#000000',
@@ -382,12 +381,13 @@ describe('Compendium cell annotations', () => {
 
   it('merges adjacent runs with the same tag and ignores bold and hexes', () => {
     const merged = cell([
-      { text: 'Solar', color: '#f6b26b', bold: true, sizePt: 9 },
-      { text: ' Damage', color: '#f6b26b', sizePt: 9 },
+      { text: 'Default text ', color: '#cccccc', sizePt: 9 },
+      { text: 'Arc', color: '#89cdd1', bold: true, sizePt: 9 },
+      { text: ' Damage', color: '#89cdd1', sizePt: 9 },
       { text: ' plain', color: '#cccccc', bold: true, sizePt: 9 },
     ]);
     const text = annotatedCellText(merged);
-    expect(body(text)).toBe('{solar}Solar Damage{/solar} plain');
+    expect(body(text)).toBe('Default text {teal}Arc Damage{/teal} plain');
     expect(text).not.toContain('{b}');
     expect(text).not.toMatch(/#[0-9a-f]{6}/);
   });
@@ -400,11 +400,12 @@ describe('Compendium cell annotations', () => {
     expect(annotatedCellText(blank)).toBe('   \n');
 
     const gap = cell([
-      { text: 'Scorch', color: '#f6b26b', sizePt: 9 },
-      { text: '   ', color: '#f6b26b', sizePt: 9 },
-      { text: 'Damage', color: '#f6b26b', sizePt: 9 },
+      { text: 'Default text ', color: '#cccccc', sizePt: 9 },
+      { text: 'Arc', color: '#89cdd1', sizePt: 9 },
+      { text: '   ', color: '#89cdd1', sizePt: 9 },
+      { text: 'Damage', color: '#89cdd1', sizePt: 9 },
     ]);
-    expect(body(annotatedCellText(gap))).toBe('{solar}Scorch   Damage{/solar}');
+    expect(body(annotatedCellText(gap))).toBe('Default text {teal}Arc   Damage{/teal}');
   });
 
   it('does not call an enhanced ↑ value exotic', () => {
