@@ -26,6 +26,15 @@ export function anthropicEffortOf(value: string): AnthropicEffort {
     ? (value as AnthropicEffort)
     : 'medium';
 }
+/**
+ * The levels an Anthropic model marks supported under `capabilities.effort` (the live Models API
+ * names one `{supported}` entry per level, not an array). None named means the fixed set stands.
+ */
+export function effortLevelsOf(value: unknown): AnthropicEffort[] | undefined {
+  const effort = value as Record<string, { supported?: unknown } | null> | undefined;
+  const levels = anthropicEfforts.filter((level) => effort?.[level]?.supported === true);
+  return levels.length ? levels : undefined;
+}
 /** Display names for the levels; anything unreported is shown as its raw value. */
 export const effortLabels: Record<string, string> = {
   '': 'Provider default',
@@ -216,9 +225,7 @@ const anthropicModels = z.object({
                 .optional(),
             })
             .optional(),
-          effort: z
-            .object({ supported: z.boolean(), levels: z.array(z.string()).optional() })
-            .optional(),
+          effort: z.object({ supported: z.boolean() }).passthrough().optional(),
         })
         .nullish(),
     }),
@@ -253,13 +260,14 @@ export async function listAiModels(key: AiKey, signal?: AbortSignal): Promise<Ai
           model.capabilities?.thinking?.types?.adaptive?.supported &&
           model.capabilities.effort?.supported,
       )
-      .map((model) => ({
-        id: model.id,
-        label: model.display_name || model.id,
-        ...(model.capabilities?.effort?.levels
-          ? { efforts: model.capabilities.effort.levels }
-          : {}),
-      }));
+      .map((model) => {
+        const efforts = effortLevelsOf(model.capabilities?.effort);
+        return {
+          id: model.id,
+          label: model.display_name || model.id,
+          ...(efforts ? { efforts } : {}),
+        };
+      });
   return openAiModels
     .parse(value)
     .data.map((model) => ({ id: model.id, label: model.id, ...reasoningOf(model) }))

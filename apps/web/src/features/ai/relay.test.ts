@@ -16,6 +16,7 @@ const key: AiKey = {
   defaultEffort: '',
   createdAt: '2026-12-01T00:00:00Z',
 };
+const anthropicKey: AiKey = { ...key, kind: 'anthropic', baseUrl: '' };
 
 const rows = (data: readonly Record<string, unknown>[]) =>
   apiRequest.mockResolvedValue(Response.json({ data }));
@@ -70,6 +71,43 @@ describe('listModels', () => {
         efforts: ['max', 'high', 'medium', 'low', 'none'],
         defaultEffort: 'medium',
       },
+    ]);
+  });
+
+  it('reads the Anthropic per-level effort flags', async () => {
+    rows([
+      {
+        id: 'claude-opus-4-6',
+        display_name: 'Claude Opus 4.6',
+        capabilities: {
+          thinking: { types: { adaptive: { supported: true } } },
+          effort: {
+            supported: true,
+            low: { supported: true },
+            medium: { supported: true },
+            high: { supported: true },
+            xhigh: { supported: false },
+            max: { supported: true },
+          },
+        },
+      },
+      {
+        id: 'claude-sonnet-4-6',
+        display_name: 'Claude Sonnet 4.6',
+        capabilities: {
+          thinking: { types: { adaptive: { supported: true } } },
+          effort: { supported: true },
+        },
+      },
+    ]);
+    expect(await listModels(anthropicKey)).toEqual([
+      {
+        id: 'claude-opus-4-6',
+        label: 'Claude Opus 4.6',
+        structured: true,
+        efforts: ['low', 'medium', 'high', 'max'],
+      },
+      { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', structured: true },
     ]);
   });
 

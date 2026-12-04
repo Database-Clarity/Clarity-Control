@@ -245,6 +245,7 @@ function DraftForm({
   const [models, setModels] = useState<ModelOption[] | null>(null);
   const [model, setModel] = useState(lastChoice?.model ?? '');
   const [effort, setEffort] = useState('');
+  const [rewrite, setRewrite] = useState(false);
   const [instruction, setInstruction] = useState('');
   const input = useRef<HTMLInputElement>(null);
 
@@ -388,6 +389,7 @@ function DraftForm({
         manifestStats: stats,
         instruction,
       }),
+      rewrite,
     );
     const result = await runDraft({
       key,
@@ -507,6 +509,15 @@ function DraftForm({
           </select>
         </label>
       )}
+      <label className={styles.tick}>
+        <input
+          type="checkbox"
+          checked={rewrite}
+          disabled={running}
+          onChange={(event) => setRewrite(event.target.checked)}
+        />
+        Rewrite the text
+      </label>
       <label className={styles.field}>
         <span>Instruction</span>
         <input

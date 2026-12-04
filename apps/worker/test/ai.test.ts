@@ -335,6 +335,8 @@ describe('AI keys', () => {
     expect(
       (await put({ label: 'New', defaultModel: 'x', defaultEffort: 'x'.repeat(21) })).status,
     ).toBe(400);
+    // An edit that does not mention the effort keeps the stored one.
+    expect((await put({ label: 'New', defaultModel: 'gpt-x' })).status).toBe(200);
     const [key] = ((await (await call('/ai/keys')).json()) as { keys: Record<string, string>[] })
       .keys;
     expect(key).toMatchObject({
@@ -534,7 +536,18 @@ describe('relay', () => {
         body: prompt,
       })).status,
     ).toBe(200);
-    const [asked, missing, invalid, models, custom] = upstream;
+    const lookalike = await addKey({
+      ...openCodeGo,
+      label: 'Lookalike',
+      baseUrl: 'https://opencode.ai.evil.example.com/v1',
+    });
+    expect(
+      (await call(`/ai/relay/${lookalike}/chat?session=run-1234abcd`, {
+        method: 'POST',
+        body: prompt,
+      })).status,
+    ).toBe(200);
+    const [asked, missing, invalid, models, custom, fake] = upstream;
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     expect(asked!.url).toBe('https://opencode.ai/inference/go/v1/chat/completions');
     expect(asked!.headers.get('x-opencode-session')).toBe('run-1234abcd');
@@ -552,6 +565,9 @@ describe('relay', () => {
     expect(models!.method).toBe('GET');
     expect(models!.headers.get('x-opencode-session')).toBeNull();
     expect(custom!.headers.get('x-opencode-session')).toBeNull();
+    // A lookalike host is not opencode.ai, so it gets no session header either.
+    expect(fake!.url).toBe('https://opencode.ai.evil.example.com/v1/chat/completions');
+    expect(fake!.headers.get('x-opencode-session')).toBeNull();
   });
 
   it('requires Content-Length within 256 KB without reading the body', async () => {

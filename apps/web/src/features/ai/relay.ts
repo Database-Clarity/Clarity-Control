@@ -1,5 +1,6 @@
 import { apiRequest } from '../../services/apiAuth';
 import {
+  effortLevelsOf,
   listAiKeys as listStoredKeys,
   reasoningOf,
   structuredOf,
@@ -144,7 +145,7 @@ export async function listModels(key: AiKey): Promise<ModelOption[]> {
       const capabilities = row.capabilities as
         | {
             thinking?: { types?: { adaptive?: { supported?: boolean } } };
-            effort?: { supported?: boolean; levels?: unknown };
+            effort?: { supported?: boolean } & Record<string, unknown>;
           }
         | undefined;
       if (
@@ -152,15 +153,13 @@ export async function listModels(key: AiKey): Promise<ModelOption[]> {
         (!capabilities.thinking?.types?.adaptive?.supported || !capabilities.effort?.supported)
       )
         return [];
-      const levels = capabilities?.effort?.levels;
+      const efforts = effortLevelsOf(capabilities?.effort);
       return [
         {
           id,
           label: string(row.display_name) ?? id,
           structured: true,
-          ...(Array.isArray(levels)
-            ? { efforts: levels.filter((level): level is string => typeof level === 'string') }
-            : {}),
+          ...(efforts ? { efforts } : {}),
         },
       ];
     }
