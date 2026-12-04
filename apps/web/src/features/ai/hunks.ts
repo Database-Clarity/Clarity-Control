@@ -313,8 +313,11 @@ function undraw(host: HTMLElement) {
   const entry = drawnRoots.get(host);
   if (!entry) return;
   entry.destroyed = true;
-  entry.root?.unmount();
   drawnRoots.delete(host);
+  // After the current task, as the reference popover does: a widget also goes when the editor is
+  // destroyed during a React commit, where a synchronous unmount warns.
+  const { root } = entry;
+  if (root) queueMicrotask(() => root.unmount());
 }
 
 function oldLine(text: string) {

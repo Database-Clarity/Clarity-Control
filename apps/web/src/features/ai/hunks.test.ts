@@ -2,6 +2,8 @@
 import { history, redo, undo } from '@codemirror/commands';
 import { EditorState } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
+import { act, createElement, useEffect } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rawMode, toggleRaw } from '../editor/symbols';
 import {
@@ -366,5 +368,28 @@ describe('AI hunks', () => {
   it('jumping with no hunks is not handled, so the key falls through', () => {
     const { view: v } = editor(before);
     expect(jumpToHunk(v, 1)).toBe(false);
+  });
+
+  it('closing the editor during a React commit unmounts its drawn widgets without a warning', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    function Editor() {
+      useEffect(() => {
+        const { view: v } = editor('Hits with <arc/> here.\nold line here');
+        applyProposal(v, 'Hits with <void/> here.\ncompletely different words');
+        view = undefined;
+        return () => v.destroy();
+      }, []);
+      return null;
+    }
+    await act(async () => root.render(createElement(Editor)));
+    await act(async () => root.unmount());
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+    vi.unstubAllGlobals();
+    host.remove();
   });
 });
