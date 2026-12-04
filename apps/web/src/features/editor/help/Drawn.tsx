@@ -5,12 +5,21 @@ import { enhancedArrowSymbol, findSymbols, findTags } from '../symbols';
 import styles from './MarkupHelp.module.scss';
 
 /**
- * A help example written the way the editor shows it: with Raw off, icons and the enhanced arrow
- * are drawn as their symbols and a colour tag's text takes the tag's tint, its markup kept as the
- * editor shows it with the caret in the tag (the same finders as the editor's symbol view,
- * symbols.ts); with Raw on, the markup as stored.
+ * A text written the way the editor shows it: with Raw off, icons and the enhanced arrow are
+ * drawn as their symbols and a colour tag's text takes the tag's tint (the same finders as the
+ * editor's symbol view, symbols.ts); with Raw on, the markup as stored. `showMarkup` also shows
+ * the tag markup itself (the help sheet teaches it); without it the tags are hidden as in the
+ * editor, an element's opening tag drawn as its icon.
  */
-export function Drawn({ text, raw }: { text: string; raw: boolean }) {
+export function Drawn({
+  text,
+  raw,
+  showMarkup = true,
+}: {
+  text: string;
+  raw: boolean;
+  showMarkup?: boolean;
+}) {
   if (raw) return <>{text}</>;
   const symbols = findSymbols(text);
   const tags = findTags(text);
@@ -45,8 +54,9 @@ export function Drawn({ text, raw }: { text: string; raw: boolean }) {
     plain(at, tag.from, out);
     const inner: ReactNode[] = [];
     plain(tag.openTo, tag.closeFrom, inner);
-    // The tag's own markup stays: the sheet teaches it (the editor shows it while the caret is in it).
-    out.push(text.slice(tag.from, tag.openTo));
+    // The help sheet keeps the tag's own markup (it teaches it); the editor hides it.
+    if (showMarkup) out.push(text.slice(tag.from, tag.openTo));
+    else if (tag.element) out.push(icon(tag.name, tag.from));
     const tinted = !tag.element || elementTextTinted(text.slice(tag.openTo, tag.closeFrom));
     out.push(
       <span
@@ -58,8 +68,8 @@ export function Drawn({ text, raw }: { text: string; raw: boolean }) {
       >
         {inner}
       </span>,
-      text.slice(tag.closeFrom, tag.to),
     );
+    if (showMarkup) out.push(text.slice(tag.closeFrom, tag.to));
     at = tag.to;
   }
   plain(at, text.length, out);

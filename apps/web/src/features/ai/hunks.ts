@@ -12,6 +12,11 @@ import {
   type Transaction,
 } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
+import { Fragment, createElement } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
+import { Drawn } from '../editor/help/Drawn';
+import { rawMode } from '../editor/symbols';
 import { lineEdits, oldLines, type LineEdit } from './lineDiff';
 
 /**
@@ -245,10 +250,15 @@ class ActionsWidget extends WidgetType {
     );
   }
   toDOM(view: EditorView) {
-    const root = document.createElement('span');
+    // A row of its own above the change: the buttons never sit on the text.
+    const root = document.createElement('div');
     root.className = 'cm-ai-actions';
     root.setAttribute('role', 'group');
     root.setAttribute('aria-label', `AI change ${this.index + 1} of ${this.count}`);
+    const caption = document.createElement('span');
+    caption.className = 'cm-ai-actions-label';
+    caption.textContent = `AI change ${this.index + 1} of ${this.count}`;
+    root.append(caption);
     const add = (label: string, title: string, run: () => void) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -276,34 +286,83 @@ class ActionsWidget extends WidgetType {
   }
 }
 
-/** The replaced lines, read-only, above the new ones. Never part of the text. */
+/** The React roots of the drawn old lines, unmounted with their widget. */
+const oldLineRoots = new WeakMap<
+  HTMLElement,
+  { root: Root; rendered: boolean; destroyed: boolean }
+>();
+
+function oldLine(text: string) {
+  const line = document.createElement('div');
+  line.className = 'cm-ai-old-line';
+  // An empty line keeps its height.
+  line.textContent = text || '​';
+  return line;
+}
+
+/**
+ * The action row, then the replaced lines: read-only, above the new ones. Never part of the text.
+ * The lines are drawn as the editor shows text (Drawn: tags hidden, symbols and tints), or raw
+ * with the editor's raw toggle.
+ */
 class OldLinesWidget extends WidgetType {
   constructor(
     readonly lines: readonly string[],
-    readonly actions: ActionsWidget | null,
+    readonly raw: boolean,
+    readonly actions: ActionsWidget,
   ) {
     super();
   }
   eq(other: OldLinesWidget) {
     return (
+      other.raw === this.raw &&
       other.lines.join('\n') === this.lines.join('\n') &&
-      (other.actions === null) === (this.actions === null) &&
-      (!this.actions || this.actions.eq(other.actions!))
+      other.actions.eq(this.actions)
     );
   }
   toDOM(view: EditorView) {
     const root = document.createElement('div');
     root.className = 'cm-ai-old';
     root.setAttribute('aria-label', 'Replaced text');
-    this.lines.forEach((text, index) => {
-      const line = document.createElement('div');
-      line.className = 'cm-ai-old-line';
-      // An empty line keeps its height.
-      line.textContent = text || '​';
-      if (index === 0 && this.actions) line.append(this.actions.toDOM(view));
-      root.append(line);
-    });
+    root.append(this.actions.toDOM(view));
+    if (this.raw) {
+      for (const text of this.lines) root.append(oldLine(text));
+    } else {
+      const body = document.createElement('div');
+      body.className = 'cm-ai-old-rendered';
+      const entry = { root: createRoot(body), rendered: false, destroyed: false };
+      oldLineRoots.set(root, entry);
+      // After the dispatch: a flushSync here would flush the hunk count's React update before
+      // the AI draft closes its popover, leaving that popover open (AiDraft.tsx).
+      queueMicrotask(() => {
+        if (entry.destroyed) return;
+        flushSync(() =>
+          entry.root.render(
+            createElement(
+              Fragment,
+              null,
+              this.lines.map((text, index) =>
+                createElement(
+                  'div',
+                  { key: index, className: 'cm-ai-old-line' },
+                  createElement(Drawn, { text: text || '​', raw: false, showMarkup: false }),
+                ),
+              ),
+            ),
+          ),
+        );
+        entry.rendered = true;
+      });
+      root.append(body);
+    }
     return root;
+  }
+  destroy(dom: HTMLElement) {
+    const entry = oldLineRoots.get(dom);
+    if (!entry) return;
+    entry.destroyed = true;
+    if (entry.rendered) entry.root.unmount();
+    oldLineRoots.delete(dom);
   }
   ignoreEvent() {
     return true;
@@ -317,27 +376,35 @@ function decorate(state: EditorState): DecorationSet {
   const { hunks, active } = hunksOf(state);
   if (!hunks.length) return Decoration.none;
   const host = state.facet(hunkHost);
+  const raw = state.field(rawMode, false) ?? false;
   const ranges: Range<Decoration>[] = [];
   hunks.forEach((hunk, index) => {
     const span = newLines(state.doc, hunk);
     const actions = new ActionsWidget(hunk.id, index, hunks.length, host.compact);
     const old = oldLines(hunk);
     if (old.length) {
-      // Above the new lines: at the start of the first one, or after the line the run follows.
+      // The action row and the replaced lines, above the new lines: at the start of the first
+      // one, or after the line the run follows.
       const at = Math.min(hunk.from, state.doc.length);
       const side = hunk.lead ? 1 : -1;
       ranges.push(
         Decoration.widget({
-          widget: new OldLinesWidget(old, span ? null : actions),
+          widget: new OldLinesWidget(old, raw, actions),
           block: true,
           side,
         }).range(hunk.lead ? state.doc.lineAt(at).to : state.doc.lineAt(at).from),
+      );
+    } else if (span) {
+      // Nothing replaced: the action row alone, above the first new line.
+      ranges.push(
+        Decoration.widget({ widget: actions, block: true, side: -1 }).range(
+          state.doc.line(span[0]).from,
+        ),
       );
     }
     if (!span) return;
     for (let number = span[0]; number <= span[1]; number++)
       ranges.push((index === active ? newLineActive : newLine).range(state.doc.line(number).from));
-    ranges.push(Decoration.widget({ widget: actions, side: 1 }).range(state.doc.line(span[0]).to));
   });
   return Decoration.set(ranges, true);
 }
@@ -346,42 +413,35 @@ const theme = EditorView.baseTheme({
   // Three classes: the wash stays on the line holding the caret (over the active-line colour).
   '.cm-line.cm-ai-new': { background: 'var(--ins-wash)', position: 'relative' },
   '.cm-ai-old': {
-    background: 'var(--del-wash)',
     color: 'var(--del-ink)',
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
     userSelect: 'none',
   },
-  '.cm-ai-old-line': { position: 'relative', padding: '0 2px 0 6px' },
+  // The wash stays on the replaced lines, so the action row above them is chrome, not text.
+  '.cm-ai-old-line': {
+    position: 'relative',
+    padding: '0 2px 0 6px',
+    background: 'var(--del-wash)',
+  },
+  // Its own row, one text line tall: the change's buttons never sit on the words.
   '.cm-ai-actions': {
-    position: 'absolute',
-    top: '0',
-    right: '0.25rem',
     height: '1lh',
     display: 'flex',
     alignItems: 'center',
     gap: '0.25rem',
-    paddingLeft: '0.25rem',
+    padding: '0 2px 0 6px',
     whiteSpace: 'nowrap',
-    // The line's own (opaque) colour: text running under the buttons does not show between them.
-    background: 'var(--ins-wash)',
   },
-  // A short fade before the buttons: the line's words run on underneath them.
-  '.cm-ai-actions::before': {
-    position: 'absolute',
-    top: '0',
-    bottom: '0',
-    right: '100%',
-    width: '1.5rem',
-    content: "''",
-    background: 'linear-gradient(to right, transparent, var(--ins-wash))',
-    pointerEvents: 'none',
-  },
-  '.cm-ai-old .cm-ai-actions::before': {
-    background: 'linear-gradient(to right, transparent, var(--del-wash))',
-  },
-  '.cm-ai-old .cm-ai-actions': {
-    background: 'var(--del-wash)',
+  // The row's quiet caption; the buttons take the right side.
+  '.cm-ai-actions-label': {
+    marginRight: 'auto',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    fontFamily: 'system-ui, sans-serif',
+    fontSize: '0.6875rem',
+    lineHeight: '1',
+    color: 'var(--text2)',
   },
   '.cm-ai-actions button': {
     height: '1.125rem',
@@ -432,7 +492,7 @@ export function hunkExtensions(): Extension {
     hunkState,
     loads,
     hunkHistory,
-    EditorView.decorations.compute([hunkState, hunkHost], decorate),
+    EditorView.decorations.compute([hunkState, hunkHost, rawMode], decorate),
     theme,
     // Ahead of the conflict keys: F8 means AI changes while there are any (they come first,
     // a save cannot leave conflicts in text that still has undecided AI changes).

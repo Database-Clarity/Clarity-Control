@@ -3,6 +3,7 @@ import { history, redo, undo } from '@codemirror/commands';
 import { EditorState } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { rawMode, toggleRaw } from '../editor/symbols';
 import {
   applyProposal,
   clearHunks,
@@ -22,7 +23,10 @@ afterEach(() => {
   view = undefined;
 });
 
-function editor(doc: string, options: { compact?: boolean; readOnly?: boolean } = {}) {
+function editor(
+  doc: string,
+  options: { compact?: boolean; readOnly?: boolean; raw?: boolean } = {},
+) {
   const onPanel = vi.fn();
   view = new EditorView({
     state: EditorState.create({
@@ -31,6 +35,7 @@ function editor(doc: string, options: { compact?: boolean; readOnly?: boolean } 
         history(),
         hunkExtensions(),
         hunkHost.of({ compact: options.compact ?? false, onPanel }),
+        rawMode.init(() => options.raw ?? false),
         EditorState.readOnly.of(options.readOnly ?? false),
       ],
     }),
@@ -61,15 +66,52 @@ describe('AI hunks', () => {
     expect(v.dom.querySelectorAll('.cm-ai-new')).toHaveLength(2);
   });
 
-  it('shows each replaced line above its new line, outside the text', () => {
+  it('shows each replaced line above its new line, outside the text', async () => {
     const { view: v } = editor(before);
     applyProposal(v, after);
+    await Promise.resolve();
     expect(text(v)).toBe(after);
     expect(hunks(v)).toHaveLength(2);
     const old = [...v.dom.querySelectorAll('.cm-ai-old-line')].map((line) => line.textContent);
     expect(old).toEqual(['old a', 'old b']);
     expect(buttons(v, 'Keep')).toHaveLength(2);
     expect(buttons(v, 'Undo')).toHaveLength(2);
+  });
+
+  it('draws the old lines as the editor does, and raw mode shows the markup', async () => {
+    const { view: v } = editor('Hits with <solar Scorch /> and <arc/>.\nkeep');
+    applyProposal(v, 'Hits with fire.\nkeep');
+    await Promise.resolve();
+    const old = () => v.dom.querySelector('.cm-ai-old')!;
+    expect(old().textContent).not.toContain('<solar');
+    expect(old().textContent).not.toContain('<arc/>');
+    expect(old().textContent).toContain('Scorch');
+    expect(old().querySelector('[data-symbol="solar"]')).not.toBeNull();
+    expect(old().querySelector('[data-symbol="arc"]')).not.toBeNull();
+    v.dispatch({ effects: toggleRaw.of(true) });
+    expect(old().textContent).toContain('<solar Scorch />');
+    expect(old().querySelector('[data-symbol]')).toBeNull();
+    v.dispatch({ effects: toggleRaw.of(false) });
+    await Promise.resolve();
+    expect(old().querySelector('[data-symbol="solar"]')).not.toBeNull();
+  });
+
+  it('puts every action row above the change, never inside a text line', () => {
+    const { view: v } = editor(before);
+    applyProposal(v, after);
+    expect(v.dom.querySelectorAll('.cm-ai-actions')).toHaveLength(2);
+    expect(v.dom.querySelectorAll('.cm-line .cm-ai-actions')).toHaveLength(0);
+  });
+
+  it('a hunk with no old lines still gets its action row above the new lines', () => {
+    const { view: v } = editor('');
+    applyProposal(v, 'line one\nline two');
+    const row = v.dom.querySelector('.cm-ai-actions');
+    expect(row).not.toBeNull();
+    expect(row!.closest('.cm-line')).toBeNull();
+    expect(row!.textContent).toContain('AI change 1 of 1');
+    expect(buttons(v, 'Keep')).toHaveLength(1);
+    expect(buttons(v, 'Undo')).toHaveLength(1);
   });
 
   it('Keep leaves the text and drops the hunk; Ctrl+Z brings the hunk back', () => {
@@ -152,9 +194,10 @@ describe('AI hunks', () => {
     expect(text(v)).toBe('keep 1\nold a\nkeep 2\nnew b\nkeep 3');
   });
 
-  it('a hunk at the end of the text keeps its old lines above the new ones', () => {
+  it('a hunk at the end of the text keeps its old lines above the new ones', async () => {
     const { view: v } = editor('a\nb');
     applyProposal(v, 'a\nc\nd');
+    await Promise.resolve();
     expect([...v.dom.querySelectorAll('.cm-ai-old-line')].map((l) => l.textContent)).toEqual(['b']);
     undoHunks(v);
     expect(text(v)).toBe('a\nb');
