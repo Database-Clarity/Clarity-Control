@@ -615,7 +615,7 @@ function DraftNote({ hash, editor }: { hash: number; editor(): EditorView | null
         <textarea
           autoFocus
           aria-label="Note on this draft"
-          rows={3}
+          rows={2}
           maxLength={aiNoteLimit}
           value={note}
           placeholder="What went wrong with the whole draft?"
