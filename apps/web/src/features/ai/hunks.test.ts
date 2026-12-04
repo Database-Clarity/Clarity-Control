@@ -185,6 +185,27 @@ describe('AI hunks', () => {
     expect(v.dom.querySelectorAll('.cm-line.cm-ai-new')).toHaveLength(1);
   });
 
+  it('keeps an unchanged blank line between small edits plain, with no red block', async () => {
+    const { view: v } = editor('Hits with old text.\n\nHits with old text.');
+    applyProposal(v, 'Hits with new text.\n\nHits with new text.');
+    await Promise.resolve();
+    expect(hunks(v)).toHaveLength(1);
+    expect(v.dom.querySelector('.cm-ai-old')).toBeNull();
+    expect(v.dom.querySelectorAll('.cm-ai-del')).toHaveLength(2);
+    expect(v.dom.querySelectorAll('.cm-ai-ins')).toHaveLength(2);
+    expect(v.dom.querySelectorAll('.cm-line.cm-ai-new')).toHaveLength(0);
+  });
+
+  it('marks a blank line that gains text as added words, not a replaced line', async () => {
+    const { view: v } = editor('Old text.\n\nOld text.');
+    applyProposal(v, 'New text.\nMiddle line here.\nOld text.');
+    await Promise.resolve();
+    expect(hunks(v)).toHaveLength(1);
+    expect(v.dom.querySelector('.cm-ai-old')).toBeNull();
+    expect(v.dom.querySelector('.cm-ai-del')?.textContent).toBe('Old');
+    expect(v.dom.querySelectorAll('.cm-ai-ins')).toHaveLength(2);
+  });
+
   it('marks a small line inside and blocks a rewritten line in the same hunk', async () => {
     const { view: v } = editor('A long line with one small edit here.\nTotally old wording now.');
     applyProposal(v, 'A long line with one tiny edit here.\nCompletely different wording now.');

@@ -434,7 +434,13 @@ function inlineChanges(
   const lines: (LineWords | null)[] = [];
   for (let index = 0; index < old.length; index++) {
     const line = doc.line(span[0] + index);
-    if (!old[index] || !line.text) {
+    // A blank old line is not a rewrite: an unchanged one stays plain and a gained line is all
+    // added words. Only losing all of a line's text, or a heavy rewrite, keeps the red block.
+    if (!old[index]) {
+      lines.push({ at: line.from, parts: diffWords('', line.text) });
+      continue;
+    }
+    if (!line.text) {
       lines.push(null);
       continue;
     }
@@ -560,6 +566,7 @@ const theme = EditorView.baseTheme({
     textDecorationThickness: '1px',
     textUnderlineOffset: '3px',
     borderRadius: '2px',
+    padding: '0 1px',
     boxDecorationBreak: 'clone',
     WebkitBoxDecorationBreak: 'clone',
   },
@@ -570,6 +577,7 @@ const theme = EditorView.baseTheme({
     textDecorationThickness: '1px',
     textUnderlineOffset: '3px',
     borderRadius: '2px',
+    padding: '0 1px',
     boxDecorationBreak: 'clone',
     WebkitBoxDecorationBreak: 'clone',
     whiteSpace: 'pre-wrap',
