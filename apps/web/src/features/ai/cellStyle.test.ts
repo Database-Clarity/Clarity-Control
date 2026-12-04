@@ -94,7 +94,7 @@ describe('Compendium cell annotations', () => {
   });
 
   it('does not call an enhanced ↑ value exotic', () => {
-    const text = annotatedCellText(cell([{ text: '↑+15', color: '#ffd966', sizePt: 9 }]));
+    const text = annotatedCellText(cell([{ text: '↑+15', color: '#fdd24d', sizePt: 9 }]));
     expect(text).toBe('↑+15');
   });
 
