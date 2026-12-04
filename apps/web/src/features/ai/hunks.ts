@@ -436,6 +436,9 @@ class OldLinesWidget extends WidgetType {
     return root;
   }
   destroy(dom: HTMLElement) {
+    // The action row (and its note root) is nested here, so CodeMirror never destroys it itself.
+    const note = dom.querySelector<HTMLElement>('.cm-ai-note');
+    if (note) undraw(note);
     undraw(dom);
   }
   ignoreEvent() {

@@ -17,6 +17,8 @@ import {
   loadedText,
   undoHunks,
 } from './hunks';
+import { hunkReporter } from './hunkReporter';
+import { recordDecisions, startProposal, useAiHunks } from './hunkStore';
 
 let view: EditorView | undefined;
 afterEach(() => {
@@ -27,7 +29,7 @@ afterEach(() => {
 
 function editor(
   doc: string,
-  options: { compact?: boolean; readOnly?: boolean; raw?: boolean } = {},
+  options: { compact?: boolean; readOnly?: boolean; raw?: boolean; reporter?: boolean } = {},
 ) {
   const onPanel = vi.fn();
   view = new EditorView({
@@ -35,8 +37,13 @@ function editor(
       doc,
       extensions: [
         history(),
+        ...(options.reporter ? [hunkReporter] : []),
         hunkExtensions(),
-        hunkHost.of({ compact: options.compact ?? false, onPanel }),
+        hunkHost.of({
+          compact: options.compact ?? false,
+          onPanel,
+          ...(options.reporter ? { onDecided: recordDecisions } : {}),
+        }),
         rawMode.init(() => options.raw ?? false),
         EditorState.readOnly.of(options.readOnly ?? false),
       ],
@@ -368,6 +375,29 @@ describe('AI hunks', () => {
   it('jumping with no hunks is not handled, so the key falls through', () => {
     const { view: v } = editor(before);
     expect(jumpToHunk(v, 1)).toBe(false);
+  });
+
+  it('keeps a kept fate through undo and redo, so Save can still archive it', () => {
+    useAiHunks.setState({ counts: {}, sessions: {} });
+    const { view: v } = editor(before, { reporter: true });
+    applyProposal(v, after, (applied) =>
+      startProposal(123, {
+        model: 'claude-sonnet-5-5',
+        guideSha: 'a'.repeat(40),
+        proposed: after,
+        changes: applied.map((hunk) => ({ id: hunk.id, old: hunk.old, new: hunk.next })),
+      }),
+    );
+    keepHunks(v);
+    const decisions = () =>
+      Object.values(useAiHunks.getState().sessions[123]![0]!.changes).map(
+        (change) => change.decision,
+      );
+    expect(decisions()).toEqual(['kept', 'kept']);
+    undo(v);
+    expect(decisions()).toEqual([undefined, undefined]);
+    redo(v);
+    expect(decisions()).toEqual(['kept', 'kept']);
   });
 
   it('closing the editor during a React commit unmounts its drawn widgets without a warning', async () => {

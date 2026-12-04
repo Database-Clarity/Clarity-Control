@@ -1,6 +1,6 @@
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 import { hunksOf } from './hunks';
-import { reopenChanges, reportHunkCount } from './hunkStore';
+import { recoverDecisions, reopenChanges, reportHunkCount } from './hunkStore';
 
 /** The tooltip an editor holds (ClarityEditor keeps it on its root element). */
 function hashOf(view: EditorView): number | undefined {
@@ -9,8 +9,9 @@ function hashOf(view: EditorView): number | undefined {
 }
 
 /**
- * Reports this editor's undecided AI change count to Save and the route blocker, and reopens the
- * fate of hunks a Ctrl+Z brought back (a Keep or Undo undone like any edit).
+ * Reports this editor's undecided AI change count to Save and the route blocker, reopens the fate
+ * of hunks a Ctrl+Z brought back (a Keep or Undo undone like any edit), and restores that fate when
+ * a redo drops them again.
  */
 export const hunkReporter = ViewPlugin.fromClass(
   class {
@@ -27,6 +28,11 @@ export const hunkReporter = ViewPlugin.fromClass(
         const added = after.filter((hunk) => !known.has(hunk.id)).map((hunk) => hunk.id);
         if (added.length) reopenChanges(added);
         this.hash = hashOf(this.view);
+      } else if (after.length < before.length) {
+        // A redo of a Keep/Undo drops the hunk again: put its reopened fate back before Save.
+        const shown = new Set(after.map((hunk) => hunk.id));
+        const removed = before.filter((hunk) => !shown.has(hunk.id)).map((hunk) => hunk.id);
+        if (removed.length) recoverDecisions(removed);
       }
       if (before.length === after.length) return;
       reportHunkCount(this.hash, after.length);

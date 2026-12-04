@@ -580,10 +580,11 @@ export async function aiRelay(
 
 const proposalChange = z
   .object({
-    old: z.string().max(16_384),
-    new: z.string().max(16_384),
+    // The route's own caps below return the brief's 413; these only bound one field.
+    old: z.string().max(proposalBodyLimit),
+    new: z.string().max(proposalBodyLimit),
     decision: z.enum(['kept', 'undone']),
-    note: z.string().max(4_096),
+    note: z.string().max(proposalBodyLimit),
   })
   .strict();
 const proposalInput = z
@@ -591,10 +592,10 @@ const proposalInput = z
     hash: z.number().int().min(0).max(0xffffffff),
     model: printable(100, 1),
     guideSha: z.string().regex(/^[0-9a-f]{40}$/),
-    proposed: z.string().max(65_536),
-    saved: z.string().max(65_536),
+    proposed: z.string().max(proposalBodyLimit),
+    saved: z.string().max(proposalBodyLimit),
     changes: z.array(proposalChange).max(1_000),
-    note: z.string().max(4_096),
+    note: z.string().max(proposalBodyLimit),
   })
   .strict();
 

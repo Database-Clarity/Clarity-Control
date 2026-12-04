@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  archiveConfirmedProposals,
   archiveSavedProposals,
   recordDecisions,
+  recoverDecisions,
   reopenChanges,
   setChangeNote,
   setDraftNote,
@@ -120,6 +122,37 @@ describe('AI draft archive store', () => {
     reopenChanges([1]);
     archiveSavedProposals(new Map([[123, 'B']]));
     expect(post).not.toHaveBeenCalled();
+    expect(useAiHunks.getState().sessions[123]).toHaveLength(1);
+  });
+
+  it('puts the reopened fate back when the redo drops the hunk again', () => {
+    startProposal(123, started([{ id: 1, old: 'A', new: 'B' }]));
+    setChangeNote(1, 'Kept it.');
+    recordDecisions([1], 'kept', 'B');
+    reopenChanges([1]);
+    recoverDecisions([1]);
+    archiveSavedProposals(new Map([[123, 'B']]));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![0].changes).toEqual([
+      { old: 'A', new: 'B', decision: 'kept', note: 'Kept it.' },
+    ]);
+  });
+
+  it('archives only the batch hashes the worker confirmed', () => {
+    startProposal(111, started([{ id: 1, old: 'one', new: 'ONE' }]));
+    recordDecisions([1], 'kept', 'ONE');
+    startProposal(222, started([{ id: 2, old: 'two', new: 'TWO' }]));
+    recordDecisions([2], 'kept', 'TWO');
+    archiveConfirmedProposals(
+      [111],
+      new Map([
+        [111, 'ONE'],
+        [222, 'TWO'],
+      ]),
+    );
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![0].hash).toBe(111);
+    expect(useAiHunks.getState().sessions[222]).toHaveLength(1);
   });
 
   it('a throwing post never escapes into the save path', () => {

@@ -160,6 +160,7 @@ describe('POST /ai/proposals', () => {
     expect((await call(row({ proposed: 'x'.repeat(8 * 1024 + 1) }))).status).toBe(413);
     expect((await call(row({ saved: 'x'.repeat(8 * 1024 + 1) }))).status).toBe(413);
     expect((await call(row({ note: 'n'.repeat(501) }))).status).toBe(413);
+    expect((await call(row({ note: 'n'.repeat(5_000) }))).status).toBe(413);
     expect(
       (
         await call(

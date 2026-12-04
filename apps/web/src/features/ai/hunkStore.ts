@@ -13,6 +13,8 @@ export interface ProposalChange {
   new: string;
   note: string;
   decision?: ProposalDecision;
+  /** The fate a Ctrl+Z reopened; a redo puts it back (the hunk is gone again). */
+  restored?: ProposalDecision;
 }
 
 /** One draft run: the context a later style comparison needs (owner archive, spec 13 Q2). */
@@ -131,7 +133,7 @@ export function setDraftNote(hash: number, note: string): void {
   });
 }
 
-/** A Keep/Undo brought its hunks back (Ctrl+Z): their fate is undecided again. */
+/** A Keep/Undo brought its hunks back (Ctrl+Z): their fate is reopened, and a redo restores it. */
 export function reopenChanges(ids: readonly number[]): void {
   const { sessions } = useAiHunks.getState();
   const reopened = new Set(ids);
@@ -145,8 +147,37 @@ export function reopenChanges(ids: readonly number[]): void {
         for (const id of reopened) {
           const change = changes[id];
           if (!change?.decision) continue;
-          delete changes[id];
-          changes[id] = { old: change.old, new: change.new, note: change.note };
+          const { decision, ...rest } = change;
+          changes[id] = { ...rest, restored: decision };
+          edited = true;
+        }
+        if (!edited) return session;
+        changed = true;
+        return { ...session, changes };
+      }),
+    ]),
+  );
+  if (changed) useAiHunks.setState({ sessions: next });
+}
+
+/**
+ * A hunk the editor no longer shows (a redo of its Keep/Undo, or a deleted line): a fate a Ctrl+Z
+ * reopened is what actually happened again. Keeps Save's record whole instead of dropping it.
+ */
+export function recoverDecisions(ids: readonly number[]): void {
+  const { sessions } = useAiHunks.getState();
+  const recovered = new Set(ids);
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(sessions).map(([hash, list]) => [
+      hash,
+      list.map((session) => {
+        const changes = { ...session.changes };
+        let edited = false;
+        for (const id of recovered) {
+          const change = changes[id];
+          if (!change || change.decision || !change.restored) continue;
+          changes[id] = { ...change, decision: change.restored, restored: undefined };
           edited = true;
         }
         if (!edited) return session;
@@ -160,7 +191,7 @@ export function reopenChanges(ids: readonly number[]): void {
 
 function archivedRow(session: ProposalSession, saved: string): ArchivedProposal | undefined {
   const changes = Object.values(session.changes);
-  // A save cannot leave a change undecided; never store a half-record if that invariant breaks.
+  // Never store a half-record: the caller keeps the session instead of deleting it.
   if (!changes.length || changes.some((change) => !change.decision)) return undefined;
   return {
     hash: session.hash,
@@ -197,7 +228,7 @@ export function recordDecisions(
         for (const id of decided) {
           const change = changes[id];
           if (!change || change.decision === decision) continue;
-          changes[id] = { ...change, decision };
+          changes[id] = { ...change, decision, restored: undefined };
           edited = true;
         }
         if (!edited) return session;
@@ -245,7 +276,8 @@ export function recordDecisions(
 
 /**
  * The Save that included these tooltips landed: store each waiting draft run once, beside the
- * English that was actually saved. Returns immediately; a failed post never affects Save.
+ * English that was actually saved. A run without every fate decided is kept, never silently
+ * deleted. Returns immediately; a failed post never affects Save.
  */
 export function archiveSavedProposals(saved: ReadonlyMap<number, string>): void {
   const { sessions } = useAiHunks.getState();
@@ -254,11 +286,14 @@ export function archiveSavedProposals(saved: ReadonlyMap<number, string>): void 
   for (const [hash, text] of saved) {
     const list = sessions[hash];
     if (!list?.length) continue;
-    delete next[hash];
+    const waiting: ProposalSession[] = [];
     for (const session of list) {
       const row = archivedRow(session, text);
       if (row) rows.push(row);
+      else waiting.push(session);
     }
+    if (waiting.length) next[hash] = waiting;
+    else delete next[hash];
   }
   if (!rows.length && Object.keys(next).length === Object.keys(sessions).length) return;
   useAiHunks.setState({ sessions: next });
@@ -269,6 +304,19 @@ export function archiveSavedProposals(saved: ReadonlyMap<number, string>): void 
       // Fire-and-forget: the archive never blocks or fails a save.
     }
   }
+}
+
+/** A batch confirmation names the hashes that landed; archive only those with prepared English. */
+export function archiveConfirmedProposals(
+  hashes: readonly number[],
+  saved: ReadonlyMap<number, string>,
+): void {
+  const landed = new Map<number, string>();
+  for (const hash of hashes) {
+    const text = saved.get(hash);
+    if (text !== undefined) landed.set(hash, text);
+  }
+  if (landed.size) archiveSavedProposals(landed);
 }
 
 /** Why Save or a new run waits; `keys` false leaves out F8 (a phone has none). */
