@@ -287,10 +287,7 @@ class ActionsWidget extends WidgetType {
 }
 
 /** The React roots of the drawn old lines, unmounted with their widget. */
-const oldLineRoots = new WeakMap<
-  HTMLElement,
-  { root: Root; rendered: boolean; destroyed: boolean }
->();
+const oldLineRoots = new WeakMap<HTMLElement, { root: Root | null; destroyed: boolean }>();
 
 function oldLine(text: string) {
   const line = document.createElement('div');
@@ -330,14 +327,16 @@ class OldLinesWidget extends WidgetType {
     } else {
       const body = document.createElement('div');
       body.className = 'cm-ai-old-rendered';
-      const entry = { root: createRoot(body), rendered: false, destroyed: false };
+      const entry: { root: Root | null; destroyed: boolean } = { root: null, destroyed: false };
       oldLineRoots.set(root, entry);
       // After the dispatch: a flushSync here would flush the hunk count's React update before
       // the AI draft closes its popover, leaving that popover open (AiDraft.tsx).
       queueMicrotask(() => {
         if (entry.destroyed) return;
+        const react = createRoot(body);
+        entry.root = react;
         flushSync(() =>
-          entry.root.render(
+          react.render(
             createElement(
               Fragment,
               null,
@@ -351,7 +350,6 @@ class OldLinesWidget extends WidgetType {
             ),
           ),
         );
-        entry.rendered = true;
       });
       root.append(body);
     }
@@ -361,7 +359,7 @@ class OldLinesWidget extends WidgetType {
     const entry = oldLineRoots.get(dom);
     if (!entry) return;
     entry.destroyed = true;
-    if (entry.rendered) entry.root.unmount();
+    entry.root?.unmount();
     oldLineRoots.delete(dom);
   }
   ignoreEvent() {
