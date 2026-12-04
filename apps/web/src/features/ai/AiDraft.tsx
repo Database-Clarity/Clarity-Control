@@ -23,6 +23,11 @@ import {
 } from './hunks';
 import { decideFirstMessage, useAiHunks } from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
+import {
+  anthropicEffortOf,
+  anthropicEfforts,
+  effortLabels,
+} from '../../services/ai/keys';
 import { failureMessage, needsSettings, retryable, runDraft, type DraftFailure } from './run';
 import { loadStyleGuide, type StyleGuide } from './styleGuide';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
@@ -239,6 +244,8 @@ function DraftForm({
   const [keyId, setKeyId] = useState(lastChoice?.keyId ?? '');
   const [models, setModels] = useState<ModelOption[] | null>(null);
   const [model, setModel] = useState(lastChoice?.model ?? '');
+  const [effort, setEffort] = useState('');
+  const [rewrite, setRewrite] = useState(false);
   const [instruction, setInstruction] = useState('');
   const input = useRef<HTMLInputElement>(null);
 
@@ -279,6 +286,7 @@ function DraftForm({
   }, []);
 
   const key = keys?.find((candidate) => candidate.id === keyId);
+  const option = models?.find((candidate) => candidate.id === model.trim());
   useEffect(() => {
     if (!key) return;
     let live = true;
@@ -308,11 +316,44 @@ function DraftForm({
     };
   }, [key]);
 
+  // A run starts at the key's own level, or the model's own default when the list names one.
+  useEffect(() => {
+    if (!key) return;
+    if (key.kind === 'anthropic') {
+      setEffort(anthropicEffortOf(key.defaultEffort));
+      return;
+    }
+    // OpenAI-style levels exist only when the model list reports them, never a guess.
+    const efforts = option?.efforts ?? [];
+    const saved = key.defaultEffort;
+    setEffort(
+      saved && efforts.includes(saved)
+        ? saved
+        : option?.defaultEffort && efforts.includes(option.defaultEffort)
+          ? option.defaultEffort
+          : '',
+    );
+  }, [key, option]);
+
   const running = phase.kind === 'running';
   // A new run waits until the previous run's changes are decided, like Save.
   const undecided = useAiHunks((state) => state.counts[hash] ?? 0);
   const ready =
     guide?.status === 'ready' && !!key && !!model.trim() && !!data && !running && !undecided;
+  // The levels this run offers: Anthropic's fixed set (or the model's), and what the list reports.
+  const levels: readonly string[] =
+    key?.kind === 'anthropic'
+      ? option?.efforts?.length
+        ? option.efforts
+        : anthropicEfforts
+      : key?.kind === 'openai'
+        ? ['', ...(option?.efforts ?? [])]
+        : [];
+  const chosen = levels.includes(effort)
+    ? effort
+    : levels.includes('medium')
+      ? 'medium'
+      : (levels[0] ?? '');
 
   // Whatever goes wrong, a run never stays on "Drafting…".
   async function run() {
@@ -334,7 +375,6 @@ function DraftForm({
     const asked = loadedText(view.state);
     const controller = new AbortController();
     onPhase({ kind: 'running', controller });
-    const option = models?.find((candidate) => candidate.id === model.trim());
     const pack = buildPack(
       stableInputs(guide.text, globals, data),
       entryInputs({
@@ -349,10 +389,12 @@ function DraftForm({
         manifestStats: stats,
         instruction,
       }),
+      rewrite,
     );
     const result = await runDraft({
       key,
       model: { id: model.trim(), structured: option?.structured ?? false },
+      effort: chosen,
       pack,
       validate: (text) =>
         validateText(text, 'en', globals, true, hash)
@@ -450,6 +492,31 @@ function DraftForm({
             onKeyDown={onKey}
           />
         )}
+      </label>
+      {key && (key.kind === 'anthropic' || levels.length > 1) && (
+        <label className={styles.field}>
+          <span>Reasoning</span>
+          <select
+            value={chosen}
+            disabled={running}
+            onChange={(event) => setEffort(event.target.value)}
+          >
+            {levels.map((level) => (
+              <option key={level} value={level}>
+                {effortLabels[level] ?? level}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className={styles.tick}>
+        <input
+          type="checkbox"
+          checked={rewrite}
+          disabled={running}
+          onChange={(event) => setRewrite(event.target.checked)}
+        />
+        Rewrite the text
       </label>
       <label className={styles.field}>
         <span>Instruction</span>

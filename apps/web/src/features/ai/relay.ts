@@ -1,5 +1,11 @@
 import { apiRequest } from '../../services/apiAuth';
-import { listAiKeys as listStoredKeys, type AiKey } from '../../services/ai/keys';
+import {
+  effortLevelsOf,
+  listAiKeys as listStoredKeys,
+  reasoningOf,
+  structuredOf,
+  type AiKey,
+} from '../../services/ai/keys';
 import { plainError } from '../../services/httpError';
 import type { Op } from './adapters';
 
@@ -15,8 +21,12 @@ export type { AiKey };
 export interface ModelOption {
   id: string;
   label: string;
-  /** OpenAI-style: the provider lists `response_format` for this model (N18). */
+  /** OpenAI-style: the provider lists `response_format` or OpenCode's `structured_output` (N18). */
   structured: boolean;
+  /** The effort levels this model's list reports, when it reports any (item 5). */
+  efforts?: string[];
+  /** The level the list names as this model's own default, when it does. */
+  defaultEffort?: string;
 }
 
 export type RelayFailure =
@@ -135,7 +145,7 @@ export async function listModels(key: AiKey): Promise<ModelOption[]> {
       const capabilities = row.capabilities as
         | {
             thinking?: { types?: { adaptive?: { supported?: boolean } } };
-            effort?: { supported?: boolean };
+            effort?: { supported?: boolean } & Record<string, unknown>;
           }
         | undefined;
       if (
@@ -143,15 +153,23 @@ export async function listModels(key: AiKey): Promise<ModelOption[]> {
         (!capabilities.thinking?.types?.adaptive?.supported || !capabilities.effort?.supported)
       )
         return [];
-      return [{ id, label: string(row.display_name) ?? id, structured: true }];
+      const efforts = effortLevelsOf(capabilities?.effort);
+      return [
+        {
+          id,
+          label: string(row.display_name) ?? id,
+          structured: true,
+          ...(efforts ? { efforts } : {}),
+        },
+      ];
     }
-    const parameters = Array.isArray(row.supported_parameters) ? row.supported_parameters : [];
+    const reasoning = reasoningOf(row);
     return [
       {
         id,
         label: string(row.name) ?? id,
-        structured:
-          parameters.includes('response_format') || parameters.includes('structured_outputs'),
+        structured: structuredOf(row),
+        ...reasoning,
       },
     ];
   });
@@ -159,20 +177,25 @@ export async function listModels(key: AiKey): Promise<ModelOption[]> {
 
 /**
  * One relayed provider call; the body is streamed back. Aborting ends the upstream call (the
- * Worker passes the request signal on; S1 turned on `enable_request_signal` for it).
+ * Worker passes the request signal on; S1 turned on `enable_request_signal` for it). The run's
+ * session id travels in the query, so no CORS change is needed; OpenCode Go needs it.
  */
 export async function relayCall(
   key: AiKey,
   op: Op,
   body: unknown,
   signal: AbortSignal,
+  session: string,
 ): Promise<ReadableStream<Uint8Array>> {
-  const response = await request(`/ai/relay/${encodeURIComponent(key.id)}/${op}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify(body),
-    signal,
-  });
+  const response = await request(
+    `/ai/relay/${encodeURIComponent(key.id)}/${op}?session=${encodeURIComponent(session)}`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify(body),
+      signal,
+    },
+  );
   if (!response.ok) throw new RelayError(await failureOf(response, key));
   if (!response.body) throw new RelayError({ kind: 'failed', message: 'The reply was empty.' });
   return response.body;
