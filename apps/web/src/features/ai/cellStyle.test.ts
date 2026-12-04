@@ -16,13 +16,11 @@ describe('Compendium cell annotations', () => {
     { hex: '#999999', sample: 'Kinetic Damage', meaning: 'kinetic' },
     { hex: '#b7b7b7', sample: 'Kinetic', meaning: 'kinetic' },
     { hex: '#89cdd1', sample: 'Arc Damage', meaning: 'arc' },
-    { hex: '#79bec3', sample: 'Melee Damage', meaning: 'arc' },
     { hex: '#a2c4c9', sample: 'Ionic Trace', meaning: 'arc' },
     { hex: '#76a5af', sample: 'Jolt', meaning: 'arc' },
     { hex: '#f6b26b', sample: 'Scorch', meaning: 'solar' },
     { hex: '#ff9900', sample: 'Ignition', meaning: 'solar' },
     { hex: '#bba5f3', sample: 'Void Damage', meaning: 'void' },
-    { hex: '#b4a7d6', sample: 'Void Invisibility', meaning: 'void' },
     { hex: '#8e7cc3', sample: 'Suppression', meaning: 'void' },
     { hex: '#c27ba0', sample: 'Weaken', meaning: 'void' },
     { hex: '#a64d79', sample: '30% Weaken', meaning: 'void' },
@@ -80,6 +78,21 @@ describe('Compendium cell annotations', () => {
     expect(body(text)).toBe('{arc}Arc Damage{/arc} plain');
     expect(text).not.toContain('{b}');
     expect(text).not.toMatch(/#[0-9a-f]{6}/);
+  });
+
+  it('never tags whitespace-only runs or legends a blank cell', () => {
+    const blank = cell([
+      { text: '   ', color: '#89cdd1', sizePt: 9 },
+      { text: '\n', color: '#89cdd1', sizePt: 9 },
+    ]);
+    expect(annotatedCellText(blank)).toBe('   \n');
+
+    const gap = cell([
+      { text: 'Arc', color: '#89cdd1', sizePt: 9 },
+      { text: '   ', color: '#89cdd1', sizePt: 9 },
+      { text: 'Damage', color: '#89cdd1', sizePt: 9 },
+    ]);
+    expect(body(annotatedCellText(gap))).toBe('{arc}Arc   Damage{/arc}');
   });
 
   it('leaves colours outside the owner scope plain', () => {

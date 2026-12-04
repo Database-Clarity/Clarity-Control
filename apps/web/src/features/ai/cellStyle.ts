@@ -35,17 +35,15 @@ const CELL_COLOURS: Readonly<Record<string, CellMeaning>> = {
   // Kinetic Damage, Kinetic, Primary Weapons.
   '#999999': 'kinetic',
   '#b7b7b7': 'kinetic',
-  // Arc, Amplified, Arc Damage, Bolt Charge, Jolt, Ionic Trace, Melee.
+  // Arc, Amplified, Arc Damage, Bolt Charge, Jolt, Ionic Trace.
   '#89cdd1': 'arc',
-  '#79bec3': 'arc',
   '#a2c4c9': 'arc',
   '#76a5af': 'arc',
   // Solar, Scorch, Solar Damage, Heat, Ignition.
   '#f6b26b': 'solar',
   '#ff9900': 'solar',
-  // Void, Void Damage, Suppression, Weaken, Devour, Invisibility.
+  // Void, Void Damage, Suppression, Weaken, Devour.
   '#bba5f3': 'void',
-  '#b4a7d6': 'void',
   '#8e7cc3': 'void',
   '#c27ba0': 'void',
   '#a64d79': 'void',
@@ -78,7 +76,7 @@ const DESCRIPTIONS: Readonly<Record<CellMeaning | 'small', string>> = {
   pve: 'PvE values',
   pvp: 'PvP values',
   exotic: 'the sheet’s exotic perk-name colour',
-  small: 'smaller extension text, e.g. the +X a subclass fragment adds',
+  small: 'smaller text, e.g. the +X a fragment adds or a side note',
 };
 
 interface StyledRun {
@@ -112,17 +110,19 @@ function styledRuns(cell: CompendiumCell): StyledRun[] {
     }
   }
 
-  return cell.runs.flatMap((run) =>
-    run.text
-      ? [
-          {
-            text: run.text,
-            meaning: meaningOf(run.color, run.text),
-            small: plainSize !== undefined && run.sizePt !== undefined && run.sizePt < plainSize,
-          },
-        ]
-      : [],
-  );
+  // Whitespace-only runs keep the previous style so a gap merges into the tag around it and
+  // never becomes an empty tag (or a legend for a cell that marks nothing).
+  let previous: { meaning: CellMeaning | null; small: boolean } = { meaning: null, small: false };
+  return cell.runs.flatMap((run) => {
+    if (!run.text) return [];
+    const blank = run.text.trim().length === 0;
+    const meaning = blank ? previous.meaning : meaningOf(run.color, run.text);
+    const small = blank
+      ? previous.small
+      : plainSize !== undefined && run.sizePt !== undefined && run.sizePt < plainSize;
+    if (!blank) previous = { meaning, small };
+    return [{ text: run.text, meaning, small }];
+  });
 }
 
 function group<T>(runs: StyledRun[], key: (run: StyledRun) => T): { key: T; runs: StyledRun[] }[] {
