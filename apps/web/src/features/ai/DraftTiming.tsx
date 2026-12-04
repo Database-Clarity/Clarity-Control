@@ -16,7 +16,8 @@ export interface DraftTimingInfo {
 const seconds = (from?: number, to?: number) =>
   from === undefined || to === undefined ? null : Math.max(0, (to - from) / 1000);
 const duration = (value: number) => `${value.toFixed(1)} s`;
-const tokens = (value: number) => value.toLocaleString('en-US');
+const numbers = new Intl.NumberFormat('en-US');
+const tokens = (value: number) => numbers.format(value);
 
 /**
  * The quiet one-line breakdown of a finished run: the provider's first byte, thinking (with its
