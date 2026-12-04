@@ -14,7 +14,6 @@ export const stubOpenAiBase = 'https://ai-stub.example.com/v1';
 
 const pace = Math.max(0, Number(process.env.CLARITY_STUB_AI_DELAY_MS ?? 0) || 0);
 const repair = process.env.CLARITY_STUB_AI_REPAIR === '1';
-let posts = 0;
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -60,9 +59,8 @@ const chunk = (text, size = 12) => text.match(new RegExp(`[\\s\\S]{1,${size}}`, 
 const event = (name, data) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 const data = (value) => `data: ${JSON.stringify(value)}\n\n`;
 
-/** The reply body for one POST; invalid once when the repair scenario is on. */
-function answer() {
-  const bad = repair && posts++ === 0;
+/** The reply body for one POST; invalid unless the request already carries a repair. */
+function answer(bad = false) {
   return bad
     ? JSON.stringify({ english: 'import main from 999', notes: '' })
     : JSON.stringify({ english: 'Stub reply.', notes: '', associations: [] });
@@ -104,11 +102,13 @@ export async function aiStub(request) {
       { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } },
       { status: 401 },
     );
-  if (request.method === 'POST') await request.arrayBuffer();
+  let body = '';
+  if (request.method === 'POST') body = await request.text();
+  const bad = repair && !body.includes('<previous_attempt>');
   if (anthropic && request.method === 'GET' && url.pathname === '/v1/models')
     return Response.json(anthropicModels);
   if (anthropic && request.method === 'POST' && url.pathname === '/v1/messages') {
-    const reply = answer();
+    const reply = answer(bad);
     const blocks = [
       event('message_start', {
         type: 'message_start',
@@ -159,7 +159,7 @@ export async function aiStub(request) {
   if (!anthropic && request.method === 'GET' && url.pathname === '/v1/models')
     return Response.json({ object: 'list', data: [{ id: 'stub-chat', object: 'model' }] });
   if (!anthropic && request.method === 'POST' && url.pathname === '/v1/chat/completions') {
-    const reply = answer();
+    const reply = answer(bad);
     const blocks = [
       ...chunk('Checking the entry and its associated facts.').map((reasoning_content) =>
         data({ choices: [{ index: 0, delta: { reasoning_content } }] }),
