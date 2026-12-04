@@ -185,6 +185,22 @@ describe('AI keys in Settings', () => {
     expect(host.querySelector('form')).toBeNull();
   });
 
+  it('offers only the Anthropic effort levels the model list names', async () => {
+    vi.mocked(keysApi.listAiModels).mockResolvedValue([
+      { id: 'claude-stub-5', label: 'Stub 5', efforts: ['low', 'high'] },
+    ]);
+    await act(async () => root.render(<AiKeys />));
+    await click('Edit Mine');
+    await act(async () => {});
+    await type(field('Default model'), 'claude-stub-5');
+    const effort = field('Default effort');
+    expect([...effort.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+      'Low',
+      'High',
+    ]);
+    expect(effort.value).toBe('low');
+  });
+
   it('deletes only after a second confirmation', async () => {
     vi.mocked(keysApi.deleteAiKey).mockResolvedValue();
     await act(async () => root.render(<AiKeys />));

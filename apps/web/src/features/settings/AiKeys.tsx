@@ -361,14 +361,26 @@ function EditKeyForm({
   const typed = models !== null && models.length === 0;
   const listed = models?.some((item) => item.id === model) ?? false;
   const selected = models?.find((item) => item.id === model.trim());
-  // Anthropic always has its fixed levels; an OpenAI-style model offers only what its list reports.
+  // Anthropic keeps its fixed set unless its model list names levels; an OpenAI-style model
+  // offers only what its list reports.
   const efforts: readonly string[] | null =
     entry.kind === 'anthropic'
-      ? anthropicEfforts
+      ? models === null
+        ? anthropicEfforts
+        : selected?.efforts?.length
+          ? selected.efforts
+          : anthropicEfforts
       : models === null
         ? null
         : (selected?.efforts ?? []);
-  const chosen = efforts === null || efforts.includes(effort) ? effort : '';
+  const chosen =
+    efforts === null || efforts.includes(effort)
+      ? effort
+      : entry.kind === 'anthropic'
+        ? efforts.includes('medium')
+          ? 'medium'
+          : (efforts[0] ?? '')
+        : '';
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!label.trim() || busy) return;

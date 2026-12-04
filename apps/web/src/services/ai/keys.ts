@@ -216,7 +216,9 @@ const anthropicModels = z.object({
                 .optional(),
             })
             .optional(),
-          effort: z.object({ supported: z.boolean() }).optional(),
+          effort: z
+            .object({ supported: z.boolean(), levels: z.array(z.string()).optional() })
+            .optional(),
         })
         .nullish(),
     }),
@@ -251,7 +253,13 @@ export async function listAiModels(key: AiKey, signal?: AbortSignal): Promise<Ai
           model.capabilities?.thinking?.types?.adaptive?.supported &&
           model.capabilities.effort?.supported,
       )
-      .map((model) => ({ id: model.id, label: model.display_name || model.id }));
+      .map((model) => ({
+        id: model.id,
+        label: model.display_name || model.id,
+        ...(model.capabilities?.effort?.levels
+          ? { efforts: model.capabilities.effort.levels }
+          : {}),
+      }));
   return openAiModels
     .parse(value)
     .data.map((model) => ({ id: model.id, label: model.id, ...reasoningOf(model) }))
