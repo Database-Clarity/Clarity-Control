@@ -15,6 +15,25 @@ export interface Usage {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  /** The part of `output` spent on reasoning, when the provider reports it. */
+  reasoning?: number;
+}
+
+/**
+ * One call's clock marks, from the same monotonic clock (`performance.now` in the app, a fake in
+ * tests). The UI subtracts them; nothing else reads them.
+ */
+export interface ReplyTiming {
+  /** When the request went out. */
+  requestStart?: number;
+  /** When the relay's response headers arrived (the provider's first byte). */
+  headers?: number;
+  /** The first reasoning delta (OpenAI-style `reasoning_content`/`reasoning`, Anthropic thinking). */
+  firstReasoning?: number;
+  /** The first answer delta. */
+  firstAnswer?: number;
+  /** When the stream ended (also on a failure, so a total is always measurable). */
+  end?: number;
 }
 
 export interface ModelReply {
@@ -25,6 +44,18 @@ export interface ModelReply {
   /** Set when the stream ended with its end event (Anthropic `message_stop`, OpenAI `[DONE]`). */
   ended: boolean;
   refusal?: { category: string | null };
+  /** Filled by whoever reads the stream (run.ts adds the request and headers marks). */
+  timing?: ReplyTiming;
+}
+
+/** What a reader reports while it reads: the clock marks, and each delta for a live word count. */
+export interface ReaderHooks {
+  /** The monotonic clock; `performance.now` unless a test passes one. */
+  clock?: () => number;
+  /** Every reasoning or answer delta, as it arrives (never renders on its own). */
+  onDelta?: (kind: 'reasoning' | 'answer', text: string) => void;
+  /** The marks object to fill; run.ts passes the one it already holds the request start on. */
+  timing?: ReplyTiming;
 }
 
 /** The proposal the model returns (spec 6; association rows arrive with S4). */
@@ -47,7 +78,11 @@ export interface Proposal {
 }
 
 /** Anthropic Messages: stable pack as cached system blocks, the entry as one user message. */
-export function anthropicBody(pack: ContextPack, model: string, effort: AnthropicEffort = 'medium') {
+export function anthropicBody(
+  pack: ContextPack,
+  model: string,
+  effort: AnthropicEffort = 'medium',
+) {
   return {
     model,
     max_tokens: 16000,
@@ -65,12 +100,7 @@ export function anthropicBody(pack: ContextPack, model: string, effort: Anthropi
  * `supported_parameters`, N18); otherwise the pack's own JSON instructions carry the shape.
  * No `reasoning_effort` at all when none is chosen ("provider default").
  */
-export function chatBody(
-  pack: ContextPack,
-  model: string,
-  structured: boolean,
-  effort?: string,
-) {
+export function chatBody(pack: ContextPack, model: string, structured: boolean, effort?: string) {
   return {
     model,
     stream: true,
@@ -142,12 +172,18 @@ const providerMessage = (data: Record<string, unknown>) => {
   return typeof error?.message === 'string' ? error.message : 'The provider reported an error.';
 };
 
-export async function readAnthropicStream(body: ReadableStream<Uint8Array>): Promise<ModelReply> {
+export async function readAnthropicStream(
+  body: ReadableStream<Uint8Array>,
+  hooks: ReaderHooks = {},
+): Promise<ModelReply> {
+  const clock = hooks.clock ?? (() => performance.now());
+  const timing = hooks.timing ?? {};
   const reply: ModelReply = {
     text: '',
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     stopReason: null,
     ended: false,
+    timing,
   };
   for await (const { event, data } of events(body)) {
     if (data === '[DONE]') continue;
@@ -160,8 +196,15 @@ export async function readAnthropicStream(body: ReadableStream<Uint8Array>): Pro
       reply.usage.cacheWrite = count(usage.cache_creation_input_tokens);
       reply.usage.output = count(usage.output_tokens);
     } else if (type === 'content_block_delta') {
-      const delta = data.delta as { type?: string; text?: unknown } | undefined;
-      if (delta?.type === 'text_delta' && typeof delta.text === 'string') reply.text += delta.text;
+      const delta = data.delta as { type?: string; text?: unknown; thinking?: unknown } | undefined;
+      if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+        timing.firstReasoning ??= clock();
+        hooks.onDelta?.('reasoning', delta.thinking);
+      } else if (delta?.type === 'text_delta' && typeof delta.text === 'string') {
+        timing.firstAnswer ??= clock();
+        reply.text += delta.text;
+        hooks.onDelta?.('answer', delta.text);
+      }
     } else if (type === 'message_delta') {
       const delta = data.delta as
         { stop_reason?: unknown; stop_details?: { category?: unknown } | null } | undefined;
@@ -179,15 +222,22 @@ export async function readAnthropicStream(body: ReadableStream<Uint8Array>): Pro
         reply.usage.cacheWrite = count(usage.cache_creation_input_tokens);
     } else if (type === 'message_stop') reply.ended = true;
   }
+  timing.end = clock();
   return reply;
 }
 
-export async function readChatStream(body: ReadableStream<Uint8Array>): Promise<ModelReply> {
+export async function readChatStream(
+  body: ReadableStream<Uint8Array>,
+  hooks: ReaderHooks = {},
+): Promise<ModelReply> {
+  const clock = hooks.clock ?? (() => performance.now());
+  const timing = hooks.timing ?? {};
   const reply: ModelReply = {
     text: '',
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     stopReason: null,
     ended: false,
+    timing,
   };
   for await (const { data } of events(body)) {
     if (data === '[DONE]') {
@@ -196,22 +246,48 @@ export async function readChatStream(body: ReadableStream<Uint8Array>): Promise<
     }
     if (data.error) throw new StreamError(providerMessage(data));
     const choice = (data.choices as Record<string, unknown>[] | undefined)?.[0];
-    const delta = choice?.delta as { content?: unknown; refusal?: unknown } | undefined;
-    if (typeof delta?.content === 'string') reply.text += delta.content;
+    const delta = choice?.delta as
+      | {
+          content?: unknown;
+          refusal?: unknown;
+          reasoning?: unknown;
+          reasoning_content?: unknown;
+        }
+      | undefined;
+    const reasoning =
+      typeof delta?.reasoning_content === 'string'
+        ? delta.reasoning_content
+        : typeof delta?.reasoning === 'string'
+          ? delta.reasoning
+          : '';
+    if (reasoning) {
+      timing.firstReasoning ??= clock();
+      hooks.onDelta?.('reasoning', reasoning);
+    }
+    if (typeof delta?.content === 'string') {
+      timing.firstAnswer ??= clock();
+      reply.text += delta.content;
+      hooks.onDelta?.('answer', delta.content);
+    }
     if (typeof delta?.refusal === 'string' && delta.refusal) reply.refusal = { category: null };
     if (typeof choice?.finish_reason === 'string') reply.stopReason = choice.finish_reason;
     const usage = data.usage as Record<string, unknown> | null | undefined;
     if (usage) {
       const details = usage.prompt_tokens_details as Record<string, unknown> | undefined;
+      const completion = usage.completion_tokens_details as Record<string, unknown> | undefined;
       reply.usage = {
         input: count(usage.prompt_tokens),
         output: count(usage.completion_tokens),
         cacheRead: count(details?.cached_tokens),
         cacheWrite: 0,
+        ...(completion && 'reasoning_tokens' in completion
+          ? { reasoning: count(completion.reasoning_tokens) }
+          : {}),
       };
     }
   }
   if (reply.refusal) reply.stopReason = 'refusal';
+  timing.end = clock();
   return reply;
 }
 

@@ -39,6 +39,11 @@ describe('request bodies', () => {
 });
 
 describe('stream readers', () => {
+  const clockFrom = (...times: number[]) => {
+    let index = 0;
+    return () => times[index++] ?? times[times.length - 1]!;
+  };
+
   it('Anthropic: joins the text and takes the exact usage', async () => {
     const reply = await readAnthropicStream(
       anthropicStream({
@@ -49,6 +54,45 @@ describe('stream readers', () => {
     expect(parseProposal(reply.text)).toEqual({ english: 'Hello', notes: '' });
     expect(reply.usage).toEqual({ input: 50, output: 20, cacheRead: 3000, cacheWrite: 0 });
     expect(finished(reply)).toBe('ok');
+  });
+
+  it('Anthropic: thinking is timed before the first text delta, from the injected clock', async () => {
+    const deltas: [string, string][] = [];
+    const reply = await readAnthropicStream(
+      anthropicStream({ reasoning: 'The duration is long.', text: proposalJson('Hello') }),
+      { clock: clockFrom(100, 250, 400), onDelta: (kind, text) => deltas.push([kind, text]) },
+    );
+    expect(reply.timing).toEqual({ firstReasoning: 100, firstAnswer: 250, end: 400 });
+    expect(deltas[0]![0]).toBe('reasoning');
+    expect(deltas.filter(([kind]) => kind === 'answer').length).toBeGreaterThan(0);
+  });
+
+  it('chat: reasoning-then-content marks are timed, and reasoning tokens are kept', async () => {
+    const reply = await readChatStream(
+      chatStream({
+        reasoning: 'Think first.',
+        text: proposalJson('Hi'),
+        usage: { input: 10, output: 30, cacheRead: 4 },
+        reasoningTokens: 24,
+      }),
+      { clock: clockFrom(1000, 2000, 3000) },
+    );
+    expect(reply.timing).toEqual({ firstReasoning: 1000, firstAnswer: 2000, end: 3000 });
+    expect(reply.usage).toEqual({
+      input: 10,
+      output: 30,
+      cacheRead: 4,
+      cacheWrite: 0,
+      reasoning: 24,
+    });
+  });
+
+  it('chat: content-only leaves the reasoning mark unset', async () => {
+    const reply = await readChatStream(chatStream({ text: proposalJson('Hi') }), {
+      clock: clockFrom(500, 900),
+    });
+    expect(reply.timing).toEqual({ firstAnswer: 500, end: 900 });
+    expect(reply.usage.reasoning).toBeUndefined();
   });
 
   it('Anthropic: max_tokens, a missing message_stop, and a refusal are not finished', async () => {

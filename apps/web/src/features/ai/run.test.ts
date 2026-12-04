@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { failureMessage, runDraft, type DraftRun } from './run';
+import { failureMessage, runDraft, type DraftProgress, type DraftRun } from './run';
 import type { AiKey } from './relay';
 import {
   anthropicStream,
@@ -72,7 +72,9 @@ describe('runDraft', () => {
       proposal: { english: 'Grants <bold Stasis />.', notes: 'Check the duration.' },
       usage: [{ input: 812, output: 140, cacheRead: 6400, cacheWrite: 0 }],
     });
-    expect(apiRequest.mock.calls[0]![0]).toMatch(/^\/ai\/relay\/k1\/messages\?session=[0-9a-f-]{36}$/);
+    expect(apiRequest.mock.calls[0]![0]).toMatch(
+      /^\/ai\/relay\/k1\/messages\?session=[0-9a-f-]{36}$/,
+    );
     expect(sentBody(0)).toMatchObject({ model: 'claude-opus-5-5', stream: true });
   });
 
@@ -91,8 +93,8 @@ describe('runDraft', () => {
   it('sends one session id for the whole run, including the repair call', async () => {
     answers({ text: proposalJson('Grants <bad') }, { text: proposalJson('Grants Stasis.') });
     expect(await draft()).toMatchObject({ kind: 'ok', repaired: true });
-    const sessions = apiRequest.mock.calls.map(
-      (call) => new URL(call[0]!, 'https://api.example').searchParams.get('session')!,
+    const sessions = apiRequest.mock.calls.map((call) =>
+      new URL(call[0]!, 'https://api.example').searchParams.get('session')!,
     );
     expect(sessions).toHaveLength(2);
     expect(sessions[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
@@ -104,6 +106,37 @@ describe('runDraft', () => {
       'session',
     );
     expect(next).not.toBe(sessions[0]);
+  });
+
+  it('times both the call and its repair, and reports live phases and words', async () => {
+    let now = 0;
+    const clock = () => (now += 1000);
+    const progress: DraftProgress = { repair: false, phase: 'waiting', words: 0 };
+    answers({ text: proposalJson('Grants <bad') }, { text: proposalJson('Grants Stasis.') });
+    const result = await draft({ clock, progress });
+    expect(result).toMatchObject({ kind: 'ok', repaired: true });
+    if (result.kind !== 'ok') return;
+    expect(result.timings).toHaveLength(2);
+    for (const timing of result.timings) {
+      expect(timing.requestStart).toBeLessThan(timing.headers!);
+      expect(timing.headers).toBeLessThanOrEqual(timing.firstAnswer!);
+      expect(timing.firstAnswer).toBeLessThanOrEqual(timing.end!);
+    }
+    // The repair call starts after the first call ended.
+    expect(result.timings[1]!.requestStart).toBeGreaterThan(result.timings[0]!.end!);
+    expect(progress).toEqual({ repair: true, phase: 'writing', words: expect.any(Number) });
+    expect(progress.words).toBeGreaterThan(0);
+  });
+
+  it('keeps the timing of a call that fails before any reply', async () => {
+    let now = 0;
+    apiRequest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const result = await draft({ clock: () => (now += 1000) });
+    expect(result.kind).toBe('failed');
+    if (result.kind !== 'failed') return;
+    expect(result.timings).toHaveLength(1);
+    expect(result.timings[0]).toMatchObject({ requestStart: 1000, end: 2000 });
+    expect(result.timings[0]!.headers).toBeUndefined();
   });
 
   it('refuses after one failed repair and keeps the text to copy', async () => {
@@ -189,7 +222,11 @@ describe('runDraft', () => {
   });
 
   it('sends the chosen effort per kind, and nothing for Provider default', async () => {
-    answers({ text: proposalJson('Hi.') }, { text: proposalJson('Hi.') }, { text: proposalJson('Hi.') });
+    answers(
+      { text: proposalJson('Hi.') },
+      { text: proposalJson('Hi.') },
+      { text: proposalJson('Hi.') },
+    );
     await draft({ effort: 'xhigh' });
     expect((sentBody(0).output_config as { effort: string }).effort).toBe('xhigh');
     await draft({

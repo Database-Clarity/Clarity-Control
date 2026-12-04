@@ -31,12 +31,16 @@ import {
   useDraftNote,
 } from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
+import { anthropicEffortOf, anthropicEfforts, effortLabels } from '../../services/ai/keys';
 import {
-  anthropicEffortOf,
-  anthropicEfforts,
-  effortLabels,
-} from '../../services/ai/keys';
-import { failureMessage, needsSettings, retryable, runDraft, type DraftFailure } from './run';
+  failureMessage,
+  needsSettings,
+  retryable,
+  runDraft,
+  type DraftFailure,
+  type DraftProgress,
+} from './run';
+import { DraftStatus, DraftTiming, type DraftTimingInfo } from './DraftTiming';
 import { loadStyleGuide, type StyleGuide } from './styleGuide';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import styles from './AiDraft.module.scss';
@@ -88,7 +92,7 @@ export interface AiDraftProps {
 
 type Phase =
   | { kind: 'idle' }
-  | { kind: 'running'; controller: AbortController }
+  | { kind: 'running'; controller: AbortController; progress: DraftProgress; startedAt: number }
   | { kind: 'failed'; failure: DraftFailure }
   | { kind: 'message'; text: string };
 
@@ -103,6 +107,7 @@ export function AiDraft(props: AiDraftProps) {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [notes, setNotes] = useState('');
+  const [timing, setTiming] = useState<DraftTimingInfo | null>(null);
   const count = useAiHunks((state) => state.counts[hash] ?? 0);
   const { pathname } = useLocation();
   // A phone reviews changes one by one in the editor's big-button panel.
@@ -197,6 +202,7 @@ export function AiDraft(props: AiDraftProps) {
                   <p className={styles.notes}>{notes}</p>
                 </section>
               )}
+              <DraftTiming info={timing} />
             </div>
           );
         }}
@@ -217,6 +223,8 @@ export function AiDraft(props: AiDraftProps) {
         <DraftForm
           {...props}
           phase={phase}
+          timing={timing}
+          onTiming={setTiming}
           onPhase={setPhase}
           onDone={(text) => {
             setNotes(text);
@@ -237,10 +245,14 @@ function DraftForm({
   compendiumLink,
   editor,
   phase,
+  timing,
+  onTiming,
   onPhase,
   onDone,
 }: AiDraftProps & {
   phase: Phase;
+  timing: DraftTimingInfo | null;
+  onTiming(timing: DraftTimingInfo | null): void;
   onPhase(phase: Phase): void;
   onDone(notes: string): void;
 }) {
@@ -383,7 +395,10 @@ function DraftForm({
     lastChoice = { keyId: key.id, model: model.trim() };
     const asked = loadedText(view.state);
     const controller = new AbortController();
-    onPhase({ kind: 'running', controller });
+    const progress: DraftProgress = { repair: false, phase: 'waiting', words: 0 };
+    const startedAt = performance.now();
+    onTiming(null);
+    onPhase({ kind: 'running', controller, progress, startedAt });
     const pack = buildPack(
       stableInputs(guide.text, globals, data),
       entryInputs({
@@ -410,8 +425,15 @@ function DraftForm({
           .filter((issue) => issue.severity === 'error')
           .map((issue) => issue.message),
       signal: controller.signal,
+      progress,
     });
     if (result.kind === 'cancelled') return onPhase({ kind: 'idle' });
+    onTiming({
+      model: option?.label ?? model.trim(),
+      effort: chosen ? (effortLabels[chosen] ?? chosen) : '',
+      calls: result.timings,
+      usage: result.usage,
+    });
     if (result.kind === 'failed') return onPhase({ kind: 'failed', failure: result.failure });
     // The text as it is now: edits made while the model worked are kept and diffed against.
     const live = editor();
@@ -551,9 +573,7 @@ function DraftForm({
       <div className={styles.actions}>
         {running ? (
           <>
-            <span role="status" className={styles.status}>
-              Drafting…
-            </span>
+            <DraftStatus progress={phase.progress} startedAt={phase.startedAt} />
             <button
               type="button"
               className={styles.secondary}
@@ -585,6 +605,7 @@ function DraftForm({
         </p>
       )}
       {phase.kind === 'failed' && <FailureView failure={phase.failure} />}
+      <DraftTiming info={timing} />
     </div>
   );
 }

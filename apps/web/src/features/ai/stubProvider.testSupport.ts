@@ -16,6 +16,10 @@ const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.str
 
 export interface StubReply {
   text: string;
+  /** Reasoning streamed before the answer (`reasoning_content` / Anthropic `thinking_delta`). */
+  reasoning?: string;
+  /** OpenAI-style usage's reasoning token count (part of `usage.output`). */
+  reasoningTokens?: number;
   stop?: string;
   /** Leave out the end event: the connection dropped. */
   cut?: boolean;
@@ -27,6 +31,8 @@ export interface StubReply {
 export function anthropicStream(reply: StubReply): ReadableStream<Uint8Array> {
   const usage = reply.usage ?? { input: 1200, output: 80, cacheRead: 0, cacheWrite: 1000 };
   const pieces = reply.text.match(/[\s\S]{1,7}/g) ?? [];
+  const thinking = (reply.reasoning ?? '').match(/[\s\S]{1,7}/g) ?? [];
+  const textIndex = thinking.length ? 1 : 0;
   const stop = reply.stop ?? 'end_turn';
   return sse([
     event('message_start', {
@@ -40,15 +46,36 @@ export function anthropicStream(reply: StubReply): ReadableStream<Uint8Array> {
         },
       },
     }),
-    event('content_block_start', { type: 'content_block_start', index: 0 }),
+    ...(thinking.length
+      ? [
+          event('content_block_start', {
+            type: 'content_block_start',
+            index: 0,
+            content_block: { type: 'thinking', thinking: '' },
+          }),
+          ...thinking.map((piece) =>
+            event('content_block_delta', {
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'thinking_delta', thinking: piece },
+            }),
+          ),
+          event('content_block_stop', { type: 'content_block_stop', index: 0 }),
+        ]
+      : []),
+    event('content_block_start', {
+      type: 'content_block_start',
+      index: textIndex,
+      content_block: { type: 'text', text: '' },
+    }),
     ...pieces.map((text) =>
       event('content_block_delta', {
         type: 'content_block_delta',
-        index: 0,
+        index: textIndex,
         delta: { type: 'text_delta', text },
       }),
     ),
-    event('content_block_stop', { type: 'content_block_stop', index: 0 }),
+    event('content_block_stop', { type: 'content_block_stop', index: textIndex }),
     event('message_delta', {
       type: 'message_delta',
       delta: {
@@ -65,8 +92,12 @@ export function anthropicStream(reply: StubReply): ReadableStream<Uint8Array> {
 export function chatStream(reply: StubReply): ReadableStream<Uint8Array> {
   const usage = reply.usage ?? { input: 900, output: 60, cacheRead: 0 };
   const pieces = reply.text.match(/[\s\S]{1,7}/g) ?? [];
+  const thinking = (reply.reasoning ?? '').match(/[\s\S]{1,7}/g) ?? [];
   const data = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
   return sse([
+    ...thinking.map((reasoning_content) =>
+      data({ choices: [{ index: 0, delta: { reasoning_content } }] }),
+    ),
     ...pieces.map((content) => data({ choices: [{ index: 0, delta: { content } }] })),
     data({ choices: [{ index: 0, delta: {}, finish_reason: reply.stop ?? 'stop' }] }),
     data({
@@ -75,6 +106,9 @@ export function chatStream(reply: StubReply): ReadableStream<Uint8Array> {
         prompt_tokens: usage.input,
         completion_tokens: usage.output,
         prompt_tokens_details: { cached_tokens: usage.cacheRead ?? 0 },
+        ...(reply.reasoningTokens === undefined
+          ? {}
+          : { completion_tokens_details: { reasoning_tokens: reply.reasoningTokens } }),
       },
     }),
     ...(reply.cut ? [] : ['data: [DONE]\n\n']),

@@ -245,9 +245,9 @@ describe('Draft with AI', () => {
     expect(host.textContent).toContain("The model's text failed markup checks.");
     expect(button('Copy text')).toBeDefined();
     expect(editorText()).toBe('Old.');
-    expect(
-      apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path)),
-    ).toHaveLength(2);
+    expect(apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path))).toHaveLength(
+      2,
+    );
   });
 
   it('a rejected key says so and points to Settings, and leaves the text alone', async () => {
@@ -258,6 +258,30 @@ describe('Draft with AI', () => {
     expect(host.textContent).toContain('Anthropic rejected the key.');
     expect(host.querySelector('a[href="/settings"]')?.textContent).toBe('Open Settings');
     expect(editorText()).toBe('Old.');
+    // A failed run's timing stays under its failure.
+    expect(host.textContent).toMatch(/Opus, medium: thinking —, writing —, total \d+\.\d s/);
+  });
+
+  it('shows the live phase while the provider is silent, then the run timing', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    relay();
+    const base = apiRequest.getMockImplementation()!;
+    apiRequest.mockImplementation(async (path, init) => {
+      if (!/\/messages(?:\?|$)/.test(path)) return base(path, init);
+      await held;
+      return new Response(anthropicStream({ text: proposalJson('Proposed.') }));
+    });
+    await mount('Old.');
+    act(() => button('Run')!.click());
+    await settle();
+    expect(host.textContent).toContain('Waiting for the provider');
+    release();
+    await settle();
+    expect(host.textContent).not.toContain('Waiting for the provider');
+    // The successful run's line sits in the changes popover (the header control replaces Run).
+    expect(host.textContent).toMatch(/Opus, medium: first byte \d+\.\d s/);
+    expect(host.textContent).toMatch(/total \d+\.\d s/);
   });
 
   it('drops a reply when another text was loaded while the model worked', async () => {
