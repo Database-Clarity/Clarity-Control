@@ -40,17 +40,13 @@ const CELL_COLOURS: Readonly<Record<string, CellMeaning>> = {
   '#79bec3': 'arc',
   '#a2c4c9': 'arc',
   '#76a5af': 'arc',
-  // Solar, Scorch, Solar Damage, Heat, Ignition, Restoration, Cure, Firesprite.
+  // Solar, Scorch, Solar Damage, Heat, Ignition.
   '#f6b26b': 'solar',
-  '#e0a261': 'solar',
   '#ff9900': 'solar',
-  '#dd7e6b': 'solar',
-  '#f9cb9c': 'solar',
-  // Void, Void Damage, Suppression, Volatile, Weaken, Devour, Invisibility, Overshield.
+  // Void, Void Damage, Suppression, Weaken, Devour, Invisibility.
   '#bba5f3': 'void',
   '#b4a7d6': 'void',
   '#8e7cc3': 'void',
-  '#d5a6bd': 'void',
   '#c27ba0': 'void',
   '#a64d79': 'void',
   // Stasis, Slow, Freeze, Shatter, Stasis Crystals, Frost Armor, Stasis Shards.
@@ -58,14 +54,12 @@ const CELL_COLOURS: Readonly<Record<string, CellMeaning>> = {
   '#3d85c6': 'stasis',
   '#3c78d8': 'stasis',
   '#9fc5e8': 'stasis',
-  // Strand, Sever, Suspend, Unravel, Threadling, Tangle, Woven Mail.
-  '#63d275': 'strand',
+  // Strand, Sever, Suspend, Unravel, Threadling.
   '#6aa84f': 'strand',
-  '#93c47d': 'strand',
   '#b6d7a8': 'strand',
   // Prismatic, Transcendent, Transcendence.
   '#fbbdec': 'prismatic',
-  // The Landing key: PvE values light blue, PvP values red.
+  // The Landing key at R22C5/R22C12: PvP values red, PvE values light blue.
   '#a4c2f4': 'pve',
   '#ea9999': 'pvp',
   // Yellow exotic names/traits (Caliban's Hand, Screaming Swarm, ↑Catalyst). Enhanced values
@@ -82,7 +76,7 @@ const DESCRIPTIONS: Readonly<Record<CellMeaning | 'small', string>> = {
   stasis: 'the sheet’s Stasis colour',
   strand: 'the sheet’s Strand colour',
   prismatic: 'the sheet’s Prismatic colour',
-  pve: 'the sheet’s PvE values',
+  pve: 'PvE values',
   pvp: 'PvP values',
   exotic: 'the sheet’s yellow exotic name or trait',
   small: 'smaller extension text, e.g. the +X a subclass fragment adds',
@@ -176,5 +170,5 @@ export function annotatedCellText(cell: CompendiumCell): string {
   if (!used.size) return text;
   const tags = TAG_ORDER.filter((tag) => used.has(tag));
   const legend = sentence(tags.map((tag) => `{${tag}}…{/${tag}} = ${DESCRIPTIONS[tag]}`));
-  return `Annotations: ${legend}. Tags name the sheet’s colour, not a fact about the word.\n${text}`;
+  return `Annotations: ${legend}. Tags are source-only; a tag names the sheet’s colour or size, not a fact about the word.\n${text}`;
 }
