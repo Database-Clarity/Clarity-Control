@@ -10,6 +10,7 @@ import {
   type Proposal,
   type Usage,
 } from './adapters';
+import { anthropicEffortOf } from '../../services/ai/keys';
 import { repairPack, type ContextPack } from './contextPack';
 import { relayCall, RelayError, type AiKey, type RelayFailure } from './relay';
 
@@ -28,17 +29,25 @@ export interface DraftRun {
   key: AiKey;
   model: { id: string; structured: boolean };
   pack: ContextPack;
+  /** The chosen reasoning level; Anthropic names, OpenAI-style levels, '' = provider default. */
+  effort: string;
   /** The editor's own markup check: the blocking issues of a text, as plain sentences. */
   validate(text: string): readonly string[];
   signal: AbortSignal;
 }
 
-async function call(run: DraftRun, pack: ContextPack): Promise<ModelReply> {
+async function call(run: DraftRun, pack: ContextPack, session: string): Promise<ModelReply> {
   const anthropic = run.key.kind === 'anthropic';
   const body = anthropic
-    ? anthropicBody(pack, run.model.id)
-    : chatBody(pack, run.model.id, run.model.structured);
-  const stream = await relayCall(run.key, anthropic ? 'messages' : 'chat', body, run.signal);
+    ? anthropicBody(pack, run.model.id, anthropicEffortOf(run.effort))
+    : chatBody(pack, run.model.id, run.model.structured, run.effort || undefined);
+  const stream = await relayCall(
+    run.key,
+    anthropic ? 'messages' : 'chat',
+    body,
+    run.signal,
+    session,
+  );
   return anthropic ? readAnthropicStream(stream) : readChatStream(stream);
 }
 
@@ -51,10 +60,12 @@ const unreadable = 'The reply was not the agreed JSON object {"english": …, "n
  */
 export async function runDraft(run: DraftRun): Promise<DraftResult> {
   const usage: Usage[] = [];
+  // One id for the whole run, so both the call and its repair share a provider conversation.
+  const session = crypto.randomUUID();
   try {
     let pack = run.pack;
     for (let attempt = 0; ; attempt++) {
-      const reply = await call(run, pack);
+      const reply = await call(run, pack, session);
       usage.push(reply.usage);
       const end = finished(reply);
       if (end === 'refusal')

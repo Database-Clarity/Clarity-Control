@@ -204,6 +204,22 @@ describe('Draft with AI', () => {
     expect(editorText()).toBe('Keep this line.\nOld second line.');
   });
 
+  it('asks for minimal changes by default and a rewrite only with the toggle', async () => {
+    relay({ text: proposalJson('Old.') }, { text: proposalJson('Old.') });
+    await mount('Old.');
+    const sent = () =>
+      apiRequest.mock.calls
+        .filter(([path]) => /\/messages(?:\?|$)/.test(path))
+        .map(([, init]) => String(init!.body));
+    act(() => button('Run')!.click());
+    await settle();
+    expect(sent()[0]).toContain('change the current text as little as possible');
+    act(() => host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+    act(() => button('Run')!.click());
+    await settle();
+    expect(sent()[1]).toContain('improve the current text so it explains this entry fully');
+  });
+
   it('a reply that only drops the last line becomes one change, and the run ends', async () => {
     relay({ text: proposalJson('Keep this line.') });
     await mount('Keep this line.\nGone line.');
@@ -227,7 +243,9 @@ describe('Draft with AI', () => {
     expect(host.textContent).toContain("The model's text failed markup checks.");
     expect(button('Copy text')).toBeDefined();
     expect(editorText()).toBe('Old.');
-    expect(apiRequest.mock.calls.filter(([path]) => path.endsWith('/messages'))).toHaveLength(2);
+    expect(
+      apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path)),
+    ).toHaveLength(2);
   });
 
   it('a rejected key says so and points to Settings, and leaves the text alone', async () => {
@@ -246,7 +264,7 @@ describe('Draft with AI', () => {
     relay();
     const base = apiRequest.getMockImplementation()!;
     apiRequest.mockImplementation(async (path, init) => {
-      if (!path.endsWith('/messages')) return base(path, init);
+      if (!/\/messages(?:\?|$)/.test(path)) return base(path, init);
       await held;
       return new Response(anthropicStream({ text: proposalJson('Proposed.') }));
     });

@@ -69,6 +69,16 @@ describe('context pack', () => {
     expect(buildPack(stable(), entry()).entry).toContain('Task: write the tooltip');
   });
 
+  it('asks for the smallest corrections by default and a rewrite only when asked', () => {
+    const minimal = buildPack(stable(), entry({ english: 'Old text' })).entry;
+    const rewrite = buildPack(stable(), entry({ english: 'Old text' }), true).entry;
+    expect(minimal).toContain('change the current text as little as possible');
+    expect(minimal).not.toContain('improve the current text');
+    expect(rewrite).toContain('improve the current text so it explains this entry fully');
+    // An empty tooltip is written either way.
+    expect(buildPack(stable(), entry(), true).entry).toContain('Task: write the tooltip');
+  });
+
   it('repair keeps the cached prefix and adds the failed text and the issues', () => {
     const pack = buildPack(stable(), entry());
     const repair = repairPack(pack, 'Bad <text', ['Unclosed tag.']);

@@ -71,7 +71,11 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.hostname === 'api.anthropic.com' || url.hostname.endsWith('example.com')) {
+      if (
+        url.hostname === 'api.anthropic.com' ||
+        url.hostname === 'opencode.ai' ||
+        url.hostname.endsWith('example.com')
+      ) {
         upstream.push({
           url: url.href,
           method: init?.method ?? 'GET',
@@ -174,6 +178,7 @@ const openai = {
   defaultModel: '',
   spendLimit: true,
 };
+const openCodeGo = { ...openai, label: 'Go', baseUrl: 'https://opencode.ai/inference/go/v1' };
 async function addKey(value: object = anthropic, id = 1): Promise<string> {
   const response = await call('/ai/keys', { method: 'POST', body: value, id });
   expect(response.status).toBe(200);
@@ -256,6 +261,7 @@ describe('AI keys', () => {
         baseUrl: 'https://api.anthropic.com/v1/',
         last4: '1234',
         defaultModel: 'claude-sonnet-5-5',
+        defaultEffort: '',
         createdAt: expect.any(String),
       },
       expect.objectContaining({
@@ -313,10 +319,12 @@ describe('AI keys', () => {
     expect(db.prepare('SELECT count(*) AS n FROM user_ai_keys').get()).toEqual({ n: 0 });
   });
 
-  it('changes only the label and default model; the key and host stay bound', async () => {
+  it('changes only the label, default model, and default effort; the key and host stay bound', async () => {
     const id = await addKey(openai);
     const put = (body: unknown) => call(`/ai/keys/${id}`, { method: 'PUT', body });
-    expect((await put({ label: 'New', defaultModel: 'gpt-x' })).status).toBe(200);
+    expect(
+      (await put({ label: 'New', defaultModel: 'gpt-x', defaultEffort: 'high' })).status,
+    ).toBe(200);
     expect(
       (await put({ label: 'New', defaultModel: 'x', baseUrl: 'https://evil.example.com/v1' }))
         .status,
@@ -324,11 +332,17 @@ describe('AI keys', () => {
     expect((await put({ label: 'New', defaultModel: 'x', key: 'sk-other-key-1234' })).status).toBe(
       400,
     );
+    expect(
+      (await put({ label: 'New', defaultModel: 'x', defaultEffort: 'x'.repeat(21) })).status,
+    ).toBe(400);
+    // An edit that does not mention the effort keeps the stored one.
+    expect((await put({ label: 'New', defaultModel: 'gpt-x' })).status).toBe(200);
     const [key] = ((await (await call('/ai/keys')).json()) as { keys: Record<string, string>[] })
       .keys;
     expect(key).toMatchObject({
       label: 'New',
       defaultModel: 'gpt-x',
+      defaultEffort: 'high',
       baseUrl: 'https://ai.example.com/api/v1/',
       last4: '5678',
     });
@@ -466,8 +480,10 @@ describe('relay', () => {
       'accept',
       'anthropic-version',
       'content-type',
+      'user-agent',
       'x-api-key',
     ]);
+    expect(sent!.headers.get('user-agent')).toBe('clarity-control/1.0');
     expect(sent!.headers.get('x-api-key')).toBe(providerKey);
     expect(sent!.headers.get('anthropic-version')).toBe(anthropicVersion);
     expect(sent!.headers.get('accept')).toBe('text/event-stream');
@@ -483,7 +499,11 @@ describe('relay', () => {
       'https://ai.example.com/api/v1/chat/completions',
       'https://ai.example.com/api/v1/models',
     ]);
-    expect([...upstream[0]!.headers.keys()].sort()).toEqual(['authorization', 'content-type']);
+    expect([...upstream[0]!.headers.keys()].sort()).toEqual([
+      'authorization',
+      'content-type',
+      'user-agent',
+    ]);
     expect(upstream[0]!.headers.get('authorization')).toBe(`Bearer ${openaiKey}`);
     expect(upstream[1]!.method).toBe('GET');
     expect((await call(`/ai/relay/${id}/messages`, { method: 'POST', body: prompt })).status).toBe(
@@ -495,6 +515,59 @@ describe('relay', () => {
     ).toBe(400);
     expect((await call(`/ai/relay/${anthropicId}/models`)).status).toBe(200);
     expect(upstream.at(-1)!.url).toBe('https://api.anthropic.com/v1/models?limit=1000');
+  });
+
+  it('gives opencode.ai a session id and a fixed user agent, and no session header elsewhere', async () => {
+    const id = await addKey(openCodeGo);
+    const post = (query: string) =>
+      call(`/ai/relay/${id}/chat${query}`, {
+        method: 'POST',
+        body: prompt,
+        headers: { 'X-OpenCode-Session': 'from-the-browser', Cookie: 'c=1' },
+      });
+    expect((await post('?session=run-1234abcd')).status).toBe(200);
+    expect((await post('')).status).toBe(200);
+    expect((await post('?session=bad%20value')).status).toBe(200);
+    expect((await call(`/ai/relay/${id}/models?session=run-1234abcd`)).status).toBe(200);
+    const other = await addKey(openai);
+    expect(
+      (await call(`/ai/relay/${other}/chat?session=run-1234abcd`, {
+        method: 'POST',
+        body: prompt,
+      })).status,
+    ).toBe(200);
+    const lookalike = await addKey({
+      ...openCodeGo,
+      label: 'Lookalike',
+      baseUrl: 'https://opencode.ai.evil.example.com/v1',
+    });
+    expect(
+      (await call(`/ai/relay/${lookalike}/chat?session=run-1234abcd`, {
+        method: 'POST',
+        body: prompt,
+      })).status,
+    ).toBe(200);
+    const [asked, missing, invalid, models, custom, fake] = upstream;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    expect(asked!.url).toBe('https://opencode.ai/inference/go/v1/chat/completions');
+    expect(asked!.headers.get('x-opencode-session')).toBe('run-1234abcd');
+    expect(asked!.headers.get('user-agent')).toBe('clarity-control/1.0');
+    expect(asked!.headers.get('cookie')).toBeNull();
+    expect([...asked!.headers.keys()].sort()).toEqual([
+      'authorization',
+      'content-type',
+      'user-agent',
+      'x-opencode-session',
+    ]);
+    // A missing or unusable session value gets a fresh UUID; only POST calls carry it.
+    expect(missing!.headers.get('x-opencode-session')).toMatch(uuid);
+    expect(invalid!.headers.get('x-opencode-session')).toMatch(uuid);
+    expect(models!.method).toBe('GET');
+    expect(models!.headers.get('x-opencode-session')).toBeNull();
+    expect(custom!.headers.get('x-opencode-session')).toBeNull();
+    // A lookalike host is not opencode.ai, so it gets no session header either.
+    expect(fake!.url).toBe('https://opencode.ai.evil.example.com/v1/chat/completions');
+    expect(fake!.headers.get('x-opencode-session')).toBeNull();
   });
 
   it('requires Content-Length within 256 KB without reading the body', async () => {

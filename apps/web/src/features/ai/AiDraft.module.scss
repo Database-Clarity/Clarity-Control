@@ -52,6 +52,26 @@
   color: var(--text2);
 }
 
+// The rewrite toggle takes a whole row with its box beside the label.
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+  color: var(--text2);
+
+  input {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+  }
+
+  @include theme.mobile-or-coarse {
+    min-height: var(--tap);
+  }
+}
+
 .note {
   margin: 0;
   color: var(--text2);

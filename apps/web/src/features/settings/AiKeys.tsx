@@ -3,7 +3,12 @@ import {
   addAiKey,
   aiKeyLimit,
   aiKindLabels,
+  aiPresetOf,
+  aiPresets,
+  anthropicEffortOf,
+  anthropicEfforts,
   deleteAiKey,
+  effortLabels,
   listAiKeys,
   listAiModels,
   updateAiKey,
@@ -138,7 +143,9 @@ export function AiKeys() {
                         ? [
                             aiKindLabels[entry.kind],
                             `…${entry.last4}`,
-                            entry.kind === 'openai' ? entry.baseUrl : '',
+                            entry.kind === 'openai'
+                              ? (aiPresetOf(entry)?.label ?? entry.baseUrl)
+                              : '',
                             entry.defaultModel
                               ? `default ${entry.defaultModel}`
                               : 'no default model',
@@ -228,23 +235,22 @@ function NewKeyForm({
   }): Promise<void>;
   onCancel(): void;
 }) {
-  const [kind, setKind] = useState<AiKind>('anthropic');
+  const [presetId, setPresetId] = useState(aiPresets[0]!.id);
+  const preset = aiPresets.find((item) => item.id === presetId) ?? aiPresets[0]!;
+  const custom = preset.id === 'custom';
   const [label, setLabel] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [key, setKey] = useState('');
   const [limit, setLimit] = useState(false);
   const ready =
-    label.trim() !== '' &&
-    key.trim() !== '' &&
-    limit &&
-    (kind === 'anthropic' || baseUrl.trim() !== '');
+    label.trim() !== '' && key.trim() !== '' && limit && (!custom || baseUrl.trim() !== '');
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!ready || busy) return;
     void onSave({
-      kind,
+      kind: preset.kind,
       label: label.trim(),
-      ...(kind === 'openai' ? { baseUrl: baseUrl.trim() } : {}),
+      ...(preset.kind === 'openai' ? { baseUrl: preset.baseUrl ?? baseUrl.trim() } : {}),
       key: key.trim(),
       defaultModel: '',
     });
@@ -254,9 +260,12 @@ function NewKeyForm({
       <div className={styles.fields}>
         <label className={styles.field}>
           Provider
-          <select value={kind} onChange={(event) => setKind(event.target.value as AiKind)}>
-            <option value="anthropic">{aiKindLabels.anthropic}</option>
-            <option value="openai">{aiKindLabels.openai}</option>
+          <select value={presetId} onChange={(event) => setPresetId(event.target.value)}>
+            {aiPresets.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
           </select>
         </label>
         <label className={styles.field}>
@@ -269,7 +278,7 @@ function NewKeyForm({
             onChange={(event) => setLabel(event.target.value)}
           />
         </label>
-        {kind === 'openai' && (
+        {custom && (
           <label className={styles.field}>
             Base URL
             <input
@@ -303,7 +312,7 @@ function NewKeyForm({
         I set a monthly spend limit for this key at the provider.
       </label>
       <p className={styles.muted}>
-        {kind === 'openai' &&
+        {preset.kind === 'openai' &&
           'OpenAI-style covers OpenAI, OpenRouter, OpenCode, and other hosts with the same chat API. '}
         The key is stored encrypted with your account and never shown again. To change its host,
         delete it and add it again.
@@ -328,11 +337,14 @@ function EditKeyForm({
 }: {
   entry: AiKey;
   busy: boolean;
-  onSave(change: { label: string; defaultModel: string }): Promise<void>;
+  onSave(change: { label: string; defaultModel: string; defaultEffort: string }): Promise<void>;
   onCancel(): void;
 }) {
   const [label, setLabel] = useState(entry.label);
   const [model, setModel] = useState(entry.defaultModel);
+  const [effort, setEffort] = useState(
+    entry.kind === 'anthropic' ? anthropicEffortOf(entry.defaultEffort) : entry.defaultEffort,
+  );
   const [models, setModels] = useState<AiModel[] | null>(null);
   const [modelsError, setModelsError] = useState<string | null>(null);
   useEffect(() => {
@@ -348,10 +360,36 @@ function EditKeyForm({
   // A provider with no list (or a failed one) takes a typed model id.
   const typed = models !== null && models.length === 0;
   const listed = models?.some((item) => item.id === model) ?? false;
+  const selected = models?.find((item) => item.id === model.trim());
+  // Anthropic keeps its fixed set unless its model list names levels; an OpenAI-style model
+  // offers only what its list reports.
+  const efforts: readonly string[] | null =
+    entry.kind === 'anthropic'
+      ? models === null
+        ? anthropicEfforts
+        : selected?.efforts?.length
+          ? selected.efforts
+          : anthropicEfforts
+      : models === null
+        ? null
+        : (selected?.efforts ?? []);
+  const chosen =
+    efforts === null || efforts.includes(effort)
+      ? effort
+      : entry.kind === 'anthropic'
+        ? efforts.includes('medium')
+          ? 'medium'
+          : (efforts[0] ?? '')
+        : '';
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!label.trim() || busy) return;
-    void onSave({ label: label.trim(), defaultModel: model.trim() });
+    void onSave({
+      label: label.trim(),
+      defaultModel: model.trim(),
+      // A hidden effort control (no reported levels) leaves the stored value alone.
+      defaultEffort: efforts?.length ? chosen : entry.defaultEffort,
+    });
   }
   return (
     <form className={styles.form} onSubmit={submit} aria-label={`Edit ${entry.label}`}>
@@ -393,6 +431,23 @@ function EditKeyForm({
             </select>
           )}
         </label>
+        {efforts && efforts.length > 0 && (
+          <label className={styles.field}>
+            Default effort
+            <select
+              value={chosen}
+              disabled={busy}
+              onChange={(event) => setEffort(event.target.value)}
+            >
+              {entry.kind === 'openai' && <option value="">{effortLabels['']}</option>}
+              {efforts.map((level) => (
+                <option key={level} value={level}>
+                  {effortLabels[level] ?? level}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {modelsError && (
           <p className={styles.muted}>The model list could not load: {plainError(modelsError)}</p>
         )}
