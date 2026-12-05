@@ -148,8 +148,8 @@
   }
 }
 
-// Settings and the account, under the workspaces: one thick rule apart (owner 2026-11-10: one
-// thicker separator, not two thin ones with space between).
+// Settings and the account (and Fullscreen where shown), under the workspaces: one thick rule
+// apart (owner 2026-11-10: one thicker separator, not two thin ones with space between).
 .list .row:last-child {
   border-bottom: 0;
 }
@@ -157,7 +157,10 @@
 .account {
   border-top: 4px solid var(--line);
 
-  .row:last-child {
+  // The block's last row ends the menu: the account when Fullscreen is absent (iPhone), the
+  // Fullscreen row when it is there. The account keeps its hairline above Fullscreen.
+  > :last-child .row:last-child,
+  > .row:last-child {
     border-bottom: 0;
   }
 }
