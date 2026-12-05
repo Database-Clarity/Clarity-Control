@@ -80,6 +80,10 @@ afterEach(async () => {
   useDataStore.setState(originalData);
   useSettingsPanel.setState({ open: false, opener: null });
   vi.unstubAllGlobals();
+  for (const key of ['fullscreenEnabled', 'fullscreenElement', 'exitFullscreen']) {
+    Reflect.deleteProperty(document, key);
+  }
+  Reflect.deleteProperty(document.documentElement, 'requestFullscreen');
 });
 
 async function mount(user: User | null, state: { error?: string | null } = {}) {
@@ -115,6 +119,30 @@ const rows = () =>
   [...document.querySelectorAll('[role="group"][aria-label="Settings and account"] button')].map(
     (row) => row.textContent,
   );
+
+/** The browser's page-fullscreen API, which jsdom does not implement. */
+function stubFullscreen(enabled: boolean) {
+  let element: Element | null = null;
+  const request = vi.fn(() => {
+    element = document.documentElement;
+    return Promise.resolve();
+  });
+  const exit = vi.fn(() => {
+    element = null;
+    return Promise.resolve();
+  });
+  Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: enabled });
+  Object.defineProperty(document, 'fullscreenElement', {
+    configurable: true,
+    get: () => element,
+  });
+  Object.defineProperty(document.documentElement, 'requestFullscreen', {
+    configurable: true,
+    value: request,
+  });
+  Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit });
+  return { request, exit };
+}
 
 describe('phone header', () => {
   it('holds the mark, the title, and Drafts only: Settings and the account are in the menu', async () => {
@@ -172,6 +200,48 @@ describe('phone header', () => {
     expect(mark().getAttribute('aria-label')).toContain('account problem');
     await click(mark());
     expect(q('[data-identity-row]').textContent).toContain('Login unavailable');
+  });
+
+  it('shows Fullscreen on a coarse pointer and follows entering and leaving it', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('max-width: 700px') || query.includes('pointer: coarse'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const fullscreen = stubFullscreen(true);
+    await mount(person('maintainer'));
+    await click(mark());
+    const row = () => q<HTMLButtonElement>('[data-fullscreen-row]');
+    expect(row().textContent).toBe('Fullscreen');
+    await click(row());
+    expect(fullscreen.request).toHaveBeenCalledTimes(1);
+    await act(async () => void document.dispatchEvent(new Event('fullscreenchange')));
+    expect(row().textContent).toBe('Exit fullscreen');
+    await click(row());
+    expect(fullscreen.exit).toHaveBeenCalledTimes(1);
+    await act(async () => void document.dispatchEvent(new Event('fullscreenchange')));
+    expect(row().textContent).toBe('Fullscreen');
+  });
+
+  it('keeps Fullscreen out where the page has no fullscreen API (iPhone)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('max-width: 700px') || query.includes('pointer: coarse'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    stubFullscreen(false);
+    await mount(null);
+    await click(mark());
+    expect(document.querySelector('[data-fullscreen-row]')).toBeNull();
+  });
+
+  it('keeps Fullscreen out on a fine pointer (desktop)', async () => {
+    stubFullscreen(true);
+    await mount(null);
+    await click(mark());
+    expect(document.querySelector('[data-fullscreen-row]')).toBeNull();
   });
 });
 

@@ -302,41 +302,89 @@ function AccountRows({ onSettings, onAccount }: { onSettings(): void; onAccount(
   const pictured = summary.tone === 'ok' && user;
   const problem = summary.tone === 'error' || dataError;
   return (
-    <div className={styles.account} role="group" aria-label="Settings and account">
-      <button type="button" className={styles.row} aria-haspopup="dialog" onClick={onSettings}>
-        <span className={styles.lead}>
-          <GearIcon className={styles.icon} />
-          Settings
-        </span>
-      </button>
-      <button
-        type="button"
-        className={styles.row}
-        data-identity-row
-        data-tone={summary.tone}
-        aria-haspopup="dialog"
-        aria-label={`Account: ${summary.detail}${dataError ? ` (cannot load editor data)` : ''}`}
-        onClick={onAccount}
-      >
-        <span className={styles.lead}>
-          {/* Without a picture (Sign in, checking, a problem) the text keeps Settings' icon slot. */}
+    <div className={styles.account}>
+      <div role="group" aria-label="Settings and account">
+        <button type="button" className={styles.row} aria-haspopup="dialog" onClick={onSettings}>
+          <span className={styles.lead}>
+            <GearIcon className={styles.icon} />
+            Settings
+          </span>
+        </button>
+        <button
+          type="button"
+          className={styles.row}
+          data-identity-row
+          data-tone={summary.tone}
+          aria-haspopup="dialog"
+          aria-label={`Account: ${summary.detail}${dataError ? ` (cannot load editor data)` : ''}`}
+          onClick={onAccount}
+        >
+          <span className={styles.lead}>
+            {/* Without a picture (Sign in, checking, a problem) the text keeps Settings' icon slot. */}
+            {pictured ? (
+              <AccountPicture id={user.id} login={user.login} />
+            ) : (
+              <span className={styles.icon} aria-hidden="true" />
+            )}
+            {summary.label}
+          </span>
           {pictured ? (
-            <AccountPicture id={user.id} login={user.login} />
+            <span className={styles.role}>{user.role ?? 'no editing role'}</span>
           ) : (
-            <span className={styles.icon} aria-hidden="true" />
+            problem && (
+              <span className={styles.problem}>
+                {summary.tone === 'error' ? summary.detail : 'Cannot load editor data'}
+              </span>
+            )
           )}
-          {summary.label}
-        </span>
-        {pictured ? (
-          <span className={styles.role}>{user.role ?? 'no editing role'}</span>
-        ) : (
-          problem && (
-            <span className={styles.problem}>
-              {summary.tone === 'error' ? summary.detail : 'Cannot load editor data'}
-            </span>
-          )
-        )}
-      </button>
+        </button>
+      </div>
+      <FullscreenRow />
     </div>
+  );
+}
+
+/**
+ * Fullscreen for Android touch devices: iPhone Safari has no page fullscreen (fullscreenEnabled
+ * is false), and a fine pointer means a desktop, where the brief keeps fullscreen out.
+ */
+function FullscreenRow() {
+  const touch = useMedia('(pointer: coarse)');
+  const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  useEffect(() => {
+    const update = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', update);
+    return () => document.removeEventListener('fullscreenchange', update);
+  }, []);
+  if (!touch || !document.fullscreenEnabled) return null;
+  const toggle = () => {
+    const action = document.fullscreenElement
+      ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen();
+    // A refused request (an embedding page's policy) leaves the menu as it was.
+    void action.catch(() => {});
+  };
+  return (
+    <button type="button" className={styles.row} data-fullscreen-row onClick={toggle}>
+      <span className={styles.lead}>
+        <FullscreenIcon className={styles.icon} exit={fullscreen} />
+        {fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+      </span>
+    </button>
+  );
+}
+
+/** The same filled 24px style as the Settings gear: corner arrows out to enter, in to leave. */
+function FullscreenIcon({ className, exit }: { className?: string; exit: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" className={className}>
+      <path
+        d={
+          exit
+            ? 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z'
+            : 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z'
+        }
+      />
+    </svg>
   );
 }

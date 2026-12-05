@@ -157,7 +157,10 @@
 .account {
   border-top: 4px solid var(--line);
 
-  .row:last-child {
+  // The block's last row ends the menu: the account when Fullscreen is absent (iPhone), the
+  // Fullscreen row when it is there. The account keeps its hairline above Fullscreen.
+  > :last-child .row:last-child,
+  > .row:last-child {
     border-bottom: 0;
   }
 }
