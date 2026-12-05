@@ -338,4 +338,15 @@ describe('workspace divider', () => {
     expect(tooltipCss).toMatch(/\.paneHeader\s*\{[\s\S]*?white-space:\s*nowrap/);
     expect(layoutCss).toMatch(/\.editorMode \.main \{[^}]*padding-top:\s*0;/);
   });
+  it('keeps the phone preview header below the pane tabs, never over them', () => {
+    const previewCss = readFileSync(
+      'apps/web/src/features/preview/TooltipPreview.module.scss',
+      'utf8',
+    );
+    // The preview's own sticky header starts at the bottom of the sticky header and tab strip
+    // (--bar + --tap), so switching to Preview leaves the tab row visible and tappable.
+    expect(previewCss).toMatch(
+      /:global\(\[data-panel='preview'\]\) \.fill \{[\s\S]*?> \.top \{\s*top: calc\(var\(--bar\) \+ var\(--tap\)\);/,
+    );
+  });
 });

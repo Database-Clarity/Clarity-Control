@@ -672,6 +672,11 @@ $symbol: 0.75rem;
   :global([data-panel='preview']) .fill {
     width: calc(100% + 2 * var(--page-x));
     margin-inline: calc(-1 * var(--page-x));
+    // The phone pane tab strip is sticky under the header (TooltipPage .tabs): the preview's own
+    // header and version strip stick below it, never over the tabs.
+    > .top {
+      top: calc(var(--bar) + var(--tap));
+    }
     &:not(.capped) > .description {
       max-width: none;
     }

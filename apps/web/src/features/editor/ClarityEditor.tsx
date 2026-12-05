@@ -129,7 +129,7 @@ import {
 } from './suggest/custom';
 import { SaveSnippetDialog } from '../snippets/SaveSnippetDialog';
 import { useAuthStore } from '../../stores/auth';
-import { selectedText } from './selectedText';
+import { guardNativeSelection, nativeTouchSelection, selectedText } from './selectedText';
 import styles from './ClarityEditor.module.scss';
 
 // The markup help is code only its first open needs. Once the editor has been input-quiet for a
@@ -792,8 +792,8 @@ export function ClarityEditor({
     extensions.current = [
       lineNumbers(),
       highlightActiveLine(),
-      drawSelection(),
-      selectedText,
+      // A touch screen uses the browser's selection and handles (selectedText.ts).
+      ...(nativeTouchSelection() ? [] : [drawSelection(), selectedText]),
       EditorView.lineWrapping,
       EditorView.domEventHandlers({
         scroll(_event, editor) {
@@ -918,6 +918,12 @@ export function ClarityEditor({
     const editor = view.current;
     if (suspended || !editor) return;
     return followKeyboard(editor.dom, () => keepParagraphInView(editor, visibleBand()));
+  }, [suspended]);
+  // A phone's handle drag must pass hidden markup (selectedText.ts).
+  useEffect(() => {
+    const editor = view.current;
+    if (suspended || !editor) return;
+    return guardNativeSelection(editor);
   }, [suspended]);
 
   useEffect(() => {
