@@ -98,10 +98,14 @@ async function call(
 }
 
 describe('POST /ai/timing', () => {
-  it('requires a session and an AI grant', async () => {
+  it('requires a session and an AI grant before reading the body', async () => {
     expect((await call(report(), { session: false })).status).toBe(401);
     // Bob is an editor without a grant; grants are read at the current head.
     expect((await call(report(), { id: 2 })).status).toBe(403);
+    // Auth comes first: an oversize body still gets 401/403, never a 413.
+    const oversize = JSON.stringify({ ...report(), pad: 'x'.repeat(5_000) });
+    expect((await call(oversize, { raw: true, session: false })).status).toBe(401);
+    expect((await call(oversize, { raw: true, id: 2 })).status).toBe(403);
   });
 
   it('writes exactly the validated fields to one log line and answers 204', async () => {
@@ -129,6 +133,7 @@ describe('POST /ai/timing', () => {
       { ...report(), calls: [{ ...report().calls[0], firstByteMs: -1 }] },
       { ...report(), calls: [{ ...report().calls[0], totalMs: 600_001 }] },
       { ...report(), calls: [{ ...report().calls[0], reasoningTokens: 'eight' }] },
+      { ...report(), calls: [{ ...report().calls[0], extra: 1 }] },
     ];
     for (const value of bad) expect((await call(value)).status).toBe(400);
     // Invalid JSON, and a number JSON cannot keep finite.

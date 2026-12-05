@@ -251,6 +251,16 @@ describe('Draft with AI', () => {
     expect(
       apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path)),
     ).toHaveLength(2);
+    // The repaired run still posts exactly once, with both calls and the repair flag.
+    const timing = apiRequest.mock.calls.filter(([path]) => path === '/ai/timing');
+    expect(timing).toHaveLength(1);
+    const report = JSON.parse(String(timing[0]![1]!.body)) as {
+      outcome: string;
+      repaired: boolean;
+      calls: unknown[];
+    };
+    expect(report).toMatchObject({ outcome: 'invalid', repaired: true });
+    expect(report.calls).toHaveLength(2);
   });
 
   it('a rejected key says so and points to Settings, and leaves the text alone', async () => {
@@ -326,7 +336,6 @@ describe('Draft with AI', () => {
     relay();
     const base = apiRequest.getMockImplementation()!;
     apiRequest.mockImplementation(async (path, init) => {
-      if (path === '/ai/timing') return new Response(null, { status: 204 });
       if (!/\/messages(?:\?|$)/.test(path)) return base(path, init);
       await held;
       if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');

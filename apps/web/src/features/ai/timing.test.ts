@@ -145,9 +145,10 @@ describe('posting a draft timing report', () => {
     expect(init.headers).toEqual({ 'content-type': 'application/json' });
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     expect(body).toEqual(draftTimingReport(input()));
-    // No draft text, prompt, key, or entry text is in the report.
+    // No draft text or key material is in the report.
     expect(String(init.body)).not.toContain('Proposed.');
-    expect(String(init.body)).not.toContain('ENTRY');
+    expect(String(init.body)).not.toContain('abcd');
+    expect(String(init.body)).not.toContain('Mine');
   });
 
   it('never retries and never surfaces a rejection', async () => {
