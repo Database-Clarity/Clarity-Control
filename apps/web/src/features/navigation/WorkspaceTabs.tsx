@@ -208,8 +208,8 @@ export function WorkspaceTabsView({
 
 /**
  * The phone's Clarity menu: every offered workspace as a row, then, under a rule, Settings and the
- * account (both leave the phone header so the title has room). Settings and the account sheet
- * return focus to the Clarity mark when they close.
+ * account (both leave the phone header so the title has room), then Fullscreen where the device
+ * offers it. Settings and the account sheet return focus to the Clarity mark when they close.
  */
 export function WorkspaceList({
   user,
@@ -346,7 +346,7 @@ function AccountRows({ onSettings, onAccount }: { onSettings(): void; onAccount(
 
 /**
  * Fullscreen for Android touch devices: iPhone Safari has no page fullscreen (fullscreenEnabled
- * is false), and a fine pointer means a desktop, where the brief keeps fullscreen out.
+ * is false), and a fine pointer means a desktop, so it stays out there.
  */
 function FullscreenRow() {
   const touch = useMedia('(pointer: coarse)');

@@ -238,6 +238,12 @@ describe('phone header', () => {
   });
 
   it('keeps Fullscreen out on a fine pointer (desktop)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('max-width: 700px') && !query.includes('pointer'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
     stubFullscreen(true);
     await mount(null);
     await click(mark());
