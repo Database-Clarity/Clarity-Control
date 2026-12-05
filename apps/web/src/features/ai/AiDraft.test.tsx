@@ -110,6 +110,7 @@ function relay(...replies: (Parameters<typeof anthropicStream>[0] | Response)[])
       return Response.json({
         data: [{ id: 'claude-opus-5-5', display_name: '<img src=x onerror=alert(1)> Opus' }],
       });
+    if (path === '/ai/timing') return new Response(null, { status: 204 });
     const reply = replies.shift();
     if (!reply) throw new Error('unexpected call');
     return reply instanceof Response ? reply : new Response(anthropicStream(reply));
@@ -250,6 +251,16 @@ describe('Draft with AI', () => {
     expect(
       apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path)),
     ).toHaveLength(2);
+    // The repaired run still posts exactly once, with both calls and the repair flag.
+    const timing = apiRequest.mock.calls.filter(([path]) => path === '/ai/timing');
+    expect(timing).toHaveLength(1);
+    const report = JSON.parse(String(timing[0]![1]!.body)) as {
+      outcome: string;
+      repaired: boolean;
+      calls: unknown[];
+    };
+    expect(report).toMatchObject({ outcome: 'invalid', repaired: true });
+    expect(report.calls).toHaveLength(2);
   });
 
   it('a rejected key says so and points to Settings, and leaves the text alone', async () => {
@@ -284,6 +295,59 @@ describe('Draft with AI', () => {
     // The successful run's line sits in the changes popover (the header control replaces Run).
     expect(host.textContent).toMatch(/Opus, medium: first byte \d+\.\d s/);
     expect(host.textContent).toMatch(/total \d+\.\d s/);
+  });
+
+  it('sends one timing report to the server after a finished run', async () => {
+    relay({ text: proposalJson('Proposed.') });
+    await mount('Old.');
+    act(() => button('Run')!.click());
+    await settle();
+    const timing = apiRequest.mock.calls.filter(([path]) => path === '/ai/timing');
+    expect(timing).toHaveLength(1);
+    const init = timing[0]![1]!;
+    expect(init).toMatchObject({ method: 'POST', keepalive: true });
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      provider: 'anthropic',
+      preset: 'Anthropic',
+      model: 'claude-opus-5-5',
+      effort: 'medium',
+      outcome: 'ok',
+      repaired: false,
+      hash: HASH,
+    });
+  });
+
+  it('reports a failed run once by its failure kind', async () => {
+    relay(errorResponse(401, { error: { message: 'invalid x-api-key' } }));
+    await mount('Old.');
+    act(() => button('Run')!.click());
+    await settle();
+    const timing = apiRequest.mock.calls.filter(([path]) => path === '/ai/timing');
+    expect(timing).toHaveLength(1);
+    expect(JSON.parse(String(timing[0]![1]!.body))).toMatchObject({
+      outcome: 'rejected',
+      repaired: false,
+    });
+  });
+
+  it('a cancelled run sends no timing report', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    relay();
+    const base = apiRequest.getMockImplementation()!;
+    apiRequest.mockImplementation(async (path, init) => {
+      if (!/\/messages(?:\?|$)/.test(path)) return base(path, init);
+      await held;
+      if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      return new Response(anthropicStream({ text: proposalJson('Proposed.') }));
+    });
+    await mount('Old.');
+    act(() => button('Run')!.click());
+    await settle();
+    act(() => button('Cancel')!.click());
+    release();
+    await settle();
+    expect(apiRequest.mock.calls.filter(([path]) => path === '/ai/timing')).toHaveLength(0);
   });
 
   it('drops a reply when another text was loaded while the model worked', async () => {

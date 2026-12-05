@@ -671,6 +671,52 @@ export async function purgeAiProposals(env: Env): Promise<void> {
     .run();
 }
 
+// --- draft timing diagnostics -------------------------------------------------------------
+
+/** One call's marks, in milliseconds, and token counts, all already computed by the browser. */
+const timingCall = z
+  .object({
+    firstByteMs: z.number().finite().min(0).max(600_000).nullable(),
+    thinkingMs: z.number().finite().min(0).max(600_000).nullable(),
+    writingMs: z.number().finite().min(0).max(600_000).nullable(),
+    totalMs: z.number().finite().min(0).max(600_000).nullable(),
+    inputTokens: z.number().finite().min(0).max(600_000).nullable(),
+    outputTokens: z.number().finite().min(0).max(600_000).nullable(),
+    cacheReadTokens: z.number().finite().min(0).max(600_000).nullable(),
+    cacheWriteTokens: z.number().finite().min(0).max(600_000).nullable(),
+    reasoningTokens: z.number().finite().min(0).max(600_000).nullable(),
+  })
+  .strict();
+const timingInput = z
+  .object({
+    provider: z.enum(['anthropic', 'openai']),
+    preset: printable(100),
+    model: printable(100),
+    effort: printable(100),
+    outcome: printable(100),
+    repaired: z.boolean(),
+    hash: z.number().int().min(0).max(0xffffffff).optional(),
+    calls: z.array(timingCall).min(1).max(8),
+  })
+  .strict();
+const timingBodyLimit = 4 * 1024;
+
+/**
+ * POST /ai/timing: the timing line a finished draft already shows, written to the Worker log
+ * only. Diagnostics: nothing is stored, it carries no draft text or key, and it never delays or
+ * fails an editor action.
+ */
+export async function aiTimingRoute(
+  request: Request,
+  github: GitHub,
+  user: Identity,
+): Promise<Response> {
+  await requireAi(github, user);
+  const input = await body(request, timingInput, timingBodyLimit);
+  console.log(JSON.stringify({ aiTiming: input }));
+  return new Response(null, { status: 204 });
+}
+
 /** Routes under /ai/. */
 export function aiRoute(
   request: Request,
@@ -683,6 +729,8 @@ export function aiRoute(
     return aiKeysRoute(request, github, user, keys[1]);
   if (path === '/ai/proposals' && request.method === 'POST')
     return aiProposalsRoute(request, github, user);
+  if (path === '/ai/timing' && request.method === 'POST')
+    return aiTimingRoute(request, github, user);
   const relay = /^\/ai\/relay\/([^/]+)\/([^/]+)$/.exec(path);
   if (relay && ['GET', 'POST'].includes(request.method))
     return aiRelay(request, github, user, relay[1]!, relay[2]!);

@@ -45,6 +45,7 @@ import {
   type DraftProgress,
 } from './run';
 import { DraftStatus, DraftTiming, type DraftTimingInfo } from './DraftTiming';
+import { postDraftTiming } from './timing';
 import { loadStyleGuide, type StyleGuide } from './styleGuide';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import styles from './AiDraft.module.scss';
@@ -430,6 +431,7 @@ function DraftForm({
       progress,
     });
     if (result.kind === 'cancelled') return onPhase({ kind: 'idle' });
+    postDraftTiming({ key, model: model.trim(), effort: chosen, hash, result });
     onTiming({
       model: option?.label ?? model.trim(),
       effort: chosen ? (effortLabels[chosen] ?? chosen) : '',
