@@ -1218,9 +1218,11 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   useEffect(() => {
     if (variant !== 'sheet') return;
     let start: { x: number; y: number; time: number; pointer: number } | undefined;
-    let swipedAt = 0;
+    // A swipe's lift still fires a click. Only that click is swallowed; the next press is a new
+    // gesture (a tap), so it clears the flag.
+    let swallow = false;
     const down = (event: PointerEvent) => {
-      start = undefined;
+      swallow = false;
       if (event.pointerType !== 'touch' || !event.isPrimary) return;
       const target = event.target;
       if (!(target instanceof Element) || !target.closest('[data-tooltip-finder]')) return;
@@ -1241,17 +1243,18 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         window.innerWidth,
       );
       if (!direction) return;
-      swipedAt = performance.now();
-      step.current(direction);
+      swallow = true;
+      // The open sheet owns input; a swipe there must not step behind it.
+      if (!sheetOpen) step.current(direction);
     };
     const cancel = () => {
       start = undefined;
     };
     const click = (event: MouseEvent) => {
-      if (performance.now() - swipedAt > 600) return;
+      if (!swallow) return;
       const target = event.target;
       if (!(target instanceof Element) || !target.closest('[data-tooltip-finder]')) return;
-      swipedAt = 0;
+      swallow = false;
       event.preventDefault();
       event.stopPropagation();
     };
@@ -1265,7 +1268,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       window.removeEventListener('pointercancel', cancel, true);
       window.removeEventListener('click', click, true);
     };
-  }, [variant]);
+  }, [variant, sheetOpen]);
 
   /** True when the navigation went ahead (the guard did not refuse it). */
   function choose(target: number, scopeParam?: string | null, global?: GlobalDefinition): boolean {
