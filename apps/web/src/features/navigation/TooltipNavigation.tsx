@@ -1216,14 +1216,17 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   // Previous/Next row (the same `step`, queue override included). A tap still opens the sheet:
   // the click a lifted swipe leaves behind is swallowed so the keyboard never opens.
   useEffect(() => {
-    if (variant !== 'sheet') return;
+    if (variant !== 'sheet' || sheetOpen) return;
     let start: { x: number; y: number; time: number; pointer: number } | undefined;
     // A swipe's lift still fires a click. Only that click is swallowed; the next press is a new
     // gesture (a tap), so it clears the flag.
     let swallow = false;
     const down = (event: PointerEvent) => {
       swallow = false;
+      // Any new pointer (including a second touch finger) cancels an in-flight swipe.
+      start = undefined;
       if (event.pointerType !== 'touch' || !event.isPrimary) return;
+      if (workspaceShortcutsBlocked(event)) return;
       const target = event.target;
       if (!(target instanceof Element) || !target.closest('[data-tooltip-finder]')) return;
       start = {
@@ -1237,6 +1240,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       const from = start;
       start = undefined;
       if (!from || from.pointer !== event.pointerId) return;
+      if (workspaceShortcutsBlocked(event)) return;
       const direction = swipeStep(
         from,
         { x: event.clientX, y: event.clientY, time: event.timeStamp },
@@ -1244,8 +1248,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       );
       if (!direction) return;
       swallow = true;
-      // The open sheet owns input; a swipe there must not step behind it.
-      if (!sheetOpen) step.current(direction);
+      step.current(direction);
     };
     const cancel = () => {
       start = undefined;
