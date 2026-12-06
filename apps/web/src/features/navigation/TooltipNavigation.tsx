@@ -77,6 +77,7 @@ import {
   type StepTarget,
   type SteppingGuard,
 } from './stepping';
+import { swipeStep } from './swipeStep';
 import { useSettingsStore } from '../../stores/settings';
 import { FinderSheetCloseContext, FinderSheetContext } from './FinderSheetContext';
 import {
@@ -1210,6 +1211,62 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       stepping.cancel();
     };
   }, [stepping, wheelStepper, selecting]);
+
+  // A horizontal swipe on the phone header's finder trigger steps like the sheet's
+  // Previous/Next row (the same `step`, queue override included). A tap still opens the sheet:
+  // the click a lifted swipe leaves behind is swallowed so the keyboard never opens.
+  useEffect(() => {
+    if (variant !== 'sheet') return;
+    let start: { x: number; y: number; time: number; pointer: number } | undefined;
+    let swipedAt = 0;
+    const down = (event: PointerEvent) => {
+      start = undefined;
+      if (event.pointerType !== 'touch' || !event.isPrimary) return;
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest('[data-tooltip-finder]')) return;
+      start = {
+        x: event.clientX,
+        y: event.clientY,
+        time: event.timeStamp,
+        pointer: event.pointerId,
+      };
+    };
+    const up = (event: PointerEvent) => {
+      const from = start;
+      start = undefined;
+      if (!from || from.pointer !== event.pointerId) return;
+      const direction = swipeStep(
+        from,
+        { x: event.clientX, y: event.clientY, time: event.timeStamp },
+        window.innerWidth,
+      );
+      if (!direction) return;
+      swipedAt = performance.now();
+      step.current(direction);
+    };
+    const cancel = () => {
+      start = undefined;
+    };
+    const click = (event: MouseEvent) => {
+      if (performance.now() - swipedAt > 600) return;
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest('[data-tooltip-finder]')) return;
+      swipedAt = 0;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('click', click, true);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('click', click, true);
+    };
+  }, [variant]);
+
   /** True when the navigation went ahead (the guard did not refuse it). */
   function choose(target: number, scopeParam?: string | null, global?: GlobalDefinition): boolean {
     stepping.commit();
