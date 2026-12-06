@@ -1225,7 +1225,8 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     if (!row) return;
     if (selection) {
       selection.onSelect(row.hash);
-      field.current?.focus({ preventScroll: true });
+      // Desktop returns to the search; a touch screen keeps the keyboard down after a choice.
+      focusOnOpen(field.current, undefined, { preventScroll: true });
       return;
     }
     restore();
@@ -1555,9 +1556,10 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
                 event.preventDefault();
             }}
             onClickCapture={(event) => {
-              // A scope action can remove its own button. Keep search focused through that update.
+              // A scope action can remove its own button. Keep search focused through that update
+              // on desktop; a touch screen leaves focus on the button, so the keyboard stays down.
               if (event.target instanceof Element && event.target.closest('button'))
-                field.current?.focus({ preventScroll: true });
+                focusOnOpen(field.current, undefined, { preventScroll: true });
             }}
           >
             {listContents}

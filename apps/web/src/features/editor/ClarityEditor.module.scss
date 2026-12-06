@@ -149,14 +149,9 @@
   }
   // A native touch selection does not reliably paint a replaced symbol (Android leaves it out):
   // the widget takes the selection colour itself while the selection covers its markup
-  // (symbols.ts). Desktop keeps its drawn selection layer, and the same class makes the symbol's
-  // own box match it.
-  :global(.cm-symbol-selected) {
-    background: var(--editor-sel);
-  }
-  // A touch screen paints the browser's own selection (Highlight), not drawSelection's token, so
-  // the covered symbols take the same system colour and the whole run reads as one selection
-  // wherever the native selection does paint the text.
+  // (symbols.ts). Desktop's drawn selection layer already paints behind the widget, so only a
+  // coarse pointer needs a background, and it takes the browser's own Highlight so the whole run
+  // reads as one selection wherever the native selection paints the text.
   @media (pointer: coarse) {
     :global(.cm-symbol-selected) {
       background: Highlight;

@@ -307,10 +307,14 @@ it('opens on Keywords every time, and leaves the search unfocused on a coarse po
   await click(category);
   await click(document.querySelector<HTMLElement>('[role="option"][data-value="d"]')!);
   expect(category.dataset.value).toBe('d');
+  expect(document.activeElement).not.toBe(field());
   await click(toggleRow());
   await click(add());
   expect(
     host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!.dataset.value,
   ).toBe('verbs');
+  expect(options().length).toBeGreaterThan(0);
+  await click(options()[0]);
+  expect(document.activeElement).not.toBe(field());
   vi.unstubAllGlobals();
 });
