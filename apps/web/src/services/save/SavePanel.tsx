@@ -34,6 +34,7 @@ import { SourceRef } from '../../features/compendium/SourceRef';
 import { linkLocation, matchLocation } from '../../features/compendium/sourceLocation';
 import { useCompendiumStore } from '../../features/compendium/store';
 import { ShellOverlay } from '../../features/navigation/ShellOverlay';
+import { focusOnOpen } from '../../ui/focus';
 import styles from './SavePanel.module.scss';
 import { saveCurrent, saveRemainder } from './currentSave';
 import { useSaveNotice } from './notice';
@@ -421,8 +422,9 @@ function SaveSession({
   };
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = scroll.current;
-    // Focus starts in the message field with its text selected, ready to replace.
-    field.current?.select();
+    // Focus starts in the message field with its text selected, ready to replace. On a touch
+    // screen the field waits for a tap: opening the save review keeps the keyboard down.
+    if (focusOnOpen(field.current)) field.current?.select();
   }, [visitingTooltip, key]);
   const [pending, setPending] = useState(false);
   const rememberRef = useRef(remember);
@@ -983,7 +985,6 @@ function SaveSession({
             <div className={styles.message}>
               <input
                 ref={field}
-                data-autofocus
                 aria-label="Commit message (optional)"
                 maxLength={500}
                 value={typed || auto}

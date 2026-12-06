@@ -22,6 +22,7 @@ import { phoneQuery, useMedia } from '../../ui/useMedia';
 import styles from './ShellOverlay.module.scss';
 import { useWorkspaceShortcutOwner } from '../../ui/interaction';
 import { ownsPortaledPopover } from '../../ui/Popover';
+import { focusOnOpen } from '../../ui/focus';
 import { overlayPartAttribute } from './FinderPickerView';
 
 const focusable =
@@ -242,8 +243,13 @@ export function ShellOverlay({
   // element at the end of a commit, which would pull focus back out to the header button.
   useEffect(() => {
     if (!open) return;
+    // A child that focused its own control (the save review's message) keeps it, also on desktop.
+    if (panel.current?.contains(document.activeElement)) return;
     const first = panel.current?.querySelector<HTMLElement>('[data-autofocus]:not([disabled])');
-    (first ?? panel.current)?.focus({ preventScroll: true });
+    // An explicit data-autofocus is the content's own intent (a confirm's safe Cancel, a form
+    // opened to type); everything else waits for a tap on a touch screen.
+    if (first) focusOnOpen(first, panel.current, { preventScroll: true });
+    else panel.current?.focus({ preventScroll: true });
   }, [open]);
 
   // Focus goes back to the header button after the commit: a passive effect, so React's own

@@ -1,5 +1,6 @@
 import { apiRequest } from '../../services/apiAuth';
 import { aiPresetOf, type AiKey } from '../../services/ai/keys';
+import type { ReplyTiming, Usage } from './adapters';
 import type { DraftResult } from './run';
 
 /**
@@ -46,6 +47,48 @@ const span = (from?: number, to?: number): number | null =>
   from === undefined || to === undefined ? null : Math.max(0, Math.round(to - from));
 const count = (value: number | undefined): number | null => value ?? null;
 
+/**
+ * Some providers (Claude 5, gpt-6-luna) think without streaming reasoning text. A long silence
+ * between the first byte and the first answer is then that thinking; a short one is ordinary
+ * first-token latency and stays unreported. Two seconds is the point where the pause is visible.
+ */
+export const implicitThinkingAfterMs = 2_000;
+
+export interface ThinkingMeasure {
+  milliseconds: number | null;
+  /** The provider's output count includes thinking when it did not report a split. */
+  tokens: number | null;
+  includesThinking: boolean;
+}
+
+/** The thinking phase for a call, from its own marks: streamed reasoning, or a long silent wait. */
+export function thinkingMeasure(
+  timing: ReplyTiming,
+  usage: Pick<Usage, 'output' | 'reasoning'> | undefined,
+): ThinkingMeasure {
+  const output = usage?.output;
+  if (timing.firstReasoning !== undefined) {
+    const reasoning = usage?.reasoning;
+    return {
+      milliseconds: span(timing.firstReasoning, timing.firstAnswer ?? timing.end),
+      tokens: reasoning ?? output ?? null,
+      includesThinking: reasoning === undefined && output !== undefined,
+    };
+  }
+  const start = timing.headers;
+  if (
+    start !== undefined &&
+    timing.firstAnswer !== undefined &&
+    timing.firstAnswer - start >= implicitThinkingAfterMs
+  )
+    return {
+      milliseconds: span(start, timing.firstAnswer),
+      tokens: output ?? null,
+      includesThinking: output !== undefined,
+    };
+  return { milliseconds: null, tokens: null, includesThinking: false };
+}
+
 export function draftTimingReport(input: DraftTimingInput): DraftTimingReport {
   const { key, model, effort, hash, result } = input;
   return {
@@ -60,8 +103,9 @@ export function draftTimingReport(input: DraftTimingInput): DraftTimingReport {
       const usage = result.usage[index];
       return {
         firstByteMs: span(timing.requestStart, timing.headers),
-        // The same marks the line shows: the first reasoning delta to the first answer (or end).
-        thinkingMs: span(timing.firstReasoning, timing.firstAnswer ?? timing.end),
+        // The same marks the line shows: streamed reasoning, or a long silent wait after the
+        // first byte when the provider hides its thinking.
+        thinkingMs: thinkingMeasure(timing, usage).milliseconds,
         writingMs: span(timing.firstAnswer, timing.end),
         totalMs: span(timing.requestStart, timing.end),
         inputTokens: count(usage?.input),

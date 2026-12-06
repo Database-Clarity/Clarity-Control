@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReplyTiming, Usage } from './adapters';
 import type { DraftProgress } from './run';
+import { thinkingMeasure } from './timing';
 import styles from './DraftTiming.module.scss';
 
 /** What the one-line timing report after a run needs (the selected model, and the run's calls). */
@@ -31,20 +32,22 @@ export function timingLine(info: DraftTimingInfo): string | null {
   const parts: string[] = [];
   const firstByte = seconds(first.requestStart, first.headers);
   if (firstByte !== null) parts.push(`first byte ${duration(firstByte)}`);
-  if (first.firstReasoning === undefined) parts.push('thinking —');
+  const thought = thinkingMeasure(first, info.usage[0]);
+  if (thought.milliseconds === null) parts.push('thinking —');
   else {
-    const thinking = seconds(first.firstReasoning, first.firstAnswer ?? first.end);
-    const reasoning = info.usage[0]?.reasoning;
-    if (thinking !== null)
-      parts.push(
-        `thinking ${duration(thinking)}${reasoning === undefined ? '' : ` (${tokens(reasoning)} tokens)`}`,
-      );
+    const figure =
+      thought.tokens === null
+        ? ''
+        : ` (${tokens(thought.tokens)} tokens${thought.includesThinking ? ', includes thinking' : ''})`;
+    parts.push(`thinking ${duration(thought.milliseconds / 1000)}${figure}`);
   }
   if (first.firstAnswer === undefined) parts.push('writing —');
   else {
     const writing = seconds(first.firstAnswer, first.end);
     const output = info.usage[0]?.output ?? 0;
-    const written = Math.max(0, output - (info.usage[0]?.reasoning ?? 0));
+    const written = thought.includesThinking
+      ? 0
+      : Math.max(0, output - (info.usage[0]?.reasoning ?? 0));
     if (writing !== null)
       parts.push(`writing ${duration(writing)}${written ? ` (${tokens(written)} tokens)` : ''}`);
   }

@@ -354,6 +354,23 @@ describe('symbol view', () => {
     expect(changes).toEqual([]);
   });
 
+  it('paints every symbol a selection covers, and clears it when the selection collapses', () => {
+    const text = 'Deal <arc/> and <solar Scorch /> now.';
+    const { view } = mount(text);
+    act(() => view.dispatch({ selection: { anchor: 0, head: text.length } }));
+    expect(
+      [...host.querySelectorAll<HTMLElement>('.cm-symbol')].map((symbol) => [
+        symbol.dataset.symbol,
+        symbol.classList.contains('cm-symbol-selected'),
+      ]),
+    ).toEqual([
+      ['arc', true],
+      ['solar', true],
+    ]);
+    act(() => view.dispatch({ selection: { anchor: 0 } }));
+    expect(host.querySelectorAll('.cm-symbol-selected')).toHaveLength(0);
+  });
+
   it('popover mode: a selected symbol shows its markup, Enter edits it, Esc cancels', () => {
     const { view } = mount();
     const from = doc.indexOf('<arc/>');

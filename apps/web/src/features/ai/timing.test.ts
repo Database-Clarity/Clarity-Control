@@ -105,6 +105,23 @@ describe('draft timing report', () => {
     expect(report.calls[0]).toMatchObject({ thinkingMs: null, writingMs: 1_000 });
   });
 
+  it('counts a long silent wait as thinking when no reasoning delta arrives', () => {
+    const result: FinishedDraft = {
+      kind: 'ok',
+      proposal: { english: 'Proposed.', notes: '' },
+      usage: [{ input: 900, output: 3_538, cacheRead: 0, cacheWrite: 0 }],
+      repaired: false,
+      timings: [{ requestStart: 0, headers: 1_600, firstAnswer: 14_100, end: 15_500 }],
+    };
+    expect(draftTimingReport(input({ result })).calls[0]).toMatchObject({
+      firstByteMs: 1_600,
+      thinkingMs: 12_500,
+      writingMs: 1_400,
+      outputTokens: 3_538,
+      reasoningTokens: null,
+    });
+  });
+
   it('reports a failure by its kind and leaves token counts null when the call never reported', () => {
     const result: FinishedDraft = {
       kind: 'failed',

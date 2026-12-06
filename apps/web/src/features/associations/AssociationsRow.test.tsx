@@ -271,3 +271,46 @@ it('reaches and activates the portalled scope control by keyboard when matches e
   expect(widen.isConnected).toBe(false);
   expect(options()).toHaveLength(1);
 });
+
+it('opens on Keywords every time, and leaves the search unfocused on a coarse pointer', async () => {
+  const data = useDataStore.getState().data!;
+  useDataStore.setState({
+    data: {
+      ...data,
+      categories: [
+        ...data.categories,
+        { id: 'verbs', label: 'Keywords', group: 'Subclasses', order: 470 },
+      ],
+      items: {
+        ...data.items,
+        30: { ...item(30, 'Radiant'), categoryId: 'verbs' },
+        31: { ...item(31, 'Scorch'), categoryId: 'verbs' },
+      },
+    },
+  });
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(pointer: coarse)',
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  }));
+  await render();
+  await click(add());
+  const category = host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!;
+  expect(category.dataset.value).toBe('verbs');
+  expect(category.textContent).toContain('Keywords');
+  expect(document.activeElement).not.toBe(field());
+  await click(category);
+  await click(document.querySelector<HTMLElement>('[role="option"][data-value="d"]')!);
+  expect(category.dataset.value).toBe('d');
+  await click(toggleRow());
+  await click(add());
+  expect(
+    host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!.dataset.value,
+  ).toBe('verbs');
+  vi.unstubAllGlobals();
+});

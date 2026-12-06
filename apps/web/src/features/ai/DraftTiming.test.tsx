@@ -43,7 +43,7 @@ describe('timingLine', () => {
     );
   });
 
-  it('shows thinking time without a count when the provider reports no reasoning tokens', () => {
+  it('puts unsplit output tokens on thinking, marked as including thinking', () => {
     expect(
       timingLine(
         run({
@@ -54,7 +54,22 @@ describe('timingLine', () => {
         }),
       ),
     ).toBe(
-      'DeepSeek V4.1 Flash, low: first byte 0.5 s, thinking 2.0 s, writing 0.4 s (60 tokens), total 3.1 s',
+      'DeepSeek V4.1 Flash, low: first byte 0.5 s, thinking 2.0 s (60 tokens, includes thinking), writing 0.4 s, total 3.1 s',
+    );
+  });
+
+  it('reads a long silent wait as hidden thinking when no reasoning delta arrives', () => {
+    expect(
+      timingLine(
+        run({
+          calls: [
+            { requestStart: 0, headers: 1600, firstAnswer: 14100, end: 15500 },
+          ],
+          usage: [usage({ output: 3538, reasoning: undefined })],
+        }),
+      ),
+    ).toBe(
+      'DeepSeek V4.1 Flash, low: first byte 1.6 s, thinking 12.5 s (3,538 tokens, includes thinking), writing 1.4 s, total 15.5 s',
     );
   });
 

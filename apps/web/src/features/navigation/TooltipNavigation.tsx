@@ -88,6 +88,7 @@ import {
   useSteppingActivity,
 } from './steppingActivity';
 import { touchQuery, useMedia } from '../../ui/useMedia';
+import { focusOnOpen } from '../../ui/focus';
 import { useScaleFactor } from '../../ui/usePaneDivider';
 import styles from './TooltipFinder.module.scss';
 import { FinderPicker, overlayPartAttribute, type PickerSection } from './FinderPicker';
@@ -490,9 +491,16 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const compendiumSource = useCompendiumStore((state) => state.data);
   const sheetOpen = useContext(FinderSheetContext);
   const closeSheet = useContext(FinderSheetCloseContext);
+  // An association picker opens on Keywords, where most links start. A picker with no keyword
+  // targets keeps the old all-categories search rather than opening on an empty category.
+  const targets = selection?.targets;
+  const hasKeywordTargets = Boolean(targets?.some((item) => item.categoryId === 'verbs'));
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(selecting);
-  const [selectionScope, setSelectionScope] = useState({ category: '', group: 'all' });
+  const [selectionScope, setSelectionScope] = useState({
+    category: selecting && hasKeywordTargets ? 'verbs' : '',
+    group: 'all',
+  });
   const worklists = useFinderWorklists(open);
   const [active, setActive] = useState(0);
   const [draggingScrollbar, setDraggingScrollbar] = useState(false);
@@ -571,7 +579,6 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
           : aggregateDefinitions,
     [aggregateDefinitions, globalIdentities, globalRole, selecting],
   );
-  const targets = selection?.targets;
   const baseGroups = useMemo(
     () =>
       navigationGroups(
@@ -736,6 +743,11 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const goRef = useRef(go);
   goRef.current = go;
   const field = useRef<HTMLInputElement>(null);
+  // The association picker focuses its search on a desktop; on a touch screen the field waits
+  // for a tap, so opening Add does not bring the keyboard up.
+  useLayoutEffect(() => {
+    if (selecting) focusOnOpen(field.current, undefined, { preventScroll: true });
+  }, [selecting]);
   useWorkspaceShortcutOwner(field, open && (variant !== 'sheet' || sheetOpen));
   const list = useRef<HTMLUListElement>(null);
   const listObserver = useRef<ResizeObserver | null>(null);
@@ -1578,7 +1590,8 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     setAllCategories(false);
     setAllGroups(false);
     setOpen(true);
-    field.current?.focus();
+    // A category choice is not a request to type: a touch screen keeps the keyboard down.
+    focusOnOpen(field.current);
   };
   const categoryNode = (
     <FinderPicker
@@ -1749,7 +1762,6 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         placeholder={!selecting && open ? currentLabel : 'Find a tooltip'}
         value={open || selecting ? query : currentLabel}
         disabled={!selecting && !items.length && !found.length}
-        autoFocus={selecting}
         onFocus={(event) => event.currentTarget.select()}
         onClick={() => setOpen(true)}
         onChange={(event) => {
