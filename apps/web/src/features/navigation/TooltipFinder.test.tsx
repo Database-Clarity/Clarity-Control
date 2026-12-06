@@ -337,6 +337,113 @@ describe('tooltip finder combobox', () => {
       releaseSheet();
     }
   });
+
+  it('swipes the phone header trigger on touch, cancels on multi-touch/cancel, and stands down behind overlays', async () => {
+    const pointer = (
+      type: 'pointerdown' | 'pointerup' | 'pointercancel',
+      { x, y = 20, id = 1, primary = true, kind = 'touch' }: {
+        x: number;
+        y?: number;
+        id?: number;
+        primary?: boolean;
+        kind?: string;
+      },
+    ) =>
+      Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }), {
+        pointerId: id,
+        isPrimary: primary,
+        pointerType: kind,
+      });
+    const clicks = vi.fn();
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={['/t/10']}>
+          <button type="button" data-tooltip-finder onClick={clicks}>
+            Alpha helm
+          </button>
+          <FinderSheetContext.Provider value={false}>
+            <TooltipNavigation data={data} variant="sheet" />
+          </FinderSheetContext.Provider>
+          <Echo />
+        </MemoryRouter>,
+      ),
+    );
+    const trigger = host.querySelector<HTMLButtonElement>('[data-tooltip-finder]')!;
+
+    // Swipe left steps next and swallows the lifted swipe's click.
+    await act(async () => {
+      trigger.dispatchEvent(pointer('pointerdown', { x: 200 }));
+      trigger.dispatchEvent(pointer('pointerup', { x: 120 }));
+      trigger.click();
+    });
+    await elapse(50);
+    expect(route()).toBe('/t/11');
+    expect(clicks).not.toHaveBeenCalled();
+
+    // A later tap clears any pending swallow and opens the finder.
+    await act(async () => {
+      trigger.dispatchEvent(pointer('pointerdown', { x: 200 }));
+      trigger.dispatchEvent(pointer('pointerup', { x: 202 }));
+      trigger.click();
+    });
+    expect(clicks).toHaveBeenCalledTimes(1);
+
+    // Multi-touch (a second finger touching down before the primary lifts) cancels the swipe.
+    await act(async () => {
+      trigger.dispatchEvent(pointer('pointerdown', { x: 200, id: 1, primary: true }));
+      document.body.dispatchEvent(pointer('pointerdown', { x: 250, id: 2, primary: false }));
+      trigger.dispatchEvent(pointer('pointerup', { x: 100, id: 1, primary: true }));
+    });
+    await elapse(50);
+    expect(route()).toBe('/t/11');
+
+    // pointercancel (e.g. vertical scroll takeover) cancels the swipe.
+    await act(async () => {
+      trigger.dispatchEvent(pointer('pointerdown', { x: 200 }));
+      trigger.dispatchEvent(pointer('pointercancel', { x: 200 }));
+      trigger.dispatchEvent(pointer('pointerup', { x: 100 }));
+    });
+    await elapse(50);
+    expect(route()).toBe('/t/11');
+
+    // Fine pointer (mouse) drags do not swipe.
+    await act(async () => {
+      trigger.dispatchEvent(pointer('pointerdown', { x: 200, kind: 'mouse' }));
+      trigger.dispatchEvent(pointer('pointerup', { x: 100, kind: 'mouse' }));
+    });
+    await elapse(50);
+    expect(route()).toBe('/t/11');
+
+    // Another open overlay blocks swiping behind it.
+    const overlay = document.createElement('div');
+    document.body.append(overlay);
+    const releaseOverlay = registerWorkspaceShortcutOwner(overlay);
+    try {
+      await act(async () => {
+        trigger.dispatchEvent(pointer('pointerdown', { x: 200 }));
+        trigger.dispatchEvent(pointer('pointerup', { x: 100 }));
+      });
+      await elapse(50);
+      expect(route()).toBe('/t/11');
+    } finally {
+      releaseOverlay();
+      overlay.remove();
+    }
+
+    // Swipe right steps back without emitting a click; the next tap still clears swallow and opens.
+    await act(async () => {
+      trigger.dispatchEvent(pointer('pointerdown', { x: 120 }));
+      trigger.dispatchEvent(pointer('pointerup', { x: 200 }));
+    });
+    await elapse(50);
+    expect(route()).toBe('/t/10');
+    await act(async () => {
+      trigger.dispatchEvent(pointer('pointerdown', { x: 200 }));
+      trigger.dispatchEvent(pointer('pointerup', { x: 200 }));
+      trigger.click();
+    });
+    expect(clicks).toHaveBeenCalledTimes(2);
+  });
   it('windows a large category while keeping End and its active descendant usable', async () => {
     const many = {
       ...data,

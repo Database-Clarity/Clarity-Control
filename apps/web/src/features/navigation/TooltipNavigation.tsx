@@ -77,6 +77,7 @@ import {
   type StepTarget,
   type SteppingGuard,
 } from './stepping';
+import { swipeStep } from './swipeStep';
 import { useSettingsStore } from '../../stores/settings';
 import { FinderSheetCloseContext, FinderSheetContext } from './FinderSheetContext';
 import {
@@ -1210,6 +1211,68 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       stepping.cancel();
     };
   }, [stepping, wheelStepper, selecting]);
+
+  // A horizontal swipe on the phone header's finder trigger steps like the sheet's
+  // Previous/Next row (the same `step`, queue override included). A tap still opens the sheet:
+  // the click a lifted swipe leaves behind is swallowed so the keyboard never opens.
+  useEffect(() => {
+    if (variant !== 'sheet' || sheetOpen) return;
+    let start: { x: number; y: number; time: number; pointer: number } | undefined;
+    // A swipe's lift still fires a click. Only that click is swallowed; the next press is a new
+    // gesture (a tap), so it clears the flag.
+    let swallow = false;
+    const down = (event: PointerEvent) => {
+      swallow = false;
+      // Any new pointer (including a second touch finger) cancels an in-flight swipe.
+      start = undefined;
+      if (event.pointerType !== 'touch' || !event.isPrimary) return;
+      if (workspaceShortcutsBlocked(event)) return;
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest('[data-tooltip-finder]')) return;
+      start = {
+        x: event.clientX,
+        y: event.clientY,
+        time: event.timeStamp,
+        pointer: event.pointerId,
+      };
+    };
+    const up = (event: PointerEvent) => {
+      const from = start;
+      start = undefined;
+      if (!from || from.pointer !== event.pointerId) return;
+      if (workspaceShortcutsBlocked(event)) return;
+      const direction = swipeStep(
+        from,
+        { x: event.clientX, y: event.clientY, time: event.timeStamp },
+        window.innerWidth,
+      );
+      if (!direction) return;
+      swallow = true;
+      step.current(direction);
+    };
+    const cancel = () => {
+      start = undefined;
+    };
+    const click = (event: MouseEvent) => {
+      if (!swallow) return;
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest('[data-tooltip-finder]')) return;
+      swallow = false;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('click', click, true);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('click', click, true);
+    };
+  }, [variant, sheetOpen]);
+
   /** True when the navigation went ahead (the guard did not refuse it). */
   function choose(target: number, scopeParam?: string | null, global?: GlobalDefinition): boolean {
     stepping.commit();

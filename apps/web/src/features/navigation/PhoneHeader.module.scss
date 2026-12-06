@@ -79,6 +79,11 @@ $target: var(--hdr);
     cursor: default;
     justify-content: flex-start;
   }
+
+  // A horizontal swipe on the finder trigger steps entries; vertical drags still scroll the page.
+  &[data-tooltip-finder] {
+    touch-action: pan-y;
+  }
 }
 
 .chevron {
