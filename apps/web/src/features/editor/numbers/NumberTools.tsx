@@ -23,6 +23,7 @@ import styles from './NumberTools.module.scss';
 import statusStyles from '../StatusBar.module.scss';
 import { missingNumberVariables } from './diagnostics';
 import { dockedBarHeight } from '../markupRow/dock';
+import { focusOnOpen } from '../../../ui/focus';
 import { numberTokens } from '@clarity/core';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
@@ -227,7 +228,8 @@ export function NumbersPanel({
     return () => observer?.disconnect();
   }, [docked]);
   useEffect(() => {
-    input.current?.focus();
+    // Searching the list is optional: on a touch screen the panel opens without the keyboard.
+    focusOnOpen(input.current);
   }, []);
   const slots =
     state.source?.slots

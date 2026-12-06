@@ -112,8 +112,14 @@
   :global(.cm-activeLineGutter) {
     color: var(--gutter-tint);
   }
+  // The native caret (a touch screen, selectedText.ts) takes the text colour by default: a 1px
+  // white line among white glyphs on the dark surface, and nearly as faint in light. The focus ink
+  // is distinct in both themes; the drawn desktop caret gets the same colour.
   :global(.cm-cursor) {
-    border-left-color: var(--editor-text);
+    border-left-color: var(--accent-ink);
+  }
+  :global(.cm-content) {
+    caret-color: var(--accent-ink);
   }
   :global(.cm-selectionBackground),
   :global(.cm-focused .cm-selectionBackground) {
@@ -140,6 +146,16 @@
   // never left alone at a line end; a space after the icon still breaks.
   :global(.cm-glue) {
     white-space: nowrap;
+  }
+  // A native touch selection does not reliably paint a replaced symbol (Android leaves it out):
+  // the widget takes the selection colour itself while the selection covers its markup
+  // (symbols.ts). Desktop's drawn selection layer already paints behind the widget, so only a
+  // coarse pointer needs a background, and it takes the browser's own Highlight so the whole run
+  // reads as one selection wherever the native selection paints the text.
+  @media (pointer: coarse) {
+    :global(.cm-symbol-selected) {
+      background: Highlight;
+    }
   }
   // The enhanced arrow (`#e`): the preview's arrow drawing (ENHANCED_ARROW_PATH) as a 12px symbol with
   // 2px margins, exactly the icons' box, in the enhanced colour; a tint around it never recolours it.

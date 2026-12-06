@@ -22,6 +22,7 @@ import {
   visibleArea,
 } from './anchorPlacement';
 import { useWorkspaceShortcutOwner } from './interaction';
+import { focusOnOpen, isTextEntry } from './focus';
 import styles from './Popover.module.scss';
 
 /** A portaled dialog belongs to the surface that contains its controlling trigger. */
@@ -355,12 +356,18 @@ export function Popover({
       ) ?? []),
     ];
     const items = focusable();
-    // The content can name its own first focus (a confirm's safe Cancel) with data-autofocus.
-    (
-      items.find((item) => item.hasAttribute('data-autofocus')) ??
-      items.find((item) => !item.getAttribute('aria-label')?.startsWith('Close')) ??
-      items[0]
-    )?.focus();
+    // The content can name its own first focus (a confirm's safe Cancel, or a form opened to
+    // type) with data-autofocus; everything else waits for a tap on a touch screen.
+    const named = items.find((item) => item.hasAttribute('data-autofocus'));
+    if (named) named.focus();
+    else {
+      const preferred =
+        items.find((item) => !item.getAttribute('aria-label')?.startsWith('Close')) ?? items[0];
+      focusOnOpen(
+        preferred,
+        items.find((item) => !isTextEntry(item)),
+      );
+    }
     const tab = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return;
       const list = focusable();

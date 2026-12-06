@@ -18,6 +18,7 @@ import { Lines } from '../../preview/TooltipPreview';
 import previewStyles from '../../preview/TooltipPreview.module.scss';
 import { phoneQuery, useMedia } from '../../../ui/useMedia';
 import { keyboardLift } from '../../../ui/useKeyboardInset';
+import { focusOnOpen } from '../../../ui/focus';
 import { EntryGlyph } from '../markupRow/EntryGlyph';
 import { entryMessage } from '../markupRow/entries';
 import {
@@ -316,9 +317,10 @@ export const MarkupHelp = memo(function MarkupHelp({
       const first = !opened;
       opened = true;
       if (first) {
-        // Focus moves in once the sheet is laid out, so it forces no layout of its own. A phone
-        // gets no on-screen keyboard from opening the help: the sheet takes it, not the field.
-        (phone ? panel : field.current)?.focus({ preventScroll: true });
+        // Focus moves in once the sheet is laid out, so it forces no layout of its own. A phone,
+        // and any touch screen, gets no on-screen keyboard from opening the help: the sheet takes
+        // focus, not the search field.
+        focusOnOpen(phone ? panel : field.current, panel, { preventScroll: true });
         reveal(active);
       }
       if (phone) {

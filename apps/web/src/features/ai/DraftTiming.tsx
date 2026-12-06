@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReplyTiming, Usage } from './adapters';
 import type { DraftProgress } from './run';
+import { thinkingMs } from './timing';
 import styles from './DraftTiming.module.scss';
 
 /** What the one-line timing report after a run needs (the selected model, and the run's calls). */
@@ -31,22 +32,23 @@ export function timingLine(info: DraftTimingInfo): string | null {
   const parts: string[] = [];
   const firstByte = seconds(first.requestStart, first.headers);
   if (firstByte !== null) parts.push(`first byte ${duration(firstByte)}`);
-  if (first.firstReasoning === undefined) parts.push('thinking —');
-  else {
-    const thinking = seconds(first.firstReasoning, first.firstAnswer ?? first.end);
-    const reasoning = info.usage[0]?.reasoning;
-    if (thinking !== null)
-      parts.push(
-        `thinking ${duration(thinking)}${reasoning === undefined ? '' : ` (${tokens(reasoning)} tokens)`}`,
-      );
-  }
+  const thinking = thinkingMs(first);
+  const reasoning = info.usage[0]?.reasoning;
+  if (thinking === null) parts.push('thinking —');
+  else
+    parts.push(
+      `thinking ${duration(thinking / 1000)}${reasoning === undefined ? '' : ` (${tokens(reasoning)} tokens)`}`,
+    );
   if (first.firstAnswer === undefined) parts.push('writing —');
   else {
     const writing = seconds(first.firstAnswer, first.end);
     const output = info.usage[0]?.output ?? 0;
-    const written = Math.max(0, output - (info.usage[0]?.reasoning ?? 0));
+    const written = Math.max(0, output - (reasoning ?? 0));
+    const includesThinking = thinking !== null && reasoning === undefined;
     if (writing !== null)
-      parts.push(`writing ${duration(writing)}${written ? ` (${tokens(written)} tokens)` : ''}`);
+      parts.push(
+        `writing ${duration(writing)}${written ? ` (${tokens(written)} tokens${includesThinking ? ', includes thinking' : ''})` : ''}`,
+      );
   }
   const total = seconds(first.requestStart, first.end);
   if (total !== null) parts.push(`total ${duration(total)}`);

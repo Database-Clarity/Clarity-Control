@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { EditorView } from '@codemirror/view';
 import type { MarkupGlobals } from '@clarity/core';
 import { Popover } from '../../../ui/Popover';
+import { focusOnOpen } from '../../../ui/focus';
 import { fuzzyScore } from '../suggest/source';
 import type { UsageCorpus } from '../suggest/usage';
 import { stickyChromeBottom } from './dock';
@@ -36,6 +37,11 @@ function AllList({
 }) {
   const [query, setQuery] = useState('');
   const [current, setCurrent] = useState<MarkupEntry | null>(null);
+  const filter = useRef<HTMLInputElement>(null);
+  // Typing in the filter is optional, so a touch screen leaves it unfocused until tapped.
+  useEffect(() => {
+    focusOnOpen(filter.current);
+  }, []);
   // Team and personal snippets for this editor's language (none until loaded, or signed out).
   const lang = view.current?.state.facet(snippetLang);
   const catalogue = useSnippetCatalogue((state) => (lang && state.byLang[lang]) || emptyCatalogue);
@@ -136,11 +142,11 @@ function AllList({
   return (
     <div className={styles.all} onKeyDown={keyDown} data-all-popover>
       <input
+        ref={filter}
         type="search"
         className={styles.filter}
         placeholder="Filter"
         aria-label="Filter markup"
-        autoFocus
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
