@@ -26,7 +26,7 @@ export function isTextEntry(element: Element | null | undefined): element is HTM
 }
 
 /** A coarse pointer is a touch screen: surfaces should wait for a deliberate tap on a field. */
-export function isCoarsePointer(): boolean {
+function isCoarsePointer(): boolean {
   return (
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&

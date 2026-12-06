@@ -1,6 +1,6 @@
 import { apiRequest } from '../../services/apiAuth';
 import { aiPresetOf, type AiKey } from '../../services/ai/keys';
-import type { ReplyTiming, Usage } from './adapters';
+import type { ReplyTiming } from './adapters';
 import type { DraftResult } from './run';
 
 /**
@@ -54,39 +54,18 @@ const count = (value: number | undefined): number | null => value ?? null;
  */
 export const implicitThinkingAfterMs = 2_000;
 
-export interface ThinkingMeasure {
-  milliseconds: number | null;
-  /** The provider's output count includes thinking when it did not report a split. */
-  tokens: number | null;
-  includesThinking: boolean;
-}
-
-/** The thinking phase for a call, from its own marks: streamed reasoning, or a long silent wait. */
-export function thinkingMeasure(
-  timing: ReplyTiming,
-  usage: Pick<Usage, 'output' | 'reasoning'> | undefined,
-): ThinkingMeasure {
-  const output = usage?.output;
-  if (timing.firstReasoning !== undefined) {
-    const reasoning = usage?.reasoning;
-    return {
-      milliseconds: span(timing.firstReasoning, timing.firstAnswer ?? timing.end),
-      tokens: reasoning ?? output ?? null,
-      includesThinking: reasoning === undefined && output !== undefined,
-    };
-  }
+/** The thinking phase for a call in ms: streamed reasoning, or a long silent wait after headers. */
+export function thinkingMs(timing: ReplyTiming): number | null {
+  if (timing.firstReasoning !== undefined)
+    return span(timing.firstReasoning, timing.firstAnswer ?? timing.end);
   const start = timing.headers;
   if (
     start !== undefined &&
     timing.firstAnswer !== undefined &&
     timing.firstAnswer - start >= implicitThinkingAfterMs
   )
-    return {
-      milliseconds: span(start, timing.firstAnswer),
-      tokens: output ?? null,
-      includesThinking: output !== undefined,
-    };
-  return { milliseconds: null, tokens: null, includesThinking: false };
+    return span(start, timing.firstAnswer);
+  return null;
 }
 
 export function draftTimingReport(input: DraftTimingInput): DraftTimingReport {
@@ -105,7 +84,7 @@ export function draftTimingReport(input: DraftTimingInput): DraftTimingReport {
         firstByteMs: span(timing.requestStart, timing.headers),
         // The same marks the line shows: streamed reasoning, or a long silent wait after the
         // first byte when the provider hides its thinking.
-        thinkingMs: thinkingMeasure(timing, usage).milliseconds,
+        thinkingMs: thinkingMs(timing),
         writingMs: span(timing.firstAnswer, timing.end),
         totalMs: span(timing.requestStart, timing.end),
         inputTokens: count(usage?.input),

@@ -246,8 +246,7 @@ export function ShellOverlay({
     // A child that focused its own control (the save review's message) keeps it, also on desktop.
     if (panel.current?.contains(document.activeElement)) return;
     const first = panel.current?.querySelector<HTMLElement>('[data-autofocus]:not([disabled])');
-    // An explicit data-autofocus is the content's own intent (a confirm's safe Cancel, a form
-    // opened to type); everything else waits for a tap on a touch screen.
+    // Focus a marked non-text control (such as a confirm's safe Cancel), or the panel on touch.
     if (first) focusOnOpen(first, panel.current, { preventScroll: true });
     else panel.current?.focus({ preventScroll: true });
   }, [open]);

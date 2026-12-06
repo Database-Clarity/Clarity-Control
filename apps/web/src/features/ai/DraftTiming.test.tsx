@@ -43,7 +43,7 @@ describe('timingLine', () => {
     );
   });
 
-  it('puts unsplit output tokens on thinking, marked as including thinking', () => {
+  it('marks unsplit output tokens on writing as including thinking when reasoning ran', () => {
     expect(
       timingLine(
         run({
@@ -54,7 +54,7 @@ describe('timingLine', () => {
         }),
       ),
     ).toBe(
-      'DeepSeek V4.1 Flash, low: first byte 0.5 s, thinking 2.0 s (60 tokens, includes thinking), writing 0.4 s, total 3.1 s',
+      'DeepSeek V4.1 Flash, low: first byte 0.5 s, thinking 2.0 s, writing 0.4 s (60 tokens, includes thinking), total 3.1 s',
     );
   });
 
@@ -62,14 +62,25 @@ describe('timingLine', () => {
     expect(
       timingLine(
         run({
-          calls: [
-            { requestStart: 0, headers: 1600, firstAnswer: 14100, end: 15500 },
-          ],
+          calls: [{ requestStart: 0, headers: 1600, firstAnswer: 14100, end: 15500 }],
           usage: [usage({ output: 3538, reasoning: undefined })],
         }),
       ),
     ).toBe(
-      'DeepSeek V4.1 Flash, low: first byte 1.6 s, thinking 12.5 s (3,538 tokens, includes thinking), writing 1.4 s, total 15.5 s',
+      'DeepSeek V4.1 Flash, low: first byte 1.6 s, thinking 12.5 s, writing 1.4 s (3,538 tokens, includes thinking), total 15.5 s',
+    );
+  });
+
+  it('keeps split reasoning tokens on thinking during a silent wait when reported', () => {
+    expect(
+      timingLine(
+        run({
+          calls: [{ requestStart: 0, headers: 1600, firstAnswer: 14100, end: 15500 }],
+          usage: [usage({ output: 3538, reasoning: 2900 })],
+        }),
+      ),
+    ).toBe(
+      'DeepSeek V4.1 Flash, low: first byte 1.6 s, thinking 12.5 s (2,900 tokens), writing 1.4 s (638 tokens), total 15.5 s',
     );
   });
 
