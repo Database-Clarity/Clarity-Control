@@ -4,6 +4,15 @@ on:
   push:
     branches: ['review/**']
   workflow_dispatch:
+    inputs:
+      tier:
+        description: 'Test tier (auto = diff-filtered fast tier, full = all heavy tests)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - full
 
 permissions:
   contents: read
@@ -13,7 +22,7 @@ concurrency:
   cancel-in-progress: false # Let earlier runs finish without cancellation emails.
 
 # Every job ends green and prints a "REVIEW-SUITE PART:" line; the gate
-# (ci_suite.py) needs the checks part and every test shard to decide.
+# (ci_suite.py) needs the checks, lint, build, and test-shard parts to decide.
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -27,16 +36,11 @@ jobs:
       # Keep real outcomes, but do not turn a broken check into a failure email.
       - id: install
         continue-on-error: true
-        run: npm ci --no-audit --no-fund
+        run: npm ci --prefer-offline --no-audit --no-fund
       - id: typecheck
+        if: steps.install.outcome == 'success'
         continue-on-error: true
-        run: npm run typecheck
-      - id: lint
-        continue-on-error: true
-        run: npm run lint
-      - id: build
-        continue-on-error: true
-        run: npm run build
+        run: node .github/scripts/review_suite_parallel.mjs typecheck
       - name: Report actual check results
         if: always()
         env:
@@ -45,7 +49,55 @@ jobs:
           python3 .github/scripts/review_suite_report.py checks
           npm-ci=${{ steps.install.outcome }}
           typecheck=${{ steps.typecheck.outcome }}
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        continue-on-error: true
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - id: lint
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        run: npm run lint
+      - name: Report actual check results
+        if: always()
+        env:
+          HEAD_SHA: ${{ github.sha }}
+        run: >-
+          python3 .github/scripts/review_suite_report.py lint
+          npm-ci=${{ steps.install.outcome }}
           lint=${{ steps.lint.outcome }}
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        continue-on-error: true
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - id: build
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        run: node .github/scripts/review_suite_parallel.mjs build
+      - name: Report actual check results
+        if: always()
+        env:
+          HEAD_SHA: ${{ github.sha }}
+        run: >-
+          python3 .github/scripts/review_suite_report.py build
+          npm-ci=${{ steps.install.outcome }}
           build=${{ steps.build.outcome }}
 
   test:
@@ -55,18 +107,31 @@ jobs:
       fail-fast: false
       matrix:
         # Shards are bin-packed by file weight (vitest.config.ts).
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+      - id: tier
+        continue-on-error: true
+        shell: bash
+        env:
+          REVIEW_SUITE_FORCE_FULL: ${{ inputs.tier == 'full' && '1' || '' }}
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          git fetch --no-tags --filter=blob:none origin v2:refs/remotes/origin/v2 || true
+          node .github/scripts/review_suite_tiers.mjs --base origin/v2
       - id: install
         timeout-minutes: 5
         continue-on-error: true
-        run: npm ci --no-audit --no-fund
+        run: npm ci --prefer-offline --no-audit --no-fund
       - id: test
+        if: steps.install.outcome == 'success'
         timeout-minutes: 10
         continue-on-error: true
         shell: bash

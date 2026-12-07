@@ -1,4 +1,5 @@
 import { describe } from 'vitest';
 import { registerPublisherContractTests } from './publisherContractTests.js';
 
-describe('simulator repository contract', () => registerPublisherContractTests('simulator'));
+describe('remote repository contract (part 1/3)', () =>
+  registerPublisherContractTests('remote', 0, 3));

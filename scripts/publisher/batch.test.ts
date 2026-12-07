@@ -6,11 +6,11 @@ import { activateGlobalsFixture, pinGlobalsFixture } from './testGlobals.js';
 // P2 commits them: one CAS commit on editor-data each.
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   approvedDigest,
   batchIntentDigest,
@@ -76,6 +76,16 @@ const tip = (over: Partial<Tooltip> = {}, hash = 123): Tooltip => ({
   ...over,
 });
 const roots: string[] = [];
+const sharedKeys = generateKeyPairSync('ed25519');
+const sharedPublicKey = sharedKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+const sharedKeyFingerprint = createHash('sha256')
+  .update(sharedKeys.publicKey.export({ type: 'spki', format: 'der' }))
+  .digest('hex');
+let seededTemplate: string | undefined;
+afterAll(() => {
+  if (seededTemplate) rmSync(seededTemplate, { recursive: true, force: true });
+  seededTemplate = undefined;
+});
 afterEach(() => {
   for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
 });
@@ -86,42 +96,14 @@ interface MemberSpec {
   proposed: Tooltip;
 }
 
-async function setup(transport: 'simulator' | 'remote' = 'simulator') {
-  const root = mkdtempSync(join(tmpdir(), 'batch-fixture-'));
-  roots.push(root);
-  execFileSync('git', ['init', '--bare', root], { stdio: 'pipe', maxBuffer });
-  execFileSync('git', ['--git-dir', root, 'config', 'publisher.simulator', 'true'], { maxBuffer });
-  const cache = mkdtempSync(join(tmpdir(), 'batch-cache-'));
-  roots.push(cache);
-  execFileSync('git', ['init', '--bare', cache], { stdio: 'pipe', maxBuffer });
-  execFileSync('git', ['--git-dir', cache, 'config', 'publisher.simulator', 'true'], { maxBuffer });
-  const git =
-    transport === 'simulator'
-      ? new LocalRepository(root)
-      : new RemoteRepository(cache, { fileUrl: pathToFileURL(root).href });
-  const keys = generateKeyPairSync('ed25519');
-  const clock = { now: START };
-  const options: Options = {
-    repo: 'test/local',
-    dataBranch: 'editor-data',
-    liveBranch: 'converter-v2-test',
-    publicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
-    keyFingerprint: createHash('sha256')
-      .update(keys.publicKey.export({ type: 'spki', format: 'der' }))
-      .digest('hex'),
-    publisherSha: 'a'.repeat(40),
-    publisherDigest: 'c'.repeat(64),
-    generatorSha: 'b'.repeat(40),
-    aliases: {},
-    facts: {
-      123: { name: 'Thing', type: 'perk' },
-      124: { name: 'Other', type: 'perk' },
-      125: { name: 'New', type: 'perk' },
-    },
-    now: () => clock.now,
-    runUrl: 'local://fixture',
-  };
-  const pub = new Publisher(git, options);
+async function getSeededTemplate(options: Options) {
+  if (seededTemplate) return seededTemplate;
+  const dir = mkdtempSync(join(tmpdir(), 'batch-template-'));
+  seededTemplate = dir;
+  execFileSync('git', ['init', '--bare', dir], { stdio: 'pipe', maxBuffer });
+  execFileSync('git', ['--git-dir', dir, 'config', 'publisher.simulator', 'true'], { maxBuffer });
+  const seedGit = new LocalRepository(dir);
+  const seedPub = new Publisher(seedGit, options);
   const published = tip();
   const initial: Tree = {};
   for (const [p, v] of Object.entries({
@@ -132,15 +114,15 @@ async function setup(transport: 'simulator' | 'remote' = 'simulator') {
     'schedule/due.json': { entries: [] },
     'schedule/index.json': { batches: [] },
   }))
-    initial[p] = git.writeBlob(encode(v));
-  git.cas(D, undefined, git.commit(undefined, initial, 'Seed data'));
-  git.cas(
+    initial[p] = seedGit.writeBlob(encode(v));
+  seedGit.cas(D, undefined, seedGit.commit(undefined, initial, 'Seed data'));
+  seedGit.cas(
     L,
     undefined,
-    git.commit(
+    seedGit.commit(
       undefined,
       {
-        'liveDescriptions.json': git.writeBlob(
+        'liveDescriptions.json': seedGit.writeBlob(
           encode({
             perks: Object.fromEntries(
               [1, 2, 3].map((hash) => [
@@ -155,7 +137,46 @@ async function setup(transport: 'simulator' | 'remote' = 'simulator') {
       'Seed live',
     ),
   );
-  activateGlobalsFixture(pub);
+  activateGlobalsFixture(seedPub);
+  return dir;
+}
+
+async function setup(transport: 'simulator' | 'remote' = 'simulator') {
+  const keys = sharedKeys;
+  const clock = { now: START };
+  const options: Options = {
+    repo: 'test/local',
+    dataBranch: 'editor-data',
+    liveBranch: 'converter-v2-test',
+    publicKey: sharedPublicKey,
+    keyFingerprint: sharedKeyFingerprint,
+    publisherSha: 'a'.repeat(40),
+    publisherDigest: 'c'.repeat(64),
+    generatorSha: 'b'.repeat(40),
+    aliases: {},
+    facts: {
+      123: { name: 'Thing', type: 'perk' },
+      124: { name: 'Other', type: 'perk' },
+      125: { name: 'New', type: 'perk' },
+    },
+    now: () => clock.now,
+    runUrl: 'local://fixture',
+  };
+  const template = await getSeededTemplate(options);
+  const root = mkdtempSync(join(tmpdir(), 'batch-fixture-'));
+  roots.push(root);
+  cpSync(template, root, { recursive: true });
+  let cache = '';
+  if (transport === 'remote') {
+    cache = mkdtempSync(join(tmpdir(), 'batch-cache-'));
+    roots.push(cache);
+    cpSync(template, cache, { recursive: true });
+  }
+  const git =
+    transport === 'simulator'
+      ? new LocalRepository(root)
+      : new RemoteRepository(cache, { fileUrl: pathToFileURL(root).href });
+  const pub = new Publisher(git, options);
   const signEnvelope = (payload: object) => {
     const bytes = stableStringify(payload);
     return {

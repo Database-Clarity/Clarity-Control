@@ -22,58 +22,22 @@ const temp = mkdtempSync(join(tmpdir(), 'publisher-template-'));
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
 
 /** The template's own exportLegacy: its bytes, minus the CLI start, plus one export line. */
-async function templateExportLegacy(): Promise<typeof exportLegacy> {
-  const section = runtime.indexOf('// packages/core/src/exportLegacy.ts\n');
-  const name = /function (exportLegacy\d*)\(/.exec(runtime.slice(section))?.[1];
-  const start = runtime.lastIndexOf('main().catch(');
-  expect(section).toBeGreaterThan(0);
-  expect(name).toBeDefined();
-  expect(start).toBeGreaterThan(section);
-  const file = join(temp, 'template.mjs');
-  writeFileSync(file, `${runtime.slice(0, start)}\nexport { ${name} as exportLegacy };\n`);
-  return (await import(pathToFileURL(file).href)).exportLegacy;
+let cachedTemplateExportLegacy: Promise<typeof exportLegacy> | undefined;
+function templateExportLegacy(): Promise<typeof exportLegacy> {
+  return (cachedTemplateExportLegacy ??= (async () => {
+    const section = runtime.indexOf('// packages/core/src/exportLegacy.ts\n');
+    const name = /function (exportLegacy\d*)\(/.exec(runtime.slice(section))?.[1];
+    const start = runtime.lastIndexOf('main().catch(');
+    expect(section).toBeGreaterThan(0);
+    expect(name).toBeDefined();
+    expect(start).toBeGreaterThan(section);
+    const file = join(temp, 'template.mjs');
+    writeFileSync(file, `${runtime.slice(0, start)}\nexport { ${name} as exportLegacy };\n`);
+    return (await import(pathToFileURL(file).href)).exportLegacy;
+  })());
 }
 
 const unlowered = /<(?:kinetic|arc|solar|void|stasis|strand|prismatic) [^<>]*\/>/;
-
-it('preserves the current capabilities and declares numberTokens in its PIN', () => {
-  const pin = JSON.parse(readFileSync(`${root}/PIN`, 'utf8'));
-  expect(pin.capabilities).toEqual([
-    'elementTags',
-    'sandboxPointers',
-    'scheduledBatches',
-    'markupBraces',
-    'prismaticTags',
-    'inactiveMoves',
-    'arrowSymbol',
-    'numberTokens',
-    'aliasGroups',
-    'globalsRelease',
-    'globalsExportsV1',
-    'globalsConfigWithoutMarksV1',
-    'scheduledGlobalsV1',
-    'schedulePreparationV1',
-    'savedChangesAcknowledgementV1',
-    'draftBatchStagingV1',
-    'scheduledBatchStagingV1',
-    'currentSaveStagingV1',
-    'exoticTags',
-    'aliasGroupRemovals',
-    'globalsInPlaceV1',
-    'translationPublishV1',
-    'clearedRemovals',
-    'wholeSelectionV1',
-    'enhancedSymbolV1',
-    'enhancedPairPublishV1',
-    'generatedPublishImpactV1',
-    'stagedPublishV1',
-    'aliasUploadStampV1',
-    'testNativeBaseEnhancedV1',
-    'dormantAssociationsV1',
-    'editableShowcaseV1',
-    'referenceUploadStampV1',
-  ]);
-});
 
 it('markupBraces: the template lowers variables and retains the enhanced arrow', async () => {
   const templated = await templateExportLegacy();

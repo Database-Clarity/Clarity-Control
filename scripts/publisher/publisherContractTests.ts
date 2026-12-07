@@ -3,12 +3,12 @@ import { Fixture, makePrivateKey } from '../../apps/worker/test/fixture.js';
 import { seedPushGroups, pushTime } from '../../apps/worker/test/push-fixture.js';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, createHash, sign } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RemoteRepository } from './remote.js';
 import { tmpdir } from 'node:os';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it as vitestIt, vi } from 'vitest';
 import {
   stableStringify,
   showcaseCategory,
@@ -66,7 +66,32 @@ vi.mock('../../config/publisher.json', () => ({ default: { enabled: false } }));
 // Configure before registering the Git subprocess tests (Windows runs exceed 20 seconds).
 vi.setConfig({ testTimeout: 300_000 });
 
-export function registerPublisherContractTests(transport: 'simulator' | 'remote') {
+export function registerPublisherContractTests(
+  transport: 'simulator' | 'remote',
+  part = 0,
+  parts = 1,
+) {
+  let slot = 0;
+  const take = () => slot++ % parts === part;
+  const noop = () => {};
+  const makeEach = (base: { each: typeof vitestIt.each }) =>
+    ((cases: readonly unknown[]) =>
+      take() ? base.each(cases as never) : noop) as unknown as typeof vitestIt.each;
+  const it = Object.assign(
+    ((...args: Parameters<typeof vitestIt>) =>
+      take() ? vitestIt(...args) : undefined) as unknown as typeof vitestIt,
+    {
+      each: makeEach(vitestIt),
+      skipIf: (condition: unknown) => {
+        const skipped = vitestIt.skipIf(condition);
+        return Object.assign(
+          ((...args: Parameters<typeof vitestIt>) =>
+            take() ? skipped(...args) : undefined) as unknown as typeof vitestIt,
+          { each: makeEach(skipped) },
+        );
+      },
+    },
+  );
   it.each([false, true])(
     'pipeline bundles real heads, isolates publish writes, and catches up (bad key=%s)',
     async (badKey) => {
@@ -538,6 +563,16 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
     L = 'refs/heads/converter-v2-test';
   const encode = (v: unknown) => JSON.stringify(v, null, 2) + '\n';
   const roots: string[] = [];
+  const templateRepos = new Map<string, string>();
+  const sharedKeys = generateKeyPairSync('ed25519');
+  const sharedPublicKey = sharedKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const sharedKeyFingerprint = createHash('sha256')
+    .update(sharedKeys.publicKey.export({ type: 'spki', format: 'der' }))
+    .digest('hex');
+  afterAll(() => {
+    for (const dir of templateRepos.values()) rmSync(dir, { recursive: true, force: true });
+    templateRepos.clear();
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
@@ -1583,62 +1618,31 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
     },
   );
 
-  async function setup(liveBranch = 'converter-v2-test') {
+  function getSeededTemplate(liveBranch: string, options: Options, tooltip: Tooltip) {
+    let dir = templateRepos.get(liveBranch);
+    if (dir) return dir;
     const liveRef = `refs/heads/${liveBranch}`;
-    const root = mkdtempSync(join(tmpdir(), 'publisher-fixture-'));
-    roots.push(root);
-    execFileSync('git', ['init', '--bare', root], { stdio: 'pipe' });
-    execFileSync('git', ['--git-dir', root, 'config', 'publisher.simulator', 'true']);
-    const cache = mkdtempSync(join(tmpdir(), 'publisher-cache-'));
-    roots.push(cache);
-    execFileSync('git', ['init', '--bare', cache], { stdio: 'pipe' });
-    execFileSync('git', ['--git-dir', cache, 'config', 'publisher.simulator', 'true']);
-    const git =
-      transport === 'simulator'
-        ? new LocalRepository(root)
-        : new RemoteRepository(cache, {
-            fileUrl: pathToFileURL(root).href,
-            liveBranch: liveBranch as 'converter' | 'converter-v2-test',
-          });
-    const keys = generateKeyPairSync('ed25519');
-    const publicKey = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString();
-    const options: Options = {
-      repo: 'test/local',
-      dataBranch: 'editor-data',
-      liveBranch,
-      publicKey,
-      keyFingerprint: createHash('sha256')
-        .update(keys.publicKey.export({ type: 'spki', format: 'der' }))
-        .digest('hex'),
-      publisherSha: 'a'.repeat(40),
-      publisherDigest: 'c'.repeat(64),
-      generatorSha: 'b'.repeat(40),
-      aliases: {},
-      facts: { 123: { name: 'Thing', type: 'perk' } },
-      now: () => pushTime,
-      runUrl: 'local://fixture',
-    };
-    const pub = new Publisher(git, options);
-    const tooltip: Tooltip = {
-      hash: 123,
-      text: { en: { text: 'reviewed', updatedAt: '2026-10-01T00:00:00Z', updatedBy: 'alice' } },
-      associated: [],
-    };
+    dir = mkdtempSync(join(tmpdir(), 'publisher-template-'));
+    templateRepos.set(liveBranch, dir);
+    execFileSync('git', ['init', '--bare', dir], { stdio: 'pipe' });
+    execFileSync('git', ['--git-dir', dir, 'config', 'publisher.simulator', 'true']);
+    const seedGit = new LocalRepository(dir);
+    const seedPub = new Publisher(seedGit, options);
     const initial: Tree = {};
     for (const [p, v] of Object.entries({
       'config/permissions.json': { users: { '1': { login: 'alice', role: 'editor' } } },
       'tooltips/123.json': tooltip,
       'live/pushed.json': {},
     }))
-      initial[p] = git.writeBlob(encode(v));
-    git.cas(D, undefined, git.commit(undefined, initial, 'Seed data'));
-    git.cas(
+      initial[p] = seedGit.writeBlob(encode(v));
+    seedGit.cas(D, undefined, seedGit.commit(undefined, initial, 'Seed data'));
+    seedGit.cas(
       liveRef,
       undefined,
-      git.commit(
+      seedGit.commit(
         undefined,
         {
-          'liveDescriptions.json': git.writeBlob(
+          'liveDescriptions.json': seedGit.writeBlob(
             encode({
               perks: Object.fromEntries(
                 [1, 2, 3].map((hash) => [
@@ -1653,7 +1657,50 @@ export function registerPublisherContractTests(transport: 'simulator' | 'remote'
         'Seed live',
       ),
     );
-    activateGlobalsFixture(pub);
+    activateGlobalsFixture(seedPub);
+    return dir;
+  }
+
+  async function setup(liveBranch = 'converter-v2-test') {
+    const keys = sharedKeys;
+    const publicKey = sharedPublicKey;
+    const options: Options = {
+      repo: 'test/local',
+      dataBranch: 'editor-data',
+      liveBranch,
+      publicKey,
+      keyFingerprint: sharedKeyFingerprint,
+      publisherSha: 'a'.repeat(40),
+      publisherDigest: 'c'.repeat(64),
+      generatorSha: 'b'.repeat(40),
+      aliases: {},
+      facts: { 123: { name: 'Thing', type: 'perk' } },
+      now: () => pushTime,
+      runUrl: 'local://fixture',
+    };
+    const tooltip: Tooltip = {
+      hash: 123,
+      text: { en: { text: 'reviewed', updatedAt: '2026-10-01T00:00:00Z', updatedBy: 'alice' } },
+      associated: [],
+    };
+    const template = getSeededTemplate(liveBranch, options, tooltip);
+    const root = mkdtempSync(join(tmpdir(), 'publisher-fixture-'));
+    roots.push(root);
+    cpSync(template, root, { recursive: true });
+    let cache = '';
+    if (transport === 'remote') {
+      cache = mkdtempSync(join(tmpdir(), 'publisher-cache-'));
+      roots.push(cache);
+      cpSync(template, cache, { recursive: true });
+    }
+    const git =
+      transport === 'simulator'
+        ? new LocalRepository(root)
+        : new RemoteRepository(cache, {
+            fileUrl: pathToFileURL(root).href,
+            liveBranch: liveBranch as 'converter' | 'converter-v2-test',
+          });
+    const pub = new Publisher(git, options);
     function change(ref: string, files: Record<string, unknown>) {
       const h = git.head(ref)!,
         tree = git.tree(h);
