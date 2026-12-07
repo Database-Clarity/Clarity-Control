@@ -55,27 +55,34 @@ describe('editor data loading', () => {
     });
   });
   it('surfaces source errors instead of showing an empty success and allows retry', async () => {
-    vi.mocked(loadGenerator).mockResolvedValue({
-      categories: [],
-      items: {},
-      aliases: {},
-    });
-    vi.mocked(loadBundle).mockRejectedValueOnce(new Error('bundle HTTP404'));
-    await useDataStore.getState().load();
-    expect(useDataStore.getState()).toMatchObject({
-      status: 'error',
-      data: null,
-      error: 'bundle HTTP404',
-    });
-    vi.mocked(loadBundle).mockResolvedValue({
-      sourceCommit: 'abc',
-      generatedAt: '2026-10-27T00:00:00Z',
-      tooltips: {},
-      permissions: { users: {} },
-      pushed: {},
-    });
-    await useDataStore.getState().load();
-    expect(useDataStore.getState().status).toBe('ready');
+    vi.useFakeTimers();
+    try {
+      vi.mocked(loadGenerator).mockResolvedValue({
+        categories: [],
+        items: {},
+        aliases: {},
+      });
+      vi.mocked(loadBundle).mockRejectedValueOnce(new Error('bundle HTTP404'));
+      const failed = useDataStore.getState().load();
+      await vi.runAllTimersAsync();
+      await failed;
+      expect(useDataStore.getState()).toMatchObject({
+        status: 'error',
+        data: null,
+        error: 'bundle HTTP404',
+      });
+      vi.mocked(loadBundle).mockResolvedValue({
+        sourceCommit: 'abc',
+        generatedAt: '2026-10-27T00:00:00Z',
+        tooltips: {},
+        permissions: { users: {} },
+        pushed: {},
+      });
+      await useDataStore.getState().load();
+      expect(useDataStore.getState().status).toBe('ready');
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('applies saves made during fetch resolution and retires them on a newer bundle', async () => {
     const at = Date.parse('2026-11-01T00:00:00Z');

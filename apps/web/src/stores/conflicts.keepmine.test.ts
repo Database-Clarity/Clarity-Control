@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import type { DraftStorage, Drafts } from '../services/draftStorage';

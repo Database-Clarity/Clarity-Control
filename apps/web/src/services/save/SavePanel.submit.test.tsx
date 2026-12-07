@@ -22,6 +22,7 @@ import { recordDecisions, startProposal, useAiHunks } from '../../features/ai/hu
 const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   post: vi.fn(),
+  prepare: vi.fn(),
   token: 'token-a' as string | null,
 }));
 vi.mock('../api', async (importOriginal) => ({
@@ -34,7 +35,7 @@ vi.mock('../session', () => ({ sessionToken: () => mocks.token }));
 vi.mock('./pipeline', () => ({
   permissionError: () => null,
   validateChanges: () => [],
-  prepareChanges: async (changes: unknown) => changes,
+  prepareChanges: mocks.prepare,
 }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
 vi.mock('../../features/navigation/ShellOverlay', () => ({
@@ -86,6 +87,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   clearSavedOverlay();
   mocks.save.mockReset();
+  mocks.prepare.mockReset().mockImplementation(async (changes: unknown) => changes);
   mocks.save.mockResolvedValue({ kind: 'retry', error: 'try later' });
   mocks.token = 'token-a';
   useAuthStore.setState({ user: alice, token: 'token-a', loading: false });
@@ -267,6 +269,29 @@ describe('SaveController save submission', () => {
     // The previous account's drafts are not reconciled into the new account.
     expect(useDraftStore.getState().drafts[123]).toBeDefined();
   });
+
+  it.each(['flush', 'prepare'] as const)(
+    'stops before sending when the account switches during %s',
+    async (step) => {
+      const switchAccount = () => useDraftStore.setState({ generation: 4 });
+      if (step === 'flush')
+        useDraftStore.setState({
+          flush: async () => {
+            switchAccount();
+          },
+        });
+      else
+        mocks.prepare.mockImplementation(async (changes: unknown) => {
+          switchAccount();
+          return changes;
+        });
+      await render();
+      await openAndSave();
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(useDraftStore.getState().drafts[123]).toBeDefined();
+      expect(useDataStore.getState().data!.bundle.tooltips[123]).toBeDefined();
+    },
+  );
 
   describe('a 409 conflict', () => {
     const line = (text: string) => ({ ...english, text, updatedBy: 'bob' });

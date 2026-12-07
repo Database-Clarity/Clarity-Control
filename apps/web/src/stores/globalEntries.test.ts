@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useAuthStore } from './auth';
 import { useDataStore, type EditorData } from './data';

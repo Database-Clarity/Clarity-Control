@@ -1046,10 +1046,17 @@ it('Enter includes the open change and moves on after the pause; U undoes and re
   expect(open()).toBe('Tooltip 20');
   expect(counts()).toEqual([3, 1]);
   // The pause ends by itself too; Esc keeps the decided change open.
-  await press(' ');
-  expect(ticked(20)).toBe(true);
-  await press('Escape');
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await press(' ');
+    expect(ticked(20)).toBe(true);
+    await press('Escape');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
   expect(open()).toBe('Tooltip 20');
   // Undo reverts the last decision and returns to it; then the one before.
   await press('s');
@@ -1422,19 +1429,26 @@ it('a row picked during the pause wins: the pause ends without moving again', as
   try {
     await mount();
     const open = () => host.querySelector('article h2')?.textContent;
-    await act(async () => {
-      document.body.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => {
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+        );
+      });
+      expect(host.querySelector('footer[aria-label="Decide"]')?.textContent).toContain(
+        'Next: Tooltip 20',
       );
-    });
-    expect(host.querySelector('footer[aria-label="Decide"]')?.textContent).toContain(
-      'Next: Tooltip 20',
-    );
-    await act(async () =>
-      host.querySelector<HTMLAnchorElement>('a[data-review-hash="30"]')!.click(),
-    );
-    expect(open()).toBe('Tooltip 30');
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+      await act(async () =>
+        host.querySelector<HTMLAnchorElement>('a[data-review-hash="30"]')!.click(),
+      );
+      expect(open()).toBe('Tooltip 30');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(open()).toBe('Tooltip 30');
     expect(button('Include ⏎').disabled).toBe(false);
     expect(host.querySelector('footer[aria-label="Decide"]')?.textContent).not.toContain('Next:');
