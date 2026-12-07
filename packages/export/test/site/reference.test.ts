@@ -943,7 +943,8 @@ test('page type lookup is restricted to published hashes and leaves kit bytes un
     1001: 'Origin Trait',
   });
   for (const [path, bytes] of withTypes) {
-    if (path !== 'reference/index.html') expect(bytes, path).toEqual(without.get(path));
+    if (path !== 'reference/index.html')
+      expect(Buffer.from(bytes).equals(Buffer.from(without.get(path)!)), path).toBe(true);
   }
 });
 

@@ -15,11 +15,10 @@ function bare() {
   execFileSync('git', ['--git-dir', dir, 'config', 'publisher.simulator', 'true']);
   return dir;
 }
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  // A killed Git client can leave receive-pack finishing its hook on Windows.
-  await new Promise((resolve) => setTimeout(resolve, 3200));
-  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of roots.splice(0))
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
 });
 const data = 'refs/heads/editor-data';
 const candidate = 'refs/heads/publish-candidate/01K95H00000000000000000001';

@@ -30,7 +30,9 @@ it('keeps the real-data consumer input byte-identical with an empty inactive fil
   expect(JSON.stringify(after)).toBe(JSON.stringify(before));
   // One cheap end-to-end build keeps the converter path itself covered.
   const preset = legacyPresets.find((name) => name === 'vaultZero') ?? legacyPresets[0]!;
-  expect(buildLegacy(after, preset)).toEqual(buildLegacy(before, preset));
+  expect(Buffer.from(buildLegacy(after, preset)).equals(Buffer.from(buildLegacy(before, preset)))).toBe(
+    true,
+  );
 }, 60_000);
 
 it('removes only a moved fixture item and its stub from every consumer file', () => {

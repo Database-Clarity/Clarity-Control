@@ -195,62 +195,69 @@ test('v1 refuses cyclic and deleted imports through name aliases using the real 
   expect(() => compile(source, file, { catalog })).toThrow(/Invalid alias/);
 });
 
+const realCensusData = (() => {
+  const { input, identical } = editorDataInput();
+  const merged = { ...input, perks: mergeLivePerks(input.perks, {}) as LegacyInput['perks'] };
+  // A consumer-only counterfactual over actual fixture rows, not adoption proposals: replace
+  // identical, nonempty, same-name/type rows with name stubs. Group eligibility is S1's job.
+  const candidates = new Map<string, number[]>();
+  for (const row of Object.values(input.perks)) {
+    if (
+      'aliasOf' in row ||
+      row.hash < 50 ||
+      !row.editor.en?.main.trim() ||
+      !/^(Weapon (Trait|Perk)|Armor Mod|Subclass)/.test(row.type) ||
+      row.type.includes('Exotic')
+    )
+      continue;
+    const key = JSON.stringify([row.name, row.type, row.editor]);
+    const members = candidates.get(key) ?? [];
+    members.push(row.hash);
+    candidates.set(key, members);
+  }
+  const aliases: Record<string, number> = {};
+  const grouped = structuredClone(input);
+  for (const members of candidates.values()) {
+    const [canonical, ...rest] = members;
+    for (const hash of rest) {
+      const row = input.perks[hash]!;
+      if ('aliasOf' in row) throw new Error('Expected an authored fixture row');
+      aliases[hash] = canonical!;
+      grouped.perks[hash] = {
+        hash,
+        aliasOf: canonical!,
+        aliasKind: 'name',
+        name: row.name,
+        type: row.type,
+        ...(row.itemHash === undefined ? {} : { itemHash: row.itemHash, itemName: row.itemName }),
+      };
+    }
+  }
+  const retargetedAliases: string[] = [];
+  for (const [hash, row] of Object.entries(grouped.perks)) {
+    if ('aliasOf' in row && aliases[row.aliasOf] !== undefined) {
+      row.aliasOf = aliases[row.aliasOf]!;
+      retargetedAliases.push(hash);
+    } else if (!('aliasOf' in row) && row.associated)
+      row.associated = [
+        ...new Set(
+          row.associated.map((entry) => {
+            const hash = typeof entry === 'number' ? entry : entry.hash;
+            return aliases[hash] ?? hash;
+          }),
+        ),
+      ].filter((hash) => hash !== row.hash);
+  }
+  return { input, identical, merged, grouped, aliases, retargetedAliases };
+})();
+
 test.each(legacyPresets)(
   'real absent-config census preserves %s bytes and every hash',
   (preset) => {
-    const { input, identical } = editorDataInput();
-    const merged = { ...input, perks: mergeLivePerks(input.perks, {}) as LegacyInput['perks'] };
+    const { input, identical, merged, grouped, aliases, retargetedAliases } = realCensusData;
     const bytes = buildLegacy(merged, preset, { identical });
     expect(sha256(bytes)).toBe(expected.editorData.files[preset]);
     expect(Object.keys(merged.perks)).toEqual(Object.keys(input.perks));
-    // A consumer-only counterfactual over actual fixture rows, not adoption proposals: replace
-    // identical, nonempty, same-name/type rows with name stubs. Group eligibility is S1's job.
-    const candidates = new Map<string, number[]>();
-    for (const row of Object.values(input.perks)) {
-      if (
-        'aliasOf' in row ||
-        row.hash < 50 ||
-        !row.editor.en?.main.trim() ||
-        !/^(Weapon (Trait|Perk)|Armor Mod|Subclass)/.test(row.type) ||
-        row.type.includes('Exotic')
-      )
-        continue;
-      const key = JSON.stringify([row.name, row.type, row.editor]);
-      const members = candidates.get(key) ?? [];
-      members.push(row.hash);
-      candidates.set(key, members);
-    }
-    const aliases: Record<string, number> = {};
-    const grouped = structuredClone(input);
-    for (const members of candidates.values()) {
-      const [canonical, ...rest] = members;
-      for (const hash of rest) {
-        const row = input.perks[hash]!;
-        if ('aliasOf' in row) throw new Error('Expected an authored fixture row');
-        aliases[hash] = canonical!;
-        grouped.perks[hash] = {
-          hash,
-          aliasOf: canonical!,
-          aliasKind: 'name',
-          name: row.name,
-          type: row.type,
-          ...(row.itemHash === undefined ? {} : { itemHash: row.itemHash, itemName: row.itemName }),
-        };
-      }
-    }
-    const retargetedAliases: string[] = [];
-    for (const [hash, row] of Object.entries(grouped.perks)) {
-      if ('aliasOf' in row && aliases[row.aliasOf] !== undefined) {
-        row.aliasOf = aliases[row.aliasOf]!;
-        retargetedAliases.push(hash);
-      } else if (!('aliasOf' in row) && row.associated)
-        row.associated = [...new Set(row.associated.map((entry) => {
-          const hash = typeof entry === 'number' ? entry : entry.hash;
-          return aliases[hash] ?? hash;
-        }))].filter(
-          (hash) => hash !== row.hash,
-        );
-    }
     const after = buildLegacy(grouped, preset, { identical });
     const beforeRows = JSON.parse(new TextDecoder().decode(bytes));
     const afterRows = JSON.parse(new TextDecoder().decode(after));

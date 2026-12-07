@@ -3,11 +3,24 @@ import { legacyDatabaseSchema } from '../src/legacy.js';
 import { exportLegacy, type LegacyEntry } from '../src/exportLegacy.js';
 import type { Tooltip } from '../src/schemas.js';
 
+const fixtureTextCache = new Map<string, string>();
+const parsedDatabaseCache = new Map<string, ReturnType<typeof legacyDatabaseSchema.parse>>();
+
 export function fixture(name: string): unknown {
-  return JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
+  let text = fixtureTextCache.get(name);
+  if (text === undefined) {
+    text = readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8');
+    fixtureTextCache.set(name, text);
+  }
+  return JSON.parse(text);
 }
 export function database(name: string) {
-  return legacyDatabaseSchema.parse(fixture(name));
+  let parsed = parsedDatabaseCache.get(name);
+  if (!parsed) {
+    parsed = legacyDatabaseSchema.parse(fixture(name));
+    parsedDatabaseCache.set(name, parsed);
+  }
+  return structuredClone(parsed);
 }
 export function tooltip(): Tooltip {
   return {

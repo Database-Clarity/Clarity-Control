@@ -46,10 +46,13 @@ function raised(input: LegacyInput): { input: LegacyInput; count: number } {
 const unlowered = /<(?:kinetic|arc|solar|void|stasis|strand|prismatic) [^<>]*\/>/;
 const decoder = new TextDecoder();
 
+const sharedEditorData = editorDataInput();
+const sharedTaggedEditorData = raised(sharedEditorData.input);
+
 describe('legacy files from tagged input', () => {
-  const editorData = editorDataInput();
+  const editorData = sharedEditorData;
   const fixture = fixtureInput();
-  const tagged = raised(editorData.input);
+  const tagged = sharedTaggedEditorData;
   const taggedFixture = raised(fixture.input);
 
   test('the tagged inputs hold real tags in every kind of text', () => {
@@ -103,8 +106,8 @@ describe('configured files (custom-export compiler) from tagged input', () => {
       readFileSync(new URL('./fixtures/catalog-c3fed8c.json.gz', import.meta.url)),
     ).toString('utf8'),
   ) as Catalog;
-  const { input, identical } = editorDataInput();
-  const tagged = raised(input).input;
+  const { input, identical } = sharedEditorData;
+  const tagged = sharedTaggedEditorData.input;
   // Element tags off: authored tags lower exactly as in untagged input (new files default to on).
   const file = (style: (typeof styles)[number]) => {
     const made = newStyleFile('all', style, {
@@ -146,7 +149,7 @@ describe('configured files (custom-export compiler) from tagged input', () => {
 
 describe('lowerInput', () => {
   test('untagged input comes back as the same object', () => {
-    const { input } = editorDataInput();
+    const { input } = sharedEditorData;
     expect(lowerInput(input)).toBe(input);
   });
 

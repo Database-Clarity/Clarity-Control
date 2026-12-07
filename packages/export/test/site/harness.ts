@@ -3,6 +3,7 @@
 // (v2), and a folder stands in for the Pages project. Each "workflow run" clones the branch heads
 // the way the workflow's checkouts do (blobless, full history) and runs the same scripts the
 // workflows call (.exports/legacy-job.mjs, .exports/build-site.mjs). No network, no Cloudflare.
+import { build as esbuild } from 'esbuild';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -15,35 +16,212 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
 const packageDir = fileURLToPath(new URL('../../', import.meta.url));
 export const fixturesDir = join(packageDir, 'test', 'fixtures');
 
-export const git = (cwd: string, args: string[], input?: string) =>
+const gitEnv = {
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_AUTHOR_NAME: 'harness',
+  GIT_AUTHOR_EMAIL: 'h@example.invalid',
+  GIT_COMMITTER_NAME: 'harness',
+  GIT_COMMITTER_EMAIL: 'h@example.invalid',
+};
+
+export const git = (cwd: string, args: string[], input?: string | Buffer) =>
   execFileSync('git', args, {
     cwd,
     input,
     stdio: ['pipe', 'pipe', 'pipe'],
     maxBuffer: 256 * 1024 * 1024,
-    env: {
-      ...process.env,
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_AUTHOR_NAME: 'harness',
-      GIT_AUTHOR_EMAIL: 'h@example.invalid',
-      GIT_COMMITTER_NAME: 'harness',
-      GIT_COMMITTER_EMAIL: 'h@example.invalid',
-    },
+    env: { ...process.env, ...gitEnv },
   })
     .toString('utf8')
     .trim();
 
-/** Builds dist/ once per process (the bundles the workflows run). */
-let built: Promise<void> | undefined;
-export const buildDist = () =>
-  (built ??= import(pathToFileURL(join(packageDir, 'build.mjs')).href).then(() => undefined));
+const distTempDirs: string[] = [];
+process.once('exit', () => {
+  for (const dir of distTempDirs) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Best-effort cleanup on worker exit.
+    }
+  }
+});
+
+/** Builds the workflow bundles into an isolated per-worker temp directory once per process. */
+let builtDir: Promise<string> | undefined;
+function buildDistDir(): Promise<string> {
+  return (builtDir ??= (async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'export-dist-'));
+    distTempDirs.push(dir);
+    const bundles: [string, string, 'neutral' | 'node'][] = [
+      ['src/index.ts', 'engine.mjs', 'neutral'],
+      ['src/config.ts', 'config.mjs', 'neutral'],
+      ['src/site/build-site-cli.ts', 'build-site.mjs', 'node'],
+      ['src/site/legacy-job-cli.ts', 'legacy-job.mjs', 'node'],
+    ];
+    await Promise.all(
+      bundles.map(([entry, out, platform]) =>
+        esbuild({
+          entryPoints: [join(packageDir, entry)],
+          bundle: true,
+          format: 'esm',
+          platform,
+          target: platform === 'node' ? 'node20' : 'es2022',
+          outfile: join(dir, out),
+          legalComments: 'inline',
+          logLevel: 'warning',
+        }),
+      ),
+    );
+    return dir;
+  })());
+}
+
+export const buildDist = (): Promise<void> => buildDistDir().then(() => undefined);
+
+interface CachedTemplates {
+  generatorRepo: string;
+  generatorSha: string;
+  exportsDir: string;
+  defaultInput: string;
+  defaultLcdRepo: string;
+  defaultConverterSha: string;
+}
+
+let cachedTemplates: Promise<CachedTemplates> | undefined;
+let fastImportSeq = Math.floor(Date.now() / 1000);
+
+function initBareRepo(repo: string) {
+  mkdirSync(repo, { recursive: true });
+  git(repo, ['init', '--bare', '--quiet', '--initial-branch=main']);
+  // As on GitHub: partial clones and fetching any reachable commit by id.
+  git(repo, ['config', 'uploadpack.allowFilter', 'true']);
+  git(repo, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+}
+
+function fastImportCommit(
+  repo: string,
+  branch: string,
+  files: Record<string, string | Uint8Array | null>,
+  message: string,
+): string {
+  const ref = `refs/heads/${branch}`;
+  let parentSha: string | undefined;
+  try {
+    parentSha = git(repo, ['rev-parse', '--verify', ref]);
+  } catch {
+    parentSha = undefined;
+  }
+  const ts = ++fastImportSeq;
+  const msgBytes = Buffer.from(message, 'utf8');
+  const chunks: Buffer[] = [
+    Buffer.from(
+      `commit ${ref}\nauthor harness <h@example.invalid> ${ts} +0000\ncommitter harness <h@example.invalid> ${ts} +0000\ndata ${msgBytes.length}\n`,
+      'utf8',
+    ),
+    msgBytes,
+    Buffer.from('\n', 'utf8'),
+  ];
+  if (parentSha) chunks.push(Buffer.from(`from ${parentSha}\n`, 'utf8'));
+  for (const [rawPath, content] of Object.entries(files)) {
+    const path = rawPath.replaceAll('\\', '/');
+    if (content === null) {
+      chunks.push(Buffer.from(`D ${path}\n`, 'utf8'));
+    } else {
+      const bytes = typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content);
+      chunks.push(Buffer.from(`M 100644 inline ${path}\ndata ${bytes.length}\n`, 'utf8'));
+      chunks.push(bytes);
+      chunks.push(Buffer.from('\n', 'utf8'));
+    }
+  }
+  chunks.push(Buffer.from('\ndone\n', 'utf8'));
+  git(repo, ['fast-import', '--quiet'], Buffer.concat(chunks));
+  return git(repo, ['rev-parse', ref]);
+}
+
+function loadTemplates(): Promise<CachedTemplates> {
+  return (cachedTemplates ??= (async () => {
+    const dist = await buildDistDir();
+    const templateRoot = mkdtempSync(join(tmpdir(), 'export-harness-tpl-'));
+    distTempDirs.push(templateRoot);
+
+    const catalog = JSON.parse(
+      gunzipSync(readFileSync(join(fixturesDir, 'catalog-c3fed8c.json.gz'))).toString('utf8'),
+    );
+    const generatorRepo = join(templateRoot, 'generator.git');
+    initBareRepo(generatorRepo);
+    const generatorSha = fastImportCommit(
+      generatorRepo,
+      'v2',
+      {
+        'templates/v2/items.json': JSON.stringify(catalog.items),
+        'templates/v2/categories.json': JSON.stringify(catalog.categories),
+      },
+      'Generator',
+    );
+
+    const exportsDir = join(templateRoot, 'exports-install');
+    mkdirSync(exportsDir, { recursive: true });
+    for (const file of ['engine.mjs', 'config.mjs', 'build-site.mjs', 'legacy-job.mjs'])
+      cpSync(join(dist, file), join(exportsDir, file));
+    writeFileSync(join(exportsDir, 'PIN'), 'harness\n');
+    writeFileSync(join(exportsDir, 'config.json'), JSON.stringify({ generatorSha }));
+
+    const defaultInput = readFileSync(join(fixturesDir, 'legacy-input.json'), 'utf8');
+    const defaultLcdRepo = join(templateRoot, 'lcd.git');
+    initBareRepo(defaultLcdRepo);
+    const install: Record<string, Uint8Array> = {};
+    for (const file of [
+      'engine.mjs',
+      'config.mjs',
+      'build-site.mjs',
+      'legacy-job.mjs',
+      'PIN',
+      'config.json',
+    ])
+      install[`.exports/${file}`] = readFileSync(join(exportsDir, file));
+    const defaultConverterSha = fastImportCommit(
+      defaultLcdRepo,
+      'converter',
+      { 'liveDescriptions.json': defaultInput, ...install },
+      'Updated by harness',
+    );
+    const engine = await import(pathToFileURL(join(exportsDir, 'engine.mjs')).href);
+    const parsed = JSON.parse(defaultInput);
+    const liveFiles: Record<string, string | Uint8Array> = {
+      'README.md': '# Live\n',
+      '.github/workflows/contributors.yml': 'name: Update contributors\n',
+      'versions.json': JSON.stringify({ descriptions: 2.0625 }, null, 1),
+    };
+    for (const preset of engine.deployedLegacyPresets)
+      liveFiles[`descriptions/${engine.legacyFileName(preset)}`] = engine.buildLegacy(
+        parsed,
+        preset,
+        { identical: [] },
+      );
+    fastImportCommit(
+      defaultLcdRepo,
+      'live',
+      liveFiles,
+      `Deploying to live from @ Database-Clarity/Live-Clarity-Database@${defaultConverterSha} 🚀`,
+    );
+    fastImportCommit(defaultLcdRepo, 'export-pins', { 'README.md': '# export-pins\n' }, 'export-pins');
+    return {
+      generatorRepo,
+      generatorSha,
+      exportsDir,
+      defaultInput,
+      defaultLcdRepo,
+      defaultConverterSha,
+    };
+  })());
+}
 
 export type RunResult = {
   status: number;
@@ -61,15 +239,9 @@ export class Harness {
   readonly exports = join(this.root, 'exports-install');
   generatorSha = '';
   private runs = 0;
+  private readonly readOnlyCheckouts = new Map<string, string>();
 
   constructor() {
-    for (const repo of [this.lcd, this.generator]) {
-      mkdirSync(repo);
-      git(repo, ['init', '--bare', '--quiet', '--initial-branch=main']);
-      // As on GitHub: partial clones and fetching any reachable commit by id.
-      git(repo, ['config', 'uploadpack.allowFilter', 'true']);
-      git(repo, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
-    }
     mkdirSync(this.pages);
   }
 
@@ -80,28 +252,7 @@ export class Harness {
     message = `Update ${branch}`,
     repo = this.lcd,
   ) {
-    const dir = mkdtempSync(join(this.root, 'w-'));
-    const exists = git(repo, ['branch', '--list', branch]) !== '';
-    if (exists) git(this.root, ['clone', '--quiet', '--branch', branch, repo, dir]);
-    else {
-      git(this.root, ['init', '--quiet', dir]);
-      git(dir, ['checkout', '--quiet', '--orphan', branch]);
-      git(dir, ['remote', 'add', 'origin', repo]);
-    }
-    for (const [path, content] of Object.entries(files)) {
-      const full = join(dir, path);
-      if (content === null) rmSync(full, { recursive: true, force: true });
-      else {
-        mkdirSync(dirname(full), { recursive: true });
-        writeFileSync(full, content);
-      }
-    }
-    git(dir, ['add', '-A']);
-    git(dir, ['commit', '--quiet', '--allow-empty', '-F', '-'], message);
-    git(dir, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`]);
-    const sha = git(dir, ['rev-parse', 'HEAD']);
-    rmSync(dir, { recursive: true, force: true });
-    return sha;
+    return fastImportCommit(repo, branch, files, message);
   }
 
   head(branch: string, repo = this.lcd) {
@@ -122,61 +273,55 @@ export class Harness {
 
   /** Seeds every branch: converter input, a deployed `live` (old-style deploy commit), pins, configs. */
   async seed({ input, projects = {} }: { input: string; projects?: Record<string, unknown> }) {
-    await buildDist();
-    const catalog = JSON.parse(
-      gunzipSync(readFileSync(join(fixturesDir, 'catalog-c3fed8c.json.gz'))).toString('utf8'),
-    );
-    this.generatorSha = this.commit(
-      'v2',
-      {
-        'templates/v2/items.json': JSON.stringify(catalog.items),
-        'templates/v2/categories.json': JSON.stringify(catalog.categories),
-      },
-      'Generator',
-      this.generator,
-    );
-    mkdirSync(this.exports, { recursive: true });
-    for (const file of ['engine.mjs', 'config.mjs', 'build-site.mjs', 'legacy-job.mjs'])
-      cpSync(join(packageDir, 'dist', file), join(this.exports, file));
-    writeFileSync(join(this.exports, 'PIN'), 'harness\n');
-    writeFileSync(
-      join(this.exports, 'config.json'),
-      JSON.stringify({ generatorSha: this.generatorSha }),
-    );
-    // `.exports/` is installed on converter, as INSTALL.md describes.
-    const install: Record<string, Uint8Array> = {};
-    for (const file of [
-      'engine.mjs',
-      'config.mjs',
-      'build-site.mjs',
-      'legacy-job.mjs',
-      'PIN',
-      'config.json',
-    ])
-      install[`.exports/${file}`] = readFileSync(join(this.exports, file));
-    const converterSha = this.commit(
-      'converter',
-      { 'liveDescriptions.json': input, ...install },
-      'Updated by harness',
-    );
-    // live as today's deploy action left it: built from that converter commit.
-    const engine = await import(pathToFileURL(join(this.exports, 'engine.mjs')).href);
-    const parsed = JSON.parse(input);
-    const files: Record<string, string | Uint8Array> = {
-      'README.md': '# Live\n',
-      '.github/workflows/contributors.yml': 'name: Update contributors\n',
-      'versions.json': JSON.stringify({ descriptions: 2.0625 }, null, 1),
-    };
-    for (const preset of engine.deployedLegacyPresets)
-      files[`descriptions/${engine.legacyFileName(preset)}`] = engine.buildLegacy(parsed, preset, {
-        identical: [],
-      });
-    this.commit(
-      'live',
-      files,
-      `Deploying to live from @ Database-Clarity/Live-Clarity-Database@${converterSha} 🚀`,
-    );
-    this.commit('export-pins', { 'README.md': '# export-pins\n' }, 'export-pins');
+    const tpl = await loadTemplates();
+    this.generatorSha = tpl.generatorSha;
+    cpSync(tpl.generatorRepo, this.generator, { recursive: true });
+    cpSync(tpl.exportsDir, this.exports, { recursive: true });
+
+    let converterSha: string;
+    if (input === tpl.defaultInput) {
+      cpSync(tpl.defaultLcdRepo, this.lcd, { recursive: true });
+      converterSha = tpl.defaultConverterSha;
+    } else {
+      initBareRepo(this.lcd);
+      // `.exports/` is installed on converter, as INSTALL.md describes.
+      const install: Record<string, Uint8Array> = {};
+      for (const file of [
+        'engine.mjs',
+        'config.mjs',
+        'build-site.mjs',
+        'legacy-job.mjs',
+        'PIN',
+        'config.json',
+      ])
+        install[`.exports/${file}`] = readFileSync(join(this.exports, file));
+      converterSha = this.commit(
+        'converter',
+        { 'liveDescriptions.json': input, ...install },
+        'Updated by harness',
+      );
+      // live as today's deploy action left it: built from that converter commit.
+      const engine = await import(pathToFileURL(join(this.exports, 'engine.mjs')).href);
+      const parsed = JSON.parse(input);
+      const files: Record<string, string | Uint8Array> = {
+        'README.md': '# Live\n',
+        '.github/workflows/contributors.yml': 'name: Update contributors\n',
+        'versions.json': JSON.stringify({ descriptions: 2.0625 }, null, 1),
+      };
+      for (const preset of engine.deployedLegacyPresets)
+        files[`descriptions/${engine.legacyFileName(preset)}`] = engine.buildLegacy(
+          parsed,
+          preset,
+          { identical: [] },
+        );
+      this.commit(
+        'live',
+        files,
+        `Deploying to live from @ Database-Clarity/Live-Clarity-Database@${converterSha} 🚀`,
+      );
+      this.commit('export-pins', { 'README.md': '# export-pins\n' }, 'export-pins');
+    }
+
     const projectFiles: Record<string, string> = { 'README.md': '# editor-data\n' };
     for (const [id, config] of Object.entries(projects))
       projectFiles[`exports/projects/${id}.json`] = JSON.stringify(config, null, 2);
@@ -197,6 +342,18 @@ export class Harness {
       pathToFileURL(repo).href,
       dir,
     ]);
+    return dir;
+  }
+
+  /** Read-only checkout cached per (repo, branch, head SHA) for build-site.mjs invocations. */
+  private cachedCheckout(branch: string, repo = this.lcd) {
+    const sha = this.head(branch, repo);
+    const key = `${repo}\0${branch}\0${sha}`;
+    let dir = this.readOnlyCheckouts.get(key);
+    if (!dir) {
+      dir = this.checkout(branch, repo);
+      this.readOnlyCheckouts.set(key, dir);
+    }
     return dir;
   }
 
@@ -292,7 +449,7 @@ export class Harness {
     const resultPath = join(this.root, `site-${n}.json`);
     // As in the workflow: the converter checkout's `.exports/build-site.mjs` (head); it loads the
     // engine the pin names from converter by SHA.
-    const converter = this.checkout('converter');
+    const converter = this.cachedCheckout('converter');
     const script = join(converter, '.exports', 'build-site.mjs');
     const located = this.node(script, ['locate', '--pages-sim', this.pages, '--out', state]);
     if (located.status !== 0) return { ...located, out };
@@ -303,13 +460,13 @@ export class Harness {
       '--converter',
       converter,
       '--live',
-      this.checkout('live'),
+      this.cachedCheckout('live'),
       '--pins',
-      this.checkout('export-pins'),
+      this.cachedCheckout('export-pins'),
       '--exports',
-      join(this.checkout('editor-data'), 'exports'),
+      join(this.cachedCheckout('editor-data'), 'exports'),
       '--generator',
-      this.checkout('v2', this.generator),
+      this.cachedCheckout('v2', this.generator),
       '--out',
       out,
       '--result',

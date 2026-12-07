@@ -37,16 +37,27 @@ export function fixtureInput(): { input: LegacyInput; inventoryItem: Record<stri
   return { input, inventoryItem };
 }
 
+let cachedLiveBytes: Buffer | undefined;
+let cachedEditorDataBytes: Buffer | undefined;
+
 /** Input (i): Live-Clarity-Database converter-v2-test 0bd5dae liveDescriptions.json, shared with core's tests. */
 export function liveInput(): { bytes: Buffer; input: LegacyInput; identical: number[] } {
-  const bytes = readFileSync(new URL('../../core/test/fixtures/live.json', import.meta.url));
-  return { bytes, input: JSON.parse(bytes.toString('utf8')), identical: identical.live };
+  cachedLiveBytes ??= readFileSync(new URL('../../core/test/fixtures/live.json', import.meta.url));
+  return {
+    bytes: cachedLiveBytes,
+    input: JSON.parse(cachedLiveBytes.toString('utf8')),
+    identical: identical.live,
+  };
 }
 
 /** Input (ii): editor-data 52007db through core exportLegacy (see legacy-sha256.json). */
 export function editorDataInput(): { bytes: Buffer; input: LegacyInput; identical: number[] } {
-  const bytes = gunzipSync(readFileSync(fixture('editor-data-export-52007db.json.gz')));
-  return { bytes, input: JSON.parse(bytes.toString('utf8')), identical: identical.editorData };
+  cachedEditorDataBytes ??= gunzipSync(readFileSync(fixture('editor-data-export-52007db.json.gz')));
+  return {
+    bytes: cachedEditorDataBytes,
+    input: JSON.parse(cachedEditorDataBytes.toString('utf8')),
+    identical: identical.editorData,
+  };
 }
 
 /**

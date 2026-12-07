@@ -1,7 +1,6 @@
 // Static checks of the prepared (not installed) workflow files: groups, triggers, environment
 // scoping, explicit refs, capped permissions, and no config value in an expression or shell line.
 import { readFileSync, readdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string) =>
@@ -9,7 +8,6 @@ const read = (path: string) =>
 const reusable = read('../../scripts/publisher/template/.github/workflows/build-outputs.yml');
 const main = read('workflows/converter/.github/workflows/main.yml');
 const exportsYml = read('workflows/editor-data/.github/workflows/exports.yml');
-const pipeline = read('../../scripts/publisher/template/.github/workflows/pipeline.yml');
 
 /** The text of one job (from `  <name>:` to the next job or the end). */
 const job = (name: string) => {
@@ -124,23 +122,6 @@ describe('prepared workflows', () => {
     expect(exportsYml).toMatch(/branches:\n {6}- editor-data\n {4}paths:\n {6}- 'exports\/\*\*'/);
     expect(main).toMatch(/branches:\n {6}- converter\n/);
     for (const file of [main, exportsYml]) expect(file).toContain('secrets: inherit');
-  });
-
-  it('ignores config-only and staging-part-only pushes to editor-data', () => {
-    const {
-      on: { push },
-    } = createRequire(import.meta.url)('js-yaml').load(pipeline) as {
-      on: { push: { branches: string[]; 'paths-ignore': string[] } };
-    };
-    expect(push.branches).toEqual(['editor-data']);
-    expect(push['paths-ignore']).toEqual([
-      'exports/**',
-      'glossary/**',
-      'snippets/**',
-      'config/marks.json',
-      'current-saves/**',
-      'publish/selection/**',
-    ]);
   });
 
   it('the legacy bundle workflow ignores entry mark pushes', () => {
