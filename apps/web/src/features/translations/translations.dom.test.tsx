@@ -3,18 +3,63 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { type ListRow, QueueList } from './QueueList';
 import type { Tooltip } from '@clarity/core';
-import { TranslationsPage, ChangeCount } from './TranslationsPage';
+import { ChangeCount, TranslationsPage } from './TranslationsPage';
 import type { ChangeSize } from './changeSize';
-import { QueueList } from './QueueList';
 import { translationIndex } from './queue';
 import { useAuthStore } from '../../stores/auth';
-import { useDataStore, type EditorData } from '../../stores/data';
+import { type EditorData, useDataStore } from '../../stores/data';
 import type { User } from '../../services/api';
 
+describe("QueueList", () => {
+it('keeps the selection on the same id after live shrink and reorder (F5)', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const rows = [1, 2, 3].map((hash) => ({ hash, key: String(hash), name: String(hash) }));
+  const show = (rows: ListRow[], secondary: ((row: ListRow) => string) | null = () => '') =>
+    act(async () =>
+      root.render(
+        <MemoryRouter>
+          <QueueList
+            rows={rows}
+            signature="same-filter"
+            label="Rows"
+            linkTo={(row) => ({ to: `/t/${row.hash}`, state: null })}
+            secondary={secondary}
+            rowState={() => ({ text: '', state: '' })}
+          />
+        </MemoryRouter>,
+      ),
+    );
+  try {
+    await show(rows);
+    await act(async () => host.querySelectorAll<HTMLAnchorElement>('a')[2]!.focus());
+    expect(host.querySelector('a[data-selected]')?.getAttribute('href')).toBe('/t/3');
+    await show(rows.slice(0, 2));
+    expect(host.querySelector('a[data-selected]')?.getAttribute('href')).toBe('/t/2');
+    await show([rows[1]!, rows[0]!]);
+    expect(host.querySelector('a[data-selected]')?.getAttribute('href')).toBe('/t/2');
+    // One category shown: the category column is left out, and nothing above the rows acts on
+    // the highlighted entry alone (Add to worklist left Translations, owner 2026-11-30).
+    await show(rows, null);
+    expect(host.querySelector('li[data-single]')).not.toBeNull();
+    expect(host.querySelector('button')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+});
+
+describe("TranslationsPage", () => {
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+
 const stamp = { updatedBy: 'x' };
+
 function tooltip(hash: number, en: string, de?: { source: string }): Tooltip {
   return {
     hash,
@@ -34,10 +79,12 @@ function tooltip(hash: number, en: string, de?: { source: string }): Tooltip {
     },
   };
 }
+
 const categories = [
   { id: 'perks', label: 'Perks', group: 'Weapons', order: 1 },
   { id: 'mods', label: 'Mods', group: 'Armor', order: 2 },
 ];
+
 function build(tooltips: Tooltip[], names: Record<number, [string, string]>): EditorData {
   return {
     categories,
@@ -57,6 +104,7 @@ function build(tooltips: Tooltip[], names: Record<number, [string, string]>): Ed
     },
   };
 }
+
 const small = build(
   [
     tooltip(1, 'English one'),
@@ -71,20 +119,28 @@ const small = build(
     4: ['Missing Mod', 'mods'],
   },
 );
+
 const person = (role: User['role'], languages?: string[]) =>
   ({ login: 'person', role, languages }) as unknown as User;
 
+
 let host: HTMLDivElement;
+
 let root: Root;
+
 let navigate: ReturnType<typeof useNavigate>;
+
 let location: ReturnType<typeof useLocation>;
+
 
 function Probe() {
   navigate = useNavigate();
   location = useLocation();
   return null;
 }
+
 let mounts = 0;
+
 async function mount(path: string, user: User | null, data: EditorData = small) {
   useDataStore.setState({ status: 'ready', data });
   useAuthStore.setState({ user, loading: false });
@@ -100,23 +156,29 @@ async function mount(path: string, user: User | null, data: EditorData = small) 
     ),
   );
 }
+
 const rows = () => [...host.querySelectorAll<HTMLAnchorElement>('li[data-index] a')];
+
 const names = () => rows().map((row) => row.querySelector('span')?.textContent);
+
 const press = (target: Element, key: string) =>
   act(async () => {
     target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   });
+
 
 beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
 });
+
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   useAuthStore.setState({ user: null, loading: false });
 });
+
 
 describe('TranslationsPage queue', () => {
   it('offers snippet translations only to maintainers and the chosen language manager', async () => {
@@ -563,4 +625,5 @@ describe('TranslationsPage queue', () => {
     expect(host.querySelector('li[data-index]')!.getAttribute('aria-setsize')).toBe(String(count));
     expect(host.querySelector<HTMLElement>('ul[aria-label]')!.style.height).toBe(`${count * 32}px`);
   });
+});
 });

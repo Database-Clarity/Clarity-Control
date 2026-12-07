@@ -159,10 +159,13 @@ async function openPublish() {
   await flush();
 }
 async function waitFor(check: () => void) {
-  await vi.waitFor(async () => {
-    await flush();
-    check();
-  });
+  await vi.waitFor(
+    async () => {
+      await flush();
+      check();
+    },
+    { interval: 1 },
+  );
 }
 async function click(label: string) {
   if (/^Publish \d/.test(label)) await waitFor(() => expect(button(label).disabled).toBe(false));

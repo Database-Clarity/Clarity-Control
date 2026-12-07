@@ -80,10 +80,13 @@ async function selectAll() {
 }
 async function waitFor(check: () => void) {
   // act flushes React updates, but does not await native crypto or transport work.
-  await vi.waitFor(async () => {
-    await flush();
-    check();
-  });
+  await vi.waitFor(
+    async () => {
+      await flush();
+      check();
+    },
+    { interval: 1 },
+  );
 }
 async function waitForReview() {
   await waitFor(() => {

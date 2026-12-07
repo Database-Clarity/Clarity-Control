@@ -407,26 +407,6 @@ describe('Translations Upcoming', () => {
     expect(host.querySelector('[aria-label^="Upcoming coverage"]')).toBeNull();
   });
 
-  it('gives trials and switch-OFF builds no switch and no batch request', async () => {
-    vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
-    await seed();
-    await mount('trial');
-    expect(button('Upcoming')).toBeUndefined();
-    await act(async () => root.unmount());
-    root = createRoot(host);
-    vi.stubEnv('VITE_SCHEDULED_ENABLED', '0');
-    vi.resetModules();
-    try {
-      await mount('maintainer');
-      expect(button('Upcoming')).toBeUndefined();
-      expect(host.textContent).toContain('to translate');
-      expect(listings()).toBe(0);
-    } finally {
-      vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
-      vi.resetModules();
-    }
-  });
-
   it('opens a linked row in the Upcoming view and flags current changed', async () => {
     vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
     const batch = await seed();
@@ -452,5 +432,20 @@ describe('Translations Upcoming', () => {
     expect(view.textContent).toContain('Current German was edited after this rework');
     expect(view.textContent).toContain('Zwei, korrigiert');
     expect(view.textContent).toContain('Zwei neu');
+  });
+
+  it('gives trials and switch-OFF builds no switch and no batch request', async () => {
+    vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+    await seed();
+    await mount('trial');
+    expect(button('Upcoming')).toBeUndefined();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    vi.stubEnv('VITE_SCHEDULED_ENABLED', '0');
+    vi.resetModules();
+    await mount('maintainer');
+    expect(button('Upcoming')).toBeUndefined();
+    expect(host.textContent).toContain('to translate');
+    expect(listings()).toBe(0);
   });
 });

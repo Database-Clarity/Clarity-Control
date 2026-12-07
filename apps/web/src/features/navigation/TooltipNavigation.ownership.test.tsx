@@ -151,11 +151,12 @@ async function shiftWheel() {
     deltaY: 100,
   });
   await act(async () => host.dispatchEvent(event));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  await act(async () => vi.advanceTimersByTimeAsync(50));
   return event;
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   liveHeader = false;
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   useDataStore.setState({ data, status: 'ready', error: null, load: async () => {} });
@@ -188,6 +189,7 @@ afterEach(async () => {
   useAuthStore.setState(originalAuth);
   useSteppingActivity.setState({ active: false, deferWorkspace: false });
   settleStepping();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -230,7 +232,7 @@ describe('mounted Editor navigation interaction ownership', () => {
         host.dispatchEvent(next);
         expect(next.defaultPrevented).toBe(true);
       });
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+      await act(async () => vi.advanceTimersByTimeAsync(50));
       expect(route()).toBe('/t/101?lang=de');
     },
   );
@@ -483,7 +485,7 @@ describe('mounted Editor navigation interaction ownership', () => {
       });
       await act(async () => host.dispatchEvent(event));
       expect(event.defaultPrevented).toBe(true);
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+      await act(async () => vi.advanceTimersByTimeAsync(50));
       expect(route()).toBe(before);
     },
   );
@@ -550,7 +552,7 @@ describe('mounted Editor navigation interaction ownership', () => {
       );
       draftsButton().click();
     });
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    await act(async () => vi.advanceTimersByTimeAsync(50));
     expect(overlay()).not.toBeNull();
     expect(route()).toBe('/t/101?lang=de');
     expect(selectedItem()).toBe('Sample 101');
@@ -670,12 +672,7 @@ describe('mounted Editor navigation interaction ownership', () => {
 
         await click(opener());
         // The shell turns inert after the opening frame (ShellOverlay, R15).
-        await act(
-          async () =>
-            void (await new Promise((resolve) =>
-              requestAnimationFrame(() => setTimeout(resolve, 0)),
-            )),
-        );
+        await act(async () => vi.advanceTimersByTimeAsync(20));
         expect(shellRoot.hasAttribute('inert')).toBe(true);
         expect(document.body.style.overflow).toBe(owner ? 'clip' : '');
 
@@ -693,12 +690,7 @@ describe('mounted Editor navigation interaction ownership', () => {
         document.body.style.overflow = 'auto';
         await click(opener());
         // The shell turns inert after the opening frame (ShellOverlay, R15).
-        await act(
-          async () =>
-            void (await new Promise((resolve) =>
-              requestAnimationFrame(() => setTimeout(resolve, 0)),
-            )),
-        );
+        await act(async () => vi.advanceTimersByTimeAsync(20));
         expect(shellRoot.hasAttribute('inert')).toBe(true);
 
         if (cleanup === 'navigation') {

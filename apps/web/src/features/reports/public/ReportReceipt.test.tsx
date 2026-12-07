@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -10,9 +10,13 @@ const json = (body: unknown, status = 200) =>
 describe('receipt page', () => {
   let root: Root;
   let host: HTMLElement;
-  beforeEach(() => {
-    vi.resetModules();
+  beforeAll(() => {
     vi.stubEnv('VITE_API_URL', 'https://worker.example');
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+  beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     host = document.createElement('div');
     document.body.append(host);
@@ -30,7 +34,6 @@ describe('receipt page', () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
-    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
 

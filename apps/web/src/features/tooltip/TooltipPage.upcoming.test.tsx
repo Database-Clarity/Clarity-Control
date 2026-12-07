@@ -458,30 +458,6 @@ it('falls back to Current with Retry when the members cannot be read', async () 
   }
 });
 
-it('requests nothing for a trial (Q3) or with the build switch OFF', async () => {
-  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
-  await seedBatch();
-  const trial = await mount('trial');
-  try {
-    expect(trial.button('Upcoming')).toBeUndefined();
-    expect(requests).toEqual([]);
-  } finally {
-    await trial.dispose();
-  }
-  vi.resetModules();
-  vi.stubEnv('VITE_SCHEDULED_ENABLED', '0');
-  const off = await mount('maintainer');
-  try {
-    expect(off.button('Upcoming')).toBeUndefined();
-    expect(off.host.textContent).not.toContain('December patch');
-    expect(requests).toEqual([]);
-  } finally {
-    await off.dispose();
-    vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
-    vi.resetModules();
-  }
-});
-
 it('renders an override the batch stages for a derived enhanced version', async () => {
   vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
   const { batch } = await call('/batches', { name: 'Override patch' });
@@ -1189,5 +1165,28 @@ it('shows the needs-updating banner from the Current draft, and from the batch d
     expect(text()).toBeNull();
   } finally {
     await page.dispose();
+  }
+});
+
+it('requests nothing for a trial (Q3) or with the build switch OFF', async () => {
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+  await seedBatch();
+  const trial = await mount('trial');
+  try {
+    expect(trial.button('Upcoming')).toBeUndefined();
+    expect(requests).toEqual([]);
+  } finally {
+    await trial.dispose();
+  }
+  vi.resetModules();
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '0');
+  const off = await mount('maintainer');
+  try {
+    expect(off.button('Upcoming')).toBeUndefined();
+    expect(off.host.textContent).not.toContain('December patch');
+    expect(requests).toEqual([]);
+  } finally {
+    await off.dispose();
+    vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
   }
 });

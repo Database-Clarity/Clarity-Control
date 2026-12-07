@@ -1034,22 +1034,6 @@ const posts = (worker: BatchFixture) =>
   worker.log.filter(({ method }) => method === 'POST').map(({ path }) => path);
 
 describe('Batches subview gate', () => {
-  it('is Saved, with no switch and no Batches chunk, when the build switch is OFF', async () => {
-    vi.stubEnv('VITE_SCHEDULED_ENABLED', '0');
-    vi.resetModules();
-    try {
-      const subview = await import('../subview');
-      const user = { id: 1, login: 'mia', role: 'maintainer' as const };
-      expect(subview.reviewSubview(new URLSearchParams('view=batches'), user)).toBe('saved');
-      expect(subview.SubviewSwitch).toBeNull();
-      expect(subview.BatchesMain).toBeNull();
-      expect(subview.BatchesList).toBeNull();
-    } finally {
-      vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
-      vi.resetModules();
-    }
-  });
-
   it('is Saved for trials and signed-out visitors (Q3), Batches for readers', async () => {
     const { reviewSubview } = await import('../subview');
     const params = new URLSearchParams('view=batches');
@@ -1060,5 +1044,16 @@ describe('Batches subview gate', () => {
     expect(reviewSubview(new URLSearchParams(), { id: 1, login: 'x', role: 'editor' })).toBe(
       'saved',
     );
+  });
+
+  it('is Saved, with no switch and no Batches chunk, when the build switch is OFF', async () => {
+    vi.stubEnv('VITE_SCHEDULED_ENABLED', '0');
+    vi.resetModules();
+    const subview = await import('../subview');
+    const user = { id: 1, login: 'mia', role: 'maintainer' as const };
+    expect(subview.reviewSubview(new URLSearchParams('view=batches'), user)).toBe('saved');
+    expect(subview.SubviewSwitch).toBeNull();
+    expect(subview.BatchesMain).toBeNull();
+    expect(subview.BatchesList).toBeNull();
   });
 });

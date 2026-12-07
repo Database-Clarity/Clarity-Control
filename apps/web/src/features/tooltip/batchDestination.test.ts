@@ -109,7 +109,9 @@ async function setup(movedGerman?: string) {
   const saved = data.bundle.tooltips;
   await loader.refreshBatches();
   loader.ensureBatch(batch.id);
-  await vi.waitFor(() => expect(upcomingStore().getState().loads[batch.id]?.state).toBe('ready'));
+  await vi.waitFor(() => expect(upcomingStore().getState().loads[batch.id]?.state).toBe('ready'), {
+    interval: 1,
+  });
   return {
     current: shownCurrent,
     future,
@@ -330,7 +332,7 @@ it('a queued save keeps its drafts until the preparer lands it, and on failure',
   const { resetQueued } = await import('../review/batches/saveDestination');
   const key = s.batchDraftKey(s.batch.id, 123);
   const settled = () =>
-    new Promise((resolve) => setTimeout(resolve, 0)).then(() => refreshBatches());
+    new Promise<void>((resolve) => setImmediate(resolve)).then(() => refreshBatches());
   try {
     let submittedMessage: string | undefined;
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -367,13 +369,15 @@ it('a queued save keeps its drafts until the preparer lands it, and on failure',
       return s.fixture.fetch(input, init);
     });
     await settled();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => setImmediate(resolve));
     await settled();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => setImmediate(resolve));
     expect(s.useBatchDraftStore.getState().drafts[key]?.next.text.de?.text).toBe('Queued German');
     rawDown = false;
     await settled();
-    await vi.waitFor(() => expect(s.useBatchDraftStore.getState().drafts[key]).toBeUndefined());
+    await vi.waitFor(() => expect(s.useBatchDraftStore.getState().drafts[key]).toBeUndefined(), {
+      interval: 1,
+    });
     expect(s.fixture.members.get(s.batch.id)?.get(123)?.proposed.text.de?.text).toBe(
       'Queued German',
     );
@@ -409,18 +413,21 @@ it('a failed translator save into a scheduled batch keeps the drafts; the batch 
     s.fixture.setUser({ id: 1, login: 'm', role: 'translator', languages: ['de'] });
     await s.loader.refreshBatches();
     s.loader.ensureBatch(s.batch.id);
-    await vi.waitFor(() => {
-      const state = s.upcomingStore().getState();
-      const load = state.loads[s.batch.id];
-      expect(load?.state).toBe('ready');
-      expect(load?.revision).toBe(state.memberOf[123]?.revision);
-    });
+    await vi.waitFor(
+      () => {
+        const state = s.upcomingStore().getState();
+        const load = state.loads[s.batch.id];
+        expect(load?.state).toBe('ready');
+        expect(load?.revision).toBe(state.memberOf[123]?.revision);
+      },
+      { interval: 1 },
+    );
     s.runtime.edit(s.batch.id, s.future, s.future, 'de', 'Rejected German', 'm');
     expect(await s.runtime.saveBatchDrafts(s.batch.id)).toContain('Save queued');
     const [requestId] = [...s.fixture.requests.keys()];
     s.fixture.failSaveKeepScheduled(requestId, [{ reason: 'stamp is older than English' }]);
     await refreshBatches();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => setImmediate(resolve));
     await refreshBatches();
     expect(s.fixture.batches.get(s.batch.id)?.status).toBe('scheduled');
     expect(s.useBatchDraftStore.getState().drafts[key]?.next.text.de?.text).toBe('Rejected German');
@@ -444,7 +451,7 @@ it('a queued save that is cancelled keeps its drafts and stops tracking', async 
   const api = await import('../../services/scheduled/api');
   await api.endBatchSchedule(s.batch.id, s.fixture.batches.get(s.batch.id)!.revision, 'unschedule');
   await refreshBatches();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise<void>((resolve) => setImmediate(resolve));
   expect(s.fixture.batches.get(s.batch.id)?.status).toBe('draft');
   expect(s.useBatchDraftStore.getState().drafts[key]?.next.text.de?.text).toBe('Cancelled German');
 });

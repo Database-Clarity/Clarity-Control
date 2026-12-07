@@ -1,17 +1,19 @@
-// @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const session = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })) + '.signature';
 const commit = 'a'.repeat(40);
 const tooltip = { hash: 123, text: {}, associated: [] };
 describe('history and publishing client', () => {
-  beforeEach(() => {
-    vi.resetModules();
+  beforeAll(() => {
     vi.stubEnv('VITE_API_URL', 'https://worker.example/');
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+  beforeEach(() => {
     vi.stubGlobal('sessionStorage', { getItem: () => session });
   });
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
   it('authenticates paginated history and immutable versions without URL tokens', async () => {

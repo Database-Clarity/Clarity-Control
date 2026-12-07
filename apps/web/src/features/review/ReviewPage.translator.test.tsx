@@ -155,10 +155,13 @@ async function flush() {
   });
 }
 async function waitFor(check: () => void) {
-  await vi.waitFor(async () => {
-    await flush();
-    check();
-  });
+  await vi.waitFor(
+    async () => {
+      await flush();
+      check();
+    },
+    { interval: 1 },
+  );
 }
 const buttons = () => [...host.querySelectorAll('button')];
 const button = (label: string) => buttons().find((b) => b.textContent?.startsWith(label));
@@ -892,7 +895,9 @@ it('checks every language’s signed facts, also after a filtered page checked o
   // The route of a page filtered to German checks German alone.
   const german = laneEntries(useDataStore.getState().data!, ['de'], new Set());
   await loadPublished(publishedRows(german));
-  await vi.waitFor(() => expect(usePublished.getState().byHash[10]?.status).toBe('ready'));
+  await vi.waitFor(() => expect(usePublished.getState().byHash[10]?.status).toBe('ready'), {
+    interval: 1,
+  });
   await mount('/review?lang=de');
   await waitFor(() => expect(usePublished.getState().byHash[10]?.status).toBe('changed'));
   await tick('10:de');
