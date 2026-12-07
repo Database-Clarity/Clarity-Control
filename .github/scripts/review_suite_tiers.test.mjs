@@ -32,7 +32,6 @@ describe('review_suite_tiers', () => {
     });
     expect(plan.tier).toBe('fast');
     expect(plan.runHeavyFiles).toEqual([
-      'apps/web/src/features/history/HistoryEntry.test.tsx',
       'apps/web/src/features/queue/worklistStepping.test.tsx',
       'apps/web/src/features/tooltip/TooltipPage.upcoming.test.tsx',
     ]);

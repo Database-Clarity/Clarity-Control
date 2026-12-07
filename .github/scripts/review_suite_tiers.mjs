@@ -90,7 +90,7 @@ export const HEAVY_TESTS = {
 
   // Heavy web tests (previous SLOW_FILES and >15 s baseline files; ignored if removed by web lane)
   'apps/web/src/features/exports/previewCore.test.ts': {
-    weight: 10,
+    weight: 8,
     triggers: [
       'apps/web/src/features/exports/**',
       'apps/web/package.json',
@@ -100,10 +100,6 @@ export const HEAVY_TESTS = {
       'packages/core/**',
       'config/**',
     ],
-  },
-  'apps/web/src/features/history/HistoryEntry.test.tsx': {
-    weight: 17,
-    triggers: WEB_APP_TRIGGERS,
   },
   'apps/web/src/features/queue/worklistStepping.test.tsx': {
     weight: 19,
