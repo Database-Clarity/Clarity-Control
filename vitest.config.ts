@@ -1,31 +1,12 @@
 import { relative } from 'node:path';
 import { defineConfig } from 'vitest/config';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
+import { HEAVY_WEIGHTS } from './.github/scripts/review_suite_tiers.mjs';
 
-// Seconds each slow file took in the single-job CI run 43398475513 (the
-// set-bonus-real parts: their share of set-bonus.test.ts); every other
-// file counts as 1 s. Vitest's own --shard splits by path hash and
-// put four of these in one shard, so CI shards bin-pack by these weights.
-const SLOW_FILES: Record<string, number> = {
-  'packages/export/test/set-bonus-real-1.test.ts': 60,
-  'packages/export/test/set-bonus-real-2.test.ts': 60,
-  'packages/export/test/set-bonus-real-3.test.ts': 60,
-  'packages/export/test/set-bonus-real-4.test.ts': 30,
-  'packages/export/test/site/build.test.ts': 121,
-  'apps/web/src/features/exports/previewCore.test.ts': 116,
-  'packages/export/test/element-tags.test.ts': 112,
-  'packages/export/test/parity-editor-data.test.ts': 85,
-  'packages/export/test/parity-live.test.ts': 76,
-  'apps/worker/test/reports.test.ts': 18,
-  'packages/export/test/v2.test.ts': 13,
-  'apps/web/src/features/history/HistoryEntry.test.tsx': 11,
-  // Review suite 46317710325 / 46329365400: the serial contracts consumed
-  // the shard budget. Use slow-run timings, including a budget for the remote tail.
-  'scripts/publisher/publisher-simulator.test.ts': 190,
-  'scripts/publisher/publisher-remote.test.ts': 320,
-  'scripts/publisher/batch.test.ts': 85,
-  'scripts/publisher/remote.test.ts': 61,
-};
+const skipFiles = (process.env.REVIEW_SUITE_SKIP_FILES ?? '')
+  .split(',')
+  .map((entry) => entry.trim())
+  .filter(Boolean);
 
 class WeightedShardSequencer extends BaseSequencer {
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
@@ -33,7 +14,7 @@ class WeightedShardSequencer extends BaseSequencer {
     if (!shard) return files;
     const weighted = files.map((spec) => {
       const path = relative(root, spec.moduleId).replaceAll('\\', '/');
-      return { spec, path, weight: SLOW_FILES[path] ?? 1 };
+      return { spec, path, weight: HEAVY_WEIGHTS[path] ?? 1 };
     });
     // Heaviest first, then by path, into the lightest shard: every shard
     // job computes the same assignment from the same file list.
@@ -55,6 +36,7 @@ export default defineConfig({
   test: {
     // CI runners are slow under a full parallel run; cold dynamic imports exceed 5s.
     testTimeout: 20_000,
+    pool: 'threads',
     sequence: { sequencer: WeightedShardSequencer },
     include: [
       'apps/**/*.{test,spec}.{ts,tsx}',
@@ -71,7 +53,8 @@ export default defineConfig({
       'scripts/dev-roles/*.test.mjs',
       'scripts/variant-forms/*.test.mjs',
       'scripts/compendium/coverage/compare.test.ts',
+      '.github/scripts/review_suite_*.test.mjs',
     ],
-    exclude: ['**/node_modules/**', '**/dist/**', 'legacy/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', 'legacy/**', ...skipFiles],
   },
 });

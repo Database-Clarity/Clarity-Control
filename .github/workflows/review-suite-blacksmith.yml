@@ -7,6 +7,15 @@ on:
   push:
     branches: ['blacksmith-trial/**']
   workflow_dispatch:
+    inputs:
+      tier:
+        description: 'Test tier (auto = diff-filtered fast tier, full = all heavy tests)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - full
 
 permissions:
   contents: read
@@ -16,7 +25,7 @@ concurrency:
   cancel-in-progress: false # Let earlier runs finish without cancellation emails.
 
 # Every job ends green and prints a "REVIEW-SUITE PART:" line; the gate
-# (ci_suite.py) needs the checks part and every test shard to decide.
+# (ci_suite.py) needs the checks part, the build part, and every test shard to decide.
 jobs:
   checks:
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -30,16 +39,24 @@ jobs:
       # Keep real outcomes, but do not turn a broken check into a failure email.
       - id: install
         continue-on-error: true
-        run: npm ci --no-audit --no-fund
-      - id: typecheck
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - id: run-checks
+        if: steps.install.outcome == 'success'
         continue-on-error: true
-        run: npm run typecheck
-      - id: lint
-        continue-on-error: true
-        run: npm run lint
-      - id: build
-        continue-on-error: true
-        run: npm run build
+        shell: bash
+        run: |
+          node .github/scripts/review_suite_parallel.mjs typecheck > typecheck.log 2>&1 &
+          pid_tc=$!
+          npm run lint > lint.log 2>&1 &
+          pid_lint=$!
+          rc_tc=0; wait "$pid_tc" || rc_tc=$?
+          rc_lint=0; wait "$pid_lint" || rc_lint=$?
+          echo "=== typecheck (exit $rc_tc) ==="
+          cat typecheck.log
+          echo "=== lint (exit $rc_lint) ==="
+          cat lint.log
+          echo "typecheck=$([ "$rc_tc" -eq 0 ] && echo success || echo failure)" >> "$GITHUB_OUTPUT"
+          echo "lint=$([ "$rc_lint" -eq 0 ] && echo success || echo failure)" >> "$GITHUB_OUTPUT"
       - name: Report actual check results
         if: always()
         env:
@@ -47,8 +64,32 @@ jobs:
         run: >-
           python3 .github/scripts/review_suite_report.py checks
           npm-ci=${{ steps.install.outcome }}
-          typecheck=${{ steps.typecheck.outcome }}
-          lint=${{ steps.lint.outcome }}
+          typecheck=${{ steps.run-checks.outputs.typecheck || 'failure' }}
+          lint=${{ steps.run-checks.outputs.lint || 'failure' }}
+
+  build:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        continue-on-error: true
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - id: build
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        run: node .github/scripts/review_suite_parallel.mjs build
+      - name: Report actual check results
+        if: always()
+        env:
+          HEAD_SHA: ${{ github.sha }}
+        run: >-
+          python3 .github/scripts/review_suite_report.py build
+          npm-ci=${{ steps.install.outcome }}
           build=${{ steps.build.outcome }}
 
   test:
@@ -61,19 +102,50 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - id: install
+      - id: tier
         continue-on-error: true
-        run: npm ci --no-audit --no-fund
+        shell: bash
+        env:
+          REVIEW_SUITE_FORCE_FULL: ${{ inputs.tier == 'full' && '1' || '' }}
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          git fetch --no-tags --filter=blob:none origin v2:refs/remotes/origin/v2 || true
+          node .github/scripts/review_suite_tiers.mjs --base origin/v2
+      - id: install
+        timeout-minutes: 5
+        continue-on-error: true
+        run: npm ci --prefer-offline --no-audit --no-fund
       - id: test
+        if: steps.install.outcome == 'success'
+        timeout-minutes: 10
         continue-on-error: true
         shell: bash
         run: |
           set -o pipefail
-          npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | tee test.log
+          timeout --signal=TERM --kill-after=30s 8m npm test -- \
+            --shard=${{ matrix.shard }}/${{ strategy.job-total }} \
+            --testTimeout=20000 --hookTimeout=20000 \
+            --reporter=default --reporter=./.github/scripts/review_suite_reporter.mjs \
+            --reporter=hanging-process --reporter=json --outputFile.json=test-results.json \
+            2>&1 | tee test.log
+      - name: Preserve shard diagnostics
+        if: always()
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-suite-shard-${{ matrix.shard }}
+          path: |
+            test.log
+            test-results.json
+          retention-days: 7
       - name: Report actual check results
         if: always()
         env:
