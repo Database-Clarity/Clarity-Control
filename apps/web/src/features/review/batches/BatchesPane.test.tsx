@@ -1047,13 +1047,20 @@ describe('Batches subview gate', () => {
   });
 
   it('is Saved, with no switch and no Batches chunk, when the build switch is OFF', async () => {
+    const was = import.meta.env.VITE_SCHEDULED_ENABLED;
     vi.stubEnv('VITE_SCHEDULED_ENABLED', '0');
     vi.resetModules();
-    const subview = await import('../subview');
-    const user = { id: 1, login: 'mia', role: 'maintainer' as const };
-    expect(subview.reviewSubview(new URLSearchParams('view=batches'), user)).toBe('saved');
-    expect(subview.SubviewSwitch).toBeNull();
-    expect(subview.BatchesMain).toBeNull();
-    expect(subview.BatchesList).toBeNull();
+    try {
+      const subview = await import('../subview');
+      const user = { id: 1, login: 'mia', role: 'maintainer' as const };
+      expect(subview.reviewSubview(new URLSearchParams('view=batches'), user)).toBe('saved');
+      expect(subview.SubviewSwitch).toBeNull();
+      expect(subview.BatchesMain).toBeNull();
+      expect(subview.BatchesList).toBeNull();
+    } finally {
+      // Any later test gets switch-ON modules again, whatever the order.
+      vi.stubEnv('VITE_SCHEDULED_ENABLED', was);
+      vi.resetModules();
+    }
   });
 });

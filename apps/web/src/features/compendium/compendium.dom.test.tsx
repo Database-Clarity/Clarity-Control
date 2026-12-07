@@ -1094,12 +1094,22 @@ const cell = (...texts: string[]): CompendiumCell =>
 const TEXT = 'line1\nline2\n\nline4';
 
 
+const mounted: { root: Root; host: HTMLElement }[] = [];
 function render(node: React.ReactElement) {
   const host = document.createElement('div');
   document.body.append(host);
-  act(() => createRoot(host).render(node));
+  const root = createRoot(host);
+  mounted.push({ root, host });
+  act(() => root.render(node));
   return host;
 }
+// Unmount between tests so these roots do not stay subscribed into the sections after this one.
+afterEach(() => {
+  for (const { root, host } of mounted.splice(0)) {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
 
 
 describe('compendium newlines', () => {

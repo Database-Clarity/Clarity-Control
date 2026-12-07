@@ -1187,6 +1187,8 @@ it('requests nothing for a trial (Q3) or with the build switch OFF', async () =>
     expect(requests).toEqual([]);
   } finally {
     await off.dispose();
+    // Any later test gets switch-ON modules again, whatever the order.
     vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+    vi.resetModules();
   }
 });

@@ -818,8 +818,9 @@ describe('PreviewColumn', () => {
       expect(painted).toHaveBeenCalledWith(12);
       expect(painted).not.toHaveBeenCalledWith(11);
     } finally {
-      vi.useRealTimers();
+      // Unstub first: the frame stub was taken under fake timers.
       vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
   it('acknowledges only the text that its deferred body actually committed', async () => {

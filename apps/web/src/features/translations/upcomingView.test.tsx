@@ -90,9 +90,11 @@ beforeEach(async () => {
   const { setRawFetch } = await import('../../services/scheduled/api');
   const { resetUpcoming } = await import('../tooltip/UpcomingSwitch.load');
   const { resetWorkQueues } = await import('../queue/store');
+  const { resetTranslationsSource } = await import('./TranslationsPage');
   setRawFetch(undefined);
   resetUpcoming();
   resetWorkQueues();
+  resetTranslationsSource();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -443,9 +445,15 @@ describe('Translations Upcoming', () => {
     root = createRoot(host);
     vi.stubEnv('VITE_SCHEDULED_ENABLED', '0');
     vi.resetModules();
-    await mount('maintainer');
-    expect(button('Upcoming')).toBeUndefined();
-    expect(host.textContent).toContain('to translate');
-    expect(listings()).toBe(0);
+    try {
+      await mount('maintainer');
+      expect(button('Upcoming')).toBeUndefined();
+      expect(host.textContent).toContain('to translate');
+      expect(listings()).toBe(0);
+    } finally {
+      // Any later test gets switch-ON modules again, whatever the order.
+      vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+      vi.resetModules();
+    }
   });
 });

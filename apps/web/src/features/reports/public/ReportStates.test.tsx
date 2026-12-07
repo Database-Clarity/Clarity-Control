@@ -9,11 +9,10 @@ import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-let commitSeq = 0;
-let commit = 'a'.repeat(40);
-const makeCatalog = (sourceCommit: string) => ({
+const commit = 'a'.repeat(40);
+const catalog = {
   v: 1,
-  sourceCommit,
+  sourceCommit: commit,
   items: {
     '100': {
       owner: 100,
@@ -25,8 +24,7 @@ const makeCatalog = (sourceCommit: string) => ({
       type: 'Weapon Trait',
     },
   },
-});
-let catalog = makeCatalog(commit);
+};
 const tooltip = {
   text: { en: { text: 'English line one\nEnglish line two' }, de: { text: 'Deutsche Zeile' } },
 };
@@ -37,7 +35,7 @@ vi.mock('./turnstile', () => ({ mountHumanCheck: (...args: unknown[]) => mount(.
 
 let root: Root;
 let host: HTMLElement;
-const flush = () => act(async () => new Promise<void>((resolve) => setImmediate(resolve)));
+const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 /**
  * Waits until the form shows what the next step needs. Loading the tooltip ends with a SHA-256
  * digest (`displayRevision`) that Node runs on its thread pool, so it is not done after any fixed
@@ -52,16 +50,8 @@ async function until(ready: () => boolean, what: string) {
 }
 const tooltipShown = () => host.querySelector('[data-line], [data-report-side]') !== null;
 
-let loadedApiUrl: string | undefined;
-async function ensureEnv() {
-  const wanted = import.meta.env.VITE_API_URL ?? '';
-  if (loadedApiUrl !== undefined && loadedApiUrl !== wanted) vi.resetModules();
-  loadedApiUrl = wanted;
-}
-
 beforeEach(() => {
-  commit = (++commitSeq).toString(16).padStart(40, 'a');
-  catalog = makeCatalog(commit);
+  vi.resetModules();
   vi.stubEnv('VITE_API_URL', '');
   mount.mockReset();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -102,7 +92,6 @@ function stubFetch(
 }
 
 async function renderForm(entry: string) {
-  await ensureEnv();
   const { useAuthStore } = await import('../../../stores/auth');
   useAuthStore.setState({ user: null, loading: false });
   const { ReportForm } = await import('./ReportForm');
@@ -631,7 +620,6 @@ describe('report form states', () => {
 
 describe('editor report routes', () => {
   it('links to Feedback home or the exact item and encoded anchor as the route changes', async () => {
-    await ensureEnv();
     const { ReportPublicPage } = await import('./ReportPublicPage');
     const router = createMemoryRouter([{ path: '/report/*', element: <ReportPublicPage /> }], {
       initialEntries: ['/report?lang=de&q=ignore'],
@@ -682,7 +670,6 @@ describe('editor report routes', () => {
     });
     vi.stubGlobal('fetch', fetch);
     vi.stubEnv('VITE_API_URL', 'https://worker.example');
-    await ensureEnv();
     const { useAuthStore } = await import('../../../stores/auth');
     useAuthStore.setState({ user: null, loading: false });
     const { ReportPublicPage } = await import('./ReportPublicPage');

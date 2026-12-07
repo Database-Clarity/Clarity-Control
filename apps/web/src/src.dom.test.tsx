@@ -113,8 +113,9 @@ beforeEach(() => {
 afterEach(() => {
   stop?.();
   stop = undefined;
-  vi.useRealTimers();
+  // Unstub first: the frame stubs were taken under fake timers.
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   document.body.innerHTML = '';
 });

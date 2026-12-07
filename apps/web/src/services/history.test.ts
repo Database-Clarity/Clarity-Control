@@ -87,8 +87,14 @@ describe('history and publishing client', () => {
     expect(fetch.mock.calls[0][1].signal).toBe(controller.signal);
     vi.resetModules();
     vi.stubEnv('VITE_API_URL', '');
-    history = await import('./history');
-    await expect(history.getHistory(123)).rejects.toThrow('not configured');
-    expect(fetch).toHaveBeenCalledTimes(1);
+    try {
+      history = await import('./history');
+      await expect(history.getHistory(123)).rejects.toThrow('not configured');
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      // Any later test gets the configured API modules again, whatever the order.
+      vi.stubEnv('VITE_API_URL', 'https://worker.example/');
+      vi.resetModules();
+    }
   });
 });

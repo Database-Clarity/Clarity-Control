@@ -1826,8 +1826,9 @@ describe('exotic armour in the finder', () => {
 describe("steppingActivity", () => {
 afterEach(() => {
   disposeSteppingActivity();
-  vi.useRealTimers();
+  // Unstub first: a frame stub taken under fake timers would otherwise restore the fake clock's frame.
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 
