@@ -8,6 +8,8 @@ const skipFiles = (process.env.REVIEW_SUITE_SKIP_FILES ?? '')
   .map((entry) => entry.trim())
   .filter(Boolean);
 
+const baseExclude = ['**/node_modules/**', '**/dist/**', 'legacy/**', ...skipFiles];
+
 class WeightedShardSequencer extends BaseSequencer {
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
     const { root, shard } = this.ctx.config;
@@ -36,25 +38,49 @@ export default defineConfig({
   test: {
     // CI runners are slow under a full parallel run; cold dynamic imports exceed 5s.
     testTimeout: 20_000,
-    pool: 'threads',
     sequence: { sequencer: WeightedShardSequencer },
-    include: [
-      'apps/**/*.{test,spec}.{ts,tsx}',
-      'packages/**/*.{test,spec}.{ts,tsx}',
-      'scripts/compendium/*.test.mjs',
-      'scripts/weapon-section-inventory/*.test.mjs',
-      'scripts/lost-text/*.test.mjs',
-      'scripts/publisher/*.test.ts',
-      'scripts/globals/*.test.{ts,mjs}',
-      'scripts/migrate/aliasGroupsBundle.test.ts',
-      'scripts/mult-write/*.test.ts',
-      'scripts/enhanced-arrow/*.test.ts',
-      'scripts/cutover/**/*.test.ts',
-      'scripts/dev-roles/*.test.mjs',
-      'scripts/variant-forms/*.test.mjs',
-      'scripts/compendium/coverage/compare.test.ts',
-      '.github/scripts/review_suite_*.test.mjs',
+    projects: [
+      {
+        test: {
+          name: 'isolated',
+          testTimeout: 20_000,
+          isolate: true,
+          include: [
+            'apps/**/*.{test,spec}.{ts,tsx}',
+            'scripts/publisher/publisher-remote.test.ts',
+            'scripts/publisher/publisher-simulator.test.ts',
+          ],
+          exclude: baseExclude,
+        },
+      },
+      {
+        test: {
+          name: 'shared',
+          testTimeout: 20_000,
+          isolate: false,
+          include: [
+            'packages/**/*.{test,spec}.{ts,tsx}',
+            'scripts/compendium/*.test.mjs',
+            'scripts/weapon-section-inventory/*.test.mjs',
+            'scripts/lost-text/*.test.mjs',
+            'scripts/publisher/*.test.ts',
+            'scripts/globals/*.test.{ts,mjs}',
+            'scripts/migrate/aliasGroupsBundle.test.ts',
+            'scripts/mult-write/*.test.ts',
+            'scripts/enhanced-arrow/*.test.ts',
+            'scripts/cutover/**/*.test.ts',
+            'scripts/dev-roles/*.test.mjs',
+            'scripts/variant-forms/*.test.mjs',
+            'scripts/compendium/coverage/compare.test.ts',
+            '.github/scripts/review_suite_*.test.mjs',
+          ],
+          exclude: [
+            ...baseExclude,
+            'scripts/publisher/publisher-remote.test.ts',
+            'scripts/publisher/publisher-simulator.test.ts',
+          ],
+        },
+      },
     ],
-    exclude: ['**/node_modules/**', '**/dist/**', 'legacy/**', ...skipFiles],
   },
 });
