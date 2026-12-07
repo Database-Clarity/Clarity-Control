@@ -52,6 +52,7 @@ const originals = {
   drafts: useDraftStore.getState(),
 };
 beforeEach(() => {
+  vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   getHistory.mockReset();
   getVersion.mockReset();
@@ -79,6 +80,7 @@ afterEach(async () => {
   useDataStore.setState(originals.data);
   useAuthStore.setState(originals.auth);
   useDraftStore.setState(originals.drafts);
+  vi.useRealTimers();
 });
 
 it('keeps English legacy upload attribution when migrated edit timestamps are unknown', async () => {
@@ -104,7 +106,9 @@ it('keeps English legacy upload attribution when migrated edit timestamps are un
 it('keeps the v2 count ready and loads legacy history only on open', async () => {
   getHistory.mockResolvedValue({ page: 1, commits: [commit(1), commit(2), commit(3)] });
   await act(async () => root.render(<HistoryPanel hash={10} />));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 180)));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(180);
+  });
   expect(host.textContent ?? '').toMatch(/^History\s*Edited .* by ann$/);
   expect(getVersion).not.toHaveBeenCalled();
   expect(getHistory).toHaveBeenCalledTimes(1);
@@ -115,9 +119,10 @@ it('keeps the v2 count ready and loads legacy history only on open', async () =>
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
   await paintRows();
   expect(host.querySelectorAll('ol li')).toHaveLength(3);
-  await act(async () =>
-    vi.waitFor(() => expect(getLegacyHistory).toHaveBeenCalledWith(10, expect.any(AbortSignal))),
-  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(200);
+  });
+  expect(getLegacyHistory).toHaveBeenCalledWith(10, expect.any(AbortSignal));
 });
 
 it('shows the open language attribution inside the row, only once expanded', async () => {
@@ -203,26 +208,21 @@ it('does not ask the server when signed out, and says so when expanded', async (
 
 it('skips legacy fetches for tooltips passed during fast navigation', async () => {
   getHistory.mockResolvedValue({ page: 1, commits: [] });
-  vi.useFakeTimers();
-  try {
-    await act(async () => root.render(<HistoryPanel hash={10} />));
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
-    await paintRows();
-    expect(getLegacyHistory).toHaveBeenCalledWith(10, expect.any(AbortSignal));
-    getLegacyHistory.mockClear();
-    for (const hash of [11, 12, 13, 14]) {
-      await act(async () => {
-        vi.advanceTimersByTime(30);
-        root.render(<HistoryPanel hash={hash} />);
-      });
-    }
-    expect(getLegacyHistory).not.toHaveBeenCalled();
-    await act(async () => vi.advanceTimersByTime(150));
-    expect(getLegacyHistory).toHaveBeenCalledTimes(1);
-    expect(getLegacyHistory).toHaveBeenCalledWith(14, expect.any(AbortSignal));
-  } finally {
-    vi.useRealTimers();
+  await act(async () => root.render(<HistoryPanel hash={10} />));
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+  await paintRows();
+  expect(getLegacyHistory).toHaveBeenCalledWith(10, expect.any(AbortSignal));
+  getLegacyHistory.mockClear();
+  for (const hash of [11, 12, 13, 14]) {
+    await act(async () => {
+      vi.advanceTimersByTime(30);
+      root.render(<HistoryPanel hash={hash} />);
+    });
   }
+  expect(getLegacyHistory).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTime(150));
+  expect(getLegacyHistory).toHaveBeenCalledTimes(1);
+  expect(getLegacyHistory).toHaveBeenCalledWith(14, expect.any(AbortSignal));
 });
 
 it('keeps v2 and legacy siblings distinct when the hash equals the cache identity', async () => {
@@ -252,14 +252,12 @@ it('uses one list request across expansion and refreshes stale rows on reopening
   expect(getHistory).toHaveBeenCalledTimes(1);
   await act(async () => toggle());
   await paintRows();
-  vi.useFakeTimers();
   vi.setSystemTime(Date.now() + 61_000);
   getHistory.mockResolvedValue({ page: 1, commits: [commit(2), commit(1)] });
   await act(async () => toggle());
   await paintRows();
   expect(host.querySelectorAll('ol li')).toHaveLength(2);
   expect(getHistory).toHaveBeenCalledTimes(2);
-  vi.useRealTimers();
 });
 
 it('renders only a bounded visible group and advances on request', async () => {
@@ -372,7 +370,9 @@ it('does not fetch bodies while collapsed, and shows only classified scoped revi
     }),
   );
   await act(async () => root.render(<HistoryPanel hash={10} />));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 180)));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(180);
+  });
   expect(host.textContent).not.toContain('revisions');
   expect(getVersion).not.toHaveBeenCalled();
   expect(host.querySelector('ol')).toBeNull();
@@ -470,42 +470,32 @@ it('requires scrolling to advance an intersecting sentinel, rather than draining
 });
 
 it('skips fallback skeletons whose classification finishes before their first frame', async () => {
-  vi.useFakeTimers();
-  try {
-    getHistory.mockResolvedValue({ commits: [commit(1)] });
-    await act(async () => root.render(<HistoryPanel hash={10} />));
-    await act(async () => {
-      host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
-    });
-    expect(host.querySelector('[data-history-pending]')).toBeNull();
-    expect(host.querySelector('ol li > button')).not.toBeNull();
-  } finally {
-    vi.useRealTimers();
-  }
+  getHistory.mockResolvedValue({ commits: [commit(1)] });
+  await act(async () => root.render(<HistoryPanel hash={10} />));
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+  });
+  expect(host.querySelector('[data-history-pending]')).toBeNull();
+  expect(host.querySelector('ol li > button')).not.toBeNull();
 });
 
 it('keeps painted fallback skeletons for the minimum after classification finishes', async () => {
-  vi.useFakeTimers();
-  try {
-    getHistory.mockResolvedValue({ commits: [commit(1)] });
-    getVersion.mockImplementation(
-      () => new Promise((done) => setTimeout(() => done({ tooltip }), 50)),
-    );
-    await act(async () => root.render(<HistoryPanel hash={10} />));
-    await act(async () => {
-      host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
-    });
-    expect(host.querySelector('[data-history-pending]')).not.toBeNull();
-    // The minimum starts once the skeleton's first frame has painted.
-    await act(async () => vi.advanceTimersToNextFrame());
-    await act(async () => vi.advanceTimersByTimeAsync(1)); // The post-paint stamp task.
-    await act(async () => vi.advanceTimersByTimeAsync(skeletonMinimumMs - 1));
-    expect(host.querySelector('ol li > button')).toBeNull();
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(host.querySelector('ol li > button')).not.toBeNull();
-  } finally {
-    vi.useRealTimers();
-  }
+  getHistory.mockResolvedValue({ commits: [commit(1)] });
+  getVersion.mockImplementation(
+    () => new Promise((done) => setTimeout(() => done({ tooltip }), 50)),
+  );
+  await act(async () => root.render(<HistoryPanel hash={10} />));
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+  });
+  expect(host.querySelector('[data-history-pending]')).not.toBeNull();
+  // The minimum starts once the skeleton's first frame has painted.
+  await act(async () => vi.advanceTimersToNextFrame());
+  await act(async () => vi.advanceTimersByTimeAsync(1)); // The post-paint stamp task.
+  await act(async () => vi.advanceTimersByTimeAsync(skeletonMinimumMs - 1));
+  expect(host.querySelector('ol li > button')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(host.querySelector('ol li > button')).not.toBeNull();
 });
 
 it('renders trailer hints immediately when metadata arrives after opening', async () => {

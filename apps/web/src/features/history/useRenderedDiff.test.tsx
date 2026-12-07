@@ -12,7 +12,7 @@ import { analyzeSourceOnly } from './sourceOnlyChanges';
 import type { RenderedDiffRequest } from './renderedDiff.worker';
 const settleWorker = () =>
   act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 210));
+    await vi.advanceTimersByTimeAsync(210);
   });
 
 it('puts a Raw deletion in the visible single side and keeps its mark in compact mode', async () => {
@@ -214,6 +214,7 @@ it.each([
         });
       }
     }
+    vi.useFakeTimers();
     vi.stubGlobal('Worker', AutoWorker);
     const host = document.createElement('div'),
       root = createRoot(host);
@@ -265,6 +266,7 @@ it.each([
     } finally {
       await act(async () => root.unmount());
       instances.at(-1)?.onerror?.();
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   },
@@ -287,6 +289,7 @@ it('hides provisional long content, ignores obsolete worker replies, and retains
     }
     terminate() {}
   }
+  vi.useFakeTimers();
   vi.stubGlobal('Worker', FakeWorker);
   const host = document.createElement('div'),
     root = createRoot(host);
@@ -456,6 +459,7 @@ it('reveals markup, selects an enhanced-only edit, and opens unchanged context t
       });
     }
   }
+  vi.useFakeTimers();
   vi.stubGlobal('Worker', WorkerFixture);
   const host = document.createElement('div'),
     root = createRoot(host);

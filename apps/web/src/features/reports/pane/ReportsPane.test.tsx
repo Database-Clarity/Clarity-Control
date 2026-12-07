@@ -106,7 +106,7 @@ const editor: User = { id: 2, login: 'hazel', role: 'editor' };
 async function settle() {
   for (let i = 0; i < 4; i++)
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await vi.advanceTimersByTimeAsync(20);
     });
 }
 async function render(
@@ -146,6 +146,7 @@ const click = async (element: HTMLElement | undefined) => {
 };
 
 beforeEach(() => {
+  vi.useFakeTimers();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal(
     'ResizeObserver',
@@ -182,6 +183,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 

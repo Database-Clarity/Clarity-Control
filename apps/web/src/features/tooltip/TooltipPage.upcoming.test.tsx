@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { showcaseCategory, showcaseName, showcaseTooltipHash, type Lang, type Tooltip } from '@clarity/core';
 import type { PreviewColumnProps } from '../preview';
 import {
@@ -113,9 +113,15 @@ const data = {
 
 let fixture: BatchFixture;
 let requests: string[];
-beforeEach(() => {
-  vi.resetModules();
+beforeAll(() => {
   vi.stubEnv('VITE_API_URL', 'https://worker.example/');
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+beforeEach(async () => {
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
   for (const name of ['localStorage', 'sessionStorage'])
     vi.stubGlobal(name, { getItem: () => null, setItem() {}, removeItem() {} });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -131,9 +137,21 @@ beforeEach(() => {
     if (url.includes('/batches') || url.includes('/schedule/')) requests.push(url);
     return fixture.fetch(input, init);
   });
+  const { setRawFetch } = await import('../../services/scheduled/api');
+  const { resetUpcoming } = await import('./UpcomingSwitch.load');
+  const { resetWorkQueues } = await import('../queue/store');
+  const { resetBatches } = await import('../review/batches/store');
+  const { resetQueued } = await import('../review/batches/saveDestination');
+  const { useBatchDraftStore } = await import('../../services/scheduled/batchDrafts');
+  setRawFetch(undefined);
+  resetUpcoming();
+  resetWorkQueues();
+  resetBatches();
+  resetQueued();
+  await useBatchDraftStore.getState().activate(null);
+  useBatchDraftStore.setState({ drafts: {} });
 });
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -229,11 +247,11 @@ async function mount(
   const settle = async (done: () => boolean = () => true) => {
     for (let i = 0; i < 400 && !done(); i++)
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await new Promise<void>((resolve) => setImmediate(resolve));
       });
     for (let i = 0; i < 8; i++)
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await new Promise<void>((resolve) => setImmediate(resolve));
       });
   };
   const listings = () => fixture.log.filter((entry) => entry.path === '/batches').length;
@@ -459,6 +477,8 @@ it('requests nothing for a trial (Q3) or with the build switch OFF', async () =>
     expect(requests).toEqual([]);
   } finally {
     await off.dispose();
+    vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+    vi.resetModules();
   }
 });
 

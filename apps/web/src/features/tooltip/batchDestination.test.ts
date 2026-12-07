@@ -1,6 +1,6 @@
 // @vitest-environment node
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { createBatchFixture } from '../../services/scheduled/fixtureWorker.testSupport';
 import { editorData, tooltip } from '../../services/save/fixtures.testSupport';
@@ -12,20 +12,32 @@ vi.mock('../../services/save/validationWorker', () => ({
   ) => (await import('../../services/save/validation')).validateChanges(changes, data),
 }));
 
-beforeEach(() => {
-  vi.resetModules();
+beforeAll(() => {
   vi.stubEnv('VITE_API_URL', 'https://worker.example/');
   vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+beforeEach(async () => {
   for (const name of ['localStorage', 'sessionStorage'])
     vi.stubGlobal(name, { getItem: () => null, setItem() {}, removeItem() {} });
+  const { setRawFetch } = await import('../../services/scheduled/api');
+  const { resetUpcoming } = await import('./UpcomingSwitch.load');
+  const { resetBatches } = await import('../review/batches/store');
+  const { resetQueued } = await import('../review/batches/saveDestination');
+  setRawFetch(undefined);
+  resetUpcoming();
+  resetBatches();
+  resetQueued();
 });
 afterEach(async () => {
   // Drain save-triggered reloads and storage writes before the next test opens this bucket.
-  const { refreshBatches } = await import('./UpcomingSwitch.load');
+  const { refreshBatches, resetUpcoming } = await import('./UpcomingSwitch.load');
   const { useBatchDraftStore } = await import('../../services/scheduled/batchDrafts');
-  await refreshBatches();
+  await refreshBatches().catch(() => undefined);
   await useBatchDraftStore.getState().activate(null);
-  vi.unstubAllEnvs();
+  resetUpcoming();
   vi.unstubAllGlobals();
 });
 

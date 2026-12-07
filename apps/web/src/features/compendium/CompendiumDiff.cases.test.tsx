@@ -209,17 +209,24 @@ it('marker hover, focus, click, Enter activation, Esc, blur, and entry changes a
   const { host, render } = await mount(before, after);
   const button = host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
   const expanded = () => button.getAttribute('aria-expanded');
-  await act(async () => button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
-  expect(expanded()).toBe('true');
-  await act(async () =>
-    button.dispatchEvent(
-      new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
-    ),
-  );
-  // A short grace lets the pointer cross the gap into the detail, then it closes.
-  expect(expanded()).toBe('true');
-  await act(() => new Promise((resolve) => setTimeout(resolve, 160)));
-  expect(expanded()).toBe('false');
+  vi.useFakeTimers();
+  try {
+    await act(async () => button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+    expect(expanded()).toBe('true');
+    await act(async () =>
+      button.dispatchEvent(
+        new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+      ),
+    );
+    // A short grace lets the pointer cross the gap into the detail, then it closes.
+    expect(expanded()).toBe('true');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(160);
+    });
+    expect(expanded()).toBe('false');
+  } finally {
+    vi.useRealTimers();
+  }
   await act(async () => button.focus());
   expect(expanded()).toBe('true');
   const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
@@ -281,36 +288,44 @@ it('opens scaled cell style details in the top layer and dismisses them with Esc
 });
 
 it('a dismissal during the leave grace stays dismissed', async () => {
-  const before = text('Style marker line');
-  const after = cell({ text: before.plain, bold: true });
-  const { host } = await mount(before, after);
-  const button = host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
-  const expanded = () => button.getAttribute('aria-expanded');
-  const hoverAndLeave = async () => {
-    await act(async () => button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
-    await act(async () =>
-      button.dispatchEvent(
-        new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
-      ),
-    );
-  };
-  const grace = () => act(() => new Promise((resolve) => setTimeout(resolve, 160)));
-  // Blur within the grace: the timer must not restore the focus it had when the pointer left.
-  await act(async () => button.focus());
-  await hoverAndLeave();
-  await act(async () => button.blur());
-  expect(expanded()).toBe('false');
-  await grace();
-  expect(expanded()).toBe('false');
-  // Escape within the grace, focus kept: it stays closed.
-  await act(async () => button.focus());
-  await hoverAndLeave();
-  await act(async () => {
-    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  });
-  expect(expanded()).toBe('false');
-  await grace();
-  expect(expanded()).toBe('false');
+  vi.useFakeTimers();
+  try {
+    const before = text('Style marker line');
+    const after = cell({ text: before.plain, bold: true });
+    const { host } = await mount(before, after);
+    const button = host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    const expanded = () => button.getAttribute('aria-expanded');
+    const hoverAndLeave = async () => {
+      await act(async () => button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+      await act(async () =>
+        button.dispatchEvent(
+          new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }),
+        ),
+      );
+    };
+    const grace = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(160);
+      });
+    // Blur within the grace: the timer must not restore the focus it had when the pointer left.
+    await act(async () => button.focus());
+    await hoverAndLeave();
+    await act(async () => button.blur());
+    expect(expanded()).toBe('false');
+    await grace();
+    expect(expanded()).toBe('false');
+    // Escape within the grace, focus kept: it stays closed.
+    await act(async () => button.focus());
+    await hoverAndLeave();
+    await act(async () => {
+      button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(expanded()).toBe('false');
+    await grace();
+    expect(expanded()).toBe('false');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('opens a hovered scaled cell style detail at the pointer, a focused one at the marker', async () => {

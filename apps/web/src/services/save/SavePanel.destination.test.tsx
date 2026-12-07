@@ -2,7 +2,7 @@
 import { webcrypto } from 'node:crypto';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { createBatchFixture, type BatchFixture } from '../scheduled/fixtureWorker.testSupport';
 import { editorData, tooltip } from './fixtures.testSupport';
@@ -47,16 +47,33 @@ let onSave: (() => void) | undefined;
 let saveHook: ((count: number, forward: () => Promise<Response>) => Promise<Response>) | undefined;
 let saves = 0;
 
-async function setup(role: 'editor' | 'translator', enabled = '1') {
-  vi.resetModules();
+let loadedEnabled: string | undefined;
+beforeAll(() => {
   vi.stubEnv('VITE_API_URL', 'https://worker.example/');
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
+async function setup(role: 'editor' | 'translator', enabled = '1') {
   vi.stubEnv('VITE_SCHEDULED_ENABLED', enabled);
+  if (loadedEnabled !== undefined && loadedEnabled !== enabled) vi.resetModules();
+  loadedEnabled = enabled;
   const { SaveController } = await import('./SavePanel');
   const { useSaveState } = await import('./state');
   const { useSaveNotice } = await import('./notice');
   const { useAuthStore } = await import('../../stores/auth');
   const { useDataStore } = await import('../../stores/data');
   const { useDraftStore } = await import('../../stores/drafts');
+  const { setRawFetch } = await import('../scheduled/api');
+  const { resetBatches } = await import('../../features/review/batches/store');
+  const { resetQueued } = await import('../../features/review/batches/saveDestination');
+  setRawFetch(undefined);
+  resetBatches();
+  resetQueued();
+  useSaveState.getState().close();
+  useSaveNotice.setState({ notice: null });
   const user = { id: 1, login: 'alice', role, languages: ['de' as const] };
   useAuthStore.setState({ user, token: 'token-a', loading: false });
   useDataStore.setState({ data: editorData() });
@@ -69,6 +86,8 @@ async function setup(role: 'editor' | 'translator', enabled = '1') {
     external: false,
     flush: async () => {},
   });
+  const { useBatchDraftStore } = await import('../scheduled/batchDrafts');
+  useBatchDraftStore.setState({ drafts: {} });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -85,10 +104,11 @@ async function setup(role: 'editor' | 'translator', enabled = '1') {
   const settle = async (done: () => boolean = () => true) => {
     for (let i = 0; i < 300 && !done(); i++)
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (i < 8) await new Promise<void>((resolve) => setImmediate(resolve));
+        else await new Promise((resolve) => setTimeout(resolve, 5));
       });
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise<void>((resolve) => setImmediate(resolve));
     });
   };
   const button = (text: string) =>
@@ -98,7 +118,6 @@ async function setup(role: 'editor' | 'translator', enabled = '1') {
     if (!target) throw new Error(`No button "${text}" in: ${host.textContent}`);
     await act(async () => target.click());
   };
-  const { useBatchDraftStore } = await import('../scheduled/batchDrafts');
   /** Opens a new review of these Current drafts (and keeps them as the drafts store's). */
   const review = async (drafts: Record<number, { base: Tooltip; next: Tooltip }>) => {
     useDraftStore.setState({ drafts });
@@ -167,9 +186,8 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
-  await act(async () => root.unmount());
-  host.remove();
-  vi.unstubAllEnvs();
+  if (root) await act(async () => root.unmount());
+  host?.remove();
   vi.unstubAllGlobals();
 });
 

@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Lang, LangText, Tooltip } from '@clarity/core';
 import {
   createBatchFixture,
@@ -66,9 +66,15 @@ function Probe() {
   return null;
 }
 
-beforeEach(() => {
-  vi.resetModules();
+beforeAll(() => {
   vi.stubEnv('VITE_API_URL', 'https://worker.example/');
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+beforeEach(async () => {
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   fixture = createBatchFixture({ current, user: { id: 1, login: 'm', role: 'maintainer' } });
   vi.stubGlobal('fetch', fixture.fetch);
@@ -81,6 +87,12 @@ beforeEach(() => {
       clear: () => values.clear(),
     });
   }
+  const { setRawFetch } = await import('../../services/scheduled/api');
+  const { resetUpcoming } = await import('../tooltip/UpcomingSwitch.load');
+  const { resetWorkQueues } = await import('../queue/store');
+  setRawFetch(undefined);
+  resetUpcoming();
+  resetWorkQueues();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -88,7 +100,6 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -132,11 +143,12 @@ async function seed() {
 async function settle(done: () => boolean = () => true) {
   for (let i = 0; i < 400 && !done(); i++)
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (i < 8) await new Promise<void>((resolve) => setImmediate(resolve));
+      else await new Promise((resolve) => setTimeout(resolve, 5));
     });
-  for (let i = 0; i < 6; i++)
+  for (let i = 0; i < 4; i++)
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise<void>((resolve) => setImmediate(resolve));
     });
 }
 
@@ -404,10 +416,15 @@ describe('Translations Upcoming', () => {
     root = createRoot(host);
     vi.stubEnv('VITE_SCHEDULED_ENABLED', '0');
     vi.resetModules();
-    await mount('maintainer');
-    expect(button('Upcoming')).toBeUndefined();
-    expect(host.textContent).toContain('to translate');
-    expect(listings()).toBe(0);
+    try {
+      await mount('maintainer');
+      expect(button('Upcoming')).toBeUndefined();
+      expect(host.textContent).toContain('to translate');
+      expect(listings()).toBe(0);
+    } finally {
+      vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+      vi.resetModules();
+    }
   });
 
   it('opens a linked row in the Upcoming view and flags current changed', async () => {

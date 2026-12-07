@@ -71,6 +71,7 @@ let host: HTMLDivElement;
 let root: Root;
 let router: ReturnType<typeof createMemoryRouter>;
 beforeEach(async () => {
+  vi.useFakeTimers();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   useDataStore.setState({ status: 'ready', data });
   useDraftStore.setState({ hydrated: true, drafts: {} });
@@ -109,6 +110,7 @@ afterEach(async () => {
   useDataStore.setState(originalData);
   useDraftStore.setState(originalDrafts);
   useAuthStore.setState(originalAuth);
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 const navigate = (to: string | number) =>
@@ -120,7 +122,9 @@ async function expectView(lang: Lang, outdated: boolean) {
   expect(host.querySelector('[data-language]')!.getAttribute('data-language')).toBe(lang);
   const field = host.querySelector<HTMLInputElement>('input[role="combobox"]')!;
   if (field.getAttribute('aria-expanded') !== 'true') await act(async () => field.click());
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60);
+  });
   expect(!!host.querySelector('[role="option"] [aria-label="Outdated"]')).toBe(outdated);
   for (const label of ['Category', 'Weapon']) {
     const trigger = picker(host, label)!;

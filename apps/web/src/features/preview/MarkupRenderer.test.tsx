@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { parseMarkup } from '@clarity/core';
 import { diffParts } from '../history/DiffView';
 import type { DiffSpan } from '../history/renderedDiff';
@@ -253,7 +253,11 @@ it('keeps a hovered title open while the pointer crosses the gap into it', async
   const host = document.createElement('div'),
     root = createRoot(host);
   document.body.append(host);
-  const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+  vi.useFakeTimers();
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
   try {
     await act(async () =>
       root.render(
@@ -283,11 +287,13 @@ it('keeps a hovered title open while the pointer crosses the gap into it', async
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    vi.useRealTimers();
   }
 });
 
 it('keeps a hovered title at the pointer when the anchor is then pressed or focused', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
   const host = document.createElement('div'),
     root = createRoot(host);
   document.body.append(host);
@@ -309,7 +315,9 @@ it('keeps a hovered title at the pointer when the anchor is then pressed or focu
         }),
       );
     });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 160)));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(160);
+    });
     expect(box.style.left).toBe('50px');
     await act(async () => {
       anchor.focus();
@@ -320,15 +328,20 @@ it('keeps a hovered title at the pointer when the anchor is then pressed or focu
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    vi.useRealTimers();
   }
 });
 
 it('opens a hovered title once the pointer rests, at its latest point; Escape keeps it shut', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
   const host = document.createElement('div'),
     root = createRoot(host);
   document.body.append(host);
-  const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
   const at = (type: string, target: Element, x: number, y: number) =>
     act(async () => {
       target.dispatchEvent(
@@ -372,11 +385,13 @@ it('opens a hovered title once the pointer rests, at its latest point; Escape ke
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    vi.useRealTimers();
   }
 });
 
 it('hovers open again after Escape closed a keyboard-opened title', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
   const host = document.createElement('div'),
     root = createRoot(host);
   document.body.append(host);
@@ -404,10 +419,13 @@ it('hovers open again after Escape closed a keyboard-opened title', async () => 
         }),
       );
     });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 160)));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(160);
+    });
     expect(box.hasAttribute('data-open')).toBe(true);
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    vi.useRealTimers();
   }
 });

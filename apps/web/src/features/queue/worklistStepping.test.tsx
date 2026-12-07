@@ -126,7 +126,10 @@ async function reload() {
   router.dispose();
   await render({ pathname, search, state });
 }
-const rest = (ms = 1200) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+const rest = (ms = 1200) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 async function shiftWheel(deltaY = 100, altKey = false) {
   const event = new WheelEvent('wheel', {
     bubbles: true,
@@ -159,6 +162,7 @@ async function press(key: string) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => setTimeout(run, 0));
   vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
@@ -211,6 +215,7 @@ afterEach(async () => {
   useDraftStore.setState(originalDrafts);
   useAuthStore.setState(originalAuth);
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 

@@ -100,7 +100,9 @@ async function shiftWheel() {
     deltaY: 100,
   });
   await act(async () => host.dispatchEvent(event));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(50);
+  });
   return event;
 }
 async function press(name: string) {
@@ -119,6 +121,7 @@ const named = (label: string) =>
   );
 
 beforeEach(() => {
+  vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const values = new Map<string, string>([
     [reviewKey('anonymous'), JSON.stringify({ 100: { canonical: 100, dirty: 1, reviewed: 0 } })],
@@ -173,6 +176,7 @@ afterEach(async () => {
   useDraftStore.setState(originalDrafts);
   useAuthStore.setState(originalAuth);
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -254,7 +258,7 @@ describe('stepping and the preview leave guard', () => {
     // One idle second later the restore (replace origin, push destination) must not be refused
     // just because the item stepped onto has a change waiting.
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1150));
+      await vi.advanceTimersByTimeAsync(1150);
     });
     expect(dialog()).toBeNull();
     expect(route()).toBe('/t/101');

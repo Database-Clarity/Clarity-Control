@@ -2,7 +2,7 @@
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider, useSearchParams } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { savedChangesApprovalDigest } from '@clarity/core/schedule';
 import {
@@ -109,12 +109,16 @@ const data = {
 };
 
 let fixture: BatchFixture;
-beforeEach(() => {
-  vi.resetModules();
-  // The page's clock is the fixture Worker's (2026-11-13), so fixed schedule dates stay ahead.
-  vi.setSystemTime(new Date('2026-11-13T12:00:00.000Z'));
+beforeAll(() => {
   vi.stubEnv('VITE_API_URL', 'https://worker.example/');
   vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+beforeEach(async () => {
+  // The page's clock is the fixture Worker's (2026-11-13), so fixed schedule dates stay ahead.
+  vi.setSystemTime(new Date('2026-11-13T12:00:00.000Z'));
   for (const name of ['localStorage', 'sessionStorage'])
     vi.stubGlobal(name, { getItem: () => null, setItem() {}, removeItem() {} });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -126,11 +130,16 @@ beforeEach(() => {
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
     fixture.fetch(input, init),
   );
+  const { setRawFetch } = await import('../../../services/scheduled/api');
+  const { resetBatches } = await import('./store');
+  const { resetQueued } = await import('./saveDestination');
+  setRawFetch(undefined);
+  resetBatches();
+  resetQueued();
 });
 afterEach(() => {
   vi.useRealTimers();
   document.body.innerHTML = '';
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -210,11 +219,11 @@ async function mount(
   const settle = async (done: () => boolean = () => true) => {
     for (let i = 0; i < 400 && !done(); i++)
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await new Promise<void>((resolve) => setImmediate(resolve));
       });
     for (let i = 0; i < 6; i++)
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await new Promise<void>((resolve) => setImmediate(resolve));
       });
   };
   const button = (text: string) =>
@@ -1027,12 +1036,18 @@ const posts = (worker: BatchFixture) =>
 describe('Batches subview gate', () => {
   it('is Saved, with no switch and no Batches chunk, when the build switch is OFF', async () => {
     vi.stubEnv('VITE_SCHEDULED_ENABLED', '0');
-    const subview = await import('../subview');
-    const user = { id: 1, login: 'mia', role: 'maintainer' as const };
-    expect(subview.reviewSubview(new URLSearchParams('view=batches'), user)).toBe('saved');
-    expect(subview.SubviewSwitch).toBeNull();
-    expect(subview.BatchesMain).toBeNull();
-    expect(subview.BatchesList).toBeNull();
+    vi.resetModules();
+    try {
+      const subview = await import('../subview');
+      const user = { id: 1, login: 'mia', role: 'maintainer' as const };
+      expect(subview.reviewSubview(new URLSearchParams('view=batches'), user)).toBe('saved');
+      expect(subview.SubviewSwitch).toBeNull();
+      expect(subview.BatchesMain).toBeNull();
+      expect(subview.BatchesList).toBeNull();
+    } finally {
+      vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+      vi.resetModules();
+    }
   });
 
   it('is Saved for trials and signed-out visitors (Q3), Batches for readers', async () => {

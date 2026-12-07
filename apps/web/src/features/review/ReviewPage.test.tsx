@@ -68,7 +68,7 @@ function button(label: string) {
 }
 async function flush() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => setImmediate(resolve));
   });
 }
 
@@ -209,7 +209,7 @@ beforeEach(async () => {
     aliases: {},
   });
   vi.mocked(loadBundle).mockImplementation(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise<void>((resolve) => setImmediate(resolve));
     return structuredClone(bundle);
   });
   useDataStore.setState({ data: null, status: 'idle', error: null });
@@ -222,7 +222,7 @@ beforeEach(async () => {
   });
   post = vi.fn(async () => {
     // Exercise real async boundaries instead of depending on one timer tick.
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise<void>((resolve) => setImmediate(resolve));
     return Response.json({
       commit: 'a'.repeat(40),
       liveCommit: 'b'.repeat(40),

@@ -63,9 +63,10 @@ it('keeps Matched visible across text edits and focus refreshes without rematchi
     const match = usePaneMatch({ ...base }, f.editor, f.source, drafts);
     return createElement('span', null, match ? 'Matched' : 'No match');
   }
+  vi.useFakeTimers();
   const settle = () =>
     act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await vi.advanceTimersByTimeAsync(400);
     });
   try {
     await act(async () => root.render(createElement(Witness, { drafts: {} })));
@@ -130,6 +131,7 @@ it('keeps Matched visible across text edits and focus refreshes without rematchi
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
   }

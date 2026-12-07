@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
   publishableHash,
   translationBeforeDigest,
@@ -151,7 +151,7 @@ let historyGate: (hash: number) => Promise<void> | void;
 
 async function flush() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => setImmediate(resolve));
   });
 }
 async function waitFor(check: () => void) {
@@ -242,6 +242,15 @@ const waiting: PendingTranslation = {
   reason: translationPublishReasons['english-pending'],
 };
 
+let initialPushed: Record<number, string> = {};
+beforeAll(async () => {
+  facts = await liveFacts();
+  initialPushed = Object.fromEntries(
+    await Promise.all(
+      Object.values(live).map(async (entry) => [entry.hash, await publishableHash(entry)]),
+    ),
+  );
+});
 beforeEach(async () => {
   vi.stubEnv('VITE_PUBLISHER_ENABLED', '1');
   Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new IDBFactory() });
@@ -276,16 +285,11 @@ beforeEach(async () => {
     leftovers: 'hidden',
     translations: 'hidden',
   });
-  facts = await liveFacts();
   bundle = {
     sourceCommit: 'baseline',
     generatedAt: '2026-01-01T00:00:00Z',
     tooltips: structuredClone(saved),
-    pushed: Object.fromEntries(
-      await Promise.all(
-        Object.values(live).map(async (entry) => [entry.hash, await publishableHash(entry)]),
-      ),
-    ),
+    pushed: { ...initialPushed },
     permissions: { users: {} },
     globalsPending: [],
     translationPublish: {

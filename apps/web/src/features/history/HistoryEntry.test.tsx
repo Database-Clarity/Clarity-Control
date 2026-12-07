@@ -49,11 +49,15 @@ const originals = {
   auth: useAuthStore.getState(),
   drafts: useDraftStore.getState(),
 };
-const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+const wait = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 const entries = () => [...host.querySelectorAll<HTMLButtonElement>('ol li > button')];
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 
 beforeEach(async () => {
+  vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   getHistory.mockReset();
   getVersion.mockReset();
@@ -84,6 +88,7 @@ afterEach(async () => {
   useDataStore.setState(originals.data);
   useAuthStore.setState(originals.auth);
   useDraftStore.setState(originals.drafts);
+  vi.useRealTimers();
 });
 
 it('opens on hover with that revision diffed against its predecessor, per language', async () => {
@@ -528,11 +533,9 @@ it('bridges Tab into a portaled revision and Shift+Tab back to its trigger', asy
       new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
     ),
   );
-  // Focus enters the previous revision's last control on the frame after it renders; wait for
-  // that hand-off itself rather than a fixed delay (a slow runner can be later than 30 ms).
-  await act(async () =>
-    vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Restore this revision')),
-  );
+  // Focus enters the previous revision's last control on the frame after it renders.
+  await wait(50);
+  expect(document.activeElement?.textContent).toBe('Restore this revision');
   expect(entries()[0].getAttribute('aria-expanded')).toBe('true');
 });
 
@@ -583,9 +586,8 @@ it('Shift+Tab into a revision that is still loading enters its last control once
   expect(dialog()!.textContent).not.toContain('Restore this revision');
   expect(document.activeElement).toBe(entries()[0]);
   await act(async () => release());
-  await act(async () =>
-    vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Restore this revision')),
-  );
+  await wait(50);
+  expect(document.activeElement?.textContent).toBe('Restore this revision');
   expect(entries()[0].getAttribute('aria-expanded')).toBe('true');
 });
 
@@ -616,9 +618,8 @@ it('focuses the restore confirmation and returns Cancel to Restore, keeping Esca
       (button) => button.textContent === label,
     )!;
   await act(async () => button('Restore this revision').click());
-  await act(async () =>
-    vi.waitFor(() => expect(document.activeElement).toBe(button('Load as draft'))),
-  );
+  await wait(50);
+  expect(document.activeElement).toBe(button('Load as draft'));
   await act(async () => button('Cancel').click());
   expect(document.activeElement).toBe(button('Restore this revision'));
   expect(useDraftStore.getState().drafts[10]).toBeUndefined();
@@ -653,11 +654,9 @@ it('Esc on an open term inside the revision closes the term first, then the revi
   await act(async () => root.render(<HistoryPanel hash={11} />));
   await wait(410);
   await act(async () => entries()[0].click());
-  const anchor = await vi.waitFor(() => {
-    const found = dialog()?.querySelector<HTMLElement>('[aria-describedby]');
-    if (!found) throw Error('No term in the rendered revision yet');
-    return found;
-  });
+  await wait(50);
+  const anchor = dialog()?.querySelector<HTMLElement>('[aria-describedby]');
+  if (!anchor) throw Error('No term in the rendered revision yet');
   await act(async () => anchor.focus());
   const box = document.getElementById(anchor.getAttribute('aria-describedby')!)!;
   expect(box.hasAttribute('data-open')).toBe(true);

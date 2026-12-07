@@ -34,16 +34,19 @@ const changes = () =>
 const accept = (compendium: Marks['compendium']) =>
   useMarksStore.setState({ marks: reply(compendium), revision, writable: true });
 // Retries wait 400 ms each.
-const settled = () =>
-  vi.waitFor(
-    () => {
-      const { pending, error } = useSharedSaves.getState();
-      if (pending.size && !error) throw new Error('still saving');
-    },
-    { timeout: 10_000 },
-  );
+const settled = async () => {
+  for (let i = 0; i < 40; i++) {
+    const { pending, error } = useSharedSaves.getState();
+    if (!pending.size || error) return;
+    await vi.advanceTimersByTimeAsync(500);
+  }
+  const { pending, error } = useSharedSaves.getState();
+  if (pending.size && !error) throw new Error('still saving');
+};
+const flush = () => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => {
+  vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   api.mockReset();
   api.mockImplementation(async () => Response.json({ marks: reply(), revision }));
@@ -55,6 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   useDataStore.setState({ data: null });
+  vi.useRealTimers();
 });
 
 function readHook<T>(useValue: () => T) {
@@ -100,7 +104,8 @@ it('shows decisions at once and writes those made meanwhile in one later request
   const { set } = useSharedSaves.getState();
   set([1], 'not-needed');
   expect(shown().get(1)).toEqual({ kind: 'not-needed' });
-  await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+  await flush();
+  expect(api).toHaveBeenCalledTimes(1);
   set([2], 'no-match');
   set([3], 'no-match');
   set([1], null);
@@ -176,17 +181,17 @@ it(
       return Response.json({ error: 'offline' }, { status: 502 });
     });
     useSharedSaves.getState().set([1], 'not-needed');
-    await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    await flush();
+    expect(api).toHaveBeenCalledTimes(1);
     const one = useAuthStore.getState().user;
     session.token = 'u';
     useAuthStore.setState({ user: { id: 2, login: 'other', role: 'maintainer' }, token: 'u' });
     expect(shown().size).toBe(0);
     useSharedSaves.getState().retry();
     release();
-    await vi.waitFor(() => expect(useMarksStore.getState().saving).toBe(false), {
-      timeout: 10_000,
-    });
-    await new Promise((done) => setTimeout(done, 600));
+    await flush();
+    expect(useMarksStore.getState().saving).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
     expect(changes()).toHaveLength(1);
     session.token = 't';
     useAuthStore.setState({ user: one, token: 't' });
@@ -200,7 +205,8 @@ it(
     });
     useMarksStore.setState({ writable: true });
     useSharedSaves.getState().retry();
-    await vi.waitFor(() => expect(changes()).toHaveLength(2), { timeout: 10_000 });
+    await flush();
+    expect(changes()).toHaveLength(2);
     session.token = 'u';
     useAuthStore.setState({ user: { id: 2, login: 'other', role: 'maintainer' }, token: 'u' });
     useSharedSaves.getState().set([2], 'no-match');
@@ -218,7 +224,8 @@ it('never retries a decision undone while its request failed', { timeout: 20_000
     return Response.json({ error: 'offline' }, { status: 502 });
   });
   useSharedSaves.getState().set([1], 'not-needed');
-  await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+  await flush();
+  expect(api).toHaveBeenCalledTimes(1);
   useSharedSaves.getState().set([1], null);
   release();
   await settled();
@@ -256,7 +263,7 @@ it(
   async () => {
     useMarksStore.setState({ saving: true, writable: false });
     useSharedSaves.getState().set([1], 'no-match');
-    await new Promise((done) => setTimeout(done, 1500));
+    await vi.advanceTimersByTimeAsync(1500);
     expect(api).not.toHaveBeenCalled();
     useMarksStore.setState({ saving: false, writable: true });
     await settled();

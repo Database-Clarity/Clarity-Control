@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CompendiumSheet } from '@clarity/core';
 import { PickerGrid } from './PickerGrid';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+  });
+});
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
@@ -32,7 +38,10 @@ const tab: CompendiumSheet = {
 /** Lets the grid's own tasks (MessageChannel, timers) run to completion. */
 async function drain() {
   await act(async () => {
-    for (let i = 0; i < 60; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    for (let i = 0; i < 6; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await vi.advanceTimersByTimeAsync(0);
+    }
   });
 }
 
@@ -310,7 +319,10 @@ it('keeps Whole tab virtual: spacers span the tab, mounted rows stay few, both e
     sheet.scrollTop = Math.max(0, Math.min(to, 20 + body.offsetHeight - 240));
     await act(async () => {
       sheet.dispatchEvent(new Event('scroll'));
-      for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+      for (let i = 0; i < 4; i++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        await vi.advanceTimersByTimeAsync(0);
+      }
     });
   };
   let most = 0;
@@ -369,7 +381,10 @@ it('closes Whole tab while hidden and reopens on the rows around the cursor, eve
     sheet.scrollTop = 0;
     await act(async () => {
       sheet.dispatchEvent(new Event('scroll'));
-      for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+      for (let i = 0; i < 4; i++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        await vi.advanceTimersByTimeAsync(0);
+      }
     });
     expect(rows()).not.toContain(25);
     // Close (hidden): Whole tab off with a new target on the cursor, as the picker does.

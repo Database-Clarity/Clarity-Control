@@ -123,7 +123,9 @@ async function mount(path: string) {
     await vi.dynamicImportSettled();
   });
   // A loading skeleton that showed stays for its minimum time before the content swaps in.
-  await act(() => new Promise((resolve) => setTimeout(resolve, skeletonMinimumMs + 20)));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(skeletonMinimumMs + 20);
+  });
 }
 
 function missingLink(rowKey: string): CompendiumLink {
@@ -136,6 +138,7 @@ function missingLink(rowKey: string): CompendiumLink {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -203,6 +206,7 @@ afterEach(async () => {
   useSidebarQueueStore.setState(originalSidebar);
   resetWorkQueues();
   localStorage.clear();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });

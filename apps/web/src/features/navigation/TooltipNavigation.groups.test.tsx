@@ -100,7 +100,11 @@ const select = (label: string) => picker(host, label);
 const route = () => host.querySelector('[data-route]')!.textContent;
 const position = () => host.querySelector<HTMLElement>('span[role="status"]:not(.sr-only)')!;
 const rows = () => [...host.querySelectorAll<HTMLElement>('[role="option"]')];
-const rest = () => act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+const rest = () =>
+  act(async () => {
+    await vi.advanceTimersToNextFrame();
+    await vi.advanceTimersByTimeAsync(50);
+  });
 function watchPreloads() {
   const warm = vi.fn<(url: string) => void>();
   vi.stubGlobal(
@@ -140,6 +144,7 @@ async function type(value: string) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   useDraftStore.setState({ drafts: {} });
   useSettingsStore.setState({
@@ -152,7 +157,11 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
   host.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   useDraftStore.setState(originalDrafts);
