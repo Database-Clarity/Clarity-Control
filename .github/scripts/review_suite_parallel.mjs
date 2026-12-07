@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join, resolve as resolvePath } from 'node:path';
 
 /**
  * Run independent workspace/script typecheck or build tasks in parallel on CI,
@@ -30,13 +30,20 @@ function runCommand(label, command, args, cwd) {
   return new Promise((resolve) => {
     const start = Date.now();
     const isWin = process.platform === 'win32';
+    const binDir = resolvePath('node_modules/.bin');
+    const env = {
+      ...process.env,
+      PATH: `${binDir}${delimiter}${process.env.PATH ?? ''}`,
+    };
     const child = isWin
       ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
           cwd,
+          env,
           stdio: ['ignore', 'pipe', 'pipe'],
         })
       : spawn(command, args, {
           cwd,
+          env,
           stdio: ['ignore', 'pipe', 'pipe'],
         });
     const chunks = [];

@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RemoteRepository } from './remote.js';
 import { tmpdir } from 'node:os';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it as vitestIt, vi } from 'vitest';
 import {
   stableStringify,
   showcaseCategory,
@@ -66,7 +66,32 @@ vi.mock('../../config/publisher.json', () => ({ default: { enabled: false } }));
 // Configure before registering the Git subprocess tests (Windows runs exceed 20 seconds).
 vi.setConfig({ testTimeout: 300_000 });
 
-export function registerPublisherContractTests(transport: 'simulator' | 'remote') {
+export function registerPublisherContractTests(
+  transport: 'simulator' | 'remote',
+  part = 0,
+  parts = 1,
+) {
+  let slot = 0;
+  const take = () => slot++ % parts === part;
+  const noop = () => {};
+  const makeEach = (base: { each: typeof vitestIt.each }) =>
+    ((cases: readonly unknown[]) =>
+      take() ? base.each(cases as never) : noop) as unknown as typeof vitestIt.each;
+  const it = Object.assign(
+    ((...args: Parameters<typeof vitestIt>) =>
+      take() ? vitestIt(...args) : undefined) as unknown as typeof vitestIt,
+    {
+      each: makeEach(vitestIt),
+      skipIf: (condition: unknown) => {
+        const skipped = vitestIt.skipIf(condition);
+        return Object.assign(
+          ((...args: Parameters<typeof vitestIt>) =>
+            take() ? skipped(...args) : undefined) as unknown as typeof vitestIt,
+          { each: makeEach(skipped) },
+        );
+      },
+    },
+  );
   it.each([false, true])(
     'pipeline bundles real heads, isolates publish writes, and catches up (bad key=%s)',
     async (badKey) => {

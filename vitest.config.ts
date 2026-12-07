@@ -47,8 +47,8 @@ export default defineConfig({
           isolate: true,
           include: [
             'apps/**/*.{test,spec}.{ts,tsx}',
-            'scripts/publisher/publisher-remote.test.ts',
-            'scripts/publisher/publisher-simulator.test.ts',
+            'scripts/publisher/publisher-remote-*.test.ts',
+            'scripts/publisher/publisher-simulator-*.test.ts',
           ],
           exclude: baseExclude,
         },
@@ -76,8 +76,8 @@ export default defineConfig({
           ],
           exclude: [
             ...baseExclude,
-            'scripts/publisher/publisher-remote.test.ts',
-            'scripts/publisher/publisher-simulator.test.ts',
+            'scripts/publisher/publisher-remote-*.test.ts',
+            'scripts/publisher/publisher-simulator-*.test.ts',
           ],
         },
       },

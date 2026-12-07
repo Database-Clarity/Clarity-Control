@@ -61,19 +61,19 @@ const WEB_COMMON_TRIGGERS = [
  */
 export const HEAVY_TESTS = {
   // Export site dry-run harness tests (split from build.test.ts for parallel CI sharding)
-  'packages/export/test/site/build-pins.test.ts': { weight: 30, triggers: EXPORT_SITE_TRIGGERS },
+  'packages/export/test/site/build-pins.test.ts': { weight: 52, triggers: EXPORT_SITE_TRIGGERS },
   'packages/export/test/site/build-retention.test.ts': {
-    weight: 35,
+    weight: 68,
     triggers: EXPORT_SITE_TRIGGERS,
   },
   'packages/export/test/site/build-outcomes.test.ts': {
-    weight: 45,
+    weight: 64,
     triggers: EXPORT_SITE_TRIGGERS,
   },
 
   // Export parity, format v2, element tags, alias groups, and set-bonus real-data tests
   'packages/export/test/v2.test.ts': { weight: 20, triggers: EXPORT_TRIGGERS },
-  'packages/export/test/alias-groups.test.ts': { weight: 10, triggers: EXPORT_TRIGGERS },
+  'packages/export/test/alias-groups.test.ts': { weight: 15, triggers: EXPORT_TRIGGERS },
   'packages/export/test/element-tags.test.ts': { weight: 8, triggers: EXPORT_TRIGGERS },
   'packages/export/test/parity-editor-data.test.ts': { weight: 8, triggers: EXPORT_TRIGGERS },
   'packages/export/test/parity-live.test.ts': { weight: 7, triggers: EXPORT_TRIGGERS },
@@ -82,13 +82,16 @@ export const HEAVY_TESTS = {
   'packages/export/test/set-bonus-real-3.test.ts': { weight: 3, triggers: EXPORT_TRIGGERS },
   'packages/export/test/set-bonus-real-4.test.ts': { weight: 3, triggers: EXPORT_TRIGGERS },
 
-  // Publisher repository, batch, template, and handoff contracts
-  'scripts/publisher/publisher-remote.test.ts': { weight: 120, triggers: PUBLISHER_TRIGGERS },
-  'scripts/publisher/publisher-simulator.test.ts': { weight: 60, triggers: PUBLISHER_TRIGGERS },
-  'scripts/publisher/batch.test.ts': { weight: 35, triggers: PUBLISHER_TRIGGERS },
-  'scripts/publisher/remote.test.ts': { weight: 8, triggers: PUBLISHER_TRIGGERS },
+  // Publisher repository, batch, template, and handoff contracts (contract suites split for CI sharding)
+  'scripts/publisher/publisher-remote-1.test.ts': { weight: 65, triggers: PUBLISHER_TRIGGERS },
+  'scripts/publisher/publisher-remote-2.test.ts': { weight: 65, triggers: PUBLISHER_TRIGGERS },
+  'scripts/publisher/publisher-remote-3.test.ts': { weight: 65, triggers: PUBLISHER_TRIGGERS },
+  'scripts/publisher/publisher-simulator-1.test.ts': { weight: 55, triggers: PUBLISHER_TRIGGERS },
+  'scripts/publisher/publisher-simulator-2.test.ts': { weight: 55, triggers: PUBLISHER_TRIGGERS },
+  'scripts/publisher/batch.test.ts': { weight: 57, triggers: PUBLISHER_TRIGGERS },
+  'scripts/publisher/remote.test.ts': { weight: 7, triggers: PUBLISHER_TRIGGERS },
   'scripts/publisher/template.test.ts': { weight: 20, triggers: PUBLISHER_TRIGGERS },
-  'scripts/publisher/handoff.test.ts': { weight: 10, triggers: PUBLISHER_TRIGGERS },
+  'scripts/publisher/handoff.test.ts': { weight: 17, triggers: PUBLISHER_TRIGGERS },
 
   // Worker local D1 reports suite
   'apps/worker/test/reports.test.ts': { weight: 36, triggers: WORKER_REPORTS_TRIGGERS },

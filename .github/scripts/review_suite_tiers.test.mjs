@@ -32,7 +32,7 @@ describe('review_suite_tiers', () => {
     expect(plan.tier).toBe('fast');
     expect(plan.runHeavyFiles).toContain('packages/export/test/v2.test.ts');
     expect(plan.runHeavyFiles).toContain('packages/export/test/site/build-pins.test.ts');
-    expect(plan.runHeavyFiles).toContain('scripts/publisher/publisher-remote.test.ts');
+    expect(plan.runHeavyFiles).toContain('scripts/publisher/publisher-remote-1.test.ts');
     expect(plan.runHeavyFiles).toContain('apps/web/src/features/exports/previewCore.test.ts');
     expect(plan.skipFiles).toContain('apps/worker/test/reports.test.ts');
     expect(plan.skipFiles).toContain('apps/web/src/features/history/HistoryEntry.test.tsx');
@@ -45,7 +45,7 @@ describe('review_suite_tiers', () => {
     });
     expect(plan.tier).toBe('fast');
     expect(plan.runHeavyFiles).toContain('apps/worker/test/reports.test.ts');
-    expect(plan.runHeavyFiles).toContain('scripts/publisher/publisher-remote.test.ts');
+    expect(plan.runHeavyFiles).toContain('scripts/publisher/publisher-remote-1.test.ts');
     expect(plan.runHeavyFiles).toContain('packages/export/test/site/build-outcomes.test.ts');
     expect(plan.skipFiles).toContain('packages/export/test/parity-live.test.ts');
   });
