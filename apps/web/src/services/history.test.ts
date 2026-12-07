@@ -12,6 +12,7 @@ describe('history and publishing client', () => {
   });
   beforeEach(() => {
     vi.stubGlobal('sessionStorage', { getItem: () => session });
+    vi.stubGlobal('localStorage', { getItem: () => null });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
