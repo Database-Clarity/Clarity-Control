@@ -3,7 +3,6 @@
 // (v2), and a folder stands in for the Pages project. Each "workflow run" clones the branch heads
 // the way the workflow's checkouts do (blobless, full history) and runs the same scripts the
 // workflows call (.exports/legacy-job.mjs, .exports/build-site.mjs). No network, no Cloudflare.
-import { build as esbuild } from 'esbuild';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -53,32 +52,17 @@ process.once('exit', () => {
   }
 });
 
-/** Builds the workflow bundles into an isolated per-worker temp directory once per process. */
+/** Builds the workflow bundles (build.mjs) once per process into this worker's own directory. */
 let builtDir: Promise<string> | undefined;
 function buildDistDir(): Promise<string> {
   return (builtDir ??= (async () => {
     const dir = mkdtempSync(join(tmpdir(), 'export-dist-'));
     distTempDirs.push(dir);
-    const bundles: [string, string, 'neutral' | 'node'][] = [
-      ['src/index.ts', 'engine.mjs', 'neutral'],
-      ['src/config.ts', 'config.mjs', 'neutral'],
-      ['src/site/build-site-cli.ts', 'build-site.mjs', 'node'],
-      ['src/site/legacy-job-cli.ts', 'legacy-job.mjs', 'node'],
-    ];
-    await Promise.all(
-      bundles.map(([entry, out, platform]) =>
-        esbuild({
-          entryPoints: [join(packageDir, entry)],
-          bundle: true,
-          format: 'esm',
-          platform,
-          target: platform === 'node' ? 'node20' : 'es2022',
-          outfile: join(dir, out),
-          legalComments: 'inline',
-          logLevel: 'warning',
-        }),
-      ),
-    );
+    const run = spawnSync(process.execPath, [join(packageDir, 'build.mjs')], {
+      encoding: 'utf8',
+      env: { ...process.env, EXPORT_DIST: dir },
+    });
+    if (run.status !== 0) throw new Error(`build.mjs failed\n${run.stderr}\n${run.stdout}`);
     return dir;
   })());
 }

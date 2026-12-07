@@ -9,20 +9,22 @@ import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** @param {string} path */
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
+// EXPORT_DIST lets a test build into its own directory (default: dist/).
+const dist = process.env.EXPORT_DIST ? resolve(process.env.EXPORT_DIST) : here('./dist');
 /** @type {[string, string, 'neutral' | 'node'][]} */
 const bundles = [
   // dist/config.mjs: the config schema (zod) for build-site; kept out of the engine the preview loads.
-  ['./src/index.ts', './dist/engine.mjs', 'neutral'],
-  ['./src/config.ts', './dist/config.mjs', 'neutral'],
+  ['./src/index.ts', 'engine.mjs', 'neutral'],
+  ['./src/config.ts', 'config.mjs', 'neutral'],
   // The scripts load engine.mjs and config.mjs from their own folder at run time, so the engine
   // that builds the site is byte for byte the one the snapshot publishes for the preview.
-  ['./src/site/build-site-cli.ts', './dist/build-site.mjs', 'node'],
-  ['./src/site/legacy-job-cli.ts', './dist/legacy-job.mjs', 'node'],
+  ['./src/site/build-site-cli.ts', 'build-site.mjs', 'node'],
+  ['./src/site/legacy-job-cli.ts', 'legacy-job.mjs', 'node'],
 ];
 for (const [entry, out, platform] of bundles) {
   await build({
@@ -31,7 +33,7 @@ for (const [entry, out, platform] of bundles) {
     format: 'esm',
     platform,
     target: platform === 'node' ? 'node20' : 'es2022',
-    outfile: here(out),
+    outfile: join(dist, out),
     legalComments: 'inline',
     logLevel: 'warning',
   });
@@ -60,7 +62,7 @@ if (install) {
     .trim();
   mkdirSync(install, { recursive: true });
   const files = ['engine.mjs', 'config.mjs', 'build-site.mjs', 'legacy-job.mjs'];
-  for (const file of files) cpSync(here(`./dist/${file}`), join(install, file));
+  for (const file of files) cpSync(join(dist, file), join(install, file));
   writeFileSync(join(install, 'config.json'), JSON.stringify({ generatorSha }, null, 2) + '\n');
   writeFileSync(join(install, 'PIN'), `${sourceSha}\n`);
   /** @param {string} name */

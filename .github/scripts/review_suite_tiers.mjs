@@ -29,6 +29,9 @@ const PUBLISHER_TRIGGERS = [
   'scripts/build-report-items.mjs',
   'scripts/reports/**',
   'scripts/migrate/**',
+  // Bundled into the publisher template (publisher.ts, selection.ts).
+  'scripts/schedule-prepare/**',
+  'apps/web/src/features/review/**',
   'packages/core/**',
   'packages/export/**',
   'apps/worker/**',
@@ -40,19 +43,8 @@ const WORKER_REPORTS_TRIGGERS = [
   'scripts/reports/**',
   'config/**',
 ];
-const WEB_COMMON_TRIGGERS = [
-  'apps/web/package.json',
-  'apps/web/tsconfig.json',
-  'apps/web/vite.config.*',
-  'apps/web/src/services/**',
-  'apps/web/src/stores/**',
-  'apps/web/src/state/**',
-  'apps/web/src/components/**',
-  'apps/web/src/hooks/**',
-  'apps/web/src/lib/**',
-  'apps/web/src/utils/**',
-  'packages/core/**',
-];
+// The mounted web flow tests import most of the app (features, ui, the converter): any web change.
+const WEB_APP_TRIGGERS = ['apps/web/**', 'packages/core/**', 'packages/export/**', 'config/**'];
 
 /**
  * Full-tier heavy test files: today's SLOW_FILES plus every file over ~15 s on CI.
@@ -111,26 +103,15 @@ export const HEAVY_TESTS = {
   },
   'apps/web/src/features/history/HistoryEntry.test.tsx': {
     weight: 17,
-    triggers: ['apps/web/src/features/history/**', ...WEB_COMMON_TRIGGERS],
+    triggers: WEB_APP_TRIGGERS,
   },
   'apps/web/src/features/queue/worklistStepping.test.tsx': {
     weight: 19,
-    triggers: [
-      'apps/web/src/features/queue/**',
-      'apps/web/src/features/editor/**',
-      'apps/web/src/features/navigation/**',
-      'apps/web/src/features/tooltip/**',
-      ...WEB_COMMON_TRIGGERS,
-    ],
+    triggers: WEB_APP_TRIGGERS,
   },
   'apps/web/src/features/tooltip/TooltipPage.upcoming.test.tsx': {
     weight: 17,
-    triggers: [
-      'apps/web/src/features/tooltip/**',
-      'apps/web/src/features/editor/**',
-      'apps/web/src/features/preview/**',
-      ...WEB_COMMON_TRIGGERS,
-    ],
+    triggers: WEB_APP_TRIGGERS,
   },
 };
 
