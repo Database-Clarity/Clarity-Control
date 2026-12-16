@@ -561,7 +561,7 @@ const lines = file.descriptions[perk.description].en;`;
     [
       'versions',
       'Versions and compatibility',
-      `<p>The header's <code>format</code> and the URL's <code>v2</code> identify the file format. Adding or removing a key, type, or symbol present in a file is a breaking vocabulary change. Your reader must ignore unknown keys. New engine symbols stay out of an existing partner file until its owner chooses them. Kept URLs freeze when their vocabulary would break.</p>`,
+      `<p>The header's <code>format</code> and the URL's <code>v2</code> identify the file format. The format can gain new keys, styles, and symbols, but they appear in a file only if its owner turns them on. Ignore anything your reader does not know. Only removing, renaming, or changing the meaning of something needs a new format version. A kept URL stops updating if something it uses is removed, renamed, or changed.</p>`,
     ],
     [
       'display',

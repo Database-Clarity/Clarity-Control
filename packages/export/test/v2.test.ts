@@ -19,6 +19,7 @@ import {
   markerChange,
   markerSet,
   newStyleFile,
+  outputTokens,
   projectIndex,
   standsIn,
   styleFormats,
@@ -36,6 +37,7 @@ import {
 import { configSchema, immutableChanges, migrateConfig, unknownCategories } from '../src/config.js';
 import { emptyNotes, transform } from '../src/v2/transform.js';
 import { lowerInput } from '../src/elementTags.js';
+import { formatChange } from '../src/site/format-change.js';
 import { featureTable, formatSchema } from '../src/site/reference/features.js';
 import { referenceDecoderSource } from '../decoder/decode-v2.mjs';
 import { editorDataInput, fixtureInput, heldBytes, liveInput, sha256 } from './helpers.js';
@@ -654,6 +656,67 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
       added: ['$.perks.*.parentHash:number', '$.perks.*.parentItem:string'],
       removed: ['$.perks.*.itemHash:number', '$.perks.*.itemName:string'],
     });
+  });
+
+  test('a kept format v2 URL breaks only on a removal, rename, retype, or respelling', () => {
+    const input = {
+      perks: {
+        ...globalsRows,
+        100: perk(100, 'Exotic', {
+          type: 'Armor Trait Exotic',
+          associated: [{ kind: 'key-context', hash: 101 }, 102],
+          itemHash: 401,
+          itemName: 'Owner',
+          updateTracker: { descriptions: { en: { lastUpdate: 1, updatedBy: 'Clarity' } } },
+        }),
+        101: perk(101, 'Verb one'),
+        102: perk(102, 'Verb two'),
+      },
+    } as unknown as LegacyInput;
+    for (const shape of ['lines', 'text'] as const) {
+      const full = file({ includeShowcase: true, keys: [...itemKeys] }, 'structured', shape);
+      full.format.elementTags = true;
+      const plain = file({ categories: ['verbs'], keys: [] }, 'structured', shape);
+      const tokens = outputTokens(full);
+      const rich = markerSet(compile(input, full, { catalog }).file, tokens);
+      const bare = markerSet(compile(input, plain, { catalog }).file, tokens);
+      expect(rich).toEqual(
+        expect.arrayContaining([
+          '$.perks.*.buildsOn[]:number',
+          '$.perks.*.references[]:number',
+          '$.perks.*.parentHash:number',
+          '$.perks.*.edited.*.by:string',
+          ...(shape === 'lines'
+            ? [
+                '$.descriptions[].*[].parts[].note[].parts[].text:string',
+                'class $.descriptions[].*[].parts[].symbol=arc',
+              ]
+            : []),
+        ]),
+      );
+      expect(formatChange(bare, rich, tokens)).toBeUndefined();
+      expect(formatChange(rich, bare, tokens)).toBeUndefined();
+
+      const retyped = rich.map((marker) =>
+        marker.replace('parentHash:number', 'parentHash:string'),
+      );
+      expect(formatChange(rich, retyped, tokens)).toEqual({
+        added: ['$.perks.*.parentHash:string'],
+        removed: [],
+      });
+      expect(formatChange(rich, [...rich, '$.perks.*.parentHash:string'], tokens)).toBeDefined();
+      for (const gone of [
+        '$.perks.*.itemHash:number',
+        'class $.descriptions[].*[].parts[].symbol=retired',
+        'class $.descriptions[].*[].parts[].note[].parts[].style[]=retired',
+        'token "(retired)"',
+      ])
+        expect(formatChange([...bare, gone], bare, tokens)?.removed).toHaveLength(1);
+      const category = 'value $.perks.*.category=';
+      expect(
+        formatChange([...bare, `${category}verbs`], [...bare, `${category}keyword`], tokens),
+      ).toEqual({ added: [`${category}keyword`], removed: [`${category}verbs`] });
+    }
   });
 
   test('imports across excluded rows and globals still resolve (filters never break imports)', () => {
