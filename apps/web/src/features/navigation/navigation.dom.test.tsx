@@ -3,7 +3,8 @@ import armourIcons from './exotic-armor-icons.json';
 import { act, createContext, createElement, Profiler, useContext, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
-import type { CompendiumData, Tooltip } from '@clarity/core';
+import { dataVersion, type CompendiumData, type Tooltip } from '@clarity/core';
+import { checkDataVersion } from '../../services/dataVersion';
 import { DraftList, draftRows } from './DraftList';
 import { FinderIcon } from './FinderIcon';
 import { type EditorData, useDataStore } from '../../stores/data';
@@ -2160,6 +2161,28 @@ afterEach(() => {
 });
 
 
+describe('data file notices', () => {
+  const data = useDataStore.getState();
+  afterEach(() => useDataStore.setState(data, true));
+  it('says when the copies did not load, with Retry, and lists unreadable tooltips', () => {
+    render();
+    const bundle = { unreadable: [10, 11] };
+    act(() =>
+      useDataStore.setState({
+        status: 'ready',
+        copies: 'failed',
+        data: { items: { 10: { name: 'Rampage' } }, bundle } as unknown as EditorData,
+      }),
+    );
+    expect(ids()).toEqual(['unreadable-tooltips', 'compendium-copies']);
+    expect(host.textContent).toContain('cannot read 2 tooltips: Rampage, 11. They cannot be edited');
+    const retry = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Retry')!;
+    act(() => retry.click());
+    expect(useDataStore.getState().copies).toBe('loading');
+    expect(ids()).toEqual(['unreadable-tooltips']);
+  });
+});
+
 describe('conflict notices', () => {
   it('shows failed globals draft storage in the shell until recovery', () => {
     render();
@@ -2246,5 +2269,16 @@ describe('conflict notices', () => {
     act(() => keepButton!.click());
     expect(keep).toHaveBeenCalledTimes(1);
   });
+});
+
+// Last: only a page reload takes this back.
+it('asks for a reload once the data is newer than this build', () => {
+  render();
+  act(() => checkDataVersion(dataVersion));
+  expect(ids()).toEqual([]);
+  act(() => checkDataVersion(dataVersion + 1));
+  expect(ids()).toEqual(['site-updated']);
+  expect(host.textContent).toContain('Reload this page before you save. Your drafts are kept.');
+  expect(host.querySelector('button')!.textContent).toBe('Reload');
 });
 });

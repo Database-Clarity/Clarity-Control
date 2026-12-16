@@ -11,6 +11,7 @@ import {
 } from '@clarity/core';
 import type { SaveConflict } from '../../services/api';
 import {
+  pendingDraft,
   retainedCompendiumReview,
   retainedRevisions,
   sameDraftContent,
@@ -159,6 +160,26 @@ function reconcileOne(
   mine: Drafts[string],
   theirs: Drafts[string],
 ): Drafts[string] {
+  // A link whose copy is still loading was never edited where it is pending: merge the rest, and
+  // take the link of the side that edited it or has its copy.
+  if ([ancestor, mine, theirs].some((draft) => draft && pendingDraft(draft))) {
+    const bare = (draft: Drafts[string]): Drafts[string] => ({
+      ...draft,
+      base: { ...draft.base, compendium: undefined },
+      next: { ...draft.next, compendium: undefined },
+    });
+    const merged = reconcileOne(ancestor && bare(ancestor), bare(mine), bare(theirs));
+    const link = ({ compendium }: Tooltip) => stableStringify(compendium ?? null);
+    const { base, next } =
+      pendingDraft(theirs) || (!pendingDraft(mine) && link(mine.base) !== link(mine.next))
+        ? mine
+        : theirs;
+    return {
+      ...merged,
+      base: { ...merged.base, compendium: base.compendium },
+      next: { ...merged.next, compendium: next.compendium },
+    };
+  }
   // Keep the newer base: the other tab's when it moved, otherwise mine.
   const base =
     ancestor && stableStringify(theirs.base) === stableStringify(ancestor.base)

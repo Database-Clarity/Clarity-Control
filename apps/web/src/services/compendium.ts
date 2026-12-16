@@ -4,6 +4,7 @@ import { fetchJson } from './http';
 import { apiRequest } from './api';
 import { requestError } from './httpError';
 import { bundleUrl } from './bundle';
+import { whenCopiesReady } from '../stores/data';
 import {
   bindSourceWorker,
   createWorkerBridge,
@@ -15,8 +16,7 @@ export const compendiumDataUrl =
   'https://raw.githubusercontent.com/Database-Clarity/Compendium-data/main/compendium.json';
 export const compendiumDatasetScope = `${bundleUrl}|${compendiumDataUrl}`;
 export const compendiumGuidanceScope =
-  (import.meta.env.DEV && import.meta.env.VITE_COMPENDIUM_GUIDANCE_SCOPE) ||
-  compendiumDatasetScope;
+  (import.meta.env.DEV && import.meta.env.VITE_COMPENDIUM_GUIDANCE_SCOPE) || compendiumDatasetScope;
 let cached: { value: CompendiumData; at: number } | undefined;
 let pending: Promise<CompendiumData> | undefined;
 let pendingBridge: ReturnType<typeof createWorkerBridge> | undefined;
@@ -54,7 +54,9 @@ export function loadCompendium(force = false): Promise<CompendiumData> {
   if (!force && pending) return pending;
   const id = ++started;
   const request: Promise<CompendiumData> = fetchSource()
-    .then((value) => {
+    .then(async (value) => {
+      // Everything that compares the sheet with saved copies starts from this data.
+      await whenCopiesReady();
       const tracked = {
         ...value,
         tabs: value.tabs.filter((tab) => isTrackedCompendiumTab(tab.name)),

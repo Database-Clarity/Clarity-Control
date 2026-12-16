@@ -775,7 +775,10 @@ describe('Review → Batches', () => {
       finishCreate = resolve;
     });
     const fetchBatch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === 'https://worker.example/batches' && init?.method === 'POST')
+      if (
+        String(input) === 'https://worker.example/batches?dataVersion=1' &&
+        init?.method === 'POST'
+      )
         await release;
       return fixture.fetch(input, init);
     });

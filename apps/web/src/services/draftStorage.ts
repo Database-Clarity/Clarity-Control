@@ -1,4 +1,5 @@
 import {
+  compendiumLinkRefSchema,
   languages,
   publishOpIdSchema,
   stableStringify,
@@ -10,6 +11,7 @@ import {
   translationRevisionsSchema,
   type TranslationRevisions,
 } from '../../../../packages/core/src/translationRevision';
+import { isPendingLink, pendingCell } from './pendingCopy';
 
 export const draftSchema = z.object({
   base: tooltipSchema,
@@ -17,6 +19,17 @@ export const draftSchema = z.object({
   changedAt: z.iso.datetime().optional(),
   translationRevisions: translationRevisionsSchema.optional(),
   compendiumReviewAt: z.iso.datetime().optional(),
+  /**
+   * Only in storage: the links of a draft made while its Compendium copy was still loading, which
+   * `base` and `next` then leave out. An older build ignores this and sees a link neither side
+   * changed, so a save from there still keeps the stored one (the Worker's three-way merge).
+   */
+  pendingLinks: z
+    .object({
+      base: compendiumLinkRefSchema.optional(),
+      next: compendiumLinkRefSchema.optional(),
+    })
+    .optional(),
 });
 
 export const draftsSchema = z
@@ -29,6 +42,50 @@ export const draftsSchema = z
     'Draft keys and tooltip hashes must match',
   );
 export type Drafts = z.infer<typeof draftsSchema>;
+
+type Sides = Pick<Drafts[string], 'base' | 'next'>;
+/** Whether the draft holds a Compendium copy that is still loading (pendingCopy.ts). */
+export const pendingDraft = ({ base, next }: Sides) =>
+  isPendingLink(base.compendium) || isPendingLink(next.compendium);
+
+/** The drafts as stored: a copy that is still loading is named, never written as if it were one. */
+function toStored(drafts: Drafts): Drafts {
+  if (!Object.values(drafts).some(pendingDraft)) return drafts;
+  const ref = ({ compendium: link }: Tooltip) => {
+    if (!isPendingLink(link)) return;
+    const { snapshot, ...rest } = link;
+    return { ...rest, copy: snapshot.pendingCopy };
+  };
+  const bare = (tooltip: Tooltip) =>
+    isPendingLink(tooltip.compendium) ? { ...tooltip, compendium: undefined } : tooltip;
+  return Object.fromEntries(
+    Object.entries(drafts).map(([key, draft]) => [
+      key,
+      pendingDraft(draft)
+        ? {
+            ...draft,
+            base: bare(draft.base),
+            next: bare(draft.next),
+            pendingLinks: { base: ref(draft.base), next: ref(draft.next) },
+          }
+        : draft,
+    ]),
+  );
+}
+
+function fromStored(drafts: Drafts): Drafts {
+  return Object.fromEntries(
+    Object.entries(drafts).map(([key, { pendingLinks, ...draft }]) => {
+      for (const side of ['base', 'next'] as const) {
+        const ref = pendingLinks?.[side];
+        if (!ref) continue;
+        const { copy, ...link } = ref;
+        draft[side] = { ...draft[side], compendium: { ...link, snapshot: pendingCell(copy) } };
+      }
+      return [key, draft];
+    }),
+  );
+}
 
 /** Keep the review marker only while its snapshot is still the pending Compendium change. */
 export function retainedCompendiumReview(
@@ -259,7 +316,7 @@ export function createIndexedDbBucket(
             const parsed = schema.safeParse(request.result ?? {});
             if (parsed.success) {
               expected = JSON.stringify(request.result ?? {});
-              resolve(parsed.data);
+              resolve(fromStored(parsed.data));
             } else reject(new Error(`Stored drafts are invalid: ${parsed.error.message}`));
           };
           transaction.onabort = () => reject(transaction.error ?? new Error('Draft read aborted'));
@@ -269,7 +326,8 @@ export function createIndexedDbBucket(
         db.close();
       }
     },
-    async write(drafts) {
+    async write(current) {
+      const drafts = toStored(current);
       const db = await openDatabase();
       try {
         await new Promise<void>((resolve, reject) => {

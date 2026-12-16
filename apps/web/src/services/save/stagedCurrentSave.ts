@@ -8,6 +8,7 @@ import {
 import { conflictSchema, type Change, type SaveResult } from '../api';
 import { apiRequest, failure } from '../apiAuth';
 import { assertNoGlobalAggregates } from '../globalsFlag';
+import { assertCopiesLoaded } from '../pendingCopy';
 
 const rawSource = 'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database';
 const route = '/save/stage';
@@ -72,7 +73,10 @@ export async function stageCurrentSave(
   const checkSession = () => {
     if (!proceed()) throw new Error('Your login or drafts changed. The remaining drafts are kept.');
   };
-  const bytes = new TextEncoder().encode(JSON.stringify({ changes, message, noTranslationImpact }));
+  const body = JSON.stringify({ changes, message, noTranslationImpact });
+  // Sent in encoded parts, which apiRequest cannot check.
+  assertCopiesLoaded(body);
+  const bytes = new TextEncoder().encode(body);
   let parts = 0;
   for (let start = 0; start < bytes.length; start += currentSavePartBytes) {
     checkSession();

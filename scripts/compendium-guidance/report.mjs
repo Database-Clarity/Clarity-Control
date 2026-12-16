@@ -21,11 +21,12 @@ const server = await createServer({
 });
 try {
   const load = (file) => server.ssrLoadModule(path.join(root, file));
-  const [core, generator, bundleModule, schema, queue, categoriesModule, progress, rapid, guided] =
+  const [core, generator, bundleModule, copies, schema, queue, categoriesModule, progress, rapid, guided] =
     await Promise.all([
       load('packages/core/src/index.ts'),
       load('apps/web/src/services/generator.ts'),
       load('apps/web/src/services/bundle.ts'),
+      load('apps/web/src/services/compendiumCopies.ts'),
       load('apps/web/src/features/compendium/guidanceSchema.ts'),
       load('apps/web/src/features/compendium/reviewQueue.ts'),
       load('apps/web/src/features/compendium/reviewCategories.ts'),
@@ -43,8 +44,10 @@ try {
   const [catalog, bundle] = await Promise.all([
     generator.loadGenerator(),
     bundleFile
-      ? readFile(bundleFile, 'utf8').then((raw) => bundleModule.bundleSchema.parse(JSON.parse(raw)))
-      : bundleModule.loadBundle(),
+      ? readFile(bundleFile, 'utf8').then((raw) =>
+          copies.completeBundle(bundleModule.bundleSchema.parse(JSON.parse(raw))),
+        )
+      : copies.loadCompleteBundle(),
   ]);
   const editor = { ...catalog, bundle };
   const fingerprint = progress.sourceFingerprint(source.tabs);

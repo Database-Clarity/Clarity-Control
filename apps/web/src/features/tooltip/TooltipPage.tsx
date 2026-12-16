@@ -40,6 +40,7 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import { apiUrl } from '../../services/api';
+import { unreadableMessage } from '../../services/bundle';
 import { importGlobals, previewNumberGlobals } from '../../services/tooltipImports';
 import { tooltipSourceCommit, useDataStore, type EditorData } from '../../stores/data';
 import type { Drafts } from '../../services/draftStorage';
@@ -509,7 +510,8 @@ function TooltipWorkspace({
   const canonical = canonicalHash(requestedHash, data);
   const hash = readOnly ? requestedHash : canonical;
   const item = archivedItemFor(hash, data);
-  if (!item && !data.bundle.tooltips[hash] && !future?.[hash])
+  const unreadable = data.bundle.unreadable?.includes(hash);
+  if (!item && !data.bundle.tooltips[hash] && !future?.[hash] && !unreadable)
     return work?.mode === 'active' ? (
       // A queued entry that no longer exists: say so, and keep the way on.
       <p className={styles.queueGone} role="status">
@@ -534,6 +536,11 @@ function TooltipWorkspace({
     access.reason = 'Read-only: open this batch in Review → Batches to change English.';
   if (readOnly || (!item && hash > 3 && !batchEditing))
     access.reason = 'Archived tooltip — read only';
+  else if (
+    unreadable ||
+    variantHashes(hash, data).some((variant) => data.bundle.unreadable?.includes(variant))
+  )
+    access.reason = `Read-only: ${unreadableMessage}`;
   else if (pausedForOtherTab && !access.reason)
     access.reason = 'Paused: another tab changed your drafts. Answer the notice above.';
 

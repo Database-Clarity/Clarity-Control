@@ -85,6 +85,7 @@ import { createTagSelectionStore, tagSelection } from './elementTags';
 import { MarkupRow } from './markupRow/MarkupRow';
 import { SuggestChip } from './markupRow/SuggestChip';
 import { chipHost, chipsExtension, type Chip } from './markupRow/chips';
+import { useDataStore } from '../../stores/data';
 import { useSettingsStore, type SuggestAccept } from '../../stores/settings';
 import {
   ConflictPanel,
@@ -419,6 +420,7 @@ export function ClarityEditor({
   // identity while typing, so they are compared again only when one of them is edited.
   const savedVersion = workingDiff?.saved;
   const workingVersion = workingDiff?.current;
+  const copies = useDataStore((state) => state.copies);
   const otherFieldsChanged = useMemo(
     () =>
       fieldsChanged(
@@ -435,6 +437,7 @@ export function ClarityEditor({
           compendium: workingVersion?.compendium,
         },
       ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a copy arrives inside the same link.
     [
       savedVersion?.associated,
       savedVersion?.custom,
@@ -444,6 +447,7 @@ export function ClarityEditor({
       workingVersion?.custom,
       workingVersion?.archive,
       workingVersion?.compendium,
+      copies,
     ],
   );
   const changed =

@@ -12,6 +12,8 @@ import {
 } from '@clarity/core';
 import { loadGenerator, loadSandboxConflicts } from '../services/generator';
 import { loadBundle, type Bundle } from '../services/bundle';
+import { completeBundle, fetchCopies, fillCopies } from '../services/compendiumCopies';
+import { checkDataVersion } from '../services/dataVersion';
 import { errorMessage } from '../services/http';
 import {
   applySavedOverlay,
@@ -54,8 +56,16 @@ interface DataState {
   error: string | null;
   /** A background reload (Review's Refresh) is running; the loaded data stays on screen. */
   refreshing: boolean;
-  /** `background`: keep the current data and status while the new data loads (needs data). */
-  load(options?: { background?: boolean }): Promise<void>;
+  /**
+   * The Compendium copies (link snapshots), which load after the data. Until 'ready', links can
+   * hold a stand-in (services/pendingCopy.ts): text is complete, and Compendium data is not.
+   */
+  copies: 'ready' | 'loading' | 'failed';
+  /**
+   * `background`: keep the current data and status while the new data loads (needs data).
+   * `fresh`: ask past GitHub's cache, and keep what is loaded when that fails.
+   */
+  load(options?: { background?: boolean; fresh?: boolean }): Promise<void>;
 }
 
 /**
@@ -127,6 +137,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   data: null,
   error: null,
   refreshing: false,
+  copies: 'ready',
   async load(options) {
     if (get().status === 'loading' || get().refreshing) return;
     const background = !!options?.background && get().status === 'ready' && !!get().data;
@@ -138,9 +149,13 @@ export const useDataStore = create<DataState>((set, get) => ({
       const navigation = import('../features/navigation/catalog').catch(() => undefined);
       const [catalog, bundle] = await Promise.all([
         loadGenerator(),
-        loadBundle(),
+        loadBundle(undefined, options?.fresh),
         useMarksStore.getState().load(),
       ]);
+      checkDataVersion(bundle.dataVersion);
+      // The first data shows without its Compendium copies. Later data waits for them, so views
+      // that have them never lose them again.
+      if (get().data && get().copies === 'ready') await completeBundle(bundle);
       const picks =
         hasSandboxTargets(bundle.sandboxPointers) || bundle.aliasGroups
           ? await conflicts
@@ -173,12 +188,80 @@ export const useDataStore = create<DataState>((set, get) => ({
       await nextTask();
       // A save that finished meanwhile still shows (the finder then groups this data itself).
       if (savedOverlayVersion() !== overlay) data = assemble();
-      set({ status: 'ready', data, refreshing: false });
+      const complete = fillCopies(Object.values(bundle.tooltips));
+      const copies = complete ? 'ready' : get().copies === 'failed' ? 'failed' : 'loading';
+      set({ status: 'ready', data, refreshing: false, copies });
+      if (!complete) void loadCopies();
     } catch (error) {
-      set({ status: 'error', error: errorMessage(error), refreshing: false });
+      if (options?.fresh) set({ refreshing: false });
+      else set({ status: 'error', error: errorMessage(error), refreshing: false });
     }
   },
 }));
+
+let wake: (() => void) | undefined;
+let loadingCopies = false;
+/** Brings the copies in behind the data, retrying until they are all here. */
+async function loadCopies(): Promise<void> {
+  if (loadingCopies) return;
+  loadingCopies = true;
+  const { getState, setState } = useDataStore;
+  for (let attempt = 0; getState().copies !== 'ready'; attempt++) {
+    if (attempt > 0) {
+      const delay = [1_000, 3_000][attempt - 1] ?? 30_000;
+      if (attempt > 2) setState({ copies: 'failed' });
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, delay);
+        wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+    }
+    const { data } = getState();
+    const filled = () => {
+      const snapshot = getState().data?.tooltipSnapshot;
+      return !!snapshot && fillCopies(Object.values(snapshot.tooltips));
+    };
+    try {
+      await fetchCopies(data!.bundle.sourceCommit, attempt > 0);
+      if (filled()) setState({ copies: 'ready' });
+      // The copies belong to another commit and lack one this data names: take both again.
+      else if (attempt > 0) await getState().load({ background: true, fresh: true });
+    } catch {
+      // Offline, or the file is not there: the next attempt asks again.
+    }
+  }
+  wake = undefined;
+  loadingCopies = false;
+}
+
+/** Asks for the copies again now, instead of at the next automatic attempt. */
+export function retryCopies(): void {
+  if (useDataStore.getState().copies !== 'failed') return;
+  useDataStore.setState({ copies: 'loading' });
+  wake?.();
+}
+
+/**
+ * Resolves once the loaded tooltips hold their Compendium copies, and rejects when those do not
+ * load (they are still retried). Whatever reads, compares, or saves a copy waits here.
+ */
+export function whenCopiesReady(): Promise<void> {
+  const here = ({ status, copies }: DataState) =>
+    status === 'idle' || (status === 'ready' && copies === 'ready');
+  if (here(useDataStore.getState())) return Promise.resolve();
+  retryCopies();
+  return new Promise((resolve, reject) => {
+    const stop = useDataStore.subscribe((state) => {
+      if (here(state)) resolve();
+      else if (state.copies === 'failed')
+        reject(new Error('The saved Compendium copies could not be loaded'));
+      else return;
+      stop();
+    });
+  });
+}
 
 /**
  * A saved removal shows at once, with the document the server stored, and survives in-app data

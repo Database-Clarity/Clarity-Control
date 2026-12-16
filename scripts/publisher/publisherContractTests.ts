@@ -4242,6 +4242,27 @@ export function registerPublisherContractTests(
       );
     },
   );
+  it('moves Compendium copies to their own file in the same commit, and stores them as before', async () => {
+    const f = await setup();
+    const compendium = {
+      gid: '1',
+      rowKey: 'Row',
+      snapshot: { plain: 'Copy', runs: [{ text: 'Copy' }] },
+      snapshotAt: '2026-11-03T00:00:00Z',
+    };
+    f.change(D, { 'tooltips/123.json': { ...f.tooltip, compendium } });
+    const head = f.git.head(D)!;
+    f.pub.bundle();
+    const tree = f.git.tree(f.git.head('refs/heads/editor-data-bundle')!);
+    const bundle = f.pub.read<Record<string, any>>(tree, 'bundle.json')!;
+    const file = f.pub.read<Record<string, any>>(tree, 'compendium-copies.json')!;
+    expect(bundle.dataVersion).toBe(1);
+    expect([bundle.sourceCommit, file.sourceCommit]).toEqual([head, head]);
+    expect(bundle.tooltips[123]).not.toHaveProperty('compendium');
+    const { copy, ...link } = bundle.compendiumLinks[123];
+    expect({ ...link, snapshot: file.copies[copy] }).toEqual(compendium);
+    expect(f.git.head(D)).toBe(head);
+  });
   it('bundle.json never copies entry marks', async () => {
     const f = await setup();
     for (const marks of [

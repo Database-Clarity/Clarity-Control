@@ -14,12 +14,13 @@ const server = await createServer({
 });
 try {
   const load = (file) => server.ssrLoadModule(path.join(root, file));
-  const [core, generator, bundles, queue, rapid, progress, display, codec, inputs] =
+  const [core, generator, bundles, copies, queue, rapid, progress, display, codec, inputs] =
     await Promise.all(
       [
         'packages/core/src/index.ts',
         'apps/web/src/services/generator.ts',
         'apps/web/src/services/bundle.ts',
+        'apps/web/src/services/compendiumCopies.ts',
         'apps/web/src/features/compendium/reviewQueue.ts',
         'apps/web/src/features/compendium/rapidReview.ts',
         'apps/web/src/features/compendium/reviewProgress.ts',
@@ -37,7 +38,7 @@ try {
   // Same editor as the app loads: accepted alias groups and sandbox picks are composed
   // here too, so the shipped cache key and its matches agree with the runtime matcher.
   const catalog = await generator.loadGenerator();
-  const bundle = await bundles.loadBundle();
+  const bundle = await copies.loadCompleteBundle();
   const conflicts =
     bundle.aliasGroups || core.hasSandboxTargets(bundle.sandboxPointers)
       ? await generator.loadSandboxConflicts()

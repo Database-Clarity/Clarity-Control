@@ -3,8 +3,8 @@ import { canonicalHash } from '../../features/navigation/catalog';
 import { isEnhancedPair, variantForm } from '../../features/tooltip/variants';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import type { Drafts } from '../draftStorage';
-import { reviewSaveChanges } from './state';
+import { pendingDraft, type Drafts } from '../draftStorage';
+import { openWithCopies, reviewSaveChanges } from './state';
 
 /** The editor that owns the text of a derived enhanced record. Real aliases have their own recovery. */
 export function combinedDraftBase(hash: number, data: EditorData | null): number | undefined {
@@ -45,6 +45,8 @@ export function openDraftSaveReview(): void {
     ),
   );
   if (!Object.keys(submitted).length) return;
+  // Waits, then reviews the drafts as they are by then.
+  if (Object.values(submitted).some(pendingDraft)) return openWithCopies(openDraftSaveReview);
   reviewSaveChanges(
     Object.values(submitted).map(({ base, next, translationRevisions }) => ({
       hash: next.hash,

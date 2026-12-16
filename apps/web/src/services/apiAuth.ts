@@ -1,6 +1,9 @@
 import * as z from 'zod/mini';
 import { languages } from '../../../../packages/core/src/languageCodes';
 import { dropRejectedSession, sessionToken } from './session';
+import { withDataVersion } from '../../../../packages/core/src/dataVersion';
+import { noteRefusedVersion } from './dataVersion';
+import { assertCopiesLoaded } from './pendingCopy';
 export {
   setSession,
   clearSession,
@@ -85,10 +88,12 @@ export function endpoint(path: string): string {
   return `${apiUrl}${path}`;
 }
 
-export function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
+export async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
+  assertCopiesLoaded(init.body);
   const headers = new Headers(init.headers);
   for (const [name, value] of Object.entries(authorization())) headers.set(name, value);
-  return fetch(endpoint(path), { ...init, credentials: 'omit', headers });
+  const url = endpoint(withDataVersion(path, init.method));
+  return noteRefusedVersion(await fetch(url, { ...init, credentials: 'omit', headers }));
 }
 
 export async function failure(response: Response): Promise<never> {

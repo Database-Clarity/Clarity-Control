@@ -30,6 +30,7 @@ try {
       'packages/core/src/index.ts',
       'apps/web/src/services/generatorSchema.ts',
       'apps/web/src/services/bundleSchema.ts',
+      'apps/web/src/services/pendingCopy.ts',
       'apps/web/src/features/compendium/reviewQueue.ts',
       'apps/web/src/features/compendium/rapidReview.ts',
       'apps/web/src/features/compendium/reviewProgress.ts',
@@ -93,6 +94,12 @@ try {
       aliases: app.aliasesSchema.parse(aliases),
       bundle: app.bundleSchema.parse(bundle),
     };
+    if (bundle.compendiumLinks) {
+      const { copies } = await fetchJson('bundle', app.compendiumCopiesFile);
+      for (const { compendium: link } of Object.values(editor.bundle.tooltips))
+        if (app.isPendingLink(link))
+          link.snapshot = app.compendiumCellSchema.parse(copies[link.snapshot.pendingCopy]);
+    }
     const source = app.compendiumDataSchema.parse(rawSource);
     source.tabs = source.tabs.filter((tab) => app.isTrackedCompendiumTab(tab.name));
     const result = app.withCompendiumMatchingIndex(source, () =>

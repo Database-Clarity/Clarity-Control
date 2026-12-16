@@ -247,6 +247,13 @@ bundle.json `globals` holds the globals catalogue at the bundle's sourceCommit: 
 catalogue page order plus the public sync header (the Worker's publicGlobalSync), or null when
 the catalogue files are malformed. The editor reads its finder lists from it; the Worker serves
 only the opened entry and handles writes.
+The same commit writes `compendium-copies.json`: each distinct Compendium copy (a link's
+`snapshot`) once, named by a digest of its content. bundle.json holds the rest of each link in
+`compendiumLinks`, naming its copy, and its tooltips hold no `compendium`; the stored tooltip files
+are unchanged. The editor shows bundle.json first and loads the copies behind it. bundle.json also
+carries `dataVersion` (packages/core/src/dataVersion.ts), which says when to raise it. Install a
+build that raises it, or that moves data out of bundle.json, only after the web and the Worker that
+know that version are live.
 The same commit writes `global-usages.json` with a row for every live global, including globals
 with no uses. The Globals workspace checks the artifact against the bundle source commit,
 generator item pairing, and effective import aliases and groups. It calculates usages for the
@@ -304,7 +311,8 @@ bundle just published). would-be-commits.json lists prerequisite commits; when c
 no Git bundle is emitted. Otherwise fetch would-be-commits.bundle into a clone containing those
 prerequisites to inspect the simulated heads.
 
-The publisher owns bundle.json and global-usages.json on editor-data-bundle. Each bundle push
+The publisher owns bundle.json, compendium-copies.json, and global-usages.json on
+editor-data-bundle. Each bundle push
 carries every other file of the previous bundle forward byte-identical, so the report catalogs
 (report-items.json and report-items.worker.json, read by web Reports and the Worker's /reports)
 survive it. Two jobs outside the publish concurrency group rebuild them with the original inputs

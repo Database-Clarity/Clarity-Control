@@ -15,6 +15,7 @@ import {
   type AliasItems,
   type Aliases,
   type SandboxConflicts,
+  withDataVersion,
 } from '@clarity/core';
 import publisherConfig from '../../../config/publisher.json';
 import { signToken } from '../src/crypto.js';
@@ -172,7 +173,7 @@ it('measures cold and warm grouped save, publish, and rollback push on real gene
                 : route === 'push-largest'
                   ? { hashes: largest }
                   : { hashes: [hash], expected: { [hash]: expected } };
-          const request = new Request(`https://api.example/${path}`, {
+          const request = new Request(`https://api.example${withDataVersion(`/${path}`, 'POST')}`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${token}`, Origin: f.env.SITE_ORIGIN },
             body: JSON.stringify(value),
