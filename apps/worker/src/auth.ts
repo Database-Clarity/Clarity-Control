@@ -47,45 +47,28 @@ export function siteOrigins(env: Pick<Env, 'SITE_ORIGIN' | 'SITE_ORIGINS'>): str
 
 /**
  * The registered GitHub callback of every address this Worker answers on: `OAUTH_CALLBACK_URL`
- * plus the comma-separated `OAUTH_CALLBACK_URLS`. Entries that are not a bare https URL ending in
- * `/auth/callback` are ignored rather than trusted.
+ * plus the comma-separated `OAUTH_CALLBACK_URLS`. Entries that are not exactly
+ * `https://<host>/auth/callback` (or http on localhost) are ignored rather than trusted.
  */
 export function callbackUrls(env: Pick<Env, 'OAUTH_CALLBACK_URL' | 'OAUTH_CALLBACK_URLS'>): URL[] {
-  const urls = URL.canParse(env.OAUTH_CALLBACK_URL) ? [new URL(env.OAUTH_CALLBACK_URL)] : [];
-  for (const entry of (env.OAUTH_CALLBACK_URLS ?? '').split(',')) {
-    const value = entry.trim();
-    if (!URL.canParse(value)) continue;
-    const url = new URL(value);
-    if (
-      url.protocol === 'https:' &&
-      url.origin + url.pathname === value &&
-      url.pathname.endsWith('/auth/callback')
-    )
-      urls.push(url);
-  }
-  return urls;
+  return `${env.OAUTH_CALLBACK_URL},${env.OAUTH_CALLBACK_URLS ?? ''}`
+    .split(',')
+    .flatMap((entry) => {
+      const value = entry.trim();
+      if (!URL.canParse(value)) return [];
+      const url = new URL(value);
+      const secure = url.protocol === 'https:';
+      const local = url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+      return (secure || local) && value === `${url.origin}/auth/callback` ? [url] : [];
+    });
 }
 
-/**
- * Answers sign-in on the address the request arrived on, with that address's own registered
- * callback; an address without one has no sign-in. Returns undefined for every other request.
- * A callback below a path prefix (oauth.d2clarity.com/control) marks a host shared with other
- * Workers: nothing but its login start and callback exists there.
- */
-export function signInRoute(request: Request, env: Env): Promise<Response> | undefined {
-  const url = new URL(request.url);
-  const registered = callbackUrls(env);
-  const own = registered.find((entry) => entry.origin === url.origin);
-  if (own && request.method === 'GET') {
-    if (url.pathname === own.pathname) return callback(request, env, own);
-    if (url.pathname === `${signInPath(own)}/login`) return login(request, env, own);
-  }
-  const shared = registered.some(
-    (entry) => entry.hostname === url.hostname && entry.pathname !== '/auth/callback',
-  );
-  if (shared || (request.method === 'GET' && /^\/auth\/(login|callback)$/.test(url.pathname)))
-    throw new HttpError(404, 'Endpoint not found');
-  return undefined;
+/** The callback registered for the address a request arrived on; without one it has no sign-in. */
+function ownCallback(request: Request, env: Env): URL {
+  const { origin } = new URL(request.url);
+  const own = callbackUrls(env).find((url) => url.origin === origin);
+  if (!own) throw new HttpError(404, 'Endpoint not found');
+  return own;
 }
 
 export async function identity(request: Request, env: Env): Promise<Identity> {
@@ -94,18 +77,13 @@ export async function identity(request: Request, env: Env): Promise<Identity> {
   return verifyToken(authorization.slice(7), env.SESSION_SECRET, sessionSchema);
 }
 
-/** `/auth`, or `/control/auth` on the shared host. */
-const signInPath = (own: URL) => own.pathname.slice(0, -'/callback'.length);
-/** `clarity_oauth`, or `clarity_control_oauth` on the shared host. */
-const cookieName = (own: URL) =>
-  `clarity${signInPath(own).slice(0, -'/auth'.length).replaceAll('/', '_')}_oauth`;
-
 function stateCookie(own: URL, value: string, maxAge: number): string {
   const secure = own.protocol === 'https:' ? '; Secure' : '';
-  return `${cookieName(own)}=${value}; HttpOnly; SameSite=Lax; Path=${signInPath(own)}; Max-Age=${maxAge}${secure}`;
+  return `clarity_oauth=${value}; HttpOnly; SameSite=Lax; Path=/auth; Max-Age=${maxAge}${secure}`;
 }
 
-async function login(request: Request, env: Env, own: URL): Promise<Response> {
+export async function login(request: Request, env: Env): Promise<Response> {
+  const own = ownCallback(request, env);
   const parameters = new URL(request.url).searchParams;
   const requested = parameters.get('site');
   const client = parameters.get('client');
@@ -142,17 +120,13 @@ async function login(request: Request, env: Env, own: URL): Promise<Response> {
   });
 }
 
-async function callback(request: Request, env: Env, own: URL): Promise<Response> {
-  const name = `${cookieName(own)}=`;
+export async function callback(request: Request, env: Env): Promise<Response> {
+  const own = ownCallback(request, env);
   const url = new URL(request.url);
   const state = url.searchParams.get('state');
-  const cookie = request.headers
-    .get('Cookie')
-    ?.split(';')
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(name))
-    ?.slice(name.length);
-  if (!state || state !== cookie)
+  // Any cookie of that name may match: another d2clarity.com site can set one that is sent first.
+  const cookies = request.headers.get('Cookie')?.split(';') ?? [];
+  if (!state || !cookies.some((part) => part.trim() === `clarity_oauth=${state}`))
     throw new HttpError(401, 'OAuth state mismatch; start sign-in again');
   const claims = await verifyToken(state, env.SESSION_SECRET, stateSchema);
   // Checked again here: the list may have shrunk since sign-in started. Nothing is sent to GitHub.

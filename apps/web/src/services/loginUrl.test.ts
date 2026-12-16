@@ -27,17 +27,4 @@ describe('loginUrl', () => {
       await urlFor({ origin: 'https://control.d2clarity.com', hostname: 'control.d2clarity.com' }),
     ).toBe('https://worker.example/auth/login?site=https%3A%2F%2Fcontrol.d2clarity.com');
   });
-
-  it('starts sign-in at its own address while requests keep the API address', async () => {
-    vi.stubEnv('VITE_SIGN_IN_URL', 'https://oauth.example/control/auth/login');
-    vi.stubGlobal('location', {
-      origin: 'https://control.d2clarity.com',
-      hostname: 'control.d2clarity.com',
-    });
-    const api = await import('./api');
-    expect(api.loginUrl('a-client')).toBe(
-      'https://oauth.example/control/auth/login?client=a-client&site=https%3A%2F%2Fcontrol.d2clarity.com',
-    );
-    expect(api.apiUrl).toBe('https://worker.example');
-  });
 });
