@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { EditorState, Transaction } from '@codemirror/state';
+import { EditorSelection, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, runScopeHandlers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, isolateHistory, undo } from '@codemirror/commands';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -21,6 +21,7 @@ function editor(text = doc, mode: SymbolReveal = 'popover') {
     state: EditorState.create({
       doc: text,
       extensions: [
+        EditorState.allowMultipleSelections.of(true),
         history(),
         symbolExtensions({ mode: () => mode, raw: () => false }),
         tagDeletion,
@@ -105,6 +106,34 @@ describe('Backspace and Delete next to hidden markup', () => {
     caret(view, solar.from);
     key(view, { key: 'Delete' });
     expect(text(view)).toBe('x Scorch and <yellow ab /> y');
+  });
+
+  it('Backspace and Delete work across hidden markup with multiple cursors', () => {
+    const view = editor();
+    view.dispatch({
+      selection: EditorSelection.create([
+        EditorSelection.cursor(solar.to),
+        EditorSelection.cursor(yellow.to),
+      ]),
+    });
+    key(view, { key: 'Backspace' });
+    expect(text(view)).toBe('x <solar Scorc /> and <yellow a /> y');
+    undo(view);
+    expect(text(view)).toBe(doc);
+    expect(view.state.selection.ranges.map((r) => [r.from, r.to])).toEqual([
+      [solar.to, solar.to],
+      [yellow.to, yellow.to],
+    ]);
+    view.dispatch({
+      selection: EditorSelection.create([
+        EditorSelection.cursor(solar.closeFrom),
+        EditorSelection.cursor(yellow.closeFrom),
+      ]),
+    });
+    key(view, { key: 'Delete' });
+    expect(text(view)).toBe('x <solar Scorch />and <yellow ab />y');
+    undo(view);
+    expect(text(view)).toBe(doc);
   });
 });
 

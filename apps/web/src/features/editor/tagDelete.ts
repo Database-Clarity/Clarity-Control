@@ -290,13 +290,20 @@ const selectionFilter = EditorState.transactionFilter.of((tr) => {
 function acrossHidden(forward: boolean, command: StateCommand) {
   return (view: EditorView) => {
     const { state } = view;
-    const range = state.selection.main;
-    if (state.readOnly || state.selection.ranges.length > 1 || !range.empty) return false;
-    const pos = pastHidden(state, range.head, forward);
-    if (pos === range.head) return false;
+    if (state.readOnly) return false;
+    let moved = false;
+    const ranges = state.selection.ranges.map((range) => {
+      if (!range.empty) return range;
+      const pos = pastHidden(state, range.head, forward);
+      if (pos === range.head) return range;
+      moved = true;
+      return EditorSelection.cursor(pos);
+    });
+    if (!moved) return false;
     let result: Transaction | null = null;
     command({
-      state: state.update({ selection: { anchor: pos } }).state,
+      state: state.update({ selection: EditorSelection.create(ranges, state.selection.mainIndex) })
+        .state,
       dispatch: (tr) => (result = tr),
     });
     const done = result as Transaction | null;
