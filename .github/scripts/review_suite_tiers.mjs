@@ -33,6 +33,7 @@ const PUBLISHER_TRIGGERS = [
   'scripts/schedule-prepare/**',
   'apps/web/src/features/review/**',
   // Global usages precomputed by the publisher (bundleAt).
+  'scripts/globals/census.ts',
   'apps/web/src/features/globals/usages.ts',
   'apps/web/src/features/globals/usageStamp.ts',
   'apps/web/src/features/navigation/canonicalHash.ts',
