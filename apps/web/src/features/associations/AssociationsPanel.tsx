@@ -9,7 +9,13 @@ import { useSaveState } from '../../services/save/state';
 import { canEditTooltipFields } from '../auth/permissions';
 import { canonicalHash, itemFor, tooltipFor } from '../navigation/catalog';
 import { TooltipSelectionFinder } from '../navigation/TooltipNavigation';
-import { associationTargetItems, associationKindLabels, moveAssociation } from './associations';
+import {
+  associationKindLabels,
+  associationTargetItems,
+  draftReferenceAdds,
+  moveAssociation,
+} from './associations';
+import { dismissKeyword, useKeywordSuggestions } from './keywordSuggestions';
 import { PanelRow } from '../../ui/PanelRow';
 import styles from './AssociationsPanel.module.scss';
 
@@ -34,6 +40,8 @@ export function AssociationsPanel({
   const tooltip = data ? (draft?.next ?? tooltipFor(hash, data)) : undefined;
   const membership = tooltip?.associated.map(({ hash }) => hash).join(',') ?? '';
   const editable = Boolean(apiUrl && hydrated && !saving && canEditTooltipFields(user));
+  const suggesting = editable && lang === 'en';
+  const suggested = useKeywordSuggestions(tooltip, suggesting && !suspended);
   const showPicker = !suspended && open && adding && editable;
   const excluded = useMemo(
     () =>
@@ -74,7 +82,18 @@ export function AssociationsPanel({
           // Collapsing ends an add, so expanding again shows the list without the picker.
           if (!next) setAdding(false);
         }}
-        summary={names.join(' · ')}
+        summary={
+          suggesting ? (
+            <span className={styles.summary}>
+              <span className={styles.names}>{names.join(' · ')}</span>
+              {suggested.length > 0 && (
+                <span className={styles.count}>{suggested.length} suggested</span>
+              )}
+            </span>
+          ) : (
+            names.join(' · ')
+          )
+        }
         actions={
           editable && (
             <button
@@ -138,9 +157,11 @@ export function AssociationsPanel({
                     <button
                       type="button"
                       aria-label={`Remove ${entry?.name ?? target}`}
-                      onClick={() =>
-                        change((entries) => entries.filter((entry) => entry.hash !== authoredHash))
-                      }
+                      onClick={() => {
+                        change((entries) => entries.filter((entry) => entry.hash !== authoredHash));
+                        // Removed by hand: a tag still in the text does not suggest it again.
+                        dismissKeyword(data, hash, target);
+                      }}
                     >
                       Remove
                     </button>
@@ -152,6 +173,52 @@ export function AssociationsPanel({
             );
           })}
         </ol>
+        {suggested.length > 0 && (
+          <>
+            <p className={styles.hint}>Suggested from tagged keywords</p>
+            <ul className={styles.selected} aria-label="Suggested associated tooltips">
+              {suggested.map((target) => {
+                const entry = itemFor(target, data);
+                const name = entry?.name ?? `Tooltip ${target}`;
+                const settle = (kind?: AssociationKind) => {
+                  if (kind)
+                    change((entries) => [
+                      ...entries,
+                      ...draftReferenceAdds(data, hash, entries, [{ hash: target, kind }]),
+                    ]);
+                  else dismissKeyword(data, hash, target);
+                  // The row goes away with its buttons, so keyboard focus moves to Add.
+                  addButton.current?.focus();
+                };
+                return (
+                  <li key={target}>
+                    {entry?.icon && <img src={`https://www.bungie.net${entry.icon}`} alt="" />}
+                    <Link to={`/t/${canonicalHash(target, data)}`}>{name}</Link>
+                    <span className={styles.actions}>
+                      <button
+                        type="button"
+                        aria-label={`${labels['key-context']} ${name}`}
+                        onClick={() => settle('key-context')}
+                      >
+                        {labels['key-context']}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`${labels.related} ${name}`}
+                        onClick={() => settle('related')}
+                      >
+                        {labels.related}
+                      </button>
+                      <button type="button" aria-label={`Dismiss ${name}`} onClick={() => settle()}>
+                        Dismiss
+                      </button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
         {targets && (
           <TooltipSelectionFinder
             key={hash}
