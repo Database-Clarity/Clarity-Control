@@ -53,11 +53,12 @@ export async function publicDecisions(env: Env) {
 
 async function readMarks(db: Database, role: string, after: number) {
   // Each note counts as the JSON it becomes, so no page can outgrow the limit.
+  // `+type` reads in `seq` order instead of sorting what the type index finds (D1 bills per row).
   const marks = db.prepare(
     `SELECT json_group_array(json_array(hash, type, by_id, at, note)) FILTER (WHERE size <= ?3) AS marks,
       max(seq) FILTER (WHERE size <= ?3) AS last, coalesce(max(size), 0) > ?3 AS more
-    FROM (SELECT *, sum(length(CAST(json_quote(note) AS BLOB)) + 120) OVER (ORDER BY seq) AS size
-      FROM entry_marks WHERE seq > ?2 AND type IN (${shownTypes}) ORDER BY seq)`,
+    FROM (SELECT *, sum(length(CAST(json_quote(note) AS BLOB)) + 120) OVER (ORDER BY seq ROWS UNBOUNDED PRECEDING) AS size
+      FROM entry_marks WHERE seq > ?2 AND +type IN (${shownTypes}) ORDER BY seq)`,
     role,
     after,
     pageBytes,
