@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `852a188a24b66acb23fb35fb4c6dfea5e4af1493` (v2).
-Runtime SHA-256: `e34fd1c923fca85c05526c711ef1ead2845e04071a6b755e164f50e0da106767`.
+Current template source: `c8b7daefd83f133571377bb5a862b5fde0ea099c` (v2).
+Runtime SHA-256: `d04c955ec835fbecbc93d629d5e22679fce86bf61076a4290b556c3378b6a66d`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -247,6 +247,11 @@ bundle.json `globals` holds the globals catalogue at the bundle's sourceCommit: 
 catalogue page order plus the public sync header (the Worker's publicGlobalSync), or null when
 the catalogue files are malformed. The editor reads its finder lists from it; the Worker serves
 only the opened entry and handles writes.
+The same commit writes `global-usages.json` with a row for every live global, including globals
+with no uses. The Globals workspace checks the artifact against the bundle source commit,
+generator item pairing, and effective import aliases and groups. It calculates usages for the
+viewed global when the artifact is missing or its inputs differ. To produce the artifact, pin
+the full `aliasFacts.items`, `aliases`, and `sandboxConflicts` at the configured `generatorSha`.
 It merges maintainer sandbox picks (config/sandbox-pointers.json, core mergeSandboxPointers with
 the config's generator `sandboxConflicts`) into the aliases it digests and exports, carries the
 picks in bundle.json, and its PIN declares `sandboxPointers`, which the Worker's
@@ -299,7 +304,7 @@ bundle just published). would-be-commits.json lists prerequisite commits; when c
 no Git bundle is emitted. Otherwise fetch would-be-commits.bundle into a clone containing those
 prerequisites to inspect the simulated heads.
 
-The publisher owns only bundle.json on editor-data-bundle. Every bundle push, dry-run included,
+The publisher owns bundle.json and global-usages.json on editor-data-bundle. Each bundle push
 carries every other file of the previous bundle forward byte-identical, so the report catalogs
 (report-items.json and report-items.worker.json, read by web Reports and the Worker's /reports)
 survive it. Two jobs outside the publish concurrency group rebuild them with the original inputs
