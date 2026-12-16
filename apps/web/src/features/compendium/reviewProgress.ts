@@ -43,8 +43,9 @@ function decisionCount(raw: string | null): number {
 }
 /**
  * The key of this person's progress. It names the API address; when that address has changed,
- * their fullest record from an earlier one is copied here. If the copy does not fit, the earlier
- * record itself stays in use, so nothing is hidden or lost, and a later load copies it.
+ * their fullest record from an earlier one stays in use until a record under the new address
+ * exists. It is never copied: a tab or build still on the earlier address keeps writing there, and
+ * a copy would hide those decisions.
  */
 export function progressKey(dataset: string, api: string, userId?: string | number): string {
   const key = reviewStorageKey(`${dataset}|${api}`, userId);
@@ -61,8 +62,7 @@ export function progressKey(dataset: string, api: string, userId?: string | numb
       const decisions = decisionCount(localStorage.getItem(earlier));
       if (decisions > most) [inUse, most] = [earlier, decisions];
     }
-    if (inUse !== key) localStorage.setItem(key, localStorage.getItem(inUse)!);
-    return key;
+    return inUse;
   } catch {
     return inUse;
   }

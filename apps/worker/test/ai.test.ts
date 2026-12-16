@@ -322,9 +322,9 @@ describe('AI keys', () => {
   it('changes only the label, default model, and default effort; the key and host stay bound', async () => {
     const id = await addKey(openai);
     const put = (body: unknown) => call(`/ai/keys/${id}`, { method: 'PUT', body });
-    expect((await put({ label: 'New', defaultModel: 'gpt-x', defaultEffort: 'high' })).status).toBe(
-      200,
-    );
+    expect(
+      (await put({ label: 'New', defaultModel: 'gpt-x', defaultEffort: 'high' })).status,
+    ).toBe(200);
     expect(
       (await put({ label: 'New', defaultModel: 'x', baseUrl: 'https://evil.example.com/v1' }))
         .status,
@@ -551,12 +551,10 @@ describe('relay', () => {
     expect((await call(`/ai/relay/${id}/models?session=run-1234abcd`)).status).toBe(200);
     const other = await addKey(openai);
     expect(
-      (
-        await call(`/ai/relay/${other}/chat?session=run-1234abcd`, {
-          method: 'POST',
-          body: prompt,
-        })
-      ).status,
+      (await call(`/ai/relay/${other}/chat?session=run-1234abcd`, {
+        method: 'POST',
+        body: prompt,
+      })).status,
     ).toBe(200);
     const lookalike = await addKey({
       ...openCodeGo,
@@ -564,12 +562,10 @@ describe('relay', () => {
       baseUrl: 'https://opencode.ai.evil.example.com/v1',
     });
     expect(
-      (
-        await call(`/ai/relay/${lookalike}/chat?session=run-1234abcd`, {
-          method: 'POST',
-          body: prompt,
-        })
-      ).status,
+      (await call(`/ai/relay/${lookalike}/chat?session=run-1234abcd`, {
+        method: 'POST',
+        body: prompt,
+      })).status,
     ).toBe(200);
     const [asked, missing, invalid, models, custom, fake] = upstream;
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

@@ -1965,13 +1965,12 @@ describe('storedInputs after the API address changes', () => {
       ...emptyProgress(),
       decisions: { [hash]: { kind: 'no-equivalent', fingerprint: 'source' } },
     });
-  async function decisionsAfter(stored: Record<string, string>, user: number, room = Infinity) {
+  async function decisionsAfter(stored: Record<string, string>, user: number) {
     vi.resetModules();
     const values = new Map(Object.entries(stored));
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => {
-        if (value.length > room) throw new DOMException('Full', 'QuotaExceededError');
         values.set(key, value);
       },
       key: (index: number) => [...values.keys()][index] ?? null,
@@ -2003,14 +2002,12 @@ describe('storedInputs after the API address changes', () => {
     expect((await decisionsAfter(stored, 3)).decisions).toEqual([]);
   });
 
-  it('keeps using the earlier record while the copy does not fit, and copies it later', async () => {
+  it('keeps using the earlier record and never copies it', async () => {
     const earlier = at('https://old.example', 1);
-    const full = await decisionsAfter({ [earlier]: decided(11) }, 1, 85);
-    // The review page reads and writes this key, so a small view change cannot hide the decisions.
-    expect(full).toMatchObject({ decisions: ['11'], inUse: earlier });
-    expect(full.values.has(at(now, 1))).toBe(false);
-    const later = await decisionsAfter(Object.fromEntries(full.values), 1);
-    expect(later).toMatchObject({ decisions: ['11'], inUse: at(now, 1) });
+    const first = await decisionsAfter({ [earlier]: decided(11) }, 1);
+    // The review page reads and writes this key, so every tab and build shares one record.
+    expect(first).toMatchObject({ decisions: ['11'], inUse: earlier });
+    expect([...first.values]).toEqual([[earlier, decided(11)]]);
   });
 
   it('chooses the fullest readable earlier record, whatever the storage order', async () => {
