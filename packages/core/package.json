@@ -8,6 +8,7 @@
     "./reports/compareSchemas": "./src/reports/compareSchemas.ts",
     "./reports/markupInputs": "./src/reports/markupInputs.ts",
     "./marks": "./src/marks.ts",
+    "./markRows": "./src/markRows.ts",
     "./markup/arithmetic": "./src/markup/arithmetic.ts",
     "./markup/numberFormat": "./src/markup/numberFormat.ts",
     "./numbers": "./src/numbers/map.ts",
