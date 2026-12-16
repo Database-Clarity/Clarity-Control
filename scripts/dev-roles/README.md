@@ -6,7 +6,8 @@ fetches the current editor data, generator outputs, and Compendium bundle
 anonymously. The printed revisions and bare Git directory identify the inputs
 and the worktree-local copy. The copy remains under `.agents/dev-roles/` for
 inspection. D1 starts empty and applies the repository migrations
-for settings, worklists, snippets, reports, and attachments.
+for settings, worklists, snippets, entry marks, reports, and attachments. Entry marks
+start from the public `config/marks.json`, if the copied editor data still has it.
 
 Open **Dev role**, choose an identity, and select **Switch**. The app reloads
 the current route with a per-tab session. Use a fresh browser context when

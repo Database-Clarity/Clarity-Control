@@ -15,24 +15,27 @@ vi.mock('../../services/api', async (importOriginal) => ({
   apiUrl: 'https://api.invalid',
 }));
 import type { Marks } from '@clarity/core/marks';
+import { marksPage } from '../../../test/marksWire';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { useMarksStore } from '../marks/store';
 import { useSharedDecisions, useSharedDecisionSnapshot, useSharedSaves } from './sharedDecisions';
 
-const revision = 'a'.repeat(40);
 const at = '2026-11-23T10:00:00Z';
 const reply = (compendium?: Marks['compendium']): Marks => ({
   types: [],
   entries: {},
   ...(compendium ? { compendium } : {}),
 });
+/** The Worker's answer to a change, or to a read when nothing is stored. */
+const answer = (init?: RequestInit) =>
+  Response.json(init?.method === 'PUT' ? { by: 1, at } : marksPage(reply()));
 const changes = () =>
   api.mock.calls.flatMap(([, init]) =>
     init?.method === 'PUT' ? [JSON.parse(init.body as string).change] : [],
   );
 const accept = (compendium: Marks['compendium']) =>
-  useMarksStore.setState({ marks: reply(compendium), revision, writable: true });
+  useMarksStore.setState({ marks: reply(compendium), writable: true });
 // Retries wait 400 ms each.
 const settled = async () => {
   for (let i = 0; i < 40; i++) {
@@ -49,12 +52,12 @@ beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   api.mockReset();
-  api.mockImplementation(async () => Response.json({ marks: reply(), revision }));
+  api.mockImplementation(async (_path: string, init?: RequestInit) => answer(init));
   session.token = 't';
   useAuthStore.setState({ user: { id: 1, login: 'm', role: 'maintainer' }, token: 't' });
   useSharedSaves.setState({ pending: new Map(), error: null });
   useDataStore.setState({ data: { aliases: {} } as never });
-  useMarksStore.setState({ marks: reply(), revision, writable: true, saving: false });
+  useMarksStore.setState({ marks: reply(), writable: true, saving: false });
 });
 afterEach(() => {
   useDataStore.setState({ data: null });
@@ -85,21 +88,21 @@ it('holds retained approvals through unknown marks and unacknowledged clears', (
   expect(snapshot()).toBeUndefined();
   useMarksStore.setState({ ready: true, error: 'Marks unavailable' });
   expect(snapshot()).toBeUndefined();
-  useMarksStore.getState().accept(reply(), revision);
+  useMarksStore.getState().accept(reply());
   expect(snapshot()?.size).toBe(0);
-  useMarksStore.getState().accept(reply({ 7: decline }), revision);
+  useMarksStore.getState().accept(reply({ 7: decline }));
   useSharedSaves.setState({ owner: 1, pending: new Map([[7, null]]) });
   expect(shown().has(7)).toBe(false);
   expect(snapshot()?.get(7)).toEqual(decline);
-  useMarksStore.getState().accept(reply(), revision);
+  useMarksStore.getState().accept(reply());
   expect(snapshot()?.size).toBe(0);
 });
 
 it('shows decisions at once and writes those made meanwhile in one later request', async () => {
   let release!: () => void;
-  api.mockImplementationOnce(async () => {
+  api.mockImplementationOnce(async (_path: string, init?: RequestInit) => {
     await new Promise<void>((done) => (release = done));
-    return Response.json({ marks: reply(), revision });
+    return answer(init);
   });
   const { set } = useSharedSaves.getState();
   set([1], 'not-needed');
@@ -121,9 +124,12 @@ it('shows decisions at once and writes those made meanwhile in one later request
   expect(leave()).toBe(false);
   expect(changes()).toEqual([
     { action: 'compendium-set', kind: 'not-needed', hashes: [1] },
+    { action: 'compendium-clear', hashes: [1] },
     { action: 'compendium-set', kind: 'no-match', hashes: [2, 3] },
   ]);
-  expect(shown().size).toBe(0);
+  expect(shown()).toEqual(
+    new Map([2, 3].map((hash) => [hash, { kind: 'no-match', by: 1, at }] as const)),
+  );
 });
 
 it('splits large sets and loses none of them when a batch fails', { timeout: 20_000 }, async () => {
@@ -132,7 +138,7 @@ it('splits large sets and loses none of them when a batch fails', { timeout: 20_
   api.mockImplementation(async (_path: string, init?: RequestInit) => {
     if (init?.method === 'PUT' && ++puts > 1 && puts < 5)
       return Response.json({ error: 'GitHub is down' }, { status: 502 });
-    return Response.json({ marks: reply(), revision });
+    return answer(init);
   });
   useSharedSaves.getState().set(hashes, 'not-needed');
   await settled();
@@ -199,9 +205,9 @@ it(
     // It was never sent: the notice says so and offers Retry.
     expect(useSharedSaves.getState().error).toContain('sign-in changed');
     // A decision of the other account replaces them, and is written even while the first's is out.
-    api.mockImplementationOnce(async () => {
+    api.mockImplementationOnce(async (_path: string, init?: RequestInit) => {
       await new Promise<void>((done) => (release = done));
-      return Response.json({ marks: reply(), revision });
+      return answer(init);
     });
     useMarksStore.setState({ writable: true });
     useSharedSaves.getState().retry();
@@ -213,7 +219,7 @@ it(
     release();
     await settled();
     expect(changes().at(-1)).toEqual({ action: 'compendium-set', kind: 'no-match', hashes: [2] });
-    expect(shown().size).toBe(0);
+    expect(shown()).toEqual(new Map([[2, { kind: 'no-match', by: 1, at }]]));
   },
 );
 
@@ -269,10 +275,10 @@ it(
     await settled();
     expect(changes()).toHaveLength(1);
     useMarksStore.setState({ writable: false });
-    api.mockImplementation(async () => Response.json({ marks: {}, revision }));
+    api.mockImplementation(async () => Response.json({ marks: {} }));
     useSharedSaves.getState().set([2], 'no-match');
     await settled();
-    expect(useSharedSaves.getState().error).toContain('Invalid config/marks.json');
+    expect(useSharedSaves.getState().error).toContain('marks this page cannot read');
   },
 );
 

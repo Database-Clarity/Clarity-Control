@@ -8,7 +8,6 @@ import { itemSchema, itemsSchema } from './generatorSchema';
 import { type EditorData, useDataStore, withSandboxPicks } from '../stores/data';
 import { canonicalHash, navigationGroups, variantHashes } from '../features/navigation/catalog';
 import { tooltipTextSources } from '../features/editor/references';
-import { useMarksStore } from '../features/marks/store';
 import { bundleUrl, inactiveMovesUrl, loadBundle } from './bundle';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -240,11 +239,6 @@ it('loads, reloads, fails closed, and restores through the real bundle and gener
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('/config/marks.json'))
-        return Response.json({
-          types: [{ id: 'todo', label: 'To do', colour: 'blue', by: 1, at }],
-          entries: { 10: [{ type: 'todo', by: 1, at }] },
-        });
       if (url.endsWith('/bundle.json'))
         return Response.json({
           ...data.bundle,
@@ -280,9 +274,6 @@ it('loads, reloads, fails closed, and restores through the real bundle and gener
   sandboxUnavailable = false;
   await useDataStore.getState().load();
   expect(useDataStore.getState().data?.aliases[20]).toEqual({ to: 10, kind: 'name' });
-  expect(useMarksStore.getState().index.get(10)).toEqual([
-    expect.objectContaining({ type: 'todo', label: 'To do' }),
-  ]);
   await useDataStore.getState().load();
   expect(useDataStore.getState().data?.aliases[21]).toEqual({ to: 11, kind: 'name' });
   malformed = true;

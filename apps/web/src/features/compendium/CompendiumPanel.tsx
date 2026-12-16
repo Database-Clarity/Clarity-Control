@@ -27,7 +27,11 @@ import {
   overridesApproval,
   retainedApprovalChanges,
 } from './approvalEvidence';
-import { useSharedDecisions, useSharedDecisionSnapshot } from './sharedDecisions';
+import {
+  useSharedDecisions,
+  useSharedDecisionsSettled,
+  useSharedDecisionSnapshot,
+} from './sharedDecisions';
 import { usePreparedPaneDiff } from './usePreparedPaneDiff';
 import { CompendiumPaneSkeleton, rememberPaneSkeleton } from './CompendiumPaneSkeleton';
 import { initializeCompendiumDiffWorker, prepareCompendiumDiff } from './compendiumDiffCache';
@@ -289,6 +293,7 @@ export function CompendiumPanel({
   } = useDisplayMatches(editor, source, drafts, userId, base.hash);
   const shared = useSharedDecisions();
   const sharedSnapshot = useSharedDecisionSnapshot();
+  const sharedSettled = useSharedDecisionsSettled();
   const decisions = preparedDecisions(reviewPrepared);
   const retained = (tooltip: Tooltip) => {
     if (
@@ -416,7 +421,7 @@ export function CompendiumPanel({
           : undefined
       }
       excluded={excluded}
-      matching={matching}
+      matching={matching || !sharedSettled}
       matchError={matchError}
       onCommitted={decodeGuard.committed}
     />

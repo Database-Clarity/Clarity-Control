@@ -196,7 +196,7 @@ export function MarksControl({
         <strong>Entry marks</strong>
         {error && <p role="alert">{error}</p>}
         {allowed && <MarkSyncFailure />}
-        {!rows.length && <p>No marks on this entry.</p>}
+        {ready && !rows.length && <p>No marks on this entry.</p>}
         {rows.map((row, position) =>
           row.resolved ? (
             <div key={row.mark.type} className={styles.detail} data-resolved>

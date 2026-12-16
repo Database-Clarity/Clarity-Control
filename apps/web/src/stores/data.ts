@@ -134,11 +134,9 @@ export const useDataStore = create<DataState>((set, get) => ({
       const conflicts = sharedSandboxConflicts();
       // Only a head start for the finder: without it the finder groups the data when it renders.
       const navigation = import('../features/navigation/catalog').catch(() => undefined);
-      const [catalog, bundle] = await Promise.all([
-        loadGenerator(),
-        loadBundle(),
-        useMarksStore.getState().load(),
-      ]);
+      // Entry marks come from the Worker once the sign-in is known; the data never waits for them.
+      void useMarksStore.getState().load();
+      const [catalog, bundle] = await Promise.all([loadGenerator(), loadBundle()]);
       const picks =
         hasSandboxTargets(bundle.sandboxPointers) || bundle.aliasGroups
           ? await conflicts

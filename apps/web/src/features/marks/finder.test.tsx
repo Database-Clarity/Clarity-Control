@@ -88,8 +88,8 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  useMarksStore.getState().accept(structuredClone(marks));
   useAuthStore.setState({ user: null, loading: false });
+  useMarksStore.getState().accept(structuredClone(marks));
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -127,6 +127,9 @@ it('freezes mark queues, and finishes an item when its mark or type is removed',
   useMarksStore.getState().accept({ ...marks, entries: { 30: marks.entries[30] } });
   expect(items).toHaveLength(2);
   expect(done(items[0], {})).toBe(true);
+  expect(done(items[1], {})).toBe(false);
+  // Marks that are not known (again) finish nothing.
+  useMarksStore.setState({ ready: false, marks: { types: [], entries: {} } });
   expect(done(items[1], {})).toBe(false);
 });
 it('preserves language for every queue item, and updates completion without a draft change', async () => {
@@ -212,8 +215,8 @@ it.each([
   async (role, lang, visible) => {
     const scoped = structuredClone(marks);
     scoped.types[0].scope = { roles: ['translator'], languages: ['de'] };
-    useMarksStore.getState().accept(scoped);
     useAuthStore.setState({ user: role ? { id: 4, login: 'reader', role } : null });
+    useMarksStore.getState().accept(scoped);
     await mount(`/t/10?lang=${lang}`);
     await act(async () => host.querySelector<HTMLInputElement>('input[role=combobox]')!.click());
     expect(!!host.querySelector('[role=listbox] [role=img][aria-label="Needs retesting"]')).toBe(
@@ -263,6 +266,14 @@ it('leaves mark grouping lazy on ordinary opening, and builds it on category sel
   await pickOption(picker(host, 'Category')!, 'marked');
   expect(read).toHaveBeenCalled();
   expect(host.querySelector('output')!.textContent).toContain('g=all:mark.retest');
+});
+it('opens a marked link before the marks arrive, then shows its scope', async () => {
+  useMarksStore.setState({ ready: false });
+  useMarksStore.setState({ marks: { types: [], entries: {} }, index: new Map() });
+  await mount('/t/30?g=mark.verify');
+  expect(host.querySelector('input[role=combobox]')).not.toBeNull();
+  await act(async () => useMarksStore.getState().accept(structuredClone(marks)));
+  expect(picker(host, 'Category')!.getAttribute('data-value')).toBe('marked');
 });
 it('restores a marked scope directly, and restores ordinary results after clearing search', async () => {
   await mount('/t/30?g=mark.verify');

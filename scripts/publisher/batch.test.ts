@@ -727,6 +727,22 @@ describe('scheduled batches (simulator)', () => {
     expect(f.git.head(paths(OP).candidate)).toBeUndefined();
   });
 
+  it('publishes in the same run while the former entry marks file is deleted', async () => {
+    const f = await setup();
+    f.change(D, { 'config/marks.json': { types: [], entries: {} } });
+    await f.schedule([{ hash: 123, base: tip(), proposed: proposedEn() }]);
+    const atomic = f.git.casMany.bind(f.git);
+    let deleted = false;
+    f.git.casMany = (updates) => {
+      if (!deleted) f.change(D, {}, ['config/marks.json']);
+      deleted = true;
+      atomic(updates);
+    };
+    await f.pub.run();
+    assertPublished(f);
+    expect(f.read('config/marks.json')).toBeUndefined();
+  });
+
   it.each([
     [
       'config/permissions.json',
@@ -1891,7 +1907,10 @@ describe('scheduled batches (simulator)', () => {
         sourceUpdatedAt: new Date(Date.parse(enAt) - days * 86_400_000).toISOString(),
       };
       const base = tip({ text: { en: entry('reviewed', enAt), fr } });
-      const proposed = tip({ text: { en: entry('batch en', enAt), fr }, associated: [{ hash: 124, kind: 'related' as const }] });
+      const proposed = tip({
+        text: { en: entry('batch en', enAt), fr },
+        associated: [{ hash: 124, kind: 'related' as const }],
+      });
       const seed = async (f: Fixture) => {
         f.change(D, {
           'tooltips/123.json': base,

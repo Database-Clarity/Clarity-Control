@@ -1,9 +1,12 @@
-import { markActionSchema, newMarkScope, type Marks, type MarkAction } from '@clarity/core/marks';
+import { markActionSchema, newMarkScope, type MarkAction } from '@clarity/core/marks';
+import type { MarksView as Marks } from '@clarity/core/markRows';
 
-export type MarkEdit = Exclude<MarkAction, { action: 'compendium-set' | 'compendium-clear' }>;
+export type DecisionChange = Extract<MarkAction, { hashes: number[] }>;
+export type MarkEdit = Exclude<MarkAction, DecisionChange>;
+type Stamp = { by: number; at: string };
 export type QueuedMarkEdit = {
   change: MarkEdit;
-  stamp: { by: number; at: string };
+  stamp: Stamp;
   expected: string | undefined;
   onlyIfMissing: boolean;
 };
@@ -72,6 +75,16 @@ export function applyMarkEdit(
       return { ...marks, types: marks.types.filter((type) => type.id !== change.id), entries };
     }
   }
+}
+
+/** A saved decision change on the loaded marks, as the Worker wrote it. */
+export function applyDecisionChange(marks: Marks, change: DecisionChange, stamp: Stamp): Marks {
+  const compendium = { ...marks.compendium };
+  for (const hash of change.hashes)
+    if (change.action === 'compendium-clear') delete compendium[hash];
+    else if (compendium[hash]?.kind !== change.kind)
+      compendium[hash] = { kind: change.kind, ...stamp };
+  return { ...marks, compendium };
 }
 
 /** Compare snapshots without client/server timestamp differences for earlier queued edits. */

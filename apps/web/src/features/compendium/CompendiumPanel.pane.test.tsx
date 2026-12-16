@@ -11,6 +11,7 @@ import * as dates from '../../services/format/date';
 import * as paneSkeleton from './CompendiumPaneSkeleton';
 import * as rightPane from '../../ui/RightPane';
 import { useAuthStore } from '../../stores/auth';
+import { useMarksStore } from '../marks/store';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useSettingsStore } from '../../stores/settings';
@@ -83,6 +84,7 @@ beforeEach(() => {
     device: { ...useSettingsStore.getState().device, compendiumScale: 100, remembered: {} },
   });
   useAuthStore.setState({ user: { login: 'm', role: 'maintainer' } as never });
+  useMarksStore.getState().accept({ types: [], entries: {} });
   useDataStore.setState({ data: null });
   useDraftStore.setState({ drafts: {}, hydrated: true } as never);
   useCompendiumStore.setState({

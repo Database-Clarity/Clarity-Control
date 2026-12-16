@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { guidedFixture } from '../../../test/guided-fixture';
 import { useAuthStore } from '../../stores/auth';
+import { useMarksStore } from '../marks/store';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useSaveState } from '../../services/save/state';
@@ -156,6 +157,7 @@ beforeEach(() => {
     activate: async () => {},
   });
   useAuthStore.setState({ user: { id: 1, login: 'ed', role: 'editor' }, loading: false });
+  useMarksStore.getState().accept({ types: [], entries: {} });
   useSaveState.setState({ locked: false, review: null });
   useCompendiumStore.setState({
     data: fixture.source,

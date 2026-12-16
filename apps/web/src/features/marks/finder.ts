@@ -5,7 +5,8 @@ import type {
   FinderGroup,
 } from '../navigation/catalog';
 import { entryKey, parseScope, scopeValue, type Entry } from '../navigation/stepping';
-import type { Marks, EntryMark, MarkType } from '@clarity/core/marks';
+import type { EntryMark, MarkType } from '@clarity/core/marks';
+import type { MarksView as Marks } from '@clarity/core/markRows';
 
 export interface MarkDisplay extends EntryMark {
   label: string;

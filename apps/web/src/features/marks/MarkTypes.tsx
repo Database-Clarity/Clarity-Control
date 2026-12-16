@@ -268,9 +268,7 @@ export function MarkTypes() {
         >
           New mark type
         </button>
-        <p>
-          Scope only filters what people see. Marks and notes are stored in a public repository.
-        </p>
+        <p>Marks are sent only to the roles they are shown to. Languages only filter the view.</p>
       </div>
       {editing === 'new' && form(undefined)}
       {!ready && !error && <p role="status">Loading mark types…</p>}

@@ -1,6 +1,7 @@
 import { useContext, useMemo } from 'react';
 import type { Lang } from '@clarity/core';
-import type { Marks, MarkType } from '@clarity/core/marks';
+import type { MarkType } from '@clarity/core/marks';
+import type { MarksView as Marks } from '@clarity/core/markRows';
 import type { User } from '../../services/api';
 import { languageLabel } from '../../languageLabels';
 import { useAuthStore } from '../../stores/auth';

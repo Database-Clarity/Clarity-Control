@@ -1220,7 +1220,9 @@ it.each(['maintainer', 'translator'] as const)(
     useDraftStore.getState().edit(saved, 'de', 'Further edit', 'fixture');
     expect(useDraftStore.getState().drafts[10].base.text.de).toEqual(saved.text.de);
     expect(
-      fetchSpy.mock.calls.every((call) => !call[1] || (call[1] as RequestInit).method === 'GET'),
+      fetchSpy.mock.calls.every(
+        (call) => ((call[1] as RequestInit | undefined)?.method ?? 'GET') === 'GET',
+      ),
     ).toBe(true);
   },
 );

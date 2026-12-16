@@ -149,7 +149,13 @@ Object.assign(window, {
     },
     first,
     role(role: Role) {
-      const base = { loading: false, error: null, load: noop };
+      // The session token marks-browser.mjs stores: marks are written only with a matching one.
+      const base = {
+        loading: false,
+        error: null,
+        load: noop,
+        token: 'eyJleHAiOjQxMDI0NDQ4MDB9.synthetic',
+      };
       if (role === 'out') useAuthStore.setState({ ...base, user: null });
       else if (role === 'loading') useAuthStore.setState({ ...base, user: null, loading: true });
       else if (role === 'error')

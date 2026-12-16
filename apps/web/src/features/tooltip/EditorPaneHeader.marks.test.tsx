@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Marks } from '@clarity/core/marks';
+import { marksPage } from '../../../test/marksWire';
 import { apiRequest } from '../../services/api';
 import { useAuthStore } from '../../stores/auth';
 import { useMarksStore } from '../marks/store';
@@ -74,8 +75,9 @@ beforeEach(() => {
       if (change.action === 'unmark') delete state.entries[42];
       if (change.action === 'mark')
         state.entries[42] = [{ type: change.type, note: change.note, by: 1, at }];
+      return Response.json({ by: 1, at });
     }
-    return Response.json({ marks: state, revision: 'a'.repeat(40) });
+    return Response.json(marksPage(state));
   });
   host = document.createElement('div');
   document.body.append(host);

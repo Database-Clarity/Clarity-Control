@@ -40,6 +40,8 @@ describe('editor data loading', () => {
       }),
     );
     vi.mocked(loadBundle).mockResolvedValue(bundle);
+    // The marks never answer: the editor opens all the same.
+    marksLoad.mockReturnValue(new Promise(() => {}));
     const loading = useDataStore.getState().load();
     expect(useDataStore.getState().status).toBe('loading');
     await useDataStore.getState().load();

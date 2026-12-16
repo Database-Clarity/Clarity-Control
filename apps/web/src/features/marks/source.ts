@@ -54,6 +54,7 @@ export const marksQueue: QueueSource = {
   label: 'Marked entries',
   path: (item) => item.path ?? `/t/${item.hash}`,
   done: () => (item) =>
+    useMarksStore.getState().ready &&
     !useMarksStore.getState().marks.entries[item.hash]?.some((mark) => mark.type === item.detail),
   async rebuild(queue, { data }) {
     const restore = queue.origin.restore as {

@@ -32,6 +32,7 @@ import { EarlierChoices, SharedSaveError } from './SharedDecisionNotices';
 import {
   useCanShareDecisions,
   useSharedDecisions,
+  useSharedDecisionsSettled,
   useSharedSaves,
   useWhyNotShared,
   type SharedKind,
@@ -335,7 +336,7 @@ function Workspace({
   const shared = useSharedDecisions();
   const canShare = useCanShareDecisions();
   const whyNot = useWhyNotShared();
-  const modelReady = !!evidence && (!matching || !!proposalError);
+  const modelReady = useSharedDecisionsSettled() && !!evidence && (!matching || !!proposalError);
   const rows = useMemo(
     () =>
       modelReady

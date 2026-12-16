@@ -5,6 +5,7 @@ import {
   entryMarkSchema,
   markActionSchema,
   markTypeSchema,
+  type CompendiumDecision,
   type Marks,
   type MarkType,
 } from './marks.js';
@@ -36,6 +37,11 @@ export const marksPageSchema = z.object({
 export const publicDecisionsSchema = z.object({
   decisions: z.array(z.tuple([hashSchema, compendiumDecisionKindSchema])),
 });
+
+/** The marks as a page holds them: signed-out visitors do not get who decided, or when. */
+export type MarksView = Omit<Marks, 'compendium'> & {
+  compendium?: Record<string, Pick<CompendiumDecision, 'kind'> & Partial<CompendiumDecision>>;
+};
 
 /** PUT /marks. `onlyIfMissing` refuses to replace a mark somebody else made meanwhile. */
 export const changeMarksSchema = z

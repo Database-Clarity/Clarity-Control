@@ -28,7 +28,7 @@ try {
         await page.locator('.cm-content').first().waitFor();
         await page.evaluate(
           ({ scale, theme }) => {
-            sessionStorage.setItem('clarity-editor-session', 'synthetic');
+            sessionStorage.setItem('clarity-editor-session', 'eyJleHAiOjQxMDI0NDQ4MDB9.synthetic');
             document.documentElement.style.fontSize = `${scale}%`;
             document.documentElement.dataset.theme = theme;
             window.shellFixture.role('maintainer');
@@ -41,13 +41,11 @@ try {
               },
             };
             window.shellFixture.marks(data);
-            let revision = 'a'.repeat(40);
+            window.marksFixture = data;
             window.fetch = async (url, init) => {
               if (String(url).endsWith('/marks')) {
                 if (init?.method === 'PUT') {
-                  const { change, revision: expected } = JSON.parse(init.body);
-                  if (expected !== revision)
-                    return Response.json({ error: 'Marks changed; reload' }, { status: 409 });
+                  const { change } = JSON.parse(init.body);
                   if (change.action === 'mark')
                     data.entries[change.hash] = [
                       { type: change.type, note: change.note, by: 1, at },
@@ -71,9 +69,22 @@ try {
                       by: 1,
                       at,
                     });
-                  revision = 'b'.repeat(40);
+                  return Response.json({ by: 1, at });
                 }
-                return Response.json({ marks: data, revision });
+                return Response.json({
+                  types: data.types,
+                  decisions: [],
+                  marks: Object.entries(data.entries).flatMap(([hash, marks]) =>
+                    marks.map((mark) => [
+                      Number(hash),
+                      mark.type,
+                      mark.by,
+                      mark.at,
+                      mark.note ?? null,
+                    ]),
+                  ),
+                  next: null,
+                });
               }
               if (String(url).endsWith('/permissions'))
                 return Response.json({
@@ -122,15 +133,23 @@ try {
         await check();
         await page.keyboard.press('Escape');
         assert.equal(await dialog.count(), 0);
-        for (const role of ['translator', 'trial', 'out']) {
-          await page.evaluate((role) => window.shellFixture.role(role), role);
+        // Signing out takes the marks off the screen; another role gets its own from the Worker.
+        await page.evaluate(() => window.shellFixture.role('out'));
+        await trigger.waitFor({ state: 'detached' });
+        const showAs = (role) =>
+          page.evaluate((role) => {
+            window.shellFixture.role(role);
+            window.shellFixture.marks(window.marksFixture);
+          }, role);
+        for (const role of ['translator', 'trial']) {
+          await showAs(role);
           await trigger.click();
           await dialog.getByText('Marks are read-only.', { exact: true }).waitFor();
           assert.equal(await dialog.locator('textarea').count(), 0);
           await check();
           await page.keyboard.press('Escape');
         }
-        await page.evaluate(() => window.shellFixture.role('maintainer'));
+        await showAs('maintainer');
         const phoneFinder = page.locator('header button[data-tooltip-finder]');
         if (await phoneFinder.isVisible()) await phoneFinder.click();
         const nav = page.locator('section[aria-label="Tooltip navigation"]:visible').last();

@@ -1,29 +1,30 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { resolveAlias, type Aliases } from '@clarity/core';
-import type { CompendiumDecision, MarkAction, Marks } from '@clarity/core/marks';
+import type { CompendiumDecision } from '@clarity/core/marks';
+import type { MarksView } from '@clarity/core/markRows';
 import { apiUrl, type User } from '../../services/api';
 import { errorMessage } from '../../services/http';
 import { sessionToken } from '../../services/session';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
+import type { DecisionChange } from '../marks/optimistic';
 import { useMarksStore } from '../marks/store';
 
 /**
- * Maintainers' decisions about entries, shared with everyone through config/marks.json:
+ * Maintainers' decisions about entries, shared with everyone:
  * - no-match: no Compendium row right now; ends by itself at a confident match
  * - not-needed: the entry needs no Compendium row
  */
 export type SharedKind = CompendiumDecision['kind'];
 export interface SharedDecision {
   kind: SharedKind;
-  /** Unset until the save is acknowledged. */
+  /** Unset until the save is acknowledged, and for signed-out visitors. */
   by?: number;
   at?: string;
 }
-type DecisionAction = Extract<MarkAction, { hashes: number[] }>;
 export type SharedDecisions = ReadonlyMap<number, SharedDecision>;
-type Saved = NonNullable<Marks['compendium']>;
+type Saved = NonNullable<MarksView['compendium']>;
 /** Hashes per request; larger sets are split. */
 const batchSize = 200;
 
@@ -90,7 +91,7 @@ function keepPage(event: BeforeUnloadEvent) {
  * The next request: the first pending decision's kind, for every entry that has it. Read again for
  * each attempt, so a decision undone meanwhile is never written.
  */
-function nextBatch(pending: Pending): { entries: number[]; change: DecisionAction } {
+function nextBatch(pending: Pending): { entries: number[]; change: DecisionChange } {
   const kind: SharedKind | null = [...pending.values()][0];
   const entries = [...pending].flatMap(([hash, value]) => (value === kind ? [hash] : []));
   if (kind) {
@@ -136,7 +137,7 @@ async function drain() {
         useSharedSaves.setState({ pending: rest });
         attempt = 1;
       } catch (error) {
-        // The actions are idempotent: after a lost race the marks are read and written again.
+        // The actions are idempotent: after a failure the marks are read and written again.
         if (attempt++ < 3) await new Promise((resolve) => setTimeout(resolve, 400));
         else {
           if (current()) useSharedSaves.setState({ error: errorMessage(error) });
@@ -212,6 +213,10 @@ export function useSharedDecisions(): SharedDecisions {
   const aliases = useDataStore((state) => state.data?.aliases);
   return mergeShared(saved, pending, aliases);
 }
+
+/** The decisions are known, or known to be unavailable: before that, an entry may have one. */
+export const useSharedDecisionsSettled = () =>
+  useMarksStore((state) => state.ready || !!state.error);
 
 /** Only a successful read can establish that a shipped approval has no shared override. */
 export function useSharedDecisionSnapshot(): SharedDecisions | undefined {
