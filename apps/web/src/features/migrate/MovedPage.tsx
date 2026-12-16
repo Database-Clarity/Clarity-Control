@@ -196,7 +196,7 @@ export function MovedPage() {
           <p role="status">
             The new editor now holds your drafts.
             {view.unplaced > 0
-              ? ` ${view.unplaced} conflicting draft${view.unplaced === 1 ? ' was' : 's were'} not merged and will stay here.`
+              ? ` ${view.unplaced} draft${view.unplaced === 1 ? ' was' : 's were'} not merged and will stay here.`
               : ''}
           </p>
           <p className={styles.muted}>

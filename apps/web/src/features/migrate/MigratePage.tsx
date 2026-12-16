@@ -2,17 +2,25 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { errorMessage } from '../../services/http';
 import { downloadSnapshot, exportName, readSnapshotFile } from './file';
 import { type PostTarget, senderOrigins, startReceiver, stamp } from './protocol';
-import { draftCount, snapshotVersion, type Snapshot } from './snapshot';
+import { landingPrefs } from './landing';
+import { draftCount, snapshotVersion, type Skipped, type Snapshot } from './snapshot';
 import { applySnapshot, browserIO, previewMerge, type ApplyResult } from './storage';
 import styles from './Migrate.module.scss';
 
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const refusalReason =
   'Nothing was removed; the drafts could not be merged in this browser, so choose Try again.';
 
 type Preview = Awaited<ReturnType<typeof previewMerge>>;
 type View =
   | { kind: 'idle' }
-  | { kind: 'review'; snapshot: Snapshot; preview: Preview; fromWindow: boolean }
+  | {
+      kind: 'review';
+      snapshot: Snapshot;
+      skipped: Skipped;
+      preview: Preview;
+      fromWindow: boolean;
+    }
   | { kind: 'applying' }
   | { kind: 'done'; result: ApplyResult }
   | { kind: 'error'; message: string }
@@ -30,11 +38,13 @@ export function MigratePage() {
   const receiver = useRef<ReturnType<typeof startReceiver>>();
   const hasOpener = typeof window !== 'undefined' && !!window.opener;
 
-  const review = async (snapshot: Snapshot, fromWindow: boolean) => {
+  const review = async (received: Snapshot, skipped: Skipped, fromWindow: boolean) => {
+    const snapshot = { ...received, prefs: landingPrefs(received.prefs) };
     try {
       setView({
         kind: 'review',
         snapshot,
+        skipped,
         preview: await previewMerge(snapshot, browserIO()),
         fromWindow,
       });
@@ -51,9 +61,9 @@ export function MigratePage() {
     if (!opener) return;
     const started = startReceiver(window, opener, senderOrigins, {
       // A second snapshot while one is being reviewed or applied is ignored, not queued.
-      onSnapshot: (snapshot) => {
+      onSnapshot: (snapshot, skipped) => {
         if (viewRef.current.kind === 'idle' || viewRef.current.kind === 'done')
-          void review(snapshot, true);
+          void review(snapshot, skipped, true);
       },
       onRefused: (message) => setView({ kind: 'error', message }),
       onAbort: (reason) => setView({ kind: 'error', message: reason }),
@@ -64,7 +74,7 @@ export function MigratePage() {
 
   const merge = async () => {
     if (view.kind !== 'review') return;
-    const { snapshot, fromWindow } = view;
+    const { snapshot, skipped, fromWindow } = view;
     setView({ kind: 'applying' });
     try {
       const result = await applySnapshot(snapshot, browserIO());
@@ -76,7 +86,7 @@ export function MigratePage() {
           stored: result.outcome.stored,
           unplaced: Object.values(result.outcome.unplaced).reduce(
             (sum, drafts) => sum + Object.keys(drafts).length,
-            0,
+            skipped.drafts,
           ),
         });
     } catch {
@@ -105,7 +115,7 @@ export function MigratePage() {
       ok: false as const,
       message: errorMessage(error),
     }));
-    if (parsed.ok) await review(parsed.snapshot, false);
+    if (parsed.ok) await review(parsed.snapshot, parsed.skipped, false);
     else setView({ kind: 'error', message: parsed.message });
   };
 
@@ -147,6 +157,19 @@ export function MigratePage() {
             {Object.keys(view.snapshot.prefs).length === 1 ? '' : 's'} received. Nothing has been
             written yet.
           </p>
+          {view.skipped.drafts + view.skipped.settings > 0 && (
+            <p className={styles.error}>
+              {[
+                view.skipped.drafts && count(view.skipped.drafts, 'draft'),
+                view.skipped.settings && count(view.skipped.settings, 'device setting'),
+              ]
+                .filter(Boolean)
+                .join(' and ')}{' '}
+              could not be read, so merging leaves{' '}
+              {view.skipped.drafts + view.skipped.settings === 1 ? 'it' : 'them'} out. The original
+              is not removed.
+            </p>
+          )}
           <dl className={styles.summary}>
             <dt>New drafts</dt>
             <dd>{view.preview.outcome.added}</dd>

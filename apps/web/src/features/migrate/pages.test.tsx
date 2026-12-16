@@ -119,7 +119,7 @@ it.each(['preview', 'merge'])('replies refused when %s fails', async (phase) => 
   if (phase === 'preview') vi.mocked(storage.previewMerge).mockRejectedValue(new Error('blocked'));
   else vi.mocked(storage.applySnapshot).mockRejectedValue(new Error('blocked'));
   await act(async () => root.render(<MigratePage />));
-  await act(async () => wire.receiver!.onSnapshot(snapshot));
+  await act(async () => wire.receiver!.onSnapshot(snapshot, { drafts: 0, settings: 0 }));
   if (phase === 'merge') await click('Merge into this browser');
   expect(wire.reply).toHaveBeenCalledWith({
     ...stamp,
@@ -128,13 +128,25 @@ it.each(['preview', 'merge'])('replies refused when %s fails', async (phase) => 
   });
   expect(host.querySelector('[role="alert"]')?.textContent).toContain('Nothing was removed');
 });
+it('says what it leaves out, and tells the old site about skipped drafts', async () => {
+  const outcome = { added: 1, identical: 0, keptSeparate: 0, writes: {}, stored: {}, unplaced: {} };
+  vi.mocked(storage.previewMerge).mockResolvedValue({ outcome, prefs: { writes: {}, skipped: 0 } });
+  vi.mocked(storage.applySnapshot).mockResolvedValue({ outcome, prefsAdded: 0, prefsSkipped: 0 });
+  await act(async () => root.render(<MigratePage />));
+  await act(async () => wire.receiver!.onSnapshot(snapshot, { drafts: 2, settings: 1 }));
+  expect(host.textContent).toContain(
+    '2 drafts and 1 device setting could not be read, so merging leaves them out.',
+  );
+  await click('Merge into this browser');
+  expect(wire.reply).toHaveBeenCalledWith({ ...stamp, type: 'done', stored: {}, unplaced: 2 });
+});
 it('replies with the cancellation message without applying drafts', async () => {
   vi.mocked(storage.previewMerge).mockResolvedValue({
     outcome: { added: 1, identical: 0, keptSeparate: 0, writes: {}, stored: {}, unplaced: {} },
     prefs: { writes: {}, skipped: 0 },
   });
   await act(async () => root.render(<MigratePage />));
-  await act(async () => wire.receiver!.onSnapshot(snapshot));
+  await act(async () => wire.receiver!.onSnapshot(snapshot, { drafts: 0, settings: 0 }));
   await click('Cancel');
   expect(wire.reply).toHaveBeenCalledWith({
     ...stamp,

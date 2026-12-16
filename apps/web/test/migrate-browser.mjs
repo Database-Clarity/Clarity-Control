@@ -62,6 +62,18 @@ async function capture(page, state) {
   });
 }
 const old = 'http://127.0.0.1:43171';
+// Compendium review progress, under the API address each site was built with.
+const progressKey = (api) =>
+  `clarity-compendium-review:v1:${encodeURIComponent(
+    `https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/editor-data-bundle/bundle.json|https://raw.githubusercontent.com/Database-Clarity/Compendium-data/main/compendium.json|${api}`,
+  )}:user-1`;
+const progress = JSON.stringify({
+  version: 1,
+  query: '',
+  category: '',
+  filter: 'open',
+  decisions: { 11: { kind: 'no-equivalent', fingerprint: 'source' } },
+});
 async function seed(page, broken = true) {
   await page.evaluate(
     (broken) =>
@@ -102,6 +114,10 @@ async function move() {
 try {
   await page.goto(old + '/seed');
   await seed(page);
+  await page.evaluate(
+    ([key, value]) => window.localStorage.setItem(key, value),
+    [progressKey('https://old-api.fixture.invalid'), progress],
+  );
   await page.goto(old);
   await page.getByText('Tooltip drafts, account 7', { exact: true }).waitFor();
   await capture(page, 'partial');
@@ -147,6 +163,13 @@ try {
   popup = await move();
   await popup.getByRole('button', { name: 'Merge into this browser' }).click();
   await page.getByRole('button', { name: 'Remove local copies…' }).waitFor();
+  assert.equal(
+    await popup.evaluate(
+      (key) => window.localStorage.getItem(key),
+      progressKey('https://api.fixture.invalid'),
+    ),
+    progress,
+  );
   await capture(page, 'moved');
   await page.getByRole('button', { name: 'Remove local copies…' }).click();
   await capture(page, 'confirm');

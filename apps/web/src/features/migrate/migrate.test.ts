@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { Tooltip } from '@clarity/core';
+import { bundleUrl } from '../../services/bundle';
+import { compendiumDataUrl } from '../../services/compendium';
 import type { DraftStorage, Drafts } from '../../services/draftStorage';
+import { conflictsKey } from '../../stores/conflicts';
+import { reviewKey } from '../../stores/previewReview';
+import { deviceKey, layoutKey, settingsKey } from '../../stores/settings';
+import { reviewStorageKey } from '../compendium/reviewProgress';
+import { landingPrefs } from './landing';
 import { mergePrefs, mergeSnapshot } from './merge';
 import { movedStart } from './moved';
 import { type MessageSource, type PostTarget, startReceiver, startSender, stamp } from './protocol';
 import {
   maxMessageChars,
+  maxPrefKeyChars,
+  maxPrefValueChars,
   parseSnapshot,
   serializeSnapshot,
   snapshotVersion,
@@ -227,7 +236,7 @@ describe('snapshot parsing', () => {
     expect(!result.ok && result.message).toContain('Export file');
   });
 
-  it('drops unsafe preference keys and rejects bad buckets or drafts', () => {
+  it('drops unsafe preference keys and refuses a wrong envelope', () => {
     const ok = parseSnapshot(
       JSON.stringify(
         snapshot({}, { 'clarity-editor-session': 'token', 'clarity-settings:device:v1': '{}' }),
@@ -235,17 +244,116 @@ describe('snapshot parsing', () => {
       maxMessageChars,
     );
     expect(ok.ok && Object.keys(ok.snapshot.prefs)).toEqual(['clarity-settings:device:v1']);
-    expect(
-      parseSnapshot(JSON.stringify(snapshot({ 'not-a-bucket': {} })), maxMessageChars).ok,
-    ).toBe(false);
-    expect(
-      parseSnapshot(
-        JSON.stringify(snapshot({ tooltips: { '5': draft(1, 'mismatch') } })),
-        maxMessageChars,
-      ).ok,
-    ).toBe(false);
+    for (const envelope of [
+      { version: 2, buckets: {}, prefs: {} },
+      { version: 1, buckets: [], prefs: {} },
+      { version: 1, buckets: {}, prefs: 'x' },
+      { version: 1, buckets: {} },
+      [],
+      null,
+    ])
+      expect(parseSnapshot(JSON.stringify(envelope), maxMessageChars).ok).toBe(false);
     expect(parseSnapshot('{not json', maxMessageChars).ok).toBe(false);
     expect(parseSnapshot(42, maxMessageChars).ok).toBe(false);
+  });
+
+  const oldApi = 'https://clarity-editor-api.cboweris.workers.dev';
+  const newApi = 'https://api.d2clarity.com';
+  const dataset = `${bundleUrl}|${compendiumDataUrl}`;
+  const progressAt = (api: string, user?: string) => reviewStorageKey(`${dataset}|${api}`, user);
+  const guidance = `clarity-review-guidance:v1:${encodeURIComponent(dataset)}`;
+
+  it('moves every key in its real format, the long Compendium ones included', async () => {
+    const user = '1234567890123';
+    const prefs = Object.fromEntries(
+      [
+        settingsKey(user),
+        settingsKey('anonymous'),
+        deviceKey,
+        layoutKey,
+        reviewKey(user),
+        conflictsKey(user),
+        `clarity-lost-text:v1:${user}`,
+        'clarity-compendium-tab:Exotic Class Item Perks',
+        progressAt(oldApi, user),
+        progressAt(newApi, user),
+        progressAt('read-only'),
+        guidance,
+        `${guidance}:pre-renewal:1797461357000`,
+        'clarity-suggest-recent:v1',
+      ].map((key) => [key, '{}']),
+    );
+    expect(progressAt(oldApi, user).length).toBeGreaterThan(200);
+    expect(guidance.length).toBeGreaterThan(200);
+    const { io } = memoryIO({}, prefs);
+    const { snapshot: collected } = await collectSnapshot(io);
+    expect(parseSnapshot(JSON.stringify(collected), maxMessageChars)).toEqual({
+      ok: true,
+      snapshot: { version: 1, buckets: {}, prefs },
+      skipped: { drafts: 0, settings: 0 },
+    });
+  });
+
+  it('leaves out and counts unusable entries, and keeps every readable one', () => {
+    const good = draft(1, 'good');
+    const text = JSON.stringify({
+      version: 1,
+      buckets: {
+        tooltips: { '1': good, '5': draft(6, 'mismatch'), '7': { broken: true } },
+        'tooltips:user:7': { '2': draft(2, 'theirs') },
+        'tooltips:user:8': 'not drafts',
+        'not-a-bucket': { '3': draft(3, 'elsewhere') },
+      },
+      prefs: {
+        'clarity-settings:device:v1': '{}',
+        'clarity-settings:v1:1': { not: 'text' },
+        [`clarity-settings:${'x'.repeat(maxPrefKeyChars)}`]: '{}',
+        [guidance]: 'x'.repeat(maxPrefValueChars + 1),
+        'clarity-editor-session': 'token',
+      },
+    });
+    expect(parseSnapshot(text, maxMessageChars)).toEqual({
+      ok: true,
+      snapshot: {
+        version: 1,
+        buckets: { tooltips: { '1': good }, 'tooltips:user:7': { '2': draft(2, 'theirs') } },
+        prefs: { 'clarity-settings:device:v1': '{}' },
+      },
+      skipped: { drafts: 4, settings: 3 },
+    });
+  });
+
+  it.each([
+    ['before the API address moves', oldApi],
+    ['after it moved', newApi],
+  ])('files Compendium review progress under this site’s address %s', (_name, here) => {
+    const other = here === oldApi ? newApi : oldApi;
+    const rest = { [guidance]: 'g', [progressAt('read-only', '1')]: 'r', [deviceKey]: 'd' };
+    const foreign = reviewStorageKey(`other-dataset|${other}`, '1');
+    expect(
+      landingPrefs(
+        { ...rest, [foreign]: 'f', [progressAt(other, '1')]: 'mine', [progressAt(other)]: 'out' },
+        dataset,
+        here,
+      ),
+    ).toEqual({
+      ...rest,
+      [foreign]: 'f',
+      [progressAt(here, '1')]: 'mine',
+      [progressAt(here)]: 'out',
+    });
+    // Progress already sent under this site's address wins, whatever the order.
+    const both = [
+      [progressAt(other, '1'), 'earlier'],
+      [progressAt(here, '1'), 'current'],
+    ] as const;
+    for (const entries of [both, [...both].reverse()])
+      expect(landingPrefs(Object.fromEntries(entries), dataset, here)).toEqual({
+        [progressAt(here, '1')]: 'current',
+      });
+    expect(landingPrefs({ [progressAt(other, '1')]: 'mine' }, dataset, undefined)).toEqual({
+      [progressAt(other, '1')]: 'mine',
+    });
   });
 
   it('serializing an over-cap snapshot is refused', () => {
