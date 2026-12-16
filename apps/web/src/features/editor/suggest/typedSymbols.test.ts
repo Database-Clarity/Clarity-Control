@@ -4,7 +4,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { useDataStore, type EditorData } from '../../../stores/data';
 import { validateChanges } from '../../../services/save/validation';
-import { subclassSymbol } from './typedSymbols';
+import { keywordsNamed, subclassNameAt, subclassSymbol } from './typedSymbols';
 import { acceptChip, chipState, chipsExtension, markChipShown } from '../markupRow/chips';
 
 const facts = vi.hoisted(() => ({ items: {} as Record<number, unknown> }));
@@ -98,6 +98,28 @@ test.each<[word: string, icon: string, canonical?: string]>([
     }
   },
 );
+
+test.each<[typed: string, icon: string, keyword: string, canonical: string]>([
+  ['Frozen', 'stasis', 'Freeze', 'Frozen'],
+  ['frozen', 'stasis', 'Freeze', 'Frozen'],
+  ['Threadlings', 'strand', 'Threadling', 'Threadlings'],
+  ['Suppressed', 'void', 'Suppression', 'Suppressed'],
+  ['Void Overshield', 'void', 'Overshield', 'Void Overshield'],
+  ['void invisibility', 'void', 'Invisibility', 'Void Invisibility'],
+])('%s is recognised as its keyword, longest name first', (typed, icon, keyword, canonical) => {
+  catalogue([{ name: keyword, description: `[${icon[0]!.toUpperCase()}${icon.slice(1)}]` }]);
+  const last = typed.split(' ').at(-1)!;
+  expect(subclassSymbol(`Gains ${typed}`, last)).toEqual({ icon, word: typed, canonical });
+  expect(subclassNameAt(`${typed} now`)).toEqual({ icon, word: typed });
+  expect(keywordsNamed(typed)).toEqual([100]);
+});
+
+test('a name negated with "non-" is not suggested', () => {
+  catalogue([{ name: 'Freeze', description: '[Stasis]' }]);
+  expect(subclassSymbol('non-frozen', 'frozen')).toBeNull();
+  expect(subclassSymbol('Non-Freeze', 'Freeze')).toBeNull();
+  expect(subclassSymbol('Flash-Frozen', 'Frozen')?.icon).toBe('stasis');
+});
 
 test('exact names take precedence over generated forms, and conflicting forms are ambiguous', () => {
   catalogue([

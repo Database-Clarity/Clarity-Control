@@ -15,6 +15,7 @@
     "./markup/braces": "./src/markup/braces.ts",
     "./markup/showcase": "./src/markup/showcase.ts",
     "./markup/parse": "./src/markup/parse.ts",
+    "./markup/words": "./src/markup/words.ts",
     "./setBonus": "./src/setBonus.ts",
     "./schedule": "./src/schedule/index.ts",
     "./aiAccess": "./src/aiAccess.ts"

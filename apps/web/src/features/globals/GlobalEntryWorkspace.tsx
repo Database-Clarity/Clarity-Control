@@ -57,7 +57,8 @@ import { tooltipTextSources } from '../editor/references';
 import { definitionPath } from '../editor/definitionPath';
 import { classifiedCategory, itemFor, listName } from '../navigation/catalog';
 import { FinderIcon } from '../navigation/FinderIcon';
-import { globalUsageIndex, type GlobalUsageIndex, type GlobalUsages } from './usages';
+import { loadUsageArtifact } from './usageArtifact';
+import { globalUsageIndex, type GlobalUsages } from './usages';
 
 const globals = { variables: '', titles: '' };
 type Action = 'create' | 'rename' | 'remove' | 'remove-language';
@@ -239,10 +240,28 @@ function Workspace({
     () => (data ? tooltipTextSources(data.bundle.tooltips, {}, data.aliases) : undefined),
     [data],
   );
-  const usageIndex = useGlobalUsageIndex(data, snapshot.entries, shownTab === 'usages');
-  const uses = useMemo(
-    () => (openId && usageIndex.index ? usageIndex.index.of(openId) : undefined),
-    [usageIndex.index, openId],
+  const paneBody = useRef<HTMLDivElement>(null);
+  const [paneVisible, setPaneVisible] = useState(false);
+  const hasEntry = entry !== undefined;
+  useEffect(() => {
+    const pane = paneBody.current;
+    if (!pane) {
+      setPaneVisible(false);
+      return;
+    }
+    if (typeof IntersectionObserver === 'undefined') return;
+    // The phone and narrow layouts keep the selected Usages tab mounted behind Editor.
+    const observer = new IntersectionObserver(([visible]) =>
+      setPaneVisible(visible.isIntersecting),
+    );
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [hasEntry]);
+  const { uses, error: usageError } = useGlobalUsages(
+    data,
+    snapshot.entries,
+    openId,
+    shownTab === 'usages' && (paneVisible || typeof IntersectionObserver === 'undefined'),
   );
   const allRows = useMemo(
     () => usageRows(uses ?? noUses, data, snapshot.entries, lang),
@@ -386,7 +405,6 @@ function Workspace({
       if (mounted.current) setPendingAction(null);
     }
   }
-  const paneBody = useRef<HTMLDivElement>(null);
   const focusTab = useRef(false);
   useLayoutEffect(() => {
     if (!focusTab.current) return;
@@ -673,8 +691,7 @@ function Workspace({
             </div>
             {!uses ? (
               <p role="status">
-                {usageIndex.error ||
-                  (data ? 'Finding usages…' : 'Usages show once the tooltips load.')}
+                {usageError || (data ? 'Finding usages…' : 'Usages show once the tooltips load.')}
               </p>
             ) : (
               !shownRows.length && (
@@ -746,52 +763,74 @@ function Workspace({
 const noUses: GlobalUsages = { tooltips: [], globals: [] };
 
 /**
- * The usage index, built once per loaded data and catalogue: at once when the Usages tab is
- * open, otherwise when the browser is idle (so the tab count fills in). The previous index stays
- * shown while a newer one builds.
+ * The bundled rows or a lookup for the viewed ID, requested on Usages or during browser idle.
  */
-function useGlobalUsageIndex(
+function useGlobalUsages(
   data: EditorData | null,
   entries: readonly GlobalEntry[],
+  id: string | undefined,
   wanted: boolean,
-): { index?: GlobalUsageIndex; error: string } {
+) {
+  const bundledEntries = data?.bundle.globals?.entries;
+  const tombstone = entries.find((entry) => entry.id === id)?.tombstone;
+  const sameCatalogue = useMemo(
+    () =>
+      bundledEntries?.length === entries.length &&
+      bundledEntries.every((bundled, i) => {
+        const current = entries[i];
+        return (
+          bundled.id === current.id &&
+          bundled.revision === current.revision &&
+          bundled.name === current.name &&
+          bundled.kind === current.kind &&
+          !!bundled.tombstone === !!current.tombstone
+        );
+      }),
+    [bundledEntries, entries],
+  );
+  // A change to another declaration can add or remove a transitive use. Recheck only the
+  // opened ID against current inputs whenever the catalogue or artifact no longer matches.
+  const input = useMemo(
+    () => (data && id && !tombstone ? { data, entries, id, sameCatalogue } : undefined),
+    [data, entries, id, tombstone, sameCatalogue],
+  );
   const [built, setBuilt] = useState<{
-    data: EditorData;
-    entries: readonly GlobalEntry[];
-    index: GlobalUsageIndex;
+    input: NonNullable<typeof input>;
+    uses?: GlobalUsages;
+    error: string;
   }>();
-  const [error, setError] = useState('');
-  const current = built?.data === data && built?.entries === entries;
   useEffect(() => {
-    if (!data || current) return;
-    const controller = new AbortController();
-    const start = () =>
-      void globalUsageIndex(data, entries).then(
-        (index) => {
-          if (controller.signal.aborted) return;
-          setError('');
-          setBuilt({ data, entries, index });
-        },
-        (reason: unknown) => {
-          if (!controller.signal.aborted)
-            setError(reason instanceof Error ? reason.message : 'Could not find usages.');
-        },
-      );
+    if (!input) return;
+    let active = true;
+    const start = async () => {
+      try {
+        const rows = input.sameCatalogue ? await loadUsageArtifact(input.data) : undefined;
+        if (!active) return;
+        const uses =
+          rows?.[input.id] ??
+          (await globalUsageIndex(input.data, input.entries, input.id)).of(input.id);
+        if (active) setBuilt({ input, uses, error: '' });
+      } catch (reason) {
+        if (active)
+          setBuilt({
+            input,
+            error: reason instanceof Error ? reason.message : 'Could not find usages.',
+          });
+      }
+    };
     let cancel = () => {};
-    if (wanted) start();
+    if (wanted) void start();
     else if (typeof requestIdleCallback === 'function') {
-      const idle = requestIdleCallback(start, { timeout: 2000 });
+      const idle = requestIdleCallback(() => void start());
       cancel = () => cancelIdleCallback(idle);
-    } else {
-      const timer = setTimeout(start, 500);
-      cancel = () => clearTimeout(timer);
     }
     return () => {
       cancel();
-      controller.abort();
+      active = false;
     };
-  }, [data, entries, wanted, current]);
-  return { index: built?.index, error };
+  }, [input, wanted]);
+  const current = built?.input === input ? built : undefined;
+  return { uses: tombstone ? noUses : current?.uses, error: current?.error ?? '' };
 }
 
 interface UsageRow {
