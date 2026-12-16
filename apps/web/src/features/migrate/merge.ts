@@ -1,6 +1,6 @@
 import { type Drafts } from '../../services/draftStorage';
 import { readProgress } from '../compendium/reviewProgress';
-import { isBatchBucket, isGlobalDraft, unownedBucket, type Snapshot } from './snapshot';
+import { isBatchBucket, isWork, unownedBucket, type Snapshot } from './snapshot';
 
 export interface BucketPlan {
   /** Drafts the target bucket does not have: added as they are. */
@@ -84,21 +84,46 @@ export function mergeSnapshot(current: Record<string, Drafts>, snapshot: Snapsho
   return { writes, stored, added, identical, keptSeparate, unplaced };
 }
 
-/** Compendium decisions of both sides, this browser's first; null when nothing is added. */
-function addDecisions(existing: string, incoming: string): string | null {
+/**
+ * Compendium decisions of both sides, this browser's first. `text` is null when nothing is added;
+ * `differs` when a sent decision is not held here, or either side cannot be read.
+ */
+function addDecisions(existing: string, incoming: string) {
   try {
     const mine = readProgress({ getItem: () => existing }, '');
     const theirs = readProgress({ getItem: () => incoming }, '');
     const decisions = { ...theirs.decisions, ...mine.decisions };
-    return Object.keys(decisions).length === Object.keys(mine.decisions).length
-      ? null
-      : JSON.stringify({ ...mine, decisions });
+    const added = Object.keys(decisions).length > Object.keys(mine.decisions).length;
+    return {
+      text: added ? JSON.stringify({ ...mine, decisions }) : null,
+      differs: Object.entries(theirs.decisions).some(
+        ([hash, sent]) => JSON.stringify(decisions[hash]) !== JSON.stringify(sent),
+      ),
+    };
   } catch {
-    return null;
+    return { text: null, differs: true };
   }
 }
 
 const conflictKey = /^clarity-conflicts:v2:(.+):(\d+)$/;
+const oldConflicts = 'clarity-conflicts:v1:';
+
+/** The earlier format kept an account's conflicts under one key: one key each, as the app does. */
+function splitConflicts(prefs: Snapshot['prefs']): Snapshot['prefs'] {
+  const split = { ...prefs };
+  for (const [key, value] of Object.entries(prefs)) {
+    if (!key.startsWith(oldConflicts)) continue;
+    delete split[key];
+    try {
+      for (const session of Object.values(JSON.parse(value) as Record<string, { hash: number }>))
+        split[`clarity-conflicts:v2:${key.slice(oldConflicts.length)}:${session.hash}`] ??=
+          JSON.stringify(session);
+    } catch {
+      // The app discards a damaged record too; the sending side keeps it.
+    }
+  }
+  return split;
+}
 
 /**
  * Preferences are added only where this browser has no value yet; an existing value wins, except
@@ -115,7 +140,7 @@ export function mergePrefs(
   const writes: Record<string, string> = {};
   let skipped = 0;
   let kept = 0;
-  for (const [sentKey, value] of Object.entries(prefs)) {
+  for (const [sentKey, value] of Object.entries(splitConflicts(prefs))) {
     const conflict = conflictKey.exec(sentKey);
     let key = sentKey;
     if (conflict) {
@@ -125,17 +150,17 @@ export function mergePrefs(
       if (!here) continue;
       if (here !== bucket) key = `clarity-conflicts:v2:signed-out:${hash}`;
     }
-    const current = existing(key);
-    const added =
-      current !== null && key.startsWith('clarity-compendium-review:v1:')
-        ? addDecisions(current, value)
-        : null;
-    if (current === null) writes[key] = value;
-    else if (added) writes[key] = added;
-    else {
-      skipped++;
-      if ((conflict || isGlobalDraft(key)) && current !== value) kept++;
+    const current = writes[key] ?? existing(key);
+    if (current === null) {
+      writes[key] = value;
+      continue;
     }
+    const { text, differs } = key.startsWith('clarity-compendium-review:v1:')
+      ? addDecisions(current, value)
+      : { text: null, differs: isWork(key) && current !== value };
+    if (text) writes[key] = text;
+    else skipped++;
+    if (differs) kept++;
   }
   return { writes, skipped, kept };
 }

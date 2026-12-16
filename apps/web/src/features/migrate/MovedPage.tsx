@@ -4,6 +4,7 @@ import { downloadSnapshot, exportName } from './file';
 import { newOrigin, startSender } from './protocol';
 import {
   count,
+  draftCount,
   isBatchBucket,
   maxMessageChars,
   serializeSnapshot,
@@ -48,7 +49,8 @@ export function MovedPage() {
 
   useEffect(() => {
     let live = true;
-    collectSnapshot(browserIO()).then(
+    // Started in the promise: blocked storage throws at once, and must show the message below.
+    void (async () => collectSnapshot(browserIO()))().then(
       (collected) => {
         if (!live) return;
         setUnreadable(collected.unreadable);
@@ -217,10 +219,11 @@ export function MovedPage() {
       {view.kind === 'moved' && (
         <>
           <p role="status">
-            The new editor now holds your {confirmedCount ? 'drafts' : 'saved items'}.
             {view.unplaced > 0
-              ? ` ${count(view.unplaced, 'item')} ${view.unplaced === 1 ? 'was' : 'were'} not merged and will stay here.`
-              : ''}
+              ? `The move is finished. ${count(view.unplaced, 'item')} ${view.unplaced === 1 ? 'was' : 'were'} not merged and will stay here.`
+              : sent.current && draftCount(sent.current) > 0
+                ? 'The new editor now holds your drafts.'
+                : 'The move is finished. Settings the new editor already had were kept.'}
           </p>
           {confirmedCount > 0 && (
             <p className={styles.muted}>

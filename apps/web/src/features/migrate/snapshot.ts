@@ -42,20 +42,28 @@ export function readDrafts(bucket: string, value: unknown) {
  * Device preference keys that may move. Anything else is refused on receipt, so a snapshot can
  * never write a session token, a sign-in marker, or any other key the app trusts.
  */
-export const prefPrefixes = [
+const settingPrefixes = [
   'clarity-settings:',
   'description-editor-split',
   'clarity-preview-review:v1:',
+  'clarity-compendium-tab:',
+  'clarity-compendium-advance-ms',
+  'clarity-diff-raw:v1',
+  'clarity-suggest-recent:v1',
+];
+/** Work that exists only in the browser: what does not move is reported, never passed over. */
+const workPrefixes = [
   'clarity-conflicts:v1:',
   'clarity-conflicts:v2:',
   'clarity:global-draft:',
   'clarity-lost-text:v1:',
-  'clarity-compendium-tab:',
   'clarity-compendium-review:v1:',
+  'review-scope-restored:',
   'clarity-review-guidance:v1:',
-  'clarity-suggest-recent:v1',
-] as const;
-export const isMovablePref = (key: string) => prefPrefixes.some((prefix) => key.startsWith(prefix));
+];
+export const isWork = (key: string) => workPrefixes.some((prefix) => key.startsWith(prefix));
+export const isMovablePref = (key: string) =>
+  isWork(key) || settingPrefixes.some((prefix) => key.startsWith(prefix));
 /** Unsaved global definitions are drafts too, though they are stored among the preferences. */
 export const isGlobalDraft = (key: string) => key.startsWith('clarity:global-draft:');
 

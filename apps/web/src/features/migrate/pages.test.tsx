@@ -98,8 +98,28 @@ it('offers the move to someone with only review progress, and nothing to remove 
   expect(host.textContent).toContain('1 saved item');
   await click('Move my saved items');
   await act(async () => wire.sender!.onDone({}, 0));
-  expect(host.textContent).toContain('The new editor now holds your saved items.');
+  expect(host.textContent).toContain('The move is finished.');
   expect(host.textContent).not.toContain('Remove local copies');
+});
+it('never says the new editor holds work that was not merged', async () => {
+  await act(async () => root.render(<MovedPage />));
+  await click('Move my drafts');
+  await act(async () => wire.sender!.onDone({}, 1));
+  expect(host.textContent).toContain('1 item was not merged and will stay here.');
+  expect(host.textContent).not.toContain('now holds');
+});
+it('shows a message and the way on when the browser blocks storage', async () => {
+  const blocked = () => {
+    throw new DOMException('denied', 'SecurityError');
+  };
+  vi.mocked(storage.browserIO).mockImplementationOnce(blocked);
+  await act(async () => root.render(<MovedPage />));
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Cannot read local drafts');
+  expect(host.textContent).toContain('Open new editor');
+  await act(async () => root.render(<MigratePage />));
+  vi.spyOn(globalThis, 'localStorage', 'get').mockImplementation(blocked);
+  await act(async () => wire.receiver!.onSnapshot(snapshot, { drafts: 0, settings: 0 }));
+  expect(wire.reply).toHaveBeenCalledWith(expect.objectContaining({ type: 'refused' }));
 });
 it('requires two explicit clicks before clearing confirmed drafts', async () => {
   await act(async () => root.render(<MovedPage />));
@@ -162,7 +182,7 @@ it('says what it leaves out, and tells the old site about skipped drafts', async
     '2 drafts and 1 saved item could not be read, so merging leaves them out.',
   );
   await click('Merge into this browser');
-  expect(wire.reply).toHaveBeenCalledWith({ ...stamp, type: 'done', stored: {}, unplaced: 5 });
+  expect(wire.reply).toHaveBeenCalledWith({ ...stamp, type: 'done', stored: {}, unplaced: 6 });
   expect(host.textContent).toContain('3 items not merged');
 });
 it('replies with the cancellation message without applying drafts', async () => {

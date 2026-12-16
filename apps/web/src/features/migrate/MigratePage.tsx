@@ -46,8 +46,8 @@ export function MigratePage() {
   const hasOpener = typeof window !== 'undefined' && !!window.opener;
 
   const review = async (received: Snapshot, skipped: Skipped, fromWindow: boolean) => {
-    const snapshot = { ...received, prefs: landingPrefs(received.prefs, localStorage) };
     try {
+      const snapshot = { ...received, prefs: landingPrefs(received.prefs, localStorage) };
       setView({
         kind: 'review',
         snapshot,
@@ -93,7 +93,7 @@ export function MigratePage() {
           stored: result.outcome.stored,
           unplaced: Object.values(result.outcome.unplaced).reduce(
             (sum, drafts) => sum + Object.keys(drafts).length,
-            skipped.drafts + result.kept,
+            skipped.drafts + skipped.settings + result.kept,
           ),
         });
     } catch {

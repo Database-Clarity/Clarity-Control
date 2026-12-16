@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { bundleUrl } from '../../services/bundle';
@@ -7,6 +10,7 @@ import { batchBucketKey, batchDraftKey } from '../../services/scheduled/batchDra
 import { conflictsKey, conflictSessionKey } from '../../stores/conflicts';
 import { reviewKey } from '../../stores/previewReview';
 import { deviceKey, layoutKey, settingsKey } from '../../stores/settings';
+import { advanceKey } from '../compendium/advanceSetting';
 import { emptyProgress, reviewStorageKey } from '../compendium/reviewProgress';
 import { writeGlobalDraft } from '../globals/globalDrafts';
 import { landingPrefs } from './landing';
@@ -307,6 +311,54 @@ describe('every kind of unsaved work', () => {
     });
   });
 
+  it('splits the earlier conflict record, so its choices follow their drafts too', async () => {
+    const one = { hash: 1, rows: {} };
+    const two = { hash: 2, rows: {} };
+    const { io, store } = memoryIO({ [account]: { '2': draft(2, 'mine') } });
+    await applySnapshot(
+      snapshot(
+        { [account]: { '1': draft(1, 'a'), '2': draft(2, 'b') } },
+        { [conflictsKey('7')]: JSON.stringify({ 1: one, 2: two }), [conflictsKey('8')]: '{broken' },
+      ),
+      io,
+    );
+    expect(store).toEqual({
+      [conflictSessionKey('7', 1)]: JSON.stringify(one),
+      [conflictSessionKey('signed-out', 2)]: JSON.stringify(two),
+    });
+  });
+
+  it('never lets the choices of one account replace another’s', () => {
+    const sent = { [conflictSessionKey('7', 1)]: 'seven', [conflictSessionKey('8', 1)]: 'eight' };
+    expect(
+      mergePrefs(
+        () => null,
+        sent,
+        () => 'tooltips',
+      ),
+    ).toEqual({
+      writes: { [conflictSessionKey('signed-out', 1)]: 'seven' },
+      skipped: 1,
+      kept: 1,
+    });
+  });
+
+  it.each([
+    'clarity-lost-text:v1:7',
+    'clarity-review-guidance:v1:x',
+    'review-scope-restored:x',
+    reviewStorageKey('x', '7'),
+  ])('counts %s as not merged when this browser has another', (key) => {
+    expect(mergePrefs(() => '{"mine":"1"}', { [key]: '{"theirs":"1"}' })).toEqual({
+      writes: {},
+      skipped: 1,
+      kept: 1,
+    });
+    expect(mergePrefs(() => 'same', { [key]: 'same' }).kept).toBe(
+      key === reviewStorageKey('x', '7') ? 1 : 0,
+    );
+  });
+
   it('adds global drafts, keeps one that differs, and says what stayed behind', async () => {
     const written: Record<string, string> = {};
     vi.stubGlobal('localStorage', {
@@ -413,6 +465,9 @@ describe('snapshot parsing', () => {
         guidance,
         `${guidance}:pre-renewal:1797461357000`,
         'clarity-suggest-recent:v1',
+        `review-scope-restored:${dataset}`,
+        advanceKey,
+        'clarity-diff-raw:v1',
       ].map((key) => [key, '{}']),
     );
     expect(progressAt(oldApi, user).length).toBeGreaterThan(200);
@@ -735,5 +790,66 @@ describe('moved page start', () => {
     const collected = await collectSnapshot(broken);
     expect(collected.unreadable).toEqual([{ bucket: 'tooltips' }]);
     expect(movedStart(collected)).toEqual({ kind: 'unreadable' });
+  });
+});
+
+/** Every file that writes browser storage, so that a new one is sorted before the release. */
+describe('storage census', () => {
+  const carried = [
+    'features/compendium/CompendiumTab.tsx',
+    'features/compendium/LinkPicker.tsx',
+    'features/compendium/advanceSetting.ts',
+    'features/compendium/guidancePersistence.ts',
+    'features/compendium/useGuidance.ts',
+    'features/compendium/useReviewProgress.ts',
+    'features/editor/suggest/recent.ts',
+    'features/globals/globalDrafts.ts',
+    'features/history/diffPreference.ts',
+    'features/lost-text/LostTextPage.tsx',
+    'features/lost-text/decisions.ts',
+    'services/draftStorage.ts',
+    'services/scheduled/batchDrafts.ts',
+    'stores/conflicts.ts',
+    'stores/previewReview.ts',
+    'stores/settings.ts',
+  ];
+  /** Caches, sign-in, what lives in one tab, view state, and requests the server already has. */
+  const left = [
+    'features/compendium/workerCache.ts',
+    'features/editor/searchMemory.ts',
+    'features/exports/PreviewPanel.tsx',
+    'features/exports/TooltipSearch.tsx',
+    'features/manifest/ManifestTextRow.tsx',
+    'features/navigation/Header.tsx',
+    'features/queue/store.ts',
+    'features/queue/worklists.ts',
+    'features/reports/public/FormExtras.tsx',
+    'features/reports/public/draft.ts',
+    'features/reports/public/seen.ts',
+    'features/review/published.ts',
+    'features/review/queueStore.ts',
+    'features/terms/names.ts',
+    'features/translations/TranslationsPage.tsx',
+    'features/translations/changeSize.worker.ts',
+    'services/publisher/opStore.ts',
+    'services/returnPath.ts',
+    'services/session.ts',
+    'stores/drafts.ts',
+    'stores/glossary.ts',
+  ];
+
+  it('knows every file that writes it: add a new one to the move (snapshot.ts) or to `left`', () => {
+    const source = fileURLToPath(new URL('../../', import.meta.url));
+    const writers = readdirSync(source, { recursive: true, encoding: 'utf8' })
+      .map((file) => file.replaceAll('\\', '/'))
+      .filter(
+        (file) => /\.tsx?$/.test(file) && !/\.test\.|testSupport|^features\/migrate\//.test(file),
+      )
+      .filter((file) =>
+        /\.setItem\(|indexedDB\.open\(|createIndexedDbBucket\(/.test(
+          readFileSync(join(source, file), 'utf8'),
+        ),
+      );
+    expect(writers.sort()).toEqual([...carried, ...left].sort());
   });
 });
