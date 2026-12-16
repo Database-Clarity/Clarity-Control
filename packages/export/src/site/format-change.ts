@@ -24,7 +24,7 @@ type SchemaNode = {
 const flattenNotes = (marker: string) => marker.replaceAll('.parts[].note[]', '');
 
 /** Every key path, type, and class the published JSON Schema allows, as `markerSet` writes them. */
-function formatMarkers(): Set<string> {
+export function formatMarkers(): Set<string> {
   const schema = formatSchema() as unknown as SchemaNode & { $defs: Record<string, SchemaNode> };
   const markers = new Set<string>();
   const visit = (node: SchemaNode, path: string) => {

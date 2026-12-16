@@ -37,7 +37,7 @@ import {
 import { configSchema, immutableChanges, migrateConfig, unknownCategories } from '../src/config.js';
 import { emptyNotes, transform } from '../src/v2/transform.js';
 import { lowerInput } from '../src/elementTags.js';
-import { formatChange } from '../src/site/format-change.js';
+import { formatChange, formatMarkers } from '../src/site/format-change.js';
 import { featureTable, formatSchema } from '../src/site/reference/features.js';
 import { referenceDecoderSource } from '../decoder/decode-v2.mjs';
 import { editorDataInput, fixtureInput, heldBytes, liveInput, sha256 } from './helpers.js';
@@ -669,10 +669,11 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
           itemName: 'Owner',
           updateTracker: { descriptions: { en: { lastUpdate: 1, updatedBy: 'Clarity' } } },
         }),
-        101: perk(101, 'Verb one'),
+        101: perk(101, '<yellow/>Verb one\n<pve/>Two\n<pvp/>Three'),
         102: perk(102, 'Verb two'),
       },
     } as unknown as LegacyInput;
+    const written = new Set<string>();
     for (const shape of ['lines', 'text'] as const) {
       const full = file({ includeShowcase: true, keys: [...itemKeys] }, 'structured', shape);
       full.format.elementTags = true;
@@ -680,6 +681,7 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
       const tokens = outputTokens(full);
       const rich = markerSet(compile(input, full, { catalog }).file, tokens);
       const bare = markerSet(compile(input, plain, { catalog }).file, tokens);
+      for (const marker of rich) written.add(marker);
       expect(rich).toEqual(
         expect.arrayContaining([
           '$.perks.*.buildsOn[]:number',
@@ -717,6 +719,9 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
         formatChange([...bare, `${category}verbs`], [...bare, `${category}keyword`], tokens),
       ).toEqual({ added: [`${category}keyword`], removed: [`${category}verbs`] });
     }
+    // The rule trusts the schema, so it must not list anything the compiler no longer writes.
+    const listed = [...formatMarkers()].filter((marker) => /\$\.(descriptions|perks)/.test(marker));
+    expect(listed.filter((marker) => !written.has(marker))).toEqual([]);
   });
 
   test('imports across excluded rows and globals still resolve (filters never break imports)', () => {
