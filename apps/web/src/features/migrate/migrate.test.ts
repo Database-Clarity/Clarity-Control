@@ -468,6 +468,7 @@ describe('snapshot parsing', () => {
         `review-scope-restored:${dataset}`,
         advanceKey,
         'clarity-diff-raw:v1',
+        'clarity-keyword-dismissals:v1',
       ].map((key) => [key, '{}']),
     );
     expect(progressAt(oldApi, user).length).toBeGreaterThan(200);
@@ -796,6 +797,7 @@ describe('moved page start', () => {
 /** Every file that writes browser storage, so that a new one is sorted before the release. */
 describe('storage census', () => {
   const carried = [
+    'features/associations/keywordSuggestions.ts',
     'features/compendium/CompendiumTab.tsx',
     'features/compendium/LinkPicker.tsx',
     'features/compendium/advanceSetting.ts',
