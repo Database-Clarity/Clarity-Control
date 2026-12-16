@@ -32,6 +32,12 @@ const PUBLISHER_TRIGGERS = [
   // Bundled into the publisher template (publisher.ts, selection.ts).
   'scripts/schedule-prepare/**',
   'apps/web/src/features/review/**',
+  // Global usages precomputed by the publisher (bundleAt).
+  'apps/web/src/features/globals/usages.ts',
+  'apps/web/src/features/globals/usageStamp.ts',
+  'apps/web/src/features/navigation/canonicalHash.ts',
+  'apps/web/src/features/editor/references.ts',
+  'apps/web/src/services/tooltipImports.ts',
   'packages/core/**',
   'packages/export/**',
   'apps/worker/**',

@@ -11,6 +11,9 @@
     > :first-child {
       flex: 0 1 auto;
       min-width: 0;
+      > :first-child {
+        flex: none;
+      }
       > :last-child {
         min-width: 0;
         overflow: hidden;
@@ -19,8 +22,34 @@
     }
     > :nth-child(2):not(:last-child) {
       flex-shrink: 1000;
+      &:has(.count) {
+        min-width: min-content;
+      }
     }
   }
+}
+// One line at every width: the names fill it and the suggestion count stands at its end. A count
+// that appears while typing takes its room from the names' end (then from the gap, then from the
+// label's end, see .panel), so nothing moves.
+.summary {
+  display: flex;
+  white-space: nowrap;
+  &:has(.count)::before {
+    content: '';
+    order: 1;
+    flex: 0 1 0.5rem;
+  }
+}
+.names {
+  flex: 1 1 0;
+  width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.count {
+  order: 2;
+  flex: none;
+  color: var(--text);
 }
 .hint {
   margin: 0 0 0.25rem;
@@ -29,6 +58,9 @@
 }
 .selected {
   padding-left: 1.25rem;
+  &:is(ul) {
+    list-style: none;
+  }
   margin: 0.25rem 0;
   li {
     margin: 0.25rem 0;

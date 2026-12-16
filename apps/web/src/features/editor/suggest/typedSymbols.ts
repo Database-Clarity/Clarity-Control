@@ -21,6 +21,13 @@ const keywordElements: Readonly<Record<string, ElementTagName>> = {
   shatter: 'stasis',
   slow: 'stasis',
 };
+// Spellings the word-form rules cannot derive, by catalogue name.
+const extraForms: Readonly<Record<string, string>> = {
+  freeze: 'Frozen',
+  suppression: 'Suppressed',
+  overshield: 'Void Overshield',
+  invisibility: 'Void Invisibility',
+};
 const categories = new Set([
   'verbs',
   'subclass-aspect',
@@ -34,6 +41,8 @@ interface Name {
   name: string;
   canonical: string;
   icon: ElementTagName | null;
+  /** The Keywords entries this spelling stands for. */
+  keywords: number[];
 }
 interface Index {
   endings: Map<string, Name[]>;
@@ -48,7 +57,8 @@ function wordForms(name: string): string[] {
   let word = name.slice(split);
   if (word.endsWith('ied')) word = word.slice(0, -3) + 'y';
   else if (word.endsWith('ed')) word = word.slice(0, -2);
-  else if (word.endsWith('ing')) word = word.slice(0, -3);
+  // "-ling" is part of the noun (Threadling), not an inflection.
+  else if (word.endsWith('ing') && !word.endsWith('ling')) word = word.slice(0, -3);
   else if (word.endsWith('ies')) word = word.slice(0, -3) + 'y';
   else if (word.endsWith('s') && !word.endsWith('ss')) word = word.slice(0, -1);
   const stem = word.endsWith('e') && !word.endsWith('ee') ? word.slice(0, -1) : word;
@@ -74,7 +84,7 @@ function indexNames(data: EditorData | null): Index {
   const facts = loadManifestFacts().items;
   const named = new Map<
     string,
-    { canonical: string; icons: Set<ElementTagName>; keyword: boolean; hasElement: boolean }
+    { canonical: string; icons: Set<ElementTagName>; keywords: number[]; hasElement: boolean }
   >();
   for (const item of Object.values(data.items)) {
     if (!categories.has(item.categoryId)) continue;
@@ -97,10 +107,10 @@ function indexNames(data: EditorData | null): Index {
     const known = named.get(original) ?? {
       canonical: item.name,
       icons: new Set<ElementTagName>(),
-      keyword: false,
+      keywords: [],
       hasElement: false,
     };
-    known.keyword ||= item.categoryId === 'verbs';
+    if (item.categoryId === 'verbs') known.keywords.push(item.hash);
     if (icon) known.icons.add(icon);
     // Multiple description elements are ambiguous data, not missing data.
     known.hasElement ||= Boolean(icon) || descriptionElements.length > 0;
@@ -112,23 +122,35 @@ function indexNames(data: EditorData | null): Index {
     const icon =
       known.icons.size === 1
         ? [...known.icons][0]!
-        : !known.hasElement && known.keyword && Object.hasOwn(keywordElements, original)
+        : !known.hasElement && known.keywords.length && Object.hasOwn(keywordElements, original)
           ? (keywordElements[original] ?? null)
           : null;
-    spellings.set(original, { name: original, canonical: known.canonical, icon });
+    const { canonical, keywords } = known;
+    spellings.set(original, { name: original, canonical, icon, keywords });
   }
   // Exact catalogue names take precedence over generated forms. An ambiguous form has no element.
   for (const [original, known] of named) {
     const entry = spellings.get(original)!;
-    if (!known.keyword || !entry.icon) continue;
-    for (const name of wordForms(original)) {
+    if (!known.keywords.length || !entry.icon) continue;
+    const extra = Object.hasOwn(extraForms, original) ? extraForms[original] : undefined;
+    for (const name of [...wordForms(original), ...(extra ? [extra.toLowerCase()] : [])]) {
       if (named.has(name)) continue;
       const existing = spellings.get(name);
       // A generated form keeps its inflection ("slowed"), cased like the catalogue name ("Slowed").
-      const canonical = [...name]
-        .map((char, i) => (known.canonical[i]?.toLowerCase() === char ? known.canonical[i] : char))
-        .join('');
-      spellings.set(name, { ...entry, name, canonical, icon: existing ? null : entry.icon });
+      const canonical =
+        extra?.toLowerCase() === name
+          ? extra
+          : [...name]
+              .map((char, i) =>
+                known.canonical[i]?.toLowerCase() === char ? known.canonical[i] : char,
+              )
+              .join('');
+      spellings.set(name, {
+        name,
+        canonical,
+        icon: existing ? null : entry.icon,
+        keywords: [...(existing?.keywords ?? []), ...known.keywords],
+      });
     }
   }
   for (const entry of spellings.values()) {
@@ -174,9 +196,17 @@ export function subclassSymbol(before: string, lastWord: string) {
     const start = before.length - entry.name.length;
     if (start < 0 || before.slice(start).toLowerCase() !== entry.name) continue;
     if (start > 0 && /[\p{L}\p{N}_<#$/{|]/u.test(before[start - 1]!)) continue;
+    if (/\bnon-$/i.test(before.slice(0, start))) continue;
     return { icon: entry.icon, word: before.slice(start), canonical: entry.canonical };
   }
   return null;
+}
+
+/** The Keywords entries whose name, or a regular form of it, is exactly `text`. */
+export function keywordsNamed(text: string): readonly number[] {
+  const name = text.trim().toLowerCase();
+  const entries = index.endings.get(name.split(' ').at(-1)!);
+  return entries?.find((entry) => entry.name === name)?.keywords ?? [];
 }
 
 /**
