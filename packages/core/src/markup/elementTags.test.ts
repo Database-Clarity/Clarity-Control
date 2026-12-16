@@ -9,9 +9,9 @@ import { database } from '../../test/helpers.js';
 import { exportLegacy } from '../exportLegacy.js';
 import { migrateLegacy } from '../migrateLegacy.js';
 import { enhancedMarkupType } from './baseEnhanced.js';
-import { markupWords } from './lines.js';
 import { parseMarkup, reservedMarkerMessage } from './parse.js';
 import type { MarkupGlobals, MarkupLine, MarkupSpan } from './types.js';
+import { markupWords } from './words.js';
 
 // Hand-written: each tagged text and the legacy text an author writes for it today.
 const fixtures: [name: string, tagged: string, legacy: string][] = [

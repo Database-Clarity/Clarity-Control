@@ -15,7 +15,7 @@ import {
   deleteGroupForward,
   isolateHistory,
 } from '@codemirror/commands';
-import { markupWords } from '@clarity/core';
+import { markupWords } from '@clarity/core/markup/words';
 import { numberField } from './numbers/state';
 import { drawnMarkup, hiddenTags, rawMode, type TagRange } from './symbols';
 
