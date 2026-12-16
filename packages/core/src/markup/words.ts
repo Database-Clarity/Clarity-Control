@@ -1,4 +1,4 @@
-import { enhancedArrowMarkup, legacyArrowPattern, lowerExoticMarkup } from './braces.js';
+import { enhancedArrowMarkup, legacyArrowPattern } from './braces.js';
 import { elementTagToken } from './elementTags.js';
 import { inlineTokenRanges } from './inlineTokens.js';
 import { lineClasses, lineSpans } from './lines.js';
@@ -11,9 +11,7 @@ import { markupLineClasses } from './syntax.js';
  * `<` is text and reading goes on right after it (`<50% HP, <yellow Scorch />`).
  */
 export function markupWords(line: string): string {
-  const source = lowerExoticMarkup(line)
-    .replaceAll(enhancedArrowMarkup, '')
-    .replace(legacyArrowPattern, '');
+  const source = line.replaceAll(enhancedArrowMarkup, '').replace(legacyArrowPattern, '');
   let rest = lineClasses(source, markupLineClasses).cleanLine;
   let words = '';
   for (;;) {
@@ -21,7 +19,10 @@ export function markupWords(line: string): string {
     if (!token) return words + rest;
     const text = rest.slice(token.from, token.to);
     const tagged = elementTagToken(text)?.text;
-    const spans = /^<\w/.test(text) && tagged === undefined ? lineSpans(text, {}, {}) : [];
+    const spans =
+      /^<\w/.test(text) && tagged === undefined
+        ? lineSpans(text.startsWith('<exotic ') ? '<yellow' + text.slice(7) : text, {}, {})
+        : [];
     const known = tagged !== undefined || spans.length > 0;
     words +=
       rest.slice(0, token.from) +

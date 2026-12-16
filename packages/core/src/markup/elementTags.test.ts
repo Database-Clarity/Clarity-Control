@@ -595,6 +595,9 @@ describe('markupWords', () => {
     ['<pve Damage [PvE] /> <center/>x', 'Damage [PvE] x'],
     ['bonus if <50% HP, <yellow Scorch />', 'bonus if <50% HP, Scorch'],
     ['< 5 m, <arc/>#{d} ${2*#d} /> a > b', '< 5 m, #{d} ${2*#d} /> a > b'],
+    ['// <exotic 20% />', '// 20%'],
+    ['/* <exotic 20% /> */', '/* 20% */'],
+    ['<exotic/> bonus', ' bonus'],
     ['<solar Damage [PvE] />', ''],
   ])('%s', (line, words) => expect(markupWords(line)).toBe(words));
 });

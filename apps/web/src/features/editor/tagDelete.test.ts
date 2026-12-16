@@ -648,6 +648,7 @@ describe('pasted words are read by the markup parser', () => {
     ['<enhanced/>${5+#{d}}%', '${5+#{d}}%'],
     ['1<arrow/>2', '12'],
     ['<exotic Gjallarhorn />', 'Gjallarhorn'],
+    ['// <exotic 20% />', '// 20%'],
     ['rch /> and', 'rch  and'],
     ['a <5 m and b > c', 'a <5 m and b > c'],
   ])('%s', (payload, words) => {
