@@ -3,7 +3,7 @@ import { permissionsSchema, translationPublishContract, visibleWorklists } from 
 import { ZodError } from 'zod';
 import { agentGuidance } from './agentGuidance.js';
 import { aiGrantOf, aiRoute, readTeam, ARCHIVE_OWNER_GITHUB_ID, purgeAiProposals } from './ai.js';
-import { callback, identity, login, siteOrigins } from './auth.js';
+import { identity, signInRoute, siteOrigins } from './auth.js';
 import { managePermissions, history } from './admin.js';
 import { compendiumRefresh } from './compendium.js';
 import { exportsRoute } from './exports.js';
@@ -42,8 +42,6 @@ import type { Context, Env } from './types.js';
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
-  if (request.method === 'GET' && path === '/auth/login') return login(request, env);
-  if (request.method === 'GET' && path === '/auth/callback') return callback(request, env);
   if (path === '/reports' || path.startsWith('/reports/')) return reports(request, env);
   if (publisherConfig.enabled && path === '/push-live') throw new HttpError(410, 'Use /publish');
   if (!publisherConfig.enabled && ['/publish', '/publish/kick'].includes(path))
@@ -192,7 +190,10 @@ const worker: {
     let response: Response;
     try {
       if (!allowed) throw new HttpError(403, 'Origin not allowed');
-      if (request.method === 'OPTIONS') {
+      const signIn = signInRoute(request, env);
+      if (signIn) {
+        response = await signIn;
+      } else if (request.method === 'OPTIONS') {
         response = new Response(null, { status: 204 });
       } else {
         response = await route(request, env);

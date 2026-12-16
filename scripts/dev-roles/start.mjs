@@ -93,7 +93,7 @@ export async function startRoleHarness({ port, prepareSandbox }) {
         SESSION_SECRET: secret,
         AI_KEY_SECRET: randomBytes(32).toString('base64url'),
         COMPENDIUM_DECISION_WRITES: '1',
-        OAUTH_CALLBACK_URL: `${origin}${localPath}/api/auth/callback`,
+        OAUTH_CALLBACK_URL: `${origin}/auth/callback`,
         TURNSTILE_SECRET: challengeSecret,
       },
       d1Databases: Object.fromEntries(Object.keys(databases).map((name) => [name, name])),

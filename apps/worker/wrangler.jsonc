@@ -8,7 +8,14 @@
   // enable_request_signal makes request.signal fire when the caller disconnects (default only
   // from compatibility date 2026-11-17), so a cancelled draft ends the provider call.
   "compatibility_flags": ["global_fetch_strictly_public", "enable_request_signal"],
+  // The clarity-editor-api.cboweris.workers.dev address; it stays on for older builds and open tabs.
   "workers_dev": true,
+  // oauth.d2clarity.com is shared with other Workers by path: this Worker takes /control/* only.
+  // A new address also needs its callback in OAUTH_CALLBACK_URLS (sign-in and the AI relay's refusal).
+  "routes": [
+    { "pattern": "api.d2clarity.com", "custom_domain": true },
+    { "pattern": "oauth.d2clarity.com/control/*", "zone_name": "d2clarity.com" },
+  ],
   "observability": { "enabled": true, "head_sampling_rate": 1 },
   "account_id": "c5ec2772673dc72f5e58587ef4c80ff8",
   // D1 databases created by root 2026-11-11 (clarity-reports, clarity-reports-files).
@@ -59,6 +66,8 @@
     "GITHUB_APP_SLUG": "clarity-editor-backend",
     "GITHUB_INSTALLATION_ID": "177372397",
     "GITHUB_CLIENT_ID": "Iv23lieVGtlnUyreJ7o4",
+    // Each must be registered in the GitHub App. Sign-in uses the one of the address it started on.
     "OAUTH_CALLBACK_URL": "https://clarity-editor-api.cboweris.workers.dev/auth/callback",
+    "OAUTH_CALLBACK_URLS": "https://api.d2clarity.com/auth/callback,https://oauth.d2clarity.com/control/auth/callback",
   },
 }

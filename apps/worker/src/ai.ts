@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { permissionsSchema, type Permissions } from '@clarity/core';
 import { aiAccessPath, aiGrantsOf, anthropicVersion, type AiGrants } from '@clarity/core/aiAccess';
-import { siteOrigins } from './auth.js';
+import { callbackUrls, siteOrigins } from './auth.js';
 import { base64url, unbase64 } from './crypto.js';
 import type { GitHub, RepoFile } from './github.js';
 import { body, HttpError, json } from './http.js';
@@ -205,9 +205,10 @@ const badBaseUrl = () => new HttpError(400, 'Invalid base URL');
 /**
  * An OpenAI-style base URL the relay may call (spec section 5, at save AND on every call):
  * https on the default port, a public-looking DNS name (no IP literal in any form the parser
- * normalises, no localhost, .local, .internal, single label, or trailing dot), not this Worker
- * or a site origin, no user info, query, fragment, `..`, or backslash. Returns it normalised to
- * end with exactly one `/`, so relative op paths keep its path prefix.
+ * normalises, no localhost, .local, .internal, single label, or trailing dot), not an address of
+ * this Worker (or of its version previews, `<version>-<address>`) or a site origin, no user
+ * info, query, fragment, `..`, or backslash. Returns it normalised to end with exactly one `/`,
+ * so relative op paths keep its path prefix.
  */
 export function normaliseBaseUrl(raw: string, env: Env, ownHost: string): string {
   const lower = raw.toLowerCase();
@@ -234,9 +235,10 @@ export function normaliseBaseUrl(raw: string, env: Env, ownHost: string): string
     /(?:^|\.)(?:localhost|local|internal)$/.test(host)
   )
     throw badBaseUrl();
-  const forbidden = [ownHost, new URL(env.OAUTH_CALLBACK_URL).hostname];
+  const forbidden = [ownHost, ...callbackUrls(env).map((url) => url.hostname)];
   for (const origin of siteOrigins(env)) forbidden.push(new URL(origin).hostname);
-  if (forbidden.some((name) => name.toLowerCase().replace(/\.$/, '') === host)) throw badBaseUrl();
+  for (const name of forbidden.map((entry) => entry.toLowerCase().replace(/\.$/, '')))
+    if (host === name || host.endsWith(`-${name}`)) throw badBaseUrl();
   const path = url.pathname.replace(/\/+$/, '');
   if (path.includes('//')) throw badBaseUrl();
   return `${url.origin}${path}/`;
