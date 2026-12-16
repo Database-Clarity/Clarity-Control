@@ -311,7 +311,10 @@ try {
       timeout: 2000,
     });
     await settle(page);
-    assert.equal(await text(page), 'x <solar Scorc /> and <yellow ab /> y', 'Backspace on a phone');
+    const afterFirst = await text(page);
+    assert.equal(afterFirst, 'x <solar Scorc /> and <yellow ab /> y', 'Backspace on a phone');
+    // CodeMirror's delayAndroidKey ignores a synthetic key within 50 ms of the previous change.
+    await page.waitForTimeout(80);
     await page.evaluate(() =>
       window.cm.contentDOM.dispatchEvent(
         new InputEvent('beforeinput', {
@@ -321,7 +324,9 @@ try {
         }),
       ),
     );
-    await settle(page);
+    await page.waitForFunction((before) => window.cm.state.doc.toString() !== before, afterFirst, {
+      timeout: 2000,
+    });
     await settle(page);
     assert.equal(await text(page), 'x <solar Scor /> and <yellow ab /> y', 'a second Backspace');
     // A line of real Compendium text (precomputed.v1.json): every swipe length, then release.
