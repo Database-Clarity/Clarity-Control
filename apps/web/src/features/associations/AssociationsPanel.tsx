@@ -160,7 +160,8 @@ export function AssociationsPanel({
                       onClick={() => {
                         change((entries) => entries.filter((entry) => entry.hash !== authoredHash));
                         // Removed by hand: a tag still in the text does not suggest it again.
-                        dismissKeyword(data, hash, target);
+                        if (data.items[target]?.categoryId === 'verbs')
+                          dismissKeyword(data, hash, target);
                       }}
                     >
                       Remove

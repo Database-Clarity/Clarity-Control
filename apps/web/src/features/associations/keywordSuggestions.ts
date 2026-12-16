@@ -22,11 +22,14 @@ export function taggedKeywords(data: EditorData, text: string): number[] {
 
 /** Dismissed suggestions ("tooltip:keyword"), kept on this device only. */
 const storageKey = 'clarity-keyword-dismissals:v1';
+const maxDismissals = 2000;
 
 function readDismissals(): string[] {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
-    return Array.isArray(stored) ? stored.filter((entry) => typeof entry === 'string') : [];
+    return Array.isArray(stored)
+      ? stored.filter((entry): entry is string => typeof entry === 'string').slice(-maxDismissals)
+      : [];
   } catch {
     return [];
   }
@@ -36,19 +39,26 @@ export const useDismissedKeywords = create<{ dismissed: ReadonlySet<string> }>((
   dismissed: new Set(readDismissals()),
 }));
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === storageKey || event.key === null)
+      useDismissedKeywords.setState({ dismissed: new Set(readDismissals()) });
+  });
+}
+
 const dismissalOf = (data: EditorData, tooltip: number, keyword: number) =>
   `${resolveAlias(tooltip, data.aliases)}:${resolveAlias(keyword, data.aliases)}`;
 
 export function dismissKeyword(data: EditorData, tooltip: number, keyword: number): void {
+  const entry = dismissalOf(data, tooltip, keyword);
   // Read again first: another tab may have dismissed something since.
-  const dismissed = new Set([
-    ...useDismissedKeywords.getState().dismissed,
-    ...readDismissals(),
-    dismissalOf(data, tooltip, keyword),
-  ]);
-  useDismissedKeywords.setState({ dismissed });
+  const merged = new Set([...useDismissedKeywords.getState().dismissed, ...readDismissals()]);
+  merged.delete(entry);
+  merged.add(entry);
+  const kept = [...merged].slice(-maxDismissals);
+  useDismissedKeywords.setState({ dismissed: new Set(kept) });
   try {
-    localStorage.setItem(storageKey, JSON.stringify([...dismissed]));
+    localStorage.setItem(storageKey, JSON.stringify(kept));
   } catch {
     // Private mode or a full quota: the dismissal still holds for this visit.
   }
@@ -68,12 +78,18 @@ export function useKeywordSuggestions(tooltip: Tooltip | undefined, enabled: boo
   const text = tooltip?.text.en?.text ?? '';
   useEffect(() => {
     if (!enabled || !data || hash === undefined) return;
-    return whenIdle(() => {
+    let cancelled = false;
+    const cancel = whenIdle(() => {
+      if (cancelled) return;
       const keywords = taggedKeywords(data, text);
       setTagged((last) =>
         last.hash === hash && last.keywords.join() === keywords.join() ? last : { hash, keywords },
       );
     });
+    return () => {
+      cancelled = true;
+      cancel();
+    };
   }, [data, enabled, hash, text]);
   if (!enabled || !data || !tooltip || tagged.hash !== hash || !tagged.keywords.length) return none;
   const listed = new Set(

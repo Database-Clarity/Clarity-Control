@@ -9,6 +9,7 @@ import { taggedKeywords, useDismissedKeywords } from './keywordSuggestions';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
+import { useSaveState } from '../../services/save/state';
 
 vi.mock('../compendium/manifestFacts', () => ({ loadManifestFacts: () => ({ items: {} }) }));
 vi.mock('../../services/api', async (importOriginal) => ({
@@ -91,6 +92,7 @@ afterEach(async () => {
   useDataStore.setState({ data: null });
   useAuthStore.setState(originals.auth);
   useDraftStore.setState(originals.drafts);
+  useSaveState.setState({ locked: false });
   vi.unstubAllGlobals();
 });
 
@@ -195,4 +197,64 @@ it('is for people who can edit the list, in English', async () => {
     await act(async () => useAuthStore.setState({ user }));
     expect(host.textContent).not.toContain('suggested');
   }
+  await act(async () => {
+    useAuthStore.setState({ user: { id: 1, login: 'ann', role: 'editor' } });
+    useSaveState.setState({ locked: true });
+  });
+  expect(host.textContent).not.toContain('suggested');
+});
+
+it('handles blocked or full storage, cross-tab dismissals, and non-keyword removals', async () => {
+  vi.stubGlobal('localStorage', {
+    getItem: () => {
+      throw new Error('blocked');
+    },
+    setItem: () => {
+      throw new Error('full');
+    },
+  });
+  await render();
+  await click(toggle());
+  await click(button('Dismiss Scorch'));
+  expect(rows()).toEqual(['Jolted']);
+
+  // Another tab dismisses Jolted and fires a storage event.
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+  });
+  stored.set(storageKey, JSON.stringify(['10:20', '10:21']));
+  await act(async () => {
+    window.dispatchEvent(new StorageEvent('storage', { key: storageKey }));
+  });
+  expect(rows()).toEqual([]);
+
+  // Removing a non-keyword association does not add it to dismissal storage.
+  await type('<solar Scorch />', [{ hash: 27, kind: 'related' }]);
+  await click(button('Remove Touch of Flame'));
+  expect(JSON.parse(stored.get(storageKey)!)).toEqual(['10:20', '10:21']);
+});
+
+it('ignores a late idle callback belonging to the previous entry', async () => {
+  const callbacks = new Map<number, () => void>();
+  let nextId = 1;
+  vi.stubGlobal('requestIdleCallback', (cb: () => void) => {
+    const id = nextId++;
+    callbacks.set(id, cb);
+    return id;
+  });
+  vi.stubGlobal('cancelIdleCallback', () => {
+    // Deliberately keep old callbacks to simulate a late idle run.
+  });
+  await render(10);
+  await click(toggle());
+  expect(callbacks.size).toBe(1);
+  const staleCallback = callbacks.get(1)!;
+  await render(11);
+  const currentCallback = callbacks.get(2)!;
+  await act(async () => currentCallback());
+  expect(rows()).toEqual(['Scorch']);
+  // Even if the previous entry's idle callback runs late, it must not clear entry 11.
+  await act(async () => staleCallback());
+  expect(rows()).toEqual(['Scorch']);
 });
