@@ -126,6 +126,7 @@ it('sends each role only the marks shown to it, and maintainers everything', asy
     type('trials', { roles: ['trial', 'editor'] }),
     type('translators', { roles: ['translator'], languages: ['de'] }),
     type('nobody', { roles: [], languages: ['en'] }),
+    type('no-language', { roles: ['editor', 'trial'], languages: [] }),
   ];
   const marks: Marks = {
     types,
@@ -151,6 +152,8 @@ it('sends each role only the marks shown to it, and maintainers everything', asy
     ['everyone', 'all-roles', 'translators'],
   ]);
   expect(await (await get(4)).text()).not.toContain('Note trials');
+  for (const user of [2, 3])
+    expect(await (await get(user)).text()).not.toContain('Note no-language');
 });
 
 it('shows signed-out visitors and accounts without a role only which entry has which decision', async () => {
@@ -186,6 +189,47 @@ it('shows signed-out visitors and accounts without a role only which entry has w
   });
   expect((await visit('/marks')).status).toBe(401);
   expect((await visit('/marks', 'PUT')).status).toBe(401);
+  // The answer is kept for five minutes, so a flood of visits does not use up the database.
+  await ok(put({ action: 'compendium-clear', hashes: [7] }));
+  expect(await (await visit('/marks/decisions')).json()).toEqual(body);
+  vi.useFakeTimers({ now: Date.now() + 300_000, toFake: ['Date'] });
+  try {
+    expect(await (await visit('/marks/decisions')).json()).toEqual({
+      decisions: [[8, 'not-needed']],
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('checks the permissions of the moment a held-back body arrives, not of when it began', async () => {
+  await seed();
+  for (const [text, removed, status] of [
+    [JSON.stringify({ change: mark }), true, 403],
+    ['not JSON', true, 403],
+    ['not JSON', false, 400],
+    [JSON.stringify({ change: mark }), false, 200],
+  ] as const) {
+    fixture.moveData({ 'config/permissions.json': config });
+    let send!: (text: string) => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        send = (text) => {
+          controller.enqueue(new TextEncoder().encode(text));
+          controller.close();
+        };
+      },
+    });
+    const held = fixture.request('/marks', 'PUT', body, 2);
+    // Long enough for anything the Worker would do before it has the body.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (removed) {
+      fixture.moveData({ 'config/permissions.json': { users: { 1: config.users[1] } } });
+    }
+    send(text);
+    expect((await held).status).toBe(status);
+    expect(log()).toHaveLength(status === 200 ? 1 : 0);
+  }
 });
 
 it('only editors and maintainers can mark; only maintainers manage types and decisions', async () => {
@@ -279,6 +323,82 @@ it('keeps an existing mark when asked to only add one, also one the editor canno
   await ok(put({ ...mark, hash: 5 }, 2, true));
   await ok(put({ ...mark, hash: 5 }, 2, true));
   expect((await seen()).entries[5]).toHaveLength(1);
+  // Without the flag too, an editor cannot replace or remove what they cannot see, only their own.
+  await refused(put(mark, 2), 409, 'Its existing mark was kept.');
+  await refused(put(unmark, 2), 409, 'Its existing mark was kept.');
+  expect((await seen()).entries[123]).toMatchObject([{ note: 'Hidden', by: 1 }]);
+  await ok(put({ ...mark, hash: 5, note: 'Changed' }, 2));
+  await ok(put({ ...unmark, hash: 5 }, 2));
+  expect((await seen()).entries[5]).toBeUndefined();
+  await ok(put(unmark));
+  expect((await seen()).entries).toEqual({});
+});
+
+it('writes nothing for a refused change, whatever the action, flag, and account', async () => {
+  const types = [
+    type('open'),
+    type('hidden', { roles: ['translator'] }),
+    type('closed', { roles: ['editor'], languages: [] }),
+    type('unused'),
+  ];
+  const marks: Marks = {
+    types,
+    entries: {
+      1: types.slice(0, 3).map(({ id }) => ({ type: id, note: 'Alice', by: 1, at })),
+      2: types.slice(0, 3).map(({ id }) => ({ type: id, note: 'Bob', by: 2, at })),
+    },
+    compendium: { 1: { kind: 'no-match', by: 1, at } },
+  };
+  const ids = [...types.map(({ id }) => id), 'missing'];
+  const changes = [
+    ...ids.flatMap((type) =>
+      [1, 2, 3].flatMap((hash) => [
+        { action: 'mark', hash, type, note: 'New' },
+        { action: 'mark', hash, type, note: 'Bob' },
+        { action: 'mark', hash, type },
+        { action: 'unmark', hash, type },
+      ]),
+    ),
+    ...ids.flatMap((id) => [
+      { action: 'create-type', id, label: 'New', colour: 'red' },
+      { action: 'create-type', id, label: 'TYPE OPEN', colour: 'red' },
+      { action: 'edit-type', id, label: 'New', colour: 'red', scope: {} },
+      { action: 'edit-type', id, label: 'TYPE OPEN', colour: 'red' },
+      { action: 'remove-type', id },
+      { action: 'remove-type', id, force: false },
+      { action: 'remove-type', id, force: true },
+    ]),
+    { action: 'compendium-set', kind: 'not-needed', hashes: [1, 2] },
+    { action: 'compendium-clear', hashes: [1, 2] },
+  ];
+  const tables = () =>
+    ['mark_types', 'entry_marks', 'compendium_decisions', 'marks_log'].map((table) =>
+      db.prepare(`SELECT * FROM ${table}`).all(),
+    );
+  const counts: Record<number, number> = {};
+  const fresh = async () => {
+    db.close();
+    store = settingsDb('0007_entry_marks');
+    db = store.db;
+    fixture.env.SETTINGS_DB = store.binding;
+    await seed(marks);
+  };
+  await fresh();
+  let before = tables();
+  for (const writes of ['1', undefined]) {
+    fixture.env.COMPENDIUM_DECISION_WRITES = writes;
+    for (const user of [1, 2, 3, 99])
+      for (const change of changes)
+        for (const flag of [undefined, false, true]) {
+          const { status } = await put(change, user, flag);
+          counts[status] = (counts[status] ?? 0) + 1;
+          if (status === 200) {
+            await fresh();
+            before = tables();
+          } else expect(tables(), JSON.stringify([user, change, flag, status])).toEqual(before);
+        }
+  }
+  expect(Object.keys(counts)).toEqual(['200', '400', '403', '409', '503']);
 });
 
 it.each([
@@ -445,6 +565,108 @@ it('has no limit on marks, types, or decisions, and pages long lists without los
   await refused(fixture.request('/marks?after=x'), 400);
 });
 
+it('fills each page as far as the notes allow, also with the most marks a page can hold', async () => {
+  await seed();
+  const fill = (notes: (string | null)[]) => {
+    db.exec('BEGIN; DELETE FROM entry_marks');
+    const insert = db.prepare(
+      `INSERT INTO entry_marks (hash, type, note, by_id, at) VALUES (?, 'retest', ?, 1, ?)`,
+    );
+    notes.forEach((note, hash) => insert.run(hash, note, at));
+    db.exec('COMMIT');
+  };
+  const sizes = async () => {
+    const pages: number[] = [];
+    let after: number | undefined;
+    do {
+      const page = marksPageSchema.parse(await (await get(1, after)).json());
+      pages.push(page.marks.length);
+      after = page.next ?? undefined;
+    } while (after);
+    return pages;
+  };
+  /** The same rule without any row limit: as many marks as weigh at most 1 MB. */
+  const expected = (notes: (string | null)[]) => {
+    const pages = [0];
+    let size = 0;
+    for (const note of notes) {
+      const weight = Buffer.byteLength(JSON.stringify(note)) + 120;
+      if (size + weight > 1_000_000) {
+        pages.push(0);
+        size = 0;
+      }
+      size += weight;
+      pages[pages.length - 1]++;
+    }
+    return pages;
+  };
+  // The shortest possible note: exactly 8,196 marks fit, and the next one starts a page.
+  const shortest = (count: number) => Array<string>(count).fill('');
+  for (const [notes, pages] of [
+    [shortest(8196), [8196]],
+    [shortest(8197), [8196, 1]],
+    [shortest(16392), [8196, 8196]],
+    [Array<null>(8065).fill(null), [8064, 1]],
+  ] as const) {
+    fill([...notes]);
+    expect(expected([...notes])).toEqual(pages);
+    expect(await sizes()).toEqual(pages);
+  }
+  const mixed = Array.from({ length: 12_000 }, (_, index) =>
+    index % 7 ? (index % 3 ? '' : null) : '"漢x'.repeat((index * 31) % 600),
+  );
+  fill(mixed);
+  expect(expected(mixed).length).toBeGreaterThan(2);
+  expect(await sizes()).toEqual(expected(mixed));
+});
+
+it('skips and doubles no mark when marks change between two pages', async () => {
+  await seed();
+  const insert = db.prepare(
+    `INSERT INTO entry_marks (hash, type, note, by_id, at) VALUES (?, 'retest', ?, 1, ?)`,
+  );
+  db.exec('BEGIN');
+  for (let hash = 1; hash <= 1500; hash++) insert.run(hash, 'x'.repeat(2000), at);
+  db.exec('COMMIT');
+  const rows: MarkRow[] = [];
+  let after: number | undefined;
+  let types: MarkType[] = [];
+  let pages = 0;
+  let gone = 0;
+  do {
+    const page = marksPageSchema.parse(await (await get(1, after)).json());
+    types = page.types ?? types;
+    rows.push(...page.marks);
+    after = page.next ?? undefined;
+    if (!pages++) {
+      gone = page.marks.at(-1)![0];
+      expect(gone).toBeLessThan(1000);
+      // One mark already read and one still to come: each edited, and each removed; and two added,
+      // one of them on the entry of a removed mark. The cursor's own mark goes too.
+      for (const hash of [1, 1400]) await ok(put({ ...mark, hash, note: 'Edited' }));
+      for (const hash of [2, gone, 1401]) await ok(put({ ...unmark, hash }));
+      for (const hash of [2, 2000]) await ok(put({ ...mark, hash, note: 'Added' }));
+    }
+  } while (after);
+  expect(pages).toBeGreaterThan(2);
+  const { entries } = marksFromRows(types, rows, []);
+  const now = (await seen()).entries;
+  // The removed mark that was already read stays until the next load; everything else is current.
+  expect(now[gone]).toBeUndefined();
+  expect(entries[gone]).toHaveLength(1);
+  delete entries[gone];
+  expect(entries).toEqual(now);
+  expect(Object.keys(entries)).toHaveLength(1500 - 2 + 1);
+  expect(Object.values(entries).every((list) => list.length === 1)).toBe(true);
+  for (const [hash, note] of [
+    [1, 'Edited'],
+    [1400, 'Edited'],
+    [2, 'Added'],
+    [2000, 'Added'],
+  ] as const)
+    expect(entries[hash][0].note).toBe(note);
+});
+
 it('bounds input, and takes the longest note in any script', async () => {
   await seed();
   for (const change of [
@@ -522,6 +744,21 @@ it(
       expect(Object.keys((await seen(4)).entries)).toEqual(['3', '4294967295']);
       await ok(put({ ...mark, hash: 3 }, 2));
       await refused(put({ ...mark, hash: 3 }, 1, true), 409);
+      await ok(put({ action: 'create-type', id: 'hidden', label: 'H', colour: 'red' }));
+      await ok(
+        put({
+          action: 'edit-type',
+          id: 'hidden',
+          label: 'H',
+          colour: 'red',
+          scope: { roles: ['trial'] },
+        }),
+      );
+      await ok(put({ ...mark, hash: 3, type: 'hidden' }));
+      await refused(put({ ...mark, hash: 3, type: 'hidden' }, 2), 409);
+      await refused(put({ ...unmark, hash: 3, type: 'hidden' }, 2), 409);
+      expect((await seen()).entries[3].at(-1)).toMatchObject({ type: 'hidden', by: 1 });
+      await ok(put({ action: 'remove-type', id: 'hidden', force: true }));
       await ok(put({ ...unmark, hash: 3 }));
       await ok(put({ action: 'create-type', id: 'new', label: 'New', colour: 'red' }));
       await ok(put({ action: 'edit-type', id: 'new', label: 'Newer', colour: 'red', scope: {} }));

@@ -227,7 +227,11 @@ export class Fixture {
       new Request(`https://api.example${path}`, {
         method,
         headers: { Authorization: `Bearer ${token}`, Origin: this.env.SITE_ORIGIN },
-        ...(value === undefined ? {} : { body: JSON.stringify(value) }),
+        ...(value === undefined
+          ? {}
+          : value instanceof ReadableStream
+            ? { body: value, duplex: 'half' }
+            : { body: JSON.stringify(value) }),
       }),
       this.env,
       { waitUntil: (promise) => this.pending.push(promise) },

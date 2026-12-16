@@ -4,19 +4,26 @@ import { changeMarksSchema } from '@clarity/core/markRows';
 import type { GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
 import { permissions, requireAccess } from './permissions.js';
-import type { SettingsStatement } from './settings.js';
+import type { SettingsDatabase, SettingsStatement } from './settings.js';
 import type { Env, Identity } from './types.js';
 
 /** A page of marks stays well under D1's 2 MB value limit and the Worker's 10 ms of CPU. */
 const pageBytes = 1_000_000;
+/** What a mark adds to a page beside its note. */
+const markBytes = 120;
+/** One more than the marks (with the shortest note, `""`) that fit on a page: none are cut off. */
+const pageRows = Math.floor(pageBytes / (markBytes + 2)) + 1;
 
 // Numbered parameters throughout: several statements of a batch read the same values.
 const openScope = `coalesce(json_array_length(scope, '$.roles'), 1) > 0
   AND coalesce(json_array_length(scope, '$.languages'), 1) > 0`;
-/** The types a role sees (?1). No role list means every team role; maintainers see all of them. */
-const shownTypes = `SELECT id FROM mark_types WHERE ?1 = 'maintainer'
-  OR json_extract(scope, '$.roles') IS NULL
-  OR EXISTS (SELECT 1 FROM json_each(scope, '$.roles') WHERE value = ?1)`;
+/**
+ * The types a role (a parameter) sees. No role list means every team role, and an empty list of
+ * either kind nobody; maintainers see all of them.
+ */
+const shownTypes = (role: string) => `SELECT id FROM mark_types WHERE ${role} = 'maintainer'
+  OR (${openScope} AND (json_extract(scope, '$.roles') IS NULL
+    OR EXISTS (SELECT 1 FROM json_each(scope, '$.roles') WHERE value = ${role})))`;
 const typeJson = `CASE WHEN scope IS NULL
   THEN json_object('id', id, 'label', label, 'colour', colour, 'by', by_id, 'at', at)
   ELSE json_object('id', id, 'label', label, 'colour', colour, 'scope', json(scope), 'by', by_id, 'at', at)
@@ -41,14 +48,24 @@ function rawJson(fields: Record<string, unknown>) {
   return new Response(`{${text.join()}}`, { headers: json(null).headers });
 }
 
-/** Signed-out visitors and accounts without a role: which entry has which decision, only. */
+let decisionsCache: { db: SettingsDatabase; until: number; decisions: string } | undefined;
+/**
+ * Signed-out visitors and accounts without a role: which entry has which decision, only. Anybody
+ * can ask, and D1 bills each row read, so an answer is kept for five minutes.
+ */
 export async function publicDecisions(env: Env) {
-  const row = await database(env)
-    .prepare(
-      `SELECT json_group_array(json_array(hash, kind)) AS decisions FROM compendium_decisions`,
-    )
-    .first<{ decisions: string }>();
-  return rawJson({ decisions: row!.decisions });
+  const db = database(env);
+  let cached = decisionsCache;
+  if (!cached || cached.db !== env.SETTINGS_DB || cached.until <= Date.now()) {
+    const row = await db
+      .prepare(
+        `SELECT json_group_array(json_array(hash, kind)) AS decisions FROM compendium_decisions`,
+      )
+      .first<{ decisions: string }>();
+    cached = { db: env.SETTINGS_DB!, until: Date.now() + 300_000, decisions: row!.decisions };
+    decisionsCache = cached;
+  }
+  return rawJson({ decisions: cached.decisions });
 }
 
 async function readMarks(db: Database, role: string, after: number) {
@@ -57,8 +74,9 @@ async function readMarks(db: Database, role: string, after: number) {
   const marks = db.prepare(
     `SELECT json_group_array(json_array(hash, type, by_id, at, note)) FILTER (WHERE size <= ?3) AS marks,
       max(seq) FILTER (WHERE size <= ?3) AS last, coalesce(max(size), 0) > ?3 AS more
-    FROM (SELECT *, sum(length(CAST(json_quote(note) AS BLOB)) + 120) OVER (ORDER BY seq ROWS UNBOUNDED PRECEDING) AS size
-      FROM entry_marks WHERE seq > ?2 AND +type IN (${shownTypes}) ORDER BY seq)`,
+    FROM (SELECT *, sum(length(CAST(json_quote(note) AS BLOB)) + ${markBytes}) OVER (ORDER BY seq ROWS UNBOUNDED PRECEDING) AS size
+      FROM (SELECT * FROM entry_marks WHERE seq > ?2 AND +type IN (${shownTypes('?1')})
+        ORDER BY seq LIMIT ${pageRows}))`,
     role,
     after,
     pageBytes,
@@ -72,7 +90,7 @@ async function readMarks(db: Database, role: string, after: number) {
     // Editors choose from every type, also one shown only to others.
     db.prepare(
       `SELECT json_group_array(json(type)) AS types FROM (SELECT ${typeJson} AS type
-        FROM mark_types WHERE ?1 = 'editor' OR id IN (${shownTypes}) ORDER BY seq)`,
+        FROM mark_types WHERE ?1 = 'editor' OR id IN (${shownTypes('?1')}) ORDER BY seq)`,
       role,
     ),
     db.prepare(
@@ -98,29 +116,31 @@ async function writeMarks(
   change: MarkAction,
   onlyIfMissing: boolean,
   user: Identity,
+  role: string,
   at: string,
 ) {
   const who = [at, user.id, user.login] as const;
   if (change.action === 'mark' || change.action === 'unmark') {
     const { hash, type } = change;
     const note = (change.action === 'mark' && change.note) || null;
-    // The same person's identical mark is a repeated request, not somebody else's mark.
-    const taken = `EXISTS (SELECT 1 FROM entry_marks AS m WHERE m.hash = ?1 AND m.type = ?2
-      AND NOT (m.by_id = ?3 AND m.note IS ?4))`;
-    const key = [hash, type, user.id, note] as const;
-    const state = db.prepare(
-      `SELECT ${openScope} AS open, ${taken} AS taken FROM mark_types WHERE id = ?2`,
-      ...key,
-    );
-    const allowed = `FROM mark_types WHERE id = ?2 AND ${openScope}`;
-    const free = onlyIfMissing ? `AND NOT ${taken}` : '';
-    const [found] = await db.batch(
-      change.action === 'mark'
+    // Somebody else's mark stays when the role does not see it, or when only adding one. The same
+    // person's identical mark is a repeated request, not somebody else's.
+    const kept = `EXISTS (SELECT 1 FROM entry_marks AS m WHERE m.hash = ?1 AND m.type = ?2 AND (
+      (m.by_id <> ?3 AND m.type NOT IN (${shownTypes('?5')}))
+      ${change.action === 'mark' && onlyIfMissing ? 'OR NOT (m.by_id = ?3 AND m.note IS ?4)' : ''}))`;
+    const key = [hash, type, user.id, note, role] as const;
+    const allowed = `SELECT 1 FROM mark_types WHERE id = ?2 AND ${openScope} AND NOT ${kept}`;
+    const [found] = await db.batch([
+      db.prepare(
+        `SELECT ${openScope} AS open, ${kept} AS kept FROM mark_types WHERE id = ?2`,
+        ...key,
+      ),
+      ...(change.action === 'mark'
         ? [
-            state,
             db.prepare(
-              `${log} ?5, ?3, ?6, 'mark', ?1, ?2,
-                (SELECT ${markJson} FROM entry_marks WHERE hash = ?1 AND type = ?2) ${allowed} ${free}`,
+              `${log} ?6, ?3, ?7, 'mark', ?1, ?2,
+                (SELECT ${markJson} FROM entry_marks WHERE hash = ?1 AND type = ?2)
+                WHERE EXISTS (${allowed})`,
               ...key,
               at,
               user.login,
@@ -128,27 +148,25 @@ async function writeMarks(
             // Replacing gives a new seq: an edited mark moves behind the entry's others.
             db.prepare(
               `INSERT OR REPLACE INTO entry_marks (hash, type, by_id, note, at)
-                SELECT ?1, ?2, ?3, ?4, ?5 ${allowed} ${free}`,
+                SELECT ?1, ?2, ?3, ?4, ?6 WHERE EXISTS (${allowed})`,
               ...key,
               at,
             ),
           ]
         : [
-            state,
             db.prepare(
-              `${log} ?3, ?4, ?5, 'unmark', hash, type, ${markJson} FROM entry_marks
-                WHERE hash = ?1 AND type = ?2 AND EXISTS (SELECT 1 ${allowed})`,
-              hash,
-              type,
-              ...who,
+              `${log} ?6, ?3, ?7, 'unmark', hash, type, ${markJson} FROM entry_marks
+                WHERE hash = ?1 AND type = ?2 AND EXISTS (${allowed})`,
+              ...key,
+              at,
+              user.login,
             ),
             db.prepare(
-              `DELETE FROM entry_marks WHERE hash = ?1 AND type = ?2 AND EXISTS (SELECT 1 ${allowed})`,
-              hash,
-              type,
+              `DELETE FROM entry_marks WHERE hash = ?1 AND type = ?2 AND EXISTS (${allowed})`,
+              ...key,
             ),
-          ],
-    );
+          ]),
+    ]);
     const row = found.results[0];
     if (!row) throw new HttpError(409, 'This mark type no longer exists; reload marks');
     if (!row.open)
@@ -156,7 +174,7 @@ async function writeMarks(
         403,
         'Select roles and languages in Management before changing this mark.',
       );
-    if (onlyIfMissing && row.taken)
+    if (row.kept)
       throw new HttpError(
         409,
         'This entry already has a mark of this type. Its existing mark was kept.',
@@ -265,6 +283,7 @@ async function writeMarks(
     const { id } = change;
     const force = change.force ? 1 : 0;
     const used = 'EXISTS (SELECT 1 FROM entry_marks WHERE type = ?1)';
+    const exists = 'EXISTS (SELECT 1 FROM mark_types WHERE id = ?1)';
     const [found] = await db.batch([
       db.prepare(`SELECT ${used} AS used FROM mark_types WHERE id = ?1`, id),
       db.prepare(
@@ -277,12 +296,12 @@ async function writeMarks(
       // Every mark removed with its type keeps its own row, so the log can bring it back.
       db.prepare(
         `${log} ?3, ?4, ?5, 'remove-type', hash, type, ${markJson} FROM entry_marks
-          WHERE type = ?1 AND ?2 ORDER BY seq`,
+          WHERE type = ?1 AND ?2 AND ${exists} ORDER BY seq`,
         id,
         force,
         ...who,
       ),
-      db.prepare('DELETE FROM entry_marks WHERE type = ?1 AND ?2', id, force),
+      db.prepare(`DELETE FROM entry_marks WHERE type = ?1 AND ?2 AND ${exists}`, id, force),
       db.prepare(`DELETE FROM mark_types WHERE id = ?1 AND NOT ${used}`, id),
     ]);
     const row = found.results[0];
@@ -297,6 +316,17 @@ async function writeMarks(
 
 /** Reads what the account's role sees, or writes one change under current permissions. */
 export async function marksRoute(request: Request, github: GitHub, user: Identity) {
+  // The body first, however long it takes to arrive: a write needs the permissions of its moment.
+  // Who has none is refused before a bad body is. A note may be 2,000 characters of any script, and
+  // a decision 200 entries.
+  let invalid: unknown;
+  const input =
+    request.method === 'GET'
+      ? null
+      : await body(request, changeMarksSchema, 16_384).catch((error: unknown) => {
+          invalid = error;
+          return null;
+        });
   const config = await permissions(github, await github.head());
   if (request.method === 'GET') {
     const { role } = requireAccess(config, user, ['maintainer', 'editor', 'trial', 'translator']);
@@ -305,8 +335,8 @@ export async function marksRoute(request: Request, github: GitHub, user: Identit
     return readMarks(database(github.env), role, after);
   }
   const { role } = requireAccess(config, user, ['maintainer', 'editor']);
-  // A note may be 2,000 characters of any script, and a decision 200 entries.
-  const { change, onlyIfMissing } = await body(request, changeMarksSchema, 16_384);
+  if (!input) throw invalid;
+  const { change, onlyIfMissing } = input;
   if (change.action === 'compendium-set' || change.action === 'compendium-clear') {
     if (role !== 'maintainer')
       throw new HttpError(403, 'Only maintainers can manage Compendium decisions');
@@ -315,6 +345,6 @@ export async function marksRoute(request: Request, github: GitHub, user: Identit
   } else if (change.action.endsWith('-type') && role !== 'maintainer')
     throw new HttpError(403, 'Only maintainers can manage mark types');
   const at = new Date().toISOString();
-  await writeMarks(database(github.env), change, !!onlyIfMissing, user, at);
+  await writeMarks(database(github.env), change, !!onlyIfMissing, user, role, at);
   return json({ by: user.id, at });
 }

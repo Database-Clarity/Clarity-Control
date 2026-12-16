@@ -377,6 +377,12 @@ it('rebuilds with the saved finder query, without changing frozen membership bef
       (item) => item.hash,
     ),
   ).toEqual([10]);
+  // Until the marks are loaded, a rebuild would empty the queue.
+  const rebuild = () => marksQueue.rebuild(queue, { data, user: null, decisions: {} }, {});
+  await act(async () => useMarksStore.setState({ ready: false }));
+  await expect(rebuild()).rejects.toThrow('Entry marks are not loaded yet.');
+  await act(async () => useMarksStore.setState({ error: 'Marks unavailable; read-only.' }));
+  await expect(rebuild()).rejects.toThrow('Marks unavailable; read-only.');
 });
 it.each([
   ['Needs retesting', [10, 30]],

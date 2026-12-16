@@ -176,6 +176,15 @@ it('waits for the shared decisions, or for the news that they cannot be read', a
   expect(useCompendiumQueueStore.getState().rows).toBeNull();
   await act(async () => useMarksStore.setState({ error: 'Marks unavailable; read-only.' }));
   expect(host.querySelector('header p')!.textContent).toContain('6 to review');
+  // Entries that were decided are open again here: the page says why, and can ask again.
+  const alert = () =>
+    [...host.querySelectorAll('[role="alert"]')].find((item) =>
+      item.textContent!.includes('Entries already decided may show as open.'),
+    );
+  expect(alert()).toBeDefined();
+  const reload = vi.spyOn(useMarksStore.getState(), 'reload').mockResolvedValue();
+  await act(async () => alert()!.querySelector('button')!.click());
+  expect(reload).toHaveBeenCalledOnce();
   await act(async () =>
     useMarksStore.getState().accept({
       types: [],
@@ -184,6 +193,7 @@ it('waits for the shared decisions, or for the news that they cannot be read', a
     }),
   );
   expect(host.querySelector('header p')!.textContent).toContain('5 to review');
+  expect(alert()).toBeUndefined();
   // Signed-out visitors are not told who decided, or when.
   await mount('/compendium?hash=100');
   const detail = host.querySelector('[aria-label="Entry to review"]')!;

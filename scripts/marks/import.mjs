@@ -131,15 +131,16 @@ export function differences(file, database) {
       rows.map((row) => JSON.stringify(Object.entries(row).sort(([a], [b]) => (a < b ? -1 : 1))));
     const [left, right] = [lines(file[name]), lines(database[name])];
     const [leftSet, rightSet] = [new Set(left), new Set(right)];
-    found.push(
+    const lone = [
       ...left.filter((row) => !rightSet.has(row)).map((row) => `${name}: only in the file: ${row}`),
       ...right
         .filter((row) => !leftSet.has(row))
         .map((row) => `${name}: only in the database: ${row}`),
-    );
+    ];
+    found.push(...lone);
     if (left.length !== right.length)
       found.push(`${name}: ${left.length} in the file, ${right.length} in the database`);
-    else if (!found.length && left.some((row, index) => row !== right[index]))
+    else if (!lone.length && left.some((row, index) => row !== right[index]))
       found.push(`${name}: the same rows in another order`);
   }
   return found;

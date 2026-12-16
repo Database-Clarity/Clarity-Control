@@ -4,9 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type Marks } from '@clarity/core/marks';
 import { marksPage } from '../../../test/marksWire';
-import { apiRequest } from '../../services/api';
+import { apiRequest, type User } from '../../services/api';
 import { useAuthStore } from '../../stores/auth';
-import { MarksControl } from './MarksControl';
+import { MarksControl, useHeaderMarks } from './MarksControl';
 import { FinderEntryMarks } from './FinderEntryMarks';
 import { MarkTypes } from './MarkTypes';
 import { applyMarkEdit, markEditApplied, queueMarkEdit } from './optimistic';
@@ -138,6 +138,35 @@ it('claims no empty entry while the marks load, or when they cannot be read', as
   await act(async () => useMarksStore.setState({ error: 'Marks unavailable; read-only.' }));
   expect(document.body.textContent).toContain('Marks unavailable; read-only.');
   expect(document.body.textContent).not.toContain('No marks on this entry');
+});
+it('says nothing of unreadable marks to visitors without a role, who never get any', async () => {
+  function Header() {
+    const { shown } = useHeaderMarks(42, 'en');
+    return <output>{String(shown)}</output>;
+  }
+  for (const [user, shown] of [
+    [null, false],
+    [{ id: 9, login: 'visitor' } as User, false],
+    [{ id: 3, login: 'carol', role: 'trial' } as User, true],
+  ] as const) {
+    await act(async () => {
+      useAuthStore.setState({ user });
+      useMarksStore.setState({
+        ready: false,
+        marks: { types: [], entries: {} },
+        index: new Map(),
+        error: 'Marks unavailable; read-only.',
+      });
+      root.render(
+        <>
+          <Header />
+          <MarksControl hash={42} />
+        </>,
+      );
+    });
+    expect(host.querySelector('output')!.textContent).toBe(String(shown));
+    expect(!!host.textContent!.match('Marks unavailable')).toBe(shown);
+  }
 });
 it('resolves a mark in one click and Undo restores the same type and note', async () => {
   let release!: () => void;
