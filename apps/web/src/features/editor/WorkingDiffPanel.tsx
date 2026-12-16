@@ -12,7 +12,7 @@ import styles from './WorkingDiffPanel.module.scss';
 export const WORKING_DIFF_DELAY = 200;
 
 /** Runs after the browser is idle (or shortly after, where idle callbacks do not exist). */
-function whenIdle(run: () => void): () => void {
+export function whenIdle(run: () => void): () => void {
   if (typeof window.requestIdleCallback === 'function') {
     const id = window.requestIdleCallback(run, { timeout: 500 });
     return () => window.cancelIdleCallback(id);
