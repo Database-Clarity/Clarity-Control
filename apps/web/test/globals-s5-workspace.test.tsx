@@ -1,14 +1,29 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  type NavigateFunction,
+} from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createHash, webcrypto } from 'node:crypto';
 import { GlobalEntryWorkspace } from '../src/features/globals/GlobalEntryWorkspace';
 import type { GlobalHistoryReader } from '../src/features/globals/GlobalHistory';
+import { globalUsagesUrl } from '../src/features/globals/usageArtifact';
+import { globalUsageStampInputs } from '../src/features/globals/usageStamp';
+import { bundleGlobalUsages } from '../src/features/globals/usages';
 import type { GlobalActor, GlobalSnapshot, GlobalsService } from '../src/services/globals';
 import { fixtureHead, globalFixtureSnapshot } from './globals-entries-fixture';
 import { useGlobalDraftStorage } from '../src/features/globals/globalDrafts';
 import { useDataStore, type EditorData } from '../src/stores/data';
+import { clearSavedOverlay } from '../src/stores/savedOverlay';
+import { applyHeadToData } from '../src/stores/conflicts';
+import { useDraftStore } from '../src/stores/drafts';
+import { acceptSaved } from '../src/services/save/drafts';
 
 let change: (value: string) => void;
 vi.mock('../src/features/editor/ClarityEditor', () => ({
@@ -21,7 +36,9 @@ vi.mock('../src/features/editor/ClarityEditor', () => ({
 let root: Root | undefined;
 let host: HTMLDivElement;
 let path = '';
+let navigate: NavigateFunction;
 const stored = new Map<string, string>();
+const retryDraftStorage = useDraftStore.getState().retry;
 beforeEach(() => {
   useGlobalDraftStorage.setState({ failed: false });
   vi.stubGlobal(
@@ -39,6 +56,8 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
+  clearSavedOverlay();
+  useDraftStore.setState({ retry: retryDraftStorage });
   useDataStore.setState({ data: null, status: 'idle' });
   vi.unstubAllGlobals();
   await act(async () => root?.unmount());
@@ -61,6 +80,7 @@ async function discard() {
 }
 function Where() {
   const location = useLocation();
+  navigate = useNavigate();
   path = `${location.pathname}${location.search}`;
   return null;
 }
@@ -438,3 +458,165 @@ it('says when a global is not used by any tooltip', async () => {
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   expect(host.textContent).toContain('Not used by any tooltip.');
 });
+it.each([true, false])(
+  'keeps viewed usages current across saves and refresh (artifact %s)',
+  async (withArtifact) => {
+    const snapshot = structuredClone(globalFixtureSnapshot);
+    const [damage, title] = snapshot.entries;
+    const empty = { globals: [], tooltips: [] };
+    const data = {
+      items: {},
+      categories: [],
+      aliases: {},
+      bundle: {
+        sourceCommit: snapshot.head,
+        generatedAt: '2026-01-01T00:00:00Z',
+        tooltips: {
+          30: { hash: 30, text: { en: { text: '#Damage' } }, associated: [] },
+          31: {
+            hash: 31,
+            text: { en: { text: '<title Reload [Reload] />' } },
+            associated: [],
+          },
+        },
+        globals: {
+          entries: snapshot.entries,
+        },
+      },
+    } as unknown as EditorData;
+    const publish = (
+      value: EditorData,
+      rows = bundleGlobalUsages(value, value.bundle.globals!.entries),
+    ) => {
+      value.bundledUsageInputs = {
+        bundle: value.bundle,
+        aliases: value.aliases,
+        items: value.items,
+      };
+      const { items, aliases } = globalUsageStampInputs(value.items, value.aliases, undefined);
+      const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+      return {
+        stamp: {
+          version: 1,
+          sourceCommit: value.bundle.sourceCommit,
+          itemsHash: digest(items),
+          aliasesHash: digest(aliases),
+        },
+        usages: rows,
+      };
+    };
+    let artifact = publish(data);
+    vi.stubGlobal('crypto', webcrypto);
+    const fetchArtifact = vi.fn(async (url: string) => {
+      expect(url).toBe(globalUsagesUrl);
+      return withArtifact ? Response.json(artifact) : new Response('', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchArtifact);
+    useDataStore.setState({ status: 'ready', data });
+    const globals = service(snapshot);
+    const href = () => host.querySelector('[data-global-usage] a')?.getAttribute('href');
+    await mount(`/globals/${damage.id}`, globals);
+    const expectHref = (expected: string | undefined) =>
+      vi.waitFor(async () => {
+        await act(async () => {});
+        expect(href()).toBe(expected);
+      });
+    await expectHref('/t/30?lang=en&variant=30&line=1');
+    expect(fetchArtifact).toHaveBeenCalledTimes(1);
+
+    // A: add and remove a tooltip use while the bundled global catalogue still matches.
+    const added = { ...data.bundle.tooltips[30], hash: 32 };
+    useDraftStore.setState({ retry: vi.fn() });
+    await act(async () => acceptSaved({}, [added], fixtureHead(2)));
+    expect(host.querySelector('[data-global-usage="t:32"] a')?.getAttribute('href')).toBe(
+      '/t/32?lang=en&variant=32&line=1',
+    );
+    await act(async () => acceptSaved({}, [], fixtureHead(3), [32]));
+    expect(host.querySelector('[data-global-usage="t:32"]')).toBeNull();
+
+    // B: the Worker can already know a global the refreshed bundle does not contain.
+    const older = {
+      ...data,
+      bundle: { ...data.bundle, globals: { ...data.bundle.globals!, entries: [damage] } },
+    };
+    artifact = publish(older);
+    await act(async () => useDataStore.setState({ data: older }));
+    await act(async () => navigate(`/globals/${title.id}`));
+    await expectHref('/t/31?lang=en&variant=31&line=1');
+    artifact = publish(data);
+    await act(async () => useDataStore.setState({ data }));
+    await act(async () => navigate(`/globals/${damage.id}`));
+
+    let saved = snapshot;
+    for (const revision of ['r2', 'r3']) {
+      await act(() => change(`Saved ${revision}`));
+      const next = structuredClone(saved);
+      next.head = fixtureHead(next.head === snapshot.head ? 2 : 3);
+      const entry = next.entries[0];
+      entry.revision = revision;
+      entry.definitions.en!.body = `Saved ${revision}`;
+      globals.mutate.mockResolvedValueOnce({ kind: 'ok', value: next });
+      await act(async () => button('Save').click());
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(href()).toBe('/t/30?lang=en&variant=30&line=1');
+      });
+      saved = next;
+    }
+    await act(async () => navigate(`/globals/${title.id}`));
+    await expectHref('/t/31?lang=en&variant=31&line=1');
+    await act(async () => navigate(`/globals/${damage.id}`));
+
+    // The existing save overlay replaces tooltips independently of the globals catalogue.
+    await act(async () => applyHeadToData(30, null));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(host.textContent).toContain('Not used by any tooltip.');
+      expect(href()).toBeUndefined();
+    });
+    await act(async () => applyHeadToData(30, data.bundle.tooltips[30]));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(href()).toBe('/t/30?lang=en&variant=30&line=1');
+    });
+
+    // A refresh catches up with the saves, with one tooltip now absent from editor-data.
+    const refreshed = {
+      ...data,
+      bundle: {
+        ...data.bundle,
+        sourceCommit: saved.head,
+        tooltips: { 31: data.bundle.tooltips[31] },
+        globals: { ...data.bundle.globals!, entries: saved.entries },
+      },
+    };
+    artifact = publish(refreshed);
+    expect(artifact.usages[damage.id]).toEqual(empty);
+    const beforeRefresh = fetchArtifact.mock.calls.length;
+    await act(async () => useDataStore.setState({ data: refreshed }));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(host.textContent).toContain('Not used by any tooltip.');
+    });
+    expect(fetchArtifact).toHaveBeenCalledTimes(beforeRefresh + 1);
+
+    // C: another global acquires a direct use and its tooltip acquires a transitive use.
+    await act(async () => navigate(`/globals/${title.id}`));
+    const changed = structuredClone(saved);
+    changed.head = fixtureHead(4);
+    changed.entries[1].revision = 'r2';
+    changed.entries[1].definitions.en!.body = 'Reloads with #Damage';
+    await act(() => change('Reloads with #Damage'));
+    globals.mutate.mockResolvedValueOnce({ kind: 'ok', value: changed });
+    await act(async () => button('Save').click());
+    await act(async () => navigate(`/globals/${damage.id}`));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      const row = host.querySelector(`[data-global-usage="g:${title.id}"] a`);
+      expect(row?.getAttribute('href')).toBe(`/globals/${title.id}?lang=en`);
+      expect(host.querySelector('[data-global-usage="t:31"]')?.textContent).toContain(
+        'Through [Reload]',
+      );
+    });
+  },
+);
