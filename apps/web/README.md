@@ -188,7 +188,9 @@ Esc stays) before the next open entry; decision keys are ignored during the paus
 
 Set `VITE_API_URL` in `apps/web/.env.local` to the worker origin before starting Vite.
 Without it, the app is explicitly read-only (existing drafts remain recoverable).
-The worker client redirects login to `/auth/login`; the worker returns to
+Sign-in starts at `VITE_SIGN_IN_URL` (a full URL) when it is set, else at the worker's
+`/auth/login`. Production builds set `VITE_API_URL=https://api.d2clarity.com` and
+`VITE_SIGN_IN_URL=https://oauth.d2clarity.com/control/auth/login`. The worker returns to
 `#/auth/callback?session=…`. The callback immediately removes the token from the URL,
 keeps it in tab-scoped sessionStorage (survives reload, not tab closure), and sends
 it as `Authorization: Bearer …` on `/me` and `/save`. Sign out clears that session.

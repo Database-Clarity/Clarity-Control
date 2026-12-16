@@ -1,6 +1,6 @@
 import { guidanceCacheSchema } from './guidanceSchema';
 import { displayInputKey } from './matchingSession';
-import { emptyProgress, progressSchema, reviewStorageKey } from './reviewProgress';
+import { adoptProgress, emptyProgress, progressSchema, reviewStorageKey } from './reviewProgress';
 import { compendiumInputEvent } from './inputEvents';
 
 function createStore(scope: string, progressKey: string) {
@@ -97,6 +97,11 @@ export function storedInputs(
   const key = JSON.stringify([scope, progressKey]);
   let store = stores.get(key);
   if (!store) {
+    try {
+      adoptProgress(localStorage, datasetScope, apiScope, userId);
+    } catch {
+      // Blocked or full storage: the store reports reads, and nothing was removed.
+    }
     store = createStore(scope, progressKey);
     stores.set(key, store);
     for (const [oldKey, old] of stores) {

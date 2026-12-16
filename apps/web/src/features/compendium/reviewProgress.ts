@@ -26,6 +26,28 @@ export function reviewStorageKey(dataScope: string, userId?: string | number): s
     userId === undefined ? 'anonymous' : `user-${encodeURIComponent(String(userId))}`
   }`;
 }
+/**
+ * Progress is kept per API address. After that address changes, the first read copies what this
+ * person had under the earlier one, so their decisions stay.
+ */
+export function adoptProgress(
+  storage: Storage,
+  dataset: string,
+  apiUrl: string,
+  userId?: string | number,
+) {
+  const key = reviewStorageKey(`${dataset}|${apiUrl}`, userId);
+  if (!apiUrl.startsWith('https://') || storage.getItem(key) !== null) return;
+  // The encoded scope holds no colon: the last one starts the account part.
+  const account = (entry: string) => entry.slice(entry.lastIndexOf(':'));
+  const scope = reviewStorageKey(`${dataset}|https://`).slice(0, -':anonymous'.length);
+  for (let index = 0; index < storage.length; index++) {
+    const earlier = storage.key(index)!;
+    if (!earlier.startsWith(scope) || account(earlier) !== account(key)) continue;
+    storage.setItem(key, storage.getItem(earlier)!);
+    return;
+  }
+}
 export function readProgress(storage: Pick<Storage, 'getItem'>, key: string): ReviewProgress {
   const raw = storage.getItem(key);
   if (!raw) return emptyProgress();
