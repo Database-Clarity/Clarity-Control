@@ -79,15 +79,27 @@ const click = async (text: string) => {
 it('moves and exports readable drafts while naming unreadable buckets', async () => {
   vi.mocked(storage.collectSnapshot).mockResolvedValue({
     snapshot,
-    unreadable: ['tooltips:user:7'],
+    unreadable: [{ bucket: 'tooltips:user:7' }, { bucket: 'tooltips', key: '42' }],
   });
   await act(async () => root.render(<MovedPage />));
-  expect(host.textContent).toContain('1 unreadable draft bucket');
+  expect(host.textContent).toContain('Tooltip draft 42, signed out');
   expect(host.textContent).toContain('Tooltip drafts, account 7');
   await click('Export to file');
   expect(downloadSnapshot).toHaveBeenCalledWith(snapshot, 'drafts.json');
   await click('Move my drafts');
   expect(host.textContent).toContain('Sent.');
+});
+it('offers the move to someone with only review progress, and nothing to remove after it', async () => {
+  vi.mocked(storage.collectSnapshot).mockResolvedValue({
+    snapshot: { version: 1, buckets: {}, prefs: { 'clarity-compendium-review:v1:x:user-1': '{}' } },
+    unreadable: [],
+  });
+  await act(async () => root.render(<MovedPage />));
+  expect(host.textContent).toContain('1 saved item');
+  await click('Move my saved items');
+  await act(async () => wire.sender!.onDone({}, 0));
+  expect(host.textContent).toContain('The new editor now holds your saved items.');
+  expect(host.textContent).not.toContain('Remove local copies');
 });
 it('requires two explicit clicks before clearing confirmed drafts', async () => {
   await act(async () => root.render(<MovedPage />));
@@ -106,7 +118,7 @@ it('requires two explicit clicks before clearing confirmed drafts', async () => 
 it('keeps an empty browser with unreadable buckets on the moved page', async () => {
   vi.mocked(storage.collectSnapshot).mockResolvedValue({
     snapshot: { version: 1, buckets: {}, prefs: {} },
-    unreadable: ['tooltips'],
+    unreadable: [{ bucket: 'tooltips' }],
   });
   await act(async () => root.render(<MovedPage />));
   expect(host.textContent).toContain('Tooltip drafts, signed out');
@@ -115,7 +127,10 @@ it('keeps an empty browser with unreadable buckets on the moved page', async () 
 });
 it.each(['preview', 'merge'])('replies refused when %s fails', async (phase) => {
   const outcome = { added: 1, identical: 0, keptSeparate: 0, writes: {}, stored: {}, unplaced: {} };
-  vi.mocked(storage.previewMerge).mockResolvedValue({ outcome, prefs: { writes: {}, skipped: 0 } });
+  vi.mocked(storage.previewMerge).mockResolvedValue({
+    outcome,
+    prefs: { writes: {}, skipped: 0, kept: 0 },
+  });
   if (phase === 'preview') vi.mocked(storage.previewMerge).mockRejectedValue(new Error('blocked'));
   else vi.mocked(storage.applySnapshot).mockRejectedValue(new Error('blocked'));
   await act(async () => root.render(<MigratePage />));
@@ -130,20 +145,30 @@ it.each(['preview', 'merge'])('replies refused when %s fails', async (phase) => 
 });
 it('says what it leaves out, and tells the old site about skipped drafts', async () => {
   const outcome = { added: 1, identical: 0, keptSeparate: 0, writes: {}, stored: {}, unplaced: {} };
-  vi.mocked(storage.previewMerge).mockResolvedValue({ outcome, prefs: { writes: {}, skipped: 0 } });
-  vi.mocked(storage.applySnapshot).mockResolvedValue({ outcome, prefsAdded: 0, prefsSkipped: 0 });
+  vi.mocked(storage.previewMerge).mockResolvedValue({
+    outcome,
+    prefs: { writes: {}, skipped: 0, kept: 0 },
+  });
+  vi.mocked(storage.applySnapshot).mockResolvedValue({
+    outcome,
+    globalDraftsAdded: 0,
+    prefsAdded: 0,
+    prefsSkipped: 0,
+    kept: 3,
+  });
   await act(async () => root.render(<MigratePage />));
   await act(async () => wire.receiver!.onSnapshot(snapshot, { drafts: 2, settings: 1 }));
   expect(host.textContent).toContain(
-    '2 drafts and 1 device setting could not be read, so merging leaves them out.',
+    '2 drafts and 1 saved item could not be read, so merging leaves them out.',
   );
   await click('Merge into this browser');
-  expect(wire.reply).toHaveBeenCalledWith({ ...stamp, type: 'done', stored: {}, unplaced: 2 });
+  expect(wire.reply).toHaveBeenCalledWith({ ...stamp, type: 'done', stored: {}, unplaced: 5 });
+  expect(host.textContent).toContain('3 items not merged');
 });
 it('replies with the cancellation message without applying drafts', async () => {
   vi.mocked(storage.previewMerge).mockResolvedValue({
     outcome: { added: 1, identical: 0, keptSeparate: 0, writes: {}, stored: {}, unplaced: {} },
-    prefs: { writes: {}, skipped: 0 },
+    prefs: { writes: {}, skipped: 0, kept: 0 },
   });
   await act(async () => root.render(<MigratePage />));
   await act(async () => wire.receiver!.onSnapshot(snapshot, { drafts: 0, settings: 0 }));

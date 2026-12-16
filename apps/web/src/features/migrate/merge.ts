@@ -1,5 +1,6 @@
 import { type Drafts } from '../../services/draftStorage';
-import { unownedBucket, type Snapshot } from './snapshot';
+import { readProgress } from '../compendium/reviewProgress';
+import { isBatchBucket, isGlobalDraft, unownedBucket, type Snapshot } from './snapshot';
 
 export interface BucketPlan {
   /** Drafts the target bucket does not have: added as they are. */
@@ -66,12 +67,14 @@ export function mergeSnapshot(current: Record<string, Drafts>, snapshot: Snapsho
     plan.identical.forEach((hash) => keep(bucket, hash));
     for (const hash of plan.conflicts) {
       const draft = incoming[hash]!;
-      const parked = bucket === unownedBucket ? undefined : base(unownedBucket)[hash];
-      if (bucket !== unownedBucket && !parked) {
+      // Only an account's tooltip drafts have a signed-out place to wait in.
+      const parks = bucket !== unownedBucket && !isBatchBucket(bucket);
+      const parked = parks ? base(unownedBucket)[hash] : undefined;
+      if (parks && !parked) {
         writes[unownedBucket] = { ...base(unownedBucket), [hash]: draft };
         keptSeparate++;
         keep(bucket, hash);
-      } else if (bucket !== unownedBucket && JSON.stringify(parked) === JSON.stringify(draft)) {
+      } else if (parks && JSON.stringify(parked) === JSON.stringify(draft)) {
         keep(bucket, hash);
       } else {
         (unplaced[bucket] ??= {})[hash] = draft;
@@ -81,16 +84,58 @@ export function mergeSnapshot(current: Record<string, Drafts>, snapshot: Snapsho
   return { writes, stored, added, identical, keptSeparate, unplaced };
 }
 
-/** Preferences are added only where this browser has no value yet; an existing value always wins. */
+/** Compendium decisions of both sides, this browser's first; null when nothing is added. */
+function addDecisions(existing: string, incoming: string): string | null {
+  try {
+    const mine = readProgress({ getItem: () => existing }, '');
+    const theirs = readProgress({ getItem: () => incoming }, '');
+    const decisions = { ...theirs.decisions, ...mine.decisions };
+    return Object.keys(decisions).length === Object.keys(mine.decisions).length
+      ? null
+      : JSON.stringify({ ...mine, decisions });
+  } catch {
+    return null;
+  }
+}
+
+const conflictKey = /^clarity-conflicts:v2:(.+):(\d+)$/;
+
+/**
+ * Preferences are added only where this browser has no value yet; an existing value wins, except
+ * that Compendium decisions this browser lacks are added to its own. The choices of an open
+ * conflict follow their draft to the bucket it `landed` in, and stay behind without it: on
+ * another draft they would decide the wrong text.
+ * `kept` counts unsaved work that stays on the sending side because this browser's differs.
+ */
 export function mergePrefs(
   existing: (key: string) => string | null,
-  incoming: Snapshot['prefs'],
-): { writes: Record<string, string>; skipped: number } {
+  prefs: Snapshot['prefs'],
+  landed: (bucket: string, hash: string) => string | undefined = () => undefined,
+): { writes: Record<string, string>; skipped: number; kept: number } {
   const writes: Record<string, string> = {};
   let skipped = 0;
-  for (const [key, value] of Object.entries(incoming)) {
-    if (existing(key) === null) writes[key] = value;
-    else skipped++;
+  let kept = 0;
+  for (const [sentKey, value] of Object.entries(prefs)) {
+    const conflict = conflictKey.exec(sentKey);
+    let key = sentKey;
+    if (conflict) {
+      const [, account, hash] = conflict;
+      const bucket = account === 'signed-out' ? unownedBucket : `${unownedBucket}:user:${account}`;
+      const here = landed(bucket, hash!);
+      if (!here) continue;
+      if (here !== bucket) key = `clarity-conflicts:v2:signed-out:${hash}`;
+    }
+    const current = existing(key);
+    const added =
+      current !== null && key.startsWith('clarity-compendium-review:v1:')
+        ? addDecisions(current, value)
+        : null;
+    if (current === null) writes[key] = value;
+    else if (added) writes[key] = added;
+    else {
+      skipped++;
+      if ((conflict || isGlobalDraft(key)) && current !== value) kept++;
+    }
   }
-  return { writes, skipped };
+  return { writes, skipped, kept };
 }

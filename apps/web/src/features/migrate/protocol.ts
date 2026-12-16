@@ -31,7 +31,7 @@ export const abortMessage = z.object({
 export const doneMessage = z.object({
   ...base,
   type: z.literal('done'),
-  stored: z.record(z.string().regex(bucketPattern), z.array(z.string().max(32)).max(100_000)),
+  stored: z.record(z.string().regex(bucketPattern), z.array(z.string().max(64)).max(100_000)),
   unplaced: z.number().int().min(0),
 });
 /** Receiver to sender: the user cancelled, or the data was refused. */
