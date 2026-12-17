@@ -3338,8 +3338,11 @@ describe('globals of a staged save', () => {
       },
     });
     const bridge = creation('g_bridge00', 'Bridge', 'import main from 141', 1);
-    bridge.next.text.de = cell('import main from 141');
-    expect(await saveGlobals(f, [bridge])).toBe('staged');
+    const next = {
+      ...bridge.next,
+      text: { ...bridge.next.text, de: cell('import main from 141') },
+    };
+    expect(await saveGlobals(f, [{ ...bridge, next }])).toBe('staged');
     await publishGlobal(f, 'g_bridge00', '01K95H00000000000000000031');
     await publishTooltip(
       f,
