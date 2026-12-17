@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type Marks } from '@clarity/core/marks';
 import { marksPage } from '../../../test/marksWire';
+import { applyMarkEdit, type MarkEdit } from './optimistic';
 
 vi.mock('../../services/api', () => ({ apiRequest: vi.fn(), apiUrl: 'https://api.test' }));
+vi.mock('../../services/session', () => ({ sessionToken: () => 'a' }));
 const at = '2026-11-15T00:00:00Z';
 const marks: Marks = {
   types: [{ id: 'test', label: 'Testing', colour: 'blue', by: 1, at }],
@@ -128,4 +130,67 @@ it('drops the marks on sign-out, ignores an answer still on its way, and loads f
   await settled();
   expect(api.mock.calls.at(-1)![0]).toBe('/marks');
   expect(useMarksStore.getState().marks).toEqual(marks);
+});
+/** A signed-in page with its marks loaded, and the server behind it, which others change too. */
+async function page() {
+  const { useMarksStore, useAuthStore, api } = await stores();
+  const server = { marks: structuredClone(marks), writes: [] as MarkEdit[] };
+  api.mockImplementation(async (_path, init) => {
+    if (init?.method !== 'PUT') return Response.json(marksPage(server.marks));
+    const { change } = JSON.parse(init.body as string) as { change: MarkEdit };
+    const stamp = { by: alice.id, at };
+    server.writes.push(change);
+    const edit = { change, stamp, expected: undefined, onlyIfMissing: false };
+    server.marks = applyMarkEdit(server.marks, edit) as Marks;
+    return Response.json(stamp);
+  });
+  useAuthStore.setState({ user: alice, token: 'a', loading: false });
+  await useMarksStore.getState().load();
+  const done = () => vi.waitFor(() => expect(useMarksStore.getState().saving).toBe(false));
+  return { store: useMarksStore, server, done };
+}
+it('does not restore an older scope with a colour change from a page that was open meanwhile', async () => {
+  const { store, server, done } = await page();
+  const scope = { roles: ['maintainer' as const], languages: ['en' as const] };
+  server.marks.types[0].scope = scope;
+  store
+    .getState()
+    .edit({ action: 'edit-type', id: 'test', label: 'Testing', colour: 'red', scope: {} });
+  await done();
+  expect(server.writes).toEqual([]);
+  expect(server.marks.types[0]).toMatchObject({ colour: 'blue', scope });
+  expect(store.getState().syncFailure?.message).toContain('changed elsewhere');
+  // The page now shows the type as it is.
+  store.getState().discard();
+  await done();
+  expect(store.getState().marks.types[0]).toMatchObject({ colour: 'blue', scope });
+});
+it('does not remove a type whose marks are no longer the ones the removal was confirmed for', async () => {
+  const { store, server, done } = await page();
+  server.marks.entries[8] = [{ type: 'test', by: 2, at }];
+  store.getState().edit({ action: 'remove-type', id: 'test', force: true });
+  await done();
+  expect(server.writes).toEqual([]);
+  expect(Object.keys(server.marks.entries)).toEqual(['7', '8']);
+  expect(store.getState().syncFailure?.message).toContain('confirm removal again');
+});
+it("sends a person's own type changes in a row, each on top of the one before", async () => {
+  const { store, server, done } = await page();
+  const { edit } = store.getState();
+  const type = { action: 'edit-type', id: 'test', label: 'Testing' } as const;
+  const scope = { roles: ['editor' as const], languages: ['en' as const] };
+  edit({ ...type, colour: 'red', scope });
+  edit({ ...type, label: 'Tested', colour: 'green', scope: {} });
+  edit({ action: 'create-type', id: 'new', label: 'New', colour: 'red', scope });
+  edit({ action: 'edit-type', id: 'new', label: 'Newer', colour: 'red', scope });
+  edit({ action: 'mark', hash: 9, type: 'test', note: 'Mine' });
+  edit({ action: 'remove-type', id: 'test', force: true });
+  await done();
+  expect(store.getState().syncFailure).toBeNull();
+  expect(server.writes).toHaveLength(6);
+  expect(server.marks).toMatchObject({
+    types: [{ id: 'new', label: 'Newer', scope }],
+    entries: {},
+  });
+  expect(store.getState().marks).toEqual(server.marks);
 });

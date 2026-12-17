@@ -164,6 +164,14 @@ export const useMarksStore = create<MarksState>((set, get) => {
       while (pending.length) {
         checkSession(identity);
         const edit = pending[0];
+        // A type's scope decides who gets its marks, and removing it removes them all: compare
+        // these with the marks as they are now, not as this page loaded them.
+        if (edit.change.action === 'edit-type' || edit.change.action === 'remove-type') {
+          const remote = await fetchMarks(identity.user);
+          if (!active()) return;
+          confirmed = remote;
+          project();
+        }
         // A retry can follow a lost response to a committed write. Compare the intended content
         // with the fresh document before resending, so the original write is not repeated.
         if (edit !== retry || !markEditApplied(confirmed, edit)) {

@@ -58,9 +58,8 @@ existing lifecycle. Cross-tab synchronization is not implemented.
 ## Decisions for everyone
 
 Not needed and No match yet (`sharedDecisions.ts`) are maintainer decisions stored in
-the settings
-database (`apps/worker/src/marks.ts`) and shown to everyone. Not needed holds until a maintainer re-includes
-the entry. No match yet holds until a maintainer unmarks it; it never hides an entry with
+the settings database (`apps/worker/src/marks.ts`) and shown to everyone. Not needed holds
+until a maintainer re-includes the entry. No match yet holds until a maintainer unmarks it; it never hides an entry with
 a link, and a confident match ends it. Decisions show at once, are written one request at
 a time, and stay pending until the server acknowledges them. Stored hashes resolve through
 aliases for display. A maintainer's earlier browser-only Not needed choices keep applying
