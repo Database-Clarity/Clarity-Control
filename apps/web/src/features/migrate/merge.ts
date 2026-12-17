@@ -105,7 +105,8 @@ function addDecisions(existing: string, incoming: string) {
   }
 }
 
-const conflictKey = /^clarity-conflicts:v2:(.+):(\d+)$/;
+/** The last part is a draft's key: a tooltip's hash, or a global's stable ID. */
+const conflictKey = /^clarity-conflicts:v2:(.+):(\d+|g_[A-Za-z0-9_-]{8,80})$/;
 const oldConflicts = 'clarity-conflicts:v1:';
 
 /** The earlier format kept an account's conflicts under one key: one key each, as the app does. */
