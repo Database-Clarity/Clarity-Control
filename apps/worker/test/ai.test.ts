@@ -428,6 +428,26 @@ describe('host rules', () => {
     expect(() => normaliseBaseUrl(raw, env(), 'api.example')).toThrow('Invalid base URL');
   });
 
+  it('refuses every address of this Worker whichever one the request came to', () => {
+    const own = {
+      ...env(),
+      OAUTH_CALLBACK_URLS: 'https://api.own.example/auth/callback',
+    };
+    for (const ownHost of ['api.example', 'api.own.example'])
+      for (const host of [
+        'api.example',
+        'api.own.example',
+        'API.own.example',
+        'a1b2c3d4-api.example',
+      ])
+        expect(() => normaliseBaseUrl(`https://${host}/v1`, own, ownHost)).toThrow(
+          'Invalid base URL',
+        );
+    expect(normaliseBaseUrl('https://other.own.example/v1', own, 'api.example')).toBe(
+      'https://other.own.example/v1/',
+    );
+  });
+
   it('keeps the path prefix and ends it with exactly one slash', () => {
     expect(normaliseBaseUrl('https://openrouter.ai/api/v1', env(), 'w')).toBe(
       'https://openrouter.ai/api/v1/',

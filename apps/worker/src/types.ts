@@ -29,6 +29,8 @@ export interface Env {
   /** Set to '1' only after the target's scoped publisher and Review contract are ready. */
   TRANSLATION_PUBLISH?: string;
   OAUTH_CALLBACK_URL: string;
+  /** Registered callbacks of this Worker's other addresses, comma-separated (src/auth.ts). */
+  OAUTH_CALLBACK_URLS?: string;
   COMPENDIUM_OWNER?: string;
   COMPENDIUM_REPO?: string;
   COMPENDIUM_REF?: string;
