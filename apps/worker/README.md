@@ -14,10 +14,11 @@ Roles always come from `config/permissions.json` on the current data-branch head
 never from a request or token. Permissions are read on every request and retry
 (no stale permission cache).
 
-The Worker answers on `https://api.d2clarity.com` and on the earlier
-`https://clarity-editor-api.cboweris.workers.dev`, every route on both. Sign-in uses the
-callback of the address it started on, from `OAUTH_CALLBACK_URL` and `OAUTH_CALLBACK_URLS`.
-No other Worker may share either host: a page there could read a sign-in code.
+The Worker answers on `https://api.d2clarity.com`, `https://auth.control.d2clarity.com`, and
+the earlier `https://clarity-editor-api.cboweris.workers.dev`. Sign-in runs only on an address
+with a callback in `OAUTH_CALLBACK_URL` or `OAUTH_CALLBACK_URLS` (auth.control and the earlier
+address) and uses that callback; `API_HOSTS` names the address without sign-in (api.). No other
+Worker may share a sign-in host: a page there could read a sign-in code.
 
 | Method / path                             | Request                                                                  | Success                                                                             |
 | ----------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
