@@ -2,7 +2,16 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { errorMessage } from '../../services/http';
 import { downloadSnapshot, exportName, readSnapshotFile } from './file';
 import { type PostTarget, senderOrigins, startReceiver, stamp } from './protocol';
-import { draftCount, snapshotVersion, type Snapshot } from './snapshot';
+import { landingPrefs } from './landing';
+import {
+  count,
+  draftCount,
+  isGlobalDraft,
+  itemCount,
+  snapshotVersion,
+  type Skipped,
+  type Snapshot,
+} from './snapshot';
 import { applySnapshot, browserIO, previewMerge, type ApplyResult } from './storage';
 import styles from './Migrate.module.scss';
 
@@ -12,7 +21,13 @@ const refusalReason =
 type Preview = Awaited<ReturnType<typeof previewMerge>>;
 type View =
   | { kind: 'idle' }
-  | { kind: 'review'; snapshot: Snapshot; preview: Preview; fromWindow: boolean }
+  | {
+      kind: 'review';
+      snapshot: Snapshot;
+      skipped: Skipped;
+      preview: Preview;
+      fromWindow: boolean;
+    }
   | { kind: 'applying' }
   | { kind: 'done'; result: ApplyResult }
   | { kind: 'error'; message: string }
@@ -30,11 +45,13 @@ export function MigratePage() {
   const receiver = useRef<ReturnType<typeof startReceiver>>();
   const hasOpener = typeof window !== 'undefined' && !!window.opener;
 
-  const review = async (snapshot: Snapshot, fromWindow: boolean) => {
+  const review = async (received: Snapshot, skipped: Skipped, fromWindow: boolean) => {
     try {
+      const snapshot = { ...received, prefs: landingPrefs(received.prefs, localStorage) };
       setView({
         kind: 'review',
         snapshot,
+        skipped,
         preview: await previewMerge(snapshot, browserIO()),
         fromWindow,
       });
@@ -51,9 +68,9 @@ export function MigratePage() {
     if (!opener) return;
     const started = startReceiver(window, opener, senderOrigins, {
       // A second snapshot while one is being reviewed or applied is ignored, not queued.
-      onSnapshot: (snapshot) => {
+      onSnapshot: (snapshot, skipped) => {
         if (viewRef.current.kind === 'idle' || viewRef.current.kind === 'done')
-          void review(snapshot, true);
+          void review(snapshot, skipped, true);
       },
       onRefused: (message) => setView({ kind: 'error', message }),
       onAbort: (reason) => setView({ kind: 'error', message: reason }),
@@ -64,7 +81,7 @@ export function MigratePage() {
 
   const merge = async () => {
     if (view.kind !== 'review') return;
-    const { snapshot, fromWindow } = view;
+    const { snapshot, skipped, fromWindow } = view;
     setView({ kind: 'applying' });
     try {
       const result = await applySnapshot(snapshot, browserIO());
@@ -76,7 +93,7 @@ export function MigratePage() {
           stored: result.outcome.stored,
           unplaced: Object.values(result.outcome.unplaced).reduce(
             (sum, drafts) => sum + Object.keys(drafts).length,
-            0,
+            skipped.drafts + skipped.settings + result.kept,
           ),
         });
     } catch {
@@ -105,7 +122,7 @@ export function MigratePage() {
       ok: false as const,
       message: errorMessage(error),
     }));
-    if (parsed.ok) await review(parsed.snapshot, false);
+    if (parsed.ok) await review(parsed.snapshot, parsed.skipped, false);
     else setView({ kind: 'error', message: parsed.message });
   };
 
@@ -142,14 +159,29 @@ export function MigratePage() {
       {view.kind === 'review' && (
         <>
           <p>
-            {draftCount(view.snapshot)} draft{draftCount(view.snapshot) === 1 ? '' : 's'} and{' '}
-            {Object.keys(view.snapshot.prefs).length} device setting
-            {Object.keys(view.snapshot.prefs).length === 1 ? '' : 's'} received. Nothing has been
-            written yet.
+            {count(draftCount(view.snapshot), 'draft')} and{' '}
+            {count(itemCount(view.snapshot), 'saved item')} received (settings, review progress, and
+            open conflicts). Nothing has been written yet.
           </p>
+          {view.skipped.drafts + view.skipped.settings > 0 && (
+            <p className={styles.error}>
+              {[
+                view.skipped.drafts && count(view.skipped.drafts, 'draft'),
+                view.skipped.settings && count(view.skipped.settings, 'saved item'),
+              ]
+                .filter(Boolean)
+                .join(' and ')}{' '}
+              could not be read, so merging leaves{' '}
+              {view.skipped.drafts + view.skipped.settings === 1 ? 'it' : 'them'} out. The original
+              is not removed.
+            </p>
+          )}
           <dl className={styles.summary}>
             <dt>New drafts</dt>
-            <dd>{view.preview.outcome.added}</dd>
+            <dd>
+              {view.preview.outcome.added +
+                Object.keys(view.preview.prefs.writes).filter(isGlobalDraft).length}
+            </dd>
             <dt>Already here</dt>
             <dd>{view.preview.outcome.identical}</dd>
             <dt>Differ from yours</dt>
@@ -161,9 +193,16 @@ export function MigratePage() {
                 )}{' '}
               (yours are kept; theirs are set aside)
             </dd>
-            <dt>New settings</dt>
+            {view.preview.prefs.kept > 0 && (
+              <>
+                <dt>Not merged</dt>
+                <dd>{view.preview.prefs.kept} (yours differ; theirs stay in the old editor)</dd>
+              </>
+            )}
+            <dt>New saved items</dt>
             <dd>
-              {Object.keys(view.preview.prefs.writes).length} (existing settings here are kept)
+              {Object.keys(view.preview.prefs.writes).filter((key) => !isGlobalDraft(key)).length}{' '}
+              (existing ones here are kept)
             </dd>
           </dl>
           <div className={styles.actions}>
@@ -180,11 +219,16 @@ export function MigratePage() {
       {view.kind === 'done' && (
         <>
           <p role="status">
-            Merged: {view.result.outcome.added} new draft
-            {view.result.outcome.added === 1 ? '' : 's'}, {view.result.outcome.identical} already
-            here, {view.result.outcome.keptSeparate} set aside to keep separate,{' '}
-            {view.result.prefsAdded} setting{view.result.prefsAdded === 1 ? '' : 's'} added.
+            Merged: {count(view.result.outcome.added + view.result.globalDraftsAdded, 'new draft')},{' '}
+            {view.result.outcome.identical} already here, {view.result.outcome.keptSeparate} set
+            aside to keep separate, {count(view.result.prefsAdded, 'saved item')} added.
           </p>
+          {view.result.kept > 0 && (
+            <p className={styles.error}>
+              {count(view.result.kept, 'item')} not merged: this browser has a different version, or
+              had no room. The old editor keeps its copy.
+            </p>
+          )}
           {view.result.outcome.keptSeparate > 0 && (
             <p className={styles.muted}>
               Set-aside drafts appear as signed-out drafts; choose Keep separate or Adopt in the

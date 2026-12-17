@@ -208,6 +208,16 @@ export async function writeSaveReceipt(
   }
 }
 
+/**
+ * A bucket as the app's draft stores use it. The bucket itself holds the stored form, which
+ * features/migrate moves as it is.
+ */
+export const withPendingLinks = (bucket: DraftStorage): DraftStorage => ({
+  ...bucket,
+  read: async () => fromStored(await bucket.read()),
+  write: (drafts) => bucket.write(toStored(drafts)),
+});
+
 export interface DraftStorage {
   read(): Promise<Drafts>;
   write(drafts: Drafts): Promise<void>;
@@ -257,7 +267,9 @@ const tabId = Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 export function createIndexedDbStorage(key = unownedKey, origin = tabId): DraftStorage {
   const users = new Map<string, DraftStorage>();
-  return createIndexedDbBucket(key, draftsSchema, origin, key === unownedKey ? users : undefined);
+  return withPendingLinks(
+    createIndexedDbBucket(key, draftsSchema, origin, key === unownedKey ? users : undefined),
+  );
 }
 
 /**
@@ -316,7 +328,7 @@ export function createIndexedDbBucket(
             const parsed = schema.safeParse(request.result ?? {});
             if (parsed.success) {
               expected = JSON.stringify(request.result ?? {});
-              resolve(fromStored(parsed.data));
+              resolve(parsed.data);
             } else reject(new Error(`Stored drafts are invalid: ${parsed.error.message}`));
           };
           transaction.onabort = () => reject(transaction.error ?? new Error('Draft read aborted'));
@@ -326,8 +338,7 @@ export function createIndexedDbBucket(
         db.close();
       }
     },
-    async write(current) {
-      const drafts = toStored(current);
+    async write(drafts) {
       const db = await openDatabase();
       try {
         await new Promise<void>((resolve, reject) => {

@@ -1,15 +1,16 @@
-import { draftCount } from './snapshot';
+import { draftCount, itemCount } from './snapshot';
 import type { Collected } from './storage';
 
 export type MovedStart =
-  { kind: 'redirect' } | { kind: 'idle'; drafts: number } | { kind: 'unreadable' };
+  { kind: 'redirect' } | { kind: 'idle'; drafts: number; items: number } | { kind: 'unreadable' };
 
 /**
  * What the moved page does first. It leaves for the new site on its own ONLY when there is
- * nothing here to lose: no readable drafts AND nothing unreadable. Unreadable drafts stay put.
+ * nothing here to lose: nothing that could move AND nothing unreadable. Unreadable drafts stay put.
  */
 export function movedStart({ snapshot, unreadable }: Collected): MovedStart {
   const drafts = draftCount(snapshot);
-  if (drafts === 0 && unreadable.length > 0) return { kind: 'unreadable' };
-  return drafts === 0 ? { kind: 'redirect' } : { kind: 'idle', drafts };
+  const items = itemCount(snapshot);
+  if (drafts + items > 0) return { kind: 'idle', drafts, items };
+  return { kind: unreadable.length > 0 ? 'unreadable' : 'redirect' };
 }

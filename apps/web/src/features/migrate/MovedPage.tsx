@@ -2,16 +2,31 @@ import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../services/http';
 import { downloadSnapshot, exportName } from './file';
 import { newOrigin, startSender } from './protocol';
-import { maxMessageChars, serializeSnapshot, type Snapshot } from './snapshot';
+import {
+  count,
+  draftCount,
+  isBatchBucket,
+  maxMessageChars,
+  serializeSnapshot,
+  type Snapshot,
+} from './snapshot';
 import { movedStart } from './moved';
-import { browserIO, clearMoved, collectSnapshot } from './storage';
+import { browserIO, clearMoved, collectSnapshot, type Collected } from './storage';
 import styles from './Migrate.module.scss';
+
+function unreadableName({ bucket, key }: Collected['unreadable'][number]): string {
+  const kind = isBatchBucket(bucket) ? 'Scheduled batch' : 'Tooltip';
+  const owner = bucket === 'tooltips' ? 'signed out' : `account ${bucket.split(':').at(-1)}`;
+  if (key === undefined) return `${kind} drafts, ${owner}`;
+  const hash = key.slice(key.lastIndexOf(':') + 1).slice(0, 20);
+  return `${kind} draft ${hash}, ${owner}`;
+}
 
 type View =
   | { kind: 'checking' }
   | { kind: 'unreadable' }
   | { kind: 'cancelled' }
-  | { kind: 'idle'; drafts: number }
+  | { kind: 'idle'; drafts: number; items: number }
   | { kind: 'waiting' }
   | { kind: 'sent' }
   | { kind: 'moved'; stored: Record<string, string[]>; unplaced: number; confirming: boolean }
@@ -25,7 +40,7 @@ type View =
  */
 export function MovedPage() {
   const [view, setView] = useState<View>({ kind: 'checking' });
-  const [unreadable, setUnreadable] = useState<string[]>([]);
+  const [unreadable, setUnreadable] = useState<Collected['unreadable']>([]);
   const sent = useRef<Snapshot>();
   const sender = useRef<ReturnType<typeof startSender>>();
   const timer = useRef<number>();
@@ -34,14 +49,14 @@ export function MovedPage() {
 
   useEffect(() => {
     let live = true;
-    collectSnapshot(browserIO()).then(
+    // Started in the promise: blocked storage throws at once, and must show the message below.
+    void (async () => collectSnapshot(browserIO()))().then(
       (collected) => {
         if (!live) return;
         setUnreadable(collected.unreadable);
         const start = movedStart(collected);
         if (start.kind === 'redirect') window.location.replace(target);
-        else if (start.kind === 'idle') setView({ kind: 'idle', drafts: start.drafts });
-        else setView({ kind: 'unreadable' });
+        else setView(start);
       },
       // A browser that cannot read its drafts must not be redirected away from them.
       (error: unknown) =>
@@ -171,16 +186,26 @@ export function MovedPage() {
         <>
           <p>
             It now lives at <a href={target}>{newOrigin.replace('https://', '')}</a>. This browser
-            holds {view.drafts} unsaved draft{view.drafts === 1 ? '' : 's'}, which{' '}
-            {view.drafts === 1 ? 'does not move on its own.' : 'do not move on their own.'}
+            holds{' '}
+            {[
+              view.drafts && count(view.drafts, 'unsaved draft'),
+              view.items &&
+                `${count(view.items, 'saved item')} (settings, review progress, and open conflicts)`,
+            ]
+              .filter(Boolean)
+              .join(' and ')}
+            , which{' '}
+            {view.drafts + view.items === 1
+              ? 'does not move on its own.'
+              : 'do not move on their own.'}
           </p>
           <p className={styles.muted}>
-            Moving copies them. Drafts already in the new editor are never replaced, and nothing is
+            Moving makes a copy. Work already in the new editor is never replaced, and nothing is
             removed here unless you confirm it afterwards.
           </p>
           <div className={styles.actions}>
             <button type="button" className={styles.primary} onClick={move}>
-              Move my drafts
+              {view.drafts ? 'Move my drafts' : 'Move my saved items'}
             </button>
             <button type="button" onClick={() => void exportFile()}>
               Export to file
@@ -194,19 +219,22 @@ export function MovedPage() {
       {view.kind === 'moved' && (
         <>
           <p role="status">
-            The new editor now holds your drafts.
             {view.unplaced > 0
-              ? ` ${view.unplaced} conflicting draft${view.unplaced === 1 ? ' was' : 's were'} not merged and will stay here.`
-              : ''}
+              ? `The move is finished. ${count(view.unplaced, 'item')} ${view.unplaced === 1 ? 'was' : 'were'} not merged and will stay here.`
+              : sent.current && draftCount(sent.current) > 0
+                ? 'The new editor now holds your drafts.'
+                : 'The move is finished. Settings the new editor already had were kept.'}
           </p>
-          <p className={styles.muted}>
-            Your drafts here are still in place. Remove them only once you have checked.
-          </p>
+          {confirmedCount > 0 && (
+            <p className={styles.muted}>
+              Your drafts here are still in place. Remove them only once you have checked.
+            </p>
+          )}
           {view.confirming && (
             <p role="status">
               Remove {confirmedCount} moved draft{confirmedCount === 1 ? '' : 's'} from this
-              browser? Only drafts you haven't edited will be removed. Edited drafts and unreadable
-              buckets are kept.
+              browser? Only drafts you haven't edited will be removed. Edited and unreadable drafts
+              are kept.
             </p>
           )}
           <div className={styles.actions}>
@@ -228,13 +256,15 @@ export function MovedPage() {
                 <a className={styles.primary} href={target}>
                   Open new editor
                 </a>
-                <button
-                  type="button"
-                  className={styles.danger}
-                  onClick={() => setView({ ...view, confirming: true })}
-                >
-                  Remove local copies…
-                </button>
+                {confirmedCount > 0 && (
+                  <button
+                    type="button"
+                    className={styles.danger}
+                    onClick={() => setView({ ...view, confirming: true })}
+                  >
+                    Remove local copies…
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -272,18 +302,11 @@ export function MovedPage() {
         </>
       )}
       {unreadable.length > 0 && (
-        <aside className={styles.buckets} aria-label="Unreadable draft buckets">
-          <p>
-            {unreadable.length} unreadable draft bucket{unreadable.length === 1 ? '' : 's'} will
-            stay untouched:
-          </p>
+        <aside className={styles.buckets} aria-label="Unreadable drafts">
+          <p>These could not be read and stay here untouched:</p>
           <ul>
-            {unreadable.map((bucket) => (
-              <li key={bucket}>
-                {bucket === 'tooltips'
-                  ? 'Tooltip drafts, signed out'
-                  : `Tooltip drafts, account ${bucket.slice('tooltips:user:'.length)}`}
-              </li>
+            {unreadable.map((entry) => (
+              <li key={`${entry.bucket} ${entry.key}`}>{unreadableName(entry)}</li>
             ))}
           </ul>
         </aside>

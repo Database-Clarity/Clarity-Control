@@ -1,12 +1,12 @@
-import {
-  createIndexedDbStorage,
-  type DraftStorage,
-  type Drafts,
-} from '../../services/draftStorage';
+import { z } from 'zod';
+import { createIndexedDbBucket, type DraftStorage, type Drafts } from '../../services/draftStorage';
 import { mergePrefs, mergeSnapshot, type MergeOutcome } from './merge';
 import {
   bucketPattern,
+  bucketSchema,
+  isGlobalDraft,
   isMovablePref,
+  readDrafts,
   snapshotVersion,
   unownedBucket,
   type Snapshot,
@@ -16,6 +16,8 @@ import {
 export interface MigrateIO {
   listBuckets(): Promise<string[]>;
   open(bucket: string): DraftStorage;
+  /** The same bucket as it is stored, unreadable drafts included. */
+  openRaw(bucket: string): DraftStorage;
   prefs: Pick<Storage, 'getItem' | 'setItem' | 'length' | 'key'>;
 }
 
@@ -39,28 +41,31 @@ function listDraftKeys(): Promise<string[]> {
   });
 }
 
+const storedSchema = z.record(z.string(), z.unknown()) as unknown as z.ZodType<Drafts>;
+
 export const browserIO = (): MigrateIO => ({
   listBuckets: listDraftKeys,
-  open: (bucket) =>
-    bucket === unownedBucket ? createIndexedDbStorage() : createIndexedDbStorage(bucket),
+  open: (bucket) => createIndexedDbBucket(bucket, bucketSchema(bucket)),
+  openRaw: (bucket) => createIndexedDbBucket(bucket, storedSchema),
   prefs: localStorage,
 });
 
 export interface Collected {
   snapshot: Snapshot;
-  /** Buckets that could not be read; they are left alone and reported, never dropped silently. */
-  unreadable: string[];
+  /** Drafts (or, without a key, whole buckets) that could not be read: left alone and reported. */
+  unreadable: { bucket: string; key?: string }[];
 }
 
 export async function collectSnapshot(io: MigrateIO): Promise<Collected> {
   const buckets: Snapshot['buckets'] = {};
-  const unreadable: string[] = [];
+  const unreadable: Collected['unreadable'] = [];
   for (const bucket of (await io.listBuckets()).filter((key) => bucketPattern.test(key))) {
     try {
-      const drafts = await io.open(bucket).read();
-      if (Object.keys(drafts).length) buckets[bucket] = drafts;
+      const read = readDrafts(bucket, await io.openRaw(bucket).read());
+      if (Object.keys(read.drafts).length) buckets[bucket] = read.drafts;
+      unreadable.push(...read.unreadable.map((key) => ({ bucket, key })));
     } catch {
-      unreadable.push(bucket);
+      unreadable.push({ bucket });
     }
   }
   const prefs: Snapshot['prefs'] = {};
@@ -79,16 +84,31 @@ async function readTargets(snapshot: Snapshot, open: (bucket: string) => DraftSt
   return current;
 }
 
-/** What a merge WOULD do, without writing anything (the confirmation screen). */
-export async function previewMerge(snapshot: Snapshot, io: MigrateIO) {
-  const outcome = mergeSnapshot(await readTargets(snapshot, (bucket) => io.open(bucket)), snapshot);
-  return { outcome, prefs: mergePrefs((key) => io.prefs.getItem(key), snapshot.prefs) };
+async function plan(snapshot: Snapshot, io: MigrateIO, open: (bucket: string) => DraftStorage) {
+  const current = await readTargets(snapshot, open);
+  const outcome = mergeSnapshot(current, snapshot);
+  const landed = (bucket: string, hash: string) => {
+    const sent = snapshot.buckets[bucket]?.[hash];
+    return [bucket, unownedBucket].find(
+      (place) =>
+        sent !== undefined &&
+        JSON.stringify((outcome.writes[place] ?? current[place])?.[hash]) === JSON.stringify(sent),
+    );
+  };
+  return { outcome, prefs: mergePrefs((key) => io.prefs.getItem(key), snapshot.prefs, landed) };
 }
+
+/** What a merge WOULD do, without writing anything (the confirmation screen). */
+export const previewMerge = (snapshot: Snapshot, io: MigrateIO) =>
+  plan(snapshot, io, (bucket) => io.open(bucket));
 
 export interface ApplyResult {
   outcome: MergeOutcome;
+  globalDraftsAdded: number;
   prefsAdded: number;
   prefsSkipped: number;
+  /** Items left on the sending side: this browser's differ, or it had no room for them. */
+  kept: number;
 }
 
 /**
@@ -103,19 +123,22 @@ export async function applySnapshot(snapshot: Snapshot, io: MigrateIO): Promise<
     if (!storage) storages.set(bucket, (storage = io.open(bucket)));
     return storage;
   };
-  const outcome = mergeSnapshot(await readTargets(snapshot, open), snapshot);
+  const { outcome, prefs } = await plan(snapshot, io, open);
   for (const [bucket, drafts] of Object.entries(outcome.writes)) await open(bucket).write(drafts);
-  const prefs = mergePrefs((key) => io.prefs.getItem(key), snapshot.prefs);
+  let { kept } = prefs;
   let prefsAdded = 0;
+  let globalDraftsAdded = 0;
   for (const [key, value] of Object.entries(prefs.writes)) {
     try {
       io.prefs.setItem(key, value);
-      prefsAdded++;
+      if (isGlobalDraft(key)) globalDraftsAdded++;
+      else prefsAdded++;
     } catch {
-      // A full or blocked localStorage only costs that preference; drafts are already stored.
+      // A full or blocked localStorage costs only that item, which stays on the sending side.
+      kept++;
     }
   }
-  return { outcome, prefsAdded, prefsSkipped: prefs.skipped };
+  return { outcome, globalDraftsAdded, prefsAdded, prefsSkipped: prefs.skipped, kept };
 }
 
 /**
@@ -131,9 +154,11 @@ export async function clearMoved(
   for (const [bucket, hashes] of Object.entries(stored)) {
     const sentDrafts = sent.buckets[bucket];
     if (!sentDrafts || !bucketPattern.test(bucket)) continue;
-    const storage = io.open(bucket);
-    const current = await storage.read();
-    const next = { ...current };
+    // As stored, so that a draft nobody could read is written back untouched.
+    const storage = io.openRaw(bucket);
+    const raw = await storage.read();
+    const current = readDrafts(bucket, raw).drafts;
+    const next = { ...raw };
     for (const hash of new Set(hashes)) {
       // Own keys only: a hash such as `constructor` must never match an inherited property.
       const draft = Object.hasOwn(sentDrafts, hash) ? sentDrafts[hash] : undefined;
@@ -146,7 +171,7 @@ export async function clearMoved(
         removed++;
       }
     }
-    if (Object.keys(next).length !== Object.keys(current).length) await storage.write(next);
+    if (Object.keys(next).length !== Object.keys(raw).length) await storage.write(next);
   }
   return removed;
 }
