@@ -935,11 +935,18 @@ it('shows a request the Worker stopped retrying as failed, with the reason and R
   expect(stalled.detail).toBe(
     'The publish job did not start after 3 automatic tries. Nothing went live yet; Retry starts it again.',
   );
-  // A part of a group carries it to the group's line; a finished one never shows it.
-  const part = { ...base, groupId: 'G', groupSize: 2, status: 'done' as const };
-  const queued = { ...part, opId: 'B', status: 'pending' as const, stalled: true as const };
-  expect(groupPublishes([part, queued])[0]!.op.stalled).toBe(true);
+  // Any queued part of a group carries it to the group's line; a finished one never shows it.
+  const part = { ...base, groupId: 'G', groupSize: 3, status: 'done' as const };
+  const queued = { ...part, opId: 'B', status: 'pending' as const };
+  const stuck = { ...queued, opId: 'C', stalled: true as const };
+  expect(groupPublishes([part, queued, stuck], 1)[0]!.op.stalled).toBe(true);
   expect(view({ status: 'done', stalled: true }).chip).toBe('Published');
+  // Just kicked from here (Retry): the run may be starting, so it reads as waiting meanwhile.
+  const now = base.createdAt + publishTiming.waitingMs * 2;
+  const kicked = { status: 'pending' as const, acceptedAt: base.createdAt, stalled: true as const };
+  expect(view({ ...kicked, kickedAt: now - 1000 }, now).chip).toBe('Waiting');
+  expect(view({ ...kicked, kickedAt: now - publishTiming.waitingMs }, now).chip).toBe('Failed');
+  expect(groupPublishes([part, queued, { ...stuck, kickedAt: now - 1000 }], now)[0]!.op.stalled).toBeUndefined();
 });
 
 

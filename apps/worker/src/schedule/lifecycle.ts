@@ -496,12 +496,15 @@ export async function scheduleTick(
   const path =
     latest && `publish/kicks/due-${compactMinute(latest)}-${Math.floor(now / 600_000)}.json`;
   const created = path ? await createKick(github, path, { due: latest }) : undefined;
-  const retry = await retryWaiting(
-    github,
-    snapshot.trees,
-    new Set(due.entries.map((entry) => entry.opId)),
-    now,
-  );
+  // A batch kick just started a run that Actions may not list yet: retries wait a tick.
+  const retry = created
+    ? undefined
+    : await retryWaiting(
+        github,
+        snapshot.trees,
+        new Set(due.entries.map((entry) => entry.opId)),
+        now,
+      );
   const extra = retry ? { retry } : {};
   if (!scheduled) return { status: 'off', ...extra };
   if (!path) return { status: 'idle', ...extra };

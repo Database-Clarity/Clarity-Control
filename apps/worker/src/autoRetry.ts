@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   currentSaveStagePaths as savePaths,
   currentSaveStageRecord,
+  globalsInPlaceFenceSchema,
+  globalsInPlacePath,
   publishOpIdSchema,
 } from '@clarity/core';
 import { GitHub, RefRace, type TreeNode } from './github.js';
@@ -18,7 +20,7 @@ export const autoRetry = {
   gapMs: 10 * 60_000,
   /** ...this many times; then publishes report `stalled` and saves are marked failed. */
   attempts: 3,
-  /** Newest waiting requests read per tick: 4 paths each (GraphQL snapshot limit 41). */
+  /** Newest waiting requests read per tick: 4 paths each, plus the fence (snapshot limit 41). */
   maxCandidates: 10,
   /** A run queued this long never started: it does not hold a retry back. */
   stuckQueueMs: 10 * 60_000,
@@ -121,11 +123,12 @@ async function runActive(env: Env, now: number): Promise<boolean> {
     console.warn('Auto-retry skipped: pipeline runs unreadable', { reason });
     return true;
   }
-  return runs.workflow_runs.some(
-    ({ status, created_at }) =>
-      status === 'in_progress' ||
-      (status !== 'completed' && now - Date.parse(created_at) < autoRetry.stuckQueueMs),
-  );
+  return runs.workflow_runs.some(({ status, created_at }) => {
+    if (status === 'in_progress') return true;
+    const age = now - Date.parse(created_at);
+    // An unreadable creation time counts as just queued.
+    return status !== 'completed' && !(age >= autoRetry.stuckQueueMs);
+  });
 }
 
 /**
@@ -151,7 +154,10 @@ export async function retryWaiting(
   const requests = waiting.flatMap(({ kind, id }) =>
     kind === 'publish' ? [`publish/requests/${id}.json`] : [],
   );
-  const read = await github.publishSnapshot(paths, requests);
+  // The publisher holds queued saves while the shared-text fence is not active: never close them.
+  const read = await github.publishSnapshot([...paths, globalsInPlacePath], requests);
+  const fence = globalsInPlaceFenceSchema.safeParse(read.files.at(-1)?.value).data;
+  const holdsSaves = fence?.state !== 'active';
   const at = new Date(now).toISOString();
   const files: Record<string, unknown> = {};
   const deletions: string[] = [];
@@ -161,24 +167,22 @@ export async function retryWaiting(
     const [request, ...kicks] = read.files.slice(i * 4, i * 4 + 4);
     if (!request) return; // finished meanwhile
     let since = idTime(id);
-    let parts = 0;
-    if (kind === 'save') {
-      const record = currentSaveStageRecord.safeParse(request.value).data;
-      if (record?.status !== 'queued') return;
+    const record = kind === 'save' ? currentSaveStageRecord.safeParse(request.value).data : null;
+    if (record) {
+      if (record.status !== 'queued') return;
       since = Date.parse(record.updatedAt);
-      parts = record.parts;
-    }
+    } else if (kind === 'save') return;
     if (now - since < autoRetry.waitMs) return;
-    const attempts = kicks.filter(Boolean).length;
+    // The highest kick written counts (a gap never resets the count).
+    const attempts = kicks[2] ? 3 : kicks[1] ? 2 : kicks[0] ? 1 : 0;
     const last = attempts ? kickTime(kicks[attempts - 1]?.value) : undefined;
     // An unreadable last kick counts as just written: never a burst of retries.
     if (attempts && (last === undefined || now - last < autoRetry.gapMs)) return;
     if (attempts < autoRetry.attempts) {
       files[retryKickPath(id, attempts + 1)] = { id, attempt: attempts + 1, at };
       kicked++;
-    } else if (kind === 'save') {
+    } else if (record?.status === 'queued' && !holdsSaves) {
       // The failed record a save the publisher refuses gets; the drafts stay in the browser.
-      const record = currentSaveStageRecord.parse(request.value);
       files[savePaths.record(id)] = {
         requester: record.requester,
         updatedAt: at,
@@ -187,7 +191,7 @@ export async function retryWaiting(
       };
       // Parts only (an ignored path): deleting the kick would start a pointless run; the
       // publisher drops it with the record once the record expires.
-      for (let part = 0; part < parts; part++) deletions.push(savePaths.part(id, part));
+      for (let part = 0; part < record.parts; part++) deletions.push(savePaths.part(id, part));
       failed++;
     }
   });

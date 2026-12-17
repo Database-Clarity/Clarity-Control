@@ -58,7 +58,16 @@ function changeNames(op: PublishOp): string {
   ]);
 }
 
-/** A request still queued after the Worker's automatic retries (autoRetry.ts). */
+/**
+ * Still queued after the Worker's automatic retries (autoRetry.ts), and not kicked by this
+ * browser in the last few minutes (a Retry's run may be starting).
+ */
+const stalledNow = (op: PublishOp, now: number) =>
+  op.status === 'pending' &&
+  !!op.stalled &&
+  !(op.kickedAt !== undefined && now - op.kickedAt < publishTiming.waitingMs);
+
+/** A request still queued after the Worker's automatic retries. */
 const stalledDetail =
   'The publish job did not start after 3 automatic tries. Nothing went live yet; Retry starts it again.';
 
@@ -111,7 +120,7 @@ export function describeOp(
     case 'pending': {
       if (combining)
         return { ...base, tone: 'busy', chip: 'Checking…', detail: note ?? 'Checking results.' };
-      if (op.stalled)
+      if (stalledNow(op, now))
         return {
           ...base,
           waiting: true,
@@ -216,7 +225,7 @@ function describeWhole(
         detail: note ?? 'Sending publish request…',
       };
     case 'pending': {
-      if (op.stalled)
+      if (stalledNow(op, now))
         return {
           ...base,
           waiting: true,
@@ -308,7 +317,8 @@ function groupTranslations(
       groupCreatedAt: Math.min(...members.map((op) => op.groupCreatedAt ?? op.createdAt)),
       updatedAt: Math.max(...members.map((op) => op.updatedAt)),
       acceptedAt: unfinished ? (unfinished.acceptedAt ?? unfinished.createdAt) : first.acceptedAt,
-      stalled: unfinished?.status === 'pending' ? unfinished.stalled : undefined,
+      stalled: members.some((op) => stalledNow(op, now)) || undefined,
+      kickedAt: undefined,
       translations,
       refusedRows: refusedRows.length && !failed ? refusedRows : undefined,
       ...(unsent ? { unsent } : {}),
@@ -391,7 +401,9 @@ export function groupPublishes(
         updatedAt: Math.max(...members.map((op) => op.updatedAt)),
         // Waiting (and Retry) is timed from the queued part, e.g. a resent combination.
         acceptedAt: unfinished ? (unfinished.acceptedAt ?? unfinished.createdAt) : first.acceptedAt,
-        stalled: unfinished?.status === 'pending' ? unfinished.stalled : undefined,
+        // Any queued part the Worker stopped retrying shows the group as failed.
+        stalled: members.some((op) => stalledNow(op, now)) || undefined,
+        kickedAt: undefined,
         hashes: members.flatMap((op) => op.hashes),
         ...(globals.length ? { globals } : {}),
         ...(refusedGlobals.length ? { refusedGlobals } : {}),

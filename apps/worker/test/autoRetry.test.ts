@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { currentSaveStagePaths as savePaths } from '@clarity/core';
+import { currentSaveStagePaths as savePaths, globalsInPlacePath } from '@clarity/core';
 import publisherConfig from '../../../config/publisher.json';
 import scheduledConfig from '../../../config/scheduled.json';
 import { autoRetry, retryKickPath, stalledSaveError } from '../src/autoRetry.js';
@@ -32,6 +32,22 @@ afterEach(() => {
 });
 
 const request = (id: string) => `publish/requests/${id}.json`;
+const fence = (state: 'hold' | 'active') => ({
+  [globalsInPlacePath]: {
+    state,
+    destination: 'converter-v2-test',
+    legacyData: 'a'.repeat(40),
+    legacyLive: 'b'.repeat(40),
+    migratedLive: 'c'.repeat(40),
+  },
+});
+const oldKicks = (id: string, attempts: number[]) =>
+  Object.fromEntries(
+    attempts.map((n) => [
+      retryKickPath(id, n),
+      { at: new Date(T0 - (40 - n * 10) * minute).toISOString() },
+    ]),
+  );
 const envelope = { payload: '{}', sig: 'x' };
 const bob = { id: 2, login: 'bob' };
 function queuedSave(id: string, updatedAt = T0, parts = 2) {
@@ -167,6 +183,41 @@ describe('publish requests', () => {
     expect((await tick(T0 + minute)).retry?.kicked).toBe(0);
   });
 
+  it('leaves retries to the next tick when a due batch kick was just written', async () => {
+    const id = newUlid(T0 - 6 * minute);
+    f.moveData({
+      [request(id)]: envelope,
+      'schedule/due.json': {
+        entries: [
+          {
+            batchId: newUlid(T0 - 60 * minute),
+            opId: newUlid(T0 - 60 * minute),
+            notBefore: new Date(T0 - minute).toISOString(),
+            claimed: false,
+          },
+        ],
+      },
+    });
+    const first = await tick(T0);
+    expect(first.status).toBe('kicked');
+    expect(first.retry).toBeUndefined();
+    expect(f.pipelineReads).toBe(0);
+    // Same window: the batch kick is a duplicate, so the retry runs (no run listed).
+    const second = await tick(T0 + minute);
+    expect(second).toMatchObject({ status: 'duplicate', retry: { kicked: 1 } });
+  });
+
+  it('counts the highest kick written and treats an unreadable run time as just queued', async () => {
+    const id = newUlid(T0 - 45 * minute);
+    f.moveData({ [request(id)]: envelope, ...oldKicks(id, [1, 3]) });
+    expect((await tick(T0)).retry).toEqual({ waiting: 1, kicked: 0, failed: 0 });
+    const fresh = newUlid(T0 - 6 * minute);
+    f.moveData({ [request(fresh)]: envelope });
+    f.pipelineRuns = [{ status: 'queued', created_at: 'not a time' }];
+    expect((await tick(T0)).retry?.kicked).toBe(0);
+    expect(f.pipelineReads).toBe(1);
+  });
+
   it('kicks every due request in one commit, reading at most ten per tick', async () => {
     const ids = Array.from({ length: 20 }, (_, i) => newUlid(T0 - (6 + i) * minute));
     f.moveData(Object.fromEntries(ids.map((id) => [request(id), envelope])));
@@ -185,7 +236,7 @@ describe('publish requests', () => {
 describe('queued large saves', () => {
   it('kicks a queued save three times, then marks it failed so it can never land later', async () => {
     const id = newUlid(T0 - 7 * minute);
-    f.moveData(queuedSave(id, T0 - 5 * minute));
+    f.moveData({ ...queuedSave(id, T0 - 5 * minute), ...fence('active') });
     for (let attempt = 0; attempt < 3; attempt++)
       expect((await tick(T0 + attempt * 10 * minute)).retry?.kicked).toBe(1);
     expect((await tick(T0 + 29 * minute)).retry).toEqual({ waiting: 1, kicked: 0, failed: 0 });
@@ -206,6 +257,17 @@ describe('queued large saves', () => {
     const answer = await f.request(`/save/stage?requestId=${id}`, 'GET', undefined, 2);
     expect(await answer.json()).toEqual({ status: 'failed', error: stalledSaveError });
     expect(await tick(T0 + 41 * minute)).toEqual({ status: 'idle' });
+  });
+
+  it('never closes a save the publisher holds for the shared-text fence', async () => {
+    const id = newUlid(T0 - 40 * minute);
+    f.moveData({ ...queuedSave(id, T0 - 40 * minute), ...oldKicks(id, [1, 2, 3]) });
+    expect((await tick(T0)).retry).toEqual({ waiting: 1, kicked: 0, failed: 0 });
+    f.moveData(fence('hold'));
+    expect((await tick(T0)).retry).toEqual({ waiting: 1, kicked: 0, failed: 0 });
+    expect(f.current()[savePaths.record(id)]).toMatchObject({ status: 'queued' });
+    f.moveData(fence('active'));
+    expect((await tick(T0)).retry?.failed).toBe(1);
   });
 
   it('waits five minutes from queueing and ignores uploads still in progress', async () => {
@@ -229,12 +291,8 @@ describe('queued large saves', () => {
     const id = newUlid(T0 - 40 * minute);
     f.moveData({
       ...queuedSave(id, T0 - 40 * minute),
-      ...Object.fromEntries(
-        [1, 2, 3].map((n) => [
-          retryKickPath(id, n),
-          { at: new Date(T0 - (40 - n * 10) * minute).toISOString() },
-        ]),
-      ),
+      ...oldKicks(id, [1, 2, 3]),
+      ...fence('active'),
     });
     const saved = {
       status: 'saved',

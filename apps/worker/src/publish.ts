@@ -835,7 +835,9 @@ export async function publishStatus(request: Request, github: GitHub, user: Iden
           recorded?.impactPageDigests,
         ).data;
         const progress =
-          !page && !log ? impactProgressSchema.safeParse(snapshot.files[3]?.value).data : undefined;
+          !scoped && !page && !log
+            ? impactProgressSchema.safeParse(snapshot.files[3]?.value).data
+            : undefined;
         const requester =
           progress?.request ?? (first && envelopeSchema.safeParse(log?.request).data);
         let inspect: z.infer<typeof impactOwnerSchema> | undefined;
