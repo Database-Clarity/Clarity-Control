@@ -51,6 +51,17 @@ export const associationKindLabels = {
   'zh-cht': { 'key-context': '基於', related: '參考' },
 } satisfies Record<Lang, { 'key-context': string; related: string }>;
 
+/** Whether a canonical hash names an entry that can be associated: known, and not retired. */
+export function isActiveTarget(data: EditorData, hash: number): boolean {
+  const tooltip = data.bundle.tooltips[hash];
+  return (
+    hash > 3 &&
+    Boolean(data.items[hash] || tooltip) &&
+    !tooltip?.archive &&
+    !isMovedInactive(hash, data.bundle.inactiveMoves)
+  );
+}
+
 /** Keep existing entries and their kinds while appending new, active targets in draft order. */
 export function draftReferenceAdds(
   data: EditorData,
@@ -65,15 +76,7 @@ export function draftReferenceAdds(
   const added: Association[] = [];
   for (const reference of references) {
     const hash = resolveAlias(reference.hash, data.aliases);
-    const tooltip = data.bundle.tooltips[hash];
-    if (
-      excluded.has(hash) ||
-      hash <= 3 ||
-      (!data.items[hash] && !tooltip) ||
-      tooltip?.archive ||
-      isMovedInactive(hash, data.bundle.inactiveMoves)
-    )
-      continue;
+    if (excluded.has(hash) || !isActiveTarget(data, hash)) continue;
     excluded.add(hash);
     added.push({ hash, kind: reference.kind });
   }

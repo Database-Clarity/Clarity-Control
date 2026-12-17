@@ -1,11 +1,33 @@
-import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
+import { bundleUrl } from '../../services/bundle';
+import { compendiumDataUrl } from '../../services/compendium';
 import type { DraftStorage, Drafts } from '../../services/draftStorage';
+import { batchBucketKey, batchDraftKey } from '../../services/scheduled/batchDraftSchema';
+import { conflictsKey, conflictSessionKey } from '../../stores/conflicts';
+import { reviewKey } from '../../stores/previewReview';
+import { deviceKey, layoutKey, settingsKey } from '../../stores/settings';
+import { advanceKey } from '../compendium/advanceSetting';
+import { emptyProgress, reviewStorageKey } from '../compendium/reviewProgress';
+import { writeGlobalDraft } from '../globals/globalDrafts';
+import { landingPrefs } from './landing';
 import { mergePrefs, mergeSnapshot } from './merge';
 import { movedStart } from './moved';
-import { type MessageSource, type PostTarget, startReceiver, startSender, stamp } from './protocol';
+import {
+  doneMessage,
+  type MessageSource,
+  type PostTarget,
+  startReceiver,
+  startSender,
+  stamp,
+} from './protocol';
 import {
   maxMessageChars,
+  maxPrefKeyChars,
+  maxPrefValueChars,
   parseSnapshot,
   serializeSnapshot,
   snapshotVersion,
@@ -38,15 +60,17 @@ function memoryIO(initial: Record<string, Drafts> = {}, prefs: Record<string, st
   const buckets = new Map(Object.entries(initial));
   const writes: string[] = [];
   const store: Record<string, string> = { ...prefs };
+  const open = (bucket: string): DraftStorage => ({
+    read: async () => structuredClone(buckets.get(bucket) ?? {}),
+    write: async (drafts) => {
+      writes.push(bucket);
+      buckets.set(bucket, structuredClone(drafts));
+    },
+  });
   const io: MigrateIO = {
     listBuckets: async () => [...buckets.keys()],
-    open: (bucket): DraftStorage => ({
-      read: async () => structuredClone(buckets.get(bucket) ?? {}),
-      write: async (drafts) => {
-        writes.push(bucket);
-        buckets.set(bucket, structuredClone(drafts));
-      },
-    }),
+    open,
+    openRaw: open,
     prefs: {
       get length() {
         return Object.keys(store).length;
@@ -120,7 +144,11 @@ describe('merge', () => {
         'description-editor-split': '0.4',
       },
     );
-    expect(result).toEqual({ writes: { 'description-editor-split': '0.4' }, skipped: 1 });
+    expect(result).toEqual({
+      writes: { 'description-editor-split': '0.4' },
+      skipped: 1,
+      kept: 0,
+    });
   });
 });
 
@@ -219,6 +247,169 @@ describe('applying a snapshot', () => {
   });
 });
 
+describe('every kind of unsaved work', () => {
+  const batch = batchDraftKey('01KCM3N4P5Q6R7S8T9V0W1X2Y3', 5);
+  const batchBucket = batchBucketKey('7');
+  const account = 'tooltips:user:7';
+
+  it('moves the readable drafts of a bucket; the unreadable one is named and never removed', async () => {
+    const stored = { '1': draft(1, 'good'), '2': { broken: true } } as unknown as Drafts;
+    const { io, buckets } = memoryIO({
+      [account]: stored,
+      [batchBucket]: { [batch]: draft(5, 'b') },
+    });
+    const collected = await collectSnapshot(io);
+    expect(collected).toEqual({
+      snapshot: snapshot({
+        [account]: { '1': draft(1, 'good') },
+        [batchBucket]: { [batch]: draft(5, 'b') },
+      }),
+      unreadable: [{ bucket: account, key: '2' }],
+    });
+    const target = memoryIO();
+    const { outcome } = await applySnapshot(collected.snapshot, target.io);
+    expect(target.buckets.get(batchBucket)).toEqual({ [batch]: draft(5, 'b') });
+    // What the old site is told must pass its own message check, long batch keys included.
+    expect(
+      doneMessage.safeParse({ ...stamp, type: 'done', stored: outcome.stored, unplaced: 0 })
+        .success,
+    ).toBe(true);
+    expect(await clearMoved(collected.snapshot, outcome.stored, io)).toBe(2);
+    expect(buckets.get(account)).toEqual({ '2': { broken: true } });
+    expect(buckets.get(batchBucket)).toEqual({});
+  });
+
+  it('a batch draft that differs is never parked among the tooltip drafts', async () => {
+    const { io, writes } = memoryIO({ [batchBucket]: { [batch]: draft(5, 'mine') } });
+    const { outcome } = await applySnapshot(
+      snapshot({ [batchBucket]: { [batch]: draft(5, 'theirs') } }),
+      io,
+    );
+    expect(outcome.unplaced).toEqual({ [batchBucket]: { [batch]: draft(5, 'theirs') } });
+    expect(writes).toEqual([]);
+  });
+
+  it('brings the choices of an open conflict only with their draft', async () => {
+    const sent = snapshot(
+      { [account]: { '1': draft(1, 'a'), '2': draft(2, 'b'), '3': draft(3, 'c') } },
+      {
+        [conflictSessionKey('7', 1)]: 'one',
+        [conflictSessionKey('7', 2)]: 'two',
+        [conflictSessionKey('7', 3)]: 'three',
+        [conflictSessionKey('7', 4)]: 'no draft',
+      },
+    );
+    const { io, store } = memoryIO({
+      [account]: { '2': draft(2, 'mine'), '3': draft(3, 'mine') },
+      tooltips: { '3': draft(3, 'taken') },
+    });
+    await applySnapshot(sent, io);
+    // 1 landed in the account, 2 was set aside signed out, and 3 found no place.
+    expect(store).toEqual({
+      [conflictSessionKey('7', 1)]: 'one',
+      [conflictSessionKey('signed-out', 2)]: 'two',
+    });
+  });
+
+  it('splits the earlier conflict record, so its choices follow their drafts too', async () => {
+    const one = { hash: 1, rows: {} };
+    const two = { hash: 2, rows: {} };
+    const { io, store } = memoryIO({ [account]: { '2': draft(2, 'mine') } });
+    await applySnapshot(
+      snapshot(
+        { [account]: { '1': draft(1, 'a'), '2': draft(2, 'b') } },
+        { [conflictsKey('7')]: JSON.stringify({ 1: one, 2: two }), [conflictsKey('8')]: '{broken' },
+      ),
+      io,
+    );
+    expect(store).toEqual({
+      [conflictSessionKey('7', 1)]: JSON.stringify(one),
+      [conflictSessionKey('signed-out', 2)]: JSON.stringify(two),
+    });
+  });
+
+  it('never lets the choices of one account replace another’s', () => {
+    const sent = { [conflictSessionKey('7', 1)]: 'seven', [conflictSessionKey('8', 1)]: 'eight' };
+    expect(
+      mergePrefs(
+        () => null,
+        sent,
+        () => 'tooltips',
+      ),
+    ).toEqual({
+      writes: { [conflictSessionKey('signed-out', 1)]: 'seven' },
+      skipped: 1,
+      kept: 1,
+    });
+  });
+
+  it.each([
+    'clarity-lost-text:v1:7',
+    'clarity-review-guidance:v1:x',
+    'review-scope-restored:x',
+    reviewStorageKey('x', '7'),
+  ])('counts %s as not merged when this browser has another', (key) => {
+    expect(mergePrefs(() => '{"mine":"1"}', { [key]: '{"theirs":"1"}' })).toEqual({
+      writes: {},
+      skipped: 1,
+      kept: 1,
+    });
+    expect(mergePrefs(() => 'same', { [key]: 'same' }).kept).toBe(
+      key === reviewStorageKey('x', '7') ? 1 : 0,
+    );
+  });
+
+  it('adds global drafts, keeps one that differs, and says what stayed behind', async () => {
+    const written: Record<string, string> = {};
+    vi.stubGlobal('localStorage', {
+      setItem: (key: string, value: string) => void (written[key] = value),
+    });
+    for (const lang of ['en', 'de', 'fr'])
+      writeGlobalDraft('7', `g-0123456789abcdef:${lang}`, { body: lang, revision: 'r' });
+    vi.unstubAllGlobals();
+    const [en, de, fr] = Object.keys(written);
+    const { io, store } = memoryIO({}, { [de!]: '{"body":"mine"}' });
+    const full = {
+      ...io.prefs,
+      length: 1,
+      setItem: (key: string, value: string) => {
+        if (key === fr) throw new DOMException('Full', 'QuotaExceededError');
+        store[key] = value;
+      },
+    };
+    expect(await applySnapshot(snapshot({}, written), { ...io, prefs: full })).toMatchObject({
+      globalDraftsAdded: 1,
+      prefsAdded: 0,
+      kept: 2,
+    });
+    expect(store).toEqual({ [en!]: written[en!], [de!]: '{"body":"mine"}' });
+  });
+
+  it('adds Compendium decisions this browser lacks; its own always win', async () => {
+    const key = reviewStorageKey('data|https://api.example', '7');
+    const progress = (decisions: Record<string, string>, query = '') =>
+      JSON.stringify({
+        ...emptyProgress(),
+        query,
+        decisions: Object.fromEntries(
+          Object.entries(decisions).map(([hash, fingerprint]) => [
+            hash,
+            { kind: 'skipped', fingerprint },
+          ]),
+        ),
+      });
+    const merged = async (mine: string, theirs: string) => {
+      const { io, store } = memoryIO({}, { [key]: mine });
+      await applySnapshot(snapshot({}, { [key]: theirs }), io);
+      return store[key];
+    };
+    expect(await merged(progress({ 1: 'mine' }, 'q'), progress({ 1: 'theirs', 2: 'theirs' }))).toBe(
+      progress({ 1: 'mine', 2: 'theirs' }, 'q'),
+    );
+    expect(await merged(progress({ 1: 'mine' }), '{broken')).toBe(progress({ 1: 'mine' }));
+  });
+});
+
 describe('snapshot parsing', () => {
   it('refuses oversize text with a message, before parsing', () => {
     const result = parseSnapshot('x'.repeat(100), 50);
@@ -227,7 +418,7 @@ describe('snapshot parsing', () => {
     expect(!result.ok && result.message).toContain('Export file');
   });
 
-  it('drops unsafe preference keys and rejects bad buckets or drafts', () => {
+  it('drops unsafe preference keys and refuses a wrong envelope', () => {
     const ok = parseSnapshot(
       JSON.stringify(
         snapshot({}, { 'clarity-editor-session': 'token', 'clarity-settings:device:v1': '{}' }),
@@ -235,17 +426,126 @@ describe('snapshot parsing', () => {
       maxMessageChars,
     );
     expect(ok.ok && Object.keys(ok.snapshot.prefs)).toEqual(['clarity-settings:device:v1']);
-    expect(
-      parseSnapshot(JSON.stringify(snapshot({ 'not-a-bucket': {} })), maxMessageChars).ok,
-    ).toBe(false);
-    expect(
-      parseSnapshot(
-        JSON.stringify(snapshot({ tooltips: { '5': draft(1, 'mismatch') } })),
-        maxMessageChars,
-      ).ok,
-    ).toBe(false);
+    for (const envelope of [
+      { version: 2, buckets: {}, prefs: {} },
+      { version: 1, buckets: [], prefs: {} },
+      { version: 1, buckets: {}, prefs: 'x' },
+      { version: 1, buckets: {} },
+      [],
+      null,
+    ])
+      expect(parseSnapshot(JSON.stringify(envelope), maxMessageChars).ok).toBe(false);
     expect(parseSnapshot('{not json', maxMessageChars).ok).toBe(false);
     expect(parseSnapshot(42, maxMessageChars).ok).toBe(false);
+  });
+
+  const oldApi = 'https://clarity-editor-api.cboweris.workers.dev';
+  const newApi = 'https://api.d2clarity.com';
+  const dataset = `${bundleUrl}|${compendiumDataUrl}`;
+  const progressAt = (api: string, user?: string) => reviewStorageKey(`${dataset}|${api}`, user);
+  const guidance = `clarity-review-guidance:v1:${encodeURIComponent(dataset)}`;
+
+  it('moves every key in its real format, the long Compendium ones included', async () => {
+    const user = '1234567890123';
+    const prefs = Object.fromEntries(
+      [
+        settingsKey(user),
+        settingsKey('anonymous'),
+        deviceKey,
+        layoutKey,
+        reviewKey(user),
+        conflictsKey(user),
+        conflictSessionKey(user, 1234567890),
+        `clarity:global-draft:${user}:g-0123456789abcdef:en`,
+        `clarity-lost-text:v1:${user}`,
+        'clarity-compendium-tab:Exotic Class Item Perks',
+        progressAt(oldApi, user),
+        progressAt(newApi, user),
+        progressAt('read-only'),
+        guidance,
+        `${guidance}:pre-renewal:1797461357000`,
+        'clarity-suggest-recent:v1',
+        `review-scope-restored:${dataset}`,
+        advanceKey,
+        'clarity-diff-raw:v1',
+        'clarity-keyword-dismissals:v1',
+      ].map((key) => [key, '{}']),
+    );
+    expect(progressAt(oldApi, user).length).toBeGreaterThan(200);
+    expect(guidance.length).toBeGreaterThan(200);
+    const { io } = memoryIO({}, prefs);
+    const { snapshot: collected } = await collectSnapshot(io);
+    expect(parseSnapshot(JSON.stringify(collected), maxMessageChars)).toEqual({
+      ok: true,
+      snapshot: { version: 1, buckets: {}, prefs },
+      skipped: { drafts: 0, settings: 0 },
+    });
+  });
+
+  it('leaves out and counts unusable entries, and keeps every readable one', () => {
+    const good = draft(1, 'good');
+    const text = JSON.stringify({
+      version: 1,
+      buckets: {
+        tooltips: { '1': good, '5': draft(6, 'mismatch'), '7': { broken: true } },
+        'tooltips:user:7': { '2': draft(2, 'theirs') },
+        'tooltips:user:8': 'not drafts',
+        'not-a-bucket': { '3': draft(3, 'elsewhere') },
+      },
+      prefs: {
+        'clarity-settings:device:v1': '{}',
+        'clarity-settings:v1:1': { not: 'text' },
+        [`clarity-settings:${'x'.repeat(maxPrefKeyChars)}`]: '{}',
+        [guidance]: 'x'.repeat(maxPrefValueChars + 1),
+        'clarity-editor-session': 'token',
+      },
+    });
+    expect(parseSnapshot(text, maxMessageChars)).toEqual({
+      ok: true,
+      snapshot: {
+        version: 1,
+        buckets: { tooltips: { '1': good }, 'tooltips:user:7': { '2': draft(2, 'theirs') } },
+        prefs: { 'clarity-settings:device:v1': '{}' },
+      },
+      skipped: { drafts: 4, settings: 3 },
+    });
+  });
+
+  it.each([
+    ['before the API address moves', oldApi],
+    ['after it moved', newApi],
+  ])('files Compendium review progress under this site’s address %s', (_name, here) => {
+    const other = here === oldApi ? newApi : oldApi;
+    const empty = memoryIO().io.prefs;
+    const rest = { [guidance]: 'g', [progressAt('read-only', '1')]: 'r', [deviceKey]: 'd' };
+    const foreign = reviewStorageKey(`other-dataset|${other}`, '1');
+    expect(
+      landingPrefs(
+        { ...rest, [foreign]: 'f', [progressAt(other, '1')]: 'mine', [progressAt(other)]: 'out' },
+        empty,
+        dataset,
+        here,
+      ),
+    ).toEqual({
+      ...rest,
+      [foreign]: 'f',
+      [progressAt(here, '1')]: 'mine',
+      [progressAt(here)]: 'out',
+    });
+    // Progress already sent under this site's address wins, whatever the order.
+    const both = [
+      [progressAt(other, '1'), 'earlier'],
+      [progressAt(here, '1'), 'current'],
+    ] as const;
+    for (const entries of [both, [...both].reverse()])
+      expect(landingPrefs(Object.fromEntries(entries), empty, dataset, here)).toEqual({
+        [progressAt(here, '1')]: 'current',
+      });
+    // This browser's own earlier record is the one the review page goes on with.
+    const local = memoryIO({}, { [progressAt('https://first.example', '1')]: 'own' }).io.prefs;
+    expect(landingPrefs({ [progressAt(other, '1')]: 'mine' }, local, dataset, here)).toEqual({
+      [progressAt('https://first.example', '1')]: 'mine',
+    });
   });
 
   it('serializing an over-cap snapshot is refused', () => {
@@ -455,31 +755,103 @@ describe('sender handshake (old site)', () => {
 describe('moved page start', () => {
   it('redirects only when nothing is readable AND nothing is unreadable', () => {
     expect(movedStart({ snapshot: snapshot({}), unreadable: [] })).toEqual({ kind: 'redirect' });
-    expect(movedStart({ snapshot: snapshot({}), unreadable: ['tooltips'] })).toEqual({
+    expect(movedStart({ snapshot: snapshot({}), unreadable: [{ bucket: 'tooltips' }] })).toEqual({
       kind: 'unreadable',
     });
     expect(
       movedStart({ snapshot: snapshot({ tooltips: { '1': draft(1, 'a') } }), unreadable: [] }),
-    ).toEqual({ kind: 'idle', drafts: 1 });
+    ).toEqual({ kind: 'idle', drafts: 1, items: 0 });
+    // Anything on the move list counts, not only tooltip drafts.
+    expect(
+      movedStart({
+        snapshot: snapshot(
+          {},
+          { 'clarity-lost-text:v1:1': '{}', 'clarity:global-draft:1:g:en': '{}' },
+        ),
+        unreadable: [],
+      }),
+    ).toEqual({ kind: 'idle', drafts: 1, items: 1 });
     expect(
       movedStart({
         snapshot: snapshot({ tooltips: { '1': draft(1, 'a') } }),
-        unreadable: ['tooltips:user:7'],
+        unreadable: [{ bucket: 'tooltips:user:7' }],
       }),
-    ).toEqual({ kind: 'idle', drafts: 1 });
+    ).toEqual({ kind: 'idle', drafts: 1, items: 0 });
   });
 
   it('collectSnapshot reports a bucket that fails validation as unreadable', async () => {
     const { io } = memoryIO({ tooltips: { '1': draft(1, 'a') } });
     const broken: MigrateIO = {
       ...io,
-      open: () => ({
+      openRaw: () => ({
         read: async () => Promise.reject(new Error('Stored drafts are invalid')),
         write: async () => undefined,
       }),
     };
     const collected = await collectSnapshot(broken);
-    expect(collected.unreadable).toEqual(['tooltips']);
+    expect(collected.unreadable).toEqual([{ bucket: 'tooltips' }]);
     expect(movedStart(collected)).toEqual({ kind: 'unreadable' });
+  });
+});
+
+/** Every file that writes browser storage, so that a new one is sorted before the release. */
+describe('storage census', () => {
+  const carried = [
+    'features/associations/keywordSuggestions.ts',
+    'features/compendium/CompendiumTab.tsx',
+    'features/compendium/LinkPicker.tsx',
+    'features/compendium/advanceSetting.ts',
+    'features/compendium/guidancePersistence.ts',
+    'features/compendium/useGuidance.ts',
+    'features/compendium/useReviewProgress.ts',
+    'features/editor/suggest/recent.ts',
+    'features/globals/globalDrafts.ts',
+    'features/history/diffPreference.ts',
+    'features/lost-text/LostTextPage.tsx',
+    'features/lost-text/decisions.ts',
+    'services/draftStorage.ts',
+    'services/scheduled/batchDrafts.ts',
+    'stores/conflicts.ts',
+    'stores/previewReview.ts',
+    'stores/settings.ts',
+  ];
+  /** Caches, sign-in, what lives in one tab, view state, and requests the server already has. */
+  const left = [
+    'features/compendium/workerCache.ts',
+    'features/editor/searchMemory.ts',
+    'features/exports/PreviewPanel.tsx',
+    'features/exports/TooltipSearch.tsx',
+    'features/manifest/ManifestTextRow.tsx',
+    'features/navigation/Header.tsx',
+    'features/queue/store.ts',
+    'features/queue/worklists.ts',
+    'features/reports/public/FormExtras.tsx',
+    'features/reports/public/draft.ts',
+    'features/reports/public/seen.ts',
+    'features/review/published.ts',
+    'features/review/queueStore.ts',
+    'features/terms/names.ts',
+    'features/translations/TranslationsPage.tsx',
+    'features/translations/changeSize.worker.ts',
+    'services/publisher/opStore.ts',
+    'services/returnPath.ts',
+    'services/session.ts',
+    'stores/drafts.ts',
+    'stores/glossary.ts',
+  ];
+
+  it('knows every file that writes it: add a new one to the move (snapshot.ts) or to `left`', () => {
+    const source = fileURLToPath(new URL('../../', import.meta.url));
+    const writers = readdirSync(source, { recursive: true, encoding: 'utf8' })
+      .map((file) => file.replaceAll('\\', '/'))
+      .filter(
+        (file) => /\.tsx?$/.test(file) && !/\.test\.|testSupport|^features\/migrate\//.test(file),
+      )
+      .filter((file) =>
+        /\.setItem\(|indexedDB\.open\(|createIndexedDbBucket\(/.test(
+          readFileSync(join(source, file), 'utf8'),
+        ),
+      );
+    expect(writers.sort()).toEqual([...carried, ...left].sort());
   });
 });

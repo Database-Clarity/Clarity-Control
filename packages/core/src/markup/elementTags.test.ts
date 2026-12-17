@@ -11,6 +11,7 @@ import { migrateLegacy } from '../migrateLegacy.js';
 import { enhancedMarkupType } from './baseEnhanced.js';
 import { parseMarkup, reservedMarkerMessage } from './parse.js';
 import type { MarkupGlobals, MarkupLine, MarkupSpan } from './types.js';
+import { markupWords } from './words.js';
 
 // Hand-written: each tagged text and the legacy text an author writes for it today.
 const fixtures: [name: string, tagged: string, legacy: string][] = [
@@ -584,4 +585,19 @@ describe('plain keywords in tables keep the tint', () => {
         (text.match(/<(arc|solar) /g) ?? []).map((tag) => `"elementText","${tag.slice(1, -1)}"`),
       );
   });
+});
+
+describe('markupWords', () => {
+  it.each([
+    ['Deals <solar Scorch /> and <exotic 20% />', 'Deals Scorch and 20%'],
+    ['<arc/> Jolt 1<arrow/>2 #e 3 <enhanced/>4', ' Jolt 12  3 4'],
+    ['<link Ignition [https://example.com/skills[1]] /> <title Aura [G_aura] />', 'Ignition Aura'],
+    ['<pve Damage [PvE] /> <center/>x', 'Damage [PvE] x'],
+    ['bonus if <50% HP, <yellow Scorch />', 'bonus if <50% HP, Scorch'],
+    ['< 5 m, <arc/>#{d} ${2*#d} /> a > b', '< 5 m, #{d} ${2*#d} /> a > b'],
+    ['// <exotic 20% />', '// 20%'],
+    ['/* <exotic 20% /> */', '/* 20% */'],
+    ['<exotic/> bonus', ' bonus'],
+    ['<solar Damage [PvE] />', ''],
+  ])('%s', (line, words) => expect(markupWords(line)).toBe(words));
 });

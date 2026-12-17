@@ -62,6 +62,19 @@ async function capture(page, state) {
   });
 }
 const old = 'http://127.0.0.1:43171';
+// Compendium review progress, under the API address each site was built with.
+const progressKey = (api) =>
+  `clarity-compendium-review:v1:${encodeURIComponent(
+    `https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/editor-data-bundle/bundle.json|https://raw.githubusercontent.com/Database-Clarity/Compendium-data/main/compendium.json|${api}`,
+  )}:user-1`;
+const globalDraft = JSON.stringify({ body: 'unsaved', revision: 'r' });
+const progress = JSON.stringify({
+  version: 1,
+  query: '',
+  category: '',
+  filter: 'open',
+  decisions: { 11: { kind: 'no-equivalent', fingerprint: 'source' } },
+});
 async function seed(page, broken = true) {
   await page.evaluate(
     (broken) =>
@@ -80,8 +93,13 @@ async function seed(page, broken = true) {
             },
             associated: [],
           };
-          store.put({ 1: { base: tip, next: tip } }, 'tooltips');
-          if (broken) store.put({ broken: true }, 'tooltips:user:7');
+          const draft = { base: tip, next: tip };
+          // With `broken`, one readable and one unreadable draft share a bucket.
+          store.put({ 1: draft, ...(broken ? { 2: { broken: true } } : {}) }, 'tooltips');
+          if (broken) {
+            store.put({ broken: true }, 'tooltips:user:7');
+            store.put({ 'batch:01KCM3N4P5Q6R7S8T9V0W1X2Y3:1': draft }, 'batch-drafts:user:1');
+          }
           tx.oncomplete = () => {
             db.close();
             resolve();
@@ -102,8 +120,17 @@ async function move() {
 try {
   await page.goto(old + '/seed');
   await seed(page);
+  await page.evaluate(
+    ([key, value]) => window.localStorage.setItem(key, value),
+    [progressKey('https://old-api.fixture.invalid'), progress],
+  );
+  await page.evaluate(
+    (value) => window.localStorage.setItem('clarity:global-draft:1:g-1:en', value),
+    globalDraft,
+  );
   await page.goto(old);
-  await page.getByText('Tooltip drafts, account 7', { exact: true }).waitFor();
+  await page.getByText('Tooltip draft broken, account 7', { exact: true }).waitFor();
+  await page.getByText('Tooltip draft 2, signed out', { exact: true }).waitFor();
   await capture(page, 'partial');
   let popup = await move();
   await popup.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -147,13 +174,24 @@ try {
   popup = await move();
   await popup.getByRole('button', { name: 'Merge into this browser' }).click();
   await page.getByRole('button', { name: 'Remove local copies…' }).waitFor();
+  assert.equal(
+    await popup.evaluate(
+      (key) => window.localStorage.getItem(key),
+      progressKey('https://api.fixture.invalid'),
+    ),
+    progress,
+  );
+  assert.equal(
+    await popup.evaluate(() => window.localStorage.getItem('clarity:global-draft:1:g-1:en')),
+    globalDraft,
+  );
   await capture(page, 'moved');
   await page.getByRole('button', { name: 'Remove local copies…' }).click();
   await capture(page, 'confirm');
   await page.getByRole('button', { name: 'Keep them', exact: true }).click();
   await page.getByRole('button', { name: 'Remove local copies…' }).click();
   await page.getByRole('button', { name: 'Yes, remove moved drafts', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: 'Removed 1 moved draft' }).waitFor();
+  await page.getByRole('status').filter({ hasText: 'Removed 2 moved drafts' }).waitFor();
   await capture(page, 'removed');
   const remaining = await page.evaluate(
     () =>
@@ -170,7 +208,16 @@ try {
         };
       }),
   );
-  assert.deepEqual(remaining, [{}, { broken: true }]);
+  // In key order: the emptied batch bucket, then the two unreadable drafts as they were.
+  assert.deepEqual(remaining, [{}, { 2: { broken: true } }, { broken: true }]);
+  // Only review progress left: the move is still offered, then nothing readable is left.
+  await page.evaluate(() => window.localStorage.removeItem('clarity:global-draft:1:g-1:en'));
+  await page.goto(old + '/seed');
+  await page.goto(old);
+  await page.getByRole('button', { name: 'Move my saved items' }).waitFor();
+  await capture(page, 'progress-only');
+  await page.evaluate(() => window.localStorage.clear());
+  await page.goto(old + '/seed');
   await page.goto(old);
   await page.getByRole('status').filter({ hasText: 'There are no readable drafts' }).waitFor();
   assert.equal(await page.getByRole('button').count(), 0);

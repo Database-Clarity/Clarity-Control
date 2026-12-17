@@ -20,7 +20,7 @@ const parserLineClasses = markupLineClasses.filter((name) => name !== 'exotic');
 
 type SpanOptions = Pick<MarkupGlobals, 'styleRuns' | 'legacyEnhancedGlyph'>;
 
-function lineClasses(line: string, allowed: string[], offsets?: number[]) {
+export function lineClasses(line: string, allowed: string[], offsets?: number[]) {
   const classNames = allowed.filter((name) => line.includes(`<${name}/>`));
   let cleanLine = line;
   for (const name of classNames) {
@@ -182,7 +182,7 @@ function spans(
 }
 
 /** One token or plain-text part, as before element tags. */
-function lineSpans(
+export function lineSpans(
   text: string,
   titles: Record<string, MarkupLine[]>,
   { styleRuns, legacyEnhancedGlyph }: SpanOptions,

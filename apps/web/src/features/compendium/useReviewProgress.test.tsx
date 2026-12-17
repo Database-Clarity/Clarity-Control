@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notifyCompendiumInputs } from './inputEvents';
 import { recordDecision, restoreDecision } from './rapidReview';
-import { emptyProgress, readProgress } from './reviewProgress';
+import { emptyProgress, progressKey, readProgress, reviewStorageKey } from './reviewProgress';
 import { useReviewProgress } from './useReviewProgress';
 
 vi.mock('./inputEvents', () => ({ notifyCompendiumInputs: vi.fn() }));
@@ -38,6 +38,10 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: write,
+    key: (index: number) => [...values.keys()][index] ?? null,
+    get length() {
+      return values.size;
+    },
   });
   idle = new Map();
   idleId = 0;
@@ -243,4 +247,35 @@ it('keeps another tab’s decisions when it records or undoes its own, and makes
   values.set('two-tabs', JSON.stringify(stored));
   decide(11);
   expect(read()).toEqual(['1', '2', '5', '6', '7', '8', '10', '11']);
+});
+
+describe('after the API address changes', () => {
+  const earlier = reviewStorageKey('dataset|https://old.example', 1);
+  const opened = () => progressKey('dataset', 'https://api.example', 1);
+  const decide = (hash: number) =>
+    act(() => state.update((progress) => recordDecision(progress, hash, 'entry:1:1', 'skipped')));
+  const shownAfterReload = () => {
+    mount('closed');
+    mount(opened());
+    return Object.keys(state.progress.decisions);
+  };
+
+  it('keeps what a tab on the previous build decides after a new tab has loaded', () => {
+    mount(earlier);
+    decide(11);
+    opened(); // The new tab.
+    decide(12);
+    expect(shownAfterReload()).toEqual(['11', '12']);
+  });
+
+  it('keeps decisions made on both builds across a web rollback', () => {
+    mount(earlier);
+    decide(11);
+    mount(opened());
+    decide(12);
+    mount('closed');
+    mount(earlier); // The previous build again.
+    decide(13);
+    expect(shownAfterReload()).toEqual(['11', '12', '13']);
+  });
 });

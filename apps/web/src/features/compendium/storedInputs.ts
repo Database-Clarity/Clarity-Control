@@ -1,9 +1,9 @@
 import { guidanceCacheSchema } from './guidanceSchema';
 import { displayInputKey } from './matchingSession';
-import { emptyProgress, progressSchema, reviewStorageKey } from './reviewProgress';
+import { emptyProgress, progressKey, progressSchema } from './reviewProgress';
 import { compendiumInputEvent } from './inputEvents';
 
-function createStore(scope: string, progressKey: string) {
+function createStore(scope: string, recordKey: string) {
   const guidanceKey = `clarity-review-guidance:v1:${encodeURIComponent(scope)}`;
   type Cache = ReturnType<typeof guidanceCacheSchema.parse>;
   type Inputs = {
@@ -21,7 +21,7 @@ function createStore(scope: string, progressKey: string) {
     let next: Inputs;
     try {
       const guidance = localStorage.getItem(guidanceKey);
-      const progress = localStorage.getItem(progressKey);
+      const progress = localStorage.getItem(recordKey);
       if (value && guidance === guidanceRaw && progress === progressRaw) return value;
       guidanceRaw = guidance;
       progressRaw = progress;
@@ -52,7 +52,7 @@ function createStore(scope: string, progressKey: string) {
   value = read();
   const check = (event?: Event) => {
     const relevant = (key: string | null) =>
-      key === null || key === guidanceKey || key === progressKey;
+      key === null || key === guidanceKey || key === recordKey;
     if (event?.type === 'storage' && !relevant((event as StorageEvent).key)) return;
     if (event?.type === compendiumInputEvent && !relevant((event as CustomEvent<string>).detail))
       return;
@@ -93,11 +93,11 @@ export function storedInputs(
   userId?: string | number,
   datasetScope = scope,
 ) {
-  const progressKey = reviewStorageKey(`${datasetScope}|${apiScope}`, userId);
-  const key = JSON.stringify([scope, progressKey]);
+  const recordKey = progressKey(datasetScope, apiScope, userId);
+  const key = JSON.stringify([scope, recordKey]);
   let store = stores.get(key);
   if (!store) {
-    store = createStore(scope, progressKey);
+    store = createStore(scope, recordKey);
     stores.set(key, store);
     for (const [oldKey, old] of stores) {
       if (stores.size <= 8) break;

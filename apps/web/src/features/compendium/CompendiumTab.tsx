@@ -50,7 +50,7 @@ import {
 } from './queueView';
 import { advanceHash, recordDecision, restoreDecision, restoreLink } from './rapidReview';
 import { entryEvidence, mayDraftLink, reviewEvidence } from './reviewQueue';
-import { sourceFingerprint, reviewStorageKey, type ReviewProgress } from './reviewProgress';
+import { progressKey, sourceFingerprint, type ReviewProgress } from './reviewProgress';
 import {
   preparedDecisions,
   preparedEvidence,
@@ -127,9 +127,9 @@ export function CompendiumTab() {
   useEffect(() => {
     void load();
   }, [load]);
-  const storageKey = reviewStorageKey(
-    `${bundleUrl}|${compendiumDataUrl}|${apiUrl ?? 'read-only'}`,
-    user?.id,
+  const storageKey = useMemo(
+    () => progressKey(`${bundleUrl}|${compendiumDataUrl}`, apiUrl ?? 'read-only', user?.id),
+    [user?.id],
   );
   const sourceReady = !!editor && !!data && !authLoading;
   const ready = sourceReady && (!!prepared || typeof Worker === 'undefined');

@@ -33,6 +33,40 @@ export function readProgress(storage: Pick<Storage, 'getItem'>, key: string): Re
   if (!result.success) throw new Error('Stored review progress is invalid; using an empty queue.');
   return result.data;
 }
+/** Decisions a stored record holds, or -1 when it is unreadable. */
+function decisionCount(raw: string | null): number {
+  try {
+    return raw ? Object.keys(readProgress({ getItem: () => raw }, '').decisions).length : -1;
+  } catch {
+    return -1;
+  }
+}
+/**
+ * The key of this person's progress. It names the API address; when that address has changed,
+ * their fullest record from an earlier one stays in use until a record under the new address
+ * exists. It is never copied: a tab or build still on the earlier address keeps writing there, and
+ * a copy would hide those decisions.
+ */
+export function progressKey(dataset: string, api: string, userId?: string | number): string {
+  const key = reviewStorageKey(`${dataset}|${api}`, userId);
+  let inUse = key;
+  try {
+    if (!api.startsWith('https://') || localStorage.getItem(key) !== null) return key;
+    // The encoded scope holds no colon: the last one starts the account part.
+    const account = key.slice(key.lastIndexOf(':'));
+    const scope = reviewStorageKey(`${dataset}|https://`).slice(0, -':anonymous'.length);
+    let most = -1;
+    for (let index = 0; index < localStorage.length; index++) {
+      const earlier = localStorage.key(index)!;
+      if (!earlier.startsWith(scope) || !earlier.endsWith(account)) continue;
+      const decisions = decisionCount(localStorage.getItem(earlier));
+      if (decisions > most) [inUse, most] = [earlier, decisions];
+    }
+    return inUse;
+  } catch {
+    return inUse;
+  }
+}
 // Change detection only, not an identity or security hash. Fetch timestamps are excluded.
 export function sourceFingerprint(value: unknown): string {
   return rawFingerprint(value, true);

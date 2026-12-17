@@ -488,11 +488,19 @@ it.each([true, false])(
     // A: add and remove a tooltip use while the bundled global catalogue still matches.
     const added = { ...data.bundle.tooltips[30], hash: 32 };
     await act(async () => acceptSaved({}, [added], fixtureHead(2)));
-    expect(host.querySelector('[data-global-usage="t:32"] a')?.getAttribute('href')).toBe(
-      '/t/32?lang=en&variant=32&line=1',
-    );
+    // The artifact stamp is hashed asynchronously, so the rows can settle after the save's act().
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(host.querySelector('[data-global-usage="t:32"] a')?.getAttribute('href')).toBe(
+        '/t/32?lang=en&variant=32&line=1',
+      );
+    });
     await act(async () => acceptSaved({}, [], fixtureHead(3), [32]));
-    expect(host.querySelector('[data-global-usage="t:32"]')).toBeNull();
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(host.querySelector('[data-global-usage="t:32"]')).toBeNull();
+      expect(href()).toBe('/t/30?lang=en&variant=30&line=1');
+    });
 
     let saved = snapshot;
     for (const revision of ['r2', 'r3']) {

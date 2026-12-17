@@ -14,7 +14,8 @@ production, or if `LIVE_BRANCH` is not explicitly `converter-v2-test`. Recheck
 these targets immediately before pushing. The checked-in [configuration](wrangler.jsonc)
 names `Database-Clarity/Live-Clarity-Database`, `editor-data`, and
 `converter-v2-test`, with site https://database-clarity.github.io/Clarity-Control/v2/
-and callback on https://clarity-editor-api.cboweris.workers.dev. Configuration
+and callbacks on https://clarity-editor-api.cboweris.workers.dev and
+https://api.d2clarity.com. Configuration
 alone does not prove what is deployed or which API the loaded bundle uses.
 
 1. Hard refresh the intended v2 page or use a private window: an older Pages
