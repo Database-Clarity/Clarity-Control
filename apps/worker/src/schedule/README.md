@@ -99,6 +99,14 @@ most one kick, `publish/kicks/due-<latest due notBefore, YYYYMMDDHHMM>-<floor(ep
 so a claimed batch whose run died is re-kicked every 10 minutes (R11). The trigger itself is
 gate G1 (phase P5); wrangler.jsonc is unchanged.
 
+The same read lists `publish/requests` and `current-saves` for `autoRetry.ts`: a publish request
+(not a batch request in due.json) or a queued large save that has waited 5 minutes gets up to 3
+bot-committed kicks, `publish/kicks/<id>-<1..3>.json`, at least 10 minutes apart and only while
+no `pipeline.yml` run is in progress or just queued. Ten minutes after the third, a publish stays
+queued and `/publish/status` adds `stalled: true`; a save's record becomes `failed`. Each write is
+one ref CAS from the head it read, so overlapping ticks or a publisher run cannot both win. With
+the scheduled switch OFF the tick still does this; with the publisher switch OFF it does nothing.
+
 ## /publish admission (`publish.ts`)
 
 While the switch is ON, a names-only listing of `schedule/activation-conflicts` joins the

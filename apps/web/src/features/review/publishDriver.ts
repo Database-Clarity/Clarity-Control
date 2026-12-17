@@ -85,7 +85,7 @@ export interface PublishApi {
     onProgress?: (completed: number, total: number) => void,
   ): Promise<PublishAnswer>;
   postTranslations(body: TranslationPublishBody): Promise<PublishAnswer>;
-  status(opId: string): Promise<RemoteStatus | 'unknown'>;
+  status(opId: string): Promise<RemoteStatus | 'unknown' | 'stalled'>;
   /** A translators' operation, with the reason of each row that refused it. */
   translationStatus(opId: string): Promise<PublishAnswer | { status: 'unknown' }>;
   kick(opId: string): Promise<void>;
@@ -587,6 +587,9 @@ export class PublishDriver {
     );
     // The account, or its languages, can change while storage answers.
     if (!claimed || generation !== this.generation) return;
+    // Show the new kick time at once (a stalled row reads Waiting again), here and in other tabs.
+    this.deps.broadcast();
+    void this.tick();
     const op = this.current(opId);
     if (op && !this.parked(op)) await this.kick(opId);
   }
@@ -1125,12 +1128,15 @@ export class PublishDriver {
 
   private async status(
     op: PublishOp,
-  ): Promise<{ remote: RemoteStatus | 'unknown'; answer?: PublishAnswer }> {
-    if (!op.translations) return { remote: await this.deps.api.status(op.opId) };
+  ): Promise<{ remote: RemoteStatus | 'unknown'; answer?: PublishAnswer; stalled?: true }> {
+    if (!op.translations) {
+      const remote = await this.deps.api.status(op.opId);
+      return remote === 'stalled' ? { remote: 'pending', stalled: true } : { remote };
+    }
     const answer = await this.deps.api.translationStatus(op.opId);
     return answer.status === 'unknown'
       ? { remote: 'unknown' }
-      : { remote: answer.status, answer: answer as PublishAnswer };
+      : { remote: answer.status, answer: answer as PublishAnswer, stalled: answer.stalled };
   }
 
   private async send(opId: string) {
@@ -1338,10 +1344,11 @@ export class PublishDriver {
     const generation = this.generation;
     let remote: RemoteStatus | 'unknown';
     let answer: PublishAnswer | undefined;
+    let stalled: true | undefined;
     try {
       const op = this.current(opId);
       if (!op) return;
-      ({ remote, answer } = await this.status(op));
+      ({ remote, answer, stalled } = await this.status(op));
     } catch (reason) {
       if (generation !== this.generation) return;
       const status = reason instanceof PublishHttpError ? reason.status : 0;
@@ -1364,6 +1371,15 @@ export class PublishDriver {
     }
     if (remote === 'pending') {
       this.note(opId, undefined);
+      // Stored, so every tab and a reload show it; a later drain settles it as usual.
+      if (
+        await this.claim(opId, (op) =>
+          op.status === 'pending' && op.stalled !== stalled ? { ...op, stalled } : undefined,
+        )
+      ) {
+        this.again = true;
+        this.deps.broadcast();
+      }
       return remote;
     }
     await this.adopt(opId, remote, answer);

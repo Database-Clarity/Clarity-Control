@@ -433,7 +433,7 @@ it.each([true, false])(
 );
 
 describe('switch OFF', () => {
-  it('answers 503 on every route before auth and the cron makes no I/O', async () => {
+  it('answers 503 on every route before auth and the cron makes no batch kick', async () => {
     scheduledConfig.enabled = false;
     const routes = [
       ['GET', '/batches'],
@@ -454,7 +454,9 @@ describe('switch OFF', () => {
     const pending: Promise<unknown>[] = [];
     worker.scheduled({ cron: '* * * * *' }, f.env, { waitUntil: (p) => pending.push(p) });
     expect(await Promise.all(pending)).toEqual([{ status: 'off' }]);
-    expect(f.subrequests).toBe(0);
+    // Only the read that publish and save retries share (autoRetry.test.ts); no kick.
+    expect(f.subrequests).toBe(2);
+    expect(f.kicks.size).toBe(0);
   });
   it('publisher OFF keeps the cron silent too, and the hourly trigger still purges', async () => {
     publisherConfig.enabled = false;

@@ -1102,8 +1102,9 @@ export class GitHub {
     files: Record<string, unknown>,
     message: string,
     date: string,
+    options: { baseTree?: string; deletions?: readonly string[] } = {},
   ): Promise<string> {
-    return this.write(branch, head, files, message, this.botCredits(date));
+    return this.write(branch, head, files, message, this.botCredits(date), options);
   }
 
   async putLive(sha: string, text: string, user: Identity): Promise<string> {

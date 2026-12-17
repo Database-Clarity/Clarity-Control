@@ -540,6 +540,10 @@ export function createAdapter({ repos, bindings, siteOrigin, onDataWrite = () =>
         });
       }
       if (third !== bindings.GITHUB_REPO) return missing();
+      // The local publisher runs on every data write, so no hosted pipeline run is ever active
+      // (the minute cron's publish and save retries, apps/worker/src/autoRetry.ts).
+      if (method === 'GET' && path === 'actions/workflows/pipeline.yml/runs')
+        return json({ total_count: 0, workflow_runs: [] });
       const input = ['POST', 'PATCH', 'PUT'].includes(method) ? await request.json() : undefined;
       return dataRest(data, path, url, method, input, headers, bindings, onDataWrite);
     } catch (err) {
