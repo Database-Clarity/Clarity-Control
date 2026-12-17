@@ -80,7 +80,7 @@ describe('save guard for element-tagged text', () => {
   });
 
   it('publisher on: the live names-only PIN counts as version 1, one name short does not', async () => {
-    // Rollout gap: this Worker before the version-declaring publisher is installed (1a090b94b).
+    // Rollout gap: this Worker before the version-declaring publisher is installed (live a7b4f31bb).
     publisherConfig.enabled = true;
     const next = tooltip('var d = 5\nDeals #{d}x <solar Scorch /> and <exotic Gjallarhorn />.');
     const live = { ...pin, capabilities: [...publisherVersion1Capabilities] };

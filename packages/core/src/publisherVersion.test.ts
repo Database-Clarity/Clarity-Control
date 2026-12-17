@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { pinVersion, publisherVersion1Capabilities } from './publisherVersion.js';
 
-// The live install 1a090b94b: runtime 63974166 declares names only (git show 756288840 template PIN).
+// A names-only PIN from before the version (git show 756288840 template PIN); the live install
+// (a7b4f31bb, runtime 2cf26961) lists the same 34 names.
 const live = {
   sourceSha: '0de792f27cdbfbba018c31fc2840087575e5d9c2',
   sha256: '63974166934855b364347bc0964c52ca4127e7255a7f08eea4a68e7b9ba485b7',
@@ -35,6 +36,7 @@ it('reads an older names-only PIN as version 0, so every version 1 check still r
 });
 
 it('never falls back to the names when the version is present but invalid', () => {
-  for (const publisherVersion of [0, -1, 1.5, '1', null, Number.MAX_SAFE_INTEGER + 1])
+  const invalid = [0, -1, 1.5, NaN, Infinity, -Infinity, '1', null, Number.MAX_SAFE_INTEGER + 1];
+  for (const publisherVersion of invalid)
     expect(pinVersion({ ...live, publisherVersion })).toBe(0);
 });

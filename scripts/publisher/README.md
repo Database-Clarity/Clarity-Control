@@ -24,7 +24,7 @@ is at least the one the request needs, and the installer refuses a lower version
 owner-approved `--allow-capability-drop` is given. Publisher version 1 is everything listed below,
 up to editable showcase and reference upload stamps. A PIN from before the version lists feature
 names only (`capabilities`); it reads as version 1 when it lists all 34 of today's names, so the
-live install 1a090b94b (runtime 63974166) is version 1. A version 1 PIN still lists those names:
+live install a7b4f31bb (runtime 2cf26961) is version 1. A version 1 PIN still lists those names:
 the publisher runtime reads them for its own checks, and so do Workers and installers from before
 the version. Deploy the Worker and install the publisher in either order, and roll either back one
 step: every combination reads the installed PIN as version 1 (or all 34 names).

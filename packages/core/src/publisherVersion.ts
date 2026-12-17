@@ -12,8 +12,8 @@
 export const publisherVersion = 1;
 
 /**
- * The names version 1 declares. PINs built before the version (the live install 1a090b94b, runtime
- * 63974166) list only these; such a PIN reads as version 1 when it lists all of them. New PINs still
+ * The names version 1 declares. PINs built before the version (such as the live install a7b4f31bb, runtime
+ * 2cf26961) list only these; such a PIN reads as version 1 when it lists all of them. New PINs still
  * list them: the publisher runtime reads them, and so do Workers and installers from before the
  * version. Remove this reading once a PIN with `publisherVersion` is installed on every target and
  * no Worker older than it can be rolled back to; the names themselves go when the runtime moves to

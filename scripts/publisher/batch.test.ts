@@ -1976,7 +1976,7 @@ describe('scheduled batches (simulator)', () => {
     });
     const pin = JSON.parse(readFileSync(join(dist, 'PIN'), 'utf8'));
     expect(pin.publisherVersion).toBe(1);
-    // The runtime still reads these names; the live install 1a090b94b declares exactly these.
+    // The runtime still reads these names; the live install a7b4f31bb declares exactly these.
     expect(pin.capabilities).toEqual([
       'elementTags',
       'sandboxPointers',

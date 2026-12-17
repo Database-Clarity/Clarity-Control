@@ -118,7 +118,7 @@ it('refuses before any write while the installed publisher is older than version
     details: { code: 'whole-selection-unavailable' },
   });
   expect(f.commits).toHaveLength(0);
-  // Rollout gap: the live install 1a090b94b declares all version 1 names and no version.
+  // Rollout gap: the live install a7b4f31bb declares all version 1 names and no version.
   f.moveData({ '.publisher/PIN': { capabilities: [...publisherVersion1Capabilities] } });
   expect((await f.request('/publish', 'POST', body(3), 2)).status).toBe(202);
 });

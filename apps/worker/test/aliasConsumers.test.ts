@@ -394,7 +394,18 @@ it('checks canonical nested imports, global documents, and associated targets', 
   // associated target as dormant, as the live publisher does.
   f.moveData({ '.publisher/PIN': { capabilities: ['aliasGroups', 'sandboxPointers'] } });
   expect((await publish(124, expected)).status).toBe(409);
-  f.moveData({ '.publisher/PIN': { publisherVersion: 1 } });
+  // Version 1 still checks the associated target: a published 128 whose English was cleared
+  // is a pending removal, and associating it is refused. (Its draft text is not read: the
+  // reference projects the live entry.)
+  f.moveData({
+    '.publisher/PIN': { publisherVersion: 1 },
+    'live/pushed.json': { 128: 'f'.repeat(64) },
+    'live/tooltips/128.json': document(128),
+  });
+  const refused = await publish(124, expected);
+  expect(refused.status).toBe(422);
+  expect(await refused.text()).toContain('associates cleared tooltip 128');
+  f.moveData({ 'live/pushed.json': undefined, 'live/tooltips/128.json': undefined });
   expect((await publish(124, expected)).status).toBe(202);
 });
 

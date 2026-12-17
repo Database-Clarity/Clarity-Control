@@ -48,24 +48,28 @@ beforeEach(() => {
 });
 
 it.each(assemblyMatrix.rows)(
-  'literal-only save matrix $id accepts base grammar on a version 1 PIN',
+  'literal-only save matrix $id accepts base grammar on old and version 1 PINs',
   async (row) => {
-    fixture = new Fixture(key);
-    fixture.moveData({
-      '.publisher/PIN': capable,
-      'tooltips/2.json': { ...tooltip(row.globals.variables), hash: 2 },
-      'tooltips/3.json': { ...tooltip(row.globals.titles), hash: 3 },
-      ...Object.fromEntries(
-        Object.entries(row.globals.imports).map(([hash, source]) => [
-          `tooltips/${hash}.json`,
-          { ...tooltip(source), hash: Number(hash) },
-        ]),
-      ),
-    });
-    const response = await save(tooltip(), tooltip(row.text));
-    expect(response.status).toBe(200);
-    expect(fixture.commits).toHaveLength(1);
-    expect((await response.json()).tooltips[0].text.en.text).toBe(row.text);
+    // #{d} and <arrow/> need version 1; the rest of the base grammar saves on an old PIN too.
+    const lowered = row.text.includes('#{') || row.text.includes('<arrow/>');
+    for (const pin of lowered ? [capable] : [oldPin, capable]) {
+      fixture = new Fixture(key);
+      fixture.moveData({
+        '.publisher/PIN': pin,
+        'tooltips/2.json': { ...tooltip(row.globals.variables), hash: 2 },
+        'tooltips/3.json': { ...tooltip(row.globals.titles), hash: 3 },
+        ...Object.fromEntries(
+          Object.entries(row.globals.imports).map(([hash, source]) => [
+            `tooltips/${hash}.json`,
+            { ...tooltip(source), hash: Number(hash) },
+          ]),
+        ),
+      });
+      const response = await save(tooltip(), tooltip(row.text));
+      expect(response.status).toBe(200);
+      expect(fixture.commits).toHaveLength(1);
+      expect((await response.json()).tooltips[0].text.en.text).toBe(row.text);
+    }
   },
 );
 afterEach(() => {
