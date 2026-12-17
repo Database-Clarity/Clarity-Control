@@ -179,11 +179,12 @@ export const useDataStore = create<DataState>((set, get) => ({
         return data;
       };
       // Landing work is split into tasks so that none runs long: the responses' parsing above,
-      // the finder's grouping of the catalog here, and the first render of the data after `set`.
+      // the aliases, the finder's grouping of the catalog, and the first render of the data after `set`.
       const prepare = (await navigation)?.prepareNavigationGroups;
       await nextTask();
       const overlay = savedOverlayVersion();
       let data = assemble();
+      await nextTask();
       prepare?.(data);
       await nextTask();
       // A save that finished meanwhile still shows (the finder then groups this data itself).
