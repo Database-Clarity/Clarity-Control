@@ -34407,7 +34407,8 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
       id: entry.id,
       name: entry.name,
       kind: entry.kind,
-      ...renamed ? { previousName: previous.name } : {},
+      // A removal of a renamed global still frees its published name.
+      ...previous && !previous.tombstone && previous.name !== entry.name ? { previousName: previous.name } : {},
       ...renameOnly ? { renameOnly: true } : {},
       change: entry.tombstone ? "removed" : !previous || previous.tombstone ? "new" : previous.name !== entry.name ? "renamed" : "changed",
       digest: digest5,
