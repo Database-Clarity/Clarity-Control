@@ -1456,6 +1456,40 @@ export function registerPublisherContractTests(
     return { ...f, groups, config, live, aliases, log };
   }
 
+  it('the bundle lists alias-group members for Feedback under their group, once categories are pinned', async () => {
+    const f = await aliasSetup();
+    const ref = 'refs/heads/editor-data-bundle';
+    const files = () => {
+      const tree = f.git.tree(f.git.head(ref)!);
+      return ['report-items.json', 'report-items.worker.json'].map((p) =>
+        tree[p] ? f.git.blob(tree[p]) : undefined,
+      );
+    };
+    // Without pinned categories the previous lists (none here) carry forward.
+    f.pub.bundle();
+    expect(files()).toEqual([undefined, undefined]);
+    f.options.aliasFacts!.items[124] = { ...f.options.aliasFacts!.items[124]!, icon: '/b.png' };
+    f.options.aliasFacts!.items[123] = { ...f.options.aliasFacts!.items[123]!, icon: '/a.png' };
+    f.options.aliasFacts!.categories = [{ id: 'weapon-trait', legacyType: 'Weapon Trait' }];
+    const head = f.change(D, { 'notes.json': { changed: true } });
+    f.pub.bundle();
+    const [picker, worker] = files().map((text) => JSON.parse(text!));
+    const envelope = { v: 1, sourceCommit: head, generatorCommit: f.options.generatorSha };
+    // 124 has no tooltip of its own: it shows its group's text, so it is listed under 123.
+    const entry = { owner: 123, langs: ['en'], variant: 'base' };
+    expect(worker).toEqual({ ...envelope, items: { 123: entry, 124: entry } });
+    expect(picker.items[124]).toEqual({
+      owner: 123,
+      langs: ['en'],
+      variant: 'base',
+      name: 'Thing',
+      icon: '/b.png',
+      category: 'weapon-trait',
+      type: 'Weapon Trait',
+    });
+    expect(files()[0]).toBe(JSON.stringify(picker) + '\n');
+  });
+
   it('alias groups: reject stale review, publish members, recanonicalize, and restore ungrouped text', async () => {
     const f = await aliasSetup();
     await f.request(A);

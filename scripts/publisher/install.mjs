@@ -47,6 +47,7 @@ if (
 const template = resolve('scripts/publisher/template');
 const pipelinePath = '.github/workflows/pipeline.yml';
 const runPath = '.github/workflows/publisher-run.yml';
+const reportItemsScript = 'scripts/build-report-items.mjs';
 const callsPublisherRun = (workflow) =>
   Object.values(load(workflow)?.jobs ?? {}).some((job) => job?.uses === `./${runPath}`);
 const headFiles = new Map(
@@ -58,6 +59,7 @@ const headFiles = new Map(
     '--',
     '.publisher',
     '.github/workflows',
+    reportItemsScript,
   )
     .split('\n')
     .filter(Boolean)
@@ -116,6 +118,10 @@ if (
   !/^[a-f0-9]{40}$/.test(config.generatorSha) ||
   !/^[a-f0-9]{64}$/.test(config.keyFingerprint) ||
   !Object.keys(config.facts ?? {}).length ||
+  // The bundle's Feedback item lists need the generator's categories.json at generatorSha.
+  config.aliasFacts?.generatorSha !== config.generatorSha ||
+  !Array.isArray(config.aliasFacts.categories) ||
+  !config.aliasFacts.categories.length ||
   new URL(config.keyEndpoint).protocol !== 'https:' ||
   JSON.stringify(config).includes('REPLACE') ||
   JSON.stringify(config).includes('PRIVATE KEY')
@@ -133,7 +139,7 @@ const installed = {
 };
 if (mode !== '--verify')
   (mode === '--plan' ? console.error : console.log)(
-    `Plan: retire bundle.yml and install pipeline.yml, publisher-run.yml, and pinned .publisher in one commit. ${
+    `Plan: retire bundle.yml and scripts/build-report-items.mjs, and install pipeline.yml, publisher-run.yml, and pinned .publisher in one commit. ${
       writes
         ? `PUBLISH WRITES ENABLED: the pipeline runs --pipeline-publish and writes ${liveBranch}.`
         : 'Publish transport remains dry-run.'
@@ -172,6 +178,8 @@ const publisherRun = readFileSync(join(template, runPath), 'utf8') + downstream;
 load(publisherRun);
 files.set(runPath, Buffer.from(publisherRun));
 files.set('.github/workflows/bundle.yml', null);
+// The publisher builds the Feedback item lists; the former report-items job's script retires.
+files.set(reportItemsScript, null);
 for (const [file, bytes] of files)
   if (bytes?.includes(13)) throw new Error(`Template must use LF bytes: ${file}`);
 if (plan === 'production') {

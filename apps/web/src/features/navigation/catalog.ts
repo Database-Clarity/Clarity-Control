@@ -9,11 +9,9 @@ import {
 } from '../compendium/itemClassification';
 import { currentArtifactOwners } from '../compendium/artifactIdentity';
 import {
-  historicalCategoryKey,
   isHistoryOnlyCategory,
   resolveAlias,
   showcaseTooltipHash,
-  type Tooltip,
   type CompendiumData,
 } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
@@ -24,6 +22,7 @@ import { artifactOrder, noArtifact, noArtifactLabel } from '../../services/artif
 import { entryKey, type Entry } from './stepping';
 import { markedGrouping } from '../marks/finder';
 import { canonicalHash } from './canonicalHash';
+import { itemFor } from './catalogItem';
 import {
   exoticWeaponsCategory,
   exoticWeaponsSpec,
@@ -34,6 +33,7 @@ import {
 
 export { exoticWeaponsCategory, finderCategoryId } from './finderCategories';
 export { canonicalHash, frameGroupSize } from './canonicalHash';
+export { itemFor, tooltipFor } from './catalogItem';
 
 /** The data the Finder reads, also usable when projecting published rows at Feedback build time. */
 export type FinderCatalog = Pick<EditorData, 'items' | 'aliases' | 'categories'> & {
@@ -60,24 +60,6 @@ export function classifiedCategory(
     data.categories.find((category) => category.id === id) ??
     derivedCategories.find((category) => category.id === id) ?? { id, ...categoryDisplay(id) }
   );
-}
-
-export function tooltipFor(hash: number, data: FinderCatalog): Tooltip {
-  return data.bundle.tooltips[hash] ?? { hash, text: {}, associated: [] };
-}
-
-export function itemFor(hash: number, data: FinderCatalog): Item | undefined {
-  const item = data.items[hash];
-  if (item) return item;
-  const custom = data.bundle.tooltips[hash]?.custom;
-  if (!custom) return undefined;
-  return {
-    hash,
-    ...custom,
-    categoryId: historicalCategoryKey(custom.categoryId),
-    icon: '',
-    inGameDescription: '',
-  };
 }
 
 /** "Shared perk — used on: A, B" for perks owned by 2+ exotics; undefined otherwise. */

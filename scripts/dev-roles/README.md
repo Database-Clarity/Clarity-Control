@@ -39,10 +39,10 @@ projects, if present.
 - The loopback host issues short-lived sessions. The Worker verifies them
   using an ephemeral signing key. GitHub account lookups use copied permissions
   and synthetic test accounts.
-- Reports use local D1, the copied report catalogs, and a synthetic Turnstile
-  challenge. Compendium refresh simulates a completed run with the copied
-  bundle. Hosted Actions, converter CDN output, report catalog regeneration,
-  and spreadsheet imports require the hosted integrations.
+- Reports use local D1, the report catalogs (copied, then rebuilt with each
+  sandbox bundle), and a synthetic Turnstile challenge. Compendium refresh
+  simulates a completed run with the copied bundle. Hosted Actions, converter
+  CDN output, and spreadsheet imports require the hosted integrations.
 
 ## Worked Playwright flow
 

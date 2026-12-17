@@ -74,6 +74,8 @@ repository.prefetch(data.resolve(bindings.DATA_BRANCH));
 const { facts, aliases, items } = await catalog(bindings, undefined, generatorSha);
 const conflicts = await fetch(`${source(bindings, generatorSha)}/sandboxConflicts.json`);
 if (!conflicts.ok) throw new Error('Missing pinned generator conflicts');
+const categories = await fetch(`${source(bindings, generatorSha)}/categories.json`);
+if (!categories.ok) throw new Error('Missing pinned generator categories');
 const publisher = new Publisher(repository, {
   repo: `${bindings.GITHUB_OWNER}/${bindings.GITHUB_REPO}`,
   dataBranch: bindings.DATA_BRANCH,
@@ -86,13 +88,13 @@ const publisher = new Publisher(repository, {
   generatorSha,
   aliases,
   facts,
-  aliasFacts: { generatorSha, items },
+  aliasFacts: { generatorSha, items, categories: await categories.json() },
   sandboxConflicts: await conflicts.json(),
   now: Date.now,
   runUrl: siteOrigin,
 });
-// The pipeline refreshes global proofs and the editor bundle from the same
-// local refs. Report catalogs carry forward at their original snapshot SHA.
+// The pipeline refreshes global proofs, the editor bundle, and the Feedback item lists
+// from the same local refs.
 await drainCurrentSaves(publisher);
 await new SchedulePreparer(publisher).drain();
 await publisher.run();

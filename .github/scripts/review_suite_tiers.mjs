@@ -41,6 +41,10 @@ const PUBLISHER_TRIGGERS = [
   'apps/web/src/features/navigation/canonicalHash.ts',
   'apps/web/src/features/editor/references.ts',
   'apps/web/src/services/tooltipImports.ts',
+  // Feedback item lists built by the publisher (bundleAt).
+  'apps/web/src/features/reports/reportItems.ts',
+  'apps/web/src/features/navigation/catalogItem.ts',
+  'apps/web/src/features/tooltip/variantForm.ts',
   'packages/core/**',
   'packages/export/**',
   'apps/worker/**',

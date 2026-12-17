@@ -10,5 +10,10 @@
   "aliases": {},
   "sandboxConflicts": {},
   "facts": {},
+  "aliasFacts": {
+    "generatorSha": "REPLACE-WITH-VERIFIED-GENERATOR-COMMIT",
+    "items": {},
+    "categories": []
+  },
   "runUrl": "REPLACE-AT-INSTALLATION"
 }
