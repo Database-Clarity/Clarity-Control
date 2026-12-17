@@ -3236,23 +3236,14 @@ describe('globals of a staged save', () => {
     expect(await saveGlobals(f, many(200, 1))).toBe('staged');
   });
 
-  it('reviews 200 waiting globals with the verdicts of a full plan of each', async () => {
-    const f = await catalogued();
-    const alpha = f.saved.entries.find(({ name }) => name === 'Alpha')!;
-    expect(await saveGlobal(f, alpha.id, named('AlphaX'))).toBe('staged');
-    const many = Array.from({ length: 199 }, (_, n) =>
-      creation(`g_created${n}`, `New${n}`, `${n}`),
-    );
-    // A name a published tooltip's text contains, without reading it.
-    many.push(creation('g_created199', 'unrelated', 'x'));
-    expect(await saveGlobals(f, many)).toBe('staged');
+  /** The Review rows of a fresh bundle, each checked against a full plan of that global alone. */
+  function reviewRows(f: Awaited<ReturnType<typeof catalogued>>) {
     f.pub.bundle();
     const tree = f.current();
     const rows = f.pub.read<{ globalsPending: GlobalsPending }>(
       f.git.tree(f.pub.head('editor-data-bundle')),
       'bundle.json',
     )!.globalsPending;
-    expect(rows).toHaveLength(202);
     const liveHead = f.pub.head(f.options.liveBranch);
     const input = f.pub.read<LegacyInput>(f.git.tree(liveHead), 'liveDescriptions.json')!;
     const native = f.pub.testNativeBaseEnhancedAt(tree, liveHead);
@@ -3275,12 +3266,122 @@ describe('globals of a staged save', () => {
       }
     };
     for (const row of rows)
-      expect({ affected: row.affected, refusal: row.refusal }).toEqual({
+      expect({ name: row.name, affected: row.affected, refusal: row.refusal }).toEqual({
+        name: row.name,
         refusal: undefined,
         ...full(row),
       });
-    expect(rows.find(({ id }) => id === alpha.id)!.affected).toEqual([140]);
-    expect(rows.find(({ id }) => id === f.entry.id)!.affected).toEqual([141]);
+    return rows;
+  }
+  const rowOf = (rows: GlobalsPending, id: string) => rows.find((row) => row.id === id)!;
+  /** Publishes one new global as a maintainer would, through Review. */
+  async function publishGlobal(
+    f: Awaited<ReturnType<typeof catalogued>>,
+    id: string,
+    opId: string,
+  ) {
+    const row = rowOf(reviewRows(f), id);
+    await f.request([], opId, [{ id, expected: row.digest }]);
+    await f.pub.run();
+  }
+  async function publishTooltip(
+    f: Awaited<ReturnType<typeof catalogued>>,
+    doc: Tooltip,
+    opId: string,
+  ) {
+    f.change({ [`tooltips/${doc.hash}.json`]: doc });
+    await f.globals.maintainAuthored();
+    await f.request([doc.hash], opId);
+    await f.pub.run();
+  }
+  const translated = (hash: number, text: string, de = text) => {
+    const doc = tooltip(hash, text);
+    doc.text.de = cell(de);
+    return doc;
+  };
+
+  it('reviews 200 waiting globals with the verdicts of a full plan of each', async () => {
+    const f = await catalogued();
+    const alpha = f.saved.entries.find(({ name }) => name === 'Alpha')!;
+    expect(await saveGlobal(f, alpha.id, named('AlphaX'))).toBe('staged');
+    const many = Array.from({ length: 199 }, (_, n) =>
+      creation(`g_created${n}`, `New${n}`, `${n}`),
+    );
+    // A name a published tooltip's text contains, without reading it.
+    many.push(creation('g_created199', 'unrelated', 'x'));
+    expect(await saveGlobals(f, many)).toBe('staged');
+    const rows = reviewRows(f);
+    expect(rows).toHaveLength(202);
+    expect(rowOf(rows, alpha.id).affected).toEqual([140]);
+    expect(rowOf(rows, f.entry.id).affected).toEqual([141]);
+  });
+
+  it('reviews a change that reaches a tooltip through another global', async () => {
+    const f = await catalogued('title Gamma (\nand #Beta\n)');
+    await publishTooltip(
+      f,
+      translated(142, 'Note <title Gamma [Gamma] />'),
+      '01K95H00000000000000000022',
+    );
+    expect(await saveGlobal(f, f.entry.id, body('99'))).toBe('direct');
+    expect(rowOf(reviewRows(f), f.entry.id).affected).toEqual([141, 142]);
+  });
+
+  it('reviews a change that reaches a tooltip through a global importing a tooltip', async () => {
+    const f = await inPlaceFixture('', true);
+    f.change({
+      'globals/catalog.json': { version: 1, lastPage: 0 },
+      'globals/pages/p0.json': {
+        version: 1,
+        ids: f.saved.entries.map(({ id }) => id),
+        nextCursor: null,
+      },
+    });
+    const bridge = creation('g_bridge00', 'Bridge', 'import main from 141', 1);
+    bridge.next.text.de = cell('import main from 141');
+    expect(await saveGlobals(f, [bridge])).toBe('staged');
+    await publishGlobal(f, 'g_bridge00', '01K95H00000000000000000031');
+    await publishTooltip(
+      f,
+      translated(142, 'import Bridge from global'),
+      '01K95H00000000000000000032',
+    );
+    // English only: Beta's German goes stale, so 142 falls back to English through Bridge.
+    expect(await saveGlobal(f, f.entry.id, body('99'))).toBe('direct');
+    expect(rowOf(reviewRows(f), f.entry.id).affected).toEqual([141, 142]);
+  });
+
+  it('reviews a change that reaches a tooltip through a retired maths formula', async () => {
+    const f = await catalogued();
+    const doc = translated(142, 'Plain now.', 'Wert #{=1}.');
+    doc.text.en!.numbers = { ids: [], next: 2, retired: { 1: '${#Beta * 2}' } };
+    await publishTooltip(f, doc, '01K95H00000000000000000041');
+    expect(await saveGlobal(f, f.entry.id, body('90', 'de'))).toBe('direct');
+    expect(rowOf(reviewRows(f), f.entry.id).affected).toContain(142);
+  });
+
+  it('reviews a change with the refusal of a published tooltip that fails already', async () => {
+    const f = await catalogued();
+    f.change({ 'live/tooltips/142.json': tooltip(142, 'import Missing from global') });
+    expect(await saveGlobal(f, f.entry.id, body('99'))).toBe('direct');
+    expect(rowOf(reviewRows(f), f.entry.id).refusal).toBeDefined();
+  });
+
+  it.each(['forward', 'reverse'])('reviews a %s chain of waiting variables', async (direction) => {
+    const f = await catalogued();
+    const name = (n: number) => `Chain${String(n).padStart(3, '0')}`;
+    const chain = Array.from({ length: 30 }, (_, n) => {
+      const next = direction === 'forward' ? n + 1 : n - 1;
+      return creation(
+        `g_chain${String(n).padStart(4, '0')}`,
+        name(n),
+        next >= 0 && next < 30 ? `#{${name(next)}} x` : 'x',
+      );
+    });
+    expect(await saveGlobals(f, chain)).toBe('staged');
+    // A published tooltip that names both ends before either is published.
+    f.change({ 'live/tooltips/142.json': tooltip(142, `#{${name(0)}} and #{${name(29)}}`) });
+    expect(reviewRows(f).filter((row) => row.name.startsWith('Chain'))).toHaveLength(30);
   });
 
   it('answers with a conflict for a global removed or changed since it was opened', async () => {

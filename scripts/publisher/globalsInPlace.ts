@@ -687,12 +687,30 @@ export function withdrawalIssue(
   if (dependency) return `${dependency.name} still uses ${selected.name}.`;
 }
 
+/** The tooltips, LIVE rows, and global records that read a name or a tooltip. */
+type Readers = { docs: number[]; rows: number[]; entries: GlobalRecord[] };
+
+/** Every string in a value, joined: a name found in it is in one of them. */
+function strings(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!value || typeof value !== 'object') return '';
+  return Object.entries(value)
+    .map(([key, item]) => `${key}\n${strings(item)}`)
+    .join('\n');
+}
+
 /** What the review plans of one run share, read once instead of once per pending global. */
 class ReviewRun {
   private documents?: Tooltip[];
-  private imported?: Map<number, number[]>;
+  private importers?: Map<number, Readers>;
   private failures?: Set<number>;
   private secondaryUses?: ReturnType<typeof historicalSecondaries>;
+  private texts?: {
+    docs: [number, string][];
+    rows: [number, string][];
+    entries: [GlobalRecord, string][];
+  };
+  private readonly mentioning = new Map<string, Readers>();
   constructor(
     private readonly pub: Publisher,
     private readonly tree: Tree,
@@ -714,16 +732,55 @@ class ReviewRun {
     return row && 'aliasOf' in row ? row.aliasOf : hash;
   }
 
-  /** The tooltips each tooltip can import from, read loosely: any `from <hash>` in its text. */
-  get imports() {
-    return (this.imported ??= new Map(
-      this.docs.map((doc) => [
-        doc.hash,
-        Object.values(doc.text).flatMap(({ text }) =>
-          [...text.matchAll(/from\s+(\d+)/g)].map((match) => this.canonical(Number(match[1]))),
-        ),
+  /** The text of each tooltip (numbers included), LIVE row, and global record. */
+  private get text() {
+    const { published, saved } = this.stores;
+    return (this.texts ??= {
+      docs: this.docs.map((doc) => [doc.hash, strings(doc.text)]),
+      rows: Object.values(this.live.perks).flatMap((row) =>
+        'editor' in row ? [[row.hash, strings(row.editor)] as [number, string]] : [],
+      ),
+      entries: [...published.store.entries, ...saved.entries].map((entry) => [
+        entry,
+        strings(entry.definitions),
       ]),
-    ));
+    });
+  }
+
+  /** The tooltips, LIVE rows, and global records whose text contains this name. */
+  mentions(name: string) {
+    let found = this.mentioning.get(name);
+    if (!found) {
+      const has = <T>(list: [T, string][]) =>
+        list.flatMap(([item, text]) => (text.includes(name) ? [item] : []));
+      found = {
+        docs: has(this.text.docs),
+        rows: has(this.text.rows),
+        entries: has(this.text.entries),
+      };
+      this.mentioning.set(name, found);
+    }
+    return found;
+  }
+
+  /** The tooltips and global records that can import this tooltip: any `from <hash>` in their text. */
+  importersOf(hash: number) {
+    if (!this.importers) {
+      const index = new Map<number, Readers>();
+      const add = (text: string, add: (found: Readers) => void) => {
+        for (const match of text.matchAll(/from\s+(\d+)/g)) {
+          const source = this.canonical(Number(match[1]));
+          let found = index.get(source);
+          if (!found) index.set(source, (found = { docs: [], rows: [], entries: [] }));
+          add(found);
+        }
+      };
+      for (const [doc, text] of this.text.docs) add(text, (found) => found.docs.push(doc));
+      for (const [entry, text] of this.text.entries)
+        add(text, (found) => found.entries.push(entry));
+      this.importers = index;
+    }
+    return this.importers.get(this.canonical(hash));
   }
 
   /** Tooltips that fail already with the published globals alone: every plan meets them. */
@@ -759,57 +816,44 @@ class ReviewRun {
 }
 
 /**
- * The tooltips a review plan of these globals must read: those whose text names one of them, or
- * names a global whose text names one (repeated), those that import such a tooltip, and those that
- * fail already. Each other tooltip mentions none of these names, so its export and its checks are
- * the same with or without the selection. Review rows only: a publish plans every tooltip.
+ * The tooltips a review plan of these globals must read, found together with the names that can
+ * carry the change: a tooltip or LIVE row whose text (numbers included) contains one of the names,
+ * a tooltip that imports one in scope, and those that fail already; a global whose text contains
+ * one of the names or imports a tooltip in scope adds its names. Each other tooltip mentions none
+ * of these names and imports none of them, so its export and its checks are the same with or
+ * without the selection. Review rows only: a publish plans every tooltip.
  */
-function reviewScope(
-  review: ReviewRun,
-  live: LegacyInput,
-  published: GlobalStore,
-  saved: GlobalStore,
-  selected: readonly GlobalRecord[],
-) {
+function reviewScope(review: ReviewRun, published: GlobalStore, selected: readonly GlobalRecord[]) {
   const names = new Set<string>();
-  const add = (entry: GlobalRecord) => {
-    names.add(entry.name);
-    for (const { name } of entry.nameHistory) names.add(name);
+  const scope = new Set<number>();
+  const namesToRead: string[] = [];
+  const hashesToRead: number[] = [];
+  const addEntry = (entry: GlobalRecord) => {
+    for (const name of [entry.name, ...entry.nameHistory.map(({ name }) => name)])
+      if (!names.has(name)) {
+        names.add(name);
+        namesToRead.push(name);
+      }
+  };
+  const addHash = (hash: number) => {
+    if (scope.has(hash)) return;
+    scope.add(hash);
+    hashesToRead.push(hash);
   };
   for (const entry of selected) {
-    add(entry);
+    addEntry(entry);
     const before = published.entries.find(({ id }) => id === entry.id);
-    if (before) add(before);
+    if (before) addEntry(before);
   }
-  const mentions = (text: string) => [...names].some((name) => text.includes(name));
-  const entries = [...published.entries, ...saved.entries];
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const entry of entries)
-      if (
-        !names.has(entry.name) &&
-        Object.values(entry.definitions).some(({ body }) => mentions(body))
-      ) {
-        add(entry);
-        grew = true;
-      }
-  }
-  const scope = new Set(review.failing);
-  for (const doc of review.docs)
-    if (Object.values(doc.text).some(({ text }) => mentions(text))) scope.add(doc.hash);
-  for (const row of Object.values(live.perks))
-    if (
-      'editor' in row &&
-      Object.values(row.editor).some((cell) => mentions(cell.main) || mentions(cell.secondary))
-    )
-      scope.add(row.hash);
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const [hash, from] of review.imports)
-      if (!scope.has(hash) && from.some((source) => scope.has(source))) {
-        scope.add(hash);
-        grew = true;
-      }
+  for (const hash of review.failing) addHash(hash);
+  while (namesToRead.length || hashesToRead.length) {
+    const name = namesToRead.pop();
+    const found =
+      name === undefined ? review.importersOf(hashesToRead.pop()!) : review.mentions(name);
+    if (!found) continue;
+    for (const entry of found.entries) addEntry(entry);
+    for (const hash of found.docs) addHash(hash);
+    for (const hash of found.rows) addHash(hash);
   }
   return scope;
 }
@@ -843,7 +887,7 @@ function selectedRelease(
   assertHistoricalSecondaries(pub, tree, live, selected, undefined, review?.secondaries);
   const allDocs = review?.docs ?? publishedDocuments(pub, tree, live);
   // A review plan reads only the tooltips the selection can reach (see reviewScope).
-  const scope = review && reviewScope(review, live, published.store, saved, selected);
+  const scope = review && reviewScope(review, published.store, selected);
   const liveDocs = scope ? allDocs.filter(({ hash }) => scope.has(hash)) : allDocs;
   const globals = new GlobalsPublisher(pub);
   const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
