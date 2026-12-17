@@ -82,6 +82,7 @@ import {
   aliasGroupsPath,
   aliasGroupsSchema,
   composeAliases,
+  type AliasGroups,
   type AliasItems,
   sandboxPointersPath,
   compendiumCopiesFile,
@@ -122,6 +123,7 @@ import {
 import { stampUploads } from '../../apps/worker/src/stamp.js';
 import { splitCompendiumCopies } from './compendiumCopies.js';
 import { bundleGlobalUsages } from '../../apps/web/src/features/globals/usages.js';
+import { reportItemFiles } from '../../apps/web/src/features/reports/reportItems.js';
 import {
   globalUsagesFile,
   globalUsageStampInputs,
@@ -331,8 +333,16 @@ export interface Options {
    */
   sandboxConflicts?: SandboxConflicts;
   facts: LegacyCatalog;
-  /** Complete generator items pinned alongside aliases and legacy facts; installed at G2. */
-  aliasFacts?: { generatorSha: string; items: AliasItems };
+  /**
+   * Complete generator items pinned alongside aliases and legacy facts; installed at G2. With the
+   * generator's categories.json from the same commit, the bundle also carries the Feedback item
+   * lists (report-items.json and report-items.worker.json).
+   */
+  aliasFacts?: {
+    generatorSha: string;
+    items: AliasItems;
+    categories?: readonly { id: string; legacyType?: string }[];
+  };
   now: () => number;
   runUrl: string;
 }
@@ -4395,19 +4405,31 @@ export class Publisher {
       ),
     };
     delete nextTree[globalUsagesFile];
-    if (catalog && aliasFacts?.generatorSha === this.options.generatorSha && aliasFacts.items) {
+    const pinned = aliasFacts?.generatorSha === this.options.generatorSha && aliasFacts.items;
+    let composed: { groups: AliasGroups | undefined; aliases: Aliases } | undefined;
+    if (pinned) {
       try {
         const groups =
           bundle.aliasGroups === undefined
             ? undefined
             : aliasGroupsSchema.parse(bundle.aliasGroups);
-        const aliases = composeAliases(
-          this.options.aliases,
+        composed = {
           groups,
-          aliasFacts.items,
-          this.options.sandboxConflicts,
-          bundle.sandboxPointers,
-        ).aliases;
+          aliases: composeAliases(
+            this.options.aliases,
+            groups,
+            aliasFacts.items,
+            this.options.sandboxConflicts,
+            bundle.sandboxPointers,
+          ).aliases,
+        };
+      } catch (error) {
+        console.warn('Could not compose alias groups for derived bundle files:', error);
+      }
+    }
+    if (catalog && pinned && composed) {
+      try {
+        const { groups, aliases } = composed;
         const { items, aliases: importAliases } = globalUsageStampInputs(
           aliasFacts.items,
           aliases,
@@ -4432,9 +4454,31 @@ export class Publisher {
         console.warn('Could not precompute global usages:', error);
       }
     }
-    // Publish the bundle, its Compendium copies, and the usages in one tree. The rest of the tree,
-    // including the report catalogs rebuilt by the report-items job, is carried forward
-    // byte-identical.
+    // The Feedback item lists for this same head. Without pinned categories, or if building them
+    // fails, the previous lists carry forward: the Feedback site and Worker keep a consistent pair.
+    // The build is deterministic, so it runs again only at the next editor-data commit.
+    if (pinned && composed && aliasFacts.categories?.length) {
+      try {
+        const files = reportItemFiles(
+          {
+            items: aliasFacts.items,
+            categories: aliasFacts.categories,
+            aliases: composed.aliases,
+            tooltips: bundle.tooltips,
+            aliasGroups: composed.groups,
+          },
+          h,
+          this.options.generatorSha,
+        );
+        for (const [path, text] of Object.entries(files)) nextTree[path] = this.git.writeBlob(text);
+      } catch (error) {
+        // A run annotation as well: the bundle still lands, so the run stays green.
+        console.warn('::warning::Feedback item lists not rebuilt');
+        console.warn('Could not build the Feedback item lists:', error);
+      }
+    }
+    // Publish the bundle, its Compendium copies, the usages, and the Feedback item lists in one
+    // tree. The rest of the tree is carried forward byte-identical.
     const c = this.git.commit(old, nextTree, `Bundle ${h}`, appCredits);
     this.git.cas(ref, old, c);
   }

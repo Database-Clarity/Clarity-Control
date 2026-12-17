@@ -1,4 +1,5 @@
-// The Worker's two addresses, workers.dev and api.d2clarity.com, with the checked-in configuration.
+// The Worker's three addresses with the checked-in configuration: workers.dev (API and sign-in),
+// api.d2clarity.com (API only), and auth.control.d2clarity.com (sign-in).
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,10 +16,12 @@ const config = ts.parseConfigFileTextToJson(
   routes: { pattern: string; custom_domain?: boolean }[];
   vars: Record<'SITE_ORIGIN' | 'SITE_ORIGINS' | 'SITE_URL' | 'OAUTH_CALLBACK_URL', string> & {
     OAUTH_CALLBACK_URLS: string;
+    API_HOSTS: string;
   };
 };
 const old = 'https://clarity-editor-api.cboweris.workers.dev';
 const api = 'https://api.d2clarity.com';
+const auth = 'https://auth.control.d2clarity.com';
 const site = 'https://control.d2clarity.com';
 
 let key: string;
@@ -28,14 +31,21 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   fixture = new Fixture(key);
-  const { SITE_ORIGIN, SITE_ORIGINS, SITE_URL, OAUTH_CALLBACK_URL, OAUTH_CALLBACK_URLS } =
-    config.vars;
+  const {
+    SITE_ORIGIN,
+    SITE_ORIGINS,
+    SITE_URL,
+    OAUTH_CALLBACK_URL,
+    OAUTH_CALLBACK_URLS,
+    API_HOSTS,
+  } = config.vars;
   Object.assign(fixture.env, {
     SITE_ORIGIN,
     SITE_ORIGINS,
     SITE_URL,
     OAUTH_CALLBACK_URL,
     OAUTH_CALLBACK_URLS,
+    API_HOSTS,
   });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -43,7 +53,7 @@ const send = (url: string, init: RequestInit = {}) =>
   worker.fetch(new Request(url, init), fixture.env, { waitUntil: () => {} });
 const addresses = [
   { name: 'old', origin: old },
-  { name: 'api', origin: api },
+  { name: 'auth', origin: auth },
 ];
 async function start(address: (typeof addresses)[number], headers: Record<string, string> = {}) {
   const response = await send(`${address.origin}/auth/login?site=${encodeURIComponent(site)}`, {
@@ -80,7 +90,7 @@ describe.each(addresses)('sign-in on the $name address', (address) => {
     expect(target.origin).toBe(site);
     // The session is accepted on every address: it does not depend on where sign-in ran.
     const session = new URLSearchParams(target.hash.split('?')[1]).get('session')!;
-    for (const base of [old, api])
+    for (const base of [old, api, auth])
       expect(
         (await send(`${base}/me`, { headers: { Authorization: `Bearer ${session}` } })).status,
       ).toBe(200);
@@ -139,6 +149,11 @@ describe('what each address answers', () => {
 
   it.each([
     'https://evil.example',
+    api,
+    'https://auth.d2clarity.com',
+    'https://auth.control.d2clarity.com.evil.example',
+    'https://x.auth.control.d2clarity.com',
+    'http://auth.control.d2clarity.com',
     'https://a1b2c3d4-clarity-editor-api.cboweris.workers.dev',
     'https://api.d2clarity.com.evil.example',
     'http://api.d2clarity.com',
@@ -156,12 +171,19 @@ describe('what each address answers', () => {
 });
 
 describe('configuration', () => {
-  it('every address Wrangler attaches has a registered callback and is refused as an AI host', () => {
+  it('sign-in only on workers.dev and auth.control; every address is refused as an AI host', () => {
     expect(config.workers_dev).toBe(true);
     // Whole hosts only: a page of another Worker on a shared host could read a sign-in code.
-    expect(config.routes).toEqual([{ pattern: 'api.d2clarity.com', custom_domain: true }]);
+    expect(config.routes).toEqual([
+      { pattern: 'api.d2clarity.com', custom_domain: true },
+      { pattern: 'auth.control.d2clarity.com', custom_domain: true },
+    ]);
     const hosts = [new URL(old).hostname, ...config.routes.map(({ pattern }) => pattern)];
-    expect(callbackUrls(fixture.env).map((url) => url.hostname)).toEqual(hosts);
+    expect(callbackUrls(fixture.env).map((url) => url.hostname)).toEqual([
+      new URL(old).hostname,
+      new URL(auth).hostname,
+    ]);
+    expect(config.vars.API_HOSTS).toBe(new URL(api).hostname);
     for (const host of [...hosts, `a1b2c3d4-${hosts[0]}`])
       expect(() => normaliseBaseUrl(`https://${host}/v1`, fixture.env, 'x.example')).toThrow(
         'Invalid base URL',

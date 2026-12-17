@@ -63,8 +63,8 @@ Blacksmith is the default runner; workflow_dispatch with ubuntu-latest is the ma
 when a job never starts. Both share editor-data-pipeline concurrency with cancellation disabled.
 No installation, activation, or external data write is authorized by generating this template.
 
-Template source PIN: `121212992c304a3325d8795e0981143a06ff48ba`.
-Expected publisher.mjs SHA-256: `05a9e6ff66c1645b5ad4190110f787b054365fb0683bf4477d01308a9015be15`.
+Template source PIN: `0de792f27cdbfbba018c31fc2840087575e5d9c2`.
+Expected publisher.mjs SHA-256: `63974166934855b364347bc0964c52ca4127e7255a7f08eea4a68e7b9ba485b7`.
 
 ### In-place shared text dry run
 
@@ -129,7 +129,7 @@ set-bonus, name-relink, category, alias-group, and optional export-partner schem
 the pinned source in a clean checkout to reproduce the digest. A future source change requires
 rebuilding and re-pinning.
 The runtime also includes the current Link only guards and the set-bonus publication hold.
-Its bundle pushes carry the report catalogs forward; the pipeline's report-items jobs refresh them.
+Its bundle pushes also write the Feedback item lists (report-items.json, report-items.worker.json).
 
 1. Record current editor-data, editor-data-bundle and converter-v2-test SHAs. Verify Actions
    contents:write permission; forward-only/no-delete data/live rules; candidate ref permissions.
@@ -139,7 +139,8 @@ Its bundle pushes carry the report catalogs forward; the pipeline's report-items
 2. Prepare a clean local editor-data checkout of Database-Clarity/Live-Clarity-Database.
    Copy config.example.json to an operator-owned public config file. Fill trusted HTTPS
    /publish/key URL, independently verified SPKI fingerprint, PIN.sourceSha, exact generator
-   SHA and nonempty facts/aliases from that SHA. No signing/session/App private key in config.
+   SHA and nonempty facts/aliases from that SHA, plus `aliasFacts` (that SHA, its items, and its
+   categories.json as `categories`). No signing/session/App private key in config.
    A public key must be available before simulation; if unavailable, installation still bundles
    but fails simulation with a visible artifact. Do not claim a successful rehearsal in that case.
 3. `node scripts/publisher/install.mjs <checkout> <public-config.json> --plan`
@@ -148,19 +149,20 @@ Its bundle pushes carry the report catalogs forward; the pipeline's report-items
    Commit it with the exact `.publisher/config.json` bytes from that same installer run;
    missing or stale metadata makes globals reads refuse until the installation is complete.
    Inspect the diff and lint both workflows. In one editor-data commit retire bundle.yml and
-   install `.github/workflows/pipeline.yml`, `.github/workflows/publisher-run.yml`, and the pinned
+   scripts/build-report-items.mjs, and install `.github/workflows/pipeline.yml`,
+   `.github/workflows/publisher-run.yml`, and the pinned
    `.publisher/` files with their public config and installed.json. Run the installer with
    `--verify` and the same config and target on that clean HEAD before the operator pushes.
 5. Observe pipeline artifact result.json: dryRun:true, publishWritesEnabled:false, no errors.
-   Check the run's report-items and report-items-push jobs are green and editor-data-bundle
-   still holds report-items.json and report-items.worker.json, both with the bundle's
-   sourceCommit (a cold Worker /reports and the web Reports page load).
+   Check editor-data-bundle holds report-items.json and report-items.worker.json, both with the
+   bundle's sourceCommit, in the bundle's own commit (a cold Worker /reports and the web Reports
+   page load).
    Check real bundle sourceCommit is current data head and publishQueue contains only opId,
    requester numeric id/login, hash list and createdAt (invalid requests expose opId/invalid only).
    Confirm data/live/candidate refs have no simulated commits; requests remain pending by design.
    Request/kick/save starts catch-up; no unattended cron in P1. Resume saves.
 
-Rollback installation by draining publisher, output, and report jobs, then reverting the one
+Rollback installation by draining publisher and output jobs, then reverting the one
 installation commit on editor-data via a normal forward push. The revert restores the prior
 workflow files, runtime, PIN, and public config together. Retain requests, receipts, logs, and dry-run
 artifacts.
@@ -232,9 +234,7 @@ G8 queue audit, after each controlled publish batch and whenever cancellation is
 fetch every page of Actions runs for the complete reviewed time window (GitHub API
 `actions/runs?created=...&per_page=100`, `gh api --paginate --slurp`), save the JSON, and run
 `node .publisher/check-queue.mjs <runs.json>`. Incomplete capture or any cancelled run exits
-nonzero with a G8 signal. Check the cancelled run's jobs. When the `pipeline` job succeeded
-and only `report-items` and `report-items-push` were cancelled or skipped, a newer report build
-superseded them and the publish needs no retry. For any other cancellation, reconcile the
+nonzero with a G8 signal. Check the cancelled run's jobs. For any cancellation, reconcile the
 original event SHA, publication artifact, and current output pin before retrying the exact input.
 
 Stop/recover (G8): stop intake and drain/reconcile before restoring approved artifacts.

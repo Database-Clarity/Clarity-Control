@@ -22,6 +22,8 @@ export {
  * zod/mini. services/api.ts re-exports it for the editor.
  */
 export const apiUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || undefined;
+/** The Worker address that runs GitHub sign-in when it has its own; unset, the API address. */
+const signInUrl = import.meta.env.VITE_SIGN_IN_URL?.trim().replace(/\/+$/, '') || undefined;
 /** Core's translationPublishContract, without its zod schemas (asserted equal in the tests). */
 export const translationContract = 'translation-publish-v1';
 /** Core's BuiltInWorklist ids, without importing its schemas here. */
@@ -115,7 +117,8 @@ const legacyOrigin = 'https://database-clarity.github.io';
  * use the primary return target; other sites name their origin so sign-in returns to them.
  */
 export function loginUrl(client?: string): string {
-  const url = endpoint('/auth/login') + (client ? `?client=${encodeURIComponent(client)}` : '');
+  const start = signInUrl && apiUrl ? `${signInUrl}/auth/login` : endpoint('/auth/login');
+  const url = start + (client ? `?client=${encodeURIComponent(client)}` : '');
   if (typeof location === 'undefined') return url;
   const { origin, hostname } = location;
   if (origin === legacyOrigin || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(hostname)) return url;

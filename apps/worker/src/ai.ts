@@ -235,7 +235,12 @@ export function normaliseBaseUrl(raw: string, env: Env, ownHost: string): string
     /(?:^|\.)(?:localhost|local|internal)$/.test(host)
   )
     throw badBaseUrl();
-  const forbidden = [ownHost, ...callbackUrls(env).map((url) => url.hostname)];
+  const apiHosts = (env.API_HOSTS ?? '').split(',').map((entry) => entry.trim());
+  const forbidden = [
+    ownHost,
+    ...apiHosts.filter(Boolean),
+    ...callbackUrls(env).map((url) => url.hostname),
+  ];
   for (const origin of siteOrigins(env)) forbidden.push(new URL(origin).hostname);
   for (const name of forbidden.map((entry) => entry.toLowerCase().replace(/\.$/, '')))
     if (host === name || host.endsWith(`-${name}`)) throw badBaseUrl();

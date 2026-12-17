@@ -37,7 +37,7 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
 4. Under **Identifying and authorizing users**, set **Callback URL** to
    `https://clarity-editor-api.YOUR-SUBDOMAIN.workers.dev/auth/callback`.
    Replace the subdomain with the one from step 1. Then click **Add Callback URL** and
-   add `https://api.d2clarity.com/auth/callback`.
+   add `https://auth.control.d2clarity.com/auth/callback`.
 5. Leave **Request user authorization (OAuth) during installation** **unchecked**.
    Installing the App and signing in to the editor are separate steps. The
    editor's `/auth/login` endpoint starts user authorization explicitly.
@@ -111,10 +111,12 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
    "GITHUB_INSTALLATION_ID": "YOUR-INSTALLATION-ID",
    "GITHUB_CLIENT_ID": "YOUR-CLIENT-ID",
    "OAUTH_CALLBACK_URL": "https://clarity-editor-api.YOUR-SUBDOMAIN.workers.dev/auth/callback",
-   "OAUTH_CALLBACK_URLS": "https://api.d2clarity.com/auth/callback"
+   "OAUTH_CALLBACK_URLS": "https://auth.control.d2clarity.com/auth/callback",
+   "API_HOSTS": "api.d2clarity.com"
    ```
 
-   Every address the Worker answers on needs its callback here and in the GitHub App.
+   Every address with sign-in needs its callback here and in the GitHub App; an address
+   without sign-in goes in `API_HOSTS`.
 
    Add a comma between existing JSON entries. Client ID, App ID and installation
    ID are identifiers, not passwords. Never put secrets in `vars`.
@@ -163,13 +165,14 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
 3. When you are ready to create the live API, run `npx wrangler deploy`.
    This is an explicit **owner deployment step**, not something agents run.
    Copy the printed `https://...workers.dev` address. The deploy also attaches
-   `api.d2clarity.com` (`routes` in `wrangler.jsonc`).
+   `api.d2clarity.com` and `auth.control.d2clarity.com` (`routes` in `wrangler.jsonc`).
 4. If the printed address differs from your anticipated one, update both the
    GitHub App **Callback URL** and `OAUTH_CALLBACK_URL`, then deploy again.
 5. In the web app build configuration, set
-   `VITE_API_URL=https://api.d2clarity.com`
-   (no trailing slash). Rebuild/redeploy the **v2 web app**, not legacy main.
-6. Open `<your-api-url>/auth/login` in a browser. Authorize the App as StardustD2.
+   `VITE_API_URL=https://api.d2clarity.com` and
+   `VITE_SIGN_IN_URL=https://auth.control.d2clarity.com` (no trailing slash).
+   Rebuild/redeploy the **v2 web app**, not legacy main.
+6. Open `https://auth.control.d2clarity.com/auth/login` in a browser. Authorize the App as StardustD2.
    You should return to the website and see maintainer access. The website must
    support `#/auth/callback?session=...`; the session is not an OAuth access token.
 7. Make one harmless edit on a scratch setup and save. In GitHub's data-branch
