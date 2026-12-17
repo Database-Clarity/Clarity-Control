@@ -1,9 +1,9 @@
-import type { TooltipValidationIssue } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import type { Change } from '../api';
 import type { LiveFallback } from './fallback';
+import type { SaveIssue } from './globalChanges';
 
-type Reply = { id: number; issues?: TooltipValidationIssue[]; chunks?: Change[][]; error?: string };
+type Reply = { id: number; issues?: SaveIssue[]; chunks?: Change[][]; error?: string };
 type Request = {
   changes: Change[];
   fallback?: LiveFallback;
@@ -15,7 +15,7 @@ let worker: Worker | undefined;
 let sequence = 0;
 let revision = 0;
 let postedData: EditorData | undefined;
-const results = new WeakMap<EditorData, Map<string, Promise<TooltipValidationIssue[]>>>();
+const results = new WeakMap<EditorData, Map<string, Promise<SaveIssue[]>>>();
 const jobs = new Map<
   number,
   {
@@ -85,7 +85,7 @@ export function requestSaveValidation(
   data: EditorData,
   fallback: LiveFallback = {},
   clearing = false,
-): Promise<TooltipValidationIssue[]> {
+): Promise<SaveIssue[]> {
   let cache = results.get(data);
   if (!cache) results.set(data, (cache = new Map()));
   const live = Object.keys(fallback).length ? fallback : undefined;

@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo } from 'react';
+import type { DraftKey } from '../../services/draftKeys';
 import { useDraftStore } from '../../stores/drafts';
 import { upcomingStore } from '../tooltip/UpcomingSwitch.store';
 import { TitleAnchor } from '../preview/MarkupRenderer';
@@ -50,7 +51,7 @@ const pendingMarkers = {
   },
 } as const;
 
-function ScheduledMarker({ hashes }: { hashes: ReadonlySet<number> }) {
+function ScheduledMarker({ hashes }: { hashes: ReadonlySet<DraftKey> }) {
   // A primitive selection: only a change of the shown state re-renders the row.
   const state = upcomingStore()((store) => {
     let found: 'scheduled' | 'preparing' | 'needs_attention' | null = null;
@@ -91,7 +92,8 @@ export const FinderMarkers = memo(function FinderMarkers({
   hashes,
   flags = 0,
 }: {
-  hashes: readonly number[];
+  /** The tooltips and globals the row stands for. */
+  hashes: readonly DraftKey[];
   flags?: number;
 }) {
   const members = useMemo(() => new Set(hashes), [hashes]);

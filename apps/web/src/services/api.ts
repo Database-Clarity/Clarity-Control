@@ -1,3 +1,9 @@
+import { currentSaveRefusal } from '../../../../packages/core/src/currentSaveStage';
+import {
+  globalIdSchema,
+  globalRecordSchema,
+  type GlobalRecord,
+} from '../../../../packages/core/src/globals/model';
 import { hashSchema } from '../../../../packages/core/src/legacy';
 import { syncedSettingsSchema, type SyncedSettings } from '../../../../packages/core/src/settings';
 import { tooltipSchema, type Tooltip } from '../../../../packages/core/src/schemas';
@@ -6,6 +12,7 @@ import {
   type TranslationRevisions,
 } from '../../../../packages/core/src/translationRevision';
 import { z } from 'zod';
+import type { DraftKey } from './draftKeys';
 import { assertNoGlobalAggregates } from './globalsFlag';
 
 export interface Change {
@@ -13,6 +20,8 @@ export interface Change {
   base: Tooltip | null;
   next: Tooltip;
   translationRevisions?: TranslationRevisions;
+  /** The stable ID when this row is a global: `base` and `next` are then its documents. */
+  global?: string;
 }
 export const conflictSchema = z.object({
   hash: hashSchema,
@@ -23,10 +32,35 @@ export const conflictSchema = z.object({
   translationRevisions: translationRevisionsSchema.optional(),
   headCommit: z.string().optional(),
 });
-export type SaveConflict = z.infer<typeof conflictSchema>;
+const globalConflictSchema = conflictSchema
+  .omit({ translationRevisions: true, headCommit: true })
+  .extend({ id: globalIdSchema, entry: globalRecordSchema.nullable() });
+export type SaveConflict = z.infer<typeof conflictSchema> & {
+  global?: string;
+  /** The stored record of a conflicting global; null when there is none. */
+  entry?: GlobalRecord | null;
+};
+/** A refused save's conflicts of both kinds, in one list. */
+export const conflictsSchema = z
+  .object({
+    conflicts: z.array(conflictSchema),
+    globalConflicts: z.array(globalConflictSchema).optional(),
+  })
+  .transform(({ conflicts, globalConflicts = [] }): SaveConflict[] => [
+    ...conflicts,
+    ...globalConflicts.map(({ id, ...conflict }) => ({ ...conflict, global: id })),
+  ]);
 export type SaveResult =
-  | { kind: 'saved'; commit: string; tooltips: Tooltip[]; savedAt?: number }
-  | { kind: 'conflicts'; conflicts: z.infer<typeof conflictSchema>[]; serverAt?: number }
+  | {
+      kind: 'saved';
+      commit: string;
+      tooltips: Tooltip[];
+      globals?: GlobalRecord[];
+      savedAt?: number;
+    }
+  | { kind: 'conflicts'; conflicts: SaveConflict[]; serverAt?: number }
+  /** Only the publisher can land these globals: send the same save through the staged route. */
+  | { kind: 'stage' }
   | { kind: 'retry'; error: string };
 
 // Sign-in, sessions, `/me`, and authorized requests live in a zod/mini module the public report
@@ -57,21 +91,61 @@ export function serverTime(response: Response): number | undefined {
   return Number.isFinite(time) && time > 0 ? time : undefined;
 }
 
-/** `noTranslationImpact` is sent only when ticked, so every other save's request is unchanged. */
+const refusalSchema = z.object({ error: z.string(), details: currentSaveRefusal });
+
+/** The save was refused for one row; the others can be saved without it. */
+export class SaveRefusal extends Error {
+  constructor(
+    readonly key: DraftKey,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+/** Throws the refusal when the reply names the refused row. */
+export async function throwRefusal(response: Response): Promise<void> {
+  if (response.status !== 403 && response.status !== 422) return;
+  const body = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  const refused = refusalSchema.safeParse(body);
+  if (refused.success) {
+    const { details, error } = refused.data;
+    throw new SaveRefusal('hash' in details ? details.hash : details.global, error);
+  }
+}
+
+/**
+ * The body of a save: tooltips by hash, globals by stable ID. `noTranslationImpact` is sent only
+ * when ticked, so every other save's request is unchanged.
+ */
+export function saveBody(
+  changes: readonly Change[],
+  message: string,
+  noTranslationImpact: boolean,
+) {
+  const globals = changes.flatMap(({ global: id, base, next }) => (id ? [{ id, base, next }] : []));
+  const tooltips = changes.filter((change) => !change.global);
+  assertNoGlobalAggregates(tooltips.map(({ hash }) => hash));
+  return {
+    changes: tooltips,
+    ...(globals.length ? { globals } : {}),
+    message,
+    ...(noTranslationImpact ? { noTranslationImpact } : {}),
+  };
+}
+
 export async function save(
   changes: Change[],
   message: string,
   noTranslationImpact = false,
 ): Promise<SaveResult> {
-  assertNoGlobalAggregates(changes.map(({ hash }) => hash));
+  const body = JSON.stringify(saveBody(changes, message, noTranslationImpact));
   const response = await apiRequest('/save', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      changes,
-      message,
-      ...(noTranslationImpact ? { noTranslationImpact } : {}),
-    }),
+    body,
   });
   return readSaveResult(response);
 }
@@ -79,18 +153,32 @@ export async function save(
 export async function readSaveResult(response: Response): Promise<SaveResult> {
   if (response.status === 409) {
     const data = z
-      .union([z.object({ conflicts: z.array(conflictSchema) }), z.object({ error: z.string() })])
+      .union([
+        conflictsSchema,
+        z.object({
+          error: z.string(),
+          details: z.object({ stage: z.boolean().optional() }).optional(),
+        }),
+      ])
       .parse(await response.json());
     const serverAt = serverTime(response);
-    return 'conflicts' in data
-      ? { kind: 'conflicts', ...data, ...(serverAt === undefined ? {} : { serverAt }) }
-      : { kind: 'retry', ...data };
+    if (Array.isArray(data))
+      return {
+        kind: 'conflicts',
+        conflicts: data,
+        ...(serverAt === undefined ? {} : { serverAt }),
+      };
+    return data.details?.stage ? { kind: 'stage' } : { kind: 'retry', error: data.error };
   }
-  if (!response.ok) return failure(response);
+  if (!response.ok) {
+    await throwRefusal(response);
+    return failure(response);
+  }
   const data = z
     .object({
       commit: z.string(),
       tooltips: z.array(tooltipSchema),
+      globals: z.array(globalRecordSchema).optional(),
       // Older Workers omit this field; malformed times use the same browser-clock fallback.
       savedAt: z.number().int().positive().max(8.64e15).optional().catch(undefined),
     })

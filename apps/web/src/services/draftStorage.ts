@@ -1,5 +1,6 @@
 import {
   compendiumLinkRefSchema,
+  globalRecordSchema,
   languages,
   publishOpIdSchema,
   stableStringify,
@@ -7,6 +8,7 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import { z } from 'zod';
+import { isCurrentKey } from './draftKeys';
 import {
   translationRevisionsSchema,
   type TranslationRevisions,
@@ -32,25 +34,15 @@ export const draftSchema = z.object({
     .optional(),
 });
 
-/**
- * A later version keeps drafts of globals in the same bucket, under `g_<id>`. This one, its undo
- * target, never reads, shows, or saves them; every write of the bucket leaves them as they are.
- */
-const globalDrafts = (stored: unknown, keep: boolean) =>
-  Object.fromEntries(Object.entries(stored ?? {}).filter(([key]) => key.startsWith('g_') === keep));
-
-export const draftsSchema = z.preprocess(
-  (stored) => (z.core.util.isPlainObject(stored) ? globalDrafts(stored, false) : stored),
-  z
-    .record(z.string(), draftSchema)
-    .refine(
-      (drafts) =>
-        Object.entries(drafts).every(
-          ([key, { base, next }]) => key === String(base.hash) && base.hash === next.hash,
-        ),
-      'Draft keys and tooltip hashes must match',
-    ),
-);
+export const draftsSchema = z
+  .record(z.string(), draftSchema)
+  .refine(
+    (drafts) =>
+      Object.entries(drafts).every(
+        ([key, { base, next }]) => isCurrentKey(key, base.hash) && base.hash === next.hash,
+      ),
+    'Draft keys and tooltip hashes must match',
+  );
 export type Drafts = z.infer<typeof draftsSchema>;
 
 type Sides = Pick<Drafts[string], 'base' | 'next'>;
@@ -156,6 +148,8 @@ const saveReceiptSchema = z.object({
   at: z.number(),
   submitted: draftsSchema,
   tooltips: z.array(tooltipSchema),
+  /** The globals as stored, once the save is confirmed. */
+  globals: z.array(globalRecordSchema).optional(),
   savedAt: z.number().optional(),
   stageId: publishOpIdSchema.optional(),
   commit: z.string().optional(),
@@ -386,7 +380,6 @@ export function createIndexedDbBucket(
           let value: object = drafts;
           let shared = false;
           request.onsuccess = () => {
-            value = { ...globalDrafts(request.result, true), ...drafts };
             if (isExpected(request.result)) {
               store.put(value, key);
               return;

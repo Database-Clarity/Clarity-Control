@@ -62,7 +62,7 @@ const memory = {
 };
 const stops: (() => void)[] = [];
 const conflictsFor = (drafts: typeof useDraftStore) => {
-  const conflicts = createConflictStore({ drafts, storage: () => memory, applyHead: () => {} });
+  const conflicts = createConflictStore({ drafts, storage: () => memory, applyHead: () => {}, applyGlobal: () => {} });
   stops.push(conflicts.getState().start());
   return conflicts;
 };

@@ -1972,6 +1972,7 @@ describe('scheduled batches (simulator)', () => {
       'globalsRelease',
       'globalsExportsV1',
       'globalsConfigWithoutMarksV1',
+      'globalsSaveV1',
       'scheduledGlobalsV1',
       'schedulePreparationV1',
       'savedChangesAcknowledgementV1',

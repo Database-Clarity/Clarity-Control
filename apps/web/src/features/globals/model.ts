@@ -14,6 +14,8 @@ export const globalTypes = [
 ] as const;
 export type GlobalKind = (typeof globalTypes)[number]['kind'];
 export interface GlobalDefinition {
+  /** The stable ID, where the list comes from the entries (globals on). */
+  id?: string;
   kind: GlobalKind;
   hash: number;
   name: string;

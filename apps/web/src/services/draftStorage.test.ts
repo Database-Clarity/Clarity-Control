@@ -6,10 +6,8 @@ import { reconcileDrafts } from '../features/conflicts/rebase';
 import { browserIO, clearMoved, collectSnapshot } from '../features/migrate/storage';
 import { createDraftStore } from '../stores/drafts';
 import { createIndexedDbStorage, draftsSchema, userDraftKey } from './draftStorage';
-import { reconcileSaved } from './save/drafts';
 
-// A later version keeps drafts of globals in the tooltip buckets, under `g_<id>`. Whatever this
-// version does with the bucket, they stay exactly as they were stored.
+// Drafts of globals sit in the tooltip buckets, under `g_<id>`.
 const tooltip = (hash: number, text: string): Tooltip => ({
   hash,
   text: { en: { text, updatedAt: '2026-12-01T00:00:00Z', updatedBy: 'alice' } },
@@ -19,8 +17,6 @@ const draft = (hash: number, text = 'Draft') => ({
   base: tooltip(hash, 'Saved'),
   next: tooltip(hash, text),
 });
-const later = { shape: 'unknown here', next: { hash: 'x' }, list: [1, null, { b: 2, a: 1 }] };
-const global = { g_damage0001: later };
 const account = userDraftKey('7');
 
 /** Reads a bucket, after storing `value` in it; `null` deletes it. */
@@ -42,12 +38,6 @@ function bucket(key: string, value?: object | null): Promise<Record<string, unkn
     };
   });
 }
-/** The stored bucket: the global's draft byte for byte, and which tooltips have one. */
-async function expectStored(key: string, hashes: string[]) {
-  const { g_damage0001: kept, ...tooltips } = await bucket(key);
-  expect(JSON.stringify(kept)).toBe(JSON.stringify(later));
-  expect(Object.keys(tooltips)).toEqual(hashes);
-}
 const tab = (origin: string) => createDraftStore(createIndexedDbStorage(undefined, origin));
 
 beforeEach(() => {
@@ -55,64 +45,63 @@ beforeEach(() => {
   vi.stubGlobal('sessionStorage', { getItem: () => null, setItem() {} });
 });
 
-it('loads, edits, saves, and discards tooltip drafts beside a global’s draft', async () => {
-  await bucket(account, { 10: draft(10), 11: draft(11), ...global });
-  const store = tab('a');
-  const state = store.getState;
-  await state().activate(7);
-  expect(state().error).toBeNull();
-  expect(Object.keys(state().drafts)).toEqual(['10', '11']);
+const globalId = 'g_damage0001';
+const variable = (text: string): Tooltip => ({
+  ...tooltip(2, text),
+  custom: { name: 'damage', categoryId: 'globals' },
+});
+const global = { [globalId]: { base: variable('Saved'), next: variable('Draft') } };
 
-  state().edit(draft(10).base, 'en', 'Edited', 'alice');
-  await state().flush();
-  await expectStored(account, ['10', '11']);
+it('keeps a global’s draft over a reload, and its discard too', async () => {
+  const first = tab('a').getState;
+  await first().activate(7);
+  first().editAt(globalId, variable('Saved'), 'en', 'Edited', 'alice');
+  first().edit(draft(10).base, 'en', 'Edited', 'alice');
+  await first().flush();
 
-  // A finished save of 10, as acceptSaved stores it.
-  const saved = reconcileSaved(
-    state().drafts,
-    { 10: state().drafts[10]! },
-    () => state().drafts[10]!.next,
-  );
-  store.setState({ drafts: saved });
-  state().retry();
-  await state().flush();
-  await expectStored(account, ['11']);
+  const second = tab('b').getState;
+  await second().activate(7);
+  expect(second().error).toBeNull();
+  expect(second().drafts[globalId]?.next.text.en?.text).toBe('Edited');
 
-  state().discard(11);
-  await state().flush();
-  await expectStored(account, []);
-  expect(state().error).toBeNull();
+  second().discard(globalId);
+  second().edit(draft(10).base, 'en', 'Edited again', 'alice');
+  await second().flush();
+  const third = tab('c').getState;
+  await third().activate(7);
+  expect(Object.keys(third().drafts)).toEqual(['10']);
+  expect(Object.keys(await bucket(account))).toEqual(['10']);
 });
 
-it('keeps a global’s draft when signed-out drafts are adopted', async () => {
+it('adopts a global’s signed-out draft like a tooltip’s', async () => {
   await bucket('tooltips', { 10: draft(10), ...global });
-  await bucket(account, { 11: draft(11), ...global });
+  await bucket(account, { 11: draft(11) });
   const state = tab('a').getState;
   await state().activate(7);
-  expect(state().unowned).toBe(1);
-  expect(await state().adopt()).toEqual({ adopted: 1, left: 0 });
-  await expectStored(account, ['10', '11']);
-  await expectStored('tooltips', []);
+  expect(state().unowned).toBe(2);
+  expect(await state().adopt()).toEqual({ adopted: 2, left: 0 });
+  expect(Object.keys(await bucket(account))).toEqual(['10', '11', globalId]);
 });
 
-it('keeps a global’s draft that another tab stored, after Reload and after Keep mine', async () => {
+it('takes a global’s draft another tab stored after Reload, and drops it after Keep mine', async () => {
   for (const answer of ['reload', 'mine'] as const) {
     await bucket(account, { 10: draft(10) });
     const state = tab(answer).getState;
     await state().activate(7);
-    await bucket(account, { 10: draft(10), 11: draft(11), ...global });
+    await bucket(account, { 10: draft(10), ...global });
     state().edit(draft(10).base, 'en', `Edited ${answer}`, 'alice');
     await state().flush();
     expect(state().error).toContain('NOT safely stored');
     await (answer === 'mine' ? state().keepMine() : state().reloadFromStorage(reconcileDrafts));
     expect(state().error).toBeNull();
-    await expectStored(account, answer === 'mine' ? ['10'] : ['10', '11']);
-    expect(Object.keys(state().drafts)).not.toContain('g_damage0001');
+    expect(Object.keys(await bucket(account))).toEqual(
+      answer === 'mine' ? ['10'] : ['10', globalId],
+    );
   }
 });
 
 it('still refuses a bucket with any other key that does not match', async () => {
-  for (const wrong of [{ 12: draft(10) }, { gx: draft(10) }, { G_a: later }]) {
+  for (const wrong of [{ 12: draft(10) }, { gx: draft(10) }, { g_damage0002: draft(10) }]) {
     await bucket(account, { 10: draft(10), ...global, ...wrong });
     const state = tab('a').getState;
     await state().activate(7);
@@ -120,17 +109,16 @@ it('still refuses a bucket with any other key that does not match', async () => 
   }
 });
 
-it('names a global’s draft as left behind when the drafts move to the new address', async () => {
+it('moves a global’s draft to the new address with the others', async () => {
   vi.stubGlobal('localStorage', { length: 0, key: () => null, getItem: () => null });
-  await bucket(account, { 10: draft(10), ...global });
+  const stored = { 10: draft(10), ...global };
+  await bucket(account, stored);
   const io = browserIO();
   const { snapshot, unreadable } = await collectSnapshot(io);
-  expect(snapshot.buckets).toEqual({ [account]: { 10: draft(10) } });
-  expect(unreadable).toEqual([{ bucket: account, key: 'g_damage0001' }]);
-  expect(await clearMoved(snapshot, { [account]: ['10'] }, io)).toBe(1);
-  await expectStored(account, []);
-  // The other side can already hold one, and still receives drafts.
-  expect(await io.open(account).read()).toEqual({});
+  expect(snapshot.buckets).toEqual({ [account]: stored });
+  expect(unreadable).toEqual([]);
+  expect(await clearMoved(snapshot, { [account]: ['10', globalId] }, io)).toBe(2);
+  expect(await bucket(account)).toEqual({});
 });
 
 /** One message from another tab, delivered now; the tab then looks at what is stored. */
@@ -211,5 +199,5 @@ it('reports a conflict when the stored drafts are gone or are not JSON', async (
 it('reads only plain objects as drafts', () => {
   for (const value of [new Date(), new Map(), new Set(), [], 'x'])
     expect(draftsSchema.safeParse(value).success).toBe(false);
-  expect(draftsSchema.parse(global)).toEqual({});
+  expect(draftsSchema.parse(global)).toEqual(global);
 });

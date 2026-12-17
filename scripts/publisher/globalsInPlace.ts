@@ -1322,7 +1322,10 @@ export function bundleInPlaceReview(
       id: entry.id,
       name: entry.name,
       kind: entry.kind,
-      ...(renamed ? { previousName: previous.name } : {}),
+      // A removal of a renamed global still frees its published name.
+      ...(previous && !previous.tombstone && previous.name !== entry.name
+        ? { previousName: previous.name }
+        : {}),
       ...(renameOnly ? { renameOnly: true as const } : {}),
       change: entry.tombstone
         ? 'removed'

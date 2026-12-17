@@ -13,7 +13,12 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { load } from 'js-yaml';
 import { maxBuffer } from './childProcess.mjs';
-const [checkoutArg, configArg, mode = '--plan', targetArg, ...extra] = process.argv.slice(2);
+// --allow-capability-drop is the owner-approved undo to an older publisher; without it no floor is dropped.
+const dropFlag = '--allow-capability-drop';
+const allowDrop = process.argv.includes(dropFlag);
+const [checkoutArg, configArg, mode = '--plan', targetArg, ...extra] = process.argv
+  .slice(2)
+  .filter((arg) => arg !== dropFlag);
 const plans = { test: 'converter-v2-test', production: 'converter' };
 const plan = targetArg?.replace(/^--target=/, '') ?? 'test';
 if (
@@ -25,7 +30,7 @@ if (
   extra.length
 )
   throw new Error(
-    'Usage: install.mjs <editor-data checkout> <config.json> [--plan|--apply-local|--verify] [--target=test|--target=production]',
+    'Usage: install.mjs <editor-data checkout> <config.json> [--plan|--apply-local|--verify] [--target=test|--target=production] [--allow-capability-drop]',
   );
 const liveBranch = plans[plan];
 const checkout = resolve(checkoutArg);
@@ -75,11 +80,12 @@ if (
 const installedPinPath = join(checkout, '.publisher/PIN');
 if (existsSync(installedPinPath)) {
   const installed = JSON.parse(readFileSync(installedPinPath, 'utf8'));
-  if (
-    !Array.isArray(installed.capabilities) ||
-    installed.capabilities.some((capability) => !pin.capabilities.includes(capability))
-  )
+  if (!Array.isArray(installed.capabilities))
     throw new Error('Publisher install cannot drop installed capability floors');
+  const dropped = installed.capabilities.filter((capability) => !pin.capabilities.includes(capability));
+  if (dropped.length && !allowDrop)
+    throw new Error('Publisher install cannot drop installed capability floors');
+  if (dropped.length) console.error(`Dropping installed capabilities: ${dropped.join(', ')}`);
 }
 const config = JSON.parse(readFileSync(resolve(configArg)));
 const installedConfig = join(checkout, '.publisher/config.json');

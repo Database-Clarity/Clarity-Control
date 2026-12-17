@@ -616,3 +616,17 @@ it('asks for a reload when the data is newer than this build, or the Worker refu
     `https://worker.example/batches?x=1&dataVersion=${dataVersion}`,
   );
 });
+
+it('sends the data version with a direct save, globals included', async () => {
+  const { save } = await import('../services/api');
+  const next: Tooltip = {
+    hash: 2,
+    custom: { name: 'damage', categoryId: 'globals' },
+    associated: [],
+    text: { en: { text: '20%', updatedAt: '2026-12-01T00:00:00Z', updatedBy: 'alice' } },
+  };
+  await save([{ hash: 2, global: 'g_damage0001', base: null, next }], 'Save').catch(() => {});
+  const [url, init] = vi.mocked(fetch).mock.lastCall!;
+  expect(url).toBe(`https://worker.example/save?dataVersion=${dataVersion}`);
+  expect(JSON.parse(String(init!.body)).globals).toMatchObject([{ id: 'g_damage0001' }]);
+});

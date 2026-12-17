@@ -8,11 +8,14 @@ import {
 } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { languageLabel } from '../../languageLabels';
+import { editorPath } from '../../features/queue/editorPath';
 import type { Change } from '../api';
+import { changeKey, isGlobalKey, type DraftKey } from '../draftKeys';
+import { savedGlobals } from '../globalDrafts';
 
-export type SaveGroupKind = 'text' | 'translation' | 'review' | 'other';
+export type SaveGroupKind = 'text' | 'translation' | 'globals' | 'review' | 'other';
 export interface SaveRow {
-  /** Unique within the popover: group and hash. */
+  /** Unique within the popover: group and hash (or a global's stable ID). */
   key: string;
   hash: number;
   change: Change;
@@ -55,8 +58,8 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
  * The Save popover's groups, in this order: tooltip text (English), one group per translation
- * language, explicitly staged Compendium reviews, then other changes. Mixed changes appear
- * in each applicable group.
+ * language, globals (one row per language changed), explicitly staged Compendium reviews, then
+ * other changes. Mixed changes appear in each applicable group.
  */
 export function saveGroups(
   changes: readonly Change[],
@@ -66,7 +69,12 @@ export function saveGroups(
   const translations = new Map<Lang, SaveRow[]>();
   const review: SaveRow[] = [];
   const other: SaveRow[] = [];
+  const globals: SaveRow[] = [];
   for (const change of changes) {
+    if (change.global) {
+      globals.push(...globalRows(change, change.global));
+      continue;
+    }
     const { hash, base, next, translationRevisions } = change;
     let wording = false;
     for (const lang of languages) {
@@ -116,6 +124,8 @@ export function saveGroups(
         title: `${languageLabel(lang)} translations`,
         rows: translations.get(lang)!,
       });
+  if (globals.length)
+    groups.push({ key: 'globals', kind: 'globals', title: 'Globals', rows: globals });
   if (review.length)
     groups.push({
       key: 'review',
@@ -128,6 +138,27 @@ export function saveGroups(
   return groups;
 }
 
+function globalRows(change: Change, id: string): SaveRow[] {
+  const { hash, base, next } = change;
+  const whole = (word: string) => ({ key: `other:${id}`, hash, change, word });
+  if (next.archive) return [whole('Removed')];
+  const rows: SaveRow[] = [];
+  if (base && base.custom?.name !== next.custom?.name)
+    rows.push(whole(`Renamed from ${base.custom?.name}`));
+  for (const lang of languages) {
+    if (base?.text[lang]?.text === next.text[lang]?.text) continue;
+    const word = !base
+      ? 'New global'
+      : !next.text[lang]
+        ? 'Text removed'
+        : lang === 'en'
+          ? 'Text changed'
+          : 'Translation changed';
+    rows.push({ key: `${lang}:${id}`, hash, change, lang, word });
+  }
+  return rows.length ? rows : [whole(base ? 'Changed' : 'New global')];
+}
+
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 const list = (parts: string[]) =>
@@ -137,14 +168,14 @@ const list = (parts: string[]) =>
  * The automatic save message: one clause per group, largest group first, at most three clauses
  * then "and n other changes" (owner-approved phrases, 2026-11-28).
  */
-export function autoMessage(groups: readonly SaveGroup[], nameOf: (hash: number) => string) {
+export function autoMessage(groups: readonly SaveGroup[], nameOf: (key: DraftKey) => string) {
   const clauses = [...groups]
     .sort((a, b) => b.rows.length - a.rows.length)
     .map((group) => {
       const count = group.rows.length;
       switch (group.kind) {
         case 'text': {
-          const names = new Set(group.rows.map((row) => nameOf(row.hash)));
+          const names = new Set(group.rows.map((row) => nameOf(changeKey(row.change))));
           const name = [...names][0];
           return count === 1
             ? `updated ${name}`
@@ -154,6 +185,12 @@ export function autoMessage(groups: readonly SaveGroup[], nameOf: (hash: number)
         }
         case 'translation':
           return `updated ${plural(count, `${languageLabel(group.lang!)} translation`)}`;
+        case 'globals': {
+          const ids = new Set(group.rows.map((row) => changeKey(row.change)));
+          return ids.size === 1
+            ? `updated global ${nameOf([...ids][0]!)}`
+            : `updated ${ids.size} globals`;
+        }
         case 'review':
           return `reviewed ${plural(count, 'Compendium change')}`;
         default:
@@ -169,12 +206,30 @@ export function autoMessage(groups: readonly SaveGroup[], nameOf: (hash: number)
   return capital(list(parts));
 }
 
-export const tooltipName = (hash: number, data: EditorData, change?: Change): string =>
+const globalName = (id: string, data: EditorData, change?: Pick<Change, 'base' | 'next'>) =>
+  change?.next.custom?.name ??
+  savedGlobals(data.bundle).find((entry) => entry.id === id)?.name ??
+  'This global';
+
+export const tooltipName = (
+  hash: DraftKey,
+  data: EditorData,
+  change?: Pick<Change, 'base' | 'next'>,
+): string =>
+  isGlobalKey(hash) ? globalName(hash, data, change) : documentName(Number(hash), data, change);
+
+const documentName = (hash: number, data: EditorData, change?: Pick<Change, 'base' | 'next'>) =>
   data.items[hash]?.name ??
   change?.next.custom?.name ??
   change?.base?.custom?.name ??
   data.bundle.tooltips[hash]?.custom?.name ??
   String(hash);
+
+/** Where a row opens in the editor. */
+export const rowPath = (key: DraftKey, data: EditorData, lang?: Lang): string =>
+  isGlobalKey(key)
+    ? `/globals/${key}${lang ? `?lang=${lang}` : ''}`
+    : editorPath(Number(key), data, lang);
 
 /** Errors block saving, and a cleared text removes a tooltip: both show on their row. */
 export const blocksOrClears = ({ severity, message }: TooltipValidationIssue) =>

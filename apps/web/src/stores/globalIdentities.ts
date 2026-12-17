@@ -3,19 +3,16 @@ import { globalAggregateHash, type GlobalKind, type Lang } from '@clarity/core';
 import type { GlobalDefinition } from '../features/globals/model';
 import { useAuthStore } from './auth';
 
-/**
- * Stable identity of a live global entry: its ID never changes, its name can. Kept apart from
- * the globals service (a lazy chunk) so the finder can map routes without loading it.
- */
+/** Stable identity of a live global entry: its ID never changes, its name can. */
 export interface GlobalIdentity {
   kind: GlobalKind;
   name: string;
-  /** Saved bodies by language, for finder hovers. */
+  /** Bodies by language, for finder hovers. */
   definitions: Partial<Record<Lang, string>>;
 }
 
 interface GlobalIdentitiesState {
-  /** Live (not removed) entries by stable ID, from the last authoritative catalogue read. */
+  /** Live (not removed) entries by stable ID, this account's new ones included. */
   identities: Record<string, GlobalIdentity>;
   status: 'idle' | 'loading' | 'ready' | 'failed';
   error: string;
@@ -27,7 +24,6 @@ export const useGlobalIdentities = create<GlobalIdentitiesState>(() => ({
   error: '',
 }));
 
-// Invalidate even during an in-flight read; the loader also rejects old-session replies.
 useAuthStore.subscribe((state, previous) => {
   if (state.token !== previous.token || state.user?.role !== previous.user?.role)
     useGlobalIdentities.setState({ identities: {}, status: 'idle', error: '' });
@@ -47,14 +43,15 @@ export function globalIdOf(
 }
 
 /**
- * The finder's variables and titles from authoritative live entries (new and renamed ones
+ * The finder's variables and titles from the live entries (new and renamed ones
  * included, removed ones left out), in the aggregate catalogue's shape and order.
  */
 export function identityDefinitions(
   identities: Record<string, GlobalIdentity>,
 ): GlobalDefinition[] {
-  return Object.values(identities)
-    .map(({ kind, name, definitions }) => ({
+  return Object.entries(identities)
+    .map(([id, { kind, name, definitions }]) => ({
+      id,
       kind,
       hash: globalAggregateHash(kind),
       name,

@@ -1,9 +1,12 @@
 import { countConflicts, languages, type Lang, type Tooltip } from '@clarity/core';
+import { changeKey, draftKey, isGlobalKey, type DraftKey } from '../../services/draftKeys';
 import type { Drafts } from '../../services/draftStorage';
 
 /** What is still open for one tooltip: marker blocks per language and non-text fields to choose. */
 export interface ConflictSummary {
   hash: number;
+  /** The stable ID when this is a global. */
+  global?: string;
   markers: number;
   byLanguage: Partial<Record<Lang, number>>;
   rows: number;
@@ -20,26 +23,28 @@ export function markersIn(tooltip: Tooltip): Partial<Record<Lang, number>> {
 }
 
 export function summarize(
-  hash: number,
+  key: DraftKey,
   draft: Tooltip | undefined,
   unresolvedRows: number,
 ): ConflictSummary {
   const byLanguage = draft ? markersIn(draft) : {};
   const markers = Object.values(byLanguage).reduce((sum, count) => sum + count, 0);
-  return { hash, markers, byLanguage, rows: unresolvedRows, total: markers + unresolvedRows };
+  return {
+    ...(isGlobalKey(key) ? { hash: draft?.hash ?? 0, global: key } : { hash: key }),
+    markers,
+    byLanguage,
+    rows: unresolvedRows,
+    total: markers + unresolvedRows,
+  };
 }
 
 /** Every tooltip with something open, from the drafts and the sessions' unresolved rows. */
 export function openConflicts(
   drafts: Drafts,
-  unresolvedRows: Readonly<Record<number, number>>,
+  unresolvedRows: Readonly<Record<DraftKey, number>>,
 ): ConflictSummary[] {
-  const hashes = new Set<number>([
-    ...Object.keys(drafts).map(Number),
-    ...Object.keys(unresolvedRows).map(Number),
-  ]);
-  return [...hashes]
-    .map((hash) => summarize(hash, drafts[hash]?.next, unresolvedRows[hash] ?? 0))
+  return [...new Set([...Object.keys(drafts), ...Object.keys(unresolvedRows)])]
+    .map((key) => summarize(draftKey(key), drafts[key]?.next, unresolvedRows[key] ?? 0))
     .filter((summary) => summary.total > 0)
-    .sort((a, b) => a.hash - b.hash);
+    .sort((a, b) => a.hash - b.hash || String(changeKey(a)).localeCompare(String(changeKey(b))));
 }

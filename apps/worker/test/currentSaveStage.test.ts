@@ -7,7 +7,10 @@ import {
   currentSaveStagePaths as paths,
   currentSaveStageRecord,
   currentSaveStartsPerHour,
+  currentSaveStartWindow,
   currentSaveStagingCapability,
+  globalsSaveCapability,
+  globalsUnavailableMessage,
   type CurrentSaveStageRecord,
 } from '@clarity/core';
 import { newUlid } from '../src/schedule/store.js';
@@ -128,7 +131,9 @@ it('counts only recent starts and keeps the active upload when a new start excee
   const response = await f.request(route, 'POST', { requestId: newUlid(), part: 0, content });
   expect(response.status).toBe(429);
   expect(await response.json()).toMatchObject({
-    error: expect.stringMatching(/30 starts per hour.*drafts are kept/i),
+    error: expect.stringContaining('Your drafts are kept'),
+    // When the oldest start of this hour leaves the window.
+    details: { retryAt: now - 1_000 + currentSaveStartWindow },
   });
   expect(f.dataHead).toBe(head);
   expect(f.current()[paths.part(requestId, 0)]).toBe(content);
@@ -164,4 +169,20 @@ it('returns an immutable acknowledgement only to the submitting account', async 
   expect((await f.request(`${route}?requestId=${requestId}`, 'GET', undefined, 2)).status).toBe(
     404,
   );
+});
+
+it('refuses globals before the upload until the installed publisher can land them', async () => {
+  const head = f.dataHead;
+  const globals = await f.request(route, 'POST', { requestId, part: 0, content, globals: true });
+  expect(globals.status).toBe(503);
+  expect(await globals.json()).toMatchObject({ error: globalsUnavailableMessage });
+  expect(f.dataHead).toBe(head);
+  expect((await f.request(route, 'POST', { requestId, part: 0, content })).status).toBe(200);
+  const pin = f.current()['.publisher/PIN'] as { capabilities: string[] };
+  f.moveData({
+    '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, globalsSaveCapability] },
+  });
+  expect(
+    (await f.request(route, 'POST', { requestId, part: 1, content, globals: true })).status,
+  ).toBe(200);
 });

@@ -1,3 +1,4 @@
+import { libraryDrafts } from '../../../services/globalDrafts';
 import type { Lang, Tooltip } from '@clarity/core';
 import { useDataStore, type EditorData } from '../../../stores/data';
 import { useDraftStore } from '../../../stores/drafts';
@@ -102,7 +103,7 @@ export class FindClient {
         this.send();
         return;
       }
-      const drafts = useDraftStore.getState().drafts;
+      const drafts = libraryDrafts(data.bundle.tooltips, useDraftStore.getState().drafts);
       const keys = new Set([...Object.keys(data.bundle.tooltips), ...Object.keys(drafts)]);
       const iterator = keys.values();
       const seen = new Set<number>();

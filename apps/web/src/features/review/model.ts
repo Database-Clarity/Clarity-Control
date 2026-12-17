@@ -109,9 +109,9 @@ const sameGlobals = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
 const folds = () => canPushLive(useAuthStore.getState().user);
 const isMaintainer = () => useAuthStore.getState().user?.role === 'maintainer';
 
-/** A global's save changes no loaded data, only what its listed row is compared with. */
-const globalsAhead = ({ bundle }: EditorData) =>
-  bundle.globalsPending ? savedGlobalsAhead(bundle) : noGlobals;
+/** Globals this tab saved: their listed rows are compared with the saved text, not the fetched. */
+const globalsAhead = (data: EditorData) =>
+  data.bundle.globalsPending ? savedGlobalsAhead(data) : noGlobals;
 
 export function preparedPending(
   data: EditorData,

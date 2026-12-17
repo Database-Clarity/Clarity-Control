@@ -12,6 +12,7 @@ import {
   languages,
   compendiumCopiesSchema,
   compendiumLinkRefSchema,
+  type GlobalRecord,
   type Tooltip,
 } from '@clarity/core';
 import { z } from 'zod';
@@ -99,6 +100,8 @@ export type Bundle = Omit<z.infer<typeof fileSchema>, 'tooltips' | 'compendiumLi
   tooltips: Record<string, Tooltip>;
   /** Tooltips this build cannot read. They exist, but cannot be shown, edited, or saved here. */
   unreadable?: number[];
+  /** Never fetched: `globals` with this tab's own saves in it (services/globalDrafts.ts). */
+  savedGlobals?: readonly GlobalRecord[];
 };
 
 /**

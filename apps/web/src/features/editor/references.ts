@@ -1,3 +1,5 @@
+import { libraryDrafts } from '../../services/globalDrafts';
+import type { Drafts } from '../../services/draftStorage';
 import {
   markupCommentContext,
   resolveAlias,
@@ -142,9 +144,10 @@ export interface ReferenceSources {
 /** Authored text of any tooltip in any language (drafts win), following aliases. */
 export function tooltipTextSources(
   tooltips: Readonly<Record<string, Tooltip>>,
-  drafts: Readonly<Record<string, { next: Tooltip }>>,
+  drafts: Drafts,
   aliases: Aliases,
 ): ReferenceSources {
+  drafts = libraryDrafts(tooltips, drafts);
   return {
     textFor(hash, lang) {
       const canonical = resolveAlias(hash, aliases);

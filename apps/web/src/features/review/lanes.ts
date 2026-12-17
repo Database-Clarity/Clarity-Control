@@ -69,7 +69,7 @@ export function laneEntries(
   settled: ReadonlySet<string>,
 ): LaneEntry[] {
   const { bundle } = data;
-  const globalsAhead = savedGlobalsAhead(bundle);
+  const globalsAhead = savedGlobalsAhead(data);
   // The route and the page ask in turn: they share one list, which the queue's caches are keyed by.
   const key = JSON.stringify([langs, [...settled].sort(), [...globalsAhead].sort()]);
   if (memo?.data === data && memo.key === key) return memo.rows;

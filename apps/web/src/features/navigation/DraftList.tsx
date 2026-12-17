@@ -8,7 +8,9 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import type { Lang } from '@clarity/core';
+import { globalAggregateKind, type Lang } from '@clarity/core';
+import { draftKey, isGlobalKey, type DraftKey } from '../../services/draftKeys';
+import { globalKindLabel } from '../../services/globalDrafts';
 import type { Drafts } from '../../services/draftStorage';
 import { languageLabel } from '../../languageLabels';
 import { VirtualList } from '../../ui/VirtualList';
@@ -21,12 +23,13 @@ import styles from './DraftButton.module.scss';
 type DraftPair = Drafts[string];
 
 /** What a draft changes, for grouping. A draft sits in the first kind it matches. */
-type DraftKind = 'compendium' | 'text' | 'translation' | 'other';
-const kinds: DraftKind[] = ['compendium', 'text', 'translation', 'other'];
+type DraftKind = 'compendium' | 'text' | 'translation' | 'globals' | 'other';
+const kinds: DraftKind[] = ['compendium', 'text', 'translation', 'globals', 'other'];
 const kindLabels: Record<DraftKind, string> = {
   compendium: 'Compendium link',
   text: 'English text',
   translation: 'Translations',
+  globals: 'Globals',
   other: 'Other fields',
 };
 
@@ -64,17 +67,24 @@ function draftKind(draft: DraftPair, languages: string[]): DraftKind {
 }
 
 export interface DraftRow {
-  hash: number;
+  /** A tooltip's hash, or a global's stable ID. */
+  key: DraftKey;
+  /** What stands beside the name: the hash, or what kind of global it is. */
+  tag: string;
   kind: DraftKind;
   languages: string[];
   time?: string;
   revisionNote?: string;
 }
 
+const compareKeys = (a: DraftKey, b: DraftKey) =>
+  typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b));
+
 /** One row per draft, newest first within its kind. */
 export function draftRows(drafts: Drafts): DraftRow[] {
   return Object.entries(drafts)
-    .map(([hash, draft]) => {
+    .map(([id, draft]) => {
+      const key = draftKey(id);
       const languages = changedLanguages(draft);
       const revisions = Object.entries(draft.translationRevisions ?? {});
       const marks = revisions
@@ -90,26 +100,27 @@ export function draftRows(drafts: Drafts): DraftRow[] {
         .filter(Boolean)
         .join(' · ');
       return {
-        hash: Number(hash),
-        kind: draftKind(draft, languages),
+        key,
+        tag: isGlobalKey(key) ? globalKindLabel(globalAggregateKind(draft.next.hash)) : id,
+        kind: isGlobalKey(key) ? ('globals' as const) : draftKind(draft, languages),
         languages,
         time: draft.changedAt ?? latest(draft, languages),
         ...(revisionNote && { revisionNote }),
       };
     })
-    .sort((a, b) => timeOf(b.time) - timeOf(a.time) || a.hash - b.hash);
+    .sort((a, b) => timeOf(b.time) - timeOf(a.time) || compareKeys(a.key, b.key));
 }
 
 type Item =
   | { type: 'header'; kind: DraftKind; count: number; collapsed: boolean }
   | { type: 'row'; row: DraftRow };
 
-const itemKey = (item: Item) => (item.type === 'header' ? `h:${item.kind}` : item.row.hash);
+const itemKey = (item: Item) => (item.type === 'header' ? `h:${item.kind}` : item.row.key);
 const headerRem = 1.5;
-const draftRowId = (hash: number) => `draft-row-${hash}`;
+const draftRowId = (key: DraftKey) => `draft-row-${key}`;
 const headerId = (kind: DraftKind) => `draft-group-${kind}`;
 const itemId = (item: Item) =>
-  item.type === 'header' ? headerId(item.kind) : draftRowId(item.row.hash);
+  item.type === 'header' ? headerId(item.kind) : draftRowId(item.row.key);
 
 const Row = memo(function Row({
   row,
@@ -125,25 +136,25 @@ const Row = memo(function Row({
   conflicts: number;
   stale: boolean;
   active: boolean;
-  onOpen(hash: number): void;
-  onDiscard(hash: number): void;
+  onOpen(key: DraftKey): void;
+  onDiscard(key: DraftKey): void;
 }) {
   return (
     <div
-      id={draftRowId(row.hash)}
+      id={draftRowId(row.key)}
       role="treeitem"
       aria-level={2}
       aria-selected={active}
       aria-disabled={stale || undefined}
       className={styles.row}
       data-active={active || undefined}
-      title={`${name} · ${row.hash}`}
+      title={`${name} · ${row.tag}`}
       onClick={() => {
-        if (!stale) onOpen(row.hash);
+        if (!stale) onOpen(row.key);
       }}
     >
       <span className={styles.name}>{name}</span>
-      <small className={styles.hash}>{row.hash}</small>
+      <small className={styles.hash}>{row.tag}</small>
       <small className={styles.meta}>
         {/* The group already says English text: name the languages only when they add to it. */}
         {[
@@ -173,7 +184,7 @@ const Row = memo(function Row({
         aria-label={`Discard draft ${name}`}
         onClick={(event) => {
           event.stopPropagation();
-          onDiscard(row.hash);
+          onDiscard(row.key);
         }}
       >
         Discard
@@ -230,11 +241,11 @@ export function DraftList({
   onDiscard,
 }: {
   rows: DraftRow[];
-  nameOf(hash: number): string;
-  conflictsOf(hash: number): number;
-  isStale(hash: number): boolean;
-  onOpen(hash: number): void;
-  onDiscard(hash: number): void;
+  nameOf(key: DraftKey): string;
+  conflictsOf(key: DraftKey): number;
+  isStale(key: DraftKey): boolean;
+  onOpen(key: DraftKey): void;
+  onDiscard(key: DraftKey): void;
 }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<DraftKind>>(() => new Set());
   const [active, setActive] = useState<string | number | null>(null);
@@ -370,12 +381,12 @@ export function DraftList({
       case 'Enter':
       case ' ':
         if (current?.type === 'header') toggle(current.kind);
-        else if (current?.type === 'row' && event.key === 'Enter' && !isStale(current.row.hash))
-          onOpen(current.row.hash);
+        else if (current?.type === 'row' && event.key === 'Enter' && !isStale(current.row.key))
+          onOpen(current.row.key);
         else handled = false;
         break;
       case 'Delete':
-        if (current?.type === 'row') onDiscard(current.row.hash);
+        if (current?.type === 'row') onDiscard(current.row.key);
         else handled = false;
         break;
       default:
@@ -422,9 +433,9 @@ export function DraftList({
           ) : (
             <Row
               row={item.row}
-              name={nameOf(item.row.hash)}
-              conflicts={conflictsOf(item.row.hash)}
-              stale={isStale(item.row.hash)}
+              name={nameOf(item.row.key)}
+              conflicts={conflictsOf(item.row.key)}
+              stale={isStale(item.row.key)}
               active={at === index}
               onOpen={onOpen}
               onDiscard={onDiscard}

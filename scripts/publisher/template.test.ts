@@ -73,8 +73,8 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
   const root = 'scripts/publisher/template/.publisher';
   const pin = verifyRuntime(root);
   expect(pin).toEqual({
-    sourceSha: 'd3d5ef3427319a0012490fbb2c1bce1a18ecfe36',
-    sha256: '842016e294b8a6aa2e39ed1b1c2acdcc3a65be3bd140c179e8e201f4ac8f86a2',
+    sourceSha: '121212992c304a3325d8795e0981143a06ff48ba',
+    sha256: '05a9e6ff66c1645b5ad4190110f787b054365fb0683bf4477d01308a9015be15',
     verifierSha256: 'd960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f',
     capabilities: [
       'elementTags',
@@ -89,6 +89,7 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
       'globalsRelease',
       'globalsExportsV1',
       'globalsConfigWithoutMarksV1',
+      'globalsSaveV1',
       'scheduledGlobalsV1',
       'schedulePreparationV1',
       'savedChangesAcknowledgementV1',
@@ -487,6 +488,7 @@ describe('install.mjs', () => {
     targetArg?: string,
     liveBranch = 'converter-v2-test',
     previousBranch?: string,
+    extraArgs: string[] = [],
   ) {
     const pin = JSON.parse(
       readFileSync(join(cwd, 'scripts/publisher/template/.publisher/PIN'), 'utf8'),
@@ -526,6 +528,7 @@ describe('install.mjs', () => {
         join(dir, 'config.json'),
         mode,
         ...(targetArg ? [targetArg] : []),
+        ...extraArgs,
       ],
       { cwd, encoding: 'utf8', maxBuffer },
     );
@@ -710,6 +713,45 @@ describe('install.mjs', () => {
     const downgrade = install('.', false, '--plan', ['futureCapability']);
     expect(downgrade.status).not.toBe(0);
     expect(downgrade.stderr).toContain('cannot drop installed capability floors');
+    expect(downgrade.stderr).not.toContain('Dropping installed capabilities');
+  });
+  it('drops installed capabilities only with --allow-capability-drop, and names them', () => {
+    const floors = ['globalsRelease', 'futureCapability', 'otherFuture'];
+    const refused = install('.', false, '--apply-local', floors);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain('cannot drop installed capability floors');
+    const flag = ['--allow-capability-drop'];
+    const plan = install('.', false, '--plan', floors, undefined, undefined, undefined, flag);
+    expect(plan.status, plan.stderr).toBe(0);
+    expect(plan.stdout.startsWith('diff --git ')).toBe(true);
+    const applied = install(
+      '.',
+      false,
+      '--apply-local',
+      floors,
+      undefined,
+      undefined,
+      undefined,
+      flag,
+    );
+    expect(applied.status, applied.stderr).toBe(0);
+    expect(applied.stderr).toContain(
+      'Dropping installed capabilities: futureCapability, otherFuture\n',
+    );
+    const pin = JSON.parse(readFileSync(join(applied.target, '.publisher/PIN'), 'utf8'));
+    expect(pin.capabilities).not.toContain('futureCapability');
+    const kept = install(
+      '.',
+      false,
+      '--plan',
+      ['globalsRelease'],
+      undefined,
+      undefined,
+      undefined,
+      flag,
+    );
+    expect(kept.status, kept.stderr).toBe(0);
+    expect(kept.stderr).not.toContain('Dropping installed capabilities');
   });
   it('produces identical committed-tree plans from LF and CRLF working checkouts', () => {
     const first = install('.', false, '--plan', ['globalsRelease']);

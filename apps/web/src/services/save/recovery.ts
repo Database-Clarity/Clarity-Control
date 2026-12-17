@@ -1,5 +1,6 @@
 import {
   carryNumberTranslations,
+  globalDocument,
   languages,
   reconcileNumberMap,
   refreshNumberFallbacks,
@@ -7,16 +8,22 @@ import {
   type Lang,
   type Tooltip,
 } from '@clarity/core';
+import { useConflictStore } from '../../stores/conflicts';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { applySavedOverlay, replaySaved } from '../../stores/savedOverlay';
+import { applySavedOverlay, replaySaved, replaySavedGlobal } from '../../stores/savedOverlay';
+import { changeKey, isGlobalKey, type DraftKey } from '../draftKeys';
 import {
   readSaveReceipts,
   sameDraftContent,
   writeSaveReceipt,
   type SaveReceipt,
 } from '../draftStorage';
-import { readCurrentSaveOutcome, readStagedSavedTooltips } from './stagedCurrentSave';
+import { savedGlobals } from '../globalDrafts';
+import { renameDrafts, savedRenames } from './drafts';
+import { conflictNotice, useSaveNotice } from './notice';
+import { tooltipName } from './saveGroups';
+import { readCurrentSaveOutcome, readStagedConflicts, readStagedSaved } from './stagedCurrentSave';
 import { useSaveState } from './state';
 
 /** Compare the whole submitted tooltip, including links and translation revision stamps. */
@@ -54,13 +61,47 @@ export function expectedSubmission(
     : next;
 }
 
+/** Whether the saved global already holds what was sent (stamps and revisions are the server's). */
+function sameGlobal(saved: Tooltip | undefined, sent: Tooltip): boolean {
+  if (!saved || !saved.archive !== !sent.archive) return false;
+  if (sent.archive) return true;
+  return (
+    saved.custom?.name === sent.custom?.name &&
+    languages.every((lang) => saved.text[lang]?.text === sent.text[lang]?.text)
+  );
+}
+
+/** How often a large save that is still queued is looked up again. */
+const recheckMs = 30_000;
+
 /** Restore confirmed writes during bundle lag and recognise a lost response once the bundle
- * contains the submitted content. Any draft edited after sending is retained. */
+ * contains the submitted content. Any draft edited after sending is retained. A large save that
+ * was refused or met a conflict after its page closed is reported here. */
 export function startSaveRecovery(): () => void {
   if (typeof indexedDB === 'undefined') return () => {};
   let stopped = false;
   let generation = -1;
   let receipts: SaveReceipt[] | null = null;
+  let recheck: ReturnType<typeof setTimeout> | undefined;
+  /** An outcome arrived while a save review was open. */
+  let missed = false;
+  /** Saves confirmed here whose renames the remaining drafts do not have yet. */
+  const renaming = new Set<string>();
+
+  /** Reads the receipts and their outcomes again. */
+  function readAgain() {
+    clearTimeout(recheck);
+    missed = false;
+    generation = -1;
+    recover();
+  }
+
+  /** The drafts exactly as this save sent them: only those may be answered for. */
+  const unchanged = (receipt: SaveReceipt, key: DraftKey) => {
+    const draft = useDraftStore.getState().drafts[key];
+    const sent = receipt.submitted[key];
+    return !!draft && !!sent && sameDraftContent(draft, sent);
+  };
 
   function recover() {
     const {
@@ -81,27 +122,67 @@ export function startSaveRecovery(): () => void {
       void readSaveReceipts(owner)
         .then(async (records) => {
           const stillCurrent = () => !stopped && useDraftStore.getState().generation === current;
-          for (const [index, receipt] of records.entries()) {
+          for (const receipt of [...records]) {
             if (!stillCurrent()) return;
             if (!receipt.stageId || receipt.confirmed) continue;
             try {
               const result = await readCurrentSaveOutcome(receipt.stageId);
               if (!stillCurrent()) return;
-              if (result.status !== 'saved') continue;
-              const tooltips = await readStagedSavedTooltips(
+              if (result.status === 'queued') {
+                clearTimeout(recheck);
+                recheck = setTimeout(readAgain, recheckMs);
+                continue;
+              }
+              if (result.status !== 'saved') {
+                const conflicts =
+                  result.status === 'conflicts'
+                    ? await readStagedConflicts(result.head, receipt.stageId)
+                    : [];
+                if (!stillCurrent()) return;
+                if (useSaveState.getState().locked) {
+                  missed = true;
+                  return;
+                }
+                await writeSaveReceipt(owner, receipt.id);
+                if (result.status === 'conflicts') {
+                  const open = conflicts.filter((row) => unchanged(receipt, changeKey(row)));
+                  if (open.length)
+                    useSaveNotice
+                      .getState()
+                      .show(conflictNotice(useConflictStore.getState().begin(open)));
+                } else if (Object.keys(receipt.submitted).length) {
+                  const refused =
+                    result.details &&
+                    ('hash' in result.details ? result.details.hash : result.details.global);
+                  const name =
+                    refused === undefined
+                      ? ''
+                      : `${tooltipName(refused, data, receipt.submitted[refused])}: `;
+                  useSaveNotice
+                    .getState()
+                    .show(
+                      `Your last large save did not land. ${name}${result.error.replace(/\.+$/, '')}. The drafts were kept: review and save again.`,
+                    );
+                }
+                records.splice(records.indexOf(receipt), 1);
+                continue;
+              }
+              const saved = await readStagedSaved(
                 result.commit,
                 receipt.tooltips.map(({ hash }) => hash),
+                Object.keys(receipt.submitted).filter(isGlobalKey),
               );
               if (!stillCurrent()) return;
               const confirmed = {
                 ...receipt,
                 confirmed: true,
                 commit: result.commit,
-                tooltips,
+                ...saved,
                 savedAt: result.savedAt,
               };
               await writeSaveReceipt(owner, receipt.id, confirmed);
-              records[index] = confirmed;
+              records[records.indexOf(receipt)] = confirmed;
+              renaming.add(receipt.id);
             } catch {
               // The next bundle can confirm the original attempt when status or raw is unavailable.
             }
@@ -121,9 +202,12 @@ export function startSaveRecovery(): () => void {
     const records = receipts;
     receipts = null;
     for (const receipt of records)
-      if (receipt.confirmed)
+      if (receipt.confirmed) {
         replaySaved(receipt.tooltips, receipt.at, receipt.savedAt, receipt.commit);
-    const bundle = applySavedOverlay(data.bundle);
+        for (const entry of receipt.globals ?? [])
+          replaySavedGlobal(entry, receipt.commit, receipt.at);
+      }
+    const bundle = applySavedOverlay(data.bundle, Date.now(), data.tooltipSnapshot);
     if (bundle !== data.bundle) useDataStore.setState({ data: { ...data, bundle } });
     if (external || error) {
       receipts = records;
@@ -157,6 +241,21 @@ export function startSaveRecovery(): () => void {
         }
       }
     }
+    const stored = new Map(savedGlobals(bundle).map((entry) => [entry.id, entry]));
+    for (const receipt of records)
+      for (const [id, { next }] of Object.entries(receipt.submitted)) {
+        const entry = isGlobalKey(id) ? stored.get(id) : undefined;
+        if (!entry || !remaining[id] || !sameDraftContent(remaining[id], receipt.submitted[id]))
+          continue;
+        if (!sameGlobal(globalDocument(entry), next)) continue;
+        if (remaining === drafts) remaining = { ...drafts };
+        delete remaining[id];
+      }
+    for (const receipt of records) {
+      if (!renaming.delete(receipt.id)) continue;
+      // As in acceptSaved, but after the drafts it answers for are gone: they keep the old names.
+      remaining = renameDrafts(remaining, savedRenames(receipt.submitted, receipt.globals ?? []));
+    }
     if (remaining !== drafts) {
       useDraftStore.setState({ drafts: remaining });
       useDraftStore.getState().retry();
@@ -178,11 +277,15 @@ export function startSaveRecovery(): () => void {
       recover();
   });
   const stopSave = useSaveState.subscribe((value, old) => {
-    if (!value.locked && old.locked) recover();
+    if (value.locked || !old.locked) return;
+    // A large save the page stopped waiting for, or a lost reply, may have an outcome by now.
+    if (missed || old.progress.phase === 'failed') readAgain();
+    else recover();
   });
   recover();
   return () => {
     stopped = true;
+    clearTimeout(recheck);
     stopData();
     stopDrafts();
     stopSave();

@@ -105,6 +105,50 @@ describe('save review validates only the text the change edits', () => {
   });
 });
 
+describe('a save with a global', () => {
+  const id = 'g_damage0001';
+  const base: Tooltip = {
+    hash: 2,
+    associated: [],
+    custom: { name: 'Damage', categoryId: 'globals' },
+    text: { en: { ...english, text: '15%' } },
+  };
+  const next = { ...base, text: { en: { ...english, text: '20%' } } };
+  const openGlobal = () =>
+    act(async () =>
+      useSaveState.setState({
+        locked: true,
+        review: {
+          changes: [{ hash: 2, global: id, base, next }],
+          submitted: { [id]: { base, next } },
+        },
+      }),
+    );
+
+  it('says that the page can be closed while a large save lands', async () => {
+    await act(async () => root.render(createElement(SaveController)));
+    await openGlobal();
+    mocks.save.mockReturnValue(new Promise(() => {}));
+    await act(async () => saveButton().click());
+    expect(mocks.save.mock.calls[0]![0]).toEqual([{ hash: 2, global: id, base, next }]);
+    expect(host.textContent).not.toContain('You can close this page now');
+    await act(async () =>
+      useSaveState.setState(({ progress }) => ({ progress: { ...progress, phase: 'landing' } })),
+    );
+    expect(host.textContent).toContain('You can close this page now. The save lands by itself');
+  });
+
+  it('names a refused global', async () => {
+    const { SaveRefusal } = await import('../api');
+    await act(async () => root.render(createElement(SaveController)));
+    await openGlobal();
+    mocks.save.mockRejectedValue(new SaveRefusal(id, 'Not today.'));
+    await act(async () => saveButton().click());
+    expect(host.textContent).toContain('Damage');
+    expect(host.textContent).toContain('Not today');
+  });
+});
+
 vi.mock('./validationWorker', () => ({ requestSaveValidation: mocks.validate }));
 
 it('blocks while pending, discards stale completions, and fails closed on errors', async () => {

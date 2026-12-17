@@ -32,7 +32,6 @@ import { TooltipNavigation } from './TooltipNavigation';
 import { exoticArmourRowIcon, previewPieceIcon } from './groupIcons';
 import { useConflictStore } from '../../stores/conflicts';
 import { useShellNotices } from './useShellNotices';
-import { useGlobalDraftStorage } from '../globals/globalDrafts';
 
 describe("DraftList", () => {
 let host: HTMLDivElement;
@@ -117,8 +116,8 @@ describe('drafts list', () => {
         2: { base: tip(2, { en: 'a' }), next: tip(2, { en: 'b' }) },
       }),
     ).toMatchObject([
-      { hash: 1, time: changedAt },
-      { hash: 2, time: '2026-11-01T00:00:02Z' },
+      { key: 1, time: changedAt },
+      { key: 2, time: '2026-11-01T00:00:02Z' },
     ]);
   });
   it('sorts mixed timestamp formats by instant and puts undated drafts last', () => {
@@ -129,7 +128,7 @@ describe('drafts list', () => {
         1: { ...drafts[1], changedAt: '2026-11-23T01:00:00.050Z' },
         2: { base: tip(2, { en: 'a' }), next: legacy },
         4: drafts[4],
-      }).map(({ hash }) => hash),
+      }).map(({ key }) => key),
     ).toEqual([1, 2, 4]);
   });
   it('groups drafts by what they change, each draft once, with counts', async () => {
@@ -175,8 +174,8 @@ describe('drafts list', () => {
       2: { base: tip(2, { en: 'a', de: 'x' }), next: tip(2, { en: 'a' }) },
       3: { base: tip(3, { en: 'a', de: 'x' }), next: tip(3, { de: 'y' }) },
     });
-    const byHash = [...rows].sort((a, b) => a.hash - b.hash);
-    expect(byHash.map(({ hash, kind, languages }) => [hash, kind, languages])).toEqual([
+    const byHash = [...rows].sort((a, b) => Number(a.key) - Number(b.key));
+    expect(byHash.map(({ key, kind, languages }) => [key, kind, languages])).toEqual([
       [1, 'text', ['en']],
       [2, 'translation', ['de']],
       [3, 'text', ['en', 'de']],
@@ -241,7 +240,7 @@ describe('drafts list', () => {
     await render(rows);
     expect(host.querySelectorAll('[aria-level="2"]').length).toBeLessThan(60);
     await press('End');
-    const last = rows.at(-1)!.hash;
+    const last = rows.at(-1)!.key;
     expect(tree().getAttribute('aria-activedescendant')).toBe(`draft-row-${last}`);
     expect(host.querySelector(`#draft-row-${last}`)).not.toBeNull();
   });
@@ -2142,7 +2141,6 @@ const render = () =>
 
 
 beforeEach(() => {
-  useGlobalDraftStorage.setState({ failed: false });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   renders = 0;
   useDraftStore.setState({ drafts: {}, hydrated: true, external: false, error: null, pending: 0 });
@@ -2192,14 +2190,6 @@ describe('data file notices', () => {
 });
 
 describe('conflict notices', () => {
-  it('shows failed globals draft storage in the shell until recovery', () => {
-    render();
-    act(() => useGlobalDraftStorage.setState({ failed: true }));
-    expect(ids()).toEqual(['global-draft-storage']);
-    expect(host.textContent).toContain('Could not update the draft on this device');
-    act(() => useGlobalDraftStorage.setState({ failed: false }));
-    expect(ids()).toEqual([]);
-  });
   it('keeps brief draft writes out of shell renders and preserves slow-write and error notices', () => {
     vi.useFakeTimers();
     render();

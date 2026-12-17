@@ -111,7 +111,7 @@ and atomic landing recheck the candidate with the current resolver. A batch that
 definition absent from LIVE needs attention until the definition is published and the batch is
 scheduled again. The Worker checks installed scheduling and Globals capabilities at admission.
 Ordinary publication requires an active `config/globals-in-place.json` for the selected
-destination. Bundle preparation applies authored rename intents, maintains projections under
+destination. Bundle preparation maintains projections under
 `globals/layout.json`, and refreshes name and removal proofs. Review approvals select shared
 definitions by stable ID and digest. Their refills, `globals/live/<destination>.json`, and RECORD
 land in one atomic Git transaction. The installed `globalsRelease` capability remains a floor
@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `d3d5ef3427319a0012490fbb2c1bce1a18ecfe36` (v2).
-Runtime SHA-256: `842016e294b8a6aa2e39ed1b1c2acdcc3a65be3bd140c179e8e201f4ac8f86a2`.
+Current template source: `121212992c304a3325d8795e0981143a06ff48ba` (v2).
+Runtime SHA-256: `05a9e6ff66c1645b5ad4190110f787b054365fb0683bf4477d01308a9015be15`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -245,8 +245,7 @@ The current core barrel also includes unused report-schema initialization in thi
 This rebuild also carries the previous bundle's other files (the report catalogs) forward.
 bundle.json `globals` holds the globals catalogue at the bundle's sourceCommit: every entry in
 catalogue page order plus the public sync header (the Worker's publicGlobalSync), or null when
-the catalogue files are malformed. The editor reads its finder lists from it; the Worker serves
-only the opened entry and handles writes.
+the catalogue files are malformed. The editor reads every global from it.
 The same commit writes `compendium-copies.json`: each distinct Compendium copy (a link's
 `snapshot`) once, named by a digest of its content. bundle.json holds the rest of each link in
 `compendiumLinks`, naming its copy, and its tooltips hold no `compendium`; the stored tooltip files
@@ -254,6 +253,14 @@ are unchanged. The editor shows bundle.json first and loads the copies behind it
 carries `dataVersion` (packages/core/src/dataVersion.ts), which says when to raise it. Install a
 build that raises it, or that moves data out of bundle.json, only after the web and the Worker that
 know that version are live.
+
+The PIN capability `globalsSaveV1` lets an ordinary Save carry globals. The Worker commits edited
+texts itself, together with the tooltips. A save that creates, renames, or removes a global, or
+that is too large for one request, reaches the publisher through `/save/stage`: `applySave` plans
+the globals, the names in every text that uses a renamed one, and the tooltips on one head, and
+lands them as one commit or none. A refused row and every conflict are recorded for the browser.
+The Worker refuses saves with globals until the installed PIN declares the capability.
+
 The same commit writes `global-usages.json` with a row for every live global, including globals
 with no uses. The Globals workspace checks the artifact against the bundle source commit,
 generator item pairing, and effective import aliases and groups. It calculates usages for the

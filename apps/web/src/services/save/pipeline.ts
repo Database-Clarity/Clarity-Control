@@ -16,8 +16,34 @@ import { enrichTooltip } from './enrichers';
 import { liveFallback } from './fallback';
 import { unreadableMessage } from '../bundle';
 
-export function permissionError(changes: Change[], user: Me | null): string | null {
+/** The Worker's own rules for a global (apps/worker/src/globals/plan.ts), said before the save. */
+function globalPermissionError({ base, next }: Change, user: Me): string | null {
+  const name = next.custom?.name ?? 'This global';
+  if (!base && !canEditTooltipFields(user)) return 'Translators cannot create globals.';
+  if ((next.archive || (base?.text.en && !next.text.en)) && user.role !== 'maintainer')
+    return `${name}: only maintainers can remove a global or its English text.`;
+  if (
+    base &&
+    base.custom?.name !== next.custom?.name &&
+    user.role !== 'editor' &&
+    user.role !== 'maintainer'
+  )
+    return `${name}: only editors and maintainers can rename a global.`;
+  const denied = languages.find(
+    (lang) => base?.text[lang]?.text !== next.text[lang]?.text && !canEditLanguage(user, lang),
+  );
+  return denied
+    ? `${name}: you cannot edit ${languageLabel(denied)}. Your draft was preserved.`
+    : null;
+}
+
+export function permissionError(all: Change[], user: Me | null): string | null {
   if (!user?.role) return 'Sign in with an editing role before saving.';
+  for (const change of all) {
+    const denied = change.global ? globalPermissionError(change, user) : null;
+    if (denied) return denied;
+  }
+  const changes = all.filter((change) => !change.global);
   if (
     user.role === 'trial' &&
     changes.some(({ base, next }) => isTextlessDescription(next) && (!base || hasTooltipText(base)))
@@ -63,7 +89,9 @@ export async function prepareChanges(
 ): Promise<Change[]> {
   const denied = permissionError(changes, user);
   if (denied) throw new Error(denied);
-  const unreadable = changes.find(({ hash }) => data.bundle.unreadable?.includes(hash));
+  const unreadable = changes.find(
+    ({ hash, global }) => !global && data.bundle.unreadable?.includes(hash),
+  );
   if (unreadable)
     throw new Error(`Tooltip ${unreadable.hash}: ${unreadableMessage} Your draft is kept`);
   const noTranslationImpact = options.noTranslationImpact === true;
@@ -94,18 +122,22 @@ export async function prepareChanges(
     );
   }
   return Promise.all(
-    changes.map(async (change) => ({
-      ...change,
-      next: await enrichTooltip({
-        before: change.base ?? undefined,
-        next: change.next,
-        user,
-        item: data.items[change.hash],
-        ...(compendium ? { compendium } : {}),
-        now,
-        ...(change.translationRevisions && { translationRevisions: change.translationRevisions }),
-        ...(noTranslationImpact ? { noTranslationImpact } : {}),
-      }),
-    })),
+    changes.map(async (change) => {
+      // The server stamps a global itself.
+      if (change.global) return change;
+      return {
+        ...change,
+        next: await enrichTooltip({
+          before: change.base ?? undefined,
+          next: change.next,
+          user,
+          item: data.items[change.hash],
+          ...(compendium ? { compendium } : {}),
+          now,
+          ...(change.translationRevisions && { translationRevisions: change.translationRevisions }),
+          ...(noTranslationImpact ? { noTranslationImpact } : {}),
+        }),
+      };
+    }),
   );
 }

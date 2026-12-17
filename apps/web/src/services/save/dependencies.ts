@@ -18,6 +18,7 @@ import { languageLabel } from '../../languageLabels';
 import type { Change } from '../api';
 import { tooltipImports } from '../tooltipImports';
 import type { LiveFallback } from './fallback';
+import { refersTo, type ChangedGlobal } from './globalChanges';
 
 type Dependent = {
   hash: number;
@@ -72,6 +73,8 @@ export function saveDependencies(
   after: Record<string, Tooltip>,
   data: EditorData,
   fallback: LiveFallback = {},
+  /** The globals this save changes (globalChanges.ts); `before` and `after` already hold them. */
+  shared?: ReadonlyMap<Lang, readonly ChangedGlobal[]>,
 ) {
   // Catalogues and dependents read live text (EXPORT-FALLBACK-VALIDATION): an import of a
   // tooltip whose translation falls back reads its English, as live output does.
@@ -110,7 +113,9 @@ export function saveDependencies(
       variables: catalog[2] ?? '',
       titles: catalog[3] ?? '',
       imports: catalog,
-      type: categoryMarkupType(data.categories.find((category) => category.id === item?.categoryId)),
+      type: categoryMarkupType(
+        data.categories.find((category) => category.id === item?.categoryId),
+      ),
     };
   };
   const changed = new Map<Lang, Map<number, string>>();
@@ -138,7 +143,7 @@ export function saveDependencies(
     if (documents.size) changed.set(lang, documents);
     names.set(lang, globals);
   }
-  const affectedBy = (reads: ValidationReads): string | undefined => {
+  const documentCause = (reads: ValidationReads): string | undefined => {
     const documents = changed.get(reads.lang);
     if (!documents) return undefined;
     for (const hash of reads.imports.values()) {
@@ -152,12 +157,56 @@ export function saveDependencies(
     return undefined;
   };
 
+  const errors = (text: string, hash: number, lang: Lang, saved: boolean) =>
+    validateTextWithReads(
+      text,
+      lang,
+      globalsFor(hash, lang, saved),
+      false,
+      hash,
+      data.aliases,
+    ).issues.filter((issue) => issue.severity === 'error');
+  /** The errors a text has after this save and did not have before it. */
+  const newErrors = (hash: number, lang: Lang) => {
+    const old = new Set(
+      errors(liveText(before[hash], lang), hash, lang, true).map(({ message }) => message),
+    );
+    return errors(after[hash] ? afterText(after[hash], lang) : '', hash, lang, false).filter(
+      ({ message }) => !old.has(message),
+    );
+  };
+  /** A changed global this text uses, written in it or through something it reads. */
+  const sharedCause = (reads: ValidationReads, texts: readonly string[]) => {
+    const changed = shared?.get(reads.lang);
+    return (
+      changed &&
+      (changed.find(({ kind, name }) => kind === 'variables' && reads.variables.has(name)) ??
+        texts.map((text) => refersTo(text, changed)).find(Boolean))
+    );
+  };
+  /**
+   * The change behind an error in text this save does not edit. A global reaches many texts, so
+   * it is the cause only where it brings a new error: an old one never blocks an unrelated save.
+   */
+  const affectedBy = (reads: ValidationReads, hash: number): string | undefined => {
+    const cause = documentCause(reads);
+    if (cause !== undefined || !shared) return cause;
+    const { lang } = reads;
+    const global = sharedCause(reads, [
+      liveText(before[hash], lang),
+      after[hash] ? afterText(after[hash], lang) : '',
+    ]);
+    return global && newErrors(hash, lang).length ? global.label : undefined;
+  };
+
   const outsideIssues = (): TooltipValidationIssue[] => {
     const batch = changedHashes;
     const dependents = new Set<Dependent>();
+    const sharedDependents = new Set<Dependent>();
     // Build once, only for languages whose inputs change. The baseline reads also select texts
     // whose after-expansion reads a new target: its first changed input was read before the save.
-    for (const [lang, documents] of changed) {
+    for (const lang of new Set([...changed.keys(), ...(shared?.keys() ?? [])])) {
+      const documents = changed.get(lang) ?? new Map<number, string>();
       const isSavedBaseline =
         Object.keys(before).length === Object.keys(data.bundle.tooltips).length &&
         Object.keys(before).every((hash) => before[hash] === data.bundle.tooltips[hash]);
@@ -194,10 +243,14 @@ export function saveDependencies(
       for (const dependent of entries) {
         if (
           !batch.has(dependent.hash) &&
-          affectedBy({ ...dependent.validation.reads, imports: new Map() })
+          documentCause({ ...dependent.validation.reads, imports: new Map() })
         ) {
           dependents.add(dependent);
-        }
+        } else if (
+          !batch.has(dependent.hash) &&
+          sharedCause(dependent.validation.reads, [liveText(before[dependent.hash], lang)])
+        )
+          sharedDependents.add(dependent);
       }
       for (const hash of documents.keys()) {
         for (const dependent of index.get(hash) ?? []) {
@@ -215,7 +268,7 @@ export function saveDependencies(
         hash,
         data.aliases,
       );
-      const uses = affectedBy(next.reads) ?? affectedBy(baseline.reads);
+      const uses = documentCause(next.reads) ?? documentCause(baseline.reads);
       const oldErrors = new Set(
         baseline.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message),
       );
@@ -233,6 +286,18 @@ export function saveDependencies(
             : issue.message,
         });
       }
+    }
+    for (const dependent of sharedDependents) {
+      if (dependents.has(dependent)) continue;
+      const { hash, lang, validation } = dependent;
+      const global = sharedCause(validation.reads, [liveText(before[hash], lang)])!;
+      for (const issue of newErrors(hash, lang))
+        issues.push({
+          ...issue,
+          hash,
+          lang,
+          message: `${issue.message} Dependent tooltip "${data.items[hash]?.name ?? `Tooltip ${hash}`}" (${hash}) uses ${global.label}, which this save changes. Fix the dependent, or include its repair in this save.`,
+        });
     }
     return issues;
   };

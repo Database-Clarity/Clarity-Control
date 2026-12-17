@@ -1,16 +1,17 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   emptyGitTree,
-  globalConfigIdentity,
   globalLayoutSchema,
   globalPublishedSchema,
   globalsReleasePaths,
-  globalsConfigWithoutMarks,
-  observeGlobalSources,
   reconcileGlobalStore,
-  type GlobalSources,
 } from '../../packages/core/src/globalsRelease/index.js';
+import {
+  heldNameMessage,
+  unpublishedGlobalLimit,
+  type GlobalChange,
+} from '../../packages/core/src/globals/document.js';
 import { type GlobalRecord, type GlobalStore } from '../../packages/core/src/globals/model.js';
 import { projectGlobals } from '../../packages/core/src/globals/projection.js';
 import { assertGlobalTransition } from '../../packages/core/src/globals/transition.js';
@@ -22,7 +23,7 @@ import {
   liveGlobalsInput,
   withdrawalIssue,
 } from './globalsInPlace.js';
-import { rewriteGlobalReferences } from '../../packages/core/src/globals/references.js';
+import { rewriteGlobalRenames, rewriteTooltipGlobals } from '../../packages/core/src/globals/references.js';
 import { markupDefinitions } from '../../packages/core/src/markup/clashes.js';
 import { showcaseTooltipHash } from '../../packages/core/src/markup/showcase.js';
 import { extractBlocks } from '../../packages/core/src/markup/syntax.js';
@@ -30,11 +31,11 @@ import {
   enhancedArrowMarkup,
   markupFingerprintText,
 } from '../../packages/core/src/markup/braces.js';
-import { languages, type Lang } from '../../packages/core/src/languages.js';
-import { permissionsSchema, tooltipSchema, type Tooltip } from '../../packages/core/src/schemas.js';
+import { languages } from '../../packages/core/src/languages.js';
+import { tooltipSchema, type Tooltip } from '../../packages/core/src/schemas.js';
 import { stableStringify } from '../../packages/core/src/contentHash.js';
 import { exportLegacy } from '../../packages/core/src/exportLegacy.js';
-import { aliasesSchema, resolveAlias, type Aliases } from '../../packages/core/src/aliases.js';
+import { resolveAlias, type Aliases } from '../../packages/core/src/aliases.js';
 import type { GlobalImpactSnapshot } from '../../packages/core/src/globals/impactModel.js';
 import {
   batchMemberSchema,
@@ -43,24 +44,26 @@ import {
   schedulePaths,
 } from '../../packages/core/src/schedule/schemas.js';
 import {
-  clashSchema,
   entrySchema,
   globalFileBytes,
   limits,
-  nameProofRequestSchema,
   pendingCauseSchema,
-  removalSchema,
-  sameSources,
-  sourcesSchema,
   syncSchema,
   type SyncState,
   catalogSchema,
   pageSchema,
   paths as entryPaths,
+  publicGlobalSync,
 } from '../../apps/worker/src/globals/model.js';
-import { namePaths, publicGlobalSync } from '../../apps/worker/src/globals/handlers.js';
+import {
+  planGlobalChange,
+  type GlobalPlan,
+  type GlobalSaveConflict,
+} from '../../apps/worker/src/globals/plan.js';
+import { HttpError } from '../../apps/worker/src/http.js';
+import type { Access } from '../../apps/worker/src/permissions.js';
 import { appCredits, RefRace, type Tree } from './git.js';
-import { ConsumerOutputRejected, Publisher, type Options } from './publisher.js';
+import type { Publisher } from './publisher.js';
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const livePerksSchema = z.record(z.string(), z.record(z.string(), z.unknown()));
@@ -103,13 +106,12 @@ export function bundleGlobals(tree: Tree, read: (tree: Tree, path: string) => un
 export interface GlobalReleaseReceipt {
   version: 1;
   roots: number[];
-  sources: GlobalSources;
+  sources: Record<string, string>;
   digest: string;
   published: z.infer<typeof globalPublishedSchema>;
   /** Immutable signed scheduling source; never an Action-selected replacement pin. */
   batchSource?: string;
 }
-class MissingPublishedSnapshot extends Error {}
 
 function globalTreeEntries(tree: Tree, prefix: string, modes: Record<string, string> = {}) {
   const entries = Object.entries(tree).filter(([path]) => path.startsWith(`${prefix}/`));
@@ -156,21 +158,6 @@ export function globalTreeOid(
   return createHash('sha1').update(`tree ${bytes.length}\0`).update(bytes).digest('hex');
 }
 
-const intentSchema = z
-  .object({
-    version: z.literal(1),
-    id: z.string(),
-    operation: z.literal('rename'),
-    globalId: entrySchema.shape.id,
-    revision: entrySchema.shape.revision,
-    expectedHead: z.string().regex(/^[a-f0-9]{40}$/),
-    sources: sourcesSchema,
-    name: z.string(),
-    by: z.string(),
-    at: z.iso.datetime(),
-  })
-  .strict();
-
 export class GlobalsPublisher {
   constructor(readonly publisher: Publisher) {}
   get git() {
@@ -185,83 +172,6 @@ export class GlobalsPublisher {
   write(tree: Tree, path: string, value: unknown, maximum = limits.fileBytes): void {
     if (globalFileBytes(value) > maximum) throw new Error('Global metadata exceeds its byte limit');
     tree[path] = this.git.writeBlob(json(value));
-  }
-  async sources(
-    tree: Tree,
-    live: string,
-    head?: string,
-    historical = false,
-  ): Promise<GlobalSources> {
-    const pin = z
-      .object({ sourceSha: z.string(), sha256: z.string(), capabilities: z.array(z.string()) })
-      .parse(this.read(tree, '.publisher/PIN'));
-    if (
-      (!historical &&
-        (pin.sourceSha !== this.options.publisherSha ||
-          pin.sha256 !== this.options.publisherDigest)) ||
-      !pin.capabilities.includes('globalsRelease')
-    )
-      throw new Error('Installed publisher lacks globalsRelease');
-    if (
-      !historical &&
-      this.store(tree).aggregates.some((aggregate) => aggregate.document.hash === 1) &&
-      !pin.capabilities.includes('globalsExportsV1')
-    )
-      throw new Error('Installed publisher lacks globalsExportsV1');
-    const modes = this.git.treeModes?.(head ?? this.publisher.head(this.options.dataBranch)) ?? {};
-    // Historical causes retain the config identity used by the publisher installed at that head.
-    const config = pin.capabilities.includes(globalsConfigWithoutMarks)
-      ? await globalConfigIdentity(
-          globalTreeEntries(tree, 'config', modes).map(({ name, oid, mode }) => ({
-            nameRaw: Buffer.from(name).toString('base64'),
-            oid,
-            mode: parseInt(mode, 8),
-          })),
-        )
-      : globalTreeOid(tree, 'config', modes);
-    return observeGlobalSources({
-      authored: globalTreeOid(tree, 'tooltips', modes),
-      definitions: globalTreeOid(tree, 'globals/entries', modes),
-      projections: globalTreeOid(tree, 'globals/projections', modes),
-      layout: tree[globalsReleasePaths.layout],
-      published: tree[globalsReleasePaths.published(this.options.liveBranch)],
-      config,
-      live,
-      upcoming: globalTreeOid(tree, 'schedule', modes),
-      aliasGroups: tree['config/alias-groups.json'] ?? null,
-      sandboxPointers: tree['config/sandbox-pointers.json'] ?? null,
-      generator: this.options.generatorSha,
-      resolverRevision: pin.sourceSha,
-    });
-  }
-  /** Historical identities use their installed public generator inputs, never the
-   * running epoch. The current snapshot still requires the verified running PIN.
-   */
-  private historical(tree: Tree, sources: GlobalSources) {
-    const raw = this.publisher.read<Options>(tree, '.publisher/config.json');
-    if (!raw) {
-      if (sources.generator !== this.options.generatorSha)
-        throw new Error('Missing historical generator inputs');
-      return this;
-    }
-    const generatorSha = z
-      .string()
-      .regex(/^[a-f0-9]{40}$/)
-      .parse(raw.generatorSha);
-    if (generatorSha !== sources.generator) throw new Error('Historical generator mismatch');
-    const facts = z
-      .record(z.string(), z.object({ name: z.string(), type: z.string() }))
-      .parse(raw.facts);
-    return new GlobalsPublisher(
-      new Publisher(this.git, {
-        ...this.options,
-        generatorSha,
-        facts,
-        aliases: aliasesSchema.parse(raw.aliases),
-        aliasFacts: raw.aliasFacts,
-        sandboxConflicts: raw.sandboxConflicts,
-      }),
-    );
   }
   store(tree: Tree): GlobalStore {
     const layout = globalLayoutSchema.parse(this.read(tree, globalsReleasePaths.layout));
@@ -346,7 +256,7 @@ export class GlobalsPublisher {
       if (typeof value.type === 'string') liveTypes[hash] = value.type;
       if (value.aliasOf === undefined) {
         if (!documents[hash])
-          throw new MissingPublishedSnapshot('Missing last-published consumer snapshot');
+          throw new Error('Missing last-published consumer snapshot');
         tooltips[hash] = documents[hash];
       } else {
         const { aliasOf, aliasKind } = value;
@@ -415,7 +325,9 @@ export class GlobalsPublisher {
               cell.main = markupFingerprintText(cell.main);
           }
       if (stableStringify(expectedEditor) !== stableStringify(actualEditor))
-        throw new Error('Published snapshots differ from actual live inputs');
+        throw new Error(
+          'The stored published texts do not match the published data. Nothing was saved. Ask a maintainer to check the last publish.',
+        );
     }
     return {
       saved,
@@ -461,16 +373,16 @@ export class GlobalsPublisher {
       entrySchema.parse(this.read(tree, globalsReleasePaths.entry(cause.globalId)));
     }
   }
-  async recordProofs(tree: Tree, head: string, live: string) {
-    if (syncSchema.parse(this.read(tree, globalsReleasePaths.sync)).status !== 'current') return;
-    const sources = await this.sources(tree, live, head);
-    try {
-      await this.proofs(tree, head, sources, live);
-    } catch (error) {
-      if (!(error instanceof MissingPublishedSnapshot)) throw error;
-    }
+  /** A run of an outgoing or a newer publisher never touches the globals. */
+  private assertInstalled(tree: Tree) {
+    const pin = this.publisher.read<{ sourceSha: string; sha256: string }>(tree, '.publisher/PIN');
+    if (
+      pin?.sourceSha !== this.options.publisherSha ||
+      pin.sha256 !== this.options.publisherDigest
+    )
+      throw new Error('Installed publisher does not match the running one');
   }
-  /** Apply authored rename intents and refresh projections and guards in one DATA commit. */
+  /** Refresh the compatibility documents after direct saves, in one DATA commit. */
   async maintainAuthored(expectedHead?: string) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const head = this.publisher.head(this.options.dataBranch);
@@ -478,176 +390,37 @@ export class GlobalsPublisher {
         throw new RefRace('Authored global source moved');
       const original = this.git.tree(head);
       requireGlobalsMode(this.publisher, original);
+      this.assertInstalled(original);
       const tree = { ...original };
-      const live = this.publisher.head(this.options.liveBranch);
       const sync = syncSchema.parse(this.read(tree, globalsReleasePaths.sync));
       try {
+        const unfinished = Object.keys(tree).find((path) =>
+          /^globals\/(?:retries|intents)\//.test(path),
+        );
+        if (unfinished)
+          throw new Error(
+            `A change of a global from before this publisher is unfinished (${unfinished}). Let the earlier publisher finish it, then install this one again.`,
+          );
         this.assertPendingChanges(tree, sync);
-        await this.intents(tree, head, live);
-        await this.releaseObsoleteClaims(tree);
-        const store = this.store(tree);
-        tree[globalsReleasePaths.layout] = this.git.writeBlob(
-          json(globalLayoutSchema.parse({ version: 1, aggregates: store.aggregates })),
-        );
-        for (const [hash, document] of Object.entries(projectGlobals(store)))
-          tree[`tooltips/${hash}.json`] = this.git.writeBlob(json(document));
+        this.project(tree, this.store(tree));
+        // Causes are done; the rest belonged to the save path before globals joined /save.
         for (const path of Object.keys(tree))
-          if (path.startsWith('globals/projections/')) delete tree[path];
-        const sources = await this.sources(tree, live, head);
-        await this.proofs(tree, head, sources, live);
-        for (const path of Object.keys(tree))
-          if (path.startsWith('globals/causes/') || path.startsWith('globals/retries/'))
+          if (/^globals\/(?:causes|projections|proofs)\//.test(path))
             delete tree[path];
-        this.write(
-          tree,
-          globalsReleasePaths.sync,
-          syncSchema.parse(currentSync),
-          limits.entryBytes,
-        );
-        if (this.publisher.head(this.options.liveBranch) !== live)
-          throw new RefRace('Global live inputs raced');
+        this.write(tree, globalsReleasePaths.sync, syncSchema.parse(currentSync));
         if (stableStringify(tree) === stableStringify(original)) return head;
         const commit = this.git.commit(head, tree, 'Update authored globals', appCredits);
         this.git.cas(`refs/heads/${this.options.dataBranch}`, head, commit);
         return commit;
       } catch (error) {
         if (error instanceof RefRace) continue;
-        if (error instanceof MissingPublishedSnapshot) return head;
-        // Invalid alias settings cannot prove names or removals. Leave the existing proofs
-        // fenced to their source and let ordinary requests record their own refusal.
-        if (sync.status === 'current' && error instanceof ConsumerOutputRejected) return head;
         throw error;
       }
     }
     throw new RefRace('Authored global inputs kept moving');
   }
 
-  private async intents(tree: Tree, head: string, live: string) {
-    const seen = new Set<string>();
-    const current = await this.sources(tree, live, head);
-    for (const path of Object.keys(tree)
-      .filter((path) => path.startsWith('globals/intents/'))
-      .sort()) {
-      const intent = intentSchema.parse(this.read(tree, path));
-      const entryPath = globalsReleasePaths.entry(intent.globalId),
-        entry = entrySchema.parse(this.read(tree, entryPath));
-      const claimPath = (await namePaths(entry.kind, intent.name)).claim;
-      const claim = this.read(tree, claimPath) as { intentId?: string } | undefined;
-      const access = Object.values(
-        permissionsSchema.parse(this.read(tree, 'config/permissions.json')).users,
-      ).find((user) => user.login === intent.by);
-      const key = `${intent.globalId}:${intent.revision}`;
-      const accepted =
-        !seen.has(key) &&
-        entry.revision === intent.revision &&
-        !entry.tombstone &&
-        claim?.intentId === intent.id &&
-        !!access &&
-        ['editor', 'maintainer'].includes(access.role) &&
-        this.git.ancestor(intent.expectedHead, head) &&
-        (
-          ['config', 'live', 'upcoming', 'aliases', 'generator', 'fallback', 'resolver'] as const
-        ).every((key) => current[key] === intent.sources[key]) &&
-        sameSources(
-          await this.historical(this.git.tree(intent.expectedHead), intent.sources).sources(
-            this.git.tree(intent.expectedHead),
-            intent.sources.live,
-            intent.expectedHead,
-            true,
-          ),
-          intent.sources,
-        );
-      seen.add(key);
-      if (claim?.intentId === intent.id) delete tree[claimPath];
-      delete tree[path];
-      // Refusal/supersession releases the reservation in the same commit. History is audit.
-      if (!accepted) continue;
-      const before = this.store(tree),
-        next = structuredClone(entry);
-      next.nameHistory.push({
-        name: entry.name,
-        revision: entry.revision,
-        at: intent.at,
-        by: intent.by,
-      });
-      next.name = intent.name;
-      next.revision = intent.id;
-      const all = before.entries.map((candidate) =>
-        candidate.id === next.id ? next : structuredClone(candidate),
-      );
-      for (const candidate of all)
-        for (const definition of Object.values(candidate.definitions)) {
-          const rewritten = rewriteGlobalReferences(
-            definition.body,
-            entry.kind,
-            entry.name,
-            intent.name,
-            true,
-          );
-          if (rewritten.edits.length) {
-            definition.body = rewritten.text;
-            definition.revision = intent.id;
-            candidate.revision = intent.id;
-          }
-        }
-      const documents = this.documents(tree, 'tooltips');
-      for (const document of Object.values(documents)) {
-        if (before.aggregates.some((aggregate) => aggregate.document.hash === document.hash))
-          continue;
-        for (const cell of Object.values(document.text))
-          cell.text = rewriteGlobalReferences(
-            cell.text,
-            entry.kind,
-            entry.name,
-            intent.name,
-            true,
-          ).text;
-      }
-      const after = reconcileGlobalStore(before.aggregates, all, {
-        preserveNewLanguageSourceStamp: true,
-      });
-      assertGlobalTransition(before, after, documents);
-      for (const candidate of after.entries)
-        this.write(
-          tree,
-          globalsReleasePaths.entry(candidate.id),
-          entrySchema.parse(candidate),
-          limits.entryBytes,
-        );
-      for (const document of Object.values(documents))
-        tree[`tooltips/${document.hash}.json`] = this.git.writeBlob(json(document));
-      this.write(
-        tree,
-        claimPath,
-        { id: entry.id, kind: entry.kind, name: intent.name },
-        limits.metadataBytes,
-      );
-      delete tree[(await namePaths(entry.kind, entry.name)).claim];
-    }
-  }
-  private async releaseObsoleteClaims(tree: Tree) {
-    const claimSchema = z
-      .object({
-        id: entrySchema.shape.id,
-        kind: entrySchema.shape.kind,
-        name: z.string(),
-        intentId: z.string().optional(),
-      })
-      .strict();
-    for (const path of Object.keys(tree).filter((path) => path.startsWith('globals/names/'))) {
-      const claim = claimSchema.parse(this.read(tree, path));
-      if (path !== (await namePaths(claim.kind, claim.name)).claim)
-        throw new Error('Global name claim identity mismatch');
-      const entry = entrySchema.parse(this.read(tree, globalsReleasePaths.entry(claim.id)));
-      if (entry.id !== claim.id || entry.kind !== claim.kind)
-        throw new Error('Global name claim owner mismatch');
-      if (entry.tombstone || entry.name !== claim.name || claim.intentId) delete tree[path];
-    }
-  }
-  /** A name census is independent of render-impact completeness. In particular,
-   * import cycles cannot prevent the same-name body edit needed to repair them.
-   * Only occupied names are certified here; no release/removal proof is produced.
-   */
+  /** Every name declared inside an authored, live, or upcoming text, in any language. */
   private localNames(tree: Tree, captured: ReturnType<GlobalsPublisher['capture']>) {
     const documents = [
       ...Object.values(this.documents(tree, 'tooltips')),
@@ -677,98 +450,192 @@ export class GlobalsPublisher {
         }
     return localNames;
   }
-  private async proofs(tree: Tree, head: string, sources: GlobalSources, live: string) {
-    const captured = this.capture(tree, head, live),
-      requested = new Map<string, { kind: GlobalRecord['kind']; name: string }>();
-    for (const entry of captured.saved.entries)
-      if (!entry.tombstone) requested.set(`${entry.kind}:${entry.name}`, entry);
-    for (const path of Object.keys(tree).filter((path) => path.startsWith('globals/retries/'))) {
-      const raw = this.read(tree, path) as { type?: unknown };
-      if (raw?.type !== 'name-proof') continue;
-      const request = nameProofRequestSchema.parse(raw);
-      requested.set(`${request.kind}:${request.name}`, request);
-    }
-    const localNames = this.localNames(tree, captured);
-    for (const request of requested.values()) {
-      const owners = [...captured.saved.entries, ...captured.published.entries].filter(
-        (entry) => !entry.tombstone && entry.kind === request.kind && entry.name === request.name,
-      );
-      const occupied = owners[0];
-      const localClash = localNames.has(
-        `${request.kind === 'variables' ? 'variable' : request.kind === 'exports' ? 'export' : 'title'}:${request.name}`,
-      );
-      const path = (await namePaths(request.kind, request.name)).proof;
-      if (localClash || new Set(owners.map((entry) => entry.id)).size > 1) {
-        delete tree[path];
-        continue;
+
+  /** Merges the globals of one staged save into their saved entries; writes nothing. */
+  planSave(
+    tree: Tree,
+    globals: readonly GlobalChange[],
+    access: Access,
+    login: string,
+    aliases: Aliases,
+  ): { conflicts: GlobalSaveConflict[] } | { plans: GlobalPlan[] } {
+    const at = new Date(this.options.now()).toISOString();
+    const plans: GlobalPlan[] = [];
+    const conflicts: GlobalSaveConflict[] = [];
+    for (const change of globals) {
+      const stored = this.read(tree, entryPaths.entry(change.id));
+      try {
+        const plan = planGlobalChange(
+          change,
+          stored === undefined ? null : entrySchema.parse(stored),
+          access,
+          login,
+          at,
+          randomUUID(),
+          aliases,
+        );
+        if ('conflict' in plan) conflicts.push(plan.conflict);
+        else plans.push(plan);
+      } catch (error) {
+        throw error instanceof HttpError
+          ? new HttpError(error.status, error.message, { global: change.id })
+          : error;
       }
-      this.write(
-        tree,
-        path,
-        clashSchema.parse({
-          version: 1,
-          complete: true,
-          sources,
-          kind: request.kind,
-          name: request.name,
-          occupiedBy: occupied?.id ?? null,
-          localClash: false,
-          coverage: 'authored-live-upcoming-fallback',
-        }),
-        limits.metadataBytes,
-      );
     }
-    const removalDocs = [
-      ...Object.values(this.documents(tree, 'tooltips')),
-      ...Object.values(captured.live.tooltips),
-      ...this.upcoming(tree).flatMap(Object.values),
-    ].filter(({ hash }) => hash > 3);
-    const liveInput = liveGlobalsInput(this.publisher, live);
-    const publishedById = new Map(captured.published.entries.map((entry) => [entry.id, entry]));
-    for (const entry of captured.saved.entries) {
-      const previous = publishedById.get(entry.id) ?? entry;
-      const issue = withdrawalIssue(
-        entry,
-        previous,
-        captured.saved,
-        captured.published,
-        removalDocs,
-        liveInput,
+    return conflicts.length ? { conflicts } : { plans };
+  }
+  /**
+   * Applies planned globals to `tree` after the save's tooltip writes. Renames rewrite the old
+   * names in every saved text; removals and new names are checked against that result and
+   * everything live or upcoming. Nothing is committed: the caller lands the tree, or drops it
+   * with the thrown refusal, which names the global.
+   */
+  applySave(tree: Tree, head: string, live: string, plans: readonly GlobalPlan[]): void {
+    const captured = this.capture(tree, head, live);
+    const before = captured.saved;
+    const stored = new Map(before.entries.map((entry) => [entry.id, entry]));
+    const refuse = (global: string, message: string) => new HttpError(422, message, { global });
+    const changed = plans.filter((plan) => plan.changed);
+
+    const planned = new Map(changed.map((plan) => [plan.entry.id, plan]));
+    const named = changed.filter(
+      ({ before, entry }) => !entry.tombstone && before?.name !== entry.name,
+    );
+    const localNames = named.length ? this.localNames(tree, captured) : new Set<string>();
+    const isPublished = new Set(
+      captured.published.entries.flatMap(({ id, tombstone }) => (tombstone ? [] : [id])),
+    );
+    const waiting = before.entries.filter(
+      ({ id, tombstone }) => !tombstone && !isPublished.has(id),
+    ).length;
+    const beyond = changed.filter((plan) => !plan.before)[
+      Math.max(0, unpublishedGlobalLimit - waiting)
+    ];
+    if (beyond)
+      throw refuse(
+        beyond.entry.id,
+        `${beyond.entry.name}: ${unpublishedGlobalLimit} new globals already wait to be published. Publish some in Review or remove some first.`,
       );
-      let clear = !issue;
-      if (clear) {
+    const taken = new Set<string>();
+    for (const { entry } of named) {
+      const key = `${entry.kind}:${entry.name}`;
+      // Names held before this save stay held: freeing and reusing one in the same save would
+      // leave it open which global an old reference means.
+      const holds = (other: GlobalRecord) =>
+        other.id !== entry.id &&
+        !other.tombstone &&
+        other.kind === entry.kind &&
+        other.name === entry.name;
+      if (taken.has(key) || before.entries.some(holds))
+        throw refuse(entry.id, `Another global is already named ${entry.name}.`);
+      const owner = captured.published.entries.find(holds);
+      if (owner)
+        throw refuse(entry.id, heldNameMessage(entry.name, !!stored.get(owner.id)?.tombstone));
+      taken.add(key);
+      const local = { variables: 'variable', titles: 'title', exports: 'export' }[entry.kind];
+      if (localNames.has(`${local}:${entry.name}`))
+        throw refuse(
+          entry.id,
+          `${entry.name} is already defined inside a saved, published, or scheduled tooltip.`,
+        );
+    }
+
+    const renames = named.flatMap(({ before, entry }) =>
+      before ? [{ kind: entry.kind, from: before.name, to: entry.name }] : [],
+    );
+    const documents = this.documents(tree, 'tooltips');
+    const entries = [
+      ...before.entries.map((entry) => planned.get(entry.id)?.entry ?? entry),
+      ...changed.flatMap((plan) => (plan.before ? [] : [plan.entry])),
+    ].map((entry) => structuredClone(entry));
+    if (renames.length) {
+      const revision = randomUUID();
+      for (const entry of entries)
+        for (const definition of entry.tombstone ? [] : Object.values(entry.definitions)) {
+          const body = rewriteGlobalRenames(definition.body, renames);
+          if (body === definition.body) continue;
+          definition.body = body;
+          definition.revision = revision;
+          entry.revision = revision;
+        }
+      for (const [hash, document] of Object.entries(documents)) {
+        if (Number(hash) <= 3) continue;
+        const rewritten = rewriteTooltipGlobals(document, renames);
+        if (rewritten === document) continue;
+        documents[hash] = rewritten;
+        tree[`tooltips/${hash}.json`] = this.git.writeBlob(json(rewritten));
+      }
+    }
+    const after = reconcileGlobalStore(before.aggregates, entries, {
+      preserveNewLanguageSourceStamp: true,
+    });
+    assertGlobalTransition(before, after, documents);
+
+    const withdrawn = changed.filter(
+      ({ before, entry }) =>
+        entry.tombstone || (before?.definitions.en && !entry.definitions.en),
+    );
+    if (withdrawn.length) {
+      const liveInput = liveGlobalsInput(this.publisher, live);
+      const tooltips = (sides: readonly Record<string, Tooltip>[]) =>
+        sides.flatMap(Object.values<Tooltip>).filter(({ hash }) => hash > 3);
+      const saved = tooltips([documents]);
+      const elsewhere = tooltips([captured.live.tooltips, ...this.upcoming(tree)]);
+      for (const { entry } of withdrawn) {
+        const previous = captured.published.entries.find(({ id }) => id === entry.id) ?? entry;
+        const issue = (texts: readonly Tooltip[]) =>
+          withdrawalIssue(
+            entry,
+            previous.tombstone ? { ...previous, tombstone: undefined } : previous,
+            after,
+            captured.published,
+            texts,
+            liveInput,
+          );
+        const used = issue(saved);
+        if (used) throw refuse(entry.id, used);
+        const published = issue(elsewhere);
+        if (published)
+          throw refuse(entry.id, `${published} This is its published or scheduled version.`);
         try {
           assertHistoricalSecondaries(this.publisher, tree, liveInput, [entry]);
-        } catch {
-          clear = false;
+        } catch (error) {
+          throw refuse(entry.id, error instanceof Error ? error.message : String(error));
         }
       }
-      for (const lang of [undefined, ...(Object.keys(entry.definitions) as Lang[])]) {
-        const path = `globals/proofs/removal/${entry.id}-${lang ?? 'all'}.json`;
-        delete tree[path];
-        if (!clear || (lang && lang !== 'en')) continue;
-        this.write(
-          tree,
-          path,
-          removalSchema.parse({
-            version: 1,
-            complete: true,
-            sources,
-            id: entry.id,
-            revision: entry.revision,
-            lang: lang ?? null,
-            references: {
-              authored: 0,
-              effective: 0,
-              live: 0,
-              upcoming: 0,
-              unresolved: 0,
-              conservativeTitles: 0,
-            },
-          }),
-          limits.metadataBytes,
-        );
-      }
     }
+
+    for (const entry of after.entries) {
+      if (stableStringify(entry) === stableStringify(stored.get(entry.id) ?? null)) continue;
+      this.write(tree, entryPaths.entry(entry.id), entrySchema.parse(entry));
+    }
+    this.append(tree, changed.flatMap((plan) => (plan.before ? [] : [plan.entry.id])));
+    this.project(tree, after);
+  }
+  /** New globals go to the end of the catalogue. */
+  private append(tree: Tree, ids: readonly string[]) {
+    if (!ids.length) return;
+    let { lastPage } = catalogSchema.parse(this.read(tree, 'globals/catalog.json'));
+    let page = pageSchema.parse(this.read(tree, entryPaths.page(`p${lastPage}`)));
+    if (page.nextCursor !== null) throw new Error('Invalid global catalog tail');
+    for (const id of ids) {
+      if (page.ids.length < limits.page) page = { ...page, ids: [...page.ids, id] };
+      else {
+        const nextCursor = `p${lastPage + 1}`;
+        this.write(tree, entryPaths.page(`p${lastPage}`), { ...page, nextCursor });
+        lastPage++;
+        page = { version: 1, ids: [id], nextCursor: null };
+      }
+      this.write(tree, entryPaths.page(`p${lastPage}`), page);
+    }
+    this.write(tree, 'globals/catalog.json', { version: 1, lastPage });
+  }
+  /** The compatibility documents (tooltips 1, 2, and 3) and their recipe, from the entries. */
+  private project(tree: Tree, store: GlobalStore) {
+    tree[globalsReleasePaths.layout] = this.git.writeBlob(
+      json(globalLayoutSchema.parse({ version: 1, aggregates: store.aggregates })),
+    );
+    for (const [hash, document] of Object.entries(projectGlobals(store)))
+      tree[`tooltips/${hash}.json`] = this.git.writeBlob(json(document));
   }
 }

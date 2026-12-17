@@ -28,7 +28,7 @@ export type Catalog = Awaited<ReturnType<typeof loadGenerator>>;
 export interface EditorData extends Catalog {
   bundle: Bundle;
   /** The fetched snapshot, before pending local saves are overlaid on its tooltips. */
-  tooltipSnapshot?: Pick<Bundle, 'sourceCommit' | 'tooltips'>;
+  tooltipSnapshot?: Pick<Bundle, 'sourceCommit' | 'tooltips' | 'globals'>;
   /** The fetched usage inputs before local saves and alias changes. */
   bundledUsageInputs?: { bundle: Bundle; aliases: Aliases; items: Catalog['items'] };
   /**
