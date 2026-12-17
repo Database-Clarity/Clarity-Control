@@ -63,8 +63,8 @@ Blacksmith is the default runner; workflow_dispatch with ubuntu-latest is the ma
 when a job never starts. Both share editor-data-pipeline concurrency with cancellation disabled.
 No installation, activation, or external data write is authorized by generating this template.
 
-Template source PIN: `121212992c304a3325d8795e0981143a06ff48ba`.
-Expected publisher.mjs SHA-256: `05a9e6ff66c1645b5ad4190110f787b054365fb0683bf4477d01308a9015be15`.
+Template source PIN: `c0bb2f9a20a9086c5540058eb07379950ed8f606`.
+Expected publisher.mjs SHA-256: `a6185247c032c634b7cbddae334cbb889d31f392d545ca7c64a28df36fc0b6b2`.
 
 ### In-place shared text dry run
 

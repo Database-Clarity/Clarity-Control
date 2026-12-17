@@ -33835,29 +33835,31 @@ function publishedDocuments(pub, tree, live, mode = "required") {
 function withdrawsEnglish(entry, previous) {
   return !!entry.tombstone || !!previous?.definitions.en && !entry.definitions.en;
 }
-function assertHistoricalSecondaries(pub, tree, live, selected, language) {
+function historicalSecondaries(pub, tree, live) {
   if (!Object.values(live.perks).some(
     (row) => "editor" in row && Object.values(row.editor).some((cell) => cell.secondary && independentSecondary(cell))
   ))
-    return;
+    return [];
   const fence = globalsFence(pub, tree);
-  if (!fence) return;
+  if (!fence) return [];
   const legacy = liveGlobalsInput(pub, fence.legacyLive);
   const definitions = legacyGlobalsInPlaceDefinitions(
     legacy.perks
   );
-  for (const { hash: hash2, lang, kind: kind2, name: name2 } of historicalSecondaryUses(legacy, definitions)) {
-    if (language && lang !== language) continue;
+  return historicalSecondaryUses(legacy, definitions).flatMap(({ hash: hash2, lang, kind: kind2, name: name2 }) => {
     const row = live.perks[hash2];
     const active = row && "editor" in row ? row.editor[lang] : void 0;
-    if (!active?.secondary || !independentSecondary(active)) continue;
+    if (!active?.secondary || !independentSecondary(active)) return [];
+    return [{ lang, kind: kind2, name: name2, row: row.name || hash2 }];
+  });
+}
+function assertHistoricalSecondaries(pub, tree, live, selected, language, uses = historicalSecondaries(pub, tree, live)) {
+  for (const { lang, kind: kind2, name: name2, row } of uses) {
+    if (language && lang !== language) continue;
     const entry = selected.find(
       (item) => item.kind === kind2 && (item.name === name2 || item.nameHistory.some((former) => former.name === name2))
     );
-    if (entry)
-      throw new Error(
-        `Publish ${row.name || hash2} first: its older text still uses ${entry.name}.`
-      );
+    if (entry) throw new Error(`Publish ${row} first: its older text still uses ${entry.name}.`);
   }
 }
 function refillLanguage(current2, approved) {
@@ -33891,8 +33893,114 @@ function withdrawalIssue(selected, previous, saved, published, documents, live) 
   );
   if (dependency) return `${dependency.name} still uses ${selected.name}.`;
 }
-function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBaseEnhanced = false) {
-  const { published, saved } = inPlaceStores(pub, tree);
+var ReviewRun = class {
+  constructor(pub, tree, live, stores, testNativeBaseEnhanced) {
+    this.pub = pub;
+    this.tree = tree;
+    this.live = live;
+    this.stores = stores;
+    this.testNativeBaseEnhanced = testNativeBaseEnhanced;
+  }
+  pub;
+  tree;
+  live;
+  stores;
+  testNativeBaseEnhanced;
+  documents;
+  imported;
+  failures;
+  secondaryUses;
+  get docs() {
+    return this.documents ??= publishedDocuments(this.pub, this.tree, this.live);
+  }
+  get secondaries() {
+    return this.secondaryUses ??= historicalSecondaries(this.pub, this.tree, this.live);
+  }
+  canonical(hash2) {
+    const row = this.live.perks[hash2];
+    return row && "aliasOf" in row ? row.aliasOf : hash2;
+  }
+  /** The tooltips each tooltip can import from, read loosely: any `from <hash>` in its text. */
+  get imports() {
+    return this.imported ??= new Map(
+      this.docs.map((doc) => [
+        doc.hash,
+        Object.values(doc.text).flatMap(
+          ({ text }) => [...text.matchAll(/from\s+(\d+)/g)].map((match) => this.canonical(Number(match[1])))
+        )
+      ])
+    );
+  }
+  /** Tooltips that fail already with the published globals alone: every plan meets them. */
+  get failing() {
+    if (this.failures) return this.failures;
+    const definitions = globalsInPlaceDefinitions(this.stores.published.store.entries);
+    const byHash = new Map(this.docs.map((doc) => [doc.hash, doc]));
+    const options = withImportedGlobalsFallback({ definitions }, (hash2) => {
+      const document = byHash.get(this.canonical(hash2));
+      if (document) return { document };
+    });
+    const names = new Set(Object.keys(definitions.variables ?? {}));
+    const failing = /* @__PURE__ */ new Set();
+    for (const doc of this.docs)
+      try {
+        exportLegacy(
+          [doc],
+          0,
+          void 0,
+          {},
+          {
+            globalsInPlace: options,
+            testNativeBaseEnhanced: this.testNativeBaseEnhanced
+          }
+        );
+        for (const { text } of Object.values(doc.text))
+          assertLinkVariableValues(text, "", definitions.variables, names);
+      } catch {
+        failing.add(doc.hash);
+      }
+    return this.failures = failing;
+  }
+};
+function reviewScope(review, live, published, saved, selected) {
+  const names = /* @__PURE__ */ new Set();
+  const add = (entry) => {
+    names.add(entry.name);
+    for (const { name: name2 } of entry.nameHistory) names.add(name2);
+  };
+  for (const entry of selected) {
+    add(entry);
+    const before = published.entries.find(({ id }) => id === entry.id);
+    if (before) add(before);
+  }
+  const mentions = (text) => [...names].some((name2) => text.includes(name2));
+  const entries = [...published.entries, ...saved.entries];
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const entry of entries)
+      if (!names.has(entry.name) && Object.values(entry.definitions).some(({ body: body2 }) => mentions(body2))) {
+        add(entry);
+        grew = true;
+      }
+  }
+  const scope = new Set(review.failing);
+  for (const doc of review.docs)
+    if (Object.values(doc.text).some(({ text }) => mentions(text))) scope.add(doc.hash);
+  for (const row of Object.values(live.perks))
+    if ("editor" in row && Object.values(row.editor).some((cell) => mentions(cell.main) || mentions(cell.secondary)))
+      scope.add(row.hash);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [hash2, from] of review.imports)
+      if (!scope.has(hash2) && from.some((source2) => scope.has(source2))) {
+        scope.add(hash2);
+        grew = true;
+      }
+  }
+  return scope;
+}
+function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBaseEnhanced = false, review) {
+  const { published, saved } = review?.stores ?? inPlaceStores(pub, tree);
   if (!selection2.length)
     return {
       options: releaseOptions(published.store, saved),
@@ -33909,12 +34017,14 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
       throw new Error(`Only a maintainer can publish the removal of ${entry.name}.`);
     return entry;
   });
-  assertHistoricalSecondaries(pub, tree, live, selected);
-  const liveDocs = publishedDocuments(pub, tree, live);
+  assertHistoricalSecondaries(pub, tree, live, selected, void 0, review?.secondaries);
+  const allDocs = review?.docs ?? publishedDocuments(pub, tree, live);
+  const scope = review && reviewScope(review, live, published.store, saved, selected);
+  const liveDocs = scope ? allDocs.filter(({ hash: hash2 }) => scope.has(hash2)) : allDocs;
   const globals2 = new GlobalsPublisher(pub);
   const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
   const removalDocs = withdrawals.length ? [
-    ...liveDocs,
+    ...allDocs,
     ...Object.values(globals2.documents(tree, "tooltips")),
     ...globals2.upcoming(tree).flatMap(Object.values)
   ] : [];
@@ -33981,13 +34091,13 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
     let priorOptions;
     const priorDocument = (hash2) => {
       const row = live.perks[hash2];
-      const doc = liveDocs.find(
+      const doc = allDocs.find(
         (doc2) => doc2.hash === (row && "aliasOf" in row ? row.aliasOf : hash2)
       );
       if (doc) return rewriteTooltipGlobals(doc, priorRename);
     };
     for (const row of Object.values(live.perks)) {
-      if (!("editor" in row)) continue;
+      if (!("editor" in row) || scope && !scope.has(row.hash)) continue;
       for (const lang of languages2) {
         const cell = row.editor[lang];
         if (!cell || !conflicts(cell.main) && !conflicts(cell.secondary)) continue;
@@ -34057,14 +34167,14 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
     if (kind2 === "titles") titleNames.add(from);
   }
   const rewritten = /* @__PURE__ */ new Map();
-  const updatedDocs = liveDocs.map((prior) => {
+  const updatedDocs = allDocs.map((prior) => {
     const doc = renames.length ? rewriteTooltipGlobals(prior, renames) : prior;
     if (doc !== prior) rewritten.set(doc.hash, doc);
     return doc;
   });
   if (selected.some(({ kind: kind2 }) => kind2 === "variables")) {
     for (const tooltip of updatedDocs)
-      for (const [lang, cell] of Object.entries(tooltip.text))
+      for (const [lang, cell] of scope && !scope.has(tooltip.hash) ? [] : Object.entries(tooltip.text))
         assertLinkVariableValues(
           cell.text,
           `Tooltip ${tooltip.custom?.name || tooltip.hash} (${lang})`,
@@ -34113,7 +34223,7 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
   const refills = refillPublishedDocuments(
     live,
     live,
-    updatedDocs,
+    scope ? updatedDocs.filter(({ hash: hash2 }) => scope.has(hash2)) : updatedDocs,
     oldOptions,
     publishedOptions,
     void 0,
@@ -34262,8 +34372,8 @@ function refillImportedTooltips(pub, tree, plan, documents, aliases, exported) {
   Object.assign(plan.refills, refills);
   plan.live = { ...plan.live, perks: { ...plan.live.perks, ...refills } };
 }
-function planInPlaceRelease(pub, tree, live, selection2, maintainer, hasTooltipSelection = false, inspectRefusals = false, testNativeBaseEnhanced = false) {
-  const plan = (items) => selectedRelease(pub, tree, live, items, maintainer, testNativeBaseEnhanced);
+function planInPlaceRelease(pub, tree, live, selection2, maintainer, hasTooltipSelection = false, inspectRefusals = false, testNativeBaseEnhanced = false, review) {
+  const plan = (items) => selectedRelease(pub, tree, live, items, maintainer, testNativeBaseEnhanced, review);
   const refusals = [];
   try {
     return { ...plan(selection2), globals: selection2.map(({ id }) => id), refusals };
@@ -34378,6 +34488,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
   }
   const pending = pendingEntries(published.store, saved);
   let testNativeBaseEnhanced;
+  let review;
   const globalsPending = pending.map((entry) => {
     const previous = published.store.entries.find(({ id }) => id === entry.id);
     const renamed = previous && !previous.tombstone && !entry.tombstone && previous.name !== entry.name;
@@ -34387,6 +34498,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
     let renameOnly = false;
     try {
       testNativeBaseEnhanced ??= pub.testNativeBaseEnhancedAt(tree, live);
+      review ??= new ReviewRun(pub, tree, input2, { published, saved }, testNativeBaseEnhanced);
       const plan = planInPlaceRelease(
         pub,
         tree,
@@ -34395,7 +34507,8 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
         true,
         false,
         false,
-        testNativeBaseEnhanced
+        testNativeBaseEnhanced,
+        review
       );
       affected = [.../* @__PURE__ */ new Set([...Object.keys(plan.refills).map(Number), ...plan.rewritten.keys()])];
       renameOnly = !!renamed && Object.keys(plan.refills).length === 0 && stableStringify(sourceIdentity({ ...previous, name: entry.name })) === stableStringify(sourceIdentity(entry));
