@@ -215,8 +215,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `5c8e2fc17c2491a9752bb605bb6d0211813d2580` (v2).
-Runtime SHA-256: `b460f9efed4714fe22d69aa37e4f0eabc564cd8fccd9bc780b861e5318a49bd7`.
+Current template source: `0de792f27cdbfbba018c31fc2840087575e5d9c2` (v2).
+Runtime SHA-256: `63974166934855b364347bc0964c52ca4127e7255a7f08eea4a68e7b9ba485b7`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -321,9 +321,11 @@ Worker's /reports) on editor-data-bundle, and writes them in one commit for one 
 The lists come from the editor's own code (apps/web/src/features/reports/reportItems.ts): owners,
 variants, and alias-group members as the editor reads them, with the generator's category ids and
 `generatorCommit` = `generatorSha`. They need the generator's categories.json at `generatorSha` in
-config.json as `aliasFacts.categories` (install.mjs refuses a config without it). Without it, or if
-building them fails, the previous lists carry forward unchanged, like every other file of the
-previous bundle. Install retires editor-data's scripts/build-report-items.mjs, which the former
+config.json as `aliasFacts.categories`, and `aliasFacts.items` with their icons (install.mjs refuses
+a config without them). Without them, or if building them fails, the previous lists carry forward
+unchanged, like every other file of the previous bundle, and the run shows a
+`Feedback item lists not rebuilt` warning. The build is deterministic: it runs again at the next
+editor-data commit. Install retires editor-data's scripts/build-report-items.mjs, which the former
 `report-items` and `report-items-push` jobs ran from a pinned editor copy.
 
 All editor-data pushes (requests, kicks, saves) start the pipeline. GITHUB_TOKEN bundle pushes

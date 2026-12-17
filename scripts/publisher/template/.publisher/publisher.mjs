@@ -32074,8 +32074,13 @@ var reportItemsFile = "report-items.json";
 var reportItemsWorkerFile = "report-items.worker.json";
 function reportItemFiles(input2, sourceCommit, generatorCommit) {
   const categories = input2.categories.map((c) => ({ ...c, id: historicalCategoryKey(c.id) }));
+  const items = {};
+  for (const [hash2, item] of Object.entries(input2.items)) {
+    if (typeof item.icon !== "string") throw new Error(`Generator item ${hash2} has no icon`);
+    items[hash2] = { ...item, icon: item.icon, categoryId: historicalCategoryKey(item.categoryId) };
+  }
   const data = {
-    items: input2.items,
+    items,
     categories,
     aliases: input2.aliases,
     bundle: { tooltips: input2.tooltips, aliasGroups: input2.aliasGroups }
@@ -32110,7 +32115,7 @@ function reportItemFiles(input2, sourceCommit, generatorCommit) {
       type: categories.find(({ id }) => id === item.categoryId)?.legacyType ?? category2
     };
   }
-  const file2 = (items) => JSON.stringify({ v: 1, sourceCommit, generatorCommit, items }) + "\n";
+  const file2 = (items2) => JSON.stringify({ v: 1, sourceCommit, generatorCommit, items: items2 }) + "\n";
   return { [reportItemsFile]: file2(picker), [reportItemsWorkerFile]: file2(worker) };
 }
 
@@ -41661,11 +41666,10 @@ var Publisher = class _Publisher {
         console.warn("Could not precompute global usages:", error62);
       }
     }
-    if (pinned && composed && aliasFacts.categories) {
+    if (pinned && composed && aliasFacts.categories?.length) {
       try {
         const files = reportItemFiles(
           {
-            // The pinned generator items, in the editor's category ids (core composeAliases input).
             items: aliasFacts.items,
             categories: aliasFacts.categories,
             aliases: composed.aliases,
@@ -41677,6 +41681,7 @@ var Publisher = class _Publisher {
         );
         for (const [path, text] of Object.entries(files)) nextTree[path] = this.git.writeBlob(text);
       } catch (error62) {
+        console.warn("::warning::Feedback item lists not rebuilt");
         console.warn("Could not build the Feedback item lists:", error62);
       }
     }
