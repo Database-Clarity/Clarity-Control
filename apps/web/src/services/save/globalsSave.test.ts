@@ -546,7 +546,8 @@ describe('one Save', () => {
   it('clears the one stored receipt when Retry learns the unanswered save was refused', async () => {
     vi.stubGlobal('indexedDB', {});
     const receipts = new Map<string, unknown>();
-    write.mockImplementation(async (_owner: string, id: string, receipt?: unknown) => {
+    write.mockImplementation(async (...args: unknown[]) => {
+      const [, id, receipt] = args as [string, string, unknown?];
       if (receipt) receipts.set(id, receipt);
       else receipts.delete(id);
     });

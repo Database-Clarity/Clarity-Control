@@ -38,11 +38,19 @@ describe('undo-claims.mjs', () => {
     put(claimPath('variables', 'A'), { id: 'g_old', kind: 'variables', name: 'A' });
     git('add', '.');
     git('commit', '-q', '-m', 'Seed');
-    execFileSync(process.execPath, [
-      resolve('scripts/publisher/undo-claims.mjs'),
-      join(dir, '.git'),
-      'editor-data',
-    ]);
+    // CI has no git identity; the script's commit needs one.
+    const env = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 't',
+      GIT_AUTHOR_EMAIL: 't@t',
+      GIT_COMMITTER_NAME: 't',
+      GIT_COMMITTER_EMAIL: 't@t',
+    };
+    execFileSync(
+      process.execPath,
+      [resolve('scripts/publisher/undo-claims.mjs'), join(dir, '.git'), 'editor-data'],
+      { env },
+    );
     const claim = (name: string) =>
       JSON.parse(git('show', `editor-data:${claimPath('variables', name)}`)) as unknown;
     expect(claim('A')).toEqual({ id: 'g_new', kind: 'variables', name: 'A' });
