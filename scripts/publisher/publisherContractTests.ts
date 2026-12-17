@@ -4254,12 +4254,20 @@ export function registerPublisherContractTests(
     const head = f.git.head(D)!;
     f.pub.bundle();
     const tree = f.git.tree(f.git.head('refs/heads/editor-data-bundle')!);
-    const bundle = f.pub.read<Record<string, any>>(tree, 'bundle.json')!;
-    const file = f.pub.read<Record<string, any>>(tree, 'compendium-copies.json')!;
+    const bundle = f.pub.read<{
+      dataVersion: number;
+      sourceCommit: string;
+      tooltips: Record<string, object>;
+      compendiumLinks: Record<string, { copy: string }>;
+    }>(tree, 'bundle.json')!;
+    const file = f.pub.read<{ sourceCommit: string; copies: Record<string, object> }>(
+      tree,
+      'compendium-copies.json',
+    )!;
     expect(bundle.dataVersion).toBe(1);
     expect([bundle.sourceCommit, file.sourceCommit]).toEqual([head, head]);
     expect(bundle.tooltips[123]).not.toHaveProperty('compendium');
-    const { copy, ...link } = bundle.compendiumLinks[123];
+    const { copy, ...link } = bundle.compendiumLinks[123]!;
     expect({ ...link, snapshot: file.copies[copy] }).toEqual(compendium);
     expect(f.git.head(D)).toBe(head);
   });
