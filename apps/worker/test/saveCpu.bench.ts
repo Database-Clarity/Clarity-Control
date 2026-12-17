@@ -289,7 +289,7 @@ export default {async fetch(req){
  if(globalThis.__saveName!==name){globalThis.__scheduleCpu={files:new Map(f.files),aliases:data.aliases};globalThis.__saveName=name;globalThis.__saveGenerator=data.generator;globalThis.__saveEnv={...data.env};globalThis.__saveExportRows=undefined;}
  globalThis.__saveCount=0;
  const s=f.spec;
- const r=await worker.fetch(new Request('https://cpu.invalid'+s.path,{method:'POST',headers:{Authorization:'Bearer '+data.token,'Content-Type':'application/json'},body:JSON.stringify(s.body)}),globalThis.__saveEnv,{waitUntil(){}});
+ const r=await worker.fetch(new Request('https://cpu.invalid'+s.path+'?dataVersion=1',{method:'POST',headers:{Authorization:'Bearer '+data.token,'Content-Type':'application/json'},body:JSON.stringify(s.body)}),globalThis.__saveEnv,{waitUntil(){}});
  const body=await r.text(); if(r.status!==s.status)throw Error(name+': '+r.status+' '+body);
  return Response.json({status:r.status,subrequests:globalThis.__saveCount,exportRows:globalThis.__saveExportRows,tokenCount:f.tokenCount});
 }};`,

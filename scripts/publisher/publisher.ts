@@ -84,6 +84,8 @@ import {
   composeAliases,
   type AliasItems,
   sandboxPointersPath,
+  compendiumCopiesFile,
+  dataVersion,
   sandboxPointersSchema,
   currentSaveStagePaths,
   type PublishPayload,
@@ -118,6 +120,7 @@ import {
   type BatchPublishPayload,
 } from '@clarity/core/schedule';
 import { stampUploads } from '../../apps/worker/src/stamp.js';
+import { splitCompendiumCopies } from './compendiumCopies.js';
 import { bundleGlobalUsages } from '../../apps/web/src/features/globals/usages.js';
 import {
   globalUsagesFile,
@@ -4371,10 +4374,13 @@ export class Publisher {
     }
     const englishChanged = this.englishChanged(t, tooltips);
     const inPlace = bundleInPlaceReview(this, t, fence, tooltips);
+    const split = splitCompendiumCopies(tooltips);
     const bundle = {
+      dataVersion,
       sourceCommit: h,
       generatedAt: new Date(this.options.now()).toISOString(),
-      tooltips,
+      tooltips: split.tooltips,
+      compendiumLinks: split.links,
       permissions: permissionsSchema.parse(this.read(t, 'config/permissions.json')),
       pushed: inPlace.pushed,
       // Preserve malformed config too: omitting it would resurrect archived members in readers.
@@ -4398,7 +4404,8 @@ export class Publisher {
       publishQueue,
       ...(scheduledQueue.length ? { scheduledQueue } : {}),
       globalsPending: inPlace.globalsPending,
-      globalsReviewImports: inPlace.reviewImports,
+      // Review reads only the text of these.
+      globalsReviewImports: splitCompendiumCopies(inPlace.reviewImports).tooltips,
       ...(scoped ? { translationPublish: scoped.value } : {}),
       ...(Object.keys(inPlace.reviewDefinitions).length
         ? { globalsReviewDefinitions: inPlace.reviewDefinitions }
@@ -4421,7 +4428,13 @@ export class Publisher {
     const aliasFacts = this.options.aliasFacts;
     // Older installations did not pin the full generator items. They still publish a usable
     // catalogue, and the editor uses its compatibility calculation until the config is updated.
-    const nextTree: Tree = { ...oldTree, 'bundle.json': this.git.writeBlob(json(bundle)) };
+    const nextTree: Tree = {
+      ...oldTree,
+      'bundle.json': this.git.writeBlob(json(bundle)),
+      [compendiumCopiesFile]: this.git.writeBlob(
+        JSON.stringify({ sourceCommit: h, copies: split.copies }) + '\n',
+      ),
+    };
     delete nextTree[globalUsagesFile];
     if (catalog && aliasFacts?.generatorSha === this.options.generatorSha && aliasFacts.items) {
       try {
@@ -4460,8 +4473,9 @@ export class Publisher {
         console.warn('Could not precompute global usages:', error);
       }
     }
-    // Publish the catalogue and usages in one tree. The rest of the tree, including the report
-    // catalogs rebuilt by the report-items job, is carried forward byte-identical.
+    // Publish the bundle, its Compendium copies, and the usages in one tree. The rest of the tree,
+    // including the report catalogs rebuilt by the report-items job, is carried forward
+    // byte-identical.
     const c = this.git.commit(old, nextTree, `Bundle ${h}`, appCredits);
     this.git.cas(ref, old, c);
   }

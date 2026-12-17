@@ -520,6 +520,7 @@ async function child(name) {
   const { files, members } = await state(name, real, lib);
   globalThis.__scheduleCpu = { files, aliases: ALIASES };
   const spec = name.startsWith('cron') ? null : await request(name, real, members, lib);
+  const method = spec?.method ?? 'POST';
   const bodyText = spec?.body === undefined ? undefined : JSON.stringify(spec.body);
   const invoke = async () => {
     if (!spec) {
@@ -528,8 +529,8 @@ async function child(name) {
       return;
     }
     const response = await lib.default.fetch(
-      new Request(`https://cpu.invalid${spec.path}`, {
-        method: spec.method ?? 'POST',
+      new Request(`https://cpu.invalid${lib.withDataVersion(spec.path, method)}`, {
+        method,
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         ...(bodyText === undefined ? {} : { body: bodyText }),
       }),

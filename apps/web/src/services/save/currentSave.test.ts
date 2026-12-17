@@ -25,8 +25,7 @@ vi.mock('./atomicSave', async (original) => ({
 const atomicPost = vi.mocked(atomicSave);
 vi.mock('../apiAuth', async (original) => ({
   ...(await original<object>()),
-  endpoint: (path: string) => `https://worker.test${path}`,
-  authorization: () => ({}),
+  apiRequest: (path: string, init: RequestInit) => fetch(`https://worker.test${path}`, init),
 }));
 vi.mock('./validationWorker', async () => {
   const { saveChunks } = await import('./chunks');

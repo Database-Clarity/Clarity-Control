@@ -222,7 +222,9 @@ await new Promise((ready, fail) => {
   child.once('exit', (code) => fail(new Error(`worker child exited ${code}`)));
 });
 const call = async (method, path, body, token) => {
-  const response = await fetch(`${workerUrl}${path}`, {
+  // The Worker asks /save for the data version first; a partner is refused either way.
+  const version = path === '/save' ? '?dataVersion=1' : '';
+  const response = await fetch(`${workerUrl}${path}${version}`, {
     method,
     headers: {
       Origin: appOrigin,

@@ -70,7 +70,9 @@ describe('authenticated globals transport', () => {
       message: 'Sync pending: source proof is stale',
     });
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch.mock.calls[0][0]).toBe(`https://worker.example/globals/${entry.id}/body`);
+    expect(fetch.mock.calls[0][0]).toBe(
+      `https://worker.example/globals/${entry.id}/body?dataVersion=1`,
+    );
 
     fetch.mockResolvedValueOnce(
       reply(
@@ -86,7 +88,7 @@ describe('authenticated globals transport', () => {
         mutation: { operation: 'create', kind: 'variables', name: 'Fresh', lang: 'en', body: '1' },
       }),
     ).toEqual({ kind: 'retry', message: 'Sync pending' });
-    expect(fetch.mock.calls[1][0]).toBe('https://worker.example/globals');
+    expect(fetch.mock.calls[1][0]).toBe('https://worker.example/globals?dataVersion=1');
 
     fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const offline = await (await transport()).entry(entry.id);

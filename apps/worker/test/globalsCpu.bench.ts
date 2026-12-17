@@ -121,7 +121,7 @@ export default { async fetch(request, env) {
   globalsSwitch.enabled = () => name !== 'off';
   const spec = data.specs[name];
   globalThis.__globalsCount = 0;
-  const response = await worker.fetch(new Request('https://cpu.invalid' + spec.path, {
+  const response = await worker.fetch(new Request('https://cpu.invalid' + spec.path + (spec.method === 'GET' ? '' : '?dataVersion=1'), {
     method: spec.method,
     headers: { Authorization: 'Bearer ' + data.token, 'Content-Type': 'application/json' },
     ...(spec.body ? { body: JSON.stringify(spec.body) } : {}),

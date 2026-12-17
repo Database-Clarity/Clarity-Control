@@ -1,6 +1,13 @@
 import * as z from 'zod/mini';
 import { languages } from '../../../../packages/core/src/languageCodes';
 import { dropRejectedSession, sessionToken } from './session';
+import {
+  dataVersionMessage,
+  dataVersionStatus,
+  withDataVersion,
+} from '../../../../packages/core/src/dataVersion';
+import { noteRefusedVersion } from './dataVersion';
+import { assertCopiesLoaded } from './pendingCopy';
 export {
   setSession,
   clearSession,
@@ -85,13 +92,17 @@ export function endpoint(path: string): string {
   return `${apiUrl}${path}`;
 }
 
-export function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
+export async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
+  assertCopiesLoaded(init.body);
   const headers = new Headers(init.headers);
   for (const [name, value] of Object.entries(authorization())) headers.set(name, value);
-  return fetch(endpoint(path), { ...init, credentials: 'omit', headers });
+  const url = endpoint(withDataVersion(path, init.method));
+  const response = await fetch(url, { ...init, credentials: 'omit', headers });
+  return noteRefusedVersion(response, path, init.method);
 }
 
 export async function failure(response: Response): Promise<never> {
+  if (response.status === dataVersionStatus) throw new Error(dataVersionMessage);
   // The status is known even when the body drops: never report it as a network error.
   const body = await response.text().catch(() => '');
   throw new Error(`API HTTP ${response.status}: ${body}`);

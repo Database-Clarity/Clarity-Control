@@ -11,7 +11,10 @@ import {
   type Lang,
   type Tooltip,
 } from '@clarity/core';
+import { isPendingLink } from '../../services/pendingCopy';
+import { useDataStore } from '../../stores/data';
 import { CompendiumDiff } from '../compendium/CompendiumDiff';
+import { CopiesPending } from '../compendium/CopiesPending';
 import { SourceRef } from '../compendium/SourceRef';
 import { linkLocation } from '../compendium/sourceLocation';
 import { useCompendiumStore } from '../compendium/store';
@@ -173,6 +176,10 @@ export function CompendiumChanges({
   before: Tooltip | null;
   current: Tooltip;
 }) {
+  const copiesReady = useDataStore((state) => state.copies === 'ready');
+  const links = [before?.compendium, current.compendium];
+  // One version read from history and one still waiting for its copy cannot be compared yet.
+  if (!copiesReady && links[0] !== links[1] && links.some(isPendingLink)) return <CopiesPending />;
   return (
     <>
       {(before?.compendium || current.compendium) &&

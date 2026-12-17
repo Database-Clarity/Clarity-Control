@@ -279,6 +279,22 @@ describe('every kind of unsaved work', () => {
     expect(buckets.get(batchBucket)).toEqual({});
   });
 
+  it('moves a draft stored while its Compendium copy was loading, with the name of that copy', async () => {
+    const link = {
+      gid: '1',
+      rowKey: 'Row',
+      snapshotAt: '2026-10-01T00:00:00Z',
+      copy: 'a'.repeat(32),
+    };
+    const pending = { ...draft(1, 'mine'), pendingLinks: { base: link, next: link } };
+    const old = memoryIO({ 'tooltips:user:7': { 1: pending } });
+    const { snapshot: sent, unreadable } = await collectSnapshot(old.io);
+    expect(unreadable).toEqual([]);
+    const target = memoryIO();
+    for (let time = 0; time < 2; time++) await applySnapshot(sent, target.io);
+    expect(target.buckets.get('tooltips:user:7')).toEqual({ 1: pending });
+    expect(target.writes).toEqual(['tooltips:user:7']);
+  });
   it('a batch draft that differs is never parked among the tooltip drafts', async () => {
     const { io, writes } = memoryIO({ [batchBucket]: { [batch]: draft(5, 'mine') } });
     const { outcome } = await applySnapshot(

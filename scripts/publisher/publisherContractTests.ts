@@ -4242,6 +4242,35 @@ export function registerPublisherContractTests(
       );
     },
   );
+  it('moves Compendium copies to their own file in the same commit, and stores them as before', async () => {
+    const f = await setup();
+    const compendium = {
+      gid: '1',
+      rowKey: 'Row',
+      snapshot: { plain: 'Copy', runs: [{ text: 'Copy' }] },
+      snapshotAt: '2026-11-03T00:00:00Z',
+    };
+    f.change(D, { 'tooltips/123.json': { ...f.tooltip, compendium } });
+    const head = f.git.head(D)!;
+    f.pub.bundle();
+    const tree = f.git.tree(f.git.head('refs/heads/editor-data-bundle')!);
+    const bundle = f.pub.read<{
+      dataVersion: number;
+      sourceCommit: string;
+      tooltips: Record<string, object>;
+      compendiumLinks: Record<string, { copy: string }>;
+    }>(tree, 'bundle.json')!;
+    const file = f.pub.read<{ sourceCommit: string; copies: Record<string, object> }>(
+      tree,
+      'compendium-copies.json',
+    )!;
+    expect(bundle.dataVersion).toBe(1);
+    expect([bundle.sourceCommit, file.sourceCommit]).toEqual([head, head]);
+    expect(bundle.tooltips[123]).not.toHaveProperty('compendium');
+    const { copy, ...link } = bundle.compendiumLinks[123]!;
+    expect({ ...link, snapshot: file.copies[copy] }).toEqual(compendium);
+    expect(f.git.head(D)).toBe(head);
+  });
   it('bundle.json never copies entry marks', async () => {
     const f = await setup();
     for (const marks of [
@@ -4535,7 +4564,12 @@ export function registerPublisherContractTests(
     f.pub.bundle();
     const tree = f.git.tree(f.git.head(ref)!);
     expect(Object.keys(tree).sort()).toEqual(
-      ['bundle.json', 'report-items.json', 'report-items.worker.json'].sort(),
+      [
+        'bundle.json',
+        'compendium-copies.json',
+        'report-items.json',
+        'report-items.worker.json',
+      ].sort(),
     );
     for (const [p, bytes] of Object.entries(catalogs)) expect(f.git.blob(tree[p]!)).toBe(bytes);
     expect(f.pub.read<{ sandboxPointers: unknown }>(tree, 'bundle.json')!.sandboxPointers).toEqual(
@@ -4587,7 +4621,9 @@ export function registerPublisherContractTests(
     const carried = (next: string, parent: string, sourceCommit: string) => {
       const before = f.git.tree(parent),
         after = f.git.tree(next);
-      expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
+      expect(Object.keys(after).sort()).toEqual(
+        [...new Set([...Object.keys(before), 'compendium-copies.json'])].sort(),
+      );
       for (const p of Object.keys(catalogs)) {
         expect(after[p]).toBe(before[p]);
         expect(f.git.blob(after[p])).toBe(catalogs[p as keyof typeof catalogs]);

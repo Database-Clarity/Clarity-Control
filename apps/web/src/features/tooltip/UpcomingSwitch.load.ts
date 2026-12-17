@@ -21,7 +21,7 @@ import {
 } from '@clarity/core/schedule';
 import type { EditorData } from '../../stores/data';
 import { listBatches, readBatch, readBatchMembers } from '../../services/scheduled/api';
-import { useDataStore } from '../../stores/data';
+import { useDataStore, whenCopiesReady } from '../../stores/data';
 import {
   upcomingStore,
   type BatchLoad,
@@ -174,7 +174,12 @@ export function ensureBatch(id: string) {
   if (!load || load.state !== 'ready') setLoad(id, { state: 'loading', revision: batch.revision });
   // batch.json at the same head says which revision these members are: the listed revision can be
   // newer than the head (the index is advisory; the client overlays what it saw since).
-  Promise.all([readBatchMembers(head, id, batch.hashes), readBatch(head, id)]).then(
+  // Members are compared with whole current tooltips.
+  Promise.all([
+    readBatchMembers(head, id, batch.hashes),
+    readBatch(head, id),
+    whenCopiesReady(),
+  ]).then(
     ([found, atHead]) => {
       if (reading.get(id) === batch.revision) reading.delete(id);
       if (open.get(id)?.revision !== batch.revision) return;

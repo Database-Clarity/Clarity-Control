@@ -1,8 +1,11 @@
 import type { CompendiumLink, Tooltip } from '@clarity/core';
+import { isPendingLink } from '../../services/pendingCopy';
+import { useDataStore } from '../../stores/data';
 import { useSettingsStore } from '../../stores/settings';
 import { RightPane, RightPaneHeader } from '../../ui/RightPane';
 import { When } from '../../ui/When';
 import { CellScale } from './CompendiumDiff';
+import { CopiesPending } from './CopiesPending';
 import { ScaleControl } from './ScaleControl';
 import { RichCell } from './RichCell';
 import { SheetCell, SheetColoursToggle } from './sheetSurface';
@@ -21,6 +24,7 @@ export function SavedCompendiumPane({ base, name }: { base: Tooltip; name?: stri
   const scale = useSettingsStore((state) => state.device.compendiumScale);
   const link = base.compendium;
   const where = link ? savedLocation(link) : undefined;
+  const loading = useDataStore((state) => state.copies !== 'ready') && isPendingLink(link);
   return (
     <RightPane
       className={styles.pane}
@@ -49,11 +53,15 @@ export function SavedCompendiumPane({ base, name }: { base: Tooltip; name?: stri
               </span>
               <SourceRef location={where} />
             </p>
-            <CellScale scale={scale}>
-              <SheetCell background={link.snapshot.background}>
-                <RichCell cell={link.snapshot} />
-              </SheetCell>
-            </CellScale>
+            {loading ? (
+              <CopiesPending />
+            ) : (
+              <CellScale scale={scale}>
+                <SheetCell background={link.snapshot.background}>
+                  <RichCell cell={link.snapshot} />
+                </SheetCell>
+              </CellScale>
+            )}
           </>
         ) : (
           <p className={`${styles.meta} ${styles.savedEmpty}`}>

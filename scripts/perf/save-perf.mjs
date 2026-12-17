@@ -72,7 +72,7 @@ try {
             const req = route.request(),
               url = req.url();
             if (req.method() !== 'GET') {
-              if (url === origin + '/api/save') {
+              if (url.split('?')[0] === origin + '/api/save') {
                 requests++;
                 requestAt = await route
                   .request()

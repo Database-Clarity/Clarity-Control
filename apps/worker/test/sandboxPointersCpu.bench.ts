@@ -15,6 +15,7 @@ import {
   type Aliases,
   type SandboxConflicts,
   type Tooltip,
+  withDataVersion,
 } from '@clarity/core';
 import worker from '../src/index.js';
 import { signToken } from '../src/crypto.js';
@@ -153,7 +154,7 @@ it('measures sandbox picks route CPU', { timeout: 600_000 }, async () => {
     mockCpu = 0;
     const before = performance.now();
     const response = await worker.fetch(
-      new Request(`https://api.example${path}`, {
+      new Request(`https://api.example${withDataVersion(path, method)}`, {
         method,
         headers: { Authorization: `Bearer ${token}`, Origin: env.SITE_ORIGIN },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { vi } from 'vitest';
-import { type Aliases, type Permissions, type Tooltip } from '@clarity/core';
+import { withDataVersion, type Aliases, type Permissions, type Tooltip } from '@clarity/core';
 import worker from '../src/index.js';
 import { signToken } from '../src/crypto.js';
 import type { Env } from '../src/types.js';
@@ -224,7 +224,7 @@ export class Fixture {
       this.env.SESSION_SECRET,
     );
     return worker.fetch(
-      new Request(`https://api.example${path}`, {
+      new Request(`https://api.example${withDataVersion(path, method)}`, {
         method,
         headers: { Authorization: `Bearer ${token}`, Origin: this.env.SITE_ORIGIN },
         ...(value === undefined ? {} : { body: JSON.stringify(value) }),

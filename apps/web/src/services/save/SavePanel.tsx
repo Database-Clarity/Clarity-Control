@@ -27,6 +27,7 @@ import {
   type BeginResult,
 } from '../../stores/conflicts';
 import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
+import { fillDraftCopies } from '../../stores/draftCopies';
 import { usePreviewReviewStore } from '../../stores/previewReview';
 import { publishLanguages } from '../../features/auth/permissions';
 import { CompendiumDiff } from '../../features/compendium/CompendiumDiff';
@@ -44,6 +45,7 @@ import { requestSaveValidation } from './validationWorker';
 import { liveFallback, noImpactAvailable } from './fallback';
 import type { TooltipValidationIssue } from '@clarity/core';
 import {
+  cancelWaitingSave,
   currentOpener,
   useSaveProgress,
   useSaveState,
@@ -89,10 +91,12 @@ export function SaveController() {
   // Conflict rows and their saved copy follow the drafts of the signed-in account.
   useEffect(() => useConflictStore.getState().start(), []);
   useEffect(startSaveRecovery, []);
+  useEffect(() => fillDraftCopies(useDraftStore), []);
   useLayoutEffect(() => {
     // Auth can change before the draft store finishes switching to the new owner.
     const reset = () => {
       kept.current = null;
+      cancelWaitingSave();
       useSaveState.getState().close();
     };
     const auth = useAuthStore.subscribe((now, before) => {

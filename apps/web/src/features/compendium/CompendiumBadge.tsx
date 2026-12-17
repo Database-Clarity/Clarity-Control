@@ -29,12 +29,14 @@ export function useCompendiumCount(loads = true): CompendiumCount {
   const editor = useDataStore((state) => state.data);
   const shared = useSharedDecisionSnapshot();
   const { data, error, load } = useCompendiumStore();
+  const copiesReady = useDataStore((state) => state.copies === 'ready');
   useEffect(() => {
     if (!loads || !editor || data) return;
     void load();
+    if (!copiesReady) return;
     const bridge = pendingCompendiumWorker();
     if (bridge) prewarmMatchingSession(editor, bridge);
-  }, [loads, editor, data, load]);
+  }, [loads, editor, data, load, copiesReady]);
   useEffect(() => {
     if (!loads) return;
     const start = () => {

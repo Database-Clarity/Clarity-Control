@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { dataVersionMessage } from '@clarity/core';
 import { useShallow } from 'zustand/react/shallow';
+import { siteOutdated, subscribeSiteOutdated } from '../../services/dataVersion';
+import { retryCopies, useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useNavigate } from 'react-router-dom';
 import { useConflictStore, useOpenConflicts, usePausedForOtherTab } from '../../stores/conflicts';
@@ -18,6 +21,10 @@ import {
   usePublishAttention,
   usePublishAttentionLoader,
 } from '../review/publishAttention';
+
+function nameOf(hash: number): string {
+  return useDataStore.getState().data?.items[hash]?.name || String(hash);
+}
 
 /** Brief storage writes never mount an invisible notice or update the shell. */
 function useSlowDraftSaving() {
@@ -95,7 +102,54 @@ export function useShellNotices(): ShellNotice[] {
   usePublishAttentionLoader();
   const publishAttention = usePublishAttention((state) => state.entries);
   const dismissPublishAttention = usePublishAttention((state) => state.dismiss);
+  const outdated = useSyncExternalStore(subscribeSiteOutdated, siteOutdated, siteOutdated);
+  const copiesFailed = useDataStore((state) => state.copies === 'failed');
+  const refreshFailed = useDataStore((state) => state.refreshFailed);
+  const unreadable = useDataStore((state) => state.data?.bundle.unreadable);
+  const reload = {
+    label: 'Reload',
+    onClick: () =>
+      void useDraftStore
+        .getState()
+        .flush()
+        .then(() => location.reload()),
+  };
   const notices: ShellNotice[] = [];
+
+  if (outdated)
+    notices.push({
+      id: 'site-updated',
+      level: 'alert',
+      text: dataVersionMessage,
+      dismissible: false,
+      actions: [reload],
+    });
+  if (unreadable?.length)
+    notices.push({
+      id: 'unreadable-tooltips',
+      level: 'warning',
+      text: `This version of the site cannot read ${count(unreadable.length, 'tooltip')}: ${unreadable.slice(0, 5).map(nameOf).join(', ')}${unreadable.length > 5 ? `, and ${unreadable.length - 5} more` : ''}. ${unreadable.length === 1 ? 'It' : 'They'} cannot be edited or saved here. Reload the page.`,
+      actions: [reload],
+    });
+  if (copiesFailed)
+    notices.push({
+      id: 'compendium-copies',
+      level: 'warning',
+      text: 'The saved Compendium copies did not load. You can keep editing, but linked tooltips cannot be saved until they do.',
+      actions: [{ label: 'Retry', onClick: retryCopies }],
+    });
+  if (refreshFailed)
+    notices.push({
+      id: 'refresh-failed',
+      level: 'warning',
+      text: 'The refresh failed: the new saved Compendium copies did not load. You still see the data from before.',
+      actions: [
+        {
+          label: 'Retry',
+          onClick: () => void useDataStore.getState().load({ background: true }),
+        },
+      ],
+    });
 
   // A conflict that is not text (a deleted tooltip, the Compendium link…) is answered in a row under
   // the preview, which a narrow window keeps folded: say so, and take the user there.

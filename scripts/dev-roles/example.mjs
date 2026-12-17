@@ -99,7 +99,7 @@ try {
   await page.locator('[data-drafts-review]').click();
   const review = page.getByRole('dialog', { name: 'Review save' });
   const save = page.waitForResponse(
-    (r) => r.url() === directory + '/api/save' && r.request().method() === 'POST',
+    (r) => r.url().split('?')[0] === directory + '/api/save' && r.request().method() === 'POST',
   );
   await review.getByRole('button', { name: 'Save changes' }).click();
   const saved = await save;
@@ -124,7 +124,7 @@ try {
   english.text.en.text += ' Local test.';
   english.text.en.updatedAt = new Date().toISOString();
   english.text.en.updatedBy = translator.login;
-  const denied = await context.request.post(directory + '/api/save', {
+  const denied = await context.request.post(saved.url(), {
     headers: { authorization: saved.request().headers().authorization },
     data: {
       changes: [{ hash: tooltip.hash, base: current, next: english }],
