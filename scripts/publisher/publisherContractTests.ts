@@ -1468,9 +1468,14 @@ export function registerPublisherContractTests(
     // Without pinned categories the previous lists (none here) carry forward.
     f.pub.bundle();
     expect(files()).toEqual([undefined, undefined]);
-    f.options.aliasFacts!.items[124] = { ...f.options.aliasFacts!.items[124]!, icon: '/b.png' };
-    f.options.aliasFacts!.items[123] = { ...f.options.aliasFacts!.items[123]!, icon: '/a.png' };
-    f.options.aliasFacts!.categories = [{ id: 'weapon-trait', legacyType: 'Weapon Trait' }];
+    // Pinned generator items carry their icons, like the real alias facts.
+    const { items } = f.options.aliasFacts!;
+    const icon = (hash: number, path: string) => ({ ...items[hash]!, icon: path });
+    f.options.aliasFacts = {
+      generatorSha: f.options.generatorSha,
+      items: { 123: icon(123, '/a.png'), 124: icon(124, '/b.png') },
+      categories: [{ id: 'weapon-trait', legacyType: 'Weapon Trait' }],
+    };
     const head = f.change(D, { 'notes.json': { changed: true } });
     f.pub.bundle();
     const [picker, worker] = files().map((text) => JSON.parse(text!));

@@ -43,7 +43,12 @@ it('lists what each hash shows, with the generator category ids and legacy types
       3: tooltip(3, 'Base'),
       4: tooltip(4, 'Own text'),
       5: tooltip(5, 'Mod'),
-      6: tooltip(6, 'Old', { archive: true } as Partial<Tooltip>),
+      6: tooltip(6, 'Old', {
+        archive: {
+          removedAt: '2026-12-01T00:00:00Z',
+          lastSeen: { name: 'Item 6', categoryId: 'weapon-part', manifestVersion: '1' },
+        },
+      }),
       7: tooltip(7, 'Word'),
       9: tooltip(9, 'Custom', { custom: { name: 'Custom', categoryId: 'none' } }),
       [showcaseTooltipHash]: tooltip(showcaseTooltipHash, 'Showcase'),
