@@ -109,8 +109,10 @@ export function startSaveRecovery(): () => void {
       error,
       drafts,
     } = useDraftStore.getState();
-    const { data } = useDataStore.getState();
+    const { data, copies } = useDataStore.getState();
     if (stopped || !hydrated || !owner || !data || useSaveState.getState().locked) return;
+    // Receipts are compared with whole saved tooltips.
+    if (copies !== 'ready') return;
     if (generation !== current) {
       generation = current;
       receipts = null;
@@ -254,7 +256,7 @@ export function startSaveRecovery(): () => void {
   }
 
   const stopData = useDataStore.subscribe((value, old) => {
-    if (value.data !== old.data) recover();
+    if (value.data !== old.data || value.copies !== old.copies) recover();
   });
   const stopDrafts = useDraftStore.subscribe((value, old) => {
     if (

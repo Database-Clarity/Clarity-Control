@@ -5,7 +5,7 @@ export { errorMessage } from './httpError';
 async function parseResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
   if (typeof Worker !== 'undefined') {
     // Match schema identity, never just a URL: callers cannot accidentally bypass validation.
-    const [{ bundleSchema }, { itemsSchema }] = await Promise.all([
+    const [{ bundleSchema, copiesSchema }, { itemsSchema }] = await Promise.all([
       import('./bundleSchema'),
       import('./generatorSchema'),
     ]);
@@ -14,7 +14,9 @@ async function parseResponse<T>(response: Response, schema: z.ZodType<T>): Promi
         ? 'bundle'
         : (schema as z.ZodType) === itemsSchema
           ? 'items'
-          : undefined;
+          : (schema as z.ZodType) === copiesSchema
+            ? 'copies'
+            : undefined;
     if (kind) {
       const bytes = await validateInWorker(kind, await response.arrayBuffer());
       return JSON.parse(new TextDecoder().decode(bytes)) as T;

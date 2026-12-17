@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { SaveController } from './SavePanel';
+import { pendingCell } from '../pendingCopy';
 import { useSaveNotice } from './notice';
 import { useSaveState, reviewSaveChanges } from './state';
 import { openDraftSaveReview } from './openReview';
@@ -186,6 +187,25 @@ describe('SaveController save submission', () => {
       expect(message().value).not.toBe('Account A private note');
     },
   );
+
+  it('forgets a Save that still waits for the Compendium copies when the account changes', async () => {
+    await render();
+    const compendium = {
+      gid: '1',
+      rowKey: 'Row',
+      snapshotAt: '2026-11-29T04:00:00Z',
+      snapshot: pendingCell('0'.repeat(32)),
+    };
+    useDataStore.setState({ status: 'ready', copies: 'loading' });
+    const change = { hash: 123, base: { ...tooltip, compendium }, next: { ...edited, compendium } };
+    await act(async () => reviewSaveChanges([change]));
+    expect(useSaveNotice.getState().notice).toContain('Loading the saved Compendium copies');
+    await act(async () => useAuthStore.setState({ user: { id: 2, login: 'bob', role: 'editor' } }));
+    expect(useSaveNotice.getState().notice).toBeNull();
+    change.base.compendium.snapshot = change.next.compendium.snapshot = { plain: '', runs: [] } as never;
+    await act(async () => useDataStore.setState({ copies: 'ready' }));
+    expect(useSaveState.getState().review).toBeNull();
+  });
 
   it('carries the response server time through reconciliation into the reload overlay', async () => {
     const savedAt = Date.now() - 10 * 60 * 1000;

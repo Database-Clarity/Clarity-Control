@@ -3,7 +3,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
-import { publishableHash, type Tooltip } from '@clarity/core';
+import { publishableHash, withDataVersion, type Tooltip } from '@clarity/core';
 import publisherConfig from '../../../config/publisher.json';
 import worker from '../src/index.js';
 import { signToken } from '../src/crypto.js';
@@ -52,7 +52,7 @@ it('measures number-token save and publish routes', async () => {
     },
   };
   const call = async (path: string, body: unknown, expected = 200) => {
-    const request = new Request('https://api.example' + path, {
+    const request = new Request('https://api.example' + withDataVersion(path, 'POST'), {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, Origin: f.env.SITE_ORIGIN },
       body: JSON.stringify(body),

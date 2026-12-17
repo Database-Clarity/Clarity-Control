@@ -10,20 +10,26 @@ import {
   globalsPendingSchema,
   hashSchema,
   languages,
+  compendiumCopiesSchema,
+  compendiumLinkRefSchema,
   type GlobalRecord,
+  type Tooltip,
 } from '@clarity/core';
 import { z } from 'zod';
+import { pendingCell } from './pendingCopy';
+import { readTolerant, tolerant } from './tolerant';
 import { translationPublishSchema } from './translationPublish';
 
-export const bundleSchema = z.object({
+const tooltipKey = z.string().regex(/^\d+$/);
+/** The file, with its tooltips still unread: they are read one by one below. */
+const fileSchema = z.object({
+  /** The data shape it was written with (core dataVersion.ts); absent before version 1. */
+  dataVersion: z.number().int().optional().catch(undefined),
   sourceCommit: z.string().min(1),
   generatedAt: z.string().datetime({ offset: true }),
-  tooltips: z
-    .record(z.string(), tooltipSchema)
-    .refine(
-      (tooltips) => Object.entries(tooltips).every(([key, value]) => key === String(value.hash)),
-      'Tooltip keys must match their hashes',
-    ),
+  tooltips: z.record(tooltipKey, z.unknown()),
+  /** Each linked tooltip's link, naming its copy. Absent while the copies are in the tooltips. */
+  compendiumLinks: z.record(tooltipKey, z.unknown()).optional(),
   permissions: permissionsSchema,
   pushed: pushedSchema,
   /** Accepted groups and archived tooltip removals belong to the same sourceCommit. */
@@ -62,7 +68,7 @@ export const bundleSchema = z.object({
    */
   globalsPending: globalsPendingSchema.optional(),
   /** Published authored sources targeted by numeric imports in Review. */
-  globalsReviewImports: z.record(z.string().regex(/^\d+$/), tooltipSchema).optional(),
+  globalsReviewImports: z.record(tooltipKey, tooltipSchema).optional(),
   /** Published bodies of unchanged entries whose saved references follow a pending rename. */
   globalsReviewDefinitions: z
     .record(globalIdSchema, z.partialRecord(z.enum(languages), z.string()))
@@ -89,7 +95,42 @@ export const bundleSchema = z.object({
     // Informational only: a malformed queue must never make the whole bundle unloadable.
     .catch(undefined),
 });
-export type Bundle = z.infer<typeof bundleSchema> & {
+export type Bundle = Omit<z.infer<typeof fileSchema>, 'tooltips' | 'compendiumLinks'> & {
+  /** A link whose copy is in the copies file holds a stand-in until it loads (pendingCopy.ts). */
+  tooltips: Record<string, Tooltip>;
+  /** Tooltips this build cannot read. They exist, but cannot be shown, edited, or saved here. */
+  unreadable?: number[];
   /** Never fetched: `globals` with this tab's own saves in it (services/globalDrafts.ts). */
   savedGlobals?: readonly GlobalRecord[];
 };
+
+/**
+ * Reads bundle.json so that a newer file does not break a tab on an older build: fields it does
+ * not know are ignored, and a tooltip it cannot read leaves the rest usable (`unreadable`).
+ */
+export const bundleSchema: z.ZodType<Bundle> = tolerant(fileSchema).transform((file) => {
+  const { tooltips: raw, compendiumLinks: links = {}, ...rest } = file;
+  const tooltips: Record<string, Tooltip> = {};
+  const unreadable: number[] = [];
+  for (const [key, value] of Object.entries(raw)) {
+    const tooltip = readTooltip(value, links[key]);
+    if (tooltip && String(tooltip.hash) === key) tooltips[key] = tooltip;
+    else unreadable.push(Number(key));
+  }
+  return { ...rest, tooltips, ...(unreadable.length ? { unreadable } : {}) };
+});
+
+/** The copies file beside it (compendiumCopies.ts). */
+export const copiesSchema = tolerant(compendiumCopiesSchema);
+
+function readTooltip(value: unknown, linkValue: unknown): Tooltip | undefined {
+  if (linkValue === undefined) return readTolerant(tooltipSchema, value).data;
+  const link = readTolerant(compendiumLinkRefSchema, linkValue).data;
+  if (!link || typeof value !== 'object') return;
+  const { copy, ...rest } = link;
+  // The schema never accepts the stand-in, so the link is checked with an empty cell first.
+  const linked = { ...value, compendium: { ...rest, snapshot: { plain: '', runs: [] } } };
+  const tooltip = readTolerant(tooltipSchema, linked).data;
+  if (tooltip?.compendium) tooltip.compendium.snapshot = pendingCell(copy);
+  return tooltip;
+}

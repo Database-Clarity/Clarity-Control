@@ -177,7 +177,7 @@ beforeEach(() => {
   });
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
-    if (request.method === 'POST' && request.url.endsWith('/save')) {
+    if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/save')) {
       onSave?.();
       const forward = () => fixture.fetch(request);
       return saveHook ? saveHook(++saves, forward) : (saves++, forward());

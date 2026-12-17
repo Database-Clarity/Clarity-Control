@@ -217,8 +217,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `fc0495ce75f642e80e717f235e73071aacd1f0ae` (v2).
-Runtime SHA-256: `d05cd50dcd87cd440c81d846c76f95c69ffa8128ed6d65808282e1597b22178d`.
+Current template source: `d3d5ef3427319a0012490fbb2c1bce1a18ecfe36` (v2).
+Runtime SHA-256: `842016e294b8a6aa2e39ed1b1c2acdcc3a65be3bd140c179e8e201f4ac8f86a2`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -246,6 +246,13 @@ This rebuild also carries the previous bundle's other files (the report catalogs
 bundle.json `globals` holds the globals catalogue at the bundle's sourceCommit: every entry in
 catalogue page order plus the public sync header (the Worker's publicGlobalSync), or null when
 the catalogue files are malformed. The editor reads every global from it.
+The same commit writes `compendium-copies.json`: each distinct Compendium copy (a link's
+`snapshot`) once, named by a digest of its content. bundle.json holds the rest of each link in
+`compendiumLinks`, naming its copy, and its tooltips hold no `compendium`; the stored tooltip files
+are unchanged. The editor shows bundle.json first and loads the copies behind it. bundle.json also
+carries `dataVersion` (packages/core/src/dataVersion.ts), which says when to raise it. Install a
+build that raises it, or that moves data out of bundle.json, only after the web and the Worker that
+know that version are live.
 
 The PIN capability `globalsSaveV1` lets an ordinary Save carry globals. The Worker commits edited
 texts itself, together with the tooltips. A save that creates, renames, or removes a global, or
@@ -311,7 +318,8 @@ bundle just published). would-be-commits.json lists prerequisite commits; when c
 no Git bundle is emitted. Otherwise fetch would-be-commits.bundle into a clone containing those
 prerequisites to inspect the simulated heads.
 
-The publisher owns bundle.json and global-usages.json on editor-data-bundle. Each bundle push
+The publisher owns bundle.json, compendium-copies.json, and global-usages.json on
+editor-data-bundle. Each bundle push
 carries every other file of the previous bundle forward byte-identical, so the report catalogs
 (report-items.json and report-items.worker.json, read by web Reports and the Worker's /reports)
 survive it. Two jobs outside the publish concurrency group rebuild them with the original inputs

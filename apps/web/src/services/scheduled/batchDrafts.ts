@@ -17,7 +17,13 @@
 import type { Lang, Tooltip } from '@clarity/core';
 import type { BatchMember } from '@clarity/core/schedule';
 import { createDraftStore, type useDraftStore } from '../../stores/drafts';
-import { createIndexedDbBucket, type DraftStorage, type Drafts } from '../draftStorage';
+import { fillDraftCopies } from '../../stores/draftCopies';
+import {
+  createIndexedDbBucket,
+  withPendingLinks,
+  type DraftStorage,
+  type Drafts,
+} from '../draftStorage';
 import {
   batchBucketKey,
   batchDraftKey,
@@ -41,7 +47,9 @@ export function createBatchDraftStorage(origin?: string): DraftStorage {
     forUser(userId) {
       let storage = users.get(userId);
       if (!storage) {
-        storage = createIndexedDbBucket(batchBucketKey(userId), batchDraftsSchema, origin);
+        storage = withPendingLinks(
+          createIndexedDbBucket(batchBucketKey(userId), batchDraftsSchema, origin),
+        );
         users.set(userId, storage);
       }
       return storage;
@@ -57,6 +65,7 @@ export function createBatchDraftStore(storage: DraftStorage) {
 export type BatchDraftStore = ReturnType<typeof createBatchDraftStore>;
 
 export const useBatchDraftStore = createBatchDraftStore(createBatchDraftStorage());
+fillDraftCopies(useBatchDraftStore);
 
 /**
  * Makes `batch` follow `current`'s account: every account switch of the Current store (a new

@@ -65,7 +65,7 @@ export type SaveResult =
 
 // Sign-in, sessions, `/me`, and authorized requests live in a zod/mini module the public report
 // page loads instead of this one, without the editor's save and settings schemas.
-import { apiRequest, authorization, endpoint, failure } from './apiAuth';
+import { apiRequest, failure } from './apiAuth';
 export {
   apiUrl,
   apiRequest,
@@ -142,10 +142,9 @@ export async function save(
   noTranslationImpact = false,
 ): Promise<SaveResult> {
   const body = JSON.stringify(saveBody(changes, message, noTranslationImpact));
-  const response = await fetch(endpoint('/save'), {
+  const response = await apiRequest('/save', {
     method: 'POST',
-    credentials: 'omit',
-    headers: { ...authorization(), 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json' },
     body,
   });
   return readSaveResult(response);

@@ -63,6 +63,13 @@ describe('conflict markers block saving', () => {
       ).filter((issue) => issue.severity === 'error'),
     ).toEqual([]);
   });
+  it('prepareChanges refuses a tooltip this build could not read', async () => {
+    const data = editorData();
+    data.bundle.unreadable = [123];
+    await expect(
+      prepareChanges([{ hash: 123, base: null, next: tooltip }], user, data),
+    ).rejects.toThrow('this version of the site cannot read it');
+  });
   it('prepareChanges refuses a change with markers before any request', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
     try {

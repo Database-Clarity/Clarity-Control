@@ -14,6 +14,7 @@ import { requestSaveValidation } from './validationWorker';
 export { conflictMarkerIssues, noTooltipYet, validateChanges } from './validation';
 import { enrichTooltip } from './enrichers';
 import { liveFallback } from './fallback';
+import { unreadableMessage } from '../bundle';
 
 /** The Worker's own rules for a global (apps/worker/src/globals/plan.ts), said before the save. */
 function globalPermissionError({ base, next }: Change, user: Me): string | null {
@@ -88,6 +89,11 @@ export async function prepareChanges(
 ): Promise<Change[]> {
   const denied = permissionError(changes, user);
   if (denied) throw new Error(denied);
+  const unreadable = changes.find(
+    ({ hash, global }) => !global && data.bundle.unreadable?.includes(hash),
+  );
+  if (unreadable)
+    throw new Error(`Tooltip ${unreadable.hash}: ${unreadableMessage} Your draft is kept`);
   const noTranslationImpact = options.noTranslationImpact === true;
   if (noTranslationImpact && user.role !== 'maintainer' && user.role !== 'editor')
     throw new Error(

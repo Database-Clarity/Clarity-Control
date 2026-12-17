@@ -92,6 +92,17 @@ export const compendiumLinkSchema = z
     setBonusPieces: z.union([z.literal(2), z.literal(4)]).optional(),
   })
   .strict();
+/** bundle.json `compendiumLinks`: a link whose copy (`snapshot`) is `copies[copy]` in the copies file. */
+export const compendiumLinkRefSchema = compendiumLinkSchema
+  .omit({ snapshot: true })
+  .extend({ copy: z.string().regex(/^[0-9a-f]{32}$/) });
+/** Beside bundle.json, written by the same publisher commit: each distinct copy once. */
+export const compendiumCopiesFile = 'compendium-copies.json';
+export const compendiumCopiesSchema = z.object({
+  sourceCommit: z.string().min(1),
+  copies: z.record(z.string(), compendiumCellSchema),
+});
+export type CompendiumLinkRef = z.infer<typeof compendiumLinkRefSchema>;
 export type CompendiumStyle = z.infer<typeof compendiumStyleSchema>;
 export type CompendiumRun = z.infer<typeof compendiumRunSchema>;
 export type CompendiumCell = z.infer<typeof compendiumCellSchema>;

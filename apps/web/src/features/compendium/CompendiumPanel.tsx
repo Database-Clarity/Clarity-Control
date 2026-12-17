@@ -36,6 +36,7 @@ import { useDataStore } from '../../stores/data';
 import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
 import { useSettingsStore } from '../../stores/settings';
 import { apiUrl } from '../../services/api';
+import { isPendingLink } from '../../services/pendingCopy';
 import { useSaveState } from '../../services/save/state';
 import { canonicalHash, itemFor } from '../navigation/catalog';
 import {
@@ -959,7 +960,7 @@ const PaneContents = memo(function PaneContents({
             )}
             <button
               type="button"
-              disabled={pending}
+              disabled={pending || isPendingLink(link)}
               onClick={() =>
                 updateDraft(base, (tooltip) => {
                   const next = { ...tooltip };

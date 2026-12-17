@@ -16,6 +16,7 @@ import {
   type DraftStorage,
 } from '../services/draftStorage';
 import { isCurrentKey, type DraftKey } from '../services/draftKeys';
+import { fillCopies } from '../services/compendiumCopies';
 import { errorMessage } from '../services/http';
 import { reconcileDrafts } from '../features/conflicts/rebase';
 
@@ -188,7 +189,9 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
           if (latest) latest.ancestor = drafts;
           for (const listener of storedListeners) listener(writer, drafts);
           if (unsaved.get(writer) === recovery) unsaved.delete(writer);
-          if (writerGeneration === generation) set({ error: null, stored: drafts });
+          // It found nothing this tab had not seen. A later change flags the tab after this.
+          if (writerGeneration === generation)
+            set({ error: null, stored: drafts, external: false });
         } catch (error) {
           recovery.error = `Drafts are NOT safely stored: ${errorMessage(error).replace(/\.+$/, '')}. Keep this tab open and retry.`;
           if (writerGeneration === generation)
@@ -307,6 +310,8 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         if (get().error) throw new Error('Fix draft storage (see the alert above) before adopting');
         const unowned = await storage.read();
         if (mine !== generation || get().error) return stale;
+        // As the account's own drafts are (draftCopies.ts), so that equal ones compare equal.
+        for (const { base, next } of Object.values(unowned)) fillCopies([base, next]);
         const current = get().drafts;
         const moved: Drafts = {};
         const left: Drafts = {};

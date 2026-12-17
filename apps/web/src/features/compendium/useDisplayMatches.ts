@@ -1,6 +1,6 @@
 import { startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CompendiumData } from '@clarity/core';
-import type { EditorData } from '../../stores/data';
+import { useDataStore, type EditorData } from '../../stores/data';
 import { isGlobalKey } from '../../services/draftKeys';
 import type { Drafts } from '../../services/draftStorage';
 import { apiUrl } from '../../services/api';
@@ -97,7 +97,9 @@ export function useDisplayMatches(
       document.removeEventListener('input', input, true);
     };
   }, []);
-  const evidence = draftEvidence(editor, drafts);
+  // Drafts made before the copies loaded are matching evidence only once they hold theirs.
+  const copiesReady = useDataStore((state) => state.copies === 'ready');
+  const evidence = copiesReady ? draftEvidence(editor, drafts) : '[]';
   const matchingDrafts = useMemo(
     () => Object.fromEntries(JSON.parse(evidence)) as Drafts,
     [evidence],
@@ -161,7 +163,7 @@ export function useDisplayMatches(
     };
   }, []);
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || !copiesReady) return;
     const bridge = !source ? pendingCompendiumWorker() : undefined;
     if (!source && (!bridge || priorityHash === undefined)) return;
     const previous = source ? memory.get(editor)?.get(source) : undefined;
@@ -287,6 +289,7 @@ export function useDisplayMatches(
     };
   }, [
     editor,
+    copiesReady,
     source,
     matchingDrafts,
     evidence,

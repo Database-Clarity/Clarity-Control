@@ -1,6 +1,7 @@
 import { LoadingSkeleton, useSkeletonVisible } from './ui/Skeleton';
 import { Navigate, useLocation, useParams, useRoutes, type RouteObject } from 'react-router-dom';
 import { LazyCompendiumTab } from './features/compendium/LazyCompendiumTab';
+import { WithCopies } from './features/compendium/CopiesPending';
 import { useDataStore } from './stores/data';
 import { navigationGroups } from './features/navigation/catalog';
 import { AuthCallback } from './features/auth/AuthCallback';
@@ -170,7 +171,11 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'review',
-        element: <ReviewPage />,
+        element: (
+          <WithCopies>
+            <ReviewPage />
+          </WithCopies>
+        ),
         loader: reviewRoute,
         handle: { preload: loadReviewPage },
       },

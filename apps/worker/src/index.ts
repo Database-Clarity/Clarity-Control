@@ -27,6 +27,7 @@ import { inactiveMovesRoute } from './inactiveMoves.js';
 import { marksRoute } from './marks.js';
 import { aliasGroupsRoute } from './aliasGroups.js';
 import { save } from './save.js';
+import { refuseOldDataVersion } from './dataVersion.js';
 import { stageCurrentSave } from './currentSaveStage.js';
 import { globalsRoute, isGlobalsPath } from './globalsRoute.js';
 import { reports, purgeReports } from './reports.js';
@@ -50,6 +51,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     throw new HttpError(503, 'Publisher is not enabled');
   if (request.method === 'GET' && path === '/publish/key') return publishKey(env);
   if (isBatchPath(path)) refuseWhenOff();
+  const refused = refuseOldDataVersion(request.method, url);
+  if (refused) return refused;
   const user = await identity(request, env);
   const github = new GitHub(env);
   if (['GET', 'POST'].includes(request.method) && path === '/alias-groups')
