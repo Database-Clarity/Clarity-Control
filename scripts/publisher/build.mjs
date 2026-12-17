@@ -192,6 +192,8 @@ writeFileSync(
         'aliasGroups',
         'globalsRelease',
         'globalsExportsV1',
+        // Nothing reads it any more, but the installer never drops an installed capability.
+        'globalsConfigWithoutMarksV1',
         'globalsSaveV1',
         'scheduledGlobalsV1',
         'schedulePreparationV1',

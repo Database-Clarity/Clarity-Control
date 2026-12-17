@@ -88,6 +88,7 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
       'aliasGroups',
       'globalsRelease',
       'globalsExportsV1',
+      'globalsConfigWithoutMarksV1',
       'globalsSaveV1',
       'scheduledGlobalsV1',
       'schedulePreparationV1',
