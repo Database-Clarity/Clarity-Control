@@ -2009,7 +2009,12 @@ export function registerPublisherContractTests(
         '.publisher/PIN',
       )!;
       f.change(D, {
-        '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, 'markupBraces'] },
+        // The Worker's checks (here and inside the runtime) read the version; the runtime the names.
+        '.publisher/PIN': {
+          ...pin,
+          publisherVersion: 1,
+          capabilities: [...pin.capabilities, 'markupBraces'],
+        },
       });
     }
     function impactEngine(f: Awaited<ReturnType<typeof setup>>, count?: number) {
@@ -2181,6 +2186,7 @@ export function registerPublisherContractTests(
         f.change(D, {
           '.publisher/PIN': {
             ...pin,
+            publisherVersion: 1,
             capabilities: [
               ...pin.capabilities,
               'elementTags',
@@ -2269,6 +2275,7 @@ export function registerPublisherContractTests(
       f.change(D, {
         '.publisher/PIN': {
           ...pin,
+          publisherVersion: 1,
           capabilities: [...pin.capabilities, 'elementTags', 'aliasUploadStampV1'],
         },
         'live/pushed.json': {
@@ -2709,7 +2716,11 @@ export function registerPublisherContractTests(
         const pin = f.pub.read<{ capabilities: string[] }>(source, '.publisher/PIN')!;
         worker.moveData({
           [globalsInPlacePath]: f.pub.read(source, globalsInPlacePath),
-          '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, 'wholeSelectionV1'] },
+          '.publisher/PIN': {
+            ...pin,
+            publisherVersion: 1,
+            capabilities: [...pin.capabilities, 'wholeSelectionV1'],
+          },
         });
         const endpoint = `/publish?contract=${globalsInPlacePublishContract}`;
         const body = { opId: A, hashes: [200], expected: { 200: expected[enhanced]! }, selection };
