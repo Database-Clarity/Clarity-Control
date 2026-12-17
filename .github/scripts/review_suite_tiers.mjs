@@ -36,6 +36,8 @@ const PUBLISHER_TRIGGERS = [
   'scripts/globals/census.ts',
   'apps/web/src/features/globals/usages.ts',
   'apps/web/src/features/globals/usageStamp.ts',
+  'apps/web/src/services/draftKeys.ts',
+  'apps/web/src/services/globalDrafts.ts',
   'apps/web/src/features/navigation/canonicalHash.ts',
   'apps/web/src/features/editor/references.ts',
   'apps/web/src/services/tooltipImports.ts',
