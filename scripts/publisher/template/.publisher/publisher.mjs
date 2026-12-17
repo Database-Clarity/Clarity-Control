@@ -20727,7 +20727,7 @@ var init_legacy = __esm({
 });
 
 // packages/core/src/compendium/types.ts
-var compendiumStyleSchema, compendiumRunSchema, compendiumCellSchema, compendiumTabSchema, compendiumPositionSchema, compendiumGridCellSchema, compendiumCellOffsetSchema, compendiumCellOffsetsSchema, compendiumRowSchema, compendiumSheetSchema, compendiumDataSchema, compendiumLinkSchema;
+var compendiumStyleSchema, compendiumRunSchema, compendiumCellSchema, compendiumTabSchema, compendiumPositionSchema, compendiumGridCellSchema, compendiumCellOffsetSchema, compendiumCellOffsetsSchema, compendiumRowSchema, compendiumSheetSchema, compendiumDataSchema, compendiumLinkSchema, compendiumLinkRefSchema, compendiumCopiesFile, compendiumCopiesSchema;
 var init_types = __esm({
   "packages/core/src/compendium/types.ts"() {
     "use strict";
@@ -20801,6 +20801,12 @@ var init_types = __esm({
       parts: external_exports.array(external_exports.string()).optional(),
       setBonusPieces: external_exports.union([external_exports.literal(2), external_exports.literal(4)]).optional()
     }).strict();
+    compendiumLinkRefSchema = compendiumLinkSchema.omit({ snapshot: true }).extend({ copy: external_exports.string().regex(/^[0-9a-f]{32}$/) });
+    compendiumCopiesFile = "compendium-copies.json";
+    compendiumCopiesSchema = external_exports.object({
+      sourceCommit: external_exports.string().min(1),
+      copies: external_exports.record(external_exports.string(), compendiumCellSchema)
+    });
   }
 });
 
@@ -24708,7 +24714,7 @@ var init_publishRequest = __esm({
 
 // scripts/publisher/cli.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 import { mkdtempSync as mkdtempSync3, readFileSync as readFileSync2, writeFileSync as writeFileSync2, mkdirSync as mkdirSync2, rmSync as rmSync3, realpathSync as realpathSync2 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import { dirname, join as join4, resolve as resolve3 } from "node:path";
@@ -30633,6 +30639,9 @@ init_freeze();
 init_carry();
 init_numbers();
 
+// packages/core/src/dataVersion.ts
+var dataVersion = 1;
+
 // packages/export/src/converter/converterFunctions/validateReferences.ts
 var validateReferences = (database) => {
   for (const hash2 of [1, 2, 3]) {
@@ -31477,7 +31486,7 @@ function buildLegacy(input2, preset, options = {}) {
 }
 
 // scripts/publisher/publisher.ts
-import { createHash as createHash7, createPublicKey as createPublicKey3, verify as verify3 } from "node:crypto";
+import { createHash as createHash8, createPublicKey as createPublicKey3, verify as verify3 } from "node:crypto";
 init_schedule();
 
 // apps/worker/src/stamp.ts
@@ -31495,6 +31504,24 @@ function stampUploads(entries, changed, livePerks, now, uploader) {
     if (typeof lastUpload === "number") entry.lastUpload = lastUpload;
     if (typeof uploadedBy === "string") entry.uploadedBy = uploadedBy;
   }
+}
+
+// scripts/publisher/compendiumCopies.ts
+import { createHash as createHash2 } from "node:crypto";
+function splitCompendiumCopies(tooltips) {
+  const copies = {};
+  const links = {};
+  const rest = {};
+  for (const [hash2, tooltip] of Object.entries(tooltips)) {
+    const { compendium, ...fields } = tooltip;
+    rest[hash2] = fields;
+    if (!compendium) continue;
+    const { snapshot, ...link } = compendium;
+    const copy = createHash2("sha256").update(stableStringify(snapshot)).digest("hex").slice(0, 32);
+    copies[copy] ??= snapshot;
+    links[hash2] = { ...link, copy };
+  }
+  return { tooltips: rest, links, copies };
 }
 
 // apps/web/src/services/tooltipImports.ts
@@ -32346,7 +32373,7 @@ function editIndex(io, tree, batch, hashes, at) {
 
 // scripts/publisher/globals.ts
 init_zod();
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 
 // packages/export/src/v2/vocabulary.ts
 var configurableFormatVersion = 2;
@@ -33249,7 +33276,7 @@ init_comments();
 init_prepare();
 init_syntax();
 init_zod();
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 
 // scripts/publisher/consumerOutput.ts
 function projectedAssociations(perks, source2, associated, aliases = {}) {
@@ -33729,7 +33756,7 @@ function assertInPlaceDocuments(documents, options) {
     }
 }
 var refusalMessage = (error62) => error62 instanceof ZodError ? error62.issues[0]?.message ?? "Invalid shared definition." : error62 instanceof Error ? error62.message : String(error62);
-var sha2563 = (input2) => createHash2("sha256").update(input2).digest("hex");
+var sha2563 = (input2) => createHash3("sha256").update(input2).digest("hex");
 var definitionDigest = (entry) => sha2563(stableStringify(entry));
 function inPlaceStores(pub, tree) {
   const published = globalPublishedSchema.parse(
@@ -34812,7 +34839,7 @@ function globalTreeOid(tree, prefix, modes = {}) {
       ({ name: name2, oid: oid6, mode }) => Buffer.concat([Buffer.from(`${mode} ${name2}\0`), Buffer.from(oid6, "hex")])
     )
   );
-  return createHash3("sha1").update(`tree ${bytes.length}\0`).update(bytes).digest("hex");
+  return createHash4("sha1").update(`tree ${bytes.length}\0`).update(bytes).digest("hex");
 }
 var intentSchema = external_exports.object({
   version: external_exports.literal(1),
@@ -35732,14 +35759,14 @@ function validateScheduleMembers(hashes, files, pushed, checkUnpublished = true)
 }
 
 // scripts/schedule-prepare/intents.ts
-import { createHash as createHash4, createPublicKey, verify } from "node:crypto";
+import { createHash as createHash5, createPublicKey, verify } from "node:crypto";
 init_schedule();
 var InvalidScheduleIntent = class extends Error {
 };
 function verifiedSource(pub, raw) {
   const envelope2 = scheduleEnvelopeSchema.parse(raw);
   const key = createPublicKey(pub.options.publicKey);
-  if (createHash4("sha256").update(key.export({ type: "spki", format: "der" })).digest("hex") !== pub.options.keyFingerprint || !verify(null, Buffer.from(envelope2.payload), key, Buffer.from(envelope2.sig, "base64")))
+  if (createHash5("sha256").update(key.export({ type: "spki", format: "der" })).digest("hex") !== pub.options.keyFingerprint || !verify(null, Buffer.from(envelope2.payload), key, Buffer.from(envelope2.sig, "base64")))
     throw new InvalidScheduleIntent("Invalid schedule signature or key pin");
   const intent = scheduleIntentSchema.parse(JSON.parse(envelope2.payload));
   if (stableStringify(intent) !== envelope2.payload || intent.repo !== pub.options.repo || intent.dataBranch !== pub.options.dataBranch || intent.liveBranch !== pub.options.liveBranch)
@@ -35774,7 +35801,7 @@ function verifiedRequest(pub, tree, path) {
   const bodyOid = tree[scheduleIntentPaths.body(intent.requestId)];
   if (!bodyOid) throw new InvalidScheduleIntent("Missing submitted schedule bytes");
   const body2 = pub.git.blob(bodyOid);
-  if (Buffer.byteLength(body2) > 300 * 1024 || createHash4("sha256").update(body2).digest("hex") !== intent.bodyDigest || request.bodyDigest !== intent.bodyDigest || request.requestId !== intent.requestId || path !== scheduleIntentPaths.request(intent.requestId) || request.batchId !== intent.batchId || request.requesterId !== intent.requester.id || request.admissionRevision <= intent.expectedRevision)
+  if (Buffer.byteLength(body2) > 300 * 1024 || createHash5("sha256").update(body2).digest("hex") !== intent.bodyDigest || request.bodyDigest !== intent.bodyDigest || request.requestId !== intent.requestId || path !== scheduleIntentPaths.request(intent.requestId) || request.batchId !== intent.batchId || request.requesterId !== intent.requester.id || request.admissionRevision <= intent.expectedRevision)
     throw new InvalidScheduleIntent("Schedule request or submitted bytes mismatch");
   const input2 = JSON.parse(body2);
   if (input2.requestId !== intent.requestId || input2.revision !== intent.expectedRevision)
@@ -36462,7 +36489,7 @@ var SchedulePreparer = class {
 
 // scripts/publisher/currentSave.ts
 init_zod();
-import { createHash as createHash5, createPublicKey as createPublicKey2, verify as verify2 } from "node:crypto";
+import { createHash as createHash6, createPublicKey as createPublicKey2, verify as verify2 } from "node:crypto";
 
 // apps/worker/src/save.ts
 init_zod();
@@ -36780,7 +36807,7 @@ Clarity-Restored-Translation-Revision: ${restored.join(";")}` : ""}`
 }
 
 // scripts/publisher/currentSave.ts
-var sha2564 = (bytes) => createHash5("sha256").update(bytes).digest("hex");
+var sha2564 = (bytes) => createHash6("sha256").update(bytes).digest("hex");
 var pinSchema = external_exports.object({
   sourceSha: external_exports.string(),
   sha256: external_exports.string(),
@@ -37481,7 +37508,7 @@ function keptPayload(payload, held, aliases) {
 var sameHeld = (a, b) => stableStringify(a ?? []) === stableStringify(b ?? []);
 
 // scripts/publisher/translations.ts
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 init_schedule();
 var translationRootsPath = "live/translation-roots.json";
 var translationLivePath = "liveDescriptions.json";
@@ -37550,7 +37577,7 @@ function activeSource(pub, tree, input2, aliases = liveTranslationAliases(input2
     if (!raw || raw.hash !== hash2) return;
     try {
       if (!raw.text.en?.text.trim()) return;
-      const matches2 = (context2) => createHash6("sha256").update(publishableHashInput(raw, context2)).digest("hex") === pushed[hash2];
+      const matches2 = (context2) => createHash7("sha256").update(publishableHashInput(raw, context2)).digest("hex") === pushed[hash2];
       if (matches2(aliases) || incomingAliases(hash2, aliases).length > 0 && matches2({}))
         return raw;
     } catch {
@@ -38290,7 +38317,7 @@ var NamedPartRefusal = class extends ConsumerOutputRejected {
   }
   outcomes;
 };
-var sha2565 = (text) => createHash7("sha256").update(text).digest("hex");
+var sha2565 = (text) => createHash8("sha256").update(text).digest("hex");
 var aliasUploadStampCapability = "aliasUploadStampV1";
 var referenceUploadStampCapability = "referenceUploadStampV1";
 var removalMarker = (hash2) => sha2565(inactiveRemovalInput(hash2));
@@ -38660,7 +38687,7 @@ var Publisher = class _Publisher {
     if (typeof envelope2.payload !== "string" || typeof envelope2.sig !== "string")
       throw new Error("Invalid signed envelope");
     const key = createPublicKey3(this.options.publicKey);
-    const fingerprint = createHash7("sha256").update(key.export({ type: "spki", format: "der" })).digest("hex");
+    const fingerprint = createHash8("sha256").update(key.export({ type: "spki", format: "der" })).digest("hex");
     if (fingerprint !== this.options.keyFingerprint || !verify3(null, Buffer.from(envelope2.payload), key, Buffer.from(envelope2.sig, "base64")))
       throw new Error("Invalid signature or key pin");
     const raw = JSON.parse(envelope2.payload);
@@ -38766,7 +38793,7 @@ var Publisher = class _Publisher {
       return requesterCredits(intent.requester);
     }
     const key = createPublicKey3(this.options.publicKey);
-    if (createHash7("sha256").update(key.export({ type: "spki", format: "der" })).digest("hex") !== this.options.keyFingerprint || typeof envelope2.payload !== "string" || typeof envelope2.sig !== "string" || !verify3(null, Buffer.from(envelope2.payload), key, Buffer.from(envelope2.sig, "base64")))
+    if (createHash8("sha256").update(key.export({ type: "spki", format: "der" })).digest("hex") !== this.options.keyFingerprint || typeof envelope2.payload !== "string" || typeof envelope2.sig !== "string" || !verify3(null, Buffer.from(envelope2.payload), key, Buffer.from(envelope2.sig, "base64")))
       throw new Error("Invalid credit envelope");
     const raw = JSON.parse(envelope2.payload);
     const payload = raw.scope === "translations" ? translationPublishPayloadSchema.parse(raw) : raw.kind === "batch" ? batchPublishPayloadSchema.parse(raw) : raw.staged ? stagedPublishPayloadSchema.parse(raw) : publishPayloadSchema.parse(raw);
@@ -39241,7 +39268,7 @@ var Publisher = class _Publisher {
     const { publisherSha, publisherDigest } = this.options;
     const pin = JSON.stringify([publisherSha, publisherDigest]);
     const presets = hasMoves ? [...deployedLegacyPresets, "clarityV2"] : deployedLegacyPresets;
-    const checkKey = createHash7("sha256").update(JSON.stringify([parent, pin, presets])).update(bytes).digest("hex");
+    const checkKey = createHash8("sha256").update(JSON.stringify([parent, pin, presets])).update(bytes).digest("hex");
     if (this.checkedOutput?.key !== checkKey) {
       const candidate = this.candidateOutput;
       const before = candidate?.commit === parent && candidate.pin === pin ? candidate.after : void 0;
@@ -40316,7 +40343,7 @@ var Publisher = class _Publisher {
     );
     if (runtime && paths3.some((path) => tree[path] !== runtime[path]))
       throw new RefRace("Publisher installation changed during this run");
-    if (this.options.publisherConfigDigest && (!tree[paths3[1]] || createHash7("sha256").update(this.git.blob(tree[paths3[1]])).digest("hex") !== this.options.publisherConfigDigest))
+    if (this.options.publisherConfigDigest && (!tree[paths3[1]] || createHash8("sha256").update(this.git.blob(tree[paths3[1]])).digest("hex") !== this.options.publisherConfigDigest))
       throw new RefRace("Wait for the installed publisher configuration to run");
     if (tree[paths3[0]] || this.options.publisherConfigDigest) {
       const pin = this.read(tree, paths3[0]);
@@ -40893,7 +40920,7 @@ var Publisher = class _Publisher {
     }
     const outcomes = [];
     const tooltips = [];
-    const savedChanges = createHash7("sha256").update(
+    const savedChanges = createHash8("sha256").update(
       `schedule-saved-changes-v1:${payload.batchId}
 `
     );
@@ -41395,10 +41422,13 @@ var Publisher = class _Publisher {
     }
     const englishChanged = this.englishChanged(t, tooltips);
     const inPlace = bundleInPlaceReview(this, t, fence, tooltips);
+    const split = splitCompendiumCopies(tooltips);
     const bundle = {
+      dataVersion,
       sourceCommit: h,
       generatedAt: new Date(this.options.now()).toISOString(),
-      tooltips,
+      tooltips: split.tooltips,
+      compendiumLinks: split.links,
       permissions: permissionsSchema.parse(this.read(t, "config/permissions.json")),
       pushed: inPlace.pushed,
       // Preserve malformed config too: omitting it would resurrect archived members in readers.
@@ -41418,7 +41448,8 @@ var Publisher = class _Publisher {
       publishQueue,
       ...scheduledQueue.length ? { scheduledQueue } : {},
       globalsPending: inPlace.globalsPending,
-      globalsReviewImports: inPlace.reviewImports,
+      // Review reads only the text of these.
+      globalsReviewImports: splitCompendiumCopies(inPlace.reviewImports).tooltips,
       ...scoped ? { translationPublish: scoped.value } : {},
       ...Object.keys(inPlace.reviewDefinitions).length ? { globalsReviewDefinitions: inPlace.reviewDefinitions } : {},
       // The globals catalogue at this same head; null (never a partial list) when malformed,
@@ -41435,7 +41466,13 @@ var Publisher = class _Publisher {
     };
     const catalog = bundle.globals;
     const aliasFacts = this.options.aliasFacts;
-    const nextTree = { ...oldTree, "bundle.json": this.git.writeBlob(json6(bundle)) };
+    const nextTree = {
+      ...oldTree,
+      "bundle.json": this.git.writeBlob(json6(bundle)),
+      [compendiumCopiesFile]: this.git.writeBlob(
+        JSON.stringify({ sourceCommit: h, copies: split.copies }) + "\n"
+      )
+    };
     delete nextTree[globalUsagesFile];
     if (catalog && aliasFacts?.generatorSha === this.options.generatorSha && aliasFacts.items) {
       try {
@@ -41457,8 +41494,8 @@ var Publisher = class _Publisher {
             stamp: {
               version: 1,
               sourceCommit: h,
-              itemsHash: createHash7("sha256").update(items).digest("hex"),
-              aliasesHash: createHash7("sha256").update(importAliases).digest("hex")
+              itemsHash: createHash8("sha256").update(items).digest("hex"),
+              aliasesHash: createHash8("sha256").update(importAliases).digest("hex")
             },
             usages: bundleGlobalUsages(
               { bundle, aliases, items: aliasFacts.items },
@@ -41573,7 +41610,7 @@ var Publisher = class _Publisher {
 
 // scripts/publisher/pipeline.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { createHash as createHash8, createPublicKey as createPublicKey4 } from "node:crypto";
+import { createHash as createHash9, createPublicKey as createPublicKey4 } from "node:crypto";
 import { mkdtempSync as mkdtempSync2, mkdirSync, readFileSync, rmSync as rmSync2, writeFileSync } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import { join as join3, resolve as resolve2 } from "node:path";
@@ -41737,7 +41774,7 @@ function publicationIdentity(repo2, branch = "converter") {
   const log = JSON.parse(repo2.blob(recordTree[paths2(receipt.opId).log]));
   if (log.candidateCommit !== commit2 || !["done", "unchanged"].includes(log.result?.status))
     throw new Error("Publication RECORD differs from receipt");
-  const hash2 = (bytes) => createHash8("sha256").update(bytes).digest("hex");
+  const hash2 = (bytes) => createHash9("sha256").update(bytes).digest("hex");
   const input2 = repo2.blob(tree["liveDescriptions.json"]);
   if (input2.includes(enhancedArrowMarkup)) requireEnhancedEngine(repo2, tree);
   const enginePin = tree[exportEnginePinPath] ? repo2.blob(tree[exportEnginePinPath]).trim() : null;
@@ -41893,7 +41930,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
       });
       if (!response.ok) throw new Error("Worker key unavailable");
       const key = await response.json();
-      const fingerprint = createHash8("sha256").update(createPublicKey4(key.publicKey).export({ type: "spki", format: "der" })).digest("hex");
+      const fingerprint = createHash9("sha256").update(createPublicKey4(key.publicKey).export({ type: "spki", format: "der" })).digest("hex");
       if (key.algorithm !== "Ed25519" || fingerprint !== config2.keyFingerprint || key.fingerprint !== fingerprint)
         throw new Error("Worker key fingerprint mismatch");
       options.publicKey = key.publicKey;
@@ -41979,7 +42016,7 @@ publication=${productionPush ? JSON.stringify(handoff2) : ""}
 }
 function verifyRuntime(root) {
   const pin = JSON.parse(readFileSync(join3(root, "PIN"), "utf8"));
-  if (!/^[0-9a-f]{64}$/.test(pin.verifierSha256) || createHash8("sha256").update(readFileSync(join3(root, "verify-publication.mjs"))).digest("hex") !== pin.verifierSha256 || !/^[0-9a-f]{40}$/.test(pin.sourceSha) || createHash8("sha256").update(readFileSync(join3(root, "publisher.mjs"))).digest("hex") !== pin.sha256)
+  if (!/^[0-9a-f]{64}$/.test(pin.verifierSha256) || createHash9("sha256").update(readFileSync(join3(root, "verify-publication.mjs"))).digest("hex") !== pin.verifierSha256 || !/^[0-9a-f]{40}$/.test(pin.sourceSha) || createHash9("sha256").update(readFileSync(join3(root, "publisher.mjs"))).digest("hex") !== pin.sha256)
     throw new Error("Publisher PIN mismatch");
   return pin;
 }
@@ -42090,7 +42127,7 @@ init_schedule();
 
 // scripts/publisher/productionGlobalsBaseline.ts
 init_zod();
-import { createHash as createHash9 } from "node:crypto";
+import { createHash as createHash10 } from "node:crypto";
 
 // scripts/globals/census.ts
 init_contentHash();
@@ -42234,7 +42271,7 @@ function productionGlobalsBaseline(pub, original, heads) {
     if (stableStringify(pub.read(original, path) ?? null) !== stableStringify(document))
       tree[path] = pub.git.writeBlob(json7(document));
     if (hasTooltipText(document))
-      markers[hash2] = createHash9("sha256").update(publishableHashInput(document, aliases)).digest("hex");
+      markers[hash2] = createHash10("sha256").update(publishableHashInput(document, aliases)).digest("hex");
   }
   tree["live/pushed.json"] = pub.git.writeBlob(json7(markers));
   return tree;
@@ -42555,7 +42592,7 @@ async function main() {
         ...options,
         publisherDigest: pin.sha256,
         verifierDigest: pin.verifierSha256,
-        publisherConfigDigest: flag === "--pipeline-publish" ? createHash10("sha256").update(bytes).digest("hex") : void 0
+        publisherConfigDigest: flag === "--pipeline-publish" ? createHash11("sha256").update(bytes).digest("hex") : void 0
       },
       output2,
       flag === "--pipeline-publish",
