@@ -8,11 +8,11 @@ import {
   hashSchema,
   globalChangeSchema,
   globalsInPlacePath,
-  globalsSaveCapability,
   globalsUnavailableMessage,
   isTranslatable,
   merge3,
   permissionsSchema,
+  pinVersion,
   reconcileNumberMap,
   refreshNumberFallbacks,
   resolveAlias,
@@ -281,7 +281,7 @@ export async function saveChanges(
     let pin: { value: unknown } | undefined = readsPin
       ? { value: current[input.changes.length]?.value }
       : undefined;
-    // The PIN the active exporter's capabilities come from, if this save needs a capability.
+    // The PIN of the active exporter, if this save needs a publisher version.
     const exporterPin = async (tooltip: Tooltip) => {
       if (!publisher || !needsPin(tooltip)) return undefined;
       // A form only the merge brought in (another save at the head): read the PIN now.
@@ -374,11 +374,9 @@ export async function saveChanges(
       return plan;
     });
     if (globals.length) {
-      const capabilities = (pin?.value as { capabilities?: unknown } | undefined)?.capabilities;
       if (
         (snapshot.files[1]?.value as { state?: unknown } | undefined)?.state !== 'active' ||
-        !Array.isArray(capabilities) ||
-        !capabilities.includes(globalsSaveCapability)
+        pinVersion(pin?.value) < 1
       )
         throw new HttpError(503, globalsUnavailableMessage);
     }

@@ -3,16 +3,13 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
   clearedReviewHash,
   inactiveRemovalHash,
-  publishImpactCapability,
   publishImpactPagePath,
   publishImpactProgressPath,
   publishImpactRowsDigest,
   publishContentDigest,
   publishSelectionPartPath,
-  stagedPublishCapability,
   publishMonth,
   publishableHash,
-  wholeSelectionCapability,
   type PublishPayload,
 } from '@clarity/core';
 import { Fixture, makePrivateKey, config, tooltip } from './fixture.js';
@@ -52,9 +49,7 @@ const payload = () => JSON.parse(envelope().payload) as PublishPayload;
 
 it('accepts immutable selection parts before queuing one staged inspection', async () => {
   f.moveData({
-    '.publisher/PIN': {
-      capabilities: [wholeSelectionCapability, publishImpactCapability, stagedPublishCapability],
-    },
+    '.publisher/PIN': { publisherVersion: 1 },
   });
   const url = '/publish?upload=selection';
   const rows = Array.from({ length: 1001 }, (_, index) => ({
@@ -98,14 +93,13 @@ it('accepts immutable selection parts before queuing one staged inspection', asy
   });
 });
 
-it('fences impact previews by publisher capability and returns bounded results to the requester', async () => {
+it('fences impact previews by publisher version and returns bounded results to the requester', async () => {
   const request = { ...value, impact: 'inspect' as const, selection: 'whole' as const };
-  f.moveData({ '.publisher/PIN': { capabilities: [wholeSelectionCapability] } });
+  // A names-only PIN from before generatedPublishImpactV1 reads as version 0.
+  f.moveData({ '.publisher/PIN': { capabilities: ['wholeSelectionV1'] } });
   expect((await f.request('/publish', 'POST', request, 2)).status).toBe(409);
   expect(f.current()[requestPath]).toBeUndefined();
-  f.moveData({
-    '.publisher/PIN': { capabilities: [wholeSelectionCapability, publishImpactCapability] },
-  });
+  f.moveData({ '.publisher/PIN': { publisherVersion: 1 } });
   expect((await f.request('/publish', 'POST', request, 2)).status).toBe(202);
   expect(payload().impact).toBe('inspect');
   expect(Object.keys(f.current()).some((path) => path.startsWith('publish/accounts/'))).toBe(false);
@@ -132,9 +126,7 @@ it('fences impact previews by publisher capability and returns bounded results t
 });
 
 it('returns only pages whose contents match the recorded impact', async () => {
-  f.moveData({
-    '.publisher/PIN': { capabilities: [wholeSelectionCapability, publishImpactCapability] },
-  });
+  f.moveData({ '.publisher/PIN': { publisherVersion: 1 } });
   const request = { ...value, impact: 'inspect', selection: 'whole' };
   expect((await f.request('/publish', 'POST', request, 2)).status).toBe(202);
   const rows = Array.from({ length: 81 }, (_, hash) => ({
@@ -603,7 +595,7 @@ const cleared = {
 };
 async function clearPublished(over: Record<string, unknown> = {}) {
   f.moveData({
-    '.publisher/PIN': { capabilities: ['inactiveMoves', 'clearedRemovals'] },
+    '.publisher/PIN': { publisherVersion: 1 },
     'tooltips/123.json': cleared,
     'live/tooltips/123.json': tooltip(),
     'live/pushed.json': { 123: await publishableHash(tooltip(), f.aliases) },
@@ -612,8 +604,8 @@ async function clearPublished(over: Record<string, unknown> = {}) {
   const marker = await publishableHash(tooltip(), f.aliases);
   return { ...value, expected: { 123: await clearedReviewHash(cleared, marker) } };
 }
-const inPlace = (capabilities: string[]) => ({
-  '.publisher/PIN': { capabilities: ['inactiveMoves', 'globalsInPlaceV1', ...capabilities] },
+const inPlace = (pin: object) => ({
+  '.publisher/PIN': pin,
   'config/globals-in-place.json': {
     state: 'active',
     destination: f.env.LIVE_BRANCH,
@@ -625,26 +617,27 @@ const inPlace = (capabilities: string[]) => ({
 
 it('never gives a publisher from before cleared removals one of them', async () => {
   const url = '/publish?contract=shared-definitions-v1';
-  const input = await clearPublished(inPlace([]));
+  // A names-only PIN from before clearedRemovals reads as version 0.
+  const input = await clearPublished(inPlace({ capabilities: ['inactiveMoves', 'globalsInPlaceV1'] }));
   const refused = await f.request(url, 'POST', input, 2);
   expect(refused.status).toBe(409);
-  expect(await refused.text()).toContain('clearedRemovals');
+  expect(await refused.text()).toContain('Update the installed publisher');
   expect(f.current()[requestPath]).toBeUndefined();
-  // Its other rows go through, and a current publisher needs no extra read.
-  f.moveData({ ...inPlace([]), 'tooltips/123.json': tooltip() });
+  // A current publisher signs the other rows with no extra read.
+  f.moveData({ ...inPlace({ publisherVersion: 1 }), 'tooltips/123.json': tooltip() });
   expect((await f.request(url, 'POST', value, 2)).status).toBe(202);
 });
 
 it('signs a cleared row on an active globals fence without another read', async () => {
   const url = '/publish?contract=shared-definitions-v1';
-  const input = await clearPublished(inPlace(['clearedRemovals']));
+  const input = await clearPublished(inPlace({ publisherVersion: 1 }));
   expect((await f.request(url, 'POST', input, 2)).status).toBe(202);
   const cost = f.subrequests;
   f = new Fixture(appKey);
   f.env.PUBLISH_SIGNING_KEY = generateKeyPairSync('ed25519')
     .privateKey.export({ type: 'pkcs8', format: 'pem' })
     .toString();
-  f.moveData(inPlace(['clearedRemovals']));
+  f.moveData(inPlace({ publisherVersion: 1 }));
   expect((await f.request(url, 'POST', value, 2)).status).toBe(202);
   expect(f.subrequests).toBe(cost);
 });
@@ -762,13 +755,13 @@ it('refuses Exotic publication with an old PIN, and accepts a capable PIN', asyn
   const body = { ...value, expected: { 123: await publishableHash(tagged, f.aliases) } };
   const refused = await f.request('/publish', 'POST', body);
   expect(refused.status).toBe(422);
-  expect((await refused.json()).error).toContain('exoticTags');
+  expect((await refused.json()).error).toContain('older than publisher version 1');
   expect(f.current()[requestPath]).toBeUndefined();
-  f.moveData({ '.publisher/PIN': { capabilities: ['exoticTags'] } });
+  f.moveData({ '.publisher/PIN': { publisherVersion: 1 } });
   expect((await f.request('/publish', 'POST', body)).status).toBe(202);
 });
 
-it('refuses element-tagged text unless the publisher PIN at the data head declares elementTags', async () => {
+it('refuses element-tagged text unless the publisher PIN at the data head is version 1', async () => {
   const tagged = tooltip('Gain <solar Scorch />.');
   f.moveData({ 'tooltips/123.json': tagged });
   const body = { ...value, expected: { 123: await publishableHash(tagged, f.aliases) } };
@@ -780,7 +773,7 @@ it('refuses element-tagged text unless the publisher PIN at the data head declar
     '.publisher/PIN': {
       sourceSha: 'a'.repeat(40),
       sha256: 'b'.repeat(64),
-      capabilities: ['elementTags'],
+      publisherVersion: 1,
     },
   });
   const before = f.subrequests;

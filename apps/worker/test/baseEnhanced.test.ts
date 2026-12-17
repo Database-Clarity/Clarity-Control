@@ -4,7 +4,6 @@ import {
   exportEngineCapabilitiesPath,
   exportEnginePath,
   exportEnginePinPath,
-  testNativeBaseEnhancedCapability,
 } from '@clarity/core';
 import { blobOid, Fixture, makePrivateKey, tooltip } from './fixture.js';
 import { GitHub } from '../src/github.js';
@@ -108,7 +107,7 @@ it('scans every language, including stale translations', async () => {
     baseEnhancedPublishMessage,
   );
 });
-it('admits native import text only for the bound TEST engine and publisher capability', async () => {
+it('admits native import text only for the bound TEST engine and publisher version', async () => {
   f.env.GITHUB_OWNER = 'Database-Clarity';
   f.env.GITHUB_REPO = 'Live-Clarity-Database';
   f.moveData({
@@ -127,7 +126,7 @@ it('admits native import text only for the bound TEST engine and publisher capab
       pinOid: blobOid(pin),
     },
   });
-  const publisher = { capabilities: [testNativeBaseEnhancedCapability] };
+  const publisher = { publisherVersion: 1 };
   const check = (dataPin: unknown) => {
     const github = new GitHub(f.env);
     return refuseBaseEnhanced(github, f.dataHead, [123], {}, [], undefined, {

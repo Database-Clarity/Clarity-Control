@@ -15,9 +15,6 @@ import {
 export * from './aliasGroupOperations.js';
 
 export const aliasGroupsPath = 'config/alias-groups.json';
-export const aliasGroupsCapability = 'aliasGroups';
-/** PIN capability of a publisher build that reads the `removed` map of the alias group config. */
-export const aliasGroupRemovalsCapability = 'aliasGroupRemovals';
 
 const hashKey = z
   .string()

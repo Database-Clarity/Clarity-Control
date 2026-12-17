@@ -61,7 +61,7 @@ function fixture() {
     );
   };
   put('config/permissions.json', { users: { 1: { login: 'alice', role: 'maintainer' } } });
-  put('.publisher/PIN', { capabilities: ['aliasGroups'] });
+  put('.publisher/PIN', { publisherVersion: 1 });
   const tooltip = (hash) => ({
     hash,
     text: { en: { text: 'Café', updatedAt: at, updatedBy: 'alice' } },

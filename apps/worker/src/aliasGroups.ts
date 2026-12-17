@@ -2,14 +2,13 @@ import { z } from 'zod';
 import {
   affectedAliasCanonicals,
   aliasGroupFactsDigest,
-  aliasGroupRemovalsCapability,
-  aliasGroupsCapability,
   aliasGroupsPath,
   aliasGroupsRequestSchema,
   aliasGroupsResponseSchema,
   aliasGroupsSchema,
   aliasesSchema,
   composeAliases,
+  pinVersion,
   emptyAliasGroups,
   hashSchema,
   historicalCategoryKey,
@@ -264,13 +263,8 @@ async function checkImports(
   }
 }
 
-function requirePublisher(pin: RepoFile | null | undefined, capability: string, message: string) {
-  const capabilities = (pin?.value as { capabilities?: unknown } | undefined)?.capabilities;
-  if (
-    !exporter.publisherEnabled() ||
-    !Array.isArray(capabilities) ||
-    !capabilities.includes(capability)
-  )
+function requirePublisher(pin: RepoFile | null | undefined, version: number, message: string) {
+  if (!exporter.publisherEnabled() || pinVersion(pin?.value) < version)
     throw new HttpError(409, message);
 }
 
@@ -476,11 +470,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
   const only = input?.ops.length === 1 ? input.ops[0] : undefined;
   if (only?.op === 'removeMember') {
     // Older publishers reject the config's `removed` map, so removals wait for the new build.
-    requirePublisher(
-      pin,
-      aliasGroupRemovalsCapability,
-      'Removing a group member needs the updated publisher',
-    );
+    requirePublisher(pin, 1, 'Removing a group member needs the updated publisher');
     return removeMember(github, user, head, only, config, storedSandboxPointers(picksFile));
   }
   const { items, generated, conflicts, types } = await generatorFacts(github);
@@ -509,8 +499,8 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
   if (input.ops.some((op) => op.op !== 'reject')) {
     requirePublisher(
       pin,
-      aliasGroupsCapability,
-      'The active publisher must support aliasGroups before changing accepted groups',
+      1,
+      'The active publisher must be version 1 or later before changing accepted groups',
     );
   }
   const next = structuredClone(config);

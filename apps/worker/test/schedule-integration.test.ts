@@ -175,6 +175,12 @@ const batch = () => batchSchema.parse(f.current()[batchPath]);
 const request = (id: string) =>
   scheduleRequestSchema.parse(f.current()[scheduleIntentPaths.request(id)]);
 const member = () => structuredClone(f.current()[memberPath]) as BatchMember;
+/** The installed PIN as an older publisher (names only, version 0) would have written it. */
+const olderPin = () => ({
+  ...(f.current()['.publisher/PIN'] as object),
+  publisherVersion: undefined,
+  capabilities: ['scheduledBatches', 'schedulePreparationV1', 'elementTags'],
+});
 const receipt = (id: string) => pub.receipt(pub.head('converter-v2-test'), id);
 const target = () => new Date(Math.ceil((clock + 15 * 60_000) / 60_000) * 60_000).toISOString();
 async function schedule() {
@@ -240,6 +246,7 @@ beforeEach(async () => {
     '.publisher/PIN': {
       sourceSha: options.publisherSha,
       sha256: options.publisherDigest,
+      publisherVersion: 1,
       capabilities: [
         'scheduledBatches',
         'scheduledGlobalsV1',
@@ -515,12 +522,6 @@ describe('Worker → signed intent → Action → publisher → web', () => {
     'gates Exotic during actual scheduled-save preparation (capable=%s)',
     async (capable) => {
       const accepted = member();
-      if (capable) {
-        const pin = f.current()['.publisher/PIN'] as { capabilities: string[] };
-        f.moveData({
-          '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, 'exoticTags'] },
-        });
-      }
       const next = tooltip('<exo/* keep */tic Gjallarhorn />');
       next.text.en!.updatedAt = new Date(clock).toISOString();
       const queued = await api.queueBatchSave(
@@ -531,12 +532,13 @@ describe('Worker → signed intent → Action → publisher → web', () => {
       );
       expect(queued.request.status).toBe('pending');
       expect(member()).toEqual(accepted);
+      if (!capable) f.moveData({ '.publisher/PIN': olderPin() });
       await prep.drain();
       const status = await api.readBatchStatus(B, undefined, queued.requestId);
       expect(status.request?.status).toBe(capable ? 'completed' : 'needs_attention');
       if (capable) expect(member().proposed.text.en?.text).toBe(next.text.en?.text);
       else {
-        expect(JSON.stringify(status.request?.reasons)).toContain('exoticTags');
+        expect(JSON.stringify(status.request?.reasons)).toContain('older than publisher version 1');
         expect(member()).toEqual(accepted);
       }
     },

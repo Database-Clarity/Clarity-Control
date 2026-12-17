@@ -74,7 +74,7 @@ it('measures number-token save and publish routes', async () => {
     for (let i = 0; i < 21; i++) {
       f.moveData({
         'tooltips/123.json': base,
-        '.publisher/PIN': { capabilities: ['numberTokens'] },
+        '.publisher/PIN': { publisherVersion: 1 },
       });
       let result;
       if (scenario === 'publish') {

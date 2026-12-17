@@ -1,8 +1,8 @@
 # Scheduled batches: Worker (phase P2)
 
 The asynchronous preparation contract is implemented but inactive: `switches.preparation()`
-returns false. Enabling it also requires the installed PIN's `schedulePreparationV1` capability,
-which is absent until the Action preparer and publisher fence are installed. The synchronous
+returns false. Enabling it also requires an installed PIN of publisher version 1, which carries
+the Action preparer and publisher fence. The synchronous
 save and schedule routes remain live. See `admission.ts` for signed, source-bound requests,
 request-ID replay/status, retry, cancellation, and one outstanding mutation per batch.
 
@@ -20,7 +20,7 @@ is admission only: the publisher re-checks everything at the claim (I1).
 - `config/scheduled.json` OFF (the default): every `/batches` route answers 503 before
   authentication, and the per-minute cron makes no I/O. `config/publisher.json` OFF also keeps
   the cron silent and refuses schedule and kick (503).
-- ON, scheduling needs the `.publisher/PIN` capability `scheduledBatches` (422 without it) and
+- ON, scheduling needs `.publisher/PIN` of publisher version 1 (422 without it) and
   the enable-time `PUBLISH_SIGNING_KEY` (503 without it).
 
 ## Caps (CPU gate, root 2026-11-13 option A)

@@ -5,7 +5,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  currentSaveStagingCapability,
   defaultSyncedSettings,
   withDataVersion,
   type Permissions,
@@ -190,7 +189,7 @@ function setup(editorIsPartner = false) {
   fixture.accounts = { grace: { id: 77, login: 'grace', type: 'User' } };
   fixture.moveData({
     'config/permissions.json': permissions(editorIsPartner),
-    '.publisher/PIN': { capabilities: [currentSaveStagingCapability] },
+    '.publisher/PIN': { publisherVersion: 1 },
     'exports/projects/dim.json': dim,
   });
   vi.setSystemTime(Date.now() + 3_600_000);

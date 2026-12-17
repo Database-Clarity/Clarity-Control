@@ -26,7 +26,12 @@ export function activateGlobalsFixture(pub: Publisher) {
     { ...live, 'liveDescriptions.json': pub.git.writeBlob(json(migrateInPlace(input))) },
     'Migrate fixture LIVE',
   );
-  const pin = pub.read<{ capabilities: string[]; sourceSha: string; sha256: string }>(
+  const pin = pub.read<{
+    capabilities: string[];
+    sourceSha: string;
+    sha256: string;
+    publisherVersion?: number;
+  }>(
     data,
     '.publisher/PIN',
   );
@@ -54,6 +59,8 @@ export function activateGlobalsFixture(pub: Publisher) {
     '.publisher/PIN': {
       sourceSha: publisherSha,
       sha256: publisherDigest,
+      // Kept for the Worker checks in Worker tests (absent in publisher fixtures).
+      publisherVersion: pin?.publisherVersion,
       capabilities: [
         ...new Set([...(pin?.capabilities ?? []), 'globalsRelease', globalsInPlaceCapability]),
       ],

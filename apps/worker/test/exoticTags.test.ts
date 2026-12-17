@@ -12,7 +12,7 @@ const oldPin = {
   sha256: 'b'.repeat(64),
   capabilities: ['elementTags', 'markupBraces', 'prismaticTags', 'arrowSymbol'],
 };
-const capable = { ...oldPin, capabilities: [...oldPin.capabilities, 'exoticTags'] };
+const capable = { ...oldPin, publisherVersion: 1 };
 const assemblyMatrix = JSON.parse(
   readFileSync(
     new URL('../../../packages/export/test/fixtures/exotic-assembly-base.json', import.meta.url),
@@ -48,26 +48,24 @@ beforeEach(() => {
 });
 
 it.each(assemblyMatrix.rows)(
-  'literal-only save matrix $id accepts base grammar on old and capable PINs',
+  'literal-only save matrix $id accepts base grammar on a version 1 PIN',
   async (row) => {
-    for (const pin of [oldPin, capable]) {
-      fixture = new Fixture(key);
-      fixture.moveData({
-        '.publisher/PIN': pin,
-        'tooltips/2.json': { ...tooltip(row.globals.variables), hash: 2 },
-        'tooltips/3.json': { ...tooltip(row.globals.titles), hash: 3 },
-        ...Object.fromEntries(
-          Object.entries(row.globals.imports).map(([hash, source]) => [
-            `tooltips/${hash}.json`,
-            { ...tooltip(source), hash: Number(hash) },
-          ]),
-        ),
-      });
-      const response = await save(tooltip(), tooltip(row.text));
-      expect(response.status).toBe(200);
-      expect(fixture.commits).toHaveLength(1);
-      expect((await response.json()).tooltips[0].text.en.text).toBe(row.text);
-    }
+    fixture = new Fixture(key);
+    fixture.moveData({
+      '.publisher/PIN': capable,
+      'tooltips/2.json': { ...tooltip(row.globals.variables), hash: 2 },
+      'tooltips/3.json': { ...tooltip(row.globals.titles), hash: 3 },
+      ...Object.fromEntries(
+        Object.entries(row.globals.imports).map(([hash, source]) => [
+          `tooltips/${hash}.json`,
+          { ...tooltip(source), hash: Number(hash) },
+        ]),
+      ),
+    });
+    const response = await save(tooltip(), tooltip(row.text));
+    expect(response.status).toBe(200);
+    expect(fixture.commits).toHaveLength(1);
+    expect((await response.json()).tooltips[0].text.en.text).toBe(row.text);
   },
 );
 afterEach(() => {
@@ -87,7 +85,7 @@ it.each([
     if (pin) fixture.moveData({ '.publisher/PIN': pin });
     const response = await save(tooltip(), next);
     expect(response.status).toBe(422);
-    expect((await response.json()).error).toContain('exoticTags');
+    expect((await response.json()).error).toContain('older than publisher version 1');
   }
   expect(fixture.commits).toHaveLength(0);
 });
@@ -107,7 +105,7 @@ it('checks an unchanged head translation carried into the real save merge', asyn
   });
   const refused = await save(tooltip(), tooltip('mine'));
   expect(refused.status).toBe(422);
-  expect((await refused.json()).error).toContain('exoticTags');
+  expect((await refused.json()).error).toContain('older than publisher version 1');
   expect(fixture.commits).toHaveLength(0);
   fixture.moveData({ '.publisher/PIN': capable });
   expect((await save(tooltip(), tooltip('mine'))).status).toBe(200);

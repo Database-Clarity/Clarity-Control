@@ -29,7 +29,6 @@ import {
 } from '../baseEnhanced.js';
 import { loadAliases } from '../catalog.js';
 import { refuseUnlowerable } from '../elementTags.js';
-import { pinProjectsDormantAssociations } from '../../../../packages/core/src/associationPublication.js';
 import { retryListings, retryWaiting, type RetryResult } from '../autoRetry.js';
 import { GitHub, RefRace, type RepoFile } from '../github.js';
 import { body, HttpError, json } from '../http.js';
@@ -43,7 +42,12 @@ import {
   withSandboxPointers,
 } from '../sandboxPointers.js';
 import { pinAppliesInactiveMoves, storedInactiveMoves } from '../inactiveMoves.js';
-import { inactiveMovesPath, isMovedInactive, selectedInactiveMoves } from '@clarity/core';
+import {
+  inactiveMovesPath,
+  isMovedInactive,
+  pinVersion,
+  selectedInactiveMoves,
+} from '@clarity/core';
 import { refuseHeldSetBonuses } from '../setBonusHold.js';
 import type { Env, Identity } from '../types.js';
 import {
@@ -68,7 +72,6 @@ import {
   refuseRevision,
   requireBatch,
   scheduleRoles,
-  scheduledBatchesCapability,
   switches,
   withDueEntry,
   withIndexEntry,
@@ -158,7 +161,7 @@ export async function scheduleBatch(
     if (!pinSchedulesBatches(state.pin))
       throw new HttpError(
         422,
-        `The publisher installed in the data branch cannot publish scheduled batches yet (.publisher/PIN lacks the "${scheduledBatchesCapability}" capability)`,
+        'The publisher installed in the data branch cannot publish scheduled batches yet (.publisher/PIN is older than publisher version 1)',
       );
     const { key } = await signingKey(github.env);
     const batch = requireBatch(state, batchId);
@@ -215,7 +218,7 @@ export async function scheduleBatch(
       Object.keys(selectedInactiveMoves(moves, hashes, aliases)).length &&
       !pinAppliesInactiveMoves(state.pin)
     )
-      throw new HttpError(422, 'The installed publisher lacks the "inactiveMoves" capability');
+      throw new HttpError(422, 'The installed publisher is older than version 1');
     const pendingMoves: { hash: number; reason: string }[] = [];
     const markers = (state.extra[0]?.value ?? {}) as Record<string, string>;
     for (const hash of hashes)
@@ -242,7 +245,7 @@ export async function scheduleBatch(
           {
             moves,
             testNativeBaseEnhanced: testNativeAdmission(github, state.pin),
-            projectDormantAssociations: pinProjectsDormantAssociations(state.pin),
+            projectDormantAssociations: pinVersion(state.pin) >= 1,
           },
         )
       : new Map();

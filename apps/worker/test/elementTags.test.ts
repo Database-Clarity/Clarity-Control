@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseMarkup, type Tooltip } from '@clarity/core';
+import { parseMarkup, publisherVersion1Capabilities, type Tooltip } from '@clarity/core';
 import { refuseUnlowerable } from '../src/elementTags.js';
 import publisherConfig from '../../../config/publisher.json';
 import { Fixture, makePrivateKey, tooltip } from './fixture.js';
@@ -33,12 +33,12 @@ const withText = (lang: 'de' | 'fr', text: string, from = tooltip()): Tooltip =>
   },
 });
 const pin = { sourceSha: 'a'.repeat(40), sha256: 'b'.repeat(64) };
-const capable = { ...pin, capabilities: ['elementTags'] };
+const capable = { ...pin, publisherVersion: 1 };
 
 describe('save guard for element-tagged text', () => {
   // While the publisher switch is off, the live exporter is push-live, which lowers tagged text
   // (core exportLegacy): tags save. Once the publisher exports, its build at the data head must
-  // declare the elementTags capability in .publisher/PIN.
+  // be publisher version 1 or later in .publisher/PIN.
   it('saves a tagged span in English while push-live exports, exactly as written', async () => {
     const text = 'Gain <solar Scorch /> stacks.';
     const response = await save(tooltip(), tooltip(text));
@@ -60,13 +60,13 @@ describe('save guard for element-tagged text', () => {
     expect(fixture.commits).toHaveLength(0);
   });
 
-  it('publisher on: refuses tags when the PIN at the data head lacks the capability', async () => {
+  it('publisher on: refuses tags when the PIN at the data head is older than version 1', async () => {
     publisherConfig.enabled = true;
     fixture.moveData({ '.publisher/PIN': pin });
     const response = await save(tooltip(), tooltip('Gain <solar Scorch /> stacks.'));
     expect(response.status).toBe(422);
     expect((await response.json()).error).toBe(
-      `Tooltip 123 (en) contains element-tagged text "<solar Scorch />", which can't be saved: the publisher installed in the data branch does not lower it yet (.publisher/PIN lacks the "elementTags" capability). Write "<solar/>Scorch" for now.`,
+      `Tooltip 123 (en) contains element-tagged text "<solar Scorch />", which can't be saved: the publisher installed in the data branch does not lower it yet (.publisher/PIN is older than publisher version 1). Write "<solar/>Scorch" for now.`,
     );
     expect(fixture.commits).toHaveLength(0);
   });
@@ -79,7 +79,18 @@ describe('save guard for element-tagged text', () => {
     expect(fixture.commits).toHaveLength(0);
   });
 
-  it('publisher on: saves tags when the PIN declares elementTags, with no extra read', async () => {
+  it('publisher on: the live names-only PIN counts as version 1, one name short does not', async () => {
+    // Rollout gap: this Worker before the version-declaring publisher is installed (1a090b94b).
+    publisherConfig.enabled = true;
+    const next = tooltip('var d = 5\nDeals #{d}x <solar Scorch /> and <exotic Gjallarhorn />.');
+    const live = { ...pin, capabilities: [...publisherVersion1Capabilities] };
+    fixture.moveData({ '.publisher/PIN': { ...live, capabilities: live.capabilities.slice(1) } });
+    expect((await save(tooltip(), next)).status).toBe(422);
+    fixture.moveData({ '.publisher/PIN': live });
+    expect((await save(tooltip(), next)).status).toBe(200);
+  });
+
+  it('publisher on: saves tags when the PIN is version 1, with no extra read', async () => {
     publisherConfig.enabled = true;
     fixture.moveData({ '.publisher/PIN': capable });
     const plainStart = fixture.graphqlCalls;
@@ -96,43 +107,24 @@ describe('save guard for element-tagged text', () => {
     expect(fixture.graphqlCalls - taggedStart).toBe(plain);
   });
 
-  it('publisher on: Prismatic tags need prismaticTags as well; other tags do not', async () => {
+  it('publisher on: a names-only PIN from before Prismatic refuses Prismatic tags too', async () => {
     publisherConfig.enabled = true;
     // A build that declares only elementTags predates Prismatic: it would export "Gain .".
-    fixture.moveData({ '.publisher/PIN': capable });
+    fixture.moveData({ '.publisher/PIN': { ...pin, capabilities: ['elementTags'] } });
     const refused = await save(tooltip(), withText('de', 'Erhalte <prismatic Transzendenz />.'));
     expect(refused.status).toBe(422);
     expect((await refused.json()).error).toBe(
-      `Tooltip 123 (de) contains element-tagged text "<prismatic Transzendenz />", which can't be saved: the publisher installed in the data branch does not lower it yet (.publisher/PIN lacks the "prismaticTags" capability). Write "<prismatic/>Transzendenz" for now.`,
+      `Tooltip 123 (de) contains element-tagged text "<prismatic Transzendenz />", which can't be saved: the publisher installed in the data branch does not lower it yet (.publisher/PIN is older than publisher version 1). Write "<prismatic/>Transzendenz" for now.`,
     );
-    expect(
-      (await save(tooltip(), tooltip('Gain <solar Scorch /> and <prismatic/>Light.'))).status,
-    ).toBe(200);
-    fixture.moveData({
-      'tooltips/123.json': tooltip('Gain <solar Scorch /> and <prismatic/>Light.'),
-      '.publisher/PIN': { ...pin, capabilities: ['prismaticTags'] },
-    });
-    // prismaticTags alone is not enough: it extends elementTags.
-    const alone = await save(
-      tooltip('Gain <solar Scorch /> and <prismatic/>Light.'),
-      tooltip('Gain <prismatic Transcendence />.', '2026-10-01T00:00:02Z'),
-    );
-    expect(alone.status).toBe(422);
-    expect((await alone.json()).error).toContain('lacks the "elementTags" capability');
-    fixture.moveData({
-      '.publisher/PIN': { ...pin, capabilities: ['elementTags', 'prismaticTags'] },
-    });
-    const response = await save(
-      tooltip('Gain <solar Scorch /> and <prismatic/>Light.'),
-      tooltip('Gain <prismatic Transcendence />.', '2026-10-01T00:00:02Z'),
-    );
+    fixture.moveData({ '.publisher/PIN': capable });
+    const response = await save(tooltip(), tooltip('Gain <prismatic Transcendence />.'));
     expect(response.status).toBe(200);
     expect((await response.json()).tooltips[0].text.en.text).toBe(
       'Gain <prismatic Transcendence />.',
     );
   });
 
-  it('publisher on: a tag already at the head in an unchanged language needs the capability', async () => {
+  it('publisher on: a tag already at the head in an unchanged language needs version 1', async () => {
     publisherConfig.enabled = true;
     fixture.moveData({
       'tooltips/123.json': withText('fr', 'Gagne <arc Choc />.'),
@@ -239,11 +231,11 @@ describe('push-live lowers element-tagged text (hold lifted)', () => {
   });
 });
 
-describe('arrow symbol capability', () => {
-  it('refuses legacy push-live without writing, even with a capable PIN', async () => {
+describe('arrow symbol', () => {
+  it('refuses legacy push-live without writing, even with a version 1 PIN', async () => {
     fixture.moveData({
       'tooltips/123.json': tooltip('30%<arrow/>33%'),
-      '.publisher/PIN': { ...pin, capabilities: ['arrowSymbol'] },
+      '.publisher/PIN': capable,
     });
     const before = structuredClone(fixture.live);
     const response = await fixture.request('/push-live', 'POST', { hashes: [123] });
@@ -252,29 +244,25 @@ describe('arrow symbol capability', () => {
     expect(fixture.writes).toHaveLength(0);
     expect(fixture.commits).toHaveLength(0);
   });
-  it('refuses the publish guard with a capable PIN when the publisher is disabled', () => {
-    expect(() =>
-      refuseUnlowerable(
-        tooltip('<arrow/>'),
-        { value: { capabilities: ['arrowSymbol'] } },
-        'published',
-      ),
-    ).toThrow('arrowSymbol');
+  it('refuses the publish guard with a version 1 PIN when the publisher is disabled', () => {
+    expect(() => refuseUnlowerable(tooltip('<arrow/>'), { value: capable }, 'published')).toThrow(
+      'an enabled publisher of version 1 or later is required',
+    );
   });
   it('refuses arrow saves while the publisher is disabled', async () => {
     const refused = await save(tooltip(), tooltip('30%<arrow/>33%'));
     expect(refused.status).toBe(422);
     expect(fixture.commits).toHaveLength(0);
   });
-  it('refuses an old PIN, and saves once the PIN declares arrowSymbol', async () => {
+  it('refuses an old PIN, and saves once the PIN is version 1', async () => {
     publisherConfig.enabled = true;
     fixture.moveData({ '.publisher/PIN': pin });
     const next = tooltip('30%<arrow/>33%');
     const refused = await save(tooltip(), next);
     expect(refused.status).toBe(422);
-    expect((await refused.json()).error).toContain('arrowSymbol');
+    expect((await refused.json()).error).toContain('version 1');
     expect(fixture.commits).toHaveLength(0);
-    fixture.moveData({ '.publisher/PIN': { ...pin, capabilities: ['arrowSymbol'] } });
+    fixture.moveData({ '.publisher/PIN': capable });
     expect((await save(tooltip(), next)).status).toBe(200);
   });
 });

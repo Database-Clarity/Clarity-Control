@@ -136,16 +136,7 @@ async function prepare() {
       real,
       lib,
     );
-    files.set('.publisher/PIN', {
-      capabilities: [
-        'elementTags',
-        'scheduledBatches',
-        'markupBraces',
-        'numberTokens',
-        'sandboxPointers',
-        'globalsSaveV1',
-      ],
-    });
+    files.set('.publisher/PIN', { publisherVersion: 1 });
     let spec: Spec;
     if (name.startsWith('save-small') || name.startsWith('save-largest')) {
       const base: Tooltip = structuredClone(largest);

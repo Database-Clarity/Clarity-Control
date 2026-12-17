@@ -1,7 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import {
-  globalsInPlaceCapability,
   globalsInPlacePath,
   globalsInPlacePublishContract,
   publishableHash,
@@ -60,7 +59,7 @@ it('admits shared definitions only with the active fence and a capable publisher
     '.publisher/PIN': { capabilities: [] },
   });
   expect((await f.request(route, 'POST', selected, 2)).status).toBe(409);
-  f.moveData({ '.publisher/PIN': { capabilities: [globalsInPlaceCapability] } });
+  f.moveData({ '.publisher/PIN': { publisherVersion: 1 } });
   expect(
     (await f.request(route, 'POST', { ...value, hashes: [2], expected: { 2: 'a'.repeat(64) } }, 2))
       .status,

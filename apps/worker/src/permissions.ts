@@ -11,7 +11,7 @@ import {
   stableStringify,
   showcaseMaintainerMessage,
   showcaseTooltipHash,
-  pinSupportsShowcase,
+  pinVersion,
   importsShowcase,
   type Aliases,
   type Lang,
@@ -29,7 +29,7 @@ export type Access = Permissions['users'][string];
 
 export function requireShowcasePublication(access: Access, pin: unknown) {
   if (access.role !== 'maintainer') throw new HttpError(403, showcaseMaintainerMessage);
-  if (!pinSupportsShowcase(pin))
+  if (pinVersion(pin) < 1)
     throw new HttpError(409, 'Update the installed publisher before publishing the Feature showcase.');
 }
 

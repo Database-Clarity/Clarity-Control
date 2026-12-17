@@ -13,7 +13,7 @@ import { blobOid, Fixture, makePrivateKey, tooltip } from './fixture.js';
 
 // Delimited variables (`#{d}`) and the arrow symbol (`<enhanced/>`) on the real save and push
 // routes: push-live lowers delimited variables and only sends the native arrow to a capable engine.
-// When the publisher is enabled, its PIN must declare `markupBraces` to save either form.
+// When the publisher is enabled, its PIN must be publisher version 1 or later to save either form.
 let key: string;
 let fixture: Fixture;
 beforeAll(async () => {
@@ -33,7 +33,7 @@ const revision = { updatedAt: '2026-10-02T00:00:00Z', updatedBy: 'bob' };
 const save = (base: Tooltip | null, next: Tooltip, user = 1) =>
   fixture.request('/save', 'POST', { changes: [{ hash: 123, base, next }], message: 'Edit' }, user);
 const pin = { sourceSha: 'a'.repeat(40), sha256: 'b'.repeat(64) };
-const capable = { ...pin, capabilities: ['elementTags', 'markupBraces'] };
+const capable = { ...pin, publisherVersion: 1 };
 
 describe('save guard for #{name} and <enhanced/>', () => {
   it('saves both forms while push-live exports, exactly as written', async () => {
@@ -62,13 +62,13 @@ describe('save guard for #{name} and <enhanced/>', () => {
     expect((await save(tooltip(), tooltip('var Zoom = 2\n#Zoom'))).status).toBe(200);
   });
 
-  it('publisher on: refuses them when the PIN lacks markupBraces', async () => {
+  it('publisher on: refuses them when the PIN is older than version 1', async () => {
     publisherConfig.enabled = true;
     fixture.moveData({ '.publisher/PIN': { ...pin, capabilities: ['elementTags'] } });
     const response = await save(tooltip(), tooltip('var d = 5\nDeals #{d}x.'));
     expect(response.status).toBe(422);
     expect((await response.json()).error).toBe(
-      `Tooltip 123 (en) contains "#{d}", which can't be saved: the publisher installed in the data branch does not lower it yet (.publisher/PIN lacks the "markupBraces" capability). Write #name or #e for now.`,
+      `Tooltip 123 (en) contains "#{d}", which can't be saved: the publisher installed in the data branch does not lower it yet (.publisher/PIN is older than publisher version 1). Write #name or #e for now.`,
     );
     const arrow = await save(tooltip(), {
       ...tooltip(),
@@ -86,7 +86,7 @@ describe('save guard for #{name} and <enhanced/>', () => {
     expect(fixture.commits).toHaveLength(0);
   });
 
-  it('publisher on: saves them when the PIN declares markupBraces', async () => {
+  it('publisher on: saves them when the PIN is version 1', async () => {
     publisherConfig.enabled = true;
     fixture.moveData({ '.publisher/PIN': capable });
     expect((await save(tooltip(), tooltip('var d = 5\n<enhanced/>#{d}x'))).status).toBe(200);

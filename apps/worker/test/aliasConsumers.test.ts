@@ -132,9 +132,7 @@ beforeEach(() => {
   f.moveData({
     [aliasGroupsPath]: groups(),
     'tooltips/123.json': document(123),
-    '.publisher/PIN': {
-      capabilities: ['aliasGroups', 'sandboxPointers', 'scheduledBatches', 'inactiveMoves'],
-    },
+    '.publisher/PIN': { publisherVersion: 1 },
   });
 });
 afterEach(() => {
@@ -392,7 +390,12 @@ it('checks canonical nested imports, global documents, and associated targets', 
     'tooltips/128.json': document(128, ''),
   });
   expected = await publishableHash(f.current()['tooltips/123.json'] as Tooltip, aliases());
-  expect((await publish(124, expected)).status).toBe(422);
+  // A names-only PIN from before dormantAssociationsV1 is refused; version 1 projects the textless
+  // associated target as dormant, as the live publisher does.
+  f.moveData({ '.publisher/PIN': { capabilities: ['aliasGroups', 'sandboxPointers'] } });
+  expect((await publish(124, expected)).status).toBe(409);
+  f.moveData({ '.publisher/PIN': { publisherVersion: 1 } });
+  expect((await publish(124, expected)).status).toBe(202);
 });
 
 it('extends the existing dependency walker into another group with full-composition parity', async () => {

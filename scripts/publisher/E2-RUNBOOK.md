@@ -35,21 +35,21 @@ For `wholeSelectionV1`, install the publisher first, apply the settings D1 migra
 Roll back web, then Worker; keep the publisher (it still drains ordinary parts). A pushed or
 kicked request still needs a pipeline trigger: an unattended re-kick sweep is a separate,
 owner-gated step.
-For `clearedRemovals`, install the publisher first, then deploy the Worker, then the web build.
-Roll back web, then Worker. Keep the publisher: the installer refuses to drop a capability, and an
+For cleared removals (publisher version 1), install the publisher first, then deploy the Worker,
+then the web build. Roll back web, then Worker. Keep the publisher: the installer refuses a lower
+publisher version, and an
 older one, like an older Worker and web, treats the translations of a cleared tooltip as an ordinary
 change and would publish a row without English. Before any older stack publishes again, drain the
 queue and candidates, then make sure no tooltip without English keeps translations: publish the
 pending ones as removals and take the translations out, or type their English back. An older
 publisher that meets a removal in the queue records it as stale and publishes nothing for it. While
 an older PIN is installed the Worker refuses a clear by its own hash only: never send one by an alias.
-For `schedulePreparationV1`, install the verified runtime and serialized workflow first,
-reconcile legacy in-flight operations, and retain every installed capability floor. Only then
+For schedule preparation (version 1), install the verified runtime and serialized workflow first,
+reconcile legacy in-flight operations, and never install a lower publisher version. Only then
 deploy compatible Worker and web builds and enable asynchronous admission with owner approval.
 Never downgrade the preparation reader or claim fence while requests or claims remain.
-Before accepting globals schedules, scheduled saves, or Retry, install a verified
-`scheduledGlobalsV1` runtime retaining `globalsRelease`, `globalsExportsV1`, `schedulePreparationV1`, and every
-existing capability. Root performs this installation in the authorized Globals go-live
+Before accepting globals schedules, scheduled saves, or Retry, install a verified runtime of
+publisher version 1 or later. Root performs this installation in the authorized Globals go-live
 sequence. Shared names absent from LIVE move affected batches to Needs attention. Publish
 those definitions through Review to make them available for a fresh schedule. Claim and
 atomic LIVE/RECORD both recheck the batch against the published definitions.
@@ -204,7 +204,7 @@ holds closed until the independently reviewed S1-compatible release candidate is
    reconcile pending requests, candidate refs, receipts, RECORDs, and export pins. Verify
    effective no-rewind/no-delete protection on converter and live; the existing publisher
    ruleset does not cover those branches. Install the approved compatible .exports engine
-   before any hold release. Retain backups and every installed capability floor.
+   before any hold release. Retain backups and the installed publisher version.
 4. Only after the owner's exact G5 approval, install the reviewed reusable-workflow diff on
    converter, then the reviewed production plan on editor-data, while intake stays paused.
    The editor-data installer never installs build-outputs.yml on converter. Coordinate Worker
@@ -239,7 +239,7 @@ original event SHA, publication artifact, and current output pin before retrying
 
 Stop/recover (G8): stop intake and drain/reconcile before restoring approved artifacts.
 Keep receipts, request credits, and append-only export pins. Forward-revert data and workflow
-changes; never reset, force-push, overwrite held refs, or downgrade capability floors. A target
+changes; never reset, force-push, overwrite held refs, or lower the publisher version. A target
 rollback requires a deliberate `--target=test` plan, matching Worker/config changes, and
 reconciliation of every production-signed request first. Reverting config alone cannot undo
 already-published consumer output; restore it with an owner-approved forward publication.
@@ -322,12 +322,11 @@ No unexplained difference is acceptable; retain all inputs, pins and output file
 ## Scheduled batches (P4; after phase-B step 4, with the enable build)
 
 The P4 runtime changes publisher.mjs, so its template is re-pinned at the P4 merge (after
-phase-B step 4) with a PIN declaring `["elementTags", "sandboxPointers", "scheduledBatches"]` (the enable build
-adds `"markupBraces"`)
+phase-B step 4) with a PIN that declares scheduled batches (today: publisher version 1)
 (the source and digest at the top of this runbook). It reaches editor-data only with the enable
 build (step 8) or a later re-install (owner gate G3). Before
 re-installing: no batch may be `publishing`, and no claimed due.json entry may exist. While the
-installed PIN lacks the capability, the Worker refuses to schedule, so no batch request can be
+installed PIN is older than version 1, the Worker refuses to schedule, so no batch request can be
 waiting for a runtime that cannot drain it. First real batch (G4, converter-v2-test): after its
 RECORD, run parity.mjs on its receipt. Its tooltip blobs are the composed live snapshots, which
 RECORD commits to editor-data under live/tooltips. Then check batch.json `result` (landedAt and
@@ -336,4 +335,4 @@ unexpected schedule/activation-conflicts files. Rollback: as for the publisher, 
 unschedule every scheduled batch and let every `publishing` one finish. An older runtime REJECTS
 any pending batch request (it fails the push schema) without returning the batch to draft,
 which would leave batch.json naming a finished opId. A claimed batch with no receipt resumes only
-on a runtime with the capability.
+on a runtime of version 1 or later.

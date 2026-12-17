@@ -1,13 +1,18 @@
 import scheduledConfig from '../../../../config/scheduled.json';
 import publisherConfig from '../../../../config/publisher.json';
-import { permissionsSchema, resolveAlias, type Aliases, type Permissions } from '@clarity/core';
+import {
+  permissionsSchema,
+  pinVersion,
+  resolveAlias,
+  type Aliases,
+  type Permissions,
+} from '@clarity/core';
 import {
   batchEventSchema,
   batchSchema,
   batchStatusSchema,
   dueSchema,
   isOpenStatus,
-  scheduledBatchStagingCapability,
   scheduleLimits,
   schedulePaths,
   type Batch,
@@ -44,16 +49,13 @@ export function refuseGlobalScheduling(listing: TreeNode[] | null): void {
 /** Names-only `globals` listing read in the same snapshot as the state (no extra subrequest). */
 export const globalsListing = { path: 'globals', depth: 1 };
 
-/** PIN capability of a publisher build that drains, claims, and records `batch` requests (I6). */
-export const scheduledBatchesCapability = 'scheduledBatches';
+/** Whether the installed publisher drains, claims, and records `batch` requests (I6). */
 export function pinSchedulesBatches(pin: unknown): boolean {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
-  return Array.isArray(capabilities) && capabilities.includes(scheduledBatchesCapability);
+  return pinVersion(pin) >= 1;
 }
 
 export function pinStagesScheduledSaves(pin: unknown): boolean {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
-  return Array.isArray(capabilities) && capabilities.includes(scheduledBatchStagingCapability);
+  return pinVersion(pin) >= 1;
 }
 
 /** Every hash must be canonical, with /save's message (an aliased member would export its target). */

@@ -19,13 +19,7 @@ beforeEach(() => {
   fixture.moveData({
     '.publisher/PIN': {
       sourceSha: 'a'.repeat(40),
-      capabilities: [
-        'inactiveMoves',
-        'sandboxPointers',
-        'markupBraces',
-        'elementTags',
-        'prismaticTags',
-      ],
+      publisherVersion: 1,
     },
   });
 });
@@ -47,7 +41,7 @@ it.each([1, 2, 3])('refuses moving required global %s before writing data', asyn
   expect(fixture.commits).toHaveLength(0);
 });
 
-it('gates saves and signed publish admission on the installed capability', async () => {
+it('gates saves and signed publish admission on the installed publisher version', async () => {
   publisherConfig.enabled = true;
   const saved = await (await put()).json();
   fixture.moveData({ '.publisher/PIN': { capabilities: [] } });
@@ -63,7 +57,7 @@ it('gates saves and signed publish admission on the installed capability', async
     .toString();
   const input = { opId, hashes: [123], expected: { 123: await inactiveRemovalHash(123) } };
   expect((await fixture.request('/publish', 'POST', input)).status).toBe(409);
-  fixture.moveData({ '.publisher/PIN': { capabilities: ['inactiveMoves'] } });
+  fixture.moveData({ '.publisher/PIN': { publisherVersion: 1 } });
   expect((await fixture.request('/publish', 'POST', input)).status).toBe(202);
 });
 

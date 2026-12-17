@@ -1,19 +1,15 @@
 import { generateKeyPairSync } from 'node:crypto';
 import {
-  enhancedPairPublishCapability,
   enhancedPairPublishMessage,
   enhancedPublishPairs,
-  globalsInPlaceCapability,
   globalsInPlacePath,
   publishMonth,
   translationBeforeDigest,
   translationEnglishDigest,
   translationExpectedDigest,
-  translationPublishCapability,
   translationPublishContract,
   showcaseCategory,
   showcaseName,
-  showcasePublicationCapability,
   showcaseTooltipHash,
 } from '@clarity/core';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,10 +20,6 @@ import {
   nowMinute,
   scheduleBodyDigest,
   scheduleIntentPaths,
-  schedulePreparationCapability,
-  savedChangesAcknowledgementCapability,
-  draftBatchStagingCapability,
-  scheduledBatchStagingCapability,
   scheduleRequestSchema,
   verifyScheduleRequest,
   type Batch,
@@ -46,7 +38,9 @@ const path = `schedule/batches/${ID}/batch.json`;
 const member = `schedule/batches/${ID}/tooltips/123.json`;
 const oid = 'a'.repeat(40);
 const alice = { id: 1, login: 'alice' };
-const pin = { capabilities: ['scheduledBatches', schedulePreparationCapability] };
+const pin = { publisherVersion: 1 };
+// A names-only PIN that lacks later names (an older publisher) reads as version 0.
+const oldPin = { capabilities: ['scheduledBatches', 'schedulePreparationV1'] };
 const keypair = generateKeyPairSync('ed25519');
 let appKey: string;
 let f: Fixture;
@@ -76,9 +70,7 @@ it.each(['initial', 'ready recheck', 'terminal'])(
     const logPath = `publish/log/${publishMonth(previousOp)}/${previousOp}.json`;
     const publication = { payload: 'old signed approval', sig: 'old signature' };
     f.moveData({
-      '.publisher/PIN': {
-        capabilities: [...pin.capabilities, savedChangesAcknowledgementCapability],
-      },
+      '.publisher/PIN': pin,
       [path]: { ...storedBatch(), status: 'needs_attention', revision: 4 },
       [scheduleIntentPaths.request(RID)]: {
         ...record(),
@@ -209,7 +201,7 @@ afterEach(() => {
 });
 
 describe('durable asynchronous admission', () => {
-  it.each([[2, true, 403], [1, false, 409], [1, true, 202]] as const)(
+  it.each([[2, true, 403], [1, false, 422], [1, true, 202]] as const)(
     'authorizes the frozen showcase member before schedule mutation (actor %s, capable %s)',
     async (actor, capable, status) => {
       const hash = showcaseTooltipHash;
@@ -219,9 +211,7 @@ describe('durable asynchronous admission', () => {
       };
       f.moveData({
         [member]: undefined,
-        '.publisher/PIN': {
-          capabilities: [...pin.capabilities, ...(capable ? [showcasePublicationCapability] : [])],
-        },
+        '.publisher/PIN': capable ? pin : oldPin,
         [`tooltips/${hash}.json`]: sample,
         [`schedule/batches/${ID}/tooltips/${hash}.json`]: {
           hash, base: sample, baseCommit: f.dataHead,
@@ -239,9 +229,9 @@ describe('durable asynchronous admission', () => {
         expect((await call('retry', retry, 2)).status).toBe(403);
         expect(f.dataHead).toBe(accepted);
 
-        f.moveData({ '.publisher/PIN': pin });
+        f.moveData({ '.publisher/PIN': oldPin });
         const olderPublisher = f.dataHead;
-        expect((await call('retry', retry)).status).toBe(409);
+        expect((await call('retry', retry)).status).toBe(422);
         expect(f.dataHead).toBe(olderPublisher);
         expect(f.commits).toHaveLength(1);
       } else {
@@ -305,7 +295,7 @@ describe('durable asynchronous admission', () => {
     ] as const;
     f.moveData({
       [member]: undefined,
-      '.publisher/PIN': { capabilities: [...pin.capabilities, enhancedPairPublishCapability] },
+      '.publisher/PIN': pin,
       [`tooltips/${base}.json`]: savedBase,
       [`tooltips/${enhanced}.json`]: { ...tooltip(`import main from ${base}`), hash: enhanced },
       [`live/tooltips/${base}.json`]: liveBase,
@@ -364,7 +354,7 @@ describe('durable asynchronous admission', () => {
   it('keeps a draft staging fence after an admitted part settles', async () => {
     const id = newUlid();
     f.moveData({
-      '.publisher/PIN': { capabilities: [...pin.capabilities, draftBatchStagingCapability] },
+      '.publisher/PIN': pin,
     });
     const first = await call('save', { ...saveBody(), draftStaging: { id, finish: false } });
     expect(first.status).toBe(202);
@@ -388,7 +378,7 @@ describe('durable asynchronous admission', () => {
   it('abandons an expired draft sequence without touching its accepted members', async () => {
     const previous = f.current()[member];
     f.moveData({
-      '.publisher/PIN': { capabilities: [...pin.capabilities, draftBatchStagingCapability] },
+      '.publisher/PIN': pin,
       [path]: {
         ...storedBatch(),
         draftStaging: {
@@ -406,7 +396,7 @@ describe('durable asynchronous admission', () => {
   it('signs staged scheduled edits without changing the accepted schedule or its due operation', async () => {
     scheduled();
     f.moveData({
-      '.publisher/PIN': { capabilities: [...pin.capabilities, scheduledBatchStagingCapability] },
+      '.publisher/PIN': pin,
     });
     const batch = storedBatch();
     const liveRequest = f.current()[`publish/requests/${OTHER}.json`];
@@ -445,7 +435,7 @@ describe('durable asynchronous admission', () => {
   it('rejects staged upload and finalization after the accepted operation was claimed', async () => {
     scheduled();
     f.moveData({
-      '.publisher/PIN': { capabilities: [...pin.capabilities, scheduledBatchStagingCapability] },
+      '.publisher/PIN': pin,
     });
     expect((await call('stage', { ...saveBody(), part: 0 })).status).toBe(200);
     f.moveData({
@@ -483,7 +473,7 @@ describe('durable asynchronous admission', () => {
     expect(f.commits).toHaveLength(1);
     expect(f.subrequests).toBeLessThan(50);
   });
-  it('admits schedules and Retry with only the active shared text capability', async () => {
+  it('admits schedules and Retry with the active shared text fence and version 1', async () => {
     const fence = {
       destination: f.env.LIVE_BRANCH,
       legacyData: oid,
@@ -491,13 +481,15 @@ describe('durable asynchronous admission', () => {
       migratedLive: oid,
       state: 'active',
     };
-    f.moveData({ 'globals/sync.json': { version: 1 }, [globalsInPlacePath]: fence });
-    const head = f.dataHead;
-    expect((await call('schedule', scheduleBody())).status).toBe(409);
-    expect(f.dataHead).toBe(head);
     f.moveData({
-      '.publisher/PIN': { capabilities: [...pin.capabilities, globalsInPlaceCapability] },
+      'globals/sync.json': { version: 1 },
+      [globalsInPlacePath]: fence,
+      '.publisher/PIN': oldPin,
     });
+    const head = f.dataHead;
+    expect((await call('schedule', scheduleBody())).status).toBe(422);
+    expect(f.dataHead).toBe(head);
+    f.moveData({ '.publisher/PIN': pin });
     expect((await call('schedule', scheduleBody())).status).toBe(202);
     expect((await call('retry', { revision: 3, requestId: RID })).status).toBe(202);
     expect(f.kicks.size).toBe(1);
@@ -707,7 +699,7 @@ describe('durable asynchronous admission', () => {
     expect(record()).toBeUndefined();
     expect(storedBatch().status).toBe('draft');
   });
-  it('refuses old capabilities, missing signing key, disabled activation, and role loss', async () => {
+  it('refuses an older publisher, missing signing key, disabled activation, and role loss', async () => {
     f.moveData({ '.publisher/PIN': { capabilities: ['scheduledBatches'] } });
     expect((await call('save', saveBody())).status).toBe(422);
     f.moveData({ '.publisher/PIN': pin });
@@ -797,13 +789,7 @@ describe('durable asynchronous admission', () => {
       const destination = f.env.LIVE_BRANCH;
       f.env.TRANSLATION_PUBLISH = '1';
       f.moveData({
-        '.publisher/PIN': {
-          capabilities: [
-            ...pin.capabilities,
-            globalsInPlaceCapability,
-            translationPublishCapability,
-          ],
-        },
+        '.publisher/PIN': pin,
         [globalsInPlacePath]: {
           state: 'active',
           destination,
@@ -895,13 +881,8 @@ describe('preparation cancellation, retry, and claim fences', () => {
   ])(
     'cancels with compact history only on a compatible PIN (pending=%s, capable=%s)',
     async (pending, capable) => {
-      if (capable)
-        f.moveData({
-          '.publisher/PIN': {
-            capabilities: [...pin.capabilities, scheduledBatchStagingCapability],
-          },
-        });
       if (pending) expect((await call('schedule', scheduleBody())).status).toBe(202);
+      if (!capable) f.moveData({ '.publisher/PIN': oldPin });
       expect((await call('cancel', { revision: storedBatch().revision })).status).toBe(200);
       expect(storedBatch().memberHashes).toEqual(capable ? [123] : undefined);
       if (!capable) expect(f.current()[path]).not.toHaveProperty('memberHashes');
@@ -1146,16 +1127,7 @@ describe('preparation cancellation, retry, and claim fences', () => {
       const aggregate = { ...tooltip(), hash };
       const body = { ...saveBody(), changes: [{ hash, base: aggregate, next: aggregate }] };
       f.moveData({ 'globals/sync.json': { version: 1 } });
-      f.moveData({
-        '.publisher/PIN': {
-          capabilities: [
-            ...pin.capabilities,
-            'globalsRelease',
-            'globalsExportsV1',
-            'scheduledGlobalsV1',
-          ],
-        },
-      });
+      f.moveData({ '.publisher/PIN': pin });
       const head = f.dataHead;
       const refused = await call('save', body);
       expect(refused.status).toBe(409);

@@ -129,7 +129,7 @@ beforeEach(async () => {
     }),
   );
   await put('config/permissions.json', config);
-  await put('.publisher/PIN', { capabilities: ['aliasGroups'] });
+  await put('.publisher/PIN', { publisherVersion: 1 });
   await put('tooltips/42.json', document(42));
   await put('tooltips/43.json', document(43));
 });
@@ -618,7 +618,7 @@ it.each([45, 90])(
 );
 
 it('removes one member: copies the current document with stamps, keeps a restorable archive, and remembers it', async () => {
-  await put('.publisher/PIN', { capabilities: ['aliasGroups', 'aliasGroupRemovals'] });
+  await put('.publisher/PIN', { publisherVersion: 1 });
   const translated = document(42, 'Group text');
   Object.assign(translated.text, {
     de: { ...translated.text.en, text: 'Gruppe', sourceUpdatedAt: translated.text.en!.updatedAt },
@@ -655,7 +655,7 @@ it('removes one member: copies the current document with stamps, keeps a restora
 });
 
 it('dissolves a two-member group into the canonical alone', async () => {
-  await put('.publisher/PIN', { capabilities: ['aliasGroups', 'aliasGroupRemovals'] });
+  await put('.publisher/PIN', { publisherVersion: 1 });
   await put('tooltips/43.json', document(43));
   await run([await intent()]);
   const result = await run([{ op: 'removeMember', canonical: 42, member: 43 }]);
@@ -667,11 +667,13 @@ it('dissolves a two-member group into the canonical alone', async () => {
 it('refuses removal for a shared sandbox perk, the main entry, an old publisher, and non-maintainers', async () => {
   await run([await intent()]);
   const op = { op: 'removeMember', canonical: 42, member: 43 } as AliasGroupOperation;
+  // A names-only PIN from before aliasGroupRemovals reads as version 0.
+  await put('.publisher/PIN', { capabilities: ['aliasGroups'] });
   await expect(run([op])).rejects.toMatchObject({
     status: 409,
     message: 'Removing a group member needs the updated publisher',
   });
-  await put('.publisher/PIN', { capabilities: ['aliasGroups', 'aliasGroupRemovals'] });
+  await put('.publisher/PIN', { publisherVersion: 1 });
   items[43] = { ...items[43]!, sandboxPerkHashes: [900, 901] };
   for (const shared of [
     { conflicts: { 900: [42, 43] }, generated: {} },
@@ -698,7 +700,7 @@ it('refuses removal for a shared sandbox perk, the main entry, an old publisher,
 });
 
 it('refuses removing a base member that would disable an accepted enhanced group', async () => {
-  await put('.publisher/PIN', { capabilities: ['aliasGroups', 'aliasGroupRemovals'] });
+  await put('.publisher/PIN', { publisherVersion: 1 });
   for (const [hash, baseHash] of [
     [52, 42],
     [53, 43],
@@ -724,7 +726,7 @@ it('refuses removing a base member that would disable an accepted enhanced group
 });
 
 it('also protects enhanced groups whose bases reach the group through generated aliases', async () => {
-  await put('.publisher/PIN', { capabilities: ['aliasGroups', 'aliasGroupRemovals'] });
+  await put('.publisher/PIN', { publisherVersion: 1 });
   for (const [hash, baseHash] of [
     [52, 62],
     [53, 63],
@@ -749,7 +751,7 @@ it('also protects enhanced groups whose bases reach the group through generated 
 });
 
 it('refuses removing a member the generator has aliased since', async () => {
-  await put('.publisher/PIN', { capabilities: ['aliasGroups', 'aliasGroupRemovals'] });
+  await put('.publisher/PIN', { publisherVersion: 1 });
   await run([await intent()]);
   generated = { 43: { to: 44, kind: 'frame' } };
   await expect(run([{ op: 'removeMember', canonical: 42, member: 43 }])).rejects.toMatchObject({
@@ -762,7 +764,7 @@ it('refuses removing a member the generator has aliased since', async () => {
 it.each([false, true])(
   'is safe to retry after a cut-off (ref update landed=%s)',
   async (landed) => {
-    await put('.publisher/PIN', { capabilities: ['aliasGroups', 'aliasGroupRemovals'] });
+    await put('.publisher/PIN', { publisherVersion: 1 });
     await run([await intent()]);
     const before = new Map(files);
     const op = { op: 'removeMember', canonical: 42, member: 43 } as const;
@@ -783,7 +785,7 @@ it.each([false, true])(
 );
 
 it('drops the publish marker from before the grouping, so Review lists the member as new', async () => {
-  await put('.publisher/PIN', { capabilities: ['aliasGroups', 'aliasGroupRemovals'] });
+  await put('.publisher/PIN', { publisherVersion: 1 });
   const markers = { 42: 'a'.repeat(64), 43: 'b'.repeat(64) };
   await put('live/pushed.json', markers);
   await run([await intent()]);
@@ -793,7 +795,7 @@ it('drops the publish marker from before the grouping, so Review lists the membe
 });
 
 it('copies the Bungie snapshot only to a member with the same in-game text', async () => {
-  await put('.publisher/PIN', { capabilities: ['aliasGroups', 'aliasGroupRemovals'] });
+  await put('.publisher/PIN', { publisherVersion: 1 });
   const bungieSnapshot = { description: 'Same text', snapshotAt: '2026-11-01T00:00:00Z' };
   await put('tooltips/42.json', { ...document(42), bungieSnapshot });
   items[44] = { ...item(44), inGameDescription: 'Other text' };

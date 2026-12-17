@@ -160,5 +160,5 @@ old editor artifact, new receiver artifact, Worker configuration/version, engine
 publisher PIN, receipts, input backups, and data rollback manifest before execution.
 Restore approved artifacts/configuration, and forward-revert data if authorized.
 Never force-push, overwrite held refs, shorten grace, clear drafts automatically,
-or roll below capabilities needed by already-written number-token, inactive, or
+or roll below the publisher version needed by already-written number-token, inactive, or
 arrow data. Record recovery evidence before resuming intake.

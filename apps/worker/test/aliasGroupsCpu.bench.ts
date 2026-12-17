@@ -162,7 +162,7 @@ it('measures cold and warm grouped save, publish, and rollback push on real gene
             'live/pushed.json': {},
             [aliasGroupsPath]: mode === 'accepted' ? group : undefined,
             [`tooltips/${hash}.json`]: base,
-            '.publisher/PIN': { capabilities: ['aliasGroups', 'sandboxPointers'] },
+            '.publisher/PIN': { publisherVersion: 1 },
             [`publish/requests/${opId}.json`]: undefined,
           });
           const value =

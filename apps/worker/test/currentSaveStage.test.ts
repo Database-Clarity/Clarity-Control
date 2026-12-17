@@ -8,9 +8,6 @@ import {
   currentSaveStageRecord,
   currentSaveStartsPerHour,
   currentSaveStartWindow,
-  currentSaveStagingCapability,
-  globalsSaveCapability,
-  globalsUnavailableMessage,
   type CurrentSaveStageRecord,
 } from '@clarity/core';
 import { newUlid } from '../src/schedule/store.js';
@@ -29,7 +26,7 @@ beforeEach(() => {
   f = new Fixture(appKey);
   requestId = newUlid();
   f.env.PUBLISH_SIGNING_KEY = keys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-  f.moveData({ '.publisher/PIN': { capabilities: [currentSaveStagingCapability] } });
+  f.moveData({ '.publisher/PIN': { publisherVersion: 1 } });
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -144,7 +141,7 @@ it('counts only recent starts and keeps the active upload when a new start excee
   expect((await f.request(route, 'POST', { requestId, part: 1, content })).status).toBe(200);
 });
 
-it('checks permissions, the publisher capability, and the exact decoded part bound', async () => {
+it('checks permissions, the publisher version, and the exact decoded part bound', async () => {
   const upload = { requestId, part: 0, content };
   expect((await f.request(route, 'POST', upload, 50)).status).toBe(403);
   const tooLarge = Buffer.alloc(currentSavePartBytes + 1).toString('base64');
@@ -172,17 +169,14 @@ it('returns an immutable acknowledgement only to the submitting account', async 
 });
 
 it('refuses globals before the upload until the installed publisher can land them', async () => {
+  // A names-only PIN that stages saves but predates globalsSaveV1 reads as version 0.
+  f.moveData({ '.publisher/PIN': { capabilities: ['currentSaveStagingV1'] } });
   const head = f.dataHead;
   const globals = await f.request(route, 'POST', { requestId, part: 0, content, globals: true });
-  expect(globals.status).toBe(503);
-  expect(await globals.json()).toMatchObject({ error: globalsUnavailableMessage });
+  expect(globals.status).toBe(422);
   expect(f.dataHead).toBe(head);
-  expect((await f.request(route, 'POST', { requestId, part: 0, content })).status).toBe(200);
-  const pin = f.current()['.publisher/PIN'] as { capabilities: string[] };
-  f.moveData({
-    '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, globalsSaveCapability] },
-  });
+  f.moveData({ '.publisher/PIN': { publisherVersion: 1 } });
   expect(
-    (await f.request(route, 'POST', { requestId, part: 1, content, globals: true })).status,
+    (await f.request(route, 'POST', { requestId, part: 0, content, globals: true })).status,
   ).toBe(200);
 });

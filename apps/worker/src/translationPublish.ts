@@ -1,16 +1,15 @@
 import {
   globalRecordSchema,
-  globalsInPlaceCapability,
   globalsInPlaceFenceSchema,
   globalsInPlacePath,
   globalsReleasePaths,
+  pinVersion,
   tooltipSchema,
   translationBeforeDigest,
   translationEnglishDigest,
   translationEnglishGate,
   translationExpectedDigest,
   translationFallbackIds,
-  translationPublishCapability,
   translationPublishContract,
   translationPublishReasons,
   type GlobalRecord,
@@ -51,13 +50,7 @@ export function translationRoots(
   [pin, fence, index]: readonly (RepoFile | null)[],
   destination: string,
 ) {
-  const capabilities = object(pin?.value)?.capabilities;
-  if (
-    !Array.isArray(capabilities) ||
-    !capabilities.includes(globalsInPlaceCapability) ||
-    !capabilities.includes(translationPublishCapability)
-  )
-    return undefined;
+  if (pinVersion(pin?.value) < 1) return undefined;
   const parsed = globalsInPlaceFenceSchema.safeParse(fence?.value);
   if (!parsed.success || parsed.data.state !== 'active' || parsed.data.destination !== destination)
     return undefined;

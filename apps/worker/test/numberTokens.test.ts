@@ -32,8 +32,10 @@ const translationEdit = (base: Tooltip, text = 'Verursacht #{=1} Schaden.') => {
   next.text.de = { ...next.text.de!, text, updatedAt: newAt };
   return next;
 };
-const install = (value: Tooltip, capabilities = ['numberTokens']) =>
-  f.moveData({ 'tooltips/123.json': value, '.publisher/PIN': { capabilities } });
+const current = { publisherVersion: 1 };
+const old = { capabilities: [] };
+const install = (value: Tooltip, pin: object = current) =>
+  f.moveData({ 'tooltips/123.json': value, '.publisher/PIN': pin });
 const saved = () => f.current()['tooltips/123.json'] as Tooltip;
 const save = (base: Tooltip | null, next: Tooltip, id = 2) =>
   f.request('/save', 'POST', { changes: [{ hash: next.hash, base, next }], message: 'Edit' }, id);
@@ -247,25 +249,25 @@ it.each([false, true])(
   async (enabled) => {
     publisherConfig.enabled = enabled;
     const base = translated();
-    install(base, []);
+    install(base, old);
     const response = await save(base, translationEdit(base), 4);
     expect(response.status).toBe(422);
-    expect((await response.json()).error).toContain('numberTokens');
+    expect((await response.json()).error).toContain('version 1');
     expect(f.commits).toHaveLength(0);
   },
 );
 
-it('checks capability for a token brought in only by the merged head', async () => {
+it('checks the version for a token brought in only by the merged head', async () => {
   const base = translated('Schaden 5.');
-  install(translated(), []);
+  install(translated(), old);
   const next = { ...base, associated: [{ hash: 456, kind: 'related' as const }] };
   expect((await save(base, next)).status).toBe(422);
   expect(f.commits).toHaveLength(0);
 });
 
-it.each([[[]], [['numberTokens']]])(
-  'publish enforces installed numberTokens capability %j',
-  async (capabilities) => {
+it.each([[old], [current]])(
+  'publish enforces the installed publisher version %j',
+  async (pin) => {
     const opId = '01K95H00000000000000000001';
     const now = [...opId.slice(0, 10)].reduce(
       (n, c) => n * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(c),
@@ -274,7 +276,7 @@ it.each([[[]], [['numberTokens']]])(
     vi.useFakeTimers({ toFake: ['Date'], now });
     try {
       const value = translated('// #{=1}');
-      install(value, capabilities);
+      install(value, pin);
       f.env.PUBLISH_SIGNING_KEY = generateKeyPairSync('ed25519')
         .privateKey.export({ type: 'pkcs8', format: 'pem' })
         .toString();
@@ -288,9 +290,9 @@ it.each([[[]], [['numberTokens']]])(
         },
         2,
       );
-      expect(response.status).toBe(capabilities.length ? 202 : 422);
+      expect(response.status).toBe(pin === current ? 202 : 422);
       expect(f.subrequests).toBeLessThanOrEqual(50);
-      if (!capabilities.length) expect((await response.json()).error).toContain('numberTokens');
+      if (pin === old) expect((await response.json()).error).toContain('version 1');
     } finally {
       vi.useRealTimers();
     }

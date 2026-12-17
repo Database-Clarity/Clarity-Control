@@ -11,8 +11,6 @@ import { hashSchema } from './legacy.js';
 export const sandboxPointersPath = 'config/sandbox-pointers.json';
 /** Generator file: sandbox perk hash -> the tooltip identities that share it, sorted. */
 export const sandboxConflictsFile = 'sandboxConflicts.json';
-/** PIN capability of a publisher build that merges `config/sandbox-pointers.json`. */
-export const sandboxPointersCapability = 'sandboxPointers';
 
 const hashKey = z
   .string()

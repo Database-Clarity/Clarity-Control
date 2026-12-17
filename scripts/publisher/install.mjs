@@ -12,8 +12,10 @@ import { resolve, join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { load } from 'js-yaml';
+import { pinVersion } from '../../packages/core/src/publisherVersion.ts';
 import { maxBuffer } from './childProcess.mjs';
-// --allow-capability-drop is the owner-approved undo to an older publisher; without it no floor is dropped.
+// --allow-capability-drop is the owner-approved undo to an older publisher; without it no lower
+// publisher version is installed.
 const dropFlag = '--allow-capability-drop';
 const allowDrop = process.argv.includes(dropFlag);
 const [checkoutArg, configArg, mode = '--plan', targetArg, ...extra] = process.argv
@@ -81,13 +83,18 @@ if (
   throw new Error('PIN mismatch');
 const installedPinPath = join(checkout, '.publisher/PIN');
 if (existsSync(installedPinPath)) {
-  const installed = JSON.parse(readFileSync(installedPinPath, 'utf8'));
-  if (!Array.isArray(installed.capabilities))
-    throw new Error('Publisher install cannot drop installed capability floors');
-  const dropped = installed.capabilities.filter((capability) => !pin.capabilities.includes(capability));
-  if (dropped.length && !allowDrop)
-    throw new Error('Publisher install cannot drop installed capability floors');
-  if (dropped.length) console.error(`Dropping installed capabilities: ${dropped.join(', ')}`);
+  const installedPin = JSON.parse(readFileSync(installedPinPath, 'utf8'));
+  // A PIN naming neither a version nor (before the version) capabilities has no readable floor.
+  if (installedPin?.publisherVersion === undefined && !Array.isArray(installedPin?.capabilities))
+    throw new Error('Publisher install cannot read the installed publisher version');
+  const installed = pinVersion(installedPin);
+  const next = pinVersion(pin);
+  if (next < installed && !allowDrop)
+    throw new Error(
+      `Publisher install cannot lower the installed publisher version ${installed} to ${next}`,
+    );
+  if (next < installed)
+    console.error(`Lowering the installed publisher version ${installed} to ${next}`);
 }
 const config = JSON.parse(readFileSync(resolve(configArg)));
 const installedConfig = join(checkout, '.publisher/config.json');

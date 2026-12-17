@@ -56,9 +56,7 @@ it('measures translation manager route CPU', { timeout: 600_000 }, async () => {
   fixture.accounts = { newbie: { id: 999, login: 'newbie', type: 'User' } };
   fixture.moveData({
     'config/permissions.json': { users },
-    '.publisher/PIN': {
-      capabilities: ['elementTags', 'markupBraces', 'numberTokens', 'sandboxPointers'],
-    },
+    '.publisher/PIN': { publisherVersion: 1 },
   });
   const original = fixture.fetch.bind(fixture);
   let mockMs = 0;

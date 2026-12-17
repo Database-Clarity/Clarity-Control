@@ -8,7 +8,6 @@
 import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { wholeSelectionCapability } from '@clarity/core';
 import type { Env } from '../src/types.ts';
 
 const bundle = process.argv[2];
@@ -38,7 +37,7 @@ const stored = new Map<string, unknown>([
       ),
     },
   ],
-  ['.publisher/PIN', { capabilities: [wholeSelectionCapability] }],
+  ['.publisher/PIN', { publisherVersion: 1 }],
   [
     'publish/accounts/1.json',
     {

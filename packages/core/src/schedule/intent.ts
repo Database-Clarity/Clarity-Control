@@ -4,11 +4,6 @@ import { publishOpIdSchema } from '../publishRequest.js';
 import { timestampSchema } from '../schemas.js';
 import { notBeforeSchema, type Batch } from './schemas.js';
 
-/** Installed only after the Action preparer AND publisher claim fence are present. */
-export const schedulePreparationCapability = 'schedulePreparationV1';
-export const savedChangesAcknowledgementCapability = 'savedChangesAcknowledgementV1';
-export const draftBatchStagingCapability = 'draftBatchStagingV1';
-export const scheduledBatchStagingCapability = 'scheduledBatchStagingV1';
 export const batchRemoveChunkSize = 4;
 /** Bounded staging request, measured independently of the batch's membership. */
 export const preparedDraftSave = { changes: 100, bytes: 96 * 1024 } as const;

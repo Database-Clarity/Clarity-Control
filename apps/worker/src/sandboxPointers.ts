@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import {
   applySandboxPicks,
-  aliasGroupsCapability,
   aliasGroupsPath,
   aliasGroupsSchema,
   emptySandboxPointers,
@@ -9,11 +8,11 @@ import {
   hashSchema,
   mergeSandboxPointers,
   permissionsSchema,
+  pinVersion,
   sandboxConflictsFile,
   sandboxConflictsSchema,
   sandboxPickSchema,
   sandboxPointerProblem,
-  sandboxPointersCapability,
   sandboxPointersPath,
   sandboxPointersSchema,
   isSandboxDecision,
@@ -23,7 +22,7 @@ import {
   type SandboxPointers,
 } from '@clarity/core';
 import { aliasCatalog, aliasInputs, consumerAliases, scopedAliases, source } from './catalog.js';
-import { exporter, publisherPinPath } from './elementTags.js';
+import { exporter, olderPublisher, publisherPinPath } from './elementTags.js';
 import { blobContent, blobSha, RefRace, type GitHub, type RepoFile } from './github.js';
 import { body, HttpError, json, upstreamJson } from './http.js';
 import { requireAccess } from './permissions.js';
@@ -105,18 +104,14 @@ export async function consumerAliasScope(
 }
 
 export function pinMergesAliasGroups(pin: unknown): boolean {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
-  return Array.isArray(capabilities) && capabilities.includes(aliasGroupsCapability);
+  return pinVersion(pin) >= 1;
 }
 
 /** Shared with alias mutation admission: an installed exporter must understand accepted groups. */
 export function refuseUnsupportedAliasGroups(file: RepoFile | null | undefined, pin: unknown) {
   const groups = storedAliasGroups(file);
   if (groups && Object.keys(groups.groups).length && !pinMergesAliasGroups(pin))
-    throw new HttpError(
-      409,
-      `The installed publisher lacks the "${aliasGroupsCapability}" capability`,
-    );
+    throw new HttpError(409, 'The installed publisher is older than version 1');
 }
 
 /**
@@ -140,12 +135,11 @@ export async function pushSandboxPicks(
 
 /**
  * Whether the active exporter merges picks into its output: always while this Worker's push-live
- * exports; once the publisher is on, only a build whose PIN declares the capability. Saving picks
+ * exports; once the publisher is on, only publisher version 1 or later. Saving picks
  * an exporter would ignore is refused, so the editor's digests never disagree with the exporter's.
  */
 export function pinMergesSandboxPointers(pin: unknown): boolean {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
-  return Array.isArray(capabilities) && capabilities.includes(sandboxPointersCapability);
+  return pinVersion(pin) >= 1;
 }
 
 const candidatesSchema = z.array(hashSchema);
@@ -249,7 +243,7 @@ export async function sandboxPointersRoute(
     if (!exporting)
       throw new HttpError(
         409,
-        `The publisher installed in the data branch does not apply sandbox picks yet (${publisherPinPath} lacks the "${sandboxPointersCapability}" capability); picks cannot be saved until it is updated.`,
+        `The publisher installed in the data branch does not apply sandbox picks yet (${olderPublisher(1)}); picks cannot be saved until it is updated.`,
       );
     if (publisher) refuseUnsupportedAliasGroups(groups, pin?.value);
     // CPU (Workers FREE plan, 10 ms): the route reads only the entries it checks, so it validates

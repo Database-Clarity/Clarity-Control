@@ -3,12 +3,6 @@ import { hashSchema } from './legacy.js';
 import { publishOpIdSchema } from './publishRequest.js';
 
 /**
- * PIN capability of a publisher build that drains `selection: 'whole'` publish requests: it runs
- * every row check the Worker skips for them, holds the rows that fail with what depends on them,
- * publishes the rest as one publication, and keeps the account publish index.
- */
-export const wholeSelectionCapability = 'wholeSelectionV1';
-/**
  * Inline whole-selection request budget (publishWholeCpu.bench.ts). Review stages selections
  * larger than this before queuing them as one operation.
  */

@@ -2,7 +2,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import {
   globalDocument,
   globalsInPlacePath,
-  globalsSaveCapability,
   legacyEnhancedArrowGlobalId,
   removedGlobalDocument,
   type GlobalChange,
@@ -220,7 +219,7 @@ describe('globals in a save', () => {
   beforeEach(() => {
     f = new Fixture(key);
     f.moveData({
-      '.publisher/PIN': { capabilities: [globalsSaveCapability] },
+      '.publisher/PIN': { publisherVersion: 1 },
       [globalsInPlacePath]: {
         state: 'active',
         destination: f.env.LIVE_BRANCH,
@@ -403,7 +402,7 @@ describe('globals in a save', () => {
     f.moveData({ '.publisher/PIN': { capabilities: [] } });
     expect((await save([edited(record(), body('new'))], tooltip('mine'))).status).toBe(503);
     f.moveData({
-      '.publisher/PIN': { capabilities: [globalsSaveCapability] },
+      '.publisher/PIN': { publisherVersion: 1 },
       [globalsInPlacePath]: { state: 'hold' },
     });
     expect((await save([edited(record(), body('new'))], tooltip('mine'))).status).toBe(503);

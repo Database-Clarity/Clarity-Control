@@ -6,7 +6,7 @@ import {
   reservedNameMessage,
   reservedNames,
   validateNumberTooltip,
-  pinSupportsShowcase,
+  pinVersion,
   projectShowcase,
   showcaseTooltipHash,
   type Lang,
@@ -17,25 +17,11 @@ import { HttpError } from './http.js';
 
 const reservedMarker = /[\uE000\uE001]/;
 
-/** The data-head file that names the installed publisher build and what it can do. */
+/** The data-head file that names the installed publisher build and its version. */
 export const publisherPinPath = '.publisher/PIN';
-/** The PIN capability of a publisher build whose exportLegacy lowers element-tagged text. */
-export const elementTagsCapability = 'elementTags';
-/**
- * The PIN capability of a publisher build whose exportLegacy lowers delimited variables (`#{d}`)
- * and the arrow symbol (`<enhanced/>`) to today's `#d` and `#e` (core braces.ts).
- */
-export const markupBracesCapability = 'markupBraces';
-/**
- * The PIN capability of a publisher build whose exportLegacy also lowers Prismatic-tagged text
- * (`<prismatic Transcendence />`). Prismatic joined the element tags after builds declaring
- * `elementTags` shipped; such a build leaves the span unlowered and the consumers drop its text.
- */
-export const prismaticTagsCapability = 'prismaticTags';
-export const arrowSymbolCapability = 'arrowSymbol';
-export const numberTokensCapability = 'numberTokens';
-/** Installed publisher builds that lower Exotic keywords, including comment-split spellings. */
-export const exoticTagsCapability = 'exoticTags';
+/** Why a request waits for the installed publisher: its PIN is older than `version`. */
+export const olderPublisher = (version: number) =>
+  `${publisherPinPath} is older than publisher version ${version}`;
 
 function hasExoticText(tooltip: Tooltip): boolean {
   return Object.values(tooltip.text).some((entry) => entry && hasExoticMarkup(entry.text));
@@ -52,34 +38,12 @@ function hasArrowSymbol(tooltip: Tooltip): boolean {
 /**
  * Which exporter is live. While the publisher switch is off, the live export is this Worker's own
  * push-live, built from the same core as these guards, so it lowers element-tagged text. Once it is
- * on, the publisher installed in the data branch exports, and only a build whose PIN declares the
- * capability lowers. A getter, so the Worker tests can turn the switch on.
+ * on, the publisher installed in the data branch exports, and only a build of publisher version 1
+ * or later lowers. A getter, so the Worker tests can turn the switch on.
  */
 export const exporter = {
   publisherEnabled: (): boolean => publisherConfig.enabled,
 };
-
-/** Whether a data-head `.publisher/PIN` value declares that its build lowers element tags. */
-export function pinLowersElementTags(pin: unknown): boolean {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
-  return Array.isArray(capabilities) && capabilities.includes(elementTagsCapability);
-}
-
-/** Whether a data-head `.publisher/PIN` value declares that its build lowers `#{d}` and `<enhanced/>`. */
-export function pinLowersMarkupBraces(pin: unknown): boolean {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
-  return Array.isArray(capabilities) && capabilities.includes(markupBracesCapability);
-}
-
-/** Whether a data-head `.publisher/PIN` value declares that its build lowers Prismatic tags too. */
-export function pinLowersPrismaticTags(pin: unknown): boolean {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
-  return (
-    Array.isArray(capabilities) &&
-    capabilities.includes(elementTagsCapability) &&
-    capabilities.includes(prismaticTagsCapability)
-  );
-}
 
 /** The first language of `tooltip` holding `#{name}` or `<enhanced/>`. */
 function firstDelimited(tooltip: Tooltip) {
@@ -108,8 +72,8 @@ export function needsLowering(tooltip: Tooltip): boolean {
 
 /**
  * Server guard for `#{name}` and `<enhanced/>`: accepted whenever the ACTIVE exporter lowers them
- * (always while push-live exports; once the publisher is on, only a build whose PIN declares
- * `markupBraces`). Unlowered, today's apps would print `#{d}` and drop the arrow.
+ * (always while push-live exports; once the publisher is on, only publisher version 1 or later).
+ * Unlowered, today's apps would print `#{d}` and drop the arrow.
  */
 export function refuseUnlowerableDelimited(
   tooltip: Tooltip,
@@ -122,7 +86,7 @@ export function refuseUnlowerableDelimited(
   if (!found) return;
   throw new HttpError(
     422,
-    `Tooltip ${tooltip.hash} (${found.lang}) contains "${found.text}", which can't be ${action}: the publisher installed in the data branch does not lower it yet (${publisherPinPath} lacks the "${markupBracesCapability}" capability). Write #name or #e for now.`,
+    `Tooltip ${tooltip.hash} (${found.lang}) contains "${found.text}", which can't be ${action}: the publisher installed in the data branch does not lower it yet (${olderPublisher(1)}). Write #name or #e for now.`,
   );
 }
 
@@ -151,7 +115,7 @@ export function refuseUnlowerable(
   head?: Tooltip | null,
 ): void {
   if (tooltip.hash === showcaseTooltipHash) {
-    if (!pinSupportsShowcase(pin?.value))
+    if (pinVersion(pin?.value) < 1)
       throw new HttpError(409, 'Update the installed publisher before changing the Feature showcase.');
     refuseReservedMarkers(tooltip);
     refuseReservedNames(tooltip);
@@ -164,55 +128,30 @@ export function refuseUnlowerable(
   }
   const issue = validateNumberTooltip(tooltip, head)[0];
   if (issue) throw new HttpError(422, `Tooltip ${tooltip.hash} (${issue.lang}): ${issue.message}`);
-  if (exporter.publisherEnabled() && hasExoticText(tooltip)) {
-    const capabilities = (pin?.value as { capabilities?: unknown } | null)?.capabilities;
-    if (!Array.isArray(capabilities) || !capabilities.includes(exoticTagsCapability))
-      throw new HttpError(
-        422,
-        `Tooltip ${tooltip.hash} contains <exotic … />, which can't be ${action}: the publisher installed in the data branch does not lower it yet (${publisherPinPath} lacks the "${exoticTagsCapability}" capability). Update the installed publisher first.`,
-      );
-  }
-  if (hasNumberTokens(tooltip)) {
-    const capabilities = (pin?.value as { capabilities?: unknown } | null)?.capabilities;
-    if (
-      !exporter.publisherEnabled() ||
-      !Array.isArray(capabilities) ||
-      !capabilities.includes(numberTokensCapability)
-    )
-      throw new HttpError(
-        422,
-        `Tooltip ${tooltip.hash} contains number tokens, which can't be ${action}: an enabled publisher and ${publisherPinPath} with the "${numberTokensCapability}" capability are required.`,
-      );
-  }
-  if (hasArrowSymbol(tooltip)) {
-    const capabilities = (pin?.value as { capabilities?: unknown } | null)?.capabilities;
-    if (
-      !exporter.publisherEnabled() ||
-      !Array.isArray(capabilities) ||
-      !capabilities.includes(arrowSymbolCapability)
-    )
-      throw new HttpError(
-        422,
-        `Tooltip ${tooltip.hash} contains <arrow/>, which can't be ${action}: an enabled publisher and ${publisherPinPath} with the "${arrowSymbolCapability}" capability are required.`,
-      );
-  }
-  refuseUnlowerableTags(
-    tooltip,
-    pin === undefined || pinLowersElementTags(pin.value),
-    action,
-    pin === undefined || pinLowersPrismaticTags(pin.value),
-  );
-  refuseUnlowerableDelimited(
-    tooltip,
-    pin === undefined || pinLowersMarkupBraces(pin.value),
-    action,
-  );
+  const current = pinVersion(pin?.value) >= 1;
+  if (exporter.publisherEnabled() && hasExoticText(tooltip) && !current)
+    throw new HttpError(
+      422,
+      `Tooltip ${tooltip.hash} contains <exotic … />, which can't be ${action}: the publisher installed in the data branch does not lower it yet (${olderPublisher(1)}). Update the installed publisher first.`,
+    );
+  if (hasNumberTokens(tooltip) && (!exporter.publisherEnabled() || !current))
+    throw new HttpError(
+      422,
+      `Tooltip ${tooltip.hash} contains number tokens, which can't be ${action}: an enabled publisher of version 1 or later is required.`,
+    );
+  if (hasArrowSymbol(tooltip) && (!exporter.publisherEnabled() || !current))
+    throw new HttpError(
+      422,
+      `Tooltip ${tooltip.hash} contains <arrow/>, which can't be ${action}: an enabled publisher of version 1 or later is required.`,
+    );
+  refuseUnlowerableTags(tooltip, pin === undefined || current, action);
+  refuseUnlowerableDelimited(tooltip, pin === undefined || current, action);
 }
 
-/** The first language of `tooltip` holding a tagged span (of `element` only, if given), with it. */
-function firstTag(tooltip: Tooltip, element?: string) {
+/** The first language of `tooltip` holding a tagged span, with it. */
+function firstTag(tooltip: Tooltip) {
   for (const [lang, entry] of Object.entries(tooltip.text) as [Lang, { text: string }][]) {
-    const tag = findElementTags(entry.text).find((found) => !element || found.element === element);
+    const [tag] = findElementTags(entry.text);
     if (tag) return { lang, tag, text: entry.text.slice(tag.from, tag.to) };
   }
   return undefined;
@@ -238,22 +177,15 @@ export function refuseReservedMarkers(tooltip: Tooltip): void {
  * ACTIVE exporter cannot lower it to today's `<solar/>Scorch`; unlowered, today's apps would show
  * only the icon and drop the text. `lowers` is that exporter's answer (see `exporter`). Checked on
  * the merged tooltip, so a tag in any language counts, including one already at the head.
- * `lowersPrismatic` is the same answer for Prismatic tags, which older `elementTags` builds miss.
  */
-export function refuseUnlowerableTags(
-  tooltip: Tooltip,
-  lowers: boolean,
-  action: string,
-  lowersPrismatic = lowers,
-): void {
+export function refuseUnlowerableTags(tooltip: Tooltip, lowers: boolean, action: string): void {
   refuseReservedMarkers(tooltip);
-  if (lowers && lowersPrismatic) return;
-  const found = lowers ? firstTag(tooltip, 'prismatic') : firstTag(tooltip);
+  if (lowers) return;
+  const found = firstTag(tooltip);
   if (!found) return;
-  const capability = lowers ? prismaticTagsCapability : elementTagsCapability;
   throw new HttpError(
     422,
-    `Tooltip ${tooltip.hash} (${found.lang}) contains element-tagged text "${found.text}", which can't be ${action}: the publisher installed in the data branch does not lower it yet (${publisherPinPath} lacks the "${capability}" capability). Write "<${found.tag.element}/>${found.tag.text}" for now.`,
+    `Tooltip ${tooltip.hash} (${found.lang}) contains element-tagged text "${found.text}", which can't be ${action}: the publisher installed in the data branch does not lower it yet (${olderPublisher(1)}). Write "<${found.tag.element}/>${found.tag.text}" for now.`,
   );
 }
 
@@ -274,7 +206,7 @@ export function refuseTaggedEntries(entries: Record<string, unknown>): void {
     if (strings(entry).some((text) => text.includes('<arrow/>')))
       throw new HttpError(
         422,
-        `The legacy export of tooltip ${hash} still holds <arrow/>; use the enabled publisher with the arrowSymbol capability`,
+        `The legacy export of tooltip ${hash} still holds <arrow/>; use the enabled publisher`,
       );
     if (strings(entry).some((text) => /#\{[a-zA-Z0-9]+\}/.test(text)))
       throw new HttpError(422, `The export of tooltip ${hash} still holds #{name}`);

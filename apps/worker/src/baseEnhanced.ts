@@ -1,11 +1,10 @@
 import {
   baseEnhancedPublishMessage,
-  enhancedPairPublishCapability,
   enhancedPairPublishMessage,
   enhancedPublishPairs,
   isTextlessDescription,
   markupImports,
-  testNativeBaseEnhancedCapability,
+  pinVersion,
   resolveAlias,
   splitComposedEnhancedPair,
   switchingEnhancedPair,
@@ -32,9 +31,7 @@ export async function refuseUnpairedEnhancedPublish(
     snapshots: ReadonlyMap<number, Tooltip | null>;
   },
 ) {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
-  const supported =
-    Array.isArray(capabilities) && capabilities.includes(enhancedPairPublishCapability);
+  const supported = pinVersion(pin) >= 1;
   const pairs = enhancedPublishPairs.filter(({ base, enhanced }) => {
     const hasBase = hashes.includes(base);
     const hasEnhanced = hashes.includes(enhanced);
@@ -100,11 +97,10 @@ interface Clearing {
 }
 
 export function testNativeAdmission(github: GitHub, pin: unknown) {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
+  const current = pinVersion(pin) >= 1;
   let verified: Promise<boolean> | undefined;
   return () =>
-    (verified ??=
-      Array.isArray(capabilities) && capabilities.includes(testNativeBaseEnhancedCapability)
+    (verified ??= current
         ? github.supportsTestNativeBaseEnhanced()
         : Promise.resolve(false));
 }

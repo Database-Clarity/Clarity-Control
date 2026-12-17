@@ -9,12 +9,25 @@ Its baseline is Git HEAD, so LF and CRLF working checkouts produce the same patc
 Test is the default, and its config must name
 `converter-v2-test`. Production requires `--target=production` and a config naming `converter`.
 Unknown plans, disagreeing config, implicit rollback from production to the default test plan,
-and capability downgrades are refused. `--apply-local` writes the same planned bytes, without
+and installing a lower publisher version is refused. `--apply-local` writes the same planned bytes, without
 committing or pushing. Review/apply the patch against an LF checkout of that HEAD; use
 --apply-local to prepare files in a Windows checkout. Template attributes require LF bytes.
 Commit `pipeline.yml`, `publisher-run.yml`, and the pinned `.publisher` files together.
 After the commit, run the same installer with `--verify` and the same target and config
 to check the exact installed blobs at HEAD. The installer refuses a partial workflow pair.
+
+## Publisher version
+
+The PIN declares one integer, `publisherVersion` (packages/core/src/publisherVersion.ts, which
+says when to raise it). The Worker hands the installed publisher a request only when that version
+is at least the one the request needs, and the installer refuses a lower version unless the
+owner-approved `--allow-capability-drop` is given. Publisher version 1 is everything listed below,
+up to editable showcase and reference upload stamps. A PIN from before the version lists feature
+names only (`capabilities`); it reads as version 1 when it lists all 34 of today's names, so the
+live install 1a090b94b (runtime 63974166) is version 1. A version 1 PIN still lists those names:
+the publisher runtime reads them for its own checks, and so do Workers and installers from before
+the version. Deploy the Worker and install the publisher in either order, and roll either back one
+step: every combination reads the installed PIN as version 1 (or all 34 names).
 
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
@@ -61,8 +74,8 @@ explicitly converts the baseline's CRLF to LF; its full-file line-ending delta i
 
 G4/G5 remain owner gates: no installation, workflow activation, Worker target switch, native
 or set-bonus hold release, production refresh, deploy, held-ref change, or main merge is granted
-by preparing these files. Retain every installed capability floor, including numberTokens,
-inactiveMoves, and arrowSymbol. Confirm effective converter/live protections before G5; the
+by preparing these files. Never install a lower publisher version: data already written with
+number tokens, inactive moves, and arrows needs version 1. Confirm effective converter/live protections before G5; the
 observed publisher ruleset covers editor-data and converter-v2-test only.
 
 `npm run build:publisher` builds the plain Node 24 CLI and integrity PIN in `dist/`.
@@ -74,21 +87,21 @@ Config supplies repo, dataBranch, liveBranch, publicKey (PEM from the independen
 endpoint), keyFingerprint (SHA-256 of SPKI DER, pinned independently), publisherSha, generatorSha,
 facts, aliases, and runUrl. Facts and aliases must come from the pinned generator commit.
 The standalone dry-run does not fetch keys or provide a write enable switch.
-The `currentSaveStagingV1` capability drains oversized Current saves in the existing pipeline.
+Publisher version 1 drains oversized Current saves in the existing pipeline.
 An authenticated Worker uploads bounded parts and signs the final manifest against their immutable
 source. The Action validates access and applies the complete save through one editor-data ref
 update. Install the matching pipeline workflow so only the final manifest kicks the Action.
-The `schedulePreparationV1` capability verifies Worker-signed save and schedule intents,
+Publisher version 1 verifies Worker-signed save and schedule intents,
 their exact submitted bytes, and immutable member-tree identities. Preparation runs before
 the globals drain, bundle, and publisher in the same serialized pipeline. One CAS commits
 all accepted members, request results, ready fences, due entries, events, and the derived
 index. Unprepared batches cannot be claimed. A rejected translator save restores only the
 exact accepted schedule authorized by its signed owner policy; other failures need attention
 and remove the due entry. Infrastructure Retry uses the existing authenticated pipeline kick.
-The `scheduledGlobalsV1` capability permits asynchronous schedules with Globals metadata.
-The `globalsExportsV1` capability adds per-entry exports and the ordered hash-1 projection.
+Version 1 permits asynchronous schedules with Globals metadata, and adds per-entry exports and the
+ordered hash-1 projection.
 
-`translationPublishV1` lets the installed runtime drain signed translator requests on an active
+Version 1 lets the installed runtime drain signed translator requests on an active
 Globals destination. The Worker and Review negotiate `translation-publish-v1` before admitting
 requests. Each part lands atomically against the verified LIVE parent. The publisher reconstructs
 the language patches, rechecks the current requester and English revision at the commit fence,
@@ -107,13 +120,13 @@ frozen DATA source.
 Scheduled batches use the shared definitions already published to LIVE. Preparation, claim,
 and atomic landing recheck the candidate with the current resolver. A batch that reads a shared
 definition absent from LIVE needs attention until the definition is published and the batch is
-scheduled again. The Worker checks installed scheduling and Globals capabilities at admission.
+scheduled again. The Worker checks the installed publisher version at admission.
 Ordinary publication requires an active `config/globals-in-place.json` for the selected
 destination. Bundle preparation maintains projections under
 `globals/layout.json`, and refreshes name and removal proofs. Review approvals select shared
 definitions by stable ID and digest. Their refills, `globals/live/<destination>.json`, and RECORD
-land in one atomic Git transaction. The installed `globalsRelease` capability remains a floor
-for readers of the catalogue and proof formats.
+land in one atomic Git transaction. The installed publisher version remains a floor for readers of
+the catalogue and proof formats.
 The transport enforces forward-only LIVE and DATA refs and serialized execution. Candidate
 ref swaps and deletions require exact old OIDs. Read historical receipts through the verifier.
 Drain legacy candidates and complete their RECORDs with the pre-switch publisher before migration.
@@ -126,7 +139,7 @@ Terminal logs contain recordCommit:null because embedding a commit's own hash is
 resolve the recording commit from first-parent history of the log path. Rejected/stale operations have
 no liveCommit. Bundle updates use CAS and source ancestry, including on failed/empty drains.
 
-Maintainer moves in `config/inactive.json` require PIN capability `inactiveMoves`.
+Maintainer moves in `config/inactive.json` require publisher version 1.
 Saving a move changes editor classification immediately; outputs change only when its canonical
 review row publishes. A publish applies that row's decision and its alias decisions, while other
 staged moves remain unpublished. Move-out markers (`inactive: false`) retain re-add intent.
@@ -137,7 +150,7 @@ reads removed text. Edit/publish that importer first, or select its edit/removal
 target. Selections containing a removal stay in one dependency group within the existing Worker
 caps, so a previously saved importer edit and its target removal cannot split across chunks.
 
-Clearing the English text of a published tooltip (PIN capability `clearedRemovals`) publishes the
+Clearing the English text of a published tooltip (publisher version 1) publishes the
 same way: the saved text is the decision, nothing is added to `config/inactive.json`, and the
 published marker is the same removal marker. Only a row whose last published version
 (`live/tooltips`) has English counts, so an entry published empty stays as it is. It takes its own
@@ -147,9 +160,9 @@ translations stay saved and unpublished. The bundle names the tooltips whose sav
 lost its English since their publish (`englishChanged`, absent while there are none). Batches never
 carry a clear, and a removed tooltip publishes again once it has English.
 
-A whole-selection request (`selection: 'whole'`, PIN capability `wholeSelectionV1`) carries a
+A whole-selection request (`selection: 'whole'`, publisher version 1) carries a
 person's whole confirmed selection in one signed request. The Worker admits it without reading rows
-(access, shared-text fence and contract, this capability, opId window, schema, the 300 KiB cap,
+(access, shared-text fence and contract, the publisher version, opId window, schema, the 300 KiB cap,
 and at most 1,000 rows; a larger selection goes in ordinary parts) and writes the request and the account's publish index entry (`publish/accounts/<id>.json`)
 in one commit. The publisher runs every row check the ordinary route runs in the Worker, one row at
 a time with the Worker's own functions (`selection.ts`): a row that changed after review, has an
@@ -218,10 +231,10 @@ identifies the exact implementation. Do not edit generated publisher.mjs by hand
 Current template source: `e7ab8dffda2d661c863e50619ef958525edb30f5` (v2).
 Runtime SHA-256: `2cf269611cee001ebe663c77311dd23bbe250b6c46455a6b04674e066c888f6e`.
 
-The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
+Publisher version 1 lowers `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
 save, publish, and scheduled-proposal validation refuse Exotic text until the publisher
-installed in the data branch declares this capability. Install the updated template
+installed in the data branch is version 1. Install the updated template
 before saving Exotic text or running the separate gated data rewrite. The deprecated
 `yellow` authoring alias retains compatibility. Format v2 uses `exotic` for its
 style and configuration key; the seven legacy outputs still use `yellow`.
@@ -229,16 +242,15 @@ Exotic is literal-only authoring syntax. Variable-assembled tag names keep the b
 resolver's unknown-tag behavior, with a warning; assembled `yellow` remains supported.
 This includes set-bonus pieces, name relinks, armor-set-bonus categories and alias-group schemas.
 
-The `aliasGroupRemovals` capability declares a runtime that accepts the optional `removed`
+Publisher version 1 accepts the optional `removed`
 map in `config/alias-groups.json` (members a maintainer took out of a group). Older runtimes
-reject that key, so the Worker refuses `removeMember` until the installed PIN declares it.
+reject that key, so the Worker refuses `removeMember` until the installed PIN is version 1.
 Permissions accept the optional export `partners` map while retaining strict validation.
 This rebuild also includes the current Link only guards and the set-bonus publication hold.
 It lowers element-tagged text (`<solar Scorch />` to `<solar/>Scorch`) in exportLegacy, rejects
-an export that still holds one, and its PIN declares `capabilities: ["elementTags"]`, which the
-Worker's /save and /publish require while the publisher is on (element-tags.test.ts checks the build).
-Prismatic joined the element tags later: this build also declares `prismaticTags`, which the Worker
-additionally requires for `<prismatic Text />` (an older `elementTags` build would drop its text).
+an export that still holds one, and its PIN declares version 1, which the Worker's /save and
+/publish require while the publisher is on (element-tags.test.ts checks the build). Version 1 also
+lowers `<prismatic Text />` (an older build that lowered only the other element tags drops its text).
 The current core barrel also includes unused report-schema initialization in this runtime.
 bundle.json `globals` holds the globals catalogue at the bundle's sourceCommit: every entry in
 catalogue page order plus the public sync header (the Worker's publicGlobalSync), or null when
@@ -251,12 +263,12 @@ carries `dataVersion` (packages/core/src/dataVersion.ts), which says when to rai
 build that raises it, or that moves data out of bundle.json, only after the web and the Worker that
 know that version are live.
 
-The PIN capability `globalsSaveV1` lets an ordinary Save carry globals. The Worker commits edited
+Publisher version 1 lets an ordinary Save carry globals. The Worker commits edited
 texts itself, together with the tooltips. A save that creates, renames, or removes a global, or
 that is too large for one request, reaches the publisher through `/save/stage`: `applySave` plans
 the globals, the names in every text that uses a renamed one, and the tooltips on one head, and
 lands them as one commit or none. A refused row and every conflict are recorded for the browser.
-The Worker refuses saves with globals until the installed PIN declares the capability.
+The Worker refuses saves with globals until the installed PIN is version 1.
 
 The same commit writes `global-usages.json` with a row for every live global, including globals
 with no uses. The Globals workspace checks the artifact against the bundle source commit,
@@ -265,18 +277,18 @@ viewed global when the artifact is missing or its inputs differ. To produce the 
 the full `aliasFacts.items`, `aliases`, and `sandboxConflicts` at the configured `generatorSha`.
 It merges maintainer sandbox picks (config/sandbox-pointers.json, core mergeSandboxPointers with
 the config's generator `sandboxConflicts`) into the aliases it digests and exports, carries the
-picks in bundle.json, and its PIN declares `sandboxPointers`, which the Worker's
+picks in bundle.json, and its PIN declares version 1, which the Worker's
 PUT /sandbox-pointers requires while the publisher is on. Fill `sandboxConflicts` in config.json
 from the same pinned generator commit as `aliases`.
 It lowers delimited variables (`#{d}` to `#d`) in exportLegacy and rejects exports that still
 hold `#{`. The shared intermediate retains `<enhanced/>` through variant selection. The
 converter renders the symbol directly. Install the matching converter engine before installing
-this publisher build. The Worker's /save and /publish routes require the `markupBraces` PIN
-capability while the publisher is on.
+this publisher build. The Worker's /save and /publish routes require publisher version 1 while
+the publisher is on.
 This is the enable build (PUB-ENABLE): config/publisher.json says `enabled: true`.
 Its publishableHash uses the same markup fingerprint and English number map as the Worker,
 so number identity changes are publish-relevant, while spelling-only markup edits keep their hash.
-The `numberTokens` capability resolves translation tokens from each tooltip's live and frozen
+Publisher version 1 resolves translation tokens from each tooltip's live and frozen
 English values before lowering consumer markup. Invalid maps and unknown tokens refuse export.
 The shared intermediate keeps dots; decimal formatting belongs to the downstream engine.
 Two consecutive builds and a clean checkout build must reproduce that digest.
@@ -455,7 +467,7 @@ inlines it into publisher.mjs; batch.test.ts drains a batch through a freshly bu
 - Events past 200 move to `schedule/batches/<id>/events/<seq>.json` (seq = the 8-digit count
   already archived; root ruling), in the same commit. due.json and index.json are advisory: a
   missing or malformed file is left as it is, never a reason to stop the queue.
-- PIN capability `scheduledBatches`: build.mjs refuses to write a PIN unless the bundle contains
+- Publisher version 1: build.mjs refuses to write a PIN unless the bundle contains
   the claim and batch RECORD. The template is re-pinned with it at the P4 merge (root
   2026-11-14, after phase-B step 4; "Current template source" above). `PUBLISHER_DIST` builds
   into another directory.
@@ -463,11 +475,11 @@ inlines it into publisher.mjs; batch.test.ts drains a batch through a freshly bu
 `npx vitest run scripts/publisher/batch.test.ts` runs every P4 publisher fixture (simulator, with
 the core path also over the local bare remote).
 
-The arrowSymbol capability retains <arrow/> in the shared intermediate. The separately installed converter engine lowers it to 🠚 in the seven legacy files; clarityV2 and custom exports retain the symbol, with → available as their formatting fallback.
+Publisher version 1 retains <arrow/> in the shared intermediate. The separately installed converter engine lowers it to 🠚 in the seven legacy files; clarityV2 and custom exports retain the symbol, with → available as their formatting fallback.
 
 ## Arrow symbol rollout precondition
 
-Before installing an `arrowSymbol` publisher PIN in editor-data, install the
+Before installing a publisher PIN of version 1 in editor-data, install the
 `.exports/` converter engine built from source commit
 `83da713384bb0c399209e43851e32fca5e035ca1` or a descendant that includes its arrow
 lowering. Verify that its `buildLegacy` emits U+1F81A for `<arrow/>` in all seven
@@ -475,19 +487,19 @@ old-URL files, and record the installed `.exports/PIN`.
 
 This engine installation is also required before enabling publisher writes to
 the production `converter` branch. The publisher preserves `<arrow/>` in the
-shared `liveDescriptions.json` intermediate; its `arrowSymbol` capability alone
+shared `liveDescriptions.json` intermediate; its version alone
 does not update or verify the downstream converter. An older engine or the held
 npm converter drops the arrow. Keep the Worker's PIN gate closed until both
 components are installed. Installs and cut-over remain owner-gated.
 
 ## Number tokens rollout precondition
 
-Before enabling number-token saves through a `numberTokens` publisher PIN, install the matching
+Before enabling number-token saves through a version 1 publisher PIN, install the matching
 `.exports/` engine that formats numbers after maths per language, including English fallback.
 Verify all seven legacy outputs, clarityV2, and liveDescriptions against the real editor-data
 snapshot byte for byte, and keep `legacy-sha256.json` unchanged. The engine must also refuse
 any unresolved `#{=`. Record `.exports/PIN`, the publisher source SHA, and its runtime digest.
-The publisher PIN retains every existing capability, including `arrowSymbol` and `inactiveMoves`;
+The publisher PIN keeps version 1, which includes arrow symbols and inactive moves;
 their installation and rollback preconditions still apply. Root installs after both independent
 reviews and exact-tree CI approve. This source change performs no installation or cut-over.
 
@@ -502,18 +514,18 @@ the same capability at the exact parent of its LIVE commit. Production preflight
 capability before it starts the drain or catch-up. Keep the capable engine active during rollback
 until the intermediate is compatible with the older engine.
 
-The `enhancedSymbolV1` publisher checks the exact historical `e` record against saved, published,
+Publisher version 1 checks the exact historical `e` record against saved, published,
 upcoming, and effective LIVE inputs before producing its standard head-bound removal proof.
 Whole-record removal still requires maintainer access and that proof.
 
 ## References awaiting published text
 
-`dormantAssociationsV1` records the approved ordered reference IDs in the normal published
+Publisher version 1 records the approved ordered reference IDs in the normal published
 tooltip snapshot. The publisher projects references against the final candidate. A later target
 publication uses those snapshots at the exact LIVE parent to update dependent reference lists
 without updating their text or upload stamps. Impact Preview checks that same candidate.
 
-`referenceUploadStampV1`: dormant references never restamp a row by themselves. When the saved
+In version 1, dormant references never restamp a row by themselves. When the saved
 references differ from the published snapshot, the stamp decision holds them at the snapshot
 value, so a real edit still stamps. The merge then stamps a held row whose published references
 change in the merged file. A change to dormant references alone keeps `lastUpload` and `uploadedBy`.

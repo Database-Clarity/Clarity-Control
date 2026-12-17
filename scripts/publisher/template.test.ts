@@ -16,6 +16,7 @@ import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as z from 'zod';
 import { langSchema } from '../../packages/core/src/languages.js';
+import { publisherVersion1Capabilities } from '../../packages/core/src/publisherVersion.js';
 import { verifyRuntime } from './pipeline.js';
 import { maxBuffer } from './childProcess.mjs';
 
@@ -230,7 +231,8 @@ it('the pipeline step publishes for real only when the installed config says pub
 describe('install.mjs', () => {
   const identity = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false'];
   /** A clean editor-data checkout whose origin names the data repository (never contacted). */
-  function checkout(capabilities?: string[]) {
+  /** `installed`: the installed PIN, or (as before the version) just its capability names. */
+  function checkout(installed?: string[] | object) {
     const dir = mkdtempSync(join(tmpdir(), 'install-checkout-'));
     roots.push(dir);
     const git = (...args: string[]) => execFileSync('git', [...identity, '-C', dir, ...args]);
@@ -243,11 +245,12 @@ describe('install.mjs', () => {
     git('add', '.');
     git('commit', '-q', '-m', 'Seed');
     git('remote', 'add', 'origin', 'https://github.com/Database-Clarity/Live-Clarity-Database.git');
-    if (capabilities) {
+    if (installed) {
+      const pin = Array.isArray(installed) ? { capabilities: installed } : installed;
       mkdirSync(join(dir, '.publisher'));
-      writeFileSync(join(dir, '.publisher/PIN'), JSON.stringify({ capabilities }));
+      writeFileSync(join(dir, '.publisher/PIN'), JSON.stringify(pin));
       git('add', '.publisher/PIN');
-      git('commit', '-q', '-m', 'Install capability floor');
+      git('commit', '-q', '-m', 'Install publisher floor');
     }
     return dir;
   }
@@ -255,7 +258,7 @@ describe('install.mjs', () => {
     cwd: string,
     publishWritesEnabled: unknown,
     mode = '--plan',
-    capabilities?: string[],
+    installed?: string[] | object,
     targetArg?: string,
     liveBranch = 'converter-v2-test',
     previousBranch?: string,
@@ -288,7 +291,7 @@ describe('install.mjs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'install-config-'));
     roots.push(dir);
     writeFileSync(join(dir, 'config.json'), JSON.stringify(config));
-    const target = checkout(capabilities);
+    const target = checkout(installed);
     if (previousBranch) {
       mkdirSync(join(target, '.publisher'), { recursive: true });
       writeFileSync(
@@ -510,51 +513,58 @@ describe('install.mjs', () => {
     );
     expect(rollback.status, rollback.stderr).toBe(0);
   });
-  it('preserves installed capability floors and refuses downgrading an unknown capability', () => {
-    const compatible = install('.', false, '--plan', ['schedulePreparationV1', 'globalsRelease']);
-    expect(compatible.status, compatible.stderr).toBe(0);
-    const downgrade = install('.', false, '--plan', ['futureCapability']);
+  it('keeps the installed publisher version and refuses installing a lower one', () => {
+    // The live install declares names only; with every version 1 name it reads as version 1.
+    for (const installed of [{ capabilities: publisherVersion1Capabilities }, { publisherVersion: 1 }]) {
+      const same = install('.', false, '--plan', installed);
+      expect(same.status, same.stderr).toBe(0);
+      expect(same.stderr).not.toContain('Lowering');
+    }
+    const older = install('.', false, '--plan', ['schedulePreparationV1', 'globalsRelease']);
+    expect(older.status, older.stderr).toBe(0);
+    const downgrade = install('.', false, '--plan', { publisherVersion: 2 });
     expect(downgrade.status).not.toBe(0);
-    expect(downgrade.stderr).toContain('cannot drop installed capability floors');
-    expect(downgrade.stderr).not.toContain('Dropping installed capabilities');
+    expect(downgrade.stderr).toContain('cannot lower the installed publisher version 2 to 1');
+    expect(downgrade.stderr).not.toContain('Lowering');
+    const unreadable = install('.', false, '--plan', { sourceSha: 'a'.repeat(40) });
+    expect(unreadable.status).not.toBe(0);
+    expect(unreadable.stderr).toContain('cannot read the installed publisher version');
   });
-  it('drops installed capabilities only with --allow-capability-drop, and names them', () => {
-    const floors = ['globalsRelease', 'futureCapability', 'otherFuture'];
-    const refused = install('.', false, '--apply-local', floors);
+  it('lowers the installed version only with --allow-capability-drop, and says so', () => {
+    const newer = { publisherVersion: 2 };
+    const refused = install('.', false, '--apply-local', newer);
     expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toContain('cannot drop installed capability floors');
+    expect(refused.stderr).toContain('cannot lower the installed publisher version 2 to 1');
     const flag = ['--allow-capability-drop'];
-    const plan = install('.', false, '--plan', floors, undefined, undefined, undefined, flag);
+    const plan = install('.', false, '--plan', newer, undefined, undefined, undefined, flag);
     expect(plan.status, plan.stderr).toBe(0);
     expect(plan.stdout.startsWith('diff --git ')).toBe(true);
     const applied = install(
       '.',
       false,
       '--apply-local',
-      floors,
+      newer,
       undefined,
       undefined,
       undefined,
       flag,
     );
     expect(applied.status, applied.stderr).toBe(0);
-    expect(applied.stderr).toContain(
-      'Dropping installed capabilities: futureCapability, otherFuture\n',
-    );
+    expect(applied.stderr).toContain('Lowering the installed publisher version 2 to 1\n');
     const pin = JSON.parse(readFileSync(join(applied.target, '.publisher/PIN'), 'utf8'));
-    expect(pin.capabilities).not.toContain('futureCapability');
+    expect(pin.publisherVersion).toBe(1);
     const kept = install(
       '.',
       false,
       '--plan',
-      ['globalsRelease'],
+      { publisherVersion: 1 },
       undefined,
       undefined,
       undefined,
       flag,
     );
     expect(kept.status, kept.stderr).toBe(0);
-    expect(kept.stderr).not.toContain('Dropping installed capabilities');
+    expect(kept.stderr).not.toContain('Lowering');
   });
   it('produces identical committed-tree plans from LF and CRLF working checkouts', () => {
     const first = install('.', false, '--plan', ['globalsRelease']);

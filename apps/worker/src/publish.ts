@@ -5,7 +5,6 @@ import {
 } from './baseEnhanced.js';
 import { refuseHeldSetBonuses } from './setBonusHold.js';
 import { publisherPinPath, refuseUnlowerable } from './elementTags.js';
-import { pinProjectsDormantAssociations } from '../../../packages/core/src/associationPublication.js';
 import { loadAliases } from './catalog.js';
 import {
   pinMergesSandboxPointers,
@@ -24,7 +23,6 @@ import {
   admitToPublishAccount,
   classifyPublishIntent,
   publishAccountPath,
-  wholeSelectionCapability,
   wholeSelectionMaxRows,
   heldRowSchema,
   globalsInPlacePath,
@@ -32,17 +30,16 @@ import {
   aliasGroupsPath,
   isTextlessDescription,
   permissionsSchema,
+  pinVersion,
   showcaseMaintainerMessage,
   showcaseTooltipHash,
   publishBodySchema,
   publishIntentDigest,
-  publishImpactCapability,
   publishImpactSchema,
   publishImpactPagePath,
   publishImpactProgressPath,
   publishContentDigest,
   publishSelectionPartPath,
-  stagedPublishCapability,
   stagedPublishPayloadSchema,
   stagedPublishTransportSchema,
   publishImpactPageDigestsSchema,
@@ -109,7 +106,7 @@ const opPaths = (id: string) => [
   `publish/log/${publishMonth(id)}/${id}.json`,
 ];
 const clearedPublisherMessage =
-  'The installed publisher lacks the "clearedRemovals" capability; update it before publishing these rows';
+  'The installed publisher is older than version 1; update it before publishing these rows';
 const encoder = new TextEncoder();
 const base64 = (bytes: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 
@@ -399,7 +396,7 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
       )
         throw new HttpError(
           409,
-          'The installed publisher lacks the "inactiveMoves" capability; update it before publishing these rows',
+          'The installed publisher is older than version 1; update it before publishing these rows',
         );
       const active = value.hashes.filter(
         (hash) => !isMovedInactive(resolveAlias(hash, aliases), moves),
@@ -410,7 +407,7 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
             moves,
             removals,
             testNativeBaseEnhanced: testNativeAdmission(github, pin),
-            projectDormantAssociations: pinProjectsDormantAssociations(pin),
+            projectDormantAssociations: pinVersion(pin) >= 1,
           })
         : new Map<number, Tooltip>();
       aliases = scope?.aliases ?? aliases;
@@ -489,8 +486,7 @@ async function stagePublishSelection(
       return json({ opId: part.opId, part: part.part }, 202);
     }
     if (queued || log) throw new HttpError(409, 'This selection has already been submitted.');
-    const capabilities = (pin?.value as { capabilities?: unknown } | null)?.capabilities;
-    if (!Array.isArray(capabilities) || !capabilities.includes(stagedPublishCapability))
+    if (pinVersion(pin?.value) < 1)
       throw new HttpError(409, 'Update the installed publisher before publishing this selection.');
     inPlaceAdmission(
       fence?.value,
@@ -522,7 +518,7 @@ async function stagePublishSelection(
 /**
  * A whole confirmed selection in one request. Only transitioning pairs can require a row read.
  * Admission checks access, the shared text
- * fence and contract, the installed publisher's capability, the opId window, and the schema and
+ * fence and contract, the installed publisher's version, the opId window, and the schema and
  * byte cap (already applied by `body`). The publisher runs every row check the ordinary route
  * runs here, holds the rows that fail with what depends on them, and publishes the rest. The
  * request and the account index entry land in one commit.
@@ -579,18 +575,12 @@ async function publishWhole(
       throw new HttpError(400, 'Publish opId outside creation window');
     }
     // An older publisher would treat this request as an ordinary part and skip the row checks
-    // this route leaves to it: never write one it cannot drain. The capability stands in for every
-    // older one the ordinary route checks (one build declares them all); a capability gate added
-    // to that route later must be added here too unless only newer builds declare it.
-    const capabilities = (pin?.value as { capabilities?: unknown } | null)?.capabilities;
-    if (!Array.isArray(capabilities) || !capabilities.includes(wholeSelectionCapability))
+    // this route leaves to it: never write one it cannot drain. Version 1 covers every version the
+    // ordinary route checks; a check on a later version added there must be added here too.
+    if (pinVersion(pin?.value) < 1)
       throw new HttpError(409, 'Update the installed publisher before publishing in one request.', {
         code: 'whole-selection-unavailable',
       });
-    if (intent.impact && !capabilities.includes(publishImpactCapability))
-      throw new HttpError(409, 'Generated impact is unavailable until the publisher is updated.');
-    if (staged && !capabilities.includes(stagedPublishCapability))
-      throw new HttpError(409, 'Update the installed publisher before publishing this selection.');
     const fence = inPlaceAdmission(fenceFile?.value, pin?.value, hashes, intent.liveBranch);
     if (!fence && (globals || snapshot.trees[0] != null))
       throw new HttpError(409, 'Complete the shared text migration before publishing.');

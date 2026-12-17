@@ -1,7 +1,6 @@
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
-  globalsInPlaceCapability,
   globalsInPlacePath,
   globalsInPlacePublishContract,
   globalsReleasePaths,
@@ -10,7 +9,6 @@ import {
   translationBeforeDigest,
   translationEnglishDigest,
   translationExpectedDigest,
-  translationPublishCapability,
   translationPublishContract,
   translationPublishIntentDigest,
   translationPublishPayloadSchema,
@@ -88,7 +86,7 @@ const replaceRow = (change: Record<string, unknown>) => ({
 });
 const envelope = (opId = A) => f.current()[requestPath(opId)] as { payload: string; sig: string };
 const readiness = () => ({
-  '.publisher/PIN': { capabilities: [globalsInPlaceCapability, translationPublishCapability] },
+  '.publisher/PIN': { publisherVersion: 1 },
   [globalsInPlacePath]: {
     destination: f.env.LIVE_BRANCH,
     legacyData: sha(225),
@@ -142,7 +140,7 @@ it('signs just the selected translation intent and gets its facts in one snapsho
   expect(f.subrequests).toBeLessThan(10);
 });
 
-it('negotiates capability only for compatible clients, eligible roles, and active destinations', async () => {
+it('negotiates the contract only for compatible clients, eligible roles, and active destinations', async () => {
   expect(await (await f.request(me, 'GET', undefined, 4)).json()).toHaveProperty(
     'translationPublish',
     { version: translationPublishContract, partRows: translationPartRows },
@@ -162,7 +160,8 @@ it('negotiates capability only for compatible clients, eligible roles, and activ
   );
   f.env.TRANSLATION_PUBLISH = '1';
   for (const update of [
-    { '.publisher/PIN': { capabilities: [globalsInPlaceCapability] } },
+    // A names-only PIN from before translationPublishV1 reads as version 0.
+    { '.publisher/PIN': { capabilities: ['globalsInPlaceV1'] } },
     { [rootPath]: { ...readiness()[rootPath], destination: 'other' } },
     { [globalsInPlacePath]: { ...readiness()[globalsInPlacePath], state: 'hold' } },
     { [globalsInPlacePath]: { ...readiness()[globalsInPlacePath], destination: 'other' } },

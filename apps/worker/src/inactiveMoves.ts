@@ -1,15 +1,14 @@
 import { z } from 'zod';
 import {
-  clearedRemovalsCapability,
   clearedReviewHash,
   clearedState,
   hashSchema,
   inactiveRemovalHash,
   isMovedInactive,
-  inactiveMovesCapability,
   inactiveMovesPath,
   inactiveMovesSchema,
   permissionsSchema,
+  pinVersion,
   pushedSchema,
   showcaseTooltipHash,
   tooltipSchema,
@@ -45,14 +44,12 @@ export function storedInactiveMoves(file: RepoFile | null | undefined): Inactive
 }
 
 export function pinAppliesInactiveMoves(pin: unknown): boolean {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
-  return Array.isArray(capabilities) && capabilities.includes(inactiveMovesCapability);
+  return pinVersion(pin) >= 1;
 }
 
 /** Whether the installed publisher removes a published tooltip whose English was cleared. */
 export function pinRemovesCleared(pin: unknown): boolean {
-  const capabilities = (pin as { capabilities?: unknown } | null)?.capabilities;
-  return Array.isArray(capabilities) && capabilities.includes(clearedRemovalsCapability);
+  return pinVersion(pin) >= 1;
 }
 
 /**
@@ -130,7 +127,7 @@ export async function inactiveMovesRoute(request: Request, github: GitHub, user:
     if (exporter.publisherEnabled() && !pinAppliesInactiveMoves(pin?.value))
       throw new HttpError(
         409,
-        'The installed publisher lacks the "inactiveMoves" capability; update it before saving moves',
+        'The installed publisher is older than version 1; update it before saving moves',
       );
     const next = { ...moves };
     if (input.inactive) {

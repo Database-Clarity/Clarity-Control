@@ -4,13 +4,13 @@ import {
   globalsInPlacePath,
   hashSchema,
   langSchema,
+  pinVersion,
   publishMonth,
   showcaseTooltipHash,
   validatePublishTime,
 } from '@clarity/core';
 import {
   checkNotBefore,
-  draftBatchStagingCapability,
   draftStagingInputSchema,
   isValidZone,
   nowMinute,
@@ -18,8 +18,6 @@ import {
   preparedDraftSave,
   scheduleBodyDigest,
   scheduleIntentPaths,
-  schedulePreparationCapability,
-  savedChangesAcknowledgementCapability,
   scheduleRequestSchema,
   scheduledStagingSchema,
   signScheduleIntent,
@@ -107,14 +105,10 @@ function requirePreparation(): void {
   if (!switches.scheduled() || !switches.publisher() || !switches.preparation())
     throw new HttpError(503, 'Asynchronous batch preparation is not enabled');
 }
-function requireCapability(state: ScheduleState): void {
-  const capabilities = (state.pin as { capabilities?: unknown } | null)?.capabilities;
-  if (
-    !Array.isArray(capabilities) ||
-    !capabilities.includes('scheduledBatches') ||
-    !capabilities.includes(schedulePreparationCapability)
-  )
-    throw new HttpError(422, `The installed publisher lacks ${schedulePreparationCapability}`);
+/** Every schedule path below (preparation, saved changes, draft staging) needs version 1. */
+function requirePublisherVersion(state: ScheduleState): void {
+  if (pinVersion(state.pin) < 1)
+    throw new HttpError(422, 'The installed publisher is older than version 1');
 }
 
 function requireSharedTextForSchedule(state: ScheduleState, github: GitHub, hashes: Iterable<number>) {
@@ -144,7 +138,7 @@ export async function stageScheduledSave(
       extra: [path, scheduleIntentPaths.request(id), globalsInPlacePath],
       trees: [{ path: `schedule/batches/${batchId}`, depth: 2 }, globalsListing],
     });
-    requireCapability(state);
+    requirePublisherVersion(state);
     if (!pinStagesScheduledSaves(state.pin))
       throw new HttpError(
         422,
@@ -432,7 +426,7 @@ export async function admitBatchRequest(
       oidOnly: operationPaths,
       trees: [{ path: `schedule/batches/${batchId}`, depth: 2 }, globalsListing],
     });
-    requireCapability(state);
+    requirePublisherVersion(state);
     const batch = requireBatch(state, batchId);
     const existing = readRequest(state);
     if (existing) {
@@ -466,12 +460,6 @@ export async function admitBatchRequest(
       : null;
     let priorFiles: Awaited<ReturnType<GitHub['files']>> | undefined;
     if (savedChangesDigest) {
-      const capabilities = (state.pin as { capabilities?: unknown } | null)?.capabilities;
-      if (
-        !Array.isArray(capabilities) ||
-        !capabilities.includes(savedChangesAcknowledgementCapability)
-      )
-        throw new HttpError(422, 'Update the installed publisher before including saved changes');
       const previousId = batch.preparation?.requestId;
       if (
         batch.status !== 'needs_attention' ||
@@ -516,9 +504,6 @@ export async function admitBatchRequest(
     if (staging) {
       if (batch.status !== 'draft' || state.access.role === 'translator')
         throw new HttpError(403, 'Only editors and maintainers may continue a draft batch save');
-      const capabilities = (state.pin as { capabilities?: unknown } | null)?.capabilities;
-      if (!Array.isArray(capabilities) || !capabilities.includes(draftBatchStagingCapability))
-        throw new HttpError(422, 'Update the installed publisher before staging this draft batch');
     }
     returnStatus = kind === 'schedule' || batch.status === 'scheduled' ? 'scheduled' : 'draft';
     // Draft saves stay available, but aggregate members fail closed once globals/ exists.
@@ -725,7 +710,7 @@ export async function retryBatchRequest(
       extra: [scheduleIntentPaths.request(input.requestId), globalsInPlacePath],
       trees: [{ path: `schedule/batches/${batchId}`, depth: 2 }, globalsListing],
     });
-    requireCapability(state);
+    requirePublisherVersion(state);
     const batch = requireBatch(state, batchId);
     const record = readRequest(state);
     if (!record || batch.preparation?.requestId !== input.requestId)

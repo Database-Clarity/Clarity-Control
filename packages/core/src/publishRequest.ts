@@ -6,8 +6,6 @@ import { globalPublishSelectionSchema } from './globals/inPlaceReview.js';
 
 export const publishOpIdSchema = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
-export const publishImpactCapability = 'generatedPublishImpactV1';
-export const stagedPublishCapability = 'stagedPublishV1';
 export const publishImpactPageSize = 80;
 export const publishImpactPagePath = (opId: string, page: number) =>
   `publish/impact/${publishMonth(opId)}/${opId}-${page}.json`;

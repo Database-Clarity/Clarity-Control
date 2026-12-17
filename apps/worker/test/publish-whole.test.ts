@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
-  enhancedPairPublishCapability,
   enhancedPairPublishMessage,
   enhancedPublishPairs,
   publishAccountPath,
   publishIntentDigest,
   publishMonth,
+  publisherVersion1Capabilities,
   type PublishPayload,
 } from '@clarity/core';
 import { Fixture, makePrivateKey, tooltip } from './fixture.js';
@@ -24,7 +24,7 @@ const time = [...A.slice(0, 10)].reduce(
   (n, c) => n * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(c),
   0,
 );
-const pin = { capabilities: ['clearedRemovals', 'inactiveMoves', 'wholeSelectionV1'] };
+const pin = { publisherVersion: 1 };
 const digest = (n: number) => n.toString(16).padStart(64, '0');
 /** A whole selection: rows are never read at admission, so any reviewed digests do. */
 const body = (rows: number, id = A) => {
@@ -110,7 +110,7 @@ it.each([1, 148, 500, 1000])(
   },
 );
 
-it('refuses before any write while the installed publisher lacks the capability', async () => {
+it('refuses before any write while the installed publisher is older than version 1', async () => {
   f.moveData({ '.publisher/PIN': { capabilities: ['clearedRemovals'] } });
   const response = await f.request('/publish', 'POST', body(3), 2);
   expect(response.status).toBe(409);
@@ -118,6 +118,9 @@ it('refuses before any write while the installed publisher lacks the capability'
     details: { code: 'whole-selection-unavailable' },
   });
   expect(f.commits).toHaveLength(0);
+  // Rollout gap: the live install 1a090b94b declares all version 1 names and no version.
+  f.moveData({ '.publisher/PIN': { capabilities: [...publisherVersion1Capabilities] } });
+  expect((await f.request('/publish', 'POST', body(3), 2)).status).toBe(202);
 });
 
 it.each([undefined, 'whole'] as const)(
@@ -156,6 +159,8 @@ it('queues the full enhanced transition only with an installed publisher that ke
     [`tooltips/${base}.json`]: { ...tooltip(pair.movedBlock), hash: base },
     [`tooltips/${enhanced}.json`]: { ...tooltip(`import main from ${base}`), hash: enhanced },
     [`live/tooltips/${enhanced}.json`]: { ...tooltip('separate'), hash: enhanced },
+    // A names-only PIN from before enhancedPairPublishV1 reads as version 0.
+    '.publisher/PIN': { capabilities: ['clearedRemovals', 'inactiveMoves', 'wholeSelectionV1'] },
   });
   const hashes = [base, enhanced];
   const request = {
@@ -169,9 +174,7 @@ it('queues the full enhanced transition only with an installed publisher that ke
     error: `Update the installed publisher. ${enhancedPairPublishMessage(pair)}`,
   });
   expect(f.commits).toHaveLength(0);
-  f.moveData({
-    '.publisher/PIN': { capabilities: [...pin.capabilities, enhancedPairPublishCapability] },
-  });
+  f.moveData({ '.publisher/PIN': pin });
   expect((await f.request('/publish', 'POST', request, 2)).status).toBe(202);
   expect(f.commits).toHaveLength(1);
 });

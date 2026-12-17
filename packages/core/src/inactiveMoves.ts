@@ -17,7 +17,6 @@ import { tooltipSchema, type Tooltip, type TooltipInput } from './schemas.js';
 import { validateTextWithReads } from './validation/index.js';
 
 export const inactiveMovesPath = 'config/inactive.json';
-export const inactiveMovesCapability = 'inactiveMoves';
 export const inactiveHashKey = z
   .string()
   .regex(/^(0|[1-9]\d*)$/)
@@ -84,8 +83,6 @@ async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
-
-export const clearedRemovalsCapability = 'clearedRemovals';
 
 /** No English of its own. The global libraries (1 to 3) are never descriptions. */
 export const withoutEnglish = (tooltip: Tooltip) =>

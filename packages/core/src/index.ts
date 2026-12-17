@@ -42,3 +42,4 @@ export * from './numbers/carry.js';
 export * from './validation/numbers.js';
 export * from './aiProvider.js';
 export * from './dataVersion.js';
+export * from './publisherVersion.js';

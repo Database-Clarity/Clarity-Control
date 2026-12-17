@@ -2,6 +2,7 @@ import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { publisherVersion } from '../../packages/core/src/publisherVersion.ts';
 import { maxBuffer } from './childProcess.mjs';
 // PUBLISHER_DIST lets a test build into its own directory (default: the shared dist).
 const dist = process.env.PUBLISHER_DIST ?? 'scripts/publisher/dist';
@@ -161,7 +162,10 @@ writeFileSync(
       verifierSha256: createHash('sha256')
         .update(readFileSync(`${dist}/verify-publication.mjs`))
         .digest('hex'),
-      // What this build can do; the Worker reads it at the data head (apps/worker/src/elementTags.ts):
+      // The Worker and the installer read only this number (core publisherVersion.ts).
+      publisherVersion,
+      // What this build can do; the runtime reads these names at the data head, and so did Workers
+      // and installers from before the version (apps/worker/src/elementTags.ts):
       // elementTags = exportLegacy lowers element-tagged text to today's `<solar/>Scorch`;
       // sandboxPointers = maintainer picks in config/sandbox-pointers.json join the aliases
       // (apps/worker/src/sandboxPointers.ts refuses saving picks while the PIN lacks it);

@@ -6,11 +6,9 @@ import {
   currentSaveStageInput,
   currentSaveStagePaths as paths,
   currentSaveStageRecord,
-  currentSaveStagingCapability,
   currentSaveUploadUsage,
-  globalsSaveCapability,
-  globalsUnavailableMessage,
   permissionsSchema,
+  pinVersion,
   publishOpIdSchema,
   stableStringify,
   validatePublishTime,
@@ -37,12 +35,11 @@ async function snapshot(github: GitHub, user: Identity, id: string, upload = fal
   const record = stored ? currentSaveStageRecord.parse(stored.value) : null;
   if (record && record.requester.id !== user.id)
     throw new HttpError(404, 'Save request was not found');
-  const capabilities = (pin?.value as { capabilities?: unknown } | undefined)?.capabilities;
   return {
     ...state,
     record,
     usage: usage ? currentSaveUploadUsage.parse(usage.value) : { active: null, starts: [] },
-    capabilities: Array.isArray(capabilities) ? capabilities : [],
+    publisherVersion: pinVersion(pin?.value),
   };
 }
 
@@ -79,10 +76,8 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
   }
   for (let attempt = 0; attempt < 3; attempt++) {
     const state = await snapshot(github, user, id, true);
-    if (!state.capabilities.includes(currentSaveStagingCapability))
+    if (state.publisherVersion < 1)
       throw new HttpError(422, 'Update the installed publisher before landing these edits');
-    if (input.globals && !state.capabilities.includes(globalsSaveCapability))
-      throw new HttpError(503, globalsUnavailableMessage);
     const record = state.record;
     if (record && record.status !== 'uploading')
       throw new HttpError(409, 'This save was already queued');

@@ -77,11 +77,8 @@ export {
 export { boundTranslationSources } from './stamps.js';
 export { matchesPreparationFence, canClaimPreparedBatch } from './preparation.js';
 export {
-  schedulePreparationCapability,
-  draftBatchStagingCapability,
   draftStagingInputSchema,
   type DraftStagingInput,
-  scheduledBatchStagingCapability,
   activeDraftStaging,
   batchRemoveChunkSize,
   preparedDraftSave,
@@ -89,7 +86,6 @@ export {
   type ScheduledStaging,
   scheduleIntentPaths,
   scheduleIntentSchema,
-  savedChangesAcknowledgementCapability,
   scheduleEnvelopeSchema,
   scheduleRequestSchema,
   preparationReasonSchema,

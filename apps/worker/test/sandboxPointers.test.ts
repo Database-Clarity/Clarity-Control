@@ -187,15 +187,15 @@ describe('sandbox picks route', () => {
     });
   });
 
-  it('publisher on: refuses saves until the installed build declares the capability', async () => {
+  it('publisher on: refuses saves until the installed build is version 1', async () => {
     publisherConfig.enabled = true;
     fixture.moveData({ '.publisher/PIN': { sourceSha: 'a'.repeat(40), capabilities: [] } });
     expect((await (await get()).json()).exporting).toBe(false);
     const refused = await put({ 700: { to: 123 } });
     expect(refused.status).toBe(409);
-    expect((await refused.json()).error).toContain('"sandboxPointers" capability');
+    expect((await refused.json()).error).toContain('older than publisher version 1');
     fixture.moveData({
-      '.publisher/PIN': { sourceSha: 'a'.repeat(40), capabilities: ['sandboxPointers'] },
+      '.publisher/PIN': { sourceSha: 'a'.repeat(40), publisherVersion: 1 },
     });
     expect((await (await get()).json()).exporting).toBe(true);
     expect((await put({ 700: { to: 123 } })).status).toBe(200);

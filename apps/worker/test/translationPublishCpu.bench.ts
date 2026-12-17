@@ -7,12 +7,10 @@ import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  globalsInPlaceCapability,
   globalsInPlacePath,
   translationBeforeDigest,
   translationEnglishDigest,
   translationExpectedDigest,
-  translationPublishCapability,
   translationPublishContract,
   type TranslationPublishRow,
 } from '@clarity/core';
@@ -80,7 +78,7 @@ const stored = new Map<string, unknown>([
       ),
     },
   ],
-  ['.publisher/PIN', { capabilities: [globalsInPlaceCapability, translationPublishCapability] }],
+  ['.publisher/PIN', { publisherVersion: 1 }],
   [
     globalsInPlacePath,
     { state: 'active', destination: 'live', legacyLive: oid, legacyData: oid, migratedLive: oid },

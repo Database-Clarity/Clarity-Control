@@ -41,7 +41,9 @@ const dir = (id = ID) => `schedule/batches/${id}`;
 const batchPath = (id = ID) => `${dir(id)}/batch.json`;
 const memberPath = (hash = 123, id = ID) => `${dir(id)}/tooltips/${hash}.json`;
 const alice = { id: 1, login: 'alice' };
-const pin = { capabilities: ['elementTags', 'scheduledBatches'] };
+const pin = { publisherVersion: 1 };
+// A names-only PIN that lacks later names (an older publisher) reads as version 0.
+const oldPin = { capabilities: ['elementTags', 'scheduledBatches'] };
 
 // Roles in fixture config: 1 maintainer, 2 editor, 3 trial, 4 translator (de).
 const MAINTAINER = 1;
@@ -190,7 +192,7 @@ describe('scheduled number-map authority', () => {
       const proposed = withText(base, 'de', 'Verursacht #{=1} Schaden.');
       const current: Tooltip | null = exists ? { hash: 123, text: {}, associated: [] } : null;
       f.moveData({
-        '.publisher/PIN': { capabilities: [...pin.capabilities, 'numberTokens'] },
+        '.publisher/PIN': pin,
         'tooltips/123.json': current ?? undefined,
         [memberPath()]: member(proposed, base),
       });
@@ -217,7 +219,7 @@ describe('scheduled number-map authority', () => {
         updatedBy: 'dan',
       };
       f.moveData({
-        '.publisher/PIN': { capabilities: [...pin.capabilities, 'numberTokens'] },
+        '.publisher/PIN': pin,
         'tooltips/123.json': base,
         [memberPath()]: member(base, base),
       });
@@ -260,7 +262,7 @@ describe('scheduled number-map authority', () => {
         updatedBy: 'dan',
       };
       f.moveData({
-        '.publisher/PIN': { capabilities: [...pin.capabilities, 'numberTokens'] },
+        '.publisher/PIN': pin,
         'tooltips/123.json': base,
         [memberPath()]: member(base, base),
       });
@@ -354,7 +356,7 @@ describe('scheduled number-map authority', () => {
     async (operation) => {
       const base = numbered();
       f.moveData({
-        '.publisher/PIN': { capabilities: [...pin.capabilities, 'numberTokens'] },
+        '.publisher/PIN': pin,
         'tooltips/123.json': base,
         [memberPath()]: operation === 'add' ? undefined : member(base, base),
       });
@@ -386,7 +388,7 @@ describe('scheduled number-map authority', () => {
     };
     base.text.de!.text = 'Schaden #{=2}.';
     f.moveData({
-      '.publisher/PIN': { capabilities: [...pin.capabilities, 'numberTokens'] },
+      '.publisher/PIN': pin,
       'tooltips/123.json': base,
       [memberPath()]: member(base, base),
     });
@@ -399,7 +401,7 @@ describe('scheduled number-map authority', () => {
 
 it('schedules a never-published item moved back out of Inactive', async () => {
   f.moveData({
-    '.publisher/PIN': { capabilities: ['elementTags', 'scheduledBatches', 'inactiveMoves'] },
+    '.publisher/PIN': pin,
     'config/inactive.json': {
       123: { by: 1, at: '2026-11-14T00:00:00Z', inactive: false },
     },
@@ -413,7 +415,7 @@ it.each([true, false])(
   'refuses unreviewed inactive decisions when scheduling (inactive=%s)',
   async (inactive) => {
     f.moveData({
-      '.publisher/PIN': { capabilities: ['elementTags', 'scheduledBatches', 'inactiveMoves'] },
+      '.publisher/PIN': pin,
       'config/inactive.json': {
         123: { by: 1, at: '2026-11-14T00:00:00Z', ...(!inactive ? { inactive: false } : {}) },
       },
@@ -859,7 +861,7 @@ describe('schedule', () => {
     expect(status.body.operations[0].status).toBe('cancelled');
   });
 
-  it('refuses without the PIN capability, on a stale revision, and with no members', async () => {
+  it('refuses an older PIN, on a stale revision, and with no members', async () => {
     f.moveData({ '.publisher/PIN': { capabilities: ['elementTags'] } });
     expect((await schedule()).status).toBe(422);
     f.moveData({ '.publisher/PIN': pin });
@@ -1199,14 +1201,7 @@ describe('final batches (the publisher stops counting them as upcoming)', () => 
   )('no route changes a $status batch (preparation $preparation)', async (mode) => {
     vi.mocked(switches.preparation).mockReturnValue(mode.preparation);
     f.moveData({
-      '.publisher/PIN': {
-        capabilities: [
-          ...pin.capabilities,
-          'schedulePreparationV1',
-          'draftBatchStagingV1',
-          'scheduledBatchStagingV1',
-        ],
-      },
+      '.publisher/PIN': pin,
       [batchPath()]: final[mode.status](),
     });
     const commits = f.commits.length;
@@ -1389,10 +1384,11 @@ describe('resolve', () => {
         expectedCurrent: await contentHash(current),
         choices: { 'text.en': 'upcoming' },
       });
+    f.moveData({ '.publisher/PIN': oldPin });
     const refused = await resolve();
     expect(refused.status).toBe(422);
-    expect(refused.body.error).toContain('lacks the "markupBraces" capability');
-    f.moveData({ '.publisher/PIN': { capabilities: [...pin.capabilities, 'markupBraces'] } });
+    expect(refused.body.error).toContain('older than publisher version 1');
+    f.moveData({ '.publisher/PIN': pin });
     expect((await resolve()).status).toBe(200);
     expect((stored('tooltips/123.json') as Tooltip).text.en?.text).toBe('Deals #{d}x <enhanced/>.');
   });
@@ -1703,12 +1699,12 @@ describe('markupBraces gate on batch paths (VAR-BRACES output review MUST-1)', (
   const braced = 'Deals #{d}x <enhanced/>.';
   const refused = (response: { status: number; body: Record<string, Loose> }) => {
     expect(response.status).toBe(422);
-    expect(response.body.error).toContain('lacks the "markupBraces" capability');
+    expect(response.body.error).toContain('older than publisher version 1');
   };
-  const withBraces = () =>
-    f.moveData({ '.publisher/PIN': { capabilities: [...pin.capabilities, 'markupBraces'] } });
+  const withBraces = () => f.moveData({ '.publisher/PIN': pin });
+  beforeEach(() => f.moveData({ '.publisher/PIN': oldPin }));
 
-  it('save (edit and add) refuses #{d} and <enhanced/> unless the PIN declares markupBraces', async () => {
+  it('save (edit and add) refuses #{d} and <enhanced/> unless the PIN is version 1', async () => {
     const proposal = (stored(memberPath()) as BatchMember).proposed;
     const edit = () =>
       call(`/batches/${ID}/save`, saveBody(withText(proposal, 'en', braced), proposal));
