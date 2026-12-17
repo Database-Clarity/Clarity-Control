@@ -2,9 +2,21 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { useMarksStore } from '../marks/store';
 import type { QueueRow } from './queueRows';
 import { useSharedSaves, useUnsaved } from './sharedDecisions';
 import styles from './CompendiumTab.module.scss';
+
+/** Without the shared decisions, entries somebody already decided look like open work. */
+export function SharedLoadError() {
+  const failed = useMarksStore((state) => !state.ready && !!state.error);
+  if (!failed) return null;
+  return (
+    <InlineAlert onRetry={() => void useMarksStore.getState().reload()}>
+      The shared decisions could not be loaded. Entries already decided may show as open.
+    </InlineAlert>
+  );
+}
 
 /** Decisions for everyone that could not be saved; they stay shown as made until given up. */
 export function SharedSaveError() {

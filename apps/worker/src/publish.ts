@@ -77,6 +77,7 @@ import {
   type TranslationPublishPayload,
 } from '@clarity/core';
 import { unbase64 } from './crypto.js';
+import { autoRetry, kickTime, retryKickPath } from './autoRetry.js';
 import { body, HttpError, json } from './http.js';
 import { requireAccess, requireShowcasePublication } from './permissions.js';
 import type { Access } from './permissions.js';
@@ -779,9 +780,13 @@ export async function publishStatus(request: Request, github: GitHub, user: Iden
       ...(!scoped
         ? [page ? publishImpactPagePath(ids[0], page) : publishImpactProgressPath(ids[0])]
         : []),
+      // The Worker's last automatic retry (autoRetry.ts): ten minutes on, still pending = stalled.
+      retryKickPath(ids[0], autoRetry.attempts),
     ],
     ids.map((id) => opPaths(id)[0]),
   );
+  const lastRetry = kickTime(snapshot.files[snapshot.files.length - 1]?.value);
+  const stalled = lastRetry !== undefined && Date.now() - lastRetry >= autoRetry.gapMs;
   const access = requireAccess(permissionsSchema.parse(snapshot.files[0]?.value), user, [
     'maintainer',
     'editor',
@@ -830,7 +835,9 @@ export async function publishStatus(request: Request, github: GitHub, user: Iden
           recorded?.impactPageDigests,
         ).data;
         const progress =
-          !page && !log ? impactProgressSchema.safeParse(snapshot.files[3]?.value).data : undefined;
+          !scoped && !page && !log
+            ? impactProgressSchema.safeParse(snapshot.files[3]?.value).data
+            : undefined;
         const requester =
           progress?.request ?? (first && envelopeSchema.safeParse(log?.request).data);
         let inspect: z.infer<typeof impactOwnerSchema> | undefined;
@@ -878,6 +885,7 @@ export async function publishStatus(request: Request, github: GitHub, user: Iden
             : {}),
           ...(held?.length ? { held } : {}),
           ...(globalRefusals?.length ? { globalRefusals } : {}),
+          ...(!log && snapshot.files[1 + i * 2] && stalled ? { stalled: true } : {}),
           status: log
             ? result.success
               ? result.data.status

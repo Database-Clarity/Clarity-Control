@@ -15,7 +15,7 @@ these targets immediately before pushing. The checked-in [configuration](wrangle
 names `Database-Clarity/Live-Clarity-Database`, `editor-data`, and
 `converter-v2-test`, with site https://database-clarity.github.io/Clarity-Control/v2/
 and callbacks on https://clarity-editor-api.cboweris.workers.dev and
-https://api.d2clarity.com. Configuration
+https://auth.control.d2clarity.com (the API also on https://api.d2clarity.com). Configuration
 alone does not prove what is deployed or which API the loaded bundle uses.
 
 1. Hard refresh the intended v2 page or use a private window: an older Pages

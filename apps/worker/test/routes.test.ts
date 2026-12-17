@@ -131,10 +131,11 @@ const routes: (Route & { public?: true })[] = [
   { method: 'PUT', path: '/sandbox-pointers', body: { revision: null, picks: {} } },
   { method: 'GET', path: '/inactive-moves' },
   { method: 'GET', path: '/marks' },
+  { method: 'GET', path: '/marks/decisions', public: true },
   {
     method: 'PUT',
     path: '/marks',
-    body: { revision: null, change: { action: 'mark', hash: 123, type: 'retest' } },
+    body: { change: { action: 'mark', hash: 123, type: 'retest' } },
   },
   { method: 'PUT', path: '/inactive-moves', body: { hash: 123, inactive: true, revision: null } },
   { method: 'GET', path: '/history/123' },

@@ -13,18 +13,20 @@ import styles from './marks.module.scss';
 
 export function useMarkedQueueBits(queue: WorkQueue | undefined): string {
   const marks = useMarksStore((state) => state.marks);
+  const ready = useMarksStore((state) => state.ready);
   const items = queue?.items;
   const source = queue?.source;
   return useMemo(
     () =>
-      source === 'marks'
+      // Until the marks are known, nothing is done.
+      source === 'marks' && ready
         ? items!
             .map((item) =>
               marks.entries[item.hash]?.some((mark) => mark.type === item.detail) ? '0' : '1',
             )
             .join('')
         : '',
-    [marks, items, source],
+    [marks, ready, items, source],
   );
 }
 export function MarkedWorkThrough({

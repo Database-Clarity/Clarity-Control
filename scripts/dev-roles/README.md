@@ -6,7 +6,8 @@ fetches the current editor data, generator outputs, and Compendium bundle
 anonymously. The printed revisions and bare Git directory identify the inputs
 and the worktree-local copy. The copy remains under `.agents/dev-roles/` for
 inspection. D1 starts empty and applies the repository migrations
-for settings, worklists, snippets, reports, and attachments.
+for settings, worklists, snippets, entry marks, reports, and attachments. Entry marks
+start from the public `config/marks.json`, if the copied editor data still has it.
 
 Open **Dev role**, choose an identity, and select **Switch**. The app reloads
 the current route with a per-tab session. Use a fresh browser context when
@@ -39,10 +40,10 @@ projects, if present.
 - The loopback host issues short-lived sessions. The Worker verifies them
   using an ephemeral signing key. GitHub account lookups use copied permissions
   and synthetic test accounts.
-- Reports use local D1, the copied report catalogs, and a synthetic Turnstile
-  challenge. Compendium refresh simulates a completed run with the copied
-  bundle. Hosted Actions, converter CDN output, report catalog regeneration,
-  and spreadsheet imports require the hosted integrations.
+- Reports use local D1, the report catalogs (copied, then rebuilt with each
+  sandbox bundle), and a synthetic Turnstile challenge. Compendium refresh
+  simulates a completed run with the copied bundle. Hosted Actions, converter
+  CDN output, and spreadsheet imports require the hosted integrations.
 
 ## Worked Playwright flow
 

@@ -14,7 +14,7 @@ import { useAdvanceSetting } from './advanceSetting';
 import { emptyProgress, reviewStorageKey } from './reviewProgress';
 import { useSharedSaves } from './sharedDecisions';
 import { useMarksStore } from '../marks/store';
-import { apiUrl } from '../../services/api';
+import { apiUrl, type User } from '../../services/api';
 import { bundleUrl } from '../../services/bundle';
 import { compendiumDataUrl } from '../../services/compendium';
 import { CompendiumQueue } from './CompendiumQueue';
@@ -142,6 +142,8 @@ beforeEach(() => {
   // Saving stays in flight: what is shown is the decision as made.
   useMarksStore.setState({
     marks: { types: [], entries: {} },
+    ready: true,
+    error: null,
     writable: true,
     save: () => new Promise(() => {}),
   });
@@ -159,6 +161,44 @@ afterEach(async () => {
   useCompendiumQueueStore.setState({ rows: null, selected: undefined, toggled: new Set() });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+/** Another account in this tab, with its marks loaded. */
+function signIn(user: User) {
+  useAuthStore.setState({ user });
+  useMarksStore.setState({ ready: true, writable: true });
+}
+
+it('waits for the shared decisions, or for the news that they cannot be read', async () => {
+  useMarksStore.setState({ ready: false });
+  await mount('/compendium', true);
+  // No count and no row: an entry somebody decided would otherwise show as open work.
+  expect(useCompendiumQueueStore.getState().rows).toBeNull();
+  await act(async () => useMarksStore.setState({ error: 'Marks unavailable; read-only.' }));
+  expect(host.querySelector('header p')!.textContent).toContain('6 to review');
+  // Entries that were decided are open again here: the page says why, and can ask again.
+  const alert = () =>
+    [...host.querySelectorAll('[role="alert"]')].find((item) =>
+      item.textContent!.includes('Entries already decided may show as open.'),
+    );
+  expect(alert()).toBeDefined();
+  const reload = vi.spyOn(useMarksStore.getState(), 'reload').mockResolvedValue();
+  await act(async () => alert()!.querySelector('button')!.click());
+  expect(reload).toHaveBeenCalledOnce();
+  await act(async () =>
+    useMarksStore.getState().accept({
+      types: [],
+      entries: {},
+      compendium: { 100: { kind: 'not-needed' } },
+    }),
+  );
+  expect(host.querySelector('header p')!.textContent).toContain('5 to review');
+  expect(alert()).toBeUndefined();
+  // Signed-out visitors are not told who decided, or when.
+  await mount('/compendium?hash=100');
+  const detail = host.querySelector('[aria-label="Entry to review"]')!;
+  expect(detail.textContent).toContain('Not needed: this entry needs no tooltip text');
+  expect(detail.textContent).not.toContain('GitHub user');
 });
 
 describe('keyboard review flow', () => {
@@ -223,7 +263,7 @@ describe('keyboard review flow', () => {
   });
 
   it('shows a maintainer why both are unavailable while the server has them off', async () => {
-    useAuthStore.setState({ user: { id: 1, login: 'm', role: 'maintainer' } });
+    signIn({ id: 1, login: 'm', role: 'maintainer' });
     await mount();
     await press('n');
     await press('m');
@@ -233,9 +273,7 @@ describe('keyboard review flow', () => {
   });
 
   it('a maintainer marks, undoes, and unmarks for everyone', async () => {
-    useAuthStore.setState({
-      user: { id: 1, login: 'm', role: 'maintainer', compendiumDecisions: true },
-    });
+    signIn({ id: 1, login: 'm', role: 'maintainer', compendiumDecisions: true });
     await mount('/compendium', true);
     await press('n');
     await press('m');
@@ -287,9 +325,7 @@ describe('keyboard review flow', () => {
   });
 
   it('offers earlier Not needed choices for everyone, and writes only on the click', async () => {
-    useAuthStore.setState({
-      user: { id: 1, login: 'm', role: 'maintainer', compendiumDecisions: true },
-    });
+    signIn({ id: 1, login: 'm', role: 'maintainer', compendiumDecisions: true });
     const progress = emptyProgress();
     progress.decisions[102] = { kind: 'no-equivalent', fingerprint: '12:34' };
     localStorage.setItem(
@@ -566,7 +602,7 @@ describe('picker stage', () => {
 
 describe('permissions and states', () => {
   it('lets a viewer browse and skip, but not draft links', async () => {
-    useAuthStore.setState({ user: { id: 2, login: 'reader', role: 'translator' } });
+    signIn({ id: 2, login: 'reader', role: 'translator' });
     await mount();
     expect(barButton('Confirm').hasAttribute('disabled')).toBe(true);
     expect(barButton('Pick row').hasAttribute('disabled')).toBe(true);

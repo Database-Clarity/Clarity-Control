@@ -155,11 +155,9 @@ export const useDataStore = create<DataState>((set, get) => ({
       const conflicts = sharedSandboxConflicts();
       // Only a head start for the finder: without it the finder groups the data when it renders.
       const navigation = import('../features/navigation/catalog').catch(() => undefined);
-      const [catalog, bundle] = await Promise.all([
-        loadGenerator(),
-        loadBundle(undefined, fresh),
-        useMarksStore.getState().load(),
-      ]);
+      // Entry marks come from the Worker once the sign-in is known; the data never waits for them.
+      void useMarksStore.getState().load();
+      const [catalog, bundle] = await Promise.all([loadGenerator(), loadBundle(undefined, fresh)]);
       checkDataVersion(bundle.dataVersion);
       // The first data shows without its Compendium copies. Later data waits for them, so views
       // that have them never lose them again.

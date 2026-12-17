@@ -5,7 +5,7 @@ import {
 } from '@clarity/core';
 import { expect, it, vi } from 'vitest';
 import { apiRequest } from '../api';
-import { getTranslationStatus, postPublish, postTranslations } from './api';
+import { getPublishStatus, getTranslationStatus, postPublish, postTranslations } from './api';
 
 vi.mock('../api', () => ({ apiRequest: vi.fn() }));
 
@@ -173,6 +173,17 @@ it('asks for a translators’ operation with its contract, and never adopts anot
     Response.json({ opId: 'other', status: 'pending' }, { status: 202 }),
   );
   await expect(postTranslations(translations)).rejects.toMatchObject({ status: 502 });
+});
+
+it('reads a pending request past the Worker retries as stalled', async () => {
+  const answer = (operation: object) =>
+    vi.mocked(apiRequest).mockResolvedValueOnce(Response.json({ operations: [operation] }));
+  answer({ opId: 'op', status: 'pending', stalled: true });
+  await expect(getPublishStatus('op')).resolves.toBe('stalled');
+  answer({ opId: 'op', status: 'pending' });
+  await expect(getPublishStatus('op')).resolves.toBe('pending');
+  answer({ opId: 'op', status: 'pending', stalled: true });
+  await expect(getTranslationStatus('op')).resolves.toEqual({ status: 'pending', stalled: true });
 });
 
 it.each([

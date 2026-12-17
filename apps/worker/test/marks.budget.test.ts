@@ -1,136 +1,118 @@
-import { afterEach, expect, it, vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
-import { marksPath, maxMarksBytes, type Marks } from '@clarity/core/marks';
-import { marksRoute } from '../src/marks.js';
-import { GitHub, blobContent } from '../src/github.js';
+import { afterEach, expect, it, vi } from 'vitest';
+import { GitHub } from '../src/github.js';
+import { marksRoute, publicDecisions } from '../src/marks.js';
+import type { SettingsDatabase } from '../src/settings.js';
 import { config } from './fixture.js';
+import { settingsDb } from './settingsDb.js';
 
 afterEach(() => vi.restoreAllMocks());
-it('records a local CPU proxy for empty, typical, and byte-cap mark documents', async () => {
-  // Fixed-seed fixtures: `note(index)` gives each mark's note length. The caps allow 700,000
-  // bytes, so 1,050 marks with every tenth note at 2,000 characters is the 640 KB audit size,
-  // 1,152 such marks is the byte cap, and 327 full-length notes fill the file too.
-  const cases: {
-    name: string;
-    count: number;
-    note: (index: number) => number;
-    everyType?: boolean;
-    decisions?: number;
-  }[] = [
-    { name: 'empty', count: 0, note: () => 30 },
-    { name: 'typical', count: 100, note: () => 30 },
-    { name: '256k', count: 390, note: () => 500 },
-    { name: 'real-640k', count: 1050, note: (index) => (index % 10 === 0 ? 2000 : 304) },
-    { name: 'cap-700k', count: 1152, note: (index) => (index % 10 === 0 ? 2000 : 300) },
-    { name: 'cap-max-notes', count: 327, note: () => 2000 },
-    { name: 'types', count: 32, note: () => 30, everyType: true },
-    { name: 'compendium', count: 390, note: () => 550, decisions: 3500 },
-  ];
-  const rows = [];
-  for (const { name, count: entries, note, everyType, decisions } of cases) {
-    const notes = Array.from({ length: entries }, (_, index) => note(index));
-    const marks: Marks = {
-      types: [
-        {
-          id: 'retest',
-          label: 'Needs retesting',
-          colour: 'amber',
-          by: 1,
-          at: '2026-11-15T00:00:00Z',
-        },
-      ],
-      entries: Object.fromEntries(
-        notes.map((length, index) => [
-          index,
-          [
-            {
-              type: 'retest',
-              by: 1,
-              at: '2026-11-15T00:00:00Z',
-              note: 'x'.repeat(length),
-            },
-          ],
-        ]),
-      ),
+
+/**
+ * The Worker's own CPU per request, as a local proxy for the Free plan's 10 ms. SQLite runs on
+ * D1's side and is left out; parsing D1's JSON answer, which the binding does in the Worker, is
+ * counted. Notes have the live file's average length (about 200 characters).
+ */
+it('records a local CPU proxy for reads of 1,200 and 10,000 marks, and for one write', async () => {
+  const rows: object[] = [];
+  for (const count of [1200, 10_000]) {
+    const { db, binding } = settingsDb('0007_entry_marks');
+    db.exec('BEGIN');
+    const scope = JSON.stringify({ roles: ['maintainer', 'editor', 'trial'], languages: ['en'] });
+    for (const id of ['a', 'b', 'c'])
+      db.prepare(
+        "INSERT INTO mark_types (id, label, label_key, colour, scope, by_id, at) VALUES (?, ?, ?, 'red', ?, 1, ?)",
+      ).run(id, id, id, scope, '2026-11-16T10:23:02.953Z');
+    for (let index = 0; index < count; index++)
+      db.prepare(
+        'INSERT INTO entry_marks (hash, type, note, by_id, at) VALUES (?, ?, ?, 117818418, ?)',
+      ).run(
+        4_000_000_000 + Math.floor(index / 2),
+        index % 2 ? 'a' : 'b',
+        `Row ${index}: "Compendium" says 20%; `.padEnd(200, 'x'),
+        '2026-11-16T10:23:02.953Z',
+      );
+    for (let index = 0; index < 137; index++)
+      db.prepare(
+        "INSERT INTO compendium_decisions (hash, kind, by_id, at) VALUES (?, 'not-needed', 117818418, ?)",
+      ).run(4_000_000_000 + index, '2026-12-01T13:25:46.486Z');
+    db.exec('COMMIT');
+
+    let sqlite = 0;
+    /** Runs on D1's side, then hands over its answer as the JSON text the binding parses. */
+    const remote = async <T>(work: () => Promise<T>): Promise<T> => {
+      const start = performance.now();
+      const text = JSON.stringify(await work());
+      sqlite += performance.now() - start;
+      return JSON.parse(text) as T;
     };
-    if (everyType) {
-      marks.types = Array.from({ length: 31 }, (_, index) => ({
-        ...marks.types[0],
-        id: `type-${index}`,
-        label: `Type ${index}`,
-      }));
-      marks.entries = Object.fromEntries(
-        Array.from({ length: 32 }, (_, hash) => [
-          hash,
-          marks.types.map((type) => ({ type: type.id, by: 1, at: '2026-11-15T00:00:00Z' })),
-        ]),
-      );
-    }
-    if (decisions)
-      marks.compendium = Object.fromEntries(
-        Array.from({ length: decisions }, (_, i) => [
-          4294960000 + i,
-          { kind: 'not-needed', by: 123456789, at: '2026-11-23T00:00:00.000Z' },
-        ]),
-      );
-    const stored = blobContent(marks);
-    expect(Buffer.byteLength(stored)).toBeLessThan(maxMarksBytes);
     const github = new GitHub({
       DATA_BRANCH: 'editor-data',
-      COMPENDIUM_DECISION_WRITES: '1',
+      SETTINGS_DB: {
+        prepare(sql) {
+          const statement = binding.prepare(sql);
+          const first = statement.first.bind(statement);
+          statement.first = <T>() => remote(() => first<T>());
+          return statement;
+        },
+        batch: (statements) => remote(() => binding.batch!(statements)),
+      } satisfies SettingsDatabase,
     } as GitHub['env']);
     vi.spyOn(github, 'head').mockResolvedValue('a'.repeat(40));
-    vi.spyOn(github, 'files').mockImplementation(async () => [
-      { sha: 'b'.repeat(40), value: config },
-      { sha: 'c'.repeat(40), value: JSON.parse(stored) },
-    ]);
-    vi.spyOn(github, 'commit').mockResolvedValue('d'.repeat(40));
-    for (const method of ['GET', 'PUT']) {
-      const iterations = 50;
-      const run = async () => {
-        const response = await marksRoute(
-          new Request('https://api.test/marks', {
-            method,
-            ...(method === 'PUT'
-              ? {
-                  body: JSON.stringify({
-                    revision: 'c'.repeat(40),
-                    change: decisions
-                      ? { action: 'compendium-set', kind: 'no-match', hashes: [0, 1, 2] }
-                      : {
-                          action: 'mark',
-                          hash: 0,
-                          type: everyType ? 'type-0' : 'retest',
-                          note: 'Updated',
-                        },
-                  }),
-                }
-              : {}),
-          }),
-          github,
-          { id: 1, login: 'alice' },
-        );
+    vi.spyOn(github, 'requiredFile').mockResolvedValue({ sha: 'b'.repeat(40), value: config });
+    const user = { id: 1, login: 'alice' };
+    const call = (path: string, body?: unknown) =>
+      marksRoute(
+        new Request(`https://api.test${path}`, {
+          method: body ? 'PUT' : 'GET',
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        }),
+        github,
+        user,
+      );
+    const pages = ['/marks'];
+    for (;;) {
+      const { next } = (await (await call(pages.at(-1)!)).json()) as { next: number | null };
+      if (!next) break;
+      pages.push(`/marks?after=${next}`);
+    }
+    const note = 'Updated '.repeat(25).trim();
+    const requests: [string, () => Promise<Response>][] = [
+      ...pages.map(
+        (path) => [`GET ${path}`, () => call(path)] as [string, () => Promise<Response>],
+      ),
+      [
+        'PUT mark',
+        () => call('/marks', { change: { action: 'mark', hash: 4_000_000_000, type: 'a', note } }),
+      ],
+      ['GET /marks/decisions', () => publicDecisions(github.env)],
+    ];
+    for (const [request, run] of requests) {
+      const times: number[] = [];
+      let bytes = 0;
+      for (let index = 0; index < 25; index++) {
+        sqlite = 0;
+        const start = performance.now();
+        const response = await run();
+        bytes = (await response.arrayBuffer()).byteLength;
+        times.push(performance.now() - start - sqlite);
         expect(response.status).toBe(200);
-        await response.text();
-      };
-      for (let index = 0; index < 5; index++) await run();
-      const cpu = process.cpuUsage();
-      const start = performance.now();
-      for (let index = 0; index < iterations; index++) await run();
-      const elapsed = process.cpuUsage(cpu);
+      }
+      const first = times[0];
+      times.sort((a, b) => a - b);
+      const ms = (value: number) => Number(value.toFixed(2));
       rows.push({
-        name,
-        entries,
-        decisions: decisions ?? 0,
-        maxNote: notes.length ? Math.max(...notes) : 0,
-        bytes: Buffer.byteLength(stored),
-        method,
-        cpuProxyMs: (elapsed.user + elapsed.system) / (iterations * 1000),
-        wallMs: (performance.now() - start) / iterations,
+        count,
+        request,
+        bytes,
+        first: ms(first),
+        p50: ms(times[12]),
+        p90: ms(times[22]),
       });
     }
+    db.close();
   }
-  console.log('MARKS_CPU_PROXY', JSON.stringify(rows));
+  console.log('MARKS_CPU_PROXY', JSON.stringify(rows, null, 1));
   if (process.env.MARKS_CPU_OUTPUT)
-    writeFileSync(process.env.MARKS_CPU_OUTPUT, JSON.stringify({ path: marksPath, rows }, null, 2));
+    writeFileSync(process.env.MARKS_CPU_OUTPUT, JSON.stringify(rows, null, 2));
 });

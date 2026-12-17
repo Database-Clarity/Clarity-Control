@@ -87,6 +87,7 @@ export async function prepareSandbox({ directory, siteOrigin, seedPermissions })
   const original = JSON.parse(data.blob(files.get(path).oid));
   const permissions = seedPermissions(original, projectIds);
   const oid = data.writeBlob(JSON.stringify(permissions, null, 2) + '\n');
+  const marks = files.get('config/marks.json');
   const tree = data.writeTree(head, [{ path, mode: '100644', oid }]);
   const seeded = data.commit(tree, [head], 'Seed disposable dev-role permissions');
   if (!data.updateHead(dataBranch, head, seeded)) throw new Error('Disposable data ref moved');
@@ -127,5 +128,7 @@ export async function prepareSandbox({ directory, siteOrigin, seedPermissions })
     bindings,
     revisions,
     dataGitDir: data.directory,
+    // Entry marks live in the settings database; the file is their public copy from before that.
+    marks: marks && String(data.blob(marks.oid)),
   };
 }

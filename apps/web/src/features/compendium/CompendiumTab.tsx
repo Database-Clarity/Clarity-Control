@@ -28,10 +28,11 @@ import { useAdvanceSetting } from './advanceSetting';
 import { candidateBlocks } from './candidateBlocks';
 import { CompendiumActionBar } from './CompendiumActionBar';
 import { CompendiumDetail } from './CompendiumDetail';
-import { EarlierChoices, SharedSaveError } from './SharedDecisionNotices';
+import { EarlierChoices, SharedLoadError, SharedSaveError } from './SharedDecisionNotices';
 import {
   useCanShareDecisions,
   useSharedDecisions,
+  useSharedDecisionsSettled,
   useSharedSaves,
   useWhyNotShared,
   type SharedKind,
@@ -335,7 +336,7 @@ function Workspace({
   const shared = useSharedDecisions();
   const canShare = useCanShareDecisions();
   const whyNot = useWhyNotShared();
-  const modelReady = !!evidence && (!matching || !!proposalError);
+  const modelReady = useSharedDecisionsSettled() && !!evidence && (!matching || !!proposalError);
   const rows = useMemo(
     () =>
       modelReady
@@ -933,6 +934,7 @@ function Workspace({
       {(progressError || scope.error) && (
         <InlineAlert>{plainError(progressError || scope.error)}</InlineAlert>
       )}
+      <SharedLoadError />
       <SharedSaveError />
       <EarlierChoices rows={earlier} />
       {/* Sign-in, not the queue, decides it: shown with the early entry too, so it never pushes it

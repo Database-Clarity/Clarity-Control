@@ -24,7 +24,7 @@ import {
 import { pushLive } from './push.js';
 import { sandboxPointersRoute } from './sandboxPointers.js';
 import { inactiveMovesRoute } from './inactiveMoves.js';
-import { marksRoute } from './marks.js';
+import { marksRoute, publicDecisions } from './marks.js';
 import { aliasGroupsRoute } from './aliasGroups.js';
 import { save } from './save.js';
 import { refuseOldDataVersion } from './dataVersion.js';
@@ -50,6 +50,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (!publisherConfig.enabled && ['/publish', '/publish/kick'].includes(path))
     throw new HttpError(503, 'Publisher is not enabled');
   if (request.method === 'GET' && path === '/publish/key') return publishKey(env);
+  if (request.method === 'GET' && path === '/marks/decisions') return publicDecisions(env);
   if (isBatchPath(path)) refuseWhenOff();
   const refused = refuseOldDataVersion(request.method, url);
   if (refused) return refused;

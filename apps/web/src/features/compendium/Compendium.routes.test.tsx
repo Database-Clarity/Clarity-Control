@@ -12,6 +12,7 @@ import { useSidebarQueueStore } from '../navigation/sidebarQueue';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useAuthStore } from '../../stores/auth';
+import { useMarksStore } from '../marks/store';
 import { useSaveState } from '../../services/save/state';
 import { bundleUrl } from '../../services/bundle';
 import { compendiumDataUrl } from '../../services/compendium';
@@ -178,6 +179,7 @@ beforeEach(() => {
     activate: async () => {},
   });
   useAuthStore.setState({ user: null, loading: false });
+  useMarksStore.getState().accept({ types: [], entries: {} });
   useSaveState.setState({ locked: false, review: null });
   useCompendiumStore.setState({
     data: fixture.source,

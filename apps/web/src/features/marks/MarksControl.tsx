@@ -11,11 +11,17 @@ import { describeMarkScope, markTypeVisible, useMarkView, useVisibleEntryMarks }
 import { MarkSyncFailure } from './MarkSyncFailure';
 import styles from './marks.module.scss';
 
+/** Why the marks cannot be read. Visitors without a role never get any, so it is no news to them. */
+const useMarksError = () => {
+  const role = useAuthStore((state) => state.user?.role);
+  return useMarksStore((state) => (role ? state.error : null));
+};
+
 /** The header fits the labels from the same scope as the popover. */
 export function useHeaderMarks(hash: number | undefined, language: Lang) {
   const role = useAuthStore((state) => state.user?.role);
   const marks = useVisibleEntryMarks(hash, language);
-  const error = useMarksStore((state) => state.error);
+  const error = useMarksError();
   const allowed = !!apiUrl && (role === 'editor' || role === 'maintainer');
   return { marks, shown: hash !== undefined && (allowed || !!marks.length || !!error) };
 }
@@ -52,7 +58,7 @@ export function MarksControl({
   const saving = useMarksStore((state) => state.saving);
   const failed = useMarksStore((state) => !!state.syncFailure);
   const writable = ready && !failed;
-  const error = useMarksStore((state) => state.error);
+  const error = useMarksError();
   const [open, setOpen] = useState(false);
   const identity = useRef({ hash, user, token, lang });
   const [type, setType] = useState('');
@@ -196,7 +202,7 @@ export function MarksControl({
         <strong>Entry marks</strong>
         {error && <p role="alert">{error}</p>}
         {allowed && <MarkSyncFailure />}
-        {!rows.length && <p>No marks on this entry.</p>}
+        {ready && !rows.length && <p>No marks on this entry.</p>}
         {rows.map((row, position) =>
           row.resolved ? (
             <div key={row.mark.type} className={styles.detail} data-resolved>

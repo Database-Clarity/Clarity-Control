@@ -59,6 +59,8 @@ export interface PublishOp {
   acceptedAt?: number;
   /** When this tab last asked the publisher to process this request. */
   kickedAt?: number;
+  /** Pending after the Worker's automatic retries: shown as failed, with Retry. */
+  stalled?: true;
   polledAt?: number;
   /** Plain-language reason for `failed`/`stale`/`rejected` that originates in the client. */
   error?: string;

@@ -30,6 +30,7 @@ import {
 import { loadAliases } from '../catalog.js';
 import { refuseUnlowerable } from '../elementTags.js';
 import { pinProjectsDormantAssociations } from '../../../../packages/core/src/associationPublication.js';
+import { retryListings, retryWaiting, type RetryResult } from '../autoRetry.js';
 import { GitHub, RefRace, type RepoFile } from '../github.js';
 import { body, HttpError, json } from '../http.js';
 import { requireShowcasePublication } from '../permissions.js';
@@ -470,19 +471,42 @@ export async function kickBatch(
  * entry is due (claimed entries count, R11), writes AT MOST ONE kick per tick, named
  * `publish/kicks/due-<latest due notBefore minute>-<floor(epoch minute / 10)>.json`: a newly due
  * batch changes the name and kicks at once; a stuck set re-kicks every 10 minutes.
- * Switch OFF (scheduled or publisher): no I/O at all (I6).
+ * The same read lists waiting publish requests and large saves for retryWaiting.
+ * Publisher switch OFF: no I/O at all; scheduled switch OFF: no batch kicks (I6).
  */
-export async function scheduleTick(env: Env, now = Date.now()) {
-  if (!switches.scheduled() || !switches.publisher()) return { status: 'off' as const };
+export async function scheduleTick(
+  env: Env,
+  now = Date.now(),
+): Promise<{
+  status: 'off' | 'idle' | 'kicked' | 'duplicate';
+  path?: string;
+  retry?: RetryResult;
+}> {
+  if (!switches.publisher()) return { status: 'off' };
+  const scheduled = switches.scheduled();
   const github = new GitHub(env);
-  const snapshot = await github.publishSnapshot([schedulePaths.due]);
+  // due.json is read either way: its opIds are batch requests, which retries leave alone.
+  const snapshot = await github.publishSnapshot([schedulePaths.due], [], retryListings);
   const due = snapshot.files[0] ? dueSchema.parse(snapshot.files[0].value) : { entries: [] };
   let latest: string | undefined;
-  for (const entry of due.entries)
-    if (Date.parse(entry.notBefore) <= now && (!latest || entry.notBefore > latest))
-      latest = entry.notBefore;
-  if (!latest) return { status: 'idle' as const };
-  const path = `publish/kicks/due-${compactMinute(latest)}-${Math.floor(now / 600_000)}.json`;
-  const created = await createKick(github, path, { due: latest });
-  return { status: created ? ('kicked' as const) : ('duplicate' as const), path };
+  if (scheduled)
+    for (const entry of due.entries)
+      if (Date.parse(entry.notBefore) <= now && (!latest || entry.notBefore > latest))
+        latest = entry.notBefore;
+  const path =
+    latest && `publish/kicks/due-${compactMinute(latest)}-${Math.floor(now / 600_000)}.json`;
+  const created = path ? await createKick(github, path, { due: latest }) : undefined;
+  // A batch kick just started a run that Actions may not list yet: retries wait a tick.
+  const retry = created
+    ? undefined
+    : await retryWaiting(
+        github,
+        snapshot.trees,
+        new Set(due.entries.map((entry) => entry.opId)),
+        now,
+      );
+  const extra = retry ? { retry } : {};
+  if (!scheduled) return { status: 'off', ...extra };
+  if (!path) return { status: 'idle', ...extra };
+  return { status: created ? 'kicked' : 'duplicate', path, ...extra };
 }

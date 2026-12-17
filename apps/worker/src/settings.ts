@@ -20,6 +20,10 @@ export interface SettingsStatement {
 }
 export interface SettingsDatabase {
   prepare(sql: string): SettingsStatement;
+  /** One transaction. Only the entry marks use it; the encrypted per-account rows never do. */
+  batch?(
+    statements: SettingsStatement[],
+  ): Promise<{ results: Record<string, unknown>[]; meta: { changes: number } }[]>;
 }
 interface SettingsRow {
   iv: string;

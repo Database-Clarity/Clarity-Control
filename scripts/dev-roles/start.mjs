@@ -14,6 +14,7 @@ import {
 } from '../../apps/web/test/dev-role-web.mjs';
 import { makeRoleChoices } from './identities.mjs';
 import { aiStub } from './ai-stub.mjs';
+import { importSql } from '../marks/import.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const workerRoot = join(root, 'apps/worker');
@@ -23,7 +24,7 @@ const databases = {
   REPORTS_FILES_DB: 'files',
 };
 
-async function initDatabases(runtime) {
+async function initDatabases(runtime, marks) {
   for (const [binding, name] of Object.entries(databases)) {
     const db = await runtime.getD1Database(binding);
     const dir = join(workerRoot, 'migrations', name);
@@ -32,6 +33,10 @@ async function initDatabases(runtime) {
       await db.batch(unstable_splitSqlQuery(sql).map((statement) => db.prepare(statement)));
     }
   }
+  if (!marks) return;
+  const db = await runtime.getD1Database('SETTINGS_DB');
+  const statements = await importSql(marks, 'dev:roles');
+  await db.batch(statements.map((statement) => db.prepare(statement)));
 }
 
 export async function startRoleHarness({ port, prepareSandbox }) {
@@ -134,7 +139,7 @@ export async function startRoleHarness({ port, prepareSandbox }) {
     }
   };
   try {
-    await initDatabases(runtime);
+    await initDatabases(runtime, sandbox.marks);
     const worker = await runtime.getWorker();
     let hour = Math.floor(Date.now() / 3_600_000);
     async function tick() {

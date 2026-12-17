@@ -54,8 +54,11 @@ export const marksQueue: QueueSource = {
   label: 'Marked entries',
   path: (item) => item.path ?? `/t/${item.hash}`,
   done: () => (item) =>
+    useMarksStore.getState().ready &&
     !useMarksStore.getState().marks.entries[item.hash]?.some((mark) => mark.type === item.detail),
   async rebuild(queue, { data }) {
+    const { ready, error } = useMarksStore.getState();
+    if (!ready) throw new Error(error ?? 'Entry marks are not loaded yet.');
     const restore = queue.origin.restore as {
       type: string;
       search?: string;

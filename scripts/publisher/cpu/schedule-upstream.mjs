@@ -66,9 +66,47 @@ function graphql(body) {
   return { data: { repository } };
 }
 
+/** A pipeline run as GitHub returns it (~5 KB with its repository objects), all completed. */
+function pipelineRuns() {
+  const repository = {
+    id: 1,
+    node_id: 'R'.repeat(20),
+    name: 'Live-Clarity-Database',
+    full_name: 'Database-Clarity/Live-Clarity-Database',
+    private: false,
+    owner: Object.fromEntries(
+      ['login', 'node_id', 'avatar_url', 'url', 'html_url', 'type'].map((k) => [k, `${k}`.repeat(8)]),
+    ),
+    ...Object.fromEntries(
+      Array.from({ length: 40 }, (_, i) => [`url_${i}`, `https://api.github.com/repos/x/y/${i}{/z}`]),
+    ),
+  };
+  return {
+    total_count: 5000,
+    workflow_runs: Array.from({ length: 10 }, (_, i) => ({
+      id: 9000 + i,
+      name: 'Editor data pipeline',
+      head_branch: 'editor-data',
+      head_sha: sha,
+      path: '.github/workflows/pipeline.yml',
+      status: 'completed',
+      conclusion: 'success',
+      created_at: '2026-11-01T00:00:00Z',
+      updated_at: '2026-11-01T00:05:00Z',
+      run_attempt: 1,
+      head_commit: { id: sha, message: 'Kick publish', author: { name: 'x', email: 'y' } },
+      actor: repository.owner,
+      triggering_actor: repository.owner,
+      repository,
+      head_repository: repository,
+    })),
+  };
+}
+
 export async function fetch(input, init) {
   const url = new URL(String(input));
   const method = init?.method ?? 'GET';
+  globalThis.__scheduleCpu.calls = (globalThis.__scheduleCpu.calls ?? 0) + 1;
   const respond = (key, make, status = 200) => {
     let body = cache.get(key);
     if (body === undefined) cache.set(key, (body = text(make())));
@@ -97,6 +135,8 @@ export async function fetch(input, init) {
         : [];
     });
   }
+  if (url.pathname.endsWith('/actions/workflows/pipeline.yml/runs') && method === 'GET')
+    return respond('runs', pipelineRuns);
   if (url.pathname.includes('/contents/publish/kicks/') && method === 'PUT')
     return respond('kick', () => ({ commit: { sha } }), 201);
   throw new Error(`CPU fixture blocked ${method} ${url.pathname}`);
