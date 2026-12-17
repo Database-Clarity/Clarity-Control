@@ -2,8 +2,9 @@
 // type at each path, its class names (legacy `classNames`; v2 `style`, `symbol`, and `element`
 // values; per path, so part- and line-level classes differ), and the configured string markers
 // (replacement tokens) it uses. Link, title (v2 `note`), and formula presence are key paths. A
-// build that adds, removes, or retypes any member is breaking. Category values also identify
-// spelling changes for the same category; entries, languages, and array positions are data.
+// legacy build that adds, removes, or retypes any member is breaking; kept format v2 URLs follow
+// site/format-change.ts. Category values also identify spelling changes for the same category;
+// entries, languages, and array positions are data.
 import { currentCategoryKey, historicalCategoryKey } from '@clarity/core';
 import { converterSettings } from '../converter/index.js';
 import type { ExportFile } from './config.js';
@@ -54,7 +55,7 @@ export function markerSet(file: unknown, tokens: readonly string[] = []): string
 const isConfigurableOutput = (file: unknown) =>
   !!file && typeof file === 'object' && 'descriptions' in file && 'perks' in file;
 
-function isDataKeyed(path: string, configurable: boolean) {
+export function isDataKeyed(path: string, configurable: boolean) {
   if (configurable)
     return path === '$.perks' || path === '$.descriptions[]' || path === '$.perks.*.edited';
   // Legacy: { "<hash>": { ..., descriptions: { "<lang>": ... } } }

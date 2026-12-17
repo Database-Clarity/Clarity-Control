@@ -18,6 +18,7 @@ import type * as ConfigModule from '../config.js';
 import type { ExportConfig, ExportFile } from '../v2/config.js';
 import { isCategoryValueMarker, markerChange, markerSet } from '../v2/markers.js';
 import { configurableFormatVersion } from '../v2/vocabulary.js';
+import { formatChange } from './format-change.js';
 import { locatePages, locateSim, type SiteState } from './pages.js';
 import { effectivePin, isPinId, type Pin } from './pins.js';
 import { BuildPool, childMain, type BuildJob, type BuildResult } from './pool.js';
@@ -748,7 +749,7 @@ export async function buildSite(options: Record<string, string>) {
     let published = false;
     for (const output of result.outputs) {
       const old = previous?.files[output.path];
-      // A retained URL freezes when its vocabulary changes (spec section 5); its baseline is the
+      // A retained URL freezes on a breaking change (spec section 5); its baseline is the
       // vocabulary it had on the day it was retained.
       let baseline: string[] | undefined;
       if (entry.kind === 'retained') {
@@ -773,14 +774,15 @@ export async function buildSite(options: Record<string, string>) {
           );
           baseline = [...baseline, ...markerSet(retained).filter(isCategoryValueMarker)].sort();
         }
-        // A category can first appear after retention begins. Protect the spelling
-        // currently served while retaining the original structural baseline.
-        const change =
-          markerChange(baseline, output.markers) ??
-          markerChange(
-            (old?.markers ?? []).filter(isCategoryValueMarker),
-            output.markers.filter(isCategoryValueMarker),
-          );
+        // Anything can first appear after retention begins. Protect what the URL currently
+        // serves too, while retaining the original baseline.
+        const change = engine.isLegacyFile(entry.file)
+          ? markerChange(baseline, output.markers)
+          : formatChange(
+              [...baseline, ...(old?.markers ?? [])],
+              output.markers,
+              engine.outputTokens(entry.file),
+            );
         if (change) {
           await carryOrDrop(
             { ...entry, path: output.path },
