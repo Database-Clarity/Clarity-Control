@@ -8,6 +8,8 @@ import {
   currentSaveStageRecord,
   currentSaveStagingCapability,
   currentSaveUploadUsage,
+  globalsSaveCapability,
+  globalsUnavailableMessage,
   permissionsSchema,
   publishOpIdSchema,
   stableStringify,
@@ -40,7 +42,7 @@ async function snapshot(github: GitHub, user: Identity, id: string, upload = fal
     ...state,
     record,
     usage: usage ? currentSaveUploadUsage.parse(usage.value) : { active: null, starts: [] },
-    supported: Array.isArray(capabilities) && capabilities.includes(currentSaveStagingCapability),
+    capabilities: Array.isArray(capabilities) ? capabilities : [],
   };
 }
 
@@ -77,8 +79,10 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
   }
   for (let attempt = 0; attempt < 3; attempt++) {
     const state = await snapshot(github, user, id, true);
-    if (!state.supported)
+    if (!state.capabilities.includes(currentSaveStagingCapability))
       throw new HttpError(422, 'Update the installed publisher before landing these edits');
+    if (input.globals && !state.capabilities.includes(globalsSaveCapability))
+      throw new HttpError(503, globalsUnavailableMessage);
     const record = state.record;
     if (record && record.status !== 'uploading')
       throw new HttpError(409, 'This save was already queued');
@@ -102,7 +106,7 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
           });
           throw new HttpError(
             429,
-            'Many large saves in the last hour. This one continues by itself.',
+            'Many large saves in the last hour. Your drafts are kept. Save again later.',
             { retryAt: Math.min(...recentStarts) + currentSaveStartWindow },
           );
         }

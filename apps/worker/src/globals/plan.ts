@@ -3,6 +3,7 @@ import {
   globalBodyIssue,
   globalDocument,
   globalNameIssue,
+  globalRenameLimit,
   type GlobalChange,
 } from '../../../../packages/core/src/globals/document.js';
 import {
@@ -11,6 +12,8 @@ import {
   legacyEnhancedArrowGlobalId,
   type GlobalRecord,
 } from '../../../../packages/core/src/globals/model.js';
+import { globalTextIssue } from '../../../../packages/core/src/globals/inPlace.js';
+import type { Aliases } from '../../../../packages/core/src/aliases.js';
 import { languages, type Lang } from '../../../../packages/core/src/languages.js';
 import type { Tooltip } from '../../../../packages/core/src/schemas.js';
 import { HttpError } from '../http.js';
@@ -71,6 +74,7 @@ export function planGlobalChange(
   login: string,
   at: string,
   revision: string,
+  aliases?: Aliases,
 ): GlobalPlan | { conflict: GlobalSaveConflict } {
   const { id, base, next } = change;
   if (stored && (stored.id !== id || globalAggregateHash(stored.kind) !== next.hash))
@@ -116,7 +120,12 @@ export function planGlobalChange(
     : { version: 1, id, kind, name, revision, definitions: {}, nameHistory: [] };
   const renamed = stored !== null && merged.custom!.name !== stored.name;
   if (!stored || renamed) refuse(globalNameIssue(kind, merged.custom!.name));
+  if (!stored && !Object.keys(merged.text).length) refuse(`${name}: write a text first`);
   if (renamed) {
+    if (stored.nameHistory.length >= globalRenameLimit)
+      refuse(
+        `${stored.name} was already renamed ${globalRenameLimit} times. Keep this name, or create a new global`,
+      );
     entry.nameHistory.push({ name: stored.name, revision: stored.revision, at, by: login });
     entry.name = merged.custom!.name;
   }
@@ -124,13 +133,18 @@ export function planGlobalChange(
   // English is first in `languages`: a translation in the same save belongs to the new English.
   for (const lang of languages) {
     const body = textOf(merged, lang);
-    if (body === textOf(head, lang)) continue;
+    if (body === textOf(head, lang)) {
+      if (renamed && body !== undefined) refuse(globalBodyIssue(kind, entry.name, body));
+      continue;
+    }
     langs.push(lang);
     if (body === undefined) {
       delete entry.definitions[lang];
       continue;
     }
     refuse(globalBodyIssue(kind, entry.name, body));
+    const issue = globalTextIssue(body, aliases);
+    refuse(issue && `${entry.name} (${lang}): ${issue}`);
     const english = entry.definitions.en;
     const seen = base?.text.en?.updatedAt;
     // Another save changed the English this translator had open: the translation is behind it.

@@ -179,6 +179,20 @@ describe('planning one global', () => {
       'cannot be stored',
     );
     expect(() => landed(created('New', 'x'.repeat(8_193)), null)).toThrow('longer than 8192');
+    const textless = created('New');
+    textless.next.text = {};
+    expect(() => landed(textless, null)).toThrow('New: write a text first');
+    for (const text of ['#New', '5 + #{New}'])
+      expect(() => landed(created('New', text), null)).toThrow('New: a variable cannot use itself');
+    expect(() => landed(created('New', 'New #Newer', 2), null)).not.toThrow();
+    // A rename can make a text its own user.
+    const user = record();
+    user.definitions.en!.body = '#Other';
+    expect(() => landed(edited(user, named('Other')), user)).toThrow('cannot use itself');
+    const often = { ...record(), nameHistory: Array(32).fill({ name: 'Old', revision: 'r0', at: stamp, by: 'bob' }) };
+    expect(() => landed(edited(often, named('Other')), often)).toThrow(
+      'Damage was already renamed 32 times. Keep this name, or create a new global',
+    );
     const arrow = record('e', 'variables', legacyEnhancedArrowGlobalId);
     expect(() => landed(edited(arrow, body('x')), arrow)).toThrow('protected');
     expect(landed(edited(arrow, removed), arrow).entry.tombstone).toBeDefined();
@@ -294,6 +308,15 @@ describe('globals in a save', () => {
       status: 422,
       body: { details: { global: id } },
     });
+    for (const [text, message] of [
+      ['1.#{g}', 'Damage (en): '],
+      ['import main from global', 'Damage (en): Use a shared export by name'],
+      ['5 #Damage', 'Damage: a variable cannot use itself'],
+    ])
+      expect(await save([edited(record(), body(text!))], tooltip('mine'))).toMatchObject({
+        status: 422,
+        body: { error: expect.stringContaining(message!), details: { global: id } },
+      });
     const bad = tooltip('1.#{g}');
     expect(await save([edited(record(), body('new'))], bad)).toMatchObject({
       status: 422,
@@ -379,7 +402,18 @@ describe('globals in a save', () => {
     expect(library.ok).toBe(false);
     f.moveData({ '.publisher/PIN': { capabilities: [] } });
     expect((await save([edited(record(), body('new'))], tooltip('mine'))).status).toBe(503);
+    f.moveData({
+      '.publisher/PIN': { capabilities: [globalsSaveCapability] },
+      [globalsInPlacePath]: { state: 'hold' },
+    });
+    expect((await save([edited(record(), body('new'))], tooltip('mine'))).status).toBe(503);
     expect(f.commits).toHaveLength(0);
+  });
+
+  it('refuses more globals than a direct save can hold before it reads them', async () => {
+    const globals = Array.from({ length: 33 }, (_, n) => created(`New${n}`, '1', 2, `g_created${n}`));
+    expect((await save(globals)).status).toBe(400);
+    expect((await save(globals.slice(1))).body.details).toEqual({ stage: true });
   });
 
   it.each([1, 2, 3])('refuses deleting compatibility library %i', async (hash) => {

@@ -189,6 +189,7 @@ export async function drainCurrentSaves(pub: Publisher) {
             input.globals ?? [],
             access,
             started.requester.login,
+            pub.aliasesAt(tree),
           );
           if ('conflicts' in merged)
             plan = {
@@ -203,12 +204,17 @@ export async function drainCurrentSaves(pub: Publisher) {
             if (globals.length)
               store.applySave(landed, head, pub.head(pub.options.liveBranch), globals);
             // Read back: a rename in the same save may have rewritten these texts.
-            assertInPlaceDocuments(
-              validated.tooltips.map(({ hash }) =>
-                tooltipSchema.parse(pub.read(landed, `tooltips/${hash}.json`)),
-              ),
-              publishedGlobals(pub, landed),
-            );
+            const published = publishedGlobals(pub, landed);
+            for (const { hash } of validated.tooltips) {
+              const tooltip = tooltipSchema.parse(pub.read(landed, `tooltips/${hash}.json`));
+              try {
+                assertInPlaceDocuments([tooltip], published);
+              } catch (error) {
+                throw new HttpError(422, error instanceof Error ? error.message : String(error), {
+                  hash,
+                });
+              }
+            }
           }
           const clears = input.changes.filter(({ base, next }) => clearsEnglish(base, next));
           const cleared = pub.clearedStates(

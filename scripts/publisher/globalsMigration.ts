@@ -115,7 +115,7 @@ function assertDisposable(pub: Publisher): LocalRepository {
 function assertDrained(pub: Publisher, git: LocalRepository, data: string, test?: string) {
   const tree = git.tree(data);
   for (const path of Object.keys(tree)) {
-    if (path.startsWith('publish/requests/') || path.startsWith('globals/intents/'))
+    if (path.startsWith('publish/requests/'))
       throw new Error(`Drain ${path} with the old publisher first.`);
     if (path.startsWith(currentSavePath) && path.endsWith('/request.json')) {
       const save = currentSaveStageRecord.parse(pub.read(tree, path));

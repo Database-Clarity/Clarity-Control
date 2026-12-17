@@ -6,6 +6,9 @@ import { timestampSchema } from './schemas.js';
 export const currentSaveStagingCapability = 'currentSaveStagingV1';
 /** The installed publisher lands globals with the tooltips of a save (and accepts their causes). */
 export const globalsSaveCapability = 'globalsSaveV1';
+/** Answered with 503: a save without its globals still lands. */
+export const globalsUnavailableMessage =
+  'Globals cannot be saved until the installed publisher is updated';
 export const currentSavePartBytes = 32 * 1024;
 export const currentSaveMaxParts = 512;
 export const currentSaveStartsPerHour = 120;
@@ -15,6 +18,8 @@ export const currentSaveSha = z.string().regex(/^[0-9a-f]{40}$/);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const ordinal = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const partCount = ordinal.min(1).max(currentSaveMaxParts);
+/** The save holds globals: the installed publisher must know them. */
+const globals = z.literal(true).optional();
 const requester = z
   .object({
     id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -38,9 +43,10 @@ export const currentSaveStageInput = z.union([
               (content.endsWith('==') ? 2 : Number(content.endsWith('='))) <=
               currentSavePartBytes,
         ),
+      globals,
     })
     .strict(),
-  z.object({ requestId: publishOpIdSchema, parts: ordinal.min(1), digest }).strict(),
+  z.object({ requestId: publishOpIdSchema, parts: ordinal.min(1), digest, globals }).strict(),
 ]);
 export const currentSaveIntent = z
   .object({

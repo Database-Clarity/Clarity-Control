@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { reconcileGlobalStore } from '../globalsRelease/compose.js';
 import { languages, type Lang } from '../languages.js';
-import { reservedNamePattern } from '../markup/braces.js';
+import { reservedNamePattern, variableReferences } from '../markup/braces.js';
 import { extractBlocks, extractVariables } from '../markup/syntax.js';
 import { tooltipSchema, type Tooltip } from '../schemas.js';
 import {
@@ -66,6 +66,13 @@ export type GlobalChange = z.infer<typeof globalChangeSchema>;
 /** The longest name and text one definition may have. */
 export const globalNameLimit = 128;
 export const globalBodyLimit = 8_192;
+/** How often one global can be renamed: its former names stay with it. */
+export const globalRenameLimit = 32;
+/**
+ * How many new globals can wait for their first publication. Every one of them is planned again
+ * for the review at each run of the publisher, so without a limit they could stop it for everyone.
+ */
+export const unpublishedGlobalLimit = 200;
 
 /** Why a global cannot have this name; undefined when it can. */
 export function globalNameIssue(kind: GlobalRecord['kind'], name: string): string | undefined {
@@ -77,6 +84,10 @@ export function globalNameIssue(kind: GlobalRecord['kind'], name: string): strin
   )
     return `${name}: this name cannot be used for a global`;
 }
+
+/** Why a name is not free yet, though no saved global has it: the published one still does. */
+export const heldNameMessage = (name: string, removed: boolean) =>
+  `${name} was ${removed ? 'removed' : 'renamed'}, but the ${removed ? 'removal' : 'rename'} is not published yet. Publish it in Review, or use another name.`;
 
 /** Why a global cannot hold this text; undefined when it can. */
 export function globalBodyIssue(
@@ -99,6 +110,9 @@ export function globalBodyIssue(
     /\/\*|\*\/|(^|\s)\/\//.test(body)
   )
     return `${name}: this text cannot be stored in a global`;
+  // Filled in again wherever it stands, such a text grows without end.
+  if (kind === 'variables' && variableReferences(body).some((used) => used.name === name))
+    return `${name}: a variable cannot use itself`;
 }
 
 /**

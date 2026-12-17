@@ -2366,7 +2366,7 @@ describe('in-place shared text publication', () => {
     };
     const publisher = new Publisher(git, f.options);
     await expect(dryRunGlobalsMigration(publisher, inputs)).rejects.toThrow(
-      'Published snapshots differ from actual live inputs',
+      'do not match the published data',
     );
     expect(git.head(D)).toBe(data);
     expect(git.head(L)).toBe(currentLive);
@@ -2679,14 +2679,14 @@ async function saveGlobals(
     tree[path] ? { sha: tree[path], value: f.read(path) } : null,
   );
   try {
-    const plan = await planDirectGlobals(globals, files, access, access.login, head);
+    const plan = await planDirectGlobals(globals, files, access, access.login, head, {});
     if ('conflicts' in plan) return plan.conflicts;
     f.change(plan.files);
     return 'direct';
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 409) throw error;
   }
-  const plan = f.globals.planSave(tree, globals, access, access.login);
+  const plan = f.globals.planSave(tree, globals, access, access.login, {});
   if ('conflicts' in plan) return plan.conflicts;
   f.globals.applySave(tree, head, f.git.head(L)!, plan.plans);
   f.git.refs.set(D, f.git.commit(head, tree));
@@ -2964,8 +2964,6 @@ describe('authored globals maintenance', () => {
     const f = await inPlaceFixture();
     const [alpha] = f.saved.entries;
     f.change({
-      'globals/intents/old.json': {},
-      'globals/retries/old.json': {},
       'globals/proofs/removal/old.json': {},
       'globals/projections/old.json': {},
       'globals/names/variables/old.json': {},
@@ -2986,6 +2984,15 @@ describe('authored globals maintenance', () => {
     const settled = f.git.head(D);
     await f.globals.maintainAuthored();
     expect(f.git.head(D)).toBe(settled);
+  });
+  it.each(['intents', 'retries'])('stops instead of dropping a file left in %s', async (folder) => {
+    const f = await inPlaceFixture();
+    const path = `globals/${folder}/accepted.json`;
+    f.change({ [path]: {} });
+    expect(await saveGlobal(f, f.entry.id, body('11'))).toBe('direct');
+    const head = f.git.head(D);
+    await expect(f.globals.maintainAuthored()).rejects.toThrow(`is unfinished (${path})`);
+    expect(f.git.head(D)).toBe(head);
   });
   it('refuses missing live snapshots and drift in actual destination inputs', async () => {
     const f = await fixture();
@@ -3147,7 +3154,7 @@ describe('globals of a staged save', () => {
     expect(f.read('tooltips/3.json').text.en.text).toContain('Uses #Gamma');
     // Beta is still the published name.
     await expect(saveGlobals(f, [creation('g_created1', 'Beta', '1')])).rejects.toThrow(
-      'already named Beta',
+      'Beta was renamed, but the rename is not published yet. Publish it in Review, or use another name.',
     );
     await expect(
       saveGlobal(f, f.entry.id, named('Delta'), { role: 'trial', login: 'eve' }),
@@ -3172,6 +3179,61 @@ describe('globals of a staged save', () => {
     expect(await saveGlobal(f, 'g_created1', removed)).toBe('staged');
     expect(f.read('globals/entries/g_created1.json').tombstone).toMatchObject({ by: 'alice' });
     expect(f.read('tooltips/2.json').text.en.text).not.toContain('Unused');
+    // Never published: its name is free at once. The name of a published one is not.
+    expect(await saveGlobals(f, [creation('g_created2', 'Unused', '1')])).toBe('staged');
+    // A removal of a published global, saved but not published yet.
+    const alpha = f.saved.entries.find(({ name }) => name === 'Alpha')!;
+    f.change({
+      [`globals/entries/${alpha.id}.json`]: { ...alpha, tombstone: { at: '2026-01-01T00:00:00Z', by: 'a' } },
+    });
+    await expect(saveGlobals(f, [creation('g_created3', 'Alpha', '1')])).rejects.toMatchObject({
+      message:
+        'Alpha was removed, but the removal is not published yet. Publish it in Review, or use another name.',
+      details: { global: 'g_created3' },
+    });
+  });
+
+  it('checks a text like a tooltip’s, but only a text this save changes', async () => {
+    const f = await catalogued();
+    for (const [text, message] of [
+      ['1.#{g}', 'New (en): '],
+      ['import main from global', 'New (en): Use a shared export by name'],
+      ['5 #New', 'New: a variable cannot use itself'],
+    ])
+      await expect(saveGlobals(f, [creation('g_created1', 'New', text)])).rejects.toMatchObject({
+        message: expect.stringContaining(message),
+        details: { global: 'g_created1' },
+      });
+    const path = `globals/entries/${f.entry.id}.json`;
+    const entry = f.read(path);
+    entry.definitions.en.body = '1.#{g}';
+    f.change({ [path]: entry });
+    expect(await saveGlobal(f, f.entry.id, body('20', 'de'))).toBe('direct');
+    expect(await saveGlobal(f, f.entry.id, named('Gamma'))).toBe('staged');
+    await expect(saveGlobal(f, f.entry.id, body('1.#{h}'))).rejects.toThrow('Gamma (en): ');
+  });
+
+  it('keeps at most 200 new globals waiting for their first publication', async () => {
+    const f = await catalogued();
+    const many = (from: number, count: number) =>
+      Array.from({ length: count }, (_, n) =>
+        creation(`g_created${from + n}`, `New${from + n}`, '1'),
+      );
+    expect(await saveGlobals(f, many(0, 199))).toBe('staged');
+    const refusal = {
+      message:
+        'New200: 200 new globals already wait to be published. Publish some in Review or remove some first.',
+      details: { global: 'g_created200' },
+    };
+    await expect(saveGlobals(f, many(199, 2))).rejects.toMatchObject(refusal);
+    await expect(saveGlobals(f, many(199, 4000))).rejects.toMatchObject(refusal);
+    expect(await saveGlobals(f, many(199, 1))).toBe('staged');
+    await expect(saveGlobals(f, many(200, 1))).rejects.toMatchObject(refusal);
+    // Everything but a new one still saves, and a removal makes room.
+    expect(await saveGlobal(f, 'g_created0', body('2'))).toBe('direct');
+    expect(await saveGlobal(f, 'g_created0', named('Other'))).toBe('staged');
+    expect(await saveGlobal(f, 'g_created1', removed)).toBe('staged');
+    expect(await saveGlobals(f, many(200, 1))).toBe('staged');
   });
 
   it('answers with a conflict for a global removed or changed since it was opened', async () => {
@@ -3216,12 +3278,12 @@ it.each([2, 3, 40])(
     const main = actual.perks[hash].editor.en.main;
     actual.perks[hash].editor.en.main = 'different main';
     expect(() => f.globals.capture(f.current(), f.git.head(D)!, write())).toThrow(
-      'Published snapshots differ',
+      'do not match the published data',
     );
     actual.perks[hash].editor.en.main = main;
     actual.perks[hash].editor.en.unexpected = 'still strict';
     expect(() => f.globals.capture(f.current(), f.git.head(D)!, write())).toThrow(
-      'Published snapshots differ',
+      'do not match the published data',
     );
   },
 );

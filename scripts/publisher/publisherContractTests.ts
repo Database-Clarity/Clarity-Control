@@ -4368,7 +4368,7 @@ export function registerPublisherContractTests(
       sync: {
         status: 'sync-failed',
         causeIds: ['cause1'],
-        lastFailure: 'Sync failed. Retry sync.',
+        lastFailure: 'Sync failed.',
         causeEntries: { cause1: b.id },
       },
     });

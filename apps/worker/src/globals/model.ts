@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { globalBodyLimit, globalNameLimit } from '../../../../packages/core/src/globals/document.js';
+import { globalBodyLimit, globalNameLimit, globalRenameLimit } from '../../../../packages/core/src/globals/document.js';
 import { langSchema } from '../../../../packages/core/src/languages.js';
 import {
   globalIdSchema,
@@ -43,6 +43,7 @@ export const pendingCauseSchema = z
 export const syncSchema = z
   .object({
     version: z.literal(1),
+    // 'sync-failed' is only read: publishers before globals joined /save wrote it.
     status: z.enum(['sync-pending', 'sync-failed', 'current']),
     causeIds: z.array(token).max(limits.causes),
     causeEntries: z.record(token, globalIdSchema),
@@ -51,7 +52,7 @@ export const syncSchema = z
       .string()
       .max(512)
       .nullable()
-      .transform((v) => (v === null ? null : 'Sync failed. Retry sync.')),
+      .transform((v) => (v === null ? null : 'Sync failed.')),
   })
   .strict()
   .refine(
@@ -70,7 +71,7 @@ export type SyncState = z.infer<typeof syncSchema>;
 export const entrySchema = globalRecordSchema.superRefine((entry, ctx) => {
   if (
     entry.name.length > globalNameLimit ||
-    entry.nameHistory.length > 32 ||
+    entry.nameHistory.length > globalRenameLimit ||
     Object.values(entry.definitions).some((d) => d.body.length > globalBodyLimit)
   )
     ctx.addIssue({ code: 'custom', message: 'Global entry exceeds admission limits' });
@@ -96,6 +97,6 @@ export const publicGlobalSync = (sync: SyncState) => ({
   status: sync.status,
   causeIds: sync.causeIds,
   // Never reflect producer error details, tooltip text, or upstream credentials.
-  lastFailure: sync.causeIds.length && sync.lastFailure !== null ? 'Sync failed. Retry sync.' : null,
+  lastFailure: sync.causeIds.length && sync.lastFailure !== null ? 'Sync failed.' : null,
   causeEntries: sync.causeEntries,
 });

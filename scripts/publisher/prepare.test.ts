@@ -537,6 +537,20 @@ describe('offline staged Current saves', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('names the tooltip an in-place check refuses, so the rest can go ahead without it', async () => {
+    const f = await stagedCurrentFixture(3, true, (edits) => {
+      const next = structuredClone(edits[1]!.next);
+      next.text.en!.text = 'import main from global';
+      edits[1] = { ...edits[1]!, next };
+    });
+    await drainCurrentSaves(f.pub);
+    expect(f.read(currentPaths.record(S))).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('Use a shared export by name'),
+      details: { hash: f.edits[1]!.hash },
+    });
+  });
+
   it('keeps the whole closure unchanged on bad content or revoked permission', async () => {
     for (const revoked of [false, true]) {
       const f = await stagedCurrentFixture(2, revoked);

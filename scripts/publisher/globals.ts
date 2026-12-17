@@ -7,7 +7,11 @@ import {
   globalsReleasePaths,
   reconcileGlobalStore,
 } from '../../packages/core/src/globalsRelease/index.js';
-import type { GlobalChange } from '../../packages/core/src/globals/document.js';
+import {
+  heldNameMessage,
+  unpublishedGlobalLimit,
+  type GlobalChange,
+} from '../../packages/core/src/globals/document.js';
 import { type GlobalRecord, type GlobalStore } from '../../packages/core/src/globals/model.js';
 import { projectGlobals } from '../../packages/core/src/globals/projection.js';
 import { assertGlobalTransition } from '../../packages/core/src/globals/transition.js';
@@ -321,7 +325,9 @@ export class GlobalsPublisher {
               cell.main = markupFingerprintText(cell.main);
           }
       if (stableStringify(expectedEditor) !== stableStringify(actualEditor))
-        throw new Error('Published snapshots differ from actual live inputs');
+        throw new Error(
+          'The stored published texts do not match the published data. Nothing was saved. Ask a maintainer to check the last publish.',
+        );
     }
     return {
       saved,
@@ -388,11 +394,18 @@ export class GlobalsPublisher {
       const tree = { ...original };
       const sync = syncSchema.parse(this.read(tree, globalsReleasePaths.sync));
       try {
+        const unfinished = Object.keys(tree).find((path) =>
+          /^globals\/(?:retries|intents)\//.test(path),
+        );
+        if (unfinished)
+          throw new Error(
+            `A change of a global from before this publisher is unfinished (${unfinished}). Let the earlier publisher finish it, then install this one again.`,
+          );
         this.assertPendingChanges(tree, sync);
         this.project(tree, this.store(tree));
         // Causes are done; the rest belonged to the save path before globals joined /save.
         for (const path of Object.keys(tree))
-          if (/^globals\/(?:causes|projections|proofs|retries|intents)\//.test(path))
+          if (/^globals\/(?:causes|projections|proofs)\//.test(path))
             delete tree[path];
         this.write(tree, globalsReleasePaths.sync, syncSchema.parse(currentSync));
         if (stableStringify(tree) === stableStringify(original)) return head;
@@ -444,6 +457,7 @@ export class GlobalsPublisher {
     globals: readonly GlobalChange[],
     access: Access,
     login: string,
+    aliases: Aliases,
   ): { conflicts: GlobalSaveConflict[] } | { plans: GlobalPlan[] } {
     const at = new Date(this.options.now()).toISOString();
     const plans: GlobalPlan[] = [];
@@ -458,6 +472,7 @@ export class GlobalsPublisher {
           login,
           at,
           randomUUID(),
+          aliases,
         );
         if ('conflict' in plan) conflicts.push(plan.conflict);
         else plans.push(plan);
@@ -487,20 +502,35 @@ export class GlobalsPublisher {
       ({ before, entry }) => !entry.tombstone && before?.name !== entry.name,
     );
     const localNames = named.length ? this.localNames(tree, captured) : new Set<string>();
+    const isPublished = new Set(
+      captured.published.entries.flatMap(({ id, tombstone }) => (tombstone ? [] : [id])),
+    );
+    const waiting = before.entries.filter(
+      ({ id, tombstone }) => !tombstone && !isPublished.has(id),
+    ).length;
+    const beyond = changed.filter((plan) => !plan.before)[
+      Math.max(0, unpublishedGlobalLimit - waiting)
+    ];
+    if (beyond)
+      throw refuse(
+        beyond.entry.id,
+        `${beyond.entry.name}: ${unpublishedGlobalLimit} new globals already wait to be published. Publish some in Review or remove some first.`,
+      );
     const taken = new Set<string>();
     for (const { entry } of named) {
       const key = `${entry.kind}:${entry.name}`;
       // Names held before this save stay held: freeing and reusing one in the same save would
       // leave it open which global an old reference means.
-      const owner = [...before.entries, ...captured.published.entries].find(
-        (other) =>
-          other.id !== entry.id &&
-          !other.tombstone &&
-          other.kind === entry.kind &&
-          other.name === entry.name,
-      );
-      if (owner || taken.has(key))
+      const holds = (other: GlobalRecord) =>
+        other.id !== entry.id &&
+        !other.tombstone &&
+        other.kind === entry.kind &&
+        other.name === entry.name;
+      if (taken.has(key) || before.entries.some(holds))
         throw refuse(entry.id, `Another global is already named ${entry.name}.`);
+      const owner = captured.published.entries.find(holds);
+      if (owner)
+        throw refuse(entry.id, heldNameMessage(entry.name, !!stored.get(owner.id)?.tombstone));
       taken.add(key);
       const local = { variables: 'variable', titles: 'title', exports: 'export' }[entry.kind];
       if (localNames.has(`${local}:${entry.name}`))

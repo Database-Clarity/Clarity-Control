@@ -1,3 +1,4 @@
+import type { Aliases } from '../../../../packages/core/src/aliases.js';
 import type { GlobalChange } from '../../../../packages/core/src/globals/document.js';
 import { blobContent, blobSha } from '../github.js';
 import { HttpError } from '../http.js';
@@ -24,6 +25,7 @@ export async function planDirectGlobals(
   access: Access,
   login: string,
   head: string,
+  aliases: Aliases,
 ): Promise<
   { conflicts: GlobalSaveConflict[] } | { plans: GlobalPlan[]; files: Record<string, unknown> }
 > {
@@ -33,7 +35,15 @@ export async function planDirectGlobals(
   for (const [index, change] of globals.entries()) {
     try {
       const stored = files[index] ? entrySchema.parse(files[index].value) : null;
-      const plan = planGlobalChange(change, stored, access, login, at, crypto.randomUUID());
+      const plan = planGlobalChange(
+        change,
+        stored,
+        access,
+        login,
+        at,
+        crypto.randomUUID(),
+        aliases,
+      );
       if ('conflict' in plan) conflicts.push(plan.conflict);
       else plans.push(plan);
     } catch (error) {

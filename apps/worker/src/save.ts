@@ -9,6 +9,7 @@ import {
   globalChangeSchema,
   globalsInPlacePath,
   globalsSaveCapability,
+  globalsUnavailableMessage,
   isTranslatable,
   merge3,
   permissionsSchema,
@@ -41,6 +42,7 @@ import {
 } from './permissions.js';
 import type { Identity } from './types.js';
 import { refuseInPlaceSave } from './globals/inPlace.js';
+import { limits as globalLimits } from './globals/model.js';
 import { globalEntryPaths, planDirectGlobals } from './globals/save.js';
 import { globalsTrailer, type GlobalSaveConflict } from './globals/plan.js';
 import { clearedStates } from './inactiveMoves.js';
@@ -94,7 +96,11 @@ const notEmpty = ({ changes, globals }: z.infer<typeof savedChanges>) =>
   changes.length > 0 || !!globals?.length;
 export const savedChangesSchema = savedChanges.refine(notEmpty, 'Nothing to save');
 const saveSchema = savedChanges
-  .extend({ changes: savedChanges.shape.changes.max(100) })
+  .extend({
+    changes: savedChanges.shape.changes.max(100),
+    // More than this lands through the Action (limits.causes).
+    globals: savedChanges.shape.globals.unwrap().max(globalLimits.causes).optional(),
+  })
   .refine(notEmpty, 'Nothing to save');
 /** One part of a save of tooltips alone; globals never travel in parts (see saveParts.ts). */
 export const savedPartSchema = savedChanges
@@ -370,11 +376,11 @@ export async function saveChanges(
     if (globals.length) {
       const capabilities = (pin?.value as { capabilities?: unknown } | undefined)?.capabilities;
       if (
-        !snapshot.files[1] ||
+        (snapshot.files[1]?.value as { state?: unknown } | undefined)?.state !== 'active' ||
         !Array.isArray(capabilities) ||
         !capabilities.includes(globalsSaveCapability)
       )
-        throw new HttpError(503, 'Globals cannot be saved until the installed publisher is updated');
+        throw new HttpError(503, globalsUnavailableMessage);
     }
     const planned = globals.length
       ? await planDirectGlobals(
@@ -383,6 +389,7 @@ export async function saveChanges(
           access,
           user.login,
           headCommit,
+          saveAliases,
         )
       : undefined;
     const globalConflicts = planned && 'conflicts' in planned ? planned.conflicts : undefined;
