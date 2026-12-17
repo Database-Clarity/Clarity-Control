@@ -1083,10 +1083,14 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   useEffect(() => {
     if (!open || sheet) return;
     const outside = (event: PointerEvent) => {
+      const target = event.target;
       if (
-        event.target instanceof Node &&
-        !root.current?.contains(event.target) &&
-        !selectionPopup.current?.contains(event.target)
+        target instanceof Node &&
+        !root.current?.contains(target) &&
+        !selectionPopup.current?.contains(target) &&
+        !(target instanceof Element ? target : target.parentElement)?.closest(
+          `[${overlayPartAttribute}]`,
+        )
       )
         restore();
     };
