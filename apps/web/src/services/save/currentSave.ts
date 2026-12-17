@@ -100,7 +100,8 @@ export async function saveCurrent({
   mark();
   try {
     const chunk = prepared;
-    const globals = chunk.filter((change) => change.global).length;
+    const tooltips = chunk.filter((change) => !change.global);
+    const globals = chunk.length - tooltips.length;
     const parts =
       globals || fitsSaveRequest(chunk, message, noTranslationImpact)
         ? [chunk]
@@ -117,8 +118,8 @@ export async function saveCurrent({
       let stageId =
         chunk.some(needsPublisher) ||
         globals > saveRequestLimits.globals ||
-        // Parts carry tooltips only, so a save with globals that needs them is staged.
-        (globals > 0 && !fitsSaveRequest(chunk, message, noTranslationImpact)) ||
+        // Parts carry tooltips only, so a save with globals whose tooltips need them is staged.
+        (globals > 0 && planSaveParts(tooltips, message, noTranslationImpact).length > 1) ||
         parts.length > 6 ||
         chunk.length > saveRequestLimits.changes ||
         (parts.length > 1 && jsonBytes(chunk) > 512 * 1024) ||

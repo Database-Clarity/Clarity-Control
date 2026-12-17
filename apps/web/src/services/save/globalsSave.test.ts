@@ -334,6 +334,26 @@ describe('one Save', () => {
     expect(savedGlobals(bundle).find(({ id }) => id === damage.id)).toEqual(entry);
   });
 
+  it('sends a heavy tooltip with a global directly, and two of them through the staged route', async () => {
+    // One text beyond the size of a part still goes in one request, as it does alone.
+    const heavy = (hash: number) => {
+      const base = tooltip(hash, 'A long text. '.repeat(400));
+      return { base, next: { ...base, text: { en: cell(`${base.text.en!.text}!`) } } };
+    };
+    const global = { base: document, next: worded('20%') };
+    const reply = { commit, savedAt: Date.now(), globals: [stored(damage.id, global.next)] };
+    draft({ 124: heavy(124), [damage.id]: global });
+    serve(() => ({ ...reply, tooltips: [heavy(124).next] }));
+    expect(await save()).toMatchObject({ kind: 'saved' });
+    expect(calls.map(({ path }) => path)).toEqual(['/save']);
+
+    useSaveState.getState().close();
+    draft({ 123: heavy(123), 124: heavy(124), [damage.id]: global });
+    stage({ status: 'failed', error: 'Stop here.' });
+    await save();
+    expect(calls.every(({ path }) => path.startsWith('/save/stage'))).toBe(true);
+  });
+
   it('keeps every draft when the server refuses one global, and names it', async () => {
     const drafts = { 124: tooltipDraft, [damage.id]: { base: document, next: worded('20%') } };
     draft(drafts);
