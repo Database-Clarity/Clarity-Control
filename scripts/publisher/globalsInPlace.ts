@@ -584,13 +584,8 @@ function withdrawsEnglish(entry: GlobalRecord, previous: GlobalRecord | undefine
   return !!entry.tombstone || (!!previous?.definitions.en && !entry.definitions.en);
 }
 
-export function assertHistoricalSecondaries(
-  pub: Publisher,
-  tree: Tree,
-  live: LegacyInput,
-  selected: readonly GlobalRecord[],
-  language?: Lang,
-) {
+/** The global names that LIVE rows still read in an older, independent secondary text. */
+export function historicalSecondaries(pub: Publisher, tree: Tree, live: LegacyInput) {
   if (
     !Object.values(live.perks).some(
       (row) =>
@@ -598,27 +593,37 @@ export function assertHistoricalSecondaries(
         Object.values(row.editor).some((cell) => cell.secondary && independentSecondary(cell)),
     )
   )
-    return;
+    return [];
   const fence = globalsFence(pub, tree);
-  if (!fence) return;
+  if (!fence) return [];
   const legacy = liveGlobalsInput(pub, fence.legacyLive);
   const definitions = legacyGlobalsInPlaceDefinitions(
     legacy.perks as Parameters<typeof legacyGlobalsInPlaceDefinitions>[0],
   );
-  for (const { hash, lang, kind, name } of historicalSecondaryUses(legacy, definitions)) {
-    if (language && lang !== language) continue;
+  return historicalSecondaryUses(legacy, definitions).flatMap(({ hash, lang, kind, name }) => {
     const row = live.perks[hash];
     const active = row && 'editor' in row ? row.editor[lang] : undefined;
-    if (!active?.secondary || !independentSecondary(active)) continue;
+    if (!active?.secondary || !independentSecondary(active)) return [];
+    return [{ lang, kind, name, row: row.name || hash }];
+  });
+}
+
+export function assertHistoricalSecondaries(
+  pub: Publisher,
+  tree: Tree,
+  live: LegacyInput,
+  selected: readonly GlobalRecord[],
+  language?: Lang,
+  uses = historicalSecondaries(pub, tree, live),
+) {
+  for (const { lang, kind, name, row } of uses) {
+    if (language && lang !== language) continue;
     const entry = selected.find(
       (item) =>
         item.kind === kind &&
         (item.name === name || item.nameHistory.some((former) => former.name === name)),
     );
-    if (entry)
-      throw new Error(
-        `Publish ${row.name || hash} first: its older text still uses ${entry.name}.`,
-      );
+    if (entry) throw new Error(`Publish ${row} first: its older text still uses ${entry.name}.`);
   }
 }
 
@@ -682,6 +687,133 @@ export function withdrawalIssue(
   if (dependency) return `${dependency.name} still uses ${selected.name}.`;
 }
 
+/** What the review plans of one run share, read once instead of once per pending global. */
+class ReviewRun {
+  private documents?: Tooltip[];
+  private imported?: Map<number, number[]>;
+  private failures?: Set<number>;
+  private secondaryUses?: ReturnType<typeof historicalSecondaries>;
+  constructor(
+    private readonly pub: Publisher,
+    private readonly tree: Tree,
+    private readonly live: LegacyInput,
+    readonly stores: ReturnType<typeof inPlaceStores>,
+    private readonly testNativeBaseEnhanced: boolean,
+  ) {}
+
+  get docs() {
+    return (this.documents ??= publishedDocuments(this.pub, this.tree, this.live));
+  }
+
+  get secondaries() {
+    return (this.secondaryUses ??= historicalSecondaries(this.pub, this.tree, this.live));
+  }
+
+  private canonical(hash: number) {
+    const row = this.live.perks[hash];
+    return row && 'aliasOf' in row ? row.aliasOf : hash;
+  }
+
+  /** The tooltips each tooltip can import from, read loosely: any `from <hash>` in its text. */
+  get imports() {
+    return (this.imported ??= new Map(
+      this.docs.map((doc) => [
+        doc.hash,
+        Object.values(doc.text).flatMap(({ text }) =>
+          [...text.matchAll(/from\s+(\d+)/g)].map((match) => this.canonical(Number(match[1]))),
+        ),
+      ]),
+    ));
+  }
+
+  /** Tooltips that fail already with the published globals alone: every plan meets them. */
+  get failing() {
+    if (this.failures) return this.failures;
+    const definitions = globalsInPlaceDefinitions(this.stores.published.store.entries);
+    const byHash = new Map(this.docs.map((doc) => [doc.hash, doc]));
+    const options = withImportedGlobalsFallback({ definitions }, (hash) => {
+      const document = byHash.get(this.canonical(hash));
+      if (document) return { document };
+    });
+    const names = new Set(Object.keys(definitions.variables ?? {}));
+    const failing = new Set<number>();
+    for (const doc of this.docs)
+      try {
+        exportLegacy(
+          [doc],
+          0,
+          undefined,
+          {},
+          {
+            globalsInPlace: options,
+            testNativeBaseEnhanced: this.testNativeBaseEnhanced,
+          },
+        );
+        for (const { text } of Object.values(doc.text))
+          assertLinkVariableValues(text, '', definitions.variables, names);
+      } catch {
+        failing.add(doc.hash);
+      }
+    return (this.failures = failing);
+  }
+}
+
+/**
+ * The tooltips a review plan of these globals must read: those whose text names one of them, or
+ * names a global whose text names one (repeated), those that import such a tooltip, and those that
+ * fail already. Each other tooltip mentions none of these names, so its export and its checks are
+ * the same with or without the selection. Review rows only: a publish plans every tooltip.
+ */
+function reviewScope(
+  review: ReviewRun,
+  live: LegacyInput,
+  published: GlobalStore,
+  saved: GlobalStore,
+  selected: readonly GlobalRecord[],
+) {
+  const names = new Set<string>();
+  const add = (entry: GlobalRecord) => {
+    names.add(entry.name);
+    for (const { name } of entry.nameHistory) names.add(name);
+  };
+  for (const entry of selected) {
+    add(entry);
+    const before = published.entries.find(({ id }) => id === entry.id);
+    if (before) add(before);
+  }
+  const mentions = (text: string) => [...names].some((name) => text.includes(name));
+  const entries = [...published.entries, ...saved.entries];
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const entry of entries)
+      if (
+        !names.has(entry.name) &&
+        Object.values(entry.definitions).some(({ body }) => mentions(body))
+      ) {
+        add(entry);
+        grew = true;
+      }
+  }
+  const scope = new Set(review.failing);
+  for (const doc of review.docs)
+    if (Object.values(doc.text).some(({ text }) => mentions(text))) scope.add(doc.hash);
+  for (const row of Object.values(live.perks))
+    if (
+      'editor' in row &&
+      Object.values(row.editor).some((cell) => mentions(cell.main) || mentions(cell.secondary))
+    )
+      scope.add(row.hash);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [hash, from] of review.imports)
+      if (!scope.has(hash) && from.some((source) => scope.has(source))) {
+        scope.add(hash);
+        grew = true;
+      }
+  }
+  return scope;
+}
+
 function selectedRelease(
   pub: Publisher,
   tree: Tree,
@@ -689,8 +821,9 @@ function selectedRelease(
   selection: Selection,
   maintainer: boolean,
   testNativeBaseEnhanced = false,
+  review?: ReviewRun,
 ) {
-  const { published, saved } = inPlaceStores(pub, tree);
+  const { published, saved } = review?.stores ?? inPlaceStores(pub, tree);
   if (!selection.length)
     return {
       options: releaseOptions(published.store, saved),
@@ -707,13 +840,16 @@ function selectedRelease(
       throw new Error(`Only a maintainer can publish the removal of ${entry.name}.`);
     return entry;
   });
-  assertHistoricalSecondaries(pub, tree, live, selected);
-  const liveDocs = publishedDocuments(pub, tree, live);
+  assertHistoricalSecondaries(pub, tree, live, selected, undefined, review?.secondaries);
+  const allDocs = review?.docs ?? publishedDocuments(pub, tree, live);
+  // A review plan reads only the tooltips the selection can reach (see reviewScope).
+  const scope = review && reviewScope(review, live, published.store, saved, selected);
+  const liveDocs = scope ? allDocs.filter(({ hash }) => scope.has(hash)) : allDocs;
   const globals = new GlobalsPublisher(pub);
   const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
   const removalDocs = withdrawals.length
     ? [
-        ...liveDocs,
+        ...allDocs,
         ...Object.values(globals.documents(tree, 'tooltips')),
         ...globals.upcoming(tree).flatMap(Object.values),
       ]
@@ -800,13 +936,13 @@ function selectedRelease(
     let priorOptions: GlobalsInPlaceOptions | undefined;
     const priorDocument = (hash: number) => {
       const row = live.perks[hash];
-      const doc = liveDocs.find(
+      const doc = allDocs.find(
         (doc) => doc.hash === (row && 'aliasOf' in row ? row.aliasOf : hash),
       );
       if (doc) return rewriteTooltip(doc, priorRename);
     };
     for (const row of Object.values(live.perks)) {
-      if (!('editor' in row)) continue;
+      if (!('editor' in row) || (scope && !scope.has(row.hash))) continue;
       for (const lang of languages) {
         const cell = row.editor[lang];
         if (!cell || (!conflicts(cell.main) && !conflicts(cell.secondary))) continue;
@@ -882,14 +1018,16 @@ function selectedRelease(
     if (kind === 'titles') titleNames.add(from);
   }
   const rewritten = new Map<number, Tooltip>();
-  const updatedDocs = liveDocs.map((prior) => {
+  const updatedDocs = allDocs.map((prior) => {
     const doc = renames.length ? rewriteTooltip(prior, renames) : prior;
     if (doc !== prior) rewritten.set(doc.hash, doc);
     return doc;
   });
   if (selected.some(({ kind }) => kind === 'variables')) {
     for (const tooltip of updatedDocs)
-      for (const [lang, cell] of Object.entries(tooltip.text))
+      for (const [lang, cell] of scope && !scope.has(tooltip.hash)
+        ? []
+        : Object.entries(tooltip.text))
         assertLinkVariableValues(
           cell.text,
           `Tooltip ${tooltip.custom?.name || tooltip.hash} (${lang})`,
@@ -940,7 +1078,7 @@ function selectedRelease(
   const refills = refillPublishedDocuments(
     live,
     live,
-    updatedDocs,
+    scope ? updatedDocs.filter(({ hash }) => scope.has(hash)) : updatedDocs,
     oldOptions,
     publishedOptions,
     undefined,
@@ -1138,9 +1276,10 @@ export function planInPlaceRelease(
   hasTooltipSelection = false,
   inspectRefusals = false,
   testNativeBaseEnhanced = false,
+  review?: ReviewRun,
 ) {
   const plan = (items: Selection) =>
-    selectedRelease(pub, tree, live, items, maintainer, testNativeBaseEnhanced);
+    selectedRelease(pub, tree, live, items, maintainer, testNativeBaseEnhanced, review);
   const refusals: { id: string; error: string }[] = [];
   try {
     return { ...plan(selection), globals: selection.map(({ id }) => id), refusals };
@@ -1287,6 +1426,7 @@ export function bundleInPlaceReview(
   }
   const pending = pendingEntries(published.store, saved);
   let testNativeBaseEnhanced: boolean | undefined;
+  let review: ReviewRun | undefined;
   const globalsPending: GlobalsPending = pending.map((entry) => {
     const previous = published.store.entries.find(({ id }) => id === entry.id);
     const renamed =
@@ -1297,6 +1437,7 @@ export function bundleInPlaceReview(
     let renameOnly = false;
     try {
       testNativeBaseEnhanced ??= pub.testNativeBaseEnhancedAt(tree, live);
+      review ??= new ReviewRun(pub, tree, input, { published, saved }, testNativeBaseEnhanced);
       const plan = planInPlaceRelease(
         pub,
         tree,
@@ -1306,6 +1447,7 @@ export function bundleInPlaceReview(
         false,
         false,
         testNativeBaseEnhanced,
+        review,
       );
       affected = [...new Set([...Object.keys(plan.refills).map(Number), ...plan.rewritten.keys()])];
       renameOnly =

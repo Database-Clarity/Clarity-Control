@@ -47,7 +47,7 @@ import {
   type BatchStatus,
 } from '../../packages/core/src/schedule/schemas.js';
 import { bundleGlobals, GlobalsPublisher, globalTreeOid } from './globals.js';
-import { migrateInPlace, withdrawalIssue } from './globalsInPlace.js';
+import { migrateInPlace, planInPlaceRelease, withdrawalIssue } from './globalsInPlace.js';
 import { dryRunGlobalsMigration, restoreGlobalsMigration } from './globalsMigration.js';
 import { Publisher, paths, type Options } from './publisher.js';
 import {
@@ -3234,6 +3234,53 @@ describe('globals of a staged save', () => {
     expect(await saveGlobal(f, 'g_created0', named('Other'))).toBe('staged');
     expect(await saveGlobal(f, 'g_created1', removed)).toBe('staged');
     expect(await saveGlobals(f, many(200, 1))).toBe('staged');
+  });
+
+  it('reviews 200 waiting globals with the verdicts of a full plan of each', async () => {
+    const f = await catalogued();
+    const alpha = f.saved.entries.find(({ name }) => name === 'Alpha')!;
+    expect(await saveGlobal(f, alpha.id, named('AlphaX'))).toBe('staged');
+    const many = Array.from({ length: 199 }, (_, n) =>
+      creation(`g_created${n}`, `New${n}`, `${n}`),
+    );
+    // A name a published tooltip's text contains, without reading it.
+    many.push(creation('g_created199', 'unrelated', 'x'));
+    expect(await saveGlobals(f, many)).toBe('staged');
+    f.pub.bundle();
+    const tree = f.current();
+    const rows = f.pub.read<{ globalsPending: GlobalsPending }>(
+      f.git.tree(f.pub.head('editor-data-bundle')),
+      'bundle.json',
+    )!.globalsPending;
+    expect(rows).toHaveLength(202);
+    const liveHead = f.pub.head(f.options.liveBranch);
+    const input = f.pub.read<LegacyInput>(f.git.tree(liveHead), 'liveDescriptions.json')!;
+    const native = f.pub.testNativeBaseEnhancedAt(tree, liveHead);
+    const full = (row: GlobalsPending[number]) => {
+      try {
+        const plan = planInPlaceRelease(
+          f.pub,
+          tree,
+          input,
+          [{ id: row.id, expected: row.digest }],
+          true,
+          false,
+          false,
+          native,
+        );
+        const refilled = Object.keys(plan.refills).map(Number);
+        return { affected: [...new Set([...refilled, ...plan.rewritten.keys()])] };
+      } catch (error) {
+        return { affected: [], refusal: (error as Error).message };
+      }
+    };
+    for (const row of rows)
+      expect({ affected: row.affected, refusal: row.refusal }).toEqual({
+        refusal: undefined,
+        ...full(row),
+      });
+    expect(rows.find(({ id }) => id === alpha.id)!.affected).toEqual([140]);
+    expect(rows.find(({ id }) => id === f.entry.id)!.affected).toEqual([141]);
   });
 
   it('answers with a conflict for a global removed or changed since it was opened', async () => {
