@@ -4564,7 +4564,12 @@ export function registerPublisherContractTests(
     f.pub.bundle();
     const tree = f.git.tree(f.git.head(ref)!);
     expect(Object.keys(tree).sort()).toEqual(
-      ['bundle.json', 'report-items.json', 'report-items.worker.json'].sort(),
+      [
+        'bundle.json',
+        'compendium-copies.json',
+        'report-items.json',
+        'report-items.worker.json',
+      ].sort(),
     );
     for (const [p, bytes] of Object.entries(catalogs)) expect(f.git.blob(tree[p]!)).toBe(bytes);
     expect(f.pub.read<{ sandboxPointers: unknown }>(tree, 'bundle.json')!.sandboxPointers).toEqual(
@@ -4616,7 +4621,9 @@ export function registerPublisherContractTests(
     const carried = (next: string, parent: string, sourceCommit: string) => {
       const before = f.git.tree(parent),
         after = f.git.tree(next);
-      expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
+      expect(Object.keys(after).sort()).toEqual(
+        [...new Set([...Object.keys(before), 'compendium-copies.json'])].sort(),
+      );
       for (const p of Object.keys(catalogs)) {
         expect(after[p]).toBe(before[p]);
         expect(f.git.blob(after[p])).toBe(catalogs[p as keyof typeof catalogs]);

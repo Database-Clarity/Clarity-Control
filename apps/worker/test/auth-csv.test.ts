@@ -153,7 +153,7 @@ describe('sessions and OAuth web flow', () => {
     expect(local.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:5173');
     expect(local.headers.get('Access-Control-Allow-Headers')).toContain('Authorization');
     const unauthenticated = await worker.fetch(
-      new Request('https://api.example/save', {
+      new Request('https://api.example/save?dataVersion=1', {
         method: 'POST',
         headers: { Origin: fixture.env.SITE_ORIGIN },
         body: '{}',
