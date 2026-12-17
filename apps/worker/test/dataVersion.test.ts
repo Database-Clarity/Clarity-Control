@@ -7,7 +7,7 @@ const key = await makePrivateKey();
 let fixture: Fixture;
 beforeEach(() => {
   fixture = new Fixture(key);
-  vi.stubGlobal('fetch', fixture.fetch);
+  vi.stubGlobal('fetch', fixture.fetch.bind(fixture));
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -63,6 +63,25 @@ it('leaves reads and other writes alone', async () => {
     ['/settings', 'PUT'],
   ] as const)
     expect((await send(path, method)).status).toBe(401);
+});
+
+it('keeps the stored link when a draft was made where the link could not be seen', async () => {
+  const compendium = {
+    gid: '1',
+    rowKey: 'Row',
+    snapshotAt: '2026-10-01T00:00:00Z',
+    snapshot: { plain: 'Copy', runs: [{ text: 'Copy' }] },
+  };
+  fixture.moveData({ 'tooltips/123.json': { ...tooltip(), compendium } });
+  const response = await fixture.request('/save', 'POST', {
+    message: 'Edit',
+    changes: [{ hash: 123, base: tooltip(), next: tooltip('edited') }],
+  });
+  expect(response.status).toBe(200);
+  expect(fixture.current()['tooltips/123.json']).toMatchObject({
+    text: { en: { text: 'edited' } },
+    compendium,
+  });
 });
 
 it('never stores a stand-in for a copy that had not loaded', async () => {
