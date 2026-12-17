@@ -4,6 +4,7 @@ import {
   exportLegacy,
   globalsInPlaceCapability,
   publishableHash,
+  publisherVersion1Capabilities,
   type Tooltip,
 } from '@clarity/core';
 import {
@@ -532,7 +533,14 @@ describe('Worker → signed intent → Action → publisher → web', () => {
       );
       expect(queued.request.status).toBe('pending');
       expect(member()).toEqual(accepted);
-      if (!capable) f.moveData({ '.publisher/PIN': olderPin() });
+      // The preparer hands the Worker's checks only the PIN's names (prepare.ts pin()), and a real
+      // version 1 PIN lists all of them.
+      const pin = f.current()['.publisher/PIN'] as object;
+      f.moveData({
+        '.publisher/PIN': capable
+          ? { ...pin, capabilities: [...publisherVersion1Capabilities] }
+          : olderPin(),
+      });
       await prep.drain();
       const status = await api.readBatchStatus(B, undefined, queued.requestId);
       expect(status.request?.status).toBe(capable ? 'completed' : 'needs_attention');
