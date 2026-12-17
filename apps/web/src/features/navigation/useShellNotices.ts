@@ -104,6 +104,7 @@ export function useShellNotices(): ShellNotice[] {
   const dismissPublishAttention = usePublishAttention((state) => state.dismiss);
   const outdated = useSyncExternalStore(subscribeSiteOutdated, siteOutdated, siteOutdated);
   const copiesFailed = useDataStore((state) => state.copies === 'failed');
+  const refreshFailed = useDataStore((state) => state.refreshFailed);
   const unreadable = useDataStore((state) => state.data?.bundle.unreadable);
   const reload = {
     label: 'Reload',
@@ -136,6 +137,18 @@ export function useShellNotices(): ShellNotice[] {
       level: 'warning',
       text: 'The saved Compendium copies did not load. You can keep editing, but linked tooltips cannot be saved until they do.',
       actions: [{ label: 'Retry', onClick: retryCopies }],
+    });
+  if (refreshFailed)
+    notices.push({
+      id: 'refresh-failed',
+      level: 'warning',
+      text: 'The refresh failed: the new saved Compendium copies did not load. You still see the data from before.',
+      actions: [
+        {
+          label: 'Retry',
+          onClick: () => void useDataStore.getState().load({ background: true }),
+        },
+      ],
     });
 
   // A conflict that is not text (a deleted tooltip, the Compendium link…) is answered in a row under

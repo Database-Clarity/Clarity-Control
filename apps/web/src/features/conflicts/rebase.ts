@@ -160,8 +160,9 @@ function reconcileOne(
   mine: Drafts[string],
   theirs: Drafts[string],
 ): Drafts[string] {
-  // A link whose copy is still loading was never edited where it is pending: merge the rest, and
-  // take the link of the side that edited it or has its copy.
+  // A link whose copy is still loading cannot be compared with the other side's. Merge the rest,
+  // and take the link whole from one side: mine when I changed it, otherwise theirs, unless theirs
+  // is unchanged too and only mine can have its copy.
   if ([ancestor, mine, theirs].some((draft) => draft && pendingDraft(draft))) {
     const bare = (draft: Drafts[string]): Drafts[string] => ({
       ...draft,
@@ -170,10 +171,9 @@ function reconcileOne(
     });
     const merged = reconcileOne(ancestor && bare(ancestor), bare(mine), bare(theirs));
     const link = ({ compendium }: Tooltip) => stableStringify(compendium ?? null);
+    const edited = (draft: Drafts[string]) => link(draft.base) !== link(draft.next);
     const { base, next } =
-      pendingDraft(theirs) || (!pendingDraft(mine) && link(mine.base) !== link(mine.next))
-        ? mine
-        : theirs;
+      edited(mine) || (!edited(theirs) && pendingDraft(theirs)) ? mine : theirs;
     return {
       ...merged,
       base: { ...merged.base, compendium: base.compendium },

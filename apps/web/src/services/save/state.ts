@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Change } from '../api';
 import { pendingDraft, type Drafts } from '../draftStorage';
 import { errorMessage } from '../http';
-import { useDataStore, whenCopiesReady } from '../../stores/data';
+import { copiesReady, useDataStore, whenCopiesReady } from '../../stores/data';
 import { useSaveNotice } from './notice';
 
 export interface SaveReview {
@@ -88,15 +88,22 @@ export function currentOpener() {
 }
 
 let waiting = 0;
+const waitingNotice =
+  'Loading the saved Compendium copies. The save review opens when they are here.';
+/** Forgets a Save that still waits for the copies: it belongs to the account that pressed it. */
+export function cancelWaitingSave(): void {
+  waiting++;
+  const { notice, dismiss } = useSaveNotice.getState();
+  if (notice === waitingNotice) dismiss();
+}
 /** Runs `open` once the Compendium copies are here; a later press replaces an earlier one. */
 export function openWithCopies(open: () => void): void {
   const turn = ++waiting;
   const { show, dismiss } = useSaveNotice.getState();
-  const { status, copies } = useDataStore.getState();
-  if (status === 'ready' && copies === 'ready')
+  if (copiesReady(useDataStore.getState()))
     // Every draft has its copy by now (draftCopies.ts), so waiting again could never end.
     return show('Nothing was saved. A saved Compendium copy is missing. Reload the page.');
-  show('Loading the saved Compendium copies. The save review opens when they are here.');
+  show(waitingNotice);
   whenCopiesReady()
     .then(() => {
       if (turn !== waiting) return;

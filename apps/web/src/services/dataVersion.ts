@@ -1,4 +1,4 @@
-import { dataVersion, dataVersionStatus } from '../../../../packages/core/src/dataVersion';
+import { dataVersion, dataVersionStatus, writesData } from '../../../../packages/core/src/dataVersion';
 
 /**
  * Whether the site was updated past this tab (core dataVersion.ts): the data file carries a newer
@@ -21,7 +21,9 @@ export function checkDataVersion(version: number | undefined): void {
   if (version !== undefined && version > dataVersion) markOutdated();
 }
 
-export function noteRefusedVersion(response: Response): Response {
-  if (response.status === dataVersionStatus) markOutdated();
+/** Elsewhere the status can mean something else: the AI relay passes the provider's on. */
+export function noteRefusedVersion(response: Response, path: string, method = 'GET'): Response {
+  if (response.status === dataVersionStatus && writesData(method, path.split('?', 1)[0]!))
+    markOutdated();
   return response;
 }

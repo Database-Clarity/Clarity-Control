@@ -97,7 +97,8 @@ export async function apiRequest(path: string, init: RequestInit = {}): Promise<
   const headers = new Headers(init.headers);
   for (const [name, value] of Object.entries(authorization())) headers.set(name, value);
   const url = endpoint(withDataVersion(path, init.method));
-  return noteRefusedVersion(await fetch(url, { ...init, credentials: 'omit', headers }));
+  const response = await fetch(url, { ...init, credentials: 'omit', headers });
+  return noteRefusedVersion(response, path, init.method);
 }
 
 export async function failure(response: Response): Promise<never> {

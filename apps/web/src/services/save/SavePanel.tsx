@@ -45,6 +45,7 @@ import { requestSaveValidation } from './validationWorker';
 import { liveFallback, noImpactAvailable } from './fallback';
 import type { TooltipValidationIssue } from '@clarity/core';
 import {
+  cancelWaitingSave,
   currentOpener,
   useSaveProgress,
   useSaveState,
@@ -95,6 +96,7 @@ export function SaveController() {
     // Auth can change before the draft store finishes switching to the new owner.
     const reset = () => {
       kept.current = null;
+      cancelWaitingSave();
       useSaveState.getState().close();
     };
     const auth = useAuthStore.subscribe((now, before) => {

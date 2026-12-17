@@ -61,6 +61,8 @@ interface DataState {
    * hold a stand-in (services/pendingCopy.ts): text is complete, and Compendium data is not.
    */
   copies: 'ready' | 'loading' | 'failed';
+  /** The last background reload got data without its Compendium copies; the older data stays. */
+  refreshFailed: boolean;
   /**
    * `background`: keep the current data and status while the new data loads (needs data).
    * `fresh`: ask past GitHub's cache, and keep what is loaded when that fails.
@@ -138,10 +140,16 @@ export const useDataStore = create<DataState>((set, get) => ({
   error: null,
   refreshing: false,
   copies: 'ready',
+  refreshFailed: false,
   async load(options) {
     if (get().status === 'loading' || get().refreshing) return;
+    // The stale file GitHub can serve may be why the copies did not match: ask past its cache.
+    const fresh = options?.fresh || get().refreshFailed;
     const background = !!options?.background && get().status === 'ready' && !!get().data;
-    set(background ? { refreshing: true } : { status: 'loading', error: null });
+    set({
+      refreshFailed: false,
+      ...(background ? { refreshing: true } : { status: 'loading', error: null }),
+    });
     try {
       // The conflicts file is small; it loads alongside, and is awaited only when picks need it.
       const conflicts = sharedSandboxConflicts();
@@ -149,13 +157,19 @@ export const useDataStore = create<DataState>((set, get) => ({
       const navigation = import('../features/navigation/catalog').catch(() => undefined);
       const [catalog, bundle] = await Promise.all([
         loadGenerator(),
-        loadBundle(undefined, options?.fresh),
+        loadBundle(undefined, fresh),
         useMarksStore.getState().load(),
       ]);
       checkDataVersion(bundle.dataVersion);
       // The first data shows without its Compendium copies. Later data waits for them, so views
       // that have them never lose them again.
-      if (get().data && get().copies === 'ready') await completeBundle(bundle);
+      if (copiesReady(get()))
+        try {
+          await completeBundle(bundle);
+        } catch {
+          if (background) return set({ refreshing: false, refreshFailed: true });
+          // Nothing is on screen to keep: show this data, and load its copies as the first time.
+        }
       const picks =
         hasSandboxTargets(bundle.sandboxPointers) || bundle.aliasGroups
           ? await conflicts
@@ -194,11 +208,18 @@ export const useDataStore = create<DataState>((set, get) => ({
       set({ status: 'ready', data, refreshing: false, copies });
       if (!complete) void loadCopies();
     } catch (error) {
-      if (options?.fresh) set({ refreshing: false });
+      if (options?.fresh && background) set({ refreshing: false });
       else set({ status: 'error', error: errorMessage(error), refreshing: false });
     }
   },
 }));
+
+/**
+ * The data is here and its tooltips hold their Compendium copies. A later reload that fails
+ * (status 'error') keeps both, so the status says nothing about them.
+ */
+export const copiesReady = ({ data, copies }: Pick<DataState, 'data' | 'copies'>): boolean =>
+  !!data && copies === 'ready';
 
 let wake: (() => void) | undefined;
 let loadingCopies = false;
@@ -249,8 +270,7 @@ export function retryCopies(): void {
  * load (they are still retried). Whatever reads, compares, or saves a copy waits here.
  */
 export function whenCopiesReady(): Promise<void> {
-  const here = ({ status, copies }: DataState) =>
-    status === 'idle' || (status === 'ready' && copies === 'ready');
+  const here = (state: DataState) => state.status === 'idle' || copiesReady(state);
   if (here(useDataStore.getState())) return Promise.resolve();
   retryCopies();
   return new Promise((resolve, reject) => {

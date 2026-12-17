@@ -6,5 +6,5 @@ export {
   saveChangeCap,
   scheduledSaveChangeCap,
 } from '../../../apps/worker/src/schedule/store.ts';
-export { contentHash, publishableHash } from '@clarity/core';
+export { contentHash, publishableHash, withDataVersion } from '@clarity/core';
 export default worker;

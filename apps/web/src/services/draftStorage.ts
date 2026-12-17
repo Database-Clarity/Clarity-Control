@@ -11,6 +11,7 @@ import {
   translationRevisionsSchema,
   type TranslationRevisions,
 } from '../../../../packages/core/src/translationRevision';
+import { fillCopies } from './compendiumCopies';
 import { isPendingLink, pendingCell } from './pendingCopy';
 
 export const draftSchema = z.object({
@@ -82,6 +83,7 @@ function fromStored(drafts: Drafts): Drafts {
         const { copy, ...link } = ref;
         draft[side] = { ...draft[side], compendium: { ...link, snapshot: pendingCell(copy) } };
       }
+      fillCopies([draft.base, draft.next]);
       return [key, draft];
     }),
   );
@@ -347,7 +349,12 @@ export function createIndexedDbBucket(
           const request = store.get(key);
           let conflict = false;
           request.onsuccess = () => {
-            if (expected === undefined || JSON.stringify(request.result ?? {}) !== expected) {
+            // Another tab may have stored these very drafts: both fill in a copy that arrived.
+            if (
+              expected === undefined ||
+              (JSON.stringify(request.result ?? {}) !== expected &&
+                stableStringify(request.result) !== stableStringify(drafts))
+            ) {
               conflict = true;
               transaction.abort();
               return;

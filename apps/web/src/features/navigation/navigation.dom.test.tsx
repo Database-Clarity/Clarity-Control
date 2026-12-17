@@ -2181,6 +2181,14 @@ describe('data file notices', () => {
     expect(useDataStore.getState().copies).toBe('loading');
     expect(ids()).toEqual(['unreadable-tooltips']);
   });
+  it('says when a refresh got no copies, and Retry refreshes again', () => {
+    render();
+    const load = vi.fn(async () => {});
+    act(() => useDataStore.setState({ status: 'ready', refreshFailed: true, load }));
+    expect(ids()).toEqual(['refresh-failed']);
+    act(() => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Retry')!.click());
+    expect(load).toHaveBeenCalledWith({ background: true });
+  });
 });
 
 describe('conflict notices', () => {

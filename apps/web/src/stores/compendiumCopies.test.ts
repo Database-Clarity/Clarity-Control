@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { dataVersion, type CompendiumLink, type Tooltip } from '@clarity/core';
+import { dataVersion, merge3, type CompendiumLink, type Tooltip } from '@clarity/core';
 import { splitCompendiumCopies } from '../../../../scripts/publisher/compendiumCopies';
 import type { Drafts } from '../services/draftStorage';
 
@@ -9,7 +10,10 @@ vi.mock('../services/generator', () => ({
   loadGenerator: async () => ({ categories: [], items: {}, aliases: {} }),
   loadSandboxConflicts: async () => ({}),
 }));
-vi.mock('../features/navigation/catalog', () => ({ prepareNavigationGroups() {} }));
+vi.mock('../features/navigation/catalog', () => ({
+  prepareNavigationGroups() {},
+  canonicalHash: (hash: number) => hash,
+}));
 vi.mock('../features/marks/store', () => ({
   useMarksStore: { getState: () => ({ load: async () => {} }) },
 }));
@@ -49,12 +53,14 @@ function files(tooltips: Record<string, Tooltip>, at = 1) {
   };
 }
 
-let served: ReturnType<typeof files>;
+let served: Omit<ReturnType<typeof files>, 'bundle'> & {
+  bundle: ReturnType<typeof files>['bundle'] | undefined;
+};
 let requests: string[];
 let app: Awaited<ReturnType<typeof load>>;
 async function load() {
   vi.resetModules();
-  const [data, drafts, storage, copies, pending, api, version, save, notice, rebase] =
+  const [data, drafts, storage, copies, pending, api, version, save, notice, rebase, store, open] =
     await Promise.all([
       import('./data'),
       import('./draftCopies'),
@@ -66,6 +72,8 @@ async function load() {
       import('../services/save/state'),
       import('../services/save/notice'),
       import('../features/conflicts/rebase'),
+      import('./drafts'),
+      import('../services/save/openReview'),
     ]);
   return {
     ...data,
@@ -78,6 +86,8 @@ async function load() {
     ...save,
     ...notice,
     ...rebase,
+    ...store,
+    ...open,
   };
 }
 const state = () => app.useDataStore.getState();
@@ -112,6 +122,7 @@ beforeEach(async () => {
   vi.stubEnv('VITE_API_URL', 'https://worker.example');
   vi.stubGlobal('sessionStorage', { getItem: () => null, setItem() {}, removeItem() {} });
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
+  vi.stubGlobal('indexedDB', new IDBFactory());
   served = files(saved());
   requests = [];
   vi.stubGlobal(
@@ -119,7 +130,10 @@ beforeEach(async () => {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       requests.push(url);
-      if (url.includes('/bundle.json')) return Response.json(served.bundle);
+      if (url.includes('/bundle.json'))
+        return served.bundle
+          ? Response.json(served.bundle)
+          : new Response('', { status: 503 });
       if (url.includes('/compendium-copies.json') && served.copies)
         return Response.json(served.copies);
       return new Response('', { status: 404 });
@@ -148,7 +162,8 @@ it('shows the data without its copies, then gives each linked tooltip exactly it
 });
 
 it('reads a data file that still holds the copies, without asking for the second file', async () => {
-  served.bundle = { ...served.bundle, tooltips: saved(), compendiumLinks: undefined as never };
+  const { bundle } = files(saved());
+  served.bundle = { ...bundle, tooltips: saved(), compendiumLinks: undefined as never };
   await state().load();
   expect(state()).toMatchObject({ status: 'ready', copies: 'ready' });
   expect(state().data!.bundle.tooltips).toEqual(saved());
@@ -194,6 +209,72 @@ it('keeps the copies through a later reload, and waits for new ones before showi
   stop();
   expect(seen).not.toContain(true);
   expect(shown(10)).toEqual(saved('Newer')[10]);
+});
+
+it('has its copies after a failed refresh, also when they arrive after it', async () => {
+  await state().load();
+  await until(() => state().copies === 'ready');
+  served.bundle = undefined;
+  await state().load({ background: true });
+  expect(state()).toMatchObject({ status: 'error', copies: 'ready' });
+  await app.whenCopiesReady();
+
+  app = await load();
+  served = { ...files(saved()), copies: undefined };
+  await state().load();
+  served = { copies: files(saved()).copies, bundle: undefined };
+  await state().load({ background: true });
+  expect(state()).toMatchObject({ status: 'error', copies: 'loading' });
+  const ready = app.whenCopiesReady();
+  await until(() => state().copies === 'ready');
+  expect(state().status).toBe('error');
+  await ready;
+});
+
+it('keeps the loaded data when a refresh gets no copies, and heals on the next one', async () => {
+  await state().load();
+  await until(() => state().copies === 'ready');
+  // GitHub still serves an older data file, beside the copies of a newer one.
+  served = { ...files(saved('Stale'), 2), copies: files(saved('Newer'), 3).copies };
+  await state().load({ background: true });
+  expect(state()).toMatchObject({ status: 'ready', refreshing: false, refreshFailed: true });
+  expect(shown(10)).toEqual(saved()[10]);
+
+  served = files(saved('Newer'), 3);
+  requests = [];
+  await state().load({ background: true });
+  expect(requests.find((url) => url.includes('/bundle.json'))).toContain('?at=');
+  expect(state()).toMatchObject({ status: 'ready', copies: 'ready', refreshFailed: false });
+  expect(shown(10)).toEqual(saved('Newer')[10]);
+});
+
+it('opens on new data without its copies when a failed load is tried again', async () => {
+  await state().load();
+  await until(() => state().copies === 'ready');
+  served.bundle = undefined;
+  await state().load({ background: true });
+  expect(state().status).toBe('error');
+  served = { ...files(saved('Newer'), 2), copies: undefined };
+  await state().load();
+  expect(state()).toMatchObject({ status: 'ready', copies: 'loading' });
+  served = files(saved('Newer'), 2);
+  await until(() => state().copies === 'ready');
+  expect(shown(10)).toEqual(saved('Newer')[10]);
+});
+
+it('never stays on loading when the automatic reload fails after a failed refresh', async () => {
+  const newer = files(saved('Newer'), 2);
+  served.copies = newer.copies;
+  await state().load();
+  served.bundle = undefined;
+  await state().load({ background: true });
+  expect(state().status).toBe('error');
+  requests = [];
+  await until(() => requests.some((url) => url.includes('/bundle.json')));
+  await until(() => state().status !== 'loading');
+  expect(state().status).toBe('error');
+  served = newer;
+  await until(() => state().status === 'ready' && state().copies === 'ready');
 });
 
 it('gives a draft made before the copies loaded its copy, and stores it whole', async () => {
@@ -259,6 +340,79 @@ it('takes the saved link when the copy of a stored draft is no longer in the dat
   stop();
 });
 
+it('never turns a link edited while its copy was missing into a change to a newer link', async () => {
+  const gone = { ...link('Gone'), snapshot: app.pendingCell('0'.repeat(32)) };
+  const store = draftStore({
+    10: { base: tooltip(10, 'Ten', gone), next: tooltip(10, 'Ten', link('Restored')) },
+    11: { base: tooltip(11, 'Eleven', { ...gone }), next: tooltip(11, 'Eleven') },
+  });
+  served = files(saved('Newer'));
+  await state().load();
+  await until(() => state().copies === 'ready');
+  app.fillDraftCopies(store)();
+  const save = (hash: 10 | 11) => {
+    const { base, next } = store.getState().drafts[hash]!;
+    return merge3(base, saved('Newer')[hash], next);
+  };
+  expect(store.getState().drafts[10]!.next.compendium).toEqual(link('Restored'));
+  expect(save(10)).toMatchObject({ ok: false, conflicts: [{ field: 'compendium' }] });
+  expect(save(11)).toMatchObject({ ok: true, merged: saved('Newer')[11] });
+});
+
+it('adopts a signed-out draft that was stored before the copies loaded', async () => {
+  served.copies = undefined;
+  await state().load();
+  const signedOut = app.useDraftStore.getState();
+  await signedOut.hydrate();
+  signedOut.edit(shown(10), 'en', 'Mine', 'alice');
+  await signedOut.flush();
+
+  // Signing in loads the page again.
+  app = await load();
+  served = files(saved());
+  await state().load();
+  await until(() => state().copies === 'ready');
+  app.fillDraftCopies(app.useDraftStore);
+  const drafts = () => app.useDraftStore.getState();
+  await drafts().activate(7);
+  expect(await drafts().adopt()).toEqual({ adopted: 1, left: 0 });
+  expect(drafts().drafts[10]!.next.compendium).toEqual(link('Copy'));
+  expect(await app.draftStorage.read()).toEqual({});
+});
+
+it('lets two tabs store the same draft whole once the copies arrive', async () => {
+  served.copies = undefined;
+  await state().load();
+  const first = app.useDraftStore.getState();
+  await first.activate(7);
+  first.edit(shown(10), 'en', 'Mine', 'alice');
+  await first.flush();
+
+  const tabs = [await load(), await load()];
+  for (const tab of tabs) {
+    tab.fillDraftCopies(tab.useDraftStore);
+    await tab.useDataStore.getState().load();
+    await tab.useDraftStore.getState().activate(7);
+  }
+  served = files(saved());
+  for (const tab of tabs) {
+    app = tab;
+    await until(() => state().copies === 'ready');
+    await tab.useDraftStore.getState().flush();
+  }
+  for (const tab of tabs) {
+    expect(tab.useDraftStore.getState().error).toBeNull();
+    expect(tab.useDraftStore.getState().drafts[10]!.base).toEqual(saved()[10]);
+  }
+  // A different draft is still never overwritten.
+  const [one, two] = tabs.map((tab) => tab.useDraftStore.getState());
+  one!.edit(saved()[10], 'en', 'One', 'alice');
+  await one!.flush();
+  two!.edit(saved()[10], 'en', 'Two', 'alice');
+  await two!.flush();
+  expect(tabs[1]!.useDraftStore.getState().error).toContain('NOT safely stored');
+});
+
 it('merges a pending draft from another tab without dropping or inventing a link', () => {
   const pending = { ...link('Copy'), snapshot: app.pendingCell('1'.repeat(32)) };
   const draft = (text: string, base: CompendiumLink, next = base) => ({
@@ -279,6 +433,29 @@ it('merges a pending draft from another tab without dropping or inventing a link
   expect(relinked[10]!.next.compendium).toEqual(link('Chosen'));
 });
 
+it('keeps a restored link or an Unlink made here when another tab edited the text', () => {
+  const pending = { ...link('Copy'), snapshot: app.pendingCell('1'.repeat(32)) };
+  const base = tooltip(10, 'Ten', pending);
+  const read = { base, next: tooltip(10, 'Before', pending) };
+  for (const chosen of [link('Restored'), undefined])
+    for (const theirs of [pending, link('Copy')]) {
+      const merged = app.reconcileDrafts(
+        { 10: read },
+        { 10: { base, next: tooltip(10, 'Before', chosen) } },
+        { 10: { base: tooltip(10, 'Ten', theirs), next: tooltip(10, 'After', theirs) } },
+      )[10]!;
+      expect(merged.next.compendium).toEqual(chosen);
+      expect(merged.next.text.en!.text).toBe('After');
+      // The other way round it is their edit, and stays too.
+      const kept = app.reconcileDrafts(
+        { 10: read },
+        { 10: { base, next: tooltip(10, 'After', pending) } },
+        { 10: { base, next: tooltip(10, 'Before', chosen) } },
+      )[10]!;
+      expect(kept.next.compendium).toEqual(chosen);
+    }
+});
+
 it('waits for the copies when Save is pressed early, then reviews whole tooltips', async () => {
   served.copies = undefined;
   await state().load();
@@ -294,6 +471,45 @@ it('waits for the copies when Save is pressed early, then reviews whole tooltips
     { hash: 10, base: saved()[10], next: tooltip(10, 'Mine', link('Copy')) },
   ]);
   expect(app.useSaveNotice.getState().notice).toBeNull();
+});
+
+it('forgets a waiting Save on an account change, and checks the button’s conditions again', async () => {
+  served.copies = undefined;
+  await state().load();
+  app.fillDraftCopies(app.useDraftStore);
+  const auth = (await import('./auth')).useAuthStore;
+  auth.setState({ user: { id: 7, login: 'alice', role: 'editor' } });
+  const drafts = app.useDraftStore.getState();
+  await drafts.activate(7);
+  drafts.edit(shown(10), 'en', 'Mine', 'alice');
+  const notice = () => app.useSaveNotice.getState().notice;
+
+  app.openDraftSaveReview();
+  expect(notice()).toContain('Loading the saved');
+  app.cancelWaitingSave();
+  expect(notice()).toBeNull();
+
+  app.openDraftSaveReview();
+  auth.setState({ user: { id: 7, login: 'alice', role: null } });
+  served = files(saved());
+  await until(() => state().copies === 'ready');
+  await until(() => notice()?.includes('cannot save'));
+  expect(app.useSaveState.getState().review).toBeNull();
+
+  auth.setState({ user: { id: 7, login: 'alice', role: 'editor' } });
+  app.openDraftSaveReview();
+  expect(app.useSaveState.getState().review!.changes).toHaveLength(1);
+});
+
+it('does not open a cancelled Save when the copies arrive', async () => {
+  served.copies = undefined;
+  await state().load();
+  app.reviewSaveChanges([{ hash: 10, base: shown(10), next: shown(10) }]);
+  app.cancelWaitingSave();
+  served = files(saved());
+  await until(() => state().copies === 'ready');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(app.useSaveState.getState().review).toBeNull();
 });
 
 it('says nothing was saved when the copies do not load, and never sends a stand-in', async () => {
@@ -312,9 +528,10 @@ it('says nothing was saved when the copies do not load, and never sends a stand-
 });
 
 it('ignores fields it does not know, and lists only the tooltips it cannot read', async () => {
-  const { tooltips, compendiumLinks } = served.bundle;
+  const file = files(saved()).bundle;
+  const { tooltips, compendiumLinks } = file;
   served.bundle = {
-    ...served.bundle,
+    ...file,
     future: 1,
     tooltips: {
       ...tooltips,
@@ -326,7 +543,7 @@ it('ignores fields it does not know, and lists only the tooltips it cannot read'
       },
     },
     compendiumLinks: { ...compendiumLinks, 10: { ...(compendiumLinks[10] as object), added: 1 } },
-  } as typeof served.bundle;
+  } as typeof file;
   await state().load();
   await until(() => state().copies === 'ready');
   const { bundle } = state().data!;
@@ -337,11 +554,15 @@ it('ignores fields it does not know, and lists only the tooltips it cannot read'
 it('asks for a reload when the data is newer than this build, or the Worker refuses it', async () => {
   await state().load();
   expect(app.siteOutdated()).toBe(false);
-  served.bundle = { ...served.bundle, dataVersion: dataVersion + 1 };
+  served.bundle = { ...files(saved()).bundle, dataVersion: dataVersion + 1 };
   await state().load({ background: true });
   expect(app.siteOutdated()).toBe(true);
 
   app = await load();
+  // The AI relay passes its provider's status on, which says nothing about this site.
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 426 }));
+  await app.apiRequest('/ai/openai/models', { method: 'POST', body: '{}' });
+  expect(app.siteOutdated()).toBe(false);
   vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 426 }));
   const refused = await app.apiRequest('/batches?x=1', { method: 'POST', body: '{}' });
   await expect(app.failure(refused)).rejects.toThrow(/^The site has been updated\. Reload/);
