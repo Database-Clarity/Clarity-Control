@@ -4,7 +4,8 @@ import { marksPage } from '../../../test/marksWire';
 import { applyMarkEdit, type MarkEdit } from './optimistic';
 
 vi.mock('../../services/api', () => ({ apiRequest: vi.fn(), apiUrl: 'https://api.test' }));
-vi.mock('../../services/session', () => ({ sessionToken: () => 'a' }));
+const session = vi.hoisted(() => ({ token: 'a' }));
+vi.mock('../../services/session', () => ({ sessionToken: () => session.token }));
 const at = '2026-11-15T00:00:00Z';
 const marks: Marks = {
   types: [{ id: 'test', label: 'Testing', colour: 'blue', by: 1, at }],
@@ -173,6 +174,18 @@ it('does not remove a type whose marks are no longer the ones the removal was co
   expect(server.writes).toEqual([]);
   expect(Object.keys(server.marks.entries)).toEqual(['7', '8']);
   expect(store.getState().syncFailure?.message).toContain('confirm removal again');
+});
+it('does not send a type change under an account another tab signed in with meanwhile', async () => {
+  const { store, server, done } = await page();
+  store.getState().edit({ action: 'edit-type', id: 'test', label: 'Testing', colour: 'red' });
+  session.token = 'b';
+  await done();
+  session.token = 'a';
+  expect(server.writes).toEqual([]);
+  expect(store.getState().syncFailure).toMatchObject({
+    message: 'Sign in again to save marks.',
+    edits: [{ change: { colour: 'red' } }],
+  });
 });
 it("sends a person's own type changes in a row, each on top of the one before", async () => {
   const { store, server, done } = await page();

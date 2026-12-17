@@ -171,6 +171,8 @@ export const useMarksStore = create<MarksState>((set, get) => {
           if (!active()) return;
           confirmed = remote;
           project();
+          // The read can take a while: another tab may have signed in with another account.
+          checkSession(identity);
         }
         // A retry can follow a lost response to a committed write. Compare the intended content
         // with the fresh document before resending, so the original write is not repeated.

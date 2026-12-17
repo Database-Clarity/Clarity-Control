@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { languages, type Lang } from '@clarity/core';
 import { markColours, markRoles, newMarkScope, type MarkType } from '@clarity/core/marks';
+import type { MarksView } from '@clarity/core/markRows';
 import { languageLabel } from '../../languageLabels';
 import { useAuthStore } from '../../stores/auth';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
@@ -9,7 +10,7 @@ import styles from './marks.module.scss';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
 import { MarkSyncFailure } from './MarkSyncFailure';
-import type { MarkEdit } from './optimistic';
+import { markTarget, type MarkEdit } from './optimistic';
 import { markRoleLabels } from './scope';
 
 const colourNames: Record<MarkType['colour'], string> = {
@@ -101,6 +102,10 @@ function ScopeOptions<T extends string>({
   );
 }
 
+/** A type and its marks: what an open form was filled in from, and a removal is confirmed for. */
+const typeContent = (marks: MarksView, id: string) =>
+  markTarget(marks, { action: 'remove-type', id, force: true });
+
 /**
  * Management → Marks: one line per mark type (who sees it, where, how often it is used); Edit
  * and New open in place between the rows. Saving is immediate through the marks store.
@@ -116,6 +121,9 @@ export function MarkTypes() {
   const [colour, setColour] = useState<MarkType['colour']>('neutral');
   const [scope, setScope] = useState<NonNullable<MarkType['scope']>>({});
   const [removing, setRemoving] = useState(false);
+  const opened = useRef<string | undefined>(undefined);
+  /** The type whose form closed because the type or its marks changed elsewhere. */
+  const [changed, setChanged] = useState<string | null>(null);
   const allowed = user?.role === 'maintainer';
   const close = () => {
     setEditing(null);
@@ -124,10 +132,16 @@ export function MarkTypes() {
     setScope({});
     setRemoving(false);
   };
-  useEffect(close, [allowed, user, token]);
+  // Saving a form compares with the marks as they are now, so one opened on older ones must go.
   useEffect(() => {
-    if (editing && editing !== 'new' && !marks.types.some((type) => type.id === editing)) close();
-  }, [marks.types, editing]);
+    if (!editing || editing === 'new' || typeContent(marks, editing) === opened.current) return;
+    close();
+    setChanged(editing);
+  }, [marks, editing]);
+  useEffect(() => {
+    close();
+    setChanged(null);
+  }, [allowed, user, token]);
   function save(change: MarkEdit) {
     if (!allowed || !writable) return;
     useMarksStore.getState().edit(change);
@@ -144,6 +158,8 @@ export function MarkTypes() {
     );
   const start = (type: MarkType | 'new') => {
     setEditing(type === 'new' ? 'new' : type.id);
+    opened.current = type === 'new' ? undefined : typeContent(marks, type.id);
+    setChanged(null);
     setLabel(type === 'new' ? '' : type.label);
     setColour(type === 'new' ? 'neutral' : type.colour);
     setScope(type === 'new' ? newMarkScope() : (type.scope ?? {}));
@@ -260,6 +276,9 @@ export function MarkTypes() {
     <section className={styles.types} aria-label="Mark types">
       {error && <InlineAlert>{plainError(error)}</InlineAlert>}
       <MarkSyncFailure />
+      {changed && !marks.types.some((type) => type.id === changed) && (
+        <InlineAlert>This mark type was removed elsewhere.</InlineAlert>
+      )}
       <div className={styles.typesTools}>
         <button
           type="button"
@@ -312,6 +331,13 @@ export function MarkTypes() {
                 </span>
               </div>
               {editing === type.id && form(type)}
+              {changed === type.id && (
+                <div className={styles.band}>
+                  <InlineAlert>
+                    This mark type changed elsewhere. Open it again to edit.
+                  </InlineAlert>
+                </div>
+              )}
             </Fragment>
           ))}
         </div>
