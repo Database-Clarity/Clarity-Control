@@ -126,6 +126,9 @@ export class Fixture {
   accountLookups = 0;
   /** Kick files created through the Contents API (by request path). */
   kicks = new Set<string>();
+  /** Latest pipeline.yml runs on the data branch, newest first (null: the read fails). */
+  pipelineRuns: { status: string; created_at: string }[] | null = [];
+  pipelineReads = 0;
 
   constructor(privateKey: string) {
     this.env = {
@@ -587,6 +590,14 @@ export class Fixture {
       return this.response({ commit: { sha: this.liveHead } });
     }
     if (path === '/commits') return this.response(this.history);
+    if (path === '/actions/workflows/pipeline.yml/runs' && method === 'GET') {
+      this.pipelineReads++;
+      if (url.searchParams.get('branch') !== this.env.DATA_BRANCH)
+        throw new Error('Pipeline runs read another branch');
+      return this.pipelineRuns
+        ? this.response({ total_count: this.pipelineRuns.length, workflow_runs: this.pipelineRuns })
+        : this.response({ message: 'Resource not accessible by integration' }, 403);
+    }
     throw new Error(`Unexpected mock request: ${method} ${url.href}`);
   }
 }

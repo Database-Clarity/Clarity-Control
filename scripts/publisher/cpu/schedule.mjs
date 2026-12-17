@@ -65,6 +65,10 @@ const KINDS = [
   'unschedule',
   'resolve',
   'cron',
+  // The tick with no batch due and nothing waiting, and with 20 publishes and saves waiting
+  // past five minutes (autoRetry.ts: the newest 10 are read and kicked in one commit).
+  'cron-idle',
+  'cron-retry',
   'kick',
   'publish-conflicts',
   'publish-baseline',
@@ -183,10 +187,10 @@ const withLang = (tooltip, lang, value) => ({
 });
 const bytes = (value) => Buffer.byteLength(`${JSON.stringify(value, null, 2)}\n`);
 const bodyBytes = (value) => Buffer.byteLength(JSON.stringify(value));
-function freshUlid() {
+function freshUlid(now = Date.now()) {
   const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   let prefix = '';
-  for (let i = 0, rest = Date.now(); i < 10; i++, rest = Math.floor(rest / 32))
+  for (let i = 0, rest = now; i < 10; i++, rest = Math.floor(rest / 32))
     prefix = alphabet[rest % 32] + prefix;
   return `${prefix}0000000000000000`;
 }
@@ -298,10 +302,11 @@ async function state(name, real, lib) {
   });
   put('schedule/due.json', {
     // Full for the cron; 49 others elsewhere, so scheduling the target is still admitted.
-    entries: Array.from({ length: kind === 'cron' ? 50 : 49 }, (_, i) => ({
+    entries: Array.from({ length: kind.startsWith('cron') ? 50 : 49 }, (_, i) => ({
       batchId: others[i],
       opId: ulid(1000 + i),
-      notBefore: '2026-11-01T00:00:00.000Z',
+      // Not due for cron-idle and cron-retry: only the retry work runs.
+      notBefore: kind === 'cron' ? '2026-11-01T00:00:00.000Z' : '2099-01-01T00:00:00.000Z',
       claimed: i % 2 === 0,
     })),
   });
@@ -403,6 +408,30 @@ async function state(name, real, lib) {
     for (let i = 0; i < Number(name.split(':')[1] ?? 1000); i++)
       put(`schedule/activation-conflicts/${4000000000 + i}.json`, {});
   put(`schedule/batches/${ID}/batch.json`, target);
+  if (kind === 'cron-retry') {
+    // 10 publish requests (a signed whole-selection envelope of ~2 KB) and 10 queued large
+    // saves (a full 4 KB signed intent), all past five minutes, interleaved by age.
+    const old = Date.now() - 60 * 60_000;
+    const id = (i) => freshUlid(old + i * 60_000).slice(0, 10) + 'R'.repeat(15) + (i % 10);
+    const envelope = { payload: 'p'.repeat(2048), sig: `${'A'.repeat(86)}==` };
+    for (let i = 0; i < 20; i++) {
+      if (i % 2) {
+        put(`publish/requests/${id(i)}.json`, envelope);
+        continue;
+      }
+      const save = `current-saves/${id(i)}`;
+      put(`${save}/request.json`, {
+        status: 'queued',
+        parts: 3,
+        requester: alice,
+        updatedAt: new Date(old + i * 60_000).toISOString(),
+        envelope: { payload: 'p'.repeat(4096), sig: `${'A'.repeat(86)}==` },
+      });
+      for (let part = 0; part < 3; part++) put(`${save}/${part}.json`, 'AAAA');
+      put(`publish/kicks/current-save-${id(i)}.json`, { requestId: id(i) });
+    }
+    put('current-saves/requesters/1.json', { active: null, starts: [] });
+  }
   return { files, members };
 }
 
@@ -551,7 +580,13 @@ async function child(name) {
   const invoke = async () => {
     if (!spec) {
       const result = await lib.scheduleTick(env);
-      if (result.status !== 'kicked') throw new Error(`cron: ${JSON.stringify(result)}`);
+      const expected =
+        name === 'cron'
+          ? result.status === 'kicked'
+          : name === 'cron-idle'
+            ? result.status === 'idle' && !result.retry
+            : result.status === 'idle' && result.retry?.kicked === 10;
+      if (!expected) throw new Error(`${name}: ${JSON.stringify(result)}`);
       return;
     }
     const response = await lib.default.fetch(
@@ -576,7 +611,12 @@ async function child(name) {
     return performance.now() - start;
   };
   console.log = () => {};
+  globalThis.__scheduleCpu.calls = 0;
   const cold = await timed();
+  const coldSubrequests = globalThis.__scheduleCpu.calls;
+  globalThis.__scheduleCpu.calls = 0;
+  await invoke();
+  const warmSubrequests = globalThis.__scheduleCpu.calls;
   for (let i = 0; i < 20; i++) await invoke();
   const samples = [];
   for (let i = 0; i < 200; i++) samples.push(await timed());
@@ -596,6 +636,8 @@ async function child(name) {
       ...(spec?.note ? { note: spec.note } : {}),
       requestBytes: bodyText ? Buffer.byteLength(bodyText) : 0,
       coldMs: +cold.toFixed(2),
+      coldSubrequests,
+      warmSubrequests,
       p50: +rank(0.5).toFixed(2),
       p95: +rank(0.95).toFixed(2),
       p99: +rank(0.99).toFixed(2),

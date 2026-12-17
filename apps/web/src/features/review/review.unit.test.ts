@@ -929,6 +929,20 @@ it('turns a pending operation into Waiting (with Retry) after three minutes, and
 });
 
 
+it('shows a request the Worker stopped retrying as failed, with the reason and Retry', () => {
+  const stalled = view({ status: 'pending', acceptedAt: base.createdAt, stalled: true });
+  expect(stalled).toMatchObject({ chip: 'Failed', tone: 'bad', waiting: true, finished: false });
+  expect(stalled.detail).toBe(
+    'The publish job did not start after 3 automatic tries. Nothing went live yet; Retry starts it again.',
+  );
+  // A part of a group carries it to the group's line; a finished one never shows it.
+  const part = { ...base, groupId: 'G', groupSize: 2, status: 'done' as const };
+  const queued = { ...part, opId: 'B', status: 'pending' as const, stalled: true as const };
+  expect(groupPublishes([part, queued])[0]!.op.stalled).toBe(true);
+  expect(view({ status: 'done', stalled: true }).chip).toBe('Published');
+});
+
+
 it("counts only other people's old, valid queue entries", () => {
   const now = Date.parse('2026-11-03T12:30:00Z');
   const old = '2026-11-03T12:00:00Z';
@@ -1475,7 +1489,9 @@ function make(store = createMemoryOpStore(), wholeSelection = true) {
     post: vi.fn<PublishApi['post']>(async () => ({ status: 'pending' })),
     postTranslations: vi.fn<PublishApi['postTranslations']>(async () => ({ status: 'pending' })),
     translationStatus: vi.fn<PublishApi['translationStatus']>(async () => ({ status: 'pending' })),
-    status: vi.fn<PublishApi['status']>(async () => 'pending' as RemoteStatus | 'unknown'),
+    status: vi.fn<PublishApi['status']>(
+      async () => 'pending' as RemoteStatus | 'unknown' | 'stalled',
+    ),
     kick: vi.fn<PublishApi['kick']>(async () => undefined),
     ack: vi.fn<NonNullable<PublishApi['ack']>>(async () => undefined),
   };
@@ -1525,6 +1541,32 @@ it('sends 148 rows as one stored whole request and reads "Publishing, safe to cl
   // Still queued after the waiting threshold.
   const later = describeOp(ops()[0]!, undefined, Date.now() + publishTiming.waitingMs, when);
   expect(later.detail).toMatch(/^Publish is still queued/);
+});
+
+
+it('stores a stalled report, shows it as failed with Retry, and settles normally once drained', async () => {
+  const { driver, api, store } = make();
+  await driver.start('1');
+  const created = await driver.create(inputs.slice(0, 3));
+  await settle();
+  api.status.mockResolvedValue('stalled');
+  await vi.advanceTimersByTimeAsync(publishTiming.pollMs(0) + 1);
+  expect(store.records.get(created.opId)).toMatchObject({ status: 'pending', stalled: true });
+  const shown = groupPublishes(ops())[0]!;
+  expect(describeOp(shown.op, undefined, Date.now(), when)).toMatchObject({
+    chip: 'Failed',
+    waiting: true,
+  });
+  await driver.kickWaiting(created.opId);
+  expect(api.kick).toHaveBeenCalledWith(created.opId);
+  // A later run drains it: no longer stalled, and the outcome is the real one.
+  api.status.mockResolvedValue('pending');
+  await vi.advanceTimersByTimeAsync(publishTiming.pollMs(60_000) + 1);
+  expect(store.records.get(created.opId)?.stalled).toBeUndefined();
+  api.status.mockResolvedValue('done');
+  api.post.mockResolvedValue({ status: 'done' });
+  await vi.advanceTimersByTimeAsync(publishTiming.pollMs(120_000) + 1);
+  expect(describeOp(ops()[0]!, undefined, Date.now(), when).chip).toBe('Published');
 });
 
 

@@ -30,6 +30,8 @@ export interface PublishAnswer {
   rows?: RefusedRow[];
   /** A whole request: the rows the publisher held back, with why (the rest went live). */
   held?: { hash: number; reason: string }[];
+  /** Still pending after the Worker's last automatic retry: the publish job is not starting. */
+  stalled?: true;
 }
 export interface RefusedRow {
   key: string;
@@ -93,7 +95,9 @@ const terminal = z.enum(terminalStatuses);
 const acceptedSchema = z.object({ opId: z.string(), status: z.literal('pending') });
 const completeSchema = z.object({ opId: z.string(), result: z.unknown() });
 const statusSchema = z.object({
-  operations: z.array(z.object({ opId: z.string(), status: z.string() })),
+  operations: z.array(
+    z.object({ opId: z.string(), status: z.string(), stalled: z.literal(true).optional() }),
+  ),
 });
 
 const requestTimeoutMs = 30_000;
@@ -345,12 +349,18 @@ export async function getPublishOutcome(
   };
 }
 
-/** `unknown` = the Worker has neither a request nor a log for this opId (a lost 202, or a typo). */
-export async function getPublishStatus(opId: string): Promise<RemoteStatus | 'unknown'> {
+/**
+ * `unknown` = the Worker has neither a request nor a log for this opId (a lost 202, or a typo);
+ * `stalled` = still pending after the Worker's automatic retries.
+ */
+export async function getPublishStatus(
+  opId: string,
+): Promise<RemoteStatus | 'unknown' | 'stalled'> {
   const { value } = await send(`/publish/status?opId=${encodeURIComponent(opId)}`);
   const parsed = statusSchema.safeParse(value);
   const entry = parsed.success ? parsed.data.operations.find((o) => o.opId === opId) : undefined;
   if (!entry) throw new PublishHttpError(502, 'Unexpected status response');
+  if (entry.status === 'pending' && entry.stalled) return 'stalled';
   if (entry.status === 'pending' || entry.status === 'unknown') return entry.status;
   const known = terminal.safeParse(entry.status);
   return known.success ? known.data : 'failed';
@@ -409,8 +419,9 @@ export async function getTranslationStatus(
   if (entry === undefined || entry < 0)
     throw new PublishHttpError(502, 'Unexpected status response');
   const operation = operations!.operations[entry];
-  const { status } = statusSchema.shape.operations.element.parse(operation);
-  if (status === 'pending' || status === 'unknown') return { status };
+  const { status, stalled } = statusSchema.shape.operations.element.parse(operation);
+  if (status === 'pending') return { status, ...(stalled ? { stalled } : {}) };
+  if (status === 'unknown') return { status };
   const known = terminal.safeParse(status).data ?? 'failed';
   return {
     status: known,
