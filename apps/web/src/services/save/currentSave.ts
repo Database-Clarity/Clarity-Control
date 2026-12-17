@@ -1,4 +1,9 @@
-import { translationStateOf, type Lang } from '@clarity/core';
+import {
+  globalAggregateKind,
+  globalReferenceSpans,
+  translationStateOf,
+  type Lang,
+} from '@clarity/core';
 import { save, SaveRefusal, type Change, type SaveResult } from '../api';
 import { changeKey, draftKey, type DraftKey } from '../draftKeys';
 import { errorMessage } from '../http';
@@ -9,7 +14,7 @@ import { newOpId } from '../publisher/ulid';
 import { acceptSaved } from './drafts';
 import { fitsSaveRequest, jsonBytes, planSaveParts, saveRequestLimits } from './requestSize';
 import { atomicSave } from './atomicSave';
-import { SaveWait, stageCurrentSave } from './stagedCurrentSave';
+import { earlierSave, SaveWait, stageCurrentSave } from './stagedCurrentSave';
 import { useSaveState, type SaveReview } from './state';
 import { hasRecoveryOnlyDraft, recoveryOnlySaveMessage } from './openReview';
 
@@ -20,6 +25,9 @@ type CurrentResult = { accepted: Set<DraftKey> } & (
   | { kind: 'conflicts'; result: Extract<SaveResult, { kind: 'conflicts' }>; kept: Change[] }
 );
 
+/** A large save this review queued without hearing what became of it: Retry asks first. */
+const unanswered = new WeakMap<SaveReview, string>();
+
 export function saveRemainder(review: SaveReview, accepted: ReadonlySet<DraftKey>): SaveReview {
   return {
     changes: review.changes.filter((change) => !accepted.has(changeKey(change))),
@@ -27,6 +35,37 @@ export function saveRemainder(review: SaveReview, accepted: ReadonlySet<DraftKey
       Object.entries(review.submitted).filter(([key]) => !accepted.has(draftKey(key))),
     ),
   };
+}
+
+/**
+ * `left` and every row that uses a new name only a left-out global brings, again and again: such a
+ * row would save a name nobody defines, or one another global may take meanwhile.
+ */
+export function withDependents(
+  changes: readonly Change[],
+  left: ReadonlySet<DraftKey>,
+): Set<DraftKey> {
+  const out = new Set(left);
+  for (;;) {
+    const names = changes.flatMap(({ global, base, next }) =>
+      global && out.has(global) && !next.archive && base?.custom?.name !== next.custom?.name
+        ? [{ kind: globalAggregateKind(next.hash), name: next.custom!.name }]
+        : [],
+    );
+    const uses = changes.filter(
+      (change) =>
+        !out.has(changeKey(change)) &&
+        Object.values(change.next.text).some(({ text }) =>
+          names.some(
+            ({ kind, name }) =>
+              text.includes(name) &&
+              globalReferenceSpans(text, kind).some((span) => span.name === name),
+          ),
+        ),
+    );
+    if (!uses.length) return out;
+    for (const change of uses) out.add(changeKey(change));
+  }
 }
 
 /**
@@ -139,7 +178,22 @@ export async function saveCurrent({
         const stop = stopped(chunk);
         if (stop) throw new Error(stop.kind === 'failed' ? stop.error : 'The save review closed');
       };
+      let earlier = unanswered.get(review);
+      unanswered.delete(review);
+      const proceeding = () =>
+        !accountChanged() &&
+        sameSession() &&
+        useSaveState.getState().review === review &&
+        !useDraftStore.getState().external;
       const attempt = async (): Promise<SaveResult | CurrentResult> => {
+        // A rename it already landed would otherwise come back as a conflict with itself.
+        const asked = earlier;
+        earlier = undefined;
+        const known = asked && (await earlierSave(asked, chunk, proceeding));
+        if (known) {
+          stageId = asked;
+          return known;
+        }
         if (owner && (stageId || parts.length === 1)) {
           await writeSaveReceipt(owner, receipt.id, { ...receipt, stageId });
           const stop = stopped(chunk);
@@ -148,18 +202,16 @@ export async function saveCurrent({
             return stop;
           }
         }
+        let queued = false;
         return stageId
           ? stageCurrentSave(
               stageId,
               chunk,
               message,
               noTranslationImpact,
-              () =>
-                !accountChanged() &&
-                sameSession() &&
-                useSaveState.getState().review === review &&
-                !useDraftStore.getState().external,
+              proceeding,
               (uploaded) => {
+                if (uploaded === null) queued = true;
                 if (accountChanged() || useSaveState.getState().review !== review) return;
                 useSaveState.setState({
                   progress: {
@@ -172,7 +224,10 @@ export async function saveCurrent({
                 });
               },
               beforeWrite,
-            )
+            ).catch((error: unknown) => {
+              if (queued && !(error instanceof SaveRefusal)) unanswered.set(review, stageId!);
+              throw error;
+            })
           : parts.length > 1
             ? atomicSave(parts, message, noTranslationImpact, beforeWrite, async (tooltips) => {
                 if (owner) await writeSaveReceipt(owner, receipt.id, { ...receipt, tooltips });
@@ -184,6 +239,9 @@ export async function saveCurrent({
         try {
           result = await attempt();
         } catch (error) {
+          // The refusal is shown now: a later visit must not report it again.
+          if (error instanceof SaveRefusal && owner)
+            await writeSaveReceipt(owner, receipt.id).catch(() => {});
           if (!(error instanceof SaveWait)) throw error;
           // The hourly limit: nothing was uploaded. Wait, then go on by itself.
           waited = true;

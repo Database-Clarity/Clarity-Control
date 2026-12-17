@@ -20,6 +20,7 @@ import {
   type SaveReceipt,
 } from '../draftStorage';
 import { savedGlobals } from '../globalDrafts';
+import { renameDrafts, savedRenames } from './drafts';
 import { conflictNotice, useSaveNotice } from './notice';
 import { tooltipName } from './saveGroups';
 import { readCurrentSaveOutcome, readStagedConflicts, readStagedSaved } from './stagedCurrentSave';
@@ -84,6 +85,8 @@ export function startSaveRecovery(): () => void {
   let recheck: ReturnType<typeof setTimeout> | undefined;
   /** An outcome arrived while a save review was open. */
   let missed = false;
+  /** Saves confirmed here whose renames the remaining drafts do not have yet. */
+  const renaming = new Set<string>();
 
   /** Reads the receipts and their outcomes again. */
   function readAgain() {
@@ -179,6 +182,7 @@ export function startSaveRecovery(): () => void {
               };
               await writeSaveReceipt(owner, receipt.id, confirmed);
               records[records.indexOf(receipt)] = confirmed;
+              renaming.add(receipt.id);
             } catch {
               // The next bundle can confirm the original attempt when status or raw is unavailable.
             }
@@ -247,6 +251,11 @@ export function startSaveRecovery(): () => void {
         if (remaining === drafts) remaining = { ...drafts };
         delete remaining[id];
       }
+    for (const receipt of records) {
+      if (!renaming.delete(receipt.id)) continue;
+      // As in acceptSaved, but after the drafts it answers for are gone: they keep the old names.
+      remaining = renameDrafts(remaining, savedRenames(receipt.submitted, receipt.globals ?? []));
+    }
     if (remaining !== drafts) {
       useDraftStore.setState({ drafts: remaining });
       useDraftStore.getState().retry();

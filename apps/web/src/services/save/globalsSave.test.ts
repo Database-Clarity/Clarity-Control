@@ -213,6 +213,46 @@ describe('validation sees the whole save', () => {
     ).toContain('write a text first');
   });
 
+  it('refuses what a tooltip could not hold, and a variable that uses itself', () => {
+    const issue = (text: string) =>
+      errors([globalChange(newId, null, created('variables', 'Burst', text))])[0]?.message;
+    expect(issue('5 #Burst')).toBe('Burst: a variable cannot use itself.');
+    expect(issue('1.#{Damage}')).toMatch(/^Burst \(en\): /);
+    expect(issue('import main from global')).toContain('Use a shared export by name');
+    expect(issue('5 #Damage')).toBeUndefined();
+  });
+
+  it('keeps a removed or renamed name until that is published, and says so first', () => {
+    const removedAt = { at: stamp, by: 'alice' };
+    data.bundle.savedGlobals = [{ ...damage, tombstone: removedAt }, title];
+    const create = globalChange(newId, null, created('variables', 'Damage', '1'));
+    expect(errors([create])[0]!.message).toBe(
+      'Damage was removed, but the removal is not published yet. Publish it in Review, or use another name.',
+    );
+    // Never published: free at once.
+    data.bundle.globalsPending = [
+      { id: damage.id, name: 'Damage', kind: 'variables', change: 'new' },
+    ] as never;
+    expect(errors([create])).toEqual([]);
+  });
+
+  it('keeps at most 200 new globals waiting for their first publication', () => {
+    const waiting = Array.from({ length: 199 }, (_, n) =>
+      stored(`g_waiting${String(n).padStart(4, '0')}`, created('variables', `W${n}`, '1')),
+    );
+    data.bundle.savedGlobals = [...globalFixtureSnapshot.entries, ...waiting];
+    const create = (n: number) =>
+      globalChange(`g_created${n}000`, null, created('variables', `New${n}`, '1'));
+    expect(errors([create(1)])).toEqual([]);
+    expect(errors([create(1), create(2)])).toEqual([
+      expect.objectContaining({
+        global: 'g_created2000',
+        message:
+          'New2: 200 new globals already wait to be published. Publish some in Review or remove some first.',
+      }),
+    ]);
+  });
+
   it('does not let an old error elsewhere block an unrelated global', () => {
     data.bundle.tooltips[125] = tooltip(125, 'Uses #Missing and #Damage.');
     expect(errors([globalChange(damage.id, document, worded('20%'))])).toEqual([]);
@@ -461,6 +501,71 @@ describe('one Save', () => {
       error: 'Another global is already named Burst',
     });
     expect(useDraftStore.getState().drafts[newId]!.next).toEqual(next);
+  });
+
+  it('forgets a large save once its refusal was shown, so the next visit does not repeat it', async () => {
+    vi.stubGlobal('indexedDB', {});
+    draft({ [newId]: { base: newGlobalBase(2), next: created('variables', 'Burst', '30%') } });
+    stage({ status: 'failed', error: 'Not now.', details: { global: newId } });
+    expect(await save()).toMatchObject({ kind: 'failed', refused: newId });
+    const [owner, id, receipt] = write.mock.calls.at(-1) as unknown as [string, string, unknown];
+    expect([owner, receipt]).toEqual(['1', undefined]);
+    expect(write.mock.calls.filter((call) => (call as unknown[])[1] === id)).toHaveLength(2);
+  });
+
+  it('asks what became of an unanswered large save before it sends it again', async () => {
+    draft({ [damage.id]: { base: document, next: named('Harm') } });
+    openDraftSaveReview();
+    const review = useSaveState.getState().review!;
+    const again = () =>
+      saveCurrent({
+        prepared: review.changes,
+        review,
+        data: useDataStore.getState().data!,
+        message: 'Save',
+        noTranslationImpact: false,
+        sameSession: () => true,
+        accountChanged: () => false,
+      });
+    let landed = false;
+    serve(({ path, body }) => {
+      if (path.startsWith('https://raw')) return stored(damage.id, named('Harm'));
+      if (body) return 'digest' in body ? { queued: true } : { accepted: body.part };
+      if (!landed) throw new TypeError('Failed to fetch');
+      return { status: 'saved', commit, savedAt: Date.now() };
+    });
+    expect(await again()).toMatchObject({ kind: 'failed' });
+    const sent = calls.filter(({ body }) => body).length;
+    landed = true;
+    expect(await again()).toMatchObject({ kind: 'saved', commit });
+    // Nothing sent again: the rename landed, and its base is no longer the saved name.
+    expect(calls.filter(({ body }) => body)).toHaveLength(sent);
+    expect(useDraftStore.getState().drafts).toEqual({});
+  });
+
+  it('renames a draft edited during the save first, so only that edit is left', async () => {
+    const before = tooltip(123, 'Deals #Damage more.');
+    draft({
+      123: { base: before, next: tooltip(123, 'Deals #Damage more!') },
+      [damage.id]: { base: document, next: named('Harm') },
+    });
+    stage(
+      { status: 'saved', commit, savedAt: Date.now() },
+      {
+        'tooltips/123.json': tooltip(123, 'Deals #Harm more!'),
+        [`globals/entries/${damage.id}.json`]: stored(damage.id, named('Harm')),
+      },
+    );
+    const saving = save();
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    useDraftStore.setState(({ drafts }) => ({
+      drafts: { ...drafts, 123: { base: before, next: tooltip(123, 'Deals #Damage more!!') } },
+    }));
+    expect(await saving).toMatchObject({ kind: 'saved' });
+    expect(useDraftStore.getState().drafts[123]).toMatchObject({
+      base: tooltip(123, 'Deals #Harm more!'),
+      next: tooltip(123, 'Deals #Harm more!!'),
+    });
   });
 
   it('opens the conflicts the publisher recorded', async () => {

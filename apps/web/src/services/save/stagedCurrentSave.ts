@@ -113,6 +113,7 @@ export async function stageCurrentSave(
   beforeQueue: () => void,
 ): Promise<SaveResult> {
   const body = saveBody(changes, message, noTranslationImpact);
+  const globals = body.globals?.length ? { globals: true as const } : {};
   const hashes = body.changes.map(({ hash }) => hash);
   const ids = body.globals?.map(({ id }) => id) ?? [];
   const checkSession = () => {
@@ -129,7 +130,7 @@ export async function stageCurrentSave(
     const content = btoa(String.fromCharCode(...chunk));
     const accepted = z
       .object({ accepted: z.number() })
-      .parse(await post({ requestId, part: parts, content }));
+      .parse(await post({ requestId, part: parts, content, ...globals }));
     if (accepted.accepted !== parts)
       throw new Error('The save parts arrived out of order. Retry from your drafts.');
     parts++;
@@ -142,8 +143,41 @@ export async function stageCurrentSave(
     .join('');
   checkSession();
   beforeQueue();
-  z.object({ queued: z.literal(true) }).parse(await post({ requestId, parts, digest }));
+  z.object({ queued: z.literal(true) }).parse(await post({ requestId, parts, digest, ...globals }));
   progress(null);
+  return landing(requestId, hashes, ids, checkSession);
+}
+
+/**
+ * What became of a save this page queued but heard no answer for: undefined when it never
+ * arrived, or was refused without naming a row, so sending it again is right.
+ */
+export async function earlierSave(
+  requestId: string,
+  changes: Change[],
+  proceed: () => boolean,
+): Promise<SaveResult | undefined> {
+  const response = await apiRequest(`${route}?requestId=${encodeURIComponent(requestId)}`);
+  if (response.status === 404) return undefined;
+  if (!response.ok) return failure(response);
+  const result = await landing(
+    requestId,
+    changes.flatMap(({ global, hash }) => (global ? [] : [hash])),
+    changes.flatMap(({ global }) => (global ? [global] : [])),
+    () => {
+      if (!proceed())
+        throw new Error('Your login or drafts changed. The remaining drafts are kept.');
+    },
+  );
+  return result.kind === 'retry' ? undefined : result;
+}
+
+async function landing(
+  requestId: string,
+  hashes: readonly number[],
+  ids: readonly string[],
+  checkSession: () => void,
+): Promise<SaveResult> {
   const deadline = Date.now() + 5 * 60_000;
   while (Date.now() < deadline) {
     checkSession();

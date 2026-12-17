@@ -13,7 +13,12 @@ import {
   type MutableRefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { resolveCompendiumLink, stableStringify, type CompendiumData } from '@clarity/core';
+import {
+  globalsUnavailableMessage,
+  resolveCompendiumLink,
+  stableStringify,
+  type CompendiumData,
+} from '@clarity/core';
 import { apiUrl, type User } from '../api';
 import { changeKey, draftKey, isGlobalKey, type DraftKey } from '../draftKeys';
 import { loadCompendium } from '../compendium';
@@ -36,7 +41,7 @@ import { ShellOverlay } from '../../features/navigation/ShellOverlay';
 import { focusOnOpen } from '../../ui/focus';
 import styles from './SavePanel.module.scss';
 import { startGlobalDraftCarryOver } from './carryGlobalDrafts';
-import { saveCurrent, saveRemainder } from './currentSave';
+import { saveCurrent, saveRemainder, withDependents } from './currentSave';
 import { conflictNotice, countRows, useSaveNotice } from './notice';
 import { startSaveRecovery } from './recovery';
 import { permissionError, prepareChanges } from './pipeline';
@@ -436,7 +441,14 @@ function SaveSession({
   );
   const [reloadRequired, setReloadRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [refused, setRefused] = useState<DraftKey | null>(null);
+  /** The rows a failed save can go on without, and what the offer says. */
+  const [leaveOut, setLeaveOut] = useState<{ keys: Set<DraftKey>; label: string } | null>(null);
+  /** Which rows stayed behind with them, and why. */
+  const [leftBehind, setLeftBehind] = useState<string | null>(null);
+  const leftOut = useMemo(
+    () => (leaveOut ? withDependents(changes, leaveOut.keys) : null),
+    [leaveOut, changes],
+  );
   const dates = useSyncedSettings();
   const progress = useSaveProgress();
   const confirmed = useMemo(() => new Set(progress.confirmed ?? []), [progress.confirmed]);
@@ -561,7 +573,8 @@ function SaveSession({
       return;
     setPending(true);
     setError(null);
-    setRefused(null);
+    setLeaveOut(null);
+    setLeftBehind(null);
     const drafts = useDraftStore.getState();
     let checkedSources = changedSource;
     let staged: { id: string; done: number; total: number } | undefined;
@@ -737,7 +750,15 @@ function SaveSession({
         close();
       } else if (result.kind === 'failed') {
         retainRemainder(result.accepted);
-        setRefused(result.refused ?? null);
+        const unsaved = changes.filter((change) => !result.accepted.has(changeKey(change)));
+        const globals = unsaved.flatMap(({ global }) => (global ? [global] : []));
+        setLeaveOut(
+          result.refused !== undefined
+            ? { keys: new Set([result.refused]), label: 'Review remaining changes' }
+            : globals.length && result.error.includes(globalsUnavailableMessage)
+              ? { keys: new Set(globals), label: 'Save the tooltips only' }
+              : null,
+        );
         setReloadRequired(!!result.reload);
         const status = saved
           ? `Saved ${saved} of ${saved + changes.length - result.accepted.size} ${changes.some((change) => change.global) ? 'changes' : 'tooltips'}. Remaining drafts were kept.`
@@ -845,6 +866,11 @@ function SaveSession({
         <div className={styles.save} aria-busy={pending || undefined}>
           <header className={styles.saveHead}>
             <h2>{count === 1 ? 'Save 1 change' : `Save ${count} changes`}</h2>
+            {DestinationRow && batchSaver && !batchAvailable && changes.some((c) => c.global) && (
+              <p className={styles.destination}>
+                Globals cannot go into a batch: this save goes to Current.
+              </p>
+            )}
             {DestinationRow && batchAvailable && (
               <Suspense fallback={null}>
                 <div className={styles.destination}>
@@ -931,29 +957,47 @@ function SaveSession({
               </section>
             )}
           </div>
-          {(denied || validation?.error || error || unresolved || aiUndecided > 0 || paused) && (
+          {(denied ||
+            validation?.error ||
+            error ||
+            leftBehind ||
+            unresolved ||
+            aiUndecided > 0 ||
+            paused) && (
             <div className={styles.alerts}>
+              {leftBehind && <p role="status">{leftBehind}</p>}
               {(denied || validation?.error || error) && (
                 <p role="alert">{denied || validation?.error || error}</p>
               )}
-              {refused !== null && changes.length > 1 && (
+              {leftOut && leftOut.size < changes.length && (
                 <button
                   type="button"
                   disabled={pending}
                   onClick={() => {
-                    const remaining = saveRemainder(review, new Set([refused]));
+                    const remaining = saveRemainder(review, leftOut);
                     if (owner && canRemember())
                       kept.current = { owner, key: reviewKey(remaining), typed, destination };
-                    const sources = changedSource.filter(({ hash }) => hash !== refused);
+                    const sources = changedSource.filter(({ hash }) => !leftOut.has(hash));
                     if (acknowledged === sourceKey(changedSource))
                       setAcknowledged(sourceKey(sources));
                     setChangedSource(sources);
+                    const behind = changes.filter(
+                      (change) =>
+                        leftOut.has(changeKey(change)) && !leaveOut!.keys.has(changeKey(change)),
+                    );
+                    setLeftBehind(
+                      behind.length && data
+                        ? `Also left out, because they use a new name of a global that is left out: ${behind
+                            .map((change) => tooltipName(changeKey(change), data, change))
+                            .join(', ')}. Their drafts are kept.`
+                        : null,
+                    );
                     useSaveState.setState({ review: remaining });
-                    setRefused(null);
+                    setLeaveOut(null);
                     setError(null);
                   }}
                 >
-                  Review remaining changes
+                  {leaveOut!.label}
                 </button>
               )}
               {unresolved && <p role="alert">Resolve the open conflicts before saving.</p>}

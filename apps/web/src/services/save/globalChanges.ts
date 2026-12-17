@@ -5,6 +5,9 @@ import {
   globalBodyIssue,
   globalNameIssue,
   globalReferenceSpans,
+  globalTextIssue,
+  heldNameMessage,
+  unpublishedGlobalLimit,
   languages,
   rewriteTooltipGlobals,
   validateGlobalAdditions,
@@ -147,8 +150,11 @@ export function globalIssues(
   data: EditorData,
   globalsFor: (hash: number, lang: Lang, saved?: boolean) => MarkupGlobals,
 ): SaveIssue[] {
-  const entries = savedGlobals(data.bundle).filter((entry) => !entry.tombstone);
+  const saved = savedGlobals(data.bundle);
+  const entries = saved.filter((entry) => !entry.tombstone);
   const issues: SaveIssue[] = [];
+  const published = publishedNames(data);
+  let waiting = entries.filter(({ id }) => !published.has(id)).length;
   for (const row of rows) {
     const { id, kind, name, previous, base, next } = row;
     const report = (
@@ -190,7 +196,12 @@ export function globalIssues(
       const taken =
         entries.some((entry) => entry.id !== id && entry.kind === kind && entry.name === name) ||
         rows.some((other) => other.id !== id && !other.next.archive && keyOf(other) === keyOf(row));
+      const held = [...published].find(
+        ([other, global]) => other !== id && global.kind === kind && global.name === name,
+      );
       if (taken) report(`Another global is already named ${name}.`);
+      else if (held)
+        report(heldNameMessage(name, !!saved.find((entry) => entry.id === held[0])?.tombstone));
       else
         for (const issue of validateGlobalAdditions(
           { base: null, next: declaration(row) },
@@ -199,6 +210,10 @@ export function globalIssues(
           issues.push({ ...issue, global: id });
     }
     if (!Object.keys(next.text).length) report(`${name}: write a text first.`);
+    if (!base && ++waiting > unpublishedGlobalLimit)
+      report(
+        `${name}: ${unpublishedGlobalLimit} new globals already wait to be published. Publish some in Review or remove some first.`,
+      );
     for (const lang of languages) {
       const body = next.text[lang]?.text;
       if (body === undefined || (body === base?.text[lang]?.text && name === previous)) continue;
@@ -208,6 +223,11 @@ export function globalIssues(
         continue;
       }
       if (body === base?.text[lang]?.text) continue;
+      const text = globalTextIssue(body, data.aliases);
+      if (text) {
+        report(`${name} (${lang}): ${text}`, lang);
+        continue;
+      }
       // Only a warning: a global may rely on what its tooltips define. Those are checked too.
       for (const { message, severity } of validateTextWithReads(
         body,
@@ -222,6 +242,25 @@ export function globalIssues(
     }
   }
   return issues;
+}
+
+/**
+ * The published name of every global that has one, from the bundle as fetched: a name a
+ * removal or rename not yet published still holds.
+ */
+function publishedNames(data: EditorData): Map<string, { kind: GlobalKind; name: string }> {
+  const pending = new Map((data.bundle.globalsPending ?? []).map((item) => [item.id, item]));
+  const names = new Map<string, { kind: GlobalKind; name: string }>();
+  for (const { id, kind, name, tombstone } of data.bundle.globals?.entries ?? []) {
+    const change = pending.get(id);
+    const published = change
+      ? change.change === 'new'
+        ? undefined
+        : (change.previousName ?? change.name)
+      : !tombstone && name;
+    if (published) names.set(id, { kind, name: published });
+  }
+  return names;
 }
 
 /** The global alone, as its document declares it. */

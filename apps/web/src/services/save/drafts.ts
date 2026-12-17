@@ -18,7 +18,7 @@ import {
   sameDraftContent,
   type Drafts,
 } from '../draftStorage';
-import { globalRenames, withSavedGlobals } from '../globalDrafts';
+import { withSavedGlobals } from '../globalDrafts';
 
 /** The part of a draft store (Current or batch) that save reconciliation touches. */
 export interface ReconciledStore {
@@ -134,8 +134,18 @@ export function reconcileSaved(
   return out;
 }
 
-/** The remaining drafts under the new names, as the save rewrote them in every saved text. */
-function renameDrafts(drafts: Drafts, renames: readonly GlobalRename[]): Drafts {
+/** The renames a save of `submitted` made, from the names its drafts started from. */
+export function savedRenames(submitted: Drafts, globals: readonly GlobalRecord[]): GlobalRename[] {
+  return globals.flatMap((entry) => {
+    const from = submitted[entry.id]?.base.custom?.name;
+    return from && !entry.tombstone && from !== entry.name
+      ? [{ kind: entry.kind, from, to: entry.name }]
+      : [];
+  });
+}
+
+/** The drafts under the new names, as the save rewrote them in every saved text. */
+export function renameDrafts(drafts: Drafts, renames: readonly GlobalRename[]): Drafts {
   if (!renames.length) return drafts;
   return Object.fromEntries(
     Object.entries(drafts).map(([key, draft]) => {
@@ -157,11 +167,11 @@ export function acceptSaved(
   const state = useDraftStore.getState();
   const saved = new Map(tooltips.map((tooltip) => [tooltip.hash, tooltip]));
   const entries = new Map(globals.map((entry) => [entry.id, entry]));
-  const loaded = useDataStore.getState().data;
-  const renames = loaded ? globalRenames(loaded.bundle, globals) : [];
-  const reconciled = reconcileSaved(
-    state.drafts,
-    submitted,
+  // Renamed first: a draft edited meanwhile then differs from the saved text only by that edit.
+  const renames = savedRenames(submitted, globals);
+  const drafts = reconcileSaved(
+    renameDrafts(state.drafts, renames),
+    renameDrafts(submitted, renames),
     (key) => {
       const entry = entries.get(key);
       if (entry) return entry.tombstone ? undefined : globalDocument(entry);
@@ -169,7 +179,6 @@ export function acceptSaved(
     },
     (key) => !!entries.get(key)?.tombstone || deleted.includes(Number(key)),
   );
-  const drafts = renameDrafts(reconciled, renames);
   rememberSaved([...saved.values()], deleted, Date.now(), savedAt, commit);
   for (const entry of globals) rememberSavedGlobal(entry, commit);
   useDataStore.setState(({ data }) => {
