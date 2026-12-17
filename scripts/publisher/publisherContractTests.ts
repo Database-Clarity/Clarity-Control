@@ -1493,6 +1493,20 @@ export function registerPublisherContractTests(
       type: 'Weapon Trait',
     });
     expect(files()[0]).toBe(JSON.stringify(picker) + '\n');
+    // A build that fails (here an item without its icon) keeps the previous lists, while the
+    // bundle for the new head still lands.
+    const built = files();
+    f.options.aliasFacts!.items = { ...f.options.aliasFacts!.items, 124: items[124]! };
+    const next = f.change(D, { 'notes.json': { changed: 2 } });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    f.pub.bundle();
+    expect(warn).toHaveBeenCalledWith('::warning::Feedback item lists not rebuilt');
+    warn.mockRestore();
+    expect(files()).toEqual(built);
+    expect(
+      f.pub.read<{ sourceCommit: string }>(f.git.tree(f.git.head(ref)!), 'bundle.json')!
+        .sourceCommit,
+    ).toBe(next);
   });
 
   it('alias groups: reject stale review, publish members, recanonicalize, and restore ungrouped text', async () => {

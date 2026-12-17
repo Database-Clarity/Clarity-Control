@@ -71,11 +71,14 @@ class DisposableRepository extends LocalRepository {
 data.git(['config', 'publisher.simulator', 'true']);
 const repository = new DisposableRepository(data.directory);
 repository.prefetch(data.resolve(bindings.DATA_BRANCH));
-const { facts, aliases, items } = await catalog(bindings, undefined, generatorSha);
+const { facts, aliases } = await catalog(bindings, undefined, generatorSha);
 const conflicts = await fetch(`${source(bindings, generatorSha)}/sandboxConflicts.json`);
 if (!conflicts.ok) throw new Error('Missing pinned generator conflicts');
 const categories = await fetch(`${source(bindings, generatorSha)}/categories.json`);
 if (!categories.ok) throw new Error('Missing pinned generator categories');
+// The complete generator items, icons included, like the installed config's alias facts.
+const items = await fetch(`${source(bindings, generatorSha)}/items.json`);
+if (!items.ok) throw new Error('Missing pinned generator items');
 const publisher = new Publisher(repository, {
   repo: `${bindings.GITHUB_OWNER}/${bindings.GITHUB_REPO}`,
   dataBranch: bindings.DATA_BRANCH,
@@ -88,7 +91,7 @@ const publisher = new Publisher(repository, {
   generatorSha,
   aliases,
   facts,
-  aliasFacts: { generatorSha, items, categories: await categories.json() },
+  aliasFacts: { generatorSha, items: await items.json(), categories: await categories.json() },
   sandboxConflicts: await conflicts.json(),
   now: Date.now,
   runUrl: siteOrigin,

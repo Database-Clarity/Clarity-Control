@@ -5,14 +5,15 @@ import {
   resolveAlias,
   showcaseTooltipHash,
 } from '@clarity/core';
+import type { Item } from '../../services/generatorSchema';
 import { canonicalHash } from '../navigation/canonicalHash';
 import { itemFor } from '../navigation/catalogItem';
 import { variantForm, type VariantData } from '../tooltip/variantForm';
 
 /** The editor's view of one data head, as the publisher holds it when it bundles that head. */
 export interface ReportItemsInput {
-  /** Generator items in the editor's (historical) category ids, like the pinned alias facts. */
-  items: VariantData['items'];
+  /** Generator items, in either category namespace; each needs its icon. */
+  items: Readonly<Record<string, Omit<Item, 'icon'> & { icon?: unknown }>>;
   /** The generator's categories.json, as published. */
   categories: VariantData['categories'];
   /** Generator aliases composed with the accepted alias groups and sandbox picks. */
@@ -34,9 +35,16 @@ export function reportItemFiles(
   sourceCommit: string,
   generatorCommit: string,
 ): Record<string, string> {
+  // The editor's (historical) category ids for items and categories alike, like
+  // presentGeneratorCatalog. A missing icon fails the build, so the previous lists stay.
   const categories = input.categories.map((c) => ({ ...c, id: historicalCategoryKey(c.id) }));
+  const items: Record<string, Item> = {};
+  for (const [hash, item] of Object.entries(input.items)) {
+    if (typeof item.icon !== 'string') throw new Error(`Generator item ${hash} has no icon`);
+    items[hash] = { ...item, icon: item.icon, categoryId: historicalCategoryKey(item.categoryId) };
+  }
   const data: VariantData = {
-    items: input.items,
+    items,
     categories,
     aliases: input.aliases,
     bundle: { tooltips: input.tooltips, aliasGroups: input.aliasGroups },

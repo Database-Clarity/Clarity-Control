@@ -4456,12 +4456,12 @@ export class Publisher {
     }
     // The Feedback item lists for this same head. Without pinned categories, or if building them
     // fails, the previous lists carry forward: the Feedback site and Worker keep a consistent pair.
-    if (pinned && composed && aliasFacts.categories) {
+    // The build is deterministic, so it runs again only at the next editor-data commit.
+    if (pinned && composed && aliasFacts.categories?.length) {
       try {
         const files = reportItemFiles(
           {
-            // The pinned generator items, in the editor's category ids (core composeAliases input).
-            items: aliasFacts.items as Parameters<typeof reportItemFiles>[0]['items'],
+            items: aliasFacts.items,
             categories: aliasFacts.categories,
             aliases: composed.aliases,
             tooltips: bundle.tooltips,
@@ -4472,6 +4472,8 @@ export class Publisher {
         );
         for (const [path, text] of Object.entries(files)) nextTree[path] = this.git.writeBlob(text);
       } catch (error) {
+        // A run annotation as well: the bundle still lands, so the run stays green.
+        console.warn('::warning::Feedback item lists not rebuilt');
         console.warn('Could not build the Feedback item lists:', error);
       }
     }

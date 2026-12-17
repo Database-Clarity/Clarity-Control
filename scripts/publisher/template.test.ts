@@ -279,7 +279,7 @@ describe('install.mjs', () => {
       facts: { 1: { name: 'Perk é🡅', type: 'Trait' } },
       aliasFacts: {
         generatorSha: 'b'.repeat(40),
-        items: {},
+        items: { 1: { hash: 1, name: 'Perk', icon: '/1.png', categoryId: 'weapon-trait' } },
         categories: [{ id: 'weapon-trait', legacyType: 'Weapon Trait' }],
       },
       runUrl: 'https://github.com/Database-Clarity/Live-Clarity-Database/actions',
@@ -343,13 +343,21 @@ describe('install.mjs', () => {
     });
   });
 
-  it('refuses a config without the generator categories the Feedback item lists need', () => {
+  it('refuses a config without the generator items and categories the Feedback lists need', () => {
     const generatorSha = 'b'.repeat(40);
+    const items = { 1: { hash: 1, name: 'Perk', icon: '/1.png', categoryId: 'weapon-trait' } };
+    const categories = [{ id: 'weapon-trait' }];
     for (const aliasFacts of [
       undefined,
-      { generatorSha, items: {} },
-      { generatorSha, items: {}, categories: [] },
-      { generatorSha: 'c'.repeat(40), items: {}, categories: [{ id: 'weapon-trait' }] },
+      { generatorSha, items },
+      { generatorSha, items, categories: [] },
+      { generatorSha, items, categories: [null] },
+      { generatorSha, items, categories: [{}] },
+      { generatorSha, items, categories: [{ id: 'weapon-trait', legacyType: 1 }] },
+      { generatorSha, items: {}, categories },
+      { generatorSha, items: [], categories },
+      { generatorSha, items: { 1: { ...items[1], icon: undefined } }, categories },
+      { generatorSha: 'c'.repeat(40), items, categories },
     ]) {
       const result = install('.', false, '--plan', undefined, undefined, undefined, undefined, [], {
         aliasFacts,

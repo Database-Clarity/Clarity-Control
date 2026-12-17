@@ -1,4 +1,4 @@
-import { showcaseTooltipHash, type Tooltip } from '@clarity/core';
+import { currentCategoryKey, showcaseTooltipHash, type Tooltip } from '@clarity/core';
 import { expect, it } from 'vitest';
 import type { Item } from '../../services/generatorSchema';
 import { reportItemFiles, type ReportItemsInput } from './reportItems';
@@ -18,43 +18,44 @@ const tooltip = (hash: number, text: string, extra: Partial<Tooltip> = {}): Tool
   ...extra,
 });
 
+const input: ReportItemsInput = {
+  // The editor's (historical) category ids, as in the pinned alias facts.
+  items: {
+    1: item(1, 'weapon-perk'),
+    2: item(2, 'weapon-perk-enhanced', 1),
+    3: item(3, 'weapon-perk'),
+    4: item(4, 'weapon-perk-enhanced', 3),
+    5: item(5, 'armor-mod-general'),
+    6: item(6, 'weapon-perk'),
+    7: item(7, 'keyword'),
+  },
+  categories: [
+    { id: 'weapon-part', legacyType: 'Weapon Perk' },
+    { id: 'enhanced-weapon-part', legacyType: 'Weapon Trait Enhanced' },
+    { id: 'armor-mod', legacyType: 'Armor Mod General' },
+    { id: 'keyword' },
+  ],
+  aliases: {},
+  tooltips: {
+    1: tooltip(1, 'Base'),
+    2: tooltip(2, 'Base'),
+    3: tooltip(3, 'Base'),
+    4: tooltip(4, 'Own text'),
+    5: tooltip(5, 'Mod'),
+    6: tooltip(6, 'Old', {
+      archive: {
+        removedAt: '2026-12-01T00:00:00Z',
+        lastSeen: { name: 'Item 6', categoryId: 'weapon-part', manifestVersion: '1' },
+      },
+    }),
+    7: tooltip(7, 'Word'),
+    9: tooltip(9, 'Custom', { custom: { name: 'Custom', categoryId: 'none' } }),
+    [showcaseTooltipHash]: tooltip(showcaseTooltipHash, 'Showcase'),
+  },
+  aliasGroups: undefined,
+};
+
 it('lists what each hash shows, with the generator category ids and legacy types', () => {
-  const input: ReportItemsInput = {
-    // The editor's (historical) category ids, as in the pinned alias facts.
-    items: {
-      1: item(1, 'weapon-perk'),
-      2: item(2, 'weapon-perk-enhanced', 1),
-      3: item(3, 'weapon-perk'),
-      4: item(4, 'weapon-perk-enhanced', 3),
-      5: item(5, 'armor-mod-general'),
-      6: item(6, 'weapon-perk'),
-      7: item(7, 'keyword'),
-    },
-    categories: [
-      { id: 'weapon-part', legacyType: 'Weapon Perk' },
-      { id: 'enhanced-weapon-part', legacyType: 'Weapon Trait Enhanced' },
-      { id: 'armor-mod', legacyType: 'Armor Mod General' },
-      { id: 'keyword' },
-    ],
-    aliases: {},
-    tooltips: {
-      1: tooltip(1, 'Base'),
-      2: tooltip(2, 'Base'),
-      3: tooltip(3, 'Base'),
-      4: tooltip(4, 'Own text'),
-      5: tooltip(5, 'Mod'),
-      6: tooltip(6, 'Old', {
-        archive: {
-          removedAt: '2026-12-01T00:00:00Z',
-          lastSeen: { name: 'Item 6', categoryId: 'weapon-part', manifestVersion: '1' },
-        },
-      }),
-      7: tooltip(7, 'Word'),
-      9: tooltip(9, 'Custom', { custom: { name: 'Custom', categoryId: 'none' } }),
-      [showcaseTooltipHash]: tooltip(showcaseTooltipHash, 'Showcase'),
-    },
-    aliasGroups: undefined,
-  };
   const files = reportItemFiles(input, 'a'.repeat(40), 'b'.repeat(40));
   const picker = JSON.parse(files['report-items.json']!);
   const worker = JSON.parse(files['report-items.worker.json']!);
@@ -126,4 +127,23 @@ it('lists what each hash shows, with the generator category ids and legacy types
   });
   expect(worker.items[4]).toEqual({ owner: 3, langs: ['en'], variant: 'override:4' });
   expect(files['report-items.worker.json']).toBe(JSON.stringify(worker) + '\n');
+});
+
+it('reads items in either category namespace the same way', () => {
+  const current = Object.fromEntries(
+    Object.entries(input.items).map(([hash, entry]) => [
+      hash,
+      { ...entry, categoryId: currentCategoryKey(entry.categoryId) },
+    ]),
+  );
+  expect(reportItemFiles({ ...input, items: current }, 'a'.repeat(40), 'b'.repeat(40))).toEqual(
+    reportItemFiles(input, 'a'.repeat(40), 'b'.repeat(40)),
+  );
+});
+
+it('refuses an item without an icon, so the previous lists stay', () => {
+  const items = { ...input.items, 3: { ...input.items[3]!, icon: undefined } };
+  expect(() => reportItemFiles({ ...input, items }, 'a'.repeat(40), 'b'.repeat(40))).toThrow(
+    'Generator item 3 has no icon',
+  );
 });
