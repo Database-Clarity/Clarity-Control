@@ -527,9 +527,52 @@ describe('install.mjs', () => {
     expect(downgrade.status).not.toBe(0);
     expect(downgrade.stderr).toContain('cannot lower the installed publisher version 2 to 1');
     expect(downgrade.stderr).not.toContain('Lowering');
-    const unreadable = install('.', false, '--plan', { sourceSha: 'a'.repeat(40) });
-    expect(unreadable.status).not.toBe(0);
-    expect(unreadable.stderr).toContain('cannot read the installed publisher version');
+    // Neither a version nor names, or a present but invalid version: no readable floor.
+    const flag = ['--allow-capability-drop'];
+    for (const installed of [
+      { sourceSha: 'a'.repeat(40) },
+      { publisherVersion: null, capabilities: publisherVersion1Capabilities },
+      { publisherVersion: '2' },
+      { publisherVersion: 0 },
+      { publisherVersion: -1 },
+      { publisherVersion: 1.5 },
+    ]) {
+      const unreadable = install(
+        '.',
+        false,
+        '--plan',
+        installed,
+        undefined,
+        undefined,
+        undefined,
+        flag,
+      );
+      expect(unreadable.status, JSON.stringify(installed)).not.toBe(0);
+      expect(unreadable.stderr).toContain('cannot read the installed publisher version');
+    }
+  });
+  it('preserves an unknown installed capability name and refuses replacing it', () => {
+    const downgrade = install('.', false, '--plan', ['futureCapability']);
+    expect(downgrade.status).not.toBe(0);
+    expect(downgrade.stderr).toContain('cannot drop installed capability floors');
+    expect(downgrade.stderr).not.toContain('Dropping installed capabilities');
+    const floors = [...publisherVersion1Capabilities, 'futureCapability', 'otherFuture'];
+    const flag = ['--allow-capability-drop'];
+    const dropped = install(
+      '.',
+      false,
+      '--plan',
+      floors,
+      undefined,
+      undefined,
+      undefined,
+      flag,
+    );
+    expect(dropped.status, dropped.stderr).toBe(0);
+    expect(dropped.stderr).toContain(
+      'Dropping installed capabilities: futureCapability, otherFuture\n',
+    );
+    expect(dropped.stderr).not.toContain('Lowering');
   });
   it('lowers the installed version only with --allow-capability-drop, and says so', () => {
     const newer = { publisherVersion: 2 };

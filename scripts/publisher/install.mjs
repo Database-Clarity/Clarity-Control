@@ -81,20 +81,34 @@ if (
     .digest('hex') !== pin.sha256
 )
   throw new Error('PIN mismatch');
+const next = pinVersion(pin);
+if (next < 1) throw new Error('The template PIN declares no publisher version');
 const installedPinPath = join(checkout, '.publisher/PIN');
 if (existsSync(installedPinPath)) {
   const installedPin = JSON.parse(readFileSync(installedPinPath, 'utf8'));
-  // A PIN naming neither a version nor (before the version) capabilities has no readable floor.
-  if (installedPin?.publisherVersion === undefined && !Array.isArray(installedPin?.capabilities))
-    throw new Error('Publisher install cannot read the installed publisher version');
   const installed = pinVersion(installedPin);
-  const next = pinVersion(pin);
+  // No readable floor: an invalid version, or (before the version) no capability names either.
+  if (
+    installedPin?.publisherVersion !== undefined
+      ? installed === 0
+      : !Array.isArray(installedPin?.capabilities)
+  )
+    throw new Error('Publisher install cannot read the installed publisher version');
   if (next < installed && !allowDrop)
     throw new Error(
       `Publisher install cannot lower the installed publisher version ${installed} to ${next}`,
     );
   if (next < installed)
     console.error(`Lowering the installed publisher version ${installed} to ${next}`);
+  // Before the version, a build could declare a name outside version 1 (an unmerged or renamed
+  // feature): replacing it drops that behaviour, so it keeps the old name floor.
+  const dropped =
+    installedPin.publisherVersion === undefined
+      ? installedPin.capabilities.filter((name) => !(pin.capabilities ?? []).includes(name))
+      : [];
+  if (dropped.length && !allowDrop)
+    throw new Error('Publisher install cannot drop installed capability floors');
+  if (dropped.length) console.error(`Dropping installed capabilities: ${dropped.join(', ')}`);
 }
 const config = JSON.parse(readFileSync(resolve(configArg)));
 const installedConfig = join(checkout, '.publisher/config.json');
