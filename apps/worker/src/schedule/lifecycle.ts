@@ -41,13 +41,8 @@ import {
   refuseUnsupportedAliasGroups,
   withSandboxPointers,
 } from '../sandboxPointers.js';
-import { pinAppliesInactiveMoves, storedInactiveMoves } from '../inactiveMoves.js';
-import {
-  inactiveMovesPath,
-  isMovedInactive,
-  pinVersion,
-  selectedInactiveMoves,
-} from '@clarity/core';
+import { storedInactiveMoves } from '../inactiveMoves.js';
+import { inactiveMovesPath, isMovedInactive, pinVersion } from '@clarity/core';
 import { refuseHeldSetBonuses } from '../setBonusHold.js';
 import type { Env, Identity } from '../types.js';
 import {
@@ -214,11 +209,6 @@ export async function scheduleBatch(
     let aliases =
       state.extra[3] || pinMergesSandboxPointers(state.pin) ? saveAliases : generatorAliases!;
     const moves = storedInactiveMoves(state.extra[2]);
-    if (
-      Object.keys(selectedInactiveMoves(moves, hashes, aliases)).length &&
-      !pinAppliesInactiveMoves(state.pin)
-    )
-      throw new HttpError(422, 'The installed publisher is older than version 1');
     const pendingMoves: { hash: number; reason: string }[] = [];
     const markers = (state.extra[0]?.value ?? {}) as Record<string, string>;
     for (const hash of hashes)

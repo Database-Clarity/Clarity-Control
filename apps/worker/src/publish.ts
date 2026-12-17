@@ -15,7 +15,6 @@ import {
 import {
   pinAppliesInactiveMoves,
   pinRemovesCleared,
-  clearedStates,
   storedInactiveMoves,
 } from './inactiveMoves.js';
 import { z } from 'zod';
@@ -50,7 +49,6 @@ import {
   inactivePublishableHash,
   inactiveRemovalHash,
   inactiveMovesPath,
-  tooltipSchema,
   isMovedInactive,
   selectedInactiveMoves,
   resolveAlias,
@@ -348,20 +346,8 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
       );
       if (!fence && (value.globals || snapshot.trees[switches.scheduled() ? 1 : 0] != null))
         throw new HttpError(409, 'Complete the shared text migration before publishing.');
-      if (fence) {
-        // The publisher checks every in-place row. One from before cleared removals must not get one.
-        if (!pinRemovesCleared(pin)) {
-          const files = await github.files(
-            value.hashes.map((hash) => `tooltips/${hash}.json`),
-            snapshot.head,
-          );
-          const documents = files.flatMap((file) => (file ? tooltipSchema.parse(file.value) : []));
-          const moves = storedInactiveMoves(snapshot.files[3 + paths.length]);
-          if ((await clearedStates(github, snapshot.head, documents, moves)).size)
-            throw new HttpError(409, clearedPublisherMessage);
-        }
-        checkedHead = snapshot.head;
-      }
+      // The publisher checks every in-place row; an active fence already needs version 1.
+      if (fence) checkedHead = snapshot.head;
     }
     if (checkedHead !== snapshot.head) {
       // Sandbox picks join the aliases only for a publisher build that merges them itself, so the

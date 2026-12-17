@@ -139,11 +139,6 @@ export async function stageScheduledSave(
       trees: [{ path: `schedule/batches/${batchId}`, depth: 2 }, globalsListing],
     });
     requirePublisherVersion(state);
-    if (!pinStagesScheduledSaves(state.pin))
-      throw new HttpError(
-        422,
-        'Update the installed publisher before staging edits to this schedule',
-      );
     const batch = requireBatch(state, batchId);
     const prior = state.extra[1] ? scheduleRequestSchema.parse(state.extra[1].value) : undefined;
     if ('finish' in input && prior) {
