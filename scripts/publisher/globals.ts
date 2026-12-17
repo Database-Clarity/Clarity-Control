@@ -367,6 +367,15 @@ export class GlobalsPublisher {
       entrySchema.parse(this.read(tree, globalsReleasePaths.entry(cause.globalId)));
     }
   }
+  /** A run of an outgoing or a newer publisher never touches the globals. */
+  private assertInstalled(tree: Tree) {
+    const pin = this.publisher.read<{ sourceSha: string; sha256: string }>(tree, '.publisher/PIN');
+    if (
+      pin?.sourceSha !== this.options.publisherSha ||
+      pin.sha256 !== this.options.publisherDigest
+    )
+      throw new Error('Installed publisher does not match the running one');
+  }
   /** Refresh the compatibility documents after direct saves, in one DATA commit. */
   async maintainAuthored(expectedHead?: string) {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -375,6 +384,7 @@ export class GlobalsPublisher {
         throw new RefRace('Authored global source moved');
       const original = this.git.tree(head);
       requireGlobalsMode(this.publisher, original);
+      this.assertInstalled(original);
       const tree = { ...original };
       const sync = syncSchema.parse(this.read(tree, globalsReleasePaths.sync));
       try {

@@ -112,7 +112,7 @@ for (const marker of [
   if (!runtime.includes(marker))
     throw new Error(`Publisher runtime lacks in-place globals (${marker}); refusing its PIN`);
 for (const marker of [
-  'Installed publisher lacks globalsExportsV1',
+  'Installed publisher does not match the running one',
   'Expected aggregate 1, 2, or 3',
 ])
   if (!runtime.includes(marker))
