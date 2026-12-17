@@ -33553,10 +33553,10 @@ function requireDormantAssociationsEngine(repo2, tree) {
     throw new Error(missingDormantAssociationsEngineCapability);
 }
 function unloweredEntry(entries) {
-  const strings = (value2) => typeof value2 === "string" ? [value2] : value2 && typeof value2 === "object" ? Object.values(value2).flatMap(strings) : [];
+  const strings2 = (value2) => typeof value2 === "string" ? [value2] : value2 && typeof value2 === "object" ? Object.values(value2).flatMap(strings2) : [];
   const unlowered = (text) => /[\uE000\uE001]/.test(text) || findElementTags(text).length > 0 || text.includes("#{");
   for (const [hash2, entry] of Object.entries(entries))
-    if (strings(entry).some(unlowered)) return hash2;
+    if (strings2(entry).some(unlowered)) return hash2;
   return void 0;
 }
 
@@ -34022,6 +34022,12 @@ function withdrawalIssue(selected, previous, saved, published, documents, live) 
   );
   if (dependency) return `${dependency.name} still uses ${selected.name}.`;
 }
+function strings(value2) {
+  if (typeof value2 === "string") return value2;
+  if (!value2 || typeof value2 !== "object") return "";
+  return Object.entries(value2).map(([key, item]) => `${key}
+${strings(item)}`).join("\n");
+}
 var ReviewRun = class {
   constructor(pub, tree, live, stores, testNativeBaseEnhanced) {
     this.pub = pub;
@@ -34036,9 +34042,11 @@ var ReviewRun = class {
   stores;
   testNativeBaseEnhanced;
   documents;
-  imported;
+  importers;
   failures;
   secondaryUses;
+  texts;
+  mentioning = /* @__PURE__ */ new Map();
   get docs() {
     return this.documents ??= publishedDocuments(this.pub, this.tree, this.live);
   }
@@ -34049,16 +34057,52 @@ var ReviewRun = class {
     const row = this.live.perks[hash2];
     return row && "aliasOf" in row ? row.aliasOf : hash2;
   }
-  /** The tooltips each tooltip can import from, read loosely: any `from <hash>` in its text. */
-  get imports() {
-    return this.imported ??= new Map(
-      this.docs.map((doc) => [
-        doc.hash,
-        Object.values(doc.text).flatMap(
-          ({ text }) => [...text.matchAll(/from\s+(\d+)/g)].map((match) => this.canonical(Number(match[1])))
-        )
+  /** The text of each tooltip (numbers included), LIVE row, and global record. */
+  get text() {
+    const { published, saved } = this.stores;
+    return this.texts ??= {
+      docs: this.docs.map((doc) => [doc.hash, strings(doc.text)]),
+      rows: Object.values(this.live.perks).flatMap(
+        (row) => "editor" in row ? [[row.hash, strings(row.editor)]] : []
+      ),
+      entries: [...published.store.entries, ...saved.entries].map((entry) => [
+        entry,
+        strings(entry.definitions)
       ])
-    );
+    };
+  }
+  /** The tooltips, LIVE rows, and global records whose text contains this name. */
+  mentions(name2) {
+    let found = this.mentioning.get(name2);
+    if (!found) {
+      const has = (list) => list.flatMap(([item, text]) => text.includes(name2) ? [item] : []);
+      found = {
+        docs: has(this.text.docs),
+        rows: has(this.text.rows),
+        entries: has(this.text.entries)
+      };
+      this.mentioning.set(name2, found);
+    }
+    return found;
+  }
+  /** The tooltips and global records that can import this tooltip: any `from <hash>` in their text. */
+  importersOf(hash2) {
+    if (!this.importers) {
+      const index = /* @__PURE__ */ new Map();
+      const add = (text, add2) => {
+        for (const match of text.matchAll(/from\s+(\d+)/g)) {
+          const source2 = this.canonical(Number(match[1]));
+          let found = index.get(source2);
+          if (!found) index.set(source2, found = { docs: [], rows: [], entries: [] });
+          add2(found);
+        }
+      };
+      for (const [doc, text] of this.text.docs) add(text, (found) => found.docs.push(doc));
+      for (const [entry, text] of this.text.entries)
+        add(text, (found) => found.entries.push(entry));
+      this.importers = index;
+    }
+    return this.importers.get(this.canonical(hash2));
   }
   /** Tooltips that fail already with the published globals alone: every plan meets them. */
   get failing() {
@@ -34091,40 +34135,36 @@ var ReviewRun = class {
     return this.failures = failing;
   }
 };
-function reviewScope(review, live, published, saved, selected) {
+function reviewScope(review, published, selected) {
   const names = /* @__PURE__ */ new Set();
-  const add = (entry) => {
-    names.add(entry.name);
-    for (const { name: name2 } of entry.nameHistory) names.add(name2);
+  const scope = /* @__PURE__ */ new Set();
+  const namesToRead = [];
+  const hashesToRead = [];
+  const addEntry = (entry) => {
+    for (const name2 of [entry.name, ...entry.nameHistory.map(({ name: name3 }) => name3)])
+      if (!names.has(name2)) {
+        names.add(name2);
+        namesToRead.push(name2);
+      }
+  };
+  const addHash = (hash2) => {
+    if (scope.has(hash2)) return;
+    scope.add(hash2);
+    hashesToRead.push(hash2);
   };
   for (const entry of selected) {
-    add(entry);
+    addEntry(entry);
     const before = published.entries.find(({ id }) => id === entry.id);
-    if (before) add(before);
+    if (before) addEntry(before);
   }
-  const mentions = (text) => [...names].some((name2) => text.includes(name2));
-  const entries = [...published.entries, ...saved.entries];
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const entry of entries)
-      if (!names.has(entry.name) && Object.values(entry.definitions).some(({ body: body2 }) => mentions(body2))) {
-        add(entry);
-        grew = true;
-      }
-  }
-  const scope = new Set(review.failing);
-  for (const doc of review.docs)
-    if (Object.values(doc.text).some(({ text }) => mentions(text))) scope.add(doc.hash);
-  for (const row of Object.values(live.perks))
-    if ("editor" in row && Object.values(row.editor).some((cell) => mentions(cell.main) || mentions(cell.secondary)))
-      scope.add(row.hash);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const [hash2, from] of review.imports)
-      if (!scope.has(hash2) && from.some((source2) => scope.has(source2))) {
-        scope.add(hash2);
-        grew = true;
-      }
+  for (const hash2 of review.failing) addHash(hash2);
+  while (namesToRead.length || hashesToRead.length) {
+    const name2 = namesToRead.pop();
+    const found = name2 === void 0 ? review.importersOf(hashesToRead.pop()) : review.mentions(name2);
+    if (!found) continue;
+    for (const entry of found.entries) addEntry(entry);
+    for (const hash2 of found.docs) addHash(hash2);
+    for (const hash2 of found.rows) addHash(hash2);
   }
   return scope;
 }
@@ -34148,7 +34188,7 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
   });
   assertHistoricalSecondaries(pub, tree, live, selected, void 0, review?.secondaries);
   const allDocs = review?.docs ?? publishedDocuments(pub, tree, live);
-  const scope = review && reviewScope(review, live, published.store, saved, selected);
+  const scope = review && reviewScope(review, published.store, selected);
   const liveDocs = scope ? allDocs.filter(({ hash: hash2 }) => scope.has(hash2)) : allDocs;
   const globals2 = new GlobalsPublisher(pub);
   const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
