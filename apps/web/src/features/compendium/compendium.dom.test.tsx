@@ -1956,6 +1956,81 @@ it('does no parsing or invalidation for unchanged focus, unrelated keys or selec
 });
 
 
+describe('storedInputs after the API address changes', () => {
+  const dataset = 'moved-dataset';
+  const now = 'https://api.example';
+  const at = (api: string, user?: number) => reviewStorageKey(`${dataset}|${api}`, user);
+  const decided = (hash: number) =>
+    JSON.stringify({
+      ...emptyProgress(),
+      decisions: { [hash]: { kind: 'no-equivalent', fingerprint: 'source' } },
+    });
+  async function decisionsAfter(stored: Record<string, string>, user: number) {
+    vi.resetModules();
+    const values = new Map(Object.entries(stored));
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value);
+      },
+      key: (index: number) => [...values.keys()][index] ?? null,
+      get length() {
+        return values.size;
+      },
+    });
+    const { storedInputs } = await import('./storedInputs');
+    const { progress } = storedInputs('moved', now, user, dataset).getSnapshot();
+    const { progressKey } = await import('./reviewProgress');
+    return {
+      decisions: Object.keys(progress.decisions),
+      values,
+      inUse: progressKey(dataset, now, user),
+    };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps this account’s decisions, and only theirs', async () => {
+    const stored = {
+      [at('https://old.example', 2)]: decided(22),
+      [at('read-only', 1)]: decided(99),
+      [reviewStorageKey('other-dataset|https://old.example', 1)]: decided(98),
+      [at('https://old.example', 1)]: decided(11),
+    };
+    const { decisions, values } = await decisionsAfter(stored, 1);
+    expect(decisions).toEqual(['11']);
+    expect(values.get(at('https://old.example', 1))).toBe(decided(11));
+    expect((await decisionsAfter(stored, 3)).decisions).toEqual([]);
+  });
+
+  it('keeps using the earlier record and never copies it', async () => {
+    const earlier = at('https://old.example', 1);
+    const first = await decisionsAfter({ [earlier]: decided(11) }, 1);
+    // The review page reads and writes this key, so every tab and build shares one record.
+    expect(first).toMatchObject({ decisions: ['11'], inUse: earlier });
+    expect([...first.values]).toEqual([[earlier, decided(11)]]);
+  });
+
+  it('chooses the fullest readable earlier record, whatever the storage order', async () => {
+    const records = [
+      [at('https://a.example', 1), JSON.stringify(emptyProgress())],
+      [at('https://b.example', 1), '{broken'],
+      [at('https://c.example', 1), decided(11)],
+    ] as const;
+    for (const stored of [records, [...records].reverse()])
+      expect((await decisionsAfter(Object.fromEntries(stored), 1)).decisions).toEqual(['11']);
+    expect(await decisionsAfter({ [records[1][0]]: '{broken' }, 1)).toMatchObject({
+      decisions: [],
+      inUse: at(now, 1),
+    });
+  });
+
+  it('never replaces progress already stored for the new address', async () => {
+    const stored = { [at('https://old.example', 1)]: decided(11), [at(now, 1)]: decided(12) };
+    expect((await decisionsAfter(stored, 1)).decisions).toEqual(['12']);
+  });
+});
+
+
 describe("useGuidance", () => {
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

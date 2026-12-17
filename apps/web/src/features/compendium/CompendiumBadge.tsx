@@ -10,7 +10,7 @@ import { preparedEvidence, warmPreparedProposals, reviewedEntries } from './revi
 import { peekMatchingSession, prewarmMatchingSession } from './matchingSession';
 import { approvedSourceChanged } from './approvalEvidence';
 import { useSharedDecisionSnapshot } from './sharedDecisions';
-import { readProgress, reviewStorageKey } from './reviewProgress';
+import { progressKey, readProgress } from './reviewProgress';
 import { bundleUrl } from '../../services/bundle';
 import { compendiumDataUrl, pendingCompendiumWorker } from '../../services/compendium';
 import { apiUrl } from '../../services/api';
@@ -95,8 +95,9 @@ export function CompendiumWarmup() {
       () => groupManifestItems(editor.items, editor.aliases),
       () => {
         try {
-          const key = reviewStorageKey(
-            `${bundleUrl}|${compendiumDataUrl}|${apiUrl ?? 'read-only'}`,
+          const key = progressKey(
+            `${bundleUrl}|${compendiumDataUrl}`,
+            apiUrl ?? 'read-only',
             userId,
           );
           reviewedEntries(evidence(), readProgress(localStorage, key));
