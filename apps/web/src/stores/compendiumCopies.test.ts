@@ -131,9 +131,7 @@ beforeEach(async () => {
       const url = String(input);
       requests.push(url);
       if (url.includes('/bundle.json'))
-        return served.bundle
-          ? Response.json(served.bundle)
-          : new Response('', { status: 503 });
+        return served.bundle ? Response.json(served.bundle) : new Response('', { status: 503 });
       if (url.includes('/compendium-copies.json') && served.copies)
         return Response.json(served.copies);
       return new Response('', { status: 404 });
@@ -380,38 +378,85 @@ it('adopts a signed-out draft that was stored before the copies loaded', async (
   expect(await app.draftStorage.read()).toEqual({});
 });
 
-it('lets two tabs store the same draft whole once the copies arrive', async () => {
-  served.copies = undefined;
-  await state().load();
-  const first = app.useDraftStore.getState();
-  await first.activate(7);
-  first.edit(shown(10), 'en', 'Mine', 'alice');
-  await first.flush();
+/** A BroadcastChannel whose messages arrive only when `deliver` is called. */
+function heldChannel() {
+  const open = new Set<Channel>();
+  const held: (() => void)[] = [];
+  class Channel {
+    onmessage?: (event: { data: unknown }) => void;
+    constructor() {
+      open.add(this);
+    }
+    postMessage(data: unknown) {
+      held.push(() => open.forEach((other) => other !== this && other.onmessage?.({ data })));
+    }
+    close() {
+      open.delete(this);
+    }
+  }
+  vi.stubGlobal('BroadcastChannel', Channel);
+  return {
+    get waiting() {
+      return held.length;
+    },
+    async deliver() {
+      for (const send of held.splice(0)) send();
+      // The tabs look at what is stored before they decide.
+      for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+    },
+  };
+}
 
-  const tabs = [await load(), await load()];
-  for (const tab of tabs) {
-    tab.fillDraftCopies(tab.useDraftStore);
-    await tab.useDataStore.getState().load();
-    await tab.useDraftStore.getState().activate(7);
-  }
-  served = files(saved());
-  for (const tab of tabs) {
-    app = tab;
-    await until(() => state().copies === 'ready');
-    await tab.useDraftStore.getState().flush();
-  }
-  for (const tab of tabs) {
-    expect(tab.useDraftStore.getState().error).toBeNull();
-    expect(tab.useDraftStore.getState().drafts[10]!.base).toEqual(saved()[10]);
-  }
-  // A different draft is still never overwritten.
-  const [one, two] = tabs.map((tab) => tab.useDraftStore.getState());
-  one!.edit(saved()[10], 'en', 'One', 'alice');
-  await one!.flush();
-  two!.edit(saved()[10], 'en', 'Two', 'alice');
-  await two!.flush();
-  expect(tabs[1]!.useDraftStore.getState().error).toContain('NOT safely stored');
-});
+it.each([
+  ['first', 'after each write'],
+  ['first', 'after both writes'],
+  ['first', 'while the second writes'],
+  ['second', 'after each write'],
+  ['second', 'after both writes'],
+  ['second', 'while the second writes'],
+])(
+  'lets two tabs store the same draft whole: the %s one first, messages %s',
+  async (order, when) => {
+    const channel = heldChannel();
+    served.copies = undefined;
+    await state().load();
+    const first = app.useDraftStore.getState();
+    await first.activate(7);
+    first.edit(shown(10), 'en', 'Mine', 'alice');
+    await first.flush();
+
+    const tabs = [await load(), await load()];
+    for (const tab of tabs) {
+      tab.fillDraftCopies(tab.useDraftStore);
+      await tab.useDataStore.getState().load();
+      await tab.useDraftStore.getState().activate(7);
+    }
+    if (order === 'second') tabs.reverse();
+    served = files(saved());
+    for (const tab of tabs) {
+      app = tab;
+      await until(() => state().copies === 'ready');
+      if (when === 'while the second writes') await channel.deliver();
+      await tab.useDraftStore.getState().flush();
+      if (when === 'after each write') await channel.deliver();
+    }
+    await channel.deliver();
+    expect(channel.waiting).toBe(0);
+    for (const tab of tabs) {
+      expect(tab.useDraftStore.getState()).toMatchObject({ error: null, external: false });
+      expect(tab.useDraftStore.getState().drafts[10]!.base).toEqual(saved()[10]);
+    }
+    // A different draft is still never overwritten.
+    const [one, two] = tabs.map((tab) => tab.useDraftStore.getState());
+    one!.edit(saved()[10], 'en', 'One', 'alice');
+    await one!.flush();
+    await channel.deliver();
+    expect(tabs.map((tab) => tab.useDraftStore.getState().external)).toEqual([false, true]);
+    two!.edit(saved()[10], 'en', 'Two', 'alice');
+    await two!.flush();
+    expect(tabs[1]!.useDraftStore.getState().error).toContain('NOT safely stored');
+  },
+);
 
 it('merges a pending draft from another tab without dropping or inventing a link', () => {
   const pending = { ...link('Copy'), snapshot: app.pendingCell('1'.repeat(32)) };

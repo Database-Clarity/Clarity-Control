@@ -5,7 +5,7 @@ import type { Tooltip } from '@clarity/core';
 import { reconcileDrafts } from '../features/conflicts/rebase';
 import { browserIO, clearMoved, collectSnapshot } from '../features/migrate/storage';
 import { createDraftStore } from '../stores/drafts';
-import { createIndexedDbStorage, userDraftKey } from './draftStorage';
+import { createIndexedDbStorage, draftsSchema, userDraftKey } from './draftStorage';
 import { reconcileSaved } from './save/drafts';
 
 // A later version keeps drafts of globals in the tooltip buckets, under `g_<id>`. Whatever this
@@ -23,7 +23,8 @@ const later = { shape: 'unknown here', next: { hash: 'x' }, list: [1, null, { b:
 const global = { g_damage0001: later };
 const account = userDraftKey('7');
 
-function bucket(key: string, value?: object): Promise<Record<string, unknown>> {
+/** Reads a bucket, after storing `value` in it; `null` deletes it. */
+function bucket(key: string, value?: object | null): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open('clarity-editor-v2', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('drafts');
@@ -32,6 +33,7 @@ function bucket(key: string, value?: object): Promise<Record<string, unknown>> {
       const transaction = open.result.transaction('drafts', 'readwrite');
       const store = transaction.objectStore('drafts');
       if (value) store.put(value, key);
+      if (value === null) store.delete(key);
       const read = store.get(key);
       transaction.oncomplete = () => {
         open.result.close();
@@ -129,4 +131,85 @@ it('names a global’s draft as left behind when the drafts move to the new addr
   await expectStored(account, []);
   // The other side can already hold one, and still receives drafts.
   expect(await io.open(account).read()).toEqual({});
+});
+
+/** One message from another tab, delivered now; the tab then looks at what is stored. */
+function messages() {
+  const open = new Set<{ onmessage?: (event: { data: unknown }) => void }>();
+  vi.stubGlobal(
+    'BroadcastChannel',
+    class {
+      onmessage?: (event: { data: unknown }) => void;
+      constructor() {
+        open.add(this);
+      }
+      postMessage() {}
+      close() {
+        open.delete(this);
+      }
+    },
+  );
+  return () =>
+    open.forEach((channel) => channel.onmessage?.({ data: { key: account, origin: 'x' } }));
+}
+const settle = async () => {
+  for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+};
+
+it('judges a message that arrives during its own write by what is stored', async () => {
+  const message = messages();
+  await bucket(account, { 10: draft(10) });
+  const state = tab('a').getState;
+  await state().activate(7);
+
+  // About something this tab already has, before, during, and after the write.
+  state().edit(draft(10).base, 'en', 'Mine', 'alice');
+  message();
+  await state().flush();
+  message();
+  await settle();
+  expect(state()).toMatchObject({ error: null, external: false });
+
+  // About a newer change, stored right behind this tab's write, while that write still runs.
+  const newer = { 10: draft(10, 'Theirs') };
+  let theirs: Promise<unknown> | undefined;
+  const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+    this: IDBObjectStore,
+    ...args
+  ) {
+    const request = this.put(...args);
+    theirs = bucket(account, newer);
+    message();
+    return request;
+  });
+  state().edit(draft(10).base, 'en', 'Mine again', 'alice');
+  await state().flush();
+  await theirs;
+  await settle();
+  put.mockRestore();
+  expect(state()).toMatchObject({ error: null, external: true });
+
+  // This tab has not seen it, so its next write is a conflict and replaces nothing.
+  state().edit(draft(10).base, 'en', 'Mine once more', 'alice');
+  await state().flush();
+  expect(state()).toMatchObject({ error: expect.stringContaining('Another tab'), external: true });
+  expect(await bucket(account)).toEqual(newer);
+});
+
+it('reports a conflict when the stored drafts are gone or are not JSON', async () => {
+  for (const stored of [undefined, { 10: draft(10), g_a: new Date() }, { g_a: 1n }]) {
+    await bucket(account, { 10: draft(10) });
+    const state = tab('a').getState;
+    await state().activate(7);
+    await bucket(account, stored ?? null);
+    state().edit(draft(10).base, 'en', 'Mine', 'alice');
+    await state().flush();
+    expect(state().error).toContain('Another tab changed local drafts');
+  }
+});
+
+it('reads only plain objects as drafts', () => {
+  for (const value of [new Date(), new Map(), new Set(), [], 'x'])
+    expect(draftsSchema.safeParse(value).success).toBe(false);
+  expect(draftsSchema.parse(global)).toEqual({});
 });

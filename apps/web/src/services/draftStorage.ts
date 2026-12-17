@@ -11,7 +11,6 @@ import {
   translationRevisionsSchema,
   type TranslationRevisions,
 } from '../../../../packages/core/src/translationRevision';
-import { fillCopies } from './compendiumCopies';
 import { isPendingLink, pendingCell } from './pendingCopy';
 
 export const draftSchema = z.object({
@@ -41,10 +40,7 @@ const globalDrafts = (stored: unknown, keep: boolean) =>
   Object.fromEntries(Object.entries(stored ?? {}).filter(([key]) => key.startsWith('g_') === keep));
 
 export const draftsSchema = z.preprocess(
-  (stored) =>
-    stored && typeof stored === 'object' && !Array.isArray(stored)
-      ? globalDrafts(stored, false)
-      : stored,
+  (stored) => (z.core.util.isPlainObject(stored) ? globalDrafts(stored, false) : stored),
   z
     .record(z.string(), draftSchema)
     .refine(
@@ -96,7 +92,6 @@ function fromStored(drafts: Drafts): Drafts {
         const { copy, ...link } = ref;
         draft[side] = { ...draft[side], compendium: { ...link, snapshot: pendingCell(copy) } };
       }
-      fillCopies([draft.base, draft.next]);
       return [key, draft];
     }),
   );
@@ -243,8 +238,8 @@ export interface DraftStorage {
    */
   forUser?(userId: string): DraftStorage;
   /**
-   * Calls back when ANOTHER tab wrote this bucket (never for this tab's own writes). Optional so
-   * single-tab doubles keep working. Returns the stop function.
+   * Calls back when ANOTHER tab left this bucket different from what this tab last read or wrote.
+   * Optional so single-tab doubles keep working. Returns the stop function.
    */
   subscribe?(listener: () => void): () => void;
 }
@@ -261,6 +256,15 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onblocked = () =>
       reject(new Error('Draft storage upgrade blocked. Close other editor tabs.'));
   });
+}
+
+/** Whether two tabs stored the same drafts; a missing value, or one that is not JSON, never is. */
+function sameStored(a: unknown, b: unknown): boolean {
+  try {
+    return stableStringify(a) === stableStringify(b);
+  } catch {
+    return false;
+  }
 }
 
 const channelName = 'clarity-drafts-written';
@@ -301,6 +305,35 @@ export function createIndexedDbBucket(
   users?: Map<string, DraftStorage>,
 ): DraftStorage {
   let expected: string | undefined;
+  /** Whether the stored value is still the one this tab last read or wrote. */
+  const isExpected = (stored: unknown) => {
+    try {
+      return JSON.stringify(stored ?? {}) === expected;
+    } catch {
+      return false;
+    }
+  };
+  /** Runs `decide` when the transaction completes, so in order with this tab's writes. */
+  async function load<T>(decide: (stored: unknown) => T): Promise<T> {
+    const db = await openDatabase();
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const transaction = db.transaction('drafts', 'readonly');
+        const request = transaction.objectStore('drafts').get(key);
+        transaction.oncomplete = () => {
+          try {
+            resolve(decide(request.result));
+          } catch (error) {
+            reject(error);
+          }
+        };
+        transaction.onabort = () => reject(transaction.error ?? new Error('Draft read aborted'));
+        transaction.onerror = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
   let announcer: BroadcastChannel | undefined;
   /** Tells the other tabs this bucket changed. Best effort: the write itself already succeeded. */
   const announce = () => {
@@ -329,30 +362,19 @@ export function createIndexedDbBucket(
       if (!channel) return () => undefined;
       channel.onmessage = (event: MessageEvent) => {
         const message = event.data as { key?: unknown; origin?: unknown } | null;
-        if (message?.key === key && message.origin !== origin) listener();
+        if (message?.key !== key || message.origin === origin) return;
+        // The message only says that something was written, and can be late: what is stored decides.
+        load((stored) => isExpected(stored) || listener()).catch(listener);
       };
       return () => channel.close();
     },
-    async read() {
-      const db = await openDatabase();
-      try {
-        return await new Promise<Drafts>((resolve, reject) => {
-          const transaction = db.transaction('drafts', 'readonly');
-          const request = transaction.objectStore('drafts').get(key);
-          transaction.oncomplete = () => {
-            const parsed = schema.safeParse(request.result ?? {});
-            if (parsed.success) {
-              expected = JSON.stringify(request.result ?? {});
-              resolve(parsed.data);
-            } else reject(new Error(`Stored drafts are invalid: ${parsed.error.message}`));
-          };
-          transaction.onabort = () => reject(transaction.error ?? new Error('Draft read aborted'));
-          transaction.onerror = () => reject(transaction.error);
-        });
-      } finally {
-        db.close();
-      }
-    },
+    read: () =>
+      load((stored) => {
+        const parsed = schema.safeParse(stored ?? {});
+        if (!parsed.success) throw new Error(`Stored drafts are invalid: ${parsed.error.message}`);
+        expected = JSON.stringify(stored ?? {});
+        return parsed.data;
+      }),
     async write(drafts) {
       const db = await openDatabase();
       try {
@@ -362,23 +384,25 @@ export function createIndexedDbBucket(
           const request = store.get(key);
           let conflict = false;
           let value: object = drafts;
+          let shared = false;
           request.onsuccess = () => {
             value = { ...globalDrafts(request.result, true), ...drafts };
-            // Another tab may have stored these very drafts: both fill in a copy that arrived.
-            if (
-              expected === undefined ||
-              (JSON.stringify(request.result ?? {}) !== expected &&
-                stableStringify(request.result) !== stableStringify(value))
-            ) {
-              conflict = true;
-              transaction.abort();
+            if (isExpected(request.result)) {
+              store.put(value, key);
               return;
             }
-            store.put(value, key);
+            // Another tab may have stored these very drafts: both fill in a copy that arrived.
+            shared = expected !== undefined && sameStored(request.result, value);
+            if (shared) {
+              value = request.result as object;
+              return;
+            }
+            conflict = true;
+            transaction.abort();
           };
           transaction.oncomplete = () => {
             expected = JSON.stringify(value);
-            announce();
+            if (!shared) announce();
             resolve();
           };
           transaction.onabort = () =>
