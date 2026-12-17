@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { bundleUrl } from '../../services/bundle';
 import { compendiumDataUrl } from '../../services/compendium';
@@ -12,7 +12,6 @@ import { reviewKey } from '../../stores/previewReview';
 import { deviceKey, layoutKey, settingsKey } from '../../stores/settings';
 import { advanceKey } from '../compendium/advanceSetting';
 import { emptyProgress, reviewStorageKey } from '../compendium/reviewProgress';
-import { writeGlobalDraft } from '../globals/globalDrafts';
 import { landingPrefs } from './landing';
 import { mergePrefs, mergeSnapshot } from './merge';
 import { movedStart } from './moved';
@@ -279,6 +278,22 @@ describe('every kind of unsaved work', () => {
     expect(buckets.get(batchBucket)).toEqual({});
   });
 
+  it('moves a draft stored while its Compendium copy was loading, with the name of that copy', async () => {
+    const link = {
+      gid: '1',
+      rowKey: 'Row',
+      snapshotAt: '2026-10-01T00:00:00Z',
+      copy: 'a'.repeat(32),
+    };
+    const pending = { ...draft(1, 'mine'), pendingLinks: { base: link, next: link } };
+    const old = memoryIO({ 'tooltips:user:7': { 1: pending } });
+    const { snapshot: sent, unreadable } = await collectSnapshot(old.io);
+    expect(unreadable).toEqual([]);
+    const target = memoryIO();
+    for (let time = 0; time < 2; time++) await applySnapshot(sent, target.io);
+    expect(target.buckets.get('tooltips:user:7')).toEqual({ 1: pending });
+    expect(target.writes).toEqual(['tooltips:user:7']);
+  });
   it('a batch draft that differs is never parked among the tooltip drafts', async () => {
     const { io, writes } = memoryIO({ [batchBucket]: { [batch]: draft(5, 'mine') } });
     const { outcome } = await applySnapshot(
@@ -290,9 +305,11 @@ describe('every kind of unsaved work', () => {
   });
 
   it('brings the choices of an open conflict only with their draft', async () => {
+    const id = 'g_0123456789abcdef';
     const sent = snapshot(
-      { [account]: { '1': draft(1, 'a'), '2': draft(2, 'b'), '3': draft(3, 'c') } },
+      { [account]: { '1': draft(1, 'a'), '2': draft(2, 'b'), '3': draft(3, 'c'), [id]: draft(2, 'd') } },
       {
+        [conflictSessionKey('7', id)]: 'a global',
         [conflictSessionKey('7', 1)]: 'one',
         [conflictSessionKey('7', 2)]: 'two',
         [conflictSessionKey('7', 3)]: 'three',
@@ -306,6 +323,7 @@ describe('every kind of unsaved work', () => {
     await applySnapshot(sent, io);
     // 1 landed in the account, 2 was set aside signed out, and 3 found no place.
     expect(store).toEqual({
+      [conflictSessionKey('7', id)]: 'a global',
       [conflictSessionKey('7', 1)]: 'one',
       [conflictSessionKey('signed-out', 2)]: 'two',
     });
@@ -360,13 +378,13 @@ describe('every kind of unsaved work', () => {
   });
 
   it('adds global drafts, keeps one that differs, and says what stayed behind', async () => {
-    const written: Record<string, string> = {};
-    vi.stubGlobal('localStorage', {
-      setItem: (key: string, value: string) => void (written[key] = value),
-    });
-    for (const lang of ['en', 'de', 'fr'])
-      writeGlobalDraft('7', `g-0123456789abcdef:${lang}`, { body: lang, revision: 'r' });
-    vi.unstubAllGlobals();
+    // Stored like this before globals shared the ordinary drafts; the new site moves them over.
+    const written = Object.fromEntries(
+      ['en', 'de', 'fr'].map((lang) => [
+        `clarity:global-draft:alice:g_0123456789abcdef:${lang}`,
+        JSON.stringify({ body: lang, revision: 'r' }),
+      ]),
+    );
     const [en, de, fr] = Object.keys(written);
     const { io, store } = memoryIO({}, { [de!]: '{"body":"mine"}' });
     const full = {
@@ -805,7 +823,6 @@ describe('storage census', () => {
     'features/compendium/useGuidance.ts',
     'features/compendium/useReviewProgress.ts',
     'features/editor/suggest/recent.ts',
-    'features/globals/globalDrafts.ts',
     'features/history/diffPreference.ts',
     'features/lost-text/LostTextPage.tsx',
     'features/lost-text/decisions.ts',

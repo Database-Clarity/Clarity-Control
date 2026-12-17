@@ -13,13 +13,13 @@ import {
   validateTooltip,
   type Lang,
   type Tooltip,
-  type TooltipValidationIssue,
 } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { publishedEnglish } from '../publishedEnglish';
 import type { EditorData } from '../../stores/data';
 import type { Change } from '../api';
 import { saveDependencies } from './dependencies';
+import { globalIssues, splitGlobals, type SaveIssue } from './globalChanges';
 import type { LiveFallback } from './fallback';
 
 /** The tooltip with conflict blocks reduced to "mine", so validation sees real text only. */
@@ -34,8 +34,8 @@ function withoutMarkers(tooltip: Tooltip): Tooltip {
 }
 
 /** One error per language that still carries conflict markers: saving them would publish them. */
-export function conflictMarkerIssues(changes: Change[]): TooltipValidationIssue[] {
-  return changes.flatMap(({ next }) =>
+export function conflictMarkerIssues(changes: Change[]): SaveIssue[] {
+  return changes.flatMap(({ next, global }) =>
     languages.flatMap((lang) => {
       const found = countConflicts(next.text[lang]?.text ?? '');
       return found > 0
@@ -47,6 +47,7 @@ export function conflictMarkerIssues(changes: Change[]): TooltipValidationIssue[
               to: 0,
               hash: next.hash,
               lang,
+              ...(global && { global }),
             },
           ]
         : [];
@@ -89,7 +90,10 @@ export function validateChanges(
   fallback: LiveFallback = {},
   /** Whether this save may clear the English text of a published tooltip. */
   clearing = false,
-): TooltipValidationIssue[] {
+): SaveIssue[] {
+  const globals = splitGlobals(changes, data, withoutMarkers);
+  const markers = conflictMarkerIssues(changes.filter((change) => change.global));
+  if (globals) ({ changes, data } = globals);
   const tooltips = { ...data.bundle.tooltips };
   for (const change of changes) {
     if (resolveAlias(change.hash, data.aliases) !== change.hash) {
@@ -109,7 +113,15 @@ export function validateChanges(
         before[change.hash] = base;
     } else delete before[change.hash];
   }
-  const dependencies = saveDependencies(changes, before, tooltips, data, fallback);
+  Object.assign(tooltips, globals?.after);
+  const dependencies = saveDependencies(
+    changes,
+    before,
+    tooltips,
+    data,
+    fallback,
+    globals?.changed,
+  );
   const issues = changes.flatMap(({ base, next: unmasked }) => {
     const next = tooltips[unmasked.hash]!;
     const live = base && liveBase(withoutMarkers(base));
@@ -139,7 +151,7 @@ export function validateChanges(
       // tooltip with unwritten English is never refused.
       ...validateTooltip(next, (lang) => dependencies.globalsFor(next.hash, lang), live, {
         aliases: data.aliases,
-        affectedBy: dependencies.affectedBy,
+        affectedBy: (reads) => dependencies.affectedBy(reads, next.hash),
       })
         .map((issue) =>
           !base && issue.lang === 'en' && issue.message === emptyEnglishMessage
@@ -182,5 +194,10 @@ export function validateChanges(
         ),
     ];
   });
-  return [...issues, ...dependencies.outsideIssues()];
+  return [
+    ...issues,
+    ...dependencies.outsideIssues(),
+    ...markers,
+    ...(globals ? globalIssues(globals, tooltips, data, dependencies.globalsFor) : []),
+  ];
 }

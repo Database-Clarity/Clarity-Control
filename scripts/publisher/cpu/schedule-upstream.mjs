@@ -87,6 +87,16 @@ export async function fetch(input, init) {
     return respond('sha', () => ({ sha }));
   if (url.pathname.includes('/git/refs/heads/') && method === 'PATCH')
     return respond('ref', () => ({ object: { sha } }));
+  if (url.pathname.includes('/contents/schedule/batches/') && method === 'GET') {
+    const dir = url.pathname.slice(url.pathname.indexOf('/contents/') + '/contents/'.length);
+    return respond(`contents:${dir}`, () => {
+      const { files } = globalThis.__scheduleCpu;
+      const prefix = `${dir}/tooltips/`;
+      return [...files.keys()].some((path) => path.startsWith(prefix))
+        ? [{ name: 'tooltips', type: 'dir', sha }]
+        : [];
+    });
+  }
   if (url.pathname.includes('/contents/publish/kicks/') && method === 'PUT')
     return respond('kick', () => ({ commit: { sha } }), 201);
   throw new Error(`CPU fixture blocked ${method} ${url.pathname}`);

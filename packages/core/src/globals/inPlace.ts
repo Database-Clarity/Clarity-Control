@@ -17,6 +17,8 @@ import type { MarkupGlobals } from '../markup/types.js';
 import type { GlobalRecord } from './model.js';
 import { importsShowcase } from '../showcasePublication.js';
 import { showcaseTooltipHash } from '../markup/showcase.js';
+import type { Aliases } from '../aliases.js';
+import { gluedNumberIssues } from '../validation/numbers.js';
 
 type Kind = GlobalRecord['kind'];
 type Definition = { body: string; updatedAt?: string; sourceUpdatedAt?: string };
@@ -163,6 +165,12 @@ export function globalsInPlaceSaveIssue(
     )
   )
     return 'Move the shared note outside the named export.';
+}
+
+/** What a save refuses in the text of a tooltip, for the text of a global. */
+export function globalTextIssue(body: string, aliases?: Aliases): string | undefined {
+  if (importsShowcase(body, aliases)) return 'The Feature showcase cannot be imported.';
+  return gluedNumberIssues(body)[0]?.message ?? globalsInPlaceSaveIssue(body);
 }
 
 /** Build resolver inputs from the saved catalogue, excluding withdrawn entries. */

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { vi } from 'vitest';
-import { type Aliases, type Permissions, type Tooltip } from '@clarity/core';
+import { withDataVersion, type Aliases, type Permissions, type Tooltip } from '@clarity/core';
 import worker from '../src/index.js';
 import { signToken } from '../src/crypto.js';
 import type { Env } from '../src/types.js';
@@ -126,9 +126,6 @@ export class Fixture {
   accountLookups = 0;
   /** Kick files created through the Contents API (by request path). */
   kicks = new Set<string>();
-  /** Raw global Blob field overrides by repository path (binary/truncated/size probes). */
-  rawOverrides = new Map<string, Record<string, unknown>>();
-  configEntriesOverride?: unknown;
 
   constructor(privateKey: string) {
     this.env = {
@@ -224,7 +221,7 @@ export class Fixture {
       this.env.SESSION_SECRET,
     );
     return worker.fetch(
-      new Request(`https://api.example${path}`, {
+      new Request(`https://api.example${withDataVersion(path, method)}`, {
         method,
         headers: { Authorization: `Bearer ${token}`, Origin: this.env.SITE_ORIGIN },
         ...(value === undefined
@@ -267,22 +264,8 @@ export class Fixture {
     return this.wrapBase64 ? `${(base64.match(/.{1,60}/g) ?? []).join('\n')}\n` : base64;
   }
 
-  /** Exact committed bytes of a JSON value, as the Worker writes it. */
-  private rawFields(path: string, value: unknown) {
-    const text = `${JSON.stringify(value, null, 2)}\n`;
-    return {
-      oid: blobOid(value),
-      byteSize: Buffer.byteLength(text, 'utf8'),
-      isBinary: false,
-      isTruncated: false,
-      text,
-      ...this.rawOverrides.get(path),
-    };
-  }
-
   /** Deterministic stand-in for a Git tree OID: changes whenever any file below it changes. */
   treeOid(files: Record<string, unknown>, path: string): string | null {
-    if (path === 'config') return this.rawTree(files, path)?.oid ?? null;
     const prefix = `${path}/`;
     const items = Object.keys(files)
       .filter((name) => name.startsWith(prefix))
@@ -293,106 +276,17 @@ export class Fixture {
       .digest('hex');
   }
 
-  private rawTree(
-    files: Record<string, unknown>,
-    path: string,
-  ): { oid: string; entries: { nameRaw: string; mode: number; oid: string }[] } | null {
-    const prefix = `${path}/`;
-    const names = new Set(
-      Object.keys(files)
-        .filter((file) => file.startsWith(prefix))
-        .map((file) => file.slice(prefix.length).split('/')[0]!),
-    );
-    if (!names.size) return null;
-    const entries = [...names].map((name) => {
-      const child = `${prefix}${name}`;
-      return Object.hasOwn(files, child)
-        ? { name, mode: 0o100644, oid: blobOid(files[child]) }
-        : { name, mode: 0o40000, oid: this.rawTree(files, child)!.oid };
-    });
-    entries.sort((a, b) =>
-      Buffer.compare(
-        Buffer.from(a.name + (a.mode === 0o40000 ? '/' : '')),
-        Buffer.from(b.name + (b.mode === 0o40000 ? '/' : '')),
-      ),
-    );
-    const bytes = Buffer.concat(
-      entries.flatMap(({ name, mode, oid }) => [
-        Buffer.from(`${mode.toString(8)} ${name}\0`),
-        Buffer.from(oid, 'hex'),
-      ]),
-    );
-    return {
-      oid: createHash('sha1').update(`tree ${bytes.length}\0`).update(bytes).digest('hex'),
-      entries: entries.map(({ name, ...entry }) => ({
-        ...entry,
-        nameRaw: Buffer.from(name).toString('base64'),
-      })),
-    };
-  }
-
   private graphql(raw: unknown): Response {
     this.graphqlCalls++;
     const input = z
       .object({ query: z.string(), variables: z.record(z.string(), z.string()) })
       .parse(raw);
     const repository: Record<string, unknown> = {};
-    if (input.query.startsWith('query GlobalsObserve(')) {
-      const files = this.current();
-      const target: Record<string, unknown> = { oid: this.dataHead };
-      const names = Object.keys(input.variables).filter((name) => /^[tbx][0-9]+$/.test(name));
-      for (const name of names) {
-        const path = input.variables[name]!;
-        const value = files[path];
-        if (name.startsWith('x'))
-          target[name] = value === undefined ? null : { object: this.rawFields(path, value) };
-        else if (value !== undefined) target[name] = { type: 'blob', oid: blobOid(value) };
-        else if (path === 'config') {
-          const tree = this.rawTree(files, path);
-          target[name] = tree
-            ? {
-                type: 'tree',
-                oid: tree.oid,
-                object: { entries: this.configEntriesOverride ?? tree.entries },
-              }
-            : null;
-        } else {
-          const tree = this.treeOid(files, path);
-          target[name] = tree ? { type: 'tree', oid: tree } : null;
-        }
-      }
-      const errors = names
-        .filter((name) => target[name] === null)
-        .map((name) => ({ type: 'NOT_FOUND', path: ['repository', 'ref', 'target', name] }));
-      return this.response({
-        data: { repository: { ref: { target }, live: { target: { oid: this.liveHead } } } },
-        ...(errors.length ? { errors } : {}),
-      });
-    }
-    if (input.query.includes('object(oid:$oid)')) {
-      const files = this.current();
-      const path = Object.keys(files).find((name) => blobOid(files[name]) === input.variables.oid);
-      return this.response({
-        data: { repository: { object: path ? this.rawFields(path, files[path]) : null } },
-      });
-    }
     if (input.query.includes('object(expression:$e){oid}')) {
       const [ref, path] = input.variables.e!.split(':');
       const files = this.snapshots.get(ref!) ?? {};
       const tree = this.treeOid(files, path!);
       return this.response({ data: { repository: { object: tree ? { oid: tree } : null } } });
-    }
-    if (input.query.includes('fragment R on Blob')) {
-      for (const [name, expression] of Object.entries(input.variables)) {
-        if (!/^e[0-9]+$/.test(name)) continue;
-        const [ref, path] = expression.split(':');
-        const files = this.snapshots.get(ref!) ?? {};
-        const value = files[path!];
-        const tree = value === undefined ? this.treeOid(files, path!) : null;
-        repository[`o${name.slice(1)}`] =
-          value !== undefined ? this.rawFields(path!, value) : tree ? {} : null;
-      }
-      return this.response({ data: { repository } });
     }
     if (input.query.includes('perm:file(path:$perm)')) {
       const files = this.current();

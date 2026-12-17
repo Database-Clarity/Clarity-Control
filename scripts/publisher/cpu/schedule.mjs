@@ -182,6 +182,14 @@ const withLang = (tooltip, lang, value) => ({
   text: { ...tooltip.text, [lang]: text(value) },
 });
 const bytes = (value) => Buffer.byteLength(`${JSON.stringify(value, null, 2)}\n`);
+const bodyBytes = (value) => Buffer.byteLength(JSON.stringify(value));
+function freshUlid() {
+  const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  let prefix = '';
+  for (let i = 0, rest = Date.now(); i < 10; i++, rest = Math.floor(rest / 32))
+    prefix = alphabet[rest % 32] + prefix;
+  return `${prefix}0000000000000000`;
+}
 
 /** A proposal translated into every language, padded so its member file is just under `cap`. */
 function capped(base, cap) {
@@ -263,7 +271,9 @@ async function state(name, real, lib) {
   const files = new Map();
   const put = (path, value) => files.set(path, value);
   put('config/permissions.json', { users: { 1: { login: 'cpu', role: 'maintainer' } } });
-  put('.publisher/PIN', { capabilities: ['elementTags', 'scheduledBatches'] });
+  put('.publisher/PIN', {
+    capabilities: ['elementTags', 'scheduledBatches', 'schedulePreparationV1'],
+  });
   for (const hash of GLOBALS) put(`tooltips/${hash}.json`, real[hash]);
   const pushed = JSON.parse(readFileSync(resolve(out, 'real', 'pushed.json'), 'utf8'));
   for (const hash of REAL) {
@@ -345,7 +355,7 @@ async function state(name, real, lib) {
       zone: 'Europe/Berlin',
       scheduledContentRevision: 1,
     });
-  if (kind === 'unschedule')
+  if (kind === 'unschedule' || sched)
     put(`publish/requests/${OP}.json`, {
       payload: JSON.stringify({ intentDigest: 'a'.repeat(64) }),
       sig: 'a'.repeat(88),
@@ -397,6 +407,7 @@ async function state(name, real, lib) {
 }
 
 async function request(name, real, members, lib) {
+  const sched = name.split(':')[0].endsWith('-sched');
   const minute = new Date(Math.ceil((Date.now() + 30 * 60_000) / 60_000) * 60_000).toISOString();
   switch (name.split(':')[0].replace(/-sched$/, '')) {
     case 'list':
@@ -405,7 +416,10 @@ async function request(name, real, members, lib) {
       return { path: '/batches', body: { name: 'New batch' }, status: 201 };
     case 'save-edit':
     case 'save-edit-cap': {
-      // As many changes as the 2 MB body cap accepts (all 100 for real-size members).
+      // As many changes as the admission body cap accepts (96 KiB for multi-change draft parts,
+      // 300 KiB for scheduled saves or a single indivisible change).
+      const requestId = freshUlid();
+      const cap = sched ? 300 * 1024 : 96 * 1024;
       const changes = [];
       for (const member of members) {
         const change = {
@@ -413,53 +427,70 @@ async function request(name, real, members, lib) {
           base: member.proposed,
           next: withLang(member.proposed, 'de', `${member.proposed.text.de?.text ?? ''}!`),
         };
-        if (bytes({ revision: 2, changes: [...changes, change], message: 'x' }) > 1_900_000) break;
+        const candidate = [...changes, change];
+        const limit = candidate.length > 1 ? cap : 300 * 1024;
+        if (
+          bodyBytes({ requestId, revision: 2, changes: candidate, message: 'Stage translations' }) >
+          limit
+        )
+          break;
         changes.push(change);
       }
       return {
         path: `/batches/${ID}/save`,
-        body: { revision: 2, changes, message: 'Stage translations' },
-        status: 200,
+        body: { requestId, revision: 2, changes, message: 'Stage translations' },
+        status: 202,
         note: `${changes.length} changes`,
       };
     }
     case 'save-max': {
-      // The largest admissible save body (just under the 300 KiB cap): every change carries an
-      // obsolete field in both base and next that the merge drops, so it is accepted (200).
+      // The largest admissible save body (just under the 300 KiB cap): a single indivisible change
+      // on a draft batch, or all members on a scheduled batch.
+      const requestId = freshUlid();
+      const targetMembers = sched ? members : members.slice(0, 1);
       const shaped = (n) =>
-        members.map((member) => {
+        targetMembers.map((member) => {
           const base = withLang(member.proposed, 'fr', 'x'.repeat(n));
           return { hash: member.hash, base, next: withLang(base, 'de', 'Kommend') };
         });
-      const size = (n) => bytes({ revision: 2, changes: shaped(n), message: 'Stage' });
+      const size = (n) =>
+        bodyBytes({ requestId, revision: 2, changes: shaped(n), message: 'Stage' });
       let n = 0;
       while (size(n + 256) < 300 * 1024 - 512) n += 256;
       return {
         path: `/batches/${ID}/save`,
-        body: { revision: 2, changes: shaped(n), message: 'Stage' },
-        status: 200,
-        note: `${members.length} changes`,
+        body: { requestId, revision: 2, changes: shaped(n), message: 'Stage' },
+        status: 202,
+        note: `${targetMembers.length} changes`,
       };
     }
-    case 'save-add':
+    case 'save-add': {
+      const requestId = freshUlid();
+      const changes = [];
+      for (const hash of MEMBERS) {
+        const change = {
+          hash,
+          base: real[hash],
+          next: withLang(real[hash], 'en', `${real[hash].text.en?.text ?? ''} (upcoming)`),
+        };
+        const candidate = [...changes, change];
+        const limit = candidate.length > 1 ? 96 * 1024 : 300 * 1024;
+        if (bodyBytes({ requestId, revision: 2, changes: candidate, message: 'Stage' }) > limit)
+          break;
+        changes.push(change);
+      }
       return {
         path: `/batches/${ID}/save`,
-        body: {
-          revision: 2,
-          changes: MEMBERS.map((hash) => ({
-            hash,
-            base: real[hash],
-            next: withLang(real[hash], 'en', `${real[hash].text.en?.text ?? ''} (upcoming)`),
-          })),
-          message: 'Stage',
-        },
-        status: 200,
+        body: { requestId, revision: 2, changes, message: 'Stage' },
+        status: 202,
+        note: `${changes.length} changes`,
       };
+    }
     case 'schedule':
     case 'schedule-cap':
       return {
         path: `/batches/${ID}/schedule`,
-        body: { revision: 2, notBefore: minute, zone: 'Europe/Berlin' },
+        body: { requestId: freshUlid(), revision: 2, notBefore: minute, zone: 'Europe/Berlin' },
         status: 202,
       };
     case 'unschedule':
@@ -488,14 +519,9 @@ async function request(name, real, members, lib) {
       const expected = {};
       for (const hash of hashes) expected[hash] = await lib.publishableHash(real[hash], ALIASES);
       // A fresh opId per process (the creation window is +-24 h); the state never records it.
-      const t = Date.now();
-      const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-      let prefix = '';
-      for (let i = 0, rest = t; i < 10; i++, rest = Math.floor(rest / 32))
-        prefix = alphabet[rest % 32] + prefix;
       return {
         path: '/publish',
-        body: { opId: `${prefix}0000000000000000`, hashes, expected },
+        body: { opId: freshUlid(), hashes, expected },
         status: 202,
       };
     }
@@ -520,6 +546,7 @@ async function child(name) {
   const { files, members } = await state(name, real, lib);
   globalThis.__scheduleCpu = { files, aliases: ALIASES };
   const spec = name.startsWith('cron') ? null : await request(name, real, members, lib);
+  const method = spec?.method ?? 'POST';
   const bodyText = spec?.body === undefined ? undefined : JSON.stringify(spec.body);
   const invoke = async () => {
     if (!spec) {
@@ -528,8 +555,8 @@ async function child(name) {
       return;
     }
     const response = await lib.default.fetch(
-      new Request(`https://cpu.invalid${spec.path}`, {
-        method: spec.method ?? 'POST',
+      new Request(`https://cpu.invalid${lib.withDataVersion(spec.path, method)}`, {
+        method,
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         ...(bodyText === undefined ? {} : { body: bodyText }),
       }),

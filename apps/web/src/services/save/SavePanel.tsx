@@ -13,20 +13,24 @@ import {
   type MutableRefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { resolveCompendiumLink, stableStringify, type CompendiumData } from '@clarity/core';
+import {
+  globalsUnavailableMessage,
+  resolveCompendiumLink,
+  stableStringify,
+  type CompendiumData,
+} from '@clarity/core';
 import { apiUrl, type User } from '../api';
+import { changeKey, draftKey, isGlobalKey, type DraftKey } from '../draftKeys';
 import { loadCompendium } from '../compendium';
+import { exactDate } from '../format/date';
 import { errorMessage } from '../http';
 import { sameUser, useAuthStore } from '../../stores/auth';
 import { sessionToken } from '../session';
 import { useDataStore } from '../../stores/data';
-import {
-  useConflictStore,
-  useOpenConflicts,
-  usePausedForOtherTab,
-  type BeginResult,
-} from '../../stores/conflicts';
+import { useConflictStore, useOpenConflicts, usePausedForOtherTab } from '../../stores/conflicts';
 import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
+import { useSyncedSettings } from '../../stores/settings';
+import { fillDraftCopies } from '../../stores/draftCopies';
 import { usePreviewReviewStore } from '../../stores/previewReview';
 import { publishLanguages } from '../../features/auth/permissions';
 import { CompendiumDiff } from '../../features/compendium/CompendiumDiff';
@@ -36,14 +40,16 @@ import { useCompendiumStore } from '../../features/compendium/store';
 import { ShellOverlay } from '../../features/navigation/ShellOverlay';
 import { focusOnOpen } from '../../ui/focus';
 import styles from './SavePanel.module.scss';
-import { saveCurrent, saveRemainder } from './currentSave';
-import { useSaveNotice } from './notice';
+import { startGlobalDraftCarryOver } from './carryGlobalDrafts';
+import { saveCurrent, saveRemainder, withDependents } from './currentSave';
+import { conflictNotice, countRows, useSaveNotice } from './notice';
 import { startSaveRecovery } from './recovery';
 import { permissionError, prepareChanges } from './pipeline';
 import { requestSaveValidation } from './validationWorker';
 import { liveFallback, noImpactAvailable } from './fallback';
-import type { TooltipValidationIssue } from '@clarity/core';
+import type { SaveIssue } from './globalChanges';
 import {
+  cancelWaitingSave,
   currentOpener,
   useSaveProgress,
   useSaveState,
@@ -52,6 +58,7 @@ import {
 } from './state';
 import {
   combinedDraftBase,
+  draftChange,
   hasRecoveryOnlyDraft,
   openDraftSaveReview,
   recoveryOnlySaveMessage,
@@ -89,10 +96,13 @@ export function SaveController() {
   // Conflict rows and their saved copy follow the drafts of the signed-in account.
   useEffect(() => useConflictStore.getState().start(), []);
   useEffect(startSaveRecovery, []);
+  useEffect(startGlobalDraftCarryOver, []);
+  useEffect(() => fillDraftCopies(useDraftStore), []);
   useLayoutEffect(() => {
     // Auth can change before the draft store finishes switching to the new owner.
     const reset = () => {
       kept.current = null;
+      cancelWaitingSave();
       useSaveState.getState().close();
     };
     const auth = useAuthStore.subscribe((now, before) => {
@@ -116,19 +126,12 @@ function resumeReview() {
   const drafts = useDraftStore.getState().drafts;
   const submitted: SaveReview['submitted'] = {};
   const changes = review.changes.flatMap((change) => {
-    const { hash } = change;
-    if (!review.submitted[hash]) return [change];
-    const draft = drafts[hash];
-    if (!draft || combinedDraftBase(hash, data) !== undefined) return [];
-    submitted[hash] = draft;
-    return [
-      {
-        hash,
-        base: data.bundle.tooltips[hash] ? draft.base : null,
-        next: draft.next,
-        translationRevisions: draft.translationRevisions,
-      },
-    ];
+    const key = changeKey(change);
+    if (!review.submitted[key]) return [change];
+    const draft = drafts[key];
+    if (!draft || combinedDraftBase(change.hash, data) !== undefined) return [];
+    submitted[key] = draft;
+    return [draftChange(String(key), draft, data)];
   });
   if (changes.length)
     useSaveState.setState({
@@ -154,7 +157,7 @@ export function SavePanel({
   className?: string;
   onReview?: () => void;
   /** Takes the user to a tooltip that still has conflicts to resolve. */
-  onResolve?: (hash: number) => void;
+  onResolve?: (key: DraftKey) => void;
   children?: ReactNode;
 }) {
   const drafts = useDraftStore((state) => state.drafts);
@@ -169,7 +172,8 @@ export function SavePanel({
     () =>
       new Set(
         Object.keys(drafts)
-          .map(Number)
+          .map(draftKey)
+          .filter((key) => typeof key === 'number')
           .filter((hash) => combinedDraftBase(hash, data) !== undefined),
       ),
     [drafts, data],
@@ -206,7 +210,7 @@ export function SavePanel({
       data-drafts-resolve
       onClick={() => {
         onReview?.();
-        onResolve?.(conflicts[0]!.hash);
+        onResolve?.(changeKey(conflicts[0]!));
       }}
     >
       {open === 1 ? 'Resolve 1 conflict' : `Resolve ${open} conflicts`}
@@ -248,22 +252,6 @@ export function SavePanel({
   );
 }
 
-/** What the user is told when somebody else saved the same tooltips first. */
-export function conflictNotice(outcome: BeginResult, saved = 0): string {
-  const tooltips = outcome.tooltips === 1 ? '1 tooltip' : `${outcome.tooltips} tooltips`;
-  const open = outcome.markers + outcome.rows;
-  const merged = outcome.merged
-    ? ` ${outcome.merged} text${outcome.merged === 1 ? '' : 's'} merged automatically.`
-    : '';
-  const prefix = saved
-    ? `Saved ${saved} tooltip(s). The remaining drafts were kept.`
-    : 'Nothing was saved:';
-  const changed = `${prefix} ${tooltips} changed on the server meanwhile.`;
-  return open > 0
-    ? `${changed} Resolve ${open === 1 ? '1 conflict' : `${open} conflicts`} in the editor, then review and save again.${merged}`
-    : `${changed}${merged || ' Your edits were merged.'} Review and save again.`;
-}
-
 /**
  * What the Save popover keeps across an accidental close (owner 2026-11-28, Q6): open rows and the
  * scroll position for 10 seconds, the Save-to choice, and a typed message. All three belong to
@@ -291,10 +279,10 @@ function isStagedCompendiumReview(
   );
 }
 
-const changeKey = (review: SaveReview) =>
+const reviewKey = (review: SaveReview) =>
   stableStringify(
     [...review.changes]
-      .sort((a, b) => a.hash - b.hash)
+      .sort((a, b) => a.hash - b.hash || (a.global ?? '').localeCompare(b.global ?? ''))
       .map((change) => [change, isStagedCompendiumReview(review, change)]),
   );
 
@@ -308,11 +296,12 @@ const accountChanged = (generation: number) => useDraftStore.getState().generati
 
 /** The Review row of the first translation a save changed that this account can publish. */
 function savedTranslation(changes: SaveReview['changes'], user: User | null) {
-  for (const { hash, base, next, translationRevisions } of changes)
+  for (const { hash, global, base, next, translationRevisions } of changes)
     for (const lang of publishLanguages(user))
       if (
-        translationRevisions?.[lang] !== undefined ||
-        base?.text[lang]?.text !== next.text[lang]?.text
+        !global &&
+        (translationRevisions?.[lang] !== undefined ||
+          base?.text[lang]?.text !== next.text[lang]?.text)
       )
         return { key: `${hash}:${lang}`, lang };
 }
@@ -334,7 +323,7 @@ function SaveSession({
   const owner = signedInDraftOwner();
   const generation = useDraftStore.getState().generation;
   const openConflicts = useOpenConflicts();
-  const key = useMemo(() => changeKey(review), [review]);
+  const key = useMemo(() => reviewKey(review), [review]);
   const groups = useMemo(
     () =>
       saveGroups(
@@ -348,8 +337,17 @@ function SaveSession({
     [changes, review],
   );
   const auto = useMemo(
-    () => (data ? autoMessage(groups, (hash) => tooltipName(hash, data)) : ''),
-    [groups, data],
+    () =>
+      data
+        ? autoMessage(groups, (key) =>
+            tooltipName(
+              key,
+              data,
+              changes.find((change) => change.global === key),
+            ),
+          )
+        : '',
+    [groups, data, changes],
   );
   // A hand-typed message; empty means the automatic one (clearing the field brings it back).
   const restore = () => {
@@ -443,12 +441,20 @@ function SaveSession({
   );
   const [reloadRequired, setReloadRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [refused, setRefused] = useState<number | null>(null);
+  /** The rows a failed save can go on without, and what the offer says. */
+  const [leaveOut, setLeaveOut] = useState<{ keys: Set<DraftKey>; label: string } | null>(null);
+  /** Which rows stayed behind with them, and why. */
+  const [leftBehind, setLeftBehind] = useState<string | null>(null);
+  const leftOut = useMemo(
+    () => (leaveOut ? withDependents(changes, leaveOut.keys) : null),
+    [leaveOut, changes],
+  );
+  const dates = useSyncedSettings();
   const progress = useSaveProgress();
   const confirmed = useMemo(() => new Set(progress.confirmed ?? []), [progress.confirmed]);
   const rowState = useCallback(
-    (hash: number): RowState =>
-      confirmed.has(hash)
+    (key: DraftKey): RowState =>
+      confirmed.has(key)
         ? 'saved'
         : pending
           ? 'saving'
@@ -473,7 +479,8 @@ function SaveSession({
   // later destination task; trials get no batch access, Q3). The Worker stays the guard.
   const batchSaver = user?.role === 'maintainer' || user?.role === 'editor';
   const batchAvailable =
-    batchSaver && !changes.some(({ translationRevisions }) => translationRevisions);
+    batchSaver &&
+    !changes.some(({ translationRevisions, global }) => translationRevisions || global);
   const batchTarget =
     DestinationRow && batchAvailable && destination.kind !== 'current' ? destination : null;
   // "No translation impact" (TR3): editors and maintainers, direct saves only, and only when an
@@ -504,7 +511,7 @@ function SaveSession({
   const [validated, setValidated] = useState<{
     data: typeof data;
     key: string;
-    issues: TooltipValidationIssue[];
+    issues: SaveIssue[];
     error: string | null;
   } | null>(null);
   const validation =
@@ -531,12 +538,15 @@ function SaveSession({
     : permissionError(changes, user);
   // Marker blocks are also caught by validation; this covers a conflict's non-text rows.
   const unresolved = openConflicts.some((conflict) =>
-    changes.some((change) => change.hash === conflict.hash),
+    changes.some((change) => changeKey(change) === changeKey(conflict)),
   );
   const paused = usePausedForOtherTab();
   // AI changes in the editor wait for Keep or Undo before their text can be saved (spec 9.4).
   const aiCounts = useAiHunks((state) => state.counts);
-  const aiUndecided = changes.reduce((total, change) => total + (aiCounts[change.hash] ?? 0), 0);
+  const aiUndecided = changes.reduce(
+    (total, { hash, global }) => total + (global ? 0 : (aiCounts[hash] ?? 0)),
+    0,
+  );
   const blocked = Boolean(
     denied ||
     unresolved ||
@@ -563,23 +573,24 @@ function SaveSession({
       return;
     setPending(true);
     setError(null);
-    setRefused(null);
+    setLeaveOut(null);
+    setLeftBehind(null);
     const drafts = useDraftStore.getState();
     let checkedSources = changedSource;
     let staged: { id: string; done: number; total: number } | undefined;
     const rememberRemainder = (
-      accepted: ReadonlySet<number>,
+      accepted: ReadonlySet<DraftKey>,
       retryDestination = currentDestination,
     ) => {
       const remainder = saveRemainder(review, accepted);
       if (owner && canRemember()) {
         kept.current = remainder.changes.length
-          ? { owner, key: changeKey(remainder), typed, destination: retryDestination }
+          ? { owner, key: reviewKey(remainder), typed, destination: retryDestination }
           : null;
       }
       return remainder;
     };
-    const retainRemainder = (accepted: ReadonlySet<number>, retryDestination?: Destination) => {
+    const retainRemainder = (accepted: ReadonlySet<DraftKey>, retryDestination?: Destination) => {
       if (!accepted.size) return;
       const remainingSources = checkedSources.filter(({ hash }) => !accepted.has(hash));
       if (acknowledged === sourceKey(checkedSources)) setAcknowledged(sourceKey(remainingSources));
@@ -681,7 +692,7 @@ function SaveSession({
             if (queued && kept.current === queued && sameSession()) {
               const remaining = saveRemainder(review, batchConfirmed);
               queued = remaining.changes.length
-                ? { ...queued, key: changeKey(remaining), destination: currentDestination }
+                ? { ...queued, key: reviewKey(remaining), destination: currentDestination }
                 : null;
               kept.current = queued;
             }
@@ -727,6 +738,9 @@ function SaveSession({
       }
       if (accountChanged(generation) || useSaveState.getState().review !== review) return;
       const saved = progress.done + result.accepted.size;
+      const globals = new Set(
+        [...(progress.confirmed ?? []), ...result.accepted].filter(isGlobalKey),
+      ).size;
       if (result.kind === 'conflicts') {
         rememberRemainder(result.accepted, result.accepted.size ? currentDestination : destination);
         const outcome = useConflictStore
@@ -736,19 +750,34 @@ function SaveSession({
         close();
       } else if (result.kind === 'failed') {
         retainRemainder(result.accepted);
-        setRefused(result.refused ?? null);
+        const unsaved = changes.filter((change) => !result.accepted.has(changeKey(change)));
+        const globals = unsaved.flatMap(({ global }) => (global ? [global] : []));
+        setLeaveOut(
+          result.refused !== undefined
+            ? { keys: new Set([result.refused]), label: 'Review remaining changes' }
+            : globals.length && result.error.includes(globalsUnavailableMessage)
+              ? { keys: new Set(globals), label: 'Save the tooltips only' }
+              : null,
+        );
         setReloadRequired(!!result.reload);
         const status = saved
-          ? `Saved ${saved} of ${saved + changes.length - result.accepted.size} tooltips. Remaining drafts were kept.`
+          ? `Saved ${saved} of ${saved + changes.length - result.accepted.size} ${changes.some((change) => change.global) ? 'changes' : 'tooltips'}. Remaining drafts were kept.`
           : 'Nothing was confirmed saved.';
-        const name = result.refused === undefined ? '' : `${tooltipName(result.refused, data)}: `;
+        const name =
+          result.refused === undefined
+            ? ''
+            : `${tooltipName(
+                result.refused,
+                data,
+                changes.find((change) => changeKey(change) === result.refused),
+              )}: `;
         setError(`${name}${result.error}. ${status}${result.reload ? '' : ' Retry when ready.'}`);
       } else {
         if (source) useCompendiumStore.setState({ data: source });
         kept.current = null;
         const skipped = result.skippedConfirmations;
         onSaved(
-          `Saved ${saved} tooltip(s). Latest commit ${result.commit.slice(0, 8)}.${
+          `Saved ${globals ? countRows(saved, globals) : `${saved} tooltip(s)`}. Latest commit ${result.commit.slice(0, 8)}.${
             skipped
               ? ` Skipped ${skipped} translation confirmation(s). Check whether the tooltip was archived or needs a number updated.`
               : ''
@@ -757,7 +786,11 @@ function SaveSession({
         );
         close();
         archiveSavedProposals(
-          new Map(prepared.map(({ hash, next }) => [hash, next.text.en?.text ?? ''])),
+          new Map(
+            prepared
+              .filter((change) => !change.global)
+              .map(({ hash, next }) => [hash, next.text.en?.text ?? '']),
+          ),
         );
       }
     } catch (error) {
@@ -788,15 +821,17 @@ function SaveSession({
   const errors = validation?.issues.filter(blocksOrClears) ?? [];
   const blocking = errors.filter((issue) => issue.severity === 'error').length;
   const label = pending
-    ? progress.phase === 'landing'
-      ? 'Edits are landing (usually about a minute)'
-      : progress.phase === 'staging'
-        ? progress.done === progress.total
-          ? 'Staged edits are still landing'
-          : `Staging ${progress.done} of ${progress.total}…`
-        : progress.phase === 'saving' && progress.total > 1
-          ? `Saving ${progress.done} of ${progress.total}…`
-          : 'Saving…'
+    ? progress.phase === 'waiting'
+      ? `Waiting until ${exactDate(progress.retryAt, { ...dates, timeDisplay: 'datetime' })}`
+      : progress.phase === 'landing'
+        ? 'Edits are landing (usually about a minute)'
+        : progress.phase === 'staging'
+          ? progress.done === progress.total
+            ? 'Staged edits are still landing'
+            : `Staging ${progress.done} of ${progress.total}…`
+          : progress.phase === 'saving' && progress.total > 1
+            ? `Saving ${progress.done} of ${progress.total}…`
+            : 'Saving…'
     : !validation && data
       ? 'Validating…'
       : progress.phase === 'failed' && !reloadRequired
@@ -831,6 +866,11 @@ function SaveSession({
         <div className={styles.save} aria-busy={pending || undefined}>
           <header className={styles.saveHead}>
             <h2>{count === 1 ? 'Save 1 change' : `Save ${count} changes`}</h2>
+            {DestinationRow && batchSaver && !batchAvailable && changes.some((c) => c.global) && (
+              <p className={styles.destination}>
+                Globals cannot go into a batch: this save goes to Current.
+              </p>
+            )}
             {DestinationRow && batchAvailable && (
               <Suspense fallback={null}>
                 <div className={styles.destination}>
@@ -917,29 +957,47 @@ function SaveSession({
               </section>
             )}
           </div>
-          {(denied || validation?.error || error || unresolved || aiUndecided > 0 || paused) && (
+          {(denied ||
+            validation?.error ||
+            error ||
+            leftBehind ||
+            unresolved ||
+            aiUndecided > 0 ||
+            paused) && (
             <div className={styles.alerts}>
+              {leftBehind && <p role="status">{leftBehind}</p>}
               {(denied || validation?.error || error) && (
                 <p role="alert">{denied || validation?.error || error}</p>
               )}
-              {refused !== null && changes.length > 1 && (
+              {leftOut && leftOut.size < changes.length && (
                 <button
                   type="button"
                   disabled={pending}
                   onClick={() => {
-                    const remaining = saveRemainder(review, new Set([refused]));
+                    const remaining = saveRemainder(review, leftOut);
                     if (owner && canRemember())
-                      kept.current = { owner, key: changeKey(remaining), typed, destination };
-                    const sources = changedSource.filter(({ hash }) => hash !== refused);
+                      kept.current = { owner, key: reviewKey(remaining), typed, destination };
+                    const sources = changedSource.filter(({ hash }) => !leftOut.has(hash));
                     if (acknowledged === sourceKey(changedSource))
                       setAcknowledged(sourceKey(sources));
                     setChangedSource(sources);
+                    const behind = changes.filter(
+                      (change) =>
+                        leftOut.has(changeKey(change)) && !leaveOut!.keys.has(changeKey(change)),
+                    );
+                    setLeftBehind(
+                      behind.length && data
+                        ? `Also left out, because they use a new name of a global that is left out: ${behind
+                            .map((change) => tooltipName(changeKey(change), data, change))
+                            .join(', ')}. Their drafts are kept.`
+                        : null,
+                    );
                     useSaveState.setState({ review: remaining });
-                    setRefused(null);
+                    setLeaveOut(null);
                     setError(null);
                   }}
                 >
-                  Review remaining changes
+                  {leaveOut!.label}
                 </button>
               )}
               {unresolved && <p role="alert">Resolve the open conflicts before saving.</p>}
@@ -950,6 +1008,13 @@ function SaveSession({
                 </p>
               )}
             </div>
+          )}
+          {pending && (progress.phase === 'landing' || progress.phase === 'waiting') && (
+            <p role="status" className={styles.landing}>
+              {progress.phase === 'landing'
+                ? 'You can close this page now. The save lands by itself, and your drafts clear the next time you open the editor here.'
+                : 'Many large saves in the last hour. This one continues by itself: keep this page open until then.'}
+            </p>
           )}
           {showImpact && (
             <div className={styles.impact}>

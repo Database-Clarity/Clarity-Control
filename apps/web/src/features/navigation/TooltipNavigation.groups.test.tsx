@@ -11,6 +11,7 @@ import { defaultDeviceSettings, useSettingsStore } from '../../stores/settings';
 import { FinderSheetContext } from './FinderSheetContext';
 import * as finderIcon from './FinderIcon';
 import { TooltipNavigation, TooltipSelectionFinder } from './TooltipNavigation';
+import { useMarksStore } from '../marks/store';
 
 const item = (hash: number, name: string, categoryId: string, extra = {}) => ({
   hash,
@@ -571,6 +572,50 @@ describe('Exotic Weapons list', () => {
   it('shows the position as "n in Exotic Weapons" when the open item is outside the category list', async () => {
     await mount('/t/999');
     expect(position().textContent).toMatch(/^\d+ in /);
+  });
+
+  it('switches mark type on a mouse press inside the open header finder without closing early', async () => {
+    const at = '2026-11-15T00:00:00Z';
+    const previous = useMarksStore.getState().marks;
+    useMarksStore.getState().accept({
+      types: [
+        { id: 'retest', label: 'Needs retesting', colour: 'amber', by: 1, at },
+        { id: 'verify', label: 'Verify values', colour: 'blue', by: 1, at },
+      ],
+      entries: {
+        100: [{ type: 'retest', by: 1, at }],
+        103: [{ type: 'verify', by: 1, at }],
+      },
+    });
+    try {
+      await mount('/t/100?g=mark.retest');
+      await act(async () => field().click());
+      const trigger = select('Mark type')!;
+      expect(trigger.dataset.value).toBe('mark.retest');
+      await act(async () => trigger.click());
+      const listbox = document.getElementById(trigger.getAttribute('aria-controls') ?? '')!;
+      const option = listbox.querySelector<HTMLElement>('[role="option"][data-value="mark.verify"]')!;
+      // A real mouse click fires pointerdown before mousedown and click.
+      await act(async () => {
+        option.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+        option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      });
+      expect(option.isConnected).toBe(true);
+      await act(async () => option.click());
+      expect(route()).toBe('/t/103?g=mark.verify');
+
+      // An outside pointerdown still closes the open header finder.
+      await act(async () => field().click());
+      expect(field().getAttribute('aria-expanded')).toBe('true');
+      await act(async () => {
+        document.body.dispatchEvent(
+          new MouseEvent('pointerdown', { bubbles: true, cancelable: true }),
+        );
+      });
+      expect(field().getAttribute('aria-expanded')).toBe('false');
+    } finally {
+      act(() => useMarksStore.getState().accept(previous));
+    }
   });
 });
 

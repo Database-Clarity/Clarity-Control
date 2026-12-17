@@ -95,13 +95,16 @@ try {
   await page.keyboard.press('Control+End');
   await page.keyboard.insertText(german);
 
-  await page.locator('[data-drafts-button]').click();
-  await page.locator('[data-drafts-review]').click();
-  const review = page.getByRole('dialog', { name: 'Review save' });
+  await page.getByRole('button', { name: /^Drafts:/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Drafts' })
+    .getByRole('button', { name: /^Review and save/ })
+    .click();
+  const review = page.getByRole('dialog', { name: 'Save changes' });
   const save = page.waitForResponse(
-    (r) => r.url() === directory + '/api/save' && r.request().method() === 'POST',
+    (r) => r.url().split('?')[0] === directory + '/api/save' && r.request().method() === 'POST',
   );
-  await review.getByRole('button', { name: 'Save changes' }).click();
+  await review.getByRole('button', { name: /^Save \d+ changes?$/ }).click();
   const saved = await save;
   assert.equal(saved.status(), 200, await saved.text());
   const result = await saved.json();
@@ -124,7 +127,7 @@ try {
   english.text.en.text += ' Local test.';
   english.text.en.updatedAt = new Date().toISOString();
   english.text.en.updatedBy = translator.login;
-  const denied = await context.request.post(directory + '/api/save', {
+  const denied = await context.request.post(saved.url(), {
     headers: { authorization: saved.request().headers().authorization },
     data: {
       changes: [{ hash: tooltip.hash, base: current, next: english }],
@@ -167,9 +170,14 @@ try {
   const blocked = page.getByRole('alert').filter({ hasText: /before publishing\./ });
   await confirmation.or(blocked).waitFor();
   if (await blocked.isVisible()) throw new Error(await blocked.innerText());
-  const publish = page.waitForResponse(
-    (r) => r.url() === directory + '/api/publish' && r.request().method() === 'POST',
-  );
+  const publish = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return (
+      `${url.origin}${url.pathname}` === directory + '/api/publish' &&
+      !url.searchParams.has('upload') &&
+      r.request().method() === 'POST'
+    );
+  });
   await confirmation.getByRole('button', { name: 'Publish 1', exact: true }).click();
   const accepted = await publish;
   assert.equal(accepted.status(), 202, await accepted.text());

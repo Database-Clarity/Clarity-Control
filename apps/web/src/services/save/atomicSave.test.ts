@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { atomicSave, SavePartRefusal } from './atomicSave';
+import { SaveRefusal } from '../api';
+import { atomicSave } from './atomicSave';
 import { tooltip } from './fixtures.testSupport';
 
 const changes = [123, 124].map((hash) => ({ hash, base: null, next: { ...tooltip, hash } }));
@@ -54,7 +55,7 @@ it('never lands another part when a tooltip was refused', async () => {
     return Response.json(planFor(input.changes[0]));
   });
   await expect(atomicSave(parts, 'Save together', false, () => {}, receipts)).rejects.toMatchObject(
-    { hash: 124, message: 'Refused' } satisfies Partial<SavePartRefusal>,
+    { key: 124, message: 'Refused' } satisfies Partial<SaveRefusal>,
   );
   expect(receipts).not.toHaveBeenCalled();
 });

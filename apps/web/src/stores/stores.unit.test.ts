@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defaultSyncedSettings, findConflictBlocks, syncedSettingsSchema, type Tooltip } from '@clarity/core';
+import { defaultSyncedSettings, findConflictBlocks, syncedSettingsSchema, type GlobalRecord, type Tooltip } from '@clarity/core';
 import type { SaveConflict } from '../services/api';
 import type { Drafts, DraftStorage } from '../services/draftStorage';
 import { editorData } from '../services/save/fixtures.testSupport';
-import { applySavedGlobals, applySavedOverlay, clearSavedOverlay, overlayClockSkewMs, overlayServerSkewMs, overlayTtlMs, rememberSaved, rememberSavedGlobal } from './savedOverlay';
+import { applySavedOverlay, clearSavedOverlay, overlayClockSkewMs, overlayServerSkewMs, overlayTtlMs, rememberSaved, rememberSavedGlobal } from './savedOverlay';
 import { applyHeadToData, conflictSessionKey, conflictsKey, createConflictStore } from './conflicts';
 import { useDataStore } from './data';
 import { createDraftStore, useDraftStore } from './drafts';
@@ -45,6 +45,7 @@ describe("conflicts", () => {
       drafts: useDraftStore,
       storage: () => memory,
       applyHead: applyHeadToData,
+      applyGlobal: () => {},
     });
   let useConflictStore = make();
   let stop = () => {};
@@ -393,7 +394,7 @@ describe("conflicts", () => {
       const tab = (loaded: Drafts = {}) => {
         const drafts = createDraftStore({ read: async () => ({}), write: async () => {} });
         drafts.setState({ hydrated: true, owner: '1', drafts: loaded });
-        const conflicts = createConflictStore({ drafts, storage: () => memory, applyHead: () => {} });
+        const conflicts = createConflictStore({ drafts, storage: () => memory, applyHead: () => {}, applyGlobal: () => {} });
         const stop = conflicts.getState().start();
         return { drafts, conflicts, stop };
       };
@@ -525,7 +526,7 @@ describe("conflicts.racecheck", () => {
   };
   const stops: (() => void)[] = [];
   const conflictsFor = (drafts: typeof useDraftStore) => {
-    const conflicts = createConflictStore({ drafts, storage: () => memory, applyHead: () => {} });
+    const conflicts = createConflictStore({ drafts, storage: () => memory, applyHead: () => {}, applyGlobal: () => {} });
     stops.push(conflicts.getState().start());
     return conflicts;
   };
@@ -2646,14 +2647,21 @@ describe("savedOverlay", () => {
       revision: 'r1',
       definitions: { en: { ...saved.definitions.en, body: '15%', revision: 'r1' } },
     };
-    const meta = (sourceCommit: string) => ({
-      sourceCommit,
-      generatedAt: new Date(at).toISOString(),
-    });
+    const shown = (sourceCommit: string, entries: GlobalRecord[], now = at + 100) => {
+      const fetched = {
+        ...bundle('other', at),
+        sourceCommit,
+        globals: { entries },
+      } as unknown as Bundle;
+      const shown = applySavedOverlay(fetched, now);
+      // Review tells what is published from the fetched records: they stay as they came.
+      expect(shown.globals!.entries).toBe(entries);
+      return shown.savedGlobals ?? entries;
+    };
     rememberSavedGlobal(saved, 'b'.repeat(40), at);
     // Lagging bundle: the saved record shows, and a create the bundle lacks is added.
-    expect(applySavedGlobals(meta('a'.repeat(40)), [older], at + 100)).toEqual([saved]);
-    expect(applySavedGlobals(meta('a'.repeat(40)), [], at + 100)).toEqual([saved]);
+    expect(shown('a'.repeat(40), [older])).toEqual([saved]);
+    expect(shown('a'.repeat(40), [])).toEqual([saved]);
     // The publisher completed a later rename of the saved revision: its record wins and retires.
     const renamed = {
       ...saved,
@@ -2661,14 +2669,14 @@ describe("savedOverlay", () => {
       revision: 'r3',
       nameHistory: [{ name: 'Damage', revision: 'r2', at: '2026-11-01T00:01:00Z', by: 'user' }],
     };
-    expect(applySavedGlobals(meta('c'.repeat(40)), [renamed], at + 100)).toEqual([renamed]);
-    expect(applySavedGlobals(meta('a'.repeat(40)), [older], at + 100)).toEqual([older]);
+    expect(shown('c'.repeat(40), [renamed])).toEqual([renamed]);
+    expect(shown('a'.repeat(40), [older])).toEqual([older]);
     // Built from the saved head: the bundle's own record shows, whatever it holds.
     rememberSavedGlobal(saved, 'b'.repeat(40), at);
-    expect(applySavedGlobals(meta('b'.repeat(40)), [older], at + 100)).toEqual([older]);
-    expect(applySavedGlobals(meta('a'.repeat(40)), [older], at + 100)).toEqual([older]);
+    expect(shown('b'.repeat(40), [older])).toEqual([older]);
+    expect(shown('a'.repeat(40), [older])).toEqual([older]);
     // Past the TTL the save no longer overrides.
     rememberSavedGlobal(saved, 'b'.repeat(40), at);
-    expect(applySavedGlobals(meta('a'.repeat(40)), [older], at + overlayTtlMs + 1)).toEqual([older]);
+    expect(shown('a'.repeat(40), [older], at + overlayTtlMs + 1)).toEqual([older]);
   });
 });

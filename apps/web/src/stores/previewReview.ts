@@ -5,6 +5,7 @@ import type { Drafts } from '../services/draftStorage';
 import { canonicalHash, tooltipFor } from '../features/navigation/catalog';
 import { useDataStore } from './data';
 import { useDraftStore } from './drafts';
+import { tooltipDrafts } from '../services/globalDrafts';
 
 /**
  * Which edited tooltips the user has not yet seen rendered in the preview.
@@ -67,6 +68,9 @@ export function changedVariants(
   after: Drafts,
   baseOf: (hash: number) => Tooltip | undefined,
 ): number[] {
+  // A global has no preview to review: its own page shows it as it is typed.
+  before = tooltipDrafts(before);
+  after = tooltipDrafts(after);
   const changed: number[] = [];
   for (const [key, draft] of Object.entries(after)) {
     const was = before[key] ? before[key].next : draft.base;
@@ -271,7 +275,9 @@ export function createPreviewReviewStore(deps: PreviewReviewDeps) {
         };
         observe(deps.drafts.getState());
         const stopDrafts = deps.drafts.subscribe(observe);
-        const stopDiscard = deps.drafts.getState().onDiscard((hash) => get().clear(hash));
+        const stopDiscard = deps.drafts.getState().onDiscard((key) => {
+          if (typeof key === 'number') get().clear(key);
+        });
         return () => {
           stopDrafts();
           stopDiscard();

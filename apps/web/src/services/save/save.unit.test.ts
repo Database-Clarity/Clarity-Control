@@ -1,3 +1,4 @@
+import type { DraftKey } from '../draftKeys';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompendiumData, Tooltip } from '@clarity/core';
@@ -277,7 +278,7 @@ const names: Record<number, string> = {
   4: 'Chill Clip',
 };
 
-const nameOf = (hash: number) => names[hash] ?? `Tooltip ${hash}`;
+const nameOf = (key: DraftKey) => names[Number(key)] ?? `Tooltip ${key}`;
 
 
 it('groups text, translations, staged Compendium reviews, and other changes in order', () => {

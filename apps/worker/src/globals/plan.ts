@@ -1,0 +1,197 @@
+import { merge3 } from '../../../../packages/core/src/merge3.js';
+import {
+  globalBodyIssue,
+  globalDocument,
+  globalNameIssue,
+  globalRenameLimit,
+  type GlobalChange,
+} from '../../../../packages/core/src/globals/document.js';
+import {
+  globalAggregateHash,
+  globalAggregateKind,
+  legacyEnhancedArrowGlobalId,
+  type GlobalRecord,
+} from '../../../../packages/core/src/globals/model.js';
+import { globalTextIssue } from '../../../../packages/core/src/globals/inPlace.js';
+import type { Aliases } from '../../../../packages/core/src/aliases.js';
+import { languages, type Lang } from '../../../../packages/core/src/languages.js';
+import type { Tooltip } from '../../../../packages/core/src/schemas.js';
+import { HttpError } from '../http.js';
+import { canEditLanguage, type Access } from '../permissions.js';
+import { entrySchema, globalFileBytes, limits } from './model.js';
+
+export interface GlobalSaveConflict extends GlobalChange {
+  hash: number;
+  /** The saved global now; null when it was removed. */
+  head: Tooltip | null;
+  entry: GlobalRecord | null;
+  fields: string[];
+}
+export interface GlobalPlan {
+  before: GlobalRecord | null;
+  entry: GlobalRecord;
+  /** The languages whose definition this save changes, adds, or removes. */
+  langs: Lang[];
+  changed: boolean;
+  /**
+   * Needs every saved, live, and scheduled text (a new or changed name, or a removal). Only the
+   * Action can read those, so such a save lands through the staged route.
+   */
+  structural: boolean;
+}
+
+const textOf = (document: Tooltip | null, lang: Lang) => document?.text[lang]?.text;
+const sameContent = (a: Tooltip, b: Tooltip) =>
+  a.custom?.name === b.custom?.name &&
+  !a.archive === !b.archive &&
+  languages.every((lang) => textOf(a, lang) === textOf(b, lang));
+
+function refuse(issue: string | undefined) {
+  if (issue) throw new HttpError(422, issue);
+}
+
+/** What the person did to the global they had open, against their role. */
+function authorize(access: Access, { base, next }: GlobalChange) {
+  const allowed = (roles: Access['role'][]) => {
+    if (!roles.includes(access.role)) throw new HttpError(403, 'Permission denied');
+  };
+  if (!base) allowed(['trial', 'editor', 'maintainer']);
+  if (next.archive || (base?.text.en && !next.text.en)) allowed(['maintainer']);
+  if (base && base.custom?.name !== next.custom?.name) allowed(['editor', 'maintainer']);
+  for (const lang of languages)
+    if (textOf(base, lang) !== textOf(next, lang) && !canEditLanguage(access, lang))
+      throw new HttpError(403, 'Permission denied');
+}
+
+/**
+ * Merges one global change into the saved entry, for a direct save (Worker) and a staged one
+ * (Action) alike. Every stamp is the server's; languages merge independently, as a tooltip's do.
+ */
+export function planGlobalChange(
+  change: GlobalChange,
+  stored: GlobalRecord | null,
+  access: Access,
+  login: string,
+  at: string,
+  revision: string,
+  aliases?: Aliases,
+): GlobalPlan | { conflict: GlobalSaveConflict } {
+  const { id, base, next } = change;
+  if (stored && (stored.id !== id || globalAggregateHash(stored.kind) !== next.hash))
+    throw new HttpError(409, 'This global has another identity on the server');
+  authorize(access, change);
+  const head = stored && globalDocument(stored);
+  const conflict = (fields: string[]) => ({
+    conflict: {
+      ...change,
+      hash: next.hash,
+      head: head?.archive ? null : head,
+      entry: stored,
+      fields,
+    },
+  });
+  // A lost reply: this exact creation or removal already landed.
+  if (stored && head && (base ? next.archive && head.archive : sameContent(head, next)))
+    return { before: stored, entry: stored, langs: [], changed: false, structural: false };
+  if (base ? !head || head.archive : head) return conflict(['$exists']);
+  const kind = globalAggregateKind(next.hash);
+  const name = next.custom!.name;
+  if (kind === 'variables' && stored?.name === 'e') {
+    if (!next.archive || id !== legacyEnhancedArrowGlobalId)
+      throw new HttpError(422, 'The enhanced arrow is protected');
+  }
+  if (next.archive) {
+    // Somebody edited what is about to be removed: ask first.
+    if (!stored || !sameContent(base!, head!)) return conflict(['$exists']);
+    return {
+      before: stored,
+      entry: { ...stored, revision, tombstone: { by: login, at } },
+      langs: [],
+      changed: true,
+      structural: true,
+    };
+  }
+
+  const result = base && head ? merge3(base, head, next) : { ok: true as const, merged: next };
+  if (!result.ok) return conflict(result.conflicts.map(({ field }) => field));
+  const { merged } = result;
+  const entry: GlobalRecord = stored
+    ? structuredClone(stored)
+    : { version: 1, id, kind, name, revision, definitions: {}, nameHistory: [] };
+  const renamed = stored !== null && merged.custom!.name !== stored.name;
+  if (!stored || renamed) refuse(globalNameIssue(kind, merged.custom!.name));
+  if (!stored && !Object.keys(merged.text).length) refuse(`${name}: write a text first`);
+  if (renamed) {
+    if (stored.nameHistory.length >= globalRenameLimit)
+      refuse(
+        `${stored.name} was already renamed ${globalRenameLimit} times. Keep this name, or create a new global`,
+      );
+    entry.nameHistory.push({ name: stored.name, revision: stored.revision, at, by: login });
+    entry.name = merged.custom!.name;
+  }
+  const langs: Lang[] = [];
+  // English is first in `languages`: a translation in the same save belongs to the new English.
+  for (const lang of languages) {
+    const body = textOf(merged, lang);
+    if (body === textOf(head, lang)) {
+      if (renamed && body !== undefined) refuse(globalBodyIssue(kind, entry.name, body));
+      continue;
+    }
+    langs.push(lang);
+    if (body === undefined) {
+      delete entry.definitions[lang];
+      continue;
+    }
+    refuse(globalBodyIssue(kind, entry.name, body));
+    const issue = globalTextIssue(body, aliases);
+    refuse(issue && `${entry.name} (${lang}): ${issue}`);
+    const english = entry.definitions.en;
+    const seen = base?.text.en?.updatedAt;
+    // Another save changed the English this translator had open: the translation is behind it.
+    const behind = !!english && !!seen && !langs.includes('en') && Date.parse(seen) < Date.parse(english.updatedAt);
+    const provenance = entry.definitions[lang]?.provenance;
+    entry.definitions[lang] = {
+      body,
+      revision,
+      updatedAt: at,
+      updatedBy: login,
+      ...(lang !== 'en' &&
+        english &&
+        (behind
+          ? { sourceUpdatedAt: seen }
+          : { sourceRevision: english.revision, sourceUpdatedAt: english.updatedAt })),
+      // Real migration ancestry is kept; a new definition never gets any.
+      ...(provenance && { provenance }),
+    };
+  }
+  const changed = !stored || renamed || langs.length > 0;
+  if (changed) entry.revision = revision;
+  const checked = entrySchema.safeParse(entry);
+  if (!checked.success)
+    throw new HttpError(422, `${entry.name}: ${checked.error.issues[0]?.message ?? 'invalid'}`);
+  if (globalFileBytes(checked.data) > limits.fileBytes)
+    throw new HttpError(422, `${entry.name}: the texts of all languages together are too long`);
+  return {
+    before: stored,
+    entry: checked.data,
+    langs,
+    changed,
+    structural: !stored || renamed || (langs.includes('en') && !entry.definitions.en),
+  };
+}
+
+/** `Clarity-Globals: <id>=en,de`, beside the tooltip trailers of the same commit. */
+export const globalsTrailer = (plans: readonly GlobalPlan[]) =>
+  plans.length
+    ? `\nClarity-Globals: ${plans
+        .map(
+          ({ before, entry, langs }) =>
+            `${entry.id}=${[
+              ...(before ? [] : ['created']),
+              ...(entry.tombstone ? ['removed'] : []),
+              ...(before && before.name !== entry.name ? ['renamed'] : []),
+              ...langs,
+            ].join(',')}`,
+        )
+        .join(';')}`
+    : '';

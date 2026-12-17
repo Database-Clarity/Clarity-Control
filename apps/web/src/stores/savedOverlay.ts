@@ -1,5 +1,6 @@
 import { stableStringify, type AliasGroups, type GlobalRecord, type Tooltip } from '@clarity/core';
 import type { Bundle } from '../services/bundle';
+import { savedGlobals, withSavedGlobals } from '../services/globalDrafts';
 
 /**
  * Tab memory of tooltips this tab saved. bundle.json is rebuilt by CI and cached by the CDN, so a
@@ -76,18 +77,28 @@ function recordSaved(
   version++;
 }
 
-/** Global entries this tab saved, with the data head each save produced. */
-type GlobalEntry = { at: number; head: string; entry: GlobalRecord };
+/** Global entries this tab saved, with the data head each save produced (when it is known). */
+type GlobalEntry = { at: number; head?: string; entry: GlobalRecord };
 const globals = new Map<string, GlobalEntry>();
 
-export function rememberSavedGlobal(entry: GlobalRecord, head: string, now = Date.now()): void {
-  globals.set(entry.id, { at: now, head, entry });
+export function rememberSavedGlobal(entry: GlobalRecord, head?: string, now = Date.now()): void {
+  replaySavedGlobal(entry, head, now);
   for (const listener of savedListeners) listener({ global: entry });
 }
 
-/** Globals this tab saved that the loaded bundle does not hold yet. */
-export function savedGlobalsAhead(bundle: Bundle): ReadonlySet<string> {
-  applySavedGlobals(bundle, bundle.globals?.entries ?? []);
+/** The same for a replayed receipt (see `replaySaved`). */
+export function replaySavedGlobal(entry: GlobalRecord, head: string | undefined, at: number): void {
+  globals.set(entry.id, { at, head, entry });
+  version++;
+}
+
+/** Globals this tab saved that the fetched bundle does not hold yet. */
+export function savedGlobalsAhead(data: {
+  bundle: Bundle;
+  tooltipSnapshot?: Pick<Bundle, 'sourceCommit' | 'globals'>;
+}): ReadonlySet<string> {
+  const { sourceCommit, globals: fetched } = data.tooltipSnapshot ?? data.bundle;
+  aheadGlobals({ generatedAt: data.bundle.generatedAt, sourceCommit, globals: fetched });
   return new Set(globals.keys());
 }
 
@@ -127,19 +138,17 @@ function retired(
 }
 
 /**
- * The bundle's globals catalogue with this tab's saved entries on top, until the bundle is built
- * from the saved head (or a later save of the same record shows), by the tooltip rule above.
+ * This tab's saved globals the fetched bundle lacks, until it is built from the saved head (or a
+ * later save of the same record shows), by the tooltip rule above.
  */
-export function applySavedGlobals(
-  bundle: Pick<Bundle, 'sourceCommit' | 'generatedAt'>,
-  fetched: readonly GlobalRecord[],
+function aheadGlobals(
+  bundle: Pick<Bundle, 'sourceCommit' | 'generatedAt' | 'globals'>,
   now = Date.now(),
 ): GlobalRecord[] {
   const generatedAt = Date.parse(bundle.generatedAt);
-  const result = [...fetched];
+  const result: GlobalRecord[] = [];
   for (const [id, saved] of [...globals]) {
-    const index = result.findIndex((entry) => entry.id === id);
-    const current = index >= 0 ? result[index] : undefined;
+    const current = bundle.globals?.entries.find((entry) => entry.id === id);
     // Built from the saved head, holding the saved record, or a later rename of it.
     const caughtUp =
       bundle.sourceCommit === saved.head ||
@@ -150,13 +159,17 @@ export function applySavedGlobals(
       globals.delete(id);
       continue;
     }
-    if (index >= 0) result[index] = saved.entry;
-    else result.push(saved.entry);
+    result.push(saved.entry);
   }
   return result;
 }
 
-export function applySavedOverlay(bundle: Bundle, now = Date.now()): Bundle {
+/** `fetched`: the bundle as it was loaded, when `bundle` already holds saves of this tab. */
+export function applySavedOverlay(
+  bundle: Bundle,
+  now = Date.now(),
+  fetched: Pick<Bundle, 'sourceCommit' | 'globals'> = bundle,
+): Bundle {
   const generatedAt = Date.parse(bundle.generatedAt);
   let tooltips = bundle.tooltips;
   for (const [hash, entry] of [...entries]) {
@@ -178,9 +191,15 @@ export function applySavedOverlay(bundle: Bundle, now = Date.now()): Bundle {
       groups.members.every((member) => bundle.aliasGroups?.removed?.[member]);
     if (retired(groups, generatedAt, caughtUp, now)) groups = undefined;
   }
-  if (!groups) return tooltips === bundle.tooltips ? bundle : { ...bundle, tooltips };
+  const loaded = withSavedGlobals(
+    tooltips === bundle.tooltips ? bundle : { ...bundle, tooltips },
+    aheadGlobals({ ...fetched, generatedAt: bundle.generatedAt }, now).filter(
+      (entry) => !savedGlobals(bundle).includes(entry),
+    ),
+  );
+  if (!groups) return loaded;
   // The removal commit also drops the members' publish markers.
-  const pushed = { ...bundle.pushed };
+  const pushed = { ...loaded.pushed };
   for (const member of groups.members) delete pushed[member];
-  return { ...bundle, tooltips, pushed, aliasGroups: groups.config };
+  return { ...loaded, pushed, aliasGroups: groups.config };
 }

@@ -13,7 +13,12 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { load } from 'js-yaml';
 import { maxBuffer } from './childProcess.mjs';
-const [checkoutArg, configArg, mode = '--plan', targetArg, ...extra] = process.argv.slice(2);
+// --allow-capability-drop is the owner-approved undo to an older publisher; without it no floor is dropped.
+const dropFlag = '--allow-capability-drop';
+const allowDrop = process.argv.includes(dropFlag);
+const [checkoutArg, configArg, mode = '--plan', targetArg, ...extra] = process.argv
+  .slice(2)
+  .filter((arg) => arg !== dropFlag);
 const plans = { test: 'converter-v2-test', production: 'converter' };
 const plan = targetArg?.replace(/^--target=/, '') ?? 'test';
 if (
@@ -25,7 +30,7 @@ if (
   extra.length
 )
   throw new Error(
-    'Usage: install.mjs <editor-data checkout> <config.json> [--plan|--apply-local|--verify] [--target=test|--target=production]',
+    'Usage: install.mjs <editor-data checkout> <config.json> [--plan|--apply-local|--verify] [--target=test|--target=production] [--allow-capability-drop]',
   );
 const liveBranch = plans[plan];
 const checkout = resolve(checkoutArg);
@@ -42,6 +47,7 @@ if (
 const template = resolve('scripts/publisher/template');
 const pipelinePath = '.github/workflows/pipeline.yml';
 const runPath = '.github/workflows/publisher-run.yml';
+const reportItemsScript = 'scripts/build-report-items.mjs';
 const callsPublisherRun = (workflow) =>
   Object.values(load(workflow)?.jobs ?? {}).some((job) => job?.uses === `./${runPath}`);
 const headFiles = new Map(
@@ -53,6 +59,7 @@ const headFiles = new Map(
     '--',
     '.publisher',
     '.github/workflows',
+    reportItemsScript,
   )
     .split('\n')
     .filter(Boolean)
@@ -75,11 +82,12 @@ if (
 const installedPinPath = join(checkout, '.publisher/PIN');
 if (existsSync(installedPinPath)) {
   const installed = JSON.parse(readFileSync(installedPinPath, 'utf8'));
-  if (
-    !Array.isArray(installed.capabilities) ||
-    installed.capabilities.some((capability) => !pin.capabilities.includes(capability))
-  )
+  if (!Array.isArray(installed.capabilities))
     throw new Error('Publisher install cannot drop installed capability floors');
+  const dropped = installed.capabilities.filter((capability) => !pin.capabilities.includes(capability));
+  if (dropped.length && !allowDrop)
+    throw new Error('Publisher install cannot drop installed capability floors');
+  if (dropped.length) console.error(`Dropping installed capabilities: ${dropped.join(', ')}`);
 }
 const config = JSON.parse(readFileSync(resolve(configArg)));
 const installedConfig = join(checkout, '.publisher/config.json');
@@ -102,6 +110,24 @@ if (typeof config.publishWritesEnabled !== 'boolean')
 if (config.publishWritesEnabled && baked !== 'true')
   throw new Error('publishWritesEnabled needs a build whose config/publisher.json is enabled');
 const writes = config.publishWritesEnabled;
+const plainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+// The bundle's Feedback item lists need the generator's items (with icons) and categories.json
+// at generatorSha.
+const feedbackInputs = (facts) =>
+  plainObject(facts) &&
+  facts.generatorSha === config.generatorSha &&
+  plainObject(facts.items) &&
+  Object.keys(facts.items).length > 0 &&
+  Object.values(facts.items).every((item) => plainObject(item) && typeof item.icon === 'string') &&
+  Array.isArray(facts.categories) &&
+  facts.categories.length > 0 &&
+  facts.categories.every(
+    (category) =>
+      plainObject(category) &&
+      typeof category.id === 'string' &&
+      category.id !== '' &&
+      (category.legacyType === undefined || typeof category.legacyType === 'string'),
+  );
 if (
   config.repo !== 'Database-Clarity/Live-Clarity-Database' ||
   config.dataBranch !== 'editor-data' ||
@@ -110,6 +136,7 @@ if (
   !/^[a-f0-9]{40}$/.test(config.generatorSha) ||
   !/^[a-f0-9]{64}$/.test(config.keyFingerprint) ||
   !Object.keys(config.facts ?? {}).length ||
+  !feedbackInputs(config.aliasFacts) ||
   new URL(config.keyEndpoint).protocol !== 'https:' ||
   JSON.stringify(config).includes('REPLACE') ||
   JSON.stringify(config).includes('PRIVATE KEY')
@@ -127,7 +154,7 @@ const installed = {
 };
 if (mode !== '--verify')
   (mode === '--plan' ? console.error : console.log)(
-    `Plan: retire bundle.yml and install pipeline.yml, publisher-run.yml, and pinned .publisher in one commit. ${
+    `Plan: retire bundle.yml and scripts/build-report-items.mjs, and install pipeline.yml, publisher-run.yml, and pinned .publisher in one commit. ${
       writes
         ? `PUBLISH WRITES ENABLED: the pipeline runs --pipeline-publish and writes ${liveBranch}.`
         : 'Publish transport remains dry-run.'
@@ -166,6 +193,8 @@ const publisherRun = readFileSync(join(template, runPath), 'utf8') + downstream;
 load(publisherRun);
 files.set(runPath, Buffer.from(publisherRun));
 files.set('.github/workflows/bundle.yml', null);
+// The publisher builds the Feedback item lists; the former report-items job's script retires.
+files.set(reportItemsScript, null);
 for (const [file, bytes] of files)
   if (bytes?.includes(13)) throw new Error(`Template must use LF bytes: ${file}`);
 if (plan === 'production') {

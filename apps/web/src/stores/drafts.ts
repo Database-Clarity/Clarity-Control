@@ -15,6 +15,8 @@ import {
   type Drafts,
   type DraftStorage,
 } from '../services/draftStorage';
+import { isCurrentKey, type DraftKey } from '../services/draftKeys';
+import { fillCopies } from '../services/compendiumCopies';
 import { errorMessage } from '../services/http';
 import { reconcileDrafts } from '../features/conflicts/rebase';
 
@@ -68,10 +70,10 @@ interface DraftState {
   updateDrafts(updates: { base: Tooltip; update: (tooltip: Tooltip) => Tooltip }[]): void;
   stageCompendiumReview(base: Tooltip, snapshot: CompendiumLink): void;
   undoCompendiumReview(hash: number): void;
-  discard(hash: number): void;
+  discard(key: DraftKey): void;
   /**
-   * The same three by draft key. The Current store keys a draft by its hash (`edit` = `editAt`
-   * with `String(base.hash)`); the batch draft store (services/scheduled/batchDrafts.ts) keys
+   * The same three by draft key. The Current store keys a tooltip draft by its hash (`edit` =
+   * `editAt` with `String(base.hash)`) and a global's by its stable ID; the batch draft store (services/scheduled/batchDrafts.ts) keys
    * `batch:<batchId>:<hash>`. The key must name `base.hash`; the storage schema checks it.
    */
   editAt(
@@ -96,11 +98,12 @@ interface DraftState {
   /** ...or with Keep mine: this tab's drafts overwrite what the other tab stored. */
   keepMine(): Promise<void>;
   /** Calls back after a draft is deliberately discarded (not when it is saved or reverted). */
-  onDiscard(listener: (hash: number) => void): () => void;
+  onDiscard(listener: (key: DraftKey) => void): () => void;
   /** Runs after a bound account write, before it is considered safely stored. */
   onStored(listener: (owner: string | null, drafts: Drafts) => void): () => void;
   /**
-   * Whether `key` is a key of this store for tooltip `hash`: Current keys are the hash itself,
+   * Whether `key` is a key of this store for tooltip `hash`: Current keys are the hash itself (or
+   * the stable ID of a global),
    * batch keys `batch:<batchId>:<hash>`. Every keyed write checks it before changing anything, so
    * a misrouted key can never reach storage (where the bucket's schema would then refuse the
    * whole bucket on the next read).
@@ -132,18 +135,16 @@ export interface DraftStoreOptions {
    * account, so its signed-out bucket stays empty).
    */
   requireOwner?: boolean;
-  /** The store's key rule (see `ownsKey`); default: the Current rule, the hash itself. */
+  /** The store's key rule (see `ownsKey`); default: the Current rule. */
   ownsKey?: (key: string, hash: number) => boolean;
 }
-
-const currentKey = (key: string, hash: number) => key === String(hash);
 
 export function stagedCompendiumReview(draft: Drafts[string] | undefined): boolean {
   return !!draft && !!retainedCompendiumReview(draft, draft.base, draft.next);
 }
 
 export function createDraftStore(storage: DraftStorage, options: DraftStoreOptions = {}) {
-  const ownsKey = options.ownsKey ?? currentKey;
+  const ownsKey = options.ownsKey ?? isCurrentKey;
   const checkKey = (key: string, hash: number) => {
     if (!ownsKey(key, hash)) throw new Error(`Draft key ${key} does not belong to tooltip ${hash}`);
   };
@@ -162,7 +163,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
       if (last === queue) return;
     }
   };
-  const discardListeners = new Set<(hash: number) => void>();
+  const discardListeners = new Set<(key: DraftKey) => void>();
   const storedListeners = new Set<(owner: string | null, drafts: Drafts) => void>();
   // Keep failed snapshots in this tab until their account can retry them. A switch must
   // not turn a failed write into a successful read of an older disk snapshot.
@@ -188,7 +189,9 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
           if (latest) latest.ancestor = drafts;
           for (const listener of storedListeners) listener(writer, drafts);
           if (unsaved.get(writer) === recovery) unsaved.delete(writer);
-          if (writerGeneration === generation) set({ error: null, stored: drafts });
+          // It found nothing this tab had not seen. A later change flags the tab after this.
+          if (writerGeneration === generation)
+            set({ error: null, stored: drafts, external: false });
         } catch (error) {
           recovery.error = `Drafts are NOT safely stored: ${errorMessage(error).replace(/\.+$/, '')}. Keep this tab open and retry.`;
           if (writerGeneration === generation)
@@ -307,6 +310,8 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         if (get().error) throw new Error('Fix draft storage (see the alert above) before adopting');
         const unowned = await storage.read();
         if (mine !== generation || get().error) return stale;
+        // As the account's own drafts are (draftCopies.ts), so that equal ones compare equal.
+        for (const { base, next } of Object.values(unowned)) fillCopies([base, next]);
         const current = get().drafts;
         const moved: Drafts = {};
         const left: Drafts = {};
@@ -493,9 +498,9 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
           return next;
         });
       },
-      discard(hash) {
-        get().discardAt(String(hash));
-        for (const listener of discardListeners) listener(hash);
+      discard(key) {
+        get().discardAt(String(key));
+        for (const listener of discardListeners) listener(key);
       },
       discardAt(key) {
         if (!get().hydrated) throw new Error('Drafts must finish recovery before discarding');

@@ -1,10 +1,16 @@
 import { resolveAlias } from '@clarity/core';
+import { openConflicts } from '../../features/conflicts/summary';
 import { canonicalHash } from '../../features/navigation/catalog';
 import { isEnhancedPair, variantForm } from '../../features/tooltip/variants';
+import { useAuthStore } from '../../stores/auth';
+import { rowCounts, useConflictStore } from '../../stores/conflicts';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import type { Drafts } from '../draftStorage';
-import { reviewSaveChanges } from './state';
+import type { Change } from '../api';
+import { isGlobalKey } from '../draftKeys';
+import { pendingDraft, type Drafts } from '../draftStorage';
+import { useSaveNotice } from './notice';
+import { openWithCopies, reviewSaveChanges } from './state';
 
 /** The editor that owns the text of a derived enhanced record. Real aliases have their own recovery. */
 export function combinedDraftBase(hash: number, data: EditorData | null): number | undefined {
@@ -29,10 +35,36 @@ export function hasRecoveryOnlyDraft(
   return changes.some(({ hash }) => submitted[hash] && combinedDraftBase(hash, data) !== undefined);
 }
 
+/** The change a draft sends: nothing saved yet means no base, for a tooltip and a global alike. */
+export function draftChange(
+  key: string,
+  { base, next, translationRevisions }: Drafts[string],
+  data: EditorData,
+): Change {
+  if (isGlobalKey(key))
+    return { hash: next.hash, global: key, base: base.custom ? base : null, next };
+  return {
+    hash: next.hash,
+    base: data.bundle.tooltips[next.hash] ? base : null,
+    next,
+    ...(translationRevisions && { translationRevisions }),
+  };
+}
+
 export function saveableDraftCount(drafts: Drafts, data: EditorData | null): number {
   return Object.values(drafts).filter(
     ({ next }) => combinedDraftBase(next.hash, data) === undefined,
   ).length;
+}
+
+/** Why the Save button is off now, for a Save that waited: its conditions can change meanwhile. */
+function saveBlocked(): string | undefined {
+  if (!useAuthStore.getState().user?.role) return 'This account cannot save.';
+  const { drafts, external } = useDraftStore.getState();
+  const { data } = useDataStore.getState();
+  const open = openConflicts(drafts, rowCounts(useConflictStore.getState().sessions));
+  if (open.some(({ hash }) => external || combinedDraftBase(hash, data) === undefined))
+    return 'Resolve the open conflicts, then save again.';
 }
 
 /** Opens the "Review save" dialog for the current local drafts (shared by the dock and Compendium). */
@@ -45,13 +77,15 @@ export function openDraftSaveReview(): void {
     ),
   );
   if (!Object.keys(submitted).length) return;
+  // Waits, then reviews the drafts as they are by then.
+  if (Object.values(submitted).some(pendingDraft))
+    return openWithCopies(() => {
+      const blocked = saveBlocked();
+      if (blocked) useSaveNotice.getState().show(`Nothing was saved. ${blocked}`);
+      else openDraftSaveReview();
+    });
   reviewSaveChanges(
-    Object.values(submitted).map(({ base, next, translationRevisions }) => ({
-      hash: next.hash,
-      base: data.bundle.tooltips[next.hash] ? base : null,
-      next,
-      ...(translationRevisions && { translationRevisions }),
-    })),
+    Object.entries(submitted).map(([key, draft]) => draftChange(key, draft, data)),
     submitted,
   );
 }

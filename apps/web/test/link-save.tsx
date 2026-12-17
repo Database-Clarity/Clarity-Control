@@ -107,7 +107,7 @@ useAuthStore.setState({
 
 const saves: unknown[] = [];
 window.fetch = async (input, init) => {
-  if (!String(input).endsWith('/save')) throw new Error('Network blocked by fixture');
+  if (!/\/save(?:\?|$)/.test(String(input))) throw new Error('Network blocked by fixture');
   const { changes } = JSON.parse(String(init?.body));
   saves.push(changes);
   return new Response(

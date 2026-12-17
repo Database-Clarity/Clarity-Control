@@ -10,6 +10,7 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import type { Drafts } from './draftStorage';
+import { libraryDrafts } from './globalDrafts';
 
 type NumberInput = NonNullable<MarkupGlobals['numberInput']>;
 const numberInputs = new Map<string, Omit<NumberInput, 'fallback'>>();
@@ -120,6 +121,7 @@ export function tooltipImports(
   aliases: Aliases,
   options?: { lookupOnly?: boolean; live?: boolean },
 ): Record<string, string> {
+  drafts = libraryDrafts(tooltips, drafts);
   // Render-only consumers resolve individual documents, never a suggestion
   // catalogue. Keep their first lookup independent of catalogue size.
   if (options?.lookupOnly) {

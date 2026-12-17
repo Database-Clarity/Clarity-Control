@@ -6,6 +6,7 @@ import {
   currentSavePartBytes,
   currentSavePath,
   currentSaveStageLifetime,
+  currentSaveRefusal,
   currentSaveStagePaths as paths,
   currentSaveStageRecord,
   currentSaveStagingCapability,
@@ -19,7 +20,7 @@ import {
 import type { Publisher } from './publisher.js';
 import { appCredits, RefRace, requesterCredits, type Tree } from './git.js';
 import { json } from './batch.js';
-import { hasGlobals } from './globals.js';
+import { GlobalsPublisher, hasGlobals } from './globals.js';
 import { activeGlobalsFence, assertInPlaceDocuments, publishedGlobals } from './globalsInPlace.js';
 import {
   planSaveChanges,
@@ -28,6 +29,7 @@ import {
 } from '../../apps/worker/src/save.js';
 import { globalAggregatePath } from '../../apps/worker/src/github.js';
 import { clearedSaveMessage, requireAccess } from '../../apps/worker/src/permissions.js';
+import { globalsTrailer, type GlobalPlan } from '../../apps/worker/src/globals/plan.js';
 import { HttpError } from '../../apps/worker/src/http.js';
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -103,7 +105,7 @@ function discardStage(tree: Tree, id: string) {
   delete tree[paths.kick(id)];
 }
 
-/** Both tooltip writes and their receipt become visible through one data ref CAS. */
+/** The writes of a save, tooltips and globals, and their receipt become visible through one data ref CAS. */
 export async function drainCurrentSaves(pub: Publisher) {
   const ref = `refs/heads/${pub.options.dataBranch}`;
   const initial = pub.git.tree(pub.head(pub.options.dataBranch));
@@ -133,6 +135,8 @@ export async function drainCurrentSaves(pub: Publisher) {
       let parent = head;
       if (started.status === 'queued') {
         let plan: Awaited<ReturnType<typeof planSaveChanges>> | undefined;
+        let globals: GlobalPlan[] = [];
+        let landed = tree;
         try {
           const input = readSubmission(pub, head, id, started);
           const access = requireAccess(
@@ -177,10 +181,41 @@ export async function drainCurrentSaves(pub: Publisher) {
           )
             throw new HttpError(
               409,
-              'Use global entry mutations; Sync pending protection is required',
+              'Shared text documents change only through their globals',
             );
-          if (!('conflicts' in validated))
-            assertInPlaceDocuments(validated.tooltips, publishedGlobals(pub, tree));
+          const store = new GlobalsPublisher(pub);
+          const merged = store.planSave(
+            tree,
+            input.globals ?? [],
+            access,
+            started.requester.login,
+            pub.aliasesAt(tree),
+          );
+          if ('conflicts' in merged)
+            plan = {
+              conflicts: 'conflicts' in validated ? validated.conflicts : [],
+              globalConflicts: merged.conflicts,
+            };
+          else if (!('conflicts' in validated)) {
+            globals = merged.plans.filter(({ changed }) => changed);
+            landed = { ...tree };
+            for (const [path, tooltip] of Object.entries(validated.writes))
+              landed[path] = pub.writeBlob(json(tooltip));
+            if (globals.length)
+              store.applySave(landed, head, pub.head(pub.options.liveBranch), globals);
+            // Read back: a rename in the same save may have rewritten these texts.
+            const published = publishedGlobals(pub, landed);
+            for (const { hash } of validated.tooltips) {
+              const tooltip = tooltipSchema.parse(pub.read(landed, `tooltips/${hash}.json`));
+              try {
+                assertInPlaceDocuments([tooltip], published);
+              } catch (error) {
+                throw new HttpError(422, error instanceof Error ? error.message : String(error), {
+                  hash,
+                });
+              }
+            }
+          }
           const clears = input.changes.filter(({ base, next }) => clearsEnglish(base, next));
           const cleared = pub.clearedStates(
             tree,
@@ -188,12 +223,22 @@ export async function drainCurrentSaves(pub: Publisher) {
             {},
           );
           for (const { hash } of clears)
-            if (cleared.get(hash) !== 'removal') throw new HttpError(422, clearedSaveMessage(hash));
-          plan = validated;
+            if (cleared.get(hash) !== 'removal')
+              throw new HttpError(422, clearedSaveMessage(hash), { hash });
+          plan ??= validated;
         } catch (error) {
           if (!(error instanceof Error)) throw error;
+          plan = undefined;
+          const refused = currentSaveRefusal.safeParse(
+            error instanceof HttpError ? error.details : undefined,
+          );
           tree[paths.record(id)] = pub.writeBlob(
-            json({ ...outcome, status: 'failed', error: error.message.slice(0, 2000) }),
+            json({
+              ...outcome,
+              status: 'failed',
+              error: error.message.slice(0, 2000),
+              ...(refused.success && { details: refused.data }),
+            }),
           );
         }
         if (plan) {
@@ -201,13 +246,12 @@ export async function drainCurrentSaves(pub: Publisher) {
             tree[paths.conflicts(id)] = pub.writeBlob(json(plan));
             tree[paths.record(id)] = pub.writeBlob(json({ ...outcome, status: 'conflicts' }));
           } else {
-            const writes = Object.entries(plan.writes);
-            if (writes.length) {
-              for (const [path, tooltip] of writes) tree[path] = pub.writeBlob(json(tooltip));
+            if (Object.keys(plan.writes).length || globals.length) {
+              Object.assign(tree, landed);
               parent = pub.git.commit(
                 head,
                 tree,
-                plan.message,
+                `${plan.message}${globalsTrailer(globals)}`,
                 requesterCredits(started.requester),
               );
             }

@@ -1,22 +1,12 @@
 import { z } from 'zod';
 import { tooltipSchema, type Tooltip } from '@clarity/core';
-import { readSaveResult, type Change, type SaveResult } from '../api';
+import { readSaveResult, throwRefusal, type Change, type SaveResult } from '../api';
 import { apiRequest, failure } from '../apiAuth';
 import { assertNoGlobalAggregates } from '../globalsFlag';
 
 const planSchema = z.object({ proof: z.string(), payload: z.string() });
 const filesSchema = z.object({ files: z.array(z.object({ raw: z.string() })) });
 const encoder = new TextEncoder();
-const refusalSchema = z.object({ error: z.string(), details: z.object({ hash: z.number() }) });
-
-export class SavePartRefusal extends Error {
-  constructor(
-    public hash: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 export async function atomicSave(
   parts: Change[][],
@@ -52,16 +42,7 @@ export async function atomicSave(
         });
         if (response.status === 409) return readSaveResult(response);
         if (!response.ok) {
-          if (response.status === 403 || response.status === 422) {
-            const refused = refusalSchema.safeParse(
-              await response
-                .clone()
-                .json()
-                .catch(() => null),
-            );
-            if (refused.success && changes.some(({ hash }) => hash === refused.data.details.hash))
-              throw new SavePartRefusal(refused.data.details.hash, refused.data.error);
-          }
+          await throwRefusal(response);
           try {
             await failure(response);
           } catch (error) {

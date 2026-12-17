@@ -169,7 +169,8 @@ it('a step waiting for its frames is dropped when the text, the pane, or a new s
     return queued.length;
   });
   const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
-    queued[id - 1] = () => {};
+    // An id from before this mock is not one of these frames.
+    if (id <= queued.length) queued[id - 1] = () => {};
   });
   const flush = () => {
     for (let round = 0; round < 5 && queued.some(Boolean); round++) {

@@ -13,8 +13,10 @@ import {
   useConflictStore,
   usePausedForOtherTab,
   type ConflictSession,
+  type RowChoice,
 } from '../../stores/conflicts';
 import { useDraftStore } from '../../stores/drafts';
+import type { DraftKey } from '../../services/draftKeys';
 import { PanelRow } from '../../ui/PanelRow';
 import { fieldValue } from './reducer';
 import { markersIn } from './summary';
@@ -34,6 +36,28 @@ const short = (value: unknown) => {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function describe(session: ConflictSession, field: string, source: CompendiumData | null) {
+  if (field === '$exists' && session.global) {
+    if (session.mine.archive)
+      return {
+        label: 'Changed on the server',
+        summary: 'Someone changed this global while you removed it.',
+        mine: 'Remove it anyway',
+        theirs: 'Keep the global and discard my removal',
+      };
+    return session.head === null
+      ? {
+          label: 'Removed on the server',
+          summary: 'Someone removed this global while you edited it.',
+          mine: 'Keep mine and save it as a new global',
+          theirs: 'Accept the removal and discard my draft',
+        }
+      : {
+          label: 'Created on the server',
+          summary: 'This global was already saved with other text.',
+          mine: 'Keep mine and save over it',
+          theirs: 'Use the saved one and discard my draft',
+        };
+  }
   if (field === '$exists') {
     return session.head === null
       ? {
@@ -72,6 +96,13 @@ export function describe(session: ConflictSession, field: string, source: Compen
       theirs: 'Use their value',
     };
   }
+  if (field === 'custom' && session.global)
+    return {
+      label: 'Name',
+      summary: `Mine ${session.mine.custom?.name} · theirs ${session.head?.custom?.name}`,
+      mine: 'Keep my name',
+      theirs: 'Use their name',
+    };
   return {
     label: fieldNames[field] ?? field,
     summary: `Mine ${short(read(session.mine))} · theirs ${short(read(session.head))}`,
@@ -89,14 +120,22 @@ export function ConflictRows({
   hash,
   lang,
   onLanguage,
+  onMoved,
 }: {
-  hash: number;
+  /** A tooltip's hash, or a global's stable ID. */
+  hash: DraftKey;
   lang: Lang;
   onLanguage(lang: Lang): void;
+  /** Keeping mine made the draft a new global, under this ID. */
+  onMoved?(key: DraftKey): void;
 }) {
   const session = useConflictStore((state) => state.sessions[hash]);
   const source = useCompendiumStore((state) => state.data);
-  const choose = useConflictStore((state) => state.choose);
+  const answer = useConflictStore((state) => state.choose);
+  const choose = (field: string, choice: RowChoice) => {
+    const moved = answer(hash, field, choice);
+    if (moved) onMoved?.(moved);
+  };
   const paused = usePausedForOtherTab();
   const draft = useDraftStore((state) => state.drafts[hash]);
   const markers = draft ? markersIn(draft.next) : {};
@@ -137,7 +176,7 @@ export function ConflictRows({
                     aria-label={`${text.mine} (${text.label})`}
                     title={text.mine}
                     disabled={paused}
-                    onClick={() => choose(hash, field, 'mine')}
+                    onClick={() => choose(field, 'mine')}
                   >
                     Mine
                   </button>
@@ -146,7 +185,7 @@ export function ConflictRows({
                     aria-label={`${text.theirs} (${text.label})`}
                     title={text.theirs}
                     disabled={paused}
-                    onClick={() => choose(hash, field, 'theirs')}
+                    onClick={() => choose(field, 'theirs')}
                   >
                     Theirs
                   </button>

@@ -4,6 +4,7 @@ import { fetchJson } from './http';
 import { apiRequest } from './api';
 import { requestError } from './httpError';
 import { bundleUrl } from './bundle';
+import { whenCopiesReady } from '../stores/data';
 import {
   bindSourceWorker,
   createWorkerBridge,
@@ -54,7 +55,9 @@ export function loadCompendium(force = false): Promise<CompendiumData> {
   if (!force && pending) return pending;
   const id = ++started;
   const request: Promise<CompendiumData> = fetchSource()
-    .then((value) => {
+    .then(async (value) => {
+      // Everything that compares the sheet with saved copies starts from this data.
+      await whenCopiesReady();
       const tracked = {
         ...value,
         tabs: value.tabs.filter((tab) => isTrackedCompendiumTab(tab.name)),

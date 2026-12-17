@@ -5,6 +5,8 @@ import { languages, usesEnglishFallback } from '@clarity/core';
 // the measured CPU band. Text edits also run revision and number checks.
 export const saveRequestLimits = {
   changes: 100,
+  /** Globals in one direct save; more go through the staged route. */
+  globals: 20,
   bytes: 2_000_000,
   work: 16 * 1024,
   atomic: 40 * 1024,

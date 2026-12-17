@@ -1,6 +1,6 @@
 import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { stableStringify, type Tooltip, type TooltipValidationIssue } from '@clarity/core';
+import { globalAggregateKind, languages, stableStringify, type Tooltip } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import type { EditorData } from '../../stores/data';
 import { CompendiumDiff } from '../../features/compendium/CompendiumDiff';
@@ -8,11 +8,13 @@ import { useCompendiumStore } from '../../features/compendium/store';
 import { DiffCaption, DiffView } from '../../features/history/DiffView';
 import { CompendiumChanges, FieldChanges } from '../../features/history/TooltipDiff';
 import { FinderIcon } from '../../features/navigation/FinderIcon';
-import { editorPath } from '../../features/queue/editorPath';
 import { useAuthStore } from '../../stores/auth';
 import { apiUrl } from '../api';
+import { changeKey, type DraftKey } from '../draftKeys';
+import { globalKindLabel } from '../globalDrafts';
 import { When } from '../../ui/When';
-import { blocksOrClears, tooltipName, type SaveGroup, type SaveRow } from './saveGroups';
+import type { SaveIssue } from './globalChanges';
+import { blocksOrClears, rowPath, tooltipName, type SaveGroup, type SaveRow } from './saveGroups';
 import styles from './SaveSummary.module.scss';
 
 type TooltipVisit = (event: MouseEvent<HTMLAnchorElement>) => void;
@@ -37,27 +39,36 @@ export function SaveSummary({
   onVisit,
 }: {
   groups: readonly SaveGroup[];
-  issues: readonly TooltipValidationIssue[];
+  issues: readonly SaveIssue[];
   data: EditorData;
   open: ReadonlySet<string>;
   onOpen(keys: readonly string[], open: boolean): void;
-  rowState(hash: number): RowState;
+  rowState(key: DraftKey): RowState;
   onVisit?: TooltipVisit;
 }) {
   const keys = groups.flatMap((group) => group.rows.map((row) => row.key));
   const allOpen = keys.length > 0 && keys.every((key) => open.has(key));
   const rowKeys = new Set(keys);
-  const byRow = new Map<string, TooltipValidationIssue[]>();
-  const loose: TooltipValidationIssue[] = [];
-  const warnings: TooltipValidationIssue[] = [];
+  const firstRow = new Map(
+    groups
+      .flatMap((group) => group.rows)
+      .reverse()
+      .map((row) => [changeKey(row.change), row.key]),
+  );
+  const byRow = new Map<string, SaveIssue[]>();
+  const loose: SaveIssue[] = [];
+  const warnings: SaveIssue[] = [];
   for (const issue of issues) {
     if (!blocksOrClears(issue)) {
       warnings.push(issue);
       continue;
     }
-    const key = [`${issue.lang}:${issue.hash}`, `other:${issue.hash}`, `review:${issue.hash}`].find(
-      (candidate) => rowKeys.has(candidate),
-    );
+    const target = changeKey(issue);
+    const key =
+      [`${issue.lang}:${target}`, `other:${target}`, `review:${target}`].find((candidate) =>
+        rowKeys.has(candidate),
+      ) ??
+      (issue.global && firstRow.get(issue.global));
     if (key) {
       const row = byRow.get(key);
       if (row) row.push(issue);
@@ -65,9 +76,9 @@ export function SaveSummary({
     } else loose.push(issue);
   }
   const changeOf = new Map(
-    groups.flatMap((group) => group.rows.map((row) => [row.hash, row.change])),
+    groups.flatMap((group) => group.rows.map((row) => [changeKey(row.change), row.change])),
   );
-  const name = (hash: number) => tooltipName(hash, data, changeOf.get(hash));
+  const name = (key: DraftKey) => tooltipName(key, data, changeOf.get(key));
   return (
     <>
       {loose.length > 0 && (
@@ -108,7 +119,7 @@ export function SaveSummary({
                 group={group}
                 data={data}
                 open={open.has(row.key)}
-                state={rowState(row.hash)}
+                state={rowState(changeKey(row.change))}
                 issues={byRow.get(row.key) ?? []}
                 onOpen={onOpen}
                 onVisit={onVisit}
@@ -166,15 +177,15 @@ function IssueLine({
   data,
   onVisit,
 }: {
-  issue: TooltipValidationIssue;
-  name(hash: number): string;
+  issue: SaveIssue;
+  name(key: DraftKey): string;
   data: EditorData;
   onVisit?: TooltipVisit;
 }) {
   return (
     <li data-severity={issue.severity} data-save-issue>
-      <Link to={editorPath(issue.hash, data, issue.lang)} onClick={onVisit}>
-        {name(issue.hash)} · {languageLabel(issue.lang)}
+      <Link to={rowPath(changeKey(issue), data, issue.lang)} onClick={onVisit}>
+        {name(changeKey(issue))} · {languageLabel(issue.lang)}
       </Link>{' '}
       {issue.message}
     </li>
@@ -205,12 +216,12 @@ const Row = memo(function Row({
   data: EditorData;
   open: boolean;
   state: RowState;
-  issues: TooltipValidationIssue[];
+  issues: SaveIssue[];
   onOpen(keys: readonly string[], open: boolean): void;
   onVisit?: TooltipVisit;
 }) {
   const { hash, change } = row;
-  const name = tooltipName(hash, data, change);
+  const name = tooltipName(changeKey(change), data, change);
   const blocking = issues.find((issue) => issue.severity === 'error') ?? issues[0];
   return (
     <li className={styles.row} data-state={state} data-issue={blocking?.severity}>
@@ -239,7 +250,9 @@ const Row = memo(function Row({
           </span>
           <FinderIcon icon={data.items[hash]?.icon} />
           <span className={styles.name}>{name}</span>
-          <code className={styles.hash}>{hash}</code>
+          <code className={styles.hash}>
+            {change.global ? globalKindLabel(globalAggregateKind(hash)) : hash}
+          </code>
           <span className={styles.word}>
             {row.word}
             {row.lang && row.lang !== 'en' ? ` · ${languageLabel(row.lang)}` : ''}
@@ -248,7 +261,7 @@ const Row = memo(function Row({
         </button>
         <Link
           className={styles.open}
-          to={editorPath(hash, data, row.lang)}
+          to={rowPath(changeKey(change), data, row.lang)}
           onClick={onVisit}
           aria-label={`Open ${name} in the editor`}
         >
@@ -271,6 +284,7 @@ function rowBody({ hash, change, lang, reviewed }: SaveRow, group: SaveGroup): R
   const { base, next } = change;
   const snapshots = <SnapshotChanges before={base} after={next} />;
   if (group.kind === 'review') return snapshots;
+  if (group.kind === 'globals' && !lang) return <GlobalChanges change={change} />;
   if (!lang)
     return (
       <>
@@ -291,6 +305,34 @@ function rowBody({ hash, change, lang, reviewed }: SaveRow, group: SaveGroup): R
       caption={!base?.text[lang]?.text || !next.text[lang]?.text}
       toggle={false}
     />
+  );
+}
+
+/** A rename names both names; a removal shows what goes. */
+function GlobalChanges({ change: { base, next } }: { change: SaveRow['change'] }) {
+  if (!next.archive)
+    return <ValueChange label="Name" before={base?.custom?.name} after={next.custom?.name} />;
+  return (
+    <>
+      {languages.map((lang) => {
+        const text = base?.text[lang]?.text;
+        return (
+          text && (
+            <DiffView
+              key={lang}
+              before={text}
+              after=""
+              lang={lang}
+              hash={next.hash}
+              beforeLabel="Saved"
+              afterLabel="Your edits"
+              caption
+              toggle={false}
+            />
+          )
+        );
+      })}
+    </>
   );
 }
 

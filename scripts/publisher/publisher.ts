@@ -82,8 +82,11 @@ import {
   aliasGroupsPath,
   aliasGroupsSchema,
   composeAliases,
+  type AliasGroups,
   type AliasItems,
   sandboxPointersPath,
+  compendiumCopiesFile,
+  dataVersion,
   sandboxPointersSchema,
   currentSaveStagePaths,
   type PublishPayload,
@@ -118,7 +121,9 @@ import {
   type BatchPublishPayload,
 } from '@clarity/core/schedule';
 import { stampUploads } from '../../apps/worker/src/stamp.js';
+import { splitCompendiumCopies } from './compendiumCopies.js';
 import { bundleGlobalUsages } from '../../apps/web/src/features/globals/usages.js';
+import { reportItemFiles } from '../../apps/web/src/features/reports/reportItems.js';
 import {
   globalUsagesFile,
   globalUsageStampInputs,
@@ -128,7 +133,6 @@ import {
   publishedAssociationTarget,
   hasTypedAssociations,
 } from '../../packages/core/src/associationPublication.js';
-import { nameProofRequestSchema } from '../../apps/worker/src/globals/model.js';
 import { snippetsPath } from '../../packages/core/src/customSnippets.js';
 import { langSchema } from '../../packages/core/src/languages.js';
 import { marksPath } from '../../packages/core/src/marks.js';
@@ -329,8 +333,16 @@ export interface Options {
    */
   sandboxConflicts?: SandboxConflicts;
   facts: LegacyCatalog;
-  /** Complete generator items pinned alongside aliases and legacy facts; installed at G2. */
-  aliasFacts?: { generatorSha: string; items: AliasItems };
+  /**
+   * Complete generator items pinned alongside aliases and legacy facts; installed at G2. With the
+   * generator's categories.json from the same commit, the bundle also carries the Feedback item
+   * lists (report-items.json and report-items.worker.json).
+   */
+  aliasFacts?: {
+    generatorSha: string;
+    items: AliasItems;
+    categories?: readonly { id: string; legacyType?: string }[];
+  };
   now: () => number;
   runUrl: string;
 }
@@ -1803,12 +1815,6 @@ export class Publisher {
       return 'blocked';
     const regular = (modes: Record<string, string> | undefined, path: string) =>
       !modes || modes[path] === '100644';
-    const nameProofRequest = (snapshot: Tree, path: string) => {
-      const id = /^globals\/retries\/([0-9a-f-]{36})\.json$/.exec(path)?.[1];
-      if (!id) return false;
-      const request = nameProofRequestSchema.safeParse(this.read(snapshot, path));
-      return request.success && request.data.id === id;
-    };
     let peerWrites: Map<string, string | null> | undefined;
     const scopedRecord = (path: string) => {
       if (
@@ -1894,12 +1900,11 @@ export class Publisher {
         return true;
       if (
         /^tooltips\/(?:0|[1-9]\d*)\.json$/.test(path) ||
-        /^globals\/(?:layout\.json$|sync\.json$|catalog\.json$|(?:entries|causes|intents|names|projections|pages)\/)/.test(
+        /^globals\/(?:layout\.json$|sync\.json$|catalog\.json$|(?:entries|causes|intents|names|projections|pages|proofs|retries)\/)/.test(
           path,
         ) ||
         (reviewed[globalsInPlacePath] &&
           path === globalsReleasePaths.published(this.options.liveBranch)) ||
-        /^globals\/proofs\/(?:clashes|removal)\//.test(path) ||
         path.startsWith('schedule/') ||
         [snippetsPath, inactiveMovesPath, aliasGroupsPath, sandboxPointersPath].includes(path)
       ) {
@@ -1918,12 +1923,7 @@ export class Publisher {
 
     for (const [path, oid] of Object.entries(reviewed)) {
       if (!Object.hasOwn(tree, path)) {
-        // A name-proof drain can consume its request while adding a clash proof.
-        if (
-          !(regular(reviewedModes, path) && nameProofRequest(reviewed, path)) &&
-          !acceptChange(path)
-        )
-          return 'blocked';
+        if (!acceptChange(path)) return 'blocked';
       } else {
         if (
           currentModes &&
@@ -1961,14 +1961,7 @@ export class Publisher {
           impact[1] === publishMonth(impact[2]) &&
           (tree[paths(impact[2]).log] || tree[publishImpactProgressPath(impact[2])]) &&
           !reviewed[paths(impact[2]).log]);
-      const clashProof =
-        /^globals\/proofs\/clashes\/(?:exports|variables|titles)\/[0-9a-f]{64}\.json$/;
-      if (
-        !queueAddition &&
-        !clashProof.test(path) &&
-        !nameProofRequest(tree, path) &&
-        !acceptChange(path)
-      )
+      if (!queueAddition && !acceptChange(path))
         return 'blocked';
     }
     return rebuild ? 'rebuild' : 'bookkeeping';
@@ -2785,26 +2778,6 @@ export class Publisher {
         batchTimes.landedAt = landedAt;
         batchTimes.landedAtSource = 'cas';
       }
-      const proofWrites = new Map<string, string | null>();
-      if (receipt && scoped) {
-        const proofTree = { ...tree };
-        await new GlobalsPublisher(this).recordProofs(proofTree, h, candidate!);
-        for (const path of new Set([...Object.keys(tree), ...Object.keys(proofTree)])) {
-          if (tree[path] === proofTree[path]) continue;
-          if (
-            !/^globals\/proofs\/(?:clashes\/(?:exports|variables|titles)\/[a-f0-9]{64}|removal\/g_[a-zA-Z0-9_-]{8,80}-[a-z-]+)\.json$/.test(
-              path,
-            )
-          )
-            throw new ConsumerOutputRejected(`Unexpected shared text proof path ${path}`);
-          const oid = proofTree[path] ?? null;
-          proofWrites.set(path, oid);
-          if (oid) tree[path] = oid;
-          else delete tree[path];
-        }
-      } else if (receipt && inPlace) {
-        await new GlobalsPublisher(this).recordProofs(tree, h, candidate!);
-      }
       if (receipt && candidate && translationRuntimeInstalled(this, tree)) {
         tree[translationRootsPath] = this.git.writeBlob(
           json(
@@ -2875,7 +2848,6 @@ export class Publisher {
         if (duplicatePath) allowed.set(duplicatePath, tree[duplicatePath]);
         if (tree[translationRootsPath])
           allowed.set(translationRootsPath, tree[translationRootsPath]);
-        for (const [path, oid] of proofWrites) allowed.set(path, oid);
         assertTranslationTree(beforeRecord, this.git.tree(c), allowed);
         this.assertTranslationModes(h, c, allowed);
       }
@@ -4371,10 +4343,13 @@ export class Publisher {
     }
     const englishChanged = this.englishChanged(t, tooltips);
     const inPlace = bundleInPlaceReview(this, t, fence, tooltips);
+    const split = splitCompendiumCopies(tooltips);
     const bundle = {
+      dataVersion,
       sourceCommit: h,
       generatedAt: new Date(this.options.now()).toISOString(),
-      tooltips,
+      tooltips: split.tooltips,
+      compendiumLinks: split.links,
       permissions: permissionsSchema.parse(this.read(t, 'config/permissions.json')),
       pushed: inPlace.pushed,
       // Preserve malformed config too: omitting it would resurrect archived members in readers.
@@ -4398,7 +4373,8 @@ export class Publisher {
       publishQueue,
       ...(scheduledQueue.length ? { scheduledQueue } : {}),
       globalsPending: inPlace.globalsPending,
-      globalsReviewImports: inPlace.reviewImports,
+      // Review reads only the text of these.
+      globalsReviewImports: splitCompendiumCopies(inPlace.reviewImports).tooltips,
       ...(scoped ? { translationPublish: scoped.value } : {}),
       ...(Object.keys(inPlace.reviewDefinitions).length
         ? { globalsReviewDefinitions: inPlace.reviewDefinitions }
@@ -4421,21 +4397,39 @@ export class Publisher {
     const aliasFacts = this.options.aliasFacts;
     // Older installations did not pin the full generator items. They still publish a usable
     // catalogue, and the editor uses its compatibility calculation until the config is updated.
-    const nextTree: Tree = { ...oldTree, 'bundle.json': this.git.writeBlob(json(bundle)) };
+    const nextTree: Tree = {
+      ...oldTree,
+      'bundle.json': this.git.writeBlob(json(bundle)),
+      [compendiumCopiesFile]: this.git.writeBlob(
+        JSON.stringify({ sourceCommit: h, copies: split.copies }) + '\n',
+      ),
+    };
     delete nextTree[globalUsagesFile];
-    if (catalog && aliasFacts?.generatorSha === this.options.generatorSha && aliasFacts.items) {
+    const pinned = aliasFacts?.generatorSha === this.options.generatorSha && aliasFacts.items;
+    let composed: { groups: AliasGroups | undefined; aliases: Aliases } | undefined;
+    if (pinned) {
       try {
         const groups =
           bundle.aliasGroups === undefined
             ? undefined
             : aliasGroupsSchema.parse(bundle.aliasGroups);
-        const aliases = composeAliases(
-          this.options.aliases,
+        composed = {
           groups,
-          aliasFacts.items,
-          this.options.sandboxConflicts,
-          bundle.sandboxPointers,
-        ).aliases;
+          aliases: composeAliases(
+            this.options.aliases,
+            groups,
+            aliasFacts.items,
+            this.options.sandboxConflicts,
+            bundle.sandboxPointers,
+          ).aliases,
+        };
+      } catch (error) {
+        console.warn('Could not compose alias groups for derived bundle files:', error);
+      }
+    }
+    if (catalog && pinned && composed) {
+      try {
+        const { groups, aliases } = composed;
         const { items, aliases: importAliases } = globalUsageStampInputs(
           aliasFacts.items,
           aliases,
@@ -4460,8 +4454,31 @@ export class Publisher {
         console.warn('Could not precompute global usages:', error);
       }
     }
-    // Publish the catalogue and usages in one tree. The rest of the tree, including the report
-    // catalogs rebuilt by the report-items job, is carried forward byte-identical.
+    // The Feedback item lists for this same head. Without pinned categories, or if building them
+    // fails, the previous lists carry forward: the Feedback site and Worker keep a consistent pair.
+    // The build is deterministic, so it runs again only at the next editor-data commit.
+    if (pinned && composed && aliasFacts.categories?.length) {
+      try {
+        const files = reportItemFiles(
+          {
+            items: aliasFacts.items,
+            categories: aliasFacts.categories,
+            aliases: composed.aliases,
+            tooltips: bundle.tooltips,
+            aliasGroups: composed.groups,
+          },
+          h,
+          this.options.generatorSha,
+        );
+        for (const [path, text] of Object.entries(files)) nextTree[path] = this.git.writeBlob(text);
+      } catch (error) {
+        // A run annotation as well: the bundle still lands, so the run stays green.
+        console.warn('::warning::Feedback item lists not rebuilt');
+        console.warn('Could not build the Feedback item lists:', error);
+      }
+    }
+    // Publish the bundle, its Compendium copies, the usages, and the Feedback item lists in one
+    // tree. The rest of the tree is carried forward byte-identical.
     const c = this.git.commit(old, nextTree, `Bundle ${h}`, appCredits);
     this.git.cas(ref, old, c);
   }

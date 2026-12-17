@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompendiumCell, Tooltip } from '@clarity/core';
 import * as core from '@clarity/core';
 import * as dates from '../../services/format/date';
+import { pendingCell } from '../../services/pendingCopy';
 import * as paneSkeleton from './CompendiumPaneSkeleton';
 import * as rightPane from '../../ui/RightPane';
 import { useAuthStore } from '../../stores/auth';
@@ -868,6 +869,14 @@ describe('Compendium pane', () => {
     } finally {
       act(() => useDraftStore.setState({ updateDraft: original }));
     }
+  });
+
+  it('keeps Unlink off while the saved copy is still loading', async () => {
+    const compendium = { ...linked.compendium!, snapshot: pendingCell('0'.repeat(32)) };
+    const loading = await mount({ ...linked, compendium });
+    expect((button(loading, 'Unlink (local draft)') as HTMLButtonElement).disabled).toBe(true);
+    const whole = await mount();
+    expect((button(whole, 'Unlink (local draft)') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('reuses the status row for a priority match without waiting for full catalog metadata', async () => {

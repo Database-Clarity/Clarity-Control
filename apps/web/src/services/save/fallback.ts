@@ -22,7 +22,8 @@ export function liveFallback(
   saved?: Readonly<Record<number, Tooltip>>,
 ): LiveFallback {
   const result: LiveFallback = {};
-  for (const { hash, base, next, translationRevisions } of changes) {
+  for (const { hash, global, base, next, translationRevisions } of changes) {
+    if (global) continue;
     // Only a translation with a source revision can fall back (usesEnglishFallback). A stamped
     // entry is the base's (unchanged text) or the draft's restamped to the new English (gap 0),
     // so without such an entry on either side nothing can fall back: skip the stamping work.
@@ -51,7 +52,8 @@ export function liveFallback(
     if (translationRevisions && base) {
       const head = saved?.[hash] ?? base;
       const revised = languages.filter((lang) => lang !== 'en' && translationRevisions[lang]);
-      const merged = head === base ? { ok: true as const, merged: stamped } : merge3(base, head, stamped);
+      const merged =
+        head === base ? { ok: true as const, merged: stamped } : merge3(base, head, stamped);
       stamped = merged.ok ? expectedSubmission(head, merged.merged, revised) : head;
     }
     const live = languages.filter((lang) => usesEnglishFallback(stamped, lang));
@@ -62,5 +64,7 @@ export function liveFallback(
 
 /** Whether the "No translation impact" tick would change anything in this save. */
 export function noImpactAvailable(changes: readonly Change[]): boolean {
-  return changes.some(({ base, next }) => noImpactApplies(base ?? undefined, next));
+  return changes.some(
+    ({ global, base, next }) => !global && noImpactApplies(base ?? undefined, next),
+  );
 }

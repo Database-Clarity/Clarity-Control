@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchJson = vi.hoisted(() => vi.fn());
 vi.mock('./http', () => ({ fetchJson }));
 vi.mock('./api', () => ({ apiRequest: vi.fn() }));
+vi.mock('../stores/data', () => ({ whenCopiesReady: async () => {} }));
 
 const data = (fetchedAt: string) => ({ fetchedAt, tabs: [] });
 function deferred<T>() {

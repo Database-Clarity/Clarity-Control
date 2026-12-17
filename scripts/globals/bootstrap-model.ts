@@ -1,5 +1,4 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { z } from 'zod';
 import {
   inventoryGlobals,
   projectGlobals,
@@ -154,22 +153,9 @@ export function bootstrapFiles(
     }),
     limits.metadataBytes,
   );
-  const claimSchema = z
-    .object({
-      id: entrySchema.shape.id,
-      kind: entrySchema.shape.kind,
-      name: z.string().min(1).max(128),
-    })
-    .strict();
   for (const entry of savedStore.entries) {
     if (existing && entry.kind !== 'exports') continue;
     add(`globals/entries/${entry.id}.json`, entrySchema.parse(entry), limits.entryBytes);
-    const key = sha256(`${entry.kind}:${entry.name}`);
-    add(
-      `globals/names/${entry.kind}/${key}.json`,
-      claimSchema.parse({ id: entry.id, kind: entry.kind, name: entry.name }),
-      limits.metadataBytes,
-    );
   }
   const entries = savedStore.entries.map((entry) => entry.id);
   const count = Math.max(1, Math.ceil(entries.length / limits.page));

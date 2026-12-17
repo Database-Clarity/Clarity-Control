@@ -20,8 +20,7 @@ export interface GlobalHistoryReader {
 
 /**
  * Commits that touched one entry, newest first. Restore only loads an older body into the draft:
- * saving it is an ordinary definition save, with the same permissions, Sync pending cause, and
- * impact reviews as any edit.
+ * saving it is an ordinary save.
  */
 export function GlobalHistory({
   reader,

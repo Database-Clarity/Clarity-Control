@@ -3,7 +3,8 @@ import armourIcons from './exotic-armor-icons.json';
 import { act, createContext, createElement, Profiler, useContext, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
-import type { CompendiumData, Tooltip } from '@clarity/core';
+import { dataVersion, type CompendiumData, type Tooltip } from '@clarity/core';
+import { checkDataVersion } from '../../services/dataVersion';
 import { DraftList, draftRows } from './DraftList';
 import { FinderIcon } from './FinderIcon';
 import { type EditorData, useDataStore } from '../../stores/data';
@@ -31,7 +32,6 @@ import { TooltipNavigation } from './TooltipNavigation';
 import { exoticArmourRowIcon, previewPieceIcon } from './groupIcons';
 import { useConflictStore } from '../../stores/conflicts';
 import { useShellNotices } from './useShellNotices';
-import { useGlobalDraftStorage } from '../globals/globalDrafts';
 
 describe("DraftList", () => {
 let host: HTMLDivElement;
@@ -116,8 +116,8 @@ describe('drafts list', () => {
         2: { base: tip(2, { en: 'a' }), next: tip(2, { en: 'b' }) },
       }),
     ).toMatchObject([
-      { hash: 1, time: changedAt },
-      { hash: 2, time: '2026-11-01T00:00:02Z' },
+      { key: 1, time: changedAt },
+      { key: 2, time: '2026-11-01T00:00:02Z' },
     ]);
   });
   it('sorts mixed timestamp formats by instant and puts undated drafts last', () => {
@@ -128,7 +128,7 @@ describe('drafts list', () => {
         1: { ...drafts[1], changedAt: '2026-11-23T01:00:00.050Z' },
         2: { base: tip(2, { en: 'a' }), next: legacy },
         4: drafts[4],
-      }).map(({ hash }) => hash),
+      }).map(({ key }) => key),
     ).toEqual([1, 2, 4]);
   });
   it('groups drafts by what they change, each draft once, with counts', async () => {
@@ -174,8 +174,8 @@ describe('drafts list', () => {
       2: { base: tip(2, { en: 'a', de: 'x' }), next: tip(2, { en: 'a' }) },
       3: { base: tip(3, { en: 'a', de: 'x' }), next: tip(3, { de: 'y' }) },
     });
-    const byHash = [...rows].sort((a, b) => a.hash - b.hash);
-    expect(byHash.map(({ hash, kind, languages }) => [hash, kind, languages])).toEqual([
+    const byHash = [...rows].sort((a, b) => Number(a.key) - Number(b.key));
+    expect(byHash.map(({ key, kind, languages }) => [key, kind, languages])).toEqual([
       [1, 'text', ['en']],
       [2, 'translation', ['de']],
       [3, 'text', ['en', 'de']],
@@ -240,7 +240,7 @@ describe('drafts list', () => {
     await render(rows);
     expect(host.querySelectorAll('[aria-level="2"]').length).toBeLessThan(60);
     await press('End');
-    const last = rows.at(-1)!.hash;
+    const last = rows.at(-1)!.key;
     expect(tree().getAttribute('aria-activedescendant')).toBe(`draft-row-${last}`);
     expect(host.querySelector(`#draft-row-${last}`)).not.toBeNull();
   });
@@ -2141,7 +2141,6 @@ const render = () =>
 
 
 beforeEach(() => {
-  useGlobalDraftStorage.setState({ failed: false });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   renders = 0;
   useDraftStore.setState({ drafts: {}, hydrated: true, external: false, error: null, pending: 0 });
@@ -2160,15 +2159,37 @@ afterEach(() => {
 });
 
 
-describe('conflict notices', () => {
-  it('shows failed globals draft storage in the shell until recovery', () => {
+describe('data file notices', () => {
+  const data = useDataStore.getState();
+  afterEach(() => useDataStore.setState(data, true));
+  it('says when the copies did not load, with Retry, and lists unreadable tooltips', () => {
     render();
-    act(() => useGlobalDraftStorage.setState({ failed: true }));
-    expect(ids()).toEqual(['global-draft-storage']);
-    expect(host.textContent).toContain('Could not update the draft on this device');
-    act(() => useGlobalDraftStorage.setState({ failed: false }));
-    expect(ids()).toEqual([]);
+    const bundle = { unreadable: [10, 11] };
+    act(() =>
+      useDataStore.setState({
+        status: 'ready',
+        copies: 'failed',
+        data: { items: { 10: { name: 'Rampage' } }, bundle } as unknown as EditorData,
+      }),
+    );
+    expect(ids()).toEqual(['unreadable-tooltips', 'compendium-copies']);
+    expect(host.textContent).toContain('cannot read 2 tooltips: Rampage, 11. They cannot be edited');
+    const retry = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Retry')!;
+    act(() => retry.click());
+    expect(useDataStore.getState().copies).toBe('loading');
+    expect(ids()).toEqual(['unreadable-tooltips']);
   });
+  it('says when a refresh got no copies, and Retry refreshes again', () => {
+    render();
+    const load = vi.fn(async () => {});
+    act(() => useDataStore.setState({ status: 'ready', refreshFailed: true, load }));
+    expect(ids()).toEqual(['refresh-failed']);
+    act(() => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Retry')!.click());
+    expect(load).toHaveBeenCalledWith({ background: true });
+  });
+});
+
+describe('conflict notices', () => {
   it('keeps brief draft writes out of shell renders and preserves slow-write and error notices', () => {
     vi.useFakeTimers();
     render();
@@ -2246,5 +2267,16 @@ describe('conflict notices', () => {
     act(() => keepButton!.click());
     expect(keep).toHaveBeenCalledTimes(1);
   });
+});
+
+// Last: only a page reload takes this back.
+it('asks for a reload once the data is newer than this build', () => {
+  render();
+  act(() => checkDataVersion(dataVersion));
+  expect(ids()).toEqual([]);
+  act(() => checkDataVersion(dataVersion + 1));
+  expect(ids()).toEqual(['site-updated']);
+  expect(host.textContent).toContain('Reload this page before you save. Your drafts are kept.');
+  expect(host.querySelector('button')!.textContent).toBe('Reload');
 });
 });

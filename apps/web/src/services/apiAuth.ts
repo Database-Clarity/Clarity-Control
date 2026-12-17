@@ -1,6 +1,13 @@
 import * as z from 'zod/mini';
 import { languages } from '../../../../packages/core/src/languageCodes';
 import { dropRejectedSession, sessionToken } from './session';
+import {
+  dataVersionMessage,
+  dataVersionStatus,
+  withDataVersion,
+} from '../../../../packages/core/src/dataVersion';
+import { noteRefusedVersion } from './dataVersion';
+import { assertCopiesLoaded } from './pendingCopy';
 export {
   setSession,
   clearSession,
@@ -15,6 +22,8 @@ export {
  * zod/mini. services/api.ts re-exports it for the editor.
  */
 export const apiUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || undefined;
+/** The Worker address that runs GitHub sign-in when it has its own; unset, the API address. */
+const signInUrl = import.meta.env.VITE_SIGN_IN_URL?.trim().replace(/\/+$/, '') || undefined;
 /** Core's translationPublishContract, without its zod schemas (asserted equal in the tests). */
 export const translationContract = 'translation-publish-v1';
 /** Core's BuiltInWorklist ids, without importing its schemas here. */
@@ -85,13 +94,17 @@ export function endpoint(path: string): string {
   return `${apiUrl}${path}`;
 }
 
-export function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
+export async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
+  assertCopiesLoaded(init.body);
   const headers = new Headers(init.headers);
   for (const [name, value] of Object.entries(authorization())) headers.set(name, value);
-  return fetch(endpoint(path), { ...init, credentials: 'omit', headers });
+  const url = endpoint(withDataVersion(path, init.method));
+  const response = await fetch(url, { ...init, credentials: 'omit', headers });
+  return noteRefusedVersion(response, path, init.method);
 }
 
 export async function failure(response: Response): Promise<never> {
+  if (response.status === dataVersionStatus) throw new Error(dataVersionMessage);
   // The status is known even when the body drops: never report it as a network error.
   const body = await response.text().catch(() => '');
   throw new Error(`API HTTP ${response.status}: ${body}`);
@@ -104,7 +117,8 @@ const legacyOrigin = 'https://database-clarity.github.io';
  * use the primary return target; other sites name their origin so sign-in returns to them.
  */
 export function loginUrl(client?: string): string {
-  const url = endpoint('/auth/login') + (client ? `?client=${encodeURIComponent(client)}` : '');
+  const start = signInUrl && apiUrl ? `${signInUrl}/auth/login` : endpoint('/auth/login');
+  const url = start + (client ? `?client=${encodeURIComponent(client)}` : '');
   if (typeof location === 'undefined') return url;
   const { origin, hostname } = location;
   if (origin === legacyOrigin || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(hostname)) return url;

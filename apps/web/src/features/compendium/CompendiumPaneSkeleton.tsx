@@ -7,6 +7,7 @@ import {
   skeletonTextShape,
   type SkeletonTextShape,
 } from '../../ui/Skeleton';
+import { isPendingLink } from '../../services/pendingCopy';
 import { When } from '../../ui/When';
 import { CellScale, type CompendiumDiffMode } from './CompendiumDiff';
 import styles from './Compendium.module.scss';
@@ -108,7 +109,7 @@ export function CompendiumPaneSkeleton({
 }) {
   const cached = entries.get(base.hash);
   const previous = cached?.revision === sourceFetchedAt ? cached : undefined;
-  const snapshot = link && shapeFor(link.snapshot);
+  const snapshot = link && !isPendingLink(link) ? shapeFor(link.snapshot) : undefined;
   const current = after ? shapeFor(after) : (previous?.after ?? snapshot);
   const before =
     snapshot ?? (incomingBefore ? shapeFor(incomingBefore) : previous?.before) ?? undefined;

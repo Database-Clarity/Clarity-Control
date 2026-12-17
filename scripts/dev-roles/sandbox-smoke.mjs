@@ -44,7 +44,7 @@ await build({
       export { signToken } from './apps/worker/src/crypto.ts';
       export { consumerAliasScope } from './apps/worker/src/sandboxPointers.ts';
       export { GitHub } from './apps/worker/src/github.ts';
-      export { inactivePublishableHash, publishMonth } from '@clarity/core';
+      export { inactivePublishableHash, publishMonth, withDataVersion } from '@clarity/core';
       export { newOpId } from './apps/web/src/services/publisher/ulid.ts';
     `,
     resolveDir: resolve(import.meta.dirname, '../..'),
@@ -61,6 +61,7 @@ const {
   signToken,
   inactivePublishableHash,
   publishMonth,
+  withDataVersion,
   newOpId,
 } = await import(pathToFileURL(runtime).href);
 const env = {
@@ -76,7 +77,7 @@ async function invoke(path, value, user = editor) {
     env.SESSION_SECRET,
   );
   const response = await worker.fetch(
-    new Request(siteOrigin + path, {
+    new Request(siteOrigin + (value ? withDataVersion(path, 'POST') : path), {
       headers: { Authorization: `Bearer ${session}`, 'Content-Type': 'application/json' },
       ...(value ? { method: 'POST', body: JSON.stringify(value) } : {}),
     }),

@@ -476,7 +476,7 @@ Object.assign(window, {
           headers: { 'Content-Type': 'application/json' },
         });
       window.fetch = async (input, init) => {
-        if (!String(input).endsWith('/save')) throw new Error('Network blocked by fixture');
+        if (!/\/save(?:\?|$)/.test(String(input))) throw new Error('Network blocked by fixture');
         calls++;
         const { changes } = JSON.parse(String(init?.body));
         const change = changes[0];

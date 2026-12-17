@@ -4,23 +4,12 @@ import {
 } from '@clarity/core';
 import { apiRequest } from './apiAuth';
 import { errorMessage } from './http';
-import type {
-  GlobalResult,
-  GlobalsService,
-  GlobalsTransport,
-} from './globals';
+import type { GlobalResult } from './globals';
 
 /** The Worker caps every globals response at 64 KiB (S2B limits.fileBytes). */
 export const globalsResponseBytes = 65_536;
 
 const head = z.string().regex(/^[a-f0-9]{40}$/);
-const entryDelta = z.object({
-  head,
-  entry: globalRecordSchema,
-  causeIds: z.array(z.string().max(128)).max(32),
-  renameCompleted: z.literal(false).optional(),
-  intentId: z.string().max(128).optional(),
-});
 /** W b0e6884f: commits that touched the entry record (30 per page), newest first. */
 const historyPage = z.object({
   head,
@@ -78,30 +67,21 @@ async function boundedText(response: Response, limit: number): Promise<string | 
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
-const signIn = 'Sign in again to edit globals.';
+const signIn = 'Sign in again to see the saved versions.';
 
-/**
- * A 503 or a queued name check answers `retry` and
- * the person decides when to try again (S3/S5 ruling: no automatic mutation retries).
- */
+/** A 503 or a lost connection answers `retry`; the person decides when to try again. */
 async function call<T>(
   path: string,
   schema: z.ZodType<T>,
-  init?: RequestInit,
 ): Promise<GlobalResult<T>> {
   let response: Response;
   try {
-    response = await apiRequest(path, init);
+    response = await apiRequest(path);
   } catch (error) {
-    // The outcome is unknown, not failed: Refresh shows whether the change landed.
     return { kind: 'retry', message: errorMessage(error) };
   }
   if (response.status === 401) return { kind: 'forbidden', message: signIn };
-  // A write that answered 2xx may have landed even when its reply is unreadable: say so.
-  const unreadable = (message: string): GlobalResult<T> =>
-    init?.method === 'POST' && response.ok
-      ? { kind: 'retry', message: 'The save could not be confirmed. Refresh to check.' }
-      : { kind: 'invalid', message };
+  const unreadable = (message: string): GlobalResult<T> => ({ kind: 'invalid', message });
   let text: string | undefined;
   try {
     text = await boundedText(response, globalsResponseBytes);
@@ -131,28 +111,14 @@ async function call<T>(
     : unreadable('The globals response did not match the expected shape.');
 }
 
-const post = (body: unknown): RequestInit => ({
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
-});
-
-function routeOf(mutation: Parameters<GlobalsService['mutate']>[0]['mutation']): string {
-  if (mutation.operation === 'create') return '/globals';
-  const action = mutation.operation === 'edit' ? 'body' : mutation.operation;
-  return `/globals/${encodeURIComponent(mutation.id)}/${action}`;
-}
-
-export interface GlobalsHttpTransport extends GlobalsTransport {
+export interface GlobalsHistoryTransport {
   history(id: string, page: number): Promise<GlobalResult<GlobalHistoryPage>>;
   historyVersion(id: string, commit: string): Promise<GlobalResult<GlobalHistoryVersion>>;
 }
 
-/** Authenticated, bounded HTTP for the S3 GlobalsTransport contract (S2B handler shapes). */
-export function createGlobalsHttpTransport(): GlobalsHttpTransport {
+/** Authenticated, bounded reads of a global's saved versions. */
+export function createGlobalsHistory(): GlobalsHistoryTransport {
   return {
-    entry: (id) => call(`/globals/${encodeURIComponent(id)}`, entryDelta),
-    mutate: (request) => call(routeOf(request.mutation), entryDelta, post(request)),
     history: async (id, page) =>
       call(`/globals/${encodeURIComponent(id)}/history?page=${page}`, historyPage),
     historyVersion: async (id, commit) => {

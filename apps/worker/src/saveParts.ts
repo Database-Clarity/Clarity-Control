@@ -3,7 +3,7 @@ import { hashSchema, type Tooltip } from '@clarity/core';
 import { base64url, signToken, verifyToken } from './crypto.js';
 import { blobContent, RefRace, SaveTiming, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
-import { savedChangesSchema, saveChanges, type SaveTrailers } from './save.js';
+import { savedPartSchema, saveChanges, type SaveTrailers } from './save.js';
 import type { Identity } from './types.js';
 
 const oid = z.string().regex(/^[0-9a-f]{40}$/);
@@ -16,8 +16,7 @@ async function checksum(value: string) {
   return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))));
 }
 
-const planSaveSchema = savedChangesSchema.extend({
-  changes: savedChangesSchema.shape.changes.max(100),
+const planSaveSchema = savedPartSchema.extend({
   phase: z.literal('plan'),
   attempt,
   set: digest,

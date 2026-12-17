@@ -51,10 +51,8 @@ An ordinary human/engine descendant needs no publication handoff and is also a g
 After a site failure, use Actions **Re-run failed jobs** to retain the original successful
 pipeline outputs and immutable handoff; do not substitute a latest-head build.
 Queue capacity is 100 pending runs per group. G8's complete-window check-queue.mjs audit
-flags cancelled runs, including overflow. If the `pipeline` job succeeded and only
-`report-items` and `report-items-push` were cancelled or skipped, a newer report build
-superseded them and the publish needs no retry. For other cancellations, reconcile and
-retry the exact pinned input.
+flags cancelled runs, including overflow. For cancellations, reconcile and retry the exact
+pinned input.
 
 Production plans parse YAML and enforce the supported queue policy before producing a diff.
 actionlint 1.7.12 rejects the new queue key; it cannot certify this workflow. The G5 runbook
@@ -111,7 +109,7 @@ and atomic landing recheck the candidate with the current resolver. A batch that
 definition absent from LIVE needs attention until the definition is published and the batch is
 scheduled again. The Worker checks installed scheduling and Globals capabilities at admission.
 Ordinary publication requires an active `config/globals-in-place.json` for the selected
-destination. Bundle preparation applies authored rename intents, maintains projections under
+destination. Bundle preparation maintains projections under
 `globals/layout.json`, and refreshes name and removal proofs. Review approvals select shared
 definitions by stable ID and digest. Their refills, `globals/live/<destination>.json`, and RECORD
 land in one atomic Git transaction. The installed `globalsRelease` capability remains a floor
@@ -217,8 +215,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `c8b7daefd83f133571377bb5a862b5fde0ea099c` (v2).
-Runtime SHA-256: `d04c955ec835fbecbc93d629d5e22679fce86bf61076a4290b556c3378b6a66d`.
+Current template source: `0de792f27cdbfbba018c31fc2840087575e5d9c2` (v2).
+Runtime SHA-256: `63974166934855b364347bc0964c52ca4127e7255a7f08eea4a68e7b9ba485b7`.
 
 The `exoticTags` capability declares lowering of `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -242,11 +240,24 @@ Worker's /save and /publish require while the publisher is on (element-tags.test
 Prismatic joined the element tags later: this build also declares `prismaticTags`, which the Worker
 additionally requires for `<prismatic Text />` (an older `elementTags` build would drop its text).
 The current core barrel also includes unused report-schema initialization in this runtime.
-This rebuild also carries the previous bundle's other files (the report catalogs) forward.
 bundle.json `globals` holds the globals catalogue at the bundle's sourceCommit: every entry in
 catalogue page order plus the public sync header (the Worker's publicGlobalSync), or null when
-the catalogue files are malformed. The editor reads its finder lists from it; the Worker serves
-only the opened entry and handles writes.
+the catalogue files are malformed. The editor reads every global from it.
+The same commit writes `compendium-copies.json`: each distinct Compendium copy (a link's
+`snapshot`) once, named by a digest of its content. bundle.json holds the rest of each link in
+`compendiumLinks`, naming its copy, and its tooltips hold no `compendium`; the stored tooltip files
+are unchanged. The editor shows bundle.json first and loads the copies behind it. bundle.json also
+carries `dataVersion` (packages/core/src/dataVersion.ts), which says when to raise it. Install a
+build that raises it, or that moves data out of bundle.json, only after the web and the Worker that
+know that version are live.
+
+The PIN capability `globalsSaveV1` lets an ordinary Save carry globals. The Worker commits edited
+texts itself, together with the tooltips. A save that creates, renames, or removes a global, or
+that is too large for one request, reaches the publisher through `/save/stage`: `applySave` plans
+the globals, the names in every text that uses a renamed one, and the tooltips on one head, and
+lands them as one commit or none. A refused row and every conflict are recorded for the browser.
+The Worker refuses saves with globals until the installed PIN declares the capability.
+
 The same commit writes `global-usages.json` with a row for every live global, including globals
 with no uses. The Globals workspace checks the artifact against the bundle source commit,
 generator item pairing, and effective import aliases and groups. It calculates usages for the
@@ -304,18 +315,18 @@ bundle just published). would-be-commits.json lists prerequisite commits; when c
 no Git bundle is emitted. Otherwise fetch would-be-commits.bundle into a clone containing those
 prerequisites to inspect the simulated heads.
 
-The publisher owns bundle.json and global-usages.json on editor-data-bundle. Each bundle push
-carries every other file of the previous bundle forward byte-identical, so the report catalogs
-(report-items.json and report-items.worker.json, read by web Reports and the Worker's /reports)
-survive it. Two jobs outside the publish concurrency group rebuild them with the original inputs
-(generator v2, editor 0acd005c). `report-items` uses a read-only token and reads the latest bundle
-after entering its own queue. Running builds finish, and a newer pending build can replace an older one.
-`report-items-push` uses a separate runner with contents:write and queues per bundle head.
-It checks that the head has not moved, that the
-artifact holds exactly the two catalogs, and that each is v1 for that bundle's sourceCommit. It then
-pushes one fast-forward commit leased on that head (never --force), or does nothing when the
-catalogs are already current. A moved head is a successful no-op. A later report build reads the
-latest head, including after a burst of publications, and replaces any catalogs from older bundles.
+The publisher owns bundle.json, compendium-copies.json, global-usages.json, and the Feedback
+item lists (report-items.json and report-items.worker.json, read by the Feedback site and the
+Worker's /reports) on editor-data-bundle, and writes them in one commit for one sourceCommit.
+The lists come from the editor's own code (apps/web/src/features/reports/reportItems.ts): owners,
+variants, and alias-group members as the editor reads them, with the generator's category ids and
+`generatorCommit` = `generatorSha`. They need the generator's categories.json at `generatorSha` in
+config.json as `aliasFacts.categories`, and `aliasFacts.items` with their icons (install.mjs refuses
+a config without them). Without them, or if building them fails, the previous lists carry forward
+unchanged, like every other file of the previous bundle, and the run shows a
+`Feedback item lists not rebuilt` warning. The build is deterministic: it runs again at the next
+editor-data commit. Install retires editor-data's scripts/build-report-items.mjs, which the former
+`report-items` and `report-items-push` jobs ran from a pinned editor copy.
 
 All editor-data pushes (requests, kicks, saves) start the pipeline. GITHUB_TOKEN bundle pushes
 suppress downstream workflows; no workflow_dispatch/schedule is registered on production live.

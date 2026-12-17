@@ -27,8 +27,9 @@ import { inactiveMovesRoute } from './inactiveMoves.js';
 import { marksRoute, publicDecisions } from './marks.js';
 import { aliasGroupsRoute } from './aliasGroups.js';
 import { save } from './save.js';
+import { refuseOldDataVersion } from './dataVersion.js';
 import { stageCurrentSave } from './currentSaveStage.js';
-import { globalsRoute, isGlobalsPath, refuseGlobalsWhenOff } from './globalsRoute.js';
+import { globalsRoute, isGlobalsPath } from './globalsRoute.js';
 import { reports, purgeReports } from './reports.js';
 import { batchesRoute, isBatchPath, refuseWhenOff } from './schedule/routes.js';
 import { minuteCron, scheduleTick } from './schedule/lifecycle.js';
@@ -51,7 +52,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (request.method === 'GET' && path === '/publish/key') return publishKey(env);
   if (request.method === 'GET' && path === '/marks/decisions') return publicDecisions(env);
   if (isBatchPath(path)) refuseWhenOff();
-  if (isGlobalsPath(path)) refuseGlobalsWhenOff();
+  const refused = refuseOldDataVersion(request.method, url);
+  if (refused) return refused;
   const user = await identity(request, env);
   const github = new GitHub(env);
   if (['GET', 'POST'].includes(request.method) && path === '/alias-groups')

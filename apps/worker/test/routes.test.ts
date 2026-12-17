@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   currentSaveStagingCapability,
   defaultSyncedSettings,
+  withDataVersion,
   type Permissions,
 } from '@clarity/core';
 import type { ReportsDatabase } from '../src/reports.js';
@@ -204,7 +205,7 @@ async function status(route: Route, id: number | null, editorIsPartner = false) 
       ? await (
           await import('../src/index.js')
         ).default.fetch(
-          new Request(`https://api.example${route.path}`, {
+          new Request(`https://api.example${withDataVersion(route.path, route.method)}`, {
             method: route.method,
             headers: { Origin: f.env.SITE_ORIGIN },
             ...(route.body === undefined ? {} : { body: JSON.stringify(route.body) }),

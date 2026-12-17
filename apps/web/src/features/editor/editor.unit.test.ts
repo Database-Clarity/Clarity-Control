@@ -897,7 +897,12 @@ describe('imports', () => {
   test('drafts win over the saved text', () => {
     const drafted = tooltipTextSources(
       store,
-      { '42': { next: tooltip(42, { en: 'export Perk (\ndraft body\n)' }) } },
+      {
+        '42': {
+          base: tooltip(42, { en: 'export Perk (\nsaved body\n)' }),
+          next: tooltip(42, { en: 'export Perk (\ndraft body\n)' }),
+        },
+      },
       {},
     );
     const resolved = resolveReference(

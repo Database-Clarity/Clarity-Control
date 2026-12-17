@@ -1,15 +1,30 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { z } from 'zod';
-import { hashSchema, tooltipSchema, type Tooltip } from '@clarity/core';
+import {
+  globalIdSchema,
+  globalRecordSchema,
+  hashSchema,
+  tooltipSchema,
+  type GlobalRecord,
+  type Tooltip,
+} from '@clarity/core';
 import type { Change, SaveConflict } from '../services/api';
-import { replaceDraft } from '../services/save/drafts';
+import {
+  changeKey,
+  draftKey,
+  newGlobalBase,
+  newGlobalId,
+  type DraftKey,
+} from '../services/draftKeys';
+import { withSavedGlobals } from '../services/globalDrafts';
+import { replaceDraftAt } from '../services/save/drafts';
 import { fieldValue, setField } from '../features/conflicts/reducer';
 import { rebaseConflict } from '../features/conflicts/rebase';
 import { markersIn, openConflicts, type ConflictSummary } from '../features/conflicts/summary';
 import { useDataStore } from './data';
 import { useDraftStore } from './drafts';
-import { rememberSaved } from './savedOverlay';
+import { rememberSaved, rememberSavedGlobal } from './savedOverlay';
 import { retainedRevisions, type Drafts } from '../services/draftStorage';
 
 /**
@@ -21,6 +36,9 @@ import { retainedRevisions, type Drafts } from '../services/draftStorage';
  */
 export const sessionSchema = z.object({
   hash: hashSchema,
+  /** The stable ID when this is a global, and the record its `head` was read from. */
+  global: globalIdSchema.optional(),
+  entry: globalRecordSchema.nullable().optional(),
   base: tooltipSchema.nullable(),
   head: tooltipSchema.nullable(),
   mine: tooltipSchema,
@@ -36,13 +54,15 @@ export type ConflictSession = z.infer<typeof sessionSchema>;
 export type RowChoice = 'mine' | 'theirs';
 
 export const conflictsKey = (scope: string) => `clarity-conflicts:v1:${scope}`;
-export const conflictSessionKey = (scope: string, hash: number) =>
-  `clarity-conflicts:v2:${scope}:${hash}`;
+export const conflictSessionKey = (scope: string, key: DraftKey) =>
+  `clarity-conflicts:v2:${scope}:${key}`;
 
 export interface BeginResult {
-  /** Marker blocks written, tooltips rebased, texts that merged without a conflict, open rows. */
+  /** Marker blocks written, rows rebased, texts that merged without a conflict, open rows. */
   markers: number;
   tooltips: number;
+  /** How many of `tooltips` are globals. */
+  globals?: number;
   merged: number;
   rows: number;
 }
@@ -55,14 +75,17 @@ export interface ConflictDeps {
    * server's clock when it reported that version; absent, the browser clock dates it.
    */
   applyHead(hash: number, head: Tooltip | null, serverAt?: number, headCommit?: string): void;
+  /** The same for a global: its record, which carries a removal too. */
+  applyGlobal(entry: GlobalRecord, headCommit?: string): void;
 }
 
 export interface ConflictState {
   scope: string | null;
-  sessions: Record<number, ConflictSession>;
+  sessions: Record<DraftKey, ConflictSession>;
   /** Rebases the drafts of a rejected save on the server's versions and opens the resolution. */
   begin(conflicts: SaveConflict[], kept?: Change[], serverAt?: number): BeginResult;
-  choose(hash: number, field: string, choice: RowChoice): void;
+  /** Answers a row. Returns the draft's new key when keeping mine moved it to another global. */
+  choose(key: DraftKey, field: string, choice: RowChoice): DraftKey | undefined;
   /** Merges in what another tab stored for the same account (after Reload). */
   refresh(): void;
   /** Open conflicts of every tooltip, in hash order. */
@@ -73,8 +96,8 @@ export interface ConflictState {
 function readSessions(
   storage: ReturnType<ConflictDeps['storage']>,
   scope: string,
-): Record<number, ConflictSession> {
-  const sessions: Record<number, ConflictSession> = {};
+): Record<DraftKey, ConflictSession> {
+  const sessions: Record<DraftKey, ConflictSession> = {};
   try {
     if (!storage) return sessions;
     // Migrate the old account snapshot once. New writes are isolated by tooltip, so two tabs
@@ -86,7 +109,7 @@ function readSessions(
         for (const value of Object.values(parsed)) {
           const result = sessionSchema.safeParse(value);
           if (!result.success) continue;
-          const key = conflictSessionKey(scope, result.data.hash);
+          const key = conflictSessionKey(scope, changeKey(result.data));
           if (!storage.getItem(key)) storage.setItem(key, JSON.stringify(result.data));
         }
       }
@@ -100,8 +123,8 @@ function readSessions(
       if (!key?.startsWith(prefix)) continue;
       try {
         const result = sessionSchema.safeParse(JSON.parse(storage.getItem(key) ?? 'null'));
-        if (result.success && key === conflictSessionKey(scope, result.data.hash))
-          sessions[result.data.hash] = result.data;
+        if (result.success && key === conflictSessionKey(scope, changeKey(result.data)))
+          sessions[changeKey(result.data)] = result.data;
       } catch {
         // An unreadable session must not hide other tooltips' conflicts.
       }
@@ -114,30 +137,34 @@ function readSessions(
 
 /** Unresolved non-text rows per tooltip. */
 export function rowCounts(
-  sessions: Readonly<Record<number, ConflictSession>>,
-): Record<number, number> {
-  const counts: Record<number, number> = {};
+  sessions: Readonly<Record<DraftKey, ConflictSession>>,
+): Record<DraftKey, number> {
+  const counts: Record<DraftKey, number> = {};
   for (const session of Object.values(sessions)) {
     const open = Object.values(session.rows).filter((choice) => choice === null).length;
-    if (open > 0) counts[session.hash] = open;
+    if (open > 0) counts[changeKey(session)] = open;
   }
   return counts;
 }
 
 export function createConflictStore(deps: ConflictDeps) {
   return create<ConflictState>((set, get) => {
-    const observedDrafts = new Set<number>();
+    const observedDrafts = new Set<DraftKey>();
     // Only unpersisted local edits survive a refresh when their key is absent from storage.
-    const dirtySessions = new Set<number>();
+    const dirtySessions = new Set<DraftKey>();
     const parked = new Map<
       string,
       {
-        sessions: Record<number, ConflictSession>;
-        dirty: Set<number>;
+        sessions: Record<DraftKey, ConflictSession>;
+        dirty: Set<DraftKey>;
         drafts: Drafts;
       }
     >();
-    function publish(scope: string, sessions: Record<number, ConflictSession>, dirty: Set<number>) {
+    function publish(
+      scope: string,
+      sessions: Record<DraftKey, ConflictSession>,
+      dirty: Set<DraftKey>,
+    ) {
       const storage = deps.storage();
       if (!storage) throw new Error('Conflict storage is unavailable');
       for (const hash of dirty) {
@@ -172,28 +199,29 @@ export function createConflictStore(deps: ConflictDeps) {
         }
       }
     }
-    function commit(sessions: Record<number, ConflictSession>) {
+    function commit(sessions: Record<DraftKey, ConflictSession>) {
       const previous = get().sessions;
       set({ sessions });
-      for (const hash of new Set([...Object.keys(previous), ...Object.keys(sessions)])) {
-        if (previous[Number(hash)] !== sessions[Number(hash)]) dirtySessions.add(Number(hash));
+      for (const key of new Set([...Object.keys(previous), ...Object.keys(sessions)])) {
+        if (previous[key] !== sessions[key]) dirtySessions.add(draftKey(key));
       }
       persist();
     }
     const unresolvedRows = (session: ConflictSession) =>
       Object.values(session.rows).filter((choice) => choice === null).length;
     /** Drops sessions whose conflict is over: no marker blocks, no open rows, or no draft left. */
-    function prune(onlyHash?: number) {
+    function prune(only?: DraftKey) {
       const { sessions } = get();
       const { drafts, pending, external, readStartedAt } = deps.drafts.getState();
       let next = sessions;
       for (const session of Object.values(sessions)) {
-        if (onlyHash !== undefined && session.hash !== onlyHash) continue;
-        const draft = drafts[session.hash];
+        const key = changeKey(session);
+        if (only !== undefined && key !== only) continue;
+        const draft = drafts[key];
         // Our pending/external flags cannot describe another tab's writes. A snapshot
         // read before publication cannot prove that an imported session is finished.
         if (
-          !observedDrafts.has(session.hash) &&
+          !observedDrafts.has(key) &&
           (pending > 0 ||
             external ||
             (session.storedAt !== undefined && readStartedAt <= session.storedAt))
@@ -204,41 +232,49 @@ export function createConflictStore(deps: ConflictDeps) {
           (unresolvedRows(session) === 0 && Object.keys(markersIn(draft.next)).length === 0);
         if (!done) continue;
         if (next === sessions) next = { ...sessions };
-        delete next[session.hash];
+        delete next[key];
       }
       if (next !== sessions) commit(next);
     }
 
-    function refreshSessions(onlyHash?: number) {
+    function refreshSessions(only?: DraftKey) {
       const { scope } = get();
       if (scope === null) return;
       const stored = readSessions(deps.storage(), scope);
       // Storage is authoritative for deletions. Only local edits not yet stored are kept.
-      const sessions: Record<number, ConflictSession> = {};
+      const sessions: Record<DraftKey, ConflictSession> = {};
       for (const [key, session] of Object.entries(get().sessions)) {
-        if (onlyHash !== undefined && Number(key) !== onlyHash) {
-          sessions[Number(key)] = session;
+        if (only !== undefined && key !== String(only)) {
+          sessions[key] = session;
           continue;
         }
-        if (dirtySessions.has(Number(key))) sessions[Number(key)] = session;
-        else if (stored[Number(key)]?.storedAt !== session.storedAt)
-          observedDrafts.delete(Number(key));
+        if (dirtySessions.has(draftKey(key))) sessions[key] = session;
+        else if (stored[key]?.storedAt !== session.storedAt) observedDrafts.delete(draftKey(key));
       }
       for (const [key, session] of Object.entries(stored)) {
-        if (onlyHash !== undefined && Number(key) !== onlyHash) continue;
-        const mine = get().sessions[Number(key)];
+        if (only !== undefined && key !== String(only)) continue;
+        const mine = get().sessions[key];
         if (!mine) {
-          sessions[Number(key)] = session;
+          sessions[key] = session;
           continue;
         }
         const rows = { ...session.rows };
         for (const [field, choice] of Object.entries(mine.rows))
           if (choice !== null || !(field in rows)) rows[field] = choice;
-        sessions[Number(key)] = { ...mine, rows, storedAt: session.storedAt };
+        sessions[key] = { ...mine, rows, storedAt: session.storedAt };
       }
       // Reading another tab's sessions is not a local edit and must not write them back.
       set({ sessions });
-      prune(onlyHash);
+      prune(only);
+    }
+
+    /** Shows the server's version of a conflicting row as the saved one. */
+    function applyHead(
+      row: Pick<ConflictSession, 'hash' | 'head' | 'entry' | 'global' | 'headCommit'>,
+      serverAt?: number,
+    ) {
+      if (!row.global) deps.applyHead(row.hash, row.head, serverAt, row.headCommit);
+      else if (row.entry) deps.applyGlobal(row.entry, row.headCommit);
     }
 
     return {
@@ -250,12 +286,15 @@ export function createConflictStore(deps: ConflictDeps) {
         const drafts = deps.drafts.getState();
         for (const conflict of conflicts) {
           const { hash, head, base, next } = conflict;
+          const key = changeKey(conflict);
           // Even an identical rebase counts as observed: replaceDraft may remove its draft.
-          observedDrafts.add(hash);
+          observedDrafts.add(key);
           const rebased = rebaseConflict(conflict);
           const rows: Record<string, null> = {};
           if (rebased) {
-            replaceDraft(
+            replaceDraftAt(
+              deps.drafts,
+              String(key),
               rebased.base,
               rebased.next,
               true,
@@ -268,20 +307,25 @@ export function createConflictStore(deps: ConflictDeps) {
                     ) ?? {})
                   : {}),
             );
-            deps.applyHead(hash, head, serverAt, conflict.headCommit);
+            applyHead(conflict, serverAt);
             result.markers += rebased.markers;
             result.merged += rebased.mergedLanguages.length;
             for (const field of rebased.rows) rows[field] = null;
           } else {
             // The tooltip exists on one side only: keep my draft and ask what to do with it.
-            if (!drafts.drafts[hash]) drafts.updateDraft(base ?? head ?? next, () => next);
-            if (head) deps.applyHead(hash, head, serverAt, conflict.headCommit);
+            if (!drafts.drafts[key])
+              drafts.updateDraftsAt([
+                { key: String(key), base: base ?? head ?? next, update: () => next },
+              ]);
+            if (head) applyHead(conflict, serverAt);
             rows['$exists'] = null;
           }
           result.rows += Object.keys(rows).length;
           result.tooltips++;
-          sessions[hash] = {
+          if (conflict.global) result.globals = (result.globals ?? 0) + 1;
+          sessions[key] = {
             hash,
+            ...(conflict.global && { global: conflict.global, entry: conflict.entry ?? null }),
             base,
             head,
             mine: next,
@@ -294,14 +338,15 @@ export function createConflictStore(deps: ConflictDeps) {
         // keep the ones that did not conflict, so closing the review loses nothing.
         for (const change of kept) {
           const current = deps.drafts.getState();
-          if (current.drafts[change.hash]) continue;
+          const key = changeKey(change);
+          if (current.drafts[key]) continue;
           // A new tooltip has no server ancestor. Keep its complete snapshot as a draft;
           // openDraftSaveReview restores the null API base from its absence in saved data.
           deps.drafts.setState({
             drafts: {
               ...current.drafts,
-              [change.hash]: {
-                base: change.base ?? { hash: change.hash, text: {}, associated: [] },
+              [key]: {
+                base: change.base ?? newGlobalBase(change.hash),
                 next: change.next,
                 ...(change.translationRevisions && {
                   translationRevisions: change.translationRevisions,
@@ -315,39 +360,59 @@ export function createConflictStore(deps: ConflictDeps) {
         prune();
         return result;
       },
-      choose(hash, field, choice) {
+      choose(key, field, choice) {
         // A stale Compare view must not answer a question already resolved in another tab.
-        refreshSessions(hash);
-        const session = get().sessions[hash];
+        refreshSessions(key);
+        const session = get().sessions[key];
         if (!session || !(field in session.rows)) return;
-        observedDrafts.add(hash);
+        observedDrafts.add(key);
         const draftStore = deps.drafts.getState();
-        const draft = draftStore.drafts[hash];
+        const draft = draftStore.drafts[key];
+        let moved: DraftKey | undefined;
         if (field === '$exists') {
           if (session.rows[field] !== null) return;
           if (session.head === null) {
             // Deleted on the server while I edited. Mine: bring it back (saved as a new tooltip).
             // Theirs: accept the deletion and let my draft go.
             // The server reported the deletion when the save was rejected, not now.
-            deps.applyHead(hash, null, session.serverAt, session.headCommit);
-            if (choice === 'theirs') draftStore.discard(hash);
+            applyHead(session, session.serverAt);
+            if (session.global && choice === 'mine') {
+              // A removed global's identity is gone for good: mine becomes a new global.
+              const next = draft?.next ?? session.mine;
+              moved = newGlobalId();
+              draftStore.updateDraftsAt([
+                { key: moved, base: newGlobalBase(session.hash), update: () => next },
+              ]);
+            }
+            if (choice === 'theirs' || moved) draftStore.discard(key);
           } else if (choice === 'mine') {
             // They created it meanwhile. Mine: save on top of theirs.
-            replaceDraft(session.head, draft?.next ?? session.mine, true);
-          } else draftStore.discard(hash);
+            replaceDraftAt(
+              deps.drafts,
+              String(key),
+              session.head,
+              draft?.next ?? session.mine,
+              true,
+            );
+          } else draftStore.discard(key);
         } else if (session.head) {
           const source = choice === 'theirs' ? session.head : session.mine;
-          draftStore.updateDraft(session.head, (tooltip) =>
-            setField(tooltip, field, fieldValue(source, field)),
-          );
+          draftStore.updateDraftsAt([
+            {
+              key: String(key),
+              base: session.head,
+              update: (tooltip) => setField(tooltip, field, fieldValue(source, field)),
+            },
+          ]);
         }
-        const current = get().sessions[hash];
-        if (!current) return;
+        const current = get().sessions[key];
+        if (!current) return moved;
         commit({
           ...get().sessions,
-          [hash]: { ...current, rows: { ...current.rows, [field]: choice } },
+          [key]: { ...current, rows: { ...current.rows, [field]: choice } },
         });
         prune();
+        return moved;
       },
       refresh() {
         refreshSessions();
@@ -416,7 +481,7 @@ export function createConflictStore(deps: ConflictDeps) {
             // A local edit/discard can finish even an imported session. A storage reload
             // must instead prove freshness through its read start time above.
             for (const hash of Object.keys(get().sessions))
-              if (state.drafts[hash] !== previous.drafts[hash]) observedDrafts.add(Number(hash));
+              if (state.drafts[hash] !== previous.drafts[hash]) observedDrafts.add(draftKey(hash));
           }
           if (
             previous &&
@@ -460,6 +525,14 @@ export function applyHeadToData(
   });
 }
 
+/** The same for a global's record. */
+export function applyGlobalToData(entry: GlobalRecord, headCommit?: string): void {
+  rememberSavedGlobal(entry, headCommit);
+  useDataStore.setState(({ data }) =>
+    data ? { data: { ...data, bundle: withSavedGlobals(data.bundle, [entry]) } } : {},
+  );
+}
+
 export const useConflictStore = createConflictStore({
   drafts: useDraftStore,
   storage() {
@@ -470,6 +543,7 @@ export const useConflictStore = createConflictStore({
     }
   },
   applyHead: applyHeadToData,
+  applyGlobal: applyGlobalToData,
 });
 
 const conflictEvidence = new WeakMap<Drafts, WeakMap<ConflictState['sessions'], string>>();

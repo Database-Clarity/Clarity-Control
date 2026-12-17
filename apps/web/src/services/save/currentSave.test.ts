@@ -17,7 +17,11 @@ import * as staged from './stagedCurrentSave';
 import { reviewSaveChanges, useSaveState } from './state';
 
 const post = vi.hoisted(() => vi.fn());
-vi.mock('../api', () => ({ apiUrl: '', save: post }));
+vi.mock('../api', async (original) => ({
+  ...(await original<typeof import('../api')>()),
+  apiUrl: '',
+  save: post,
+}));
 vi.mock('./atomicSave', async (original) => ({
   ...(await original<typeof import('./atomicSave')>()),
   atomicSave: vi.fn(),
@@ -25,8 +29,7 @@ vi.mock('./atomicSave', async (original) => ({
 const atomicPost = vi.mocked(atomicSave);
 vi.mock('../apiAuth', async (original) => ({
   ...(await original<object>()),
-  endpoint: (path: string) => `https://worker.test${path}`,
-  authorization: () => ({}),
+  apiRequest: (path: string, init: RequestInit) => fetch(`https://worker.test${path}`, init),
 }));
 vi.mock('./validationWorker', async () => {
   const { saveChunks } = await import('./chunks');

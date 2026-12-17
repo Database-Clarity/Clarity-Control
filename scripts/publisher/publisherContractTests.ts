@@ -1456,6 +1456,59 @@ export function registerPublisherContractTests(
     return { ...f, groups, config, live, aliases, log };
   }
 
+  it('the bundle lists alias-group members for Feedback under their group, once categories are pinned', async () => {
+    const f = await aliasSetup();
+    const ref = 'refs/heads/editor-data-bundle';
+    const files = () => {
+      const tree = f.git.tree(f.git.head(ref)!);
+      return ['report-items.json', 'report-items.worker.json'].map((p) =>
+        tree[p] ? f.git.blob(tree[p]) : undefined,
+      );
+    };
+    // Without pinned categories the previous lists (none here) carry forward.
+    f.pub.bundle();
+    expect(files()).toEqual([undefined, undefined]);
+    // Pinned generator items carry their icons, like the real alias facts.
+    const { items } = f.options.aliasFacts!;
+    const icon = (hash: number, path: string) => ({ ...items[hash]!, icon: path });
+    f.options.aliasFacts = {
+      generatorSha: f.options.generatorSha,
+      items: { 123: icon(123, '/a.png'), 124: icon(124, '/b.png') },
+      categories: [{ id: 'weapon-trait', legacyType: 'Weapon Trait' }],
+    };
+    const head = f.change(D, { 'notes.json': { changed: true } });
+    f.pub.bundle();
+    const [picker, worker] = files().map((text) => JSON.parse(text!));
+    const envelope = { v: 1, sourceCommit: head, generatorCommit: f.options.generatorSha };
+    // 124 has no tooltip of its own: it shows its group's text, so it is listed under 123.
+    const entry = { owner: 123, langs: ['en'], variant: 'base' };
+    expect(worker).toEqual({ ...envelope, items: { 123: entry, 124: entry } });
+    expect(picker.items[124]).toEqual({
+      owner: 123,
+      langs: ['en'],
+      variant: 'base',
+      name: 'Thing',
+      icon: '/b.png',
+      category: 'weapon-trait',
+      type: 'Weapon Trait',
+    });
+    expect(files()[0]).toBe(JSON.stringify(picker) + '\n');
+    // A build that fails (here an item without its icon) keeps the previous lists, while the
+    // bundle for the new head still lands.
+    const built = files();
+    f.options.aliasFacts!.items = { ...f.options.aliasFacts!.items, 124: items[124]! };
+    const next = f.change(D, { 'notes.json': { changed: 2 } });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    f.pub.bundle();
+    expect(warn).toHaveBeenCalledWith('::warning::Feedback item lists not rebuilt');
+    warn.mockRestore();
+    expect(files()).toEqual(built);
+    expect(
+      f.pub.read<{ sourceCommit: string }>(f.git.tree(f.git.head(ref)!), 'bundle.json')!
+        .sourceCommit,
+    ).toBe(next);
+  });
+
   it('alias groups: reject stale review, publish members, recanonicalize, and restore ungrouped text', async () => {
     const f = await aliasSetup();
     await f.request(A);
@@ -4242,6 +4295,35 @@ export function registerPublisherContractTests(
       );
     },
   );
+  it('moves Compendium copies to their own file in the same commit, and stores them as before', async () => {
+    const f = await setup();
+    const compendium = {
+      gid: '1',
+      rowKey: 'Row',
+      snapshot: { plain: 'Copy', runs: [{ text: 'Copy' }] },
+      snapshotAt: '2026-11-03T00:00:00Z',
+    };
+    f.change(D, { 'tooltips/123.json': { ...f.tooltip, compendium } });
+    const head = f.git.head(D)!;
+    f.pub.bundle();
+    const tree = f.git.tree(f.git.head('refs/heads/editor-data-bundle')!);
+    const bundle = f.pub.read<{
+      dataVersion: number;
+      sourceCommit: string;
+      tooltips: Record<string, object>;
+      compendiumLinks: Record<string, { copy: string }>;
+    }>(tree, 'bundle.json')!;
+    const file = f.pub.read<{ sourceCommit: string; copies: Record<string, object> }>(
+      tree,
+      'compendium-copies.json',
+    )!;
+    expect(bundle.dataVersion).toBe(1);
+    expect([bundle.sourceCommit, file.sourceCommit]).toEqual([head, head]);
+    expect(bundle.tooltips[123]).not.toHaveProperty('compendium');
+    const { copy, ...link } = bundle.compendiumLinks[123]!;
+    expect({ ...link, snapshot: file.copies[copy] }).toEqual(compendium);
+    expect(f.git.head(D)).toBe(head);
+  });
   it('bundle.json never copies entry marks', async () => {
     const f = await setup();
     for (const marks of [
@@ -4339,7 +4421,7 @@ export function registerPublisherContractTests(
       sync: {
         status: 'sync-failed',
         causeIds: ['cause1'],
-        lastFailure: 'Sync failed. Retry sync.',
+        lastFailure: 'Sync failed.',
         causeEntries: { cause1: b.id },
       },
     });
@@ -4535,7 +4617,12 @@ export function registerPublisherContractTests(
     f.pub.bundle();
     const tree = f.git.tree(f.git.head(ref)!);
     expect(Object.keys(tree).sort()).toEqual(
-      ['bundle.json', 'report-items.json', 'report-items.worker.json'].sort(),
+      [
+        'bundle.json',
+        'compendium-copies.json',
+        'report-items.json',
+        'report-items.worker.json',
+      ].sort(),
     );
     for (const [p, bytes] of Object.entries(catalogs)) expect(f.git.blob(tree[p]!)).toBe(bytes);
     expect(f.pub.read<{ sandboxPointers: unknown }>(tree, 'bundle.json')!.sandboxPointers).toEqual(
@@ -4587,7 +4674,9 @@ export function registerPublisherContractTests(
     const carried = (next: string, parent: string, sourceCommit: string) => {
       const before = f.git.tree(parent),
         after = f.git.tree(next);
-      expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
+      expect(Object.keys(after).sort()).toEqual(
+        [...new Set([...Object.keys(before), 'compendium-copies.json'])].sort(),
+      );
       for (const p of Object.keys(catalogs)) {
         expect(after[p]).toBe(before[p]);
         expect(f.git.blob(after[p])).toBe(catalogs[p as keyof typeof catalogs]);
