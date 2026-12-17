@@ -21,6 +21,13 @@ const keywordElements: Readonly<Record<string, ElementTagName>> = {
   shatter: 'stasis',
   slow: 'stasis',
 };
+// Spellings the word-form rules cannot derive, by catalogue name.
+const extraForms: Readonly<Record<string, string>> = {
+  freeze: 'Frozen',
+  suppression: 'Suppressed',
+  overshield: 'Void Overshield',
+  invisibility: 'Void Invisibility',
+};
 const categories = new Set([
   'verbs',
   'subclass-aspect',
@@ -50,7 +57,8 @@ function wordForms(name: string): string[] {
   let word = name.slice(split);
   if (word.endsWith('ied')) word = word.slice(0, -3) + 'y';
   else if (word.endsWith('ed')) word = word.slice(0, -2);
-  else if (word.endsWith('ing')) word = word.slice(0, -3);
+  // "-ling" is part of the noun (Threadling), not an inflection.
+  else if (word.endsWith('ing') && !word.endsWith('ling')) word = word.slice(0, -3);
   else if (word.endsWith('ies')) word = word.slice(0, -3) + 'y';
   else if (word.endsWith('s') && !word.endsWith('ss')) word = word.slice(0, -1);
   const stem = word.endsWith('e') && !word.endsWith('ee') ? word.slice(0, -1) : word;
@@ -124,13 +132,19 @@ function indexNames(data: EditorData | null): Index {
   for (const [original, known] of named) {
     const entry = spellings.get(original)!;
     if (!known.keywords.length || !entry.icon) continue;
-    for (const name of wordForms(original)) {
+    const extra = Object.hasOwn(extraForms, original) ? extraForms[original] : undefined;
+    for (const name of [...wordForms(original), ...(extra ? [extra.toLowerCase()] : [])]) {
       if (named.has(name)) continue;
       const existing = spellings.get(name);
       // A generated form keeps its inflection ("slowed"), cased like the catalogue name ("Slowed").
-      const canonical = [...name]
-        .map((char, i) => (known.canonical[i]?.toLowerCase() === char ? known.canonical[i] : char))
-        .join('');
+      const canonical =
+        extra?.toLowerCase() === name
+          ? extra
+          : [...name]
+              .map((char, i) =>
+                known.canonical[i]?.toLowerCase() === char ? known.canonical[i] : char,
+              )
+              .join('');
       spellings.set(name, {
         name,
         canonical,
@@ -182,6 +196,7 @@ export function subclassSymbol(before: string, lastWord: string) {
     const start = before.length - entry.name.length;
     if (start < 0 || before.slice(start).toLowerCase() !== entry.name) continue;
     if (start > 0 && /[\p{L}\p{N}_<#$/{|]/u.test(before[start - 1]!)) continue;
+    if (/\bnon-$/i.test(before.slice(0, start))) continue;
     return { icon: entry.icon, word: before.slice(start), canonical: entry.canonical };
   }
   return null;

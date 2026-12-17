@@ -471,6 +471,80 @@ describe('build-site per-file outcomes', () => {
     });
   }, 180_000);
 
+  it('a kept v2 URL updates through additions and last uses, and freezes on a retyped key', async () => {
+    harness = new Harness();
+    const snapshot = style('old', 'alpha00009');
+    snapshot.data.keys = ['name', 'parentHash', 'parentItem'];
+    const input = (text: string, extra: Record<string, unknown> = {}) => {
+      const data = JSON.parse(fixtureText());
+      data.perks['11551321'] = {
+        ...data.perks['17188252'],
+        hash: 11551321,
+        itemHash: 456,
+        ...extra,
+        editor: { en: { main: text, secondary: text } },
+      };
+      return JSON.stringify(data);
+    };
+    const path = retainedCategoryPath;
+    const until = '2099-01-01T00:00:00.000Z';
+    await harness.seed({
+      input: input('Plain text'),
+      projects: {
+        alpha: project(
+          'alpha',
+          [],
+          [{ path, uid: snapshot.uid, formatVersion: 2, snapshot, until }],
+        ),
+      },
+    });
+    const publish = () => {
+      expectOk(harness.legacyRun());
+      expectOk(harness.siteRun());
+      return {
+        outcome: readJson(harness.served('_build/manifest.json')).files[path].outcome,
+        text: harness.served(path)!.toString(),
+      };
+    };
+    const first = publish();
+    expect(first.text).not.toContain('"symbol"');
+
+    // A symbol, a style, and an optional key appear for the first time.
+    harness.commit('converter', {
+      'liveDescriptions.json': input('<arc/> <bold Strong />', { itemName: 'Owner' }),
+    });
+    const added = publish();
+    expect(added.outcome).toBe('built');
+    for (const part of ['"symbol":"arc"', '"style":["bold"]', '"parentItem":"Owner"'])
+      expect(added.text).toContain(part);
+
+    // Their last use disappears.
+    harness.commit('converter', { 'liveDescriptions.json': input('Plain again') });
+    const unused = publish();
+    expect(unused.outcome).toBe('built');
+    expect(unused.text).toContain('Plain again');
+    expect(unused.text).not.toContain('"symbol"');
+
+    const engine = harness.wrapEngine({}, 'harness-retyped');
+    engine['.exports/engine.mjs'] = `
+import * as real from './real-engine.mjs';
+export * from './real-engine.mjs';
+export function validateV2() {}
+export function compile(input, file, options) {
+  const plan = real.compile(input, file, options);
+  if (file.id !== 'old') return plan;
+  return { ...plan, outputs: plan.outputs.map(output => {
+    const parsed = JSON.parse(new TextDecoder().decode(output.bytes));
+    for (const row of Object.values(parsed.perks))
+      if (row.parentHash) row.parentHash = String(row.parentHash);
+    return { ...output, bytes: new TextEncoder().encode(JSON.stringify(parsed)) };
+  }) };
+}
+`;
+    harness.commit('converter', engine);
+    expect(publish()).toEqual({ outcome: 'frozen', text: unused.text });
+  }, 180_000);
+
   const armorModHash = 644105;
   async function seedRetainedCategories(harness: Harness) {
     const snapshot = style('old', 'alpha00009');

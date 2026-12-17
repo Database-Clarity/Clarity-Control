@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { bucketPattern, maxMessageChars, parseSnapshot, type Snapshot } from './snapshot';
+import {
+  bucketPattern,
+  maxMessageChars,
+  parseSnapshot,
+  type Skipped,
+  type Snapshot,
+} from './snapshot';
 
 export const newOrigin = 'https://control.d2clarity.com';
 /** Origins that may send a snapshot to the new site. */
@@ -25,7 +31,7 @@ export const abortMessage = z.object({
 export const doneMessage = z.object({
   ...base,
   type: z.literal('done'),
-  stored: z.record(z.string().regex(bucketPattern), z.array(z.string().max(32)).max(100_000)),
+  stored: z.record(z.string().regex(bucketPattern), z.array(z.string().max(64)).max(100_000)),
   unplaced: z.number().int().min(0),
 });
 /** Receiver to sender: the user cancelled, or the data was refused. */
@@ -48,8 +54,8 @@ export interface MessageSource {
 }
 
 export interface ReceiverHandlers {
-  /** A valid, in-cap snapshot from an allowed sender. */
-  onSnapshot(snapshot: Snapshot): void;
+  /** A valid, in-cap snapshot from an allowed sender, without the entries it had to skip. */
+  onSnapshot(snapshot: Snapshot, skipped: Skipped): void;
   /** Something arrived from the allowed sender but cannot be used; show this to the user. */
   onRefused(message: string): void;
   /** The sender cancelled before sending. */
@@ -82,7 +88,7 @@ export function startReceiver(
       opener.postMessage({ ...stamp, type: 'refused', reason: parsed.message }, event.origin);
       return handlers.onRefused(parsed.message);
     }
-    handlers.onSnapshot(parsed.snapshot);
+    handlers.onSnapshot(parsed.snapshot, parsed.skipped);
   };
   source.addEventListener('message', listener);
   const announce = () => {
