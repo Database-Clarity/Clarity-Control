@@ -3,13 +3,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useAuthStore } from './auth';
 import { useDataStore, type EditorData } from './data';
 import { useGlobalIdentities } from './globalIdentities';
-import { loadGlobalIdentities, globalsSession } from './globalEntries';
+import { loadGlobalIdentities } from './globalEntries';
+import { useDraftStore } from './drafts';
 import { clearSavedOverlay } from './savedOverlay';
 import { globalFixtureSnapshot } from '../../test/globals-entries-fixture';
 import type { GlobalEntry } from '../services/globals';
+import { globalDocument } from '@clarity/core';
+import { newGlobalBase } from '../services/draftKeys';
 
-const transport = vi.hoisted(() => ({ entry: vi.fn(), mutate: vi.fn() }));
-vi.mock('../services/globalsHttp', () => ({ createGlobalsHttpTransport: () => transport }));
 const user = { id: 1, login: 'alice', role: 'editor' as const };
 const head = 'a'.repeat(40);
 const sync = { status: 'current' as const, causeIds: [], lastFailure: null, causeEntries: {} };
@@ -46,7 +47,7 @@ afterEach(() => {
   useAuthStore.setState({ user: null, token: null, loading: false });
   useGlobalIdentities.setState({ identities: {}, status: 'idle', error: '' });
   load.mockReset();
-  for (const mock of Object.values(transport)) mock.mockReset();
+  useDraftStore.setState({ drafts: {} });
   clearSavedOverlay();
 });
 const ids = () => Object.keys(useGlobalIdentities.getState().identities);
@@ -61,14 +62,14 @@ it('does not read the catalogue without an editing role', async () => {
 });
 
 it.each(['maintainer', 'editor', 'translator', 'trial'] as const)(
-  'lists the whole bundle catalogue for %s with no Worker read',
+  'lists the whole bundle catalogue for %s without another load',
   async (role) => {
     useAuthStore.setState({ user: { ...user, role }, token: `bundle-${role}`, loading: false });
     ready([damage, title]);
     await loadGlobalIdentities();
     expect(useGlobalIdentities.getState().status).toBe('ready');
     expect(ids()).toEqual([damage.id, title.id]);
-    expect(transport.entry).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
   },
 );
 
@@ -103,7 +104,8 @@ it('finishes the existing catalogue read when account languages refresh with the
   loading();
   const pending = loadGlobalIdentities();
   useAuthStore.setState({ user: { ...user, languages: ['fr'] } });
-  expect(loadGlobalIdentities()).toBe(pending);
+  await loadGlobalIdentities();
+  expect(load).not.toHaveBeenCalled();
   ready([damage, title]);
   await pending;
   expect(useGlobalIdentities.getState().status).toBe('ready');
@@ -120,16 +122,13 @@ it('clears a pending catalogue when a role is removed without changing the token
   expect(useGlobalIdentities.getState()).toMatchObject({ status: 'idle', identities: {} });
 });
 
-it('does not reuse a session cache across sign-out and sign-in with the same token', async () => {
+it('lists the globals again after sign-out and sign-in with the same token', async () => {
   useAuthStore.setState({ user, token: 'returning', loading: false });
   ready([damage]);
-  const first = globalsSession().service;
   await loadGlobalIdentities();
   useAuthStore.setState({ user: null, token: null });
-  useAuthStore.setState({ user, token: 'returning' });
-  expect(globalsSession().service).not.toBe(first);
   ready([title]);
-  await loadGlobalIdentities();
+  useAuthStore.setState({ user, token: 'returning' });
   expect(ids()).toEqual([title.id]);
 });
 
@@ -139,7 +138,6 @@ it('says the catalogue is unavailable when the bundle has none, keeps the last l
   await loadGlobalIdentities();
   const previous = useGlobalIdentities.getState().identities;
   ready(null);
-  expect((await globalsSession().service.read()).kind).toBe('retry');
   expect(useGlobalIdentities.getState()).toMatchObject({
     status: 'failed',
     error: 'The globals catalogue is unavailable. Refresh to try again.',
@@ -197,52 +195,26 @@ it('turns a failed editor data load into an explicit failed state', async () => 
   });
 });
 
-it('shows a saved entry until the bundle is built from the saved head, also in a new session', async () => {
-  useAuthStore.setState({ user, token: 'saver', loading: false });
+it('lists drafts under their names, adds new globals, and stays as it is while a person types', async () => {
+  useAuthStore.setState({ user, token: 'drafts', loading: false });
   ready([damage, title]);
-  const savedHead = 'c'.repeat(40);
-  const saved = {
-    ...damage,
-    revision: 'r2',
-    definitions: { ...damage.definitions, en: { ...damage.definitions.en!, body: '25%' } },
-  };
-  transport.mutate.mockResolvedValueOnce({
-    kind: 'ok',
-    value: {
-      ...sync,
-      status: 'sync-pending',
-      causeIds: ['c1'],
-      version: 1,
-      head: savedHead,
-      entry: saved,
-    },
-  });
-  const service = globalsSession().service;
-  await service.read();
-  const result = await service.mutate({
-    expectedHead: head,
-    mutation: {
-      operation: 'edit',
-      id: damage.id,
-      revision: damage.revision,
-      lang: 'en',
-      body: '25%',
-    },
-  });
-  expect(result.kind).toBe('ok');
-  const body = () => useGlobalIdentities.getState().identities[damage.id]?.definitions.en;
-  // A new session (sign-out and in) reads the older bundle, with the saved entry on top.
-  useAuthStore.setState({ user: null, token: null });
-  useAuthStore.setState({ user, token: 'saver-2' });
   await loadGlobalIdentities();
-  expect(body()).toBe('25%');
-  // The bundle rebuilt from the saved head: its own copy shows (here, a later edit by someone).
-  const later = {
-    ...saved,
-    revision: 'r3',
-    definitions: { ...saved.definitions, en: { ...saved.definitions.en!, body: '30%' } },
-  };
-  ready([later, title], savedHead);
-  await loadGlobalIdentities(true);
-  expect(body()).toBe('30%');
+  const base = globalDocument(damage);
+  const renamed = { ...base, custom: { ...base.custom!, name: 'Harm' } };
+  const created = { ...newGlobalBase(1), custom: { name: 'Perk', categoryId: 'globals' } };
+  useDraftStore.setState({
+    drafts: {
+      [damage.id]: { base, next: renamed },
+      g_created0001: { base: newGlobalBase(1), next: created },
+    },
+  });
+  const names = () =>
+    Object.values(useGlobalIdentities.getState().identities).map(({ name }) => name);
+  expect(names()).toEqual([title.name, 'Harm', 'Perk']);
+  const before = useGlobalIdentities.getState().identities;
+  const typed = { ...renamed, text: { en: { ...renamed.text.en!, text: '20%' } } };
+  useDraftStore.setState({ drafts: { ...useDraftStore.getState().drafts, [damage.id]: { base, next: typed } } });
+  expect(useGlobalIdentities.getState().identities).toBe(before);
+  useDraftStore.setState({ drafts: {} });
+  expect(names()).toEqual([damage.name, title.name]);
 });

@@ -10,6 +10,7 @@ import {
   globalsPendingSchema,
   hashSchema,
   languages,
+  type GlobalRecord,
 } from '@clarity/core';
 import { z } from 'zod';
 import { translationPublishSchema } from './translationPublish';
@@ -88,4 +89,7 @@ export const bundleSchema = z.object({
     // Informational only: a malformed queue must never make the whole bundle unloadable.
     .catch(undefined),
 });
-export type Bundle = z.infer<typeof bundleSchema>;
+export type Bundle = z.infer<typeof bundleSchema> & {
+  /** Never fetched: `globals` with this tab's own saves in it (services/globalDrafts.ts). */
+  savedGlobals?: readonly GlobalRecord[];
+};

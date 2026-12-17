@@ -1,12 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { globalAggregateKind, languages, type GlobalKind, type Lang } from '@clarity/core';
 import { useAuthStore } from '../../stores/auth';
-import {
-  globalsSession,
-  loadGlobalIdentities,
-  rememberGlobalIdentities,
-} from '../../stores/globalEntries';
+import { createGlobalsHistory } from '../../services/globalsHttp';
+import { loadGlobalIdentities } from '../../stores/globalEntries';
 import { globalIdOf, useGlobalIdentities } from '../../stores/globalIdentities';
 import type { GlobalActor } from '../../services/globals';
 import { GlobalEntryWorkspace } from './GlobalEntryWorkspace';
@@ -33,8 +30,12 @@ export function GlobalEntryRoute() {
   const { id } = useParams<'id'>();
   const actor = useActor();
   const authLoading = useAuthStore((state) => state.loading);
-  // Re-read per session token: a sign-out or account switch never reuses another cache.
-  useAuthStore((state) => state.token);
+  const history = useMemo(() => createGlobalsHistory(), []);
+  const role = actor?.role;
+  useEffect(() => {
+    // Starts the editor data when no other page has, and the finder's list with it.
+    if (!authLoading && role) void loadGlobalIdentities();
+  }, [authLoading, role]);
   if (authLoading)
     return (
       <section className={styles.workspace} aria-busy>
@@ -42,16 +43,7 @@ export function GlobalEntryRoute() {
       </section>
     );
   if (!actor) return <EditingRoleRequired />;
-  const session = globalsSession();
-  return (
-    <GlobalEntryWorkspace
-      service={session.service}
-      history={session.transport}
-      actor={actor}
-      entryId={id ?? ''}
-      onSnapshot={(snapshot) => rememberGlobalIdentities(snapshot.entries)}
-    />
-  );
+  return <GlobalEntryWorkspace history={history} actor={actor} entryId={id ?? ''} />;
 }
 
 /** Keeps only a valid `lang` (and the workspace's own view parameters never leak in). */

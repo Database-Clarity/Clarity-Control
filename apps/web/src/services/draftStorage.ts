@@ -1,4 +1,5 @@
 import {
+  globalRecordSchema,
   languages,
   publishOpIdSchema,
   stableStringify,
@@ -6,6 +7,7 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import { z } from 'zod';
+import { isCurrentKey } from './draftKeys';
 import {
   translationRevisionsSchema,
   type TranslationRevisions,
@@ -24,7 +26,7 @@ export const draftsSchema = z
   .refine(
     (drafts) =>
       Object.entries(drafts).every(
-        ([key, { base, next }]) => key === String(base.hash) && base.hash === next.hash,
+        ([key, { base, next }]) => isCurrentKey(key, base.hash) && base.hash === next.hash,
       ),
     'Draft keys and tooltip hashes must match',
   );
@@ -89,6 +91,8 @@ const saveReceiptSchema = z.object({
   at: z.number(),
   submitted: draftsSchema,
   tooltips: z.array(tooltipSchema),
+  /** The globals as stored, once the save is confirmed. */
+  globals: z.array(globalRecordSchema).optional(),
   savedAt: z.number().optional(),
   stageId: publishOpIdSchema.optional(),
   commit: z.string().optional(),

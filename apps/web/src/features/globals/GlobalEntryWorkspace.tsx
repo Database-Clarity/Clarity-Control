@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from 'react';
 import {
   Link,
@@ -13,46 +12,48 @@ import {
   useNavigationType,
   useSearchParams,
 } from 'react-router-dom';
-import { globalAggregateHash, languages, type Lang, type MarkupGlobals } from '@clarity/core';
+import {
+  globalAggregateHash,
+  globalAggregateKind,
+  globalDocument,
+  globalDocumentCategory,
+  languages,
+  removedGlobalDocument,
+  type Lang,
+  type Tooltip,
+} from '@clarity/core';
+import { useShallow } from 'zustand/react/shallow';
 import { languageLabel } from '../../languageLabels';
 import { ClarityEditor } from '../editor/ClarityEditor';
 import { useMarkupRow } from '../editor/markupRow/useMarkupRow';
-import { Popover } from '../../ui/Popover';
 import {
   RightPane,
   RightPaneHeader,
   RightPaneTabsContext,
   type RightPaneTabs,
 } from '../../ui/RightPane';
-import { RenderedWordDiff } from '../history/RenderedWordDiff';
-import { RawDiffToggle } from '../history/RawDiffToggle';
-import { useRawDiff } from '../history/diffPreference';
-import { WordDiff } from '../../ui/diff/WordDiff';
 import { TooltipPreview } from '../preview/TooltipPreview';
 import { ShellSlot } from '../navigation/ShellSlots';
 import { useShellColumn } from '../navigation/ShellColumnContext';
 import { EditorPaneHeader } from '../tooltip/EditorPaneHeader';
 import { VariantWorkspace, useShowEditor } from '../tooltip/VariantWorkspace';
+import { editorAccess } from '../tooltip/access';
 import page from '../tooltip/TooltipPage.module.scss';
-import {
-  canEditGlobal,
-  type GlobalActor,
-  type GlobalEntry,
-  type GlobalMutation,
-  type GlobalSnapshot,
-  type GlobalsService,
-} from '../../services/globals';
+import { apiUrl } from '../../services/api';
+import type { GlobalActor, GlobalEntry } from '../../services/globals';
+import { newGlobalBase, newGlobalId } from '../../services/draftKeys';
+import { globalKindLabel, listedGlobals, savedGlobals } from '../../services/globalDrafts';
+import { useSaveState } from '../../services/save/state';
 import styles from './GlobalEntryWorkspace.module.scss';
-import {
-  readGlobalDraft,
-  writeGlobalDraft,
-  useGlobalDraftStorage,
-  type GlobalDraft,
-} from './globalDrafts';
+import { GlobalActions } from './GlobalActions';
 import { GlobalHistory, type GlobalHistoryReader } from './GlobalHistory';
 import { useAuthStore } from '../../stores/auth';
+import { usePausedForOtherTab } from '../../stores/conflicts';
 import { useDataStore, type EditorData } from '../../stores/data';
+import { useDraftStore } from '../../stores/drafts';
 import { importGlobals } from '../../services/tooltipImports';
+import { ConflictRows } from '../conflicts/ConflictRows';
+import { previewDrafts, previewText } from '../conflicts/previewDrafts';
 import { tooltipTextSources } from '../editor/references';
 import { definitionPath } from '../editor/definitionPath';
 import { classifiedCategory, itemFor, listName } from '../navigation/catalog';
@@ -60,71 +61,43 @@ import { FinderIcon } from '../navigation/FinderIcon';
 import { loadUsageArtifact } from './usageArtifact';
 import { globalUsageIndex, type GlobalUsages } from './usages';
 
-const globals = { variables: '', titles: '' };
-type Action = 'create' | 'rename' | 'remove' | 'remove-language';
-const kindLabel = (kind: GlobalEntry['kind']) =>
-  kind === 'variables' ? 'Variable' : kind === 'exports' ? 'Export' : 'Title';
-
 /**
  * `/globals/:id` (stable ID): a global opens in the tooltip editor's own slots. Header finder,
  * left column preview, the definition in the main editor, and Usages / Translations / History in
  * the right pane. An empty entry ID opens the first entry.
  *
- * Saving stays the global mutation API (one Save in the pane header) until cut-over, when global
- * drafts are meant to move into the tooltip save pipeline; `run` below is the only write path.
+ * Every change here is a draft like a tooltip's, saved with them by the one Save.
  */
 export function GlobalEntryWorkspace({
-  service,
   actor,
-  globalsByLanguage,
   entryId,
   history,
-  onSnapshot,
 }: {
-  service: GlobalsService;
   actor: GlobalActor;
-  globalsByLanguage?: Partial<Record<Lang, MarkupGlobals>>;
   /** Saved versions of an entry; the History tab shows only when it is supplied. */
   history?: GlobalHistoryReader;
   entryId: string;
-  onSnapshot?(snapshot: GlobalSnapshot): void;
 }) {
-  const [snapshot, setSnapshot] = useState<GlobalSnapshot>();
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [reload, setReload] = useState(0);
-  const snapshotListener = useRef(onSnapshot);
-  snapshotListener.current = onSnapshot;
-  useEffect(() => {
-    if (snapshot) snapshotListener.current?.(snapshot);
-  }, [snapshot]);
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError('');
-    (service.readCatalog ? service.readCatalog() : service.read())
-      .then((result) => {
-        if (!active) return;
-        if (result.kind === 'ok') setSnapshot(result.value);
-        else setError(result.message);
-      })
-      .catch((reason: unknown) => {
-        if (active) setError(reason instanceof Error ? reason.message : 'Could not load globals.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [service, reload]);
-  if (loading || !snapshot)
+  const data = useDataStore((state) => state.data);
+  const hydrated = useDraftStore((state) => state.hydrated);
+  const busy = useDataStore((state) => state.refreshing || state.status === 'loading');
+  const failure = useDataStore((state) => state.error);
+  const error = data
+    ? data.bundle.globals
+      ? null
+      : 'The globals catalogue is unavailable. Refresh to try again.'
+    : failure;
+  if (!data || error || !hydrated)
     return (
-      <section className={styles.workspace} aria-busy={loading}>
-        {error ? (
+      <section className={styles.workspace} aria-busy={busy}>
+        {error && !busy ? (
           <>
             <p role="alert">{error}</p>
-            <button onClick={() => setReload(reload + 1)}>Retry</button>
+            <button
+              onClick={() => void useDataStore.getState().load({ background: Boolean(data) })}
+            >
+              Retry
+            </button>
           </>
         ) : (
           <p>Loading globals…</p>
@@ -134,33 +107,24 @@ export function GlobalEntryWorkspace({
   return (
     <Workspace
       key={actor ? `${actor.role}:${actor.languages.join(',')}` : 'signed-out'}
-      snapshot={snapshot}
-      service={service}
+      data={data}
       actor={actor}
-      globalsByLanguage={globalsByLanguage}
       entryId={entryId}
       history={history}
-      onSnapshot={setSnapshot}
     />
   );
 }
 
 function Workspace({
-  snapshot,
-  service,
+  data,
   actor,
-  globalsByLanguage,
   entryId,
   history,
-  onSnapshot,
 }: {
-  snapshot: GlobalSnapshot;
-  service: GlobalsService;
+  data: EditorData;
   actor: GlobalActor;
-  globalsByLanguage?: Partial<Record<Lang, MarkupGlobals>>;
   entryId: string;
   history?: GlobalHistoryReader;
-  onSnapshot(value: GlobalSnapshot): void;
 }) {
   const [params, setParams] = useSearchParams();
   const navigateTo = useNavigate();
@@ -179,70 +143,56 @@ function Workspace({
       if (list) positions.set(location.key, list.scrollTop);
     };
   }, [location.key, navigationType]);
-  const entries = snapshot.entries.filter((item) => !item.tombstone);
-  const entry = entries.find((item) => item.id === entryId) ?? (!entryId ? entries[0] : undefined);
+  const entries = savedGlobals(data.bundle);
+  const openId = entryId || entries.find((item) => !item.tombstone)?.id || '';
+  const entry = entries.find((item) => item.id === openId && !item.tombstone);
+  const saved = useMemo(() => entry && globalDocument(entry), [entry]);
+  const draft = useDraftStore((state) => state.drafts[openId]);
+  // The other drafts: typing here never rebuilds what the rest of the page reads.
+  const others = useDraftStore(
+    useShallow((state) => {
+      const rest = { ...state.drafts };
+      delete rest[openId];
+      return rest;
+    }),
+  );
+  const global = draft?.next ?? saved;
+  const base = draft?.base ?? saved;
   const lang = languages.includes(params.get('lang') as Lang)
     ? (params.get('lang') as Lang)
     : actor?.role === 'translator'
       ? (actor.languages[0] ?? 'en')
       : 'en';
-  const key = `${entry?.id}:${lang}`;
-  const saved = entry?.definitions[lang]?.body ?? '';
-  // Keyed drafts survive Back/Forward, finder stepping between entries, language switches, and
-  // reload (stored per account and stable ID); a draft keeps the revision it started from, so
-  // staleness survives too.
-  const owner = useAuthStore((state) => state.user?.login) ?? 'signed-out';
-  const [drafts, setDrafts] = useState<Record<string, GlobalDraft | null>>({});
-  const draftOf = (draftKey: string) =>
-    draftKey in drafts ? drafts[draftKey] : readGlobalDraft(owner, draftKey);
-  /** `null` removes this entry's draft in the open language. */
-  function setDraft(next: string | null) {
-    // Typing back to the saved text leaves no draft behind (no phantom stale draft later).
-    const value =
-      next !== null && next !== saved
-        ? { body: next, revision: draftOf(key)?.revision ?? entry?.revision }
-        : null;
-    writeGlobalDraft(owner, key, value);
-    setDrafts((previous) => ({ ...previous, [key]: value }));
+  const body = global?.text[lang]?.text ?? '';
+  const user = useAuthStore((state) => state.user);
+  const author = user?.login ?? 'local draft';
+  const saving = useSaveState((state) => state.locked && !state.visitingTooltip);
+  const paused = usePausedForOtherTab();
+  /** Changes this global's draft as a whole; its text goes through `write`. */
+  function change(document: (current: Tooltip) => Tooltip) {
+    if (base) useDraftStore.getState().updateDraftsAt([{ key: openId, base, update: document }]);
   }
-  const body = draftOf(key)?.body ?? saved;
-  const dirty = body !== saved;
-  const staleDraft = dirty && draftOf(key)?.revision !== entry?.revision;
-  const [pendingAction, setPendingAction] = useState<'saving' | 'checking' | null>(null);
-  const pending = pendingAction !== null;
-  const pendingLabel = pendingAction === 'saving' ? 'Saving…' : 'Checking…';
-  const busy = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      useGlobalDraftStorage.setState({ failed: false });
-    };
-  }, []);
-  const [error, setError] = useState('');
-  const [conflict, setConflict] = useState(false);
+  function write(text: string) {
+    if (base) useDraftStore.getState().editAt(openId, base, lang, text, author);
+  }
   const [actionsOpen, setActionsOpen] = useState(false);
-  const [raw] = useRawDiff();
   const query = params.get('q') ?? '';
   const tab = params.get('tab') ?? (actor?.role === 'translator' ? 'translations' : 'usages');
   const shownTab =
-    tab === 'translations' ? tab : tab === 'history' && history ? 'history' : 'usages';
-  const openId = entry?.id;
+    tab === 'translations' ? tab : tab === 'history' && history && entry ? 'history' : 'usages';
   // The loaded tooltips (the same data the tooltip editor uses) give previews, references, and
-  // usages; the definition being edited still comes from the globals catalogue.
-  const data = useDataStore((state) => state.data);
+  // usages.
   const sharedGlobals = useMemo(
-    () => globalsByLanguage?.[lang] ?? (data ? importGlobals(data, {}, lang) : globals),
-    [globalsByLanguage, data, lang],
+    () => importGlobals(data, previewDrafts(others), lang),
+    [data, others, lang],
   );
   const referenceSources = useMemo(
-    () => (data ? tooltipTextSources(data.bundle.tooltips, {}, data.aliases) : undefined),
-    [data],
+    () => tooltipTextSources(data.bundle.tooltips, others, data.aliases),
+    [data, others],
   );
   const paneBody = useRef<HTMLDivElement>(null);
   const [paneVisible, setPaneVisible] = useState(false);
-  const hasEntry = entry !== undefined;
+  const hasEntry = global !== undefined;
   useEffect(() => {
     const pane = paneBody.current;
     if (!pane) {
@@ -259,43 +209,18 @@ function Workspace({
   }, [hasEntry]);
   const { uses, error: usageError } = useGlobalUsages(
     data,
-    snapshot.entries,
-    openId,
+    entries,
+    entry?.id,
     shownTab === 'usages' && (paneVisible || typeof IntersectionObserver === 'undefined'),
   );
   const allRows = useMemo(
-    () => usageRows(uses ?? noUses, data, snapshot.entries, lang),
-    [uses, data, snapshot.entries, lang],
+    () => usageRows(uses ?? noUses, data, entries, lang),
+    [uses, data, entries, lang],
   );
-  const [entryReload, setEntryReload] = useState(0);
-  const [entryError, setEntryError] = useState('');
-  // The opened entry as the Worker has it, since the catalogue may lag behind saves.
-  const [confirmed, setConfirmed] = useState<string>();
-  const entryMissing = !!entry && service.readEntry !== undefined && confirmed !== entry.id;
-  useEffect(() => {
-    if (!entryMissing || !entry || !service.readEntry) return;
-    let active = true;
-    setEntryError('');
-    service.readEntry(entry.id)
-      .then((result) => {
-        if (!active) return;
-        if (result.kind === 'ok') {
-          setConfirmed(entry.id);
-          onSnapshot(result.value);
-        } else setEntryError(result.message);
-      })
-      .catch((reason: unknown) => {
-        if (active)
-          setEntryError(reason instanceof Error ? reason.message : 'Could not load the saved definition.');
-      });
-    return () => {
-      active = false;
-    };
-  }, [service, entry, entryMissing, snapshot.head, entryReload, onSnapshot]);
   const paneViews: [string, string][] = [
     ['usages', uses ? `Usages ${allRows.length}` : 'Usages'],
     ['translations', 'Translations'],
-    ...(history ? [['history', 'History'] as [string, string]] : []),
+    ...(history && entry ? [['history', 'History'] as [string, string]] : []),
   ];
   const category = params.get('category');
   const usageLang = params.get('usageLang') as Lang | null;
@@ -305,9 +230,18 @@ function Workspace({
       (!category || category === row.category) &&
       (!usageLang || row.langs.includes(usageLang)),
   );
-  const disabled = pending || actionsOpen;
-  const editable = canEditGlobal(actor, lang);
-  const structural = actor?.role === 'editor' || actor?.role === 'maintainer';
+  const disabled = actionsOpen;
+  const access = editorAccess({
+    apiConfigured: Boolean(apiUrl),
+    hydrated: true,
+    saving,
+    user,
+    lang,
+  });
+  if (!access.reason && paused)
+    access.reason = 'Paused: another tab changed your drafts. Answer the notice above.';
+  if (!access.reason && global?.archive) access.reason = 'Read-only: this global is being removed.';
+  const editable = access.reason === null;
   /** Changes the view; `entry` moves to another stable-ID path ('' is the first entry). */
   function update(values: Record<string, string>, replace = false) {
     const { entry: id, ...rest } = values;
@@ -329,81 +263,6 @@ function Workspace({
       { pathname: id ? `/globals/${id}` : '/globals', search: search ? `?${search}` : '' },
       { replace },
     );
-  }
-  /** The only write path for global definitions (see the component's note). */
-  async function run(mutation?: GlobalMutation) {
-    if (busy.current) return false;
-    busy.current = true;
-    setPendingAction(mutation ? 'saving' : 'checking');
-    setError('');
-    try {
-      let head = snapshot.head;
-      if (mutation && entry && service.readEntry) {
-        // The publisher can advance the head to update its bookkeeping after any save.
-        // Keep the revision the user edited so a concurrent edit still conflicts.
-        const current = await service.readEntry(entry.id);
-        if (!mounted.current) return false;
-        if (current.kind !== 'ok') {
-          setError(current.message);
-          return false;
-        }
-        head = current.value.head;
-        onSnapshot(current.value);
-      }
-      const result = mutation
-        ? await service.mutate({ expectedHead: head, mutation })
-        : await service.read();
-      if (!mounted.current) return false;
-      if (result.kind === 'ok') {
-        onSnapshot(result.value);
-        setDraft(null);
-        if (!mutation) setDrafts({});
-        setConflict(false);
-        if (mutation?.operation === 'remove') update({ entry: '' });
-        if (mutation?.operation === 'create') {
-          const created = result.value.entries.find(
-            (item) => !snapshot.entries.some((old) => old.id === item.id),
-          );
-          if (created) update({ entry: created.id });
-        }
-        return true;
-      } else {
-        if (mutation && result.kind === 'retry') {
-          const reason = result.message.replace(/^Sync pending(?::\s*|\.?$)/i, '');
-          setError(`Save unconfirmed. Refresh before trying again.${reason ? ` (${reason})` : ''}`);
-        } else setError(result.message);
-        setConflict(result.kind === 'conflict');
-      }
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Request failed. Retry the action.');
-    } finally {
-      busy.current = false;
-      setPendingAction(null);
-    }
-    return false;
-  }
-  async function refreshEntry() {
-    if (busy.current) return;
-    busy.current = true;
-    setPendingAction('checking');
-    setError('');
-    try {
-      const result = entry && service.readEntry ? await service.readEntry(entry.id) : await service.read();
-      if (!mounted.current) return;
-      if (result.kind === 'ok') {
-        onSnapshot(result.value);
-        setConflict(false);
-      } else {
-        setError(result.message);
-        setConflict(result.kind === 'conflict');
-      }
-    } catch (reason) {
-      if (mounted.current)
-        setError(reason instanceof Error ? reason.message : 'Could not refresh the saved definition.');
-    } finally {
-      busy.current = false;
-      if (mounted.current) setPendingAction(null);
-    }
   }
   const focusTab = useRef(false);
   useLayoutEffect(() => {
@@ -429,164 +288,165 @@ function Workspace({
     [paneViews.map(([, label]) => label).join('|'), shownTab, disabled, params],
   );
 
-  // A translation can be withdrawn by whoever edits it: tooltips then show English as a whole.
-  const withdrawable = editable && lang !== 'en' && !!entry?.definitions[lang];
-  const actions = actor && (actor.role !== 'translator' || withdrawable) && (
+  const maintainer = actor?.role === 'maintainer';
+  const actions = actor && !global?.archive && (
     <GlobalActions
       className={page.ghost}
       open={actionsOpen}
-      disabled={pending}
+      disabled={saving || paused}
       onOpenChange={setActionsOpen}
-      pending={pending}
-      blocked={dirty}
-      entryMissing={entryMissing}
-      withdrawable={withdrawable}
-      translator={actor.role === 'translator'}
-      referenced={allRows.length > 0}
-      structural={structural}
-      maintainer={actor.role === 'maintainer'}
-      entry={entry}
+      allowed={{
+        create: actor.role !== 'translator',
+        // An unsaved global is this person's own: it can take any name, or go away again.
+        rename: !!global && (!saved || actor.role === 'editor' || maintainer),
+        remove: !!global && (!saved || maintainer),
+        // Whoever edits a translation can withdraw it: tooltips then show English as a whole.
+        'remove-language': !!global?.text[lang] && (lang === 'en' ? maintainer : editable),
+      }}
+      unsaved={!saved}
+      name={global?.custom?.name}
+      kind={global && globalAggregateKind(global.hash)}
       lang={lang}
-      onSubmit={run}
+      nameTaken={(kind, name, renaming) =>
+        listedGlobals(data.bundle, useDraftStore.getState().drafts).some(
+          (other) => !(renaming && other.id === openId) && other.kind === kind && other.name === name,
+        )
+      }
+      onCreate={(kind, name, text) => {
+        const id = newGlobalId();
+        const updatedAt = new Date().toISOString();
+        useDraftStore.getState().updateDraftsAt([
+          {
+            key: id,
+            base: newGlobalBase(globalAggregateHash(kind)),
+            update: (document) => ({
+              ...document,
+              custom: { name, categoryId: globalDocumentCategory },
+              text: { [lang]: { text, updatedAt, updatedBy: author } },
+            }),
+          },
+        ]);
+        update({ entry: id });
+      }}
+      onRename={(name) =>
+        change((document) => ({ ...document, custom: { ...document.custom!, name } }))
+      }
+      onRemove={() => {
+        if (saved) change(() => removedGlobalDocument(saved, new Date().toISOString()));
+        else discard();
+      }}
+      onRemoveLanguage={() =>
+        change((document) => {
+          const text = { ...document.text };
+          delete text[lang];
+          return { ...document, text };
+        })
+      }
     />
   );
-  if (!entry)
+  function discard() {
+    useDraftStore.getState().discard(openId);
+    // A global nobody saved is gone with its draft.
+    if (!saved) update({ entry: '' });
+  }
+  if (!global || !base)
     return (
       <article className={`${page.page} ${styles.workspace}`}>
         <h1 className={page.srOnly}>Globals</h1>
         <p>
-          {entries.length
+          {entries.some((item) => !item.tombstone)
             ? 'Global not found. Choose another entry in the finder.'
             : 'No globals yet. Create a definition to begin.'}
         </p>
-        {error && <p role="alert">{error}</p>}
         {actions}
       </article>
     );
 
-  const saveReason = !actor
-    ? 'Sign in to save. Local drafts are available.'
-    : !editable
-      ? 'This language is read-only for your role. Local drafts are available.'
-      : conflict || staleDraft
-        ? 'Reload and discard the draft first.'
-        : undefined;
+  const name = global.custom?.name ?? '';
+  const kind = globalAggregateKind(global.hash);
   const header = (
     <EditorPaneHeader
       lang={lang}
       onLanguage={(value) => update({ lang: value })}
-      draft={dirty}
-      saving={pending}
-      onDiscard={() => setDraft(null)}
-      reason={null}
-      onSwitch={() => {}}
+      draft={draft !== undefined}
+      saving={saving}
+      onDiscard={discard}
+      reason={access.reason}
+      switchTo={access.switchTo}
+      onSwitch={(value) => update({ lang: value })}
       overrides={[]}
       activeOverride={undefined}
       onEditOverride={() => {}}
       onBack={() => {}}
       markup={markupRow}
-      draftLoader={
-        <button
-          type="button"
-          className={page.ghost}
-          disabled={disabled || !dirty || !editable || conflict || staleDraft}
-          title={saveReason}
-          onClick={() =>
-            void run({
-              operation: 'edit',
-              id: entry.id,
-              revision: entry.revision,
-              lang,
-              body,
-            })
-          }
-        >
-          {pending ? pendingLabel : 'Save'}
-        </button>
-      }
       worklistControl={actions || undefined}
     />
   );
-  const renameIntent = snapshot.renameIntents?.[entry.id];
-  const renameQueued = renameIntent && renameIntent.status !== 'not-applied';
   const notices = (
     <>
-      {renameIntent?.status === 'not-applied' && (
-        <p role="alert" className={styles.notice} data-tone="warn">
-          Rename to {renameIntent.name} did not apply. Open Actions and choose Rename to try again.
-        </p>
-      )}
-      {renameQueued && (
+      {global.archive && (
         <div className={styles.notice}>
-          <span role="status">Rename queued. Refresh to check whether it applied.</span>
-          <span className={styles.noticeActions}>
-            <button type="button" className={page.ghost} disabled={pending} onClick={() => void refreshEntry()}>
-              Refresh
-            </button>
-          </span>
-        </div>
-      )}
-      {entryMissing && entryError && (
-        <div role="alert" className={styles.notice}>
-          {entryError}
-          <button type="button" className={page.ghost} disabled={pending} onClick={() => setEntryReload((value) => value + 1)}>
-            Retry
+          <span role="status">This global is removed when you save.</span>
+          <button
+            type="button"
+            className={page.ghost}
+            disabled={saving || paused}
+            onClick={discard}
+          >
+            Keep it
           </button>
         </div>
       )}
-      {(error || staleDraft) && (
-        <div role="alert" className={styles.notice} data-tone="warn">
-          {error || 'The saved revision changed while this draft was open.'}
-          {(conflict || staleDraft) && (
-            <button type="button" className={page.ghost} disabled={pending} onClick={() => void run()}>
-              Reload and discard draft
-            </button>
-          )}
-        </div>
-      )}
-      {entry.definitions[lang] === undefined && (
+      {global.text[lang] === undefined && (
         <p className={styles.notice}>No definition in this language. Saving adds it.</p>
       )}
-      {entry.kind === 'variables' && body === '' && (
+      {kind === 'variables' && global.text[lang]?.text === '' && (
         <p className={styles.notice}>Explicit empty variable value.</p>
       )}
     </>
   );
   const editor = (
     <section
-      aria-label={`${entry.name} editor (${languageLabel(lang)})`}
+      aria-label={`${name} editor (${languageLabel(lang)})`}
       className={page.editorSection}
     >
       {notices}
       <div className={page.editorSlot}>
         <ClarityEditor
-          key={key}
+          key={`${openId}:${lang}`}
           value={body}
           lang={lang}
           globals={sharedGlobals}
           referenceSources={referenceSources}
           onOpenTooltip={(target) => navigateTo(definitionPath(target, data))}
           markupRow={markupRow.open}
-          readOnly={pending}
-          paused={pending}
-          readOnlyReason={pending ? pendingLabel : null}
+          readOnly={!editable}
+          readOnlyReason={access.reason}
           preview={column ? { collapsed: column.collapsed, onShow: column.show } : undefined}
-          onChange={setDraft}
+          onChange={write}
         />
       </div>
     </section>
   );
   const left = (
-    <div className={page.previewBody}>
-      <TooltipPreview
-        text={body}
+    <>
+      <div className={page.previewBody}>
+        <TooltipPreview
+          text={previewText(body)}
+          lang={lang}
+          name={name}
+          categoryLabel={globalKindLabel(kind)}
+          globals={sharedGlobals}
+          fill
+        />
+      </div>
+      <ConflictRows
+        hash={openId}
         lang={lang}
-        name={entry.name}
-        categoryLabel={kindLabel(entry.kind)}
-        globals={sharedGlobals}
-        fill
+        onLanguage={(value) => update({ lang: value })}
+        onMoved={(id) => update({ entry: String(id) }, true)}
       />
-    </div>
+    </>
   );
   const filterValues = {
     category: [...new Set(allRows.map((row) => row.category).filter(Boolean))],
@@ -599,40 +459,20 @@ function Workspace({
         label="Global usages and translations"
         header={<RightPaneHeader title={paneViews.find(([id]) => id === shownTab)![1]} />}
       >
-        {shownTab === 'history' && history ? (
+        {shownTab === 'history' && history && entry ? (
           <HistoryTab
             reader={history}
             entry={entry}
             lang={lang}
-            saved={saved}
-            canRestore={!disabled && editable && !conflict}
-            onRestore={setDraft}
+            saved={entry.definitions[lang]?.body ?? ''}
+            canRestore={!disabled && editable}
+            onRestore={write}
           />
         ) : shownTab === 'translations' ? (
           <div className={styles.paneBody}>
             <h2>English source</h2>
-            <pre>{entry.definitions.en?.body ?? 'No English definition.'}</pre>
-            {lang !== 'en' &&
-              (snapshot.sourceBodies?.[entry.id]?.[lang] !== undefined ? (
-                <Popover label="English source changes" trigger="English source changes">
-                  <RawDiffToggle />
-                  {raw ? (
-                    <WordDiff
-                      before={snapshot.sourceBodies![entry.id][lang]!}
-                      after={entry.definitions.en?.body ?? ''}
-                    />
-                  ) : (
-                    <RenderedWordDiff
-                      before={snapshot.sourceBodies![entry.id][lang]!}
-                      after={entry.definitions.en?.body ?? ''}
-                      lang="en"
-                      hash={globalAggregateHash(entry.kind)}
-                    />
-                  )}
-                </Popover>
-              ) : (
-                <p>Previous English source unavailable.</p>
-              ))}
+            <pre>{global.text.en?.text ?? 'No English definition.'}</pre>
+            {lang !== 'en' && <p>Previous English source unavailable.</p>}
             <ul className={styles.translations}>
               {languages.map((value) => (
                 <li key={value}>
@@ -644,13 +484,15 @@ function Workspace({
                     {languageLabel(value)}
                   </button>
                   <span>
-                    {!entry.definitions[value]
+                    {!global.text[value]
                       ? 'Missing'
-                      : value === 'en' ||
-                          entry.definitions[value]?.sourceRevision ===
-                            entry.definitions.en?.revision
-                        ? 'Current'
-                        : 'Needs review'}
+                      : global.text[value]?.text !== base.text[value]?.text
+                        ? 'Unsaved'
+                        : value === 'en' ||
+                            entry?.definitions[value]?.sourceRevision ===
+                              entry?.definitions.en?.revision
+                          ? 'Current'
+                          : 'Needs review'}
                   </span>
                 </li>
               ))}
@@ -691,7 +533,9 @@ function Workspace({
             </div>
             {!uses ? (
               <p role="status">
-                {usageError || (data ? 'Finding usages…' : 'Usages show once the tooltips load.')}
+                {entry
+                  ? usageError || 'Finding usages…'
+                  : 'Usages show once this global is saved.'}
               </p>
             ) : (
               !shownRows.length && (
@@ -742,8 +586,8 @@ function Workspace({
   );
 
   return (
-    <article className={page.page} aria-busy={pending || undefined}>
-      <h1 className={page.srOnly}>{entry.name}</h1>
+    <article className={page.page}>
+      <h1 className={page.srOnly}>{name}</h1>
       <VariantWorkspace
         header={header}
         editor={editor}
@@ -766,33 +610,17 @@ const noUses: GlobalUsages = { tooltips: [], globals: [] };
  * The bundled rows or a lookup for the viewed ID, requested on Usages or during browser idle.
  */
 function useGlobalUsages(
-  data: EditorData | null,
+  data: EditorData,
   entries: readonly GlobalEntry[],
   id: string | undefined,
   wanted: boolean,
 ) {
-  const bundledEntries = data?.bundle.globals?.entries;
-  const tombstone = entries.find((entry) => entry.id === id)?.tombstone;
-  const sameCatalogue = useMemo(
-    () =>
-      bundledEntries?.length === entries.length &&
-      bundledEntries.every((bundled, i) => {
-        const current = entries[i];
-        return (
-          bundled.id === current.id &&
-          bundled.revision === current.revision &&
-          bundled.name === current.name &&
-          bundled.kind === current.kind &&
-          !!bundled.tombstone === !!current.tombstone
-        );
-      }),
-    [bundledEntries, entries],
-  );
+  const sameCatalogue = entries === data.bundle.globals?.entries;
   // A change to another declaration can add or remove a transitive use. Recheck only the
   // opened ID against current inputs whenever the catalogue or artifact no longer matches.
   const input = useMemo(
-    () => (data && id && !tombstone ? { data, entries, id, sameCatalogue } : undefined),
-    [data, entries, id, tombstone, sameCatalogue],
+    () => (id ? { data, entries, id, sameCatalogue } : undefined),
+    [data, entries, id, sameCatalogue],
   );
   const [built, setBuilt] = useState<{
     input: NonNullable<typeof input>;
@@ -830,7 +658,7 @@ function useGlobalUsages(
     };
   }, [input, wanted]);
   const current = built?.input === input ? built : undefined;
-  return { uses: tombstone ? noUses : current?.uses, error: current?.error ?? '' };
+  return { uses: current?.uses, error: current?.error ?? '' };
 }
 
 interface UsageRow {
@@ -850,16 +678,16 @@ interface UsageRow {
 /** One row per canonical tooltip and per global that uses the entry. */
 function usageRows(
   uses: GlobalUsages,
-  data: EditorData | null,
+  data: EditorData,
   entries: readonly GlobalEntry[],
   lang: Lang,
 ): UsageRow[] {
   const describe = (hash: number) => {
-    const item = data ? itemFor(hash, data) : undefined;
+    const item = itemFor(hash, data);
     return {
-      name: item && data ? listName(item, data) : `Tooltip ${hash}`,
+      name: item ? listName(item, data) : `Tooltip ${hash}`,
       icon: item?.icon,
-      category: (item && data && classifiedCategory(item, data)?.label) || '',
+      category: (item && classifiedCategory(item, data)?.label) || '',
     };
   };
   // `import Perk from 42` reads as the tooltip's name, as in the finder.
@@ -884,7 +712,7 @@ function usageRows(
     rows.push({
       key: `g:${use.id}`,
       name: entry.name,
-      category: `Global ${kindLabel(entry.kind).toLowerCase()}`,
+      category: `Global ${globalKindLabel(entry.kind).toLowerCase()}`,
       langs: ordered(use.langs),
       direct: use.direct,
       via: use.via.map(named),
@@ -906,194 +734,5 @@ function HistoryTab(props: Parameters<typeof GlobalHistory>[0]) {
         showEditor();
       }}
     />
-  );
-}
-
-function GlobalActions({
-  className,
-  open,
-  disabled,
-  onOpenChange,
-  structural,
-  maintainer,
-  referenced,
-  pending,
-  blocked,
-  entryMissing,
-  withdrawable,
-  translator,
-  entry,
-  lang,
-  onSubmit,
-}: {
-  className?: string;
-  open: boolean;
-  disabled: boolean;
-  onOpenChange(value: boolean): void;
-  structural: boolean;
-  maintainer: boolean;
-  referenced: boolean;
-  pending: boolean;
-  blocked: boolean;
-  entryMissing: boolean;
-  withdrawable: boolean;
-  translator: boolean;
-  entry?: GlobalEntry;
-  lang: Lang;
-  onSubmit(mutation: GlobalMutation): Promise<boolean>;
-}): ReactNode {
-  const [action, setAction] = useState<Action>();
-  const cancel = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    if (action) cancel.current?.focus();
-  }, [action]);
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<GlobalEntry['kind']>('variables');
-  const [body, setBody] = useState('');
-  const removing = action === 'remove' || action === 'remove-language';
-  const inUse = removing && referenced && !(withdrawable && action === 'remove-language');
-  const submitDisabled = pending || blocked || entryMissing || inUse;
-  const label = !action
-    ? 'Global actions'
-    : action === 'create'
-      ? 'Create global'
-      : action === 'rename'
-        ? 'Rename'
-        : action === 'remove-language'
-          ? 'Remove language'
-          : 'Remove';
-  return (
-    <Popover
-      label={label}
-      trigger="Actions"
-      className={className}
-      contain
-      width={360}
-      open={open}
-      onOpenChange={(next) => {
-        if (next && disabled) return;
-        setAction(undefined);
-        onOpenChange(next);
-      }}
-    >
-      {(close) =>
-        !action ? (
-          <div className={styles.actionMenu}>
-            {(
-              [
-                ['create', 'Create global', !translator],
-                ['rename', 'Rename', entry && structural],
-                ['remove', 'Remove', entry && maintainer],
-                [
-                  'remove-language',
-                  'Remove language',
-                  withdrawable || (entry?.definitions[lang] && maintainer),
-                ],
-              ] as const
-            ).map(
-              ([value, title, allowed]) =>
-                allowed && (
-                  <button
-                    key={value}
-                    disabled={entryMissing}
-                    onClick={() => {
-                      setName(value === 'rename' ? (entry?.name ?? '') : '');
-                      setBody('');
-                      setAction(value);
-                    }}
-                  >
-                    {title}
-                  </button>
-                ),
-            )}
-            {entryMissing && <p>Checking the saved version…</p>}
-          </div>
-        ) : (
-          <form
-            className={styles.action}
-            onSubmit={async (event) => {
-              event.preventDefault();
-              if (submitDisabled) return;
-              const success =
-                action === 'create'
-                  ? await onSubmit({ operation: 'create', name, kind, lang, body })
-                  : entry &&
-                    (await onSubmit(
-                      action === 'rename'
-                        ? { operation: 'rename', id: entry.id, revision: entry.revision, name }
-                        : {
-                            operation: 'remove',
-                            id: entry.id,
-                            revision: entry.revision,
-                            ...(action === 'remove-language' ? { lang } : {}),
-                          },
-                    ));
-              if (success) close();
-            }}
-          >
-            <strong>{label}</strong>
-            {!removing && (
-              <label>
-                Name{' '}
-                <input
-                  required
-                  disabled={pending}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-            )}
-            {action === 'create' && (
-              <>
-                <label>
-                  Kind{' '}
-                  <select
-                    disabled={pending}
-                    value={kind}
-                    onChange={(e) => setKind(e.target.value as GlobalEntry['kind'])}
-                  >
-                    <option value="variables">Variable</option>
-                    <option value="titles">Title</option>
-                    <option value="exports">Export</option>
-                  </select>
-                </label>
-                <label>
-                  Definition body{' '}
-                  <textarea
-                    disabled={pending}
-                    value={body}
-                    onChange={(e) => setBody(e.target.value)}
-                  />
-                </label>
-              </>
-            )}
-            <p>
-              {removing
-                ? withdrawable && action === 'remove-language'
-                  ? `Remove the ${languageLabel(lang)} definition? Once that is published, tooltips that use it show English in ${languageLabel(lang)}.`
-                  : `Remove ${action === 'remove-language' ? `the ${languageLabel(lang)} definition` : 'this unused global in every language'}? The server checks saved, live, and upcoming references.`
-                : action === 'rename'
-                  ? 'Rename the stable entry and rewrite exact reference tokens in one transaction.'
-                  : `Create a definition in ${languageLabel(lang)}.`}
-            </p>
-            <div className={styles.toolbar}>
-              <button
-                type="button"
-                ref={cancel}
-                data-autofocus
-                disabled={pending}
-                onClick={() => close()}
-              >
-                Cancel
-              </button>
-              <button disabled={submitDisabled}>{pending ? 'Working…' : label}</button>
-            </div>
-            {(blocked || inUse) && (
-              <p>Finish or discard your draft first. Removal also requires zero references.</p>
-            )}
-          </form>
-        )
-      }
-    </Popover>
   );
 }

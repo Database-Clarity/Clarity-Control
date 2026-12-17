@@ -3,6 +3,8 @@ import { canonicalHash } from '../../features/navigation/catalog';
 import { isEnhancedPair, variantForm } from '../../features/tooltip/variants';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
+import type { Change } from '../api';
+import { isGlobalKey } from '../draftKeys';
 import type { Drafts } from '../draftStorage';
 import { reviewSaveChanges } from './state';
 
@@ -29,6 +31,22 @@ export function hasRecoveryOnlyDraft(
   return changes.some(({ hash }) => submitted[hash] && combinedDraftBase(hash, data) !== undefined);
 }
 
+/** The change a draft sends: nothing saved yet means no base, for a tooltip and a global alike. */
+export function draftChange(
+  key: string,
+  { base, next, translationRevisions }: Drafts[string],
+  data: EditorData,
+): Change {
+  if (isGlobalKey(key))
+    return { hash: next.hash, global: key, base: base.custom ? base : null, next };
+  return {
+    hash: next.hash,
+    base: data.bundle.tooltips[next.hash] ? base : null,
+    next,
+    ...(translationRevisions && { translationRevisions }),
+  };
+}
+
 export function saveableDraftCount(drafts: Drafts, data: EditorData | null): number {
   return Object.values(drafts).filter(
     ({ next }) => combinedDraftBase(next.hash, data) === undefined,
@@ -46,12 +64,7 @@ export function openDraftSaveReview(): void {
   );
   if (!Object.keys(submitted).length) return;
   reviewSaveChanges(
-    Object.values(submitted).map(({ base, next, translationRevisions }) => ({
-      hash: next.hash,
-      base: data.bundle.tooltips[next.hash] ? base : null,
-      next,
-      ...(translationRevisions && { translationRevisions }),
-    })),
+    Object.entries(submitted).map(([key, draft]) => draftChange(key, draft, data)),
     submitted,
   );
 }

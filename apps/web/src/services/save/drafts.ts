@@ -1,14 +1,24 @@
-import { languages, merge3, stableStringify, type Tooltip } from '@clarity/core';
+import {
+  globalDocument,
+  languages,
+  merge3,
+  rewriteTooltipGlobals,
+  stableStringify,
+  type GlobalRecord,
+  type GlobalRename,
+  type Tooltip,
+} from '@clarity/core';
 import type { TranslationRevisions } from '../../../../../packages/core/src/translationRevision';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { rememberSaved } from '../../stores/savedOverlay';
+import { rememberSaved, rememberSavedGlobal } from '../../stores/savedOverlay';
 import {
   retainedCompendiumReview,
   retainedRevisions,
   sameDraftContent,
   type Drafts,
 } from '../draftStorage';
+import { globalRenames, withSavedGlobals } from '../globalDrafts';
 
 /** The part of a draft store (Current or batch) that save reconciliation touches. */
 export interface ReconciledStore {
@@ -90,8 +100,7 @@ export function reconcileSaved(
   for (const [key, draft] of Object.entries(submitted)) {
     const current = out[key];
     const head = saved(key);
-    if (!head && !gone(key))
-      throw new Error(`Save response omitted tooltip ${key}; drafts were retained.`);
+    if (!head && !gone(key)) throw new Error(`Save response omitted ${key}; drafts were retained.`);
     if (!current) continue;
     if (sameDraftContent(current, draft)) delete out[key];
     else if (head) {
@@ -125,22 +134,44 @@ export function reconcileSaved(
   return out;
 }
 
+/** The remaining drafts under the new names, as the save rewrote them in every saved text. */
+function renameDrafts(drafts: Drafts, renames: readonly GlobalRename[]): Drafts {
+  if (!renames.length) return drafts;
+  return Object.fromEntries(
+    Object.entries(drafts).map(([key, draft]) => {
+      const base = rewriteTooltipGlobals(draft.base, renames);
+      const next = rewriteTooltipGlobals(draft.next, renames);
+      return [key, base === draft.base && next === draft.next ? draft : { ...draft, base, next }];
+    }),
+  );
+}
+
 export function acceptSaved(
   submitted: Drafts,
   tooltips: Tooltip[],
   commit?: string,
   deleted: number[] = [],
   savedAt?: number,
+  globals: readonly GlobalRecord[] = [],
 ): void {
   const state = useDraftStore.getState();
   const saved = new Map(tooltips.map((tooltip) => [tooltip.hash, tooltip]));
-  const drafts = reconcileSaved(
+  const entries = new Map(globals.map((entry) => [entry.id, entry]));
+  const loaded = useDataStore.getState().data;
+  const renames = loaded ? globalRenames(loaded.bundle, globals) : [];
+  const reconciled = reconcileSaved(
     state.drafts,
     submitted,
-    (hash) => saved.get(Number(hash)),
-    (hash) => deleted.includes(Number(hash)),
+    (key) => {
+      const entry = entries.get(key);
+      if (entry) return entry.tombstone ? undefined : globalDocument(entry);
+      return saved.get(Number(key));
+    },
+    (key) => !!entries.get(key)?.tombstone || deleted.includes(Number(key)),
   );
+  const drafts = renameDrafts(reconciled, renames);
   rememberSaved([...saved.values()], deleted, Date.now(), savedAt, commit);
+  for (const entry of globals) rememberSavedGlobal(entry, commit);
   useDataStore.setState(({ data }) => {
     if (!data) throw new Error('Editor data disappeared during save.');
     const tooltips = { ...data.bundle.tooltips, ...Object.fromEntries(saved) };
@@ -149,11 +180,14 @@ export function acceptSaved(
       data: {
         ...data,
         tooltipSnapshot: data.tooltipSnapshot ?? data.bundle,
-        bundle: {
-          ...data.bundle,
-          sourceCommit: commit ?? data.bundle.sourceCommit,
-          tooltips,
-        },
+        bundle: withSavedGlobals(
+          {
+            ...data.bundle,
+            sourceCommit: commit ?? data.bundle.sourceCommit,
+            tooltips,
+          },
+          globals,
+        ),
       },
     };
   });

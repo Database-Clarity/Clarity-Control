@@ -817,7 +817,7 @@ export function ReviewPage() {
   }, [current, list]);
   const refreshing = reloading || comparing;
   const globalsAhead = useMemo(
-    () => !!data?.bundle.globalsPending && savedGlobalsAhead(data.bundle).size > 0,
+    () => !!data?.bundle.globalsPending && savedGlobalsAhead(data).size > 0,
     [data],
   );
 

@@ -1,4 +1,6 @@
-import { save, type Change, type SaveResult } from '../api';
+import { translationStateOf, type Lang } from '@clarity/core';
+import { save, SaveRefusal, type Change, type SaveResult } from '../api';
+import { changeKey, draftKey, type DraftKey } from '../draftKeys';
 import { errorMessage } from '../http';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
@@ -6,27 +8,37 @@ import { writeSaveReceipt } from '../draftStorage';
 import { newOpId } from '../publisher/ulid';
 import { acceptSaved } from './drafts';
 import { fitsSaveRequest, jsonBytes, planSaveParts, saveRequestLimits } from './requestSize';
-import { atomicSave, SavePartRefusal } from './atomicSave';
-import { stageCurrentSave } from './stagedCurrentSave';
+import { atomicSave } from './atomicSave';
+import { SaveWait, stageCurrentSave } from './stagedCurrentSave';
 import { useSaveState, type SaveReview } from './state';
-import { translationStateOf, type Lang } from '@clarity/core';
 import { hasRecoveryOnlyDraft, recoveryOnlySaveMessage } from './openReview';
 
-type CurrentResult = { accepted: Set<number> } & (
+type CurrentResult = { accepted: Set<DraftKey> } & (
   | { kind: 'saved'; commit: string; skippedConfirmations?: number }
   | { kind: 'interrupted'; commit?: string }
-  | { kind: 'failed'; error: string; reload?: boolean; refused?: number }
+  | { kind: 'failed'; error: string; reload?: boolean; refused?: DraftKey }
   | { kind: 'conflicts'; result: Extract<SaveResult, { kind: 'conflicts' }>; kept: Change[] }
 );
 
-export function saveRemainder(review: SaveReview, accepted: ReadonlySet<number>): SaveReview {
+export function saveRemainder(review: SaveReview, accepted: ReadonlySet<DraftKey>): SaveReview {
   return {
-    changes: review.changes.filter(({ hash }) => !accepted.has(hash)),
+    changes: review.changes.filter((change) => !accepted.has(changeKey(change))),
     submitted: Object.fromEntries(
-      Object.entries(review.submitted).filter(([hash]) => !accepted.has(Number(hash))),
+      Object.entries(review.submitted).filter(([key]) => !accepted.has(draftKey(key))),
     ),
   };
 }
+
+/**
+ * Names, new globals, and removals touch texts only the publisher can read, so such a save goes
+ * through the staged route. The Worker decides the same way; this only saves the round trip.
+ */
+const needsPublisher = ({ global, base, next }: Change) =>
+  !!global &&
+  (!base ||
+    !!next.archive ||
+    base.custom?.name !== next.custom?.name ||
+    (!!base.text.en && !next.text.en));
 
 export async function saveCurrent({
   prepared,
@@ -45,7 +57,7 @@ export async function saveCurrent({
   sameSession(): boolean;
   accountChanged(): boolean;
 }): Promise<CurrentResult> {
-  const accepted = new Set<number>();
+  const accepted = new Set<DraftKey>();
   const owner = typeof indexedDB === 'undefined' ? null : useDraftStore.getState().owner;
   const previous = useSaveState.getState().progress.done;
   const total = previous + prepared.length;
@@ -71,6 +83,7 @@ export async function saveCurrent({
 
   let commit: string | undefined;
   let skippedConfirmations = 0;
+  let waited = false;
   const stopped = (chunk: Change[]): CurrentResult | undefined => {
     if (accountChanged() || useSaveState.getState().review !== review)
       return { kind: 'interrupted', accepted, commit };
@@ -80,24 +93,32 @@ export async function saveCurrent({
     const current = useDataStore.getState().data;
     if (hasRecoveryOnlyDraft(chunk, review.submitted, current))
       return fail(recoveryOnlySaveMessage);
-    if (current !== data)
+    // After waiting for the hourly limit the data may be newer; the server merges or refuses.
+    if (current !== data && !waited)
       return fail('The save snapshot changed. Review the current validation before saving');
   };
   mark();
   try {
     const chunk = prepared;
-    const parts = fitsSaveRequest(chunk, message, noTranslationImpact)
-      ? [chunk]
-      : planSaveParts(chunk, message, noTranslationImpact);
+    const globals = chunk.filter((change) => change.global).length;
+    const parts =
+      globals || fitsSaveRequest(chunk, message, noTranslationImpact)
+        ? [chunk]
+        : planSaveParts(chunk, message, noTranslationImpact);
     {
       const stop = stopped(chunk);
       if (stop) return stop;
       const submitted = Object.fromEntries(
-        chunk.flatMap(({ hash }) =>
-          review.submitted[hash] ? [[hash, review.submitted[hash]]] : [],
-        ),
+        chunk.flatMap((change) => {
+          const draft = review.submitted[changeKey(change)];
+          return draft ? [[changeKey(change), draft]] : [];
+        }),
       );
-      const stageId =
+      let stageId =
+        chunk.some(needsPublisher) ||
+        globals > saveRequestLimits.globals ||
+        // Parts carry tooltips only, so a save with globals that needs them is staged.
+        (globals > 0 && !fitsSaveRequest(chunk, message, noTranslationImpact)) ||
         parts.length > 6 ||
         chunk.length > saveRequestLimits.changes ||
         (parts.length > 1 && jsonBytes(chunk) > 512 * 1024) ||
@@ -110,74 +131,100 @@ export async function saveCurrent({
         id: owner ? crypto.randomUUID() : '',
         at: Date.now(),
         submitted,
-        tooltips: chunk.map(({ next }) => next),
+        tooltips: chunk.filter((change) => !change.global).map(({ next }) => next),
         confirmed: false,
-        stageId,
       };
-      if (owner && (stageId || parts.length === 1)) {
-        await writeSaveReceipt(owner, receipt.id, receipt);
-        const stop = stopped(chunk);
-        if (stop) {
-          await writeSaveReceipt(owner, receipt.id);
-          return stop;
-        }
-      }
       const beforeWrite = () => {
         const stop = stopped(chunk);
         if (stop) throw new Error(stop.kind === 'failed' ? stop.error : 'The save review closed');
       };
-      const result = stageId
-        ? await stageCurrentSave(
-            stageId,
-            chunk,
-            message,
-            noTranslationImpact,
-            () =>
-              !accountChanged() &&
-              sameSession() &&
-              useSaveState.getState().review === review &&
-              !useDraftStore.getState().external,
-            (uploaded) => {
-              if (accountChanged() || useSaveState.getState().review !== review) return;
-              useSaveState.setState({
-                progress: {
-                  phase: uploaded === null ? 'landing' : 'staging',
-                  done: previous + accepted.size + (uploaded ?? chunk.length),
-                  total,
-                  failed: null,
-                  confirmed: useSaveState.getState().progress.confirmed,
-                },
-              });
-            },
-            beforeWrite,
-          )
-        : parts.length > 1
-          ? await atomicSave(parts, message, noTranslationImpact, beforeWrite, async (tooltips) => {
-              if (owner) await writeSaveReceipt(owner, receipt.id, { ...receipt, tooltips });
-            })
-          : await save(chunk, message, noTranslationImpact);
+      const attempt = async (): Promise<SaveResult | CurrentResult> => {
+        if (owner && (stageId || parts.length === 1)) {
+          await writeSaveReceipt(owner, receipt.id, { ...receipt, stageId });
+          const stop = stopped(chunk);
+          if (stop) {
+            await writeSaveReceipt(owner, receipt.id);
+            return stop;
+          }
+        }
+        return stageId
+          ? stageCurrentSave(
+              stageId,
+              chunk,
+              message,
+              noTranslationImpact,
+              () =>
+                !accountChanged() &&
+                sameSession() &&
+                useSaveState.getState().review === review &&
+                !useDraftStore.getState().external,
+              (uploaded) => {
+                if (accountChanged() || useSaveState.getState().review !== review) return;
+                useSaveState.setState({
+                  progress: {
+                    phase: uploaded === null ? 'landing' : 'staging',
+                    done: previous + accepted.size + (uploaded ?? chunk.length),
+                    total,
+                    failed: null,
+                    confirmed: useSaveState.getState().progress.confirmed,
+                  },
+                });
+              },
+              beforeWrite,
+            )
+          : parts.length > 1
+            ? atomicSave(parts, message, noTranslationImpact, beforeWrite, async (tooltips) => {
+                if (owner) await writeSaveReceipt(owner, receipt.id, { ...receipt, tooltips });
+              })
+            : save(chunk, message, noTranslationImpact);
+      };
+      let result: SaveResult | CurrentResult;
+      for (;;) {
+        try {
+          result = await attempt();
+        } catch (error) {
+          if (!(error instanceof SaveWait)) throw error;
+          // The hourly limit: nothing was uploaded. Wait, then go on by itself.
+          waited = true;
+          while (Date.now() <= error.retryAt) {
+            const stop = stopped(chunk);
+            if (stop) return stop;
+            useSaveState.setState(({ progress }) => ({
+              progress: { ...progress, phase: 'waiting', retryAt: error.retryAt },
+            }));
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+          }
+          mark();
+          stageId = newOpId();
+          continue;
+        }
+        if (result.kind !== 'stage') break;
+        stageId = newOpId();
+      }
+      if ('accepted' in result) return result;
       if (owner && result.kind !== 'saved')
         void writeSaveReceipt(owner, receipt.id).catch(() => {});
       if (accountChanged() && result.kind !== 'saved')
         return { kind: 'interrupted', accepted, commit };
       if (result.kind === 'conflicts') {
-        const conflicted = new Set(result.conflicts.map(({ hash }) => hash));
+        const conflicted = new Set(result.conflicts.map(changeKey));
         return {
           kind: 'conflicts',
           accepted,
           result,
-          kept: chunk.filter(({ hash }) => !conflicted.has(hash)),
+          kept: chunk.filter((change) => !conflicted.has(changeKey(change))),
         };
       }
       if (result.kind === 'retry') return fail(result.error);
       commit = result.commit;
-      const expected = new Set(chunk.map(({ hash }) => hash));
-      if (
-        result.tooltips.length !== expected.size ||
-        result.tooltips.some(({ hash }) => !expected.delete(hash))
-      ) {
+      const expected = new Set(chunk.map(changeKey));
+      const returned = [
+        ...result.tooltips.map(({ hash }) => hash),
+        ...(result.globals ?? []).map(({ id }) => id),
+      ];
+      if (returned.length !== expected.size || returned.some((key) => !expected.delete(key))) {
         return fail(
-          `Remote save ${commit} succeeded, but returned an incomplete tooltip set. Drafts are retained. Close this dialog and reload data before continuing`,
+          `Remote save ${commit} succeeded, but returned an incomplete set. Drafts are retained. Close this dialog and reload data before continuing`,
           true,
         );
       }
@@ -199,12 +246,14 @@ export async function saveCurrent({
             ...receipt,
             commit,
             tooltips: result.tooltips,
+            globals: result.globals,
+            stageId,
             savedAt: result.savedAt,
             confirmed: true,
           });
         if (accountChanged()) return { kind: 'interrupted', accepted, commit };
-        acceptSaved(submitted, result.tooltips, commit, [], result.savedAt);
-        for (const { hash } of chunk) accepted.add(hash);
+        acceptSaved(submitted, result.tooltips, commit, [], result.savedAt, result.globals);
+        for (const change of chunk) accepted.add(changeKey(change));
         const drafts = useDraftStore.getState();
         await drafts.flush();
         if (accountChanged()) return { kind: 'interrupted', accepted, commit };
@@ -226,9 +275,10 @@ export async function saveCurrent({
       ...(skippedConfirmations && { skippedConfirmations }),
     };
   } catch (error) {
-    if (error instanceof SavePartRefusal) {
-      mark(error.message);
-      return { kind: 'failed', accepted, error: error.message, refused: error.hash };
+    if (error instanceof SaveRefusal) {
+      const message = error.message.replace(/\.+$/, '');
+      mark(message);
+      return { kind: 'failed', accepted, error: message, refused: error.key };
     }
     return fail(errorMessage(error));
   }

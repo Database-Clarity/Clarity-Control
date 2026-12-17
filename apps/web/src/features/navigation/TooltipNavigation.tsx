@@ -8,6 +8,7 @@ import { LoadingSkeleton, useSkeletonVisible } from '../../ui/Skeleton';
 import { useGlobalCatalog, useGlobalHover } from '../globals/useGlobals';
 import { globalPath, type GlobalDefinition } from '../globals/model';
 import { globalsEnabled } from '../../services/globalsFlag';
+import type { DraftKey } from '../../services/draftKeys';
 import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 import {
   aggregateGlobalRoute,
@@ -188,9 +189,21 @@ interface Row {
 const noItems: never[] = [];
 const noMarkers: MarkerIndex = new Map();
 
-function FinderDraftIndicator({ hash, data }: { hash: number; data: EditorData }) {
+/** The draft keys a finder row stands for: a global's own, or every variant of a tooltip. */
+const draftKeysOf = (hash: number, global: string | undefined, data: EditorData): DraftKey[] =>
+  global ? [global] : variantHashes(hash, data);
+
+function FinderDraftIndicator({
+  hash,
+  global,
+  data,
+}: {
+  hash: number;
+  global?: string;
+  data: EditorData;
+}) {
   const dirty = useDraftStore((state) =>
-    variantHashes(hash, data).some((variant) => state.drafts[variant]),
+    draftKeysOf(hash, global, data).some((key) => state.drafts[key]),
   );
   return dirty ? <span className={styles.draftDot} role="img" aria-label="Unsaved draft" /> : null;
 }
@@ -261,7 +274,11 @@ const FinderOption = memo(function FinderOption({
 }) {
   const globalContents = useGlobalHover(row.global, data);
   const item = itemFor(row.hash, data);
-  const markerHashes = useMemo(() => variantHashes(row.hash, data), [row.hash, data]);
+  const globalId = row.global?.id;
+  const markerHashes = useMemo(
+    () => draftKeysOf(row.hash, globalId, data),
+    [row.hash, globalId, data],
+  );
   const entryMarks = row.global ? undefined : marksIndex.get(row.hash);
   const shared = sharedPerkLabel(row.hash, data, source);
   const frames = frameGroupSize(row.hash, data);
@@ -544,7 +561,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   /** A declaration's route: by stable ID once the globals catalogue knows it (globals on). */
   const declarationPath = (definition: GlobalDefinition, search: string) => {
     const id = globalsEnabled
-      ? globalIdOf(globalIdentities, definition.kind, definition.name)
+      ? definition.id ?? globalIdOf(globalIdentities, definition.kind, definition.name)
       : undefined;
     const lang = new URLSearchParams(search).get('lang');
     return id
@@ -1636,7 +1653,9 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         label: group.name,
         options: group.sections.map((category) => {
           if (selecting) return { id: category.id, label: category.label };
-          const markerHashes = category.items.flatMap((item) => variantHashes(item.hash, data));
+          const markerHashes = category.items.flatMap((item) =>
+            draftKeysOf(item.hash, item.global?.id, data),
+          );
           const savedHashes = category.items
             .filter((item) => !item.global)
             .map((item) => item.hash);
@@ -1816,7 +1835,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     >
       <FinderField
         icon={selecting ? undefined : currentIcon}
-        indicator={selecting ? undefined : <FinderDraftIndicator hash={hash} data={data} />}
+        indicator={selecting ? undefined : <FinderDraftIndicator hash={hash} global={selectedGlobal?.id} data={data} />}
         fieldRef={field}
         aria-label={selecting ? 'Search associated tooltips' : 'Tooltip'}
         aria-expanded={open}

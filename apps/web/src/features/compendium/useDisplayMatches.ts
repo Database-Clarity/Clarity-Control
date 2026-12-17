@@ -1,6 +1,7 @@
 import { startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CompendiumData } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
+import { isGlobalKey } from '../../services/draftKeys';
 import type { Drafts } from '../../services/draftStorage';
 import { apiUrl } from '../../services/api';
 import {
@@ -41,6 +42,7 @@ function draftEvidence(editor: EditorData | null, drafts: Drafts) {
   if (existing !== undefined) return existing;
   const parts: string[] = [];
   for (const [hash, draft] of Object.entries(drafts)) {
+    if (isGlobalKey(hash)) continue;
     if (!(draft.base.compendium || draft.next.compendium || draft.base.custom || draft.next.custom))
       continue;
     let part = byEntry.get(draft);

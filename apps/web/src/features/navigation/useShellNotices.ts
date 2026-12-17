@@ -11,7 +11,6 @@ import { publishLanguages } from '../auth/permissions';
 import { useSettingsNotices } from '../settings/SettingsChoice';
 import { useSettingsPanel } from '../settings/panel';
 import { count, type ShellNotice } from './notices';
-import { useGlobalDraftStorage } from '../globals/globalDrafts';
 import {
   attentionTarget,
   attentionText,
@@ -81,7 +80,6 @@ export function useShellNotices(): ShellNotice[] {
     })),
   );
   const savingDrafts = useSlowDraftSaving();
-  const globalDraftStorageFailed = useGlobalDraftStorage((state) => state.failed);
   const [adoptNote, setAdoptNote] = useState<string | null>(null);
   const saveNotice = useSaveNotice((state) => state.notice);
   const saveReview = useSaveNotice((state) => state.review);
@@ -106,7 +104,10 @@ export function useShellNotices(): ShellNotice[] {
       level: 'warning',
       text: `${count(rowCount, 'conflict')} ${rowCount === 1 ? 'needs' : 'need'} your choice before saving. ${rowCount === 1 ? 'It is' : 'They are'} listed under the preview.`,
       dismissible: false,
-      actions: [{ label: 'Open', onClick: () => navigate(tooltipPath(rowConflicts[0]!.hash, '')) }],
+      actions: [{ label: 'Open', onClick: () => {
+            const { hash, global } = rowConflicts[0]!;
+            navigate(global ? `/globals/${global}` : tooltipPath(hash, ''));
+          }, }],
     });
   // Open conflicts and another tab writing the same drafts: nothing is overwritten until the user
   // answers. Reload merges what the other tab stored with this tab's resolved parts.
@@ -137,13 +138,6 @@ export function useShellNotices(): ShellNotice[] {
       actions: [
         { label: 'Retry draft storage', onClick: () => (hydrated ? retry() : void hydrate()) },
       ],
-    });
-  if (globalDraftStorageFailed)
-    notices.push({
-      id: 'global-draft-storage',
-      level: 'alert',
-      text: 'Could not update the draft on this device. Keep this page open, and save or copy your changes before leaving.',
-      dismissible: false,
     });
   if (previousAccountError)
     notices.push({

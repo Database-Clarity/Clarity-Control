@@ -14,7 +14,8 @@ import { Dialog } from '../../ui/Dialog';
 import { itemFor } from './catalog';
 import { DraftList, draftRows } from './DraftList';
 import { ShellOverlay } from './ShellOverlay';
-import { editorPath } from '../queue/editorPath';
+import { changeKey, isGlobalKey, type DraftKey } from '../../services/draftKeys';
+import { rowPath } from '../../services/save/saveGroups';
 import styles from './DraftButton.module.scss';
 
 /** Drafts whose hash now shares another tooltip: kept, never deleted, until the user decides. */
@@ -24,6 +25,7 @@ export function staleDraftHashes(drafts: Record<string, unknown>, data: EditorDa
 function staleDraftKeys(hashes: readonly string[], data: EditorData | null) {
   return data
     ? hashes.filter((key) => {
+        if (isGlobalKey(key)) return false;
         const hash = Number(key);
         return (
           resolveAlias(hash, data.aliases) !== hash || combinedDraftBase(hash, data) !== undefined
@@ -104,26 +106,32 @@ export function DraftsContent({ onClose }: { onClose(): void }) {
   const discard = useDraftStore((state) => state.discard);
   const openConflicts = useOpenConflicts();
   const navigate = useNavigate();
-  const [confirm, setConfirm] = useState<number | null>(null);
+  const [confirm, setConfirm] = useState<DraftKey | null>(null);
   const rows = useMemo(() => draftRows(drafts), [drafts]);
   const stale = useMemo(() => new Set(staleDraftHashes(drafts, data)), [drafts, data]);
   const name = useCallback(
-    (hash: number) =>
-      stale.has(String(hash))
-        ? `Recovered draft ${hash}`
-        : (data && itemFor(resolveAlias(hash, data.aliases), data)?.name) || `Tooltip ${hash}`,
-    [stale, data],
+    (key: DraftKey) => {
+      if (isGlobalKey(key)) return drafts[key]?.next.custom?.name || 'New global';
+      return stale.has(String(key))
+        ? `Recovered draft ${key}`
+        : (data && itemFor(resolveAlias(Number(key), data.aliases), data)?.name) ||
+            `Tooltip ${key}`;
+    },
+    [stale, data, drafts],
   );
   const conflictsOf = useCallback(
-    (hash: number) => openConflicts.find((conflict) => conflict.hash === hash)?.total ?? 0,
+    (key: DraftKey) =>
+      openConflicts.find((conflict) => changeKey(conflict) === key)?.total ?? 0,
     [openConflicts],
   );
-  const isStale = useCallback((hash: number) => stale.has(String(hash)), [stale]);
+  const isStale = useCallback((key: DraftKey) => stale.has(String(key)), [stale]);
   const open = useCallback(
-    (hash: number) => {
+    (key: DraftKey) => {
       // Close first, then go: the leave guard may answer with its own prompt, which then owns focus.
       onClose();
-      navigate(data ? editorPath(resolveAlias(hash, data.aliases), data) : `/t/${hash}`);
+      if (data)
+        navigate(rowPath(isGlobalKey(key) ? key : resolveAlias(Number(key), data.aliases), data));
+      else navigate(isGlobalKey(key) ? `/globals/${key}` : `/t/${key}`);
     },
     [onClose, navigate, data],
   );
@@ -156,9 +164,9 @@ export function DraftsContent({ onClose }: { onClose(): void }) {
               <button
                 type="button"
                 onClick={() => {
-                  const hash = confirm;
+                  const key = confirm;
                   setConfirm(null);
-                  discard(hash);
+                  discard(key);
                   // The row is gone. Keep the list (focus back on it, for the next Delete) when
                   // drafts remain, else close so focus lands on the drafts button in the header.
                   setTimeout(() => {

@@ -16,15 +16,19 @@ import type { GlobalHistoryReader } from '../src/features/globals/GlobalHistory'
 import { globalUsagesUrl } from '../src/features/globals/usageArtifact';
 import { globalUsageStampInputs } from '../src/features/globals/usageStamp';
 import { bundleGlobalUsages } from '../src/features/globals/usages';
-import type { GlobalActor, GlobalSnapshot, GlobalsService } from '../src/services/globals';
+import type { GlobalActor, GlobalEntry } from '../src/services/globals';
 import { fixtureHead, globalFixtureSnapshot } from './globals-entries-fixture';
-import { useGlobalDraftStorage } from '../src/features/globals/globalDrafts';
 import { useDataStore, type EditorData } from '../src/stores/data';
 import { clearSavedOverlay } from '../src/stores/savedOverlay';
 import { applyHeadToData } from '../src/stores/conflicts';
 import { useDraftStore } from '../src/stores/drafts';
+import { useAuthStore } from '../src/stores/auth';
 import { acceptSaved } from '../src/services/save/drafts';
 
+vi.mock('../src/services/api', async (original) => ({
+  ...(await original<typeof import('../src/services/api')>()),
+  apiUrl: 'https://api.test',
+}));
 let change: (value: string) => void;
 vi.mock('../src/features/editor/ClarityEditor', () => ({
   ClarityEditor: (props: { onChange(value: string): void; value: string }) => {
@@ -37,10 +41,10 @@ let root: Root | undefined;
 let host: HTMLDivElement;
 let path = '';
 let navigate: NavigateFunction;
-const stored = new Map<string, string>();
+const reloadData = useDataStore.getState().load;
 const retryDraftStorage = useDraftStore.getState().retry;
 beforeEach(() => {
-  useGlobalDraftStorage.setState({ failed: false });
+  useDraftStore.setState({ drafts: {}, hydrated: true, retry: vi.fn() });
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -48,17 +52,12 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  stored.clear();
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => stored.get(key) ?? null,
-    setItem: (key: string, value: string) => stored.set(key, value),
-    removeItem: (key: string) => stored.delete(key),
-  });
 });
 afterEach(async () => {
   clearSavedOverlay();
-  useDraftStore.setState({ retry: retryDraftStorage });
-  useDataStore.setState({ data: null, status: 'idle' });
+  useDraftStore.setState({ drafts: {}, retry: retryDraftStorage });
+  useAuthStore.setState({ user: null, token: null });
+  useDataStore.setState({ data: null, status: 'idle', load: reloadData });
   vi.unstubAllGlobals();
   await act(async () => root?.unmount());
   root = undefined;
@@ -85,27 +84,47 @@ function Where() {
   return null;
 }
 
-function service(snapshot: GlobalSnapshot = globalFixtureSnapshot) {
-  return {
-    read: vi.fn<GlobalsService['read']>().mockResolvedValue({ kind: 'ok', value: snapshot }),
-    mutate: vi.fn<GlobalsService['mutate']>(),
-  };
+const catalogue = () => structuredClone(globalFixtureSnapshot.entries);
+/** Loaded editor data with these globals and tooltips. */
+function load(entries: GlobalEntry[] = catalogue(), data: object = {}, tooltips: object = {}) {
+  useDataStore.setState({
+    status: 'ready',
+    data: {
+      categories: [],
+      items: {},
+      aliases: {},
+      bundle: {
+        sourceCommit: fixtureHead(1),
+        generatedAt: '2026-01-01T00:00:00Z',
+        tooltips,
+        pushed: {},
+        permissions: { users: {} },
+        globals: { entries },
+      },
+      ...data,
+    } as unknown as EditorData,
+  });
 }
+const drafts = () => useDraftStore.getState().drafts;
 
 async function mount(
   at: string,
-  globals: GlobalsService,
   history?: GlobalHistoryReader,
   actor: GlobalActor = { role: 'maintainer', languages: [] },
 ) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  useAuthStore.setState({
+    user: actor && { id: 1, login: 'alice', role: actor.role, languages: actor.languages },
+    token: 'alice',
+    loading: false,
+  });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
   const element = () => (
     <>
       <Where />
-      <GlobalEntryWorkspace service={globals} actor={actor} history={history} entryId="" />
+      <GlobalEntryWorkspace actor={actor} history={history} entryId="" />
     </>
   );
   function Routed() {
@@ -113,7 +132,7 @@ async function mount(
     return (
       <>
         <Where />
-        <GlobalEntryWorkspace service={globals} actor={actor} history={history} entryId={id} />
+        <GlobalEntryWorkspace actor={actor} history={history} entryId={id} />
       </>
     );
   }
@@ -131,7 +150,8 @@ async function mount(
 }
 
 it('opens the entry named by the stable-ID path and keeps selection in the path', async () => {
-  await mount('/globals/g_title00001', service());
+  load();
+  await mount('/globals/g_title00001');
   expect(host.querySelector('h1')!.textContent).toBe('Reload');
   // The finder picks entries; the pane header's language select keeps the entry in the path.
   const select = host.querySelector<HTMLSelectElement>('select[aria-label="Language"]')!;
@@ -144,8 +164,8 @@ it('opens the entry named by the stable-ID path and keeps selection in the path'
 });
 
 it('opens an export body at hash 1 and preserves its draft through typing and discard', async () => {
-  const snapshot = structuredClone(globalFixtureSnapshot);
-  const entry = snapshot.entries[0];
+  const entries = catalogue();
+  const entry = entries[0];
   entry.kind = 'exports';
   entry.name = 'anti_barrier';
   entry.definitions.en!.body = 'Disrupts Barrier Champions.';
@@ -153,7 +173,8 @@ it('opens an export body at hash 1 and preserves its draft through typing and di
     definition.provenance!.hash = 1;
     definition.provenance!.path = 'tooltips/1.json';
   }
-  await mount(`/globals/${entry.id}`, service(snapshot));
+  load(entries);
+  await mount(`/globals/${entry.id}`);
   expect(host.querySelector('h1')!.textContent).toBe('anti_barrier');
   expect(host.textContent).toContain('Export');
   expect(host.querySelector('textarea')!.value).toBe(entry.definitions.en!.body);
@@ -172,67 +193,27 @@ it('opens an export body at hash 1 and preserves its draft through typing and di
   expect(host.querySelector('textarea')!.value).toBe(entry.definitions.en!.body);
 });
 
-it('renders the definition while the opened entry loads, fails, and retries', async () => {
-  const catalogue = structuredClone(globalFixtureSnapshot);
-  const globals = service(catalogue);
-  let finish!: (value: unknown) => void;
-  const readEntry = vi.fn().mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  const lazy = { ...globals, readEntry };
-  await mount('/globals/g_title00001', lazy);
-  expect(host.querySelector('h1')?.textContent).toBe('Reload');
-  expect(host.querySelector('textarea')?.value).toBe(catalogue.entries[1].definitions.en?.body);
-  expect(host.textContent).not.toContain('No affected consumers.');
-  expect(readEntry).toHaveBeenCalledExactlyOnceWith('g_title00001');
-  await act(async () => button('Actions').click());
-  expect(document.querySelector('[role="dialog"][aria-label="Global actions"]')).not.toBeNull();
-  expect(button('Rename').disabled).toBe(true);
-  await act(async () => button('Actions').click());
-  await act(async () => finish({ kind: 'retry', message: 'Could not load the saved definition.' }));
-  expect(host.textContent).toContain('Could not load the saved definition.');
-  readEntry.mockResolvedValueOnce({ kind: 'ok', value: globalFixtureSnapshot });
-  await act(async () => button('Retry').click());
-  expect(readEntry).toHaveBeenCalledTimes(2);
-  await act(async () => button('Actions').click());
-  expect(button('Rename').disabled).toBe(false);
-});
-
-it('reviews no tooltip impact and waits for no sync once globals fill in tooltips', async () => {
-  const id = globalFixtureSnapshot.entries[0]!.id;
-  const snapshot = globalFixtureSnapshot;
-  const reader = () => ({
-    ...service(snapshot),
-    readEntry: vi.fn().mockResolvedValue({ kind: 'ok', value: snapshot }),
-  });
-  const filled = reader();
-  await mount(`/globals/${id}`, filled);
-  expect(filled.readEntry).toHaveBeenCalledExactlyOnceWith(id);
-  for (const text of ['is paused.', 'Waiting for', 'Needs review', 'Tooltip impact'])
-    expect(host.textContent).not.toContain(text);
-  expect(host.querySelector('[aria-label="Refresh sync"]')).toBeNull();
-  expect([...host.querySelectorAll('select')].some((n) => n.textContent?.includes('acknow'))).toBe(
-    false,
-  );
-});
-
-it('lets a translator withdraw their own translation once globals fill in tooltips', async () => {
-  const snapshot = structuredClone(globalFixtureSnapshot);
-  const entry = snapshot.entries[0]!;
-  entry.definitions.de = { ...entry.definitions.en! };
+it('says why the globals are missing and offers a reload', async () => {
+  load();
+  const data = useDataStore.getState().data!;
+  const reload = vi.fn();
   useDataStore.setState({
-    data: {
-      items: {},
-      categories: [],
-      aliases: {},
-      bundle: { tooltips: {}, pushed: {}, globalsPending: [] },
-    } as unknown as EditorData,
-    status: 'ready',
+    data: { ...data, bundle: { ...data.bundle, globals: null } } as unknown as EditorData,
+    load: reload,
   });
+  await mount('/globals/g_title00001');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('unavailable');
+  await act(async () => button('Retry').click());
+  expect(reload).toHaveBeenCalledExactlyOnceWith({ background: true });
+});
+
+it('lets a translator withdraw only their own translation', async () => {
+  const entries = catalogue();
+  const entry = entries[0]!;
+  entry.definitions.de = { ...entry.definitions.en! };
+  load(entries);
   const open = async (lang: string) => {
-    await mount(`/globals/${entry.id}?lang=${lang}`, service(snapshot), undefined, {
+    await mount(`/globals/${entry.id}?lang=${lang}`, undefined, {
       role: 'translator',
       languages: ['de'],
     });
@@ -250,109 +231,104 @@ it('lets a translator withdraw their own translation once globals fill in toolti
   expect(await open('en')).toEqual([]);
 });
 
-it('reads the newer Worker head without replacing the draft or reloading the catalogue', async () => {
-  const catalogue = structuredClone(globalFixtureSnapshot);
-  const globals = service(catalogue);
-  const loaded = structuredClone(globalFixtureSnapshot);
-  loaded.head = fixtureHead(7);
-  const readEntry = vi
-    .fn()
-    .mockResolvedValueOnce({
-      kind: 'conflict',
-      message: 'Globals changed. Refresh to load the current snapshot.',
-    })
-    .mockResolvedValueOnce({ kind: 'ok', value: loaded });
-  await mount('/globals/g_damage0001', { ...globals, readEntry });
-  await act(async () => change('KEPT DRAFT'));
-  expect(host.textContent).toContain('Globals changed.');
-  await act(async () => button('Retry').click());
-  expect(globals.read).toHaveBeenCalledTimes(1);
-  expect(readEntry).toHaveBeenCalledTimes(2);
-  expect(host.textContent).not.toContain('Globals changed.');
-  expect(host.querySelector('textarea')!.value).toBe('KEPT DRAFT');
-});
-
-it('reads the opened entry to confirm a queued rename', async () => {
-  const queued = structuredClone(globalFixtureSnapshot);
-  const id = queued.entries[0].id;
-  queued.renameIntents = { [id]: { intentId: 'intent1', name: 'Harm', status: 'queued' } };
-  const applied = structuredClone(queued);
-  applied.entries[0].name = 'Harm';
-  applied.head = fixtureHead(7);
-  applied.renameIntents = {};
-  const globals = service(queued);
-  const readEntry = vi.fn<NonNullable<GlobalsService['readEntry']>>()
-    .mockResolvedValueOnce({ kind: 'ok', value: queued })
-    .mockResolvedValueOnce({ kind: 'ok', value: applied });
-  await mount(`/globals/${id}`, { ...globals, readEntry });
-  expect(host.textContent).toContain('Rename queued.');
-  await act(async () => button('Refresh').click());
-  expect(readEntry.mock.calls).toEqual([[id], [id]]);
-  expect(host.querySelector('h1')?.textContent).toBe('Harm');
-  expect(host.textContent).not.toContain('Rename queued.');
-  expect(globals.read).toHaveBeenCalledTimes(1);
-});
-
-it('keeps an unsaved definition across a remount (reload) and marks it stale after a new revision', async () => {
-  await mount('/globals/g_damage0001', service());
+it('keeps an edit as a draft across a remount, and typing back to the saved text leaves none', async () => {
+  load();
+  await mount('/globals/g_damage0001');
   await act(async () => change('LOCAL 20%'));
-  expect(host.querySelector('[aria-label="Unsaved draft"]')).not.toBeNull();
+  expect(drafts().g_damage0001.next.text.en).toMatchObject({
+    text: 'LOCAL 20%',
+    updatedBy: 'alice',
+  });
   await act(async () => root!.unmount());
   host.remove();
-  await mount('/globals/g_damage0001', service());
+  await mount('/globals/g_damage0001');
   expect(host.querySelector('textarea')!.value).toBe('LOCAL 20%');
   expect(host.querySelector('[aria-label="Unsaved draft"]')).not.toBeNull();
-  expect(button('Save').disabled).toBe(false);
-
-  await act(async () => root!.unmount());
-  host.remove();
-  const moved = structuredClone(globalFixtureSnapshot);
-  moved.head = fixtureHead(9);
-  moved.entries[0].revision = 'r2';
-  await mount('/globals/g_damage0001', service(moved));
-  expect(host.querySelector('textarea')!.value).toBe('LOCAL 20%');
-  expect(host.textContent).toContain('saved revision changed');
-  expect(button('Save').disabled).toBe(true);
-  await discard();
-  expect(host.querySelector('textarea')!.value).toBe('15%');
-  expect(stored.size).toBe(0);
-});
-
-it('typing back to the saved text leaves no stored draft', async () => {
-  await mount('/globals/g_damage0001', service());
-  await act(async () => change('20%'));
-  expect(stored.size).toBe(1);
+  // Globals save with the tooltips: the header has no Save of its own.
+  expect([...host.querySelectorAll('button')].map((node) => node.textContent)).not.toContain(
+    'Save',
+  );
   await act(async () => change('15%'));
-  expect(stored.size).toBe(0);
+  expect(drafts()).toEqual({});
   expect(host.querySelector('[aria-label="Unsaved draft"]')).toBeNull();
 });
 
-it('keeps edits in memory and warns when device draft storage fails, then clears the warning on recovery', async () => {
-  await mount('/globals/g_damage0001', service());
-  const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
-    throw new Error('Quota exceeded');
+const type = async (label: string, value: string) => {
+  const field = [...document.querySelectorAll('label')]
+    .find((node) => node.textContent!.startsWith(label))!
+    .querySelector<HTMLInputElement>('input, textarea, select')!;
+  await act(async () => {
+    const prototype = Object.getPrototypeOf(field);
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, value);
+    field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   });
-  await act(async () => change('20%'));
-  expect(host.querySelector('textarea')!.value).toBe('20%');
-  expect(useGlobalDraftStorage.getState().failed).toBe(true);
-  expect(button('Save').disabled).toBe(false);
-  write.mockRestore();
-  await act(async () => change('25%'));
-  expect(useGlobalDraftStorage.getState().failed).toBe(false);
-  expect(stored.size).toBe(1);
-  const failAgain = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
-    throw new Error('Quota exceeded');
+};
+const runAction = async (name: string) => {
+  await act(async () => button('Actions').click());
+  await act(async () => button(name).click());
+};
+/** The form's own button carries the action's name too. */
+const submit = async () =>
+  act(async () => {
+    document.querySelector<HTMLButtonElement>('form button:not([type="button"])')!.click();
   });
-  await act(async () => change('30%'));
-  expect(useGlobalDraftStorage.getState().failed).toBe(true);
-  await act(async () => root!.unmount());
-  root = undefined;
-  expect(useGlobalDraftStorage.getState().failed).toBe(false);
-  failAgain.mockRestore();
+
+it('creates, renames, and removes as drafts', async () => {
+  load();
+  await mount('/globals/g_damage0001');
+  await runAction('Create global');
+  await type('Name', 'Damage');
+  await type('Definition body', '30%');
+  await submit();
+  expect(document.querySelector('form [role="alert"]')?.textContent).toBe(
+    'Another global is already named Damage.',
+  );
+  await type('Name', 'Burst');
+  await submit();
+  const [id] = Object.keys(drafts());
+  expect(path).toBe(`/globals/${id}`);
+  expect(drafts()[id]).toMatchObject({
+    base: { hash: 2, text: {} },
+    next: { hash: 2, custom: { name: 'Burst' }, text: { en: { text: '30%' } } },
+  });
+  expect(host.querySelector('h1')!.textContent).toBe('Burst');
+  expect(host.textContent).toContain('Usages show once this global is saved.');
+  // Removing what nobody saved drops the draft and leaves the page.
+  await runAction('Remove');
+  await submit();
+  expect(drafts()).toEqual({});
+  expect(path).toBe('/globals');
+
+  await act(async () => navigate('/globals/g_damage0001'));
+  await runAction('Rename');
+  await type('Name', 'Harm');
+  await submit();
+  expect(host.querySelector('h1')!.textContent).toBe('Harm');
+  expect(drafts().g_damage0001.next.custom?.name).toBe('Harm');
+  await runAction('Remove');
+  await submit();
+  expect(drafts().g_damage0001.next.archive).toBeTruthy();
+  expect(host.textContent).toContain('This global is removed when you save.');
+  await act(async () => button('Keep it').click());
+  expect(drafts()).toEqual({});
+  expect(host.querySelector('h1')!.textContent).toBe('Damage');
+});
+
+it.each([
+  ['maintainer', ['Create global', 'Rename', 'Remove', 'Remove language']],
+  ['editor', ['Create global', 'Rename']],
+  ['trial', ['Create global']],
+] as const)('offers a %s only what their role may do', async (role, expected) => {
+  load();
+  await mount('/globals/g_damage0001', undefined, { role, languages: [] });
+  await act(async () => button('Actions').click());
+  expect(
+    [...document.querySelectorAll('[role="dialog"] button')].map((node) => node.textContent),
+  ).toEqual(expected);
 });
 
 it('restores an older version into the draft; saving stays an ordinary edit', async () => {
-  const older = structuredClone(globalFixtureSnapshot.entries[0]);
+  const older = catalogue()[0];
   older.definitions.en!.body = '10%';
   const reader = {
     history: vi.fn<GlobalHistoryReader['history']>().mockResolvedValue({
@@ -377,8 +353,8 @@ it('restores an older version into the draft; saving stays an ordinary edit', as
       value: { head: fixtureHead(1), commit: 'c'.repeat(40), entry: older },
     }),
   };
-  const globals = service();
-  await mount('/globals/g_damage0001?tab=history', globals, reader);
+  load();
+  await mount('/globals/g_damage0001?tab=history', reader);
   expect(reader.history).toHaveBeenCalledWith('g_damage0001', 1);
   expect(host.textContent).toContain('Save global entry with Sync pending cause, someone');
   expect(host.textContent).not.toContain('Older versions');
@@ -391,7 +367,6 @@ it('restores an older version into the draft; saving stays an ordinary edit', as
   await act(async () => button('Restore into draft').click());
   expect(host.querySelector('textarea')!.value).toBe('10%');
   expect(host.querySelector('[aria-label="Unsaved draft"]')).not.toBeNull();
-  expect(globals.mutate).not.toHaveBeenCalled();
 });
 
 it('lists the tooltips an unedited global is used by, once per alias group, and opens them', async () => {
@@ -401,10 +376,9 @@ it('lists the tooltips an unedited global is used by, once per alias group, and 
     associated: [],
   });
   const item = (hash: number, name: string) => ({ hash, name, icon: '', categoryId: 'perk' });
-  useDataStore.setState({
-    status: 'ready',
-    data: {
-      categories: [],
+  load(
+    catalogue(),
+    {
       items: {
         30: item(30, 'Rampage'),
         31: item(31, 'Rampage copy'),
@@ -412,18 +386,15 @@ it('lists the tooltips an unedited global is used by, once per alias group, and 
         34: item(34, 'Kill Clip'),
       },
       aliases: { 31: { to: 30, kind: 'sandbox' } },
-      bundle: {
-        tooltips: {
-          2: text(2, 'var Damage = 10%'),
-          30: text(30, 'Deals #Damage more.'),
-          32: text(32, 'Reloads #{Damage}x faster.'),
-          34: text(34, 'Intro\nimport main from 31'),
-        },
-      },
-    } as unknown as EditorData,
-  });
-  const catalogue = structuredClone(globalFixtureSnapshot);
-  await mount('/globals/g_damage0001', service(catalogue));
+    },
+    {
+      2: text(2, 'var Damage = 10%'),
+      30: text(30, 'Deals #Damage more.'),
+      32: text(32, 'Reloads #{Damage}x faster.'),
+      34: text(34, 'Intro\nimport main from 31'),
+    },
+  );
+  await mount('/globals/g_damage0001');
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   // One Usages place: the pane tab carries the count; the left column has no Usages row.
   expect(host.querySelector('[aria-label="Show usages"]')).toBeNull();
@@ -444,17 +415,8 @@ it('lists the tooltips an unedited global is used by, once per alias group, and 
 });
 
 it('says when a global is not used by any tooltip', async () => {
-  useDataStore.setState({
-    status: 'ready',
-    data: {
-      categories: [],
-      items: {},
-      aliases: {},
-      bundle: { tooltips: { 2: { hash: 2, text: { en: { text: '' } }, associated: [] } } },
-    } as unknown as EditorData,
-  });
-  const catalogue = structuredClone(globalFixtureSnapshot);
-  await mount('/globals/g_title00001', service(catalogue));
+  load(catalogue(), {}, { 2: { hash: 2, text: { en: { text: '' } }, associated: [] } });
+  await mount('/globals/g_title00001');
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   expect(host.textContent).toContain('Not used by any tooltip.');
 });
@@ -513,9 +475,8 @@ it.each([true, false])(
     });
     vi.stubGlobal('fetch', fetchArtifact);
     useDataStore.setState({ status: 'ready', data });
-    const globals = service(snapshot);
     const href = () => host.querySelector('[data-global-usage] a')?.getAttribute('href');
-    await mount(`/globals/${damage.id}`, globals);
+    await mount(`/globals/${damage.id}`);
     const expectHref = (expected: string | undefined) =>
       vi.waitFor(async () => {
         await act(async () => {});
@@ -526,7 +487,6 @@ it.each([true, false])(
 
     // A: add and remove a tooltip use while the bundled global catalogue still matches.
     const added = { ...data.bundle.tooltips[30], hash: 32 };
-    useDraftStore.setState({ retry: vi.fn() });
     await act(async () => acceptSaved({}, [added], fixtureHead(2)));
     expect(host.querySelector('[data-global-usage="t:32"] a')?.getAttribute('href')).toBe(
       '/t/32?lang=en&variant=32&line=1',
@@ -534,29 +494,15 @@ it.each([true, false])(
     await act(async () => acceptSaved({}, [], fixtureHead(3), [32]));
     expect(host.querySelector('[data-global-usage="t:32"]')).toBeNull();
 
-    // B: the Worker can already know a global the refreshed bundle does not contain.
-    const older = {
-      ...data,
-      bundle: { ...data.bundle, globals: { ...data.bundle.globals!, entries: [damage] } },
-    };
-    artifact = publish(older);
-    await act(async () => useDataStore.setState({ data: older }));
-    await act(async () => navigate(`/globals/${title.id}`));
-    await expectHref('/t/31?lang=en&variant=31&line=1');
-    artifact = publish(data);
-    await act(async () => useDataStore.setState({ data }));
-    await act(async () => navigate(`/globals/${damage.id}`));
-
     let saved = snapshot;
     for (const revision of ['r2', 'r3']) {
-      await act(() => change(`Saved ${revision}`));
       const next = structuredClone(saved);
       next.head = fixtureHead(next.head === snapshot.head ? 2 : 3);
       const entry = next.entries[0];
       entry.revision = revision;
       entry.definitions.en!.body = `Saved ${revision}`;
-      globals.mutate.mockResolvedValueOnce({ kind: 'ok', value: next });
-      await act(async () => button('Save').click());
+      await act(async () => acceptSaved({}, [], next.head, [], undefined, [entry]));
+      expect(host.querySelector('textarea')!.value).toBe(`Saved ${revision}`);
       await vi.waitFor(async () => {
         await act(async () => {});
         expect(href()).toBe('/t/30?lang=en&variant=30&line=1');
@@ -606,9 +552,9 @@ it.each([true, false])(
     changed.head = fixtureHead(4);
     changed.entries[1].revision = 'r2';
     changed.entries[1].definitions.en!.body = 'Reloads with #Damage';
-    await act(() => change('Reloads with #Damage'));
-    globals.mutate.mockResolvedValueOnce({ kind: 'ok', value: changed });
-    await act(async () => button('Save').click());
+    await act(async () =>
+      acceptSaved({}, [], changed.head, [], undefined, [changed.entries[1]]),
+    );
     await act(async () => navigate(`/globals/${damage.id}`));
     await vi.waitFor(async () => {
       await act(async () => {});

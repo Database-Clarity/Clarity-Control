@@ -1,3 +1,4 @@
+import type { DraftKey } from '../../services/draftKeys';
 import {
   useCallback,
   useEffect,
@@ -26,7 +27,7 @@ export interface PickerOption {
   label: string;
   /** Icon path or URL; rows of a picker with icons keep the box even without one. */
   icon?: string;
-  markerHashes?: readonly number[];
+  markerHashes?: readonly DraftKey[];
   markerFlags?: number;
 }
 export interface PickerSection {

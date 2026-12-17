@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Change } from '../api';
+import type { DraftKey } from '../draftKeys';
 import type { Drafts } from '../draftStorage';
 
 export interface SaveReview {
@@ -8,12 +9,14 @@ export interface SaveReview {
 }
 
 export interface SaveProgress {
-  phase: 'idle' | 'saving' | 'staging' | 'landing' | 'failed';
+  phase: 'idle' | 'saving' | 'staging' | 'landing' | 'waiting' | 'failed';
   done: number;
   total: number;
   failed: string | null;
-  /** Tooltips confirmed saved so far in this review (the Save popover ticks their rows). */
-  confirmed?: readonly number[];
+  /** Rows confirmed saved so far in this review (the Save popover ticks them). */
+  confirmed?: readonly DraftKey[];
+  /** While `waiting`: when the hourly limit lets this save continue by itself. */
+  retryAt?: number;
 }
 
 const idleProgress: SaveProgress = { phase: 'idle', done: 0, total: 0, failed: null };
