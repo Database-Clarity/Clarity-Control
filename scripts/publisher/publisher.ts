@@ -128,7 +128,6 @@ import {
   publishedAssociationTarget,
   hasTypedAssociations,
 } from '../../packages/core/src/associationPublication.js';
-import { nameProofRequestSchema } from '../../apps/worker/src/globals/model.js';
 import { snippetsPath } from '../../packages/core/src/customSnippets.js';
 import { langSchema } from '../../packages/core/src/languages.js';
 import { marksPath } from '../../packages/core/src/marks.js';
@@ -1803,12 +1802,6 @@ export class Publisher {
       return 'blocked';
     const regular = (modes: Record<string, string> | undefined, path: string) =>
       !modes || modes[path] === '100644';
-    const nameProofRequest = (snapshot: Tree, path: string) => {
-      const id = /^globals\/retries\/([0-9a-f-]{36})\.json$/.exec(path)?.[1];
-      if (!id) return false;
-      const request = nameProofRequestSchema.safeParse(this.read(snapshot, path));
-      return request.success && request.data.id === id;
-    };
     let peerWrites: Map<string, string | null> | undefined;
     const scopedRecord = (path: string) => {
       if (
@@ -1894,12 +1887,11 @@ export class Publisher {
         return true;
       if (
         /^tooltips\/(?:0|[1-9]\d*)\.json$/.test(path) ||
-        /^globals\/(?:layout\.json$|sync\.json$|catalog\.json$|(?:entries|causes|intents|names|projections|pages)\/)/.test(
+        /^globals\/(?:layout\.json$|sync\.json$|catalog\.json$|(?:entries|causes|intents|names|projections|pages|proofs|retries)\/)/.test(
           path,
         ) ||
         (reviewed[globalsInPlacePath] &&
           path === globalsReleasePaths.published(this.options.liveBranch)) ||
-        /^globals\/proofs\/(?:clashes|removal)\//.test(path) ||
         path.startsWith('schedule/') ||
         [snippetsPath, inactiveMovesPath, aliasGroupsPath, sandboxPointersPath].includes(path)
       ) {
@@ -1918,12 +1910,7 @@ export class Publisher {
 
     for (const [path, oid] of Object.entries(reviewed)) {
       if (!Object.hasOwn(tree, path)) {
-        // A name-proof drain can consume its request while adding a clash proof.
-        if (
-          !(regular(reviewedModes, path) && nameProofRequest(reviewed, path)) &&
-          !acceptChange(path)
-        )
-          return 'blocked';
+        if (!acceptChange(path)) return 'blocked';
       } else {
         if (
           currentModes &&
@@ -1961,14 +1948,7 @@ export class Publisher {
           impact[1] === publishMonth(impact[2]) &&
           (tree[paths(impact[2]).log] || tree[publishImpactProgressPath(impact[2])]) &&
           !reviewed[paths(impact[2]).log]);
-      const clashProof =
-        /^globals\/proofs\/clashes\/(?:exports|variables|titles)\/[0-9a-f]{64}\.json$/;
-      if (
-        !queueAddition &&
-        !clashProof.test(path) &&
-        !nameProofRequest(tree, path) &&
-        !acceptChange(path)
-      )
+      if (!queueAddition && !acceptChange(path))
         return 'blocked';
     }
     return rebuild ? 'rebuild' : 'bookkeeping';
@@ -2785,26 +2765,6 @@ export class Publisher {
         batchTimes.landedAt = landedAt;
         batchTimes.landedAtSource = 'cas';
       }
-      const proofWrites = new Map<string, string | null>();
-      if (receipt && scoped) {
-        const proofTree = { ...tree };
-        await new GlobalsPublisher(this).recordProofs(proofTree, h, candidate!);
-        for (const path of new Set([...Object.keys(tree), ...Object.keys(proofTree)])) {
-          if (tree[path] === proofTree[path]) continue;
-          if (
-            !/^globals\/proofs\/(?:clashes\/(?:exports|variables|titles)\/[a-f0-9]{64}|removal\/g_[a-zA-Z0-9_-]{8,80}-[a-z-]+)\.json$/.test(
-              path,
-            )
-          )
-            throw new ConsumerOutputRejected(`Unexpected shared text proof path ${path}`);
-          const oid = proofTree[path] ?? null;
-          proofWrites.set(path, oid);
-          if (oid) tree[path] = oid;
-          else delete tree[path];
-        }
-      } else if (receipt && inPlace) {
-        await new GlobalsPublisher(this).recordProofs(tree, h, candidate!);
-      }
       if (receipt && candidate && translationRuntimeInstalled(this, tree)) {
         tree[translationRootsPath] = this.git.writeBlob(
           json(
@@ -2875,7 +2835,6 @@ export class Publisher {
         if (duplicatePath) allowed.set(duplicatePath, tree[duplicatePath]);
         if (tree[translationRootsPath])
           allowed.set(translationRootsPath, tree[translationRootsPath]);
-        for (const [path, oid] of proofWrites) allowed.set(path, oid);
         assertTranslationTree(beforeRecord, this.git.tree(c), allowed);
         this.assertTranslationModes(h, c, allowed);
       }

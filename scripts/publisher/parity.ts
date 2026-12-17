@@ -26,7 +26,6 @@ import { stampUploads } from '../../apps/worker/src/stamp.js';
 import { preservePublishedConsumerData } from './consumerOutput.js';
 import { maxBuffer } from './childProcess.mjs';
 import { Publisher, paths, translationRecordLog, type Options, type Receipt } from './publisher.js';
-import { GlobalsPublisher } from './globals.js';
 import { assertTranslationTree, translationRoots, translationRootsPath } from './translations.js';
 import {
   assertInPlaceDocuments,
@@ -172,11 +171,6 @@ async function scopedParity() {
         ) + '\n',
       ),
     );
-  }
-  await new GlobalsPublisher(publisher).recordProofs(expected, recordParent, commit);
-  for (const path of new Set([...Object.keys(parent), ...Object.keys(expected)])) {
-    if (path.startsWith('globals/proofs/') && parent[path] !== expected[path])
-      allowed.set(path, expected[path] ?? null);
   }
   allowed.set(
     translationRootsPath,

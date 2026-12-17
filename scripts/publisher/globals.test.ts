@@ -6,10 +6,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { inventoryGlobals, projectGlobals } from '../../packages/core/src/globals/projection.js';
-import {
-  reconcileGlobalStore,
-  observeGlobalSources,
-} from '../../packages/core/src/globalsRelease/index.js';
+import { reconcileGlobalStore } from '../../packages/core/src/globalsRelease/index.js';
+import { globalDocument, removedGlobalDocument } from '../../packages/core/src/globals/document.js';
 import { exportLegacy } from '../../packages/core/src/exportLegacy.js';
 import {
   baseEnhancedPublishMessage,
@@ -48,7 +46,7 @@ import {
   type Batch,
   type BatchStatus,
 } from '../../packages/core/src/schedule/schemas.js';
-import { GlobalsPublisher, globalTreeOid } from './globals.js';
+import { bundleGlobals, GlobalsPublisher, globalTreeOid } from './globals.js';
 import { migrateInPlace, withdrawalIssue } from './globalsInPlace.js';
 import { dryRunGlobalsMigration, restoreGlobalsMigration } from './globalsMigration.js';
 import { Publisher, paths, type Options } from './publisher.js';
@@ -60,14 +58,11 @@ import {
 } from './translations.js';
 import { createTranslationWork } from './translationWork.js';
 import { createRequest } from './request.js';
+import { HttpError } from '../../apps/worker/src/http.js';
 import { LocalRepository, RefRace, type Repository, type Tree } from './git.js';
 import { RemoteRepository, TransportUnresolved } from './remote.js';
-import {
-  globalsHandler,
-  namePaths,
-  type GlobalsContext,
-} from '../../apps/worker/src/globals/handlers.js';
-import type { GlobalsStorage } from '../../apps/worker/src/globals/storage.js';
+import { globalEntryPaths, planDirectGlobals } from '../../apps/worker/src/globals/save.js';
+import type { Access } from '../../apps/worker/src/permissions.js';
 
 const D = 'refs/heads/editor-data',
   L = 'refs/heads/converter-v2-test';
@@ -1530,35 +1525,21 @@ describe('in-place shared text publication', () => {
     },
   );
 
-  it('undoes a saved rename through Worker intake before the global goes live', async () => {
+  it('undoes a saved rename before the global goes live', async () => {
     const f = await inPlaceFixture('title G_refill (\nHelp content\n)');
     const original = f.published.entries.find(({ name }) => name === 'G_refill')!;
     const path = `globals/entries/${original.id}.json`;
     f.change({ [path]: original, 'tooltips/142.json': tooltip(142, '<title Help [G_refill] />') });
-    const port = await mutationPort(f);
-    const rename = (name: string) =>
-      port.post(`/${original.id}/rename`, {
-        operation: 'rename',
-        id: original.id,
-        revision: f.read(path).revision,
-        name,
-      });
     const baseline = f.git.head(L);
-    expect((await rename('G_refills')).status).toBe(202);
-    await f.globals.maintainAuthored();
-    expect((await rename('G_refills')).status).toBe(200);
-    await f.globals.maintainAuthored();
-    expect(f.read(path).name).toBe('G_refills');
+    expect(await saveGlobal(f, original.id, named('G_refills'))).toBe('staged');
+    expect(f.read(path)).toMatchObject({
+      name: 'G_refills',
+      nameHistory: [{ name: 'G_refill', by: 'alice' }],
+    });
     expect(f.read('tooltips/142.json').text.en.text).toContain('[G_refills]');
-    const oldName = await namePaths('titles', original.name);
-    expect(f.current()[oldName.claim]).toBeUndefined();
-    expect(f.read(oldName.proof).occupiedBy).toBe(original.id);
+    expect(f.read('tooltips/3.json').text.en.text).toContain('title G_refills (');
 
-    expect((await rename(original.name)).status).toBe(202);
-    await f.globals.maintainAuthored();
-    expect((await rename(original.name)).status).toBe(200);
-    await f.globals.maintainAuthored();
-    expect(f.read(path).name).toBe(original.name);
+    expect(await saveGlobal(f, original.id, named(original.name))).toBe('staged');
     expect(f.read('tooltips/142.json').text.en.text).toContain('[G_refill]');
     expect(pending(f).find(({ id }) => id === original.id)).toBeUndefined();
     expect(f.git.head(L)).toBe(baseline);
@@ -2280,33 +2261,33 @@ describe('in-place shared text publication', () => {
   it('lets authorized translators withdraw and restore only their own translations', async () => {
     const f = await inPlaceFixture();
     const original = f.published.entries.find(({ id }) => id === f.entry.id)!;
-    const port = await mutationPort(f, {
-      role: 'translator',
-      login: 'translator',
-      languages: ['de'],
-    });
-    const remove = (lang?: string) =>
-      port.post(`/${original.id}/remove`, {
-        operation: 'remove',
-        id: original.id,
-        revision: f.read(f.entryPath).revision,
-        lang,
-      });
+    const translator: Access = { role: 'translator', login: 'translator', languages: ['de'] };
+    const remove = (lang: 'de' | 'en' | 'fr') => (next: Tooltip) => {
+      delete next.text[lang];
+    };
     const draft = f.read('tooltips/141.json') as Tooltip;
     draft.text.en!.text = 'English 6.5 #Beta';
     draft.text.de!.text = 'Unveröffentlicht 6,5 #Beta';
-    f.change({ [f.entryPath]: original, 'tooltips/141.json': draft });
+    const french = { ...original.definitions.de!, body: 'français', provenance: undefined };
+    f.change({
+      [f.entryPath]: { ...original, definitions: { ...original.definitions, fr: french } },
+      'tooltips/141.json': draft,
+    });
     const before = live(f);
-    for (const lang of ['fr', 'en', undefined]) expect((await remove(lang)).status).toBe(403);
-    expect((await remove('de')).status).toBe(200);
+    for (const edit of [remove('fr'), remove('en'), removed, named('Gamma'), body('1')])
+      await expect(saveGlobal(f, original.id, edit, translator)).rejects.toThrow(
+        'Permission denied',
+      );
+    f.change({ [f.entryPath]: original });
+    expect(await saveGlobal(f, original.id, remove('de'), translator)).toBe('direct');
     expect(live(f)).toEqual(before);
     expect(pending(f).find(({ id }) => id === original.id)?.languages.de?.after).toBeNull();
-    const originalTranslation = original.definitions.de!.body;
+    const translation = body(original.definitions.de!.body, 'de');
     await f.globals.maintainAuthored();
-    expect((await port.edit(original.id, originalTranslation, 'de')).status).toBe(200);
+    expect(await saveGlobal(f, original.id, translation, translator)).toBe('direct');
     expect(pending(f).find(({ id }) => id === original.id)).toBeUndefined();
 
-    expect((await remove('de')).status).toBe(200);
+    expect(await saveGlobal(f, original.id, remove('de'), translator)).toBe('direct');
     await f.request([], A, selection(pending(f).find(({ id }) => id === original.id)!));
     await f.pub.run();
     expect(live(f).perks[141]).toMatchObject({
@@ -2320,7 +2301,7 @@ describe('in-place shared text publication', () => {
       editor: { de: { main: 'English 6.5 20', englishFallback: true } },
     });
 
-    expect((await port.edit(original.id, originalTranslation, 'de')).status).toBe(200);
+    expect(await saveGlobal(f, original.id, translation, translator)).toBe('direct');
     const restore = A.replace(/1$/, '3');
     await f.request([], restore, selection(pending(f).find(({ id }) => id === original.id)!));
     await f.pub.run(false);
@@ -2329,32 +2310,6 @@ describe('in-place shared text publication', () => {
       main: 'Unveröffentlicht 6,5 80',
       secondary: 'Unveröffentlicht 6,5 80',
     });
-  });
-
-  it('keeps proof and role checks for whole removals and for withdrawals before activation', async () => {
-    const f = await inPlaceFixture();
-    const translator = await mutationPort(f, {
-      role: 'translator',
-      login: 'translator',
-      languages: ['de'],
-    });
-    const editor = await mutationPort(f, { role: 'editor', login: 'bob' });
-    const maintainer = await mutationPort(f);
-    const id = f.entry.id;
-    const withdraw = (port: typeof maintainer, lang?: string) =>
-      port.post(`/${id}/remove`, {
-        operation: 'remove',
-        id,
-        revision: f.read(f.entryPath).revision,
-        lang,
-      });
-    expect((await withdraw(maintainer)).status).toBe(503);
-    expect((await withdraw(maintainer, 'en')).status).toBe(503);
-    expect((await withdraw(editor)).status).toBe(403);
-    expect((await withdraw(editor, 'en')).status).toBe(403);
-    f.change({ [globalsInPlacePath]: undefined });
-    expect((await withdraw(translator, 'de')).status).toBe(403);
-    expect((await withdraw(maintainer, 'de')).status).toBe(503);
   });
 
   it('rechecks use of a withdrawn English definition when its global is approved', async () => {
@@ -2701,64 +2656,49 @@ describe('in-place shared text publication', () => {
     }
   }, 30_000);
 });
-async function mutationPort(
+const maintainer: Access = { role: 'maintainer', login: 'alice' };
+/** One global saved as the product sends it: directly, or through the Action when it must. */
+async function saveGlobal(
   f: Awaited<ReturnType<typeof fixture>>,
-  access: GlobalsContext['access'] = { role: 'maintainer', login: 'alice' },
+  id: string,
+  edit: (next: Tooltip) => Tooltip | void,
+  access = maintainer,
 ) {
-  for (const entry of f.saved.entries)
-    f.change({
-      [(await namePaths(entry.kind, entry.name)).claim]: {
-        id: entry.id,
-        kind: entry.kind,
-        name: entry.name,
-      },
-    });
-  const storage: GlobalsStorage = {
-    async readFiles(paths, head) {
-      const tree = f.git.tree(head);
-      return paths.map((path) =>
-        tree[path]
-          ? { sha: tree[path], bytes: new TextEncoder().encode(f.git.blob(tree[path])) }
-          : null,
-      );
-    },
-    async commit(head, files) {
-      if (head !== f.git.head(D)) throw new RefRace();
-      f.change(files);
-      return f.git.head(D)!;
-    },
-  };
-  const load = async (): Promise<GlobalsContext> => ({
-    storage,
-    head: f.git.head(D)!,
-    sources: await f.globals.sources(f.current(), f.git.head(L)!),
-    access,
-    user: { id: access.login === 'alice' ? 1 : 2, login: access.login },
-    repository: f.options.repo,
-    destinations: [f.options.liveBranch],
-  });
-  const post = (path: string, mutation: object) =>
-    globalsHandler(
-      new Request(`https://api.invalid/globals${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          expectedHead: f.git.head(D),
-          mutation,
-        }),
-      }),
-      load,
-    );
-  const edit = (id: string, body: string, lang = 'en') =>
-    post(`/${id}/body`, {
-      operation: 'edit',
-      id,
-      revision: f.read(`globals/entries/${id}.json`).revision,
-      lang,
-      body,
-    });
-  return { load, edit, post };
+  const base = globalDocument(f.read(`globals/entries/${id}.json`));
+  const next = structuredClone(base);
+  return saveGlobals(f, [{ id, base, next: edit(next) ?? next }], access);
 }
+async function saveGlobals(
+  f: Awaited<ReturnType<typeof fixture>>,
+  globals: Parameters<typeof planDirectGlobals>[0],
+  access = maintainer,
+) {
+  const tree = f.current();
+  const head = f.git.head(D)!;
+  const files = globalEntryPaths(globals).map((path) =>
+    tree[path] ? { sha: tree[path], value: f.read(path) } : null,
+  );
+  try {
+    const plan = await planDirectGlobals(globals, files, access, access.login, head);
+    if ('conflicts' in plan) return plan.conflicts;
+    f.change(plan.files);
+    return 'direct';
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 409) throw error;
+  }
+  const plan = f.globals.planSave(tree, globals, access, access.login);
+  if ('conflicts' in plan) return plan.conflicts;
+  f.globals.applySave(tree, head, f.git.head(L)!, plan.plans);
+  f.git.refs.set(D, f.git.commit(head, tree));
+  return 'staged';
+}
+const named = (name: string) => (next: Tooltip) => {
+  next.custom!.name = name;
+};
+const body = (text: string, lang: 'de' | 'en' = 'en') => (next: Tooltip) => {
+  next.text[lang] = { ...cell(text), updatedAt: new Date(now).toISOString() };
+};
+const removed = (next: Tooltip) => removedGlobalDocument(next, new Date(now).toISOString());
 
 describe('in-place atomic landing fences', () => {
   const sibling = '01K95H00000000000000000002';
@@ -2798,75 +2738,31 @@ describe('in-place atomic landing fences', () => {
     },
   );
 
-  it.each(['enqueue', 'drain', 'round trip'] as const)(
-    'records the signed tooltip during a name-proof %s',
-    async (action) => {
-      const f = await inPlaceFixture();
-      if (action === 'round trip')
-        f.change({ 'tooltips/142.json': tooltip(142, 'var NeverUsed = 42\n#NeverUsed') });
-      await f.globals.maintainAuthored();
-      const proofId = '3283270b-d921-468b-8d09-6b4a90659d30';
-      const proofPath = 'globals/retries/' + proofId + '.json';
-      const proofRequest = {
-        version: 1,
-        type: 'name-proof',
-        id: proofId,
-        operation: 'create',
-        kind: 'variables',
-        name: 'NeverUsed',
-        globalId: null,
-        revision: null,
-        expectedHead: f.git.head(D),
-        sources: await f.globals.sources(f.current(), f.git.head(L)!),
-        by: 'alice',
-        at: new Date(now).toISOString(),
-      };
-      if (action === 'drain') f.change({ [proofPath]: proofRequest });
-      await f.request([142]);
-      const originalHead = f.git.head(D);
-      const originalTree = f.current();
-      const record = f.pub.record.bind(f.pub);
-      const completed = '01K95H00000000000000000003';
-      vi.spyOn(f.pub, 'record').mockImplementationOnce(async (...args) => {
-        expect(args[6]).toBeDefined();
-        if (action === 'round trip') {
-          f.change({ [proofPath]: proofRequest });
-          await f.globals.maintainAuthored();
-          expect(f.git.head(D)).not.toBe(originalHead);
-          expect(f.current()).toEqual(originalTree);
-        } else {
-          await f.request([142], sibling);
-          f.change({
-            [siblingKick]: { opId: sibling },
-            ['publish/kicks/batch-' + sibling + '-12345.json']: {},
-            ['publish/kicks/current-save-' + sibling + '.json']: {},
-            'publish/kicks/due-202611231625-12345.json': {},
-            [paths(completed).log]: { result: {} },
-          });
-          if (action === 'drain') await f.globals.maintainAuthored();
-          else f.change({ [proofPath]: proofRequest });
-        }
-        return record(...args);
+  it('records the signed tooltip while another request and its kicks arrive', async () => {
+    const f = await pendingTooltip();
+    const record = f.pub.record.bind(f.pub);
+    const completed = '01K95H00000000000000000003';
+    vi.spyOn(f.pub, 'record').mockImplementationOnce(async (...args) => {
+      expect(args[6]).toBeDefined();
+      await f.request([142], sibling);
+      f.change({
+        [siblingKick]: { opId: sibling },
+        ['publish/kicks/batch-' + sibling + '-12345.json']: {},
+        ['publish/kicks/current-save-' + sibling + '.json']: {},
+        'publish/kicks/due-202611231625-12345.json': {},
+        [paths(completed).log]: { result: {} },
       });
-      await f.pub.operation(A);
-      expect(f.read(paths(A).log).result.status).toMatch(/done|unchanged/);
-      expect(f.current()[proofPath] !== undefined).toBe(action === 'enqueue');
-      const clashProof = (await namePaths('variables', 'NeverUsed')).proof;
-      if (action === 'round trip') {
-        expect(f.current()[clashProof]).toBeUndefined();
-      } else {
-        expect(f.current()[paths(sibling).request]).toBeDefined();
-        expect(f.current()[paths(completed).log]).toBeDefined();
-        expect(f.read(clashProof).name).toBe('NeverUsed');
-      }
-    },
-  );
+      return record(...args);
+    });
+    await f.pub.operation(A);
+    expect(f.read(paths(A).log).result.status).toBe('done');
+    expect(f.current()[paths(sibling).request]).toBeDefined();
+    expect(f.current()[paths(completed).log]).toBeDefined();
+  });
 
   it.each([
     ['upload markers', { 'live/pushed.json': { 142: 'tampered' } }],
-    ['a non-proof retry', { 'globals/retries/3283270b-d921-468b-8d09-6b4a90659d30.json': {} }],
     ['an unrelated addition', { toString: { other: true } }],
-    ['a retired release certificate', { 'globals/proofs/publication/test/142-en.json': {} }],
     ['a frozen LIVE snapshot', { 'live/tooltips/141.json': tooltip(141, 'Changed snapshot') }],
   ] as const)('rejects a sibling kick accompanied by %s', async (_label, changes) => {
     const f = await pendingTooltip();
@@ -3027,11 +2923,10 @@ describe('in-place atomic landing fences', () => {
 
   it('rebuilds around a saved global and its projection without publishing its draft', async () => {
     const f = await pendingTooltip();
-    const port = await mutationPort(f);
     const record = f.pub.record.bind(f.pub);
     vi.spyOn(f.pub, 'record').mockImplementationOnce(async (...args) => {
       expect(args[6]).toBeDefined();
-      expect((await port.edit(f.entry.id, '999')).status).toBe(200);
+      expect(await saveGlobal(f, f.entry.id, body('999'))).toBe('direct');
       return record(...args);
     });
     await f.pub.operation(A);
@@ -3043,7 +2938,7 @@ describe('in-place atomic landing fences', () => {
     expect(f.read(paths(A).log).result.status).toBe('done');
   });
 
-  it('preserves a pending request when the published store becomes inconsistent during landing', async () => {
+  it('rejects a request when the published store becomes inconsistent during landing', async () => {
     const f = await inPlaceFixture();
     f.change({ 'tooltips/142.json': tooltip(142, 'reads #Beta') });
     await f.globals.maintainAuthored();
@@ -3055,133 +2950,42 @@ describe('in-place atomic landing fences', () => {
       f.change({ [publishedPath]: published });
     };
     const live = f.git.head(L);
-    await expect(f.pub.operation(A)).rejects.toThrow('Invalid or duplicate projection entry');
+    await f.pub.operation(A);
     expect(f.git.head(L)).toBe(live);
-    expect(f.current()[paths(A).request]).toBeDefined();
-    expect(f.current()[paths(A).log]).toBeUndefined();
+    expect(f.read(paths(A).log).result).toMatchObject({
+      status: 'rejected',
+      error: expect.stringContaining('Invalid or duplicate projection entry'),
+    });
   });
 });
 
 describe('authored globals maintenance', () => {
-  it('pins identities to exact OIDs and changes them on layout, alias, fallback, or resolver drift', async () => {
-    const input = {
-      authored: 'a'.repeat(40),
-      definitions: 'b'.repeat(40),
-      projections: 'c'.repeat(40),
-      layout: 'd'.repeat(40),
-      published: '5'.repeat(40),
-      config: 'e'.repeat(40),
-      live: 'f'.repeat(40),
-      upcoming: '1'.repeat(40),
-      aliasGroups: null,
-      sandboxPointers: null,
-      generator: '2'.repeat(40),
-      resolverRevision: '3'.repeat(40),
-    };
-    const a = await observeGlobalSources(input);
-    expect((await observeGlobalSources({ ...input, layout: '4'.repeat(40) })).projections).not.toBe(
-      a.projections,
-    );
-    expect(
-      (await observeGlobalSources({ ...input, resolverRevision: '4'.repeat(40) })).fallback,
-    ).not.toBe(a.fallback);
-    expect(globalTreeOid({}, 'tooltips')).toBe('4b825dc642cb6eb9a060e54bf8d69288fbee4904');
-    expect(globalTreeOid({ 'tooltips/a.json': 'a'.repeat(40) }, 'tooltips')).not.toBe(
-      globalTreeOid({ 'tooltips/a.json': 'b'.repeat(40) }, 'tooltips'),
-    );
-  });
-  it('keeps all consecutive causes, atomically drains them, and retains their Git audit', async () => {
+  it('refreshes the compatibility documents once for all pending saves, and drops old leftovers', async () => {
     const f = await inPlaceFixture();
-    const entry = structuredClone(f.saved.entries[0]);
-    const causeIds: string[] = [];
-    for (let n = 0; n < 2; n++) {
-      const head = f.git.head(D)!,
-        tree = f.current(),
-        before = structuredClone(entry);
-      const sources = await f.globals.sources(tree, f.git.head(L)!);
-      entry.revision = `edit${n}`;
-      entry.definitions.en!.revision = entry.revision;
-      entry.definitions.en!.body += '0';
-      const causeId = `cause${n}`;
-      causeIds.push(causeId);
-      const blob = f.git.writeBlob(encode(entry));
-      f.change({
-        [`globals/entries/${entry.id}.json`]: entry,
-        [`globals/causes/${causeId}.json`]: {
-          version: 1,
-          id: causeId,
-          operation: 'edit',
-          globalId: entry.id,
-          lang: 'en',
-          beforeSources: sources,
-          expectedHead: head,
-          at: new Date(now).toISOString(),
-          by: 'alice',
-          before: {
-            path: `globals/entries/${entry.id}.json`,
-            blob: tree[`globals/entries/${entry.id}.json`],
-            revision: before.revision,
-          },
-          after: { path: `globals/entries/${entry.id}.json`, blob, revision: entry.revision },
-          intentId: null,
-        },
-        'globals/sync.json': {
-          version: 1,
-          status: 'sync-pending',
-          causeIds: [...causeIds],
-          causeEntries: Object.fromEntries(causeIds.map((id) => [id, entry.id])),
-          lastFailure: null,
-        },
-      });
-    }
-    await f.globals.maintainAuthored();
-    expect(f.read('globals/sync.json').causeIds).toEqual([]);
-    expect(f.current()['globals/causes/cause0.json']).toBeUndefined();
-    expect(f.git.additions(f.git.head(D)!, 'globals/causes/cause0.json')).toHaveLength(1);
-    expect(f.read('globals/entries/' + entry.id + '.json').revision).toBe('edit1');
-  });
-  it('applies one rename intent per revision and releases every superseded name claim', async () => {
-    const f = await inPlaceFixture(),
-      entry = f.saved.entries[0],
-      head = f.git.head(D)!;
-    const sources = await f.globals.sources(f.current(), f.git.head(L)!);
-    for (const [id, name] of [
-      ['intent1', 'First'],
-      ['intent2', 'Second'],
-    ]) {
-      f.change({
-        [`globals/intents/${id}.json`]: {
-          version: 1,
-          id,
-          operation: 'rename',
-          globalId: entry.id,
-          revision: entry.revision,
-          expectedHead: head,
-          sources,
-          name,
-          by: 'alice',
-          at: new Date(now).toISOString(),
-        },
-        [(await namePaths(entry.kind, name)).claim]: {
-          id: entry.id,
-          kind: entry.kind,
-          name,
-          intentId: id,
-        },
-      });
-    }
-    await f.globals.maintainAuthored();
-    expect(f.read(`globals/entries/${entry.id}.json`)).toMatchObject({
-      name: 'First',
-      revision: 'intent1',
-      nameHistory: [{ name: 'Alpha', revision: 'Alpha2', by: 'alice' }],
+    const [alpha] = f.saved.entries;
+    f.change({
+      'globals/intents/old.json': {},
+      'globals/retries/old.json': {},
+      'globals/proofs/removal/old.json': {},
+      'globals/projections/old.json': {},
+      'globals/names/variables/old.json': {},
     });
-    expect(f.read('tooltips/140.json').text.en.text).toBe('#First');
-    expect(Object.keys(f.current()).filter((path) => path.startsWith('globals/intents/'))).toEqual(
-      [],
-    );
-    expect(f.current()[(await namePaths(entry.kind, 'Second')).claim]).toBeUndefined();
-    expect(f.read((await namePaths(entry.kind, 'First')).claim)).not.toHaveProperty('intentId');
+    for (const text of ['11', '12']) expect(await saveGlobal(f, alpha.id, body(text))).toBe('direct');
+    const { causeIds } = f.read('globals/sync.json');
+    expect(causeIds).toHaveLength(2);
+    expect(f.read('tooltips/2.json').text.en.text).toContain('var Alpha = 10\n');
+    await f.globals.maintainAuthored();
+    expect(f.read('globals/sync.json')).toMatchObject({ status: 'current', causeIds: [] });
+    expect(f.read('tooltips/2.json').text.en.text).toContain('var Alpha = 12\n');
+    expect(f.git.additions(f.git.head(D)!, `globals/causes/${causeIds[0]}.json`)).toHaveLength(1);
+    expect(
+      Object.keys(f.current()).filter((path) =>
+        /^globals\/(?:causes|intents|names|projections|proofs|retries)\//.test(path),
+      ),
+    ).toEqual(['globals/names/variables/old.json']);
+    const settled = f.git.head(D);
+    await f.globals.maintainAuthored();
+    expect(f.git.head(D)).toBe(settled);
   });
   it('refuses missing live snapshots and drift in actual destination inputs', async () => {
     const f = await fixture();
@@ -3263,51 +3067,131 @@ describe('authored globals maintenance', () => {
   });
 });
 
-it('withholds a title-local name proof and keeps real S2 from creating a conflicting entry', async () => {
-  const f = await inPlaceFixture('title Info (\nvar Local = 1\n#Local\nText\n)');
-  const port = await mutationPort(f);
-  f.change({
-    'globals/catalog.json': { version: 1, lastPage: 0 },
-    'globals/pages/p0.json': { version: 1, ids: [], nextCursor: null },
+describe('globals of a staged save', () => {
+  const creation = (id: string, name: string, text: string, hash = 2) => ({
+    id,
+    base: null,
+    next: {
+      hash,
+      custom: { name, categoryId: 'globals' },
+      associated: [],
+      text: { en: cell(text) },
+    } satisfies Tooltip,
   });
-  const sources = await f.globals.sources(f.current(), f.git.head(L)!);
-  f.change({
-    'globals/retries/local.json': {
-      version: 1,
-      type: 'name-proof',
-      id: 'local',
-      operation: 'create',
-      kind: 'variables',
-      name: 'Local',
-      globalId: null,
-      revision: null,
-      expectedHead: f.git.head(D),
-      sources,
-      by: 'alice',
-      at: new Date(now).toISOString(),
-    },
+  async function catalogued(titles?: string) {
+    const f = await inPlaceFixture(titles);
+    f.change({
+      'globals/catalog.json': { version: 1, lastPage: 0 },
+      'globals/pages/p0.json': {
+        version: 1,
+        ids: f.saved.entries.map(({ id }) => id),
+        nextCursor: null,
+      },
+    });
+    return f;
+  }
+
+  it('creates several globals, also when the last catalogue page is full', async () => {
+    const f = await catalogued();
+    const added = ['One', 'Two', 'Three', 'Four'].map((name, n) =>
+      creation(`g_created${n}`, name, `${n}`),
+    );
+    expect(await saveGlobals(f, added, { role: 'trial', login: 'bob' })).toBe('staged');
+    const { entries } = bundleGlobals(f.current(), (tree, path) => f.pub.read(tree, path));
+    expect(entries.map(({ name }) => name)).toEqual([
+      'Alpha',
+      'Beta',
+      'One',
+      'Two',
+      'Three',
+      'Four',
+    ]);
+    expect(entries.at(-1)!.definitions.en).toMatchObject({ updatedBy: 'bob' });
+    expect(f.read('tooltips/2.json').text.en.text).toContain('var Four = 3');
+    expect(f.read('globals/sync.json').status).toBe('current');
+    // The reply was lost and the browser sends the same save again.
+    const head = f.git.head(D);
+    expect(await saveGlobals(f, added, { role: 'trial', login: 'bob' })).toBe('direct');
+    expect(f.current()).toEqual(f.git.tree(head!));
   });
-  await f.globals.maintainAuthored();
-  const response = await globalsHandler(
-    new Request('https://api.invalid/globals', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        expectedHead: f.git.head(D),
-        mutation: {
-          operation: 'create',
-          kind: 'variables',
-          name: 'Local',
-          lang: 'en',
-          body: '999',
-        },
-      }),
-    }),
-    port.load,
-  );
-  expect(f.current()[(await namePaths('variables', 'Local')).proof]).toBeUndefined();
-  expect(response.status).toBe(202);
-  expect(f.globals.store(f.current()).entries.some((entry) => entry.name === 'Local')).toBe(false);
+
+  it('refuses a name another global, or a text anywhere, already has', async () => {
+    const f = await catalogued('title Info (\nvar Local = 1\n#Local\nText\n)');
+    await expect(saveGlobals(f, [creation('g_created1', 'Beta', '1')])).rejects.toMatchObject({
+      message: 'Another global is already named Beta.',
+      details: { global: 'g_created1' },
+    });
+    await expect(
+      saveGlobals(f, [creation('g_created1', 'Same', '1'), creation('g_created2', 'Same', '2')]),
+    ).rejects.toMatchObject({ details: { global: 'g_created2' } });
+    await expect(saveGlobals(f, [creation('g_created1', 'Local', '1')])).rejects.toThrow(
+      'already defined inside',
+    );
+    // Two browsers creating one name: the first one lands, the second is told.
+    expect(await saveGlobals(f, [creation('g_created1', 'Twice', '1')])).toBe('staged');
+    await expect(saveGlobals(f, [creation('g_created2', 'Twice', '1')])).rejects.toMatchObject({
+      message: 'Another global is already named Twice.',
+      details: { global: 'g_created2' },
+    });
+    await expect(saveGlobal(f, f.entry.id, named('Twice'))).rejects.toThrow('already named Twice');
+  });
+
+  it('renames in every saved text and global, and refuses a name still in use elsewhere', async () => {
+    const f = await catalogued('title Info (\nUses #Beta.\n)');
+    expect(await saveGlobal(f, f.entry.id, named('Gamma'), { role: 'editor', login: 'bob' })).toBe(
+      'staged',
+    );
+    expect(f.read('tooltips/141.json').text.en.text).toBe('#Gamma');
+    expect(f.read('tooltips/141.json').text.de.text).toBe('#Gamma');
+    expect(f.read('live/tooltips/141.json').text.en.text).toBe('#Beta');
+    expect(f.read('tooltips/3.json').text.en.text).toContain('Uses #Gamma');
+    // Beta is still the published name.
+    await expect(saveGlobals(f, [creation('g_created1', 'Beta', '1')])).rejects.toThrow(
+      'already named Beta',
+    );
+    await expect(
+      saveGlobal(f, f.entry.id, named('Delta'), { role: 'trial', login: 'eve' }),
+    ).rejects.toThrow('Permission denied');
+  });
+
+  it('removes only an unused global, and tells a saved use from a published one', async () => {
+    const f = await catalogued();
+    await expect(saveGlobal(f, f.entry.id, removed)).rejects.toMatchObject({
+      message: 'Tooltip 141 still uses Beta.',
+      details: { global: f.entry.id },
+    });
+    f.change({ 'tooltips/141.json': tooltip(141, 'unrelated') });
+    await expect(saveGlobal(f, f.entry.id, removed)).rejects.toThrow(
+      'Tooltip 141 still uses Beta. This is its published or scheduled version.',
+    );
+    for (const role of ['editor', 'trial'] as const)
+      await expect(saveGlobal(f, f.entry.id, removed, { role, login: 'bob' })).rejects.toThrow(
+        'Permission denied',
+      );
+    expect(await saveGlobals(f, [creation('g_created1', 'Unused', '1')])).toBe('staged');
+    expect(await saveGlobal(f, 'g_created1', removed)).toBe('staged');
+    expect(f.read('globals/entries/g_created1.json').tombstone).toMatchObject({ by: 'alice' });
+    expect(f.read('tooltips/2.json').text.en.text).not.toContain('Unused');
+  });
+
+  it('answers with a conflict for a global removed or changed since it was opened', async () => {
+    const f = await catalogued();
+    await saveGlobals(f, [creation('g_created1', 'Unused', '1')]);
+    const base = globalDocument(f.read('globals/entries/g_created1.json'));
+    const edit = structuredClone(base);
+    body('2')(edit);
+    expect(await saveGlobal(f, 'g_created1', body('3'))).toBe('direct');
+    expect(await saveGlobals(f, [{ id: 'g_created1', base, next: edit }])).toMatchObject([
+      { id: 'g_created1', fields: ['text.en'], head: { text: { en: { text: '3' } } } },
+    ]);
+    expect(await saveGlobals(f, [{ id: 'g_created1', base, next: removed(base) }])).toMatchObject([
+      { fields: ['$exists'] },
+    ]);
+    expect(await saveGlobal(f, 'g_created1', removed)).toBe('staged');
+    expect(await saveGlobals(f, [{ id: 'g_created1', base, next: edit }])).toMatchObject([
+      { fields: ['$exists'], head: null },
+    ]);
+  });
 });
 
 it.each([2, 3, 40])(
@@ -3441,7 +3325,7 @@ describe('upcoming batches', () => {
     expect(() => f.globals.upcoming(f.current())).toThrow();
   });
 
-  it('keeps removal and name proofs away until a batch is final, and stales them if it changes', async () => {
+  it('keeps removals and new names away from a batch until it is final', async () => {
     const f = await inPlaceFixture();
     const plain = tooltip(141, 'unrelated'),
       proposed = tooltip(141, '#Beta\nvar Local = 1\n#Local');
@@ -3466,46 +3350,35 @@ describe('upcoming batches', () => {
       }),
     );
     f.change({ 'tooltips/141.json': plain, 'live/tooltips/141.json': plain });
-    const beta = f.saved.entries.find((entry) => entry.name === 'Beta')!;
-    const removal = `globals/proofs/removal/${beta.id}-all.json`,
-      name = (await namePaths('variables', 'Local')).proof;
-    const drain = async () => {
-      f.change({
-        'globals/retries/local.json': {
-          version: 1,
-          type: 'name-proof',
-          id: 'local',
-          operation: 'create',
-          kind: 'variables',
-          name: 'Local',
-          globalId: null,
-          revision: null,
-          expectedHead: f.git.head(D),
-          sources: await f.globals.sources(f.current(), f.git.head(L)!),
-          by: 'alice',
-          at: new Date(now).toISOString(),
-        },
-      });
-      await f.globals.maintainAuthored();
-      return [removal, name].map((path) => f.current()[path] !== undefined);
+    const [alpha, beta] = ['Alpha', 'Beta'].map(
+      (name) => f.saved.entries.find((entry) => entry.name === name)!,
+    );
+    const allowed = async () => {
+      const head = f.git.head(D)!;
+      const results: boolean[] = [];
+      for (const [id, edit] of [
+        [beta.id, removed],
+        [alpha.id, named('Local')],
+      ] as const) {
+        results.push(
+          await saveGlobal(f, id, edit).then(
+            () => true,
+            () => false,
+          ),
+        );
+        f.git.refs.set(D, head);
+      }
+      return results;
     };
     f.change({ [memberPath(141)]: member(proposed, plain) });
     for (const status of ['draft', 'scheduled', 'publishing', 'needs_attention'] as const) {
       f.change({ [batchPath]: batch(status) });
-      expect(await drain()).toEqual([false, false]);
+      expect(await allowed()).toEqual([false, false]);
     }
     // Published with an activation conflict: the resolve route can still write the proposal.
     f.change({ [batchPath]: batch('published'), [conflictPath(141)]: { hash: 141 } });
-    expect(await drain()).toEqual([false, false]);
+    expect(await allowed()).toEqual([false, false]);
     f.change({ [conflictPath(141)]: undefined });
-    expect(await drain()).toEqual([true, true]);
-    // A proof names the exact schedule tree, so no later batch write can use it.
-    const stored = f.read(removal).sources;
-    expect((await f.globals.sources(f.current(), f.git.head(L)!)).upcoming).toBe(stored.upcoming);
-    f.change({ [batchPath]: batch('draft') });
-    expect((await f.globals.sources(f.current(), f.git.head(L)!)).upcoming).not.toBe(
-      stored.upcoming,
-    );
-    expect(await drain()).toEqual([false, false]);
+    expect(await allowed()).toEqual([true, true]);
   });
 });

@@ -1,5 +1,4 @@
 import { activateGlobalsFixture } from './testGlobals.js';
-import { namePaths } from '../../apps/worker/src/globals/handlers.js';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
@@ -14,6 +13,7 @@ import {
   exportLegacy,
   globalsInPlaceCapability,
   globalsInPlacePath,
+  globalsSaveCapability,
   publishableHash,
   stableStringify,
   type Tooltip,
@@ -34,7 +34,7 @@ import {
   type LegacyInput,
 } from '../../packages/export/src/legacy.js';
 import { SchedulePreparer } from '../schedule-prepare/prepare.js';
-import { GlobalsPublisher, globalTreeOid } from './globals.js';
+import { bundleGlobals, GlobalsPublisher, globalTreeOid } from './globals.js';
 import { migrateInPlace } from './globalsInPlace.js';
 import { inventoryGlobals } from '../../packages/core/src/globals/projection.js';
 import { LocalRepository, RefRace, type Tree, type Repository } from './git.js';
@@ -387,7 +387,10 @@ async function fixture(git: Repository = new Memory(), repository = 'test/local'
 async function stagedCurrentFixture(
   count = 2,
   correctDigest = true,
-  amend?: (edits: SaveInput['changes'], f: Awaited<ReturnType<typeof fixture>>) => void,
+  amend?: (
+    edits: SaveInput['changes'],
+    f: Awaited<ReturnType<typeof fixture>>,
+  ) => SaveInput['globals'] | void,
 ) {
   const f = await fixture();
   const text = ' Existing text.'.repeat(127);
@@ -399,8 +402,14 @@ async function stagedCurrentFixture(
     next.text.en!.updatedAt = AT;
     return { hash, base, next };
   });
-  amend?.(edits, f);
-  const bytes = Buffer.from(JSON.stringify({ changes: edits, message: 'Rename shared export' }));
+  const globals = amend?.(edits, f);
+  const bytes = Buffer.from(
+    JSON.stringify({
+      changes: edits,
+      message: 'Rename shared export',
+      ...(globals && { globals }),
+    }),
+  );
   const files: Record<string, unknown> = Object.fromEntries(
     edits.map(({ hash, base }) => [`tooltips/${hash}.json`, base]),
   );
@@ -416,7 +425,7 @@ async function stagedCurrentFixture(
     '.publisher/PIN': {
       sourceSha: f.options.publisherSha,
       sha256: f.options.publisherDigest,
-      capabilities: [currentSaveStagingCapability],
+      capabilities: [currentSaveStagingCapability, globalsSaveCapability],
     },
   });
   const payload = stableStringify({
@@ -537,6 +546,70 @@ describe('offline staged Current saves', () => {
       for (const { hash, base } of f.edits) expect(f.read(`tooltips/${hash}.json`)).toEqual(base);
       expect(f.read(currentPaths.part(S, 0))).toBeUndefined();
     }
+  });
+
+  const newGlobal = (name: string, text: string): Tooltip => ({
+    ...tip(text),
+    hash: 2,
+    custom: { name, categoryId: 'globals' },
+  });
+  const firstPage = {
+    'globals/catalog.json': { version: 1, lastPage: 0 },
+    'globals/pages/p0.json': { version: 1, ids: [], nextCursor: null },
+  };
+
+  it('lands tooltips with the globals they use as one commit of the person', async () => {
+    const f = await stagedCurrentFixture(2, true, (edits, fixture) => {
+      fixture.change(firstPage);
+      edits[0]!.next.text.en!.text += ' #Shared';
+      return [{ id: 'g_shared00', base: null, next: newGlobal('Shared', '+5') }];
+    });
+    const update = vi.spyOn(f.git, 'cas');
+    await drainCurrentSaves(f.pub);
+    expect(update).toHaveBeenCalledTimes(1);
+    const result = f.read(currentPaths.record(S)) as { status: string; commit: string };
+    expect(result.status).toBe('saved');
+    const saved = f.git.tree(result.commit);
+    expect(f.pub.read(saved, 'tooltips/123.json')).toEqual(f.edits[0]!.next);
+    expect(f.pub.read(saved, 'tooltips/2.json')).toMatchObject({
+      text: { en: { text: expect.stringContaining('var Shared = +5') } },
+    });
+    expect(bundleGlobals(saved, (tree, path) => f.pub.read(tree, path)).entries).toMatchObject([
+      { id: 'g_shared00', definitions: { en: { body: '+5', updatedBy: 'alice' } } },
+    ]);
+  });
+
+  it.each([
+    ['global', 'bad name', { global: 'g_shared00' }],
+    ['tooltip', 'Shared', { hash: 124 }],
+  ])('lands nothing when one %s is refused, and names it', async (_label, name, details) => {
+    const f = await stagedCurrentFixture(2, true, (edits, fixture) => {
+      fixture.change(firstPage);
+      if ('hash' in details) {
+        edits[1]!.base!.text.de = { ...tip('Deutsch').text.en! };
+        edits[1]!.next.text = { de: edits[1]!.base!.text.de };
+      }
+      return [{ id: 'g_shared00', base: null, next: newGlobal(name, '+5') }];
+    });
+    await drainCurrentSaves(f.pub);
+    expect(f.read(currentPaths.record(S))).toMatchObject({ status: 'failed', details });
+    for (const { hash, base } of f.edits) expect(f.read(`tooltips/${hash}.json`)).toEqual(base);
+    expect(f.read('globals/entries/g_shared00.json')).toBeUndefined();
+  });
+
+  it('records a global conflict beside the tooltips and lands neither', async () => {
+    const f = await stagedCurrentFixture(1, true, (_edits, fixture) => {
+      fixture.change(firstPage);
+      const base = newGlobal('Shared', '+5');
+      return [{ id: 'g_shared00', base, next: { ...base, text: tip('+6').text } }];
+    });
+    await drainCurrentSaves(f.pub);
+    expect(f.read(currentPaths.record(S))).toMatchObject({ status: 'conflicts' });
+    expect(f.read(currentPaths.conflicts(S))).toMatchObject({
+      conflicts: [],
+      globalConflicts: [{ id: 'g_shared00', head: null, fields: ['$exists'] }],
+    });
+    expect(f.read('tooltips/123.json')).toEqual(f.edits[0]!.base);
   });
 
   it('rechecks a concurrent owner save at CAS and records conflicts without applying any part', async () => {
@@ -748,18 +821,7 @@ it.each([
     expect(f.pub.head(f.options.liveBranch)).toBe(migratedLive);
     change(rename ? '10' : '13', true);
   };
-  const writeProofs = GlobalsPublisher.prototype.recordProofs;
-  const clockDuringRecord = vi
-    .spyOn(GlobalsPublisher.prototype, 'recordProofs')
-    .mockImplementation(async function (this: GlobalsPublisher, ...args) {
-      await writeProofs.apply(this, args);
-      f.clock.now += 100;
-    });
-  try {
-    await f.pub.operation(R);
-  } finally {
-    clockDuringRecord.mockRestore();
-  }
+  await f.pub.operation(R);
   const live = f.pub.head(f.options.liveBranch);
   if (rename) {
     expect(f.batch().status).toBe('needs_attention');
@@ -770,13 +832,6 @@ it.each([
     return;
   }
   expect(f.batch().status).toBe('published');
-  const proof = f.read<{ sources: { live: string; upcoming: string } }>(
-    (await namePaths('variables', 'Alpha')).proof,
-  );
-  expect(proof.sources.live).toBe(live);
-  expect(proof.sources.upcoming).toBe(
-    globalTreeOid(f.git.tree(f.pub.head(f.options.dataBranch)), 'schedule'),
-  );
   expect(f.pub.receipt(live, R)).toMatchObject({
     inPlace: { globals: [], refills: [] },
     changed: [123],

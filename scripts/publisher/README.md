@@ -111,7 +111,7 @@ and atomic landing recheck the candidate with the current resolver. A batch that
 definition absent from LIVE needs attention until the definition is published and the batch is
 scheduled again. The Worker checks installed scheduling and Globals capabilities at admission.
 Ordinary publication requires an active `config/globals-in-place.json` for the selected
-destination. Bundle preparation applies authored rename intents, maintains projections under
+destination. Bundle preparation maintains projections under
 `globals/layout.json`, and refreshes name and removal proofs. Review approvals select shared
 definitions by stable ID and digest. Their refills, `globals/live/<destination>.json`, and RECORD
 land in one atomic Git transaction. The installed `globalsRelease` capability remains a floor
@@ -245,8 +245,15 @@ The current core barrel also includes unused report-schema initialization in thi
 This rebuild also carries the previous bundle's other files (the report catalogs) forward.
 bundle.json `globals` holds the globals catalogue at the bundle's sourceCommit: every entry in
 catalogue page order plus the public sync header (the Worker's publicGlobalSync), or null when
-the catalogue files are malformed. The editor reads its finder lists from it; the Worker serves
-only the opened entry and handles writes.
+the catalogue files are malformed. The editor reads every global from it.
+
+The PIN capability `globalsSaveV1` lets an ordinary Save carry globals. The Worker commits edited
+texts itself, together with the tooltips. A save that creates, renames, or removes a global, or
+that is too large for one request, reaches the publisher through `/save/stage`: `applySave` plans
+the globals, the names in every text that uses a renamed one, and the tooltips on one head, and
+lands them as one commit or none. A refused row and every conflict are recorded for the browser.
+The Worker refuses saves with globals until the installed PIN declares the capability.
+
 The same commit writes `global-usages.json` with a row for every live global, including globals
 with no uses. The Globals workspace checks the artifact against the bundle source commit,
 generator item pairing, and effective import aliases and groups. It calculates usages for the

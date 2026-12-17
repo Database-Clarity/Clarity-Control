@@ -80,7 +80,7 @@ for (const marker of [
   'maintainAuthored(',
   'casMany(',
   'Publication requires an active config/globals-in-place.json migration.',
-  'globalsConfigWithoutMarksV1',
+  'applySave(',
 ])
   if (!runtime.includes(marker))
     throw new Error(`Publisher runtime lacks authored globals (${marker}); refusing its PIN`);
@@ -192,7 +192,7 @@ writeFileSync(
         'aliasGroups',
         'globalsRelease',
         'globalsExportsV1',
-        'globalsConfigWithoutMarksV1',
+        'globalsSaveV1',
         'scheduledGlobalsV1',
         'schedulePreparationV1',
         'savedChangesAcknowledgementV1',
