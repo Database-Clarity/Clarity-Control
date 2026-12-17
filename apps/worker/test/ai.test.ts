@@ -432,12 +432,14 @@ describe('host rules', () => {
     const own = {
       ...env(),
       OAUTH_CALLBACK_URLS: 'https://api.own.example/auth/callback',
+      API_HOSTS: ' data.own.example, ',
     };
-    for (const ownHost of ['api.example', 'api.own.example'])
+    for (const ownHost of ['api.example', 'api.own.example', 'data.own.example'])
       for (const host of [
         'api.example',
         'api.own.example',
         'API.own.example',
+        'data.own.example',
         'a1b2c3d4-api.example',
       ])
         expect(() => normaliseBaseUrl(`https://${host}/v1`, own, ownHost)).toThrow(

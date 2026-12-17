@@ -10,9 +10,13 @@
   "compatibility_flags": ["global_fetch_strictly_public", "enable_request_signal"],
   // The clarity-editor-api.cboweris.workers.dev address; it stays on for older builds and open tabs.
   "workers_dev": true,
-  // Sign-in runs on this host, so no other Worker may ever get a path on it: a page there could
-  // read a sign-in code. A new address also needs its callback in OAUTH_CALLBACK_URLS.
-  "routes": [{ "pattern": "api.d2clarity.com", "custom_domain": true }],
+  // Sign-in runs on auth.control, so no other Worker may ever get a path on it: a page there could
+  // read a sign-in code. An address with sign-in needs its callback in OAUTH_CALLBACK_URLS; one
+  // without needs its host in API_HOSTS.
+  "routes": [
+    { "pattern": "api.d2clarity.com", "custom_domain": true },
+    { "pattern": "auth.control.d2clarity.com", "custom_domain": true },
+  ],
   "observability": { "enabled": true, "head_sampling_rate": 1 },
   "account_id": "c5ec2772673dc72f5e58587ef4c80ff8",
   // D1 databases created by root 2026-11-11 (clarity-reports, clarity-reports-files).
@@ -65,6 +69,8 @@
     "GITHUB_CLIENT_ID": "Iv23lieVGtlnUyreJ7o4",
     // Each must be registered in the GitHub App. Sign-in uses the one of the address it started on.
     "OAUTH_CALLBACK_URL": "https://clarity-editor-api.cboweris.workers.dev/auth/callback",
-    "OAUTH_CALLBACK_URLS": "https://api.d2clarity.com/auth/callback",
+    "OAUTH_CALLBACK_URLS": "https://auth.control.d2clarity.com/auth/callback",
+    // This Worker's addresses without sign-in: the API only.
+    "API_HOSTS": "api.d2clarity.com",
   },
 }

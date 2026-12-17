@@ -31,6 +31,8 @@ export interface Env {
   OAUTH_CALLBACK_URL: string;
   /** Registered callbacks of this Worker's other addresses, comma-separated (src/auth.ts). */
   OAUTH_CALLBACK_URLS?: string;
+  /** This Worker's other addresses, without sign-in: comma-separated hosts (src/ai.ts). */
+  API_HOSTS?: string;
   COMPENDIUM_OWNER?: string;
   COMPENDIUM_REPO?: string;
   COMPENDIUM_REF?: string;
