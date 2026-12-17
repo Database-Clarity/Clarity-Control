@@ -33,15 +33,28 @@ export const draftSchema = z.object({
     .optional(),
 });
 
-export const draftsSchema = z
-  .record(z.string(), draftSchema)
-  .refine(
-    (drafts) =>
-      Object.entries(drafts).every(
-        ([key, { base, next }]) => key === String(base.hash) && base.hash === next.hash,
-      ),
-    'Draft keys and tooltip hashes must match',
-  );
+/**
+ * A later version keeps drafts of globals in the same bucket, under `g_<id>`. This one, its undo
+ * target, never reads, shows, or saves them; every write of the bucket leaves them as they are.
+ */
+const globalDrafts = (stored: unknown, keep: boolean) =>
+  Object.fromEntries(Object.entries(stored ?? {}).filter(([key]) => key.startsWith('g_') === keep));
+
+export const draftsSchema = z.preprocess(
+  (stored) =>
+    stored && typeof stored === 'object' && !Array.isArray(stored)
+      ? globalDrafts(stored, false)
+      : stored,
+  z
+    .record(z.string(), draftSchema)
+    .refine(
+      (drafts) =>
+        Object.entries(drafts).every(
+          ([key, { base, next }]) => key === String(base.hash) && base.hash === next.hash,
+        ),
+      'Draft keys and tooltip hashes must match',
+    ),
+);
 export type Drafts = z.infer<typeof draftsSchema>;
 
 type Sides = Pick<Drafts[string], 'base' | 'next'>;
@@ -348,21 +361,23 @@ export function createIndexedDbBucket(
           const store = transaction.objectStore('drafts');
           const request = store.get(key);
           let conflict = false;
+          let value: object = drafts;
           request.onsuccess = () => {
+            value = { ...globalDrafts(request.result, true), ...drafts };
             // Another tab may have stored these very drafts: both fill in a copy that arrived.
             if (
               expected === undefined ||
               (JSON.stringify(request.result ?? {}) !== expected &&
-                stableStringify(request.result) !== stableStringify(drafts))
+                stableStringify(request.result) !== stableStringify(value))
             ) {
               conflict = true;
               transaction.abort();
               return;
             }
-            store.put(drafts, key);
+            store.put(value, key);
           };
           transaction.oncomplete = () => {
-            expected = JSON.stringify(drafts);
+            expected = JSON.stringify(value);
             announce();
             resolve();
           };
