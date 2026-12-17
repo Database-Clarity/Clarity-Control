@@ -543,6 +543,41 @@ describe('one Save', () => {
     expect(useDraftStore.getState().drafts).toEqual({});
   });
 
+  it('clears the one stored receipt when Retry learns the unanswered save was refused', async () => {
+    vi.stubGlobal('indexedDB', {});
+    const receipts = new Map<string, unknown>();
+    write.mockImplementation(async (_owner: string, id: string, receipt?: unknown) => {
+      if (receipt) receipts.set(id, receipt);
+      else receipts.delete(id);
+    });
+    draft({ [damage.id]: { base: document, next: named('Harm') } });
+    openDraftSaveReview();
+    const review = useSaveState.getState().review!;
+    const again = () =>
+      saveCurrent({
+        prepared: review.changes,
+        review,
+        data: useDataStore.getState().data!,
+        message: 'Save',
+        noTranslationImpact: false,
+        sameSession: () => true,
+        accountChanged: () => false,
+      });
+    let answered = false;
+    serve(({ path, body }) => {
+      if (path.startsWith('https://raw')) return stored(damage.id, named('Harm'));
+      if (body) return 'digest' in body ? { queued: true } : { accepted: body.part };
+      if (!answered) throw new TypeError('Failed to fetch');
+      return { status: 'failed', error: 'Not now.', details: { global: damage.id } };
+    });
+    expect(await again()).toMatchObject({ kind: 'failed' });
+    expect(receipts.size).toBe(1);
+    answered = true;
+    expect(await again()).toMatchObject({ kind: 'failed', refused: damage.id });
+    expect(receipts.size).toBe(0);
+    write.mockImplementation(async () => {});
+  });
+
   it('renames a draft edited during the save first, so only that edit is left', async () => {
     const before = tooltip(123, 'Deals #Damage more.');
     draft({

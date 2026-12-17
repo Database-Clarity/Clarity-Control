@@ -26,7 +26,7 @@ type CurrentResult = { accepted: Set<DraftKey> } & (
 );
 
 /** A large save this review queued without hearing what became of it: Retry asks first. */
-const unanswered = new WeakMap<SaveReview, string>();
+const unanswered = new WeakMap<SaveReview, { stageId: string; receiptId: string }>();
 
 export function saveRemainder(review: SaveReview, accepted: ReadonlySet<DraftKey>): SaveReview {
   return {
@@ -167,8 +167,11 @@ export async function saveCurrent({
         )
           ? newOpId()
           : undefined;
+      let earlier = unanswered.get(review);
+      unanswered.delete(review);
       const receipt = {
-        id: owner ? crypto.randomUUID() : '',
+        // Retry keeps the earlier attempt's receipt, so one outcome clears it.
+        id: owner ? earlier?.receiptId || crypto.randomUUID() : '',
         at: Date.now(),
         submitted,
         tooltips: chunk.filter((change) => !change.global).map(({ next }) => next),
@@ -178,8 +181,6 @@ export async function saveCurrent({
         const stop = stopped(chunk);
         if (stop) throw new Error(stop.kind === 'failed' ? stop.error : 'The save review closed');
       };
-      let earlier = unanswered.get(review);
-      unanswered.delete(review);
       const proceeding = () =>
         !accountChanged() &&
         sameSession() &&
@@ -189,9 +190,15 @@ export async function saveCurrent({
         // A rename it already landed would otherwise come back as a conflict with itself.
         const asked = earlier;
         earlier = undefined;
-        const known = asked && (await earlierSave(asked, chunk, proceeding));
+        const known =
+          asked &&
+          (await earlierSave(asked.stageId, chunk, proceeding).catch((error: unknown) => {
+            // Still unknown: the next Retry must ask again.
+            if (!(error instanceof SaveRefusal)) unanswered.set(review, asked);
+            throw error;
+          }));
         if (known) {
-          stageId = asked;
+          stageId = asked.stageId;
           return known;
         }
         if (owner && (stageId || parts.length === 1)) {
@@ -211,7 +218,6 @@ export async function saveCurrent({
               noTranslationImpact,
               proceeding,
               (uploaded) => {
-                if (uploaded === null) queued = true;
                 if (accountChanged() || useSaveState.getState().review !== review) return;
                 useSaveState.setState({
                   progress: {
@@ -223,9 +229,13 @@ export async function saveCurrent({
                   },
                 });
               },
-              beforeWrite,
+              () => {
+                beforeWrite();
+                queued = true;
+              },
             ).catch((error: unknown) => {
-              if (queued && !(error instanceof SaveRefusal)) unanswered.set(review, stageId!);
+              if (queued && !(error instanceof SaveRefusal))
+                unanswered.set(review, { stageId: stageId!, receiptId: receipt.id });
               throw error;
             })
           : parts.length > 1
