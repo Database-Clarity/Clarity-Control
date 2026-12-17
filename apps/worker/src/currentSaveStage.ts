@@ -54,7 +54,8 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
     if (record.status === 'saved')
       return json({ status: record.status, commit: record.commit, savedAt: record.savedAt });
     if (record.status === 'conflicts') return json({ status: record.status, head });
-    if (record.status === 'failed') return json({ status: record.status, error: record.error });
+    if (record.status === 'failed')
+      return json({ status: record.status, error: record.error, details: record.details });
     return json({ status: record.status });
   }
   if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed');
@@ -101,7 +102,8 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
           });
           throw new HttpError(
             429,
-            'This account has reached the staged upload limit of 30 starts per hour. Your drafts are kept. Try again later.',
+            'Many large saves in the last hour. This one continues by itself.',
+            { retryAt: Math.min(...recentStarts) + currentSaveStartWindow },
           );
         }
         recentStarts.push(now);

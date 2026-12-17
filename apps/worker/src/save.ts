@@ -6,7 +6,9 @@ import {
   carryNumberTranslations,
   clearsEnglish,
   hashSchema,
+  globalChangeSchema,
   globalsInPlacePath,
+  globalsSaveCapability,
   isTranslatable,
   merge3,
   permissionsSchema,
@@ -18,6 +20,7 @@ import {
   showcaseTooltipHash,
   tooltipSchema,
   translationStateOf,
+  type GlobalRecord,
   type Lang,
   type Tooltip,
 } from '@clarity/core';
@@ -38,6 +41,8 @@ import {
 } from './permissions.js';
 import type { Identity } from './types.js';
 import { refuseInPlaceSave } from './globals/inPlace.js';
+import { globalEntryPaths, planDirectGlobals } from './globals/save.js';
+import { globalsTrailer, type GlobalSaveConflict } from './globals/plan.js';
 import { clearedStates } from './inactiveMoves.js';
 
 export const currentSaveRoles: Access['role'][] = ['maintainer', 'editor', 'trial', 'translator'];
@@ -66,11 +71,10 @@ const changeSchema = z
   .refine(({ hash, base, next }) => next.hash === hash && (!base || base.hash === hash), {
     message: 'Change hash, base hash and next hash must agree',
   });
-export const savedChangesSchema = z
+const savedChanges = z
   .object({
     changes: z
       .array(changeSchema)
-      .min(1)
       .refine(
         (changes) => new Set(changes.map(({ hash }) => hash)).size === changes.length,
         'Duplicate tooltip hash',
@@ -79,11 +83,23 @@ export const savedChangesSchema = z
     // "No translation impact" (TR3): English wording changes keep their English revision.
     // Sent only when ticked; ignored for saves without such a change (checkEnglishRevision).
     noTranslationImpact: z.boolean().optional(),
+    /** Globals saved with these tooltips, in the same commit. */
+    globals: z
+      .array(globalChangeSchema)
+      .refine((all) => new Set(all.map(({ id }) => id)).size === all.length, 'Duplicate global')
+      .optional(),
   })
   .strict();
-const saveSchema = savedChangesSchema.extend({
-  changes: savedChangesSchema.shape.changes.max(100),
-});
+const notEmpty = ({ changes, globals }: z.infer<typeof savedChanges>) =>
+  changes.length > 0 || !!globals?.length;
+export const savedChangesSchema = savedChanges.refine(notEmpty, 'Nothing to save');
+const saveSchema = savedChanges
+  .extend({ changes: savedChanges.shape.changes.max(100) })
+  .refine(notEmpty, 'Nothing to save');
+/** One part of a save of tooltips alone; globals never travel in parts (see saveParts.ts). */
+export const savedPartSchema = savedChanges
+  .omit({ globals: true })
+  .extend({ changes: savedChanges.shape.changes.min(1).max(100) });
 export async function save(request: Request, github: GitHub, user: Identity): Promise<Response> {
   const timing = new SaveTiming();
   github.saveTiming = timing;
@@ -118,7 +134,7 @@ async function timed<T>(github: GitHub, name: string, run: () => Promise<T>): Pr
 
 export type SaveInput = z.infer<typeof savedChangesSchema>;
 export type SaveResult =
-  | { commit: string; tooltips: Tooltip[]; savedAt: number }
+  | { commit: string; tooltips: Tooltip[]; globals?: GlobalRecord[]; savedAt: number }
   | {
       conflicts: {
         hash: number;
@@ -129,6 +145,7 @@ export type SaveResult =
         translationRevisions?: SaveInput['changes'][number]['translationRevisions'];
         headCommit?: string;
       }[];
+      globalConflicts?: GlobalSaveConflict[];
     };
 type SaveConflicts = Extract<SaveResult, { conflicts: unknown }>;
 type SavePlan =
@@ -183,13 +200,17 @@ export async function saveChanges(
   let verifiedHead: string | undefined;
   const clears = input.changes.filter(({ base, next }) => clearsEnglish(base, next));
   const hashes = input.changes.map(({ hash }) => hash);
+  const globals = input.globals ?? [];
+  const globalPaths = globalEntryPaths(globals);
   const publisher = exporter.publisherEnabled();
   // Carry the active exporter's PIN with the current copies whenever submitted markup needs it.
   const needsPin = (tooltip: Tooltip) => tooltip.hash === showcaseTooltipHash || needsLowering(tooltip);
-  const readsPin = publisher && input.changes.some(({ next }) => needsPin(next));
+  const readsPin =
+    (publisher && input.changes.some(({ next }) => needsPin(next))) || globals.length > 0;
   const paths = [
     ...hashes.map((hash) => `tooltips/${hash}.json`),
     ...(readsPin ? [publisherPinPath] : []),
+    ...globalPaths,
     sandboxPointersPath,
     aliasGroupsPath,
   ];
@@ -197,7 +218,7 @@ export async function saveChanges(
     !!github.saveTiming &&
     // Larger parts can exceed the response cap due to stored tooltip and alias data.
     // Keep their original read path so they do not pay for a discarded GraphQL query.
-    hashes.length <= 20 &&
+    hashes.length + globals.length <= 20 &&
     !clears.length &&
     !input.changes.some(
       ({ hash, translationRevisions }) =>
@@ -336,30 +357,59 @@ export async function saveChanges(
       );
       for (const { hash } of clears)
         if (cleared.get(hash)?.state !== 'removal')
-          throw new HttpError(422, clearedSaveMessage(hash), preparePart ? { hash } : undefined);
+          throw new HttpError(422, clearedSaveMessage(hash), { hash });
       if (snapshot.files[1])
         for (const tooltip of plan.tooltips)
           try {
             refuseInPlaceSave(tooltip);
           } catch (error) {
-            throw partRefusal(error, preparePart ? tooltip.hash : undefined);
+            throw partRefusal(error, tooltip.hash);
           }
       return plan;
     });
-    if ('conflicts' in plan) return plan;
+    if (globals.length) {
+      const capabilities = (pin?.value as { capabilities?: unknown } | undefined)?.capabilities;
+      if (
+        !snapshot.files[1] ||
+        !Array.isArray(capabilities) ||
+        !capabilities.includes(globalsSaveCapability)
+      )
+        throw new HttpError(503, 'Globals cannot be saved until the installed publisher is updated');
+    }
+    const planned = globals.length
+      ? await planDirectGlobals(
+          globals,
+          current.slice(input.changes.length + 1, input.changes.length + 1 + globalPaths.length),
+          access,
+          user.login,
+          headCommit,
+        )
+      : undefined;
+    const globalConflicts = planned && 'conflicts' in planned ? planned.conflicts : undefined;
+    if ('conflicts' in plan || globalConflicts)
+      return {
+        conflicts: 'conflicts' in plan ? plan.conflicts : [],
+        ...(globalConflicts && { globalConflicts }),
+      };
     if (preparePart && trailers && generator)
       return preparePart(
         { ...plan, trailers },
         { head: headCommit, tree: snapshot.tree, generator },
       );
-    if (!Object.keys(plan.writes).length)
-      return { commit: headCommit, tooltips: plan.tooltips, savedAt: Date.now() };
+    const landed = planned && 'plans' in planned ? planned : undefined;
+    const files = { ...plan.writes, ...landed?.files };
+    const saved = {
+      tooltips: plan.tooltips,
+      ...(landed && { globals: landed.plans.map(({ entry }) => entry) }),
+    };
+    if (!Object.keys(files).length) return { commit: headCommit, ...saved, savedAt: Date.now() };
     try {
-      const commit = await github.commit(headCommit, plan.writes, plan.message, user, {
+      const message = `${plan.message}${globalsTrailer(landed?.plans.filter(({ changed }) => changed) ?? [])}`;
+      const commit = await github.commit(headCommit, files, message, user, {
         baseTree: snapshot.tree,
       });
       // Explicit body time is readable cross-origin without exposing response headers.
-      return { commit, tooltips: plan.tooltips, savedAt: Date.now() };
+      return { commit, ...saved, savedAt: Date.now() };
     } catch (error) {
       if (!(error instanceof RefRace)) throw error;
     }
@@ -373,6 +423,7 @@ interface RevisionHistory {
   read(commit: string, hash: number): Promise<Tooltip | null> | Tooltip | null;
 }
 
+/** Names the refused tooltip, so the rest of the save can go ahead without it. */
 function partRefusal(error: unknown, hash: number | undefined): unknown {
   return hash !== undefined && error instanceof HttpError && [403, 422].includes(error.status)
     ? new HttpError(error.status, error.message, { hash })
@@ -498,7 +549,7 @@ export async function planSaveChanges(
   let reviewingHash: number | undefined;
   try {
     for (const [index, change] of input.changes.entries()) {
-      if (partTrailers) reviewingHash = change.hash;
+      reviewingHash = change.hash;
       const canonical = resolveAlias(change.hash, saveAliases);
       if (canonical !== change.hash) {
         throw new HttpError(
@@ -644,6 +695,6 @@ export async function planSaveChanges(
     writes,
     tooltips,
     // Carried languages are attributed per tooltip, immediately after Clarity-Changed.
-    message: `${input.message}\n\n${kept.length ? `Clarity-No-Translation-Impact: ${kept.join(',')}\n` : ''}Clarity-Changed: ${changed.join(';')}${carried.length ? `\nClarity-Carried: ${carried.join(';')}` : ''}${marked.length ? `\nClarity-Still-Correct: ${marked.join(';')}` : ''}${restored.length ? `\nClarity-Restored-Translation-Revision: ${restored.join(';')}` : ''}`,
+    message: `${input.message}\n\n${kept.length ? `Clarity-No-Translation-Impact: ${kept.join(',')}\n` : ''}Clarity-Changed: ${changed.join(';') || 'none'}${carried.length ? `\nClarity-Carried: ${carried.join(';')}` : ''}${marked.length ? `\nClarity-Still-Correct: ${marked.join(';')}` : ''}${restored.length ? `\nClarity-Restored-Translation-Revision: ${restored.join(';')}` : ''}`,
   };
 }

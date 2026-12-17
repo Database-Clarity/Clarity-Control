@@ -1,22 +1,16 @@
 import { z } from 'zod';
+import { globalBodyLimit, globalNameLimit } from '../../../../packages/core/src/globals/document.js';
 import { langSchema } from '../../../../packages/core/src/languages.js';
 import {
-  globalDigestSchema,
   globalIdSchema,
-  globalKindSchema,
   globalRecordSchema,
   globalRevisionSchema,
 } from '../../../../packages/core/src/globals/model.js';
 
 export const limits = {
-  requestBytes: 16_384,
   fileBytes: 65_536,
-  entryBytes: 16_384,
-  metadataBytes: 4096,
-  body: 8_192,
   causes: 32,
   page: 3,
-  destinations: 4,
 };
 export const oid = z.string().regex(/^[a-f0-9]{40}$/);
 /** Exact canonical bytes used by GitHub.commit, including indentation and final newline. */
@@ -24,53 +18,6 @@ export function globalFileBytes(value: unknown): number {
   return new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`).byteLength;
 }
 const token = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
-export const destinationsSchema = z
-  .array(token)
-  .min(1)
-  .max(limits.destinations)
-  .refine((v) => new Set(v).size === v.length, 'Duplicate destination');
-/** Observed by the authenticated integrator, never supplied by the HTTP client.
- * Every generic writer must change a checked identity or invalidate the certificate.
- * authored is the tooltips tree; definitions and projections are their separate trees,
- * and config covers all data-side resolver settings. Do not use the repository root
- * tree: writing a certificate would invalidate itself. Permissions are re-read at head
- * separately. upcoming covers every scheduled source, even disabled ones.
- */
-export const sourcesSchema = z
-  .object({
-    authored: oid,
-    definitions: oid,
-    projections: oid,
-    config: oid,
-    live: oid,
-    upcoming: oid,
-    aliases: oid,
-    generator: oid,
-    fallback: globalDigestSchema,
-    resolver: globalDigestSchema,
-  })
-  .strict();
-export type Sources = z.infer<typeof sourcesSchema>;
-
-/** S4 consumes this alongside cause retries, produces a current per-name proof, and
- * removes/coalesces the request. No definition, reservation, or impact cause is saved.
- */
-export const nameProofRequestSchema = z
-  .object({
-    version: z.literal(1),
-    type: z.literal('name-proof'),
-    id: token,
-    operation: z.enum(['create', 'rename']),
-    kind: globalKindSchema,
-    name: z.string().min(1).max(128),
-    globalId: globalIdSchema.nullable(),
-    revision: globalRevisionSchema.nullable(),
-    expectedHead: oid,
-    sources: sourcesSchema,
-    by: z.string().min(1).max(128),
-    at: z.iso.datetime(),
-  })
-  .strict();
 
 const sourceIdentity = z
   .object({ path: z.string().max(256), blob: oid, revision: globalRevisionSchema })
@@ -82,7 +29,8 @@ export const pendingCauseSchema = z
     operation: z.enum(['create', 'edit', 'rename', 'remove']),
     globalId: globalIdSchema,
     lang: langSchema.nullable(),
-    beforeSources: sourcesSchema,
+    /** Written by the Worker before globals joined /save; never read. */
+    beforeSources: z.unknown().optional(),
     expectedHead: oid,
     at: z.iso.datetime(),
     by: z.string().min(1).max(128),
@@ -121,42 +69,12 @@ export type SyncState = z.infer<typeof syncSchema>;
 
 export const entrySchema = globalRecordSchema.superRefine((entry, ctx) => {
   if (
-    entry.name.length > 128 ||
+    entry.name.length > globalNameLimit ||
     entry.nameHistory.length > 32 ||
-    Object.values(entry.definitions).some((d) => d.body.length > limits.body)
+    Object.values(entry.definitions).some((d) => d.body.length > globalBodyLimit)
   )
     ctx.addIssue({ code: 'custom', message: 'Global entry exceeds admission limits' });
 });
-const proof = { version: z.literal(1), complete: z.literal(true), sources: sourcesSchema };
-export const clashSchema = z
-  .object({
-    ...proof,
-    kind: globalKindSchema,
-    name: z.string().max(128),
-    occupiedBy: globalIdSchema.nullable(),
-    localClash: z.literal(false),
-    // The producer must evaluate effective fallback, unresolved reads, and title preparation.
-    coverage: z.literal('authored-live-upcoming-fallback'),
-  })
-  .strict();
-export const removalSchema = z
-  .object({
-    ...proof,
-    id: globalIdSchema,
-    revision: globalRevisionSchema,
-    lang: langSchema.nullable(),
-    references: z
-      .object({
-        authored: z.literal(0),
-        effective: z.literal(0),
-        live: z.literal(0),
-        upcoming: z.literal(0),
-        unresolved: z.literal(0),
-        conservativeTitles: z.literal(0),
-      })
-      .strict(),
-  })
-  .strict();
 export const pageSchema = z
   .object({
     version: z.literal(1),
@@ -167,39 +85,17 @@ export const pageSchema = z
 export const catalogSchema = z
   .object({ version: z.literal(1), lastPage: z.number().int().min(0).max(99999) })
   .strict();
-const expected = { expectedHead: oid };
-const existing = { id: globalIdSchema, revision: globalRevisionSchema };
-const definition = { lang: langSchema, body: z.string().max(limits.body) };
-export const mutationSchema = z
-  .object({
-    ...expected,
-    mutation: z.discriminatedUnion('operation', [
-      z
-        .object({
-          operation: z.literal('create'),
-          kind: globalKindSchema,
-          name: z.string().min(1).max(128),
-          ...definition,
-        })
-        .strict(),
-      z.object({ operation: z.literal('edit'), ...existing, ...definition }).strict(),
-      z
-        .object({ operation: z.literal('rename'), ...existing, name: z.string().min(1).max(128) })
-        .strict(),
-      z
-        .object({ operation: z.literal('remove'), ...existing, lang: langSchema.optional() })
-        .strict(),
-    ]),
-  })
-  .strict();
-export type Mutation = z.infer<typeof mutationSchema>['mutation'];
 export const paths = {
   sync: 'globals/sync.json',
   entry: (id: string) => `globals/entries/${id}.json`,
   page: (cursor: string) => `globals/pages/${cursor}.json`,
-  removal: (id: string, lang?: string) => `globals/proofs/removal/${id}-${lang ?? 'all'}.json`,
 };
 
-export function sameSources(a: Sources, b: Sources): boolean {
-  return (Object.keys(a) as (keyof Sources)[]).every((key) => a[key] === b[key]);
-}
+/** The stored sync header as readers may see it, in the editor-data bundle. */
+export const publicGlobalSync = (sync: SyncState) => ({
+  status: sync.status,
+  causeIds: sync.causeIds,
+  // Never reflect producer error details, tooltip text, or upstream credentials.
+  lastFailure: sync.causeIds.length && sync.lastFailure !== null ? 'Sync failed. Retry sync.' : null,
+  causeEntries: sync.causeEntries,
+});

@@ -7,6 +7,7 @@ import {
   currentSaveStagePaths as paths,
   currentSaveStageRecord,
   currentSaveStartsPerHour,
+  currentSaveStartWindow,
   currentSaveStagingCapability,
   type CurrentSaveStageRecord,
 } from '@clarity/core';
@@ -128,7 +129,9 @@ it('counts only recent starts and keeps the active upload when a new start excee
   const response = await f.request(route, 'POST', { requestId: newUlid(), part: 0, content });
   expect(response.status).toBe(429);
   expect(await response.json()).toMatchObject({
-    error: expect.stringMatching(/30 starts per hour.*drafts are kept/i),
+    error: expect.stringContaining('continues by itself'),
+    // When the oldest start of this hour leaves the window.
+    details: { retryAt: now - 1_000 + currentSaveStartWindow },
   });
   expect(f.dataHead).toBe(head);
   expect(f.current()[paths.part(requestId, 0)]).toBe(content);

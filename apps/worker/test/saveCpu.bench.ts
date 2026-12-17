@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import type { Lang, Tooltip } from '@clarity/core';
+import type { GlobalRecord, Lang, Tooltip } from '@clarity/core';
 
 const root = resolve('scripts/publisher/cpu/dist');
 let mode = process.argv[2];
@@ -32,6 +32,8 @@ const names = [
   'push-live-real',
   'save-links-50',
   'save-links-100',
+  'save-globals-1',
+  'save-mixed-20',
 ];
 const measuredNames = process.env.SAVE_CPU_CASES?.split(',') ?? names;
 type Spec = {
@@ -141,6 +143,7 @@ async function prepare() {
         'markupBraces',
         'numberTokens',
         'sandboxPointers',
+        'globalsSaveV1',
       ],
     });
     let spec: Spec;
@@ -198,6 +201,55 @@ async function prepare() {
       });
       spec = { path: '/save', body: { changes }, status: 200 };
       Object.assign(spec.body, { message: 'CPU links' });
+    } else if (name.startsWith('save-globals-') || name.startsWith('save-mixed-')) {
+      // Real globals edited in English; `mixed` adds the largest tooltip to the same save.
+      const count = Number(name.split('-').at(-1));
+      let id = 0;
+      const { entries } = core.inventoryGlobals(
+        [1, 2, 3].map(
+          (hash) => current.find((t) => t.hash === hash) ?? { hash, associated: [], text: {} },
+        ),
+        {
+          repository: 'fixture',
+          revision: 'a'.repeat(40),
+          locate: (hash: number, lang: Lang) => ({
+            path: `tooltips/${hash}.json`,
+            selector: ['text', lang, 'text'],
+          }),
+        },
+        () => `g_bench${String(++id).padStart(6, '0')}`,
+      );
+      const largestFirst = (entries as GlobalRecord[])
+        .filter((entry) => entry.definitions.en?.body && entry.name !== 'e')
+        .sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length);
+      console.log(`Globals fixture ${name}: ${largestFirst.length} real globals.`);
+      // The corpus is older than most globals: repeat its real ones up to the request limit.
+      const globals = Array.from({ length: count }, (_, index) => ({
+        ...largestFirst[index % largestFirst.length],
+        id: `g_bench${String(index).padStart(6, '0')}`,
+      })).map((entry) => {
+        files.set(`globals/entries/${entry.id}.json`, entry);
+        const base: Tooltip = core.globalDocument(entry);
+        const next = structuredClone(base);
+        next.text.en!.text += '1';
+        return { id: entry.id, base, next };
+      });
+      files.set('config/globals-in-place.json', { version: 1 });
+      files.set('globals/sync.json', {
+        version: 1,
+        status: 'current',
+        causeIds: [],
+        causeEntries: {},
+        lastFailure: null,
+      });
+      const next = structuredClone(largest);
+      next.text.en!.text += '!';
+      files.set(`tooltips/${largest.hash}.json`, largest);
+      const changes = name.startsWith('save-mixed-')
+        ? [{ hash: largest.hash, base: largest, next }]
+        : [];
+      spec = { path: '/save', body: { changes }, status: 200 };
+      Object.assign(spec.body, { globals, message: 'CPU globals' });
     } else if (name.startsWith('push-live')) {
       let selected = name.endsWith('single')
         ? current.filter((t) => t.hash === 1168162263)

@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import { publishOpIdSchema } from './publishRequest.js';
+import { globalIdSchema } from './globals/model.js';
 import { timestampSchema } from './schemas.js';
 
 export const currentSaveStagingCapability = 'currentSaveStagingV1';
+/** The installed publisher lands globals with the tooltips of a save (and accepts their causes). */
+export const globalsSaveCapability = 'globalsSaveV1';
 export const currentSavePartBytes = 32 * 1024;
 export const currentSaveMaxParts = 512;
-export const currentSaveStartsPerHour = 30;
+export const currentSaveStartsPerHour = 120;
 export const currentSaveStartWindow = 60 * 60_000;
 export const currentSaveStageLifetime = 24 * 60 * 60_000;
 export const currentSaveSha = z.string().regex(/^[0-9a-f]{40}$/);
@@ -58,6 +61,12 @@ const envelope = z
   })
   .strict();
 const record = z.object({ requester, updatedAt: timestampSchema }).strict();
+/** The row a save was refused for, so the rest can be saved without it. */
+export const currentSaveRefusal = z.union([
+  z.object({ hash: z.number().int().nonnegative() }).strict(),
+  z.object({ global: globalIdSchema }).strict(),
+]);
+const failure = { error: z.string().max(2000), details: currentSaveRefusal.optional() };
 const outcome = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('saved'),
@@ -65,7 +74,7 @@ const outcome = z.discriminatedUnion('status', [
     savedAt: z.number().int().positive(),
   }),
   z.object({ status: z.literal('conflicts'), head: currentSaveSha }),
-  z.object({ status: z.literal('failed'), error: z.string().max(2000) }),
+  z.object({ status: z.literal('failed'), ...failure }),
   z.object({ status: z.literal('queued') }),
 ]);
 export const currentSaveOutcome = outcome;
@@ -78,7 +87,7 @@ export const currentSaveStageRecord = z.discriminatedUnion('status', [
     savedAt: z.number().int().positive(),
   }),
   record.extend({ status: z.literal('conflicts') }),
-  record.extend({ status: z.literal('failed'), error: z.string().max(2000) }),
+  record.extend({ status: z.literal('failed'), ...failure }),
 ]);
 
 export type CurrentSaveStageRecord = z.infer<typeof currentSaveStageRecord>;
