@@ -4886,13 +4886,13 @@ var init_ar = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u0645\u062F\u062E\u0644\u0627\u062A \u063A\u064A\u0631 \u0645\u0642\u0628\u0648\u0644\u0629: \u064A\u0641\u062A\u0631\u0636 \u0625\u062F\u062E\u0627\u0644 instanceof ${issue2.expected}\u060C \u0648\u0644\u0643\u0646 \u062A\u0645 \u0625\u062F\u062E\u0627\u0644 ${received}`;
             }
-            return `\u0645\u062F\u062E\u0644\u0627\u062A \u063A\u064A\u0631 \u0645\u0642\u0628\u0648\u0644\u0629: \u064A\u0641\u062A\u0631\u0636 \u0625\u062F\u062E\u0627\u0644 ${expected2}\u060C \u0648\u0644\u0643\u0646 \u062A\u0645 \u0625\u062F\u062E\u0627\u0644 ${received}`;
+            return `\u0645\u062F\u062E\u0644\u0627\u062A \u063A\u064A\u0631 \u0645\u0642\u0628\u0648\u0644\u0629: \u064A\u0641\u062A\u0631\u0636 \u0625\u062F\u062E\u0627\u0644 ${expected}\u060C \u0648\u0644\u0643\u0646 \u062A\u0645 \u0625\u062F\u062E\u0627\u0644 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -5004,13 +5004,13 @@ var init_az = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Yanl\u0131\u015F d\u0259y\u0259r: g\xF6zl\u0259nil\u0259n instanceof ${issue2.expected}, daxil olan ${received}`;
             }
-            return `Yanl\u0131\u015F d\u0259y\u0259r: g\xF6zl\u0259nil\u0259n ${expected2}, daxil olan ${received}`;
+            return `Yanl\u0131\u015F d\u0259y\u0259r: g\xF6zl\u0259nil\u0259n ${expected}, daxil olan ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -5173,13 +5173,13 @@ var init_be = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u041D\u044F\u043F\u0440\u0430\u0432\u0456\u043B\u044C\u043D\u044B \u045E\u0432\u043E\u0434: \u0447\u0430\u043A\u0430\u045E\u0441\u044F instanceof ${issue2.expected}, \u0430\u0442\u0440\u044B\u043C\u0430\u043D\u0430 ${received}`;
             }
-            return `\u041D\u044F\u043F\u0440\u0430\u0432\u0456\u043B\u044C\u043D\u044B \u045E\u0432\u043E\u0434: \u0447\u0430\u043A\u0430\u045E\u0441\u044F ${expected2}, \u0430\u0442\u0440\u044B\u043C\u0430\u043D\u0430 ${received}`;
+            return `\u041D\u044F\u043F\u0440\u0430\u0432\u0456\u043B\u044C\u043D\u044B \u045E\u0432\u043E\u0434: \u0447\u0430\u043A\u0430\u045E\u0441\u044F ${expected}, \u0430\u0442\u0440\u044B\u043C\u0430\u043D\u0430 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -5298,13 +5298,13 @@ var init_bg = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u041D\u0435\u0432\u0430\u043B\u0438\u0434\u0435\u043D \u0432\u0445\u043E\u0434: \u043E\u0447\u0430\u043A\u0432\u0430\u043D instanceof ${issue2.expected}, \u043F\u043E\u043B\u0443\u0447\u0435\u043D ${received}`;
             }
-            return `\u041D\u0435\u0432\u0430\u043B\u0438\u0434\u0435\u043D \u0432\u0445\u043E\u0434: \u043E\u0447\u0430\u043A\u0432\u0430\u043D ${expected2}, \u043F\u043E\u043B\u0443\u0447\u0435\u043D ${received}`;
+            return `\u041D\u0435\u0432\u0430\u043B\u0438\u0434\u0435\u043D \u0432\u0445\u043E\u0434: \u043E\u0447\u0430\u043A\u0432\u0430\u043D ${expected}, \u043F\u043E\u043B\u0443\u0447\u0435\u043D ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -5428,10 +5428,10 @@ var init_bn = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
-            return `\u0985\u09AC\u09C8\u09A7 \u0987\u09A8\u09AA\u09C1\u099F: \u09AA\u09CD\u09B0\u09A4\u09CD\u09AF\u09BE\u09B6\u09BF\u09A4 ${expected2}, \u09AA\u09CD\u09B0\u09BE\u09AA\u09CD\u09A4 ${received}`;
+            return `\u0985\u09AC\u09C8\u09A7 \u0987\u09A8\u09AA\u09C1\u099F: \u09AA\u09CD\u09B0\u09A4\u09CD\u09AF\u09BE\u09B6\u09BF\u09A4 ${expected}, \u09AA\u09CD\u09B0\u09BE\u09AA\u09CD\u09A4 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -5548,13 +5548,13 @@ var init_ca = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Tipus inv\xE0lid: s'esperava instanceof ${issue2.expected}, s'ha rebut ${received}`;
             }
-            return `Tipus inv\xE0lid: s'esperava ${expected2}, s'ha rebut ${received}`;
+            return `Tipus inv\xE0lid: s'esperava ${expected}, s'ha rebut ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -5686,14 +5686,14 @@ var init_ckb = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             const postfix = ["\u0627", "\u0648", "\u06C6", "\u0648\u0648", "\u06D5", "\u06CC", "\u06CE"].some((p) => received.endsWith(p)) ? "\u06CC\u06D5" : "\u06D5";
             const isEnglish = /^[a-zA-Z]+$/.test(received);
             if (receivedType === "null" || receivedType === "undefined")
               return `\u062F\u0627\u0648\u0627\u06A9\u0631\u0627\u0648\u06D5`;
-            return `\u0686\u0627\u0648\u06D5\u0695\u0648\u0627\u0646\u06A9\u0631\u0627\u0648\u06D5 ${expected2} \u0628\u06CE\u062A\u060C \u0628\u06D5\u06B5\u0627\u0645 ${received}${isEnglish ? "" : postfix}`;
+            return `\u0686\u0627\u0648\u06D5\u0695\u0648\u0627\u0646\u06A9\u0631\u0627\u0648\u06D5 ${expected} \u0628\u06CE\u062A\u060C \u0628\u06D5\u06B5\u0627\u0645 ${received}${isEnglish ? "" : postfix}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -5811,13 +5811,13 @@ var init_cs = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Neplatn\xFD vstup: o\u010Dek\xE1v\xE1no instanceof ${issue2.expected}, obdr\u017Eeno ${received}`;
             }
-            return `Neplatn\xFD vstup: o\u010Dek\xE1v\xE1no ${expected2}, obdr\u017Eeno ${received}`;
+            return `Neplatn\xFD vstup: o\u010Dek\xE1v\xE1no ${expected}, obdr\u017Eeno ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -5937,13 +5937,13 @@ var init_da = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Ugyldigt input: forventede instanceof ${issue2.expected}, fik ${received}`;
             }
-            return `Ugyldigt input: forventede ${expected2}, fik ${received}`;
+            return `Ugyldigt input: forventede ${expected}, fik ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -6059,13 +6059,13 @@ var init_de = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Ung\xFCltige Eingabe: erwartet instanceof ${issue2.expected}, erhalten ${received}`;
             }
-            return `Ung\xFCltige Eingabe: erwartet ${expected2}, erhalten ${received}`;
+            return `Ung\xFCltige Eingabe: erwartet ${expected}, erhalten ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -6177,13 +6177,13 @@ var init_el = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (typeof issue2.expected === "string" && /^[A-Z]/.test(issue2.expected)) {
               return `\u039C\u03B7 \u03AD\u03B3\u03BA\u03C5\u03C1\u03B7 \u03B5\u03AF\u03C3\u03BF\u03B4\u03BF\u03C2: \u03B1\u03BD\u03B1\u03BC\u03B5\u03BD\u03CC\u03C4\u03B1\u03BD instanceof ${issue2.expected}, \u03BB\u03AE\u03C6\u03B8\u03B7\u03BA\u03B5 ${received}`;
             }
-            return `\u039C\u03B7 \u03AD\u03B3\u03BA\u03C5\u03C1\u03B7 \u03B5\u03AF\u03C3\u03BF\u03B4\u03BF\u03C2: \u03B1\u03BD\u03B1\u03BC\u03B5\u03BD\u03CC\u03C4\u03B1\u03BD ${expected2}, \u03BB\u03AE\u03C6\u03B8\u03B7\u03BA\u03B5 ${received}`;
+            return `\u039C\u03B7 \u03AD\u03B3\u03BA\u03C5\u03C1\u03B7 \u03B5\u03AF\u03C3\u03BF\u03B4\u03BF\u03C2: \u03B1\u03BD\u03B1\u03BC\u03B5\u03BD\u03CC\u03C4\u03B1\u03BD ${expected}, \u03BB\u03AE\u03C6\u03B8\u03B7\u03BA\u03B5 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -6304,10 +6304,10 @@ var init_en = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = getTypeName(issue2.expected);
+            const expected = getTypeName(issue2.expected);
             const receivedType = parsedType(issue2.input);
             const received = getTypeName(receivedType, issue2.input);
-            return `Invalid input: expected ${expected2}, received ${received}`;
+            return `Invalid input: expected ${expected}, received ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -6430,13 +6430,13 @@ var init_eo = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Nevalida enigo: atendi\u011Dis instanceof ${issue2.expected}, ricevi\u011Dis ${received}`;
             }
-            return `Nevalida enigo: atendi\u011Dis ${expected2}, ricevi\u011Dis ${received}`;
+            return `Nevalida enigo: atendi\u011Dis ${expected}, ricevi\u011Dis ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -6571,13 +6571,13 @@ var init_es = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Entrada inv\xE1lida: se esperaba instanceof ${issue2.expected}, recibido ${received}`;
             }
-            return `Entrada inv\xE1lida: se esperaba ${expected2}, recibido ${received}`;
+            return `Entrada inv\xE1lida: se esperaba ${expected}, recibido ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -6693,13 +6693,13 @@ var init_fa = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u0648\u0631\u0648\u062F\u06CC \u0646\u0627\u0645\u0639\u062A\u0628\u0631: \u0645\u06CC\u200C\u0628\u0627\u06CC\u0633\u062A instanceof ${issue2.expected} \u0645\u06CC\u200C\u0628\u0648\u062F\u060C ${received} \u062F\u0631\u06CC\u0627\u0641\u062A \u0634\u062F`;
             }
-            return `\u0648\u0631\u0648\u062F\u06CC \u0646\u0627\u0645\u0639\u062A\u0628\u0631: \u0645\u06CC\u200C\u0628\u0627\u06CC\u0633\u062A ${expected2} \u0645\u06CC\u200C\u0628\u0648\u062F\u060C ${received} \u062F\u0631\u06CC\u0627\u0641\u062A \u0634\u062F`;
+            return `\u0648\u0631\u0648\u062F\u06CC \u0646\u0627\u0645\u0639\u062A\u0628\u0631: \u0645\u06CC\u200C\u0628\u0627\u06CC\u0633\u062A ${expected} \u0645\u06CC\u200C\u0628\u0648\u062F\u060C ${received} \u062F\u0631\u06CC\u0627\u0641\u062A \u0634\u062F`;
           }
           case "invalid_value":
             if (issue2.values.length === 1) {
@@ -6821,13 +6821,13 @@ var init_fi = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Virheellinen tyyppi: odotettiin instanceof ${issue2.expected}, oli ${received}`;
             }
-            return `Virheellinen tyyppi: odotettiin ${expected2}, oli ${received}`;
+            return `Virheellinen tyyppi: odotettiin ${expected}, oli ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -6960,13 +6960,13 @@ var init_fr = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Entr\xE9e invalide : instance de ${issue2.expected} attendu, ${received} re\xE7u`;
             }
-            return `Entr\xE9e invalide : ${expected2} attendu, ${received} re\xE7u`;
+            return `Entr\xE9e invalide : ${expected} attendu, ${received} re\xE7u`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -7077,13 +7077,13 @@ var init_fr_CA = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Entr\xE9e invalide : attendu instanceof ${issue2.expected}, re\xE7u ${received}`;
             }
-            return `Entr\xE9e invalide : attendu ${expected2}, re\xE7u ${received}`;
+            return `Entr\xE9e invalide : attendu ${expected}, re\xE7u ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -7196,10 +7196,10 @@ var init_gu = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
-            return `\u0A85\u0AAE\u0ABE\u0AA8\u0ACD\u0AAF \u0A87\u0AA8\u0AAA\u0AC1\u0A9F: \u0A85\u0AAA\u0AC7\u0A95\u0ACD\u0AB7\u0ABF\u0AA4 ${expected2}, \u0AAA\u0ACD\u0AB0\u0ABE\u0AAA\u0ACD\u0AA4 ${received}`;
+            return `\u0A85\u0AAE\u0ABE\u0AA8\u0ACD\u0AAF \u0A87\u0AA8\u0AAA\u0AC1\u0A9F: \u0A85\u0AAA\u0AC7\u0A95\u0ACD\u0AB7\u0ABF\u0AA4 ${expected}, \u0AAA\u0ACD\u0AB0\u0ABE\u0AAA\u0ACD\u0AA4 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -7358,13 +7358,13 @@ var init_he = __esm({
         switch (issue2.code) {
           case "invalid_type": {
             const expectedKey = issue2.expected;
-            const expected2 = TypeDictionary[expectedKey ?? ""] ?? typeLabel(expectedKey);
+            const expected = TypeDictionary[expectedKey ?? ""] ?? typeLabel(expectedKey);
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? TypeNames[receivedType]?.label ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u05E7\u05DC\u05D8 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF: \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05D9\u05D5\u05EA instanceof ${issue2.expected}, \u05D4\u05EA\u05E7\u05D1\u05DC ${received}`;
             }
-            return `\u05E7\u05DC\u05D8 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF: \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05D9\u05D5\u05EA ${expected2}, \u05D4\u05EA\u05E7\u05D1\u05DC ${received}`;
+            return `\u05E7\u05DC\u05D8 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF: \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05D9\u05D5\u05EA ${expected}, \u05D4\u05EA\u05E7\u05D1\u05DC ${received}`;
           }
           case "invalid_value": {
             if (issue2.values.length === 1) {
@@ -7524,10 +7524,10 @@ var init_hi = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
-            return `\u0905\u092E\u093E\u0928\u094D\u092F \u0907\u0928\u092A\u0941\u091F: \u0905\u092A\u0947\u0915\u094D\u0937\u093F\u0924 ${expected2}, \u092A\u094D\u0930\u093E\u092A\u094D\u0924 ${received}`;
+            return `\u0905\u092E\u093E\u0928\u094D\u092F \u0907\u0928\u092A\u0941\u091F: \u0905\u092A\u0947\u0915\u094D\u0937\u093F\u0924 ${expected}, \u092A\u094D\u0930\u093E\u092A\u094D\u0924 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -7655,13 +7655,13 @@ var init_hr = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Neispravan unos: o\u010Dekuje se instanceof ${issue2.expected}, a primljeno je ${received}`;
             }
-            return `Neispravan unos: o\u010Dekuje se ${expected2}, a primljeno je ${received}`;
+            return `Neispravan unos: o\u010Dekuje se ${expected}, a primljeno je ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -7777,13 +7777,13 @@ var init_hu = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\xC9rv\xE9nytelen bemenet: a v\xE1rt \xE9rt\xE9k instanceof ${issue2.expected}, a kapott \xE9rt\xE9k ${received}`;
             }
-            return `\xC9rv\xE9nytelen bemenet: a v\xE1rt \xE9rt\xE9k ${expected2}, a kapott \xE9rt\xE9k ${received}`;
+            return `\xC9rv\xE9nytelen bemenet: a v\xE1rt \xE9rt\xE9k ${expected}, a kapott \xE9rt\xE9k ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -7937,13 +7937,13 @@ var init_hy = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u054D\u056D\u0561\u056C \u0574\u0578\u0582\u057F\u0584\u0561\u0563\u0580\u0578\u0582\u0574\u2024 \u057D\u057A\u0561\u057D\u057E\u0578\u0582\u0574 \u0567\u0580 instanceof ${issue2.expected}, \u057D\u057F\u0561\u0581\u057E\u0565\u056C \u0567 ${received}`;
             }
-            return `\u054D\u056D\u0561\u056C \u0574\u0578\u0582\u057F\u0584\u0561\u0563\u0580\u0578\u0582\u0574\u2024 \u057D\u057A\u0561\u057D\u057E\u0578\u0582\u0574 \u0567\u0580 ${expected2}, \u057D\u057F\u0561\u0581\u057E\u0565\u056C \u0567 ${received}`;
+            return `\u054D\u056D\u0561\u056C \u0574\u0578\u0582\u057F\u0584\u0561\u0563\u0580\u0578\u0582\u0574\u2024 \u057D\u057A\u0561\u057D\u057E\u0578\u0582\u0574 \u0567\u0580 ${expected}, \u057D\u057F\u0561\u0581\u057E\u0565\u056C \u0567 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -8060,13 +8060,13 @@ var init_id = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Input tidak valid: diharapkan instanceof ${issue2.expected}, diterima ${received}`;
             }
-            return `Input tidak valid: diharapkan ${expected2}, diterima ${received}`;
+            return `Input tidak valid: diharapkan ${expected}, diterima ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -8180,13 +8180,13 @@ var init_is = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Rangt gildi: \xDE\xFA sl\xF3st inn ${received} \xFEar sem \xE1 a\xF0 vera instanceof ${issue2.expected}`;
             }
-            return `Rangt gildi: \xDE\xFA sl\xF3st inn ${received} \xFEar sem \xE1 a\xF0 vera ${expected2}`;
+            return `Rangt gildi: \xDE\xFA sl\xF3st inn ${received} \xFEar sem \xE1 a\xF0 vera ${expected}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -8301,13 +8301,13 @@ var init_it = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Input non valido: atteso instanceof ${issue2.expected}, ricevuto ${received}`;
             }
-            return `Input non valido: atteso ${expected2}, ricevuto ${received}`;
+            return `Input non valido: atteso ${expected}, ricevuto ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -8421,13 +8421,13 @@ var init_ja = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u7121\u52B9\u306A\u5165\u529B: instanceof ${issue2.expected}\u304C\u671F\u5F85\u3055\u308C\u307E\u3057\u305F\u304C\u3001${received}\u304C\u5165\u529B\u3055\u308C\u307E\u3057\u305F`;
             }
-            return `\u7121\u52B9\u306A\u5165\u529B: ${expected2}\u304C\u671F\u5F85\u3055\u308C\u307E\u3057\u305F\u304C\u3001${received}\u304C\u5165\u529B\u3055\u308C\u307E\u3057\u305F`;
+            return `\u7121\u52B9\u306A\u5165\u529B: ${expected}\u304C\u671F\u5F85\u3055\u308C\u307E\u3057\u305F\u304C\u3001${received}\u304C\u5165\u529B\u3055\u308C\u307E\u3057\u305F`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -8543,13 +8543,13 @@ var init_ka = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u10D0\u10E0\u10D0\u10E1\u10EC\u10DD\u10E0\u10D8 \u10E8\u10D4\u10E7\u10D5\u10D0\u10DC\u10D0: \u10DB\u10DD\u10E1\u10D0\u10DA\u10DD\u10D3\u10DC\u10D4\u10DA\u10D8 instanceof ${issue2.expected}, \u10DB\u10D8\u10E6\u10D4\u10D1\u10E3\u10DA\u10D8 ${received}`;
             }
-            return `\u10D0\u10E0\u10D0\u10E1\u10EC\u10DD\u10E0\u10D8 \u10E8\u10D4\u10E7\u10D5\u10D0\u10DC\u10D0: \u10DB\u10DD\u10E1\u10D0\u10DA\u10DD\u10D3\u10DC\u10D4\u10DA\u10D8 ${expected2}, \u10DB\u10D8\u10E6\u10D4\u10D1\u10E3\u10DA\u10D8 ${received}`;
+            return `\u10D0\u10E0\u10D0\u10E1\u10EC\u10DD\u10E0\u10D8 \u10E8\u10D4\u10E7\u10D5\u10D0\u10DC\u10D0: \u10DB\u10DD\u10E1\u10D0\u10DA\u10DD\u10D3\u10DC\u10D4\u10DA\u10D8 ${expected}, \u10DB\u10D8\u10E6\u10D4\u10D1\u10E3\u10DA\u10D8 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -8665,13 +8665,13 @@ var init_km = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u1791\u17B7\u1793\u17D2\u1793\u1793\u17D0\u1799\u1794\u1789\u17D2\u1785\u17BC\u179B\u1798\u17B7\u1793\u178F\u17D2\u179A\u17B9\u1798\u178F\u17D2\u179A\u17BC\u179C\u17D6 \u178F\u17D2\u179A\u17BC\u179C\u1780\u17B6\u179A instanceof ${issue2.expected} \u1794\u17C9\u17BB\u1793\u17D2\u178F\u17C2\u1791\u1791\u17BD\u179B\u1794\u17B6\u1793 ${received}`;
             }
-            return `\u1791\u17B7\u1793\u17D2\u1793\u1793\u17D0\u1799\u1794\u1789\u17D2\u1785\u17BC\u179B\u1798\u17B7\u1793\u178F\u17D2\u179A\u17B9\u1798\u178F\u17D2\u179A\u17BC\u179C\u17D6 \u178F\u17D2\u179A\u17BC\u179C\u1780\u17B6\u179A ${expected2} \u1794\u17C9\u17BB\u1793\u17D2\u178F\u17C2\u1791\u1791\u17BD\u179B\u1794\u17B6\u1793 ${received}`;
+            return `\u1791\u17B7\u1793\u17D2\u1793\u1793\u17D0\u1799\u1794\u1789\u17D2\u1785\u17BC\u179B\u1798\u17B7\u1793\u178F\u17D2\u179A\u17B9\u1798\u178F\u17D2\u179A\u17BC\u179C\u17D6 \u178F\u17D2\u179A\u17BC\u179C\u1780\u17B6\u179A ${expected} \u1794\u17C9\u17BB\u1793\u17D2\u178F\u17C2\u1791\u1791\u17BD\u179B\u1794\u17B6\u1793 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -8796,10 +8796,10 @@ var init_kn = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
-            return `\u0C85\u0CAE\u0CBE\u0CA8\u0CCD\u0CAF \u0C87\u0CA8\u0CCD\u200C\u0CAA\u0CC1\u0C9F\u0CCD: \u0CA8\u0CBF\u0CB0\u0CC0\u0C95\u0CCD\u0CB7\u0CBF\u0CB8\u0CB2\u0CBE\u0C97\u0CBF\u0CA6\u0CC6 ${expected2}, \u0CB8\u0CCD\u0CB5\u0CC0\u0C95\u0CB0\u0CBF\u0CB8\u0CBF\u0CA6\u0CA8\u0CC1 ${received}`;
+            return `\u0C85\u0CAE\u0CBE\u0CA8\u0CCD\u0CAF \u0C87\u0CA8\u0CCD\u200C\u0CAA\u0CC1\u0C9F\u0CCD: \u0CA8\u0CBF\u0CB0\u0CC0\u0C95\u0CCD\u0CB7\u0CBF\u0CB8\u0CB2\u0CBE\u0C97\u0CBF\u0CA6\u0CC6 ${expected}, \u0CB8\u0CCD\u0CB5\u0CC0\u0C95\u0CB0\u0CBF\u0CB8\u0CBF\u0CA6\u0CA8\u0CC1 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -8916,13 +8916,13 @@ var init_ko = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\uC798\uBABB\uB41C \uC785\uB825: \uC608\uC0C1 \uD0C0\uC785\uC740 instanceof ${issue2.expected}, \uBC1B\uC740 \uD0C0\uC785\uC740 ${received}\uC785\uB2C8\uB2E4`;
             }
-            return `\uC798\uBABB\uB41C \uC785\uB825: \uC608\uC0C1 \uD0C0\uC785\uC740 ${expected2}, \uBC1B\uC740 \uD0C0\uC785\uC740 ${received}\uC785\uB2C8\uB2E4`;
+            return `\uC798\uBABB\uB41C \uC785\uB825: \uC608\uC0C1 \uD0C0\uC785\uC740 ${expected}, \uBC1B\uC740 \uD0C0\uC785\uC740 ${received}\uC785\uB2C8\uB2E4`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -9131,13 +9131,13 @@ var init_lt = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Gautas tipas ${received}, o tik\u0117tasi - instanceof ${issue2.expected}`;
             }
-            return `Gautas tipas ${received}, o tik\u0117tasi - ${expected2}`;
+            return `Gautas tipas ${received}, o tik\u0117tasi - ${expected}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -9255,13 +9255,13 @@ var init_mk = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u0413\u0440\u0435\u0448\u0435\u043D \u0432\u043D\u0435\u0441: \u0441\u0435 \u043E\u0447\u0435\u043A\u0443\u0432\u0430 instanceof ${issue2.expected}, \u043F\u0440\u0438\u043C\u0435\u043D\u043E ${received}`;
             }
-            return `\u0413\u0440\u0435\u0448\u0435\u043D \u0432\u043D\u0435\u0441: \u0441\u0435 \u043E\u0447\u0435\u043A\u0443\u0432\u0430 ${expected2}, \u043F\u0440\u0438\u043C\u0435\u043D\u043E ${received}`;
+            return `\u0413\u0440\u0435\u0448\u0435\u043D \u0432\u043D\u0435\u0441: \u0441\u0435 \u043E\u0447\u0435\u043A\u0443\u0432\u0430 ${expected}, \u043F\u0440\u0438\u043C\u0435\u043D\u043E ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -9375,13 +9375,13 @@ var init_ms = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Input tidak sah: dijangka instanceof ${issue2.expected}, diterima ${received}`;
             }
-            return `Input tidak sah: dijangka ${expected2}, diterima ${received}`;
+            return `Input tidak sah: dijangka ${expected}, diterima ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -9493,10 +9493,10 @@ var init_ne = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
-            return `\u0905\u092E\u093E\u0928\u094D\u092F \u0907\u0928\u092A\u0941\u091F: \u0905\u092A\u0947\u0915\u094D\u0937\u093F\u0924 ${expected2}, \u092A\u094D\u0930\u093E\u092A\u094D\u0924 ${received}`;
+            return `\u0905\u092E\u093E\u0928\u094D\u092F \u0907\u0928\u092A\u0941\u091F: \u0905\u092A\u0947\u0915\u094D\u0937\u093F\u0924 ${expected}, \u092A\u094D\u0930\u093E\u092A\u094D\u0924 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -9612,13 +9612,13 @@ var init_nl = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Ongeldige invoer: verwacht instanceof ${issue2.expected}, ontving ${received}`;
             }
-            return `Ongeldige invoer: verwacht ${expected2}, ontving ${received}`;
+            return `Ongeldige invoer: verwacht ${expected}, ontving ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -9735,13 +9735,13 @@ var init_nn = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Ugyldig input: forventa instanceof ${issue2.expected}, fekk ${received}`;
             }
-            return `Ugyldig input: forventa ${expected2}, fekk ${received}`;
+            return `Ugyldig input: forventa ${expected}, fekk ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -9855,13 +9855,13 @@ var init_no = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Ugyldig input: forventet instanceof ${issue2.expected}, fikk ${received}`;
             }
-            return `Ugyldig input: forventet ${expected2}, fikk ${received}`;
+            return `Ugyldig input: forventet ${expected}, fikk ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -9976,13 +9976,13 @@ var init_ota = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `F\xE2sit giren: umulan instanceof ${issue2.expected}, al\u0131nan ${received}`;
             }
-            return `F\xE2sit giren: umulan ${expected2}, al\u0131nan ${received}`;
+            return `F\xE2sit giren: umulan ${expected}, al\u0131nan ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -10096,13 +10096,13 @@ var init_ps = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u0646\u0627\u0633\u0645 \u0648\u0631\u0648\u062F\u064A: \u0628\u0627\u06CC\u062F instanceof ${issue2.expected} \u0648\u0627\u06CC, \u0645\u06AB\u0631 ${received} \u062A\u0631\u0644\u0627\u0633\u0647 \u0634\u0648`;
             }
-            return `\u0646\u0627\u0633\u0645 \u0648\u0631\u0648\u062F\u064A: \u0628\u0627\u06CC\u062F ${expected2} \u0648\u0627\u06CC, \u0645\u06AB\u0631 ${received} \u062A\u0631\u0644\u0627\u0633\u0647 \u0634\u0648`;
+            return `\u0646\u0627\u0633\u0645 \u0648\u0631\u0648\u062F\u064A: \u0628\u0627\u06CC\u062F ${expected} \u0648\u0627\u06CC, \u0645\u06AB\u0631 ${received} \u062A\u0631\u0644\u0627\u0633\u0647 \u0634\u0648`;
           }
           case "invalid_value":
             if (issue2.values.length === 1) {
@@ -10222,13 +10222,13 @@ var init_pl = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Nieprawid\u0142owe dane wej\u015Bciowe: oczekiwano instanceof ${issue2.expected}, otrzymano ${received}`;
             }
-            return `Nieprawid\u0142owe dane wej\u015Bciowe: oczekiwano ${expected2}, otrzymano ${received}`;
+            return `Nieprawid\u0142owe dane wej\u015Bciowe: oczekiwano ${expected}, otrzymano ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -10370,10 +10370,10 @@ var init_pt = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = translateOriginWithArticle(issue2.expected, "indefinite");
+            const expected = translateOriginWithArticle(issue2.expected, "indefinite");
             const receivedType = parsedType(issue2.input);
             const received = translateOriginWithArticle(receivedType, "indefinite");
-            return `Entrada inv\xE1lida: esperava ${expected2}, recebeu ${received}`;
+            return `Entrada inv\xE1lida: esperava ${expected}, recebeu ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -10520,10 +10520,10 @@ var init_pt_BR = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = translateOriginWithArticle(issue2.expected, "indefinite");
+            const expected = translateOriginWithArticle(issue2.expected, "indefinite");
             const receivedType = parsedType(issue2.input);
             const received = translateOriginWithArticle(receivedType, "indefinite");
-            return `Entrada inv\xE1lida: esperava ${expected2}, recebeu ${received}`;
+            return `Entrada inv\xE1lida: esperava ${expected}, recebeu ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -10655,10 +10655,10 @@ var init_ro = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
-            return `Intrare invalid\u0103: a\u0219teptat ${expected2}, primit ${received}`;
+            return `Intrare invalid\u0103: a\u0219teptat ${expected}, primit ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -10823,13 +10823,13 @@ var init_ru = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u041D\u0435\u0432\u0435\u0440\u043D\u044B\u0439 \u0432\u0432\u043E\u0434: \u043E\u0436\u0438\u0434\u0430\u043B\u043E\u0441\u044C instanceof ${issue2.expected}, \u043F\u043E\u043B\u0443\u0447\u0435\u043D\u043E ${received}`;
             }
-            return `\u041D\u0435\u0432\u0435\u0440\u043D\u044B\u0439 \u0432\u0432\u043E\u0434: \u043E\u0436\u0438\u0434\u0430\u043B\u043E\u0441\u044C ${expected2}, \u043F\u043E\u043B\u0443\u0447\u0435\u043D\u043E ${received}`;
+            return `\u041D\u0435\u0432\u0435\u0440\u043D\u044B\u0439 \u0432\u0432\u043E\u0434: \u043E\u0436\u0438\u0434\u0430\u043B\u043E\u0441\u044C ${expected}, \u043F\u043E\u043B\u0443\u0447\u0435\u043D\u043E ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -10950,13 +10950,13 @@ var init_sk = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Neplatn\xFD vstup: o\u010Dak\xE1van\xE9 instanceof ${issue2.expected}, obdr\u017Ean\xE9 ${received}`;
             }
-            return `Neplatn\xFD vstup: o\u010Dak\xE1van\xE9 ${expected2}, obdr\u017Ean\xE9 ${received}`;
+            return `Neplatn\xFD vstup: o\u010Dak\xE1van\xE9 ${expected}, obdr\u017Ean\xE9 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -11071,13 +11071,13 @@ var init_sl = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Neveljaven vnos: pri\u010Dakovano instanceof ${issue2.expected}, prejeto ${received}`;
             }
-            return `Neveljaven vnos: pri\u010Dakovano ${expected2}, prejeto ${received}`;
+            return `Neveljaven vnos: pri\u010Dakovano ${expected}, prejeto ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -11192,13 +11192,13 @@ var init_sv = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Ogiltig inmatning: f\xF6rv\xE4ntat instanceof ${issue2.expected}, fick ${received}`;
             }
-            return `Ogiltig inmatning: f\xF6rv\xE4ntat ${expected2}, fick ${received}`;
+            return `Ogiltig inmatning: f\xF6rv\xE4ntat ${expected}, fick ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -11315,13 +11315,13 @@ var init_ta = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u0BA4\u0BB5\u0BB1\u0BBE\u0BA9 \u0B89\u0BB3\u0BCD\u0BB3\u0BC0\u0B9F\u0BC1: \u0B8E\u0BA4\u0BBF\u0BB0\u0BCD\u0BAA\u0BBE\u0BB0\u0BCD\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BA4\u0BC1 instanceof ${issue2.expected}, \u0BAA\u0BC6\u0BB1\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BA4\u0BC1 ${received}`;
             }
-            return `\u0BA4\u0BB5\u0BB1\u0BBE\u0BA9 \u0B89\u0BB3\u0BCD\u0BB3\u0BC0\u0B9F\u0BC1: \u0B8E\u0BA4\u0BBF\u0BB0\u0BCD\u0BAA\u0BBE\u0BB0\u0BCD\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BA4\u0BC1 ${expected2}, \u0BAA\u0BC6\u0BB1\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BA4\u0BC1 ${received}`;
+            return `\u0BA4\u0BB5\u0BB1\u0BBE\u0BA9 \u0B89\u0BB3\u0BCD\u0BB3\u0BC0\u0B9F\u0BC1: \u0B8E\u0BA4\u0BBF\u0BB0\u0BCD\u0BAA\u0BBE\u0BB0\u0BCD\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BA4\u0BC1 ${expected}, \u0BAA\u0BC6\u0BB1\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BA4\u0BC1 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -11439,10 +11439,10 @@ var init_tg = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
-            return `\u0412\u0443\u0440\u0443\u0434\u0438 \u043D\u043E\u0434\u0443\u0440\u0443\u0441\u0442: ${expected2} \u0438\u043D\u0442\u0438\u0437\u043E\u0440 \u043C\u0435\u0440\u0430\u0444\u0442, ${received} \u0433\u0438\u0440\u0438\u0444\u0442\u0430 \u0448\u0443\u0434`;
+            return `\u0412\u0443\u0440\u0443\u0434\u0438 \u043D\u043E\u0434\u0443\u0440\u0443\u0441\u0442: ${expected} \u0438\u043D\u0442\u0438\u0437\u043E\u0440 \u043C\u0435\u0440\u0430\u0444\u0442, ${received} \u0433\u0438\u0440\u0438\u0444\u0442\u0430 \u0448\u0443\u0434`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -11560,13 +11560,13 @@ var init_th = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u0E1B\u0E23\u0E30\u0E40\u0E20\u0E17\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E44\u0E21\u0E48\u0E16\u0E39\u0E01\u0E15\u0E49\u0E2D\u0E07: \u0E04\u0E27\u0E23\u0E40\u0E1B\u0E47\u0E19 instanceof ${issue2.expected} \u0E41\u0E15\u0E48\u0E44\u0E14\u0E49\u0E23\u0E31\u0E1A ${received}`;
             }
-            return `\u0E1B\u0E23\u0E30\u0E40\u0E20\u0E17\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E44\u0E21\u0E48\u0E16\u0E39\u0E01\u0E15\u0E49\u0E2D\u0E07: \u0E04\u0E27\u0E23\u0E40\u0E1B\u0E47\u0E19 ${expected2} \u0E41\u0E15\u0E48\u0E44\u0E14\u0E49\u0E23\u0E31\u0E1A ${received}`;
+            return `\u0E1B\u0E23\u0E30\u0E40\u0E20\u0E17\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E44\u0E21\u0E48\u0E16\u0E39\u0E01\u0E15\u0E49\u0E2D\u0E07: \u0E04\u0E27\u0E23\u0E40\u0E1B\u0E47\u0E19 ${expected} \u0E41\u0E15\u0E48\u0E44\u0E14\u0E49\u0E23\u0E31\u0E1A ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -11679,10 +11679,10 @@ var init_tk = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
-            return `N\xE4dogry baha: gara\u015Fylan ${expected2} \xFDerine ${received} alyndy`;
+            return `N\xE4dogry baha: gara\u015Fylan ${expected} \xFDerine ${received} alyndy`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -11793,13 +11793,13 @@ var init_tr = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Ge\xE7ersiz de\u011Fer: beklenen instanceof ${issue2.expected}, al\u0131nan ${received}`;
             }
-            return `Ge\xE7ersiz de\u011Fer: beklenen ${expected2}, al\u0131nan ${received}`;
+            return `Ge\xE7ersiz de\u011Fer: beklenen ${expected}, al\u0131nan ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -11912,13 +11912,13 @@ var init_uk = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u041D\u0435\u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u0456 \u0432\u0445\u0456\u0434\u043D\u0456 \u0434\u0430\u043D\u0456: \u043E\u0447\u0456\u043A\u0443\u0454\u0442\u044C\u0441\u044F instanceof ${issue2.expected}, \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E ${received}`;
             }
-            return `\u041D\u0435\u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u0456 \u0432\u0445\u0456\u0434\u043D\u0456 \u0434\u0430\u043D\u0456: \u043E\u0447\u0456\u043A\u0443\u0454\u0442\u044C\u0441\u044F ${expected2}, \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E ${received}`;
+            return `\u041D\u0435\u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u0456 \u0432\u0445\u0456\u0434\u043D\u0456 \u0434\u0430\u043D\u0456: \u043E\u0447\u0456\u043A\u0443\u0454\u0442\u044C\u0441\u044F ${expected}, \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -12043,13 +12043,13 @@ var init_ur = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u063A\u0644\u0637 \u0627\u0646 \u067E\u0679: instanceof ${issue2.expected} \u0645\u062A\u0648\u0642\u0639 \u062A\u06BE\u0627\u060C ${received} \u0645\u0648\u0635\u0648\u0644 \u06C1\u0648\u0627`;
             }
-            return `\u063A\u0644\u0637 \u0627\u0646 \u067E\u0679: ${expected2} \u0645\u062A\u0648\u0642\u0639 \u062A\u06BE\u0627\u060C ${received} \u0645\u0648\u0635\u0648\u0644 \u06C1\u0648\u0627`;
+            return `\u063A\u0644\u0637 \u0627\u0646 \u067E\u0679: ${expected} \u0645\u062A\u0648\u0642\u0639 \u062A\u06BE\u0627\u060C ${received} \u0645\u0648\u0635\u0648\u0644 \u06C1\u0648\u0627`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -12164,13 +12164,13 @@ var init_uz = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `Noto\u2018g\u2018ri kirish: kutilgan instanceof ${issue2.expected}, qabul qilingan ${received}`;
             }
-            return `Noto\u2018g\u2018ri kirish: kutilgan ${expected2}, qabul qilingan ${received}`;
+            return `Noto\u2018g\u2018ri kirish: kutilgan ${expected}, qabul qilingan ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -12284,13 +12284,13 @@ var init_vi = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u0110\u1EA7u v\xE0o kh\xF4ng h\u1EE3p l\u1EC7: mong \u0111\u1EE3i instanceof ${issue2.expected}, nh\u1EADn \u0111\u01B0\u1EE3c ${received}`;
             }
-            return `\u0110\u1EA7u v\xE0o kh\xF4ng h\u1EE3p l\u1EC7: mong \u0111\u1EE3i ${expected2}, nh\u1EADn \u0111\u01B0\u1EE3c ${received}`;
+            return `\u0110\u1EA7u v\xE0o kh\xF4ng h\u1EE3p l\u1EC7: mong \u0111\u1EE3i ${expected}, nh\u1EADn \u0111\u01B0\u1EE3c ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -12405,13 +12405,13 @@ var init_zh_CN = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u65E0\u6548\u8F93\u5165\uFF1A\u671F\u671B instanceof ${issue2.expected}\uFF0C\u5B9E\u9645\u63A5\u6536 ${received}`;
             }
-            return `\u65E0\u6548\u8F93\u5165\uFF1A\u671F\u671B ${expected2}\uFF0C\u5B9E\u9645\u63A5\u6536 ${received}`;
+            return `\u65E0\u6548\u8F93\u5165\uFF1A\u671F\u671B ${expected}\uFF0C\u5B9E\u9645\u63A5\u6536 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -12523,13 +12523,13 @@ var init_zh_TW = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\u7121\u6548\u7684\u8F38\u5165\u503C\uFF1A\u9810\u671F\u70BA instanceof ${issue2.expected}\uFF0C\u4F46\u6536\u5230 ${received}`;
             }
-            return `\u7121\u6548\u7684\u8F38\u5165\u503C\uFF1A\u9810\u671F\u70BA ${expected2}\uFF0C\u4F46\u6536\u5230 ${received}`;
+            return `\u7121\u6548\u7684\u8F38\u5165\u503C\uFF1A\u9810\u671F\u70BA ${expected}\uFF0C\u4F46\u6536\u5230 ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -12644,13 +12644,13 @@ var init_yo = __esm({
       return (issue2) => {
         switch (issue2.code) {
           case "invalid_type": {
-            const expected2 = TypeDictionary[issue2.expected] ?? issue2.expected;
+            const expected = TypeDictionary[issue2.expected] ?? issue2.expected;
             const receivedType = parsedType(issue2.input);
             const received = TypeDictionary[receivedType] ?? receivedType;
             if (/^[A-Z]/.test(issue2.expected)) {
               return `\xCCb\xE1w\u1ECDl\xE9 a\u1E63\xEC\u1E63e: a n\xED l\xE1ti fi instanceof ${issue2.expected}, \xE0m\u1ECD\u0300 a r\xED ${received}`;
             }
-            return `\xCCb\xE1w\u1ECDl\xE9 a\u1E63\xEC\u1E63e: a n\xED l\xE1ti fi ${expected2}, \xE0m\u1ECD\u0300 a r\xED ${received}`;
+            return `\xCCb\xE1w\u1ECDl\xE9 a\u1E63\xEC\u1E63e: a n\xED l\xE1ti fi ${expected}, \xE0m\u1ECD\u0300 a r\xED ${received}`;
           }
           case "invalid_value":
             if (issue2.values.length === 1)
@@ -15470,8 +15470,8 @@ function describe(description) {
   const ch = new $ZodCheck({ check: "describe" });
   ch._zod.onattach = [
     (inst) => {
-      const existing2 = globalRegistry.get(inst) ?? {};
-      globalRegistry.add(inst, { ...existing2, description });
+      const existing = globalRegistry.get(inst) ?? {};
+      globalRegistry.add(inst, { ...existing, description });
     }
   ];
   ch._zod.check = () => {
@@ -15483,8 +15483,8 @@ function meta(metadata) {
   const ch = new $ZodCheck({ check: "meta" });
   ch._zod.onattach = [
     (inst) => {
-      const existing2 = globalRegistry.get(inst) ?? {};
-      globalRegistry.add(inst, { ...existing2, ...metadata });
+      const existing = globalRegistry.get(inst) ?? {};
+      globalRegistry.add(inst, { ...existing, ...metadata });
     }
   ];
   ch._zod.check = () => {
@@ -15692,8 +15692,8 @@ function extractDefs(ctx, schema) {
   for (const entry of ctx.seen.entries()) {
     const id = ctx.metadataRegistry.get(entry[0])?.id;
     if (id) {
-      const existing2 = idToSchema.get(id);
-      if (existing2 && existing2 !== entry[0]) {
+      const existing = idToSchema.get(id);
+      if (existing && existing !== entry[0]) {
         throw new Error(`Duplicate schema id "${id}" detected during JSON Schema conversion. Two different schemas cannot share the same id when converted together.`);
       }
       idToSchema.set(id, entry[0]);
@@ -15965,9 +15965,9 @@ function finalize(ctx, schema) {
           const allOf = json9?.allOf;
           if (!Array.isArray(allOf))
             continue;
-          const existing2 = carriers.get(allOf);
-          if (existing2)
-            existing2.push(json9);
+          const existing = carriers.get(allOf);
+          if (existing)
+            existing.push(json9);
           else
             carriers.set(allOf, [json9]);
         }
@@ -20846,14 +20846,14 @@ var init_aliases = __esm({
 // packages/core/src/associations.ts
 function projectAssociations(associated, aliases = {}) {
   const seen = /* @__PURE__ */ new Set();
-  const projected = [];
+  const projected2 = [];
   for (const entry of associated) {
     const hash2 = resolveAlias(entry.hash, aliases);
     if (seen.has(hash2)) continue;
     seen.add(hash2);
-    projected.push({ hash: hash2, kind: entry.kind });
+    projected2.push({ hash: hash2, kind: entry.kind });
   }
-  return projected.some(({ kind: kind2 }) => kind2 === "key-context") ? projected : projected.map(associationHash);
+  return projected2.some(({ kind: kind2 }) => kind2 === "key-context") ? projected2 : projected2.map(associationHash);
 }
 var associationKindSchema, associationEntrySchema, associationSchema, associationHash;
 var init_associations = __esm({
@@ -22612,14 +22612,14 @@ function freezeFormula(formula, english, numbers, translations) {
   }
   return fallback.length ? { value: frozen, fallback: fallback.sort(), variables: Object.fromEntries(values) } : frozen;
 }
-function frozenVariablesAgree(text, expected2, resolve4) {
+function frozenVariablesAgree(text, expected, resolve4) {
   if (markupImports(text).length) return false;
   const definitions = numberVariables(text);
   const names = [
     ...definitions.map((entry) => entry.name),
     ...variableReferences(text).map((ref) => ref.name)
   ];
-  return Object.entries(expected2).every(([name2, value2]) => {
+  return Object.entries(expected).every(([name2, value2]) => {
     if (names.some((other) => other !== name2 && (other.startsWith(name2) || name2.startsWith(other))))
       return false;
     const own2 = definitions.filter((entry) => entry.name === name2);
@@ -23071,12 +23071,12 @@ var init_model = __esm({
     }).strict().superRefine((record3, ctx) => {
       if (!validGlobalName(record3.kind, record3.name))
         ctx.addIssue({ code: "custom", message: "Name cannot round-trip through the resolver" });
-      for (const [lang, definition2] of Object.entries(record3.definitions)) {
-        if (definition2.provenance && (definition2.provenance.lang !== lang || definition2.provenance.hash !== globalAggregateHash(record3.kind)))
+      for (const [lang, definition] of Object.entries(record3.definitions)) {
+        if (definition.provenance && (definition.provenance.lang !== lang || definition.provenance.hash !== globalAggregateHash(record3.kind)))
           ctx.addIssue({ code: "custom", message: "Definition provenance kind/language mismatch" });
-        if (record3.kind === "variables" && /[\r\n]/.test(definition2.body))
+        if (record3.kind === "variables" && /[\r\n]/.test(definition.body))
           ctx.addIssue({ code: "custom", message: "Variables must fit on one line" });
-        if (record3.kind !== "variables" && !definition2.body.trim())
+        if (record3.kind !== "variables" && !definition.body.trim())
           ctx.addIssue({ code: "custom", message: "Title and export bodies must not be empty" });
       }
     });
@@ -23989,8 +23989,8 @@ var init_schemas4 = __esm({
 // packages/core/src/schedule/digest.ts
 async function sha256(text) {
   const bytes = new TextEncoder().encode(text);
-  const digest6 = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest6), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const digest5 = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest5), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 function approvedProposal({ base, proposed }) {
   if (base === null) return withoutTranslations(proposed);
@@ -24711,7 +24711,7 @@ import { execFileSync as execFileSync3 } from "node:child_process";
 import { createHash as createHash10 } from "node:crypto";
 import { mkdtempSync as mkdtempSync3, readFileSync as readFileSync2, writeFileSync as writeFileSync2, mkdirSync as mkdirSync2, rmSync as rmSync3, realpathSync as realpathSync2 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { dirname, join as join4, resolve as resolve3 } from "node:path";
+import { dirname, join as join3, resolve as resolve3 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // scripts/publisher/childProcess.mjs
@@ -24798,15 +24798,15 @@ var LocalRepository = class {
     const tree = Object.fromEntries(
       this.git(["ls-tree", "-rz", "--full-tree", commit2]).split("\0").filter(Boolean).map((line) => {
         const tab = line.indexOf("	");
-        const [mode, type, oid6] = line.slice(0, tab).split(" ");
+        const [mode, type, oid5] = line.slice(0, tab).split(" ");
         if (!this.preserveModes && (mode !== "100644" || type !== "blob"))
           throw new Error("Only plain blob trees supported");
-        return [line.slice(tab + 1), oid6];
+        return [line.slice(tab + 1), oid5];
       })
     );
     this.trees.set(commit2, tree);
     const bulk = Object.keys(tree).filter((path) => bulkPath.test(path)).map((path) => tree[path]);
-    for (const oid6 of bulk) this.bulk.set(oid6, bulk);
+    for (const oid5 of bulk) this.bulk.set(oid5, bulk);
     return { ...tree };
   }
   /**
@@ -24814,45 +24814,45 @@ var LocalRepository = class {
    * that is missing or not a blob stays uncached, so blob() still fails on it when it is used.
    */
   readBulk(bulk) {
-    const oids = [...new Set(bulk)].filter((oid6) => !this.blobs.has(oid6));
-    const output2 = this.gitBytes(["cat-file", "--batch"], oids.map((oid6) => `${oid6}
+    const oids = [...new Set(bulk)].filter((oid5) => !this.blobs.has(oid5));
+    const output2 = this.gitBytes(["cat-file", "--batch"], oids.map((oid5) => `${oid5}
 `).join(""));
     const read = /* @__PURE__ */ new Map();
     let at = 0;
-    for (const oid6 of oids) {
+    for (const oid5 of oids) {
       const end = output2.indexOf("\n", at);
       const header = end < 0 ? "" : output2.toString("latin1", at, end);
       at = end + 1;
-      if (header === `${oid6} missing`) continue;
+      if (header === `${oid5} missing`) continue;
       const [, named, type, size] = /^([0-9a-f]{40}) ([a-z]+) (\d+)$/.exec(header) ?? [];
       const stop = at + Number(size);
-      if (named !== oid6 || output2[stop] !== 10) throw new Error("Unexpected Git batch output");
-      if (type === "blob") read.set(oid6, output2.toString("utf8", at, stop));
+      if (named !== oid5 || output2[stop] !== 10) throw new Error("Unexpected Git batch output");
+      if (type === "blob") read.set(oid5, output2.toString("utf8", at, stop));
       at = stop + 1;
     }
     if (at !== output2.length) throw new Error("Unexpected Git batch output");
-    for (const [oid6, bytes] of read) this.blobs.set(oid6, bytes);
+    for (const [oid5, bytes] of read) this.blobs.set(oid5, bytes);
   }
   treeModes(commit2) {
     return Object.fromEntries(
       this.git(["ls-tree", "-rtz", "--full-tree", commit2]).split("\0").filter(Boolean).flatMap((line) => {
         const tab = line.indexOf("	");
-        const [mode, type, oid6] = line.slice(0, tab).split(" ");
-        return type === "tree" && oid6 !== emptyTreeOid ? [] : [[line.slice(tab + 1), mode]];
+        const [mode, type, oid5] = line.slice(0, tab).split(" ");
+        return type === "tree" && oid5 !== emptyTreeOid ? [] : [[line.slice(tab + 1), mode]];
       })
     );
   }
-  blob(oid6) {
-    if (!this.blobs.has(oid6) && this.bulk.has(oid6)) this.readBulk(this.bulk.get(oid6));
-    if (!this.blobs.has(oid6)) this.blobs.set(oid6, this.git(["cat-file", "blob", oid6]));
-    return this.blobs.get(oid6);
+  blob(oid5) {
+    if (!this.blobs.has(oid5) && this.bulk.has(oid5)) this.readBulk(this.bulk.get(oid5));
+    if (!this.blobs.has(oid5)) this.blobs.set(oid5, this.git(["cat-file", "blob", oid5]));
+    return this.blobs.get(oid5);
   }
   writeBlob(bytes) {
     const buffer = Buffer.from(bytes);
-    const oid6 = createHash("sha1").update(`blob ${buffer.length}\0`).update(buffer).digest("hex");
-    if (!this.blobs.has(oid6)) this.unwritten.set(oid6, buffer);
-    this.blobs.set(oid6, bytes);
-    return oid6;
+    const oid5 = createHash("sha1").update(`blob ${buffer.length}\0`).update(buffer).digest("hex");
+    if (!this.blobs.has(oid5)) this.unwritten.set(oid5, buffer);
+    this.blobs.set(oid5, bytes);
+    return oid5;
   }
   /** Import the waiting blobs (no refs). Git itself must name every one of them. */
   writeBlobs() {
@@ -24871,7 +24871,7 @@ get-mark :${index + 1}
       ["fast-import", "--quiet", "--done"],
       Buffer.concat([...stream, Buffer.from("done\n")])
     );
-    if (stored.toString() !== [...this.unwritten.keys()].map((oid6) => `${oid6}
+    if (stored.toString() !== [...this.unwritten.keys()].map((oid5) => `${oid5}
 `).join(""))
       throw new Error("Unexpected Git import output");
     this.unwritten.clear();
@@ -24897,9 +24897,9 @@ get-mark :${index + 1}
       this.git(["read-tree", "--empty"], void 0, env);
       this.git(
         ["update-index", "-z", "--index-info"],
-        Object.entries(tree).sort().map(([p, oid6]) => {
+        Object.entries(tree).sort().map(([p, oid5]) => {
           if (/[\0\n\t]/.test(p)) throw new Error("Invalid tree path");
-          return `${modes.get(p) ?? "100644"} ${oid6}	${p}\0`;
+          return `${modes.get(p) ?? "100644"} ${oid5}	${p}\0`;
         }).join(""),
         env
       );
@@ -24932,12 +24932,12 @@ get-mark :${index + 1}
     const refs = [...updates, ...verify4].map(({ ref }) => ref);
     if (updates.length !== 2 || new Set(refs).size !== refs.length || refs.some((ref) => !/^refs\/heads\/[A-Za-z0-9/_-]+$/.test(ref)) || updates.some(
       ({ old, next }) => !/^[a-f0-9]{40}$/.test(old) || !/^[a-f0-9]{40}$/.test(next)
-    ) || verify4.some(({ oid: oid6 }) => !/^[a-f0-9]{40}$/.test(oid6)))
+    ) || verify4.some(({ oid: oid5 }) => !/^[a-f0-9]{40}$/.test(oid5)))
       throw new Error("Invalid atomic publication");
     const commands = [
       "start",
       ...updates.map(({ ref, old, next }) => `update ${ref} ${next} ${old}`),
-      ...verify4.map(({ ref, oid: oid6 }) => `verify ${ref} ${oid6}`),
+      ...verify4.map(({ ref, oid: oid5 }) => `verify ${ref} ${oid5}`),
       "prepare",
       "commit",
       ""
@@ -25722,9 +25722,9 @@ function markupDefinitions(text) {
 function findGlobalNameClashes(text, globals) {
   const variables = extractVariables(globals.variables);
   const titles = extractBlocks(globals.titles, "title");
-  return markupDefinitions(text).filter((definition2) => {
-    if (definition2.kind === "variable") globals.onVariable?.(definition2.name);
-    return Object.hasOwn(definition2.kind === "variable" ? variables : titles, definition2.name);
+  return markupDefinitions(text).filter((definition) => {
+    if (definition.kind === "variable") globals.onVariable?.(definition.name);
+    return Object.hasOwn(definition.kind === "variable" ? variables : titles, definition.name);
   });
 }
 function describeGlobalClash(clash) {
@@ -27462,8 +27462,8 @@ function publishableHashInput(tooltip, aliases = {}) {
 }
 async function publishableHash(tooltip, aliases = {}) {
   const bytes = new TextEncoder().encode(publishableHashInput(tooltip, aliases));
-  const digest6 = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest6), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const digest5 = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest5), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 async function legacyPublishableHash(tooltip) {
   const parsed = tooltipSchema.parse(tooltip);
@@ -27476,8 +27476,8 @@ async function legacyPublishableHash(tooltip) {
       custom: customFacts(parsed.custom)
     })
   );
-  const digest6 = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest6), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const digest5 = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest5), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 // packages/core/src/index.ts
@@ -27682,8 +27682,8 @@ function scopedPublishRequestIntentDigest(value2) {
 }
 async function translationReviewDigest(value2) {
   const bytes = new TextEncoder().encode(stableStringify(value2));
-  const digest6 = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest6), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const digest5 = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest5), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 // packages/core/src/translationPublish.ts
@@ -27805,9 +27805,9 @@ function composeGlobalTranslation(live, lang, entry) {
   return { ...live, definitions };
 }
 function verifyTranslationPublishTree(before, after, allowed2) {
-  for (const [path, oid6] of allowed2) {
+  for (const [path, oid5] of allowed2) {
     const actual = Object.hasOwn(after, path) ? after[path] : null;
-    if (actual !== oid6) return { ok: false, path };
+    if (actual !== oid5) return { ok: false, path };
   }
   for (const path of Object.keys(before)) {
     if (!allowed2.has(path) && (!Object.hasOwn(after, path) || before[path] !== after[path]))
@@ -27822,11 +27822,12 @@ function verifyTranslationPublishTree(before, after, allowed2) {
 // packages/core/src/currentSaveStage.ts
 init_zod();
 init_publishRequest();
+init_model();
 init_schemas3();
 var currentSaveStagingCapability = "currentSaveStagingV1";
 var currentSavePartBytes = 32 * 1024;
 var currentSaveMaxParts = 512;
-var currentSaveStartsPerHour = 30;
+var currentSaveStartsPerHour = 120;
 var currentSaveStartWindow = 60 * 6e4;
 var currentSaveStageLifetime = 24 * 60 * 6e4;
 var currentSaveSha = external_exports.string().regex(/^[0-9a-f]{40}$/);
@@ -27862,6 +27863,11 @@ var envelope = external_exports.object({
   sig: external_exports.string().regex(/^[A-Za-z0-9+/]{86}==$/)
 }).strict();
 var record2 = external_exports.object({ requester: requester2, updatedAt: timestampSchema }).strict();
+var currentSaveRefusal = external_exports.union([
+  external_exports.object({ hash: external_exports.number().int().nonnegative() }).strict(),
+  external_exports.object({ global: globalIdSchema }).strict()
+]);
+var failure2 = { error: external_exports.string().max(2e3), details: currentSaveRefusal.optional() };
 var outcome = external_exports.discriminatedUnion("status", [
   external_exports.object({
     status: external_exports.literal("saved"),
@@ -27869,7 +27875,7 @@ var outcome = external_exports.discriminatedUnion("status", [
     savedAt: external_exports.number().int().positive()
   }),
   external_exports.object({ status: external_exports.literal("conflicts"), head: currentSaveSha }),
-  external_exports.object({ status: external_exports.literal("failed"), error: external_exports.string().max(2e3) }),
+  external_exports.object({ status: external_exports.literal("failed"), ...failure2 }),
   external_exports.object({ status: external_exports.literal("queued") })
 ]);
 var currentSaveStageRecord = external_exports.discriminatedUnion("status", [
@@ -27881,7 +27887,7 @@ var currentSaveStageRecord = external_exports.discriminatedUnion("status", [
     savedAt: external_exports.number().int().positive()
   }),
   record2.extend({ status: external_exports.literal("conflicts") }),
-  record2.extend({ status: external_exports.literal("failed"), error: external_exports.string().max(2e3) })
+  record2.extend({ status: external_exports.literal("failed"), ...failure2 })
 ]);
 var currentSaveUploadUsage = external_exports.object({
   active: external_exports.object({ requestId: publishOpIdSchema, parts: partCount }).strict().nullable(),
@@ -28090,8 +28096,8 @@ async function inactiveRemovalHash(hash2) {
   return sha2562(inactiveRemovalInput(hash2));
 }
 async function sha2562(text) {
-  const digest6 = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest6), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const digest5 = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest5), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 var withoutEnglish = (tooltip) => tooltip.hash > 3 && !tooltip.text.en?.text.trim();
 function clearedState(tooltip, marker2, removalMarker2, publishedEnglish) {
@@ -28317,6 +28323,14 @@ var globalImpactHeaderSchema = external_exports.object({
   mode: external_exports.enum(["authored", "live"])
 }).strict();
 
+// packages/core/src/globals/document.ts
+init_zod();
+
+// packages/core/src/globalsRelease/compose.ts
+init_languages();
+init_contentHash();
+init_model();
+
 // packages/core/src/globals/projection.ts
 init_contentHash();
 init_prepare();
@@ -28435,9 +28449,9 @@ function inventoryGlobals(aggregates, source2, allocateId) {
     layouts.push(layout);
   }
   const store = globalStoreSchema.parse({ version: 1, entries, aggregates: layouts });
-  const projected = projectGlobals(store);
+  const projected2 = projectGlobals(store);
   for (const input2 of aggregates) {
-    const output2 = projected[String(input2.hash)];
+    const output2 = projected2[String(input2.hash)];
     if (stableStringify(output2.text) !== stableStringify(input2.text))
       throw new Error(`Aggregate ${input2.hash} did not round-trip exactly`);
   }
@@ -28452,20 +28466,20 @@ function projectGlobals(input2) {
     const kind2 = globalAggregateKind(aggregate.document.hash);
     for (const [language, layout] of Object.entries(aggregate.languages)) {
       const lang = language;
-      const expected2 = [];
+      const expected = [];
       const raw = layout.segments.map((segment) => {
         if ("literal" in segment) return segment.literal;
         const entry = entries.get(segment.entryId);
-        const definition2 = entry.definitions[lang];
-        expected2.push({ name: entry.name, body: definition2.body });
-        const body2 = kind2 === "variables" && definition2.body === "" ? "empty" : definition2.body;
+        const definition = entry.definitions[lang];
+        expected.push({ name: entry.name, body: definition.body });
+        const body2 = kind2 === "variables" && definition.body === "" ? "empty" : definition.body;
         return segment.beforeName + entry.name + segment.afterName + body2 + segment.afterBody;
       }).join("");
       const parsed = declarations(raw, kind2);
-      if (JSON.stringify(parsed.map(({ name: name2, body: body2 }) => ({ name: name2, body: body2 }))) !== JSON.stringify(expected2))
+      if (JSON.stringify(parsed.map(({ name: name2, body: body2 }) => ({ name: name2, body: body2 }))) !== JSON.stringify(expected))
         throw new Error("Projection recipe changed declaration identity or body");
       const resolved = kind2 === "variables" ? extractVariables(raw.replace(/\r/g, "")) : extractBlocks(raw.replace(/\r/g, ""), kind2 === "exports" ? "export" : "title");
-      for (const { name: name2, body: body2 } of expected2) {
+      for (const { name: name2, body: body2 } of expected) {
         if (resolved[name2] !== body2.replace(/\r/g, ""))
           throw new Error(`Projection changes resolver semantics for ${name2}`);
       }
@@ -28474,6 +28488,198 @@ function projectGlobals(input2) {
     result[aggregate.document.hash] = tooltipSchema.parse({ ...aggregate.document, text });
   }
   return result;
+}
+
+// packages/core/src/globalsRelease/compose.ts
+function reconcileGlobalStore(layout, entries, { preserveNewLanguageSourceStamp = false } = {}) {
+  const aggregates = structuredClone(layout);
+  for (const aggregate of aggregates) {
+    const kind2 = globalAggregateKind(aggregate.document.hash);
+    for (const lang of languages2) {
+      const definitions = entries.filter(
+        (entry) => !entry.tombstone && entry.kind === kind2 && entry.definitions[lang]
+      );
+      let cell = aggregate.languages[lang];
+      const latest2 = definitions.map((entry) => entry.definitions[lang]).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).at(-1);
+      if (!cell && latest2) {
+        const definition = preserveNewLanguageSourceStamp ? latest2 : definitions[0].definitions[lang];
+        const { updatedAt, updatedBy, sourceUpdatedAt } = definition;
+        cell = aggregate.languages[lang] = {
+          metadata: {
+            updatedAt,
+            updatedBy,
+            ...preserveNewLanguageSourceStamp && sourceUpdatedAt !== void 0 && {
+              sourceUpdatedAt
+            }
+          },
+          segments: [{ literal: "" }]
+        };
+      }
+      if (!cell) continue;
+      if (latest2 && Date.parse(latest2.updatedAt) > Date.parse(cell.metadata.updatedAt)) {
+        const {
+          body: _body,
+          revision: _revision,
+          provenance: _provenance,
+          sourceRevision: _sourceRevision,
+          ...metadata
+        } = latest2;
+        void _body;
+        void _revision;
+        void _provenance;
+        void _sourceRevision;
+        cell.metadata = metadata;
+      }
+      const valid = new Set(definitions.map((entry) => entry.id));
+      cell.segments = cell.segments.filter(
+        (segment) => !("entryId" in segment) || valid.has(segment.entryId)
+      );
+      const present = new Set(
+        cell.segments.flatMap((segment) => "entryId" in segment ? [segment.entryId] : [])
+      );
+      for (const entry of definitions) {
+        if (present.has(entry.id)) continue;
+        cell.segments.push(
+          { literal: "\n" },
+          {
+            entryId: entry.id,
+            beforeName: kind2 === "variables" ? "var " : kind2 === "exports" ? "export " : "title ",
+            afterName: kind2 === "variables" ? " = " : " (\n",
+            afterBody: kind2 === "variables" ? "" : "\n)"
+          }
+        );
+      }
+    }
+  }
+  const result = globalStoreSchema.parse({ version: 1, entries, aggregates });
+  projectGlobals(result);
+  return result;
+}
+function composeGlobalRelease(published, saved, ids) {
+  globalStoreSchema.parse(published);
+  globalStoreSchema.parse(saved);
+  if (new Set(ids).size !== ids.length) throw new Error("Duplicate release global");
+  const replacements = new Map(
+    saved.entries.filter((entry) => ids.includes(entry.id)).map((entry) => [entry.id, entry])
+  );
+  if (replacements.size !== ids.length) throw new Error("Deleted release dependency");
+  const entries = published.entries.map((entry) => replacements.get(entry.id) ?? entry);
+  for (const entry of replacements.values())
+    if (!entries.some((old) => old.id === entry.id)) entries.push(entry);
+  return reconcileGlobalStore(published.aggregates, entries);
+}
+
+// packages/core/src/globals/document.ts
+init_languages();
+init_braces();
+init_syntax();
+init_schemas3();
+init_model();
+var globalDocumentCategory = "globals";
+function globalDocument(record3) {
+  const named = { name: record3.name, categoryId: globalDocumentCategory };
+  const text = {};
+  for (const [lang, definition] of Object.entries(record3.definitions))
+    text[lang] = {
+      text: definition.body,
+      updatedAt: definition.updatedAt,
+      updatedBy: definition.updatedBy,
+      ...definition.sourceUpdatedAt && { sourceUpdatedAt: definition.sourceUpdatedAt }
+    };
+  const document = {
+    hash: globalAggregateHash(record3.kind),
+    custom: named,
+    associated: [],
+    text
+  };
+  return record3.tombstone ? removedGlobalDocument(document, record3.tombstone.at) : document;
+}
+function removedGlobalDocument(document, removedAt) {
+  return {
+    ...document,
+    archive: { removedAt, lastSeen: { ...document.custom, manifestVersion: "" } }
+  };
+}
+var globalChangeSchema = external_exports.object({ id: globalIdSchema, base: tooltipSchema.nullable(), next: tooltipSchema }).strict().refine(
+  ({ base, next }) => [1, 2, 3].includes(next.hash) && !!next.custom?.name && (!base || base.hash === next.hash && !!base.custom?.name && !base.archive),
+  { message: "Invalid global change" }
+);
+var globalNameLimit = 128;
+var globalBodyLimit = 8192;
+function globalNameIssue(kind2, name2) {
+  if (kind2 === "variables" && name2 === "e") return "The legacy enhanced arrow name is reserved";
+  if (name2.length > globalNameLimit || !validGlobalName(kind2, name2) || kind2 === "variables" && reservedNamePattern.test(name2))
+    return `${name2}: this name cannot be used for a global`;
+}
+function globalBodyIssue(kind2, name2, body2) {
+  if (body2.length > globalBodyLimit)
+    return `${name2}: this text is longer than ${globalBodyLimit} characters`;
+  if (kind2 !== "variables" && !body2.trim()) return `${name2}: write a text first`;
+  const block = kind2 === "exports" ? "export" : "title";
+  const text = kind2 === "variables" ? `var ${name2} = ${body2 || "empty"}` : `${block} ${name2} (
+${body2}
+)`;
+  const parsed = kind2 === "variables" ? extractVariables(text) : extractBlocks(text, block);
+  if (/\r/.test(body2) || kind2 === "variables" && /\n/.test(body2) || parsed[name2] !== body2 || // Comment delimiters would change the declaration after resolver preparation.
+  /\/\*|\*\/|(^|\s)\/\//.test(body2))
+    return `${name2}: this text cannot be stored in a global`;
+}
+function globalLibraries(tooltips, changes) {
+  let sequence = 0;
+  const newId = () => `g_local${String(++sequence).padStart(6, "0")}`;
+  const { entries, aggregates } = inventoryGlobals(
+    [1, 2, 3].map((hash2) => tooltips[hash2] ?? { hash: hash2, associated: [], text: {} }),
+    {
+      repository: "local",
+      revision: "saved",
+      locate: (hash2, lang) => ({ path: `tooltips/${hash2}.json`, selector: ["text", lang, "text"] })
+    },
+    newId
+  );
+  const renames = [];
+  for (const { base, next } of changes) {
+    const kind2 = globalAggregateKind(next.hash);
+    const name2 = next.custom.name;
+    let entry = entries.find(
+      (item) => item.kind === kind2 && !item.tombstone && item.name === base?.custom?.name
+    );
+    if (next.archive) {
+      if (entry) entry.tombstone = { by: "draft", at: next.archive.removedAt };
+      continue;
+    }
+    const taken = entries.some(
+      (item) => item !== entry && item.kind === kind2 && !item.tombstone && item.name === name2
+    );
+    const named = !taken && !(entry?.name === name2 ? void 0 : globalNameIssue(kind2, name2));
+    if (!entry) {
+      if (!named) continue;
+      entry = { version: 1, id: newId(), kind: kind2, name: name2, revision: "draft", definitions: {}, nameHistory: [] };
+      entries.push(entry);
+    }
+    if (named && entry.name !== name2) {
+      renames.push({ kind: kind2, from: entry.name, to: name2 });
+      entry.name = name2;
+    }
+    for (const lang of languages2) {
+      const cell = next.text[lang];
+      if (cell?.text === entry.definitions[lang]?.body) continue;
+      if (!cell) delete entry.definitions[lang];
+      else if (!globalBodyIssue(kind2, entry.name, cell.text))
+        entry.definitions[lang] = {
+          body: cell.text,
+          revision: "draft",
+          updatedAt: cell.updatedAt,
+          updatedBy: cell.updatedBy
+        };
+    }
+  }
+  if (renames.length)
+    for (const entry of entries)
+      for (const definition of Object.values(entry.definitions))
+        definition.body = rewriteGlobalRenames(definition.body, renames);
+  return projectGlobals(
+    reconcileGlobalStore(aggregates, entries, { preserveNewLanguageSourceStamp: true })
+  );
 }
 
 // packages/core/src/globals/transition.ts
@@ -28520,11 +28726,11 @@ function assertGlobalTransition(beforeInput, afterInput, tooltips) {
       throw new Error("Rename must append the previous identity to name history");
     if (next.name === old.name && stableStringify(next.nameHistory) !== stableStringify(old.nameHistory))
       throw new Error("Name history is append-only on rename");
-    for (const [lang, definition2] of Object.entries(old.definitions)) {
+    for (const [lang, definition] of Object.entries(old.definitions)) {
       const replacement = next.definitions[lang];
-      if (replacement && stableStringify(definition2.provenance ?? null) !== stableStringify(replacement.provenance ?? null))
+      if (replacement && stableStringify(definition.provenance ?? null) !== stableStringify(replacement.provenance ?? null))
         throw new Error("Migration ancestry is immutable");
-      if (replacement && stableStringify(definition2) !== stableStringify(replacement) && definition2.revision === replacement.revision)
+      if (replacement && stableStringify(definition) !== stableStringify(replacement) && definition.revision === replacement.revision)
         throw new Error("Changed definition requires a new revision");
     }
   }
@@ -28532,7 +28738,7 @@ function assertGlobalTransition(beforeInput, afterInput, tooltips) {
     if (entry.tombstone) continue;
     if (entry.kind === "variables" && reservedNamePattern.test(entry.name))
       throw new Error("Generated variable names are reserved");
-    if (entry.kind === "variables" && entry.name === "e" && Object.values(entry.definitions).some((definition2) => definition2.body !== "\u{1F845}"))
+    if (entry.kind === "variables" && entry.name === "e" && Object.values(entry.definitions).some((definition) => definition.body !== "\u{1F845}"))
       throw new Error("The legacy enhanced arrow value is protected");
   }
   for (const mode of ["authored", "live"]) {
@@ -28578,20 +28784,6 @@ init_inPlaceReview();
 // packages/core/src/globalsRelease/model.ts
 init_zod();
 init_model();
-var oid3 = external_exports.string().regex(/^[a-f0-9]{40}$/);
-var digest4 = external_exports.string().regex(/^[a-f0-9]{64}$/);
-var globalSourcesSchema = external_exports.object({
-  authored: oid3,
-  definitions: oid3,
-  projections: oid3,
-  config: oid3,
-  live: oid3,
-  upcoming: oid3,
-  aliases: oid3,
-  generator: oid3,
-  fallback: digest4,
-  resolver: digest4
-}).strict();
 var globalLayoutSchema = external_exports.object({ version: external_exports.literal(1), aggregates: globalStoreSchema.shape.aggregates }).strict().refine(
   (layout) => (layout.aggregates.length === 2 || layout.aggregates.length === 3) && new Set(layout.aggregates.map((aggregate) => aggregate.document.hash)).size === layout.aggregates.length && layout.aggregates.every((aggregate) => [1, 2, 3].includes(aggregate.document.hash)) && [2, 3].every(
     (hash2) => layout.aggregates.some((aggregate) => aggregate.document.hash === hash2)
@@ -28615,273 +28807,6 @@ var globalsReleasePaths = {
   published: (destination) => `globals/live/${destination}.json`
 };
 var emptyGitTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-async function globalIdentityDigest(value2, algorithm = "SHA-256") {
-  const bytes = new TextEncoder().encode(JSON.stringify(value2));
-  return [...new Uint8Array(await crypto.subtle.digest(algorithm, bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-async function observeGlobalSources(input2) {
-  for (const value2 of Object.values(input2)) if (value2 !== null) oid3.parse(value2);
-  return globalSourcesSchema.parse({
-    authored: input2.authored,
-    definitions: input2.definitions,
-    projections: await globalIdentityDigest(
-      [1, input2.projections, input2.layout, input2.published],
-      "SHA-1"
-    ),
-    config: input2.config,
-    live: input2.live,
-    upcoming: input2.upcoming,
-    aliases: await globalIdentityDigest(
-      [1, input2.aliasGroups, input2.sandboxPointers, input2.generator],
-      "SHA-1"
-    ),
-    generator: input2.generator,
-    fallback: await globalIdentityDigest([
-      1,
-      "exportLegacy/globalSourceText",
-      input2.resolverRevision
-    ]),
-    resolver: await globalIdentityDigest([1, "calculateGlobalImpact", input2.resolverRevision])
-  });
-}
-
-// packages/core/src/globalsRelease/compose.ts
-init_languages();
-init_contentHash();
-init_model();
-function reconcileGlobalStore(layout, entries, { preserveNewLanguageSourceStamp = false } = {}) {
-  const aggregates = structuredClone(layout);
-  for (const aggregate of aggregates) {
-    const kind2 = globalAggregateKind(aggregate.document.hash);
-    for (const lang of languages2) {
-      const definitions = entries.filter(
-        (entry) => !entry.tombstone && entry.kind === kind2 && entry.definitions[lang]
-      );
-      let cell = aggregate.languages[lang];
-      const latest = definitions.map((entry) => entry.definitions[lang]).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).at(-1);
-      if (!cell && latest) {
-        const definition2 = preserveNewLanguageSourceStamp ? latest : definitions[0].definitions[lang];
-        const { updatedAt, updatedBy, sourceUpdatedAt } = definition2;
-        cell = aggregate.languages[lang] = {
-          metadata: {
-            updatedAt,
-            updatedBy,
-            ...preserveNewLanguageSourceStamp && sourceUpdatedAt !== void 0 && {
-              sourceUpdatedAt
-            }
-          },
-          segments: [{ literal: "" }]
-        };
-      }
-      if (!cell) continue;
-      if (latest && Date.parse(latest.updatedAt) > Date.parse(cell.metadata.updatedAt)) {
-        const {
-          body: _body,
-          revision: _revision,
-          provenance: _provenance,
-          sourceRevision: _sourceRevision,
-          ...metadata
-        } = latest;
-        void _body;
-        void _revision;
-        void _provenance;
-        void _sourceRevision;
-        cell.metadata = metadata;
-      }
-      const valid = new Set(definitions.map((entry) => entry.id));
-      cell.segments = cell.segments.filter(
-        (segment) => !("entryId" in segment) || valid.has(segment.entryId)
-      );
-      const present = new Set(
-        cell.segments.flatMap((segment) => "entryId" in segment ? [segment.entryId] : [])
-      );
-      for (const entry of definitions) {
-        if (present.has(entry.id)) continue;
-        cell.segments.push(
-          { literal: "\n" },
-          {
-            entryId: entry.id,
-            beforeName: kind2 === "variables" ? "var " : kind2 === "exports" ? "export " : "title ",
-            afterName: kind2 === "variables" ? " = " : " (\n",
-            afterBody: kind2 === "variables" ? "" : "\n)"
-          }
-        );
-      }
-    }
-  }
-  const result = globalStoreSchema.parse({ version: 1, entries, aggregates });
-  projectGlobals(result);
-  return result;
-}
-function composeGlobalRelease(published, saved, ids) {
-  globalStoreSchema.parse(published);
-  globalStoreSchema.parse(saved);
-  if (new Set(ids).size !== ids.length) throw new Error("Duplicate release global");
-  const replacements = new Map(
-    saved.entries.filter((entry) => ids.includes(entry.id)).map((entry) => [entry.id, entry])
-  );
-  if (replacements.size !== ids.length) throw new Error("Deleted release dependency");
-  const entries = published.entries.map((entry) => replacements.get(entry.id) ?? entry);
-  for (const entry of replacements.values())
-    if (!entries.some((old) => old.id === entry.id)) entries.push(entry);
-  return reconcileGlobalStore(published.aggregates, entries);
-}
-
-// packages/core/src/globalsRelease/configTree.ts
-init_zod();
-
-// packages/core/src/marks.ts
-init_zod();
-init_legacy();
-init_languages();
-var marksPath = "config/marks.json";
-var maxMarksBytes = 7e5;
-var maxMarkedEntries = 1500;
-var maxEntryMarks = 1500;
-var maxMarkNoteChars = 2e3;
-var markColours = ["neutral", "blue", "green", "amber", "red", "purple"];
-var markRoles = ["maintainer", "editor", "trial", "translator"];
-var markScope = external_exports.object({
-  roles: external_exports.array(external_exports.enum(markRoles)).max(markRoles.length).optional(),
-  languages: external_exports.array(langSchema).max(languages2.length).optional()
-}).strict().optional();
-var markIdSchema = external_exports.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
-var stamp = { by: external_exports.number().int().positive(), at: external_exports.string().datetime({ offset: true }) };
-var markTypeSchema = external_exports.object({
-  id: markIdSchema,
-  label: external_exports.string().trim().min(1).max(64),
-  colour: external_exports.enum(markColours),
-  scope: markScope,
-  ...stamp
-}).strict();
-var entryMarkSchema = external_exports.object({
-  type: markIdSchema,
-  note: external_exports.string().trim().max(maxMarkNoteChars).optional(),
-  ...stamp
-}).strict();
-var compendiumDecisionKindSchema = external_exports.enum(["no-match", "not-needed"]);
-var compendiumDecisionSchema = external_exports.object({ kind: compendiumDecisionKindSchema, ...stamp }).strict();
-var marksSchema = external_exports.object({
-  types: external_exports.array(markTypeSchema).max(32),
-  entries: external_exports.record(inactiveHashKey, external_exports.array(entryMarkSchema).min(1).max(32)).refine(
-    (entries) => Object.keys(entries).length <= maxMarkedEntries,
-    "Too many marked entries"
-  ),
-  compendium: external_exports.record(inactiveHashKey, compendiumDecisionSchema).optional()
-}).strict().superRefine((value2, ctx) => {
-  const ids = new Set(value2.types.map((type) => type.id));
-  if (ids.size !== value2.types.length)
-    ctx.addIssue({ code: "custom", message: "Duplicate mark type IDs" });
-  const labels = new Set(value2.types.map((type) => type.label.toLowerCase()));
-  if (labels.size !== value2.types.length)
-    ctx.addIssue({ code: "custom", message: "Duplicate mark type labels" });
-  let count = 0;
-  for (const marks of Object.values(value2.entries)) {
-    count += marks.length;
-    if (new Set(marks.map((mark) => mark.type)).size !== marks.length)
-      ctx.addIssue({ code: "custom", message: "Duplicate entry marks" });
-    if (marks.some((mark) => !ids.has(mark.type)))
-      ctx.addIssue({ code: "custom", message: "Unknown mark type" });
-  }
-  if (count > maxEntryMarks)
-    ctx.addIssue({ code: "custom", message: `Too many entry marks (maximum ${maxEntryMarks})` });
-});
-var marksFileSchema = marksSchema.superRefine((value2, ctx) => {
-  if (new TextEncoder().encode(JSON.stringify(value2, null, 2) + "\n").length > maxMarksBytes)
-    ctx.addIssue({ code: "custom", message: `Marks file exceeds ${maxMarksBytes} bytes` });
-});
-var decisionHashes = external_exports.array(hashSchema).min(1);
-var markActionSchema = external_exports.discriminatedUnion("action", [
-  external_exports.object({
-    action: external_exports.literal("mark"),
-    hash: hashSchema,
-    type: markIdSchema,
-    note: external_exports.string().trim().max(maxMarkNoteChars).optional()
-  }).strict(),
-  external_exports.object({ action: external_exports.literal("unmark"), hash: hashSchema, type: markIdSchema }).strict(),
-  external_exports.object({
-    action: external_exports.literal("create-type"),
-    id: markIdSchema,
-    label: markTypeSchema.shape.label,
-    colour: markTypeSchema.shape.colour,
-    scope: markScope
-  }).strict(),
-  external_exports.object({
-    action: external_exports.literal("edit-type"),
-    id: markIdSchema,
-    label: markTypeSchema.shape.label,
-    colour: markTypeSchema.shape.colour,
-    scope: markScope
-  }).strict(),
-  external_exports.object({ action: external_exports.literal("remove-type"), id: markIdSchema, force: external_exports.boolean().optional() }).strict(),
-  external_exports.object({
-    action: external_exports.literal("compendium-set"),
-    kind: compendiumDecisionKindSchema,
-    hashes: decisionHashes
-  }).strict(),
-  external_exports.object({ action: external_exports.literal("compendium-clear"), hashes: decisionHashes }).strict()
-]);
-var marksRevisionSchema = external_exports.string().regex(/^[0-9a-f]{40}$/).nullable();
-var updateMarksSchema = external_exports.object({
-  revision: marksRevisionSchema,
-  change: markActionSchema
-}).strict();
-
-// packages/core/src/globalsRelease/configTree.ts
-var globalsConfigWithoutMarks = "globalsConfigWithoutMarksV1";
-var treeModes = /* @__PURE__ */ new Set([16384, 33188, 33261, 40960, 57344]);
-var treeEntry = external_exports.object({
-  nameRaw: external_exports.string(),
-  mode: external_exports.number().int().transform(
-    (mode) => treeModes.has(mode) || !/^[0-7]+$/.test(String(mode)) ? mode : parseInt(String(mode), 8)
-  ).refine((mode) => treeModes.has(mode)),
-  oid: external_exports.string().regex(/^[0-9a-f]{40}$/)
-}).strict();
-var entriesSchema = external_exports.array(treeEntry);
-var encoder = new TextEncoder();
-var marksName = marksPath.slice("config/".length);
-var join2 = (parts) => {
-  const joined = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
-  let offset = 0;
-  for (const part of parts) {
-    joined.set(part, offset);
-    offset += part.length;
-  }
-  return joined;
-};
-async function gitTreeOid(entries) {
-  const seen = /* @__PURE__ */ new Set();
-  const sorted = entries.map(({ nameRaw, mode, oid: oid6 }) => {
-    const name2 = atob(nameRaw);
-    if (!name2 || name2.includes("/") || name2.includes("\0") || seen.has(name2))
-      throw new Error("Invalid Git tree filename");
-    seen.add(name2);
-    return {
-      sortKey: name2 + (mode === 16384 ? "/" : "\0"),
-      bytes: join2([
-        encoder.encode(`${mode.toString(8)} `),
-        Uint8Array.from(name2, (byte) => byte.charCodeAt(0)),
-        new Uint8Array(1),
-        Uint8Array.from(oid6.match(/../g), (byte) => parseInt(byte, 16))
-      ])
-    };
-  });
-  sorted.sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0);
-  const body2 = join2(sorted.map(({ bytes }) => bytes));
-  const object2 = join2([encoder.encode(`tree ${body2.length}\0`), body2]);
-  const digest6 = new Uint8Array(await crypto.subtle.digest("SHA-1", object2));
-  return Array.from(digest6, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-async function globalConfigIdentity(input2, expectedRawOid) {
-  const entries = entriesSchema.parse(input2);
-  if (expectedRawOid !== void 0 && await gitTreeOid(entries) !== expectedRawOid)
-    throw new Error("Git config tree OID mismatch");
-  return gitTreeOid(
-    entries.filter(
-      ({ nameRaw, mode }) => !(atob(nameRaw) === marksName && (mode === 33188 || mode === 33261))
-    )
-  );
-}
 
 // packages/core/src/status/index.ts
 init_aliases();
@@ -30203,13 +30128,13 @@ init_categoryKeys();
 init_zod();
 init_legacy();
 var commit = external_exports.string().regex(/^[0-9a-f]{40}$/);
-var digest5 = external_exports.string().regex(/^[0-9a-f]{64}$/);
+var digest4 = external_exports.string().regex(/^[0-9a-f]{64}$/);
 var members2 = external_exports.array(hashSchema).min(2).max(256).refine((v) => new Set(v).size === v.length);
 var selection = {
   canonical: hashSchema,
   members: members2,
   /** Compare with server-recomputed membership/facts digest, never trust client eligibility. */
-  factsDigest: digest5,
+  factsDigest: digest4,
   /** Single-group only. Server still refuses loss of a locale absent from canonical text. */
   acknowledgeConflicts: external_exports.literal(true).optional(),
   note: external_exports.string().max(500).optional()
@@ -30220,7 +30145,7 @@ var aliasGroupOperationSchema = external_exports.discriminatedUnion("op", [
   external_exports.object({
     op: external_exports.literal("reject"),
     members: members2,
-    factsDigest: digest5,
+    factsDigest: digest4,
     reason: external_exports.string().max(500).optional()
   }).strict(),
   external_exports.object({ op: external_exports.literal("ungroup"), canonical: hashSchema }).strict(),
@@ -31442,7 +31367,7 @@ var legacyPresets = [
 var deployedLegacyPresets = legacyPresets.filter(
   (preset) => preset !== "clarityV2"
 );
-var encoder2 = new TextEncoder();
+var encoder = new TextEncoder();
 var isLegacyPreset = (preset) => legacyPresets.includes(preset) && Object.hasOwn(converterSettings, preset);
 var retainedLegacyIncludesBungieIdentical = (preset) => converterSettings[preset]?.optional === true;
 function bungieIdentical(input2, inventoryItem, sandboxPerk) {
@@ -31473,7 +31398,7 @@ function buildLegacy(input2, preset, options = {}) {
     options.retained === true && retainedLegacyIncludesBungieIdentical(preset)
   );
   const text = customJsonStringify(output2, ["stat", "multiplier", "weaponTypes", "classNames"]);
-  return encoder2.encode(text);
+  return encoder.encode(text);
 }
 
 // scripts/publisher/publisher.ts
@@ -31495,6 +31420,74 @@ function stampUploads(entries, changed, livePerks, now, uploader) {
     if (typeof lastUpload === "number") entry.lastUpload = lastUpload;
     if (typeof uploadedBy === "string") entry.uploadedBy = uploadedBy;
   }
+}
+
+// apps/web/src/services/draftKeys.ts
+var isGlobalKey = (key) => typeof key === "string" && /^g_[A-Za-z0-9_-]{8,80}$/.test(key);
+
+// apps/web/src/services/globalDrafts.ts
+function changedLibraries(tooltips, changes) {
+  return Object.fromEntries(
+    Object.entries(globalLibraries(tooltips, changes)).filter(
+      ([hash2, document]) => tooltips[hash2] || Object.keys(document.text).length
+    )
+  );
+}
+var globalDrafts = /* @__PURE__ */ new WeakMap();
+function draftedGlobals(drafts) {
+  let found = globalDrafts.get(drafts);
+  if (!found)
+    globalDrafts.set(
+      drafts,
+      found = Object.entries(drafts).filter(([key]) => isGlobalKey(key))
+    );
+  return found;
+}
+var withoutGlobals = /* @__PURE__ */ new WeakMap();
+function tooltipDrafts(drafts) {
+  if (!draftedGlobals(drafts).length) return drafts;
+  let tooltips = withoutGlobals.get(drafts);
+  if (!tooltips)
+    withoutGlobals.set(
+      drafts,
+      tooltips = Object.fromEntries(Object.entries(drafts).filter(([key]) => !isGlobalKey(key)))
+    );
+  return tooltips;
+}
+var projected = /* @__PURE__ */ new WeakMap();
+var latest;
+function libraryDrafts(tooltips, drafts) {
+  const known = projected.get(drafts);
+  if (known?.tooltips === tooltips) return known.drafts;
+  const globals = draftedGlobals(drafts);
+  let result = drafts;
+  if (globals.length) {
+    const documents = globals.map(([, { next }]) => next);
+    if (latest?.tooltips !== tooltips || latest.documents.length !== documents.length || documents.some((document, index) => document !== latest.documents[index])) {
+      let libraries = {};
+      try {
+        libraries = changedLibraries(
+          tooltips,
+          globals.flatMap(([, { base, next }]) => {
+            const saved = base.custom;
+            if (!saved || next.archive || saved.name === next.custom?.name)
+              return [{ base: saved ? base : null, next }];
+            return [
+              { base, next: { ...next, custom: saved } },
+              { base: null, next }
+            ];
+          })
+        );
+      } catch {
+      }
+      latest = { tooltips, documents, libraries };
+    }
+    result = { ...tooltipDrafts(drafts) };
+    for (const [hash2, next] of Object.entries(latest.libraries))
+      result[hash2] = { base: tooltips[hash2] ?? { ...next, text: {} }, next };
+  }
+  projected.set(drafts, { tooltips, drafts: result });
+  return result;
 }
 
 // apps/web/src/services/tooltipImports.ts
@@ -31580,6 +31573,7 @@ function aliasIndex(aliases) {
   return index;
 }
 function tooltipImports(tooltips, drafts, lang, aliases, options) {
+  drafts = libraryDrafts(tooltips, drafts);
   if (options?.lookupOnly) {
     const tooltipAt2 = (key) => {
       const hash2 = Number(key);
@@ -32001,140 +31995,6 @@ function publishedAssociationTarget(perks, hash2, aliases = {}) {
     return target;
 }
 
-// apps/worker/src/globals/model.ts
-init_zod();
-init_languages();
-init_model();
-var limits = {
-  requestBytes: 16384,
-  fileBytes: 65536,
-  entryBytes: 16384,
-  metadataBytes: 4096,
-  body: 8192,
-  causes: 32,
-  page: 3,
-  destinations: 4
-};
-var oid4 = external_exports.string().regex(/^[a-f0-9]{40}$/);
-function globalFileBytes(value2) {
-  return new TextEncoder().encode(`${JSON.stringify(value2, null, 2)}
-`).byteLength;
-}
-var token = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
-var destinationsSchema = external_exports.array(token).min(1).max(limits.destinations).refine((v) => new Set(v).size === v.length, "Duplicate destination");
-var sourcesSchema = external_exports.object({
-  authored: oid4,
-  definitions: oid4,
-  projections: oid4,
-  config: oid4,
-  live: oid4,
-  upcoming: oid4,
-  aliases: oid4,
-  generator: oid4,
-  fallback: globalDigestSchema,
-  resolver: globalDigestSchema
-}).strict();
-var nameProofRequestSchema = external_exports.object({
-  version: external_exports.literal(1),
-  type: external_exports.literal("name-proof"),
-  id: token,
-  operation: external_exports.enum(["create", "rename"]),
-  kind: globalKindSchema,
-  name: external_exports.string().min(1).max(128),
-  globalId: globalIdSchema.nullable(),
-  revision: globalRevisionSchema.nullable(),
-  expectedHead: oid4,
-  sources: sourcesSchema,
-  by: external_exports.string().min(1).max(128),
-  at: external_exports.iso.datetime()
-}).strict();
-var sourceIdentity = external_exports.object({ path: external_exports.string().max(256), blob: oid4, revision: globalRevisionSchema }).strict();
-var pendingCauseSchema = external_exports.object({
-  version: external_exports.literal(1),
-  id: token,
-  operation: external_exports.enum(["create", "edit", "rename", "remove"]),
-  globalId: globalIdSchema,
-  lang: langSchema.nullable(),
-  beforeSources: sourcesSchema,
-  expectedHead: oid4,
-  at: external_exports.iso.datetime(),
-  by: external_exports.string().min(1).max(128),
-  before: sourceIdentity.nullable(),
-  after: sourceIdentity,
-  intentId: token.nullable()
-}).strict();
-var syncSchema = external_exports.object({
-  version: external_exports.literal(1),
-  status: external_exports.enum(["sync-pending", "sync-failed", "current"]),
-  causeIds: external_exports.array(token).max(limits.causes),
-  causeEntries: external_exports.record(token, globalIdSchema),
-  // Producer diagnostics are private. Normalize them before returning or persisting state.
-  lastFailure: external_exports.string().max(512).nullable().transform((v) => v === null ? null : "Sync failed. Retry sync.")
-}).strict().refine(
-  (v) => new Set(v.causeIds).size === v.causeIds.length && Object.keys(v.causeEntries).length === v.causeIds.length && v.causeIds.every((id) => Object.hasOwn(v.causeEntries, id)) && (v.status === "current" ? v.causeIds.length === 0 && v.lastFailure === null : v.causeIds.length > 0) && (v.status !== "sync-failed" || v.lastFailure !== null),
-  "Invalid Sync pending state"
-);
-var entrySchema2 = globalRecordSchema.superRefine((entry, ctx) => {
-  if (entry.name.length > 128 || entry.nameHistory.length > 32 || Object.values(entry.definitions).some((d) => d.body.length > limits.body))
-    ctx.addIssue({ code: "custom", message: "Global entry exceeds admission limits" });
-});
-var proof = { version: external_exports.literal(1), complete: external_exports.literal(true), sources: sourcesSchema };
-var clashSchema = external_exports.object({
-  ...proof,
-  kind: globalKindSchema,
-  name: external_exports.string().max(128),
-  occupiedBy: globalIdSchema.nullable(),
-  localClash: external_exports.literal(false),
-  // The producer must evaluate effective fallback, unresolved reads, and title preparation.
-  coverage: external_exports.literal("authored-live-upcoming-fallback")
-}).strict();
-var removalSchema = external_exports.object({
-  ...proof,
-  id: globalIdSchema,
-  revision: globalRevisionSchema,
-  lang: langSchema.nullable(),
-  references: external_exports.object({
-    authored: external_exports.literal(0),
-    effective: external_exports.literal(0),
-    live: external_exports.literal(0),
-    upcoming: external_exports.literal(0),
-    unresolved: external_exports.literal(0),
-    conservativeTitles: external_exports.literal(0)
-  }).strict()
-}).strict();
-var pageSchema = external_exports.object({
-  version: external_exports.literal(1),
-  ids: external_exports.array(globalIdSchema).max(limits.page),
-  nextCursor: token.nullable()
-}).strict();
-var catalogSchema = external_exports.object({ version: external_exports.literal(1), lastPage: external_exports.number().int().min(0).max(99999) }).strict();
-var expected = { expectedHead: oid4 };
-var existing = { id: globalIdSchema, revision: globalRevisionSchema };
-var definition = { lang: langSchema, body: external_exports.string().max(limits.body) };
-var mutationSchema = external_exports.object({
-  ...expected,
-  mutation: external_exports.discriminatedUnion("operation", [
-    external_exports.object({
-      operation: external_exports.literal("create"),
-      kind: globalKindSchema,
-      name: external_exports.string().min(1).max(128),
-      ...definition
-    }).strict(),
-    external_exports.object({ operation: external_exports.literal("edit"), ...existing, ...definition }).strict(),
-    external_exports.object({ operation: external_exports.literal("rename"), ...existing, name: external_exports.string().min(1).max(128) }).strict(),
-    external_exports.object({ operation: external_exports.literal("remove"), ...existing, lang: langSchema.optional() }).strict()
-  ])
-}).strict();
-var paths = {
-  sync: "globals/sync.json",
-  entry: (id) => `globals/entries/${id}.json`,
-  page: (cursor) => `globals/pages/${cursor}.json`,
-  removal: (id, lang) => `globals/proofs/removal/${id}-${lang ?? "all"}.json`
-};
-function sameSources(a, b) {
-  return Object.keys(a).every((key) => a[key] === b[key]);
-}
-
 // packages/core/src/customSnippets.ts
 init_zod();
 init_braces();
@@ -32266,6 +32126,103 @@ var snippetChangeSchema = external_exports.object({
 // scripts/publisher/publisher.ts
 init_languages();
 
+// packages/core/src/marks.ts
+init_zod();
+init_legacy();
+init_languages();
+var marksPath = "config/marks.json";
+var maxMarksBytes = 7e5;
+var maxMarkedEntries = 1500;
+var maxEntryMarks = 1500;
+var maxMarkNoteChars = 2e3;
+var markColours = ["neutral", "blue", "green", "amber", "red", "purple"];
+var markRoles = ["maintainer", "editor", "trial", "translator"];
+var markScope = external_exports.object({
+  roles: external_exports.array(external_exports.enum(markRoles)).max(markRoles.length).optional(),
+  languages: external_exports.array(langSchema).max(languages2.length).optional()
+}).strict().optional();
+var markIdSchema = external_exports.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
+var stamp = { by: external_exports.number().int().positive(), at: external_exports.string().datetime({ offset: true }) };
+var markTypeSchema = external_exports.object({
+  id: markIdSchema,
+  label: external_exports.string().trim().min(1).max(64),
+  colour: external_exports.enum(markColours),
+  scope: markScope,
+  ...stamp
+}).strict();
+var entryMarkSchema = external_exports.object({
+  type: markIdSchema,
+  note: external_exports.string().trim().max(maxMarkNoteChars).optional(),
+  ...stamp
+}).strict();
+var compendiumDecisionKindSchema = external_exports.enum(["no-match", "not-needed"]);
+var compendiumDecisionSchema = external_exports.object({ kind: compendiumDecisionKindSchema, ...stamp }).strict();
+var marksSchema = external_exports.object({
+  types: external_exports.array(markTypeSchema).max(32),
+  entries: external_exports.record(inactiveHashKey, external_exports.array(entryMarkSchema).min(1).max(32)).refine(
+    (entries) => Object.keys(entries).length <= maxMarkedEntries,
+    "Too many marked entries"
+  ),
+  compendium: external_exports.record(inactiveHashKey, compendiumDecisionSchema).optional()
+}).strict().superRefine((value2, ctx) => {
+  const ids = new Set(value2.types.map((type) => type.id));
+  if (ids.size !== value2.types.length)
+    ctx.addIssue({ code: "custom", message: "Duplicate mark type IDs" });
+  const labels = new Set(value2.types.map((type) => type.label.toLowerCase()));
+  if (labels.size !== value2.types.length)
+    ctx.addIssue({ code: "custom", message: "Duplicate mark type labels" });
+  let count = 0;
+  for (const marks of Object.values(value2.entries)) {
+    count += marks.length;
+    if (new Set(marks.map((mark) => mark.type)).size !== marks.length)
+      ctx.addIssue({ code: "custom", message: "Duplicate entry marks" });
+    if (marks.some((mark) => !ids.has(mark.type)))
+      ctx.addIssue({ code: "custom", message: "Unknown mark type" });
+  }
+  if (count > maxEntryMarks)
+    ctx.addIssue({ code: "custom", message: `Too many entry marks (maximum ${maxEntryMarks})` });
+});
+var marksFileSchema = marksSchema.superRefine((value2, ctx) => {
+  if (new TextEncoder().encode(JSON.stringify(value2, null, 2) + "\n").length > maxMarksBytes)
+    ctx.addIssue({ code: "custom", message: `Marks file exceeds ${maxMarksBytes} bytes` });
+});
+var decisionHashes = external_exports.array(hashSchema).min(1);
+var markActionSchema = external_exports.discriminatedUnion("action", [
+  external_exports.object({
+    action: external_exports.literal("mark"),
+    hash: hashSchema,
+    type: markIdSchema,
+    note: external_exports.string().trim().max(maxMarkNoteChars).optional()
+  }).strict(),
+  external_exports.object({ action: external_exports.literal("unmark"), hash: hashSchema, type: markIdSchema }).strict(),
+  external_exports.object({
+    action: external_exports.literal("create-type"),
+    id: markIdSchema,
+    label: markTypeSchema.shape.label,
+    colour: markTypeSchema.shape.colour,
+    scope: markScope
+  }).strict(),
+  external_exports.object({
+    action: external_exports.literal("edit-type"),
+    id: markIdSchema,
+    label: markTypeSchema.shape.label,
+    colour: markTypeSchema.shape.colour,
+    scope: markScope
+  }).strict(),
+  external_exports.object({ action: external_exports.literal("remove-type"), id: markIdSchema, force: external_exports.boolean().optional() }).strict(),
+  external_exports.object({
+    action: external_exports.literal("compendium-set"),
+    kind: compendiumDecisionKindSchema,
+    hashes: decisionHashes
+  }).strict(),
+  external_exports.object({ action: external_exports.literal("compendium-clear"), hashes: decisionHashes }).strict()
+]);
+var marksRevisionSchema = external_exports.string().regex(/^[0-9a-f]{40}$/).nullable();
+var updateMarksSchema = external_exports.object({
+  revision: marksRevisionSchema,
+  change: markActionSchema
+}).strict();
+
 // scripts/publisher/batch.ts
 init_schedule();
 var json2 = (v) => JSON.stringify(v, null, 2) + "\n";
@@ -32346,7 +32303,7 @@ function editIndex(io, tree, batch, hashes, at) {
 
 // scripts/publisher/globals.ts
 init_zod();
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash3, randomUUID } from "node:crypto";
 
 // packages/export/src/v2/vocabulary.ts
 var configurableFormatVersion = 2;
@@ -32749,7 +32706,7 @@ var compileStages = [
   "encode",
   "serialise"
 ];
-var encoder3 = new TextEncoder();
+var encoder2 = new TextEncoder();
 function compile2(input2, file2, options) {
   input2 = lowerInput(input2, void 0, !isLegacyFile(file2) && file2.format.elementTags);
   if (isLegacyFile(file2)) {
@@ -32903,7 +32860,7 @@ function compileStyle(input2, file2, options) {
   ran.push("references");
   const notes = emptyNotes();
   const transformed = /* @__PURE__ */ new Map();
-  const textOf = (hash2, language) => {
+  const textOf2 = (hash2, language) => {
     const key = `${hash2}
 ${language}`;
     if (!transformed.has(key))
@@ -32929,7 +32886,7 @@ ${language}`;
       for (const language of outputLanguages) {
         const own2 = rows[language] !== void 0;
         if (!own2 && !perLanguage) continue;
-        descriptions[language] = textOf(hash2, own2 ? language : "en");
+        descriptions[language] = textOf2(hash2, own2 ? language : "en");
         const englishStandIn = perLanguage && language !== "en" && standsIn(lookup[hash2], language, rows);
         const source2 = englishStandIn ? "en" : language;
         const edit = editedOf(hash2, source2);
@@ -32970,7 +32927,7 @@ ${language}`;
   ran.push("encode");
   const outputs = encoded.map((output2) => {
     validateV2(output2.file);
-    return { ...output2, bytes: encoder3.encode(JSON.stringify(output2.file)) };
+    return { ...output2, bytes: encoder2.encode(JSON.stringify(output2.file)) };
   });
   ran.push("serialise");
   const [first] = outputs;
@@ -33675,8 +33632,8 @@ function proveInPlaceInputs(live, raw, after, options, hashes) {
     fallbackBefore.perks[hash2] = { ...filled, editor: fallbackEditor };
   }
   const prove = (baseline, includes) => {
-    const [failure2] = provesInPlace(baseline, after, affected, includes);
-    if (failure2) throw new Error(failure2.message);
+    const [failure3] = provesInPlace(baseline, after, affected, includes);
+    if (failure3) throw new Error(failure3.message);
   };
   if (!english.size) return prove(before);
   const aliasSource = (hash2) => {
@@ -33798,19 +33755,19 @@ function rewriteEntries(entries, renames) {
     const copy = structuredClone(entry);
     const renamed = renames.find(({ kind: kind2, from }) => kind2 === copy.kind && from === copy.name);
     if (renamed) copy.name = renamed.to;
-    for (const definition2 of Object.values(copy.definitions))
-      definition2.body = rewriteGlobalRenames(definition2.body, renames);
+    for (const definition of Object.values(copy.definitions))
+      definition.body = rewriteGlobalRenames(definition.body, renames);
     return copy;
   });
 }
-function sourceIdentity2(entry) {
+function sourceIdentity(entry) {
   if (!entry || entry.tombstone) return null;
   return {
     name: entry.name,
     definitions: Object.fromEntries(
-      Object.entries(entry.definitions).map(([lang, definition2]) => [
+      Object.entries(entry.definitions).map(([lang, definition]) => [
         lang,
-        [definition2.body, globalsInPlaceDefinition(entry.definitions, lang) !== void 0]
+        [definition.body, globalsInPlaceDefinition(entry.definitions, lang) !== void 0]
       ])
     )
   };
@@ -33821,7 +33778,7 @@ function pendingEntries(published, saved) {
   return saved.entries.filter((entry) => {
     const old = published.entries.find(({ id }) => id === entry.id);
     if (old && old.name !== entry.name && !old.tombstone && !entry.tombstone) return true;
-    return stableStringify(sourceIdentity2(normalized.find(({ id }) => id === entry.id))) !== stableStringify(sourceIdentity2(entry));
+    return stableStringify(sourceIdentity(normalized.find(({ id }) => id === entry.id))) !== stableStringify(sourceIdentity(entry));
   });
 }
 function publishedDocuments(pub, tree, live, mode = "required") {
@@ -33905,9 +33862,9 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
       rewritten: /* @__PURE__ */ new Map()
     };
   const previous = new Map(published.store.entries.map((entry) => [entry.id, entry]));
-  const selected = selection2.map(({ id, expected: expected2 }) => {
+  const selected = selection2.map(({ id, expected }) => {
     const entry = saved.entries.find((candidate) => candidate.id === id);
-    if (!entry || definitionDigest(entry) !== expected2)
+    if (!entry || definitionDigest(entry) !== expected)
       throw new Error(`Shared definition ${entry?.name || id} changed. Review it again.`);
     if (withdrawsEnglish(entry, previous.get(id)) && !maintainer)
       throw new Error(`Only a maintainer can publish the removal of ${entry.name}.`);
@@ -34191,14 +34148,14 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
     );
     const rawPerks = { ...withAuthoredRows.perks };
     for (const { hash: hash2 } of affected) {
-      const existing2 = rawPerks[hash2], source2 = raw[hash2];
-      if (!("editor" in existing2) || isLegacyAliasStub(source2))
+      const existing = rawPerks[hash2], source2 = raw[hash2];
+      if (!("editor" in existing) || isLegacyAliasStub(source2))
         throw new Error(`Missing shared text proof input for ${hash2}.`);
       const changed = changedLanguages.get(hash2);
-      const editor = { ...existing2.editor };
+      const editor = { ...existing.editor };
       for (const lang of changed)
-        editor[lang] = refillLanguage(existing2.editor[lang], source2.editor[lang]);
-      rawPerks[hash2] = { ...existing2, editor };
+        editor[lang] = refillLanguage(existing.editor[lang], source2.editor[lang]);
+      rawPerks[hash2] = { ...existing, editor };
     }
     proveInPlaceInputs(
       withAuthoredRows,
@@ -34333,9 +34290,9 @@ function neutralRenameHashes(pub, tree, entries, rewritten) {
   rewritePushed(pub, tree, pushed, rewritten);
   const text = ({ text: text2 }) => Object.fromEntries(Object.entries(text2).map(([lang, cell]) => [lang, cell.text]));
   return new Set(
-    entries.filter(({ hash: hash2, digest: digest6 }) => {
+    entries.filter(({ hash: hash2, digest: digest5 }) => {
       const published = rewritten.get(hash2);
-      if (!published || pushed[hash2] !== digest6) return false;
+      if (!published || pushed[hash2] !== digest5) return false;
       const saved = pub.read(tree, `tooltips/${hash2}.json`);
       return saved && stableStringify(text(saved)) === stableStringify(text(published));
     }).map(({ hash: hash2 }) => hash2)
@@ -34385,7 +34342,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
   const globalsPending = pending.map((entry) => {
     const previous = published.store.entries.find(({ id }) => id === entry.id);
     const renamed = previous && !previous.tombstone && !entry.tombstone && previous.name !== entry.name;
-    const digest6 = definitionDigest(entry);
+    const digest5 = definitionDigest(entry);
     let affected = [];
     let refusal2;
     let renameOnly = false;
@@ -34395,14 +34352,14 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
         pub,
         tree,
         input2,
-        [{ id: entry.id, expected: digest6 }],
+        [{ id: entry.id, expected: digest5 }],
         true,
         false,
         false,
         testNativeBaseEnhanced
       );
       affected = [.../* @__PURE__ */ new Set([...Object.keys(plan.refills).map(Number), ...plan.rewritten.keys()])];
-      renameOnly = !!renamed && Object.keys(plan.refills).length === 0 && stableStringify(sourceIdentity2({ ...previous, name: entry.name })) === stableStringify(sourceIdentity2(entry));
+      renameOnly = !!renamed && Object.keys(plan.refills).length === 0 && stableStringify(sourceIdentity({ ...previous, name: entry.name })) === stableStringify(sourceIdentity(entry));
     } catch (error62) {
       refusal2 = refusalMessage(error62);
     }
@@ -34414,7 +34371,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
       ...renamed ? { previousName: previous.name } : {},
       ...renameOnly ? { renameOnly: true } : {},
       change: entry.tombstone ? "removed" : !previous || previous.tombstone ? "new" : previous.name !== entry.name ? "renamed" : "changed",
-      digest: digest6,
+      digest: digest5,
       affected,
       languages: Object.fromEntries(
         languages2.flatMap((lang) => {
@@ -34453,8 +34410,8 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
       if (entry.tombstone || pendingIds.has(entry.id)) continue;
       const before = Object.fromEntries(
         languages2.flatMap((lang) => {
-          const definition2 = globalsInPlaceDefinition(entry.definitions, lang);
-          return definition2 ? [[lang, definition2.body]] : [];
+          const definition = globalsInPlaceDefinition(entry.definitions, lang);
+          return definition ? [[lang, definition.body]] : [];
         })
       );
       if (Object.values(before).some((body2) => rewriteGlobalRenames(body2, renames) !== body2))
@@ -34473,14 +34430,75 @@ init_contentHash();
 init_aliases();
 init_schemas4();
 
-// apps/worker/src/globals/handlers.ts
-init_model();
-init_inPlaceReview();
-init_braces();
-init_syntax();
-
-// apps/worker/src/github.ts
+// apps/worker/src/globals/model.ts
 init_zod();
+init_languages();
+init_model();
+var limits = {
+  fileBytes: 65536,
+  causes: 32,
+  page: 3
+};
+var oid3 = external_exports.string().regex(/^[a-f0-9]{40}$/);
+function globalFileBytes(value2) {
+  return new TextEncoder().encode(`${JSON.stringify(value2, null, 2)}
+`).byteLength;
+}
+var token = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
+var sourceIdentity2 = external_exports.object({ path: external_exports.string().max(256), blob: oid3, revision: globalRevisionSchema }).strict();
+var pendingCauseSchema = external_exports.object({
+  version: external_exports.literal(1),
+  id: token,
+  operation: external_exports.enum(["create", "edit", "rename", "remove"]),
+  globalId: globalIdSchema,
+  lang: langSchema.nullable(),
+  /** Written by the Worker before globals joined /save; never read. */
+  beforeSources: external_exports.unknown().optional(),
+  expectedHead: oid3,
+  at: external_exports.iso.datetime(),
+  by: external_exports.string().min(1).max(128),
+  before: sourceIdentity2.nullable(),
+  after: sourceIdentity2,
+  intentId: token.nullable()
+}).strict();
+var syncSchema = external_exports.object({
+  version: external_exports.literal(1),
+  status: external_exports.enum(["sync-pending", "sync-failed", "current"]),
+  causeIds: external_exports.array(token).max(limits.causes),
+  causeEntries: external_exports.record(token, globalIdSchema),
+  // Producer diagnostics are private. Normalize them before returning or persisting state.
+  lastFailure: external_exports.string().max(512).nullable().transform((v) => v === null ? null : "Sync failed. Retry sync.")
+}).strict().refine(
+  (v) => new Set(v.causeIds).size === v.causeIds.length && Object.keys(v.causeEntries).length === v.causeIds.length && v.causeIds.every((id) => Object.hasOwn(v.causeEntries, id)) && (v.status === "current" ? v.causeIds.length === 0 && v.lastFailure === null : v.causeIds.length > 0) && (v.status !== "sync-failed" || v.lastFailure !== null),
+  "Invalid Sync pending state"
+);
+var entrySchema2 = globalRecordSchema.superRefine((entry, ctx) => {
+  if (entry.name.length > globalNameLimit || entry.nameHistory.length > 32 || Object.values(entry.definitions).some((d) => d.body.length > globalBodyLimit))
+    ctx.addIssue({ code: "custom", message: "Global entry exceeds admission limits" });
+});
+var pageSchema = external_exports.object({
+  version: external_exports.literal(1),
+  ids: external_exports.array(globalIdSchema).max(limits.page),
+  nextCursor: token.nullable()
+}).strict();
+var catalogSchema = external_exports.object({ version: external_exports.literal(1), lastPage: external_exports.number().int().min(0).max(99999) }).strict();
+var paths = {
+  sync: "globals/sync.json",
+  entry: (id) => `globals/entries/${id}.json`,
+  page: (cursor) => `globals/pages/${cursor}.json`
+};
+var publicGlobalSync = (sync) => ({
+  status: sync.status,
+  causeIds: sync.causeIds,
+  // Never reflect producer error details, tooltip text, or upstream credentials.
+  lastFailure: sync.causeIds.length && sync.lastFailure !== null ? "Sync failed. Retry sync." : null,
+  causeEntries: sync.causeEntries
+});
+
+// apps/worker/src/globals/plan.ts
+init_merge3();
+init_model();
+init_languages();
 
 // apps/worker/src/http.ts
 var HttpError = class extends Error {
@@ -34492,63 +34510,6 @@ var HttpError = class extends Error {
   status;
   details;
 };
-
-// apps/worker/src/crypto.ts
-var encoder4 = new TextEncoder();
-
-// apps/worker/src/github.ts
-var shaSchema = external_exports.object({ sha: external_exports.string().regex(/^[0-9a-f]{40}$/) });
-var fileSchema = shaSchema.extend({ content: external_exports.string(), encoding: external_exports.string() });
-var refSchema = external_exports.object({ object: shaSchema });
-var commitSchema2 = external_exports.object({ tree: shaSchema });
-var refPattern = /^[0-9a-f]{40}$/;
-var blobFields = external_exports.object({
-  oid: external_exports.string().regex(refPattern),
-  isTruncated: external_exports.boolean(),
-  text: external_exports.string().nullable()
-});
-var blobEntry = external_exports.union([external_exports.null(), external_exports.object({}).strict(), blobFields]);
-var snapshotBlob = external_exports.object({ object: blobFields }).nullable();
-var snapshotOid = external_exports.object({ object: external_exports.object({ oid: shaSchema.shape.sha }) }).nullable();
-var graphqlSchema = external_exports.object({
-  data: external_exports.object({ repository: external_exports.record(external_exports.string(), external_exports.unknown()).nullable() }).nullable(),
-  errors: external_exports.array(external_exports.unknown()).optional()
-});
-var notFoundError = external_exports.object({
-  type: external_exports.literal("NOT_FOUND"),
-  path: external_exports.tuple([external_exports.literal("repository"), external_exports.literal("ref"), external_exports.literal("target"), external_exports.string()])
-});
-var rawBlobFields = external_exports.object({
-  oid: external_exports.string().regex(refPattern),
-  byteSize: external_exports.number().int().nonnegative(),
-  isBinary: external_exports.boolean().nullable(),
-  isTruncated: external_exports.boolean(),
-  text: external_exports.string().nullable()
-}).strict();
-var globalAggregatePath = /(?:^|\/)tooltips\/[123]\.json$/;
-var exportBlob = external_exports.object({ object: external_exports.union([blobFields, external_exports.object({}).strict()]) }).nullable();
-var exportsRepository = external_exports.object({
-  ref: external_exports.object({
-    target: external_exports.object({ oid: shaSchema.shape.sha, tree: external_exports.object({ oid: shaSchema.shape.sha }) }).passthrough()
-  }).nullable()
-});
-var exportsDir = external_exports.object({
-  object: external_exports.union([
-    external_exports.object({
-      entries: external_exports.array(external_exports.object({ name: external_exports.string(), object: external_exports.unknown().optional() }))
-    }),
-    external_exports.object({}).strict()
-  ])
-}).nullable();
-var exportsHistory = external_exports.object({
-  nodes: external_exports.array(external_exports.object({ committedDate: external_exports.iso.datetime({ offset: true }) }))
-});
-exportsRepository.safeParse({
-  ref: { target: { oid: "0".repeat(40), tree: { oid: "0".repeat(40) } } }
-});
-exportBlob.safeParse({ object: { oid: "0".repeat(40), isTruncated: false, text: "{}" } });
-exportsDir.safeParse({ object: { entries: [{ name: "warm.json", object: {} }] } });
-exportsHistory.safeParse({ nodes: [{ committedDate: "2026-01-01T00:00:00Z" }] });
 
 // apps/worker/src/permissions.ts
 var clearedSaveMessage = (hash2) => `Tooltip ${hash2} is not published, so its English text cannot be cleared`;
@@ -34709,42 +34670,118 @@ function keepsTranslationRevision(head, lang, text, english = head?.text.en) {
   );
 }
 
-// apps/worker/src/globals/storage.ts
-var decoder = new TextDecoder("utf-8", { fatal: true });
-
-// apps/worker/src/globals/handlers.ts
-async function namePaths(kind2, name2) {
-  const digest6 = new Uint8Array(
-    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${kind2}:${name2}`))
-  );
-  const key = [...digest6].map((b) => b.toString(16).padStart(2, "0")).join("");
+// apps/worker/src/globals/plan.ts
+var textOf = (document, lang) => document?.text[lang]?.text;
+var sameContent = (a, b) => a.custom?.name === b.custom?.name && !a.archive === !b.archive && languages2.every((lang) => textOf(a, lang) === textOf(b, lang));
+function refuse(issue2) {
+  if (issue2) throw new HttpError(422, issue2);
+}
+function authorize(access, { base, next }) {
+  const allowed2 = (roles) => {
+    if (!roles.includes(access.role)) throw new HttpError(403, "Permission denied");
+  };
+  if (!base) allowed2(["trial", "editor", "maintainer"]);
+  if (next.archive || base?.text.en && !next.text.en) allowed2(["maintainer"]);
+  if (base && base.custom?.name !== next.custom?.name) allowed2(["editor", "maintainer"]);
+  for (const lang of languages2)
+    if (textOf(base, lang) !== textOf(next, lang) && !canEditLanguage(access, lang))
+      throw new HttpError(403, "Permission denied");
+}
+function planGlobalChange(change, stored, access, login, at, revision2) {
+  const { id, base, next } = change;
+  if (stored && (stored.id !== id || globalAggregateHash(stored.kind) !== next.hash))
+    throw new HttpError(409, "This global has another identity on the server");
+  authorize(access, change);
+  const head = stored && globalDocument(stored);
+  const conflict = (fields) => ({
+    conflict: {
+      ...change,
+      hash: next.hash,
+      head: head?.archive ? null : head,
+      entry: stored,
+      fields
+    }
+  });
+  if (stored && head && (base ? next.archive && head.archive : sameContent(head, next)))
+    return { before: stored, entry: stored, langs: [], changed: false, structural: false };
+  if (base ? !head || head.archive : head) return conflict(["$exists"]);
+  const kind2 = globalAggregateKind(next.hash);
+  const name2 = next.custom.name;
+  if (kind2 === "variables" && stored?.name === "e") {
+    if (!next.archive || id !== legacyEnhancedArrowGlobalId)
+      throw new HttpError(422, "The enhanced arrow is protected");
+  }
+  if (next.archive) {
+    if (!stored || !sameContent(base, head)) return conflict(["$exists"]);
+    return {
+      before: stored,
+      entry: { ...stored, revision: revision2, tombstone: { by: login, at } },
+      langs: [],
+      changed: true,
+      structural: true
+    };
+  }
+  const result = base && head ? merge3(base, head, next) : { ok: true, merged: next };
+  if (!result.ok) return conflict(result.conflicts.map(({ field }) => field));
+  const { merged } = result;
+  const entry = stored ? structuredClone(stored) : { version: 1, id, kind: kind2, name: name2, revision: revision2, definitions: {}, nameHistory: [] };
+  const renamed = stored !== null && merged.custom.name !== stored.name;
+  if (!stored || renamed) refuse(globalNameIssue(kind2, merged.custom.name));
+  if (renamed) {
+    entry.nameHistory.push({ name: stored.name, revision: stored.revision, at, by: login });
+    entry.name = merged.custom.name;
+  }
+  const langs = [];
+  for (const lang of languages2) {
+    const body2 = textOf(merged, lang);
+    if (body2 === textOf(head, lang)) continue;
+    langs.push(lang);
+    if (body2 === void 0) {
+      delete entry.definitions[lang];
+      continue;
+    }
+    refuse(globalBodyIssue(kind2, entry.name, body2));
+    const english = entry.definitions.en;
+    const seen = base?.text.en?.updatedAt;
+    const behind = !!english && !!seen && !langs.includes("en") && Date.parse(seen) < Date.parse(english.updatedAt);
+    const provenance = entry.definitions[lang]?.provenance;
+    entry.definitions[lang] = {
+      body: body2,
+      revision: revision2,
+      updatedAt: at,
+      updatedBy: login,
+      ...lang !== "en" && english && (behind ? { sourceUpdatedAt: seen } : { sourceRevision: english.revision, sourceUpdatedAt: english.updatedAt }),
+      // Real migration ancestry is kept; a new definition never gets any.
+      ...provenance && { provenance }
+    };
+  }
+  const changed = !stored || renamed || langs.length > 0;
+  if (changed) entry.revision = revision2;
+  const checked = entrySchema2.safeParse(entry);
+  if (!checked.success)
+    throw new HttpError(422, `${entry.name}: ${checked.error.issues[0]?.message ?? "invalid"}`);
+  if (globalFileBytes(checked.data) > limits.fileBytes)
+    throw new HttpError(422, `${entry.name}: the texts of all languages together are too long`);
   return {
-    claim: `globals/names/${kind2}/${key}.json`,
-    proof: `globals/proofs/clashes/${kind2}/${key}.json`
+    before: stored,
+    entry: checked.data,
+    langs,
+    changed,
+    structural: !stored || renamed || langs.includes("en") && !entry.definitions.en
   };
 }
-function syncView(sync, causeIds = sync.causeIds) {
-  return {
-    status: causeIds.length ? sync.status : "current",
-    causeIds,
-    // Never reflect producer error details, tooltip text, or upstream credentials.
-    ...causeIds.length && sync.lastFailure !== null ? { lastFailure: "Sync failed. Retry sync." } : {}
-  };
-}
-function publicGlobalSync(sync) {
-  const state = syncView(sync);
-  return {
-    status: state.status,
-    causeIds: state.causeIds,
-    lastFailure: state.lastFailure ?? null,
-    causeEntries: Object.fromEntries(
-      state.causeIds.map((cause) => [cause, sync.causeEntries[cause]])
-    )
-  };
-}
+var globalsTrailer = (plans) => plans.length ? `
+Clarity-Globals: ${plans.map(
+  ({ before, entry, langs }) => `${entry.id}=${[
+    ...before ? [] : ["created"],
+    ...entry.tombstone ? ["removed"] : [],
+    ...before && before.name !== entry.name ? ["renamed"] : [],
+    ...langs
+  ].join(",")}`
+).join(";")}` : "";
 
 // scripts/publisher/globals.ts
-var json4 = (value2) => `${JSON.stringify(value2, null, 2)}
+var json3 = (value2) => `${JSON.stringify(value2, null, 2)}
 `;
 var livePerksSchema = external_exports.record(external_exports.string(), external_exports.record(external_exports.string(), external_exports.unknown()));
 var currentSync = {
@@ -34776,20 +34813,18 @@ function bundleGlobals(tree, read) {
   if (cursors.size !== catalog.lastPage + 1) throw new Error("Invalid global catalog tail");
   return { entries, sync: publicGlobalSync(syncSchema.parse(read(tree, paths.sync))) };
 }
-var MissingPublishedSnapshot = class extends Error {
-};
 function globalTreeEntries(tree, prefix, modes = {}) {
   const entries = Object.entries(tree).filter(([path]) => path.startsWith(`${prefix}/`));
   const files = /* @__PURE__ */ new Map(), directories = /* @__PURE__ */ new Set();
-  for (const [path, oid6] of entries) {
+  for (const [path, oid5] of entries) {
     const rest = path.slice(prefix.length + 1), slash = rest.indexOf("/");
-    if (slash < 0) files.set(rest, oid6);
+    if (slash < 0) files.set(rest, oid5);
     else directories.add(rest.slice(0, slash));
   }
   return [
-    ...[...files].map(([name2, oid6]) => ({
+    ...[...files].map(([name2, oid5]) => ({
       name: name2,
-      oid: oid6,
+      oid: oid5,
       mode: modes[`${prefix}/${name2}`] ?? "100644"
     })),
     ...[...directories].map((name2) => ({
@@ -34809,24 +34844,12 @@ function globalTreeOid(tree, prefix, modes = {}) {
   if (!parts.length) return emptyGitTree;
   const bytes = Buffer.concat(
     parts.map(
-      ({ name: name2, oid: oid6, mode }) => Buffer.concat([Buffer.from(`${mode} ${name2}\0`), Buffer.from(oid6, "hex")])
+      ({ name: name2, oid: oid5, mode }) => Buffer.concat([Buffer.from(`${mode} ${name2}\0`), Buffer.from(oid5, "hex")])
     )
   );
   return createHash3("sha1").update(`tree ${bytes.length}\0`).update(bytes).digest("hex");
 }
-var intentSchema = external_exports.object({
-  version: external_exports.literal(1),
-  id: external_exports.string(),
-  operation: external_exports.literal("rename"),
-  globalId: entrySchema2.shape.id,
-  revision: entrySchema2.shape.revision,
-  expectedHead: external_exports.string().regex(/^[a-f0-9]{40}$/),
-  sources: sourcesSchema,
-  name: external_exports.string(),
-  by: external_exports.string(),
-  at: external_exports.iso.datetime()
-}).strict();
-var GlobalsPublisher = class _GlobalsPublisher {
+var GlobalsPublisher = class {
   constructor(publisher) {
     this.publisher = publisher;
   }
@@ -34842,60 +34865,7 @@ var GlobalsPublisher = class _GlobalsPublisher {
   }
   write(tree, path, value2, maximum = limits.fileBytes) {
     if (globalFileBytes(value2) > maximum) throw new Error("Global metadata exceeds its byte limit");
-    tree[path] = this.git.writeBlob(json4(value2));
-  }
-  async sources(tree, live, head, historical2 = false) {
-    const pin = external_exports.object({ sourceSha: external_exports.string(), sha256: external_exports.string(), capabilities: external_exports.array(external_exports.string()) }).parse(this.read(tree, ".publisher/PIN"));
-    if (!historical2 && (pin.sourceSha !== this.options.publisherSha || pin.sha256 !== this.options.publisherDigest) || !pin.capabilities.includes("globalsRelease"))
-      throw new Error("Installed publisher lacks globalsRelease");
-    if (!historical2 && this.store(tree).aggregates.some((aggregate) => aggregate.document.hash === 1) && !pin.capabilities.includes("globalsExportsV1"))
-      throw new Error("Installed publisher lacks globalsExportsV1");
-    const modes = this.git.treeModes?.(head ?? this.publisher.head(this.options.dataBranch)) ?? {};
-    const config2 = pin.capabilities.includes(globalsConfigWithoutMarks) ? await globalConfigIdentity(
-      globalTreeEntries(tree, "config", modes).map(({ name: name2, oid: oid6, mode }) => ({
-        nameRaw: Buffer.from(name2).toString("base64"),
-        oid: oid6,
-        mode: parseInt(mode, 8)
-      }))
-    ) : globalTreeOid(tree, "config", modes);
-    return observeGlobalSources({
-      authored: globalTreeOid(tree, "tooltips", modes),
-      definitions: globalTreeOid(tree, "globals/entries", modes),
-      projections: globalTreeOid(tree, "globals/projections", modes),
-      layout: tree[globalsReleasePaths.layout],
-      published: tree[globalsReleasePaths.published(this.options.liveBranch)],
-      config: config2,
-      live,
-      upcoming: globalTreeOid(tree, "schedule", modes),
-      aliasGroups: tree["config/alias-groups.json"] ?? null,
-      sandboxPointers: tree["config/sandbox-pointers.json"] ?? null,
-      generator: this.options.generatorSha,
-      resolverRevision: pin.sourceSha
-    });
-  }
-  /** Historical identities use their installed public generator inputs, never the
-   * running epoch. The current snapshot still requires the verified running PIN.
-   */
-  historical(tree, sources) {
-    const raw = this.publisher.read(tree, ".publisher/config.json");
-    if (!raw) {
-      if (sources.generator !== this.options.generatorSha)
-        throw new Error("Missing historical generator inputs");
-      return this;
-    }
-    const generatorSha = external_exports.string().regex(/^[a-f0-9]{40}$/).parse(raw.generatorSha);
-    if (generatorSha !== sources.generator) throw new Error("Historical generator mismatch");
-    const facts = external_exports.record(external_exports.string(), external_exports.object({ name: external_exports.string(), type: external_exports.string() })).parse(raw.facts);
-    return new _GlobalsPublisher(
-      new Publisher(this.git, {
-        ...this.options,
-        generatorSha,
-        facts,
-        aliases: aliasesSchema.parse(raw.aliases),
-        aliasFacts: raw.aliasFacts,
-        sandboxConflicts: raw.sandboxConflicts
-      })
-    );
+    tree[path] = this.git.writeBlob(json3(value2));
   }
   store(tree) {
     const layout = globalLayoutSchema.parse(this.read(tree, globalsReleasePaths.layout));
@@ -34970,7 +34940,7 @@ var GlobalsPublisher = class _GlobalsPublisher {
       if (typeof value2.type === "string") liveTypes[hash2] = value2.type;
       if (value2.aliasOf === void 0) {
         if (!documents[hash2])
-          throw new MissingPublishedSnapshot("Missing last-published consumer snapshot");
+          throw new Error("Missing last-published consumer snapshot");
         tooltips[hash2] = documents[hash2];
       } else {
         const { aliasOf, aliasKind } = value2;
@@ -35064,16 +35034,13 @@ var GlobalsPublisher = class _GlobalsPublisher {
       entrySchema2.parse(this.read(tree, globalsReleasePaths.entry(cause.globalId)));
     }
   }
-  async recordProofs(tree, head, live) {
-    if (syncSchema.parse(this.read(tree, globalsReleasePaths.sync)).status !== "current") return;
-    const sources = await this.sources(tree, live, head);
-    try {
-      await this.proofs(tree, head, sources, live);
-    } catch (error62) {
-      if (!(error62 instanceof MissingPublishedSnapshot)) throw error62;
-    }
+  /** A run of an outgoing or a newer publisher never touches the globals. */
+  assertInstalled(tree) {
+    const pin = this.publisher.read(tree, ".publisher/PIN");
+    if (pin?.sourceSha !== this.options.publisherSha || pin.sha256 !== this.options.publisherDigest)
+      throw new Error("Installed publisher does not match the running one");
   }
-  /** Apply authored rename intents and refresh projections and guards in one DATA commit. */
+  /** Refresh the compatibility documents after direct saves, in one DATA commit. */
   async maintainAuthored(expectedHead) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const head = this.publisher.head(this.options.dataBranch);
@@ -35081,155 +35048,28 @@ var GlobalsPublisher = class _GlobalsPublisher {
         throw new RefRace("Authored global source moved");
       const original = this.git.tree(head);
       requireGlobalsMode(this.publisher, original);
+      this.assertInstalled(original);
       const tree = { ...original };
-      const live = this.publisher.head(this.options.liveBranch);
       const sync = syncSchema.parse(this.read(tree, globalsReleasePaths.sync));
       try {
         this.assertPendingChanges(tree, sync);
-        await this.intents(tree, head, live);
-        await this.releaseObsoleteClaims(tree);
-        const store = this.store(tree);
-        tree[globalsReleasePaths.layout] = this.git.writeBlob(
-          json4(globalLayoutSchema.parse({ version: 1, aggregates: store.aggregates }))
-        );
-        for (const [hash2, document] of Object.entries(projectGlobals(store)))
-          tree[`tooltips/${hash2}.json`] = this.git.writeBlob(json4(document));
+        this.project(tree, this.store(tree));
         for (const path of Object.keys(tree))
-          if (path.startsWith("globals/projections/")) delete tree[path];
-        const sources = await this.sources(tree, live, head);
-        await this.proofs(tree, head, sources, live);
-        for (const path of Object.keys(tree))
-          if (path.startsWith("globals/causes/") || path.startsWith("globals/retries/"))
+          if (/^globals\/(?:causes|projections|proofs|retries|intents)\//.test(path))
             delete tree[path];
-        this.write(
-          tree,
-          globalsReleasePaths.sync,
-          syncSchema.parse(currentSync),
-          limits.entryBytes
-        );
-        if (this.publisher.head(this.options.liveBranch) !== live)
-          throw new RefRace("Global live inputs raced");
+        this.write(tree, globalsReleasePaths.sync, syncSchema.parse(currentSync));
         if (stableStringify(tree) === stableStringify(original)) return head;
         const commit2 = this.git.commit(head, tree, "Update authored globals", appCredits);
         this.git.cas(`refs/heads/${this.options.dataBranch}`, head, commit2);
         return commit2;
       } catch (error62) {
         if (error62 instanceof RefRace) continue;
-        if (error62 instanceof MissingPublishedSnapshot) return head;
-        if (sync.status === "current" && error62 instanceof ConsumerOutputRejected) return head;
         throw error62;
       }
     }
     throw new RefRace("Authored global inputs kept moving");
   }
-  async intents(tree, head, live) {
-    const seen = /* @__PURE__ */ new Set();
-    const current2 = await this.sources(tree, live, head);
-    for (const path of Object.keys(tree).filter((path2) => path2.startsWith("globals/intents/")).sort()) {
-      const intent = intentSchema.parse(this.read(tree, path));
-      const entryPath = globalsReleasePaths.entry(intent.globalId), entry = entrySchema2.parse(this.read(tree, entryPath));
-      const claimPath = (await namePaths(entry.kind, intent.name)).claim;
-      const claim2 = this.read(tree, claimPath);
-      const access = Object.values(
-        permissionsSchema.parse(this.read(tree, "config/permissions.json")).users
-      ).find((user) => user.login === intent.by);
-      const key = `${intent.globalId}:${intent.revision}`;
-      const accepted = !seen.has(key) && entry.revision === intent.revision && !entry.tombstone && claim2?.intentId === intent.id && !!access && ["editor", "maintainer"].includes(access.role) && this.git.ancestor(intent.expectedHead, head) && ["config", "live", "upcoming", "aliases", "generator", "fallback", "resolver"].every((key2) => current2[key2] === intent.sources[key2]) && sameSources(
-        await this.historical(this.git.tree(intent.expectedHead), intent.sources).sources(
-          this.git.tree(intent.expectedHead),
-          intent.sources.live,
-          intent.expectedHead,
-          true
-        ),
-        intent.sources
-      );
-      seen.add(key);
-      if (claim2?.intentId === intent.id) delete tree[claimPath];
-      delete tree[path];
-      if (!accepted) continue;
-      const before = this.store(tree), next = structuredClone(entry);
-      next.nameHistory.push({
-        name: entry.name,
-        revision: entry.revision,
-        at: intent.at,
-        by: intent.by
-      });
-      next.name = intent.name;
-      next.revision = intent.id;
-      const all = before.entries.map(
-        (candidate) => candidate.id === next.id ? next : structuredClone(candidate)
-      );
-      for (const candidate of all)
-        for (const definition2 of Object.values(candidate.definitions)) {
-          const rewritten = rewriteGlobalReferences(
-            definition2.body,
-            entry.kind,
-            entry.name,
-            intent.name,
-            true
-          );
-          if (rewritten.edits.length) {
-            definition2.body = rewritten.text;
-            definition2.revision = intent.id;
-            candidate.revision = intent.id;
-          }
-        }
-      const documents = this.documents(tree, "tooltips");
-      for (const document of Object.values(documents)) {
-        if (before.aggregates.some((aggregate) => aggregate.document.hash === document.hash))
-          continue;
-        for (const cell of Object.values(document.text))
-          cell.text = rewriteGlobalReferences(
-            cell.text,
-            entry.kind,
-            entry.name,
-            intent.name,
-            true
-          ).text;
-      }
-      const after = reconcileGlobalStore(before.aggregates, all, {
-        preserveNewLanguageSourceStamp: true
-      });
-      assertGlobalTransition(before, after, documents);
-      for (const candidate of after.entries)
-        this.write(
-          tree,
-          globalsReleasePaths.entry(candidate.id),
-          entrySchema2.parse(candidate),
-          limits.entryBytes
-        );
-      for (const document of Object.values(documents))
-        tree[`tooltips/${document.hash}.json`] = this.git.writeBlob(json4(document));
-      this.write(
-        tree,
-        claimPath,
-        { id: entry.id, kind: entry.kind, name: intent.name },
-        limits.metadataBytes
-      );
-      delete tree[(await namePaths(entry.kind, entry.name)).claim];
-    }
-  }
-  async releaseObsoleteClaims(tree) {
-    const claimSchema = external_exports.object({
-      id: entrySchema2.shape.id,
-      kind: entrySchema2.shape.kind,
-      name: external_exports.string(),
-      intentId: external_exports.string().optional()
-    }).strict();
-    for (const path of Object.keys(tree).filter((path2) => path2.startsWith("globals/names/"))) {
-      const claim2 = claimSchema.parse(this.read(tree, path));
-      if (path !== (await namePaths(claim2.kind, claim2.name)).claim)
-        throw new Error("Global name claim identity mismatch");
-      const entry = entrySchema2.parse(this.read(tree, globalsReleasePaths.entry(claim2.id)));
-      if (entry.id !== claim2.id || entry.kind !== claim2.kind)
-        throw new Error("Global name claim owner mismatch");
-      if (entry.tombstone || entry.name !== claim2.name || claim2.intentId) delete tree[path];
-    }
-  }
-  /** A name census is independent of render-impact completeness. In particular,
-   * import cycles cannot prevent the same-name body edit needed to repair them.
-   * Only occupied names are certified here; no release/removal proof is produced.
-   */
+  /** Every name declared inside an authored, live, or upcoming text, in any language. */
   localNames(tree, captured) {
     const documents = [
       ...Object.values(this.documents(tree, "tooltips")),
@@ -35246,104 +35086,161 @@ var GlobalsPublisher = class _GlobalsPublisher {
           for (const text of localSources) {
             for (const name2 of Object.keys(extractBlocks(text, "export")))
               localNames.add(`export:${name2}`);
-            for (const definition2 of markupDefinitions(text))
-              localNames.add(`${definition2.kind}:${definition2.name}`);
+            for (const definition of markupDefinitions(text))
+              localNames.add(`${definition.kind}:${definition.name}`);
           }
         }
     return localNames;
   }
-  async proofs(tree, head, sources, live) {
-    const captured = this.capture(tree, head, live), requested = /* @__PURE__ */ new Map();
-    for (const entry of captured.saved.entries)
-      if (!entry.tombstone) requested.set(`${entry.kind}:${entry.name}`, entry);
-    for (const path of Object.keys(tree).filter((path2) => path2.startsWith("globals/retries/"))) {
-      const raw = this.read(tree, path);
-      if (raw?.type !== "name-proof") continue;
-      const request = nameProofRequestSchema.parse(raw);
-      requested.set(`${request.kind}:${request.name}`, request);
-    }
-    const localNames = this.localNames(tree, captured);
-    for (const request of requested.values()) {
-      const owners = [...captured.saved.entries, ...captured.published.entries].filter(
-        (entry) => !entry.tombstone && entry.kind === request.kind && entry.name === request.name
-      );
-      const occupied = owners[0];
-      const localClash = localNames.has(
-        `${request.kind === "variables" ? "variable" : request.kind === "exports" ? "export" : "title"}:${request.name}`
-      );
-      const path = (await namePaths(request.kind, request.name)).proof;
-      if (localClash || new Set(owners.map((entry) => entry.id)).size > 1) {
-        delete tree[path];
-        continue;
+  /** Merges the globals of one staged save into their saved entries; writes nothing. */
+  planSave(tree, globals, access, login) {
+    const at = new Date(this.options.now()).toISOString();
+    const plans = [];
+    const conflicts = [];
+    for (const change of globals) {
+      const stored = this.read(tree, paths.entry(change.id));
+      try {
+        const plan = planGlobalChange(
+          change,
+          stored === void 0 ? null : entrySchema2.parse(stored),
+          access,
+          login,
+          at,
+          randomUUID()
+        );
+        if ("conflict" in plan) conflicts.push(plan.conflict);
+        else plans.push(plan);
+      } catch (error62) {
+        throw error62 instanceof HttpError ? new HttpError(error62.status, error62.message, { global: change.id }) : error62;
       }
-      this.write(
-        tree,
-        path,
-        clashSchema.parse({
-          version: 1,
-          complete: true,
-          sources,
-          kind: request.kind,
-          name: request.name,
-          occupiedBy: occupied?.id ?? null,
-          localClash: false,
-          coverage: "authored-live-upcoming-fallback"
-        }),
-        limits.metadataBytes
-      );
     }
-    const removalDocs = [
-      ...Object.values(this.documents(tree, "tooltips")),
-      ...Object.values(captured.live.tooltips),
-      ...this.upcoming(tree).flatMap(Object.values)
-    ].filter(({ hash: hash2 }) => hash2 > 3);
-    const liveInput = liveGlobalsInput(this.publisher, live);
-    const publishedById = new Map(captured.published.entries.map((entry) => [entry.id, entry]));
-    for (const entry of captured.saved.entries) {
-      const previous = publishedById.get(entry.id) ?? entry;
-      const issue2 = withdrawalIssue(
-        entry,
-        previous,
-        captured.saved,
-        captured.published,
-        removalDocs,
-        liveInput
+    return conflicts.length ? { conflicts } : { plans };
+  }
+  /**
+   * Applies planned globals to `tree` after the save's tooltip writes. Renames rewrite the old
+   * names in every saved text; removals and new names are checked against that result and
+   * everything live or upcoming. Nothing is committed: the caller lands the tree, or drops it
+   * with the thrown refusal, which names the global.
+   */
+  applySave(tree, head, live, plans) {
+    const captured = this.capture(tree, head, live);
+    const before = captured.saved;
+    const stored = new Map(before.entries.map((entry) => [entry.id, entry]));
+    const refuse2 = (global, message2) => new HttpError(422, message2, { global });
+    const changed = plans.filter((plan) => plan.changed);
+    const planned = new Map(changed.map((plan) => [plan.entry.id, plan]));
+    const named = changed.filter(
+      ({ before: before2, entry }) => !entry.tombstone && before2?.name !== entry.name
+    );
+    const localNames = named.length ? this.localNames(tree, captured) : /* @__PURE__ */ new Set();
+    const taken = /* @__PURE__ */ new Set();
+    for (const { entry } of named) {
+      const key = `${entry.kind}:${entry.name}`;
+      const owner = [...before.entries, ...captured.published.entries].find(
+        (other) => other.id !== entry.id && !other.tombstone && other.kind === entry.kind && other.name === entry.name
       );
-      let clear = !issue2;
-      if (clear) {
+      if (owner || taken.has(key))
+        throw refuse2(entry.id, `Another global is already named ${entry.name}.`);
+      taken.add(key);
+      const local = { variables: "variable", titles: "title", exports: "export" }[entry.kind];
+      if (localNames.has(`${local}:${entry.name}`))
+        throw refuse2(
+          entry.id,
+          `${entry.name} is already defined inside a saved, published, or scheduled tooltip.`
+        );
+    }
+    const renames = named.flatMap(
+      ({ before: before2, entry }) => before2 ? [{ kind: entry.kind, from: before2.name, to: entry.name }] : []
+    );
+    const documents = this.documents(tree, "tooltips");
+    const entries = [
+      ...before.entries.map((entry) => planned.get(entry.id)?.entry ?? entry),
+      ...changed.flatMap((plan) => plan.before ? [] : [plan.entry])
+    ].map((entry) => structuredClone(entry));
+    if (renames.length) {
+      const revision2 = randomUUID();
+      for (const entry of entries)
+        for (const definition of entry.tombstone ? [] : Object.values(entry.definitions)) {
+          const body2 = rewriteGlobalRenames(definition.body, renames);
+          if (body2 === definition.body) continue;
+          definition.body = body2;
+          definition.revision = revision2;
+          entry.revision = revision2;
+        }
+      for (const [hash2, document] of Object.entries(documents)) {
+        if (Number(hash2) <= 3) continue;
+        const rewritten = rewriteTooltipGlobals(document, renames);
+        if (rewritten === document) continue;
+        documents[hash2] = rewritten;
+        tree[`tooltips/${hash2}.json`] = this.git.writeBlob(json3(rewritten));
+      }
+    }
+    const after = reconcileGlobalStore(before.aggregates, entries, {
+      preserveNewLanguageSourceStamp: true
+    });
+    assertGlobalTransition(before, after, documents);
+    const withdrawn = changed.filter(
+      ({ before: before2, entry }) => entry.tombstone || before2?.definitions.en && !entry.definitions.en
+    );
+    if (withdrawn.length) {
+      const liveInput = liveGlobalsInput(this.publisher, live);
+      const tooltips = (sides) => sides.flatMap(Object.values).filter(({ hash: hash2 }) => hash2 > 3);
+      const saved = tooltips([documents]);
+      const elsewhere = tooltips([captured.live.tooltips, ...this.upcoming(tree)]);
+      for (const { entry } of withdrawn) {
+        const previous = captured.published.entries.find(({ id }) => id === entry.id) ?? entry;
+        const issue2 = (texts) => withdrawalIssue(
+          entry,
+          previous.tombstone ? { ...previous, tombstone: void 0 } : previous,
+          after,
+          captured.published,
+          texts,
+          liveInput
+        );
+        const used = issue2(saved);
+        if (used) throw refuse2(entry.id, used);
+        const published = issue2(elsewhere);
+        if (published)
+          throw refuse2(entry.id, `${published} This is its published or scheduled version.`);
         try {
           assertHistoricalSecondaries(this.publisher, tree, liveInput, [entry]);
-        } catch {
-          clear = false;
+        } catch (error62) {
+          throw refuse2(entry.id, error62 instanceof Error ? error62.message : String(error62));
         }
       }
-      for (const lang of [void 0, ...Object.keys(entry.definitions)]) {
-        const path = `globals/proofs/removal/${entry.id}-${lang ?? "all"}.json`;
-        delete tree[path];
-        if (!clear || lang && lang !== "en") continue;
-        this.write(
-          tree,
-          path,
-          removalSchema.parse({
-            version: 1,
-            complete: true,
-            sources,
-            id: entry.id,
-            revision: entry.revision,
-            lang: lang ?? null,
-            references: {
-              authored: 0,
-              effective: 0,
-              live: 0,
-              upcoming: 0,
-              unresolved: 0,
-              conservativeTitles: 0
-            }
-          }),
-          limits.metadataBytes
-        );
-      }
     }
+    for (const entry of after.entries) {
+      if (stableStringify(entry) === stableStringify(stored.get(entry.id) ?? null)) continue;
+      this.write(tree, paths.entry(entry.id), entrySchema2.parse(entry));
+    }
+    this.append(tree, changed.flatMap((plan) => plan.before ? [] : [plan.entry.id]));
+    this.project(tree, after);
+  }
+  /** New globals go to the end of the catalogue. */
+  append(tree, ids) {
+    if (!ids.length) return;
+    let { lastPage } = catalogSchema.parse(this.read(tree, "globals/catalog.json"));
+    let page = pageSchema.parse(this.read(tree, paths.page(`p${lastPage}`)));
+    if (page.nextCursor !== null) throw new Error("Invalid global catalog tail");
+    for (const id of ids) {
+      if (page.ids.length < limits.page) page = { ...page, ids: [...page.ids, id] };
+      else {
+        const nextCursor = `p${lastPage + 1}`;
+        this.write(tree, paths.page(`p${lastPage}`), { ...page, nextCursor });
+        lastPage++;
+        page = { version: 1, ids: [id], nextCursor: null };
+      }
+      this.write(tree, paths.page(`p${lastPage}`), page);
+    }
+    this.write(tree, "globals/catalog.json", { version: 1, lastPage });
+  }
+  /** The compatibility documents (tooltips 1, 2, and 3) and their recipe, from the entries. */
+  project(tree, store) {
+    tree[globalsReleasePaths.layout] = this.git.writeBlob(
+      json3(globalLayoutSchema.parse({ version: 1, aggregates: store.aggregates }))
+    );
+    for (const [hash2, document] of Object.entries(projectGlobals(store)))
+      tree[`tooltips/${hash2}.json`] = this.git.writeBlob(json3(document));
   }
 };
 
@@ -35747,12 +35644,12 @@ function verifiedSource(pub, raw) {
   const tree = pub.git.tree(intent.sourceCommit);
   const batch = batchSchema.parse(pub.read(tree, `schedule/batches/${intent.batchId}/batch.json`));
   const members3 = batchMembers(pub, tree, intent.batchId);
-  const oid6 = members3.length ? globalTreeOid(
+  const oid5 = members3.length ? globalTreeOid(
     tree,
     `schedule/batches/${intent.batchId}/tooltips`,
     pub.git.treeModes?.(intent.sourceCommit)
   ) : null;
-  if (batch.id !== intent.batchId || batch.revision !== intent.expectedRevision || batch.contentRevision !== intent.contentRevision || oid6 !== intent.memberTreeOid || batch.claim || (intent.kind === "save" ? batch.status !== intent.returnStatus : intent.savedChangesDigest ? batch.status !== "needs_attention" || batch.preparation?.kind !== "schedule" : !["draft", "scheduled"].includes(batch.status)))
+  if (batch.id !== intent.batchId || batch.revision !== intent.expectedRevision || batch.contentRevision !== intent.contentRevision || oid5 !== intent.memberTreeOid || batch.claim || (intent.kind === "save" ? batch.status !== intent.returnStatus : intent.savedChangesDigest ? batch.status !== "needs_attention" || batch.preparation?.kind !== "schedule" : !["draft", "scheduled"].includes(batch.status)))
     throw new InvalidScheduleIntent("Signed schedule source identity mismatch");
   if (intent.kind === "schedule" && intent.savedChangesDigest) {
     const previousId = batch.preparation.requestId;
@@ -35792,9 +35689,9 @@ function verifiedRequest(pub, tree, path) {
     const changes = [];
     let message2;
     for (let part = 0; part < manifest.parts; part++) {
-      const oid6 = source2.tree[scheduleIntentPaths.stagedPart(intent.batchId, manifest.id, part)];
-      if (!oid6) throw new InvalidScheduleIntent("Missing staged save part");
-      const raw = pub.git.blob(oid6);
+      const oid5 = source2.tree[scheduleIntentPaths.stagedPart(intent.batchId, manifest.id, part)];
+      if (!oid5) throw new InvalidScheduleIntent("Missing staged save part");
+      const raw = pub.git.blob(oid5);
       if (Buffer.byteLength(raw) > 300 * 1024)
         throw new InvalidScheduleIntent("Staged save part exceeds the request budget");
       const chunk = JSON.parse(raw);
@@ -36270,10 +36167,10 @@ var SchedulePreparer = class {
     const { result: _result, savedChangesDigest: _previousDigest, ...record3 } = request;
     void _result;
     void _previousDigest;
-    const savedChanges = error62 instanceof SavedChangesRejected && error62.acknowledgement && checked?.intent.kind === "schedule" && parsed.success ? { ...error62.acknowledgement, members: parsed.data } : void 0;
-    if (savedChanges)
+    const savedChanges2 = error62 instanceof SavedChangesRejected && error62.acknowledgement && checked?.intent.kind === "schedule" && parsed.success ? { ...error62.acknowledgement, members: parsed.data } : void 0;
+    if (savedChanges2)
       tree[scheduleIntentPaths.savedChanges(request.requestId)] = this.pub.writeBlob(
-        json2(savedChanges)
+        json2(savedChanges2)
       );
     tree[scheduleIntentPaths.request(request.requestId)] = this.pub.writeBlob(
       json2({
@@ -36282,7 +36179,7 @@ var SchedulePreparer = class {
         retryable: !semantic,
         updatedAt: at,
         reasons,
-        ...savedChanges ? { savedChangesDigest: savedChanges.digest } : {},
+        ...savedChanges2 ? { savedChangesDigest: savedChanges2.digest } : {},
         ...this.pub.options.runUrl.startsWith("https://") ? { workflowUrl: this.pub.options.runUrl } : {}
       })
     );
@@ -36508,6 +36405,59 @@ var categoriesSchema = external_exports.array(
   })
 );
 
+// apps/worker/src/github.ts
+init_zod();
+
+// apps/worker/src/crypto.ts
+var encoder3 = new TextEncoder();
+
+// apps/worker/src/github.ts
+var shaSchema = external_exports.object({ sha: external_exports.string().regex(/^[0-9a-f]{40}$/) });
+var fileSchema = shaSchema.extend({ content: external_exports.string(), encoding: external_exports.string() });
+var refSchema = external_exports.object({ object: shaSchema });
+var commitSchema2 = external_exports.object({ tree: shaSchema });
+var refPattern = /^[0-9a-f]{40}$/;
+var blobFields = external_exports.object({
+  oid: external_exports.string().regex(refPattern),
+  isTruncated: external_exports.boolean(),
+  text: external_exports.string().nullable()
+});
+var blobEntry = external_exports.union([external_exports.null(), external_exports.object({}).strict(), blobFields]);
+var snapshotBlob = external_exports.object({ object: blobFields }).nullable();
+var snapshotOid = external_exports.object({ object: external_exports.object({ oid: shaSchema.shape.sha }) }).nullable();
+var graphqlSchema = external_exports.object({
+  data: external_exports.object({ repository: external_exports.record(external_exports.string(), external_exports.unknown()).nullable() }).nullable(),
+  errors: external_exports.array(external_exports.unknown()).optional()
+});
+var notFoundError = external_exports.object({
+  type: external_exports.literal("NOT_FOUND"),
+  path: external_exports.tuple([external_exports.literal("repository"), external_exports.literal("ref"), external_exports.literal("target"), external_exports.string()])
+});
+var globalAggregatePath = /(?:^|\/)tooltips\/[123]\.json$/;
+var exportBlob = external_exports.object({ object: external_exports.union([blobFields, external_exports.object({}).strict()]) }).nullable();
+var exportsRepository = external_exports.object({
+  ref: external_exports.object({
+    target: external_exports.object({ oid: shaSchema.shape.sha, tree: external_exports.object({ oid: shaSchema.shape.sha }) }).passthrough()
+  }).nullable()
+});
+var exportsDir = external_exports.object({
+  object: external_exports.union([
+    external_exports.object({
+      entries: external_exports.array(external_exports.object({ name: external_exports.string(), object: external_exports.unknown().optional() }))
+    }),
+    external_exports.object({}).strict()
+  ])
+}).nullable();
+var exportsHistory = external_exports.object({
+  nodes: external_exports.array(external_exports.object({ committedDate: external_exports.iso.datetime({ offset: true }) }))
+});
+exportsRepository.safeParse({
+  ref: { target: { oid: "0".repeat(40), tree: { oid: "0".repeat(40) } } }
+});
+exportBlob.safeParse({ object: { oid: "0".repeat(40), isTruncated: false, text: "{}" } });
+exportsDir.safeParse({ object: { entries: [{ name: "warm.json", object: {} }] } });
+exportsHistory.safeParse({ nodes: [{ committedDate: "2026-01-01T00:00:00Z" }] });
+
 // apps/worker/src/sandboxPointers.ts
 init_zod();
 var candidatesSchema = external_exports.array(hashSchema);
@@ -36570,19 +36520,22 @@ var changeSchema = external_exports.object({
 }).strict().refine(({ hash: hash2, base, next }) => next.hash === hash2 && (!base || base.hash === hash2), {
   message: "Change hash, base hash and next hash must agree"
 });
-var savedChangesSchema = external_exports.object({
-  changes: external_exports.array(changeSchema).min(1).refine(
+var savedChanges = external_exports.object({
+  changes: external_exports.array(changeSchema).refine(
     (changes) => new Set(changes.map(({ hash: hash2 }) => hash2)).size === changes.length,
     "Duplicate tooltip hash"
   ),
   message: external_exports.string().trim().min(1).max(500),
   // "No translation impact" (TR3): English wording changes keep their English revision.
   // Sent only when ticked; ignored for saves without such a change (checkEnglishRevision).
-  noTranslationImpact: external_exports.boolean().optional()
+  noTranslationImpact: external_exports.boolean().optional(),
+  /** Globals saved with these tooltips, in the same commit. */
+  globals: external_exports.array(globalChangeSchema).refine((all) => new Set(all.map(({ id }) => id)).size === all.length, "Duplicate global").optional()
 }).strict();
-var saveSchema = savedChangesSchema.extend({
-  changes: savedChangesSchema.shape.changes.max(100)
-});
+var notEmpty = ({ changes, globals }) => changes.length > 0 || !!globals?.length;
+var savedChangesSchema = savedChanges.refine(notEmpty, "Nothing to save");
+var saveSchema = savedChanges.extend({ changes: savedChanges.shape.changes.max(100) }).refine(notEmpty, "Nothing to save");
+var savedPartSchema = savedChanges.omit({ globals: true }).extend({ changes: savedChanges.shape.changes.min(1).max(100) });
 var compendiumContent = (link) => link ? { ...link, snapshotAt: void 0 } : void 0;
 function createdContent(tooltip) {
   const { text, bungieSnapshot, compendium, ...fields } = tooltip;
@@ -36606,44 +36559,44 @@ async function verifyTranslationRevisions(change, head, merged, access, now, his
   const snapshots = /* @__PURE__ */ new Map();
   for (const lang of languages2) {
     if (lang === "en") continue;
-    const proof2 = revisions[lang];
-    if (!proof2) continue;
+    const proof = revisions[lang];
+    if (!proof) continue;
     if (!canEditLanguage(access, lang))
       throw new HttpError(403, "You may confirm only languages you can edit");
     const before = head?.text[lang];
     const submitted = change.base?.text[lang];
     const after = merged.text[lang];
-    if (!history || !before || !head?.text.en || !submitted || !after || !merged.text.en || after.updatedBy !== history.login || Date.parse(after.updatedAt) > now + 5 * 6e4 || after.sourceUpdatedAt !== proof2.sourceUpdatedAt || Date.parse(proof2.sourceUpdatedAt) > Date.parse(merged.text.en.updatedAt) || Date.parse(proof2.sourceUpdatedAt) > Date.parse(head.text.en.updatedAt) || stableStringify({
+    if (!history || !before || !head?.text.en || !submitted || !after || !merged.text.en || after.updatedBy !== history.login || Date.parse(after.updatedAt) > now + 5 * 6e4 || after.sourceUpdatedAt !== proof.sourceUpdatedAt || Date.parse(proof.sourceUpdatedAt) > Date.parse(merged.text.en.updatedAt) || Date.parse(proof.sourceUpdatedAt) > Date.parse(head.text.en.updatedAt) || stableStringify({
       ...after,
       updatedAt: before.updatedAt,
       updatedBy: before.updatedBy,
       sourceUpdatedAt: before.sourceUpdatedAt
     }) !== stableStringify(before) || submitted.text !== after.text)
       throw invalid(lang);
-    if (!snapshots.has(proof2.commit))
-      snapshots.set(proof2.commit, await history.read(proof2.commit, change.hash));
-    const reviewed = snapshots.get(proof2.commit);
+    if (!snapshots.has(proof.commit))
+      snapshots.set(proof.commit, await history.read(proof.commit, change.hash));
+    const reviewed = snapshots.get(proof.commit);
     if (!reviewed || reviewed.hash !== change.hash || !reviewed.text.en || reviewed.text[lang]?.text !== after.text)
       throw invalid(lang);
     const reviewedEnglish = reviewed.text.en.updatedAt;
-    if (proof2.restore) {
-      if ((reviewed.text[lang]?.sourceUpdatedAt ?? reviewedEnglish) !== proof2.sourceUpdatedAt)
+    if (proof.restore) {
+      if ((reviewed.text[lang]?.sourceUpdatedAt ?? reviewedEnglish) !== proof.sourceUpdatedAt)
         throw invalid(lang);
-      if (Date.parse(before.sourceUpdatedAt ?? head.text.en.updatedAt) === Date.parse(proof2.sourceUpdatedAt)) {
+      if (Date.parse(before.sourceUpdatedAt ?? head.text.en.updatedAt) === Date.parse(proof.sourceUpdatedAt)) {
         merged.text[lang] = before;
         continue;
       }
       restored.push(lang);
     } else {
       const state = translationStateOf(reviewed, lang);
-      if (!isTranslatable(reviewed) || reviewedEnglish !== proof2.sourceUpdatedAt || state.state !== "outdated" || state.reason === "numbers")
+      if (!isTranslatable(reviewed) || reviewedEnglish !== proof.sourceUpdatedAt || state.state !== "outdated" || state.reason === "numbers")
         throw invalid(lang);
       if (!isTranslatable(merged) || translationStateOf(merged, lang).reason === "numbers") {
         merged.text[lang] = before;
         verified.push(lang);
         continue;
       }
-      if (Date.parse(before.sourceUpdatedAt ?? "") >= Date.parse(proof2.sourceUpdatedAt)) {
+      if (Date.parse(before.sourceUpdatedAt ?? "") >= Date.parse(proof.sourceUpdatedAt)) {
         merged.text[lang] = before;
         continue;
       }
@@ -36665,7 +36618,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
   let reviewingHash;
   try {
     for (const [index, change] of input2.changes.entries()) {
-      if (partTrailers) reviewingHash = change.hash;
+      reviewingHash = change.hash;
       const canonical = resolveAlias(change.hash, saveAliases);
       if (canonical !== change.hash) {
         throw new HttpError(
@@ -36772,7 +36725,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
     message: `${input2.message}
 
 ${kept.length ? `Clarity-No-Translation-Impact: ${kept.join(",")}
-` : ""}Clarity-Changed: ${changed.join(";")}${carried.length ? `
+` : ""}Clarity-Changed: ${changed.join(";") || "none"}${carried.length ? `
 Clarity-Carried: ${carried.join(";")}` : ""}${marked2.length ? `
 Clarity-Still-Correct: ${marked2.join(";")}` : ""}${restored.length ? `
 Clarity-Restored-Translation-Revision: ${restored.join(";")}` : ""}`
@@ -36852,6 +36805,8 @@ async function drainCurrentSaves(pub) {
       let parent = head;
       if (started.status === "queued") {
         let plan;
+        let globals = [];
+        let landed = tree;
         try {
           const input2 = readSubmission(pub, head, id, started);
           const access = requireAccess(
@@ -36888,10 +36843,34 @@ async function drainCurrentSaves(pub) {
           if (!("conflicts" in validated) && Object.keys(validated.writes).some((path) => globalAggregatePath.test(path)) && hasGlobals(tree))
             throw new HttpError(
               409,
-              "Use global entry mutations; Sync pending protection is required"
+              "Shared text documents change only through their globals"
             );
-          if (!("conflicts" in validated))
-            assertInPlaceDocuments(validated.tooltips, publishedGlobals(pub, tree));
+          const store = new GlobalsPublisher(pub);
+          const merged = store.planSave(
+            tree,
+            input2.globals ?? [],
+            access,
+            started.requester.login
+          );
+          if ("conflicts" in merged)
+            plan = {
+              conflicts: "conflicts" in validated ? validated.conflicts : [],
+              globalConflicts: merged.conflicts
+            };
+          else if (!("conflicts" in validated)) {
+            globals = merged.plans.filter(({ changed }) => changed);
+            landed = { ...tree };
+            for (const [path, tooltip] of Object.entries(validated.writes))
+              landed[path] = pub.writeBlob(json2(tooltip));
+            if (globals.length)
+              store.applySave(landed, head, pub.head(pub.options.liveBranch), globals);
+            assertInPlaceDocuments(
+              validated.tooltips.map(
+                ({ hash: hash2 }) => tooltipSchema.parse(pub.read(landed, `tooltips/${hash2}.json`))
+              ),
+              publishedGlobals(pub, landed)
+            );
+          }
           const clears = input2.changes.filter(({ base, next }) => clearsEnglish(base, next));
           const cleared = pub.clearedStates(
             tree,
@@ -36899,12 +36878,22 @@ async function drainCurrentSaves(pub) {
             {}
           );
           for (const { hash: hash2 } of clears)
-            if (cleared.get(hash2) !== "removal") throw new HttpError(422, clearedSaveMessage(hash2));
-          plan = validated;
+            if (cleared.get(hash2) !== "removal")
+              throw new HttpError(422, clearedSaveMessage(hash2), { hash: hash2 });
+          plan ??= validated;
         } catch (error62) {
           if (!(error62 instanceof Error)) throw error62;
+          plan = void 0;
+          const refused = currentSaveRefusal.safeParse(
+            error62 instanceof HttpError ? error62.details : void 0
+          );
           tree[currentSaveStagePaths.record(id)] = pub.writeBlob(
-            json2({ ...outcome2, status: "failed", error: error62.message.slice(0, 2e3) })
+            json2({
+              ...outcome2,
+              status: "failed",
+              error: error62.message.slice(0, 2e3),
+              ...refused.success && { details: refused.data }
+            })
           );
         }
         if (plan) {
@@ -36912,13 +36901,12 @@ async function drainCurrentSaves(pub) {
             tree[currentSaveStagePaths.conflicts(id)] = pub.writeBlob(json2(plan));
             tree[currentSaveStagePaths.record(id)] = pub.writeBlob(json2({ ...outcome2, status: "conflicts" }));
           } else {
-            const writes = Object.entries(plan.writes);
-            if (writes.length) {
-              for (const [path, tooltip] of writes) tree[path] = pub.writeBlob(json2(tooltip));
+            if (Object.keys(plan.writes).length || globals.length) {
+              Object.assign(tree, landed);
               parent = pub.git.commit(
                 head,
                 tree,
-                plan.message,
+                `${plan.message}${globalsTrailer(globals)}`,
                 requesterCredits(started.requester)
               );
             }
@@ -37567,15 +37555,15 @@ function translationRoots(pub, tree, liveCommit, input2, previous) {
     if (index?.liveCommit === previous.liveCommit && index.destination === pub.options.liveBranch && index.roots) {
       const before = liveTranslationAliases(liveGlobalsInput(pub, previous.liveCommit));
       const markers = pushedSchema.parse(pub.read(previous.data, "live/pushed.json"));
-      canReuse = (hash2, oid6) => index.roots[hash2] === oid6 && !!pushed[hash2] && markers[hash2] === pushed[hash2] && same(incomingAliases(hash2, before), incomingAliases(hash2, aliases));
+      canReuse = (hash2, oid5) => index.roots[hash2] === oid5 && !!pushed[hash2] && markers[hash2] === pushed[hash2] && same(incomingAliases(hash2, before), incomingAliases(hash2, aliases));
     }
   }
   const roots = {};
   for (const [key, perk] of Object.entries(input2.perks)) {
     const hash2 = Number(key);
     if (hash2 >= 1 && hash2 <= 3 || !("editor" in perk)) continue;
-    const oid6 = tree[snapshotPath(hash2)];
-    if (oid6 && (canReuse(hash2, oid6) || active(hash2))) roots[key] = oid6;
+    const oid5 = tree[snapshotPath(hash2)];
+    if (oid5 && (canReuse(hash2, oid5) || active(hash2))) roots[key] = oid5;
   }
   return { destination: pub.options.liveBranch, liveCommit, roots };
 }
@@ -37740,10 +37728,10 @@ function context(pub, tree, live) {
     );
     for (const [key, old] of Object.entries(input2.perks)) {
       if (!("editor" in old) || drafts.some(({ hash: hash2 }) => hash2 === Number(key))) continue;
-      const expected2 = refills[key];
+      const expected = refills[key];
       if (!same(
         liveEntry(merged, Number(key)).editor[lang],
-        expected2 && !isLegacyAliasStub(expected2) ? expected2.editor[lang] : old.editor[lang]
+        expected && !isLegacyAliasStub(expected) ? expected.editor[lang] : old.editor[lang]
       ))
         throw new Error(`Combined translation changes affect tooltip ${key}.`);
     }
@@ -37768,7 +37756,7 @@ function context(pub, tree, live) {
     };
     let tooltip;
     let global;
-    let expected2;
+    let expected;
     let english;
     let before;
     let unchanged;
@@ -37804,17 +37792,17 @@ function context(pub, tree, live) {
       else delete checked.text[lang];
       if (entry?.text !== oldEntry?.text) refreshNumberFallbacks(checked, lang);
       const fallback = entry ? translationFallbackIds(checked.text.en, lang) : [];
-      expected2 = await translationExpectedDigest(entry);
+      expected = await translationExpectedDigest(entry);
       english = await translationEnglishDigest(liveDoc.text.en);
       before = await translationBeforeDigest(oldEntry, oldFallback);
       unchanged = same(oldEntry, entry) && same(oldFallback, fallback);
       removed = !entry;
       if (!unchanged) {
         tooltip = await composeTooltipTranslation(liveDoc, lang, entry, fallback, aliases);
-        const projected = lane2(tooltip.tooltip, lang);
-        const options = optionsFor(beforeOptions, [projected]);
-        assertInPlaceDocuments([projected], options);
-        const filled = exportLegacy([projected], 0, void 0, {}, { globalsInPlace: options })[hash2];
+        const projected2 = lane2(tooltip.tooltip, lang);
+        const options = optionsFor(beforeOptions, [projected2]);
+        assertInPlaceDocuments([projected2], options);
+        const filled = exportLegacy([projected2], 0, void 0, {}, { globalsInPlace: options })[hash2];
         if (!filled || isLegacyAliasStub(filled))
           throw new Error(`Tooltip ${hash2} has no text to publish.`);
         const current2 = liveEntry(input2, hash2);
@@ -37853,7 +37841,7 @@ function context(pub, tree, live) {
       );
       const entry = authored2.definitions[lang];
       if (entry) checkTranslationText(entry.body);
-      expected2 = await translationExpectedDigest(entry);
+      expected = await translationExpectedDigest(entry);
       english = await translationEnglishDigest(previous.definitions.en);
       before = await translationBeforeDigest(previous.definitions[lang]);
       unchanged = same(entry, previous.definitions[lang]);
@@ -37928,7 +37916,7 @@ function context(pub, tree, live) {
     const effects = await translationReviewDigest({ removed, englishFallback, affected, facts });
     const ready = {
       ...id,
-      expected: expected2,
+      expected,
       english,
       before,
       effects,
@@ -38027,8 +38015,8 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
       checkTime();
       try {
         if (facts.every(
-          ([hash2, expected2]) => same(
-            expected2,
+          ([hash2, expected]) => same(
+            expected,
             effectFacts(input2, hash2, id.lang, ctx.aliases, pub.options.facts, lookup)
           )
         ))
@@ -38199,9 +38187,9 @@ async function bundleTranslations(pub, tree, liveCommit, tooltips) {
   return { version: translationPublishContract, liveCommit, lanes, only };
 }
 function assertTranslationTree(before, after, allowed2) {
-  const proof2 = verifyTranslationPublishTree(before, after, allowed2);
-  if (!proof2.ok)
-    throw new Error(`Translation publication changed unexpected bytes at ${proof2.path}.`);
+  const proof = verifyTranslationPublishTree(before, after, allowed2);
+  if (!proof.ok)
+    throw new Error(`Translation publication changed unexpected bytes at ${proof.path}.`);
 }
 
 // scripts/publisher/publisher.ts
@@ -38319,10 +38307,10 @@ var Publisher = class _Publisher {
    * referenceUploadStampV1: the published references a row's reference change is held at, when
    * its saved references differ from its readable published snapshot (not for a removal).
    */
-  heldReferences(tree, document, digest6) {
+  heldReferences(tree, document, digest5) {
     try {
       const snapshot = tooltipSchema.parse(this.read(tree, `live/tooltips/${document.hash}.json`));
-      return snapshot.hash === document.hash && !sameAssociations(snapshot.associated, document.associated) && digest6 !== removalMarker(document.hash) ? snapshot.associated : void 0;
+      return snapshot.hash === document.hash && !sameAssociations(snapshot.associated, document.associated) && digest5 !== removalMarker(document.hash) ? snapshot.associated : void 0;
     } catch {
       return void 0;
     }
@@ -38345,15 +38333,15 @@ var Publisher = class _Publisher {
         })
       );
     const changed = entries.filter(
-      ({ hash: hash2, digest: digest6 }) => !neutral?.has(hash2) && pushed[hash2] !== digest6
+      ({ hash: hash2, digest: digest5 }) => !neutral?.has(hash2) && pushed[hash2] !== digest5
     );
     if (!capable(aliasUploadStampCapability)) return changed.map(({ hash: hash2 }) => hash2);
     let liveAliases;
-    const aliasOnly = async (hash2, digest6) => {
+    const aliasOnly = async (hash2, digest5) => {
       const marker2 = pushed[hash2];
       const before = baseline.perks[hash2];
       const after = exported[hash2];
-      if (!marker2 || !before || !("editor" in before) || !after || !("editor" in after) || digest6 === removalMarker(hash2))
+      if (!marker2 || !before || !("editor" in before) || !after || !("editor" in after) || digest5 === removalMarker(hash2))
         return false;
       const document = byHash.get(hash2);
       const input2 = publishableHashInput(document);
@@ -38368,7 +38356,7 @@ var Publisher = class _Publisher {
           liveAliases = {};
         }
       }
-      if (digest6 === bare) return false;
+      if (digest5 === bare) return false;
       const path = `live/tooltips/${hash2}.json`;
       let snapshot;
       try {
@@ -38389,8 +38377,8 @@ var Publisher = class _Publisher {
       return stableStringify(main2(before.editor)) === stableStringify(main2(after.editor)) && (marker2 === bare || !!snapshot && marker2 === await legacyPublishableHash(snapshot));
     };
     const stamps = [];
-    for (const { hash: hash2, digest: digest6 } of changed) {
-      if (!await aliasOnly(hash2, digest6)) stamps.push(hash2);
+    for (const { hash: hash2, digest: digest5 } of changed) {
+      if (!await aliasOnly(hash2, digest5)) stamps.push(hash2);
     }
     return stamps;
   }
@@ -38713,7 +38701,7 @@ var Publisher = class _Publisher {
   stagedRows(tree, payload) {
     const { staged, opId, requester: requester3, ...metadata } = payload;
     const hashes = [];
-    const expected2 = {};
+    const expected = {};
     const globals = [];
     const parts = [];
     for (let i = 0; i < staged.parts; i++) {
@@ -38729,7 +38717,7 @@ var Publisher = class _Publisher {
       for (const row of part) {
         if ("hash" in row) {
           hashes.push(row.hash);
-          expected2[row.hash] = row.expected;
+          expected[row.hash] = row.expected;
         } else globals.push(row);
       }
     }
@@ -38743,7 +38731,7 @@ var Publisher = class _Publisher {
         requester: requester3,
         selection: "whole",
         hashes,
-        expected: expected2,
+        expected,
         ...globals.length ? { globals } : {}
       })
     };
@@ -38904,7 +38892,7 @@ var Publisher = class _Publisher {
         generator: receipt.generatorSha,
         publisher: receipt.publisherSha,
         runtime: this.read(tree, ".publisher/PIN")?.sha256,
-        kept: receipt.entries.map(({ hash: hash2, digest: digest6 }) => ({ hash: hash2, digest: digest6 })),
+        kept: receipt.entries.map(({ hash: hash2, digest: digest5 }) => ({ hash: hash2, digest: digest5 })),
         held: receipt.held ?? [],
         globalsApplied: receipt.inPlace?.globals ?? [],
         globalsRefused: receipt.inPlace?.refusals ?? [],
@@ -38932,18 +38920,18 @@ var Publisher = class _Publisher {
   async readImpactPreview(tree, approval, requesterId) {
     const { opId, scope } = approval;
     const log = this.read(tree, paths2(opId).log);
-    const expected2 = publishImpactSchema.safeParse(log?.result?.impact);
+    const expected = publishImpactSchema.safeParse(log?.result?.impact);
     const digests = publishImpactPageDigestsSchema.safeParse(log?.result?.impactPageDigests);
     const raw = JSON.parse(log?.request?.payload ?? "null");
     const preview = raw?.staged ? stagedPublishPayloadSchema.safeParse(raw) : publishPayloadSchema.safeParse(raw);
-    if (log?.result?.status !== "done" || !expected2.success || !digests.success || expected2.data.page !== 0 || expected2.data.approval.opId !== opId || expected2.data.approval.scope !== scope || expected2.data.partial?.kept === 0 || !preview.success || preview.data.impact !== "inspect" || preview.data.requester.id !== requesterId || typeof log.result.impactTime !== "number" || !Number.isSafeInteger(log.result.impactTime))
+    if (log?.result?.status !== "done" || !expected.success || !digests.success || expected.data.page !== 0 || expected.data.approval.opId !== opId || expected.data.approval.scope !== scope || expected.data.partial?.kept === 0 || !preview.success || preview.data.impact !== "inspect" || preview.data.requester.id !== requesterId || typeof log.result.impactTime !== "number" || !Number.isSafeInteger(log.result.impactTime))
       throw new ConsumerOutputRejected("Generated impact changed. Review the publish again.");
     this.credits(this.git.writeBlob(json6(log.request)), opId);
-    if (digests.data.length !== publishImpactPages(expected2.data.total))
+    if (digests.data.length !== publishImpactPages(expected.data.total))
       throw new Error("Inspection is missing page digests");
-    for (const [page, digest6] of digests.data.entries()) {
-      const saved = page === 0 ? expected2.data : publishImpactSchema.parse(this.read(tree, publishImpactPagePath(opId, page)));
-      if (!isPublishImpactPage(expected2.data, page, saved) || await publishImpactRowsDigest(saved.rows) !== digest6)
+    for (const [page, digest5] of digests.data.entries()) {
+      const saved = page === 0 ? expected.data : publishImpactSchema.parse(this.read(tree, publishImpactPagePath(opId, page)));
+      if (!isPublishImpactPage(expected.data, page, saved) || await publishImpactRowsDigest(saved.rows) !== digest5)
         throw new Error("Inspection page mismatch");
     }
     return { now: log.result.impactTime, pageDigests: digests.data };
@@ -39214,10 +39202,10 @@ var Publisher = class _Publisher {
       if (referenceDocuments && !r.translations && Array.isArray(pin2?.capabilities) && pin2.capabilities.includes(referenceUploadStampCapability)) {
         const changed = new Set(r.changed);
         for (const [index, document] of referenceDocuments.entries()) {
-          const { hash: hash2, digest: digest6 } = ordinaryEntries[index];
+          const { hash: hash2, digest: digest5 } = ordinaryEntries[index];
           const old = live.perks[hash2];
           const next = perks[hash2];
-          if (!changed.has(hash2) && old && "editor" in old && next && "editor" in next && !sameAssociations(old.associated ?? [], next.associated ?? []) && this.heldReferences(sourceTree, document, digest6))
+          if (!changed.has(hash2) && old && "editor" in old && next && "editor" in next && !sameAssociations(old.associated ?? [], next.associated ?? []) && this.heldReferences(sourceTree, document, digest5))
             perks[hash2] = { ...next, lastUpload: r.now, uploadedBy: r.requester.login };
         }
       }
@@ -39335,12 +39323,6 @@ var Publisher = class _Publisher {
     if (Object.keys(reviewedModes ?? {}).some((path) => !Object.hasOwn(reviewed, path)) || Object.keys(currentModes ?? {}).some((path) => !Object.hasOwn(tree, path)))
       return "blocked";
     const regular = (modes, path) => !modes || modes[path] === "100644";
-    const nameProofRequest = (snapshot, path) => {
-      const id = /^globals\/retries\/([0-9a-f-]{36})\.json$/.exec(path)?.[1];
-      if (!id) return false;
-      const request = nameProofRequestSchema.safeParse(this.read(snapshot, path));
-      return request.success && request.data.id === id;
-    };
     let peerWrites;
     const scopedRecord = (path) => {
       if (!/^(?:live\/(?:pushed\.json|translation-roots\.json|tooltips\/\d+\.json)|publish\/requests\/[^/]+\.json)$/.test(
@@ -39366,8 +39348,8 @@ var Publisher = class _Publisher {
           if (reviewed[requested] && reviewed[requested] !== peer.requestBlob) continue;
           if (this.git.tree(peer.sourceCommit)[requested] !== peer.requestBlob) continue;
           peerWrites.set(requested, null);
-          for (const [key, oid6] of Object.entries(peer.translations.data))
-            if (tree[key] === oid6) peerWrites.set(key, oid6);
+          for (const [key, oid5] of Object.entries(peer.translations.data))
+            if (tree[key] === oid5) peerWrites.set(key, oid5);
           if (candidate === live && tree[translationRootsPath]) {
             const index = this.read(
               tree,
@@ -39397,9 +39379,9 @@ var Publisher = class _Publisher {
         path
       ))
         return true;
-      if (/^tooltips\/(?:0|[1-9]\d*)\.json$/.test(path) || /^globals\/(?:layout\.json$|sync\.json$|catalog\.json$|(?:entries|causes|intents|names|projections|pages)\/)/.test(
+      if (/^tooltips\/(?:0|[1-9]\d*)\.json$/.test(path) || /^globals\/(?:layout\.json$|sync\.json$|catalog\.json$|(?:entries|causes|intents|names|projections|pages|proofs|retries)\/)/.test(
         path
-      ) || reviewed[globalsInPlacePath] && path === globalsReleasePaths.published(this.options.liveBranch) || /^globals\/proofs\/(?:clashes|removal)\//.test(path) || path.startsWith("schedule/") || [snippetsPath, inactiveMovesPath, aliasGroupsPath, sandboxPointersPath].includes(path)) {
+      ) || reviewed[globalsInPlacePath] && path === globalsReleasePaths.published(this.options.liveBranch) || path.startsWith("schedule/") || [snippetsPath, inactiveMovesPath, aliasGroupsPath, sandboxPointersPath].includes(path)) {
         rebuild = true;
         return true;
       }
@@ -39410,14 +39392,13 @@ var Publisher = class _Publisher {
       if (batch) rebuild = true;
       return batch;
     };
-    for (const [path, oid6] of Object.entries(reviewed)) {
+    for (const [path, oid5] of Object.entries(reviewed)) {
       if (!Object.hasOwn(tree, path)) {
-        if (!(regular(reviewedModes, path) && nameProofRequest(reviewed, path)) && !acceptChange(path))
-          return "blocked";
+        if (!acceptChange(path)) return "blocked";
       } else {
         if (currentModes && (!Object.hasOwn(currentModes, path) || currentModes[path] !== reviewedModes?.[path]))
           return "blocked";
-        if (tree[path] !== oid6 && !acceptChange(path)) return "blocked";
+        if (tree[path] !== oid5 && !acceptChange(path)) return "blocked";
       }
     }
     for (const path of Object.keys(tree)) {
@@ -39432,19 +39413,18 @@ var Publisher = class _Publisher {
       );
       const selection2 = /^publish\/selection\/[1-9]\d*\/([0-7][0-9A-HJKMNP-TV-Z]{25})\/\d+\.json$/.exec(path);
       const queueAddition = request !== opId && publishOpIdSchema.safeParse(request).success || selection2 && selection2[1] !== opId || publishOpIdSchema.safeParse(kick).success || publishOpIdSchema.safeParse(saveKick).success || /^publish\/kicks\/due-[0-9]{12}-[0-9]+\.json$/.test(path) || log && log[2] !== opId && publishOpIdSchema.safeParse(log[2]).success && log[1] === publishMonth(log[2]) || impact && impact[2] !== opId && impact[1] === publishMonth(impact[2]) && (tree[paths2(impact[2]).log] || tree[publishImpactProgressPath(impact[2])]) && !reviewed[paths2(impact[2]).log];
-      const clashProof = /^globals\/proofs\/clashes\/(?:exports|variables|titles)\/[0-9a-f]{64}\.json$/;
-      if (!queueAddition && !clashProof.test(path) && !nameProofRequest(tree, path) && !acceptChange(path))
+      if (!queueAddition && !acceptChange(path))
         return "blocked";
     }
     return rebuild ? "rebuild" : "bookkeeping";
   }
-  assertRequestedDigests(entries, hashes, expected2, aliases) {
-    const markers = new Map(entries.map(({ hash: hash2, digest: digest6 }) => [hash2, digest6]));
+  assertRequestedDigests(entries, hashes, expected, aliases) {
+    const markers = new Map(entries.map(({ hash: hash2, digest: digest5 }) => [hash2, digest5]));
     if (markers.size !== entries.length)
       throw new ConsumerOutputRejected("Publication has duplicate markers");
     for (const hash2 of hashes) {
-      const digest6 = expected2(hash2);
-      if (!digest6 || markers.get(resolveAlias(hash2, aliases)) !== digest6)
+      const digest5 = expected(hash2);
+      if (!digest5 || markers.get(resolveAlias(hash2, aliases)) !== digest5)
         throw new ConsumerOutputRejected(
           `Tooltip ${hash2} would publish a different revision than requested. Review the changes again.`
         );
@@ -39481,10 +39461,10 @@ var Publisher = class _Publisher {
           }
         },
         digest: async (document, hash2) => {
-          const digest6 = await inactivePublishableHash(document, aliases, moves);
+          const digest5 = await inactivePublishableHash(document, aliases, moves);
           return this.reviewedEntries(
             tree,
-            [{ hash: hash2, digest: digest6, tooltipBlob: "" }],
+            [{ hash: hash2, digest: digest5, tooltipBlob: "" }],
             [document],
             moves
           )[0].digest;
@@ -39613,7 +39593,7 @@ var Publisher = class _Publisher {
       const members3 = batchMembers(this, frozen, signed.batchId);
       if (signed.batchId !== receipt.batchId || signed.contentRevision !== receipt.contentRevision || stableStringify(members3.map(({ hash: hash2 }) => hash2)) !== stableStringify(signed.hashes) || await approvedDigest(members3) !== signed.approvedDigest)
         throw new ConsumerOutputRejected("Batch receipt differs from the signed request");
-      const expected2 = /* @__PURE__ */ new Map();
+      const expected = /* @__PURE__ */ new Map();
       const entries = new Map(receipt.entries.map((entry) => [entry.hash, entry]));
       for (const member of members3) {
         const { hash: hash2 } = member;
@@ -39631,12 +39611,12 @@ var Publisher = class _Publisher {
           throw new ConsumerOutputRejected(
             `Tooltip ${hash2} differs from the approved batch composition`
           );
-        expected2.set(hash2, await inactivePublishableHash(composed.tooltip, aliases, moves));
+        expected.set(hash2, await inactivePublishableHash(composed.tooltip, aliases, moves));
       }
       this.assertRequestedDigests(
         receipt.entries,
         signed.hashes,
-        (hash2) => expected2.get(hash2),
+        (hash2) => expected.get(hash2),
         aliases
       );
     }
@@ -39806,7 +39786,7 @@ var Publisher = class _Publisher {
       throw new ConsumerOutputRejected(
         "Translation receipt does not have a scoped signed request."
       );
-    const expected2 = await verifier.translationReceipt(
+    const expected = await verifier.translationReceipt(
       receipt.requestBlob,
       receipt.sourceCommit,
       receipt.liveParent,
@@ -39814,25 +39794,25 @@ var Publisher = class _Publisher {
       receipt.now,
       deadline
     );
-    if (stableStringify(expected2) !== stableStringify(receipt))
+    if (stableStringify(expected) !== stableStringify(receipt))
       throw new ConsumerOutputRejected(
         "Translation receipt differs from the independently reconstructed publication."
       );
     const parent = this.git.tree(receipt.liveParent);
     const input2 = liveGlobalsInput(this, receipt.liveParent);
-    const bytes = Object.keys(expected2.exported).length ? json6({ ...input2, perks: { ...input2.perks, ...expected2.exported } }) : this.git.blob(parent[translationLivePath]);
+    const bytes = Object.keys(expected.exported).length ? json6({ ...input2, perks: { ...input2.perks, ...expected.exported } }) : this.git.blob(parent[translationLivePath]);
     const allowed2 = /* @__PURE__ */ new Map([
       [translationLivePath, this.git.writeBlob(bytes)],
-      [paths2(receipt.opId).receipt, this.git.writeBlob(json6(expected2))]
+      [paths2(receipt.opId).receipt, this.git.writeBlob(json6(expected))]
     ]);
     assertTranslationTree(parent, this.git.tree(candidate), allowed2);
     this.assertTranslationModes(receipt.liveParent, candidate, allowed2);
-    return { input: JSON.parse(bytes), bytes, data: expected2.translations.data };
+    return { input: JSON.parse(bytes), bytes, data: expected.translations.data };
   }
   assertTranslationModes(parent, candidate, paths3) {
     if (!this.git.treeModes) return;
     const regular = new Map(
-      [...paths3].map(([path, oid6]) => [path, oid6 === null ? null : "100644"])
+      [...paths3].map(([path, oid5]) => [path, oid5 === null ? null : "100644"])
     );
     assertTranslationTree(this.git.treeModes(parent), this.git.treeModes(candidate), regular);
   }
@@ -40077,24 +40057,6 @@ var Publisher = class _Publisher {
         batchTimes.landedAt = landedAt;
         batchTimes.landedAtSource = "cas";
       }
-      const proofWrites = /* @__PURE__ */ new Map();
-      if (receipt && scoped) {
-        const proofTree = { ...tree };
-        await new GlobalsPublisher(this).recordProofs(proofTree, h, candidate);
-        for (const path of /* @__PURE__ */ new Set([...Object.keys(tree), ...Object.keys(proofTree)])) {
-          if (tree[path] === proofTree[path]) continue;
-          if (!/^globals\/proofs\/(?:clashes\/(?:exports|variables|titles)\/[a-f0-9]{64}|removal\/g_[a-zA-Z0-9_-]{8,80}-[a-z-]+)\.json$/.test(
-            path
-          ))
-            throw new ConsumerOutputRejected(`Unexpected shared text proof path ${path}`);
-          const oid6 = proofTree[path] ?? null;
-          proofWrites.set(path, oid6);
-          if (oid6) tree[path] = oid6;
-          else delete tree[path];
-        }
-      } else if (receipt && inPlace) {
-        await new GlobalsPublisher(this).recordProofs(tree, h, candidate);
-      }
       if (receipt && candidate && translationRuntimeInstalled(this, tree)) {
         tree[translationRootsPath] = this.git.writeBlob(
           json6(
@@ -40154,7 +40116,6 @@ var Publisher = class _Publisher {
         if (duplicatePath) allowed2.set(duplicatePath, tree[duplicatePath]);
         if (tree[translationRootsPath])
           allowed2.set(translationRootsPath, tree[translationRootsPath]);
-        for (const [path, oid6] of proofWrites) allowed2.set(path, oid6);
         assertTranslationTree(beforeRecord, this.git.tree(c), allowed2);
         this.assertTranslationModes(h, c, allowed2);
       }
@@ -40449,11 +40410,11 @@ var Publisher = class _Publisher {
           const stored = this.movesAt(tree);
           const sources = new Map(
             push.hashes.map((hash2) => {
-              const canonical = resolveAlias(hash2, aliases), oid6 = tree[`tooltips/${canonical}.json`];
+              const canonical = resolveAlias(hash2, aliases), oid5 = tree[`tooltips/${canonical}.json`];
               return [
                 canonical,
                 tooltipSchema.safeParse(
-                  oid6 ? JSON.parse(this.git.blob(oid6)) : isMovedInactive(canonical, stored) ? { hash: canonical, text: {}, associated: [] } : void 0
+                  oid5 ? JSON.parse(this.git.blob(oid5)) : isMovedInactive(canonical, stored) ? { hash: canonical, text: {}, associated: [] } : void 0
                 )
               ];
             })
@@ -40478,14 +40439,14 @@ var Publisher = class _Publisher {
             return;
           }
           for (const hash2 of push.hashes) {
-            const canonical = resolveAlias(hash2, aliases), oid6 = tree[`tooltips/${canonical}.json`];
+            const canonical = resolveAlias(hash2, aliases), oid5 = tree[`tooltips/${canonical}.json`];
             const tooltip = sources.get(canonical);
             if (!tooltip.success || tooltip.data.hash !== canonical) {
               outcomes.push({ hash: canonical, status: "missing" });
               continue;
             }
-            const digest6 = await inactivePublishableHash(tooltip.data, aliases, moves);
-            const entry = { hash: canonical, digest: digest6, tooltipBlob: "" };
+            const digest5 = await inactivePublishableHash(tooltip.data, aliases, moves);
+            const entry = { hash: canonical, digest: digest5, tooltipBlob: "" };
             const [reviewed] = this.reviewedEntries(tree, [entry], [tooltip.data], moves);
             outcomes.push({
               hash: canonical,
@@ -40494,7 +40455,7 @@ var Publisher = class _Publisher {
             if (!seen.has(canonical)) {
               entries.push({
                 ...entry,
-                tooltipBlob: oid6 ?? this.git.writeBlob(json6(tooltip.data))
+                tooltipBlob: oid5 ?? this.git.writeBlob(json6(tooltip.data))
               });
               tooltips.push(tooltip.data);
               seen.add(canonical);
@@ -40893,7 +40854,7 @@ var Publisher = class _Publisher {
     }
     const outcomes = [];
     const tooltips = [];
-    const savedChanges = createHash7("sha256").update(
+    const savedChanges2 = createHash7("sha256").update(
       `schedule-saved-changes-v1:${payload.batchId}
 `
     );
@@ -40945,7 +40906,7 @@ var Publisher = class _Publisher {
           reason: unpublishedMessage
         });
         for (const field of composed.unpublished) {
-          savedChanges.update(
+          savedChanges2.update(
             stableStringify({
               hash: m.hash,
               field,
@@ -40962,17 +40923,17 @@ var Publisher = class _Publisher {
     }
     if (outcomes.some((o) => o.status !== "accepted"))
       return { failure: { status: "stale", outcomes } };
-    const valuesDigest = savedChanges.digest("hex");
-    const digest6 = unpublished.length ? await savedChangesApprovalDigest(payload.batchId, unpublished, valuesDigest) : void 0;
-    if (digest6 !== payload.savedChangesDigest) {
+    const valuesDigest = savedChanges2.digest("hex");
+    const digest5 = unpublished.length ? await savedChangesApprovalDigest(payload.batchId, unpublished, valuesDigest) : void 0;
+    if (digest5 !== payload.savedChangesDigest) {
       const error62 = payload.savedChangesDigest ? "The saved changes moved. Review the current fields and schedule again." : unpublishedMessage;
       return {
         failure: {
           status: "stale",
           error: error62,
-          ...digest6 ? {
+          ...digest5 ? {
             outcomes: unpublished.map((outcome2) => ({ ...outcome2, reason: error62 })),
-            savedChanges: { digest: digest6, valuesDigest }
+            savedChanges: { digest: digest5, valuesDigest }
           } : { savedChanges: null }
         }
       };
@@ -41071,8 +41032,8 @@ var Publisher = class _Publisher {
     const path = schedulePaths.batch(payload.batchId);
     const parsed = batchSchema.safeParse(this.read(tree, path));
     const claimed = parsed.data?.status === "publishing" && parsed.data.opId === opId && parsed.data.claim?.opId === opId;
-    const fail = async (failure2) => {
-      const { status, error: error62, outcomes } = failure2;
+    const fail = async (failure3) => {
+      const { status, error: error62, outcomes } = failure3;
       await this.record(
         opId,
         void 0,
@@ -41139,20 +41100,20 @@ var Publisher = class _Publisher {
     }
     const plan = await this.batchPlan(tree, payload, aliases, live);
     if ("failure" in plan) {
-      const { failure: failure2 } = plan;
-      if (claimed && failure2.status === "stale" && failure2.outcomes?.length && failure2.savedChanges === void 0) {
-        const affected = failure2.outcomes.filter(({ status }) => status !== "accepted");
+      const { failure: failure3 } = plan;
+      if (claimed && failure3.status === "stale" && failure3.outcomes?.length && failure3.savedChanges === void 0) {
+        const affected = failure3.outcomes.filter(({ status }) => status !== "accepted");
         const names = this.partNames(
           this.git.tree(claim2),
           affected.map(({ hash: hash2 }) => hash2),
           batchMembers(this, tree, payload.batchId).map(({ proposed }) => proposed)
         );
         return fail({
-          ...failure2,
+          ...failure3,
           error: `Current changes conflict with the scheduled changes for ${names}. Edit the batch before scheduling again.`
         });
       }
-      return fail(failure2);
+      return fail(failure3);
     }
     const receipt = {
       opId,
@@ -41576,7 +41537,7 @@ import { execFileSync as execFileSync2 } from "node:child_process";
 import { createHash as createHash8, createPublicKey as createPublicKey4 } from "node:crypto";
 import { mkdtempSync as mkdtempSync2, mkdirSync, readFileSync, rmSync as rmSync2, writeFileSync } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { join as join3, resolve as resolve2 } from "node:path";
+import { join as join2, resolve as resolve2 } from "node:path";
 
 // scripts/publisher/remote.ts
 var TransportUnresolved = class extends Error {
@@ -41637,14 +41598,14 @@ var RemoteRepository = class extends LocalRepository {
       throw new TransportUnresolved("Invalid remote ref advertisement");
     if (super.head(ref) === advertisedOid) return advertisedOid;
     this.remoteGit(["fetch", "--no-tags", this.remote, ref]);
-    const oid6 = this.git(["rev-parse", "--verify", "FETCH_HEAD"]).trim();
-    this.git(["update-ref", ref, oid6]);
-    return oid6;
+    const oid5 = this.git(["rev-parse", "--verify", "FETCH_HEAD"]).trim();
+    this.git(["update-ref", ref, oid5]);
+    return oid5;
   }
   cas(ref, old, next) {
     this.validate(ref);
-    for (const oid6 of [old, next])
-      if (oid6 !== void 0 && !/^[0-9a-f]{40}$/.test(oid6)) throw new Error("Invalid object ID");
+    for (const oid5 of [old, next])
+      if (oid5 !== void 0 && !/^[0-9a-f]{40}$/.test(oid5)) throw new Error("Invalid object ID");
     const candidate = ref.startsWith("refs/heads/publish-candidate/");
     if (!candidate && (!next || old && !this.ancestor(old, next)))
       throw new Error("Data/live/bundle refs must advance monotonically");
@@ -41772,9 +41733,9 @@ function simulationArtifact(repo2, out, bases) {
   const revisions = ["--branches", "--not", ...bases];
   const count = Number(gitAt(repo2.path, ["rev-list", "--count", ...revisions]).trim());
   if (count)
-    gitAt(repo2.path, ["bundle", "create", join3(out, "would-be-commits.bundle"), ...revisions]);
+    gitAt(repo2.path, ["bundle", "create", join2(out, "would-be-commits.bundle"), ...revisions]);
   writeFileSync(
-    join3(out, "would-be-commits.json"),
+    join2(out, "would-be-commits.json"),
     JSON.stringify(
       { commits: count, bundle: count ? "would-be-commits.bundle" : null, prerequisites: bases },
       null,
@@ -41790,8 +41751,8 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
   if (enabled && !process.env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN required");
   const cwd = resolve2(checkout), out = resolve2(output2);
   mkdirSync(out, { recursive: true });
-  const temp = mkdtempSync2(join3(tmpdir2(), "publisher-pipeline-"));
-  let failure2;
+  const temp = mkdtempSync2(join2(tmpdir2(), "publisher-pipeline-"));
+  let failure3;
   let active = false;
   const reports = [];
   const publications = [];
@@ -41808,7 +41769,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
     ]);
     if (shallow && gitAt(cwd, ["rev-parse", "--is-shallow-repository"]).trim() !== "false")
       throw new Error("Publisher snapshot requires complete Git history");
-    const repo2 = join3(temp, label + ".git");
+    const repo2 = join2(temp, label + ".git");
     gitAt(cwd, ["clone", "--bare", "--no-hardlinks", "--", cwd, repo2]);
     const command = (args) => gitAt(repo2, args);
     command(["remote", "remove", "origin"]);
@@ -41819,9 +41780,9 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
       "refs/remotes/origin/"
     ]);
     for (const line of refs.trim().split("\n")) {
-      const [ref, oid6] = line.split(" ");
+      const [ref, oid5] = line.split(" ");
       if (ref.endsWith("/HEAD")) continue;
-      command(["update-ref", ref.replace("refs/remotes/origin/", "refs/heads/"), oid6]);
+      command(["update-ref", ref.replace("refs/remotes/origin/", "refs/heads/"), oid5]);
     }
     const remoteNames = new Set(
       refs.split("\n").map((l) => l.split(" ")[0].replace("refs/remotes/origin/", "refs/heads/"))
@@ -41907,39 +41868,39 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
         await publisher.run(false, false);
       }
     } catch (e) {
-      failure2 = e;
+      failure3 = e;
     }
     if (!enabled) simulationArtifact(initial, out, bases);
   } catch (e) {
-    failure2 = e;
+    failure3 = e;
   } finally {
     try {
       if (active) {
-        const latest = snapshot("catch-up");
-        if (config2.liveBranch === "converter") preflightProductionEngine(latest);
-        const publisher = new Publisher(latest, options);
-        if (activeGlobalsFence(publisher, latest.tree(publisher.head(options.dataBranch)))) {
-          await publishBundle(latest, options);
-          if (enabled && !failure2) {
-            const identity = publicationIdentity(latest, config2.liveBranch);
+        const latest2 = snapshot("catch-up");
+        if (config2.liveBranch === "converter") preflightProductionEngine(latest2);
+        const publisher = new Publisher(latest2, options);
+        if (activeGlobalsFence(publisher, latest2.tree(publisher.head(options.dataBranch)))) {
+          await publishBundle(latest2, options);
+          if (enabled && !failure3) {
+            const identity = publicationIdentity(latest2, config2.liveBranch);
             if (identity) {
               publications.push(identity);
-              if (config2.liveBranch === "converter" && needsOutputs(latest, identity))
+              if (config2.liveBranch === "converter" && needsOutputs(latest2, identity))
                 handoff2 = identity;
             }
           }
           try {
-            await publishBundle(latest, options, "translations");
+            await publishBundle(latest2, options, "translations");
           } catch {
             console.warn("Translation readiness refresh unavailable.");
           }
         }
       }
     } catch (e) {
-      failure2 ??= e;
+      failure3 ??= e;
     }
     writeFileSync(
-      join3(out, "result.json"),
+      join2(out, "result.json"),
       JSON.stringify(
         {
           dryRun: !enabled,
@@ -41947,14 +41908,14 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
           reports,
           publications,
           handoff: handoff2 ?? null,
-          error: failure2 ? String(failure2) : null
+          error: failure3 ? String(failure3) : null
         },
         null,
         2
       ) + "\n"
     );
     writeFileSync(
-      join3(out, "summary.md"),
+      join2(out, "summary.md"),
       `Publish writes are ${enabled ? "enabled" : "disabled"}. Bundles use real editor-data heads.
 
 Catch-up watchdog: this run refreshes the bundle before simulation and again afterwards, even on drain failure.
@@ -41966,7 +41927,7 @@ Pending requests stay durable. The client may kick once after 3 minutes; maintai
     );
     rmSync2(temp, { recursive: true, force: true });
   }
-  if (failure2) throw failure2;
+  if (failure3) throw failure3;
   const productionPush = handoff2 !== void 0;
   if (process.env.GITHUB_OUTPUT)
     writeFileSync(
@@ -41978,8 +41939,8 @@ publication=${productionPush ? JSON.stringify(handoff2) : ""}
     );
 }
 function verifyRuntime(root) {
-  const pin = JSON.parse(readFileSync(join3(root, "PIN"), "utf8"));
-  if (!/^[0-9a-f]{64}$/.test(pin.verifierSha256) || createHash8("sha256").update(readFileSync(join3(root, "verify-publication.mjs"))).digest("hex") !== pin.verifierSha256 || !/^[0-9a-f]{40}$/.test(pin.sourceSha) || createHash8("sha256").update(readFileSync(join3(root, "publisher.mjs"))).digest("hex") !== pin.sha256)
+  const pin = JSON.parse(readFileSync(join2(root, "PIN"), "utf8"));
+  if (!/^[0-9a-f]{64}$/.test(pin.verifierSha256) || createHash8("sha256").update(readFileSync(join2(root, "verify-publication.mjs"))).digest("hex") !== pin.verifierSha256 || !/^[0-9a-f]{40}$/.test(pin.sourceSha) || createHash8("sha256").update(readFileSync(join2(root, "publisher.mjs"))).digest("hex") !== pin.sha256)
     throw new Error("Publisher PIN mismatch");
   return pin;
 }
@@ -42167,8 +42128,8 @@ function legacySnapshot(input2, source2) {
 // scripts/publisher/productionGlobalsBaseline.ts
 var testBranch = "converter-v2-test";
 var productionBranch = "converter";
-var oid5 = external_exports.string().regex(/^[0-9a-f]{40}$/);
-var productionFenceInputs = external_exports.object({ data: oid5, live: oid5, test: oid5 }).strict();
+var oid4 = external_exports.string().regex(/^[0-9a-f]{40}$/);
+var productionFenceInputs = external_exports.object({ data: oid4, live: oid4, test: oid4 }).strict();
 var json7 = (value2) => JSON.stringify(value2, null, 2) + "\n";
 function productionGlobalsBaseline(pub, original, heads) {
   const { live, test } = heads;
@@ -42360,8 +42321,8 @@ function proveGlobalsMigration(pub, legacyTree, legacyData, legacyLive, inputs) 
   }
   const definitions = (perks) => legacyGlobalsInPlaceDefinitions(perks);
   const liveDefinitions = definitions(before.perks);
-  const projected = exportLegacy(Object.values(projectGlobals(published)), 0, pub.options.facts);
-  if (!isDeepStrictEqual(liveDefinitions, definitions(projected)))
+  const projected2 = exportLegacy(Object.values(projectGlobals(published)), 0, pub.options.facts);
+  if (!isDeepStrictEqual(liveDefinitions, definitions(projected2)))
     throw new Error("Published definitions differ from the effective LIVE libraries.");
   for (const entry of published.entries.filter(({ tombstone }) => !tombstone))
     for (const lang of languages2) {
@@ -42568,9 +42529,9 @@ async function main() {
       "Usage: publisher.mjs --dry-run <local repository> <config.json> <artifact directory>, or --globals-migration-dry-run with an additional migration-inputs.json"
     );
   const local = realpathSync2(resolve3(source2)), out = resolve3(output2);
-  const temp = mkdtempSync3(join4(tmpdir3(), "publisher-dry-run-"));
+  const temp = mkdtempSync3(join3(tmpdir3(), "publisher-dry-run-"));
   try {
-    const repo2 = join4(temp, "simulator.git");
+    const repo2 = join3(temp, "simulator.git");
     execFileSync3("git", ["clone", "--mirror", "--no-hardlinks", "--", local, repo2], {
       stdio: "pipe",
       maxBuffer
@@ -42592,7 +42553,7 @@ async function main() {
       },
       translationWork
     );
-    let failure2;
+    let failure3;
     let migration;
     let restored;
     try {
@@ -42608,16 +42569,16 @@ async function main() {
         await publisher.publishBundle(inputs.productionFence === void 0);
       } else await publisher.run();
     } catch (e) {
-      failure2 = e;
+      failure3 = e;
     }
     mkdirSync2(out, { recursive: true });
     execFileSync3(
       "git",
-      ["--git-dir", repo2, "bundle", "create", join4(out, "would-be-commits.bundle"), "--all"],
+      ["--git-dir", repo2, "bundle", "create", join3(out, "would-be-commits.bundle"), "--all"],
       { maxBuffer }
     );
     writeFileSync2(
-      join4(out, "result.json"),
+      join3(out, "result.json"),
       JSON.stringify(
         {
           dryRun: true,
@@ -42625,13 +42586,13 @@ async function main() {
           dataHead: publisher.head(options.dataBranch),
           liveHead: publisher.head(options.liveBranch),
           ...migration ? { migration, restored } : {},
-          error: failure2 ? String(failure2) : null
+          error: failure3 ? String(failure3) : null
         },
         null,
         2
       ) + "\n"
     );
-    if (failure2) throw failure2;
+    if (failure3) throw failure3;
   } finally {
     rmSync3(temp, { recursive: true, force: true });
   }
