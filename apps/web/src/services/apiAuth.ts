@@ -1,7 +1,11 @@
 import * as z from 'zod/mini';
 import { languages } from '../../../../packages/core/src/languageCodes';
 import { dropRejectedSession, sessionToken } from './session';
-import { withDataVersion } from '../../../../packages/core/src/dataVersion';
+import {
+  dataVersionMessage,
+  dataVersionStatus,
+  withDataVersion,
+} from '../../../../packages/core/src/dataVersion';
 import { noteRefusedVersion } from './dataVersion';
 import { assertCopiesLoaded } from './pendingCopy';
 export {
@@ -97,6 +101,7 @@ export async function apiRequest(path: string, init: RequestInit = {}): Promise<
 }
 
 export async function failure(response: Response): Promise<never> {
+  if (response.status === dataVersionStatus) throw new Error(dataVersionMessage);
   // The status is known even when the body drops: never report it as a network error.
   const body = await response.text().catch(() => '');
   throw new Error(`API HTTP ${response.status}: ${body}`);

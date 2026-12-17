@@ -343,7 +343,8 @@ it('asks for a reload when the data is newer than this build, or the Worker refu
 
   app = await load();
   vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 426 }));
-  await app.apiRequest('/batches?x=1', { method: 'POST', body: '{}' });
+  const refused = await app.apiRequest('/batches?x=1', { method: 'POST', body: '{}' });
+  await expect(app.failure(refused)).rejects.toThrow(/^The site has been updated\. Reload/);
   expect(app.siteOutdated()).toBe(true);
   expect(vi.mocked(fetch).mock.lastCall![0]).toBe(
     `https://worker.example/batches?x=1&dataVersion=${dataVersion}`,

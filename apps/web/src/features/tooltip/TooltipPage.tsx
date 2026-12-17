@@ -510,7 +510,11 @@ function TooltipWorkspace({
   const canonical = canonicalHash(requestedHash, data);
   const hash = readOnly ? requestedHash : canonical;
   const item = archivedItemFor(hash, data);
-  const unreadable = data.bundle.unreadable?.includes(hash);
+  const unreadable =
+    !!data.bundle.unreadable &&
+    [hash, ...variantHashes(hash, data)].some((variant) =>
+      data.bundle.unreadable!.includes(variant),
+    );
   if (!item && !data.bundle.tooltips[hash] && !future?.[hash] && !unreadable)
     return work?.mode === 'active' ? (
       // A queued entry that no longer exists: say so, and keep the way on.
@@ -523,7 +527,7 @@ function TooltipWorkspace({
     );
   const primaryBase =
     (batchEditing ? upcoming.overlay?.[hash]?.next : undefined) ?? tooltipFor(hash, data);
-  readOnly ||= hash > 3 && !data.items[hash] && !primaryBase.custom;
+  readOnly ||= unreadable || (hash > 3 && !data.items[hash] && !primaryBase.custom);
   const access = editorAccess({
     apiConfigured: Boolean(apiUrl),
     hydrated,
@@ -534,13 +538,9 @@ function TooltipWorkspace({
   if (batchEditing?.reason) access.reason = batchEditing.reason;
   if (batchEditing && lang === 'en' && batchDestination)
     access.reason = 'Read-only: open this batch in Review → Batches to change English.';
-  if (readOnly || (!item && hash > 3 && !batchEditing))
+  if (unreadable) access.reason = `Read-only: ${unreadableMessage}`;
+  else if (readOnly || (!item && hash > 3 && !batchEditing))
     access.reason = 'Archived tooltip — read only';
-  else if (
-    unreadable ||
-    variantHashes(hash, data).some((variant) => data.bundle.unreadable?.includes(variant))
-  )
-    access.reason = `Read-only: ${unreadableMessage}`;
   else if (pausedForOtherTab && !access.reason)
     access.reason = 'Paused: another tab changed your drafts. Answer the notice above.';
 
