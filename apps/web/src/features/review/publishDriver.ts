@@ -587,6 +587,9 @@ export class PublishDriver {
     );
     // The account, or its languages, can change while storage answers.
     if (!claimed || generation !== this.generation) return;
+    // Show the new kick time at once (a stalled row reads Waiting again), here and in other tabs.
+    this.deps.broadcast();
+    void this.tick();
     const op = this.current(opId);
     if (op && !this.parked(op)) await this.kick(opId);
   }

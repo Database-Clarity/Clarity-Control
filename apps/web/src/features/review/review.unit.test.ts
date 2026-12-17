@@ -1566,6 +1566,11 @@ it('stores a stalled report, shows it as failed with Retry, and settles normally
   });
   await driver.kickWaiting(created.opId);
   expect(api.kick).toHaveBeenCalledWith(created.opId);
+  // At once, before the next poll: the clicked row leaves Failed for its normal pending words
+  // (a fresh request here, so "Publishing"; an old one reads "Waiting").
+  expect(describeOp(groupPublishes(ops())[0]!.op, undefined, Date.now(), when).chip).toBe(
+    'Publishing',
+  );
   // A later run drains it: no longer stalled, and the outcome is the real one.
   api.status.mockResolvedValue('pending');
   await vi.advanceTimersByTimeAsync(publishTiming.pollMs(60_000) + 1);

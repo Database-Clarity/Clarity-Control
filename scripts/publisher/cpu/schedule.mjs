@@ -431,6 +431,14 @@ async function state(name, real, lib) {
       put(`publish/kicks/current-save-${id(i)}.json`, { requestId: id(i) });
     }
     put('current-saves/requesters/1.json', { active: null, starts: [] });
+    // An active shared-text fence for the LIVE branch: held saves would not be kicked.
+    put('config/globals-in-place.json', {
+      state: 'active',
+      destination: 'cpu-live',
+      legacyData: 'a'.repeat(40),
+      legacyLive: 'b'.repeat(40),
+      migratedLive: 'c'.repeat(40),
+    });
   }
   return { files, members };
 }

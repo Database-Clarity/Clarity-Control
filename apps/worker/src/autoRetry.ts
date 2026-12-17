@@ -154,10 +154,11 @@ export async function retryWaiting(
   const requests = waiting.flatMap(({ kind, id }) =>
     kind === 'publish' ? [`publish/requests/${id}.json`] : [],
   );
-  // The publisher holds queued saves while the shared-text fence is not active: never close them.
+  // The publisher holds queued saves unless the shared-text fence is active for this LIVE branch
+  // (scripts/publisher/globalsInPlace.ts): a held save is neither kicked nor closed.
   const read = await github.publishSnapshot([...paths, globalsInPlacePath], requests);
   const fence = globalsInPlaceFenceSchema.safeParse(read.files.at(-1)?.value).data;
-  const holdsSaves = fence?.state !== 'active';
+  const holdsSaves = fence?.state !== 'active' || fence.destination !== github.env.LIVE_BRANCH;
   const at = new Date(now).toISOString();
   const files: Record<string, unknown> = {};
   const deletions: string[] = [];
@@ -169,7 +170,7 @@ export async function retryWaiting(
     let since = idTime(id);
     const record = kind === 'save' ? currentSaveStageRecord.safeParse(request.value).data : null;
     if (record) {
-      if (record.status !== 'queued') return;
+      if (record.status !== 'queued' || holdsSaves) return;
       since = Date.parse(record.updatedAt);
     } else if (kind === 'save') return;
     if (now - since < autoRetry.waitMs) return;
@@ -181,7 +182,7 @@ export async function retryWaiting(
     if (attempts < autoRetry.attempts) {
       files[retryKickPath(id, attempts + 1)] = { id, attempt: attempts + 1, at };
       kicked++;
-    } else if (record?.status === 'queued' && !holdsSaves) {
+    } else if (record) {
       // The failed record a save the publisher refuses gets; the drafts stay in the browser.
       files[savePaths.record(id)] = {
         requester: record.requester,

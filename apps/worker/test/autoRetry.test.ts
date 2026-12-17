@@ -270,11 +270,30 @@ describe('queued large saves', () => {
     expect((await tick(T0)).retry?.failed).toBe(1);
   });
 
+  it('neither kicks nor closes a held save, and kicks it again once the fence is active', async () => {
+    const id = newUlid(T0 - 7 * minute);
+    f.moveData(queuedSave(id, T0 - 6 * minute)); // no fence file
+    expect((await tick(T0)).retry).toEqual({ waiting: 1, kicked: 0, failed: 0 });
+    f.moveData(fence('hold'));
+    expect((await tick(T0)).retry).toEqual({ waiting: 1, kicked: 0, failed: 0 });
+    const elsewhere = fence('active');
+    f.moveData({
+      [globalsInPlacePath]: { ...elsewhere[globalsInPlacePath], destination: 'other-live' },
+    });
+    expect((await tick(T0)).retry).toEqual({ waiting: 1, kicked: 0, failed: 0 });
+    expect(f.current()[retryKickPath(id, 1)]).toBeUndefined();
+    expect(f.pipelineReads).toBe(0);
+    f.moveData(fence('active'));
+    expect((await tick(T0)).retry).toEqual({ waiting: 1, kicked: 1, failed: 0 });
+    expect(f.current()[retryKickPath(id, 1)]).toBeDefined();
+  });
+
   it('waits five minutes from queueing and ignores uploads still in progress', async () => {
     const queued = newUlid(T0 - 30 * minute);
     const uploading = newUlid(T0 - 30 * minute);
     f.moveData({
       ...queuedSave(queued, T0 - 4 * minute),
+      ...fence('active'),
       [savePaths.record(uploading)]: {
         status: 'uploading',
         parts: 1,
