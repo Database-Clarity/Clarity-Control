@@ -23442,7 +23442,8 @@ function merge3(baseInput, headInput, nextInput) {
     return original2;
   }
   function stamped(field, original2, theirs2, mine2, content) {
-    const sameChange = theirs2 !== void 0 && mine2 !== void 0 && equal2(content(theirs2), content(mine2)) && (original2 === void 0 || !equal2(content(original2), content(mine2)));
+    const sameChange = theirs2 !== void 0 && mine2 !== void 0 && equal2(content(theirs2), content(mine2)) && (original2 === void 0 || !equal2(content(original2), content(mine2)) || // An English save of an unchanged item renews only the snapshot's time.
+    field === "bungieSnapshot" && !equal2(original2, theirs2));
     if (sameChange) return theirs2;
     return atomic(field, original2, theirs2, mine2);
   }
@@ -36909,6 +36910,7 @@ function createdContent(tooltip) {
   return stableStringify({
     ...fields,
     compendium: compendiumContent(compendium),
+    bungieName: bungieSnapshot?.name,
     bungieDescription: bungieSnapshot?.description,
     text: Object.fromEntries(Object.entries(text).map(([lang, entry]) => [lang, entry.text]))
   });
