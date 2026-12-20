@@ -10,12 +10,15 @@ import type { TooltipValidationIssue } from '@clarity/core';
 
 vi.mock('./services/api', () => ({ apiUrl: 'https://example.test', loginUrl: () => '/' }));
 vi.mock('./stores/auth', () => ({
-  useAuthStore: () => ({
-    user: { login: 'a', role: 'translator', languages: ['de', 'fr', 'xx'] },
-    loading: false,
-    load: vi.fn(),
-    logout: vi.fn(),
-  }),
+  useAuthStore: Object.assign(
+    () => ({
+      user: { login: 'a', role: 'translator', languages: ['de', 'fr', 'xx'] },
+      loading: false,
+      load: vi.fn(),
+      logout: vi.fn(),
+    }),
+    { subscribe: vi.fn() },
+  ),
 }));
 vi.mock('./stores/data', () => ({
   useDataStore: (selector: (state: { data: null }) => unknown) => selector({ data: null }),
