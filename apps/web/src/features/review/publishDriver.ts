@@ -17,6 +17,7 @@ import {
   translationBody,
   usesStagedPublish,
 } from '../../services/publisher/api';
+import { signInAgainMessage } from '../../services/apiAuth';
 import { translationKey } from '../../services/translationPublish';
 import { isTerminal, type OpStore, type PublishOp } from '../../services/publisher/opStore';
 import { newOpId } from '../../services/publisher/ulid';
@@ -924,7 +925,7 @@ export class PublishDriver {
         const status = reason instanceof PublishHttpError ? reason.status : 0;
         if (status === 401) {
           this.paused.add(opId);
-          this.note(opId, 'Sign in again to continue; nothing is lost.');
+          this.note(opId, signInAgainMessage);
         } else if (status === 403 || status === 409) {
           if (status === 403) this.deps.forbidden?.();
           return this.settle(opId, {
@@ -975,7 +976,7 @@ export class PublishDriver {
         if (status === 401) {
           // Signing in again restarts the driver, which clears the pause.
           this.paused.add(opId);
-          this.note(opId, 'Sign in again to continue; nothing is lost.');
+          this.note(opId, signInAgainMessage);
         } else if (status === 403 || status === 409) {
           // A definite answer: reading again will not help. Finish this part with what is known.
           const detail =
@@ -1049,9 +1050,7 @@ export class PublishDriver {
         if (status === 401) this.paused.add(op.opId);
         this.note(
           op.opId,
-          status === 401
-            ? 'Sign in again to continue; nothing is lost.'
-            : 'Checking which globals went live.',
+          status === 401 ? signInAgainMessage : 'Checking which globals went live.',
         );
         return 'later';
       }
@@ -1232,7 +1231,7 @@ export class PublishDriver {
       reason instanceof PublishHttpError && reason.fromWorker ? reason.message.trim() : '';
     if (status === 401) {
       this.paused.add(op.opId);
-      this.note(op.opId, 'Sign in again to continue; nothing is lost.');
+      this.note(op.opId, signInAgainMessage);
       return;
     }
     if (status === 403) {

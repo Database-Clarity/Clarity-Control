@@ -17,7 +17,7 @@
  */
 import { changedFields, withField, type Batch, type BatchMember } from '@clarity/core/schedule';
 import { stableStringify } from '@clarity/core';
-import type { Change } from '../../../services/api';
+import { UnauthorizedError, type Change } from '../../../services/api';
 import type { Drafts } from '../../../services/draftStorage';
 import { zonedNotBefore } from '../../../services/format/date';
 import {
@@ -152,6 +152,7 @@ export async function saveReviewToBatch(
     try {
       batch = (await createBatch(destination.name.trim())).batch;
     } catch (error) {
+      if (error instanceof UnauthorizedError) throw error;
       throw new Error(`No batch was created. ${refusalText(error)}`);
     }
   } else {
@@ -222,6 +223,7 @@ export async function saveReviewToBatch(
       admission = await queueBatchSave(batch.id, batch.revision, payload, message);
     } catch (error) {
       void refreshBatches();
+      if (error instanceof UnauthorizedError) throw error;
       throw new Error(`${nothing} ${refusalText(error)}`);
     }
     // Nothing is saved yet: every draft stays until the preparer lands the save (settleQueued).
@@ -249,6 +251,7 @@ export async function saveReviewToBatch(
   } catch (error) {
     void refreshBatches();
     if (!(error instanceof PartialBatchSave)) {
+      if (error instanceof UnauthorizedError) throw error;
       // Nothing was committed: every draft stays as it is.
       const text = refusalText(error);
       throw new Error(
@@ -334,6 +337,7 @@ async function stageDraftBatch(
     }
   } catch (error) {
     void refreshBatches();
+    if (error instanceof UnauthorizedError && !confirmed.size) throw error;
     throw new Error(
       `Saved ${confirmed.size} of ${total} to ${batch.name}. Remaining drafts were kept. ${refusalText(error)}`,
     );

@@ -90,6 +90,7 @@ async function post(value: unknown) {
     body: JSON.stringify(value),
   });
   if (!response.ok) {
+    if (response.status === 401) return failure(response);
     const error = errorSchema.safeParse(
       await response
         .clone()

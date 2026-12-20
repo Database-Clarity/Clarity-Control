@@ -19,7 +19,7 @@ import {
   stableStringify,
   type CompendiumData,
 } from '@clarity/core';
-import { apiUrl, type User } from '../api';
+import { apiUrl, signInAgainMessage, UnauthorizedError, type User } from '../api';
 import { changeKey, draftKey, isGlobalKey, type DraftKey } from '../draftKeys';
 import { loadCompendium } from '../compendium';
 import { exactDate } from '../format/date';
@@ -795,6 +795,12 @@ function SaveSession({
       }
     } catch (error) {
       if (!accountChanged(generation) && useSaveState.getState().review === review) {
+        if (error instanceof UnauthorizedError) {
+          onSaved(signInAgainMessage);
+          close();
+          void useAuthStore.getState().load();
+          return;
+        }
         const failure = errorMessage(error);
         if (staged || batchConfirmed.size) {
           const retryDestination = staged ? { kind: 'batch' as const, id: staged.id } : batchTarget;

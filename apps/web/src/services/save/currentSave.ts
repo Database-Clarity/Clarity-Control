@@ -4,7 +4,7 @@ import {
   translationStateOf,
   type Lang,
 } from '@clarity/core';
-import { save, SaveRefusal, type Change, type SaveResult } from '../api';
+import { save, SaveRefusal, UnauthorizedError, type Change, type SaveResult } from '../api';
 import { changeKey, draftKey, type DraftKey } from '../draftKeys';
 import { errorMessage } from '../http';
 import { useDataStore, type EditorData } from '../../stores/data';
@@ -186,7 +186,11 @@ export async function saveCurrent({
         sameSession() &&
         useSaveState.getState().review === review &&
         !useDraftStore.getState().external;
+      let wroteReceipt = false;
+      let queued = false;
       const attempt = async (): Promise<SaveResult | CurrentResult> => {
+        wroteReceipt = false;
+        queued = false;
         // A rename it already landed would otherwise come back as a conflict with itself.
         const asked = earlier;
         earlier = undefined;
@@ -203,13 +207,13 @@ export async function saveCurrent({
         }
         if (owner && (stageId || parts.length === 1)) {
           await writeSaveReceipt(owner, receipt.id, { ...receipt, stageId });
+          wroteReceipt = true;
           const stop = stopped(chunk);
           if (stop) {
             await writeSaveReceipt(owner, receipt.id);
             return stop;
           }
         }
-        let queued = false;
         return stageId
           ? stageCurrentSave(
               stageId,
@@ -240,7 +244,10 @@ export async function saveCurrent({
             })
           : parts.length > 1
             ? atomicSave(parts, message, noTranslationImpact, beforeWrite, async (tooltips) => {
-                if (owner) await writeSaveReceipt(owner, receipt.id, { ...receipt, tooltips });
+                if (owner) {
+                  await writeSaveReceipt(owner, receipt.id, { ...receipt, tooltips });
+                  wroteReceipt = true;
+                }
               })
             : save(chunk, message, noTranslationImpact);
       };
@@ -250,7 +257,11 @@ export async function saveCurrent({
           result = await attempt();
         } catch (error) {
           // The refusal is shown now: a later visit must not report it again.
-          if (error instanceof SaveRefusal && owner)
+          if (
+            (error instanceof SaveRefusal ||
+              (error instanceof UnauthorizedError && wroteReceipt && !queued)) &&
+            owner
+          )
             await writeSaveReceipt(owner, receipt.id).catch(() => {});
           if (!(error instanceof SaveWait)) throw error;
           // The hourly limit: nothing was uploaded. Wait, then go on by itself.
@@ -344,6 +355,7 @@ export async function saveCurrent({
       ...(skippedConfirmations && { skippedConfirmations }),
     };
   } catch (error) {
+    if (error instanceof UnauthorizedError) throw error;
     if (error instanceof SaveRefusal) {
       const message = error.message.replace(/\.+$/, '');
       mark(message);

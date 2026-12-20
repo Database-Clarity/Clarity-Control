@@ -103,8 +103,17 @@ export async function apiRequest(path: string, init: RequestInit = {}): Promise<
   return noteRefusedVersion(response, path, init.method);
 }
 
+export const signInAgainMessage = 'Sign in again to continue; nothing is lost.';
+
+export class UnauthorizedError extends Error {
+  constructor() {
+    super(signInAgainMessage);
+  }
+}
+
 export async function failure(response: Response): Promise<never> {
   if (response.status === dataVersionStatus) throw new Error(dataVersionMessage);
+  if (response.status === 401) throw new UnauthorizedError();
   // The status is known even when the body drops: never report it as a network error.
   const body = await response.text().catch(() => '');
   throw new Error(`API HTTP ${response.status}: ${body}`);

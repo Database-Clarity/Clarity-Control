@@ -76,6 +76,8 @@ export {
   subscribeSession,
   rememberSignIn,
   consumePendingSignIn,
+  signInAgainMessage,
+  UnauthorizedError,
   translationContract,
   type User,
   type Me,

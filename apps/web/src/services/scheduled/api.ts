@@ -386,7 +386,10 @@ async function post<T>(path: string, body: unknown, schema: z.ZodType<T>): Promi
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw await refusal(response);
+  if (!response.ok) {
+    if (response.status === 401) return failure(response);
+    throw await refusal(response);
+  }
   const result = schema.parse(await response.json());
   const batch = (result as { batch?: unknown }).batch;
   if (batch && typeof batch === 'object' && 'revision' in batch) adoptBatch(batch as Batch);
@@ -744,7 +747,10 @@ export async function readBatchStatus(batchId: string, signal?: AbortSignal, req
     signal,
     cache: 'no-store',
   });
-  if (!response.ok) throw await refusal(response);
+  if (!response.ok) {
+    if (response.status === 401) return failure(response);
+    throw await refusal(response);
+  }
   const status = z
     .looseObject({ batch: batchSchema, request: batchRequestSchema.nullable() })
     .parse(await response.json());

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { tooltipSchema, type Tooltip } from '@clarity/core';
 import { readSaveResult, throwRefusal, type Change, type SaveResult } from '../api';
-import { apiRequest, failure } from '../apiAuth';
+import { apiRequest, failure, UnauthorizedError } from '../apiAuth';
 import { assertNoGlobalAggregates } from '../globalsFlag';
 
 const planSchema = z.object({ proof: z.string(), payload: z.string() });
@@ -46,6 +46,7 @@ export async function atomicSave(
           try {
             await failure(response);
           } catch (error) {
+            if (error instanceof UnauthorizedError) throw error;
             const names = changes.map(({ hash }) => hash).join(', ');
             throw new Error(
               `Could not validate tooltip ${names}: ${error instanceof Error ? error.message : String(error)}`,

@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { useConflictStore, useOpenConflicts, usePausedForOtherTab } from '../../stores/conflicts';
 import { tooltipPath } from './stepping';
 import { reconcileDrafts } from '../conflicts/rebase';
+import { signInAgainMessage } from '../../services/apiAuth';
 import { useSaveNotice } from '../../services/save/notice';
 import { useAuthStore } from '../../stores/auth';
 import { publishLanguages } from '../auth/permissions';
@@ -239,7 +240,7 @@ export function useShellNotices(): ShellNotice[] {
   if (saveNotice)
     notices.push({
       id: 'save-result',
-      level: 'status',
+      level: saveNotice === signInAgainMessage ? 'warning' : 'status',
       text: saveNotice,
       onDismiss: dismissSaveNotice,
       ...(saveReview && assigned.some((lang) => lang === saveReview.lang)
