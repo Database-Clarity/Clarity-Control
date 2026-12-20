@@ -71,6 +71,17 @@ afterEach(() => {
   host.remove();
 });
 
+it('shows an enhanced description that differs from its base, labelled', () => {
+  const { data } = useDataStore.getState();
+  const items = { ...data!.items };
+  items[10] = { ...items[10]!, inGameDescription: 'Reloads when wounded.' };
+  items[11] = { ...items[11]!, inGameDescription: 'Reloads when lightly wounded.' };
+  act(() => useDataStore.setState({ data: { ...data!, items } }));
+  expect(host.querySelectorAll('section')).toHaveLength(1);
+  expect(host.textContent!.split('Bungie now')).toHaveLength(3);
+  expect(host.textContent!.split('Bungie nowEnhanced')).toHaveLength(2);
+});
+
 it('shows a replaced perk once, links the entry with its new name, and reviews both versions', () => {
   expect(host.querySelectorAll('section')).toHaveLength(1);
   const row = host.querySelector('section')!;

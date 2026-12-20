@@ -45,7 +45,7 @@ export function DriftChange({ changes, data }: { changes: DriftEntry[]; data: Ed
         </p>
       )}
       {rewrites.map(({ tooltip, description }) => (
-        <div key={tooltip.hash}>
+        <div key={tooltip.hash} className={styles.change}>
           <DiffCaption
             beforeLabel={
               <>
@@ -53,9 +53,7 @@ export function DriftChange({ changes, data }: { changes: DriftEntry[]; data: Ed
               </>
             }
             afterLabel="Bungie now"
-            tag={
-              rewrites.length > 1 && data.items[tooltip.hash]?.isEnhanced ? 'Enhanced' : undefined
-            }
+            tag={tooltip.hash === changes[0]!.tooltip.hash ? undefined : 'Enhanced'}
             toggle={false}
           />
           <WordDiff before={tooltip.bungieSnapshot?.description ?? ''} after={description} />
