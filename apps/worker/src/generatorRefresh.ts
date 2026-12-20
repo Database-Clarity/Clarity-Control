@@ -12,6 +12,8 @@ const day = 24 * hour;
 const retryHours = [1, 3, 6];
 /** The hourly trigger and a run's start each vary a little. */
 const slackMs = 5 * 60_000;
+/** For each request: one that never ends would also keep that hour's Compendium import waiting. */
+const timeoutMs = 10_000;
 
 const manifestSchema = z.object({ Response: z.object({ version: z.string().min(1) }) });
 const coverageSchema = z.object({ manifestVersion: z.string().min(1) });
@@ -31,7 +33,7 @@ async function liveVersion() {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const response = await fetch('https://www.bungie.net/Platform/Destiny2/Manifest/', {
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (response.ok) return manifestSchema.parse(await response.json()).Response.version;
       await response.body?.cancel();
@@ -55,9 +57,9 @@ async function checkItemList(
 ): Promise<ItemListState | { state: 'started' }> {
   const [live, built] = await Promise.all([
     liveVersion(),
-    fetch(`${source(env, revision)}/coverage.json`).then(async (response) =>
-      coverageSchema.parse(await upstreamJson(response)),
-    ),
+    fetch(`${source(env, revision)}/coverage.json`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    }).then(async (response) => coverageSchema.parse(await upstreamJson(response))),
   ]);
   if (!live) return { state: 'bungie-unavailable' };
   if (live === built.manifestVersion) return { state: 'current' };
@@ -72,6 +74,7 @@ async function checkItemList(
       ref: env.GENERATOR_BRANCH,
     },
     start ? 'write' : 'read',
+    timeoutMs,
   );
   const running = async () => runsSchema.parse(await generator.runs('per_page=10')).some(isActive);
   // The hourly check asks this last: between two tries, its CPU goes to the Compendium import.

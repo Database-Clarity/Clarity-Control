@@ -321,7 +321,7 @@ it.each(['failure', 'success'])(
     runs = [{ ...failed, conclusion, event: 'schedule' }];
     successes = runs;
     jobsByRun.set(9, [refreshJob(failed.updated_at)]);
-    artifacts['9'] = [artifact('compendium-refresh-rejected')];
+    artifacts['9'] = [artifact('compendium-refresh-rejected', failed.updated_at)];
     artifacts.actions = [artifact('compendium-refresh-good')];
     // The refusing run is no good check, however it ended.
     expect(await history()).toMatchObject({
@@ -352,4 +352,38 @@ it('reports no failure after a later success, for a cancelled run, or before any
   // A failure stays while the next try runs.
   runs = [{ ...failed, id: 10, status: 'in_progress', conclusion: null }, failed];
   expect(await history()).toHaveProperty('failure');
+});
+
+it('goes by the evidence of the latest attempt when a refusing run was started again', async () => {
+  const again = {
+    ...failed,
+    event: 'schedule',
+    run_attempt: 2,
+    run_started_at: '2026-10-27T06:00:00Z',
+    updated_at: '2026-10-27T06:01:30Z',
+  };
+  const refusal = artifact('compendium-refresh-rejected', failed.updated_at);
+  artifacts['9'] = [artifact('compendium-refresh-good', again.updated_at), refusal];
+  runs = [{ ...again, conclusion: 'success' }];
+  jobsByRun.set(9, [refreshJob(again.updated_at)]);
+  const good = await history();
+  expect(good).not.toHaveProperty('failure');
+  expect(good).toMatchObject({ successfulCheckAt: again.updated_at });
+  // The second attempt failed for another reason, and left no evidence.
+  artifacts['9'] = [refusal];
+  runs = [again];
+  jobsByRun.clear();
+  expect(await history()).toMatchObject({ failure: { refused: false } });
+});
+
+it('never gives the time of a refusing run as a good import', async () => {
+  runs = [{ ...failed, event: 'schedule', conclusion: 'success' }];
+  successes = runs;
+  jobsByRun.set(9, [refreshJob(failed.updated_at)]);
+  artifacts['9'] = [artifact('compendium-refresh-rejected', failed.updated_at)];
+  // The last good import's evidence is gone or cannot be read.
+  expect(await history()).toMatchObject({ successfulCheckAt: null, failure: { refused: true } });
+  // The same run, as the Refresh button's progress sees it.
+  const progress = await fixture.request('/compendium/refresh/status');
+  expect(await progress.json()).toMatchObject({ successfulCheckAt: null });
 });

@@ -34,8 +34,13 @@ function repositoryEnv(env: Env, { owner, repo }: Workflow): Env {
 }
 
 /** The token covers only the workflow's repository and Actions, with writing only for a start. */
-export function workflowClient(env: Env, workflow: Workflow, access: 'read' | 'write') {
-  const actions = new GitHub(repositoryEnv(env, workflow), { actions: access });
+export function workflowClient(
+  env: Env,
+  workflow: Workflow,
+  access: 'read' | 'write',
+  timeoutMs?: number,
+) {
+  const actions = new GitHub(repositoryEnv(env, workflow), { actions: access }, timeoutMs);
   const path = `/actions/workflows/${encodeURIComponent(workflow.file)}`;
   return {
     actions,

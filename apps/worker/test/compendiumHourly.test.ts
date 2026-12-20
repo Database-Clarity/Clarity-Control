@@ -14,6 +14,8 @@ let tokens: Record<string, unknown>[];
 let listStatus: number;
 let built: string;
 let bungieDown: boolean;
+/** Part of the address that never answers. */
+let hanging: string | null;
 
 const run = (ended: number | null, conclusion = 'success', event = 'schedule') => ({
   id: 7,
@@ -39,11 +41,16 @@ beforeEach(() => {
   listStatus = 200;
   built = 'live';
   bungieDown = false;
+  hanging = null;
   const original = fixture.fetch.bind(fixture);
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
+      if (hanging && `${url.pathname} ${String(init?.body)}`.includes(hanging))
+        return new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)),
+        );
       if (url.hostname === 'www.bungie.net')
         return bungieDown
           ? new Response('maintenance', { status: 503 })
@@ -169,4 +176,19 @@ it('does nothing on the minute trigger', async () => {
   expect(tokens.some((token) => String(token.repositories).includes('Compendium-data'))).toBe(
     false,
   );
+});
+
+it.each([
+  ['the list file', '/coverage.json'],
+  ['its token', '["generator"]'],
+  ['its runs', '/generator/actions/workflows/v2-refresh.yml/runs'],
+  ['its start', '/generator/actions/workflows/v2-refresh.yml/dispatches'],
+])('starts the import although %s of the item list never answers', async (_, address) => {
+  built = 'old';
+  hanging = address;
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const limits = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(20));
+  await tick();
+  expect(starts).toEqual([started]);
+  expect(limits.mock.calls.every(([ms]) => ms === 10_000)).toBe(true);
 });

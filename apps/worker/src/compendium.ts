@@ -8,6 +8,8 @@ import { isActive, runSchema, workflowClient } from './workflowRuns.js';
 const workflowRunSchema = runSchema.extend({
   run_attempt: z.number().int().positive().optional().catch(undefined),
   event: z.string().optional().catch(undefined),
+  /** The latest attempt's start; a run that is started again keeps its `created_at`. */
+  run_started_at: z.string().datetime({ offset: true }).optional().catch(undefined),
   /** A finished run's end. */
   updated_at: z.string().datetime({ offset: true }).optional().catch(undefined),
 });
@@ -137,13 +139,18 @@ async function importFailure({ actions }: Client, runs: WorkflowRun[]) {
     read('artifacts?per_page=10', artifactsSchema),
     succeeded(last) ? null : read('jobs?filter=latest&per_page=1', jobsSchema),
   ]);
-  const refused = !!evidence?.artifacts.some(({ name }) => name === 'compendium-refresh-rejected');
+  // An earlier attempt's evidence stays on the run.
+  const started = Date.parse(last.run_started_at ?? last.created_at);
+  const refused = !!evidence?.artifacts.some(
+    ({ name, created_at }) =>
+      name === 'compendium-refresh-rejected' && Date.parse(created_at) >= started,
+  );
   if (succeeded(last) && !refused) return null;
   const step = work?.jobs[0]?.steps.find(({ conclusion }) => conclusion === 'failure')?.name;
   return {
     run: last,
     refused,
-    reason: step ? `stopped at "${step}"` : `ended as "${last.conclusion}"`,
+    reason: step ? `stopped at "${step}"` : `ended as "${last.conclusion ?? last.status}"`,
   };
 }
 
@@ -198,14 +205,19 @@ export async function compendiumRefresh(
     const run = latest ? runSchema.parse(latest) : null;
     if (!includeHistory) {
       const successfulCheckAt =
-        latest && succeeded(latest) ? await jobCompletion(client.actions, latest, false) : null;
+        latest && succeeded(latest) && !(await importFailure(client, runs))
+          ? await jobCompletion(client.actions, latest, false)
+          : null;
       return json({ run, successfulCheckAt });
     }
     const failure = await importFailure(client, runs);
+    const lastGood = failure && (await lastGoodImport(client));
     return json({
       run,
-      successfulCheckAt:
-        (failure && (await lastGoodImport(client))) ?? (await historyCompletion(client, runs)),
+      // The history also counts a scheduled run that refused the sheet, so it cannot help then.
+      successfulCheckAt: failure?.refused
+        ? lastGood
+        : (lastGood ?? (await historyCompletion(client, runs))),
       ...(failure && {
         failure: {
           refused: failure.refused,

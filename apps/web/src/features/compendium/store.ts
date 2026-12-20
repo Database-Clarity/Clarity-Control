@@ -8,10 +8,14 @@ import {
   type ImportFailure,
 } from '../../services/compendium';
 import { errorMessage } from '../../services/http';
+import { useAuthStore } from '../../stores/auth';
 
 function successfulCheck(next: string | null | undefined, previous: string | null) {
   return next && (!previous || Date.parse(next) > Date.parse(previous)) ? next : previous;
 }
+
+/** The newest question about the import's status; an answer to an earlier one is dropped. */
+let statusRequest = 0;
 
 interface CompendiumState {
   data: CompendiumData | null;
@@ -46,8 +50,10 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
   },
   async loadCheckStatus() {
     if (get().refreshing) return;
+    const request = ++statusRequest;
     try {
       const { successfulCheckAt, failure } = await compendiumRefreshStatus(true);
+      if (request !== statusRequest) return;
       set((state) => ({
         importFailure: failure ?? null,
         successfulCheckAt: successfulCheck(successfulCheckAt, state.successfulCheckAt),
@@ -60,6 +66,7 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
     if (get().refreshing) return;
     set({ refreshing: true, error: null, refreshMessage: 'Queuing Compendium refresh...' });
     const previous = get().data?.fetchedAt;
+    const statusId = ++statusRequest;
     try {
       const request = await requestCompendiumRefresh();
       const deadline = Date.now() + 15 * 60_000;
@@ -73,10 +80,11 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
             throw new Error(
               `Refresh ${requested.conclusion ?? 'failed'}; see ${requested.html_url}`,
             );
-          set((state) => ({
-            importFailure: null,
-            successfulCheckAt: successfulCheck(successfulCheckAt, state.successfulCheckAt),
-          }));
+          if (statusId === statusRequest)
+            set((state) => ({
+              importFailure: null,
+              successfulCheckAt: successfulCheck(successfulCheckAt, state.successfulCheckAt),
+            }));
         }
         if (completed || Date.now() >= nextDataPoll) {
           try {
@@ -115,7 +123,14 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
     } finally {
       set({ refreshing: false });
     }
-    // A failed run's reason takes the place of the last check.
-    if (get().error) await get().loadCheckStatus();
+    // Why a run failed takes the place of the last check; a scheduled one can refuse and end well.
+    await get().loadCheckStatus();
   },
 }));
+
+// Only editors and maintainers may see the import's status: whoever comes next starts without it.
+useAuthStore.subscribe(({ user }) => {
+  if (user?.role === 'editor' || user?.role === 'maintainer') return;
+  statusRequest++;
+  useCompendiumStore.setState({ successfulCheckAt: null, importFailure: null });
+});
