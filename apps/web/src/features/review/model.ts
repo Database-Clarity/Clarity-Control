@@ -239,7 +239,9 @@ async function computePending(
         data.aliases[hash]?.to === tooltip.hash &&
         (groups!.joined?.[hash] || data.bundle.pushed[hash] !== undefined),
     );
+    // Once this entry's removal is published, its perks' rows are gone, and nothing waits.
     const waiting =
+      !removing &&
       pushedMarker === data.bundle.pushed[tooltip.hash] &&
       joined.some((hash) => data.bundle.pushed[hash] !== undefined);
     if ((removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker && !waiting)

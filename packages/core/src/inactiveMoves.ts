@@ -296,8 +296,9 @@ export function applyInactiveLive(
       for (const [stub, value] of Object.entries(result))
         if (
           (record(value) && value.aliasOf === hash) ||
-          // A clear takes only its own stubs: a row with its own text is another publication.
-          (!selected[key]!.cleared &&
+          // A clear takes only its own stubs: a row with its own text is another publication,
+          // unless the perk is grouped with this entry and only waited for it to publish.
+          ((!selected[key]!.cleared || aliases[stub]?.kind === 'name') &&
             Object.hasOwn(aliases, stub) &&
             resolveAlias(Number(stub), aliases) === hash)
         )

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   composeAliases,
   emptyAliasGroups,
+  inactiveRemovalHash,
   type AliasGroups,
   type AliasJoinPreview,
   type Tooltip,
@@ -183,6 +184,11 @@ it('lists the entry in Review until its perk stops showing its own text', async 
   void own;
   const done = { ...data!, bundle: { ...data!.bundle, pushed: published } };
   expect(await pendingTooltips(done)).toEqual([]);
+  // The entry's published removal took the perk's row too, though its marker is still there.
+  const inactiveMoves = { 20: { inactive: true as const, by: 1, at } };
+  const gone = { ...same, 20: await inactiveRemovalHash(20) };
+  const removed = { ...data!, bundle: { ...data!.bundle, inactiveMoves, pushed: gone } };
+  expect(await pendingTooltips(removed as unknown as EditorData)).toEqual([]);
 });
 
 it('names the tooltips that import a part the entry lacks, and joins nothing', async () => {

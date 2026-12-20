@@ -1925,6 +1925,26 @@ export function registerPublisherContractTests(
     expect(f.bundle().pushed).not.toHaveProperty('200');
   });
 
+  it('alias groups: clearing an entry takes the row of a perk that waited for it', async () => {
+    const f = await driftSetup();
+    expect((await f.publish(B, f.doc(200, 'Old text'))).status).toBe('done');
+    joinPerks(f, 130, 200);
+    const marker = f.pub.read<Record<string, string>>(
+      f.git.tree(f.git.head(D)!),
+      'live/pushed.json',
+    )![130]!;
+    const cleared = { ...f.doc(130, ''), text: {} };
+    f.change(D, { 'tooltips/130.json': cleared });
+    const row = f.live()[123];
+    await f.request(E, [130], { 130: await clearedReviewHash(cleared, marker) });
+    await f.pub.run();
+    expect(f.log(E)).toMatchObject({ status: 'done' });
+    expect(f.live()[130]).toBeUndefined();
+    expect(f.live()[131]).toBeUndefined();
+    expect(f.live()[200]).toBeUndefined();
+    expect(f.live()[123]).toEqual(row);
+  });
+
   it('alias groups: joining an entry that was never published blocks nothing', async () => {
     const f = await driftSetup();
     f.items[210] = { ...f.items[200]!, hash: 210, name: 'Fresh' };

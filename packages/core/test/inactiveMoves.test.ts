@@ -89,7 +89,7 @@ it('cleared: only a published English text that is gone is a removal', async () 
 });
 
 it('cleared: takes a newly grouped name member exactly as an Inactive move does', () => {
-  // Any publish turns that member's own row into a stub (mergeLivePerks); the clear takes the stub.
+  // The member's own row waits for its main entry's publish (mergeLivePerks), and a clear is one.
   const grouped = { 77: { to: 42, kind: 'name' as const } };
   const catalog = { 42: { name: 'A', type: 'x' }, 77: { name: 'A', type: 'x' } };
   const live = { 42: exportLegacy([tooltip()], 0)[42], 77: { ...other(), editor: {} } };
