@@ -2053,8 +2053,13 @@ export function registerPublisherContractTests(
     f.remove(f.doc(141, 'Text 140'));
     f.remove(f.doc(124, ''));
     f.change(D, {
-      'live/pushed.json': { ...pushed, 124: marker },
+      'live/pushed.json': {
+        ...pushed,
+        124: marker,
+        200: await publishableHash(f.doc(200, 'Published'), {}),
+      },
       'live/tooltips/124.json': old,
+      'live/tooltips/200.json': f.doc(200, 'Published'),
       'tooltips/200.json': f.doc(200),
     });
     const pointer = f.live()[124];

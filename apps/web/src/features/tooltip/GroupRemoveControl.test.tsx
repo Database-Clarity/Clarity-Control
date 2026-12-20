@@ -215,3 +215,43 @@ it('shows the refusal instead of the action for a shared sandbox perk', async ()
   expect(host.textContent).toBe("Can't remove: shared sandbox perk");
   expect(host.querySelector('span')?.title).toBe('Another item also uses sandbox perk 901');
 });
+
+it('offers the action despite a shared sandbox perk once the perk was joined by hand or changed', async () => {
+  const shared = { 901: [42, 43, 44] };
+  const change = (next: (data: EditorData) => Partial<EditorData>) =>
+    act(async () => {
+      const data = useDataStore.getState().data!;
+      useDataStore.setState({ data: { ...data, ...next(data) } });
+    });
+  seed(shared);
+  await render();
+  expect(button('Remove from group')).toBeUndefined();
+  const made = groups.groups[42]!;
+  await change(({ bundle }) => ({
+    bundle: {
+      ...bundle,
+      aliasGroups: { ...groups, joined: { 43: { by: made.by, at: made.at } } },
+    },
+  }));
+  expect(button('Remove from group')).toBeDefined();
+  // Bungie changed it, so it opens on its own.
+  seed(shared);
+  await change(({ aliases }) => ({ aliases: { 901: aliases[901]! } }));
+  expect(button('Remove from group')).toBeDefined();
+});
+
+it('says which entry a perk shows once the game data points it elsewhere', async () => {
+  seed();
+  useDataStore.setState({
+    data: {
+      ...useDataStore.getState().data!,
+      items: { 42: item(42), 43: item(43), 50: { ...item(50), name: 'Other entry' } },
+      aliases: { 43: { to: 50, kind: 'name' } },
+    } as EditorData,
+  });
+  await render();
+  await act(async () => button('Remove from group').click());
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+    'The game data now shows it as Other entry (50), so it gets no text of its own.',
+  );
+});

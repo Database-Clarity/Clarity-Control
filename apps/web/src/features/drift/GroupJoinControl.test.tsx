@@ -176,7 +176,7 @@ it('lists the entry in Review until its perk stops showing its own text', async 
   const [row] = await pendingTooltips(data!);
   expect(row).toMatchObject({ tooltip: { hash: 20 }, joined: [10], markerOnly: false });
   // Also when the entry's own marker already names this perk.
-  const same = { ...data!.bundle.pushed, 20: row!.savedVersion! };
+  const same: Record<string, string> = { ...data!.bundle.pushed, 20: row!.savedVersion! };
   const waiting = { ...data!, bundle: { ...data!.bundle, pushed: same } };
   expect(await pendingTooltips(waiting)).toMatchObject([{ joined: [10] }]);
   const { 10: own, ...published } = same;

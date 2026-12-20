@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { type AliasJoinPreview, type Lang } from '@clarity/core';
+import { type AliasJoinPreview, type Lang, type Tooltip } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { apiUrl } from '../../services/api';
 import { joinEntry, previewJoin } from '../../services/aliasGroups';
@@ -12,6 +12,8 @@ import { brokenReaders } from './joinReaders';
 import styles from './GroupJoinControl.module.scss';
 
 const list = new Intl.ListFormat('en');
+/** Two different perks differ in their Compendium links too, which a join does not touch. */
+const textOnly = (tooltip: Tooltip): Tooltip => ({ ...tooltip, compendium: undefined });
 
 /**
  * Maintainers join a perk Bungie renamed into the entry that already has its new name. The confirm
@@ -102,6 +104,7 @@ export function GroupJoinControl({
       onOpenChange={setOpen}
       contain
       width={560}
+      contentKey={preview}
     >
       {(close) => (
         <div className={confirm.confirm}>
@@ -133,8 +136,8 @@ export function GroupJoinControl({
                   )}
                   {pair.before && pair.after ? (
                     <TooltipDiff
-                      before={pair.before}
-                      current={pair.after}
+                      before={textOnly(pair.before)}
+                      current={textOnly(pair.after)}
                       beforeLabel={`${oldName} (${pair.member})`}
                       afterLabel={`${name} (${pair.canonical})`}
                       toggle={false}

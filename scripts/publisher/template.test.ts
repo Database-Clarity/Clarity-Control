@@ -73,10 +73,10 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
   const root = 'scripts/publisher/template/.publisher';
   const pin = verifyRuntime(root);
   expect(pin).toEqual({
-    sourceSha: 'd3d91f4da0114b416453b81ab795b2b91ad392c6',
-    sha256: 'a7fe79e449d7761819c5b04d2eae4022f7a75edb604664416a24904fe444965f',
+    sourceSha: '163e3b6c0b3a4f474f1e6987c50eb65283e66501',
+    sha256: '5b87635975e17babc9a9870d634d65687a13b31b584768b5f495fa974ae2aa7b',
     verifierSha256: 'd960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f',
-    publisherVersion: 1,
+    publisherVersion: 2,
     capabilities: [
       'elementTags',
       'sandboxPointers',
@@ -516,16 +516,19 @@ describe('install.mjs', () => {
   });
   it('keeps the installed publisher version and refuses installing a lower one', () => {
     // The live install declares names only; with every version 1 name it reads as version 1.
-    for (const installed of [{ capabilities: publisherVersion1Capabilities }, { publisherVersion: 1 }]) {
+    for (const installed of [
+      { capabilities: publisherVersion1Capabilities },
+      { publisherVersion: 2 },
+    ]) {
       const same = install('.', false, '--plan', installed);
       expect(same.status, same.stderr).toBe(0);
       expect(same.stderr).not.toContain('Lowering');
     }
     const older = install('.', false, '--plan', ['schedulePreparationV1', 'globalsRelease']);
     expect(older.status, older.stderr).toBe(0);
-    const downgrade = install('.', false, '--plan', { publisherVersion: 2 });
+    const downgrade = install('.', false, '--plan', { publisherVersion: 3 });
     expect(downgrade.status).not.toBe(0);
-    expect(downgrade.stderr).toContain('cannot lower the installed publisher version 2 to 1');
+    expect(downgrade.stderr).toContain('cannot lower the installed publisher version 3 to 2');
     expect(downgrade.stderr).not.toContain('Lowering');
     // Neither a version nor names, or a present but invalid version: no readable floor.
     const flag = ['--allow-capability-drop'];
@@ -558,16 +561,7 @@ describe('install.mjs', () => {
     expect(downgrade.stderr).not.toContain('Dropping installed capabilities');
     const floors = [...publisherVersion1Capabilities, 'futureCapability', 'otherFuture'];
     const flag = ['--allow-capability-drop'];
-    const dropped = install(
-      '.',
-      false,
-      '--plan',
-      floors,
-      undefined,
-      undefined,
-      undefined,
-      flag,
-    );
+    const dropped = install('.', false, '--plan', floors, undefined, undefined, undefined, flag);
     expect(dropped.status, dropped.stderr).toBe(0);
     expect(dropped.stderr).toContain(
       'Dropping installed capabilities: futureCapability, otherFuture\n',
@@ -575,10 +569,10 @@ describe('install.mjs', () => {
     expect(dropped.stderr).not.toContain('Lowering');
   });
   it('lowers the installed version only with --allow-capability-drop, and says so', () => {
-    const newer = { publisherVersion: 2 };
+    const newer = { publisherVersion: 3 };
     const refused = install('.', false, '--apply-local', newer);
     expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toContain('cannot lower the installed publisher version 2 to 1');
+    expect(refused.stderr).toContain('cannot lower the installed publisher version 3 to 2');
     const flag = ['--allow-capability-drop'];
     const plan = install('.', false, '--plan', newer, undefined, undefined, undefined, flag);
     expect(plan.status, plan.stderr).toBe(0);
@@ -594,9 +588,9 @@ describe('install.mjs', () => {
       flag,
     );
     expect(applied.status, applied.stderr).toBe(0);
-    expect(applied.stderr).toContain('Lowering the installed publisher version 2 to 1\n');
+    expect(applied.stderr).toContain('Lowering the installed publisher version 3 to 2\n');
     const pin = JSON.parse(readFileSync(join(applied.target, '.publisher/PIN'), 'utf8'));
-    expect(pin.publisherVersion).toBe(1);
+    expect(pin.publisherVersion).toBe(2);
     const kept = install(
       '.',
       false,
