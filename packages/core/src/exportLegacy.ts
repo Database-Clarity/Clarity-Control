@@ -166,10 +166,18 @@ function keptRows(
       ),
     ),
   );
-  for (const hash of waitingRows(aliases, live).keys()) {
+  for (const [hash, text] of waitingRows(aliases, live)) {
     const main = resolveAlias(hash, aliases);
     if (Object.hasOwn(entries, main)) continue;
     kept.add(hash);
+    // A sandbox pick of the perk names the new main entry directly: its pointer waits too.
+    for (const [key, pointer] of Object.entries(live))
+      if (
+        isRecord(pointer) &&
+        pointer.aliasOf === text &&
+        resolveAlias(Number(key), aliases) === main
+      )
+        kept.add(Number(key));
     // A new main entry keeps its pointer to the former one until its own first publish.
     const row = live[main];
     if (isRecord(row) && row.aliasKind === 'name' && row.aliasOf === hash) kept.add(main);

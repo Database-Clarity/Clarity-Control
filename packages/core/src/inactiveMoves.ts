@@ -293,12 +293,14 @@ export function applyInactiveLive(
     const gone = new Set([hash]);
     // A canonical removal also removes old live stubs, even if the generator no longer lists them.
     if (resolveAlias(hash, aliases) === hash)
-      for (const stub of Object.keys(result))
+      for (const [stub, value] of Object.entries(result))
         if (
           Object.hasOwn(aliases, stub) &&
           // A clear takes only its own stubs: a row with its own text is another publication,
           // unless the perk is grouped with this entry and only waited for it to publish.
-          (!selected[key]!.cleared || aliases[stub]!.kind === 'name') &&
+          (!selected[key]!.cleared ||
+            aliases[stub]!.kind === 'name' ||
+            (record(value) && 'aliasOf' in value)) &&
           resolveAlias(Number(stub), aliases) === hash
         )
           gone.add(Number(stub));

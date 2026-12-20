@@ -37,7 +37,8 @@ is version 2. After the first join, neither the publisher nor the Worker may go 
 code while the map is in the file: take every joined perk out of its group first, which also
 removes the map. A version 1 publisher also stops every publish ("Publish canonical ... before
 grouping") while a grouped perk has its own live row and its main entry was never published:
-publish or ungroup those first.
+publish or ungroup those first. If that main entry is already published, a version 1 publisher
+turns the waiting perk's row into a pointer with any publish.
 
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the

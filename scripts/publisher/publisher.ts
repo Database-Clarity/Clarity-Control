@@ -641,9 +641,14 @@ export class Publisher {
    * members of a main entry that no longer fits its group, perks a maintainer took out that have
    * not published their own text, perks that wait for another main entry's publish, and members
    * the generator points at another entry. Read from the live rows. A member that changed itself
-   * keeps following a main entry that still fits.
+   * keeps following a main entry that still fits. One that fits may show the main entry's text,
+   * but a removal of that entry would take its row.
    */
-  private departedMains(tree: Tree, perks: LegacyInput['perks']): DepartedMains {
+  private departedMains(
+    tree: Tree,
+    perks: LegacyInput['perks'],
+    moves: InactiveMoves,
+  ): DepartedMains {
     const showing = new Map<number, DepartedPerk[]>();
     const raw = this.read<unknown>(tree, aliasGroupsPath);
     if (raw === undefined) return showing;
@@ -674,7 +679,11 @@ export class Publisher {
       const grouped = home.get(hash) === row.aliasOf;
       if (grouped && !changedMains.has(row.aliasOf) && !this.options.aliases[hash]) continue;
       fitting ??= fittingAliases(this.options.aliases, config, this.options.aliasFacts!.items!);
-      if (resolveAlias(hash, fitting) === resolveAlias(main, fitting)) continue;
+      if (
+        !isMovedInactive(main, moves) &&
+        resolveAlias(hash, fitting) === resolveAlias(main, fitting)
+      )
+        continue;
       const perk = { hash, grouped, clearedBy, shown: row.aliasOf };
       showing.set(main, [...(showing.get(main) ?? []), perk]);
     }
@@ -2075,7 +2084,7 @@ export class Publisher {
         stored,
         moves,
         facts: publisher.options.facts,
-        departedMains: publisher.departedMains(tree, liveInput.perks),
+        departedMains: publisher.departedMains(tree, liveInput.perks, moves),
         waiting: waitingRows(aliases, liveInput.perks),
         isPointer: (hash) => 'aliasOf' in (liveInput.perks[hash] ?? {}),
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
@@ -3601,7 +3610,7 @@ export class Publisher {
       return { error: 'Missing generator facts', retryable: true };
     // A whole selection already held these rows.
     const selected = new Set(tooltips.map(({ hash }) => hash));
-    for (const [main, showing] of this.departedMains(tree, inPlace.baseline.perks)) {
+    for (const [main, showing] of this.departedMains(tree, inPlace.baseline.perks, allMoves)) {
       const document = tooltips.find(({ hash }) => hash === main);
       const left = showing.filter((perk) => !selected.has(perk.clearedBy));
       if (document && changesDeparted(this, tree, document, allMoves, left))
