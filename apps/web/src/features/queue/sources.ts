@@ -10,10 +10,8 @@ import {
 } from './savedSources';
 import { loadWorklist } from './worklists';
 import {
-  bungieDrift,
   translationStateOf,
   type CompendiumData,
-  type DriftEntry,
   type Lang,
   type Tooltip,
 } from '@clarity/core';
@@ -33,7 +31,7 @@ import {
 } from '../compendium/linkedSources';
 import type { SharedDecisions } from '../compendium/sharedDecisions';
 import { compendiumChanges } from '../compendium/tracking';
-import { canonicalHash, variantHashes } from '../navigation/catalog';
+import { entryDrift } from '../drift/review';
 import { openCount, useReportsIndex } from '../reports/pane/indexStore';
 import { reportsKey, useTooltipReports } from '../reports/pane/reportsCache';
 
@@ -127,14 +125,6 @@ export interface DriftRestore {
   query: string;
   selected: number[];
   scroll: number;
-}
-
-/** What Bungie changed in the saved tooltips of one editor entry: its own and its enhanced ones. */
-export function entryDrift(hash: number, data: EditorData): DriftEntry[] {
-  const tooltips = variantHashes(canonicalHash(hash, data), data).flatMap(
-    (member) => data.bundle.tooltips[member] ?? [],
-  );
-  return bungieDrift(tooltips, data.items, data.aliases).changed;
 }
 
 const drift: QueueSource = {

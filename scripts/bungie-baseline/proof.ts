@@ -14,7 +14,7 @@ import {
   type SandboxPointers,
 } from '../../packages/core/src/index.js';
 import { buildLegacy, legacyPresets, type LegacyInput } from '../../packages/export/src/index.js';
-import { sha256, type Files } from './plan.js';
+import { sha256, sorted, type Files } from './plan.js';
 
 export interface Facts {
   items: AliasItems;
@@ -27,7 +27,7 @@ export interface Facts {
 
 /** Digests of the Review inputs, the translation states, and every output file. */
 export function outputs(files: Files, facts: Facts, now: number): Record<string, string> {
-  const tooltips = Object.values(files).map((bytes) => tooltipSchema.parse(JSON.parse(bytes)));
+  const tooltips = sorted(files).map(([, bytes]) => tooltipSchema.parse(JSON.parse(bytes)));
   const { aliases } = composeAliases(
     facts.aliases,
     facts.groups,

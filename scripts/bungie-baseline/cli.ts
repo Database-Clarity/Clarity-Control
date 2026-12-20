@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { planBaseline, sha256, type Files } from './plan.js';
+import { assertTarget, planBaseline, sha256, type Files } from './plan.js';
 import { outputs, type Facts } from './proof.js';
 
 const branch = 'editor-data';
@@ -17,6 +17,7 @@ const { values } = parseArgs({
     write: { type: 'boolean', default: false },
     plan: { type: 'string' },
     'plan-sha': { type: 'string' },
+    rehearsal: { type: 'string' },
   },
 });
 const need = (name: 'data' | 'out' | 'plan' | 'plan-sha') => {
@@ -37,6 +38,9 @@ function assertRemote(head: string) {
   if (remote !== head) throw new Error(`${branch} moved to ${remote}: plan again from a new clone`);
 }
 function assertClone(head: string) {
+  const urls = (...args: string[]) =>
+    git('remote', 'get-url', '--all', ...args, 'origin').split('\n');
+  assertTarget([...urls(), ...urls('--push')], values.rehearsal);
   if (git('config', '--get', 'core.autocrlf') !== 'false')
     throw new Error('The clone must use core.autocrlf=false');
   if (git('rev-parse', '--abbrev-ref', 'HEAD') !== branch || git('rev-parse', 'HEAD') !== head)

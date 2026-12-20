@@ -6,6 +6,19 @@ import { tooltipSchema, type Tooltip } from '../../packages/core/src/index.js';
 export type Files = Record<string, string>;
 export type Items = Record<string, { name: string; inGameDescription: string }>;
 
+/** One order on every file system, so planning again gives the same bytes. */
+export const sorted = (files: Files) =>
+  Object.entries(files).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+const target =
+  /^(https:\/\/github\.com\/|git@github\.com:)Database-Clarity\/Live-Clarity-Database(\.git)?$/;
+/** Every URL the clone fetches from and pushes to is the real repository, or the rehearsal's. */
+export function assertTarget(urls: string[], rehearsal?: string): void {
+  const wrong = urls.find((url) => (rehearsal ? url !== rehearsal : !target.test(url)));
+  if (!urls.length || wrong !== undefined)
+    throw new Error(`origin is not ${rehearsal ?? 'Live-Clarity-Database'}: ${wrong}`);
+}
+
 export interface Change {
   path: string;
   hash: number;
@@ -45,7 +58,7 @@ export function planBaseline(files: Files, items: Items, snapshotAt: string): Ba
     openDrift: [],
     skipped: { complete: 0, withoutEnglish: 0, notInGame: [] },
   };
-  for (const [path, before] of Object.entries(files)) {
+  for (const [path, before] of sorted(files)) {
     // The stored key order, which schema parsing would change.
     const stored = JSON.parse(before) as Tooltip;
     const { hash, text } = tooltipSchema.parse(stored);

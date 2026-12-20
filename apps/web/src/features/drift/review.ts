@@ -1,8 +1,8 @@
-import { bungieDrift, type DriftEntry } from '@clarity/core';
+import { bungieDrift, isHistoryOnlyCategory, type DriftEntry } from '@clarity/core';
 import type { Change } from '../../services/api';
 import type { EditorData } from '../../stores/data';
-import { isSetSelector } from '../compendium/itemClassification';
-import { canonicalHash } from '../navigation/catalog';
+import { inactiveCategory, isSetSelector } from '../compendium/itemClassification';
+import { canonicalHash, classifiedCategory, variantHashes } from '../navigation/catalog';
 
 /** One editor entry Bungie changed: its own tooltip and its enhanced ones share a row. */
 export interface DriftedEntry {
@@ -11,6 +11,19 @@ export interface DriftedEntry {
   name: string;
   renamed: boolean;
   changes: DriftEntry[];
+}
+
+/** An entry's changes, its own tooltip's before its enhanced ones'. */
+const ownFirst = (changes: DriftEntry[], entry: number) =>
+  [...changes].sort((a, b) => Number(b.tooltip.hash === entry) - Number(a.tooltip.hash === entry));
+
+/** What Bungie changed in the saved tooltips of one editor entry: its own and its enhanced ones. */
+export function entryDrift(hash: number, data: EditorData): DriftEntry[] {
+  const entry = canonicalHash(hash, data);
+  const tooltips = variantHashes(entry, data).flatMap(
+    (member) => data.bundle.tooltips[member] ?? [],
+  );
+  return ownFirst(bungieDrift(tooltips, data.items, data.aliases).changed, entry);
 }
 
 /** The entries Bungie changed since their snapshots, renamed ones first. */
@@ -31,10 +44,7 @@ export function driftedEntries(data: EditorData): {
     byEntry.set(entry, [...(byEntry.get(entry) ?? []), change]);
   }
   const entries = [...byEntry].map(([entry, found]) => {
-    const changes = [
-      ...found.filter(({ tooltip }) => tooltip.hash === entry),
-      ...found.filter(({ tooltip }) => tooltip.hash !== entry),
-    ];
+    const changes = ownFirst(found, entry);
     const { tooltip, name } = changes[0]!;
     return { hash: tooltip.hash, name, renamed: changes.some((c) => c.renamed), changes };
   });
@@ -52,15 +62,22 @@ export function matchesDrift({ changes }: DriftedEntry, query: string): boolean 
   );
 }
 
-/** Another entry that already has this item's name in its category, one with English text first. */
+/** The first other active entry that already has this entry's name in the finder's category. */
 export function sameNameEntry(hash: number, data: EditorData): number | undefined {
-  const { name, categoryId } = data.items[hash]!;
-  const own = canonicalHash(hash, data);
-  const others = Object.values(data.items)
-    .filter((item) => item.name === name && item.categoryId === categoryId && !isSetSelector(item))
-    .map((item) => canonicalHash(item.hash, data))
-    .filter((entry) => entry !== own);
-  return others.find((entry) => data.bundle.tooltips[entry]?.text.en?.text.trim()) ?? others[0];
+  const own = data.items[canonicalHash(hash, data)];
+  const category = classifiedCategory(own, data)?.id;
+  if (!own || category === inactiveCategory) return undefined;
+  const others = Object.values(data.items).filter(
+    (item) =>
+      item.name === own.name &&
+      item.hash !== own.hash &&
+      // Grouped and enhanced items open the entry of another hash.
+      canonicalHash(item.hash, data) === item.hash &&
+      !isSetSelector(item) &&
+      !isHistoryOnlyCategory(item.categoryId) &&
+      classifiedCategory(item, data)?.id === category,
+  );
+  return others.length ? Math.min(...others.map((item) => item.hash)) : undefined;
 }
 
 /** Mark reviewed: only the snapshots change, to the game's current names and descriptions. */

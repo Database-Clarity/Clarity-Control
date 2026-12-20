@@ -82,6 +82,32 @@ it('shows an enhanced description that differs from its base, labelled', () => {
   expect(host.textContent!.split('Bungie nowEnhanced')).toHaveLength(2);
 });
 
+it('labels an enhanced version that changed alone, and links by its base', () => {
+  const { data } = useDataStore.getState();
+  const items = { ...data!.items };
+  items[11] = { ...items[11]!, inGameDescription: 'Reloads when lightly wounded.' };
+  const tooltips = { ...data!.bundle.tooltips, 10: saved(10, 'Pulse Monitor') };
+  act(() =>
+    useDataStore.setState({ data: { ...data!, items, bundle: { ...data!.bundle, tooltips } } }),
+  );
+  const row = host.querySelector('section')!;
+  expect(row.textContent).toContain('(Enhanced, stored');
+  expect(row.textContent).toContain('Bungie nowEnhanced');
+  expect(row.querySelector('p a')!.getAttribute('href')).toBe('/t/20');
+});
+
+it('counts the entries without a baseline in words', () => {
+  const { data } = useDataStore.getState();
+  const without = (...hashes: number[]) => {
+    const tooltips = { ...data!.bundle.tooltips };
+    for (const hash of hashes) tooltips[hash] = { ...tooltips[hash]!, bungieSnapshot: undefined };
+    act(() => useDataStore.setState({ data: { ...data!, bundle: { ...data!.bundle, tooltips } } }));
+    return host.textContent;
+  };
+  expect(without(10)).toContain('1 tooltip with English text has no stored');
+  expect(without(10, 11)).toContain('2 tooltips with English text have no stored');
+});
+
 it('shows a replaced perk once, links the entry with its new name, and reviews both versions', () => {
   expect(host.querySelectorAll('section')).toHaveLength(1);
   const row = host.querySelector('section')!;

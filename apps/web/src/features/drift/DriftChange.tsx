@@ -5,6 +5,7 @@ import type { EditorData } from '../../stores/data';
 import { WordDiff } from '../../ui/diff';
 import { When } from '../../ui/When';
 import { DiffCaption } from '../history/DiffView';
+import { canonicalHash } from '../navigation/catalog';
 import { sameNameEntry } from './review';
 import styles from './Status.module.scss';
 
@@ -28,13 +29,15 @@ export function DriftChange({ changes, data }: { changes: DriftEntry[]; data: Ed
     () => (renamed === undefined ? undefined : sameNameEntry(renamed, data)),
     [renamed, data],
   );
+  const isEnhanced = (hash: number) => hash !== canonicalHash(hash, data);
   return (
     <>
       {renames.map(({ tooltip, name }) => (
         <p key={tooltip.hash}>
           Replaced or renamed? {tooltip.bungieSnapshot?.name} → <strong>{name}</strong>{' '}
           <span className={styles.muted}>
-            (stored <When value={tooltip.bungieSnapshot?.snapshotAt} fallback="none" />)
+            ({isEnhanced(tooltip.hash) && 'Enhanced, '}stored{' '}
+            <When value={tooltip.bungieSnapshot?.snapshotAt} fallback="none" />)
           </span>
         </p>
       ))}
@@ -53,7 +56,7 @@ export function DriftChange({ changes, data }: { changes: DriftEntry[]; data: Ed
               </>
             }
             afterLabel="Bungie now"
-            tag={tooltip.hash === changes[0]!.tooltip.hash ? undefined : 'Enhanced'}
+            tag={isEnhanced(tooltip.hash) ? 'Enhanced' : undefined}
             toggle={false}
           />
           <WordDiff before={tooltip.bungieSnapshot?.description ?? ''} after={description} />

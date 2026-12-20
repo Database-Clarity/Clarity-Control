@@ -248,7 +248,8 @@ reject that key, so the Worker refuses `removeMember` until the installed PIN is
 Permissions accept the optional export `partners` map while retaining strict validation.
 It reads the optional `name` in a tooltip's `bungieSnapshot`. Older runtimes refuse every tooltip file
 that has one, so install this build before the web that writes names, and before
-`scripts/bungie-baseline`.
+`scripts/bungie-baseline`. Once a name is stored, do not roll back this build, the Worker, or the web
+to a version from before names.
 This rebuild also includes the current Link only guards and the set-bonus publication hold.
 It lowers element-tagged text (`<solar Scorch />` to `<solar/>Scorch`) in exportLegacy, rejects
 an export that still holds one, and its PIN declares version 1, which the Worker's /save and

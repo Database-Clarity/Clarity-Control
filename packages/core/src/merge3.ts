@@ -44,7 +44,10 @@ export function merge3(
       theirs !== undefined &&
       mine !== undefined &&
       equal(content(theirs), content(mine)) &&
-      (original === undefined || !equal(content(original), content(mine)));
+      (original === undefined ||
+        !equal(content(original), content(mine)) ||
+        // An English save of an unchanged item renews only the snapshot's time.
+        (field === 'bungieSnapshot' && !equal(original, theirs)));
     if (sameChange) return theirs;
     return atomic(field, original, theirs, mine);
   }

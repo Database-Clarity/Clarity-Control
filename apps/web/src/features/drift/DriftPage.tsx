@@ -65,7 +65,9 @@ export function DriftPage() {
       </header>
       <p className={styles.muted}>
         {result.missingSnapshots > 0 &&
-          `${result.missingSnapshots} tooltips with English text have no stored game name or description yet, so a change to it is not listed. `}
+          (result.missingSnapshots === 1
+            ? '1 tooltip with English text has no stored game name or description yet, so changes to it are not listed. '
+            : `${result.missingSnapshots} tooltips with English text have no stored game name or description yet, so changes to them are not listed. `)}
         An English save stores the current game name and description. This view uses saved tooltips,
         not local drafts.
       </p>

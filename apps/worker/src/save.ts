@@ -171,6 +171,7 @@ function createdContent(tooltip: Tooltip): string {
   return stableStringify({
     ...fields,
     compendium: compendiumContent(compendium),
+    bungieName: bungieSnapshot?.name,
     bungieDescription: bungieSnapshot?.description,
     text: Object.fromEntries(Object.entries(text).map(([lang, entry]) => [lang, entry.text])),
   });

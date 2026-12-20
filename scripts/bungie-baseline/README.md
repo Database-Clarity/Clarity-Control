@@ -17,7 +17,9 @@ differs. A snapshot that already has a description keeps it, even when it differ
 (`openDrift`), so its Bungie drift row stays open; it only gains the name.
 
 `--write` is the owner's step, after the publisher, the Worker, and the web that read names are
-live (in that order). It refuses an installed publisher that does not read them:
+live (in that order). It refuses an installed publisher that does not read them, but cannot see the
+other two: confirm the Worker and the web deploys by hand. Then have editors reload their open tabs,
+because a tab from before that web deploy cannot save English once names are stored.
 
 ```powershell
 node scripts/bungie-baseline/run.mjs --data CLONE --write --plan plan.json --plan-sha SHA256
@@ -25,4 +27,11 @@ node scripts/bungie-baseline/run.mjs --data CLONE --write --plan plan.json --pla
 
 It plans again, requires the approved bytes, and makes one commit and one plain push. It checks
 that nobody saved meanwhile when it starts, right before the commit, and before the push. After a
-refusal, plan again from a new clone. To undo the commit, revert it.
+refusal, plan again from a new clone.
+
+`origin` must fetch from and push to Live-Clarity-Database. For a rehearsal on a copy, pass its
+exact URL with `--rehearsal URL`.
+
+There is no way back, so fix forward. `git revert` works only until somebody saves one of the
+files, and English saves store names too: from the first one on, do not roll back the publisher,
+the Worker, or the web to a version from before names.

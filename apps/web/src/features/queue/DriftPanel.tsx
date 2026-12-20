@@ -6,9 +6,8 @@ import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { canEditTooltipFields } from '../auth/permissions';
 import { DriftChange } from '../drift/DriftChange';
-import { reviewedChanges } from '../drift/review';
+import { entryDrift, reviewedChanges } from '../drift/review';
 import type { QueueItem } from './model';
-import { entryDrift } from './sources';
 import styles from './QueueControl.module.scss';
 
 /**
