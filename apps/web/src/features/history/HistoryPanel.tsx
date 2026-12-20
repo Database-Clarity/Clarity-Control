@@ -56,6 +56,16 @@ export function HistoryPanel({
   attribution?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  // Another member of this tooltip's accepted group, picked for viewing only. The pick ends with
+  // the tooltip it was made on.
+  const [picked, setPicked] = useState<{ on: number; hash: number }>();
+  const data = useDataStore((state) => state.data);
+  const members =
+    data?.bundle.aliasGroups?.groups[hash]?.members.filter((member) => member !== hash) ?? [];
+  const member = picked?.on === hash && members.includes(picked.hash) ? picked.hash : undefined;
+  if (picked && member === undefined) setPicked(undefined);
+  const viewed = member ?? hash;
+  const viewOnly = readOnly || member !== undefined;
   // An upload rollback moves the bundle head, which remounts the list below and closes its
   // popover: the outcome is kept here, and focus moves to it.
   const [rolledBack, setRolledBack] = useState<string>();
@@ -65,13 +75,13 @@ export function HistoryPanel({
   }, [rolledBack]);
   const scope = useMemo(() => viewScope(language, readOnly), [language, readOnly]);
   const user = useAuthStore((state) => state.user);
-  const tooltip = useDataStore((state) => state.data?.bundle.tooltips[hash]);
+  const tooltip = data?.bundle.tooltips[hash];
   const draft = useDraftStore((state) => state.drafts[hash]);
   const value = draft?.next ?? tooltip;
   const shown = projectHistory(value ?? null, scope) ?? { hash, text: {}, associated: [] };
   const edit = lastEdit(language === 'en' ? { ...shown, legacy: value?.legacy } : shown);
   const signedIn = Boolean(apiUrl && user?.role);
-  const cache = useRevisionCache(hash);
+  const cache = useRevisionCache(viewed);
   useEffect(() => {
     if (suspended) {
       cache.cancelPending();
@@ -101,7 +111,30 @@ export function HistoryPanel({
         ) : undefined
       }
     >
-      {attribution}
+      {data && members.length > 0 && (
+        <div className={styles.memberRow}>
+          <select
+            aria-label="Show the history of"
+            value={viewed}
+            onChange={(event) => {
+              const next = Number(event.target.value);
+              setRolledBack(undefined);
+              setPicked(next === hash ? undefined : { on: hash, hash: next });
+            }}
+          >
+            <option value={hash}>{itemFor(hash, data)?.name ?? hash} (main)</option>
+            {members.map((entry) => (
+              <option key={entry} value={entry}>
+                {entry}
+              </option>
+            ))}
+          </select>
+          {member !== undefined && (
+            <span>Viewing only: this entry shares the main entry's text.</span>
+          )}
+        </div>
+      )}
+      {member === undefined && attribution}
       {!signedIn ? <p>Sign in as a configured member to view v2 history.</p> : null}
       {rolledBack && (
         <p role="status" tabIndex={-1} ref={rolledBackNotice} className={styles.outcome}>
@@ -112,8 +145,9 @@ export function HistoryPanel({
         <HistoryContent
           key={`v2-${cache.identity}-${language}-${readOnly}`}
           scope={scope}
-          hash={hash}
-          readOnly={readOnly}
+          hash={viewed}
+          member={member !== undefined}
+          readOnly={viewOnly}
           suspended={suspended}
           onRolledBack={setRolledBack}
         />
@@ -121,8 +155,8 @@ export function HistoryPanel({
       {language === 'en' && (
         <LegacyHistorySection
           key={`legacy-${user?.id}-${user?.role}`}
-          hash={hash}
-          readOnly={readOnly}
+          hash={viewed}
+          readOnly={viewOnly}
         />
       )}
     </PanelRow>
@@ -132,6 +166,7 @@ export function HistoryPanel({
 function HistoryContent({
   scope,
   hash,
+  member = false,
   readOnly = false,
   suspended = false,
   onRolledBack,
@@ -139,6 +174,8 @@ function HistoryContent({
   /** Shows an upload rollback outcome above the list (which the rollback remounts). */
   onRolledBack?(message: string): void;
   hash: number;
+  /** Another group member's history, viewed from its main entry. */
+  member?: boolean;
   readOnly?: boolean;
   suspended?: boolean;
   scope: HistoryScope;
@@ -310,7 +347,7 @@ function HistoryContent({
   const restore = useCallback(
     (version: Tooltip, commit: string) => {
       setNotice(undefined);
-      if (!base || !current || !user || !hydrated) return;
+      if (!canRestore || !base || !current || !user || !hydrated) return;
       const next = revertDraft(current, version, user, scope, true);
       const revisions: TranslationRevisions = { ...draft?.translationRevisions };
       const original = draft?.base ?? base;
@@ -334,7 +371,7 @@ function HistoryContent({
         'Historical version loaded as a local draft. Review it in the editor and use the normal save flow to commit it; nothing was saved or pushed automatically.',
       );
     },
-    [base, current, draft?.base, draft?.translationRevisions, user, hydrated, scope],
+    [canRestore, base, current, draft?.base, draft?.translationRevisions, user, hydrated, scope],
   );
 
   return (
@@ -406,7 +443,13 @@ function HistoryContent({
         !classifying &&
         (!commits.length || knownRange) &&
         !range.some((entry) => relevance[entry.commit]) &&
-        !error && <p>No relevant changes in these revisions.</p>}
+        !error && (
+          <p>
+            {member && !commits.length
+              ? 'This entry has no saves since the migration.'
+              : 'No relevant changes in these revisions.'}
+          </p>
+        )}
       {visibleCount < commits.length && (
         <button type="button" onClick={() => setVisibleCount((count) => count + windowSize)}>
           Show older revisions
