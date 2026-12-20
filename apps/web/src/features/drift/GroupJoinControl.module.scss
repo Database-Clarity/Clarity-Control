@@ -10,3 +10,13 @@
     font-weight: 600;
   }
 }
+
+// In reach however long the texts are: the confirm scrolls behind them.
+.actions {
+  position: sticky;
+  bottom: -0.5rem;
+  margin: 0 -0.5rem -0.5rem;
+  padding: 0.5rem;
+  background: var(--raised);
+  border-top: 1px solid var(--hair);
+}

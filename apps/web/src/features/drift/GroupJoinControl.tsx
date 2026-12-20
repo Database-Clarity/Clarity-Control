@@ -15,6 +15,16 @@ const list = new Intl.ListFormat('en');
 /** Two different perks differ in their Compendium links too, which a join does not touch. */
 const textOnly = (tooltip: Tooltip): Tooltip => ({ ...tooltip, compendium: undefined });
 
+/** The batches still to publish: one stops for a perk that has no text of its own any more. */
+async function openBatches(signal: AbortSignal) {
+  const [{ listBatches }, { isOpenStatus }] = await Promise.all([
+    import('../../services/scheduled/api'),
+    import('@clarity/core/schedule'),
+  ]);
+  const { index } = await listBatches(signal);
+  return index.batches.filter((entry) => isOpenStatus(entry.status));
+}
+
 /**
  * Maintainers join a perk Bungie renamed into the entry that already has its new name. The confirm
  * shows the texts the server read at the head it then saves on, so nothing unseen gives way.
@@ -35,6 +45,8 @@ export function GroupJoinControl({
   const token = useAuthStore((state) => state.token);
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<AliasJoinPreview | null>(null);
+  /** Null when they could not be read. */
+  const [batches, setBatches] = useState<Awaited<ReturnType<typeof openBatches>> | null>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const savingRef = useRef(false);
@@ -47,8 +59,18 @@ export function GroupJoinControl({
   useEffect(() => {
     setPreview(null);
     setError(null);
+    setBatches(undefined);
     if (!open || !allowed) return;
     const abort = new AbortController();
+    if (import.meta.env.VITE_SCHEDULED_ENABLED === '1')
+      void openBatches(abort.signal).then(
+        (value) => {
+          if (!abort.signal.aborted) setBatches(value);
+        },
+        () => {
+          if (!abort.signal.aborted) setBatches(null);
+        },
+      );
     void previewJoin(member, canonical, abort.signal).then(
       (value) => {
         if (!abort.signal.aborted) setPreview(value);
@@ -65,6 +87,8 @@ export function GroupJoinControl({
   if (!allowed) return null;
   const name = data.items[canonical]?.name.trim() || `Tooltip ${canonical}`;
   const readers = preview ? brokenReaders(preview.pairs, data.bundle.tooltips) : [];
+  const joining = preview?.pairs.map((pair) => pair.member) ?? [member];
+  const stopped = batches?.filter((batch) => joining.some((hash) => batch.hashes.includes(hash)));
   const save = async () => {
     if (!preview || savingRef.current) return;
     const identity = useAuthStore.getState();
@@ -104,7 +128,7 @@ export function GroupJoinControl({
       onOpenChange={setOpen}
       contain
       width={560}
-      contentKey={preview}
+      contentKey={`${preview?.head ?? error} ${batches === undefined}`}
     >
       {(close) => (
         <div className={confirm.confirm}>
@@ -122,6 +146,14 @@ export function GroupJoinControl({
               that text of {oldName} will no longer be used.
             </p>
           )}
+          {batches === null && (
+            <p className={confirm.error}>The batches could not be checked for {oldName}.</p>
+          )}
+          {stopped?.map(({ id, name: batch }) => (
+            <p key={id} className={confirm.error}>
+              {oldName} is in the batch “{batch}”. That batch will need attention after this.
+            </p>
+          ))}
           {preview?.notes.map((note) => (
             <p key={note}>{note}</p>
           ))}
@@ -145,8 +177,8 @@ export function GroupJoinControl({
                     />
                   ) : (
                     <p>
-                      {pair.before ? `${pair.canonical}` : `${oldName} (${pair.member})`} has no
-                      saved text.
+                      {pair.before ? `${name} (${pair.canonical})` : `${oldName} (${pair.member})`}{' '}
+                      has no saved text.
                     </p>
                   )}
                 </section>
@@ -171,7 +203,7 @@ export function GroupJoinControl({
             </p>
           )}
           {!preview && !error && <p role="status">Loading both texts…</p>}
-          <div className={confirm.actions}>
+          <div className={`${confirm.actions} ${styles.actions}`}>
             <button type="button" data-autofocus onClick={() => close()}>
               Cancel
             </button>

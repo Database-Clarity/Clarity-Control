@@ -149,7 +149,10 @@ export function waitingRows(
  */
 function keptRows(
   groups: AliasGroups['groups'] | undefined,
+  /** The saved groups' aliases: they alone say which entry a perk waits for. */
   aliases: Aliases,
+  /** Those with the members that left a group but keep its stub: what hangs off a kept row. */
+  shown: Aliases,
   live: Readonly<Record<string, unknown>>,
   entries: Readonly<Record<string, unknown>>,
   merged: Readonly<Record<string, unknown>>,
@@ -177,7 +180,7 @@ function keptRows(
     const target = 'aliasOf' in row ? merged[String(row.aliasOf)] : row;
     if (!isRecord(target) || 'aliasOf' in target) return false;
     let hash: number | undefined = Number(key);
-    while (hash !== undefined && !kept.has(hash)) hash = aliases[hash]?.to;
+    while (hash !== undefined && !kept.has(hash)) hash = shown[hash]?.to;
     return hash !== undefined;
   };
 }
@@ -202,6 +205,8 @@ export function mergeLivePerks(
   grouped?: AliasGroups['groups'],
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...live, ...entries };
+  const current = () => groups?.aliases ?? picks?.aliases ?? {};
+  const composed = current();
   if (removed) {
     const keep = <T extends { aliases: Aliases; catalog?: LegacyCatalog }>(view: T): T => ({
       ...view,
@@ -210,7 +215,7 @@ export function mergeLivePerks(
     picks &&= keep(picks);
     groups &&= keep(groups);
   }
-  const keeps = keptRows(grouped, groups?.aliases ?? picks?.aliases ?? {}, live, entries, merged);
+  const keeps = keptRows(grouped, composed, current(), live, entries, merged);
   for (const key of picks?.keys ?? []) {
     if (Object.hasOwn(entries, key) || keeps(key)) continue;
     const current = merged[key];

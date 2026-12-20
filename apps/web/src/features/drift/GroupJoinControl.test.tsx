@@ -7,6 +7,7 @@ import {
   composeAliases,
   emptyAliasGroups,
   inactiveRemovalHash,
+  publishableHash,
   type AliasGroups,
   type AliasJoinPreview,
   type Tooltip,
@@ -15,7 +16,8 @@ import { joinEntry, previewJoin } from '../../services/aliasGroups';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { applySavedOverlay, clearSavedOverlay } from '../../stores/savedOverlay';
-import { pendingTooltips } from '../review/model';
+import { listBatches } from '../../services/scheduled/api';
+import { joinedNote, pendingTooltips } from '../review/model';
 import { DriftPage } from './DriftPage';
 import { brokenReaders } from './joinReaders';
 
@@ -24,6 +26,10 @@ vi.mock('../../services/api', async (original) => ({
   apiUrl: 'https://api.test',
 }));
 vi.mock('../../services/aliasGroups', () => ({ previewJoin: vi.fn(), joinEntry: vi.fn() }));
+vi.mock('../../services/scheduled/api', async (original) => ({
+  ...(await original<object>()),
+  listBatches: vi.fn(),
+}));
 vi.mock('../../ui/interaction', async (original) => ({
   ...(await original<object>()),
   useWorkspaceShortcutOwner: vi.fn(),
@@ -184,11 +190,100 @@ it('lists the entry in Review until its perk stops showing its own text', async 
   void own;
   const done = { ...data!, bundle: { ...data!.bundle, pushed: published } };
   expect(await pendingTooltips(done)).toEqual([]);
+  expect(joinedNote(row!, data!)).toBe(
+    'Apps then show this text for Pulse Monitor (10) too, instead of its own.',
+  );
+  // From then on it is like any other entry: a later edit says nothing about the perk, and a
+  // change that only translators publish folds.
+  const edited = { ...kept, text: { en: { ...kept.text.en!, text: 'Edited' } } };
+  const later = {
+    ...done.bundle,
+    tooltips: { 20: edited },
+    translationPublish: { only: { tooltips: [20] } },
+  };
+  const [next] = await pendingTooltips({ ...done, bundle: later } as unknown as EditorData);
+  expect(next).toMatchObject({ tooltip: { hash: 20 }, translationOnly: true });
+  expect(next!.joined).toBeUndefined();
+  // Removing the entry takes the perk out of the apps, and says so.
+  const leaving = { 20: { inactive: true as const, by: 1, at } };
+  const [removal] = await pendingTooltips({
+    ...waiting,
+    bundle: { ...waiting.bundle, inactiveMoves: leaving },
+  } as unknown as EditorData);
+  expect(removal).toMatchObject({ inactiveChange: 'remove', joined: [10] });
+  expect(joinedNote(removal!, data!)).toBe(
+    'Publishing this also removes Pulse Monitor (10) from the apps.',
+  );
   // The entry's published removal took the perk's row too, though its marker is still there.
   const inactiveMoves = { 20: { inactive: true as const, by: 1, at } };
   const gone = { ...same, 20: await inactiveRemovalHash(20) };
   const removed = { ...data!, bundle: { ...data!.bundle, inactiveMoves, pushed: gone } };
   expect(await pendingTooltips(removed as unknown as EditorData)).toEqual([]);
+});
+
+it('names a joined perk that still shows another entry until this one publishes', async () => {
+  await render();
+  await act(async () => button('Join Pulse Monitor')!.click());
+  await act(async () => button('Join')!.click());
+  const { data } = useDataStore.getState();
+  // Its row is a pointer, so the bundle has no marker for it.
+  const before = { ...data!.aliases, 11: { to: 20, kind: 'frame' as const } };
+  const aliases = { ...before, 10: { to: 20, kind: 'name' as const } };
+  delete (before as Record<string, unknown>)[10];
+  const marked = (marker?: string) =>
+    ({
+      ...data!,
+      aliases,
+      bundle: { ...data!.bundle, pushed: marker ? { 20: marker } : {} },
+    }) as EditorData;
+  const note = 'Apps then show this text for Pulse Monitor (10) too.';
+  for (const marker of [
+    undefined,
+    await publishableHash(kept, {}),
+    await publishableHash(kept, before),
+  ]) {
+    const [entry] = await pendingTooltips(marked(marker));
+    expect(entry).toMatchObject({ joined: [10], markerOnly: false });
+    expect(joinedNote(entry!, marked(marker))).toBe(note);
+  }
+  expect(await pendingTooltips(marked(await publishableHash(kept, aliases)))).toEqual([]);
+});
+
+it('names the open batch that has the perk, and says when batches cannot be read', async () => {
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+  const batch = { id: 'b', revision: 1, notBefore: null, opId: null, at };
+  const listing = (status: string, hashes: number[]) =>
+    ({
+      head: 'a'.repeat(40),
+      index: { batches: [{ ...batch, name: 'Season start', status, hashes }] },
+    }) as never;
+  const text = async () => {
+    await act(async () => button('Join Pulse Monitor')!.click());
+    await act(async () => {});
+    const shown = document.querySelector('[role="dialog"]')!.textContent;
+    await act(async () => button('Cancel')!.click());
+    return shown;
+  };
+  await render();
+  vi.mocked(listBatches).mockResolvedValueOnce(listing('scheduled', [10, 30]));
+  expect(await text()).toContain(
+    'Underdog is in the batch “Season start”. That batch will need attention after this.',
+  );
+  // Also for an enhanced version that comes along.
+  const pair = { member: 11, canonical: 21, before: null, after: null };
+  vi.mocked(previewJoin).mockResolvedValueOnce({ ...preview, pairs: [...preview.pairs, pair] });
+  vi.mocked(listBatches).mockResolvedValueOnce(listing('draft', [11]));
+  expect(await text()).toContain('Underdog is in the batch “Season start”.');
+  for (const [status, hashes] of [
+    ['published', [10]],
+    ['scheduled', [20, 30]],
+  ] as const) {
+    vi.mocked(listBatches).mockResolvedValueOnce(listing(status, [...hashes]));
+    expect(await text()).not.toContain('Season start');
+  }
+  vi.mocked(listBatches).mockRejectedValueOnce(new Error('offline'));
+  expect(await text()).toContain('The batches could not be checked for Underdog.');
+  vi.unstubAllEnvs();
 });
 
 it('names the tooltips that import a part the entry lacks, and joins nothing', async () => {

@@ -47,7 +47,7 @@ export interface PendingTooltip {
   /** The removal is of cleared English text, not of a move to Inactive. */
   cleared?: true;
   inactiveAliases?: number[];
-  /** Perks that share this text since a maintainer joined them, or that still show their own. */
+  /** Grouped perks that show another text until this publishes; for a removal, those it removes. */
   joined?: number[];
   /** The pending definition of a global row. */
   part?: GlobalPart;
@@ -215,6 +215,29 @@ async function computePending(
     const saved = digests[index]!;
     return marker !== undefined && marker !== saved.hash && marker !== saved.bare;
   });
+  // The bundle drops the marker of a perk that live shows as a pointer: a grouped perk that has
+  // one still shows its own text, until this entry publishes.
+  const ownRow = (hash: number) => data.bundle.pushed[hash] !== undefined;
+  // Without one, a perk joined by hand shows this entry already, or the group it was in before:
+  // then this entry's marker is from before the join.
+  const joinedLater = new Map<number, readonly number[]>(
+    await Promise.all(
+      tooltips.map(async (tooltip, index) => {
+        const { hash } = tooltip;
+        const marker = pushed[hash];
+        const hidden = (groups?.groups[hash]?.members ?? []).filter(
+          (member) =>
+            groups!.joined?.[member] && data.aliases[member]?.to === hash && !ownRow(member),
+        );
+        if (!hidden.length || marker === digests[index]!.hash) return [hash, []] as const;
+        if (marker === undefined || marker === digests[index]!.bare) return [hash, hidden] as const;
+        const before = { ...data.aliases };
+        for (const member of hidden) delete before[member];
+        const [old] = await fingerprintDigests([tooltip], activeAliases(before, moves));
+        return [hash, old!.hash === marker ? hidden : []] as const;
+      }),
+    ),
+  );
   const removals = new Map(
     await Promise.all(
       [...new Set([...Object.keys(moves).map(Number), ...compared.map(({ hash }) => hash)])].map(
@@ -232,18 +255,17 @@ async function computePending(
     const clearing = cleared.has(tooltip.hash);
     const removing = clearing || isMovedInactive(tooltip.hash, moves);
     const saved = digests[index];
-    // The bundle drops the marker of a perk that live shows as a pointer: a grouped perk that
-    // has one still shows its own text, until this entry is published.
     const joined = (groups?.groups[tooltip.hash]?.members ?? []).filter(
       (hash) =>
         data.aliases[hash]?.to === tooltip.hash &&
-        (groups!.joined?.[hash] || data.bundle.pushed[hash] !== undefined),
+        (ownRow(hash) ||
+          (removing
+            ? groups!.joined?.[hash]
+            : joinedLater.get(tooltip.hash)!.some((member) => member === hash))),
     );
     // Once this entry's removal is published, its perks' rows are gone, and nothing waits.
     const waiting =
-      !removing &&
-      pushedMarker === data.bundle.pushed[tooltip.hash] &&
-      joined.some((hash) => data.bundle.pushed[hash] !== undefined);
+      !removing && pushedMarker === data.bundle.pushed[tooltip.hash] && joined.some(ownRow);
     if ((removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker && !waiting)
       return null;
     const item = data.items[tooltip.hash];
@@ -336,6 +358,18 @@ export function toggleSelection(selected: ReadonlySet<number>, hash: number): Se
 }
 
 /** The server would take this row; a removed global or translation has no text either. */
+/** What a publish does to the perks that wait for this entry. */
+export function joinedNote({ joined = [], inactiveChange }: PendingTooltip, data: EditorData) {
+  const perks = new Intl.ListFormat('en').format(
+    joined.map((hash) => `${data.items[hash]?.name ?? 'Tooltip'} (${hash})`),
+  );
+  if (inactiveChange === 'remove') return `Publishing this also removes ${perks} from the apps.`;
+  const own = joined.every((hash) => data.bundle.pushed[hash] !== undefined);
+  return `Apps then show this text for ${perks} too${
+    own ? `, instead of ${joined.length === 1 ? 'its' : 'their'} own` : ''
+  }.`;
+}
+
 const canPublish = ({ tooltip, unpublishable, inactiveChange, part, lane }: PendingTooltip) =>
   (part?.pending || lane || !isTextlessDescription(tooltip) || inactiveChange === 'remove') &&
   !unpublishable;

@@ -92,17 +92,8 @@
   }
 }
 
-// A perk that can leave its changed group, with its action.
-.out {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.5rem;
-  margin: 0.25rem 0;
-}
-
-// The entry that already has a perk's new name, and the action that joins them.
-.twin {
+// A perk and the action next to it: leave a changed group, or join the entry with its name.
+.withAction {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

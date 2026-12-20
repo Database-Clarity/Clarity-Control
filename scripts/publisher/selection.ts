@@ -436,7 +436,7 @@ export async function heldRows(
  * imports, also from a perk that this publish turns into a pointer to the edited entry. The publication's own consumer checks refuse these for the whole selection.
  */
 function retainedReaders(
-  { tree, aliases, moves, publishedAssociations, waiting }: HoldInputs,
+  { tree, aliases, moves, publishedAssociations, waiting, isPointer }: HoldInputs,
   document: (prefix: string, hash: number) => Tooltip | undefined,
   kept: readonly number[],
   stays: (hash: number) => boolean,
@@ -467,7 +467,8 @@ function retainedReaders(
   const kind = (hash: number) => (moves[hash]?.cleared ? 'cleared' : 'inactive');
   for (const path of Object.keys(tree)) {
     const reader = Number(/^live\/tooltips\/(\d+)\.json$/.exec(path)?.[1]);
-    if (!Number.isInteger(reader) || !stays(reader)) continue;
+    // A perk that is a pointer by now has an old text here, which apps do not show.
+    if (!Number.isInteger(reader) || !stays(reader) || isPointer?.(reader)) continue;
     const live = document('live/tooltips', reader);
     if (!live) continue;
     for (const hash of publishedAssociations?.(reader) ??

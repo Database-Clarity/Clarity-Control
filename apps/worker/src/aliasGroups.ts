@@ -136,6 +136,14 @@ const sameCellText = (a: Tooltip['text']['en'], b: Tooltip['text']['en']) =>
   a?.text === b?.text &&
   stableStringify(a?.numbers ?? null) === stableStringify(b?.numbers ?? null);
 
+/** Whether a tooltip that gives way says something else than the one that stays. */
+const disagrees = (gone: Tooltip, kept: Tooltip | null) =>
+  stableStringify(metadata(gone)) !== stableStringify(metadata(kept)) ||
+  Object.entries(gone.text).some(
+    ([lang, entry]) =>
+      entry.text.trim() && !sameCellText(entry, kept?.text[lang as keyof Tooltip['text']]),
+  );
+
 /** Selection retains a complete member document. Acknowledgement cannot drop a locale. */
 function checkSelection(
   canonical: number,
@@ -150,16 +158,13 @@ function checkSelection(
   for (const hash of members) {
     const other = tooltip(files.get(hash), hash);
     if (!other) continue;
-    for (const [lang, entry] of Object.entries(other.text)) {
-      const selected = chosen?.text[lang as keyof Tooltip['text']];
-      if (!selected)
+    for (const lang of Object.keys(other.text))
+      if (!chosen?.text[lang as keyof Tooltip['text']])
         throw new HttpError(
           422,
           `Canonical ${canonical} lacks ${lang} from ${hash}; author it before grouping`,
         );
-      if (entry.text.trim() && !sameCellText(entry, selected)) conflict = true;
-    }
-    if (stableStringify(metadata(other)) !== stableStringify(metadata(chosen))) conflict = true;
+    conflict ||= disagrees(other, chosen);
   }
   if (
     bulk &&
@@ -285,6 +290,36 @@ function restorationArchive(config: AliasGroups, members: number[]) {
         Object.keys(entry.files).length === members.length &&
         members.every((hash) => Object.hasOwn(entry.files, hash)),
     );
+}
+
+const archivePath = (head: string, canonical: number) =>
+  `migration-archives/alias-groups/${head}/${canonical}.json`;
+
+/** Keep the original blobs of a group's members (null: it had none), so it can be restored. */
+function addArchive(
+  next: AliasGroups,
+  head: string,
+  canonical: number,
+  files: AliasGroupArchive['files'],
+  writes: Record<string, unknown>,
+  blobRefs: Record<string, string>,
+) {
+  const archive: AliasGroupArchive = { path: archivePath(head, canonical), files };
+  if (next.archives?.some((entry) => entry.path === archive.path))
+    throw new HttpError(409, 'Archive already exists; refusing to overwrite it');
+  writes[archive.path] = archive;
+  next.archives = [...(next.archives ?? []), archive];
+  for (const [hash, sha] of Object.entries(files))
+    if (sha) blobRefs[retainedPath(archive, hash)] = sha;
+}
+
+/** An archive is only as good as its blobs: they must still be the ones it names. */
+function requireArchived(
+  stored: readonly (RepoFile | null | undefined)[],
+  shas: readonly (string | null | undefined)[],
+) {
+  if (shas.some((sha, i) => stored[i]?.sha !== sha))
+    throw new HttpError(409, 'Group archive is missing or changed');
 }
 
 /** One atomic CAS on the reviewed head; a lost race is never replayed. */
@@ -415,13 +450,12 @@ async function removeMember(
   const remaining = group.members.filter((hash) => hash !== member);
   const archive = restorationArchive(config, group.members);
   const kept = archive ? remaining.filter((hash) => archive.files[hash]) : [];
-  const reducedPath = `migration-archives/alias-groups/${head}/${canonical}.json`;
   const [source, snapshot, existing, occupied, pushed, ...blobs] = await github.files(
     [
       tooltipPath(canonical),
       `live/${tooltipPath(canonical)}`,
       tooltipPath(member),
-      reducedPath,
+      archivePath(head, canonical),
       'live/pushed.json',
       ...kept.map((hash) => retainedPath(archive!, String(hash))),
     ],
@@ -478,17 +512,12 @@ async function removeMember(
     if (archive) {
       // The remaining group stays restorable from the same original blobs.
       if (occupied) throw new HttpError(409, 'Archive already exists; refusing to overwrite it');
-      const reduced: AliasGroupArchive = {
-        path: reducedPath,
-        files: Object.fromEntries(remaining.map((hash) => [hash, archive.files[hash] ?? null])),
-      };
-      for (const [i, hash] of kept.entries()) {
-        const sha = archive.files[hash]!;
-        if (blobs[i]?.sha !== sha) throw new HttpError(409, 'Group archive is missing or changed');
-        blobRefs[retainedPath(reduced, String(hash))] = sha;
-      }
-      writes[reducedPath] = reduced;
-      next.archives = [...(next.archives ?? []), reduced];
+      requireArchived(
+        blobs,
+        kept.map((hash) => archive.files[hash]),
+      );
+      const originals = remaining.map((hash) => [hash, archive.files[hash] ?? null] as const);
+      addArchive(next, head, canonical, Object.fromEntries(originals), writes, blobRefs);
     }
   }
   // Revalidate what is left and every group that pairs with it: removing a base member must not
@@ -600,6 +629,23 @@ async function planJoin(
       );
   };
   requireFree(member);
+  /** An entry that others join must lead its own group, or stand alone. */
+  const requireSettled = (hash: number) => {
+    const main = home.get(hash);
+    if (main !== undefined && main !== hash)
+      refuse(
+        `${named(hash)} no longer fits the group of ${named(main)}. Take it out of that group first`,
+      );
+    if (prior.issues.some((issue) => issue.canonical === hash && issue.member === undefined))
+      refuse(
+        `${named(hash)} no longer fits its own group. Take these perks out of it first: ${config.groups[
+          hash
+        ]!.members.filter((other) => entryOf(other) !== hash)
+          .map(named)
+          .join(', ')}`,
+      );
+  };
+  requireSettled(canonical);
 
   // Which enhanced versions come along, and why the others stay.
   const notes: string[] = [];
@@ -647,10 +693,13 @@ async function planJoin(
         ? 'it is a shared sandbox perk'
         : lost(hash, enhanced!).includes('en')
           ? `${named(enhanced!)} has no English text`
-          : undefined;
+          : !sameGroupText(items[hash]!, items[enhanced!]!)
+            ? `it does not match ${named(enhanced!)} in the game`
+            : undefined;
     if (why) stays(hash, why);
     return !why;
   });
+  if (along.length) requireSettled(enhanced!);
 
   const { groups } = config;
   const made = {
@@ -694,14 +743,6 @@ async function planJoin(
     }
     return { pairs, next, changed, after: compose(next) };
   };
-  if (prior.issues.some((issue) => issue.canonical === canonical && issue.member === undefined))
-    refuse(
-      `${named(canonical)} no longer fits its own group. Take these perks out of it first: ${groups[
-        canonical
-      ]!.members.filter((hash) => entryOf(hash) !== canonical)
-        .map(named)
-        .join(', ')}`,
-    );
   let plan = attempt(along);
   const follows = (hash: number) => resolveAlias(hash, plan.after.aliases);
   const matches = (hash: number, main: number) =>
@@ -719,7 +760,11 @@ async function planJoin(
     );
   const known = new Set(prior.issues.map((issue) => stableStringify(issue)));
   const added = plan.after.issues.filter((issue) => !known.has(stableStringify(issue)));
-  if (added.length) refuse('Operation would invalidate another accepted group', added);
+  if (added.length)
+    refuse(
+      `This would break the group of ${[...new Set(added.map((issue) => named(issue.canonical)))].join(', ')}. Change that group first`,
+      added,
+    );
   const members = new Set(plan.pairs.map((pair) => pair.member));
   for (const main of new Set(plan.pairs.map((pair) => pair.canonical)))
     for (const { text } of Object.values(saved(main)?.text ?? {}))
@@ -736,15 +781,7 @@ async function planJoin(
     /** Whether a saved text gives way that says something else than the entry. */
     conflict: plan.pairs.some((pair) => {
       const before = saved(pair.member);
-      const after = saved(pair.canonical);
-      return (
-        !!before &&
-        (stableStringify(metadata(before)) !== stableStringify(metadata(after)) ||
-          languages.some(
-            (lang) =>
-              before.text[lang]?.text.trim() && !sameCellText(before.text[lang], after?.text[lang]),
-          ))
-      );
+      return !!before && disagrees(before, saved(pair.canonical));
     }),
     saved,
     affectedCanonicals: affectedAliasCanonicals(prior.aliases, plan.after.aliases, items),
@@ -788,11 +825,6 @@ async function joinMember(
   config: AliasGroups,
   picks: SandboxPointers | null,
 ) {
-  const answer = (value: Pick<AliasGroupsResponse, 'head' | 'config' | 'affectedCanonicals'>) =>
-    json({ ...value, issues: [] } satisfies AliasGroupsResponse);
-  // A retry after a lost response: the join is already saved, so answer it without writing.
-  if (config.groups[op.canonical]?.members.includes(op.member))
-    return answer({ head, config, affectedCanonicals: [] });
   const plan = await planJoin(github, user, head, op, config, picks);
   const along = plan.pairs.slice(1);
   if (
@@ -817,35 +849,32 @@ async function joinMember(
     if (!group) continue;
     const before = config.groups[main];
     const old = before && restorationArchive(config, before.members);
-    const archive: AliasGroupArchive = {
-      path: `migration-archives/alias-groups/${head}/${main}.json`,
-      files: {},
-    };
-    for (const hash of group.members) {
-      const own = joining.has(hash) || !before ? files.get(hash)?.sha : undefined;
-      const sha = own ?? old?.files[hash];
-      if (sha === undefined && before && !joining.has(hash)) continue;
-      archive.files[hash] = sha ?? null;
-      if (sha && !own) kept.set(retainedPath(old!, String(hash)), sha);
-    }
-    if (!Object.keys(archive.files).length) continue;
-    writes[archive.path] = archive;
-    next.archives = [...(next.archives ?? []), archive];
-    for (const [hash, sha] of Object.entries(archive.files))
-      if (sha) blobRefs[retainedPath(archive, hash)] = sha;
+    const originals: AliasGroupArchive['files'] = {};
+    for (const hash of group.members)
+      if (joining.has(hash) || !before) originals[hash] = files.get(hash)?.sha ?? null;
+      else if (old) {
+        const sha = (originals[hash] = old.files[hash] ?? null);
+        if (sha) kept.set(retainedPath(old, String(hash)), sha);
+      }
+    // A group without a complete archive gets none here either, but the joined text is kept.
+    if (Object.keys(originals).length) addArchive(next, head, main, originals, writes, blobRefs);
   }
   const archives = Object.keys(writes);
   const stored = await github.files([...archives, ...kept.keys()], head);
   if (stored.slice(0, archives.length).some(Boolean))
     throw new HttpError(409, 'Archive already exists; refusing to overwrite it');
-  if ([...kept.values()].some((sha, i) => stored[archives.length + i]?.sha !== sha))
-    throw new HttpError(409, 'Group archive is missing or changed');
+  requireArchived(stored.slice(archives.length), [...kept.values()]);
   writes[aliasGroupsPath] = aliasGroupsSchema.parse(next);
   const commit = await commitDecisions(github, head, writes, 1, user, {
     blobRefs,
     deletions: [...joining].filter((hash) => files.get(hash)).map(tooltipPath),
   });
-  return answer({ head: commit, config: next, affectedCanonicals: plan.affectedCanonicals });
+  return json({
+    head: commit,
+    config: next,
+    issues: [],
+    affectedCanonicals: plan.affectedCanonicals,
+  } satisfies AliasGroupsResponse);
 }
 
 /** One approval, one head, one atomic CAS. Ref races never replay an approval. */
@@ -1006,10 +1035,10 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
       originals = { ...archive.files };
       const hashes = Object.keys(originals).filter((hash) => originals[hash] !== null);
       const retained = hashes.map((hash) => retainedFiles.get(retainedPath(archive, hash)));
-      for (const [i, hash] of hashes.entries()) {
-        if (retained[i]?.sha !== originals[hash])
-          throw new HttpError(409, 'Group archive is missing or changed');
-      }
+      requireArchived(
+        retained,
+        hashes.map((hash) => originals[hash]),
+      );
       for (const hash of members) {
         if (hash !== op.canonical && files.get(hash))
           throw new HttpError(
@@ -1081,16 +1110,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
       for (const hash of members) delete next.removed[hash];
       if (!Object.keys(next.removed).length) delete next.removed;
     }
-    const archive: AliasGroupArchive = {
-      path: `migration-archives/alias-groups/${head}/${canonical}.json`,
-      files: originals,
-    };
-    if ((config.archives ?? []).some((entry) => entry.path === archive.path))
-      throw new HttpError(409, 'Archive already exists; refusing to overwrite it');
-    writes[archive.path] = archive;
-    next.archives = [...(next.archives ?? []), archive];
-    for (const [hash, sha] of Object.entries(originals))
-      if (sha) blobRefs[retainedPath(archive, hash)] = sha;
+    addArchive(next, head, canonical, originals, writes, blobRefs);
     for (const hash of members) {
       if (hash !== canonical) {
         if (liveFiles.get(hash)) deletions.add(tooltipPath(hash));

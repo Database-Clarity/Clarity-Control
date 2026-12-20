@@ -36,7 +36,7 @@ import {
   type Classification,
 } from './kinds';
 import { isLane } from './lanes';
-import type { PendingTooltip } from './model';
+import { joinedNote, type PendingTooltip } from './model';
 import { LaneDetail, laneSentence } from './TranslationDetail';
 import type { Published } from './published';
 import { useDelayed } from './useDelayed';
@@ -715,17 +715,7 @@ function WholeDetail({
         </>
       )}
       {!diffEvidence && saverLine}
-      {entry.joined && (
-        <p className={styles.note}>
-          Apps then show this text for{' '}
-          {list(
-            entry.joined.map(
-              (hash) => `${(data && itemFor(hash, data)?.name) ?? 'Tooltip'} (${hash})`,
-            ),
-          )}{' '}
-          too, instead of {entry.joined.length === 1 ? 'its' : 'their'} own.
-        </p>
-      )}
+      {entry.joined && data && <p className={styles.note}>{joinedNote(entry, data)}</p>}
       {entry.inactiveAliases?.length ? (
         <p className={styles.note}>
           Publishing this also applies the saved inactive decisions for alias hashes{' '}

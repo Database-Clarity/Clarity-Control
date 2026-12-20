@@ -28,7 +28,7 @@ export function GroupDriftList({ data }: { data: EditorData }) {
           {(members ?? [hash]).map((member) => {
             const name = data.items[member]?.name ?? '';
             return (
-              <div key={member} className={styles.out}>
+              <div key={member} className={styles.withAction}>
                 {members && (
                   <span>
                     {name || 'Tooltip'} ({member})

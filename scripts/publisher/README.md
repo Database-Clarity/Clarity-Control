@@ -35,7 +35,9 @@ publishes. Older publishers and older Workers refuse a config that has the map, 
 publisher first, then the Worker, then the site. The Worker refuses a join until the installed PIN
 is version 2. After the first join, neither the publisher nor the Worker may go back to version 1
 code while the map is in the file: take every joined perk out of its group first, which also
-removes the map.
+removes the map. A version 1 publisher also stops every publish ("Publish canonical ... before
+grouping") while a grouped perk has its own live row and its main entry was never published:
+publish or ungroup those first.
 
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the

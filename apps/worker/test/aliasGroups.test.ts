@@ -1304,11 +1304,66 @@ describe('join a renamed perk into the entry that has its name', () => {
     });
   });
 
-  it('answers a retry after a lost response without writing', async () => {
-    const op = join({ acknowledgeConflicts: true });
-    const first = await run([op]);
-    expect(await run([op])).toEqual({ ...first, affectedCanonicals: [] });
+  it('refuses a perk that already joined, whatever else the request names', async () => {
+    await run([join({ acknowledgeConflicts: true })]);
+    for (const more of [{}, { enhanced: { canonical: 52, members: [55] } }])
+      await expect(run([join({ acknowledgeConflicts: true, ...more })])).rejects.toMatchObject({
+        status: 422,
+        message: 'Perk (45) already shows the text of Perk (42). Reload the editor data',
+      });
     expect(writes).toHaveBeenCalledTimes(1);
+  });
+
+  it('names what to do first when the entry is a changed member of another group', async () => {
+    const members = [44, 42, 45];
+    for (const hash of members) items[hash] = { ...item(hash), name: 'Old name' };
+    await run([{ ...(await intent('accept', members)), acknowledgeConflicts: true } as never]);
+    await fillOld();
+    await put('tooltips/42.json', document(42, 'Pulse'));
+    for (const hash of [42, 45]) items[hash] = item(hash);
+    writes.mockClear();
+    for (const attempt of [preview(), run([join({ acknowledgeConflicts: true })])])
+      await expect(attempt).rejects.toMatchObject({
+        status: 422,
+        message:
+          'Perk (42) no longer fits the group of Old name (44). Take it out of that group first',
+      });
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a changed member',
+      [54, 52],
+      'Perk (52) no longer fits the group of Old name (54). Take it out of that group first',
+    ],
+    [
+      'a changed main entry',
+      [52, 54],
+      'Perk (52) no longer fits its own group. Take these perks out of it first: Old name (54)',
+    ],
+  ])('names what to do first when the enhanced entry is %s', async (_name, pair, message) => {
+    const old = { name: 'Old name' };
+    for (const hash of [42, 44]) items[hash] = { ...item(hash), ...old };
+    enhance(52, 42, old);
+    enhance(54, 44, old);
+    await run([{ ...(await intent('accept', [44, 42])), acknowledgeConflicts: true } as never]);
+    await run([await intent('accept', pair)]);
+    await fillOld();
+    // Bungie renames both versions, and only the base leaves its group.
+    items[42] = item(42);
+    enhance(52, 42);
+    enhance(55, 45);
+    await run([{ op: 'removeMember', canonical: 44, member: 42 }]);
+    await put('tooltips/42.json', document(42, 'Pulse'));
+    writes.mockClear();
+    await expect(preview()).rejects.toMatchObject({ status: 422, message });
+    const enhanced = { canonical: 52, members: [55] };
+    await expect(run([join({ acknowledgeConflicts: true, enhanced })])).rejects.toMatchObject({
+      status: 422,
+      message,
+    });
+    expect(writes).not.toHaveBeenCalled();
   });
 
   describe('with a sandbox perk both share', () => {

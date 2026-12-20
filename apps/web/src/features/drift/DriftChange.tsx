@@ -46,7 +46,7 @@ export function DriftChange({ changes, data }: { changes: DriftEntry[]; data: Ed
         </p>
       ))}
       {twin !== undefined && (
-        <div className={styles.twin}>
+        <div className={styles.withAction}>
           <span>
             Another entry already has this name:{' '}
             <Link to={`/t/${twin}`}>{data.items[twin]?.name ?? twin}</Link> ({twin})

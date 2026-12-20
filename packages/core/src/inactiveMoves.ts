@@ -290,19 +290,22 @@ export function applyInactiveLive(
     if (!isMovedInactive(hash, selected)) continue;
     if ([1, 2, 3].includes(hash))
       throw new Error(`Global tooltip ${hash} is a required output input`);
-    erase(hash);
+    const gone = new Set([hash]);
     // A canonical removal also removes old live stubs, even if the generator no longer lists them.
     if (resolveAlias(hash, aliases) === hash)
-      for (const [stub, value] of Object.entries(result))
+      for (const stub of Object.keys(result))
         if (
-          (record(value) && value.aliasOf === hash) ||
+          Object.hasOwn(aliases, stub) &&
           // A clear takes only its own stubs: a row with its own text is another publication,
           // unless the perk is grouped with this entry and only waited for it to publish.
-          ((!selected[key]!.cleared || aliases[stub]?.kind === 'name') &&
-            Object.hasOwn(aliases, stub) &&
-            resolveAlias(Number(stub), aliases) === hash)
+          (!selected[key]!.cleared || aliases[stub]!.kind === 'name') &&
+          resolveAlias(Number(stub), aliases) === hash
         )
-          erase(Number(stub));
+          gone.add(Number(stub));
+    // Also the pointers to a perk that waited: they still name it, not this entry.
+    for (const [stub, value] of Object.entries(result))
+      if (record(value) && gone.has(Number(value.aliasOf))) gone.add(Number(stub));
+    gone.forEach(erase);
   }
   // Move-out markers stay absent until their own row re-adds them. Staged move-ins that are
   // still live remain available to unrelated publishers, exactly as the live file says.
