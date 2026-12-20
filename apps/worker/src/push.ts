@@ -98,6 +98,7 @@ interface Loaded {
   pickKeys: string[];
   /** Members a maintainer removed from a group; unpublished ones keep their live stub. */
   removed: AliasGroups['removed'];
+  grouped: AliasGroups['groups'] | undefined;
   config: Permissions;
   canonicalHashes: number[];
   tooltips: Tooltip[];
@@ -196,6 +197,7 @@ async function loadAtHead(
     moves,
     pickKeys,
     removed: storedAliasGroups(groups)?.removed,
+    grouped: storedAliasGroups(groups)?.groups,
     config,
     canonicalHashes,
     tooltips,
@@ -318,6 +320,7 @@ export async function pushLive(
             : undefined,
           undefined,
           removed,
+          loaded.grouped,
         ),
         loaded.moves,
         canonicalHashes,

@@ -58,7 +58,7 @@ import { createRequest } from './request.js';
 import { runPipeline } from './pipeline.js';
 import publisherConfig from '../../config/publisher.json';
 import { buildLegacy, legacyPresets, type LegacyInput } from '../../packages/export/src/legacy.js';
-import { bundleTranslations, translationRootsPath } from './translations.js';
+import { bundleTranslations, translationRoots, translationRootsPath } from './translations.js';
 
 // These fixtures run the publisher and the Worker's legacy push-live (the golden oracle) with the
 // build switch OFF, as before PUB-ENABLE turned the checked-in switch ON; a test flips it itself.
@@ -1575,7 +1575,189 @@ export function registerPublisherContractTests(
     expect(f.live()[700]).toMatchObject({ aliasOf: 124, aliasKind: 'sandbox' });
   });
 
-  it.each(['missing', 'revision', 'partial', 'shape', 'drift', 'config', 'json'] as const)(
+  /** Group 123 (124, 125), group 130 (131), enhanced group 140 (141) on 123 and 124, and 200. */
+  async function driftSetup() {
+    const f = await aliasSetup();
+    const trait = f.options.aliasFacts!.items[123]!;
+    const items: Record<string, typeof trait> = {};
+    const groups: AliasGroups['groups'] = {};
+    const group = (name: string, members: number[], extra: Partial<typeof trait> = {}) => {
+      for (const hash of members) {
+        items[hash] = { ...trait, hash, name, ...extra };
+        f.options.facts[hash] = { name, type: 'Weapon Trait' };
+      }
+      groups[members[0]!] = {
+        ...f.config.groups[123]!,
+        members,
+        basis: { name, categoryId: items[members[0]!]!.categoryId },
+      };
+    };
+    group('Thing', [123, 124, 125]);
+    group('Second', [130, 131]);
+    group('Better', [140, 141], { categoryId: 'weapon-trait-enhanced', isEnhanced: true });
+    items[140]!.baseHash = 123;
+    items[141]!.baseHash = 124;
+    // Enough unchanged groups for two missing perks to be drift, not a short item list.
+    for (let hash = 1000; hash < 1040; hash += 2) group(`Filler ${hash}`, [hash, hash + 1]);
+    items[200] = { ...trait, hash: 200, name: 'Alone' };
+    f.options.facts[200] = { name: 'Alone', type: 'Weapon Trait' };
+    f.options.aliasFacts!.items = items;
+    const doc = (hash: number, text = `Text ${hash}`): Tooltip => ({
+      ...f.tooltip,
+      hash,
+      text: { en: { ...f.tooltip.text.en!, text } },
+    });
+    f.change(D, {
+      'config/alias-groups.json': { version: 1, groups, rejected: {} },
+      ...Object.fromEntries(
+        [123, 130, 140, 200].map((hash) => [`tooltips/${hash}.json`, doc(hash)]),
+      ),
+    });
+    const lose = (...hashes: number[]) => {
+      for (const hash of hashes) {
+        delete items[hash];
+        delete f.options.facts[hash];
+      }
+    };
+    const rename = (hash: number) => {
+      items[hash] = { ...items[hash]!, name: 'Renamed' };
+      f.options.facts[hash] = { ...f.options.facts[hash]!, name: 'Renamed' };
+    };
+    /** Save (when given) and publish whole, as Review does. */
+    const publish = async (id: string, ...docs: Tooltip[]) => {
+      f.change(D, Object.fromEntries(docs.map((d) => [`tooltips/${d.hash}.json`, d])));
+      const expected = Object.fromEntries(
+        await Promise.all(
+          docs.map(async (d) => [d.hash, await publishableHash(d, f.aliases())] as const),
+        ),
+      );
+      await f.request(
+        id,
+        docs.map(({ hash }) => hash),
+        expected,
+        { selection: 'whole' },
+      );
+      await f.pub.run();
+      return f.log(id) as ReturnType<typeof f.log> & { held?: { hash: number; reason: string }[] };
+    };
+    /** Every output row of these hashes, from the seven legacy files and clarityV2. */
+    const outputs = (hashes: number[]) => {
+      const input = f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
+      return legacyPresets.map((preset) => {
+        const file = JSON.parse(new TextDecoder().decode(buildLegacy(input, preset)));
+        return JSON.stringify(hashes.map((hash) => file[hash]));
+      });
+    };
+    expect((await publish(A, doc(123), doc(130), doc(140))).status).toBe('done');
+    expect(f.live()).toMatchObject({
+      124: { aliasOf: 123 },
+      125: { aliasOf: 123 },
+      131: { aliasOf: 130 },
+      141: { aliasOf: 140 },
+    });
+    return { ...f, items, lose, rename, doc, publish, outputs };
+  }
+  type Drifted = Awaited<ReturnType<typeof driftSetup>>;
+
+  it.each<[string, (f: Drifted) => void, number[]]>([
+    ['a member is missing', (f) => f.lose(124), [141]],
+    ['a member is renamed', (f) => f.rename(124), [141]],
+    ['a main entry is missing', (f) => f.lose(130), []],
+    ['a main entry is renamed', (f) => f.rename(130), []],
+    ['two groups changed', (f) => (f.lose(131), f.rename(125)), []],
+  ])('alias groups: %s and an unrelated tooltip still publishes', async (_name, drift, also) => {
+    const f = await driftSetup();
+    const before = f.live();
+    const rows = [123, 124, 125, 130, 131, 140, 141];
+    const published = f.outputs(rows);
+    drift(f);
+    // An enhanced member leaves with its base.
+    for (const hash of also) expect(f.aliases()).not.toHaveProperty(String(hash));
+    expect((await f.publish(B, f.doc(200))).status).toBe('done');
+    f.assertDone(B);
+    expect(f.live()[200]).toMatchObject({ editor: { en: { main: 'Text 200' } } });
+    expect(JSON.stringify({ ...f.live(), 200: undefined })).toBe(JSON.stringify(before));
+    expect(f.outputs(rows)).toEqual(published);
+  });
+
+  it('alias groups: a changed member keeps following its main entry until it publishes its own', async () => {
+    const f = await driftSetup();
+    const before = f.live();
+    f.rename(124);
+    expect((await f.publish(B, f.doc(123, 'New text'))).status).toBe('done');
+    expect(f.live()[124]).toEqual(before[124]);
+    expect(f.live()[123]).toMatchObject({ editor: { en: { main: 'New text' } } });
+    // Its marker no longer names the member, and its translations stay publishable.
+    const live = f.git.head(L)!;
+    const tree = f.git.tree(f.git.head(D)!);
+    const input = f.pub.read<LegacyInput>(f.git.tree(live), 'liveDescriptions.json')!;
+    expect(translationRoots(f.pub, tree, live, input).roots).toHaveProperty('123');
+    expect((await f.publish(C, f.doc(124, 'Own text'))).status).toBe('done');
+    expect(f.live()[124]).toMatchObject({ name: 'Renamed', editor: { en: { main: 'Own text' } } });
+  });
+
+  it('alias groups: holds only a changed main entry while its former members show its text', async () => {
+    const f = await driftSetup();
+    const before = f.live();
+    f.rename(123);
+    const { status, held } = await f.publish(B, f.doc(123, 'Another perk'), f.doc(200));
+    expect(status).toBe('done');
+    expect(held).toMatchObject([{ hash: 123, code: 'refused' }]);
+    expect(held![0]!.reason).toBe(
+      'Renamed (123) no longer matches its group, and apps still show its published text for Thing (124), Thing (125). Take those perks out of the group before publishing a changed text.',
+    );
+    expect(f.live()[200]).toBeDefined();
+    expect(JSON.stringify({ ...f.live(), 200: undefined })).toBe(JSON.stringify(before));
+    // A request without held rows is refused with the same reason.
+    const changed = f.doc(123, 'Another perk');
+    await f.request(C, [123], { 123: await publishableHash(changed, f.aliases()) });
+    await f.pub.run();
+    expect(f.log(C)).toMatchObject({ status: 'rejected', error: held![0]!.reason });
+    // Giving every former member its own text in the same publish clears it.
+    const all = await f.publish(E, changed, f.doc(124), f.doc(125));
+    expect(all).toMatchObject({ status: 'done' });
+    expect(all.held ?? []).toEqual([]);
+    expect(f.live()[123]).toMatchObject({ editor: { en: { main: 'Another perk' } } });
+  });
+
+  it('alias groups: an unchanged main entry is not held, and a removed group clears the hold', async () => {
+    const f = await driftSetup();
+    f.rename(123);
+    const same = await f.publish(B, f.doc(123));
+    expect(same.status).toMatch(/done|unchanged/);
+    expect(same.held ?? []).toEqual([]);
+    const config = f.pub.read<AliasGroups>(f.git.tree(f.git.head(D)!), 'config/alias-groups.json')!;
+    const { by, at } = config.groups[123]!;
+    const groups = { ...config.groups };
+    delete groups[123];
+    const removed = Object.fromEntries(
+      [124, 125].map((hash) => [hash, { canonical: 123, by, at }]),
+    );
+    f.change(D, { 'config/alias-groups.json': { ...config, groups, removed } });
+    const next = await f.publish(C, f.doc(123, 'Another perk'));
+    expect(next.status).toBe('done');
+    expect(next.held ?? []).toEqual([]);
+  });
+
+  it.each([124, 123])('alias groups: %s fits again when the change is reverted', async (hash) => {
+    const f = await driftSetup();
+    const before = f.live();
+    const { items } = f.options.aliasFacts!;
+    const saved = { item: items[hash]!, fact: f.options.facts[hash]! };
+    f.rename(hash);
+    expect((await f.publish(B, f.doc(200))).status).toBe('done');
+    f.options.facts[hash] = saved.fact;
+    Object.assign(items, { [hash]: saved.item });
+    expect(f.aliases()[124]).toEqual({ to: 123, kind: 'name' });
+    expect((await f.publish(C, f.doc(200, 'Again'))).status).toBe('done');
+    expect(JSON.stringify({ ...f.live(), 200: undefined })).toBe(JSON.stringify(before));
+    const main = await f.publish(E, f.doc(123, 'New text'));
+    expect(main).toMatchObject({ status: 'done' });
+    expect(main.held ?? []).toEqual([]);
+    expect(f.live()[124]).toEqual(before[124]);
+  });
+
+  it.each(['missing', 'revision', 'partial', 'short', 'shape', 'config', 'json'] as const)(
     'alias groups: fail closed on %s facts/config without touching live',
     async (invalid) => {
       const f = await aliasSetup();
@@ -1589,11 +1771,10 @@ export function registerPublisherContractTests(
           ...f.options.aliasFacts!.items,
           124: { ...f.options.aliasFacts!.items[124]!, categoryId: undefined as unknown as string },
         };
-      if (invalid === 'drift')
-        f.options.aliasFacts!.items = {
-          ...f.options.aliasFacts!.items,
-          124: { ...f.options.aliasFacts!.items[124]!, name: 'Changed by generator' },
-        };
+      if (invalid === 'short') {
+        f.options.aliasFacts!.items = {};
+        f.options.facts = {};
+      }
       if (invalid === 'config') f.change(D, { 'config/alias-groups.json': { version: 2 } });
       if (invalid === 'json') {
         const h = f.git.head(D)!,

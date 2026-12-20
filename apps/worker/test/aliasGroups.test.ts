@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
   aliasGroupFactsDigest,
   aliasGroupsPath,
@@ -817,5 +817,68 @@ it('answers the confirm with the CAS head alone, for maintainers only', async ()
   expect(generatorUrls).toEqual([]);
   await expect(aliasGroupsRoute(request, repo, { id: 2, login: 'o' })).rejects.toMatchObject({
     status: 403,
+  });
+});
+
+/** Two groups that stay unchanged, so one missing perk is drift rather than a short item list. */
+async function fillGroups() {
+  const config = groups();
+  for (let hash = 1000; hash < 1040; hash += 2) {
+    for (const member of [hash, hash + 1])
+      items[member] = { ...item(member), name: `Filler ${hash}` };
+    config.groups[hash] = {
+      ...config.groups[42]!,
+      members: [hash, hash + 1],
+      basis: { name: `Filler ${hash}`, categoryId: item(hash).categoryId },
+    };
+  }
+  await put('config/alias-groups.json', config);
+}
+const drifts = {
+  'member renamed': () => void (items[43] = { ...items[43]!, name: 'Renamed' }),
+  'member missing': () => void delete items[43],
+  'main entry renamed': () => void (items[42] = { ...items[42]!, name: 'Renamed' }),
+  'main entry missing': () => void delete items[42],
+};
+describe.each(Object.keys(drifts) as (keyof typeof drifts)[])(
+  'a maintainer clears a group after: %s',
+  (drift) => {
+    beforeEach(async () => {
+      await put('tooltips/44.json', document(44));
+      await run([await intent('accept', [42, 43, 44])]);
+      await fillGroups();
+      drifts[drift]();
+      expect((await run()).issues).not.toEqual([]);
+    });
+    it('by removing its members', async () => {
+      const first = await run([{ op: 'removeMember', canonical: 42, member: 43 }]);
+      expect(first.tooltip).toMatchObject({ hash: 43, text: document(42).text });
+      const last = await run([{ op: 'removeMember', canonical: 42, member: 44 }]);
+      expect(last.config.groups).not.toHaveProperty('42');
+      expect(Object.keys(last.config.removed!)).toEqual(['43', '44']);
+      expect((await run()).issues).toEqual([]);
+    });
+    it('by ungrouping', async () => {
+      expect((await run([{ op: 'ungroup', canonical: 42 }])).issues).toEqual([]);
+      expect(read('tooltips/43.json')!.value).toEqual(document(43));
+    });
+    it('by choosing another main entry', async () => {
+      const result = await run([{ op: 'setCanonical', canonical: 42, to: 44 }]);
+      expect(result.config.groups[44]!.members).toEqual([42, 43, 44]);
+      const left = drift.startsWith('member') ? 43 : 42;
+      expect(result.issues).toMatchObject([{ canonical: 44, member: left }]);
+      const cleared = await run([{ op: 'removeMember', canonical: 44, member: left }]);
+      expect(cleared.config.groups[44]!.members).not.toContain(left);
+      expect((await run()).issues).toEqual([]);
+    });
+  },
+);
+
+it('refuses a new main entry that itself no longer fits', async () => {
+  await put('tooltips/44.json', document(44));
+  await run([await intent('accept', [42, 43, 44])]);
+  items[43] = { ...items[43]!, name: 'Renamed' };
+  await expect(run([{ op: 'setCanonical', canonical: 42, to: 43 }])).rejects.toMatchObject({
+    status: 422,
   });
 });

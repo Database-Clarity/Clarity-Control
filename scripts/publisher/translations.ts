@@ -171,6 +171,8 @@ function activeSource(
   aliases = liveTranslationAliases(input),
   pushed = pushedSchema.parse(pub.read(tree, 'live/pushed.json')),
 ) {
+  // LIVE keeps the stub of a member that left its group, which a later marker no longer names.
+  let composed: Aliases | undefined;
   return (hash: number) => {
     const path = snapshotPath(hash);
     if (!input.perks[hash] || !('editor' in input.perks[hash]) || (hash >= 1 && hash <= 3)) return;
@@ -185,7 +187,11 @@ function activeSource(
         pushed[hash];
       // Historical snapshots can predate the incoming-alias marker. The LIVE row
       // and actual stubs still determine root identity and all effects.
-      if (matches(aliases) || (incomingAliases(hash, aliases).length > 0 && matches({})))
+      if (
+        matches(aliases) ||
+        (incomingAliases(hash, aliases).length > 0 &&
+          (matches({}) || matches((composed ??= pub.aliasesAt(tree)))))
+      )
         return raw;
     } catch {
       // A malformed historical snapshot is unverified.

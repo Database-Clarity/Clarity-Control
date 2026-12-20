@@ -23,6 +23,7 @@ import {
   usesEnglishFallback,
   validateTextWithReads,
   type AliasGroupArchive,
+  type AliasGroupIssue,
   type AliasGroupOperation,
   type AliasGroups,
   type AliasGroupsResponse,
@@ -32,7 +33,7 @@ import {
   type SandboxPointers,
   type Tooltip,
 } from '@clarity/core';
-import { aliasInputs, scopedAliases } from './catalog.js';
+import { aliasInputs, checkGroupedItems, scopedAliases } from './catalog.js';
 import { exporter, publisherPinPath } from './elementTags.js';
 import { RefRace, type GitHub, type RepoFile } from './github.js';
 import { body, HttpError, json, upstreamJson } from './http.js';
@@ -329,12 +330,13 @@ async function removeMember(
     throw new HttpError(422, `${member} is not a member of this group`);
   const inputs = await aliasInputs(github);
   const items = inputs.items as AliasItems;
-  const facts = itemSchema.safeParse(items[member]);
-  if (!facts.success || facts.data.hash !== member)
+  // A member Bungie removed has no facts, and can still leave its group.
+  const facts = itemSchema.optional().safeParse(items[member]);
+  if (!facts.success || (facts.data && facts.data.hash !== member))
     throw new HttpError(409, 'Alias facts changed; reload and retry');
   const shared = sharedSandboxPerks(
     member,
-    { [member]: facts.data },
+    facts.data ? { [member]: facts.data } : {},
     inputs.aliases as Aliases,
     inputs.conflicts as SandboxConflicts,
   );
@@ -378,7 +380,7 @@ async function removeMember(
   // item: it only carries over when the member's in-game text is the same.
   const current = tooltip(source, canonical);
   const copy: Tooltip | null = current && { ...current, hash: member };
-  if (copy && items[canonical]?.inGameDescription !== facts.data.inGameDescription)
+  if (copy && (!facts.data || items[canonical]?.inGameDescription !== facts.data.inGameDescription))
     delete copy.bungieSnapshot;
   if (copy) writes[tooltipPath(member)] = copy;
   // A publish marker from before the grouping would make the new entry look already published:
@@ -419,27 +421,26 @@ async function removeMember(
   const related = Object.values(config.groups).filter(({ members }) =>
     members.some((hash) => reach.has(items[hash]?.baseHash ?? -1) || names.has(named(hash))),
   );
-  let after: Aliases;
-  try {
-    after = scopedAliases(inputs, next, picks).extend([
-      ...group.members,
-      ...related.flatMap((other) => other.members),
-    ]);
-  } catch (error) {
-    if (
-      error instanceof HttpError &&
-      Array.isArray(error.details) &&
-      error.details.some((detail) => String(detail).includes('Enhanced member no longer shares'))
-    )
+  const scope = (groups: AliasGroups) => {
+    const composed = scopedAliases(inputs, groups, picks);
+    composed.extend([...group.members, ...related.flatMap((other) => other.members)]);
+    return composed;
+  };
+  const { aliases: after, issues } = scope(next);
+  // Perks that already left a group must not keep a maintainer from cleaning it up.
+  if (issues.length) {
+    const prior = new Set(scope(config).issues.map((issue) => stableStringify(issue)));
+    const added = issues.filter((issue) => !prior.has(stableStringify(issue)));
+    if (added.some(({ reason }) => reason.startsWith('Enhanced member no longer shares')))
       throw new HttpError(
         422,
         `${member} is the base of a grouped enhanced version; remove that enhanced version from its group first`,
       );
-    throw error;
+    if (added.length)
+      throw new HttpError(422, 'Operation would invalidate another accepted group', added);
   }
-  for (const hash of [canonical, member])
-    if (resolveAlias(hash, after) !== hash)
-      throw new HttpError(409, `The generator now aliases ${hash}; it has no entry of its own`);
+  if (resolveAlias(member, after) !== member)
+    throw new HttpError(409, `The generator now aliases ${member}; it has no entry of its own`);
   const before: Aliases = { ...after, [member]: { to: canonical, kind: 'name' } };
   writes[aliasGroupsPath] = aliasGroupsSchema.parse(next);
   const commit = await commitDecisions(github, head, writes, 1, user, { blobRefs, deletions: [] });
@@ -474,6 +475,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
     return removeMember(github, user, head, only, config, storedSandboxPointers(picksFile));
   }
   const { items, generated, conflicts, types } = await generatorFacts(github);
+  if (input) checkGroupedItems(config, items);
   const picks = storedSandboxPointers(picksFile);
   const compose = (groups: AliasGroups) => {
     try {
@@ -507,7 +509,8 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
   const by = { id: String(user.id), login: user.login },
     at = new Date().toISOString();
   const touched = new Set<number>(),
-    changedGroups = new Set<number>();
+    changedGroups = new Set<number>(),
+    moved = new Set<number>();
   const roots = new Set<number>();
   const changed = new Map<number, RepoFile | null>();
   const writes: Record<string, unknown> = {},
@@ -655,6 +658,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
           : { note: group.note }),
     };
     changedGroups.add(canonical);
+    if (op.op === 'setCanonical') moved.add(canonical);
     roots.add(canonical);
     // A manual accept of a removed member is the maintainer's explicit decision to regroup it.
     if (next.removed) {
@@ -683,12 +687,21 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
     else if (liveFiles.get(canonical)) deletions.add(tooltipPath(canonical));
   }
   const after = compose(next);
-  const issues = after.issues.filter((issue) => changedGroups.has(issue.canonical));
+  // Choosing a new main entry clears a group whose old one no longer fits: perks that had already
+  // left it may stay behind.
+  const left = new Set(before.issues.map(({ canonical, member }) => member ?? canonical));
+  const stayedBehind = (issue: AliasGroupIssue) =>
+    issue.member !== undefined && left.has(issue.member) && moved.has(issue.canonical);
+  const issues = after.issues.filter(
+    (issue) => changedGroups.has(issue.canonical) && !stayedBehind(issue),
+  );
   if (issues.length)
     throw new HttpError(422, 'Selected members do not satisfy alias group rules', issues);
   // Removing a base group must not silently disable another accepted enhanced group.
   const priorIssues = new Set(before.issues.map((issue) => stableStringify(issue)));
-  if (after.issues.some((issue) => !priorIssues.has(stableStringify(issue))))
+  if (
+    after.issues.some((issue) => !priorIssues.has(stableStringify(issue)) && !stayedBehind(issue))
+  )
     throw new HttpError(422, 'Operation would invalidate another accepted group', after.issues);
   const archivePaths = [
     ...Object.keys(writes),

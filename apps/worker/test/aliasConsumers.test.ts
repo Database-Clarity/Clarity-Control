@@ -707,8 +707,94 @@ it.each([403, 429])('returns 503 for a generator lookup refused with %s', async 
   expect(f.commits).toHaveLength(0);
 });
 
+/** Enough unchanged groups for one missing perk to be drift rather than a short item list. */
+function fillGroups() {
+  const input = groups();
+  for (let hash = 1000; hash < 1040; hash += 2) {
+    for (const member of [hash, hash + 1])
+      items[member] = { ...items[123]!, hash: member, name: `Filler ${hash}` };
+    input.groups[hash] = {
+      ...input.groups[123]!,
+      members: [hash, hash + 1],
+      basis: { name: `Filler ${hash}`, categoryId: 'weapon-trait' },
+    };
+  }
+  f.moveData({ [aliasGroupsPath]: input });
+}
+const drifts = {
+  'member renamed': () => void (items[124]!.name = 'Renamed'),
+  'member missing': () => void delete items[124],
+  'main entry renamed': () => void (items[123]!.name = 'Renamed'),
+  'main entry missing': () => void delete items[123],
+};
+
+it.each(Object.keys(drifts) as (keyof typeof drifts)[])(
+  'one changed perk blocks nothing else, and no published row changes: %s',
+  async (drift) => {
+    fillGroups();
+    publisherConfig.enabled = false;
+    expect((await f.request('/push-live', 'POST', { hashes: [123] })).status).toBe(200);
+    f.moveData({ 'tooltips/126.json': document(126, 'Unrelated text') });
+    const before = structuredClone(f.live);
+    expect(before.perks).toMatchObject({ 124: { aliasOf: 123 }, 125: { aliasOf: 123 } });
+    drifts[drift]();
+    const pushed = await f.request('/push-live', 'POST', { hashes: [126] });
+    expect(pushed.status, await pushed.clone().text()).toBe(200);
+    const { 126: unrelated, ...rest } = f.live.perks as Record<string, unknown>;
+    expect(unrelated).toMatchObject({ editor: { en: { main: 'Unrelated text' } } });
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(before.perks));
+    publisherConfig.enabled = true;
+    const published = await publish(
+      126,
+      await publishableHash(document(126, 'Unrelated text'), aliases()),
+    );
+    expect(published.status, await published.clone().text()).toBe(202);
+    vi.setSystemTime(Date.parse('2026-11-15T00:00:00Z'));
+    const saved = await save(123, document(123));
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    f.sandboxConflicts = { 700: [126, 127] };
+    const picked = await f.request('/sandbox-pointers', 'PUT', {
+      revision: null,
+      picks: { 700: { to: 126 } },
+    });
+    expect(picked.status, await picked.clone().text()).toBe(200);
+  },
+);
+
+it('saves a changed member as its own entry, and schedules beside two changed groups', async () => {
+  fillGroups();
+  items[124]!.name = 'Renamed';
+  items[1000]!.name = 'Also renamed';
+  vi.setSystemTime(Date.parse('2026-11-15T00:00:00Z'));
+  const own = await save(124);
+  expect(own.status, await own.clone().text()).toBe(200);
+  batch(126);
+  const response = await f.request(`/batches/${BATCH}/schedule`, 'POST', {
+    revision: 1,
+    notBefore: 'now',
+    zone: 'UTC',
+  });
+  expect(response.ok, await response.clone().text()).toBe(true);
+});
+
+it('refuses an item list that lost many grouped perks, without touching live output', async () => {
+  fillGroups();
+  for (const hash of [124, 1001, 1003]) delete items[hash];
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect((await save(123, document(123))).status).toBe(502);
+    expect((await publish(123, 'a'.repeat(64))).status).toBe(502);
+    publisherConfig.enabled = false;
+    expect((await f.request('/push-live', 'POST', { hashes: [123] })).status).toBe(502);
+  } finally {
+    logged.mockRestore();
+  }
+  expect(f.commits).toHaveLength(0);
+  expect(f.writes).toHaveLength(0);
+});
+
 it.each(['member', 'canonical', 'missing'])(
-  'refuses unrelated push and publish without deleting live output after %s drift',
+  'a reviewed digest from before %s drift is stale, and a lost item list refuses',
   async (drift) => {
     publisherConfig.enabled = false;
     expect((await f.request('/push-live', 'POST', { hashes: [123] })).status).toBe(200);
@@ -720,12 +806,13 @@ it.each(['member', 'canonical', 'missing'])(
     if (drift === 'member') items[124]!.plugCategoryHash = 99;
     else if (drift === 'canonical') items[123]!.name = 'Renamed';
     else items = { 126: items[126]! };
-    const pushed = await f.request('/push-live', 'POST', { hashes: [126] });
-    expect(pushed.status, await pushed.clone().text()).toBe(409);
-    expect(f.live).toEqual(before);
-    expect(f.writes).toHaveLength(writes);
+    if (drift === 'missing') {
+      expect((await f.request('/push-live', 'POST', { hashes: [126] })).status).toBe(502);
+      expect(f.live).toEqual(before);
+      expect(f.writes).toHaveLength(writes);
+    }
     publisherConfig.enabled = true;
-    expect((await publish(123, reviewed)).status).toBe(409);
+    expect((await publish(123, reviewed)).status).toBe(drift === 'missing' ? 502 : 409);
     expect(f.commits).toHaveLength(commits);
   },
 );
@@ -746,11 +833,11 @@ it.each([undefined, emptyAliasGroups()])(
 
 it('fails closed when accepted groups have no generator facts in either composition path', async () => {
   items = {};
-  expect((await save(123)).status).toBe(409);
-  expect((await publish(123, 'a'.repeat(64))).status).toBe(409);
+  expect((await save(123)).status).toBe(502);
+  expect((await publish(123, 'a'.repeat(64))).status).toBe(502);
   const github = new GitHub(f.env);
   await expect(
     withSandboxPointers(github, {}, null, { sha: sha(90), value: groups() }),
-  ).rejects.toMatchObject({ status: 409 });
+  ).rejects.toMatchObject({ status: 502 });
   expect(f.commits).toHaveLength(0);
 });

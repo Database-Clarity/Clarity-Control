@@ -57,6 +57,8 @@ export interface HoldInputs {
   /** The stored moves plus the cleared removals of the selected documents. */
   moves: InactiveMoves;
   facts: LegacyCatalog;
+  /** Main entries that no longer fit their group, with the members still showing their text. */
+  departedMains?: ReadonlyMap<number, readonly number[]>;
   testNativeBaseEnhanced?: boolean;
   /** The reviewed digest of a saved document, as the ordinary path compares it. */
   digest(tooltip: Tooltip, hash: number): Promise<string | undefined>;
@@ -192,6 +194,31 @@ export function splitEnhancedPair(
   );
 }
 
+/** Whether publishing this document changes what its published stubs show. */
+export function changesPublished(
+  reader: Reader,
+  tree: Tree,
+  document: Tooltip,
+  moves: InactiveMoves,
+): boolean {
+  const published = tooltipSchema.safeParse(
+    reader.read(tree, `live/tooltips/${document.hash}.json`),
+  ).data;
+  const shown = (tooltip: Tooltip) => stableStringify({ ...tooltip, bungieSnapshot: undefined });
+  return (
+    isMovedInactive(document.hash, moves) || !published || shown(published) !== shown(document)
+  );
+}
+
+export function departedMainMessage(
+  main: number,
+  showing: readonly number[],
+  facts: LegacyCatalog,
+): string {
+  const named = (hash: number) => `${facts[hash]?.name ?? 'Tooltip'} (${hash})`;
+  return `${named(main)} no longer matches its group, and apps still show its published text for ${showing.map(named).join(', ')}. Take ${showing.length === 1 ? 'that perk' : 'those perks'} out of the group before publishing a changed text.`;
+}
+
 /** The rows of a whole-selection request the publisher holds, sorted by hash, with why. */
 export async function heldRows(
   inputs: HoldInputs,
@@ -296,6 +323,15 @@ export async function heldRows(
   const close = () => {
     for (let changed = true; changed;) {
       changed = false;
+      // A member that publishes its own text here no longer shows the main entry's.
+      for (const [hash, showing] of inputs.departedMains ?? []) {
+        const document = saved.get(hash);
+        const left = showing.filter((member) => !roots.has(member) || held.has(member));
+        if (held.has(hash) || !document || !left.length) continue;
+        if (!changesPublished(reader, tree, document, moves)) continue;
+        hold({ hash, code: 'refused', reason: departedMainMessage(hash, left, facts) });
+        changed = true;
+      }
       for (const pair of pairs) {
         const { base, enhanced } = pair;
         if (held.has(base) === held.has(enhanced)) continue;

@@ -82,6 +82,7 @@ import {
   aliasGroupsPath,
   aliasGroupsSchema,
   composeAliases,
+  requireGroupedItems,
   type AliasGroups,
   type AliasItems,
   sandboxPointersPath,
@@ -175,7 +176,9 @@ import {
   unloweredEntry,
 } from './consumerOutput.js';
 import {
+  changesPublished,
   composedEnhancedPairRewrites,
+  departedMainMessage,
   heldRows,
   keptPayload,
   sameHeld,
@@ -557,14 +560,18 @@ export class Publisher {
     }
   }
   /** The read-only parity command shares the same pinned-fact checks and composition. */
-  static aliasesAt(
+  static aliasesAt(...args: Parameters<typeof Publisher.composedAt>): Aliases {
+    return Publisher.composedAt(...args).aliases;
+  }
+  /** A grouped perk that no longer fits leaves its own group (an issue) and refuses nothing else. */
+  private static composedAt(
     options: Pick<
       Options,
       'aliases' | 'facts' | 'generatorSha' | 'aliasFacts' | 'sandboxConflicts'
     >,
     raw: unknown,
     pointers: unknown,
-  ): Aliases {
+  ) {
     const groups = raw === undefined ? undefined : aliasGroupsSchema.parse(raw);
     if (groups) {
       const facts = options.aliasFacts;
@@ -576,10 +583,10 @@ export class Publisher {
         throw new Error('Alias groups require matching pinned generator facts');
       if (!facts.items || typeof facts.items !== 'object' || Array.isArray(facts.items))
         throw new Error('Alias groups require complete pinned generator items');
+      requireGroupedItems(groups, facts.items);
       // Do not mistake a LegacyCatalog or a partial group-only catalog for generator items.
       for (const hash of new Set([
         ...Object.keys(options.facts),
-        ...Object.values(groups.groups).flatMap((group) => group.members.map(String)),
         ...Object.keys(facts.items ?? {}),
       ])) {
         const item = facts.items?.[hash];
@@ -616,16 +623,37 @@ export class Publisher {
           throw new Error(`Invalid pinned alias owners for ${hash}`);
       }
     }
-    const composed = composeAliases(
+    return composeAliases(
       options.aliases,
       groups,
       options.aliasFacts?.items ?? {},
       options.sandboxConflicts ?? {},
       pointers === undefined ? undefined : sandboxPointersSchema.parse(pointers),
     );
-    if (groups && composed.issues.length)
-      throw new Error(`Alias group facts drift: ${JSON.stringify(composed.issues)}`);
-    return composed.aliases;
+  }
+  /**
+   * Main entries that no longer fit their own group, each with the members whose published stub
+   * still shows its text: a changed text could describe another perk than theirs.
+   */
+  private departedMains(tree: Tree, perks: LegacyInput['perks']): Map<number, number[]> {
+    const raw = this.read<unknown>(tree, aliasGroupsPath);
+    if (raw === undefined) return new Map();
+    const { issues } = Publisher.composedAt(
+      this.options,
+      raw,
+      this.read<unknown>(tree, sandboxPointersPath),
+    );
+    const { groups } = aliasGroupsSchema.parse(raw);
+    return new Map(
+      issues.flatMap(({ canonical, member }) => {
+        if (member !== undefined) return [];
+        const showing = groups[canonical]!.members.filter((hash) => {
+          const row = perks[hash];
+          return row && 'aliasOf' in row && row.aliasOf === canonical;
+        });
+        return showing.length ? [[canonical, showing] as const] : [];
+      }),
+    );
   }
   movesAt(tree: Tree): InactiveMoves {
     try {
@@ -1095,13 +1123,14 @@ export class Publisher {
     const aliases = this.aliasesAt(sourceTree);
     const raw = this.read<unknown>(sourceTree, aliasGroupsPath);
     const groups = raw === undefined ? undefined : { aliases, catalog: this.options.facts };
-    const removed = raw === undefined ? undefined : aliasGroupsSchema.parse(raw).removed;
+    const config = raw === undefined ? undefined : aliasGroupsSchema.parse(raw);
     const merged = mergeLivePerks(
       live,
       entries,
       this.pickRecomputeAt(sourceTree),
       groups,
-      removed,
+      config?.removed,
+      config?.groups,
     ) as LegacyInput['perks'];
     const projectSelected = (perks: LegacyInput['perks']) => {
       const active = activeAliases(aliases, moves);
@@ -2014,6 +2043,7 @@ export class Publisher {
         stored,
         moves,
         facts: publisher.options.facts,
+        departedMains: publisher.departedMains(tree, liveGlobalsInput(this, live).perks),
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
         ...(associationParent && {
           checkAssociations: (document: Tooltip) =>
@@ -3531,6 +3561,14 @@ export class Publisher {
     }
     if (active.some((t) => !t.custom && !this.options.facts[t.hash]))
       return { error: 'Missing generator facts', retryable: true };
+    // A whole selection already held these rows.
+    const selected = new Set(tooltips.map(({ hash }) => hash));
+    for (const [main, showing] of this.departedMains(tree, inPlace.baseline.perks)) {
+      const document = tooltips.find(({ hash }) => hash === main);
+      const left = showing.filter((hash) => !selected.has(hash));
+      if (document && left.length && changesPublished(this, tree, document, allMoves))
+        return { error: departedMainMessage(main, left, this.options.facts), retryable: true };
+    }
     // The data head can advance after the Worker signs. In particular, stale
     // translation fallback can hide raw native markup from publishableHash.
     // Reject it terminally instead of letting exportLegacy wedge the queue.

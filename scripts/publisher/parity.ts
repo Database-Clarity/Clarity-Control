@@ -325,6 +325,7 @@ async function ordinaryParity() {
                     },
                 groups === undefined ? undefined : { aliases, catalog: config.facts },
                 groups === undefined ? undefined : aliasGroupsSchema.parse(groups).removed,
+                groups === undefined ? undefined : aliasGroupsSchema.parse(groups).groups,
               ),
               moves,
               hashes,

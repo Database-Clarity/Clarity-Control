@@ -4,7 +4,9 @@ import {
   composeAliases,
   hashSchema,
   historicalCategoryKey,
+  requireGroupedItems,
   withEnhancedOriginFact,
+  type AliasGroupIssue,
   type Aliases,
   type AliasItems,
   type AliasGroups,
@@ -174,31 +176,33 @@ export async function aliasInputs(
   return value;
 }
 
-/** Consumer output must never silently lose a persisted group's drifted members. */
-export function consumerAliases(...args: Parameters<typeof composeAliases>): Aliases {
+/**
+ * A grouped perk that no longer fits is an issue of its own group only: it leaves that group, and
+ * everything else keeps saving and publishing. Corrupt inputs still fail closed.
+ */
+export function consumerAliases(
+  ...args: Parameters<typeof composeAliases>
+): ReturnType<typeof composeAliases> {
   try {
-    const result = composeAliases(...args);
-    const issues = result.issues.filter(
-      (issue) => issue.reason !== 'Generated alias takes precedence',
-    );
-    if (issues.length)
-      throw new HttpError(
-        409,
-        'Alias groups no longer match generator facts',
-        issues.map(
-          ({ canonical, member, reason }) =>
-            `${canonical}${member === undefined ? '' : ` / ${member}`}: ${reason}`,
-        ),
-      );
-    return result.aliases;
+    return composeAliases(...args);
   } catch (error) {
-    if (error instanceof HttpError) throw error;
+    throw new HttpError(502, `Invalid alias composition: ${String(error)}`);
+  }
+}
+
+/** Check the complete item list, before a scope narrows it. */
+export function checkGroupedItems(groups: AliasGroups, items: object) {
+  try {
+    requireGroupedItems(groups, items);
+  } catch (error) {
     throw new HttpError(502, `Invalid alias composition: ${String(error)}`);
   }
 }
 
 export interface AliasScope {
   aliases: Aliases;
+  /** Grouped perks in this scope that no longer fit their group. */
+  issues: AliasGroupIssue[];
   facts: LegacyCatalog;
   extend(hashes: readonly number[]): Aliases;
 }
@@ -255,8 +259,10 @@ export function scopedAliases(
   }
   const wanted = new Set<number>();
   const categories = new Map(input.categories.map((category) => [category.id, category]));
+  checkGroupedItems(groups, input.items);
   const scope: AliasScope = {
     aliases: {},
+    issues: [],
     facts: {},
     extend(hashes) {
       if (hashes.every((hash) => wanted.has(hash))) return scope.aliases;
@@ -313,12 +319,15 @@ export function scopedAliases(
             ),
           }
         : null;
-      scope.aliases = consumerAliases(
-        selectedAliases,
-        selectedGroups,
-        selectedItems,
-        input.conflicts as SandboxConflicts,
-        selectedPointers,
+      Object.assign(
+        scope,
+        consumerAliases(
+          selectedAliases,
+          selectedGroups,
+          selectedItems,
+          input.conflicts as SandboxConflicts,
+          selectedPointers,
+        ),
       );
       return scope.aliases;
     },

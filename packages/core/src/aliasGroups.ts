@@ -240,6 +240,19 @@ export function aliasPairedBase(
     : undefined;
 }
 
+/**
+ * A member missing from the item list only leaves its own group, so refuse a list that lost many
+ * members at once instead of dissolving the groups (the share removedFromManifest pauses at).
+ */
+export function requireGroupedItems(groups: Pick<AliasGroups, 'groups'>, items: object): void {
+  const members = Object.values(groups.groups).flatMap((group) => group.members);
+  const missing = members.filter((hash) => !Object.hasOwn(items, String(hash))).length;
+  if (missing > members.length * 0.05)
+    throw new Error(
+      `The item list lacks ${missing} of ${members.length} grouped perks; refusing to use it`,
+    );
+}
+
 /** Revalidate persisted decisions against current facts. Generated aliases always win. */
 export function effectiveAliases(
   generated: Aliases,

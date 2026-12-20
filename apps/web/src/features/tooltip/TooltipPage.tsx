@@ -123,6 +123,7 @@ import {
   previewedVariants,
 } from './variants';
 import { groupedPerks } from './grouping';
+import { groupDriftOf } from '../drift/groupDrift';
 import styles from './TooltipPage.module.scss';
 import {
   recordSteppingWorkspaceWork,
@@ -768,6 +769,7 @@ function TooltipWorkspace({
 
   const owner = singleOwnerLabel(hash, data);
   const shared = sharedPerkLabel(hash, data, compendiumSource);
+  const leftGroup = user?.role === 'maintainer' ? groupDriftOf(activeHash, data) : undefined;
   const rows = (
     <div className={styles.rows}>
       {!readOnly && !batchEditing && (
@@ -782,6 +784,7 @@ function TooltipWorkspace({
         <AttachmentCategoryControl base={primaryBase} item={item} />
       )}
       <InactivePreviewNotice hash={activeHash} phone={phone} />
+      {leftGroup && <NoteRow text={leftGroup} />}
       {owner && <NoteRow text={owner} />}
       {shared && <NoteRow text={shared} />}
       <ManifestTextRow hash={activeHash} lang={lang} enhancedHash={shownView?.hash} />

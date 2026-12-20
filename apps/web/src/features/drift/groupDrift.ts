@@ -1,0 +1,62 @@
+import type { EditorData } from '../../stores/data';
+
+/** A perk that no longer fits its group, or a group whose main entry does not. */
+export interface GroupDrift {
+  hash: number;
+  text: string;
+  /** Set when the main entry changed: every member that now opens on its own. */
+  members?: number[];
+}
+
+type DriftData = Pick<EditorData, 'aliasGroupIssues' | 'items'> & {
+  bundle: Pick<EditorData['bundle'], 'aliasGroups' | 'pushed'>;
+};
+
+/** What maintainers are told about each grouped perk Bungie changed (none of it saves anything). */
+export function groupDrift(data: DriftData): GroupDrift[] {
+  return (data.aliasGroupIssues ?? []).flatMap(({ canonical, member, reason }) => {
+    const group = data.bundle.aliasGroups?.groups[canonical];
+    // The game data itself joined this one to another entry.
+    if (!group || reason === 'Generated alias takes precedence') return [];
+    const hash = member ?? canonical;
+    const item = data.items[hash];
+    const perk = `${item?.name.trim() || group.basis.name} (${hash})`;
+    const change = item ? 'no longer matches' : 'is no longer in the game data, so it left';
+    // Apps show a perk's own text once it has been published.
+    const shown = !!data.bundle.pushed[canonical];
+    const follows = (of: number) => shown && !data.bundle.pushed[of];
+    if (member !== undefined)
+      return [
+        {
+          hash,
+          text:
+            `${perk} ${change} its group ${group.basis.name}${item ? ', so it left the group' : ''}.` +
+            (follows(member)
+              ? ` Nothing published changed. Apps still show the group's text for it${item ? ' until you give it its own' : ''}.`
+              : ''),
+        },
+      ];
+    const members = group.members.filter((other) => other !== canonical);
+    return [
+      {
+        hash,
+        members,
+        text:
+          `${perk}, the main entry of its group, ${item ? 'no longer matches the group' : 'is no longer in the game data'}, so the group's other perks now open on their own.` +
+          (members.some(follows)
+            ? ' Nothing published changed. Apps still show its published text for them, so a changed text for it is held until they leave the group.'
+            : ''),
+      },
+    ];
+  });
+}
+
+/** The line for one entry: its own, or the one about its group's main entry. */
+export function groupDriftOf(hash: number, data: DriftData): string | undefined {
+  if (!data.aliasGroupIssues?.length) return undefined;
+  const drift = groupDrift(data);
+  return (
+    drift.find((entry) => entry.hash === hash) ??
+    drift.find((entry) => entry.members?.includes(hash))
+  )?.text;
+}

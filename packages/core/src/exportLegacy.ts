@@ -123,6 +123,38 @@ function withUnpublishedRemovals(
 }
 
 /**
+ * Whether a live stub stays byte-identical: it is, or resolves through, a grouped member that no
+ * longer fits its group (composeAliases leaves it out). It keeps its former main entry's text
+ * until a maintainer takes it out of the group or it publishes its own.
+ */
+function departedStubs(
+  groups: AliasGroups['groups'] | undefined,
+  aliases: Aliases,
+  live: Readonly<Record<string, unknown>>,
+  entries: Readonly<Record<string, LegacyExportEntry>>,
+  merged: Readonly<Record<string, unknown>>,
+): (key: string) => boolean {
+  const departed = new Set(
+    Object.entries(groups ?? {}).flatMap(([main, { members }]) =>
+      members.filter(
+        (hash) =>
+          hash !== Number(main) &&
+          (aliases[hash]?.kind !== 'name' || aliases[hash].to !== Number(main)),
+      ),
+    ),
+  );
+  return (key) => {
+    const row = live[key];
+    if (!departed.size || Object.hasOwn(entries, key) || !isRecord(row)) return false;
+    const target = merged[String(row.aliasOf)];
+    if (!isRecord(target) || 'aliasOf' in target) return false;
+    let hash: number | undefined = Number(key);
+    while (hash !== undefined && !departed.has(hash)) hash = aliases[hash]?.to;
+    return hash !== undefined;
+  };
+}
+
+/**
  * The live perks after an export (root 2026-11-13): exported entries replace their keys, and every
  * key the sandbox picks file names (`picks`: picks, "no tooltip", and undone tombstones) is
  * RECOMPUTED from `aliases` (the generator's plus the picks, core mergeSandboxPointers): the pick's
@@ -138,6 +170,8 @@ export function mergeLivePerks(
   groups?: { aliases: Aliases; catalog: LegacyCatalog },
   /** The alias group config's removed members (see withUnpublishedRemovals). */
   removed?: AliasGroups['removed'],
+  /** The alias group config's groups (see departedStubs). */
+  grouped?: AliasGroups['groups'],
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...live, ...entries };
   if (removed) {
@@ -148,8 +182,15 @@ export function mergeLivePerks(
     picks &&= keep(picks);
     groups &&= keep(groups);
   }
+  const keeps = departedStubs(
+    grouped,
+    groups?.aliases ?? picks?.aliases ?? {},
+    live,
+    entries,
+    merged,
+  );
   for (const key of picks?.keys ?? []) {
-    if (Object.hasOwn(entries, key)) continue;
+    if (Object.hasOwn(entries, key) || keeps(key)) continue;
     const current = merged[key];
     if (isRecord(current) && !('aliasOf' in current)) continue;
     const stub = aliasStub(key, picks!.aliases, picks!.catalog);
@@ -174,7 +215,7 @@ export function mergeLivePerks(
       ...Object.keys(groups.aliases).filter((key) => groups.aliases[key]?.kind === 'name'),
     ]);
     for (const key of keys) {
-      if (Object.hasOwn(entries, key)) continue;
+      if (Object.hasOwn(entries, key) || keeps(key)) continue;
       const stub = aliasStub(key, groups.aliases, groups.catalog);
       const target = stub && merged[String(stub.aliasOf)];
       if (stub && isRecord(target) && !('aliasOf' in target)) merged[key] = stub;

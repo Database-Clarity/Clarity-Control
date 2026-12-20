@@ -12,6 +12,7 @@ import { DiffCaption } from '../history/DiffView';
 import { When } from '../../ui/When';
 import { canEditTooltipFields } from '../auth/permissions';
 import { reviewedSnapshot } from './review';
+import { GroupDriftList } from './GroupDriftList';
 import type { DriftRestore } from '../queue/sources';
 import { returnedState, useRestoredScroll, WorkThroughBar } from '../queue/WorkThroughBar';
 import bar from '../queue/WorkThroughBar.module.scss';
@@ -83,6 +84,7 @@ export function DriftPage() {
         <h1>Bungie drift</h1>
         <p>{result.changed.length} changed in-game descriptions.</p>
       </header>
+      <GroupDriftList data={data} />
       <p className={styles.muted}>
         Saved manifest tooltips without a snapshot: {result.missingSnapshots} (not listed). English
         edits create snapshots for future comparisons. This view uses saved tooltips, not local
