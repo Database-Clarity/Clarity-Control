@@ -27251,12 +27251,13 @@ function aliasStub(alias, aliases, catalog) {
 var isRecord = (value2) => typeof value2 === "object" && value2 !== null;
 function withUnpublishedRemovals(aliases, removed, live, entries, catalog) {
   const view = { ...aliases };
-  for (const [hash2, { canonical }] of Object.entries(removed ?? {})) {
+  for (const hash2 of Object.keys(removed ?? {})) {
     const row = live[hash2];
     if (!isRecord(row) || row.aliasKind !== "name") continue;
     if (Object.hasOwn(entries, hash2) || Object.hasOwn(aliases, hash2)) continue;
-    if (catalog && !catalog[hash2] || resolveAlias(canonical, view) === Number(hash2)) continue;
-    view[hash2] = { to: canonical, kind: "name" };
+    const shown = Number(row.aliasOf);
+    if (catalog && !catalog[hash2] || resolveAlias(shown, view) === Number(hash2)) continue;
+    view[hash2] = { to: shown, kind: "name" };
   }
   return view;
 }
