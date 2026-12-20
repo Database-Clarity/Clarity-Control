@@ -21,6 +21,11 @@ changed the shown language. Checking reads only; the confirm names the tooltips
 that revert and those a later save changed (skipped: restore those per tooltip).
 The Worker commits it as a new save; the outcome shows above the list.
 
+When the open tooltip is the main entry of an accepted group, a picker above the list
+shows another member's history (its saves and its versions from before the migration),
+fetched only once picked. That view offers neither Restore nor upload rollback, and the
+pick ends when another tooltip opens.
+
 `services/history.ts` is the worker client shared with review and translations:
 `getHistory(hash, page?, signal?)`, `getVersion(hash, commit, signal?)`,
 `getPushedVersion(hash, signal?)`, and `pushSelected(hashes, expected)`.

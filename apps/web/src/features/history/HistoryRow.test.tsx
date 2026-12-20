@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { HistoryPanel } from './HistoryPanel';
 import { useAuthStore } from '../../stores/auth';
@@ -190,7 +190,9 @@ it('loads published text into a local draft while preserving current association
   expect(useDraftStore.getState().drafts[10]).toBeUndefined();
   await click('Load as draft');
   expect(useDraftStore.getState().drafts[10].next.text.en?.text).toBe('Published old text');
-  expect(useDraftStore.getState().drafts[10].next.associated).toEqual([{ hash: 99, kind: 'related' as const }]);
+  expect(useDraftStore.getState().drafts[10].next.associated).toEqual([
+    { hash: 99, kind: 'related' as const },
+  ]);
   expect(useDataStore.getState().data!.bundle.tooltips[10]).toEqual(base);
   expect(host.textContent).toContain('nothing was saved automatically');
 });
@@ -560,4 +562,301 @@ it('keeps loaded commits mounted while a later API page is pending', async () =>
   await paintRows();
   expect(host.querySelector('ol li > button')).toBe(first);
   expect(host.querySelectorAll('ol li > button')).toHaveLength(31);
+});
+
+describe('group members', () => {
+  const other = { ...tooltip, hash: 11 };
+  const group = (members: number[]) => ({ 10: { members } });
+  const withGroups = (groups: object) =>
+    useDataStore.setState((state) => ({
+      data: {
+        ...state.data!,
+        items: { 10: { hash: 10, name: 'Pulse Monitor' } },
+        bundle: {
+          ...state.data!.bundle,
+          tooltips: { 10: tooltip, 11: other },
+          aliasGroups: { version: 1, groups, rejected: {} },
+        },
+      } as unknown as EditorData,
+    }));
+  const select = () => host.querySelector('select');
+  const pick = (hash: number) =>
+    act(async () => {
+      select()!.value = String(hash);
+      select()!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  const expand = async () => {
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+    await paintRows();
+  };
+  const openRevision = async (section: string) => {
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>(`[aria-label="${section}"] [data-history-trigger]`)!
+        .click(),
+    );
+    await paintRows();
+  };
+
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: 1, login: 'ann', role: 'maintainer' } });
+    getHistory.mockImplementation((hash: number) =>
+      Promise.resolve({
+        page: 1,
+        commits: [{ ...commit(hash), message: `Save\n\nClarity-Changed: ${hash}=en,fr` }],
+      }),
+    );
+    getLegacyHistory.mockImplementation((hash: number) =>
+      Promise.resolve({
+        schemaVersion: 1,
+        hash,
+        lanes: [
+          {
+            hash,
+            sourceHash: hash,
+            verified: true,
+            revisions: [{ ...commit(hash + 100), text: { en: `Published ${hash}` } }],
+          },
+        ],
+      }),
+    );
+  });
+
+  it('offers no picker outside an accepted group', async () => {
+    withGroups({});
+    await act(async () => root.render(<HistoryPanel hash={10} />));
+    await expand();
+    expect(select()).toBeNull();
+  });
+
+  it('fetches a member only when picked and shows it without restore or rollback', async () => {
+    withGroups(group([9, 10]));
+    await act(async () =>
+      root.render(<HistoryPanel hash={10} language="fr" attribution={<p>Main attribution</p>} />),
+    );
+    await expand();
+    expect([...select()!.options].map((option) => option.text)).toEqual([
+      'Pulse Monitor (main)',
+      '9',
+    ]);
+    expect(select()!.value).toBe('10');
+    expect(getHistory.mock.calls.every(([hash]) => hash === 10)).toBe(true);
+    // The main entry keeps both actions.
+    await openRevision('History for 10');
+    expect(document.body.textContent).toContain('Restore this revision');
+    expect(document.body.textContent).toContain('Roll back this upload');
+
+    await pick(9);
+    await paintRows();
+    expect(getHistory).toHaveBeenLastCalledWith(9, 1, expect.any(AbortSignal));
+    expect(host.textContent).toContain("Viewing only: this entry shares the main entry's text.");
+    expect(host.textContent).not.toContain('Main attribution');
+    await openRevision('History for 9');
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.body.textContent).not.toContain('Restore this revision');
+    expect(document.body.textContent).not.toContain('Roll back this upload');
+  });
+
+  it("shows a member's published versions without restore", async () => {
+    withGroups(group([9, 10]));
+    await act(async () => root.render(<HistoryPanel hash={10} />));
+    await expand();
+    expect(getLegacyHistory.mock.calls.every(([hash]) => hash === 10)).toBe(true);
+    await openRevision('Published before migration');
+    expect(document.body.textContent).toContain('Restore this revision');
+    await pick(9);
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    await paintRows();
+    expect(getLegacyHistory).toHaveBeenLastCalledWith(9, expect.any(AbortSignal));
+    await openRevision('Published before migration');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Published 9');
+    expect(document.body.textContent).not.toContain('Restore this revision');
+  });
+
+  it('says when a member has no history', async () => {
+    withGroups(group([9, 10]));
+    await act(async () => root.render(<HistoryPanel hash={10} />));
+    await expand();
+    getHistory.mockResolvedValue({ page: 1, commits: [] });
+    getLegacyHistory.mockResolvedValue(null);
+    await pick(9);
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    await paintRows();
+    expect(host.textContent).toContain('This entry has no saves since the migration.');
+    expect(host.textContent).toContain('No published history available for this tooltip.');
+  });
+
+  it('returns to the main entry after another tooltip was open', async () => {
+    withGroups({ ...group([9, 10]), 11: { members: [11, 12] } });
+    await act(async () => root.render(<HistoryPanel hash={10} />));
+    await expand();
+    await pick(9);
+    await act(async () => root.render(<HistoryPanel hash={11} />));
+    expect(select()!.value).toBe('11');
+    await act(async () => root.render(<HistoryPanel hash={10} />));
+    expect(select()!.value).toBe('10');
+    expect(host.textContent).not.toContain('Viewing only');
+  });
+
+  it('drops the pick when the member leaves the group while shown', async () => {
+    withGroups(group([9, 10]));
+    await act(async () => root.render(<HistoryPanel hash={10} />));
+    await expand();
+    await pick(9);
+    await paintRows();
+    await openRevision('History for 9');
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await act(async () => withGroups({}));
+    await paintRows();
+    expect(select()).toBeNull();
+    expect(host.textContent).not.toContain('Viewing only');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.querySelector('[aria-label="History for 10"]')).not.toBeNull();
+
+    // Re-adding the member later must not silently jump back to it.
+    await act(async () => withGroups(group([9, 10])));
+    expect(select()!.value).toBe('10');
+    expect(host.textContent).not.toContain('Viewing only');
+  });
+
+  it('cancels and resumes a picked member across suspended stepping', async () => {
+    withGroups({ ...group([9, 10]), 11: { members: [11, 12] } });
+    await act(async () => root.render(<HistoryPanel hash={10} />));
+    await expand();
+    let memberSignal: AbortSignal | undefined;
+    getHistory.mockImplementationOnce(
+      (_hash: number, _page: number, signal: AbortSignal) =>
+        new Promise<never>((_resolve, reject) => {
+          memberSignal = signal;
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }),
+    );
+    await pick(9);
+    expect(memberSignal).toBeDefined();
+    expect(memberSignal!.aborted).toBe(false);
+
+    await act(async () => root.render(<HistoryPanel hash={10} suspended />));
+    expect(memberSignal!.aborted).toBe(true);
+    expect(select()!.value).toBe('9');
+
+    await act(async () => root.render(<HistoryPanel hash={10} />));
+    await paintRows();
+    expect(host.querySelector('[aria-label="History for 9"]')).not.toBeNull();
+    expect(host.textContent).toContain('Viewing only');
+
+    getHistory.mockClear();
+    await act(async () => root.render(<HistoryPanel hash={11} suspended />));
+    expect(select()!.value).toBe('11');
+    expect(getHistory).not.toHaveBeenCalled();
+  });
+
+  it('lets signed-out visitors view a member’s published history without v2 requests', async () => {
+    useAuthStore.setState({ user: null });
+    withGroups(group([9, 10]));
+    await act(async () => root.render(<HistoryPanel hash={10} />));
+    await expand();
+    expect(getHistory).not.toHaveBeenCalled();
+
+    await pick(9);
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    await paintRows();
+    expect(getHistory).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Sign in as a configured member');
+    expect(host.textContent).toContain("Viewing only: this entry shares the main entry's text.");
+    expect(getLegacyHistory).toHaveBeenLastCalledWith(9, expect.any(AbortSignal));
+
+    await openRevision('Published before migration');
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Published 9');
+    expect(dialog.textContent).not.toContain('Restore this revision');
+    const upToDraft = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === 'Up to your draft',
+    );
+    expect(upToDraft?.disabled).toBe(true);
+  });
+
+  it('ignores late answers after a fast switch, closes open popovers, and keeps main restore working', async () => {
+    withGroups(group([8, 9, 10]));
+    await act(async () => root.render(<HistoryPanel hash={10} />));
+    await expand();
+    await openRevision('History for 10');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Restore this revision',
+    );
+
+    let resolveLateV2!: (value: unknown) => void;
+    let resolveLateLegacy!: (value: unknown) => void;
+    const defaultHistory = getHistory.getMockImplementation()!;
+    const defaultLegacy = getLegacyHistory.getMockImplementation()!;
+    getHistory.mockImplementation((hash: number, ...rest: unknown[]) =>
+      hash === 9
+        ? new Promise((resolve) => {
+            resolveLateV2 = resolve;
+          })
+        : defaultHistory(hash, ...rest),
+    );
+    getLegacyHistory.mockImplementation((hash: number, ...rest: unknown[]) =>
+      hash === 9
+        ? new Promise((resolve) => {
+            resolveLateLegacy = resolve;
+          })
+        : defaultLegacy(hash, ...rest),
+    );
+
+    // Picking a member closes an already-open main popover.
+    await pick(9);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+
+    // Switch immediately to 8 before 9 responds.
+    await pick(8);
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    await paintRows();
+    expect(host.querySelector('[aria-label="History for 8"]')).not.toBeNull();
+    expect(host.textContent).toContain('Published source 8');
+
+    // Late answers for 9 must not replace 8.
+    await act(async () => {
+      resolveLateV2({
+        page: 1,
+        commits: [{ ...commit(9), message: 'Late 9\n\nClarity-Changed: 9=en' }],
+      });
+      resolveLateLegacy({
+        schemaVersion: 1,
+        hash: 9,
+        lanes: [
+          {
+            hash: 9,
+            sourceHash: 9,
+            verified: true,
+            revisions: [{ ...commit(109), text: { en: 'Late published 9' } }],
+          },
+        ],
+      });
+    });
+    await paintRows();
+    expect(host.querySelector('[aria-label="History for 8"]')).not.toBeNull();
+    expect(host.textContent).not.toContain('Late 9');
+    expect(host.textContent).toContain('Published source 8');
+    expect(host.textContent).not.toContain('Published source 9');
+
+    // Switching back to main restores full Restore functionality.
+    await pick(10);
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    await paintRows();
+    expect(host.textContent).not.toContain('Viewing only');
+    await openRevision('History for 10');
+    const clickDialog = (label: string) =>
+      act(async () => {
+        const button = [
+          ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+        ].find((item) => item.textContent === label);
+        expect(button).toBeDefined();
+        button!.click();
+      });
+    await clickDialog('Restore this revision');
+    await clickDialog('Load as draft');
+    expect(useDraftStore.getState().drafts[10]?.next.text.en?.text).toBe(commit(10).commit);
+  });
 });
