@@ -1862,9 +1862,9 @@ export function registerPublisherContractTests(
       if (reverted) {
         revert();
         expect((await f.publish(C, f.doc(200))).status).toBe('done');
-        expect(f.live()[124]).toMatchObject({ aliasOf: 123 });
-        // The editor lists its text as unpublished: the marker names text apps do not show.
-        expect(f.bundle().pushed).not.toHaveProperty('124');
+        // Only a publish of its main entry ends its own text, and Review lists that entry.
+        expect(f.live()[124]).toEqual(row);
+        expect(f.bundle().pushed).toHaveProperty('124');
       }
       f.remove(own);
       if (!reverted) {
@@ -1873,7 +1873,7 @@ export function registerPublisherContractTests(
         expect(f.live()[124]).toEqual(row);
         return;
       }
-      expect((await f.publish(E, own)).status).toBe('done');
+      expect((await f.publish(E, own)).status).toMatch(/done|unchanged/);
       expect(f.live()[124]).toMatchObject({ editor: { en: { main: 'Own text' } } });
       expect(f.bundle().pushed).toHaveProperty('124');
     },
@@ -2351,6 +2351,71 @@ export function registerPublisherContractTests(
     expect(f.without(f.live(), 2010)).toBe(f.without(before, 2010));
   });
 
+  /** A maintainer makes 124 the main entry of Thing instead of 123, saved and not published. */
+  function newMain(f: Awaited<ReturnType<typeof removedSetup>>) {
+    const head = f.git.head(D)!;
+    const tree = f.git.tree(head);
+    const config = f.pub.read<AliasGroups>(tree, 'config/alias-groups.json')!;
+    const group = config.groups[123]!;
+    delete config.groups[123];
+    config.groups[124] = { ...group, members: [124, 123, 125] };
+    tree['config/alias-groups.json'] = f.git.writeBlob(encode(config));
+    tree['tooltips/124.json'] = f.git.writeBlob(encode(f.doc(124, 'Text 123')));
+    f.git.cas(D, head, f.git.commit(head, tree, 'New main entry'));
+  }
+
+  it.each([
+    ['the member alone', 'Text 123', {}],
+    ['the member and its sandbox pointer', 'Text 123', { 702: { to: 125, kind: 'sandbox' } }],
+    ['a chain of two pointers', 'Text 123', { 703: { to: 125, kind: 'frame' } }],
+    ['the member, with the main text edited', 'New text', { 702: { to: 125, kind: 'sandbox' } }],
+  ] as const)(
+    'removed: a perk gone from a group keeps its row when another main entry publishes (%s)',
+    async (_name, text, generated) => {
+      const f = await removedSetup();
+      f.options.aliases = { ...generated } as Aliases;
+      for (const hash of Object.keys(generated)) {
+        f.options.facts[hash] = { name: 'Copy', type: 'Weapon Trait' };
+        f.items[hash] = { ...f.items[200]!, hash: Number(hash), name: 'Copy' };
+      }
+      f.items[125]!.sandboxPerkHashes = Object.keys(generated).map(Number);
+      expect((await f.publish(B, f.doc(123), f.doc(2000))).status).toBe('done');
+      const before = f.live();
+      for (const hash of [125, ...Object.keys(generated).map(Number)])
+        expect(before[hash]).toMatchObject({ aliasOf: 123 });
+      const rows = [123, 124, 125, 702, 703];
+      const published = f.outputs(rows);
+      newMain(f);
+      // The copy of a chain is the removed perk's own: it leaves the item list with it.
+      f.lose(125, ...(703 in generated ? [703] : []));
+      f.options.aliases = {};
+      const result = await f.publish(C, f.doc(124, text), f.doc(2001));
+      expect(result.status).toBe('done');
+      expect(result.held).toMatchObject([{ hash: 124, code: 'refused' }]);
+      expect(result.held![0]!.reason).toBe(
+        'Apps still show the published text of Thing (123) for Thing (125), which no longer belongs with it. Thing (125) is no longer in the game: take it out of the group, confirm it in Archive, and publish its removal before or together with Thing (124), which would replace it.',
+      );
+      expect(f.without(f.live(), 2001)).toBe(f.without(before, 2001));
+      expect(f.outputs(rows)).toEqual(published);
+      // An unrelated publish keeps them too.
+      expect((await f.publish(E, f.doc(2002))).held ?? []).toEqual([]);
+      expect(f.without(f.live(), 2001, 2002)).toBe(f.without(before, 2001, 2002));
+      // Taken out, confirmed, and removed together with the new main entry.
+      f.remove(f.doc(125, 'Text 123'));
+      const gone = f.confirm(f.doc(125, 'Text 123'));
+      const both = await f.removal(G, [gone], f.doc(124, text));
+      expect(both).toMatchObject({ status: 'done' });
+      expect(both.held ?? []).toEqual([]);
+      for (const hash of [125, 702]) expect(f.live()).not.toHaveProperty(String(hash));
+      // Not confirmed, so the copy stays, and follows its entry like any pointer.
+      if (703 in generated) expect(f.live()[703]).toMatchObject({ aliasOf: 124 });
+      expect(f.live()).toMatchObject({
+        123: { aliasOf: 124 },
+        124: { editor: { en: { main: text } } },
+      });
+    },
+  );
+
   it('removed: the reason blames the item list only while it is paused', async () => {
     const f = await removedSetup();
     expect((await f.publish(B, f.doc(200))).status).toBe('done');
@@ -2379,6 +2444,530 @@ export function registerPublisherContractTests(
     expect(await f.removal(G, [archived])).toMatchObject({ held: [{ hash: 200 }] });
     expect(f.git.head(L)).toBe(live);
     expect(f.live()).toEqual(before);
+  });
+
+  /** Second (130) has the new name of Alone (200), which joins it. Returns the saved join. */
+  function joinPerks(f: Drifted, main: number, ...members: number[]) {
+    const head = f.git.head(D)!;
+    const tree = f.git.tree(head);
+    const config = f.pub.read<AliasGroups>(tree, 'config/alias-groups.json')!;
+    const { by, at, kind } = f.config.groups[123]!;
+    for (const member of members) {
+      f.items[member] = { ...f.items[main]!, hash: member };
+      f.options.facts[member] = { ...f.options.facts[main]! };
+      for (const [key, group] of Object.entries(config.groups)) {
+        group.members = group.members.filter((hash) => hash !== member);
+        if (group.members.length < 2) delete config.groups[key];
+      }
+      delete tree[`tooltips/${member}.json`];
+      config.joined = { ...config.joined, [member]: { by, at } };
+    }
+    const { name, categoryId } = f.items[main]!;
+    config.groups[main] = {
+      kind,
+      by,
+      at,
+      basis: { name, categoryId },
+      members: [...(config.groups[main]?.members ?? [main]), ...members],
+    };
+    tree['config/alias-groups.json'] = f.git.writeBlob(encode(config));
+    f.git.cas(D, head, f.git.commit(head, tree, 'Join'));
+  }
+
+  it('alias groups: a joined perk keeps its published text until its entry publishes', async () => {
+    const f = await driftSetup();
+    expect((await f.publish(B, f.doc(200, 'Old text'))).status).toBe('done');
+    const before = f.live();
+    const rows = [130, 131, 200];
+    const published = f.outputs(rows);
+    joinPerks(f, 130, 200);
+    expect((await f.publish(C, f.doc(123, 'New text'))).status).toBe('done');
+    expect(f.live()[200]).toEqual(before[200]);
+    expect(f.outputs(rows)).toEqual(published);
+    // Review lists the entry: its perk still has a publish marker, and its own digest changed.
+    const { pushed } = f.bundle();
+    expect(pushed).toHaveProperty('200');
+    expect(pushed[130]).not.toBe(await publishableHash(f.doc(130), f.aliases()));
+    const result = await f.publish(E, f.doc(130));
+    expect(result).toMatchObject({ status: 'done' });
+    expect(result.held ?? []).toEqual([]);
+    expect(f.live()[200]).toMatchObject({ aliasOf: 130, aliasKind: 'name' });
+    expect(f.bundle().pushed).not.toHaveProperty('200');
+  });
+
+  it('alias groups: clearing an entry takes the row of a perk that waited for it', async () => {
+    const f = await driftSetup();
+    expect((await f.publish(B, f.doc(200, 'Old text'))).status).toBe('done');
+    joinPerks(f, 130, 200);
+    const marker = f.pub.read<Record<string, string>>(
+      f.git.tree(f.git.head(D)!),
+      'live/pushed.json',
+    )![130]!;
+    const cleared = { ...f.doc(130, ''), text: {} };
+    f.change(D, { 'tooltips/130.json': cleared });
+    const row = f.live()[123];
+    await f.request(E, [130], { 130: await clearedReviewHash(cleared, marker) });
+    await f.pub.run();
+    expect(f.log(E)).toMatchObject({ status: 'done' });
+    expect(f.live()[130]).toBeUndefined();
+    expect(f.live()[131]).toBeUndefined();
+    expect(f.live()[200]).toBeUndefined();
+    expect(f.live()[123]).toEqual(row);
+  });
+
+  /** Save the entry without text and publish that, as Review does. */
+  async function clearEntry(f: Drifted, id: string, hash: number, ...others: Tooltip[]) {
+    const pushed = f.pub.read<Record<string, string>>(
+      f.git.tree(f.git.head(D)!),
+      'live/pushed.json',
+    )!;
+    const cleared = { ...f.doc(hash, ''), text: {} };
+    f.change(D, {
+      [`tooltips/${hash}.json`]: cleared,
+      ...Object.fromEntries(others.map((doc) => [`tooltips/${doc.hash}.json`, doc])),
+    });
+    const expected = {
+      [hash]: await clearedReviewHash(cleared, pushed[hash]!),
+      ...Object.fromEntries(
+        await Promise.all(
+          others.map(async (doc) => [doc.hash, await publishableHash(doc, f.aliases())] as const),
+        ),
+      ),
+    };
+    const hashes = [hash, ...others.map((doc) => doc.hash)];
+    await f.request(id, hashes, expected, { selection: 'whole' });
+    await f.pub.run();
+    return f.log(id) as Awaited<ReturnType<Drifted['publish']>>;
+  }
+
+  /** A maintainer points the shared sandbox perk 700 at this perk. */
+  function pickSandbox(f: Drifted, to: number) {
+    const candidates = [to, 1000];
+    f.options.sandboxConflicts = { 700: candidates };
+    f.change(D, {
+      'config/sandbox-pointers.json': {
+        version: 1,
+        pointers: { 700: { to, candidates, by: 1, at: '2026-12-01T00:00:00Z' } },
+      },
+    });
+  }
+
+  it.each<[string, (f: Drifted) => [entry: Tooltip, shown: number]]>([
+    ['a published entry', (f) => (joinPerks(f, 130, 200), [f.doc(130), 200])],
+    [
+      'an entry that just left its group',
+      (f) => {
+        f.remove(f.doc(141, 'Text 140'));
+        f.remove(f.doc(124, 'Text 123'));
+        joinPerks(f, 124, 200);
+        return [f.doc(124, 'Text 123'), 200];
+      },
+    ],
+    [
+      'an entry that was never published',
+      (f) => {
+        f.items[210] = { ...f.items[200]!, hash: 210, name: 'Fresh' };
+        f.options.facts[210] = { name: 'Fresh', type: 'Weapon Trait' };
+        f.change(D, { 'tooltips/210.json': f.doc(210) });
+        joinPerks(f, 210, 200);
+        return [f.doc(210), 200];
+      },
+    ],
+    [
+      'a new entry while it is still a pointer to its old one',
+      (f) => (joinPerks(f, 130, 124), [f.doc(130), 123]),
+    ],
+  ])('alias groups: a sandbox pick of a perk that waits for %s waits too', async (_name, join) => {
+    const f = await driftSetup();
+    pickSandbox(f, _name.startsWith('a new') ? 124 : 200);
+    expect((await f.publish(B, f.doc(200, 'Old text'))).status).toBe('done');
+    const [entry, shown] = join(f);
+    const before = f.live();
+    expect(before[700]).toMatchObject({ aliasOf: shown, aliasKind: 'sandbox' });
+    const unrelated = await f.publish(C, f.doc(1000, 'New text'));
+    expect(unrelated).toMatchObject({ status: 'done' });
+    expect(unrelated.held ?? []).toEqual([]);
+    const after = f.live();
+    for (const hash of Object.keys(before).map(Number))
+      if (![1000, 1001].includes(hash)) expect(after[hash], `${hash}`).toEqual(before[hash]);
+    expect((await f.publish(E, entry)).held ?? []).toEqual([]);
+    expect(f.live()[700]).toMatchObject({ aliasOf: entry.hash, aliasKind: 'sandbox' });
+  });
+
+  it.each([
+    ['sandbox pick', (f: Drifted) => pickSandbox(f, 124)],
+    [
+      'generated sandbox pointer',
+      (f: Drifted) => {
+        f.options.aliases = { 700: { to: 124, kind: 'sandbox' } };
+      },
+    ],
+  ])(
+    'alias groups: clearing an entry takes the %s of a perk that is still a pointer',
+    async (_name, point) => {
+      const f = await driftSetup();
+      point(f);
+      expect((await f.publish(B, f.doc(123, 'New text'))).status).toBe('done');
+      joinPerks(f, 130, 124);
+      const before = f.live();
+      expect(before[700]).toMatchObject({ aliasOf: 123 });
+      const result = await clearEntry(f, C, 130);
+      expect(result).toMatchObject({ status: 'done' });
+      expect(result.held ?? []).toEqual([]);
+      const after = f.live();
+      for (const hash of [124, 130, 131, 700]) expect(after[hash], `${hash}`).toBeUndefined();
+      for (const hash of [123, 125]) expect(after[hash], `${hash}`).toEqual(before[hash]);
+    },
+  );
+
+  it('alias groups: a clear is held while a perk taken out of the joined one shows its text', async () => {
+    const f = await driftSetup();
+    expect((await f.publish(E, f.doc(200, 'Old text'))).status).toBe('done');
+    // Thing (123) and its members all get the name of Second (130); only 123 joins it.
+    f.remove(f.doc(141, 'Text 140'));
+    f.remove(f.doc(124, 'Text 123'), f.doc(125, 'Text 123'));
+    joinPerks(f, 130, 123);
+    for (const hash of [124, 125]) {
+      f.items[hash] = { ...f.items[130]!, hash };
+      f.options.facts[hash] = { ...f.options.facts[130]! };
+    }
+    const before = f.live();
+    const { held } = await clearEntry(f, B, 130, f.doc(200, 'New text'));
+    expect(held).toMatchObject([{ hash: 130, code: 'refused' }]);
+    expect(held![0]!.reason).toContain('Publish those perks before or together with Second (130)');
+    expect({ ...f.live(), 200: undefined }).toEqual({ ...before, 200: undefined });
+    const own = [f.doc(124, 'Text 123'), f.doc(125, 'Text 123')];
+    expect((await clearEntry(f, C, 130, ...own)).held ?? []).toEqual([]);
+    const after = f.live();
+    for (const hash of [123, 130]) expect(after[hash], `${hash}`).toBeUndefined();
+    for (const hash of [124, 125])
+      expect(after[hash]).toMatchObject({ editor: { en: { main: 'Text 123' } } });
+  });
+
+  it('alias groups: a clear is held while a perk taken out of that group shows its text', async () => {
+    const f = await driftSetup();
+    expect((await f.publish(E, f.doc(200, 'Old text'))).status).toBe('done');
+    f.remove(f.doc(131, 'Text 130'));
+    const before = f.live();
+    const { status, held } = await clearEntry(f, B, 130, f.doc(200, 'New text'));
+    expect(status).toBe('done');
+    expect(held).toMatchObject([{ hash: 130, code: 'refused' }]);
+    expect(held![0]!.reason).toBe(
+      'Apps still show the published text of Second (130) for Second (131), which no longer belongs with it. Publish that perk before or together with the changed text.',
+    );
+    expect({ ...f.live(), 200: undefined }).toEqual({ ...before, 200: undefined });
+    expect((await clearEntry(f, C, 130, f.doc(131, 'Text 130'))).held ?? []).toEqual([]);
+    expect(f.live()[130]).toBeUndefined();
+    expect(f.live()[131]).toMatchObject({ editor: { en: { main: 'Text 130' } } });
+  });
+
+  it.each([
+    ['alone', false, false],
+    ['with an unrelated edit', true, false],
+    ['after an accept', false, true],
+  ])(
+    'alias groups: clearing an entry takes the pointers to a waiting perk, %s',
+    async (_name, edit, accepted) => {
+      const f = await driftSetup();
+      f.options.aliases = { 700: { to: 200, kind: 'sandbox' }, 701: { to: 200, kind: 'frame' } };
+      f.options.facts[701] = { name: 'Alone', type: 'Weapon Frame' };
+      f.items[701] = { ...f.items[200]!, hash: 701, categoryId: 'weapon-frame' };
+      expect((await f.publish(B, f.doc(200, 'Old text'))).status).toBe('done');
+      expect(f.live()).toMatchObject({ 700: { aliasOf: 200 }, 701: { aliasOf: 200 } });
+      joinPerks(f, 130, 200);
+      const read = <T>(path: string) => f.pub.read<T>(f.git.tree(f.git.head(D)!), path)!;
+      if (accepted) {
+        const config = read<AliasGroups>('config/alias-groups.json');
+        delete config.joined;
+        f.change(D, { 'config/alias-groups.json': config });
+      }
+      const marker = read<Record<string, string>>('live/pushed.json')[130]!;
+      const cleared = { ...f.doc(130, ''), text: {} };
+      const other = f.doc(123, 'New text');
+      f.change(D, { 'tooltips/130.json': cleared, ...(edit && { 'tooltips/123.json': other }) });
+      const expected = {
+        130: await clearedReviewHash(cleared, marker),
+        ...(edit && { 123: await publishableHash(other, f.aliases()) }),
+      };
+      await f.request(E, edit ? [123, 130] : [130], expected, { selection: 'whole' });
+      await f.pub.run();
+      expect(f.log(E)).toMatchObject({ status: 'done' });
+      expect((f.log(E) as { held?: unknown[] }).held ?? []).toEqual([]);
+      for (const hash of [130, 131, 200, 700, 701])
+        expect(f.live()[hash], `${hash}`).toBeUndefined();
+      expect(f.live()[123]).toMatchObject({
+        editor: { en: { main: edit ? 'New text' : 'Text 123' } },
+      });
+    },
+  );
+
+  it('alias groups: a joined perk keeps its row when the old group of its entry publishes', async () => {
+    const f = await driftSetup();
+    expect((await f.publish(B, f.doc(200, 'Old text'))).status).toBe('done');
+    f.remove(f.doc(141, 'Text 140'));
+    f.remove(f.doc(124, 'Text 123'));
+    joinPerks(f, 124, 200);
+    const before = f.live();
+    // Taking 124 out makes 123 pending by itself, with the same text: that changes no row.
+    const same = await f.publish(C, f.doc(123));
+    expect(same).toMatchObject({ status: 'unchanged' });
+    expect(same.held ?? []).toEqual([]);
+    expect(f.live()).toEqual(before);
+    expect(f.bundle().pushed[123]).toBe(await publishableHash(f.doc(123), f.aliases()));
+    expect((await f.publish(E, f.doc(124, 'Text 123'))).held ?? []).toEqual([]);
+    expect(f.live()).toMatchObject({
+      124: { editor: { en: { main: 'Text 123' } } },
+      200: { aliasOf: 124, aliasKind: 'name' },
+    });
+  });
+
+  it('alias groups: the old text of a perk that is a pointer by now holds nothing', async () => {
+    const f = await driftSetup();
+    const source = f.doc(1000, 'Text\nexport Extra (\nMore\n)');
+    expect((await f.publish(B, source)).status).toBe('done');
+    expect((await f.publish(C, f.doc(200, 'import Extra from 1000\nOld'))).status).toBe('done');
+    joinPerks(f, 130, 200);
+    expect((await f.publish(E, f.doc(130))).status).toBe('done');
+    expect(f.live()[200]).toMatchObject({ aliasOf: 130 });
+    const result = await f.publish(A.slice(0, -1) + '5', f.doc(1000, 'No part'));
+    expect(result).toMatchObject({ status: 'done' });
+    expect(result.held ?? []).toEqual([]);
+    expect(f.live()[1000]).toMatchObject({ editor: { en: { main: 'No part' } } });
+  });
+
+  it('alias groups: joining an entry that was never published blocks nothing', async () => {
+    const f = await driftSetup();
+    f.items[210] = { ...f.items[200]!, hash: 210, name: 'Fresh' };
+    f.options.facts[210] = { name: 'Fresh', type: 'Weapon Trait' };
+    expect((await f.publish(B, f.doc(200, 'Old text'))).status).toBe('done');
+    const row = f.live()[200];
+    f.change(D, { 'tooltips/210.json': f.doc(210) });
+    joinPerks(f, 210, 200);
+    const other = await f.publish(C, f.doc(123, 'New text'));
+    expect(other).toMatchObject({ status: 'done' });
+    expect(other.held ?? []).toEqual([]);
+    expect(f.live()[200]).toEqual(row);
+    expect((await f.publish(E, f.doc(210))).status).toBe('done');
+    expect(f.live()).toMatchObject({
+      200: { aliasOf: 210 },
+      210: { editor: { en: { main: 'Text 210' } } },
+    });
+  });
+
+  it('alias groups: a perk joined from another group waits for its new entry', async () => {
+    const f = await driftSetup();
+    const row = f.live()[124];
+    joinPerks(f, 130, 124);
+    const alone = await f.publish(B, f.doc(123, 'New text'), f.doc(200));
+    expect(alone.held).toMatchObject([{ hash: 123, code: 'refused' }]);
+    expect(alone.held![0]!.reason).toBe(
+      'Apps still show the published text of Thing (123) for Second (124), which no longer belongs with it. Publish Second (130) before or together with the changed text.',
+    );
+    expect(f.live()[200]).toBeDefined();
+    expect(f.live()[124]).toEqual(row);
+    const both = await f.publish(C, f.doc(123, 'New text'), f.doc(130));
+    expect(both).toMatchObject({ status: 'done' });
+    expect(both.held ?? []).toEqual([]);
+    expect(f.live()[124]).toMatchObject({ aliasOf: 130 });
+  });
+
+  /** 125 is a pointer to 123, joins this entry, and is taken out before the entry publishes. */
+  function undoneJoin(f: Drifted, main: number) {
+    if (main === 210) {
+      f.items[210] = { ...f.items[200]!, hash: 210, name: 'Fresh' };
+      f.options.facts[210] = { name: 'Fresh', type: 'Weapon Trait' };
+      f.change(D, { 'tooltips/210.json': f.doc(210) });
+    }
+    joinPerks(f, main, 125);
+    f.remove(f.doc(125, 'Text 123'));
+    const config = f.pub.read<AliasGroups>(f.git.tree(f.git.head(D)!), 'config/alias-groups.json')!;
+    delete config.joined;
+    f.change(D, { 'config/alias-groups.json': config });
+    expect(config.removed).toMatchObject({ 125: { canonical: main } });
+  }
+
+  it.each([
+    ['a new entry', 210],
+    ['a published entry', 130],
+  ])(
+    'alias groups: an undone join into %s leaves the row of the perk as it is',
+    async (_, main) => {
+      const f = await driftSetup();
+      const before = f.live();
+      expect(before[125]).toMatchObject({ aliasOf: 123 });
+      undoneJoin(f, main);
+      const result = await f.publish(B, f.doc(200));
+      expect(result).toMatchObject({ status: 'done' });
+      expect(result.held ?? []).toEqual([]);
+      // Only its name follows the game data, as for every perk that was taken out.
+      const { name } = f.options.facts[125]!;
+      expect({ ...f.live(), 200: undefined }).toEqual({
+        ...before,
+        125: { ...(before[125] as object), name },
+        200: undefined,
+      });
+    },
+  );
+
+  it('alias groups: an undone join leaves the pointers to the perk as they are', async () => {
+    const f = await driftSetup();
+    pickSandbox(f, 125);
+    f.options.aliases = { 701: { to: 125, kind: 'sandbox' } };
+    expect((await f.publish(C, f.doc(123, 'New text'))).status).toBe('done');
+    const before = f.live();
+    expect(before).toMatchObject({ 700: { aliasOf: 123 }, 701: { aliasOf: 123 } });
+    undoneJoin(f, 210);
+    expect((await f.publish(B, f.doc(200))).status).toBe('done');
+    for (const hash of [123, 700, 701]) expect(f.live()[hash], `${hash}`).toEqual(before[hash]);
+  });
+
+  it('alias groups: after an undone join, the perk holds its old entry until it publishes', async () => {
+    const f = await driftSetup();
+    undoneJoin(f, 210);
+    const changed = f.doc(123, 'New text');
+    const alone = await f.publish(B, changed, f.doc(200));
+    expect(alone.held).toMatchObject([{ hash: 123, code: 'refused' }]);
+    expect(alone.held![0]!.reason).toContain('Thing (123) for Fresh (125)');
+    expect(f.live()[125]).toMatchObject({ aliasOf: 123 });
+    const own = await f.publish(C, f.doc(125, 'Text 123'));
+    expect(own).toMatchObject({ status: 'done' });
+    expect(own.held ?? []).toEqual([]);
+    expect(f.live()[125]).not.toHaveProperty('aliasOf');
+    expect(f.live()[125]).toMatchObject({ editor: { en: { main: 'Text 123' } } });
+    expect((await f.publish(E, changed)).held ?? []).toEqual([]);
+    expect(f.live()[123]).toMatchObject({ editor: { en: { main: 'New text' } } });
+  });
+
+  it('alias groups: an entry is held while a perk taken out of the joined one shows its text', async () => {
+    const f = await driftSetup();
+    // Thing (123) loses its last member, gets the name of Second (130), and joins it.
+    f.remove(f.doc(141, 'Text 140'));
+    f.remove(f.doc(124, 'Text 123'), f.doc(125, 'Text 123'));
+    joinPerks(f, 130, 123);
+    const before = f.live();
+    const { held } = await f.publish(B, f.doc(130), f.doc(200));
+    expect(held).toMatchObject([{ hash: 130, code: 'refused' }]);
+    expect(held![0]!.reason).toBe(
+      'Apps still show the published text of Second (123) for Thing (124), Thing (125), which no longer belong with it. Publish those perks before or together with Second (130), which would replace it.',
+    );
+    expect(JSON.stringify({ ...f.live(), 200: undefined })).toBe(JSON.stringify(before));
+    const all = await f.publish(C, f.doc(130), f.doc(124, 'Text 123'), f.doc(125, 'Text 123'));
+    expect(all.held ?? []).toEqual([]);
+    expect(f.live()).toMatchObject({
+      123: { aliasOf: 130 },
+      124: { editor: { en: { main: 'Text 123' } } },
+    });
+  });
+
+  it('alias groups: holds only a join that would break a tooltip, whatever the site showed', async () => {
+    const f = await driftSetup();
+    const source = f.doc(200, 'Old text\nexport Extra (\nMore\n)');
+    expect((await f.publish(B, source)).status).toBe('done');
+    const reader = f.doc(1000, 'import Extra from 200\nReader');
+    expect((await f.publish(C, reader)).status).toBe('done');
+    joinPerks(f, 130, 200);
+    const before = f.live();
+    const { status, held } = await f.publish(E, f.doc(130), f.doc(123, 'New text'));
+    expect(status).toBe('done');
+    expect(held).toMatchObject([{ hash: 130, code: 'refused' }]);
+    expect(held![0]!.reason).toBe(
+      'Tooltip 1000 imports Extra from tooltip 200 on live, which would show this text, and this text has no Extra.',
+    );
+    expect(f.live()[123]).toMatchObject({ editor: { en: { main: 'New text' } } });
+    for (const hash of [130, 200, 1000]) expect(f.live()[hash]).toEqual(before[hash]);
+    // With that part, the join publishes.
+    const fixed = f.doc(130, 'Text 130\nexport Extra (\nMore\n)');
+    const F = A.slice(0, -1) + '5';
+    expect((await f.publish(F, fixed)).held ?? []).toEqual([]);
+    expect(f.live()[200]).toMatchObject({ aliasOf: 130 });
+  });
+
+  it('alias groups: a member the game data points elsewhere is held until it is taken out', async () => {
+    const f = await driftSetup();
+    const before = f.live();
+    f.options.aliases = { 125: { to: 130, kind: 'name' } };
+    const { held } = await f.publish(B, f.doc(123, 'New text'), f.doc(200));
+    expect(held).toMatchObject([{ hash: 123, code: 'refused' }]);
+    expect(held![0]!.reason).toContain(
+      'Take that perk out of the group, then publish Second (130) before or together',
+    );
+    expect(f.live()[125]).toEqual(before[125]);
+    // Taking it out copies no text, and its row follows with the entry Review lists.
+    const config = f.pub.read<AliasGroups>(f.git.tree(f.git.head(D)!), 'config/alias-groups.json')!;
+    const { by, at } = f.config.groups[123]!;
+    config.groups[123]!.members = [123, 124];
+    config.removed = { 125: { canonical: 123, by, at } };
+    f.change(D, { 'config/alias-groups.json': config });
+    const both = await f.publish(C, f.doc(123, 'New text'), f.doc(130));
+    expect(both.held ?? []).toEqual([]);
+    expect(f.live()).toMatchObject({ 124: { aliasOf: 123 }, 125: { aliasOf: 130 } });
+  });
+
+  it('alias groups: another main entry holds nothing for a perk that was taken out and fits', async () => {
+    const f = await driftSetup();
+    f.remove(f.doc(141, 'Text 140'));
+    f.remove(f.doc(124, 'Text 123'));
+    const config = f.pub.read<AliasGroups>(f.git.tree(f.git.head(D)!), 'config/alias-groups.json')!;
+    const { [123]: old, ...rest } = config.groups;
+    config.groups = { ...rest, 125: old! };
+    const tree = f.git.tree(f.git.head(D)!);
+    delete tree['tooltips/123.json'];
+    tree['config/alias-groups.json'] = f.git.writeBlob(encode(config));
+    const head = f.git.head(D)!;
+    f.git.cas(D, head, f.git.commit(head, tree, 'New main entry'));
+    const result = await f.publish(B, f.doc(125, 'New text'));
+    expect(result).toMatchObject({ status: 'done' });
+    expect(result.held ?? []).toEqual([]);
+    expect(f.live()).toMatchObject({ 123: { aliasOf: 125 }, 124: { aliasOf: 125 } });
+  });
+
+  it('alias groups: a clear reviewed from an old marker never removes a pointer', async () => {
+    const f = await driftSetup();
+    const old = f.doc(124, 'Before grouping');
+    const marker = await publishableHash(old, {});
+    const tree = f.git.tree(f.git.head(D)!);
+    const pushed = f.pub.read<Record<string, string>>(tree, 'live/pushed.json')!;
+    f.remove(f.doc(141, 'Text 140'));
+    f.remove(f.doc(124, ''));
+    f.change(D, {
+      'live/pushed.json': {
+        ...pushed,
+        124: marker,
+        200: await publishableHash(f.doc(200, 'Published'), {}),
+      },
+      'live/tooltips/124.json': old,
+      'live/tooltips/200.json': f.doc(200, 'Published'),
+      'tooltips/200.json': f.doc(200),
+    });
+    const pointer = f.live()[124];
+    const expected = {
+      124: await clearedReviewHash(f.doc(124, ''), marker),
+      200: await publishableHash(f.doc(200), f.aliases()),
+    };
+    await f.request(B, [124, 200], expected, { selection: 'whole' });
+    await f.pub.run();
+    expect(f.log(B)).toMatchObject({
+      status: 'done',
+      held: [{ hash: 124, code: 'refused', reason: expect.stringContaining('Reload the editor') }],
+    });
+    await f.request(C, [124], { 124: expected[124] });
+    await f.pub.run();
+    expect(f.log(C)).toMatchObject({
+      status: 'rejected',
+      error: expect.stringContaining('Reload the editor'),
+    });
+    expect(f.live()[124]).toEqual(pointer);
+  });
+
+  it('alias groups: a rename with the same sandbox perks holds nothing', async () => {
+    const f = await driftSetup();
+    const before = f.live();
+    for (const hash of [123, 124, 125]) f.items[hash]!.sandboxPerkHashes = [900];
+    f.rename(123);
+    const result = await f.publish(B, f.doc(123, 'New text'));
+    expect(result.status).toBe('done');
+    expect(result.held ?? []).toEqual([]);
+    expect(f.live()[124]).toEqual(before[124]);
   });
 
   it('alias groups: a marker from before the grouping counts for nothing in the editor', async () => {
@@ -5646,8 +6235,11 @@ export function registerPublisherContractTests(
     // Re-pinned for groups a perk has left: push passes the config's groups to mergeLivePerks, so
     // that perk keeps its live stub. With every grouped perk still fitting, as here, every byte is
     // the same.
+    // Re-pinned for a removed member's retained stub: push widens its aliases by the entry the
+    // stub shows, not the removal record's group. With no removals in the config, as here, every
+    // byte is the same.
     for (const [path, expected] of [
-      ['apps/worker/src/push.ts', '50312bc7c751a3d1254b7421fa32b73ba4419679'],
+      ['apps/worker/src/push.ts', '064ed22ed9fa7e1944703815fc750c18aecc3e54'],
       ['apps/worker/src/stamp.ts', 'debdbefc1657c970f27b1304e4c8ea509c54b4a1'],
     ]) {
       const content = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');

@@ -1907,7 +1907,10 @@ describe('scheduled batches (simulator)', () => {
         sourceUpdatedAt: new Date(Date.parse(enAt) - days * 86_400_000).toISOString(),
       };
       const base = tip({ text: { en: entry('reviewed', enAt), fr } });
-      const proposed = tip({ text: { en: entry('batch en', enAt), fr }, associated: [{ hash: 124, kind: 'related' as const }] });
+      const proposed = tip({
+        text: { en: entry('batch en', enAt), fr },
+        associated: [{ hash: 124, kind: 'related' as const }],
+      });
       const seed = async (f: Fixture) => {
         f.change(D, {
           'tooltips/123.json': base,
@@ -1966,7 +1969,7 @@ describe('scheduled batches (simulator)', () => {
     expect(g.receipts()).toHaveLength(0);
   });
 
-  it('the bundled runtime (lazy batch schema import) drains a batch and declares version 1', async () => {
+  it('the bundled runtime (lazy batch schema import) drains a batch and declares version 2', async () => {
     const dist = mkdtempSync(join(tmpdir(), 'batch-dist-'));
     roots.push(dist);
     execFileSync(process.execPath, ['scripts/publisher/build.mjs'], {
@@ -1975,7 +1978,7 @@ describe('scheduled batches (simulator)', () => {
       env: { ...process.env, PUBLISHER_DIST: dist },
     });
     const pin = JSON.parse(readFileSync(join(dist, 'PIN'), 'utf8'));
-    expect(pin.publisherVersion).toBe(1);
+    expect(pin.publisherVersion).toBe(2);
     // The runtime still reads these names; the live install a7b4f31bb declares exactly these.
     expect(pin.capabilities).toEqual([
       'elementTags',

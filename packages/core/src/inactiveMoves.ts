@@ -297,19 +297,25 @@ export function applyInactiveLive(
     if (!isMovedInactive(hash, selected)) continue;
     if ([1, 2, 3].includes(hash))
       throw new Error(`Global tooltip ${hash} is a required output input`);
-    erase(hash);
+    const gone = new Set([hash]);
     // A canonical removal also removes old live stubs, even if the generator no longer lists them.
     if (resolveAlias(hash, aliases) === hash)
       for (const [stub, value] of Object.entries(result))
         if (
-          (record(value) && value.aliasOf === hash) ||
+          Object.hasOwn(aliases, stub) &&
           // A derived removal takes only its own stubs: a row with its own text is another
-          // publication.
-          (!selected[key]!.derived &&
-            Object.hasOwn(aliases, stub) &&
-            resolveAlias(Number(stub), aliases) === hash)
+          // publication, unless a cleared entry's grouped perk only waited for it to publish. A
+          // perk Bungie removed may itself be such a perk, so that exception is for clears alone.
+          (!selected[key]!.derived ||
+            (selected[key]!.derived === 'cleared' &&
+              (aliases[stub]!.kind === 'name' || (record(value) && 'aliasOf' in value)))) &&
+          resolveAlias(Number(stub), aliases) === hash
         )
-          erase(Number(stub));
+          gone.add(Number(stub));
+    // Also the pointers to a perk that waited: they still name it, not this entry.
+    for (const [stub, value] of Object.entries(result))
+      if (record(value) && gone.has(Number(value.aliasOf))) gone.add(Number(stub));
+    gone.forEach(erase);
   }
   // Move-out markers stay absent until their own row re-adds them. Staged move-ins that are
   // still live remain available to unrelated publishers, exactly as the live file says.

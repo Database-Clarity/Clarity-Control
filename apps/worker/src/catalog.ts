@@ -35,6 +35,7 @@ const aliasItemSchema = itemSchema.extend({
   plugCategoryHash: hashSchema.optional(),
   baseHash: hashSchema.optional(),
   dimBaseHash: hashSchema.optional(),
+  sandboxPerkHashes: z.array(hashSchema).optional(),
 });
 const aliasItemsSchema = z.record(z.string(), aliasItemSchema);
 const categoriesSchema = z.array(

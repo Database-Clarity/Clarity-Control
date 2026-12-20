@@ -93,7 +93,7 @@ it('labels an enhanced version that changed alone, and links by its base', () =>
   const row = host.querySelector('section')!;
   expect(row.textContent).toContain('(Enhanced, stored');
   expect(row.textContent).toContain('Bungie nowEnhanced');
-  expect(row.querySelector('p a')!.getAttribute('href')).toBe('/t/20');
+  expect(row.querySelector('span > a')!.getAttribute('href')).toBe('/t/20');
 });
 
 it('counts the entries without a baseline in words', () => {

@@ -29,6 +29,17 @@ the publisher runtime reads them for its own checks, and so do Workers and insta
 the version. Deploy the Worker and install the publisher in either order, and roll either back one
 step: every combination reads the installed PIN as version 1 (or all 34 names).
 
+Publisher version 2 adds the optional `joined` map in `config/alias-groups.json` (perks a
+maintainer put into a group by hand) and keeps a grouped perk's published row until its main entry
+publishes. Older publishers and older Workers refuse a config that has the map, so install the
+publisher first, then the Worker, then the site. The Worker refuses a join until the installed PIN
+is version 2. After the first join, neither the publisher nor the Worker may go back to version 1
+code while the map is in the file: take every joined perk out of its group first, which also
+removes the map. A version 1 publisher also stops every publish ("Publish canonical ... before
+grouping") while a grouped perk has its own live row and its main entry was never published:
+publish or ungroup those first. If that main entry is already published, a version 1 publisher
+turns the waiting perk's row into a pointer with any publish.
+
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
 latest confirmed pair, its receipt and request blob OIDs,
@@ -263,8 +274,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `09119eabaf58bd5bdde4c159da7a869b2dcd8d5c` (v2).
-Runtime SHA-256: `25715beaa3548d8654597a52ebf391fa940d168ce1c03d27eaf8da571d63159f`.
+Current template source: `d8a1efe73c47c3e486201cd18c44c91fcf343361` (v2).
+Runtime SHA-256: `4e2e75ac141ccd8de049ab2cd2aaad897b3c08d6ff6ecc2f373a56d935999ace`.
 
 Publisher version 1 lowers `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -280,8 +291,8 @@ This includes set-bonus pieces, name relinks, armor-set-bonus categories and ali
 Publisher version 1 accepts the optional `removed`
 map in `config/alias-groups.json` (members a maintainer took out of a group). Older runtimes
 reject that key, so the Worker refuses `removeMember` until the installed PIN is version 1.
-A grouped perk that no longer fits its group (renamed or removed by Bungie) only leaves that
-group: every other publish goes on, and its published pointer stays as it is until a maintainer
+A grouped perk that no longer fits its group (removed by Bungie, moved to another category, or
+renamed while its sandbox perks differ from the main entry's) only leaves that group: every other publish goes on, and its published pointer stays as it is until a maintainer
 takes it out of the group or it publishes its own text. A main entry that no longer fits is held
 while its changed text would show on former members, also after they left the group, until they
 publish their own. An item list that lacks the facts of more than 5% of the grouped perks is

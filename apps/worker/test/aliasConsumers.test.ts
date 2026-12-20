@@ -10,6 +10,7 @@ import {
   exportLegacy,
   inactiveRemovalHash,
   legacyDatabaseSchema,
+  mergeLivePerks,
   migrateLegacy,
   parseMarkup,
   publishableHash,
@@ -144,6 +145,10 @@ afterEach(() => {
 });
 const aliases = () =>
   composeAliases(f.aliases, f.current()[aliasGroupsPath] as AliasGroups, items).aliases;
+const facts = () =>
+  Object.fromEntries(
+    Object.values(items).map(({ hash, name }) => [hash, { name, type: 'Weapon Trait' }]),
+  );
 const publish = async (hash = 124, expected?: string) =>
   f.request('/publish', 'POST', {
     opId: OP,
@@ -582,6 +587,50 @@ it('keeps a removed member live on rollback pushes until its own push', async ()
     700: { aliasOf: 124 },
   });
 });
+
+it.each(['stays', 'joined another', 'is a pointer in the game data'])(
+  'writes the rows the publisher writes after an undone join (its old entry %s)',
+  async (state) => {
+    const joined = state === 'joined another';
+    const pointer = state === 'is a pointer in the game data';
+    publisherConfig.enabled = false;
+    f.aliases = { 700: { to: 124, kind: 'sandbox' } };
+    for (const hash of [126, 127, 128]) items[hash] = { ...items[hash]!, name: `Other ${hash}` };
+    f.moveData({
+      [aliasGroupsPath]: groups(123, [123, 124]),
+      'tooltips/126.json': document(126, 'Entry text'),
+      'tooltips/127.json': document(127, 'Entry text'),
+      'tooltips/128.json': document(128, 'Independent text'),
+    });
+    expect((await f.request('/push-live', 'POST', { hashes: [123, 126, 127] })).status).toBe(200);
+    const before = structuredClone(f.live.perks) as Record<string, unknown>;
+    expect(before).toMatchObject({ 124: { aliasOf: 123 }, 700: { aliasOf: 123 } });
+    // 124 got the name of 126, joined it, and was taken out again.
+    items[124] = { ...items[124]!, name: 'Other 126' };
+    if (pointer) f.aliases = { ...f.aliases, 123: { to: 127, kind: 'sandbox' } };
+    if (joined) items[123] = { ...items[123]!, name: 'Other 127' };
+    const config: AliasGroups = {
+      ...(joined ? groups(127, [123, 127]) : emptyAliasGroups()),
+      removed: { 124: { canonical: 126, by, at } },
+    };
+    if (joined) config.groups[127]!.basis.name = 'Other 127';
+    f.moveData({
+      [aliasGroupsPath]: config,
+      'tooltips/124.json': document(124),
+      ...(joined && { 'tooltips/123.json': undefined }),
+    });
+    expect((await f.request('/push-live', 'POST', { hashes: [128] })).status).toBe(200);
+    const perks = f.live.perks as Record<string, unknown>;
+    // The publisher merges with the aliases of every perk, not only those in this push.
+    const all = { aliases: composeAliases(f.aliases, config, items).aliases, catalog: facts() };
+    const entries = { 128: perks[128] } as Parameters<typeof mergeLivePerks>[1];
+    const { removed, groups: grouped } = config;
+    const published = mergeLivePerks(before, entries, undefined, all, removed, grouped);
+    expect(perks).toEqual(published);
+    const shown = { aliasOf: pointer ? 127 : 123 };
+    expect(perks).toMatchObject({ 124: shown, 700: shown });
+  },
+);
 
 it.each([false, true])(
   'preserves an unrelated saved sandbox pick during a later push (empty groups=%s)',

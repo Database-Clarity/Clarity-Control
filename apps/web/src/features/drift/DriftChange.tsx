@@ -6,6 +6,7 @@ import { WordDiff } from '../../ui/diff';
 import { When } from '../../ui/When';
 import { DiffCaption } from '../history/DiffView';
 import { canonicalHash } from '../navigation/catalog';
+import { GroupJoinControl } from './GroupJoinControl';
 import { sameNameEntry } from './review';
 import styles from './Status.module.scss';
 
@@ -29,6 +30,9 @@ export function DriftChange({ changes, data }: { changes: DriftEntry[]; data: Ed
     () => (renamed === undefined ? undefined : sameNameEntry(renamed, data)),
     [renamed, data],
   );
+  // The entry itself has the new name, and the other one has a text to share.
+  const own = renames.find(({ tooltip }) => tooltip.hash === canonicalHash(tooltip.hash, data));
+  const joinable = own && twin !== undefined && !!data.bundle.tooltips[twin]?.text.en?.text.trim();
   const isEnhanced = (hash: number) => hash !== canonicalHash(hash, data);
   return (
     <>
@@ -42,10 +46,20 @@ export function DriftChange({ changes, data }: { changes: DriftEntry[]; data: Ed
         </p>
       ))}
       {twin !== undefined && (
-        <p>
-          Another entry already has this name:{' '}
-          <Link to={`/t/${twin}`}>{data.items[twin]?.name ?? twin}</Link> ({twin})
-        </p>
+        <div className={styles.withAction}>
+          <span>
+            Another entry already has this name:{' '}
+            <Link to={`/t/${twin}`}>{data.items[twin]?.name ?? twin}</Link> ({twin})
+          </span>
+          {joinable && (
+            <GroupJoinControl
+              member={own.tooltip.hash}
+              canonical={twin}
+              oldName={own.tooltip.bungieSnapshot?.name ?? own.name}
+              data={data}
+            />
+          )}
+        </div>
       )}
       {rewrites.map(({ tooltip, description }) => (
         <div key={tooltip.hash} className={styles.change}>

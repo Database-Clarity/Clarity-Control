@@ -10,23 +10,25 @@ const live = {
   capabilities: [...publisherVersion1Capabilities],
 };
 
-it('reads the live names-only PIN, and the new PIN, as version 1', () => {
+it('reads the live names-only PIN as version 1, and the new PIN as version 2', () => {
   expect(publisherVersion1Capabilities).toHaveLength(34);
   expect(pinVersion(live)).toBe(1);
   expect(pinVersion({ ...live, capabilities: [...live.capabilities].reverse() })).toBe(1);
   expect(pinVersion({ ...live, capabilities: [...live.capabilities, 'futureName'] })).toBe(1);
   const pinUrl = new URL('../../../scripts/publisher/template/.publisher/PIN', import.meta.url);
   const template = JSON.parse(readFileSync(pinUrl, 'utf8'));
-  expect(template.publisherVersion).toBe(1);
+  expect(template.publisherVersion).toBe(2);
   expect(template.capabilities).toEqual(publisherVersion1Capabilities);
-  expect(pinVersion(template)).toBe(1);
+  expect(pinVersion(template)).toBe(2);
   expect(pinVersion({ publisherVersion: 1 })).toBe(1);
   expect(pinVersion({ publisherVersion: 2, capabilities: [] })).toBe(2);
 });
 
 it('reads an older names-only PIN as version 0, so every version 1 check still refuses it', () => {
   for (const name of publisherVersion1Capabilities)
-    expect(pinVersion({ capabilities: live.capabilities.filter((other) => other !== name) })).toBe(0);
+    expect(pinVersion({ capabilities: live.capabilities.filter((other) => other !== name) })).toBe(
+      0,
+    );
   expect(pinVersion({ capabilities: ['elementTags', 'scheduledBatches'] })).toBe(0);
   expect(pinVersion({ capabilities: [] })).toBe(0);
   expect(pinVersion({})).toBe(0);
@@ -37,6 +39,5 @@ it('reads an older names-only PIN as version 0, so every version 1 check still r
 
 it('never falls back to the names when the version is present but invalid', () => {
   const invalid = [0, -1, 1.5, NaN, Infinity, -Infinity, '1', null, Number.MAX_SAFE_INTEGER + 1];
-  for (const publisherVersion of invalid)
-    expect(pinVersion({ ...live, publisherVersion })).toBe(0);
+  for (const publisherVersion of invalid) expect(pinVersion({ ...live, publisherVersion })).toBe(0);
 });

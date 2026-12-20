@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import {
   aliasGroupFactsDigest,
   aliasGroupsPath,
+  aliasJoinPreviewSchema,
+  composeAliases,
+  resolveAlias,
+  type SandboxPointers,
   emptyAliasGroups,
   migrateLegacy,
   parseMarkup,
@@ -750,15 +754,88 @@ it('also protects enhanced groups whose bases reach the group through generated 
   expect(writes).toHaveBeenCalledTimes(2);
 });
 
-it('refuses removing a member the generator has aliased since', async () => {
-  await put('.publisher/PIN', { publisherVersion: 1 });
-  await run([await intent()]);
-  generated = { 43: { to: 44, kind: 'frame' } };
-  await expect(run([{ op: 'removeMember', canonical: 42, member: 43 }])).rejects.toMatchObject({
-    status: 409,
-    message: 'The generator now aliases 43; it has no entry of its own',
+describe('a member the game data now points at another entry', () => {
+  beforeEach(async () => {
+    await put('tooltips/44.json', document(44, 'Other entry'));
+    await put('live/pushed.json', { 42: 'a'.repeat(64), 43: 'b'.repeat(64) });
+    await run([await intent()]);
+    await fillGroups();
+    generated = { 43: { to: 44, kind: 'frame' } };
+    writes.mockClear();
   });
-  expect(read('tooltips/43.json')).toBeNull();
+  it('leaves without a text of its own', async () => {
+    // What else uses its sandbox perk does not matter once it left.
+    items[43]!.sandboxPerkHashes = [900];
+    conflicts = { 900: [43, 44] };
+    const result = await run([{ op: 'removeMember', canonical: 42, member: 43 }]);
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(result.tooltip).toBeUndefined();
+    expect(read('tooltips/43.json')).toBeNull();
+    expect(read('live/pushed.json')!.value).not.toHaveProperty('43');
+    expect(result.config.removed).toHaveProperty('43');
+    expect(result.config.groups).not.toHaveProperty('42');
+    expect((await run()).issues).toEqual([]);
+  });
+  it('keeps ungrouping and another main entry refused until then', async () => {
+    for (const op of [
+      { op: 'ungroup', canonical: 42 },
+      { op: 'setCanonical', canonical: 42, to: 43 },
+    ] as const)
+      await expect(run([op])).rejects.toMatchObject({
+        status: 422,
+        message: 'Some perks no longer fit this group. Take these perks out of it first: Perk (43)',
+      });
+    expect(writes).not.toHaveBeenCalled();
+  });
+});
+
+describe('a changed perk and its sandbox perks', () => {
+  const leave = () => run([{ op: 'removeMember', canonical: 42, member: 43 }]);
+  const perks = (lists: Record<number, number[]>) => {
+    for (const [hash, list] of Object.entries(lists)) items[hash]!.sandboxPerkHashes = list;
+    conflicts = { 900: [42, 43, 46] };
+  };
+  beforeEach(async () => {
+    perks({ 42: [900, 901], 43: [901, 900] });
+    await run([await intent()]);
+    await fillGroups();
+  });
+  it.each([
+    ['the perk', () => (items[43]!.name = 'New name')],
+    ['the main entry', () => (items[42]!.name = 'New name')],
+  ])(
+    '%s was renamed, with the same sandbox perks: it still fits and stays',
+    async (_name, rename) => {
+      rename();
+      expect((await run()).issues).toEqual([]);
+      await expect(leave()).rejects.toMatchObject({
+        status: 422,
+        message: 'Sandbox perk 900 is shared with another inventory item; 43 stays grouped',
+      });
+    },
+  );
+  it.each<[string, () => unknown]>([
+    ['another list', () => ((items[43]!.name = 'New name'), perks({ 43: [900, 902] }))],
+    ['only a part of the list', () => ((items[43]!.name = 'New name'), perks({ 43: [900] }))],
+    [
+      'a renamed main entry with another list',
+      () => ((items[42]!.name = 'New name'), perks({ 42: [902] })),
+    ],
+    ['the same list in another category', () => (items[43]!.plugCategoryHash = 21)],
+  ])('%s: it no longer fits and can leave, whoever else shares the perk', async (_name, change) => {
+    change();
+    expect((await run()).issues).toHaveLength(1);
+    expect((await leave()).config.groups).not.toHaveProperty('42');
+  });
+  it('another list alone changes nothing for a perk that matches', async () => {
+    perks({ 43: [902] });
+    expect((await run()).issues).toEqual([]);
+  });
+  it('the same sandbox perks never admit a perk with another name', async () => {
+    items[44] = { ...item(44), name: 'New name', sandboxPerkHashes: [900] };
+    items[46] = { ...item(46), sandboxPerkHashes: [900] };
+    await expect(run([await intent('accept', [46, 44])])).rejects.toMatchObject({ status: 422 });
+  });
 });
 
 it('removes a member the generator now aliases the main entry to', async () => {
@@ -964,4 +1041,420 @@ it('refuses a new main entry that itself no longer fits', async () => {
   await expect(run([{ op: 'setCanonical', canonical: 42, to: 43 }])).rejects.toMatchObject({
     status: 422,
   });
+});
+
+describe('join a renamed perk into the entry that has its name', () => {
+  const join = (more: object = {}) =>
+    ({ op: 'join', canonical: 42, member: 45, ...more }) as AliasGroupOperation;
+  const enhance = (hash: number, baseHash: number, more: object = {}) => {
+    items[hash] = {
+      ...item(hash),
+      categoryId: 'weapon-trait-enhanced',
+      isEnhanced: true,
+      baseHash,
+      ...more,
+    };
+  };
+  async function preview(member = 45, canonical = 42, user = actor) {
+    const response = await aliasGroupsRoute(
+      new Request(`https://api.example/alias-groups?join=${member}&to=${canonical}`),
+      repo,
+      user,
+    );
+    return aliasJoinPreviewSchema.parse(await response.json());
+  }
+  beforeEach(async () => {
+    await put('.publisher/PIN', { publisherVersion: 2 });
+    await put('tooltips/42.json', document(42, 'Pulse'));
+    await put('tooltips/45.json', document(45, 'Underdog'));
+    await put('tooltips/44.json', document(44, 'Old group'));
+  });
+
+  it('makes the existing entry the main one, archives the old text, and changes nothing else', async () => {
+    // The joined perk has the lower hash: the entry that has the name stays the main entry.
+    await put('tooltips/41.json', document(41, 'Underdog'));
+    items[41] = item(41);
+    const before = new Map(files);
+    const shown = await preview(41);
+    expect(shown).toMatchObject({ head, missing: [], notes: [] });
+    expect(shown.pairs).toEqual([
+      { member: 41, canonical: 42, before: document(41, 'Underdog'), after: document(42, 'Pulse') },
+    ]);
+    expect(writes).not.toHaveBeenCalled();
+    const result = await run([join({ member: 41, acknowledgeConflicts: true })]);
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(result.config.groups).toMatchObject({
+      42: { members: [42, 41], basis: { name: 'Perk' }, by: { login: 'alice' } },
+    });
+    expect(result.affectedCanonicals).toEqual([41, 42]);
+    expect(read('tooltips/41.json')).toBeNull();
+    const [archive] = result.config.archives!;
+    expect(archive!.files).toEqual({
+      41: before.get('tooltips/41.json'),
+      42: before.get('tooltips/42.json'),
+    });
+    expect(files.get(`${archive!.path.slice(0, -5)}/41.json`)).toBe(before.get('tooltips/41.json'));
+    for (const [path, oid] of before)
+      if (path !== 'tooltips/41.json') expect(files.get(path), path).toBe(oid);
+    // Both ways back: the copy with Remove from group, and the old text with ungroup.
+    const state = { files: new Map(files), head };
+    expect((await run([{ op: 'removeMember', canonical: 42, member: 41 }])).tooltip).toEqual(
+      document(41, 'Pulse'),
+    );
+    ({ files, head } = state);
+    await run([{ op: 'ungroup', canonical: 42 }]);
+    expect(files.get('tooltips/41.json')).toBe(before.get('tooltips/41.json'));
+  });
+
+  it('adds it to the existing group, which stays restorable', async () => {
+    await run([{ ...(await intent()), acknowledgeConflicts: true } as AliasGroupOperation]);
+    const accepted = groups().archives![0]!;
+    const own = files.get('tooltips/45.json')!;
+    const result = await run([join({ acknowledgeConflicts: true })]);
+    expect(result.config.groups[42]!.members).toEqual([42, 43, 45]);
+    expect(result.config.archives!.at(-1)!.files).toEqual({ ...accepted.files, 45: own });
+    await run([{ op: 'ungroup', canonical: 42 }]);
+    expect(files.get('tooltips/45.json')).toBe(own);
+    expect(files.get('tooltips/43.json')).toBe(accepted.files[43]);
+  });
+
+  it.each([2, 3])(
+    'takes it out of the old group of %s perks it no longer fits first',
+    async (size) => {
+      const members = [44, 45, 46].slice(0, size);
+      for (const hash of members) items[hash] = { ...item(hash), name: 'Old name' };
+      await run([{ ...(await intent('accept', members)), acknowledgeConflicts: true } as never]);
+      await fillOld();
+      // Still in a group that fits, it has no entry of its own.
+      await expect(run([join()])).rejects.toMatchObject({
+        status: 422,
+        message: 'Old name (45) already shows the text of Old name (44). Reload the editor data',
+      });
+      items[45] = item(45);
+      writes.mockClear();
+      const { config } = await run([join()]);
+      expect(writes).toHaveBeenCalledTimes(1);
+      expect(config.groups[42]!.members).toEqual([42, 45]);
+      expect(config.groups[44]?.members).toEqual(size === 2 ? undefined : [44, 46]);
+      expect(config.archives).toHaveLength(size === 2 ? 2 : 3);
+      expect((await run()).issues).toEqual([]);
+      if (size === 3) await run([{ op: 'ungroup', canonical: 44 }]);
+    },
+  );
+
+  it('clears the memory of an earlier removal', async () => {
+    await run([{ ...(await intent('accept', [44, 45])), acknowledgeConflicts: true } as never]);
+    await run([{ op: 'removeMember', canonical: 44, member: 45 }]);
+    const { config } = await run([join({ acknowledgeConflicts: true })]);
+    expect(config.removed).toBeUndefined();
+  });
+
+  it('names what to do first when it is a main entry, or the entry itself no longer fits', async () => {
+    await run([{ ...(await intent('accept', [45, 46])), acknowledgeConflicts: true } as never]);
+    await expect(preview()).rejects.toMatchObject({
+      status: 422,
+      message:
+        'Perk (45) is the main entry of its group. Take these perks out of it first: Perk (46)',
+    });
+    await run([{ op: 'removeMember', canonical: 45, member: 46 }]);
+    await run([{ ...(await intent()), acknowledgeConflicts: true } as never]);
+    await fillOld();
+    for (const hash of [42, 45]) items[hash] = { ...item(hash), name: 'Renamed' };
+    await expect(preview()).rejects.toMatchObject({
+      status: 422,
+      message:
+        'Renamed (42) no longer fits its own group. Take these perks out of it first: Perk (43)',
+    });
+  });
+
+  it('joins enhanced versions that fit in the same commit', async () => {
+    enhance(52, 42);
+    enhance(55, 45);
+    await put('tooltips/52.json', document(52, 'Pulse enhanced'));
+    await put('tooltips/55.json', document(55, 'Underdog enhanced'));
+    const shown = await preview();
+    expect(shown.pairs.map(({ member, canonical }) => [member, canonical])).toEqual([
+      [45, 42],
+      [55, 52],
+    ]);
+    // The server saves only what the confirm named.
+    await expect(run([join({ acknowledgeConflicts: true })])).rejects.toMatchObject({
+      status: 409,
+    });
+    const enhanced = { canonical: 52, members: [55] };
+    writes.mockClear();
+    const { config } = await run([join({ acknowledgeConflicts: true, enhanced })]);
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(Object.values(config.groups).map(({ members }) => members)).toEqual([
+      [42, 45],
+      [52, 55],
+    ]);
+    expect([read('tooltips/45.json'), read('tooltips/55.json')]).toEqual([null, null]);
+    expect((await run()).issues).toEqual([]);
+  });
+
+  it('keeps the archived original of an enhanced version whose base left and joins again', async () => {
+    enhance(52, 42);
+    enhance(55, 45);
+    await put('tooltips/52.json', document(52, 'Pulse enhanced'));
+    await put('tooltips/55.json', document(55, 'Underdog enhanced'));
+    const original = files.get('tooltips/55.json')!;
+    const enhancedBy = (...members: number[]) =>
+      join({ acknowledgeConflicts: true, enhanced: { canonical: 52, members } });
+    await run([enhancedBy(55)]);
+    // Bungie renames the base, which leaves alone, and then names it back.
+    await fillOld();
+    items[45] = { ...item(45), name: 'Renamed' };
+    await run([{ op: 'removeMember', canonical: 42, member: 45 }]);
+    items[45] = item(45);
+    enhance(56, 45);
+    expect(read('tooltips/55.json')).toBeNull();
+    const { config } = await run([enhancedBy(55, 56)]);
+    expect(config.groups[52]!.members).toEqual([52, 55, 56]);
+    await run([{ op: 'ungroup', canonical: 52 }]);
+    expect(files.get('tooltips/55.json')).toBe(original);
+  });
+
+  it.each<[string, () => unknown, string]>([
+    ['the entry has none', () => enhance(55, 45), 'Perk (42) has no enhanced version'],
+    [
+      'it does not match',
+      () => (enhance(52, 42), enhance(55, 45, { plugCategoryHash: 21 })),
+      'it does not match Perk (52) in the game',
+    ],
+    [
+      'the other one has no text',
+      async () => {
+        enhance(52, 42);
+        enhance(55, 45);
+        await put('tooltips/55.json', document(55, 'Underdog enhanced'));
+      },
+      'Perk (52) has no English text',
+    ],
+  ])('joins only the base, and says so, when %s', async (_name, setup, why) => {
+    await setup();
+    const shown = await preview();
+    expect(shown.pairs).toHaveLength(1);
+    expect(shown.notes).toEqual([`The enhanced version Perk (55) keeps its own text: ${why}.`]);
+    const { config } = await run([join({ acknowledgeConflicts: true })]);
+    expect(Object.keys(config.groups)).toEqual(['42']);
+  });
+
+  it('refuses the whole join when its enhanced version leads a group', async () => {
+    enhance(52, 42);
+    enhance(55, 45);
+    enhance(56, 45);
+    await run([await intent('accept', [55, 56])]);
+    await expect(preview()).rejects.toMatchObject({
+      message:
+        'Perk (55) is the main entry of its group. Take these perks out of it first: Perk (56)',
+    });
+  });
+
+  it('names a language the entry lacks, and never takes the English away', async () => {
+    const translated = document(45, 'Underdog');
+    Object.assign(translated.text, { de: { ...translated.text.en, text: 'Deutsch' } });
+    await put('tooltips/45.json', translated);
+    expect((await preview()).missing).toEqual(['de']);
+    await expect(run([join()])).rejects.toMatchObject({
+      status: 422,
+      message: 'Another saved text gives way, and the entry has no de text; acknowledge it',
+    });
+    await put('tooltips/42.json', { ...document(42), text: {} });
+    for (const attempt of [preview(), run([join({ acknowledgeConflicts: true })])])
+      await expect(attempt).rejects.toMatchObject({
+        status: 422,
+        message: 'Perk (42) has no English text yet. Write it first, or keep both entries',
+      });
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => unknown, string | RegExp]>([
+    ['another name', () => (items[45]!.name = 'Other'), /does not fit/],
+    ['another category', () => (items[45]!.categoryId = 'armor-mod'), /does not fit/],
+    ['another kind', () => (items[45]!.plugCategoryHash = 21), /does not fit/],
+    ['no game data', () => delete items[45], 'Tooltip 45 is not in the game data'],
+    [
+      'a shared sandbox identity',
+      () => (conflicts = { 45: [42, 43] }),
+      'Perk (45) is a shared sandbox perk',
+    ],
+    [
+      'an entry the game data points elsewhere',
+      () => (generated = { 42: { to: 44, kind: 'frame' } }),
+      'Perk (42) shows the text of Perk (44); join that entry',
+    ],
+    [
+      'an entry in Inactive',
+      () => put('config/inactive.json', { 42: { by: 1, at: '2026-12-01T00:00:00Z' } }),
+      'Perk (42) is in Inactive. Move it out first',
+    ],
+    [
+      'an entry that imports the perk',
+      () => put('tooltips/42.json', document(42, 'import main from 45')),
+      'The text of Perk (42) imports Perk (45). Change that text first',
+    ],
+  ])('refuses %s without writing', async (_name, setup, message) => {
+    await setup();
+    for (const attempt of [() => preview(), () => run([join({ acknowledgeConflicts: true })])])
+      await expect(attempt()).rejects.toMatchObject({
+        status: 422,
+        message: typeof message === 'string' ? message : expect.stringMatching(message),
+      });
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it('is for maintainers, at the reviewed head, with the publisher that keeps the row', async () => {
+    const op = join({ acknowledgeConflicts: true });
+    for (const id of [2, 3, 4, 5, 7]) {
+      const user = { id, login: 'other' };
+      await expect(run([op], user)).rejects.toMatchObject({ status: 403 });
+      await expect(preview(45, 42, user)).rejects.toMatchObject({ status: 403 });
+    }
+    await expect(run([op], actor, sha(1))).rejects.toMatchObject({ status: 409 });
+    await expect(run([op, join({ member: 46 })])).rejects.toMatchObject({ status: 422 });
+    await expect(preview(42)).rejects.toMatchObject({ status: 400 });
+    expect(writes).not.toHaveBeenCalled();
+    const before = new Map(files);
+    writes.mockRejectedValueOnce(new RefRace('moved'));
+    await expect(run([op])).rejects.toMatchObject({ status: 409 });
+    expect(files).toEqual(before);
+    await put('.publisher/PIN', { publisherVersion: 1 });
+    await expect(run([op])).rejects.toMatchObject({
+      status: 409,
+      message: 'Joining perks needs the updated publisher',
+    });
+  });
+
+  it('refuses a perk that already joined, whatever else the request names', async () => {
+    await run([join({ acknowledgeConflicts: true })]);
+    for (const more of [{}, { enhanced: { canonical: 52, members: [55] } }])
+      await expect(run([join({ acknowledgeConflicts: true, ...more })])).rejects.toMatchObject({
+        status: 422,
+        message: 'Perk (45) already shows the text of Perk (42). Reload the editor data',
+      });
+    expect(writes).toHaveBeenCalledTimes(1);
+  });
+
+  it('names what to do first when the entry is a changed member of another group', async () => {
+    const members = [44, 42, 45];
+    for (const hash of members) items[hash] = { ...item(hash), name: 'Old name' };
+    await run([{ ...(await intent('accept', members)), acknowledgeConflicts: true } as never]);
+    await fillOld();
+    await put('tooltips/42.json', document(42, 'Pulse'));
+    for (const hash of [42, 45]) items[hash] = item(hash);
+    writes.mockClear();
+    for (const attempt of [preview(), run([join({ acknowledgeConflicts: true })])])
+      await expect(attempt).rejects.toMatchObject({
+        status: 422,
+        message:
+          'Perk (42) no longer fits the group of Old name (44). Take it out of that group first',
+      });
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a changed member',
+      [54, 52],
+      'Perk (52) no longer fits the group of Old name (54). Take it out of that group first',
+    ],
+    [
+      'a changed main entry',
+      [52, 54],
+      'Perk (52) no longer fits its own group. Take these perks out of it first: Old name (54)',
+    ],
+  ])('names what to do first when the enhanced entry is %s', async (_name, pair, message) => {
+    const old = { name: 'Old name' };
+    for (const hash of [42, 44]) items[hash] = { ...item(hash), ...old };
+    enhance(52, 42, old);
+    enhance(54, 44, old);
+    await run([{ ...(await intent('accept', [44, 42])), acknowledgeConflicts: true } as never]);
+    await run([await intent('accept', pair)]);
+    await fillOld();
+    // Bungie renames both versions, and only the base leaves its group.
+    items[42] = item(42);
+    enhance(52, 42);
+    enhance(55, 45);
+    await run([{ op: 'removeMember', canonical: 44, member: 42 }]);
+    await put('tooltips/42.json', document(42, 'Pulse'));
+    writes.mockClear();
+    await expect(preview()).rejects.toMatchObject({ status: 422, message });
+    const enhanced = { canonical: 52, members: [55] };
+    await expect(run([join({ acknowledgeConflicts: true, enhanced })])).rejects.toMatchObject({
+      status: 422,
+      message,
+    });
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  describe('with a sandbox perk both share', () => {
+    const at = '2026-12-01T00:00:00Z';
+    const pick = (to: number) =>
+      put('config/sandbox-pointers.json', {
+        version: 1,
+        pointers: { 900: { to, candidates: [42, 45], by: 1, at } },
+      });
+    const shows = async (hash: number) => {
+      const { config } = await run();
+      const pointers = read('config/sandbox-pointers.json')?.value as SandboxPointers | undefined;
+      const { aliases } = composeAliases({}, config, items, conflicts as never, pointers);
+      return resolveAlias(hash, aliases);
+    };
+    beforeEach(() => {
+      for (const hash of [42, 43, 45]) items[hash]!.sandboxPerkHashes = [900];
+      conflicts = { 900: [42, 43, 45] };
+    });
+
+    it.each([
+      ['the entry', 42, 42],
+      ['the joined perk', 45, 45],
+      ['nothing', undefined, 900],
+    ])('a join and its undo leave a pick of %s alone', async (_name, to, alone) => {
+      if (to) await pick(to);
+      const stored = files.get('config/sandbox-pointers.json');
+      expect(await shows(900)).toBe(alone);
+      await run([join({ acknowledgeConflicts: true })]);
+      expect(files.get('config/sandbox-pointers.json')).toBe(stored);
+      expect(await shows(900)).toBe(to ? 42 : 900);
+      const undone = await run([{ op: 'removeMember', canonical: 42, member: 45 }]);
+      expect(undone.config.joined).toBeUndefined();
+      expect(files.get('config/sandbox-pointers.json')).toBe(stored);
+      expect(await shows(900)).toBe(alone);
+    });
+
+    it('only a perk joined by hand may leave', async () => {
+      await run([{ ...(await intent()), acknowledgeConflicts: true } as AliasGroupOperation]);
+      await run([join({ acknowledgeConflicts: true })]);
+      const leave = (canonical: number, member: number) =>
+        run([{ op: 'removeMember', canonical, member }]);
+      await expect(leave(42, 43)).rejects.toMatchObject({ status: 422 });
+      // Another main entry keeps the record of every perk but itself.
+      await run([{ op: 'setCanonical', canonical: 42, to: 43, acknowledgeConflicts: true }]);
+      expect(Object.keys(groups().joined!)).toEqual(['45']);
+      const moved = { files: new Map(files), head };
+      expect((await leave(43, 45)).config.joined).toBeUndefined();
+      ({ files, head } = moved);
+      await run([{ op: 'setCanonical', canonical: 43, to: 45, acknowledgeConflicts: true }]);
+      expect(groups().joined).toBeUndefined();
+      ({ files, head } = moved);
+      await expect(leave(43, 42)).rejects.toMatchObject({ status: 422 });
+    });
+  });
+
+  /** Enough unchanged groups for one changed perk to be drift. */
+  async function fillOld() {
+    const config = groups();
+    const template = Object.values(config.groups)[0]!;
+    for (let hash = 1000; hash < 1040; hash += 2) {
+      for (const member of [hash, hash + 1])
+        items[member] = { ...item(member), name: `Filler ${hash}` };
+      config.groups[hash] = {
+        ...template,
+        members: [hash, hash + 1],
+        basis: { name: `Filler ${hash}`, categoryId: 'weapon-trait' },
+      };
+    }
+    await put(aliasGroupsPath, config);
+  }
 });

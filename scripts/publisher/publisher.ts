@@ -76,6 +76,7 @@ import {
   withEnhancedOriginFacts,
   type InactiveMoves,
   mergeLivePerks,
+  waitingRows,
   isTextlessDescription,
   tooltipSchema,
   permissionsSchema,
@@ -179,8 +180,9 @@ import {
   unloweredEntry,
 } from './consumerOutput.js';
 import {
-  changesPublished,
   composedEnhancedPairRewrites,
+  changesDeparted,
+  clearedPointerMessage,
   departedMainMessage,
   type DepartedMains,
   type DepartedPerk,
@@ -637,13 +639,19 @@ export class Publisher {
     );
   }
   /**
-   * Main entries whose published stubs still show their text on perks that do not belong with them
-   * any more: the members of a main entry that no longer fits its group, and perks a maintainer
-   * took out that have not published their own text. Read from the live rows. A member that
-   * changed itself keeps following a main entry that still fits. An entry Bungie removed takes its
-   * pointers along when its removal is published, so every other perk that shows its text counts.
+   * Main entries whose publish would change the text of perks that do not belong with them: the
+   * members of a main entry that no longer fits its group, perks a maintainer took out that have
+   * not published their own text, perks that wait for another main entry's publish, and members
+   * the generator points at another entry. Read from the live rows. A member that changed itself
+   * keeps following a main entry that still fits. One that fits may show the main entry's text,
+   * but a removal of that entry would take its row. An entry Bungie removed takes its pointers
+   * along when its removal is published, so every other perk that shows its text counts.
    */
-  private departedMains(tree: Tree, perks: LegacyInput['perks']): DepartedMains {
+  private departedMains(
+    tree: Tree,
+    perks: LegacyInput['perks'],
+    moves: InactiveMoves,
+  ): DepartedMains {
     const showing = new Map<number, DepartedPerk[]>();
     const raw = this.read<unknown>(tree, aliasGroupsPath);
     const { facts } = this.options;
@@ -656,35 +664,53 @@ export class Publisher {
       raw === undefined
         ? { version: 1 as const, groups: {}, rejected: {} }
         : aliasGroupsSchema.parse(raw);
-    const show = (main: number, hash: number, inGroup: boolean, clearedBy = hash) => {
+    const show = (main: number, perk: DepartedPerk) => {
       const list = showing.get(main) ?? [];
-      if (!list.some((perk) => perk.hash === hash))
-        showing.set(main, [...list, { hash, grouped: inGroup, clearedBy }]);
+      if (!list.some(({ hash }) => hash === perk.hash)) showing.set(main, [...list, perk]);
     };
-    const grouped = new Set(
-      issues.flatMap(({ canonical, member }) =>
-        member === undefined ? config.groups[canonical]!.members : [],
+    const home = new Map(
+      Object.entries(config.groups).flatMap(([main, { members }]) =>
+        members.map((hash) => [hash, Number(main)] as const),
       ),
     );
-    const removed = Object.keys(config.removed ?? {}).map(Number);
+    const changedMains = new Set(
+      issues.flatMap(({ canonical, member }) => (member === undefined ? canonical : [])),
+    );
+    const listed = [...home.keys(), ...Object.keys(config.removed ?? {}).map(Number)];
     let fitting: Aliases | undefined;
-    for (const hash of [...new Set([...grouped, ...removed])].sort((a, b) => a - b)) {
+    for (const hash of [...new Set(listed)].sort((a, b) => a - b)) {
       const row = perks[hash];
-      // A perk with an alias gets its pointer from it.
-      if (!row || !('aliasOf' in row) || row.aliasKind !== 'name' || aliases[hash]) continue;
+      if (!row || !('aliasOf' in row) || row.aliasKind !== 'name') continue;
+      const main = resolveAlias(row.aliasOf, aliases);
+      const clearedBy = resolveAlias(hash, aliases);
+      if (clearedBy === main) continue;
+      const grouped = home.get(hash) === row.aliasOf;
+      if (grouped && !changedMains.has(row.aliasOf) && !this.options.aliases[hash]) continue;
       fitting ??= fittingAliases(this.options.aliases, config, this.options.aliasFacts!.items!);
-      if (resolveAlias(hash, fitting) === row.aliasOf) continue;
-      show(row.aliasOf, hash, grouped.has(hash));
+      if (
+        !isMovedInactive(main, moves) &&
+        resolveAlias(hash, fitting) === resolveAlias(main, fitting)
+      )
+        continue;
+      // A perk gone from the game has to leave any group before Archive can confirm it.
+      const listed = !facts[hash] && home.has(hash);
+      show(main, { hash, grouped: grouped || listed, clearedBy, shown: row.aliasOf });
     }
     const published = (hash: number) => !!perks[hash] && !('aliasOf' in perks[hash]);
     for (const [key, row] of Object.entries(perks)) {
       if (!('aliasOf' in row) || facts[row.aliasOf] || !published(row.aliasOf)) continue;
       const hash = Number(key);
       const main = resolveAlias(hash, aliases);
+      const perk = {
+        hash,
+        grouped: !facts[hash] && home.has(hash),
+        clearedBy: hash,
+        shown: row.aliasOf,
+      };
       // The generator points it at another entry now: this publish follows it once that has text.
       if (main !== hash && main !== row.aliasOf) {
-        if (!published(main)) show(row.aliasOf, hash, false, main);
-      } else if (facts[hash] || tree[`tooltips/${hash}.json`]) show(row.aliasOf, hash, false);
+        if (!published(main)) show(row.aliasOf, { ...perk, clearedBy: main });
+      } else if (facts[hash] || tree[`tooltips/${hash}.json`]) show(row.aliasOf, perk);
     }
     return showing;
   }
@@ -2179,7 +2205,9 @@ export class Publisher {
         listPaused: () => publisher.removedPerks(tree, stored).paused,
         orphans: (removals) =>
           publisher.orphanedPointers(liveInput.perks, aliases, moves, removals),
-        departedMains: publisher.departedMains(tree, liveInput.perks),
+        departedMains: publisher.departedMains(tree, liveInput.perks, moves),
+        waiting: waitingRows(aliases, liveInput.perks),
+        isPointer: (hash) => 'aliasOf' in (liveInput.perks[hash] ?? {}),
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
         ...(associationParent && {
           checkAssociations: (document: Tooltip) =>
@@ -3666,6 +3694,11 @@ export class Publisher {
       tooltips.map((t) => t.hash),
       aliases,
     );
+    const pointer = tooltips.find(
+      ({ hash }) =>
+        moves[hash]?.derived === 'cleared' && 'aliasOf' in (inPlace.baseline.perks[hash] ?? {}),
+    );
+    if (pointer) return { error: clearedPointerMessage(pointer.hash), proposalRejected: true };
     const active = tooltips.filter((t) => !isMovedInactive(t.hash, moves));
     if (active.some(isTextlessDescription))
       return { error: 'Tooltip has no text to publish', proposalRejected: true };
@@ -3692,10 +3725,10 @@ export class Publisher {
       return { error: 'Missing generator facts', retryable: true };
     // A whole selection already held these rows.
     const selected = new Set(tooltips.map(({ hash }) => hash));
-    for (const [main, showing] of this.departedMains(tree, inPlace.baseline.perks)) {
+    for (const [main, showing] of this.departedMains(tree, inPlace.baseline.perks, allMoves)) {
       const document = tooltips.find(({ hash }) => hash === main);
       const left = showing.filter((perk) => !selected.has(perk.clearedBy));
-      if (document && left.length && changesPublished(this, tree, document, allMoves))
+      if (document && changesDeparted(this, tree, document, allMoves, left))
         return {
           error: departedMainMessage(main, left, this.options.facts, inPlace.baseline.perks),
           retryable: true,

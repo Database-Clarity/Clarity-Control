@@ -48,6 +48,8 @@ export interface PendingTooltip {
   /** The removal is of cleared English text or of a perk gone from the game, not of a move. */
   derived?: DerivedRemoval;
   inactiveAliases?: number[];
+  /** Grouped perks that show another text until this publishes; for a removal, those it removes. */
+  joined?: number[];
   /** The pending definition of a global row. */
   part?: GlobalPart;
   /** Only translations wait here: folded for editors, published by the translators. */
@@ -190,6 +192,7 @@ async function computePending(
 ): Promise<PendingTooltip[]> {
   const maintainer = isMaintainer();
   const moves = data.bundle.inactiveMoves ?? {};
+  const groups = data.bundle.aliasGroups;
   const sources = { ...data.bundle.tooltips };
   for (const key of Object.keys(moves)) {
     const hash = resolveAlias(Number(key), data.aliases);
@@ -213,6 +216,37 @@ async function computePending(
     const saved = digests[index]!;
     return marker !== undefined && marker !== saved.hash && marker !== saved.bare;
   });
+  // The bundle drops the marker of a perk that live shows as a pointer: a grouped perk that has
+  // one still shows its own text, until this entry publishes.
+  const ownRow = (hash: number) => data.bundle.pushed[hash] !== undefined;
+  // Without one, a perk joined by hand shows this entry already, or the group it was in before:
+  // then this entry's marker is from before the join. A publish covers every perk that had joined,
+  // so the ones that still wait are the latest.
+  const joinedLater = new Map<number, readonly number[]>(
+    await Promise.all(
+      tooltips.map(async (tooltip, index) => {
+        const { hash } = tooltip;
+        const marker = pushed[hash];
+        const joinedAt = (member: number) => Date.parse(groups!.joined![member]!.at);
+        const hidden = (groups?.groups[hash]?.members ?? [])
+          .filter(
+            (member) =>
+              groups!.joined?.[member] && data.aliases[member]?.to === hash && !ownRow(member),
+          )
+          .sort((a, b) => joinedAt(a) - joinedAt(b));
+        if (!hidden.length || marker === digests[index]!.hash) return [hash, []] as const;
+        if (marker === undefined || marker === digests[index]!.bare) return [hash, hidden] as const;
+        for (const first of hidden.keys()) {
+          const latest = hidden.slice(first);
+          const before = { ...data.aliases };
+          for (const member of latest) delete before[member];
+          const [old] = await fingerprintDigests([tooltip], activeAliases(before, moves));
+          if (old!.hash === marker) return [hash, latest] as const;
+        }
+        return [hash, []] as const;
+      }),
+    ),
+  );
   const removals = new Map(
     await Promise.all(
       [
@@ -234,7 +268,19 @@ async function computePending(
     const why = derived.get(tooltip.hash)?.why;
     const removing = !!why || isMovedInactive(tooltip.hash, moves);
     const saved = digests[index];
-    if ((removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker) return null;
+    const joined = (groups?.groups[tooltip.hash]?.members ?? []).filter(
+      (hash) =>
+        data.aliases[hash]?.to === tooltip.hash &&
+        (ownRow(hash) ||
+          (removing
+            ? groups!.joined?.[hash]
+            : joinedLater.get(tooltip.hash)!.some((member) => member === hash))),
+    );
+    // Once this entry's removal is published, its perks' rows are gone, and nothing waits.
+    const waiting =
+      !removing && pushedMarker === data.bundle.pushed[tooltip.hash] && joined.some(ownRow);
+    if ((removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker && !waiting)
+      return null;
     const item = data.items[tooltip.hash];
     const { lastSeen } = tooltip.archive ?? {};
     // Archive writes 'unknown' when it has no record of the category.
@@ -255,7 +301,8 @@ async function computePending(
       pushedMarker === data.bundle.pushed[tooltip.hash] &&
       !removing &&
       !restoring &&
-      !inactiveAliases.length;
+      !inactiveAliases.length &&
+      !joined.length;
     return {
       tooltip,
       name: item?.name ?? tooltip.custom?.name ?? lastSeen?.name ?? `Tooltip ${tooltip.hash}`,
@@ -266,6 +313,7 @@ async function computePending(
         !removing &&
         !restoring &&
         !inactiveAliases.length &&
+        !joined.length &&
         pushedMarker !== undefined &&
         saved.bare === pushedMarker,
       isNew: pushedMarker === undefined,
@@ -278,6 +326,7 @@ async function computePending(
           : {}),
       ...(why ? { derived: why } : {}),
       ...(inactiveAliases.length ? { inactiveAliases } : {}),
+      ...(joined.length ? { joined } : {}),
       ...(translationOnly
         ? listed
           ? { translationOnly: true as const }
@@ -326,6 +375,18 @@ export function toggleSelection(selected: ReadonlySet<number>, hash: number): Se
   const next = new Set(selected);
   if (!next.delete(hash)) next.add(hash);
   return next;
+}
+
+/** What a publish does to the perks that wait for this entry. */
+export function joinedNote({ joined = [], inactiveChange }: PendingTooltip, data: EditorData) {
+  const perks = new Intl.ListFormat('en').format(
+    joined.map((hash) => `${data.items[hash]?.name ?? 'Tooltip'} (${hash})`),
+  );
+  if (inactiveChange === 'remove') return `Publishing this also removes ${perks} from the apps.`;
+  const own = joined.every((hash) => data.bundle.pushed[hash] !== undefined);
+  return `Apps then show this text for ${perks} too${
+    own ? `, instead of ${joined.length === 1 ? 'its' : 'their'} own` : ''
+  }.`;
 }
 
 /** The server would take this row; a removed global or translation has no text either. */

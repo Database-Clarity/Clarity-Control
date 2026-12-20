@@ -36,7 +36,7 @@ import {
   type Classification,
 } from './kinds';
 import { isLane } from './lanes';
-import type { PendingTooltip } from './model';
+import { joinedNote, type PendingTooltip } from './model';
 import { LaneDetail, laneSentence } from './TranslationDetail';
 import type { Published } from './published';
 import { useDelayed } from './useDelayed';
@@ -111,7 +111,8 @@ export function Sentence({
     case 'No visible change':
       return (
         <p className={styles.sentence}>
-          <b>No visible change.</b> Players see the same text as now.
+          <b>No visible change.</b>{' '}
+          {entry.joined ? 'Its own text stays the same.' : 'Players see the same text as now.'}
           {classification.markupLines
             ? ` Only the markup changed (${count.format(classification.markupLines)} ${classification.markupLines === 1 ? 'line' : 'lines'}).`
             : ''}
@@ -716,6 +717,7 @@ function WholeDetail({
         </>
       )}
       {!diffEvidence && saverLine}
+      {entry.joined && data && <p className={styles.note}>{joinedNote(entry, data)}</p>}
       {entry.inactiveAliases?.length ? (
         <p className={styles.note}>
           Publishing this also applies the saved inactive decisions for alias hashes{' '}
