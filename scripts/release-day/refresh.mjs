@@ -33,6 +33,11 @@ const tests = ['compendium', 'manifest', 'navigation', 'preview'].map(
 );
 
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+// Through git, so a checkout's line endings are no change.
+const changed = () =>
+  git('-c', 'core.safecrlf=false', 'diff', '--name-only', 'HEAD', '--', ...Object.keys(files))
+    .split('\n')
+    .filter(Boolean);
 const read = () =>
   Object.fromEntries(
     Object.keys(files).map((file) => [
@@ -46,9 +51,8 @@ async function getJson(url) {
   return response.json();
 }
 
-/** What changed between two versions of one file, in one line. */
-export function describeChange(before, after, map) {
-  if (before.equals(after)) return 'unchanged';
+/** What changed between two versions of one file that git reports as changed, in one line. */
+function describeChange(before, after, map) {
   if (!map) return `changed (${before.length} to ${after.length} bytes)`;
   const [old, now] = [before, after].map((bytes) => JSON.parse(bytes.toString('utf8'))[map]);
   const same = (key) => JSON.stringify(old[key]) === JSON.stringify(now[key]);
@@ -61,7 +65,7 @@ export function describeChange(before, after, map) {
 }
 
 async function main() {
-  if (git('status', '--porcelain', '--', ...Object.keys(files)))
+  if (changed().length)
     throw new Error('A game-data file already has changes; commit or restore it first');
   const revision =
     process.argv[2] ??
@@ -79,11 +83,17 @@ async function main() {
     );
 
   const before = read();
+  // CI: the tests must not rewrite their snapshots.
+  const env = { ...process.env, CI: '1' };
   const node = (...args) =>
-    spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' }).status;
+    spawnSync(process.execPath, args, { cwd: root, env, stdio: 'inherit' }).status;
   const pin = new URL('./pin-generator.mjs', import.meta.url).href;
   for (const script of scripts)
     if (node('--import', pin, script) !== 0) throw new Error(`${script} failed`);
+  // The icon files are kept in the repository's own format.
+  const icons = Object.keys(files).filter((file) => files[file] === 'icons');
+  if (node('node_modules/prettier/bin/prettier.cjs', '--write', ...icons) !== 0)
+    throw new Error('Formatting the icon files failed');
   const after = read();
   for (const [file, map] of Object.entries(files))
     if (map && JSON.parse(after[file].toString('utf8')).source.manifestVersion !== version)
@@ -100,11 +110,16 @@ async function main() {
   ].some((status) => status !== 0);
 
   console.log('\nWhat changed');
-  for (const [file, map] of Object.entries(files))
-    console.log(`  ${file}: ${describeChange(before[file], after[file], map)}`);
+  const touched = changed();
+  for (const [file, map] of Object.entries(files)) {
+    const note = touched.includes(file)
+      ? describeChange(before[file], after[file], map)
+      : 'unchanged';
+    console.log(`  ${file}: ${note}`);
+  }
   console.log(`\nTests: ${failed ? 'FAILED, see above' : 'passed'}`);
   console.log(`\nLeft to do
-  1. ${failed ? 'Fix the failing tests. A changed count in the shipped precomputed census is expected when the match cache changed: check it, then update the test.' : 'Read the diff and commit it.'}
+  1. ${failed ? 'Fix the failing tests. A changed count in the shipped precomputed census follows the links saved since the last refresh: check it, then update the test.' : 'Read the diff and commit it.'}
   2. Install the publisher, so it uses the new item list (scripts/publisher/README.md).
   3. Deploy the web app.`);
   if (failed) process.exitCode = 1;
