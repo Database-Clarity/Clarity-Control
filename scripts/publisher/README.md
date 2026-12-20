@@ -29,6 +29,14 @@ the publisher runtime reads them for its own checks, and so do Workers and insta
 the version. Deploy the Worker and install the publisher in either order, and roll either back one
 step: every combination reads the installed PIN as version 1 (or all 34 names).
 
+Publisher version 2 adds the optional `joined` map in `config/alias-groups.json` (perks a
+maintainer put into a group by hand) and keeps a grouped perk's published row until its main entry
+publishes. Older publishers and older Workers refuse a config that has the map, so install the
+publisher first, then the Worker, then the site. The Worker refuses a join until the installed PIN
+is version 2. After the first join, neither the publisher nor the Worker may go back to version 1
+code while the map is in the file: take every joined perk out of its group first, which also
+removes the map.
+
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
 latest confirmed pair, its receipt and request blob OIDs,
@@ -245,8 +253,8 @@ This includes set-bonus pieces, name relinks, armor-set-bonus categories and ali
 Publisher version 1 accepts the optional `removed`
 map in `config/alias-groups.json` (members a maintainer took out of a group). Older runtimes
 reject that key, so the Worker refuses `removeMember` until the installed PIN is version 1.
-A grouped perk that no longer fits its group (renamed or removed by Bungie) only leaves that
-group: every other publish goes on, and its published pointer stays as it is until a maintainer
+A grouped perk that no longer fits its group (removed by Bungie, moved to another category, or
+renamed while its sandbox perks differ from the main entry's) only leaves that group: every other publish goes on, and its published pointer stays as it is until a maintainer
 takes it out of the group or it publishes its own text. A main entry that no longer fits is held
 while its changed text would show on former members, also after they left the group, until they
 publish their own. An item list that lacks the facts of more than 5% of the grouped perks is

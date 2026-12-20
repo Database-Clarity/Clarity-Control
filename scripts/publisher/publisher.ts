@@ -178,7 +178,6 @@ import {
   unloweredEntry,
 } from './consumerOutput.js';
 import {
-  changesPublished,
   composedEnhancedPairRewrites,
   changesDeparted,
   clearedPointerMessage,

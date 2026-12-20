@@ -6,9 +6,18 @@ A changed name means Bungie replaced or renamed the perk: those rows come first,
 another entry that already has the new name in the same category. Snapshots from before names
 were stored compare the description only.
 
+On such a row a maintainer can **join** the renamed perk into the entry that has its name
+(`GroupJoinControl.tsx`). The server answers with both texts for each pair of perks, the enhanced
+versions included, and one save puts the perk in the group, archives its old file, and takes it out
+of the group it was in. The entry's text wins in every language. The perk's published row stays
+until the entry is published from Review, which lists it for that. "Remove from group" undoes a
+join: the perk gets a copy of the entry's text, and its old text is in its History.
+
 Maintainers also see **Changed groups** first: grouped perks that no longer fit their
-group (`groupDrift.ts`). Such a perk only leaves its own group. Nothing is saved, and its
-published row keeps following the group's main entry until it publishes its own text.
+group (`groupDrift.ts`), each with "Remove from group". Such a perk only leaves its own group.
+Nothing is saved, and its published row keeps following the group's main entry until it publishes
+its own text. A changed name or description alone does not count while the perk's full list of
+sandbox perks is the same as the main entry's.
 
 An editor entry has one row: its enhanced versions share it, and aliases and group members are
 excluded. Custom tooltips without manifest facts are excluded too. Tooltips with English text
