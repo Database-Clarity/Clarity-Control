@@ -3,9 +3,10 @@ import { showcaseCategory, showcaseName, showcaseTooltipHash, type Tooltip } fro
 import type { EditorData } from '../../stores/data';
 import { armorStatCategory, classifyItem } from '../compendium/itemClassification';
 import { activityDisplay } from '../../services/activityLabels';
-import { artifactOrder, artifactSeasons } from '../../services/artifactLabels';
 import { categoryDisplay } from '../../services/categoryLabels';
+import { categorySchema, type Category } from '../../services/generatorSchema';
 import { classifiedCategory, exoticWeaponsCategory, finderCategoryId, groupedSection, itemFor, navigationGroups } from './catalog';
+import { groupIcon } from './groupIcons';
 import { links, visibleLinks, workspaceMenu, workspacePath } from './links';
 import { warmStepIcons } from './stepIcons';
 import { createStepping, createWheelStepper, type Entry, parseScope, resolvePlace, scopeValue, stepTarget, tooltipPath, wheelStep } from './stepping';
@@ -294,15 +295,35 @@ describe('Stat-only Armor Mods', () => {
 
 
 describe('Artifact Perks', () => {
-  // Real manifest hashes (manifest-facts.json): Armorsmith is offered by the sockets of Encrypted
-  // Data Disk and Queensfoil Censer, Dielectric by Encrypted Data Disk only, and Unstoppable Bow
-  // by no current artifact (an earlier Implement of Curiosity definition).
+  // Real manifest hashes: Armorsmith is offered by the sockets of Encrypted Data Disk and
+  // Queensfoil Censer, Dielectric by Encrypted Data Disk only, and Unstoppable Bow by no current
+  // artifact (an earlier Implement of Curiosity definition).
+  const disk = {
+    hash: 1014202826,
+    name: 'Encrypted Data Disk',
+    icon: '/common/destiny2_content/icons/d567549c87bb8fb18c1972027341a5f4.jpg',
+    perks: [2903198437, 2903198438],
+  };
+  const censer = { hash: 3518286241, name: 'Queensfoil Censer', perks: [2903198437] };
+  const withArtifacts = (artifacts: Category['artifacts']) =>
+    ({
+      ...artifactData,
+      categories: artifactData.categories.map((category) =>
+        category.id === 'armor-mod-seasonal' ? { ...category, artifacts } : category,
+      ),
+    }) as EditorData;
   const perk = (hash: number, name: string) => item(hash, name, 'armor-mod-seasonal');
   const artifactData = {
     ...data,
     categories: [
       ...categories,
-      { id: 'armor-mod-seasonal', label: 'Armor Mod Seasonal', group: 'Armor', order: 50 },
+      {
+        id: 'armor-mod-seasonal',
+        label: 'Armor Mod Seasonal',
+        group: 'Armor',
+        order: 50,
+        artifacts: [disk, censer],
+      },
     ].map((category) => ({ ...category, ...categoryDisplay(category.id) })),
     items: {
       2903198437: perk(2903198437, 'Armorsmith'),
@@ -336,16 +357,32 @@ describe('Artifact Perks', () => {
     expect(grouped.groupLabel).toBe('Artifact');
   });
 
-  it('orders artifacts newest season first, an unregistered (newer) artifact before them all', () => {
-    const known = Object.entries(artifactSeasons)
-      .sort(([, a], [, b]) => b - a)
-      .map(([hash]) => artifactOrder(Number(hash)));
-    expect(known).toEqual([...known].sort((a, b) => a - b));
-    expect(Object.keys(artifactSeasons).map(Number).sort()).toEqual(
-      [23349941, 1014202826, 1504442987, 3518286241, 2180638678, 1770364095, 3821685388].sort(),
+  it('shows an invented eighth artifact first, with its icon, from the generator data alone', () => {
+    const known = [disk, censer, ...[4, 5, 6, 7, 8].map((hash) => ({ ...censer, hash }))];
+    const invented = {
+      hash: 4000000001,
+      name: 'Invented Artifact',
+      icon: '/common/destiny2_content/icons/invented.jpg',
+      perks: [2903198437, 4217417021],
+    };
+    const next = withArtifacts(
+      categorySchema.shape.artifacts.parse(JSON.parse(JSON.stringify([invented, ...known]))),
     );
-    expect(artifactOrder(42)).toBeLessThan(Math.min(...known));
-    expect(artifactOrder(undefined)).toBeGreaterThan(Math.max(...known));
+    const grouped = groupedSection(section('armor-mod-seasonal', next)!, next)!;
+    expect(grouped.groups.map((group) => group.id)).toEqual(
+      [invented, ...known].map(({ hash }) => String(hash)),
+    );
+    expect(grouped.groups[0]!.label).toBe('Invented Artifact');
+    expect(names(grouped.groups[0]!.entries)).toEqual([2903198437, 4217417021]);
+    expect(groupIcon(grouped, '4000000001')).toBe(invented.icon);
+    expect(groupIcon(grouped, '1014202826')).toBe(disk.icon);
+    expect(groupIcon(grouped, '3518286241')).toBeUndefined();
+  });
+
+  it('lists every perk under "No current artifact" while the catalog has no artifact list', () => {
+    const old = withArtifacts(undefined);
+    const grouped = groupedSection(section('armor-mod-seasonal', old)!, old)!;
+    expect(grouped.groups.map((group) => [group.id, group.entries.length])).toEqual([['none', 3]]);
   });
 });
 

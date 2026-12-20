@@ -922,6 +922,17 @@ it('reuses unchanged content after transport/commit metadata changes without byp
   };
   const source = { ...f.source, fetchedAt: '2026-11-04T00:00:00Z' };
   expect(matchingInputs(editor, source)).toEqual(matchingInputs(f.editor, f.source));
+  // The finder's artifact lists leave the shipped cache key byte-identical.
+  const listed = {
+    ...editor,
+    categories: editor.categories.map((c) => ({
+      ...c,
+      artifacts: [{ hash: 1, name: 'Artifact', perks: [100] }],
+    })),
+  };
+  expect(JSON.stringify(matchingInputs(listed, source))).toBe(
+    JSON.stringify(matchingInputs(f.editor, f.source)),
+  );
   const before = displayMatches(
     f.editor,
     f.source,
