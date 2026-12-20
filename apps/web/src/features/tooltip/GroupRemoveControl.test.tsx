@@ -247,7 +247,7 @@ it('says which entry a perk shows once the game data points it elsewhere', async
       ...useDataStore.getState().data!,
       items: { 42: item(42), 43: item(43), 50: { ...item(50), name: 'Other entry' } },
       aliases: { 43: { to: 50, kind: 'name' } },
-    } as EditorData,
+    } as unknown as EditorData,
   });
   await render();
   await act(async () => button('Remove from group').click());
