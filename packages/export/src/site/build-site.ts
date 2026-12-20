@@ -102,7 +102,19 @@ export type SiteNotice = {
   message: string;
   /** The engine's own notice (kind `compile`), as index.json lists it. */
   detail?: Record<string, unknown>;
+  /** A file that did not update: since when, the run that says why, and whether trying again helps. */
+  failed?: { since: string; run?: string; retry: boolean };
 };
+
+/** Kinds that mean a file did not update. A freeze is protection, not a failure. */
+const failureKinds = new Set<SiteNotice['kind']>([
+  'invalid-config',
+  'over-limit',
+  'build-failed',
+  'carried-forward',
+  'not-published',
+  'budget',
+]);
 
 const snapshotNames = ['engine.mjs', 'input.json', 'identical.json', 'catalog.json'] as const;
 
@@ -714,7 +726,10 @@ export async function buildSite(options: Record<string, string>) {
     pool.close();
   }
 
+  /** URLs that failed for want of time or a crashed process: the same input can still build. */
+  const retryable = new Set<string>();
   for (const entry of skipped) {
+    for (const { path } of entry.urls) retryable.add(path);
     results.delete(entry.key!);
     // Killed at the budget or never started: it keeps its old place (it goes first next run).
     const before = lastAttempt(entry);
@@ -743,6 +758,8 @@ export async function buildSite(options: Record<string, string>) {
             : result.reason === 'crashed'
               ? 'Build process crashed'
               : 'Build failed';
+      if (result.reason === 'timeout' || result.reason === 'crashed')
+        for (const { path } of entry.urls) retryable.add(path);
       await carryOrDropAll(entry, 'build-failed', `${label}: ${result.error}`);
       continue;
     }
@@ -948,6 +965,24 @@ export async function buildSite(options: Record<string, string>) {
     attempts,
     snapshots,
   };
+  const failures = notices.filter((notice) => failureKinds.has(notice.kind));
+  if (failures.length) {
+    // A failure keeps the time it began while it lasts.
+    const before = previousUrl
+      ? await fetchBytes(`${previousUrl}_build/notices.json`)
+          .then((bytes) => JSON.parse(new TextDecoder().decode(bytes)) as SiteNotice[])
+          .catch(() => [])
+      : [];
+    for (const notice of failures)
+      notice.failed = {
+        since:
+          before.find(
+            (old) => old.failed && old.project === notice.project && old.path === notice.path,
+          )?.failed?.since ?? nowIso,
+        run: process.env.GITHUB_RUN_ID,
+        retry: retryable.has(notice.path ?? ''),
+      };
+  }
   put('_build/status.json', encoder.encode(json(status)));
   put('_build/notices.json', encoder.encode(json(notices)));
   put('_build/manifest.json', encoder.encode(json(manifest)));

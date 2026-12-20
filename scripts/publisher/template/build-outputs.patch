@@ -1,8 +1,8 @@
 diff --git a/.github/workflows/build-outputs.yml b/.github/workflows/build-outputs.yml
-index 7151030ef8d38e0f954b445731b011f2a7d6fb42..1e50393139790eb54458c538b4ba83d174967a47 100644
+index 7151030ef8d38e0f954b445731b011f2a7d6fb42..83e53cafae334644520bad2c235b6ef00228d1fc 100644
 --- a/.github/workflows/build-outputs.yml
 +++ b/.github/workflows/build-outputs.yml
-@@ -1,166 +1,259 @@
+@@ -1,166 +1,274 @@
 -# Reusable build of every consumer output (spec section 3). Installed on the `converter` branch of
 -# Database-Clarity/Live-Clarity-Database and called as
 -#   Database-Clarity/Live-Clarity-Database/.github/workflows/build-outputs.yml@converter
@@ -193,6 +193,11 @@ index 7151030ef8d38e0f954b445731b011f2a7d6fb42..1e50393139790eb54458c538b4ba83d1
 +        type: string
 +        required: false
 +        default: ''
++      retry:
++        description: Automatic retry (main.yml dispatch only); files that are already built stay as they are.
++        type: boolean
++        required: false
++        default: false
 +
 +jobs:
 +  handoff:
@@ -296,14 +301,20 @@ index 7151030ef8d38e0f954b445731b011f2a7d6fb42..1e50393139790eb54458c538b4ba83d1
 +          NODE
 +          node editor-data/.publisher/verify-publication.mjs converter editor-data
 +      - name: Build the legacy files, deploy them to live, and write the publish pin
++        id: build
 +        env:
 +          RUN_ID: ${{ github.run_id }}
 +          RUN_ATTEMPT: ${{ github.run_attempt }}
++          RETRY: ${{ inputs.retry }}
 +        run: >-
 +          node converter/.exports/legacy-job.mjs run
 +          --converter converter --live live --pins pins
 +          --vocab editor-data/exports/legacy-vocab.json
-+          --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT"
++          --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT" --retry "$RETRY"
++      # The editor tells maintainers why a build failed from the name of the failed step.
++      - name: Stop because Bungie's data could not be loaded
++        if: steps.build.outputs.bungie == 'failed'
++        run: exit 1
 +
 +  site:
 +    needs: [handoff, legacy]
@@ -424,7 +435,11 @@ index 7151030ef8d38e0f954b445731b011f2a7d6fb42..1e50393139790eb54458c538b4ba83d1
 +          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 +          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 +          PAGES_PROJECT: ${{ vars.PAGES_PROJECT }}
-+        run: >-
-+          npx -y wrangler@4.153.0 pages deploy "$RUNNER_TEMP/site"
-+          --project-name "$PAGES_PROJECT" --branch main
-+          --commit-hash "$GITHUB_SHA" --commit-message "data site build" --commit-dirty=true
++        run: |
++          for pause in 15 60 0; do
++            npx -y wrangler@4.153.0 pages deploy "$RUNNER_TEMP/site" \
++              --project-name "$PAGES_PROJECT" --branch main \
++              --commit-hash "$GITHUB_SHA" --commit-message "data site build" --commit-dirty=true && exit 0
++            sleep "$pause"
++          done
++          exit 1

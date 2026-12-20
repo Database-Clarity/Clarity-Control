@@ -22,6 +22,11 @@ on:
         type: string
         required: false
         default: ''
+      retry:
+        description: Automatic retry (main.yml dispatch only); files that are already built stay as they are.
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   handoff:
@@ -125,14 +130,20 @@ jobs:
           NODE
           node editor-data/.publisher/verify-publication.mjs converter editor-data
       - name: Build the legacy files, deploy them to live, and write the publish pin
+        id: build
         env:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          RETRY: ${{ inputs.retry }}
         run: >-
           node converter/.exports/legacy-job.mjs run
           --converter converter --live live --pins pins
           --vocab editor-data/exports/legacy-vocab.json
-          --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT"
+          --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT" --retry "$RETRY"
+      # The editor tells maintainers why a build failed from the name of the failed step.
+      - name: Stop because Bungie's data could not be loaded
+        if: steps.build.outputs.bungie == 'failed'
+        run: exit 1
 
   site:
     needs: [handoff, legacy]
@@ -253,7 +264,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           PAGES_PROJECT: ${{ vars.PAGES_PROJECT }}
-        run: >-
-          npx -y wrangler@4.153.0 pages deploy "$RUNNER_TEMP/site"
-          --project-name "$PAGES_PROJECT" --branch main
-          --commit-hash "$GITHUB_SHA" --commit-message "data site build" --commit-dirty=true
+        run: |
+          for pause in 15 60 0; do
+            npx -y wrangler@4.153.0 pages deploy "$RUNNER_TEMP/site" \
+              --project-name "$PAGES_PROJECT" --branch main \
+              --commit-hash "$GITHUB_SHA" --commit-message "data site build" --commit-dirty=true && exit 0
+            sleep "$pause"
+          done
+          exit 1

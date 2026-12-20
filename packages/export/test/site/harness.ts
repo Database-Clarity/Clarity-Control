@@ -118,7 +118,8 @@ function fastImportCommit(
     if (content === null) {
       chunks.push(Buffer.from(`D ${path}\n`, 'utf8'));
     } else {
-      const bytes = typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content);
+      const bytes =
+        typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content);
       chunks.push(Buffer.from(`M 100644 inline ${path}\ndata ${bytes.length}\n`, 'utf8'));
       chunks.push(bytes);
       chunks.push(Buffer.from('\n', 'utf8'));
@@ -195,7 +196,12 @@ function loadTemplates(): Promise<CachedTemplates> {
       liveFiles,
       `Deploying to live from @ Database-Clarity/Live-Clarity-Database@${defaultConverterSha} 🚀`,
     );
-    fastImportCommit(defaultLcdRepo, 'export-pins', { 'README.md': '# export-pins\n' }, 'export-pins');
+    fastImportCommit(
+      defaultLcdRepo,
+      'export-pins',
+      { 'README.md': '# export-pins\n' },
+      'export-pins',
+    );
     return {
       generatorRepo,
       generatorSha,
@@ -360,6 +366,8 @@ export class Harness {
     vocab,
     checkouts,
     editManifest,
+    retry = false,
+    env,
   }: {
     runId?: string;
     attempt?: string;
@@ -368,6 +376,9 @@ export class Harness {
     checkouts?: { converter: string; live: string; pins: string };
     /** Changes the written manifest file (`inventoryItem`, `sandboxPerk`) before the run. */
     editManifest?: (manifest: Record<string, Record<string, unknown>>) => void;
+    /** An automatic retry (main.yml started by the editor's Worker). */
+    retry?: boolean;
+    env?: NodeJS.ProcessEnv;
   } = {}): RunResult {
     const dirs = checkouts ?? this.legacyCheckouts();
     const manifestFile = join(this.root, `manifest-${manifest}.json`);
@@ -402,13 +413,14 @@ export class Harness {
       '--result',
       join(this.root, `legacy-${runId}-${attempt}.json`),
     ];
+    if (retry) args.push('--retry', 'true');
     if (vocab) {
       const path = join(this.root, `vocab-${runId}.json`);
       writeFileSync(path, JSON.stringify({ presets: vocab }));
       args.push('--vocab', path);
     }
     // As in the workflow: the converter checkout's own `.exports/legacy-job.mjs`.
-    const run = this.node(join(dirs.converter, '.exports', 'legacy-job.mjs'), args);
+    const run = this.node(join(dirs.converter, '.exports', 'legacy-job.mjs'), args, env);
     const resultPath = join(this.root, `legacy-${runId}-${attempt}.json`);
     if (existsSync(resultPath)) run.result = JSON.parse(readFileSync(resultPath, 'utf8'));
     return run;
@@ -423,7 +435,7 @@ export class Harness {
   }
 
   /** The site job: locate, build, then the (simulated) atomic Pages deploy when build says so. */
-  siteRun({ extra = [] }: { extra?: string[] } = {}): RunResult & {
+  siteRun({ extra = [], env }: { extra?: string[]; env?: NodeJS.ProcessEnv } = {}): RunResult & {
     deployed?: string;
     out: string;
   } {
@@ -437,28 +449,32 @@ export class Harness {
     const script = join(converter, '.exports', 'build-site.mjs');
     const located = this.node(script, ['locate', '--pages-sim', this.pages, '--out', state]);
     if (located.status !== 0) return { ...located, out };
-    const run = this.node(script, [
-      'build',
-      '--state',
-      state,
-      '--converter',
-      converter,
-      '--live',
-      this.cachedCheckout('live'),
-      '--pins',
-      this.cachedCheckout('export-pins'),
-      '--exports',
-      join(this.cachedCheckout('editor-data'), 'exports'),
-      '--generator',
-      this.cachedCheckout('v2', this.generator),
-      '--out',
-      out,
-      '--result',
-      resultPath,
-      '--manifest-file',
-      join(this.root, 'manifest-ok.json'),
-      ...extra,
-    ]);
+    const run = this.node(
+      script,
+      [
+        'build',
+        '--state',
+        state,
+        '--converter',
+        converter,
+        '--live',
+        this.cachedCheckout('live'),
+        '--pins',
+        this.cachedCheckout('export-pins'),
+        '--exports',
+        join(this.cachedCheckout('editor-data'), 'exports'),
+        '--generator',
+        this.cachedCheckout('v2', this.generator),
+        '--out',
+        out,
+        '--result',
+        resultPath,
+        '--manifest-file',
+        join(this.root, 'manifest-ok.json'),
+        ...extra,
+      ],
+      env,
+    );
     const result = existsSync(resultPath)
       ? JSON.parse(readFileSync(resultPath, 'utf8'))
       : undefined;

@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 
 export const sha256 = (bytes: Uint8Array | string) =>
   createHash('sha256').update(bytes).digest('hex');
@@ -103,11 +104,15 @@ export function intOption(options: Record<string, string>, name: string, fallbac
   return number;
 }
 
+/** Pause before the second try of a failed request; twice that before the third. */
+export const retryPauseMs = 3_000;
+
 /** Bytes of a URL: `file:` (dry-run harness) or http(s) with every cache bypassed. */
 export async function fetchBytes(url: string, tries = 3): Promise<Uint8Array> {
   if (url.startsWith('file:')) return readFileSync(new URL(url));
   let last: unknown;
   for (let attempt = 0; attempt < tries; attempt += 1) {
+    if (attempt) await wait(retryPauseMs * attempt);
     try {
       const response = await fetch(url, {
         cache: 'no-store',

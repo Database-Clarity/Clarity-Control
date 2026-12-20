@@ -33,8 +33,13 @@ describe('prepared workflows', () => {
     expect(reusable).toMatch(/^on:\n {2}workflow_call:\n/m);
     for (const file of [reusable, main, exportsYml]) {
       const triggers = file.slice(file.indexOf('\non:\n'), file.indexOf('\njobs:\n'));
-      expect(triggers).not.toMatch(/workflow_dispatch|pull_request|schedule|workflow_run/);
+      expect(triggers).not.toMatch(/pull_request|schedule|workflow_run/);
+      // Only the converter build can be started again by the editor's Worker.
+      expect(triggers.includes('workflow_dispatch')).toBe(file === main);
     }
+    expect(main).toContain("retry: ${{ github.event_name == 'workflow_dispatch' }}");
+    expect(main).not.toContain('publication');
+    expect(reusable).toMatch(/retry:\n(?: {8}.*\n)* {8}default: false\n/);
     expect(job('legacy')).toMatch(
       /concurrency:\n {6}group: legacy-outputs\n {6}cancel-in-progress: false\n {6}queue: max/,
     );
@@ -91,6 +96,7 @@ describe('prepared workflows', () => {
       'steps.identity.outputs.generator',
       'inputs.publication',
       'inputs.legacy',
+      'inputs.retry',
       "github.ref == 'refs/heads/converter' && github.sha || ''",
       "needs.handoff.outputs.converter || 'converter'",
       "needs.handoff.outputs.record || 'editor-data'",
@@ -106,6 +112,12 @@ describe('prepared workflows', () => {
     ]);
     for (const expression of expressions) expect(allowed.has(expression), expression).toBe(true);
     expect(reusable).toMatch(/if: steps\.build\.outputs\.deploy == 'true'/);
+  });
+
+  it('an outage ends the legacy job as failed, in a step the editor can name', () => {
+    expect(job('legacy')).toContain(
+      "- name: Stop because Bungie's data could not be loaded\n        if: steps.build.outputs.bungie == 'failed'\n        run: exit 1\n",
+    );
   });
 
   it('callers pin the reusable workflow on converter and cap permissions', () => {

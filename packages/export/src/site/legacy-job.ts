@@ -5,14 +5,16 @@
 //
 //   legacy-job.mjs run   --converter <dir> --live <dir> --pins <dir> --run-id <id> --attempt <n>
 //                        [--vocab <legacy-vocab.json>] [--manifest-file <json>] [--repo <owner/name>]
+//                        [--retry true]  (an automatic retry: nothing to do once `live` has this input)
 //   legacy-job.mjs vocab --converter <dir> --out <file> [--manifest-file <json>]
 //
 // Each file builds on its own: a failed or frozen file is copied byte for byte from the `live`
 // checkout while the others update. versions.json gets +0.0001 on every deploying run, read from
 // the `live` checkout. A deploy happens only when the converter SHA is the last deployed one or a
 // descendant of it (stale-deploy guard) and `live` did not move since its checkout (plain push).
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type * as Engine from '../index.js';
 import {
@@ -53,14 +55,20 @@ const bungie = 'https://www.bungie.net';
  * The Bungie manifest's inventory items and sandbox perks, fetched once (3 tries); undefined when
  * either fails, so the Bungie-identical test never runs on half a manifest.
  */
-export async function loadManifest(file: string | undefined): Promise<BungieManifest | undefined> {
+export async function loadManifest(
+  file: string | undefined,
+  /** Pauses between the tries: Bungie's short failures pass within a minute or two. */
+  pauses = [15_000, 60_000],
+): Promise<BungieManifest | undefined> {
   if (file) {
     if (!existsSync(file)) return undefined; // the harness's "fetch failed"
     return readJson<BungieManifest>(file);
   }
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  const get = (path: string) => fetch(`${bungie}${path}`, { signal: AbortSignal.timeout(120_000) });
+  for (let attempt = 0; attempt <= pauses.length; attempt += 1) {
+    if (attempt) await wait(pauses[attempt - 1]);
     try {
-      const index = (await (await fetch(`${bungie}/Platform/Destiny2/Manifest/`)).json()) as {
+      const index = (await (await get('/Platform/Destiny2/Manifest/')).json()) as {
         Response?: {
           version?: string;
           jsonWorldComponentContentPaths?: { en?: Record<string, string> };
@@ -73,7 +81,7 @@ export async function loadManifest(file: string | undefined): Promise<BungieMani
         throw new Error('Manifest index without inventory items or sandbox perks');
       const [inventoryItem, sandboxPerk] = await Promise.all(
         tables.map(async (path) => {
-          const response = await fetch(`${bungie}${path}`);
+          const response = await get(path!);
           if (!response.ok) throw new Error(`Manifest HTTP ${response.status}`);
           return (await response.json()) as Engine.InventoryItems;
         }),
@@ -222,6 +230,10 @@ export async function runLegacy(options: Record<string, string>) {
       return report('stale: nothing deployed');
     }
   }
+  const inputOid = (commit: string) =>
+    git(converterDir, ['rev-parse', '--verify', `${commit}:liveDescriptions.json`]);
+  if (options.retry === 'true' && last && inputOid(last.converterSha) === inputOid(converterSha))
+    return report('already built: nothing deployed');
   const inputBytes = gitShow(converterDir, converterSha, 'liveDescriptions.json');
   if (!inputBytes) throw new Error(`No liveDescriptions.json at ${converterSha}`);
   const input = JSON.parse(inputBytes.toString('utf8')) as Engine.LegacyInput;
@@ -230,8 +242,11 @@ export async function runLegacy(options: Record<string, string>) {
   const manifest = await loadManifest(options['manifest-file']);
   if (!manifest) {
     notices.push(
-      'Bungie manifest fetch failed: every legacy file stays as it is; the next publish retries',
+      'Bungie manifest fetch failed: every legacy file stays as it is; the next retry or publish builds them',
     );
+    // The workflow's next step ends the run as failed, so the outage is never a green run.
+    const output = process.env.GITHUB_OUTPUT;
+    if (output) appendFileSync(output, 'bungie=failed\n');
     return report('manifest failed: nothing deployed');
   }
   const identical = engine

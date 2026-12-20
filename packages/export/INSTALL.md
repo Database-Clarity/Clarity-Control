@@ -83,8 +83,37 @@ Install and rollback ordering, FIFO limits, and G8 recovery are in the publisher
   workflow that now lives on `live`).
 - `versions.json` is read from the `live` checkout, not raw.githubusercontent (stale in its cache).
 - A failed or frozen file keeps its old bytes; a failed Bungie manifest fetch deploys nothing and
-  writes no pin (the next publish retries); a run older than the last deploy deploys nothing.
+  writes no pin, and ends the run as failed (see "Automatic retries"); a run older than the last deploy deploys nothing.
 - The deploy commit keeps today's subject and adds `Export-Converter:` and `Export-Pin:` lines.
+
+## Automatic retries
+
+Inside a run, the Bungie download, the Pages calls, and the deploy are each tried three times. After
+that the editor's Worker checks once an hour whether the newest publish is built. If it is not, it
+starts `main.yml` on `converter`, at most three times per publish, and never while a build is queued
+or active. It waits while Bungie is down.
+
+A started run passes `retry: true`. It runs no publisher, so nothing unpublished can go out. The
+legacy job stops without a deploy when `live` already has the current `liveDescriptions.json`, so
+the seven files, `versions.json`, and the pin stay as they are; the stale-deploy guard still refuses
+data older than `live`. The site job builds from the pin and the saved project configs.
+
+Install, in this order (owner-gated, with the cut-over's reusable workflow):
+
+1. `.exports/` built from a commit that has `legacy-job.mjs run --retry`. An older script ignores
+   the option and would deploy unchanged data again.
+2. In ONE commit on `converter`, with `[skip ci]`: `build-outputs.yml`
+   (`scripts/publisher/template/build-outputs.patch`) and `main.yml`
+   (`packages/export/workflows/converter/main.patch`). `main.yml` passes an input that an older
+   `build-outputs.yml` refuses, so it never goes first.
+3. The Worker can be deployed before or after. Until `main.yml` has its `workflow_dispatch`
+   trigger, the Worker starts nothing, and the notice in Review says so.
+
+Both patches apply to the workflows installed on 2026-12-03 (blobs `7151030ef` and `8b11c9362`).
+
+Undo: revert the commit of step 2 (both files together). Automatic starts end at once, because the
+Worker reads the installed `main.yml` first. The engine of step 1 can stay: without `--retry` it
+builds as before.
 
 ## Arrow symbol rollout precondition
 

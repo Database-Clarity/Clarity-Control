@@ -44,6 +44,6 @@ test.each([
 ])('fails as a whole on %s (3 tries)', async (_, en, status) => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   const calls = stub(en, status);
-  expect(await loadManifest(undefined)).toBeUndefined();
+  expect(await loadManifest(undefined, [0, 0])).toBeUndefined();
   expect(calls.filter((path) => path === '/Platform/Destiny2/Manifest/')).toHaveLength(3);
 });
