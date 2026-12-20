@@ -151,6 +151,52 @@
   display: none;
 }
 
+.lastCheck {
+  display: grid;
+
+  > span {
+    grid-area: 1 / 1;
+  }
+}
+
+.placeholder {
+  visibility: hidden;
+}
+
+// Text in the line, not a button's box: the line keeps its height.
+.freshness .importFailure {
+  position: relative;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--warn);
+  line-height: inherit;
+  text-decoration: underline;
+  &:hover:not(:disabled) {
+    background: none;
+  }
+  // The touch area reaches up over the plain text, not down over the buttons.
+  &::after {
+    position: absolute;
+    inset: -1.75rem 0 -0.1875rem;
+    content: '';
+  }
+}
+
+.importDetails {
+  font-size: 0.8125rem;
+
+  p {
+    margin: 0 0 0.5rem;
+  }
+
+  p:last-child {
+    margin: 0;
+  }
+}
+
 .linkedRows {
   margin: 0.5rem 0 0;
   padding: 0;

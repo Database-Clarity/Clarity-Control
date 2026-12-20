@@ -311,6 +311,8 @@ export class GitHub {
       contents?: 'read' | 'write';
       actions?: 'read' | 'write';
     } = { contents: 'write' },
+    /** Gives up on each request after this long; without it, a request may take any time. */
+    private readonly timeoutMs?: number,
   ) {
     this.root = `/repos/${encodeURIComponent(env.GITHUB_OWNER)}/${encodeURIComponent(env.GITHUB_REPO)}`;
   }
@@ -358,6 +360,7 @@ export class GitHub {
       `https://api.github.com/app/installations/${encodeURIComponent(this.env.GITHUB_INSTALLATION_ID)}/access_tokens`,
       {
         method: 'POST',
+        signal: this.timeout(),
         headers: this.headers(jwt),
         body: JSON.stringify({
           repositories: [this.env.GITHUB_REPO],
@@ -380,6 +383,10 @@ export class GitHub {
       expires: Number.isFinite(expires) ? expires : Date.now() + 120_000,
     };
     return result.token;
+  }
+
+  private timeout() {
+    return this.timeoutMs === undefined ? undefined : AbortSignal.timeout(this.timeoutMs);
   }
 
   private headers(token: string): Record<string, string> {
@@ -426,6 +433,7 @@ export class GitHub {
     try {
       response = await fetch(`https://api.github.com${this.root}${path}`, {
         method,
+        signal: this.timeout(),
         headers,
         ...(value === undefined ? {} : { body: JSON.stringify(value) }),
       });

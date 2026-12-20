@@ -464,11 +464,13 @@ describe('switch OFF', () => {
     publisherConfig.enabled = false;
     f.subrequests = 0;
     expect(await scheduleTick(f.env)).toEqual({ status: 'off' });
+    expect(f.subrequests).toBe(0);
     const pending: Promise<unknown>[] = [];
     worker.scheduled({ cron: '0 * * * *' }, f.env, { waitUntil: (p) => pending.push(p) });
     // purgeReports without its databases refuses; it is the hourly path, not the tick.
     await expect(pending[0]).rejects.toThrow('Reports are unavailable');
-    expect(f.subrequests).toBe(0);
+    // The item list check, which also ran.
+    await pending[2];
   });
 });
 

@@ -17,6 +17,10 @@ export function unbase64(value: string): Uint8Array<ArrayBuffer> {
 
 let hmacCache: { secret: string; key: CryptoKey } | undefined;
 let rsaCache: { pem: string; key: CryptoKey } | undefined;
+/** The last App login. Signing is most of a token's CPU, and one login asks for several tokens. */
+let jwtCache: { id: string; key: CryptoKey; issued: number; value: string } | undefined;
+/** Seconds one login is used again; GitHub takes it for nine minutes. */
+const jwtReuse = 240;
 
 async function hmac(secret: string) {
   // Checked before the cache: an unset secret must never match an empty one.
@@ -68,10 +72,6 @@ export async function verifyToken<T>(
 
 export async function appJwt(id: string, pem: string): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const header = base64url(encoder.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
-  const payload = base64url(
-    encoder.encode(JSON.stringify({ iat: now - 60, exp: now + 540, iss: id })),
-  );
   let key = rsaCache?.pem === pem ? rsaCache.key : undefined;
   if (!key) {
     const der = unbase64(pem.replaceAll('\\n', '\n').replace(/-----[^-]+-----|\s/g, ''));
@@ -84,7 +84,16 @@ export async function appJwt(id: string, pem: string): Promise<string> {
     );
     rsaCache = { pem, key };
   }
+  const age = now - (jwtCache?.issued ?? 0);
+  if (jwtCache?.id === id && jwtCache.key === key && age >= 0 && age < jwtReuse)
+    return jwtCache.value;
+  const header = base64url(encoder.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
+  const payload = base64url(
+    encoder.encode(JSON.stringify({ iat: now - 60, exp: now + 540, iss: id })),
+  );
   const value = `${header}.${payload}`;
   const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, encoder.encode(value));
-  return `${value}.${base64url(new Uint8Array(signature))}`;
+  const jwt = `${value}.${base64url(new Uint8Array(signature))}`;
+  jwtCache = { id, key, issued: now, value: jwt };
+  return jwt;
 }

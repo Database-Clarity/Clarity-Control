@@ -243,9 +243,10 @@ async function mount(
   const root = createRoot(host);
   await act(async () => root.render(<RouterProvider router={router} />));
   // Lazy chunks, the fixture, and parsing resolve over several tasks (more under load): wait for
-  // the condition, then a few more turns so effects it starts also land.
+  // the condition, by time (400 empty turns pass in some 20 ms), then a few more turns so effects
+  // it starts also land.
   const settle = async (done: () => boolean = () => true) => {
-    for (let i = 0; i < 400 && !done(); i++)
+    for (const end = Date.now() + 2_000; Date.now() < end && !done(); )
       await act(async () => {
         await new Promise<void>((resolve) => setImmediate(resolve));
       });
@@ -255,7 +256,8 @@ async function mount(
       });
   };
   const listings = () => fixture.log.filter((entry) => entry.path === '/batches').length;
-  await settle(() => role === 'trial' || listings() > 0);
+  const asks = role !== 'trial' && import.meta.env.VITE_SCHEDULED_ENABLED === '1';
+  await settle(() => !asks || listings() > 0);
   const preview = () => host.querySelector<HTMLElement>('[data-preview]')!;
   /** The batch line as read (its title: the segments joined by the separators drawn between them). */
   const line = () => host.querySelector<HTMLElement>('[data-upcoming] p')?.title;

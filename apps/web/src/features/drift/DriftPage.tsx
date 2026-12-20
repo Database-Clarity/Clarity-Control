@@ -8,6 +8,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { canEditTooltipFields } from '../auth/permissions';
 import { GroupDriftList } from './GroupDriftList';
+import { ItemListLine } from './ItemListLine';
 import { DriftChange } from './DriftChange';
 import { driftedEntries, matchesDrift, reviewedChanges } from './review';
 import { driftItem } from '../queue/rows';
@@ -63,6 +64,7 @@ export function DriftPage() {
         <p>
           {result.entries.length} changed in the game, {renamed} replaced or renamed.
         </p>
+        <ItemListLine />
       </header>
       <GroupDriftList data={data} />
       <p className={styles.muted}>

@@ -5,8 +5,9 @@ import { agentGuidance } from './agentGuidance.js';
 import { aiGrantOf, aiRoute, readTeam, ARCHIVE_OWNER_GITHUB_ID, purgeAiProposals } from './ai.js';
 import { callback, identity, login, siteOrigins } from './auth.js';
 import { managePermissions, history } from './admin.js';
-import { compendiumRefresh } from './compendium.js';
+import { compendiumRefresh, importCompendium } from './compendium.js';
 import { exportsRoute } from './exports.js';
+import { itemListRoute, refreshItemList } from './generatorRefresh.js';
 import { GitHub } from './github.js';
 import { glossaryRoute } from './glossary.js';
 import { HttpError, json } from './http.js';
@@ -77,6 +78,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   ) {
     return compendiumRefresh(request, github, user);
   }
+  if (['GET', 'POST'].includes(request.method) && path === '/generator/refresh')
+    return itemListRoute(request, github, user);
   if (['GET', 'POST'].includes(request.method) && path === '/compendium/agent-guidance')
     return agentGuidance(request, github, user);
   if (request.method === 'GET' && path === '/me') {
@@ -180,13 +183,21 @@ const worker: {
   scheduled(event: { cron?: string }, env: Env, context: Context): void;
 } = {
   // Dispatch by trigger: the per-minute trigger (gate G1, phase P5) only drives scheduled
-  // batches; every other trigger keeps today's hourly report purge, so it stays hourly.
+  // batches; every other trigger runs the hourly purges, the item list check, and the Compendium.
   scheduled(event, env, context) {
     if (event?.cron === minuteCron) context.waitUntil(scheduleTick(env));
     else {
-      context.waitUntil(purgeReports(env));
       // The same hourly trigger drops proposal archive rows past 180 days (S6).
-      context.waitUntil(purgeAiProposals(env));
+      const purges = [purgeReports(env), purgeAiProposals(env)];
+      for (const purge of purges) context.waitUntil(purge);
+      // Then it looks for a new Bungie version. Last, so the CPU limit can only cut this off.
+      // The Compendium import starts after it, and waits an hour when the item list just started
+      // a run: one invocation's CPU pays for one start.
+      context.waitUntil(
+        Promise.allSettled(purges)
+          .then(() => refreshItemList(env))
+          .then((started) => (started ? undefined : importCompendium(env))),
+      );
     }
   },
   async fetch(request, env) {

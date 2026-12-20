@@ -437,6 +437,13 @@ export function createAdapter({ repos, bindings, siteOrigin, onDataWrite = () =>
         const [entry] = git.treeEntries(head, false, path);
         return entry?.type === 'blob' ? rawResponse(path, git.blob(entry.oid), method) : missing();
       }
+      // Bungie's live version is the copied item list's own, so that list is up to date.
+      if (url.href === 'https://www.bungie.net/Platform/Destiny2/Manifest/' && read) {
+        const git = repos[bindings.GENERATOR_REPO];
+        const path = 'templates/v2/coverage.json';
+        const [entry] = git.treeEntries(git.resolve('v2'), false, path);
+        return json({ Response: { version: JSON.parse(git.blob(entry.oid)).manifestVersion } });
+      }
       if (url.origin !== 'https://api.github.com') return missing();
       if (
         method === 'POST' &&

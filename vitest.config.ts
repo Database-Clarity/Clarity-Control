@@ -63,6 +63,7 @@ export default defineConfig({
             'scripts/compendium/*.test.mjs',
             'scripts/weapon-section-inventory/*.test.mjs',
             'scripts/lost-text/*.test.mjs',
+            'scripts/release-day/*.test.mjs',
             'scripts/publisher/*.test.ts',
             'scripts/globals/*.test.{ts,mjs}',
             'scripts/migrate/aliasGroupsBundle.test.ts',

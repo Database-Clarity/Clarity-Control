@@ -7,6 +7,8 @@ let runs: unknown[];
 let successes: unknown[];
 let jobs: unknown[];
 const jobsByRun = new Map<number, unknown[]>();
+/** Artifacts by run ID, and the repository's under 'actions'. */
+let artifacts: Record<string, unknown[]>;
 let status: number;
 const previous = {
   id: 1,
@@ -31,6 +33,7 @@ beforeEach(() => {
   successes = [];
   jobs = [];
   jobsByRun.clear();
+  artifacts = {};
   status = 200;
   const original = fixture.fetch.bind(fixture);
   vi.stubGlobal(
@@ -44,6 +47,8 @@ beforeEach(() => {
           body: init?.body ? JSON.parse(String(init.body)) : undefined,
         });
         if (url.pathname.endsWith('/dispatches')) return new Response(null, { status: 204 });
+        if (url.pathname.endsWith('/artifacts'))
+          return Response.json({ artifacts: artifacts[url.pathname.split('/').at(-2)!] ?? [] });
         const jobRun = /\/actions\/runs\/(\d+)\//.exec(url.pathname);
         if (jobRun) return Response.json({ jobs: jobsByRun.get(Number(jobRun[1])) ?? jobs });
         const workflow_runs = url.searchParams.get('status') === 'success' ? successes : runs;
@@ -132,12 +137,22 @@ it.each(['pending', 'failed'])('loads the last success behind a newer %s run', a
   fixture.env.COMPENDIUM_REF = 'configured/ref';
 
   const response = await fixture.request('/compendium/refresh/status?includeHistory=1');
-  expect(await response.json()).toEqual({ run, successfulCheckAt: completion });
-  expect(calls.map(({ url }) => url.split('/Compendium-data')[1])).toEqual([
-    '/actions/workflows/compendium.yml/runs?branch=configured%2Fref&per_page=5',
-    '/actions/workflows/compendium.yml/runs?branch=configured%2Fref&per_page=1&status=success',
-    '/actions/runs/1/jobs?filter=all&per_page=100',
-  ]);
+  expect(await response.json()).toMatchObject({ run, successfulCheckAt: completion });
+  expect(calls.map(({ url }) => url.split('/Compendium-data')[1]).sort()).toEqual(
+    [
+      '/actions/workflows/compendium.yml/runs?branch=configured%2Fref&per_page=5',
+      '/actions/workflows/compendium.yml/runs?branch=configured%2Fref&per_page=1&status=success',
+      // A failed run is asked why, and the last good import comes from the importer's evidence first.
+      ...(pending
+        ? []
+        : [
+            '/actions/runs/2/artifacts?per_page=10',
+            '/actions/runs/2/jobs?filter=latest&per_page=1',
+            '/actions/artifacts?name=compendium-refresh-good&per_page=1',
+          ]),
+      '/actions/runs/1/jobs?filter=all&per_page=100',
+    ].sort(),
+  );
 });
 
 it.each(['queued', 'completed'])(
@@ -160,7 +175,7 @@ it.each(['queued', 'completed'])(
     jobsByRun.set(1, [refreshJob('2026-10-27T00:03:00Z')]);
 
     const response = await fixture.request('/compendium/refresh/status?includeHistory=1');
-    expect(await response.json()).toEqual({ run, successfulCheckAt: completion });
+    expect(await response.json()).toMatchObject({ run, successfulCheckAt: completion });
     expect(calls.some(({ url }) => url.includes('/runs/2/jobs?filter=all'))).toBe(true);
   },
 );
@@ -205,11 +220,12 @@ it('bounds recent attempts to five run lookups before the older success fallback
   jobsByRun.set(1, [refreshJob(completion)]);
   const response = await fixture.request('/compendium/refresh/status?includeHistory=1');
   expect(await response.json()).toMatchObject({ successfulCheckAt: completion });
-  const jobsCalls = calls.filter(({ url }) => url.includes('/jobs?'));
+  const jobsCalls = calls.filter(({ url }) => url.includes('/jobs?filter=all'));
   expect(jobsCalls.map(({ url }) => url.split('/actions/runs/')[1])).toEqual(
     [7, 6, 5, 4, 3, 1].map((id) => `${id}/jobs?filter=all&per_page=100`),
   );
-  expect(calls).toHaveLength(8);
+  // Two lists, six runs, and three questions about the failed run.
+  expect(calls).toHaveLength(11);
 });
 
 it('skips a secondary run with a null status and still checks valid older runs', async () => {
@@ -258,4 +274,116 @@ it('preserves completed progress when completion metadata cannot be read', async
     run: { conclusion: 'success' },
     successfulCheckAt: null,
   });
+});
+
+const failed = {
+  ...previous,
+  id: 9,
+  event: 'workflow_dispatch',
+  run_attempt: 1,
+  conclusion: 'failure',
+  created_at: '2026-10-27T05:00:05Z',
+  updated_at: '2026-10-27T05:01:30Z',
+  html_url: 'https://github.com/test-org/Compendium-data/actions/runs/9',
+};
+const artifact = (name: string, created_at = completion) => ({ name, created_at });
+const history = async () =>
+  (await fixture.request('/compendium/refresh/status?includeHistory=1')).json();
+
+it('says where a failed import stopped, when, and when the last good one was', async () => {
+  runs = [failed, { ...previous, run_attempt: 1 }];
+  jobsByRun.set(9, [
+    {
+      name: 'refresh',
+      conclusion: 'failure',
+      completed_at: failed.updated_at,
+      steps: [
+        { name: 'Set up job', conclusion: 'success' },
+        { name: 'Fetch and parse all Compendium tabs', conclusion: 'failure' },
+      ],
+    },
+  ]);
+  artifacts.actions = [artifact('compendium-refresh-good')];
+  expect(await history()).toMatchObject({
+    successfulCheckAt: completion,
+    failure: {
+      refused: false,
+      reason: 'stopped at "Fetch and parse all Compendium tabs"',
+      failedAt: failed.updated_at,
+      runUrl: failed.html_url,
+    },
+  });
+});
+
+it.each(['failure', 'success'])(
+  'names a sheet the importer refused, also when the scheduled run ended as %s',
+  async (conclusion) => {
+    runs = [{ ...failed, conclusion, event: 'schedule' }];
+    successes = runs;
+    jobsByRun.set(9, [refreshJob(failed.updated_at)]);
+    artifacts['9'] = [artifact('compendium-refresh-rejected', failed.updated_at)];
+    artifacts.actions = [artifact('compendium-refresh-good')];
+    // The refusing run is no good check, however it ended.
+    expect(await history()).toMatchObject({
+      successfulCheckAt: completion,
+      failure: { refused: true, failedAt: failed.updated_at, runUrl: failed.html_url },
+    });
+  },
+);
+
+it('still reports a failed import when its details cannot be read', async () => {
+  runs = [{ ...failed, conclusion: 'timed_out' }];
+  artifacts['9'] = [{ unexpected: true }];
+  jobsByRun.set(9, [{ unexpected: true }]);
+  expect(await history()).toMatchObject({
+    failure: { refused: false, reason: 'ended as "timed_out"' },
+  });
+});
+
+it('reports no failure after a later success, for a cancelled run, or before any run', async () => {
+  const good = { ...previous, run_attempt: 1 };
+  runs = [];
+  expect(await history()).not.toHaveProperty('failure');
+  runs = [{ ...failed, conclusion: 'cancelled' }, good];
+  expect(await history()).not.toHaveProperty('failure');
+  // An older run that was started again, and ended well after the failure.
+  runs = [failed, { ...good, run_attempt: 2, updated_at: '2026-10-27T05:30:00Z' }];
+  expect(await history()).not.toHaveProperty('failure');
+  // A failure stays while the next try runs.
+  runs = [{ ...failed, id: 10, status: 'in_progress', conclusion: null }, failed];
+  expect(await history()).toHaveProperty('failure');
+});
+
+it('goes by the evidence of the latest attempt when a refusing run was started again', async () => {
+  const again = {
+    ...failed,
+    event: 'schedule',
+    run_attempt: 2,
+    run_started_at: '2026-10-27T06:00:00Z',
+    updated_at: '2026-10-27T06:01:30Z',
+  };
+  const refusal = artifact('compendium-refresh-rejected', failed.updated_at);
+  artifacts['9'] = [artifact('compendium-refresh-good', again.updated_at), refusal];
+  runs = [{ ...again, conclusion: 'success' }];
+  jobsByRun.set(9, [refreshJob(again.updated_at)]);
+  const good = await history();
+  expect(good).not.toHaveProperty('failure');
+  expect(good).toMatchObject({ successfulCheckAt: again.updated_at });
+  // The second attempt failed for another reason, and left no evidence.
+  artifacts['9'] = [refusal];
+  runs = [again];
+  jobsByRun.clear();
+  expect(await history()).toMatchObject({ failure: { refused: false } });
+});
+
+it('never gives the time of a refusing run as a good import', async () => {
+  runs = [{ ...failed, event: 'schedule', conclusion: 'success' }];
+  successes = runs;
+  jobsByRun.set(9, [refreshJob(failed.updated_at)]);
+  artifacts['9'] = [artifact('compendium-refresh-rejected', failed.updated_at)];
+  // The last good import's evidence is gone or cannot be read.
+  expect(await history()).toMatchObject({ successfulCheckAt: null, failure: { refused: true } });
+  // The same run, as the Refresh button's progress sees it.
+  const progress = await fixture.request('/compendium/refresh/status');
+  expect(await progress.json()).toMatchObject({ successfulCheckAt: null });
 });

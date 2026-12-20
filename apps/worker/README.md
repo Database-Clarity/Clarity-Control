@@ -31,6 +31,8 @@ Worker may share a sign-in host: a page there could read a sign-in code.
 | `POST /push-live`                         | `{ hashes: number[] }`                                                   | `{ commit, liveCommit, pushed: { [hash]: publishableHash }, branch }`               |
 | `POST /compendium/refresh`                | Editor/maintainer token                                                  | 202 `{ requestedAt, runId }`                                                        |
 | `GET /compendium/refresh/status`          | Editor/maintainer token. `?includeHistory=1` checks recent run attempts for the latest successful completion. | `{ run: { id, status, conclusion, created_at, html_url } \| null, successfulCheckAt: string \| null }` |
+| `GET /generator/refresh`                  | Maintainer token. Compares Bungie's live version with the item list's.   | `{ state, checkedAt, reason?, runUrl?, retryAt? }`; `state` is `current`, `running`, `waiting`, `failed`, or `bungie-unavailable` |
+| `POST /generator/refresh`                 | Maintainer token. Also starts the generator when the list is behind and no run is active. | Same as the GET                                                                     |
 | `GET /permissions`                        | Maintainer token                                                         | `{ revision, permissions: { users: { [githubId]: { login, role, languages? } } } }` |
 | `PUT /permissions`                        | `{ revision, permissions }`; maintainer only. 409 if `revision` is stale | `{ commit, revision, permissions }`                                                 |
 | `GET /history/:hash?page=1`               | Authorized member token                                                  | `{ page, commits: [{ commit, author, date, message }] }`, 30 per page               |
@@ -160,11 +162,17 @@ snapshot, not necessarily the latest live write.
 `pushed.json` has no branch namespace: use a scratch data branch/repo when testing
 publishing, and rerun migration/refresh markers when cutting over to production.
 
-Compendium parsing runs in a daily/manual Action in the separate public
+Compendium parsing runs in an Action in the separate public
 `Database-Clarity/Compendium-data` repository, not in the CPU-limited Worker.
 The web app reads its `main/compendium.json` directly. Refresh/status require
 current editor/maintainer access in the authored database; trial users and
 translators cannot dispatch. An active refresh is reused instead of queued again.
+The hourly trigger starts it too, unless a run is active or ended in the last 50
+minutes, or that hour already started the item list's run (one start per
+invocation, for the CPU limit). GitHub's own schedule stays as a backup. When the
+last finished run failed, `GET /compendium/refresh/status?includeHistory=1` adds
+`failure` (`refused`, `reason`, `failedAt`, `runUrl`); `refused` means the importer
+uploaded the `compendium-refresh-rejected` artifact, so its safety check refused the sheet.
 `COMPENDIUM_OWNER` defaults to `GITHUB_OWNER`, `COMPENDIUM_REPO` to
 `Compendium-data`, `COMPENDIUM_REF` to `main`, and `COMPENDIUM_WORKFLOW` to
 `compendium.yml`. The same organization installation must cover both repositories,
