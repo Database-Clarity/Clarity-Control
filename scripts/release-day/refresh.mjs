@@ -3,10 +3,11 @@
 //   npm run refresh:game-data [generator commit]
 // It writes files only: committing, installing the publisher, and deploying stay with you.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
+const rootUrl = new URL('../../', import.meta.url);
+const root = fileURLToPath(rootUrl);
 const features = 'apps/web/src/features';
 const generator = 'Database-Clarity/Description-data-generator';
 // Each file and the map of entries it holds. The match cache has no such map.
@@ -40,11 +41,27 @@ const changed = () =>
     .filter(Boolean);
 const read = () =>
   Object.fromEntries(
-    Object.keys(files).map((file) => [
-      file,
-      readFileSync(new URL(file, `file:///${root.replaceAll('\\', '/')}`)),
-    ]),
+    Object.keys(files).map((file) => [file, readFileSync(new URL(file, rootUrl))]),
   );
+/** Runs `write`. If it fails, puts the files back, or names those it could not, and fails too. */
+export async function allOrNothing(before, base, write) {
+  try {
+    return await write();
+  } catch (error) {
+    const left = Object.entries(before).flatMap(([file, bytes]) => {
+      try {
+        writeFileSync(new URL(file, base), bytes);
+        return [];
+      } catch {
+        return [file];
+      }
+    });
+    const note = left.length
+      ? `Could not restore: ${left.join(', ')}`
+      : 'Every game-data file was restored.';
+    throw new Error(`${error.message}\n${note}`, { cause: error });
+  }
+}
 async function getJson(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
@@ -75,7 +92,7 @@ async function main() {
   const { manifestVersion: version } = await getJson(
     `https://raw.githubusercontent.com/${generator}/${revision}/templates/v2/coverage.json`,
   );
-  const live = (await getJson(manifestUrl)).Response.version;
+  const live = (await getJson(manifestUrl)).Response?.version;
   console.log(`Generator ${revision}\nItem list ${version}\nBungie    ${live}\n`);
   if (live !== version)
     throw new Error(
@@ -88,16 +105,19 @@ async function main() {
   const node = (...args) =>
     spawnSync(process.execPath, args, { cwd: root, env, stdio: 'inherit' }).status;
   const pin = new URL('./pin-generator.mjs', import.meta.url).href;
-  for (const script of scripts)
-    if (node('--import', pin, script) !== 0) throw new Error(`${script} failed`);
-  // The icon files are kept in the repository's own format.
-  const icons = Object.keys(files).filter((file) => files[file] === 'icons');
-  if (node('node_modules/prettier/bin/prettier.cjs', '--write', ...icons) !== 0)
-    throw new Error('Formatting the icon files failed');
-  const after = read();
-  for (const [file, map] of Object.entries(files))
-    if (map && JSON.parse(after[file].toString('utf8')).source.manifestVersion !== version)
-      throw new Error(`${file} is from another Bungie version; run this again`);
+  const after = await allOrNothing(before, rootUrl, () => {
+    for (const script of scripts)
+      if (node('--import', pin, script) !== 0) throw new Error(`${script} failed`);
+    // The icon files are kept in the repository's own format.
+    const icons = Object.keys(files).filter((file) => files[file] === 'icons');
+    if (node('node_modules/prettier/bin/prettier.cjs', '--write', ...icons) !== 0)
+      throw new Error('Formatting the icon files failed');
+    const written = read();
+    for (const [file, map] of Object.entries(files))
+      if (map && JSON.parse(written[file].toString('utf8')).source.manifestVersion !== version)
+        throw new Error(`${file} is from another Bungie version; run this again`);
+    return written;
+  });
 
   // Both run, so one failure does not hide another.
   const failed = [

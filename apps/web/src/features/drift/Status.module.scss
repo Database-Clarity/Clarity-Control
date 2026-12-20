@@ -42,13 +42,25 @@
   }
 }
 
-// Whether the item list matches Bungie: its sentence and button, at the end of the title line.
+// Whether the item list matches Bungie, on its own row. It has room for its longest answer, so
+// nothing below moves when one arrives.
 .itemList {
+  flex: 1 0 100%;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.75rem;
-  margin-left: auto;
+  gap: 0.75rem;
+  container-type: inline-size;
+  p {
+    flex: 1;
+    align-content: center;
+    min-height: 2lh;
+    @container (max-width: 40rem) {
+      min-height: 3lh;
+    }
+    @container (max-width: 20rem) {
+      min-height: 4lh;
+    }
+  }
 }
 
 // A label and its field on one line, the field a gap after the label text.

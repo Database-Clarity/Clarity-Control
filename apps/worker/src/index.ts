@@ -187,11 +187,11 @@ const worker: {
   scheduled(event, env, context) {
     if (event?.cron === minuteCron) context.waitUntil(scheduleTick(env));
     else {
-      context.waitUntil(purgeReports(env));
       // The same hourly trigger drops proposal archive rows past 180 days (S6).
-      context.waitUntil(purgeAiProposals(env));
-      // It also looks for a new Bungie version, and starts the generator for one.
-      context.waitUntil(refreshItemList(env));
+      const purges = [purgeReports(env), purgeAiProposals(env)];
+      for (const purge of purges) context.waitUntil(purge);
+      // Then it looks for a new Bungie version. Last, so the CPU limit can only cut this off.
+      context.waitUntil(Promise.allSettled(purges).then(() => refreshItemList(env)));
     }
   },
   async fetch(request, env) {

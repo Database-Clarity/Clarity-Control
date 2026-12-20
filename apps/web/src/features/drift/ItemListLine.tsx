@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiUrl } from '../../services/api';
 import { errorMessage } from '../../services/http';
 import { itemListStatus, type ItemListStatus } from '../../services/itemListRefresh';
@@ -9,15 +9,12 @@ import styles from './Status.module.scss';
 /** A run takes about a minute. */
 const pollMs = 15_000;
 
-function message({ state, reason }: ItemListStatus) {
-  if (state === 'current') return 'up to date with Bungie';
-  if (state === 'running') return 'refreshing now';
-  if (state === 'bungie-unavailable') return 'Bungie is not answering, so nothing to compare with';
-  if (state === 'failed') return `refresh failed, ${reason}`;
-  return reason
-    ? `refresh failed, ${reason}; it will be tried again`
-    : 'Bungie has a new version; the refresh starts within the hour';
-}
+const messages = {
+  current: 'up to date with Bungie',
+  running: 'refreshing now',
+  waiting: 'new Bungie version, refresh starts within the hour',
+  'bungie-unavailable': 'Bungie is not answering',
+};
 
 /** Maintainers: whether the generator's item list matches Bungie's live version. */
 export function ItemListLine() {
@@ -29,25 +26,28 @@ function Line() {
   const [status, setStatus] = useState<ItemListStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
+  const latest = useRef(0);
   const check = useCallback(async (start: boolean) => {
+    const request = ++latest.current;
     setBusy(true);
-    try {
-      setStatus(await itemListStatus(start));
-      setError(null);
-    } catch (cause) {
-      setStatus(null);
-      setError(errorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
+    const [next, failure] = await itemListStatus(start).then(
+      (value) => [value, null] as const,
+      (cause: unknown) => [null, errorMessage(cause)] as const,
+    );
+    // A later question has its own answer.
+    if (request !== latest.current) return;
+    setStatus(next);
+    setError(failure);
+    setBusy(false);
   }, []);
   useEffect(() => void check(false), [check]);
   const running = status?.state === 'running';
+  // Each answer sets up the next question, so two are never under way.
   useEffect(() => {
     if (!running) return;
-    const timer = setInterval(() => void check(false), pollMs);
-    return () => clearInterval(timer);
-  }, [running, check]);
+    const timer = setTimeout(() => void check(false), pollMs);
+    return () => clearTimeout(timer);
+  }, [status, running, check]);
 
   return (
     <div className={styles.itemList}>
@@ -57,18 +57,17 @@ function Line() {
           <span className={styles.warning}>{error}</span>
         ) : !status ? (
           'checking...'
+        ) : status.state === 'failed' ? (
+          <>
+            <span className={styles.warning}>refresh failed, {status.reason}</span>. Next try{' '}
+            <When value={status.retryAt} nowrap />.{' '}
+            <a href={status.runUrl ?? undefined} target="_blank" rel="noreferrer">
+              See the run
+            </a>
+          </>
         ) : (
           <>
-            <span className={status.reason ? styles.warning : undefined}>{message(status)}</span>,
-            checked <When value={status.checkedAt} nowrap />
-            {status.runUrl && (
-              <>
-                {'. '}
-                <a href={status.runUrl} target="_blank" rel="noreferrer">
-                  See the run
-                </a>
-              </>
-            )}
+            {messages[status.state]}, checked <When value={status.checkedAt} nowrap />
           </>
         )}
       </p>

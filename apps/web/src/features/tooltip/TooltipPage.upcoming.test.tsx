@@ -256,7 +256,8 @@ async function mount(
       });
   };
   const listings = () => fixture.log.filter((entry) => entry.path === '/batches').length;
-  await settle(() => role === 'trial' || listings() > 0);
+  const asks = role !== 'trial' && import.meta.env.VITE_SCHEDULED_ENABLED === '1';
+  await settle(() => !asks || listings() > 0);
   const preview = () => host.querySelector<HTMLElement>('[data-preview]')!;
   /** The batch line as read (its title: the segments joined by the separators drawn between them). */
   const line = () => host.querySelector<HTMLElement>('[data-upcoming] p')?.title;

@@ -4,14 +4,15 @@ import { Fixture, makePrivateKey, sha } from './fixture.js';
 
 const T0 = Date.parse('2026-12-20T14:00:05Z');
 const hour = 3_600_000;
-const published = T0 - 2 * hour;
 let key: string;
 let fixture: Fixture;
 let live: string;
 let built: string;
-let runs: Record<string, unknown>[];
+let runs: ReturnType<typeof run>[];
 let dispatches: unknown[];
 let tokens: unknown[];
+/** Tokens for the data repository. */
+let dataTokens: number;
 let requests: string[];
 /** Statuses Bungie answers with before it serves the manifest. */
 let refusals: number[];
@@ -44,6 +45,7 @@ beforeEach(() => {
   runs = [];
   dispatches = [];
   tokens = [];
+  dataTokens = 0;
   requests = [];
   refusals = [];
   dispatchStatus = 204;
@@ -55,30 +57,38 @@ beforeEach(() => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       requests.push(url.href);
       if (url.hostname === 'www.bungie.net') {
-        if (init?.method === 'HEAD')
-          return new Response(null, {
-            headers: { 'Last-Modified': new Date(published).toUTCString() },
-          });
         const status = refusals.shift();
         return status
           ? Response.json({ ErrorStatus: 'ApiKeyMissingFromRequest' }, { status })
-          : Response.json({
-              Response: { version: live, jsonWorldContentPaths: { en: '/common/en.json' } },
-            });
+          : Response.json({ Response: { version: live } });
       }
       if (url.pathname.endsWith('/coverage.json')) return Response.json({ manifestVersion: built });
       if (url.pathname.endsWith('/access_tokens') && String(init?.body).includes('generator')) {
         tokens.push(JSON.parse(String(init?.body)));
-        return Response.json({ token: 'app' }, { status: tokenStatus });
+        return Response.json(
+          { token: 'app', expires_at: new Date(Date.now() + hour).toISOString() },
+          { status: tokenStatus },
+        );
       }
       if (url.pathname.includes('/generator/actions/')) {
-        if (!url.pathname.endsWith('/dispatches')) return Response.json({ workflow_runs: runs });
+        if (!url.pathname.endsWith('/dispatches')) {
+          const event = url.searchParams.get('event');
+          const listed = runs
+            .filter((item) => !event || item.event === event)
+            .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+            .slice(0, Number(url.searchParams.get('per_page')));
+          return Response.json({ workflow_runs: listed });
+        }
         dispatches.push(JSON.parse(String(init?.body)));
         // GitHub lists the new run at once.
         if (dispatchStatus === 204) runs.unshift(run(Date.now(), null));
         return new Response(null, { status: dispatchStatus });
       }
-      return original(input, init);
+      const answer = await original(input, init);
+      if (!url.pathname.endsWith('/access_tokens')) return answer;
+      dataTokens++;
+      const expires_at = new Date(Date.now() + hour).toISOString();
+      return Response.json({ ...(await answer.json()), expires_at });
     }),
   );
 });
@@ -115,50 +125,105 @@ it('starts the generator for a new version with an Actions-only token', async ()
   expect(tokens).toEqual([{ repositories: ['generator'], permissions: { actions: 'write' } }]);
 });
 
-it.each(['queued', 'in_progress'])(
-  'leaves a %s run alone, also on a second trigger',
-  async (status) => {
-    runs = [{ ...run(T0 - 10_000, null, 'push'), status }];
-    await tick();
-    await tick();
-    expect(dispatches).toEqual([]);
-    expect(await state('POST')).toMatchObject({ state: 'running' });
-    expect(dispatches).toEqual([]);
-  },
-);
+it.each([
+  ['queued', 9 / 60],
+  ['pending', 9 / 60],
+  ['in_progress', 3],
+])('leaves a %s run alone, also behind a newer finished one', async (status, hours) => {
+  runs = [run(T0 - 5000, 'cancelled', 'push'), { ...run(T0 - hours * hour, null, 'push'), status }];
+  await tick();
+  expect(await state('POST')).toMatchObject({ state: 'running' });
+  expect(dispatches).toEqual([]);
+});
 
-it.each(['failure', 'success'])(
-  'tries four times over ten hours when every run ends in %s without the new version, then stops',
-  async (conclusion) => {
-    const started: number[] = [];
-    for (let n = 0; n < 30; n++) {
-      vi.setSystemTime(T0 + n * hour + (n % 2) * 20_000);
-      await tick();
-      if (runs[0]!.status !== 'completed') {
-        started.push(n);
-        runs[0] = { ...runs[0], status: 'completed', conclusion };
-      }
-    }
-    expect(started).toEqual([0, 1, 4, 10]);
-    expect(await state()).toMatchObject({
-      state: 'failed',
-      reason:
-        conclusion === 'success'
-          ? 'the last run finished without the new version'
-          : 'the last run ended as "failure"',
-      runUrl: 'https://github.com/test-org/generator/actions/runs/7',
-    });
-    // A maintainer can still start one.
-    expect(await state('POST')).toMatchObject({ state: 'running' });
-    expect(dispatches).toHaveLength(5);
-  },
-);
-
-it('gives a newer version its own tries', async () => {
-  runs = [1, 2, 3, 4].map((n) => run(published - n * hour));
-  expect(await state()).toMatchObject({ state: 'waiting', reason: null });
+it('does not let a run queued for 30 hours hold back a start', async () => {
+  runs = [{ ...run(T0 - 30 * hour, null), status: 'queued' }];
+  expect(await state()).toMatchObject({ state: 'waiting' });
   await tick();
   expect(dispatches).toHaveLength(1);
+});
+
+it.each([
+  ['failing runs', 'failure', () => 'new'],
+  ['successful runs without the new version', 'success', () => 'new'],
+  ['a live version that changes every hour', 'failure', (n: number) => `new ${n}`],
+])('starts at most four runs in any 24 hours: %s', async (_, conclusion, version) => {
+  const started: number[] = [];
+  for (let n = 0; n < 72; n++) {
+    vi.setSystemTime(T0 + n * hour + (n % 2) * 20_000);
+    live = version(n);
+    const before = dispatches.length;
+    await tick();
+    if (dispatches.length > before) {
+      started.push(n);
+      runs[0] = { ...runs[0]!, status: 'completed', conclusion };
+    }
+    // The page shows the failure all the time, and the next try it names is the one that happens.
+    const shown = await state();
+    expect(shown).toMatchObject({
+      state: 'failed',
+      reason: conclusion === 'success' ? 'run brought no new version' : 'run ended as "failure"',
+      runUrl: 'https://github.com/test-org/generator/actions/runs/7',
+    });
+    expect(Date.parse(shown.retryAt)).toBeGreaterThan(Date.now());
+  }
+  expect(started.slice(0, 4)).toEqual([0, 1, 4, 10]);
+  expect(started.length).toBeGreaterThan(8);
+  for (const at of started)
+    expect(started.filter((n) => n > at - 24 && n <= at).length).toBeLessThanOrEqual(4);
+});
+
+it('still counts four tries behind ten newer pushes, and a maintainer can start one', async () => {
+  const tries = [9, 8, 5, 2].map((hours) => run(T0 - hours * hour));
+  const pushes = Array.from({ length: 10 }, (_, n) =>
+    run(T0 - (n + 1) * 60_000, 'success', 'push'),
+  );
+  runs = [...tries, ...pushes];
+  await tick();
+  expect(dispatches).toEqual([]);
+  // The first hourly check after the oldest try is a day old.
+  expect(await state()).toMatchObject({ state: 'failed', retryAt: '2026-12-21T06:00:00.000Z' });
+  expect(await state('POST')).toMatchObject({ state: 'running' });
+  expect(dispatches).toHaveLength(1);
+});
+
+it('starts at once when Bungie rolls back to a version from days ago', async () => {
+  runs = [1, 2, 3, 4].map((n) => run(T0 - 24 * hour - n * hour));
+  [live, built] = ['old', 'new'];
+  await tick();
+  expect(dispatches).toHaveLength(1);
+});
+
+it('waits the full hour after a try that failed between two checks', async () => {
+  runs = [run(T0 - 31 * 60_000)];
+  await tick();
+  expect(dispatches).toEqual([]);
+  expect(await state()).toMatchObject({ retryAt: '2026-12-20T15:00:00.000Z' });
+  vi.setSystemTime(T0 + hour);
+  await tick();
+  expect(dispatches).toHaveLength(1);
+});
+
+it('checks only after both purges have settled, also when one fails', async () => {
+  let finish!: () => void;
+  const purge = new Promise<void>((resolve) => (finish = resolve));
+  const statement = { bind: () => statement, run: () => purge };
+  fixture.env.SETTINGS_DB = { prepare: () => statement } as never;
+  const pending: Promise<unknown>[] = [];
+  worker.scheduled({ cron: '0 * * * *' }, fixture.env, { waitUntil: (p) => pending.push(p) });
+  await expect(pending[0]).rejects.toThrow('Reports are unavailable');
+  expect(requests).toEqual([]);
+  finish();
+  await Promise.allSettled(pending);
+  expect(dispatches).toHaveLength(1);
+});
+
+it('keeps its own read token and the data token over many page loads', async () => {
+  runs = [run(T0 - 1000)];
+  for (let n = 0; n < 6; n++) await state();
+  expect(tokens).toEqual([{ repositories: ['generator'], permissions: { actions: 'read' } }]);
+  // Contents for the team's permissions; a fresh one each time would mean the cache was lost.
+  expect(dataTokens).toBe(1);
 });
 
 it('asks Bungie again when a server refuses, and treats no answer as maintenance', async () => {
@@ -179,13 +244,12 @@ it('shows a missing App permission on the page and in the log', async () => {
   await tick();
   expect(console.error).toHaveBeenCalledWith(
     'Item list check failed',
-    'the GitHub App cannot reach the generator repository (GitHub App authentication failed (422))',
+    'GitHub App authentication failed (422)',
   );
   const response = await fixture.request('/generator/refresh');
   expect(response.status).toBe(502);
   expect(await response.json()).toEqual({
-    error:
-      'the GitHub App cannot reach the generator repository (GitHub App authentication failed (422))',
+    error: 'GitHub App authentication failed (422)',
   });
   tokenStatus = 201;
   dispatchStatus = 422;

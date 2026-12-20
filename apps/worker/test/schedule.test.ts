@@ -469,6 +469,8 @@ describe('switch OFF', () => {
     worker.scheduled({ cron: '0 * * * *' }, f.env, { waitUntil: (p) => pending.push(p) });
     // purgeReports without its databases refuses; it is the hourly path, not the tick.
     await expect(pending[0]).rejects.toThrow('Reports are unavailable');
+    // The item list check, which also ran.
+    await pending[2];
   });
 });
 
