@@ -20939,6 +20939,8 @@ var init_schemas3 = __esm({
       ),
       compendium: compendiumLinkSchema.optional(),
       bungieSnapshot: external_exports.object({
+        /** Absent in snapshots from before names were stored. */
+        name: external_exports.string().optional(),
         description: external_exports.string(),
         snapshotAt: timestampSchema
       }).strict().optional(),
@@ -23227,8 +23229,11 @@ function sameFieldValue(field, a, b) {
   }
   if (field.startsWith(textPrefix))
     return a.text === b.text;
-  if (field === "bungieSnapshot")
-    return a.description === b.description;
+  if (field === "bungieSnapshot") {
+    const before = a;
+    const after = b;
+    return before.name === after.name && before.description === after.description;
+  }
   return equal(a, b);
 }
 function fieldValue(tooltip, field) {
@@ -23437,7 +23442,8 @@ function merge3(baseInput, headInput, nextInput) {
     return original2;
   }
   function stamped(field, original2, theirs2, mine2, content) {
-    const sameChange = theirs2 !== void 0 && mine2 !== void 0 && equal2(content(theirs2), content(mine2)) && (original2 === void 0 || !equal2(content(original2), content(mine2)));
+    const sameChange = theirs2 !== void 0 && mine2 !== void 0 && equal2(content(theirs2), content(mine2)) && (original2 === void 0 || !equal2(content(original2), content(mine2)) || // An English save of an unchanged item renews only the snapshot's time.
+    field === "bungieSnapshot" && !equal2(original2, theirs2));
     if (sameChange) return theirs2;
     return atomic(field, original2, theirs2, mine2);
   }
@@ -23451,7 +23457,7 @@ function merge3(baseInput, headInput, nextInput) {
       base.bungieSnapshot,
       head.bungieSnapshot,
       next.bungieSnapshot,
-      (snapshot) => snapshot.description
+      ({ name: name2, description }) => ({ name: name2, description })
     ) : atomic(key, base[field], head[field], next[field]);
     if (value2 !== void 0) merged[key] = value2;
   }
@@ -27245,17 +27251,58 @@ function aliasStub(alias, aliases, catalog) {
 var isRecord = (value2) => typeof value2 === "object" && value2 !== null;
 function withUnpublishedRemovals(aliases, removed, live, entries, catalog) {
   const view = { ...aliases };
-  for (const [hash2, { canonical }] of Object.entries(removed ?? {})) {
+  for (const hash2 of Object.keys(removed ?? {})) {
     const row = live[hash2];
     if (!isRecord(row) || row.aliasKind !== "name") continue;
     if (Object.hasOwn(entries, hash2) || Object.hasOwn(aliases, hash2)) continue;
-    if (catalog && !catalog[hash2] || resolveAlias(canonical, view) === Number(hash2)) continue;
-    view[hash2] = { to: canonical, kind: "name" };
+    const shown = Number(row.aliasOf);
+    if (catalog && !catalog[hash2] || resolveAlias(shown, view) === Number(hash2)) continue;
+    view[hash2] = { to: shown, kind: "name" };
   }
   return view;
 }
-function mergeLivePerks(live, entries, picks, groups, removed) {
+function waitingRows(aliases, live) {
+  const waiting = /* @__PURE__ */ new Map();
+  for (const [key, { kind: kind2 }] of Object.entries(aliases)) {
+    const row = live[key];
+    if (!isRecord(row) || kind2 !== "name" && row.aliasKind !== "name") continue;
+    const shown = "aliasOf" in row ? Number(row.aliasOf) : Number(key);
+    if (shown !== resolveAlias(Number(key), aliases)) waiting.set(Number(key), shown);
+  }
+  return waiting;
+}
+function keptRows(groups, aliases, shown, live, entries, merged) {
+  const kept = new Set(
+    Object.entries(groups ?? {}).flatMap(
+      ([main2, { members: members3 }]) => members3.filter(
+        (hash2) => hash2 !== Number(main2) && (aliases[hash2]?.kind !== "name" || aliases[hash2].to !== Number(main2))
+      )
+    )
+  );
+  for (const [hash2, text] of waitingRows(aliases, live)) {
+    const main2 = resolveAlias(hash2, aliases);
+    if (Object.hasOwn(entries, main2)) continue;
+    kept.add(hash2);
+    for (const [key, pointer] of Object.entries(live))
+      if (isRecord(pointer) && pointer.aliasOf === text && resolveAlias(Number(key), aliases) === main2)
+        kept.add(Number(key));
+    const row = live[main2];
+    if (isRecord(row) && row.aliasKind === "name" && row.aliasOf === hash2) kept.add(main2);
+  }
+  return (key) => {
+    const row = live[key];
+    if (!kept.size || !isRecord(row)) return false;
+    const target = "aliasOf" in row ? merged[String(row.aliasOf)] : row;
+    if (!isRecord(target) || "aliasOf" in target) return false;
+    let hash2 = Number(key);
+    while (hash2 !== void 0 && !kept.has(hash2)) hash2 = shown[hash2]?.to;
+    return hash2 !== void 0;
+  };
+}
+function mergeLivePerks(live, entries, picks, groups, removed, grouped) {
   const merged = { ...live, ...entries };
+  const current2 = () => groups?.aliases ?? picks?.aliases ?? {};
+  const composed = current2();
   if (removed) {
     const keep2 = (view) => ({
       ...view,
@@ -27264,10 +27311,11 @@ function mergeLivePerks(live, entries, picks, groups, removed) {
     picks &&= keep2(picks);
     groups &&= keep2(groups);
   }
+  const keeps = keptRows(grouped, composed, current2(), live, entries, merged);
   for (const key of picks?.keys ?? []) {
-    if (Object.hasOwn(entries, key)) continue;
-    const current2 = merged[key];
-    if (isRecord(current2) && !("aliasOf" in current2)) continue;
+    if (Object.hasOwn(entries, key) || keeps(key)) continue;
+    const current3 = merged[key];
+    if (isRecord(current3) && !("aliasOf" in current3)) continue;
     const stub = aliasStub(key, picks.aliases, picks.catalog);
     const target = stub && merged[String(stub.aliasOf)];
     if (stub && isRecord(target) && !("aliasOf" in target)) merged[key] = stub;
@@ -27282,16 +27330,11 @@ function mergeLivePerks(live, entries, picks, groups, removed) {
       ...Object.keys(groups.aliases).filter((key) => groups.aliases[key]?.kind === "name")
     ]);
     for (const key of keys) {
-      if (Object.hasOwn(entries, key)) continue;
+      if (Object.hasOwn(entries, key) || keeps(key)) continue;
       const stub = aliasStub(key, groups.aliases, groups.catalog);
       const target = stub && merged[String(stub.aliasOf)];
       if (stub && isRecord(target) && !("aliasOf" in target)) merged[key] = stub;
-      else {
-        const current2 = merged[key];
-        if (groups.aliases[key]?.kind === "name" && isRecord(current2) && !("aliasOf" in current2))
-          throw new Error(`Publish canonical ${stub?.aliasOf} before grouping live tooltip ${key}`);
-        delete merged[key];
-      }
+      else delete merged[key];
     }
   }
   return merged;
@@ -28227,13 +28270,17 @@ function applyInactiveLive(perks, moves, hashes, aliases, previous = perks) {
     if (!isMovedInactive(hash2, selected)) continue;
     if ([1, 2, 3].includes(hash2))
       throw new Error(`Global tooltip ${hash2} is a required output input`);
-    erase(hash2);
+    const gone = /* @__PURE__ */ new Set([hash2]);
     if (resolveAlias(hash2, aliases) === hash2) {
       for (const [stub, value2] of Object.entries(result))
-        if (record3(value2) && value2.aliasOf === hash2 || // A clear takes only its own stubs: a row with its own text is another publication.
-        !selected[key].cleared && Object.hasOwn(aliases, stub) && resolveAlias(Number(stub), aliases) === hash2)
-          erase(Number(stub));
+        if (Object.hasOwn(aliases, stub) && // A clear takes only its own stubs: a row with its own text is another publication,
+        // unless the perk is grouped with this entry and only waited for it to publish.
+        (!selected[key].cleared || aliases[stub].kind === "name" || record3(value2) && "aliasOf" in value2) && resolveAlias(Number(stub), aliases) === hash2)
+          gone.add(Number(stub));
     }
+    for (const [stub, value2] of Object.entries(result))
+      if (record3(value2) && gone.has(Number(value2.aliasOf))) gone.add(Number(stub));
+    gone.forEach(erase);
   }
   for (const key of Object.keys(moves)) if (!Object.hasOwn(result, key)) removed.add(Number(key));
   if (!removed.size) return result;
@@ -30140,6 +30187,7 @@ init_categoryKeys();
 // packages/core/src/aliasGroupOperations.ts
 init_zod();
 init_legacy();
+init_schemas3();
 var commit = external_exports.string().regex(/^[0-9a-f]{40}$/);
 var digest4 = external_exports.string().regex(/^[0-9a-f]{64}$/);
 var members2 = external_exports.array(hashSchema).min(2).max(256).refine((v) => new Set(v).size === v.length);
@@ -30169,7 +30217,17 @@ var aliasGroupOperationSchema = external_exports.discriminatedUnion("op", [
     acknowledgeConflicts: external_exports.literal(true).optional()
   }).strict(),
   /** One non-canonical member leaves; it starts as a copy of the group's current tooltip. */
-  external_exports.object({ op: external_exports.literal("removeMember"), canonical: hashSchema, member: hashSchema }).strict()
+  external_exports.object({ op: external_exports.literal("removeMember"), canonical: hashSchema, member: hashSchema }).strict(),
+  /** A perk joins the entry that has its name today, whose text wins in every language. */
+  external_exports.object({
+    op: external_exports.literal("join"),
+    canonical: hashSchema,
+    member: hashSchema,
+    /** The enhanced versions the confirm named. The server refuses any other set. */
+    enhanced: external_exports.object({ canonical: hashSchema, members: external_exports.array(hashSchema).min(1).max(64) }).strict().optional(),
+    /** The confirm showed the text that gives way, and the languages the entry lacks. */
+    acknowledgeConflicts: external_exports.literal(true).optional()
+  }).strict()
 ]).superRefine((op, ctx) => {
   if ((op.op === "accept" || op.op === "split") && !op.members.includes(op.canonical))
     ctx.addIssue({ code: "custom", message: "Canonical must be a selected member" });
@@ -30177,10 +30235,28 @@ var aliasGroupOperationSchema = external_exports.discriminatedUnion("op", [
     ctx.addIssue({ code: "custom", message: "Canonical must change" });
   if (op.op === "removeMember" && op.canonical === op.member)
     ctx.addIssue({ code: "custom", message: "The main entry cannot leave its own group" });
+  if (op.op === "join" && op.canonical === op.member)
+    ctx.addIssue({ code: "custom", message: "A perk cannot join itself" });
 });
 var aliasGroupsRequestSchema = external_exports.object({
   expectedHead: commit,
   ops: external_exports.array(aliasGroupOperationSchema).min(1).max(100)
+}).strict();
+var aliasJoinPreviewSchema = external_exports.object({
+  head: commit,
+  /** The perk and the entry first, then each enhanced version with the one it joins. */
+  pairs: external_exports.array(
+    external_exports.object({
+      member: hashSchema,
+      canonical: hashSchema,
+      before: tooltipSchema.nullable(),
+      after: tooltipSchema.nullable()
+    }).strict()
+  ).min(1),
+  /** Languages with a saved text that the entry lacks. */
+  missing: external_exports.array(external_exports.string()),
+  /** Enhanced versions that stay as they are, and why. */
+  notes: external_exports.array(external_exports.string())
 }).strict();
 
 // packages/core/src/aliasGroups.ts
@@ -30222,7 +30298,10 @@ var aliasGroupsSchema = external_exports.object({
   archives: external_exports.array(aliasGroupArchiveSchema).optional(),
   /** Members a maintainer took out of a group. Adoption tools never regroup them silently;
    * a manual accept that includes one clears its entry. */
-  removed: external_exports.record(hashKey3, external_exports.object({ canonical: hashSchema, by: actor, at: timestampSchema }).strict()).optional()
+  removed: external_exports.record(hashKey3, external_exports.object({ canonical: hashSchema, by: actor, at: timestampSchema }).strict()).optional(),
+  /** Grouped perks a maintainer joined by hand (op `join`): only these may be taken out again
+   * while another item shares their sandbox perk (owner 2026-12-20). */
+  joined: external_exports.record(hashKey3, external_exports.object({ by: actor, at: timestampSchema }).strict()).optional()
 }).strict().superRefine((value2, ctx) => {
   const seen = /* @__PURE__ */ new Set();
   const paths3 = value2.archives?.map((archive) => archive.path) ?? [];
@@ -30254,6 +30333,15 @@ var inScope = (item) => /^(weapon-(perk|trait|mod)|armor-mod|subclass)(-|$)/.tes
 var subclass = (item) => /^subclass(-|$)/.test(category(item));
 var owns = (item, owner) => item.itemHash === owner || Boolean(item.owners?.includes(owner));
 var numbered = (item) => / (II|III|IV)$/.test(item.name);
+function sameSandboxPerks(a, b) {
+  const [left, right] = [new Set(a?.sandboxPerkHashes), new Set(b?.sandboxPerkHashes)];
+  return left.size > 0 && left.size === right.size && [...left].every((hash2) => right.has(hash2));
+}
+function sameGroupText(item, base) {
+  if (category(base) === "weapon-frame-exotic")
+    return numbered(item) && item.name.replace(/ (II|III|IV)$/, "").trim().toLowerCase() === name(base);
+  return name(item) === name(base) && (!subclass(base) || item.inGameDescription === base.inGameDescription);
+}
 function aliasPairedBase(item, items, aliases) {
   if (!item || !enhanced(item)) return item?.baseHash;
   if (item.baseHash !== void 0)
@@ -30264,6 +30352,54 @@ function aliasPairedBase(item, items, aliases) {
   const targets = new Set(candidates.map((base) => resolveAlias(base.hash, aliases)));
   const target = [...targets][0];
   return candidates.length > 1 && targets.size === 1 && target !== void 0 && items[target] ? target : void 0;
+}
+function requireGroupedItems(groups, items) {
+  const members3 = Object.values(groups.groups).flatMap((group) => group.members);
+  const facts = items;
+  const lost = members3.filter(
+    (hash2) => !facts[hash2]?.name?.trim() || facts[hash2].plugCategoryHash === void 0
+  ).length;
+  if (lost > members3.length * 0.05)
+    throw new Error(
+      `The item list lacks ${lost} of ${members3.length} grouped perks, or their name or plug category; refusing to use it`
+    );
+}
+function aliasGroupBasis(canonical, members3, items) {
+  const base = items[canonical];
+  if (!base) return void 0;
+  const owner = category(base) === "weapon-frame-exotic" ? [base.itemHash, ...base.owners ?? []].find(
+    (candidate) => candidate !== void 0 && members3.every((hash2) => items[hash2] && owns(items[hash2], candidate))
+  ) : void 0;
+  return {
+    name: base.name,
+    categoryId: base.categoryId,
+    ...owner === void 0 ? {} : { exoticFrameOwner: owner }
+  };
+}
+function fittingAliases(generated, config2, items) {
+  const groups = Object.fromEntries(
+    Object.entries(config2.groups).map(([key, group]) => {
+      const { name: name2, categoryId } = items[key] ?? group.basis;
+      return [key, { ...group, basis: { ...group.basis, name: name2, categoryId } }];
+    })
+  );
+  const home = new Map(
+    Object.entries(config2.groups).flatMap(
+      ([key, { members: members3 }]) => members3.map((hash2) => [hash2, Number(key)])
+    )
+  );
+  for (const [key, { canonical, by, at }] of Object.entries(config2.removed ?? {})) {
+    const hash2 = Number(key);
+    if (home.has(hash2)) continue;
+    const main2 = home.get(canonical) ?? canonical;
+    const group = groups[main2];
+    const members3 = [...group?.members ?? [main2], hash2];
+    const basis = group?.basis ?? aliasGroupBasis(main2, members3, items);
+    if (!basis) continue;
+    groups[main2] = { ...group ?? { kind: "S", by, at }, basis, members: members3 };
+    home.set(main2, main2).set(hash2, main2);
+  }
+  return effectiveAliases(generated, { version: 1, rejected: {}, groups }, items).aliases;
 }
 function effectiveAliases(generated, input2, items) {
   const groups = aliasGroupsSchema.parse(input2);
@@ -30286,10 +30422,15 @@ function effectiveAliases(generated, input2, items) {
       issues.push({ canonical, reason: "Canonical missing, excluded, or generated alias" });
       continue;
     }
-    if (name(base) !== group.basis.name.trim().toLowerCase() || category(base) !== historicalCategoryKey(group.basis.categoryId)) {
-      issues.push({ canonical, reason: "Canonical no longer satisfies alias group basis" });
+    const changed2 = "Canonical no longer satisfies alias group basis";
+    if (category(base) !== historicalCategoryKey(group.basis.categoryId)) {
+      issues.push({ canonical, reason: changed2 });
       continue;
     }
+    const renamed = name(base) !== group.basis.name.trim().toLowerCase();
+    const same2 = (hash2) => sameSandboxPerks(items[hash2], base);
+    if (renamed && !group.members.every((hash2) => generated[hash2] || same2(hash2)))
+      issues.push({ canonical, reason: changed2 });
     const eligibleMembers = [];
     for (const hash2 of group.members) {
       if (hash2 === canonical) continue;
@@ -30297,8 +30438,9 @@ function effectiveAliases(generated, input2, items) {
         issues.push({ canonical, member: hash2, reason: "Generated alias takes precedence" });
         continue;
       }
+      if (renamed && !same2(hash2)) continue;
       const item = items[hash2];
-      if (!item || !inScope(item) && !exoticFrame || (exoticFrame ? category(item) !== "weapon-frame-exotic" || !numbered(item) || frameOwner === void 0 || !owns(item, frameOwner) || item.name.replace(/ (II|III|IV)$/, "").trim().toLowerCase() !== name(base) : name(item) !== name(base)) || exotic(item) !== exotic(base) || enhanced(item) !== enhanced(base) || group.kind === "S" && (category(item) !== category(base) || !subclass(base) && (item.plugCategoryHash === void 0 || base.plugCategoryHash === void 0 || item.plugCategoryHash !== base.plugCategoryHash)) || subclass(base) && item.inGameDescription !== base.inGameDescription) {
+      if (!item || !inScope(item) && !exoticFrame || exoticFrame && (category(item) !== "weapon-frame-exotic" || frameOwner === void 0 || !owns(item, frameOwner)) || exotic(item) !== exotic(base) || enhanced(item) !== enhanced(base) || group.kind === "S" && (category(item) !== category(base) || !subclass(base) && (item.plugCategoryHash === void 0 || base.plugCategoryHash === void 0 || item.plugCategoryHash !== base.plugCategoryHash)) || !sameGroupText(item, base) && !same2(hash2)) {
         issues.push({
           canonical,
           member: hash2,
@@ -36753,7 +36895,8 @@ var aliasItemSchema = itemSchema.extend({
   exotic: external_exports.boolean().optional(),
   plugCategoryHash: hashSchema.optional(),
   baseHash: hashSchema.optional(),
-  dimBaseHash: hashSchema.optional()
+  dimBaseHash: hashSchema.optional(),
+  sandboxPerkHashes: external_exports.array(hashSchema).optional()
 });
 var aliasItemsSchema = external_exports.record(external_exports.string(), aliasItemSchema);
 var categoriesSchema = external_exports.array(
@@ -36904,6 +37047,7 @@ function createdContent(tooltip) {
   return stableStringify({
     ...fields,
     compendium: compendiumContent(compendium),
+    bungieName: bungieSnapshot?.name,
     bungieDescription: bungieSnapshot?.description,
     text: Object.fromEntries(Object.entries(text).map(([lang, entry]) => [lang, entry.text]))
   });
@@ -37602,6 +37746,25 @@ function splitEnhancedPair(reader, tree, hashes, aliases, proposed, rewrites = [
     hash: selected.has(split.base) ? split.base : split.enhanced
   };
 }
+function changesPublished(reader, tree, document, moves) {
+  const published = tooltipSchema.safeParse(
+    reader.read(tree, `live/tooltips/${document.hash}.json`)
+  ).data;
+  return isMovedInactive(document.hash, moves) || !published || publishableHashInput(published) !== publishableHashInput(document);
+}
+function changesDeparted(reader, tree, document, moves, left) {
+  return left.some(({ shown }) => shown !== document.hash) || left.length > 0 && changesPublished(reader, tree, document, moves);
+}
+function departedMainMessage(main2, showing, facts) {
+  const named = (hash2) => `${facts[hash2]?.name ?? "Tooltip"} (${hash2})`;
+  const [which, it, belong] = showing.length === 1 ? ["that perk", "it", "belongs"] : ["those perks", "them", "belong"];
+  const own2 = showing.every(({ hash: hash2, clearedBy }) => hash2 === clearedBy);
+  const first = [...new Set(showing.map(({ clearedBy }) => clearedBy))].map(named).join(", ");
+  const publish = showing.some(({ grouped }) => grouped) ? `Take ${which} out of the group, then publish ${own2 ? it : first}` : `Publish ${own2 ? which : first}`;
+  const shown = [...new Set(showing.map((perk) => perk.shown))].map(named).join(", ");
+  return `Apps still show the published text of ${shown} for ${showing.map(({ hash: hash2 }) => named(hash2)).join(", ")}, which no longer ${belong} with it. ${publish} before or together with ${showing.some((perk) => perk.shown !== main2) ? `${named(main2)}, which would replace it` : "the changed text"}.`;
+}
+var clearedPointerMessage = (hash2) => `Apps show another entry's text for tooltip ${hash2}, so clearing its own text removes nothing. Reload the editor and review again.`;
 async function heldRows(inputs, payload) {
   const { reader, tree, aliases, stored, moves, facts } = inputs;
   const held = /* @__PURE__ */ new Map();
@@ -37679,7 +37842,11 @@ async function heldRows(inputs, payload) {
       continue;
     }
     const own2 = saved.get(root);
-    if (removals.has(root)) continue;
+    if (removals.has(root)) {
+      if (inputs.isPointer?.(root))
+        hold({ hash: root, code: "refused", reason: clearedPointerMessage(root) });
+      continue;
+    }
     if (!own2.custom && !facts[root])
       hold({ hash: root, code: "refused", reason: "Missing generator facts." });
     else if (isHeldSetBonus(own2, facts[root]))
@@ -37692,6 +37859,16 @@ async function heldRows(inputs, payload) {
   const close = () => {
     for (let changed = true; changed; ) {
       changed = false;
+      for (const [hash2, showing] of inputs.departedMains ?? []) {
+        const document2 = saved.get(hash2);
+        const left = showing.filter(
+          ({ clearedBy }) => !roots.has(clearedBy) || held.has(clearedBy)
+        );
+        if (held.has(hash2) || !document2) continue;
+        if (!changesDeparted(reader, tree, document2, moves, left)) continue;
+        hold({ hash: hash2, code: "refused", reason: departedMainMessage(hash2, left, facts) });
+        changed = true;
+      }
       for (const pair2 of pairs) {
         const { base, enhanced: enhanced2 } = pair2;
         if (held.has(base) === held.has(enhanced2)) continue;
@@ -37735,13 +37912,17 @@ async function heldRows(inputs, payload) {
   }
   return [...held.values()].sort((a, b) => a.hash - b.hash);
 }
-function retainedReaders({ tree, aliases, moves, publishedAssociations }, document, kept, stays, saved) {
+function retainedReaders({ tree, aliases, moves, publishedAssociations, waiting, isPointer }, document, kept, stays, saved) {
   const removals = new Set(kept.filter((hash2) => isMovedInactive(hash2, moves)));
   const dropped = /* @__PURE__ */ new Map();
-  for (const hash2 of kept) {
-    if (removals.has(hash2)) continue;
-    const before = document("live/tooltips", hash2);
-    const after = saved.get(hash2);
+  const joining = [...waiting ?? []].filter(
+    ([hash2]) => kept.includes(resolveAlias(hash2, aliases))
+  );
+  for (const [hash2, shown] of [...kept.map((hash3) => [hash3, hash3]), ...joining]) {
+    const target = resolveAlias(hash2, aliases);
+    if (removals.has(target)) continue;
+    const before = document("live/tooltips", shown);
+    const after = saved.get(target);
     if (!before || !after) continue;
     const names = /* @__PURE__ */ new Set();
     for (const [lang, cell] of Object.entries(before.text)) {
@@ -37756,7 +37937,7 @@ function retainedReaders({ tree, aliases, moves, publishedAssociations }, docume
   const kind2 = (hash2) => moves[hash2]?.cleared ? "cleared" : "inactive";
   for (const path of Object.keys(tree)) {
     const reader = Number(/^live\/tooltips\/(\d+)\.json$/.exec(path)?.[1]);
-    if (!Number.isInteger(reader) || !stays(reader)) continue;
+    if (!Number.isInteger(reader) || !stays(reader) || isPointer?.(reader)) continue;
     const live = document("live/tooltips", reader);
     if (!live) continue;
     for (const hash2 of publishedAssociations?.(reader) ?? live.associated.map((entry) => entry.hash)) {
@@ -37779,11 +37960,13 @@ function retainedReaders({ tree, aliases, moves, publishedAssociations }, docume
             `Tooltip ${reader} imports ${kind2(target)} tooltip ${parts[2]} on live.`
           );
         else {
-          const name2 = parts[1].split(" ").find((word) => dropped.get(target)?.has(word));
+          const from = Number(parts[2]);
+          const names = dropped.get(waiting?.has(from) ? from : target);
+          const name2 = parts[1].split(" ").find((word) => names?.has(word));
           if (name2)
             refused.set(
               target,
-              `Tooltip ${reader} imports ${name2} from this tooltip on live, which this edit removes.`
+              waiting?.has(from) ? `Tooltip ${reader} imports ${name2} from tooltip ${from} on live, which would show this text, and this text has no ${name2}.` : `Tooltip ${reader} imports ${name2} from this tooltip on live, which this edit removes.`
             );
         }
       }
@@ -37898,6 +38081,7 @@ function liveTranslationAliases(input2) {
   );
 }
 function activeSource(pub, tree, input2, aliases = liveTranslationAliases(input2), pushed = pushedSchema.parse(pub.read(tree, "live/pushed.json"))) {
+  let composed;
   return (hash2) => {
     const path = snapshotPath(hash2);
     if (!input2.perks[hash2] || !("editor" in input2.perks[hash2]) || hash2 >= 1 && hash2 <= 3) return;
@@ -37907,7 +38091,7 @@ function activeSource(pub, tree, input2, aliases = liveTranslationAliases(input2
     try {
       if (!raw.text.en?.text.trim()) return;
       const matches3 = (context2) => createHash7("sha256").update(publishableHashInput(raw, context2)).digest("hex") === pushed[hash2];
-      if (matches3(aliases) || incomingAliases(hash2, aliases).length > 0 && matches3({}))
+      if (matches3(aliases) || incomingAliases(hash2, aliases).length > 0 && (matches3({}) || matches3(composed ??= pub.aliasesAt(tree))))
         return raw;
     } catch {
     }
@@ -38769,7 +38953,11 @@ var Publisher = class _Publisher {
     }
   }
   /** The read-only parity command shares the same pinned-fact checks and composition. */
-  static aliasesAt(options, raw, pointers) {
+  static aliasesAt(...args) {
+    return _Publisher.composedAt(...args).aliases;
+  }
+  /** A grouped perk that no longer fits leaves its own group (an issue) and refuses nothing else. */
+  static composedAt(options, raw, pointers) {
     const groups = raw === void 0 ? void 0 : aliasGroupsSchema.parse(raw);
     if (groups) {
       const facts = options.aliasFacts;
@@ -38777,9 +38965,9 @@ var Publisher = class _Publisher {
         throw new Error("Alias groups require matching pinned generator facts");
       if (!facts.items || typeof facts.items !== "object" || Array.isArray(facts.items))
         throw new Error("Alias groups require complete pinned generator items");
+      requireGroupedItems(groups, facts.items);
       for (const hash2 of /* @__PURE__ */ new Set([
         ...Object.keys(options.facts),
-        ...Object.values(groups.groups).flatMap((group) => group.members.map(String)),
         ...Object.keys(facts.items ?? {})
       ])) {
         const item = facts.items?.[hash2];
@@ -38797,16 +38985,58 @@ var Publisher = class _Publisher {
           throw new Error(`Invalid pinned alias owners for ${hash2}`);
       }
     }
-    const composed = composeAliases(
+    return composeAliases(
       options.aliases,
       groups,
       options.aliasFacts?.items ?? {},
       options.sandboxConflicts ?? {},
       pointers === void 0 ? void 0 : sandboxPointersSchema.parse(pointers)
     );
-    if (groups && composed.issues.length)
-      throw new Error(`Alias group facts drift: ${JSON.stringify(composed.issues)}`);
-    return composed.aliases;
+  }
+  /**
+   * Main entries whose publish would change the text of perks that do not belong with them: the
+   * members of a main entry that no longer fits its group, perks a maintainer took out that have
+   * not published their own text, perks that wait for another main entry's publish, and members
+   * the generator points at another entry. Read from the live rows. A member that changed itself
+   * keeps following a main entry that still fits. One that fits may show the main entry's text,
+   * but a removal of that entry would take its row.
+   */
+  departedMains(tree, perks, moves) {
+    const showing = /* @__PURE__ */ new Map();
+    const raw = this.read(tree, aliasGroupsPath);
+    if (raw === void 0) return showing;
+    const { aliases, issues } = _Publisher.composedAt(
+      this.options,
+      raw,
+      this.read(tree, sandboxPointersPath)
+    );
+    const config2 = aliasGroupsSchema.parse(raw);
+    const home = new Map(
+      Object.entries(config2.groups).flatMap(
+        ([main2, { members: members3 }]) => members3.map((hash2) => [hash2, Number(main2)])
+      )
+    );
+    const changedMains = new Set(
+      issues.flatMap(({ canonical, member }) => member === void 0 ? canonical : [])
+    );
+    const listed = [...home.keys(), ...Object.keys(config2.removed ?? {}).map(Number)];
+    let fitting;
+    for (const hash2 of [...new Set(listed)].sort((a, b) => a - b)) {
+      const row = perks[hash2];
+      if (!row || !("aliasOf" in row) || row.aliasKind !== "name") continue;
+      const main2 = resolveAlias(row.aliasOf, aliases);
+      const clearedBy = resolveAlias(hash2, aliases);
+      if (clearedBy === main2) continue;
+      if (!home.has(hash2) && !this.options.facts[hash2]) continue;
+      const grouped = home.get(hash2) === row.aliasOf;
+      if (grouped && !changedMains.has(row.aliasOf) && !this.options.aliases[hash2]) continue;
+      fitting ??= fittingAliases(this.options.aliases, config2, this.options.aliasFacts.items);
+      if (!isMovedInactive(main2, moves) && resolveAlias(hash2, fitting) === resolveAlias(main2, fitting))
+        continue;
+      const perk = { hash: hash2, grouped, clearedBy, shown: row.aliasOf };
+      showing.set(main2, [...showing.get(main2) ?? [], perk]);
+    }
+    return showing;
   }
   movesAt(tree) {
     try {
@@ -39156,13 +39386,14 @@ var Publisher = class _Publisher {
     const aliases = this.aliasesAt(sourceTree);
     const raw = this.read(sourceTree, aliasGroupsPath);
     const groups = raw === void 0 ? void 0 : { aliases, catalog: this.options.facts };
-    const removed = raw === void 0 ? void 0 : aliasGroupsSchema.parse(raw).removed;
+    const config2 = raw === void 0 ? void 0 : aliasGroupsSchema.parse(raw);
     const merged = mergeLivePerks(
       live,
       entries,
       this.pickRecomputeAt(sourceTree),
       groups,
-      removed
+      config2?.removed,
+      config2?.groups
     );
     const projectSelected = (perks) => {
       const active = activeAliases(aliases, moves);
@@ -39781,8 +40012,7 @@ var Publisher = class _Publisher {
       );
       const selection2 = /^publish\/selection\/[1-9]\d*\/([0-7][0-9A-HJKMNP-TV-Z]{25})\/\d+\.json$/.exec(path);
       const queueAddition = request !== opId && publishOpIdSchema.safeParse(request).success || selection2 && selection2[1] !== opId || publishOpIdSchema.safeParse(kick).success || publishOpIdSchema.safeParse(saveKick).success || /^publish\/kicks\/due-[0-9]{12}-[0-9]+\.json$/.test(path) || log && log[2] !== opId && publishOpIdSchema.safeParse(log[2]).success && log[1] === publishMonth(log[2]) || impact && impact[2] !== opId && impact[1] === publishMonth(impact[2]) && (tree[paths2(impact[2]).log] || tree[publishImpactProgressPath(impact[2])]) && !reviewed[paths2(impact[2]).log];
-      if (!queueAddition && !acceptChange(path))
-        return "blocked";
+      if (!queueAddition && !acceptChange(path)) return "blocked";
     }
     return rebuild ? "rebuild" : "bookkeeping";
   }
@@ -39811,7 +40041,8 @@ var Publisher = class _Publisher {
       return parsed.success && parsed.data.hash === hash2 ? [parsed.data] : [];
     });
     const moves = this.movesWithCleared(tree, documents);
-    const associationParent = pinProjectsDormantAssociations(this.read(tree, ".publisher/PIN")) ? liveGlobalsInput(this, live) : void 0;
+    const liveInput = liveGlobalsInput(this, live);
+    const associationParent = pinProjectsDormantAssociations(this.read(tree, ".publisher/PIN")) ? liveInput : void 0;
     return heldRows(
       {
         reader: this,
@@ -39820,6 +40051,9 @@ var Publisher = class _Publisher {
         stored,
         moves,
         facts: publisher.options.facts,
+        departedMains: publisher.departedMains(tree, liveInput.perks, moves),
+        waiting: waitingRows(aliases, liveInput.perks),
+        isPointer: (hash2) => "aliasOf" in (liveInput.perks[hash2] ?? {}),
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
         ...associationParent && {
           checkAssociations: (document) => publisher.checkAssociatedDescriptions(tree, [document], aliases, associationParent),
@@ -41030,6 +41264,10 @@ var Publisher = class _Publisher {
       tooltips.map((t) => t.hash),
       aliases
     );
+    const pointer = tooltips.find(
+      ({ hash: hash2 }) => moves[hash2]?.cleared && "aliasOf" in (inPlace.baseline.perks[hash2] ?? {})
+    );
+    if (pointer) return { error: clearedPointerMessage(pointer.hash), proposalRejected: true };
     const active = tooltips.filter((t) => !isMovedInactive(t.hash, moves));
     if (active.some(isTextlessDescription))
       return { error: "Tooltip has no text to publish", proposalRejected: true };
@@ -41051,6 +41289,13 @@ var Publisher = class _Publisher {
     }
     if (active.some((t) => !t.custom && !this.options.facts[t.hash]))
       return { error: "Missing generator facts", retryable: true };
+    const selected = new Set(tooltips.map(({ hash: hash2 }) => hash2));
+    for (const [main2, showing] of this.departedMains(tree, inPlace.baseline.perks, allMoves)) {
+      const document = tooltips.find(({ hash: hash2 }) => hash2 === main2);
+      const left = showing.filter((perk) => !selected.has(perk.clearedBy));
+      if (document && changesDeparted(this, tree, document, allMoves, left))
+        return { error: departedMainMessage(main2, left, this.options.facts), retryable: true };
+    }
     if (!inPlace.testNativeBaseEnhanced && active.some(
       (tooltip) => Object.values(tooltip.text).some((translation) => translation?.text.includes("{{"))
     ))
@@ -41662,6 +41907,22 @@ var Publisher = class _Publisher {
       }
     }
   }
+  /**
+   * The markers without those of rows live shows as a pointer: a perk's marker from before it was
+   * grouped says nothing about the text apps show for it now. The editor then treats its own text
+   * as new, and clearing that text is no removal.
+   */
+  ownMarkers(pushed) {
+    let perks;
+    try {
+      ({ perks } = liveGlobalsInput(this, this.head(this.options.liveBranch)));
+    } catch {
+      return pushed;
+    }
+    return Object.fromEntries(
+      Object.entries(pushed).filter(([hash2]) => !perks[hash2] || !("aliasOf" in perks[hash2]))
+    );
+  }
   bundleAt(ref, old, scoped) {
     const h = this.head(this.options.dataBranch), t = this.git.tree(h), oldTree = old ? this.git.tree(old) : {};
     const fence = activeGlobalsFence(this, t);
@@ -41732,7 +41993,7 @@ var Publisher = class _Publisher {
       tooltips: split.tooltips,
       compendiumLinks: split.links,
       permissions: permissionsSchema.parse(this.read(t, "config/permissions.json")),
-      pushed: inPlace.pushed,
+      pushed: this.ownMarkers(inPlace.pushed),
       // Preserve malformed config too: omitting it would resurrect archived members in readers.
       // Raw invalid JSON becomes null, which the web schema rejects, without wedging the queue.
       ...t[aliasGroupsPath] ? {
@@ -41781,6 +42042,7 @@ var Publisher = class _Publisher {
     if (pinned) {
       try {
         const groups = bundle.aliasGroups === void 0 ? void 0 : aliasGroupsSchema.parse(bundle.aliasGroups);
+        if (groups) requireGroupedItems(groups, aliasFacts.items);
         composed = {
           groups,
           aliases: composeAliases(
@@ -41792,6 +42054,8 @@ var Publisher = class _Publisher {
           ).aliases
         };
       } catch (error62) {
+        if (oldTree[globalUsagesFile]) nextTree[globalUsagesFile] = oldTree[globalUsagesFile];
+        console.warn("::warning::Global usages and Feedback item lists not rebuilt");
         console.warn("Could not compose alias groups for derived bundle files:", error62);
       }
     }

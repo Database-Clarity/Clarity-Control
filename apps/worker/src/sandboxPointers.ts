@@ -21,7 +21,14 @@ import {
   type SandboxConflicts,
   type SandboxPointers,
 } from '@clarity/core';
-import { aliasCatalog, aliasInputs, consumerAliases, scopedAliases, source } from './catalog.js';
+import {
+  aliasCatalog,
+  aliasInputs,
+  checkGroupedItems,
+  consumerAliases,
+  scopedAliases,
+  source,
+} from './catalog.js';
 import { exporter, olderPublisher, publisherPinPath } from './elementTags.js';
 import { blobContent, blobSha, RefRace, type GitHub, type RepoFile } from './github.js';
 import { body, HttpError, json, upstreamJson } from './http.js';
@@ -66,7 +73,8 @@ export async function withSandboxPointers(
     const groups = storedAliasGroups(groupsFile)!;
     generated ??= await aliasCatalog(github);
     const conflicts = await loadSandboxConflicts(github.env, github, generated.revision);
-    return consumerAliases(generated.aliases, groups, generated.items, conflicts, pointers);
+    checkGroupedItems(groups, generated.items);
+    return consumerAliases(generated.aliases, groups, generated.items, conflicts, pointers).aliases;
   }
   if (!hasSandboxTargets(pointers)) return aliases;
   return mergeSandboxPointers(
@@ -250,12 +258,13 @@ export async function sandboxPointersRoute(
     // those, not the whole generator files (the aliases alone are ~6,000 entries). Every lookup
     // below is an own-key test, and a candidate list is schema-checked before it is stored.
     const grouped = groups ? await aliasCatalog(github) : undefined;
-    if (grouped)
+    if (grouped) {
+      checkGroupedItems(storedAliasGroups(groups)!, grouped.items);
       generator = {
         aliases: grouped.aliases,
         conflicts: await loadSandboxConflicts(github.env, github, grouped.revision),
       };
-    else
+    } else
       generator ??= {
         aliases: (await generatorRecord(github, 'aliases.json')) as Aliases,
         conflicts: await generatorRecord(github, sandboxConflictsFile),
@@ -266,7 +275,7 @@ export async function sandboxPointersRoute(
           storedAliasGroups(groups),
           grouped.items,
           generator.conflicts as SandboxConflicts,
-        )
+        ).aliases
       : generator.aliases;
     const current = stored ?? emptySandboxPointers();
     const problems: string[] = [];

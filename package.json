@@ -16,7 +16,7 @@
     "test:dev-roles:browser": "node scripts/dev-roles/example.mjs",
     "build": "npm run build --workspaces --if-present && npm run build:publisher",
     "build:publisher": "node scripts/publisher/build.mjs",
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p scripts/publisher/tsconfig.json && tsc --noEmit -p scripts/mult-write/tsconfig.json && tsc --noEmit -p scripts/enhanced-arrow/tsconfig.json",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p scripts/publisher/tsconfig.json && tsc --noEmit -p scripts/mult-write/tsconfig.json && tsc --noEmit -p scripts/enhanced-arrow/tsconfig.json && tsc --noEmit -p scripts/bungie-baseline/tsconfig.json",
     "refresh:game-data": "node scripts/release-day/refresh.mjs",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",

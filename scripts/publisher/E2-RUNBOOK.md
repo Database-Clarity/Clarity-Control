@@ -44,6 +44,22 @@ queue and candidates, then make sure no tooltip without English keeps translatio
 pending ones as removals and take the translations out, or type their English back. An older
 publisher that meets a removal in the queue records it as stale and publishes nothing for it. While
 an older PIN is installed the Worker refuses a clear by its own hash only: never send one by an alias.
+For joined perks (publisher version 2, "Join" on Bungie drift), install the publisher first, then
+deploy the Worker, then the web build. Roll back web, then Worker, then publisher, and only after
+every joined perk is out of its group ("Remove from group", enhanced versions first), so that
+`config/alias-groups.json` has no `joined` map; the version 1 limits are in
+[README.md](README.md#publisher-version). Check the deploy in this order:
+
+1. Publisher: `.publisher/PIN` says `publisherVersion` 2 with the merged source and SHA-256. The
+   next unrelated publish changes only its own row.
+2. Worker: `GET /alias-groups?join=A&to=B` answers 401 signed out, 403 for an editor, and for a
+   maintainer a preview or 422, never "needs the updated publisher".
+3. Web: the Review count and "Changed groups" are the same before and after. Reload old tabs.
+4. First join: one commit with the config, the archive files, and the removed perk files. An
+   unrelated publish leaves the perk's row byte-identical, and the entry's publish turns only the
+   joined rows into pointers. Read the join's CPU time in the Worker logs.
+5. Before a rollback: every grouped perk with its own live row has a main entry that was published.
+
 For schedule preparation (version 1), install the verified runtime and serialized workflow first,
 reconcile legacy in-flight operations, and never install a lower publisher version. Only then
 deploy compatible Worker and web builds and enable asynchronous admission with owner approval.
@@ -63,8 +79,8 @@ Blacksmith is the default runner; workflow_dispatch with ubuntu-latest is the ma
 when a job never starts. Both share editor-data-pipeline concurrency with cancellation disabled.
 No installation, activation, or external data write is authorized by generating this template.
 
-Template source PIN: `a0813ce7521c550863fc7f25f940a4d94bc1e463`.
-Expected publisher.mjs SHA-256: `bdb0d31501db977846bfa3b58c0549046d4f5a5601576ccee24bc9301fce4e45`.
+Template source PIN: `d8a1efe73c47c3e486201cd18c44c91fcf343361`.
+Expected publisher.mjs SHA-256: `4e2e75ac141ccd8de049ab2cd2aaad897b3c08d6ff6ecc2f373a56d935999ace`.
 
 ### In-place shared text dry run
 

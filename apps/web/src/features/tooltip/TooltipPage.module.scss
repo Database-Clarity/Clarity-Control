@@ -650,6 +650,8 @@ $queue-needed: 56.9rem;
 .noteRow {
   color: var(--text2);
   > div {
+    // An action goes below a text that fills the line.
+    flex-wrap: wrap;
     white-space: normal;
     padding-block: 0.25rem;
   }
@@ -660,6 +662,9 @@ $queue-needed: 56.9rem;
   span {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  button {
+    white-space: nowrap;
   }
 }
 

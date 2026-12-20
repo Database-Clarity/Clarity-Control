@@ -26,7 +26,7 @@ const equal = (a: unknown, b: unknown) =>
 
 /**
  * merge3's stamped rule: a text entry or a Bungie snapshot is the same value when its content
- * (the text, the description) is the same, whatever its stamps (`updatedAt`, `updatedBy`,
+ * (the text, the name and description) is the same, whatever its stamps (`updatedAt`, `updatedBy`,
  * `sourceUpdatedAt`, `snapshotAt`). The save enrichers move those stamps only with the content,
  * so a difference in stamps alone is a no-op.
  */
@@ -39,10 +39,11 @@ export function sameFieldValue(field: string, a: unknown, b: unknown): boolean {
   }
   if (field.startsWith(textPrefix))
     return (a as { text: string }).text === (b as { text: string }).text;
-  if (field === 'bungieSnapshot')
-    return (
-      (a as { description: string }).description === (b as { description: string }).description
-    );
+  if (field === 'bungieSnapshot') {
+    const before = a as { name?: string; description: string };
+    const after = b as { name?: string; description: string };
+    return before.name === after.name && before.description === after.description;
+  }
   return equal(a, b);
 }
 

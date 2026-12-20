@@ -87,6 +87,7 @@ export function Popover({
   onClose,
   anchorElement,
   width = 560,
+  contentKey,
   rowAnchor,
 }: {
   /** Names both the trigger's popup and the surface. */
@@ -129,6 +130,8 @@ export function Popover({
   anchorElement?: HTMLElement;
   /** Desktop surface width (a short menu of actions is narrower than a sheet). */
   width?: number;
+  /** Change it when content that loads after opening has arrived: the surface is placed again. */
+  contentKey?: unknown;
   /**
    * Opt-in, phones with `anchorElement` only: an editor for a list row. It opens under the row
    * while `minBelow` px fit there, otherwise above it under the header (see placeRowAnchored);
@@ -268,7 +271,7 @@ export function Popover({
     };
     place();
     return followPlacement(() => surface.current, place);
-  }, [open, gap, anchorElement, width, openOnHover]);
+  }, [open, gap, anchorElement, width, openOnHover, contentKey]);
   useEffect(() => {
     if (!open || contain || anchorElement) return;
     // Preserve the trigger's place in sequential keyboard navigation across the portal.

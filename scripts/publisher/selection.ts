@@ -16,6 +16,7 @@ import {
   markupImports,
   isHeldSetBonus,
   isMovedInactive,
+  publishableHashInput,
   pushedSchema,
   resolveAlias,
   selectedInactiveMoves,
@@ -48,6 +49,19 @@ interface Reader {
   read<T>(tree: Tree, path: string): T | undefined;
 }
 
+/** A perk whose live pointer would show a main entry's new text, which is wrong for it. */
+export interface DepartedPerk {
+  hash: number;
+  /** Still listed in the group of the entry it shows. */
+  grouped: boolean;
+  /** The entry whose publish gives the perk its right text: itself, or the one it joined. */
+  clearedBy: number;
+  /** The entry whose published text apps show for it now. */
+  shown: number;
+}
+/** These perks per main entry. */
+export type DepartedMains = ReadonlyMap<number, readonly DepartedPerk[]>;
+
 export interface HoldInputs {
   reader: Reader;
   tree: Tree;
@@ -57,6 +71,12 @@ export interface HoldInputs {
   /** The stored moves plus the cleared removals of the selected documents. */
   moves: InactiveMoves;
   facts: LegacyCatalog;
+  /** Main entries whose publish would change the text of perks that do not belong with them. */
+  departedMains?: DepartedMains;
+  /** Perks that a publish of their new main entry turns into its pointers (core waitingRows). */
+  waiting?: ReadonlyMap<number, number>;
+  /** Whether a live row shows another entry's text. */
+  isPointer?(hash: number): boolean;
   testNativeBaseEnhanced?: boolean;
   /** The reviewed digest of a saved document, as the ordinary path compares it. */
   digest(tooltip: Tooltip, hash: number): Promise<string | undefined>;
@@ -192,6 +212,58 @@ export function splitEnhancedPair(
   );
 }
 
+/** Whether publishing this document changes what its published stubs show. */
+export function changesPublished(
+  reader: Reader,
+  tree: Tree,
+  document: Tooltip,
+  moves: InactiveMoves,
+): boolean {
+  const published = tooltipSchema.safeParse(
+    reader.read(tree, `live/tooltips/${document.hash}.json`),
+  ).data;
+  return (
+    isMovedInactive(document.hash, moves) ||
+    !published ||
+    publishableHashInput(published) !== publishableHashInput(document)
+  );
+}
+
+/** Whether publishing this main entry gives any of these perks another text than apps show now. */
+export function changesDeparted(
+  reader: Reader,
+  tree: Tree,
+  document: Tooltip,
+  moves: InactiveMoves,
+  left: readonly DepartedPerk[],
+): boolean {
+  return (
+    left.some(({ shown }) => shown !== document.hash) ||
+    (left.length > 0 && changesPublished(reader, tree, document, moves))
+  );
+}
+
+export function departedMainMessage(
+  main: number,
+  showing: readonly DepartedPerk[],
+  facts: LegacyCatalog,
+): string {
+  const named = (hash: number) => `${facts[hash]?.name ?? 'Tooltip'} (${hash})`;
+  const [which, it, belong] =
+    showing.length === 1 ? ['that perk', 'it', 'belongs'] : ['those perks', 'them', 'belong'];
+  const own = showing.every(({ hash, clearedBy }) => hash === clearedBy);
+  const first = [...new Set(showing.map(({ clearedBy }) => clearedBy))].map(named).join(', ');
+  const publish = showing.some(({ grouped }) => grouped)
+    ? `Take ${which} out of the group, then publish ${own ? it : first}`
+    : `Publish ${own ? which : first}`;
+  const shown = [...new Set(showing.map((perk) => perk.shown))].map(named).join(', ');
+  return `Apps still show the published text of ${shown} for ${showing.map(({ hash }) => named(hash)).join(', ')}, which no longer ${belong} with it. ${publish} before or together with ${showing.some((perk) => perk.shown !== main) ? `${named(main)}, which would replace it` : 'the changed text'}.`;
+}
+
+/** A clear reviewed before the perk's row became a pointer would remove that pointer. */
+export const clearedPointerMessage = (hash: number) =>
+  `Apps show another entry's text for tooltip ${hash}, so clearing its own text removes nothing. Reload the editor and review again.`;
+
 /** The rows of a whole-selection request the publisher holds, sorted by hash, with why. */
 export async function heldRows(
   inputs: HoldInputs,
@@ -282,7 +354,11 @@ export async function heldRows(
       continue;
     }
     const own = saved.get(root)!;
-    if (removals.has(root)) continue;
+    if (removals.has(root)) {
+      if (inputs.isPointer?.(root))
+        hold({ hash: root, code: 'refused', reason: clearedPointerMessage(root) });
+      continue;
+    }
     if (!own.custom && !facts[root])
       hold({ hash: root, code: 'refused', reason: 'Missing generator facts.' });
     else if (isHeldSetBonus(own, facts[root]))
@@ -296,6 +372,17 @@ export async function heldRows(
   const close = () => {
     for (let changed = true; changed;) {
       changed = false;
+      // A perk whose own entry publishes here no longer shows the main entry's text.
+      for (const [hash, showing] of inputs.departedMains ?? []) {
+        const document = saved.get(hash);
+        const left = showing.filter(
+          ({ clearedBy }) => !roots.has(clearedBy) || held.has(clearedBy),
+        );
+        if (held.has(hash) || !document) continue;
+        if (!changesDeparted(reader, tree, document, moves, left)) continue;
+        hold({ hash, code: 'refused', reason: departedMainMessage(hash, left, facts) });
+        changed = true;
+      }
       for (const pair of pairs) {
         const { base, enhanced } = pair;
         if (held.has(base) === held.has(enhanced)) continue;
@@ -346,21 +433,26 @@ export async function heldRows(
 /**
  * Kept rows that would break text staying LIVE: removals (Inactive or cleared) that a retained
  * published row imports or associates, and edits that drop a named export a retained published row
- * imports. The publication's own consumer checks refuse these for the whole selection.
+ * imports, also from a perk that this publish turns into a pointer to the edited entry. The publication's own consumer checks refuse these for the whole selection.
  */
 function retainedReaders(
-  { tree, aliases, moves, publishedAssociations }: HoldInputs,
+  { tree, aliases, moves, publishedAssociations, waiting, isPointer }: HoldInputs,
   document: (prefix: string, hash: number) => Tooltip | undefined,
   kept: readonly number[],
   stays: (hash: number) => boolean,
   saved: ReadonlyMap<number, Tooltip>,
 ): Map<number, string> {
   const removals = new Set(kept.filter((hash) => isMovedInactive(hash, moves)));
+  // Per imported hash: the names its published text exports and its new text lacks.
   const dropped = new Map<number, Set<string>>();
-  for (const hash of kept) {
-    if (removals.has(hash)) continue;
-    const before = document('live/tooltips', hash);
-    const after = saved.get(hash);
+  const joining = [...(waiting ?? [])].filter(([hash]) =>
+    kept.includes(resolveAlias(hash, aliases)),
+  );
+  for (const [hash, shown] of [...kept.map((hash) => [hash, hash] as const), ...joining]) {
+    const target = resolveAlias(hash, aliases);
+    if (removals.has(target)) continue;
+    const before = document('live/tooltips', shown);
+    const after = saved.get(target);
     if (!before || !after) continue;
     const names = new Set<string>();
     for (const [lang, cell] of Object.entries(before.text)) {
@@ -375,7 +467,8 @@ function retainedReaders(
   const kind = (hash: number) => (moves[hash]?.cleared ? 'cleared' : 'inactive');
   for (const path of Object.keys(tree)) {
     const reader = Number(/^live\/tooltips\/(\d+)\.json$/.exec(path)?.[1]);
-    if (!Number.isInteger(reader) || !stays(reader)) continue;
+    // A perk that is a pointer by now has an old text here, which apps do not show.
+    if (!Number.isInteger(reader) || !stays(reader) || isPointer?.(reader)) continue;
     const live = document('live/tooltips', reader);
     if (!live) continue;
     for (const hash of publishedAssociations?.(reader) ??
@@ -399,11 +492,15 @@ function retainedReaders(
             `Tooltip ${reader} imports ${kind(target)} tooltip ${parts[2]} on live.`,
           );
         else {
-          const name = parts[1]!.split(' ').find((word) => dropped.get(target)?.has(word));
+          const from = Number(parts[2]);
+          const names = dropped.get(waiting?.has(from) ? from : target);
+          const name = parts[1]!.split(' ').find((word) => names?.has(word));
           if (name)
             refused.set(
               target,
-              `Tooltip ${reader} imports ${name} from this tooltip on live, which this edit removes.`,
+              waiting?.has(from)
+                ? `Tooltip ${reader} imports ${name} from tooltip ${from} on live, which would show this text, and this text has no ${name}.`
+                : `Tooltip ${reader} imports ${name} from this tooltip on live, which this edit removes.`,
             );
         }
       }

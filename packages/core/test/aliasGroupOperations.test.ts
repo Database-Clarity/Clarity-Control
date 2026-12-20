@@ -11,6 +11,7 @@ import {
   effectiveAliases,
   emptyAliasGroups,
   exportLegacy,
+  fittingAliases,
   mergeSandboxPointers,
   migrateLegacy,
   parseMarkup,
@@ -355,6 +356,15 @@ test('recanonicalization and ungroup return both identities, including chained g
   expect(affectedAliasCanonicals(before, after, items)).toEqual([42, 44]);
   expect(affectedAliasCanonicals(after, generated, items)).toEqual([42, 43, 44]);
   expect(affectedAliasCanonicals(after, after, items)).toEqual([]);
+});
+
+test('a perk taken out is judged with the group its old main entry is in now', () => {
+  const config = group(44);
+  config.groups[44]!.members = [42, 44];
+  config.removed = { 43: { canonical: 42, by, at } };
+  expect(fittingAliases({}, config, items)[43]).toEqual({ to: 44, kind: 'name' });
+  const renamed = { ...items, 43: { ...items[43]!, name: 'Renamed' } };
+  expect(fittingAliases({}, config, renamed)).not.toHaveProperty('43');
 });
 
 test('real fixture census exports unchanged when alias group config is absent', () => {

@@ -10,7 +10,6 @@ import {
 } from './savedSources';
 import { loadWorklist } from './worklists';
 import {
-  bungieDrift,
   translationStateOf,
   type CompendiumData,
   type Lang,
@@ -32,6 +31,7 @@ import {
 } from '../compendium/linkedSources';
 import type { SharedDecisions } from '../compendium/sharedDecisions';
 import { compendiumChanges } from '../compendium/tracking';
+import { entryDrift } from '../drift/review';
 import { openCount, useReportsIndex } from '../reports/pane/indexStore';
 import { reportsKey, useTooltipReports } from '../reports/pane/reportsCache';
 
@@ -127,12 +127,6 @@ export interface DriftRestore {
   scroll: number;
 }
 
-/** Whether the saved tooltip still drifts from the current in-game description. */
-export function stillDrifts(hash: number, data: EditorData): boolean {
-  const tooltip = data.bundle.tooltips[hash];
-  return Boolean(tooltip && bungieDrift([tooltip], data.items, data.aliases).changed.length);
-}
-
 const drift: QueueSource = {
   label: 'Bungie drift',
   path: (item) => item.path ?? `/t/${item.hash}`,
@@ -140,7 +134,8 @@ const drift: QueueSource = {
     const answers = new Map<number, boolean>();
     return (item) => {
       let answer = answers.get(item.hash);
-      if (answer === undefined) answers.set(item.hash, (answer = !stillDrifts(item.hash, data)));
+      if (answer === undefined)
+        answers.set(item.hash, (answer = !entryDrift(item.hash, data).length));
       return answer;
     };
   },

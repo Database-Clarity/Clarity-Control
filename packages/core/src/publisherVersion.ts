@@ -8,8 +8,9 @@
  * for the new feature then needs the new number; every older check keeps the number it has.
  *
  * 1: everything up to the editable showcase and reference upload stamps (the names below).
+ * 2: a grouped perk keeps its published row until its main entry publishes (joined perks).
  */
-export const publisherVersion = 1;
+export const publisherVersion = 2;
 
 /**
  * The names version 1 declares. PINs built before the version (such as the live install a7b4f31bb, runtime
@@ -61,7 +62,9 @@ export function pinVersion(pin: unknown): number {
   if (pin === null || typeof pin !== 'object') return 0;
   const { publisherVersion: version, capabilities } = pin as Record<string, unknown>;
   if (version !== undefined)
-    return typeof version === 'number' && Number.isSafeInteger(version) && version > 0 ? version : 0;
+    return typeof version === 'number' && Number.isSafeInteger(version) && version > 0
+      ? version
+      : 0;
   return Array.isArray(capabilities) &&
     publisherVersion1Capabilities.every((name) => capabilities.includes(name))
     ? 1

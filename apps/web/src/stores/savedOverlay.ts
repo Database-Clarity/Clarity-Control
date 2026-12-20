@@ -102,16 +102,30 @@ export function savedGlobalsAhead(data: {
   return new Set(globals.keys());
 }
 
-/** The alias groups after this tab's removals, until the bundle lists those members as removed. */
-let groups: { at: number; head: string; config: AliasGroups; members: number[] } | undefined;
+/** The alias groups after this tab's removals and joins, until the bundle has those members there. */
+let groups:
+  | { at: number; head: string; config: AliasGroups; members: number[]; unmarked: number[] }
+  | undefined;
+/** The group a perk is in, or the one it was taken out of. */
+const placeOf = (config: AliasGroups | undefined, hash: number) =>
+  Object.entries(config?.groups ?? {}).find(([, group]) => group.members.includes(hash))?.[0] ??
+  (config?.removed?.[hash] ? `out of ${config.removed[hash].canonical}` : undefined);
 
 export function rememberSavedAliasGroups(
   config: AliasGroups,
   head: string,
-  member: number,
+  members: number[],
+  /** Members whose publish marker the save dropped. */
+  unmarked: number[] = [],
   now = Date.now(),
 ): void {
-  groups = { at: now, head, config, members: [...(groups?.members ?? []), member] };
+  groups = {
+    at: now,
+    head,
+    config,
+    members: [...(groups?.members ?? []), ...members],
+    unmarked: [...(groups?.unmarked ?? []), ...unmarked],
+  };
   version++;
 }
 
@@ -188,7 +202,9 @@ export function applySavedOverlay(
   if (groups) {
     const caughtUp =
       bundle.sourceCommit === groups.head ||
-      groups.members.every((member) => bundle.aliasGroups?.removed?.[member]);
+      groups.members.every(
+        (member) => placeOf(bundle.aliasGroups, member) === placeOf(groups!.config, member),
+      );
     if (retired(groups, generatedAt, caughtUp, now)) groups = undefined;
   }
   const loaded = withSavedGlobals(
@@ -198,8 +214,7 @@ export function applySavedOverlay(
     ),
   );
   if (!groups) return loaded;
-  // The removal commit also drops the members' publish markers.
   const pushed = { ...loaded.pushed };
-  for (const member of groups.members) delete pushed[member];
+  for (const member of groups.unmarked) delete pushed[member];
   return { ...loaded, pushed, aliasGroups: groups.config };
 }

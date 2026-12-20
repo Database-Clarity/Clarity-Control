@@ -98,6 +98,7 @@ interface Loaded {
   pickKeys: string[];
   /** Members a maintainer removed from a group; unpublished ones keep their live stub. */
   removed: AliasGroups['removed'];
+  grouped: AliasGroups['groups'] | undefined;
   config: Permissions;
   canonicalHashes: number[];
   tooltips: Tooltip[];
@@ -196,6 +197,7 @@ async function loadAtHead(
     moves,
     pickKeys,
     removed: storedAliasGroups(groups)?.removed,
+    grouped: storedAliasGroups(groups)?.groups,
     config,
     canonicalHashes,
     tooltips,
@@ -275,11 +277,13 @@ export async function pushLive(
       )
       .map(([hash]) => hash);
     // Every recomputed live key needs its effective alias, even outside the selected roots, and
-    // a removed member's retained stub needs its former canonical's.
+    // a removed member's retained stub needs that of the entry it shows.
     const { removed } = loaded;
-    const former = oldNames.flatMap((hash) => removed?.[hash]?.canonical ?? []);
+    const shown = oldNames
+      .filter((hash) => removed?.[hash])
+      .map((hash) => Number((live.perks[hash] as { aliasOf?: unknown }).aliasOf));
     loaded.aliases =
-      loaded.scope?.extend([...[...loaded.pickKeys, ...oldNames].map(Number), ...former]) ??
+      loaded.scope?.extend([...[...loaded.pickKeys, ...oldNames].map(Number), ...shown]) ??
       loaded.aliases;
     const now = Date.now();
     let entries: ReturnType<typeof exportWithInactiveMoves>;
@@ -318,6 +322,7 @@ export async function pushLive(
             : undefined,
           undefined,
           removed,
+          loaded.grouped,
         ),
         loaded.moves,
         canonicalHashes,

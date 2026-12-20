@@ -11,9 +11,15 @@ test('name groups reconcile accepted, recanonicalized, and ungrouped live record
   const first = exportLegacy([tooltip()], 0, catalog);
   const other = exportLegacy([{ ...tooltip(), hash: 43 }], 0, catalog);
   const aliases = { 43: { to: 42, kind: 'name' as const } };
-  const accepted = mergeLivePerks({ ...first, ...other }, {}, undefined, { aliases, catalog });
+  const live = { ...first, ...other };
+  // Only the main entry's own publish turns a grouped perk's text into a pointer.
+  expect(mergeLivePerks(live, {}, undefined, { aliases, catalog })).toEqual(live);
+  const exported = exportLegacy([tooltip()], 0, catalog, aliases);
+  const accepted = mergeLivePerks(live, exported, undefined, { aliases, catalog });
   expect(accepted[43]).toEqual({ hash: 43, aliasOf: 42, aliasKind: 'name', ...catalog[43] });
   const flipped = { 42: { to: 43, kind: 'name' as const } };
+  // Nor does a new main entry change a row before its own first publish.
+  expect(mergeLivePerks(accepted, {}, undefined, { aliases: flipped, catalog })).toEqual(accepted);
   const next = mergeLivePerks(accepted, other, undefined, { aliases: flipped, catalog });
   expect(next[42]).toMatchObject({ aliasOf: 43 });
   expect(next[43]).toEqual(other[43]);
@@ -25,13 +31,12 @@ test('name groups reconcile accepted, recanonicalized, and ungrouped live record
     ...first,
   });
   expect(mergeLivePerks(next, {})).toEqual(next);
-  expect(() => mergeLivePerks(other, {}, undefined, { aliases, catalog })).toThrow(
-    'Publish canonical',
-  );
+  // A main entry that was never published blocks no other publish, and no text is lost.
+  expect(mergeLivePerks(other, {}, undefined, { aliases, catalog })).toEqual(other);
   expect(() => exportLegacy([tooltip()], 0, { 42: catalog[42] }, aliases)).toThrow('name alias 43');
 });
 
-test('name reconciliation retargets existing incoming sandbox stubs on unrelated publishes', () => {
+test('name reconciliation retargets existing incoming sandbox stubs when the main entry publishes', () => {
   const catalog = {
     42: { name: 'Perk', type: 'Weapon Trait' },
     43: { name: 'Perk', type: 'Weapon Trait' },
@@ -41,10 +46,10 @@ test('name reconciliation retargets existing incoming sandbox stubs on unrelated
     700: { hash: 700, aliasOf: 43, aliasKind: 'sandbox' },
   };
   const generated = { 700: { to: 43, kind: 'sandbox' as const } };
-  const grouped = mergeLivePerks(live, {}, undefined, {
-    aliases: { ...generated, 43: { to: 42, kind: 'name' } },
-    catalog,
-  });
+  const aliases = { ...generated, 43: { to: 42, kind: 'name' as const } };
+  expect(mergeLivePerks(live, {}, undefined, { aliases, catalog })).toEqual(live);
+  const main = exportLegacy([tooltip()], 0, catalog, aliases);
+  const grouped = mergeLivePerks(live, main, undefined, { aliases, catalog });
   expect(grouped[700]).toEqual({ hash: 700, aliasOf: 42, aliasKind: 'sandbox' });
   const ungrouped = mergeLivePerks(grouped, {}, undefined, { aliases: generated, catalog });
   expect(ungrouped).not.toHaveProperty('43');
@@ -107,6 +112,12 @@ test('a removed member keeps its live stubs until its own publish', () => {
   expect(mergeLivePerks(live, other, undefined, unnamed, removed)).not.toHaveProperty('43');
   const never = { 42: live[42], 50: live[50] };
   expect(mergeLivePerks(never, other, undefined, groups, removed)).toEqual(never);
+  // Its row decides, not the recorded group: the two differ after an undone join.
+  const joined = { 43: { ...removed[43], canonical: 50 } };
+  expect(mergeLivePerks(live, other, undefined, groups, joined)).toEqual(live);
+  // The entry its row shows may point back at it by now: no cycle, and the publish goes on.
+  const back = { aliases: { ...generated, 42: { to: 43, kind: 'name' as const } }, catalog };
+  expect(mergeLivePerks(live, other, undefined, back, joined)).toEqual(live);
   // Ungroup (no removal record) still drops the stubs.
   expect(mergeLivePerks(live, other, undefined, groups)).not.toHaveProperty('43');
 });
@@ -252,10 +263,11 @@ test('typed projection keeps the first canonical alias occurrence and its author
       { hash: 900, kind: 'related' as const },
     ],
   };
-  expect(
-    exportLegacy([value], 0, undefined, { 43: { to: 7, kind: 'frame' } })[42],
-  ).toHaveProperty('associated', [
-    { hash: 7, kind: 'key-context' },
-    { hash: 900, kind: 'related' },
-  ]);
+  expect(exportLegacy([value], 0, undefined, { 43: { to: 7, kind: 'frame' } })[42]).toHaveProperty(
+    'associated',
+    [
+      { hash: 7, kind: 'key-context' },
+      { hash: 900, kind: 'related' },
+    ],
+  );
 });

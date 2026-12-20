@@ -1037,7 +1037,10 @@ describe('scheduled global closure', () => {
       await f.pub.operation(R);
       expect(f.batch().status).toBe(status);
       const output = f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
-      expect(output.perks[125]).toMatchObject({ aliasOf: 124, aliasKind: 'name' });
+      // This batch does not publish 124, so its grouped perk keeps its own published row.
+      expect(output.perks[125]).toMatchObject({
+        editor: { en: { main: 'Historical member text' } },
+      });
       expect(output.perks[126]).toMatchObject({
         editor: { en: { main: 'Historical frame text' } },
       });

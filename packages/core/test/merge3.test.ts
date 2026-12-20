@@ -126,6 +126,60 @@ test('a retried save that re-stamped identical text is not a conflict and keeps 
   retry.text.en!.text = 'Edited differently';
   expect(merge3(base, first, retry)).toMatchObject({ ok: false });
 });
+test('two reviews of the same rename are not a conflict; a different name is', () => {
+  const base = tooltip();
+  base.bungieSnapshot = { name: 'Old', description: 'Text', snapshotAt: '2026-11-01T00:00:00Z' };
+  const reviewed = (name: string, snapshotAt: string) => ({
+    ...structuredClone(base),
+    bungieSnapshot: { name, description: 'Text', snapshotAt },
+  });
+  const first = reviewed('New', '2026-11-02T00:00:00Z');
+  expect(merge3(base, first, reviewed('New', '2026-11-02T00:05:00Z'))).toEqual({
+    ok: true,
+    merged: first,
+  });
+  expect(merge3(base, first, reviewed('Other', '2026-11-02T00:05:00Z'))).toMatchObject({
+    ok: false,
+  });
+});
+test('a retried save of an item Bungie did not change keeps the first snapshot time', () => {
+  const at = (day: number) => `2026-11-0${day}T00:00:00Z`;
+  const base = tooltip();
+  base.bungieSnapshot = { name: 'Perk', description: 'Text', snapshotAt: at(1) };
+  const saved = (day: number, more = {}) => {
+    const next = structuredClone(base);
+    next.text.en = { text: 'Edited', updatedAt: at(day), updatedBy: 'alice' };
+    next.bungieSnapshot = { ...base.bungieSnapshot!, snapshotAt: at(day), ...more };
+    return next;
+  };
+  expect(merge3(base, saved(2), saved(3))).toEqual({ ok: true, merged: saved(2) });
+  // The first save after a review still renews the time, and a real difference still conflicts.
+  expect(merge3(base, base, saved(3))).toEqual({ ok: true, merged: saved(3) });
+  for (const more of [{ name: 'Other' }, { description: 'Other' }])
+    expect(merge3(base, saved(2), saved(3, more))).toMatchObject({
+      ok: false,
+      conflicts: [{ field: 'bungieSnapshot' }],
+    });
+});
+test('a client from before names never drops or changes a stored name', () => {
+  const at = (day: number) => `2026-11-0${day}T00:00:00Z`;
+  // It read the stored snapshot without the name it does not know.
+  const base = tooltip();
+  base.bungieSnapshot = { description: 'Text', snapshotAt: at(1) };
+  const head = structuredClone(base);
+  head.bungieSnapshot = { name: 'Perk', description: 'Text', snapshotAt: at(1) };
+  const translated = structuredClone(base);
+  translated.text.de = { text: 'Neu', updatedAt: at(2), updatedBy: 'dan' };
+  const result = merge3(base, head, translated);
+  expect(result.ok && result.merged.bungieSnapshot).toEqual(head.bungieSnapshot);
+  expect(result.ok && result.merged.text.de?.text).toBe('Neu');
+  const english = structuredClone(base);
+  english.bungieSnapshot = { description: 'Text', snapshotAt: at(2) };
+  expect(merge3(base, head, english)).toMatchObject({
+    ok: false,
+    conflicts: [{ field: 'bungieSnapshot' }],
+  });
+});
 test('a metadata-only change on an unchanged text is still applied', () => {
   const base = tooltip();
   const next = structuredClone(base);

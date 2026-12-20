@@ -61,6 +61,8 @@ export const tooltipSchema = z
     compendium: compendiumLinkSchema.optional(),
     bungieSnapshot: z
       .object({
+        /** Absent in snapshots from before names were stored. */
+        name: z.string().optional(),
         description: z.string(),
         snapshotAt: timestampSchema,
       })

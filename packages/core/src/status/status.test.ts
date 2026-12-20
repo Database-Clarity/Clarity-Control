@@ -25,16 +25,48 @@ function tooltip(hash: number, age = 1): Tooltip {
 }
 
 describe('Bungie drift', () => {
+  it('compares the stored name and description, and reads a snapshot without a name', () => {
+    const snapshot = (hash: number, name?: string) => ({
+      ...tooltip(hash),
+      bungieSnapshot: { ...(name ? { name } : {}), description: 'old', snapshotAt: source },
+    });
+    const renamed = snapshot(1, 'Underdog');
+    const both = snapshot(2, 'Underdog');
+    const unnamed = snapshot(4);
+    const name = 'Pulse Monitor';
+    const result = bungieDrift([renamed, both, snapshot(3, name), unnamed], {
+      1: { name, inGameDescription: 'old' },
+      2: { name, inGameDescription: 'new' },
+      3: { name, inGameDescription: 'old' },
+      4: { name, inGameDescription: 'old' },
+    });
+    expect(result).toEqual({
+      changed: [
+        { tooltip: renamed, name, description: 'old', renamed: true, rewritten: false },
+        { tooltip: both, name, description: 'new', renamed: true, rewritten: true },
+      ],
+      missingSnapshots: 1,
+    });
+  });
+
   it('compares exact manifest text, counts missing snapshots and ignores absent manifest records', () => {
-    const same = { ...tooltip(1), bungieSnapshot: { description: '', snapshotAt: source } };
-    const changed = { ...tooltip(2), bungieSnapshot: { description: 'old', snapshotAt: source } };
+    const name = 'Perk';
+    const same = { ...tooltip(1), bungieSnapshot: { name, description: '', snapshotAt: source } };
+    const changed = {
+      ...tooltip(2),
+      bungieSnapshot: { name, description: 'old', snapshotAt: source },
+    };
     expect(
-      bungieDrift([same, changed, tooltip(3), tooltip(4)], {
-        1: { inGameDescription: '' },
-        2: { inGameDescription: 'new' },
-        3: { inGameDescription: 'no snapshot' },
+      bungieDrift([same, changed, tooltip(3), tooltip(4), { ...tooltip(5), text: {} }], {
+        1: { name, inGameDescription: '' },
+        2: { name, inGameDescription: 'new' },
+        3: { name, inGameDescription: 'no snapshot' },
+        5: { name, inGameDescription: 'no English text' },
       }),
-    ).toEqual({ changed: [{ tooltip: changed, description: 'new' }], missingSnapshots: 1 });
+    ).toEqual({
+      changed: [{ tooltip: changed, name, description: 'new', renamed: false, rewritten: true }],
+      missingSnapshots: 1,
+    });
   });
 
   it('does not count frame or sandbox aliases independently', () => {
@@ -42,8 +74,8 @@ describe('Bungie drift', () => {
       bungieDrift(
         [tooltip(1), tooltip(2)],
         {
-          1: { inGameDescription: 'one' },
-          2: { inGameDescription: 'two' },
+          1: { name: 'One', inGameDescription: 'one' },
+          2: { name: 'Two', inGameDescription: 'two' },
         },
         { 2: { to: 1, kind: 'frame' } },
       ).missingSnapshots,

@@ -22,6 +22,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { replaceDraftBody } from '../editor/numbers/englishStructure';
@@ -123,6 +124,8 @@ import {
   previewedVariants,
 } from './variants';
 import { groupedPerks } from './grouping';
+import { groupDriftOf } from '../drift/groupDrift';
+import { GroupRemoveControl } from './GroupRemoveControl';
 import styles from './TooltipPage.module.scss';
 import {
   recordSteppingWorkspaceWork,
@@ -768,6 +771,7 @@ function TooltipWorkspace({
 
   const owner = singleOwnerLabel(hash, data);
   const shared = sharedPerkLabel(hash, data, compendiumSource);
+  const leftGroup = user?.role === 'maintainer' ? groupDriftOf(activeHash, data) : undefined;
   const rows = (
     <div className={styles.rows}>
       {!readOnly && !batchEditing && (
@@ -782,6 +786,12 @@ function TooltipWorkspace({
         <AttachmentCategoryControl base={primaryBase} item={item} />
       )}
       <InactivePreviewNotice hash={activeHash} phone={phone} />
+      {leftGroup && (
+        <NoteRow
+          text={leftGroup}
+          actions={<GroupRemoveControl hash={activeHash} name={item?.name ?? ''} />}
+        />
+      )}
       {owner && <NoteRow text={owner} />}
       {shared && <NoteRow text={shared} />}
       <ManifestTextRow hash={activeHash} lang={lang} enhancedHash={shownView?.hash} />
@@ -1319,8 +1329,14 @@ function SteppingCompendium({
 }
 
 /** One line of context under the preview; the full text is the tooltip. */
-function NoteRow({ text }: { text: string }) {
-  return <PanelRow label={<span title={text}>{text}</span>} className={styles.noteRow} />;
+function NoteRow({ text, actions }: { text: string; actions?: ReactNode }) {
+  return (
+    <PanelRow
+      label={<span title={text}>{text}</span>}
+      actions={actions}
+      className={styles.noteRow}
+    />
+  );
 }
 
 /** Records that the preview shows this variant's current text, while the preview is visible. */
