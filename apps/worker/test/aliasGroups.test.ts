@@ -761,6 +761,19 @@ it('refuses removing a member the generator has aliased since', async () => {
   expect(read('tooltips/43.json')).toBeNull();
 });
 
+it('removes a member the generator now aliases the main entry to', async () => {
+  await run([await intent()]);
+  await fillGroups();
+  generated = { 42: { to: 43, kind: 'name' } };
+  writes.mockClear();
+  const result = await run([{ op: 'removeMember', canonical: 42, member: 43 }]);
+  expect(result.config.groups).not.toHaveProperty('42');
+  expect(result.tooltip).toEqual(document(43));
+  // The main entry already resolved to the member, so no editor entry changes its owner.
+  expect(result.affectedCanonicals).toEqual([]);
+  expect(writes).toHaveBeenCalledTimes(1);
+});
+
 it.each([false, true])(
   'is safe to retry after a cut-off (ref update landed=%s)',
   async (landed) => {

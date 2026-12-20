@@ -470,14 +470,20 @@ async function removeMember(
   }
   if (resolveAlias(member, after) !== member)
     throw new HttpError(409, `The generator now aliases ${member}; it has no entry of its own`);
-  const before: Aliases = { ...after, [member]: { to: canonical, kind: 'name' } };
+  // The generator can alias the main entry to this member, which then already resolved to itself.
+  // Work out the answer before the write: nothing may fail once it is saved.
+  const before: Aliases =
+    resolveAlias(canonical, after) === member
+      ? after
+      : { ...after, [member]: { to: canonical, kind: 'name' } };
+  const affectedCanonicals = affectedAliasCanonicals(before, after, items);
   writes[aliasGroupsPath] = aliasGroupsSchema.parse(next);
   const commit = await commitDecisions(github, head, writes, 1, user, { blobRefs, deletions: [] });
   return json({
     head: commit,
     config: next,
     issues: [],
-    affectedCanonicals: affectedAliasCanonicals(before, after, items),
+    affectedCanonicals,
     ...((own ?? copy) ? { tooltip: (own ?? copy)! } : {}),
   } satisfies AliasGroupsResponse);
 }
