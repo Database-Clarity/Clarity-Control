@@ -13,11 +13,14 @@ import type { Env, Identity } from './types.js';
 const published = 'converter';
 const input = 'liveDescriptions.json';
 const siteUrl = 'https://data.d2clarity.com/_build';
-const workflows = '/actions/workflows';
-/** Automatic starts per publish; then a person has to look. */
+/** Automatic starts per change (a publish or a config save); then a person has to look. */
 export const maxTries = 3;
 const minute = 60_000;
-/** The hourly trigger and a run's start each vary a little. */
+/** The minute of each hour the minute trigger runs the check in: not one that batches are set for. */
+export const outputsMinute = 37;
+/** Failed runs read per page; with more than that and no reason found, nothing is started. */
+const maxFailedRuns = 10;
+/** The trigger and a run's start each vary a little. */
 const gapMs = 55 * minute;
 /** A build this young with no failed run is simply not finished (or not listed) yet. */
 const startMs = 10 * minute;
@@ -48,17 +51,24 @@ const noticesSchema = z.array(
     path: z.string().optional(),
     message: z.string(),
     failed: z
-      .object({ since: z.string(), run: z.string().optional(), retry: z.boolean() })
+      .object({
+        // One bad value costs its own line a detail, never the other lines.
+        since: z.iso.datetime({ offset: true }).nullable().catch(null),
+        run: z.string().regex(/^\d+$/).optional().catch(undefined),
+        retry: z.boolean(),
+      })
       .optional(),
   }),
 );
+const bungieSchema = z.object({ Response: z.object({ version: z.string().min(1) }) });
+const treeSchema = z.array(z.object({ name: z.string(), sha: z.string() }));
 const runsSchema = z.object({
+  total_count: z.number(),
   workflow_runs: z.array(
     z.object({
       id: z.number(),
-      event: z.string(),
+      path: z.string(),
       status: z.string().nullable(),
-      conclusion: z.string().nullable(),
       created_at: z.string(),
       updated_at: z.string(),
       html_url: z.string(),
@@ -85,22 +95,12 @@ pinSchema.safeParse({
 statusSchema.safeParse({ pinId: '', builtAt: '' });
 noticesSchema.safeParse([{ message: '', failed: { since: '', retry: false } }]);
 runsSchema.safeParse({
-  workflow_runs: [
-    {
-      id: 0,
-      event: '',
-      status: '',
-      conclusion: '',
-      created_at: '',
-      updated_at: '',
-      html_url: '',
-    },
-  ],
+  total_count: 1,
+  workflow_runs: [{ id: 0, path: '', status: '', created_at: '', updated_at: '', html_url: '' }],
 });
 jobsSchema.safeParse({
   jobs: [{ name: '', conclusion: '', steps: [{ name: '', conclusion: '' }] }],
 });
-type Run = z.infer<typeof runsSchema>['workflow_runs'][number];
 
 export interface OutputFailure {
   /** `all`: every app file; `v2`: every v2 file; otherwise the listed files. */
@@ -111,15 +111,15 @@ export interface OutputFailure {
   runUrl: string | null;
   /**
    * `hourly`: tried again at most once an hour; `running`: being tried now; `stopped`: the
-   * automatic tries are used up; `missing`: the data repository has no retry trigger yet;
+   * automatic tries are used up, or too many runs failed to tell why; `missing`: the data repository has no retry trigger yet;
    * `never`: trying again cannot help.
    */
   retry: 'hourly' | 'running' | 'stopped' | 'missing' | 'never';
 }
 
-const failedRun = ({ status, conclusion }: Run) =>
-  status === 'completed' && !['success', 'skipped', 'neutral'].includes(conclusion ?? '');
 const bungieReason = "Bungie's data could not be loaded.";
+/** A retry has no publication to check, so it would build what the check refused. */
+const refusedReason = 'The published data did not pass its check.';
 
 /** Plain words for the job that failed, from the failed step's name (build-outputs.yml). */
 function reasonOf(job: z.infer<typeof jobsSchema>['jobs'][number]): string {
@@ -128,9 +128,22 @@ function reasonOf(job: z.infer<typeof jobsSchema>['jobs'][number]): string {
   if (step.includes("Bungie's data")) return bungieReason;
   if (/^(?:Check out|Set up|Run actions)/.test(step))
     return 'The build could not load its files from GitHub.';
-  if (step.startsWith('Verify')) return 'The published data did not pass its check.';
+  if (/^(?:Verify|Validate)/.test(step)) return refusedReason;
   if (/^(?:Find the served|Deploy)/.test(step)) return 'The data site could not be updated.';
   return 'The build stopped with an error.';
+}
+
+/** Ten seconds for one answer: a request that hangs must not cost the whole check. */
+function limited<T>(answer: Promise<T>): Promise<T> {
+  const signal = AbortSignal.timeout(10_000);
+  return Promise.race([
+    answer,
+    new Promise<never>((_, reject) =>
+      signal.addEventListener('abort', () =>
+        reject(new HttpError(504, 'GitHub did not answer in time')),
+      ),
+    ),
+  ]);
 }
 
 async function siteJson<T>(name: string, schema: z.ZodType<T>): Promise<T | null> {
@@ -150,11 +163,10 @@ async function bungieAnswers(): Promise<boolean> {
       const response = await fetch('https://www.bungie.net/Platform/Destiny2/Manifest/', {
         signal: AbortSignal.timeout(10_000),
       });
-      const ok = response.ok;
-      await response.body?.cancel();
-      if (ok) return true;
+      // Maintenance can answer 200 without a manifest.
+      if (bungieSchema.safeParse(await response.json()).success) return true;
     } catch {
-      // No connection.
+      // No connection, or a page instead of JSON.
     }
   }
   return false;
@@ -166,20 +178,15 @@ async function inspect(env: Env, start: boolean) {
   const github = new GitHub(env);
   const actions = new GitHub(env, { actions: start ? 'write' : 'read' });
   // One token for the parallel reads below.
-  await github.prepareSaveReads();
-  const list = async <T>(
-    client: GitHub,
-    path: string,
-    schema: z.ZodType<T>,
-    none: T,
-  ): Promise<T> => {
-    const response = await client.request(path);
+  await limited(github.prepareSaveReads());
+  const read = async <T>(client: GitHub, path: string, schema: z.ZodType<T>, none: T) => {
+    const response = await limited(client.request(path));
     if (response.status === 404) return none;
     if (!response.ok) throw new HttpError(502, `GitHub request failed (${response.status})`);
-    return schema.parse(await response.json());
+    return schema.parse(await limited(response.json()));
   };
   const commits = (ref: string, path: string, count: number) =>
-    list(
+    read(
       github,
       `/commits?sha=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}&per_page=${count}`,
       commitsSchema,
@@ -188,7 +195,7 @@ async function inspect(env: Env, start: boolean) {
   const [[latest], [config], pinFile, status, notices] = await Promise.all([
     commits(published, input, 1),
     commits(env.DATA_BRANCH, 'exports', 1),
-    github.file('pins/latest.json', 'export-pins'),
+    limited(github.file('pins/latest.json', 'export-pins')),
     siteJson('status.json', statusSchema),
     siteJson('notices.json', noticesSchema),
   ]);
@@ -196,105 +203,122 @@ async function inspect(env: Env, start: boolean) {
   const pin = pinSchema.parse(pinFile.value);
   const inputAt = async (commit: string) =>
     commit === latest.sha ? latest : (await commits(commit, input, 1))[0];
+  /** Git's id of the published data at a commit (from the folder list, which has no contents). */
+  const dataAt = async (commit: string) =>
+    (await read(github, `/contents?ref=${commit}`, treeSchema, [])).find(
+      ({ name }) => name === input,
+    )?.sha;
   const live = async () => (await commits(pin.liveCommit, 'versions.json', 1))[0]?.date ?? null;
+  let history: ReturnType<typeof commits> | undefined;
   /** When the first publish after `commit`'s data landed, or null when there is none. */
   const publishedAfter = async (commit: string) => {
-    const [source, history] = await Promise.all([inputAt(commit), commits(published, input, 30)]);
-    const index = history.findIndex((entry) => entry.sha === source?.sha);
-    return (index < 0 ? history.at(-1) : history[index - 1])?.date ?? null;
+    const [source, all] = await Promise.all([
+      inputAt(commit),
+      (history ??= commits(published, input, 30)),
+    ]);
+    const index = all.findIndex((entry) => entry.sha === source?.sha);
+    return (index < 0 ? all.at(-1) : all[index - 1])?.date ?? null;
   };
 
-  const behind = (await inputAt(pin.converterSha))?.sha !== latest.sha;
+  let behind = (await inputAt(pin.converterSha))?.sha !== latest.sha;
+  if (behind) {
+    // A publish that was taken back leaves the same data again: the files are right.
+    const [built, newest] = await Promise.all([dataAt(pin.converterSha), dataAt(latest.sha)]);
+    behind = !built || built !== newest;
+  }
   const siteOld = !behind && !!status && status.pinId !== pin.pinId;
   const configOld = !!config && !!status && Date.parse(config.date) > Date.parse(status.builtAt);
   const failed = (behind ? [] : (notices ?? [])).filter((notice) => notice.failed);
-  const job = behind ? 'legacy' : 'site';
   const whole = behind || siteOld || configOld;
-  const retryable = whole || failed.some((notice) => notice.failed!.retry);
-  if (!retryable)
-    return { actions, pin, failed, behind, live, publishedAfter, build: null, start: false };
+  const found = { actions, pin, failed, behind, live, publishedAfter };
+  if (!whole && !failed.some((notice) => notice.failed!.retry))
+    return { ...found, build: null, start: false };
 
-  // The notice says since when; the hourly check only needs the newest publish.
+  const time = (value: string) => Date.parse(value);
+  // What is not built yet: the publish, or the config save when that came later.
+  const changed =
+    !behind && config && time(config.date) > time(latest.date) ? config.date : latest.date;
+  // The notice says since when; the hourly check only needs the newest change.
   const since = behind
     ? start
       ? latest.date
-      : await publishedAfter(pin.converterSha)
+      : ((await publishedAfter(pin.converterSha)) ?? latest.date)
     : siteOld
-      ? await live()
-      : configOld
-        ? config!.date
-        : null;
-  const runsOf = async (file: string, branch: string, count: number) =>
-    (
-      await list(
-        actions,
-        `${workflows}/${file}/runs?branch=${encodeURIComponent(branch)}&per_page=${count}&exclude_pull_requests=true`,
-        runsSchema,
-        { workflow_runs: [] },
-      )
-    ).workflow_runs;
-  await actions.prepareSaveReads();
-  const [builds, publishes, saves, trigger] = await Promise.all([
-    runsOf('main.yml', published, 5),
-    runsOf('pipeline.yml', env.DATA_BRANCH, 5),
-    runsOf('exports.yml', env.DATA_BRANCH, 3),
-    github
-      .request(`/contents/.github/workflows/main.yml?ref=${published}`)
-      .then(async (response) => {
-        if (!response.ok) return false;
-        const { content } = z.object({ content: z.string() }).parse(await response.json());
-        return atob(content.replace(/\s/g, '')).includes('workflow_dispatch');
-      }),
+      ? ((await live()) ?? changed)
+      : changed;
+  /** Runs GitHub picked by status, so that any number of ordinary saves cannot hide one. */
+  const runs = (query: string, count: number, file = '') =>
+    read(
+      actions,
+      `/actions/${file && `workflows/${file}/`}runs?${query}&per_page=${count}&exclude_pull_requests=true`,
+      runsSchema,
+      { total_count: 0, workflow_runs: [] },
+    );
+  const from = (value: string, early = 0) =>
+    `created=${encodeURIComponent(`>=${new Date(time(value) - early).toISOString().slice(0, 19)}Z`)}`;
+  await limited(actions.prepareSaveReads());
+  const [tries, trigger, failures, ...unfinished] = await Promise.all([
+    runs(`event=workflow_dispatch&${from(changed)}`, 1, 'main.yml'),
+    read(
+      github,
+      `/contents/.github/workflows/main.yml?ref=${published}`,
+      z.object({ content: z.string() }),
+      { content: '' },
+    ).then(({ content }) => atob(content.replace(/\s/g, '')).includes('workflow_dispatch')),
+    // A publisher run is older than the publish it makes.
+    whole ? runs(`status=failure&${from(since, buildMs)}`, maxFailedRuns) : null,
+    ...['in_progress', 'queued', 'pending', 'waiting', 'requested'].map((state) =>
+      runs(`status=${state}`, 1),
+    ),
   ]);
-  const runs = [...builds, ...publishes, ...saves];
-  const active = runs.some((run) => run.status !== 'completed');
-  const time = (value: string) => Date.parse(value);
-  const tries = builds.filter(
-    (run) => run.event === 'workflow_dispatch' && time(run.created_at) >= time(latest.date),
-  );
+  const active = unfinished.some((list) => list!.total_count > 0);
 
-  // The newest failed run that carries the job says why. A publisher run without it built nothing.
   let reason: string | undefined;
   let runUrl: string | undefined;
-  const candidates = runs
-    .filter((run) => failedRun(run) && (!since || time(run.updated_at) >= time(since)))
-    .sort((a, b) => time(b.updated_at) - time(a.updated_at));
-  if (whole)
-    for (const run of candidates.slice(0, 3)) {
-      const { jobs } = await list(actions, `/actions/runs/${run.id}/jobs?per_page=30`, jobsSchema, {
+  /** The newest of these runs whose own build job failed says why; ordinary runs have none. */
+  const explain = async (list: z.infer<typeof runsSchema>) => {
+    for (const run of list.workflow_runs) {
+      // A config save never builds the old files.
+      if (behind && run.path.includes('exports.yml')) continue;
+      if (time(run.updated_at) < time(since)) continue;
+      const { jobs } = await read(actions, `/actions/runs/${run.id}/jobs?per_page=30`, jobsSchema, {
         jobs: [],
       });
-      const found = jobs.find(
+      const job = jobs.find(
         ({ name, conclusion }) =>
-          name.split(' / ').at(-1) === job &&
+          ['handoff', behind ? 'legacy' : 'site'].includes(name.split(' / ').at(-1)!) &&
           conclusion !== null &&
           !['success', 'skipped'].includes(conclusion),
       );
-      // A build run that died before the job still is the run to look at.
-      if (!found && publishes.includes(run)) continue;
-      reason = found ? reasonOf(found) : 'The build was stopped before it finished.';
+      if (!job) continue;
+      reason = reasonOf(job);
       runUrl = run.html_url;
-      break;
+      return;
     }
+  };
+  if (failures) await explain(failures);
+  // A stopped run has no more to say than its link, which only the notice shows.
+  if (whole && !reason && !start)
+    for (const state of ['timed_out', 'cancelled'])
+      if (!reason) await explain(await runs(`status=${state}&${from(since, buildMs)}`, 3));
+  const unsure = !reason && (failures?.total_count ?? 0) > maxFailedRuns;
+
   const now = Date.now();
-  const age = since ? now - time(since) : Infinity;
-  // Just published and nothing failed yet: the first build is still to come.
-  const building = whole && !reason && !tries.length && age < (active ? buildMs : startMs);
-  const retry: OutputFailure['retry'] = !trigger
-    ? 'missing'
-    : tries.some((run) => run.status !== 'completed')
-      ? 'running'
-      : tries.length >= maxTries
-        ? 'stopped'
-        : 'hourly';
-  const last = tries[0];
+  const [last] = tries.workflow_runs;
+  // Just published or saved and nothing failed yet: the first build is still to come.
+  const building = whole && !reason && !last && now - time(since) < (active ? buildMs : startMs);
+  const retry: OutputFailure['retry'] =
+    reason === refusedReason
+      ? 'never'
+      : !trigger
+        ? 'missing'
+        : last && last.status !== 'completed'
+          ? 'running'
+          : tries.total_count >= maxTries || unsure
+            ? 'stopped'
+            : 'hourly';
   return {
-    actions,
-    pin,
-    failed,
-    behind,
-    live,
-    publishedAfter,
+    ...found,
     build: { whole: whole && !building, since, reason, runUrl, retry },
     start:
       !building && !active && retry === 'hourly' && !(last && now - time(last.created_at) < gapMs),
@@ -310,9 +334,9 @@ export async function retryOutputs(env: Env): Promise<void> {
     const found = await inspect(env, true);
     if (!found?.start) return;
     if (found.build?.reason === bungieReason && !(await bungieAnswers())) return;
-    const response = await found.actions.request(`${workflows}/main.yml/dispatches`, 'POST', {
-      ref: published,
-    });
+    const response = await limited(
+      found.actions.request('/actions/workflows/main.yml/dispatches', 'POST', { ref: published }),
+    );
     if (!response.ok)
       throw new HttpError(502, `GitHub did not start the build (${response.status})`);
     console.log('App files: build started again');
@@ -372,7 +396,8 @@ export async function outputsRoute(github: GitHub, user: Identity): Promise<Resp
         retry,
       };
       group.files.push(path ?? `${project}.json`);
-      if (failure!.since < group.since!) group.since = failure!.since;
+      if (failure!.since && (!group.since || failure!.since < group.since))
+        group.since = failure!.since;
       groups.set(key, group);
     }
     failures.push(...groups.values());

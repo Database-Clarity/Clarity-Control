@@ -206,7 +206,8 @@ holds closed until the independently reviewed S1-compatible release candidate is
    ruleset does not cover those branches. Install the approved compatible .exports engine
    before any hold release. Retain backups and the installed publisher version.
 4. Only after the owner's exact G5 approval, install the reviewed reusable-workflow diff on
-   converter, then the reviewed production plan on editor-data, while intake stays paused.
+   converter, together with the reviewed `main.yml` in ONE commit (main.yml passes a `retry` input
+   that an older build-outputs.yml refuses; packages/export/INSTALL.md, "Automatic retries"), then the reviewed production plan on editor-data, while intake stays paused.
    The editor-data installer never installs build-outputs.yml on converter. Coordinate Worker
    LIVE_BRANCH=converter with installed .publisher config, verify target/PIN agreement, and
    admit only the reviewed production request. A test-signed request is never retargeted.
@@ -227,8 +228,11 @@ holds closed until the independently reviewed S1-compatible release candidate is
 Both legacy-outputs and data-site use GitHub's FIFO waiting queue, capped at 100 pending jobs.
 Human-push legacy callers pin the converter event SHA; publisher callers pin the receipt commit.
 The existing forward-only live CAS and stale-input guard prevent an older input from replacing
-newer output. An old legacy/site arrival logs a green no-op. No custom queue, catch-up dispatch,
-or latest-head substitution is used. FIFO is waiting order, not source-commit order.
+newer output. An old legacy/site arrival logs a green no-op. No custom queue is used. The one
+catch-up dispatch is the Worker's: if the newest publish is not built, it starts converter's
+`main.yml` at the current head, at most hourly and three times per change, never while a run is
+queued or active, and never for a publish whose handoff or Verify step failed. FIFO is waiting
+order, not source-commit order.
 
 G8 queue audit, after each controlled publish batch and whenever cancellation is reported:
 fetch every page of Actions runs for the complete reviewed time window (GitHub API
@@ -244,7 +248,9 @@ rollback requires a deliberate `--target=test` plan, matching Worker/config chan
 reconciliation of every production-signed request first. Reverting config alone cannot undo
 already-published consumer output; restore it with an owner-approved forward publication.
 When rolling back workflow support, restore the test editor-data plan FIRST (it has no new
-callee inputs), reconcile/drain its output jobs, and only then revert the converter workflow.
+callee inputs), reconcile/drain its output jobs, and only then revert the converter workflows:
+`build-outputs.yml` and `main.yml` in ONE commit. With only build-outputs.yml reverted, every push
+to converter fails to start, because main.yml still passes `retry`.
 
 ## CPU preview gate (synthetic, no repository I/O)
 

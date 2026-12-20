@@ -40,10 +40,12 @@ Worker may share a sign-in host: a page there could read a sign-in code.
 | `GET /settings`                           | Authorized member token                                                  | `{ settings: SyncedSettings \| null, revision, unreadable }`                        |
 | `PUT /settings`                           | `{ settings, revision: string \| null }`, at most 4096 bytes             | `{ settings, revision }`; 409 `{ error, settings, revision }`                       |
 
-The hourly trigger also looks for app files that are behind the published data (`src/outputs.ts`).
-With no build queued or active it starts converter's `main.yml`, which builds only what is published
-already: at most once an hour and three times per publish, counted from GitHub's run history. It
-waits while Bungie is down. A failed check is logged and stops nothing else.
+At minute 37 of each hour the minute trigger, once its own work has settled, also looks for app files
+that are behind the published data (`src/outputs.ts`). With no run queued or active it starts
+converter's `main.yml`, which builds only what is published already: at most once an hour and three
+times per change (a publish or a config save), counted from GitHub's run history. It waits while
+Bungie is down, and never builds a publish whose check refused it. A failed check is logged and stops
+nothing else.
 
 Glossaries are limited to 1,000 terms and 256 KiB of UTF-8 JSON. A save that
 shrinks an existing file over the byte limit is still allowed.

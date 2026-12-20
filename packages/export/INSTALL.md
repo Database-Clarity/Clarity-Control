@@ -90,8 +90,12 @@ Install and rollback ordering, FIFO limits, and G8 recovery are in the publisher
 
 Inside a run, the Bungie download, the Pages calls, and the deploy are each tried three times. After
 that the editor's Worker checks once an hour whether the newest publish is built. If it is not, it
-starts `main.yml` on `converter`, at most three times per publish, and never while a build is queued
-or active. It waits while Bungie is down.
+starts `main.yml` on `converter`, at most three times per change, and never while a run is queued or
+active. It waits while Bungie is down.
+
+A started run has no `publication`, so its Verify steps are skipped. The Worker therefore starts
+nothing for a publish whose "Validate handoff refs" or Verify step failed, nor when it cannot read
+every failed run since that publish. Never start `main.yml` by hand for such a publish.
 
 A started run passes `retry: true`. It runs no publisher, so nothing unpublished can go out. The
 legacy job stops without a deploy when `live` already has the current `liveDescriptions.json`, so
@@ -106,12 +110,21 @@ Install, in this order (owner-gated, with the cut-over's reusable workflow):
    (`scripts/publisher/template/build-outputs.patch`) and `main.yml`
    (`packages/export/workflows/converter/main.patch`). `main.yml` passes an input that an older
    `build-outputs.yml` refuses, so it never goes first.
-3. The Worker can be deployed before or after. Until `main.yml` has its `workflow_dispatch`
+3. Start it once for real, while nothing is behind and intake is still paused:
+   `gh workflow run main.yml --repo Database-Clarity/Live-Clarity-Database --ref converter`.
+   Expect a green run, "already built: nothing deployed" in the legacy job, and unchanged `live` and
+   `export-pins` heads. It counts as one of the three tries. GitHub documents `workflow_dispatch`
+   for files on the default branch (`live`); `pipeline.yml`, which is not on it either, has been
+   started this way. If GitHub refuses (404 or 422), put the same `main.yml` on `live` too, with the
+   owner's OK, and start it again with `--ref converter`. That copy builds nothing by itself: pushes to
+   `live` do not match its branch filter, and deploys leave `.github/` alone.
+4. The Worker can be deployed before or after. Until `main.yml` has its `workflow_dispatch`
    trigger, the Worker starts nothing, and the notice in Review says so.
 
 Both patches apply to the workflows installed on 2026-12-03 (blobs `7151030ef` and `8b11c9362`).
 
-Undo: revert the commit of step 2 (both files together). Automatic starts end at once, because the
+Undo: revert the commit of step 2 (both files together, never only `build-outputs.yml`), and remove
+the copy on `live` if step 3 needed one. Automatic starts end at once, because the
 Worker reads the installed `main.yml` first. The engine of step 1 can stay: without `--retry` it
 builds as before.
 

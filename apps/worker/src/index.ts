@@ -34,7 +34,7 @@ import { reports, purgeReports } from './reports.js';
 import { batchesRoute, isBatchPath, refuseWhenOff } from './schedule/routes.js';
 import { minuteCron, scheduleTick } from './schedule/lifecycle.js';
 import { switches } from './schedule/store.js';
-import { outputsRoute, retryOutputs } from './outputs.js';
+import { outputsMinute, outputsRoute, retryOutputs } from './outputs.js';
 import { userWorklists } from './worklists.js';
 import { personalSnippetsRoute, teamSnippetsRoute } from './snippets.js';
 import { localizedSnippetsRoute } from './localizedSnippets.js';
@@ -179,18 +179,22 @@ async function route(request: Request, env: Env): Promise<Response> {
 
 const worker: {
   fetch(request: Request, env: Env, context: Context): Promise<Response>;
-  scheduled(event: { cron?: string }, env: Env, context: Context): void;
+  scheduled(event: { cron?: string; scheduledTime?: number }, env: Env, context: Context): void;
 } = {
   // Dispatch by trigger: the per-minute trigger (gate G1, phase P5) only drives scheduled
-  // batches; every other trigger runs the hourly work.
+  // batches, and once an hour looks for app files that did not build; every other trigger keeps
+  // today's hourly report purge, so it stays hourly.
   scheduled(event, env, context) {
-    if (event?.cron === minuteCron) context.waitUntil(scheduleTick(env));
-    else {
+    if (event?.cron === minuteCron) {
+      const tick = scheduleTick(env);
+      context.waitUntil(tick);
+      // After that minute's work has settled, so the CPU limit can only cut this off.
+      if (new Date(event.scheduledTime ?? Date.now()).getUTCMinutes() === outputsMinute)
+        context.waitUntil(Promise.allSettled([tick]).then(() => retryOutputs(env)));
+    } else {
+      context.waitUntil(purgeReports(env));
       // The same hourly trigger drops proposal archive rows past 180 days (S6).
-      const purges = [purgeReports(env), purgeAiProposals(env)];
-      for (const purge of purges) context.waitUntil(purge);
-      // Then failed app files build again. Last, so the CPU limit can only cut this off.
-      context.waitUntil(Promise.allSettled(purges).then(() => retryOutputs(env)));
+      context.waitUntil(purgeAiProposals(env));
     }
   },
   async fetch(request, env) {
