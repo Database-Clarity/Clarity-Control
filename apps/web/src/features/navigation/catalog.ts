@@ -4,7 +4,6 @@ import {
   listingCategoryId,
   derivedCategories,
   isSetSelector,
-  manifestArtifacts,
   manifestPlug,
 } from '../compendium/itemClassification';
 import { currentArtifactOwners } from '../compendium/artifactIdentity';
@@ -18,7 +17,6 @@ import type { EditorData } from '../../stores/data';
 import type { Category, Item } from '../../services/generator';
 import { categoryDisplay, groupRank } from '../../services/categoryLabels';
 import { activityDisplay, missingActivity } from '../../services/activityLabels';
-import { artifactOrder, noArtifact, noArtifactLabel } from '../../services/artifactLabels';
 import { entryKey, type Entry } from './stepping';
 import { markedGrouping } from '../marks/finder';
 import { canonicalHash } from './canonicalHash';
@@ -272,6 +270,9 @@ export interface CategoryGroup {
 
 const activityModCategory = 'armor-mod-activity';
 const artifactPerkCategory = 'armor-mod-seasonal';
+/** Perks that no current artifact socket offers (earlier artifact definitions) sort last. */
+const noArtifact = 'none';
+const noArtifactLabel = 'No current artifact';
 const groupings: Readonly<Record<string, Grouping>> = {
   [exoticWeaponsCategory]: 'weapon',
   [activityModCategory]: 'activity',
@@ -296,6 +297,8 @@ export interface FinderGroup {
    */
   id: string;
   label: string;
+  /** An artifact's icon path, from the generator. */
+  icon?: string;
   entries: Entry[];
   index: Map<string, number>;
 }
@@ -378,17 +381,17 @@ export function groupedSection(
   const weapon = section.grouping === 'weapon';
   const groups = new Map<
     string,
-    { id: string; label: string; order: number; items: ListedItem[] }
+    { id: string; label: string; order: number; icon?: string; items: ListedItem[] }
   >();
   const firstGroup = new Map<number, string>();
   const itemGroups = new Map<number, string[]>();
-  const add = (id: string, label: string, order: number, item: ListedItem) => {
+  const add = (id: string, label: string, order: number, item: ListedItem, icon?: string) => {
     const mine = itemGroups.get(item.hash) ?? [];
     // Two owners with one name are one weapon: listed once.
     if (mine.includes(id)) return;
     mine.push(id);
     itemGroups.set(item.hash, mine);
-    const group = groups.get(id) ?? { id, label, order, items: [] };
+    const group = groups.get(id) ?? { id, label, order, icon, items: [] };
     group.items.push(item);
     groups.set(id, group);
     if (!firstGroup.has(item.hash)) firstGroup.set(item.hash, id);
@@ -404,11 +407,16 @@ export function groupedSection(
       }
     }
   } else if (section.grouping === 'artifact') {
+    // The generator lists the artifacts newest first. A shared perk's first group, which page
+    // links leave out, is its lowest artifact hash, so existing links keep their meaning.
+    const artifacts = (section.artifacts ?? [])
+      .map((artifact, order) => ({ ...artifact, order, offered: new Set(artifact.perks) }))
+      .sort((a, b) => a.hash - b.hash);
     for (const item of section.items) {
-      const artifacts = manifestArtifacts(item.hash);
-      if (!artifacts.length) add(noArtifact, noArtifactLabel, artifactOrder(undefined), item);
-      for (const artifact of artifacts)
-        add(String(artifact.hash), artifact.name, artifactOrder(artifact.hash), item);
+      const owners = artifacts.filter(({ offered }) => offered.has(item.hash));
+      if (!owners.length) add(noArtifact, noArtifactLabel, artifacts.length, item);
+      for (const { hash, name, order, icon } of owners)
+        add(String(hash), name.trim() || String(hash), order, item, icon);
     }
   } else {
     for (const item of section.items) {
@@ -432,6 +440,7 @@ export function groupedSection(
       return {
         id: group.id,
         label: group.label,
+        icon: group.icon,
         entries,
         index: new Map(entries.map((entry, i) => [entryKey(entry.hash, entry.group), i])),
       };

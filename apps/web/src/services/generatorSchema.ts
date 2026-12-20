@@ -1,12 +1,20 @@
 import { z } from 'zod';
 import { hashSchema } from '@clarity/core';
 
+const artifactSchema = z.object({
+  hash: hashSchema,
+  name: z.string(),
+  icon: z.string().optional(),
+  perks: z.array(hashSchema),
+});
 export const categorySchema = z.object({
   id: z.string(),
   label: z.string(),
   group: z.string(),
   order: z.number(),
   legacyType: z.string().optional(),
+  /** Artifact Perks only: the current artifacts, newest first, with the perks their sockets offer. */
+  artifacts: z.array(artifactSchema).optional(),
 });
 export const itemSchema = z.object({
   hash: hashSchema,
