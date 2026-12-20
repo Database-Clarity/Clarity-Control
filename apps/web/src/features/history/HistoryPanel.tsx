@@ -59,11 +59,11 @@ export function HistoryPanel({
   // Another member of this tooltip's accepted group, picked for viewing only. The pick ends with
   // the tooltip it was made on.
   const [picked, setPicked] = useState<{ on: number; hash: number }>();
-  if (picked && picked.on !== hash) setPicked(undefined);
   const data = useDataStore((state) => state.data);
   const members =
     data?.bundle.aliasGroups?.groups[hash]?.members.filter((member) => member !== hash) ?? [];
   const member = picked?.on === hash && members.includes(picked.hash) ? picked.hash : undefined;
+  if (picked && member === undefined) setPicked(undefined);
   const viewed = member ?? hash;
   const viewOnly = readOnly || member !== undefined;
   // An upload rollback moves the bundle head, which remounts the list below and closes its
@@ -117,8 +117,9 @@ export function HistoryPanel({
             aria-label="Show the history of"
             value={viewed}
             onChange={(event) => {
+              const next = Number(event.target.value);
               setRolledBack(undefined);
-              setPicked({ on: hash, hash: Number(event.target.value) });
+              setPicked(next === hash ? undefined : { on: hash, hash: next });
             }}
           >
             <option value={hash}>{itemFor(hash, data)?.name ?? hash} (main)</option>
@@ -346,7 +347,7 @@ function HistoryContent({
   const restore = useCallback(
     (version: Tooltip, commit: string) => {
       setNotice(undefined);
-      if (!base || !current || !user || !hydrated) return;
+      if (!canRestore || !base || !current || !user || !hydrated) return;
       const next = revertDraft(current, version, user, scope, true);
       const revisions: TranslationRevisions = { ...draft?.translationRevisions };
       const original = draft?.base ?? base;
@@ -370,7 +371,7 @@ function HistoryContent({
         'Historical version loaded as a local draft. Review it in the editor and use the normal save flow to commit it; nothing was saved or pushed automatically.',
       );
     },
-    [base, current, draft?.base, draft?.translationRevisions, user, hydrated, scope],
+    [canRestore, base, current, draft?.base, draft?.translationRevisions, user, hydrated, scope],
   );
 
   return (
