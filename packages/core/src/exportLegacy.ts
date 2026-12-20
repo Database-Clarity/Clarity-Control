@@ -99,9 +99,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /**
  * Until its own first publish, a member a maintainer removed from an alias group keeps its live
- * stub, and stubs that resolve through it keep reading its former canonical: unrelated publishes
- * never leave a window without its text (root 2026-11-23). Only a removed member whose live row is
- * still its name stub qualifies, and mergeLivePerks writes no stub without a live target record.
+ * stub, and stubs that resolve through it keep reading the entry that stub shows: unrelated
+ * publishes never leave a window without its text (root 2026-11-23). That entry is not always the
+ * group it was removed from: it may have left a group it joined before that group's entry
+ * published. Only a removed member whose live row is still its name stub qualifies, and
+ * mergeLivePerks writes no stub without a live target record.
  */
 function withUnpublishedRemovals(
   aliases: Aliases,
@@ -111,13 +113,14 @@ function withUnpublishedRemovals(
   catalog: LegacyCatalog | undefined,
 ): Aliases {
   const view: Aliases = { ...aliases };
-  for (const [hash, { canonical }] of Object.entries(removed ?? {})) {
+  for (const hash of Object.keys(removed ?? {})) {
     const row = live[hash];
     if (!isRecord(row) || row.aliasKind !== 'name') continue;
     if (Object.hasOwn(entries, hash) || Object.hasOwn(aliases, hash)) continue;
+    const shown = Number(row.aliasOf);
     // Never block a publish over a retained stub: no manifest facts, or a pointer back to itself.
-    if ((catalog && !catalog[hash]) || resolveAlias(canonical, view) === Number(hash)) continue;
-    view[hash] = { to: canonical, kind: 'name' };
+    if ((catalog && !catalog[hash]) || resolveAlias(shown, view) === Number(hash)) continue;
+    view[hash] = { to: shown, kind: 'name' };
   }
   return view;
 }
