@@ -28267,8 +28267,9 @@ function applyInactiveLive(perks, moves, hashes, aliases, previous = perks) {
     erase(hash2);
     if (resolveAlias(hash2, aliases) === hash2) {
       for (const [stub, value2] of Object.entries(result))
-        if (record3(value2) && value2.aliasOf === hash2 || // A clear takes only its own stubs: a row with its own text is another publication.
-        !selected[key].cleared && Object.hasOwn(aliases, stub) && resolveAlias(Number(stub), aliases) === hash2)
+        if (record3(value2) && value2.aliasOf === hash2 || // A clear takes only its own stubs: a row with its own text is another publication,
+        // unless the perk is grouped with this entry and only waited for it to publish.
+        (!selected[key].cleared || aliases[stub]?.kind === "name") && Object.hasOwn(aliases, stub) && resolveAlias(Number(stub), aliases) === hash2)
           erase(Number(stub));
     }
   }
