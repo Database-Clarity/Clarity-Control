@@ -37996,7 +37996,10 @@ function selectedDependencies({ reader, tree, aliases, moves, perks }, roots, sa
       selected.map(({ hash: hash2 }) => {
         if (pushed[hash2] === void 0) {
           const row = perks?.[hash2];
-          return [hash2, perks && (!row || "aliasOf" in row) ? null : void 0];
+          const silent = !row || "aliasOf" in row || !row.associated?.length && Object.values(row.editor).every(
+            (cell) => !cell?.main.trim() && !cell?.secondary.trim()
+          );
+          return [hash2, perks && silent ? null : void 0];
         }
         const live = tooltipSchema.safeParse(reader.read(tree, `live/tooltips/${hash2}.json`)).data;
         return [hash2, live?.hash === hash2 ? live : null];
