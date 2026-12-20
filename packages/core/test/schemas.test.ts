@@ -32,6 +32,8 @@ test('validates hashes, associations, timestamps, custom names and snapshots', (
     compendium: { gid: '123', rowKey: 'Perk', snapshot: { plain: '', runs: [] }, snapshotAt: '2026-01-01T00:00:00Z' },
     bungieSnapshot: { description: '', snapshotAt: '2026-01-01T00:00:00Z' },
   }).custom?.name).toBe('Verb');
+  const named = { name: 'Perk', description: '', snapshotAt: '2026-01-01T00:00:00Z' };
+  expect(tooltipSchema.parse({ ...tooltip(), bungieSnapshot: named }).bungieSnapshot).toEqual(named);
   expect(tooltipSchema.safeParse({
     ...tooltip(),
     compendium: { tab: 'Perks', key: 'Perk', column: 'Description', snapshot: '', snapshotAt: '2026-01-01T00:00:00Z' },

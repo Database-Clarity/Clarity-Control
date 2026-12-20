@@ -372,6 +372,7 @@ function SnapshotChanges({ before, after }: { before: Tooltip | null; after: Too
         before={oldBungie?.snapshotAt}
         after={newBungie?.snapshotAt}
       />
+      <ValueChange label="Bungie name" before={oldBungie?.name} after={newBungie?.name} />
       {oldBungie?.description !== newBungie?.description && (
         <section aria-label="Bungie snapshot">
           <h4>Bungie description</h4>

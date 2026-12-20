@@ -8,24 +8,35 @@ import type { Tooltip } from '../schemas.js';
 
 export interface DriftEntry {
   tooltip: Tooltip;
+  /** The game's current name and description, and which of them differ from the snapshot. */
+  name: string;
   description: string;
+  renamed: boolean;
+  rewritten: boolean;
 }
 
 export function bungieDrift(
   tooltips: readonly Tooltip[],
-  items: Readonly<Record<string, { inGameDescription: string }>>,
+  items: Readonly<Record<string, { name: string; inGameDescription: string }>>,
   aliases: Aliases = {},
-): { changed: DriftEntry[]; missingSnapshots: number } {
+): {
+  changed: DriftEntry[];
+  /** Tooltips with English text and no stored name or description: a change to it goes unseen. */
+  missingSnapshots: number;
+} {
   const changed: DriftEntry[] = [];
   let missingSnapshots = 0;
   for (const tooltip of tooltips) {
     if (resolveAlias(tooltip.hash, aliases) !== tooltip.hash) continue;
     const item = items[tooltip.hash];
     if (!item) continue;
-    if (!tooltip.bungieSnapshot) missingSnapshots++;
-    else if (tooltip.bungieSnapshot.description !== item.inGameDescription) {
-      changed.push({ tooltip, description: item.inGameDescription });
-    }
+    const snapshot = tooltip.bungieSnapshot;
+    if (snapshot?.name === undefined && tooltip.text.en?.text.trim()) missingSnapshots++;
+    if (!snapshot) continue;
+    const { name, inGameDescription: description } = item;
+    const renamed = snapshot.name !== undefined && snapshot.name !== name;
+    const rewritten = snapshot.description !== description;
+    if (renamed || rewritten) changed.push({ tooltip, name, description, renamed, rewritten });
   }
   changed.sort((a, b) => a.tooltip.hash - b.tooltip.hash);
   return { changed, missingSnapshots };

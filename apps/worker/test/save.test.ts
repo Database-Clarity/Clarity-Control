@@ -383,6 +383,19 @@ describe('save permission matrix', () => {
     },
   );
 
+  it('refuses a translator who drops or changes the stored Bungie name', async () => {
+    const snapshot = { name: 'Perk', description: 'Text', snapshotAt: '2026-10-01T00:00:00Z' };
+    const base = { ...tooltip(), bungieSnapshot: snapshot };
+    fixture.moveData({ 'tooltips/123.json': base });
+    const unnamed = { ...snapshot, name: undefined };
+    for (const bungieSnapshot of [undefined, unnamed, { ...snapshot, name: 'Other' }])
+      expect(
+        (await fixture.request('/save', 'POST', change(base, { ...base, bungieSnapshot }), 4))
+          .status,
+      ).toBe(403);
+    expect(fixture.commits).toHaveLength(0);
+  });
+
   it('preserves unowned head fields even when a translator forges the base', async () => {
     const base = tooltip('forged English');
     const next = structuredClone(base);
@@ -448,6 +461,25 @@ describe('save concurrency', () => {
       ],
     });
     expect(fixture.commits).toHaveLength(0);
+  });
+
+  it('accepts a retried create only with the same Bungie name', async () => {
+    const created = (name: string, snapshotAt: string): Tooltip => ({
+      ...tooltip(),
+      hash: 125,
+      bungieSnapshot: { name, description: 'Text', snapshotAt },
+    });
+    const first = created('Perk', '2026-10-02T00:00:00Z');
+    fixture.moveData({ 'tooltips/125.json': first });
+    const create = (next: Tooltip) =>
+      fixture.request('/save', 'POST', {
+        message: 'Create',
+        changes: [{ hash: 125, base: null, next }],
+      });
+    const retry = await create(created('Perk', '2026-10-02T00:05:00Z'));
+    expect(retry.status).toBe(200);
+    expect((await retry.json()).tooltips).toEqual([first]);
+    expect((await create(created('Other', '2026-10-02T00:05:00Z'))).status).toBe(409);
   });
 
   it('restarts from head and merges after a non-fast-forward race', async () => {

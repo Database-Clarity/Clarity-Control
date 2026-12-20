@@ -13,6 +13,7 @@ export const bungie: SaveEnricher = async ({ before, next, item, user }) => {
   return {
     ...next,
     bungieSnapshot: {
+      name: item.name,
       description: item.inGameDescription,
       snapshotAt: new Date().toISOString(),
     },
