@@ -610,7 +610,8 @@ describe('limits and access', () => {
     expect(dispatches).toEqual([]);
     await tick();
     const own = requests.findIndex((url) => url.includes('d2clarity.com'));
-    expect(requests.findLastIndex((url) => url.endsWith('/graphql'))).toBeLessThan(own);
+    expect(requests.slice(0, own).some((url) => url.endsWith('/graphql'))).toBe(true);
+    expect(requests.slice(own).some((url) => url.endsWith('/graphql'))).toBe(false);
     expect(dispatches).toHaveLength(1);
   });
   it('gives up on a GitHub that hangs, and a server error is not a missing trigger', async () => {
