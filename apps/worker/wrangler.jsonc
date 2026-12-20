@@ -46,6 +46,7 @@
       "GITHUB_CLIENT_SECRET",
       "GITHUB_PRIVATE_KEY",
       "SESSION_SECRET",
+      "SIGN_IN_SECRET",
       "AI_KEY_SECRET",
       "TURNSTILE_SECRET",
     ],

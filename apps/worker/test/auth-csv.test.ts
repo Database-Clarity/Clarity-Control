@@ -117,7 +117,7 @@ describe('sessions and OAuth web flow', () => {
           purpose: kind === 'wrong-purpose' ? 'oauth' : 'session',
           exp: Math.floor(Date.now() / 1000) + (kind === 'expired' ? -1 : 100),
         },
-        fixture.env.SESSION_SECRET,
+        fixture.env.SIGN_IN_SECRET,
       );
       if (kind === 'tampered') token = `x${token}`;
       const result = await worker.fetch(

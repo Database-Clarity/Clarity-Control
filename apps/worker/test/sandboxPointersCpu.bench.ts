@@ -65,6 +65,7 @@ it('measures sandbox picks route CPU', { timeout: 600_000 }, async () => {
     GITHUB_CLIENT_SECRET: 's',
     GITHUB_PRIVATE_KEY: await makePrivateKey(),
     SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+    SIGN_IN_SECRET: 'fedcba9876543210fedcba9876543210',
     OAUTH_CALLBACK_URL: 'https://api.example/auth/callback',
   };
   const head = 'a'.repeat(40);
@@ -141,7 +142,7 @@ it('measures sandbox picks route CPU', { timeout: 600_000 }, async () => {
   };
   const token = await signToken(
     { id: 1, login: 'alice', purpose: 'session', exp: Math.floor(Date.now() / 1000) + 3600 },
-    env.SESSION_SECRET,
+    env.SIGN_IN_SECRET,
   );
   // The bundle's permissions name the real maintainers; make the measured id one of them.
   const permissions = bundle.permissions as { users: Record<string, { role: string }> };

@@ -22,7 +22,7 @@ it('measures number-token save and publish routes', async () => {
       purpose: 'session',
       exp: Math.floor(Date.now() / 1000) + 3600,
     },
-    f.env.SESSION_SECRET,
+    f.env.SIGN_IN_SECRET,
   );
   const originalFetch = globalThis.fetch;
   let mockCpu = 0;

@@ -140,21 +140,29 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
    The new file begins `-----BEGIN PRIVATE KEY-----`, **not**
    `-----BEGIN RSA PRIVATE KEY-----`. Do not paste the key into a JS/TS file.
 
-3. Generate a session secret:
+3. Generate two **different** secrets, running the first command once for each:
 
    ```powershell
    node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+   npx wrangler secret put SIGN_IN_SECRET
    npx wrangler secret put SESSION_SECRET
    ```
 
-   Copy the generated string into the prompt. Save it privately if needed.
-   Rotating this secret signs everyone out. Sessions expire after 30 days;
-   removing a user from permissions stops their writes immediately.
+   Copy one generated string into each prompt. On a Worker that already has
+   `SESSION_SECRET`, create only `SIGN_IN_SECRET`.
 
-4. Run `npx wrangler secret list`. Confirm the three **names** appear:
-   `GITHUB_CLIENT_SECRET`, `GITHUB_PRIVATE_KEY`, `SESSION_SECRET`. This command
-   does not reveal their values. Delete only your specific temporary key files
-   after storing a secure backup in your password manager.
+   - `SIGN_IN_SECRET` signs sign-in passes. If it leaks, replace it: everyone
+     signs in again, and nothing else is lost. Sessions expire after 30 days;
+     removing a user from permissions stops their writes immediately.
+   - `SESSION_SECRET` (the name is historical) encrypts the synced settings,
+     personal snippets, and worklists. Save it in your password manager and do
+     **not** replace it: the saved rows would become unreadable for good.
+
+4. Run `npx wrangler secret list`. Confirm these four **names** appear:
+   `GITHUB_CLIENT_SECRET`, `GITHUB_PRIVATE_KEY`, `SIGN_IN_SECRET`, and
+   `SESSION_SECRET`. This command does not reveal their values. Delete only your
+   specific temporary key files after storing a secure backup in your password
+   manager.
 
 ## 6. Check and deploy (owner action)
 
@@ -188,8 +196,9 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
 2. For the test App, set callback `http://localhost:8787/auth/callback`.
 3. Copy `.dev.vars.example` to `.dev.vars` in `apps\worker`. Fill in the test
    App credentials, scratch owner/repo, scratch data/live branches, local site
-   values and a fresh session secret. Private key format is PKCS#8; the example
-   shows escaped `\n` newlines. `.dev.vars` is gitignored; do not override that.
+   values, and two fresh, different secrets for `SESSION_SECRET` and
+   `SIGN_IN_SECRET`. Private key format is PKCS#8; the example shows escaped `\n`
+   newlines. `.dev.vars` is gitignored; do not override that.
 4. Run `npm run dev --workspace @clarity/worker` from the repository root.
    In another terminal run the web app at `http://localhost:5173`, with
    `VITE_API_URL=http://localhost:8787`.

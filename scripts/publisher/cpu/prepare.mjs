@@ -20,7 +20,7 @@ const pem = (type) =>
   generateKeyPairSync(type, type === 'rsa' ? { modulusLength: 2048 } : {})
     .privateKey.export({ type: 'pkcs8', format: 'pem' })
     .toString();
-const secret = randomBytes(32).toString('hex');
+const signInSecret = randomBytes(32).toString('hex');
 // Unique per prepared bundle; echoed by entry.mjs so a stale deployment is detectable.
 const buildStamp = randomBytes(8).toString('hex');
 const hashes = Array.from({ length: count }, (_, i) => 1000000000 + i);
@@ -129,7 +129,8 @@ writeFileSync(
         GITHUB_INSTALLATION_ID: '1',
         GITHUB_PRIVATE_KEY: pem('rsa'),
         PUBLISH_SIGNING_KEY: pem('ed25519'),
-        SESSION_SECRET: secret,
+        SESSION_SECRET: randomBytes(32).toString('hex'),
+        SIGN_IN_SECRET: signInSecret,
         CPU_BUILD: buildStamp,
       },
     },
@@ -145,7 +146,7 @@ const value = Buffer.from(
     exp: Math.floor(Date.now() / 1000) + 86400,
   }),
 ).toString('base64url');
-const token = `${value}.${createHmac('sha256', secret).update(value).digest('base64url')}`;
+const token = `${value}.${createHmac('sha256', signInSecret).update(value).digest('base64url')}`;
 writeFileSync(
   `${out}/client.json`,
   JSON.stringify({ mode, count, hashes, expected, token, build: buildStamp }),

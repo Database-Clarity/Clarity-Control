@@ -46,7 +46,7 @@ export default {
     const env = {
       ...bindings,
       SITE_ORIGIN: 'https://editor.example',
-      SESSION_SECRET: 'local-test-session-secret-not-for-production-0000',
+      SIGN_IN_SECRET: 'local-test-session-secret-not-for-production-0000',
       GITHUB_PRIVATE_KEY: key,
       TURNSTILE_SECRET: 'local-test-turnstile',
     };
@@ -64,7 +64,7 @@ export default {
       return Response.json({
         token: await signToken(
           { purpose: 'session', id, login: `user${id}`, exp: Math.floor(Date.now() / 1000) + 3600 },
-          env.SESSION_SECRET,
+          env.SIGN_IN_SECRET,
         ),
       });
     }

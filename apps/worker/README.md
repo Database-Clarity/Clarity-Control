@@ -72,9 +72,12 @@ requests, commits, or branch changes. `SETTINGS_BRANCH` is no longer used.
 The random revision is stored in the row and authenticated inside the ciphertext.
 A stale PUT gets 409 and the stored copy; atomic conditional SQL writes prevent
 concurrent overwrites. Identical settings skip writes. Unreadable rows are reported
-to their owner and can be replaced using a null revision. Rotating `SESSION_SECRET`
-signs everyone out and makes existing rows inaccessible; clients retain their local
-copy. D1 starts empty: no GitHub settings are copied, and the existing browser copy
+to their owner and can be replaced using a null revision. `SESSION_SECRET` is the
+stored-data key: it also derives the ids and keys of personal snippets and worklists,
+and the publish account ids. Replacing it makes all those rows unreadable for good
+(clients retain their local settings copy), but signs nobody out. Sessions, OAuth state,
+and save parts are signed with `SIGN_IN_SECRET` alone; replacing that one only signs
+everyone out. D1 starts empty: no GitHub settings are copied, and the existing browser copy
 seeds the account on the next sync. The old `editor-settings` branch is untouched.
 Root must replace the placeholder database id and apply the settings migration
 before deploying. The web API contract, role checks, and 4096-byte limit are unchanged.

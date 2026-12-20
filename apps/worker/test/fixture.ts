@@ -148,6 +148,7 @@ export class Fixture {
       GITHUB_CLIENT_SECRET: 'secret',
       GITHUB_PRIVATE_KEY: privateKey,
       SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+      SIGN_IN_SECRET: 'fedcba9876543210fedcba9876543210',
       OAUTH_CALLBACK_URL: 'https://api.example/auth/callback',
     };
     this.snapshots.set(this.dataHead, {
@@ -221,7 +222,7 @@ export class Fixture {
         purpose: 'session',
         exp: Math.floor(Date.now() / 1000) + 3600,
       },
-      this.env.SESSION_SECRET,
+      this.env.SIGN_IN_SECRET,
     );
     return worker.fetch(
       new Request(`https://api.example${withDataVersion(path, method)}`, {

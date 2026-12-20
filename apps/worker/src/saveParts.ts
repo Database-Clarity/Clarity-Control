@@ -98,7 +98,7 @@ async function signSavePart(
       payload: await checksum(payload),
       exp: Date.now() + 120_000,
     },
-    github.env.SESSION_SECRET,
+    github.env.SIGN_IN_SECRET,
   );
   return { proof, payload };
 }
@@ -110,7 +110,7 @@ async function landSaveParts(
 ) {
   const plans = await Promise.all(
     parts.map(async ({ proof, payload }) => {
-      const token = await verifyToken(proof, github.env.SESSION_SECRET, savePartToken);
+      const token = await verifyToken(proof, github.env.SIGN_IN_SECRET, savePartToken);
       if (
         token.user !== user.id ||
         token.login !== user.login ||

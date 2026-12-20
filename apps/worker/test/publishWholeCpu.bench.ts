@@ -25,6 +25,7 @@ const env: Partial<Env> = {
   GITHUB_PRIVATE_KEY: rsa.export({ type: 'pkcs8', format: 'pem' }).toString(),
   PUBLISH_SIGNING_KEY: ed25519.export({ type: 'pkcs8', format: 'pem' }).toString(),
   SESSION_SECRET: 'local-cpu-proxy-session-key-fixture',
+  SIGN_IN_SECRET: 'local-cpu-proxy-sign-in-key-fixture',
 };
 const oid = 'a'.repeat(40);
 // Real-sized permissions (200 accounts) and a full 50-entry account index.
@@ -105,7 +106,7 @@ const encoded = Buffer.from(
     exp: Math.floor(Date.now() / 1000) + 3600,
   }),
 ).toString('base64url');
-const session = `${encoded}.${createHmac('sha256', env.SESSION_SECRET!).update(encoded).digest('base64url')}`;
+const session = `${encoded}.${createHmac('sha256', env.SIGN_IN_SECRET!).update(encoded).digest('base64url')}`;
 let serial = 0;
 const newOpId = () => ulidPart(Date.now(), 10) + ulidPart(serial++, 16);
 const body = (rows: number, opId: string) => {

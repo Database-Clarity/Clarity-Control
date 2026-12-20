@@ -19,8 +19,10 @@ let hmacCache: { secret: string; key: CryptoKey } | undefined;
 let rsaCache: { pem: string; key: CryptoKey } | undefined;
 
 async function hmac(secret: string) {
+  // Checked before the cache: an unset secret must never match an empty one.
+  if (!secret || secret.length < 32)
+    throw new Error('SIGN_IN_SECRET must contain at least 32 characters');
   if (hmacCache?.secret === secret) return hmacCache.key;
-  if (secret.length < 32) throw new Error('SESSION_SECRET must contain at least 32 characters');
   const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(secret),

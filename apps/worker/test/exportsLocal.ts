@@ -179,7 +179,7 @@ export default {
     const path = new URL(request.url).pathname;
     const env: Env = {
       ...bindings,
-      SESSION_SECRET: secret,
+      SIGN_IN_SECRET: secret,
       GITHUB_PRIVATE_KEY: key,
       DATA_BRANCH: 'editor-data',
     };

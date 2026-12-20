@@ -74,7 +74,7 @@ function ownCallback(request: Request, env: Env): URL {
 export async function identity(request: Request, env: Env): Promise<Identity> {
   const authorization = request.headers.get('Authorization');
   if (!authorization?.startsWith('Bearer ')) throw new HttpError(401, 'Sign in required');
-  return verifyToken(authorization.slice(7), env.SESSION_SECRET, sessionSchema);
+  return verifyToken(authorization.slice(7), env.SIGN_IN_SECRET, sessionSchema);
 }
 
 function stateCookie(own: URL, value: string, maxAge: number): string {
@@ -103,7 +103,7 @@ export async function login(request: Request, env: Env): Promise<Response> {
       nonce: base64url(crypto.getRandomValues(new Uint8Array(24))),
       ...(requested !== null && requested !== env.SITE_ORIGIN ? { site: requested } : {}),
     },
-    env.SESSION_SECRET,
+    env.SIGN_IN_SECRET,
   );
   const url = new URL('https://github.com/login/oauth/authorize');
   url.searchParams.set('client_id', env.GITHUB_CLIENT_ID);
@@ -128,7 +128,7 @@ export async function callback(request: Request, env: Env): Promise<Response> {
   const cookies = request.headers.get('Cookie')?.split(';') ?? [];
   if (!state || !cookies.some((part) => part.trim() === `clarity_oauth=${state}`))
     throw new HttpError(401, 'OAuth state mismatch; start sign-in again');
-  const claims = await verifyToken(state, env.SESSION_SECRET, stateSchema);
+  const claims = await verifyToken(state, env.SIGN_IN_SECRET, stateSchema);
   // Checked again here: the list may have shrunk since sign-in started. Nothing is sent to GitHub.
   if (claims.site !== undefined && !siteOrigins(env).includes(claims.site))
     throw new HttpError(400, 'Sign-in return site is not allowed');
@@ -169,7 +169,7 @@ export async function callback(request: Request, env: Env): Promise<Response> {
       purpose: 'session',
       exp: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
     },
-    env.SESSION_SECRET,
+    env.SIGN_IN_SECRET,
   );
   const destination = new URL(
     claims.site === undefined || claims.site === env.SITE_ORIGIN ? env.SITE_URL : `${claims.site}/`,

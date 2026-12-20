@@ -153,7 +153,7 @@ test('loopback role sessions go through Worker auth and cannot sign in on the st
 
     const env = {
       SITE_ORIGIN: 'https://production.example',
-      SESSION_SECRET: 'a-different-ephemeral-key-for-the-stock-worker',
+      SIGN_IN_SECRET: 'a-different-ephemeral-key-for-the-stock-worker',
       DEV_ROLES: '1',
     };
     const context = { waitUntil() {} };

@@ -101,7 +101,7 @@ async function call(
       purpose: 'session',
       exp: Math.floor(Date.now() / 1000) + 3600,
     },
-    fixture.env.SESSION_SECRET,
+    fixture.env.SIGN_IN_SECRET,
   );
   const text = method === 'GET' || method === 'HEAD' ? undefined : JSON.stringify(body);
   return worker.fetch(

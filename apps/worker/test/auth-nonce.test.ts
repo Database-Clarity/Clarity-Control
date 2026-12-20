@@ -92,7 +92,7 @@ it('keeps the exact legacy redirect, cookie, and CORS headers without a client',
       purpose: 'session',
       exp: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
     },
-    fixture.env.SESSION_SECRET,
+    fixture.env.SIGN_IN_SECRET,
   );
   expect(response.headers.get('Location')).toBe(
     `${fixture.env.SITE_URL}#/auth/callback?session=${encodeURIComponent(session)}`,

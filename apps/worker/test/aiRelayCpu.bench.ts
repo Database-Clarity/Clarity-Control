@@ -86,7 +86,7 @@ it('measures AI relay CPU', { timeout: 600_000 }, async () => {
   });
   const token = await signToken(
     { id: 12, login: 't12', purpose: 'session', exp: Math.floor(Date.now() / 1000) + 3600 },
-    fixture.env.SESSION_SECRET,
+    fixture.env.SIGN_IN_SECRET,
   );
   let relay = worker;
   async function call(path: string, body?: string) {

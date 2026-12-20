@@ -144,7 +144,7 @@ async function prepare() {
     generateKeyPairSync(type, type === 'rsa' ? { modulusLength: 2048 } : {})
       .privateKey.export({ type: 'pkcs8', format: 'pem' })
       .toString();
-  const secret = randomBytes(32).toString('hex');
+  const signInSecret = randomBytes(32).toString('hex');
   const value = Buffer.from(
     JSON.stringify({
       id: 1,
@@ -170,9 +170,10 @@ async function prepare() {
         GITHUB_INSTALLATION_ID: '1',
         GITHUB_PRIVATE_KEY: pem('rsa'),
         PUBLISH_SIGNING_KEY: pem('ed25519'),
-        SESSION_SECRET: secret,
+        SESSION_SECRET: randomBytes(32).toString('hex'),
+        SIGN_IN_SECRET: signInSecret,
       },
-      token: `${value}.${createHmac('sha256', secret).update(value).digest('base64url')}`,
+      token: `${value}.${createHmac('sha256', signInSecret).update(value).digest('base64url')}`,
     }),
   );
   await realTooltips();

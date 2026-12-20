@@ -80,7 +80,7 @@ async function call(
     ...extra,
   };
   if (id)
-    headers.Authorization = `Bearer ${await signToken({ purpose: 'session', id, login: `user${id}`, exp: Math.floor(Date.now() / 1000) + 3600 }, fixture.env.SESSION_SECRET)}`;
+    headers.Authorization = `Bearer ${await signToken({ purpose: 'session', id, login: `user${id}`, exp: Math.floor(Date.now() / 1000) + 3600 }, fixture.env.SIGN_IN_SECRET)}`;
   return worker.fetch(
     new Request(`https://api.example${path}`, {
       method,
@@ -483,7 +483,7 @@ describe('reports local D1', () => {
       { id } = (await response.json()) as { id: string };
     const token = await signToken(
       { purpose: 'session', id: 5, login: 'user5', exp: Math.floor(Date.now() / 1000) + 3600 },
-      fixture.env.SESSION_SECRET,
+      fixture.env.SIGN_IN_SECRET,
     );
     const screenshot = { key: crypto.randomUUID(), name: 'Evidence', note: '' };
     const upload = (key = screenshot.key) =>
@@ -1414,7 +1414,7 @@ describe('reports local D1', () => {
             ...extra,
           };
           if (id)
-            headers.Authorization = `Bearer ${await signToken({ purpose: 'session', id, login: `user${id}`, exp: Math.floor(Date.now() / 1000) + 3600 }, fixture.env.SESSION_SECRET)}`;
+            headers.Authorization = `Bearer ${await signToken({ purpose: 'session', id, login: `user${id}`, exp: Math.floor(Date.now() / 1000) + 3600 }, fixture.env.SIGN_IN_SECRET)}`;
           const request = new Request(`https://api.example${path}`, {
             method,
             headers,
@@ -2161,7 +2161,7 @@ describe('reports local D1', () => {
     };
     const token = await signToken(
       { purpose: 'session', id: 5, login: 'user5', exp: Math.floor(Date.now() / 1000) + 3600 },
-      fixture.env.SESSION_SECRET,
+      fixture.env.SIGN_IN_SECRET,
     );
     const upload = (data = metadata, size = 524288) =>
       worker.fetch(
@@ -2227,7 +2227,7 @@ describe('reports local D1', () => {
     const bytes = reportJpegFixture();
     const token = await signToken(
       { purpose: 'session', id: 5, login: 'user5', exp: Math.floor(Date.now() / 1000) + 3600 },
-      fixture.env.SESSION_SECRET,
+      fixture.env.SIGN_IN_SECRET,
     );
     const upload = () =>
       worker.fetch(

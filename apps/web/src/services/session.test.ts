@@ -243,3 +243,26 @@ it('prepares a new-tab link and refreshes the nonce and preference on checkbox a
     host.remove();
   }
 });
+
+it('asks for sign-in once, without a request loop, when the server refuses a stored pass', async () => {
+  vi.resetModules();
+  vi.stubEnv('VITE_API_URL', 'https://api.example');
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 401 }));
+  vi.stubGlobal('fetch', fetch);
+  const { useAuthStore } = await import('../stores/auth');
+  const { subscribeSession, setSession, sessionToken } = await import('./session');
+  localStorage.setItem('some-draft', 'kept');
+  setSession(token(), true);
+  const stop = subscribeSession(() => void useAuthStore.getState().load());
+  await useAuthStore.getState().load();
+  await vi.waitFor(() => expect(useAuthStore.getState().loading).toBe(false));
+  stop();
+  expect(useAuthStore.getState()).toMatchObject({ user: null, token: null, error: null });
+  expect(sessionToken()).toBeNull();
+  expect(localStorage.getItem('some-draft')).toBe('kept');
+  // The refused pass, then one signed-out check.
+  expect(fetch.mock.calls.map(([, init]) => 'Authorization' in (init?.headers ?? {}))).toEqual([
+    true,
+    false,
+  ]);
+});

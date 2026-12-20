@@ -69,12 +69,13 @@ const env = {
   SITE_ORIGIN: siteOrigin,
   SITE_URL: siteOrigin,
   SESSION_SECRET: randomBytes(32).toString('hex'),
+  SIGN_IN_SECRET: randomBytes(32).toString('hex'),
 };
 globalThis.fetch = (input, init) => sandbox.fetch(new Request(input, init));
 async function invoke(path, value, user = editor) {
   const session = await signToken(
     { ...user, exp: Math.floor(Date.now() / 1000) + 600, purpose: 'session' },
-    env.SESSION_SECRET,
+    env.SIGN_IN_SECRET,
   );
   const response = await worker.fetch(
     new Request(siteOrigin + (value ? withDataVersion(path, 'POST') : path), {

@@ -21,7 +21,10 @@ export interface Env {
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
   GITHUB_PRIVATE_KEY: string;
+  /** Derives the ids and encryption keys of stored rows only; replacing it loses those rows. */
   SESSION_SECRET: string;
+  /** Signs sessions, OAuth state, and save parts only; replacing it signs everyone out. */
+  SIGN_IN_SECRET: string;
   /** AI provider key encryption (AI spec section 4); AI routes answer 503 without it. */
   AI_KEY_SECRET?: string;
   /** Enable-time Ed25519 PKCS8 PEM secret; absent during the write-disabled rollout. */

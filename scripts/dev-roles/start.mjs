@@ -67,7 +67,7 @@ export async function startRoleHarness({ port, prepareSandbox }) {
   if (!roles) throw new Error('The disposable permissions were not seeded');
 
   const runner = join(directory, 'runtime');
-  const secret = randomBytes(32).toString('base64url');
+  const signInSecret = randomBytes(32).toString('base64url');
   const challengeSecret = randomBytes(32).toString('base64url');
   await build({
     absWorkingDir: workerRoot,
@@ -95,7 +95,8 @@ export async function startRoleHarness({ port, prepareSandbox }) {
         SITE_ORIGIN: origin,
         SITE_ORIGINS: '',
         SITE_URL: `${origin}/`,
-        SESSION_SECRET: secret,
+        SESSION_SECRET: randomBytes(32).toString('base64url'),
+        SIGN_IN_SECRET: signInSecret,
         AI_KEY_SECRET: randomBytes(32).toString('base64url'),
         COMPENDIUM_DECISION_WRITES: '1',
         OAUTH_CALLBACK_URL: `${origin}${localPath}/api/auth/callback`,
@@ -185,7 +186,7 @@ export async function startRoleHarness({ port, prepareSandbox }) {
                 purpose: 'session',
                 exp: Math.floor(Date.now() / 1000) + 8 * 3600,
               },
-              secret,
+              signInSecret,
             ),
           upstream: sandbox.fetch,
           dispatch: runtime.dispatchFetch,

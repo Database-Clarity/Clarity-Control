@@ -183,7 +183,7 @@ it.runIf(process.env.LIVE_CACHE_CPU === '1')(
     });
     const session = await signToken(
       { id: 1, login: 'alice', purpose: 'session', exp: Math.floor(Date.now() / 1000) + 3600 },
-      fixture.env.SESSION_SECRET,
+      fixture.env.SIGN_IN_SECRET,
     );
     let mockMs = 0;
     const mocked = globalThis.fetch;

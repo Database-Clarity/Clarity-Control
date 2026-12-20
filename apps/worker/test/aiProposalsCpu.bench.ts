@@ -71,11 +71,11 @@ it('measures POST /ai/proposals CPU', { timeout: 600_000 }, async () => {
       purpose: 'session',
       exp: Math.floor(Date.now() / 1000) + 3600,
     },
-    fixture.env.SESSION_SECRET,
+    fixture.env.SIGN_IN_SECRET,
   );
   const memberToken = await signToken(
     { id: 1, login: 'alice', purpose: 'session', exp: Math.floor(Date.now() / 1000) + 3600 },
-    fixture.env.SESSION_SECRET,
+    fixture.env.SIGN_IN_SECRET,
   );
   const tooltip = 'Adds a small amount of Super energy on hit.'.repeat(40).slice(0, 2_000);
   const row = JSON.stringify({

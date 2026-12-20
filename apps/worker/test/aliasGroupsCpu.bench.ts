@@ -104,7 +104,7 @@ it('measures cold and warm grouped save, publish, and rollback push on real gene
   };
   const token = await signToken(
     { id: 1, login: 'alice', purpose: 'session', exp: Math.floor(now / 1000) + 3600 },
-    f.env.SESSION_SECRET,
+    f.env.SIGN_IN_SECRET,
   );
   const original = globalThis.fetch;
   let mockCpu = 0;
