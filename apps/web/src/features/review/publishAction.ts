@@ -1,4 +1,5 @@
 import {
+  archivedReviewHash,
   clearedReviewHash,
   enhancedPairPublishMessage,
   inactivePublishableHash,
@@ -281,10 +282,15 @@ function reviewedInputs(
   return Promise.all(
     inputs.map(async ({ tooltip, ...input }) => {
       const marker = await inactivePublishableHash(tooltip, data.aliases, moves);
-      // A clear is reviewed as this text against the published version it removes.
-      return moves[input.hash]?.cleared
-        ? { ...input, marker, digest: await clearedReviewHash(tooltip, input.pushed) }
-        : { ...input, digest: marker };
+      const derived = moves[input.hash]?.derived;
+      if (!derived) return { ...input, digest: marker };
+      // A clear is reviewed as this text against the published version it removes, and a perk gone
+      // from the game as this text and its Archive note.
+      const digest =
+        derived === 'removed'
+          ? await archivedReviewHash(tooltip)
+          : await clearedReviewHash(tooltip, input.pushed);
+      return { ...input, marker, digest };
     }),
   );
 }

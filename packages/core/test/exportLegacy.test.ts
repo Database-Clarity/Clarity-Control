@@ -100,11 +100,12 @@ test('a removed member keeps its live stubs until its own publish', () => {
   const joint = mergeLivePerks(live, both, undefined, groups, removed);
   expect([joint[50], joint[43]]).toMatchObject([{ associated: [43] }, { hash: 43 }]);
   expect(joint[43]).not.toHaveProperty('aliasOf');
-  // Bounds: no former live record, no manifest facts, or never live keeps the existing rule.
+  // A perk Bungie removed keeps its row: only its own published removal takes it out.
+  const unnamed = { aliases: generated, catalog: { 42: facts, 50: facts } };
+  expect(mergeLivePerks(live, other, undefined, unnamed, removed)).toEqual(live);
+  // Bounds: no former live record or never live keeps the existing rule.
   const gone = { 43: live[43], 50: live[50] };
   expect(mergeLivePerks(gone, other, undefined, groups, removed)).not.toHaveProperty('43');
-  const unnamed = { aliases: generated, catalog: { 42: facts, 50: facts } };
-  expect(mergeLivePerks(live, other, undefined, unnamed, removed)).not.toHaveProperty('43');
   const never = { 42: live[42], 50: live[50] };
   expect(mergeLivePerks(never, other, undefined, groups, removed)).toEqual(never);
   // Ungroup (no removal record) still drops the stubs.
@@ -252,10 +253,11 @@ test('typed projection keeps the first canonical alias occurrence and its author
       { hash: 900, kind: 'related' as const },
     ],
   };
-  expect(
-    exportLegacy([value], 0, undefined, { 43: { to: 7, kind: 'frame' } })[42],
-  ).toHaveProperty('associated', [
-    { hash: 7, kind: 'key-context' },
-    { hash: 900, kind: 'related' },
-  ]);
+  expect(exportLegacy([value], 0, undefined, { 43: { to: 7, kind: 'frame' } })[42]).toHaveProperty(
+    'associated',
+    [
+      { hash: 7, kind: 'key-context' },
+      { hash: 900, kind: 'related' },
+    ],
+  );
 });

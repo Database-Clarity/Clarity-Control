@@ -188,8 +188,9 @@ function ArchiveContents() {
         <header className={styles.head}>
           <h1>Archive</h1>
           <p>
-            Removed tooltips appear immediately. Confirmation and reuse use local drafts and normal
-            save review.
+            Removed tooltips appear immediately, and apps keep showing their text until you confirm
+            them and publish the removal. Confirmation and reuse use local drafts and normal save
+            review.
           </p>
         </header>
         <div className={styles.filters}>
@@ -330,8 +331,12 @@ function ArchiveContents() {
                       are saved from the last manifest.
                     </>
                   ) : (
-                    ' · Removed from the manifest, not yet confirmed. Confirming saves the name and category so this stays readable if the catalog changes.'
+                    ' · Removed from the manifest, not yet confirmed. Apps keep showing this text.'
                   )}
+                  {base.archive &&
+                    !data.items[base.hash] &&
+                    data.bundle.removedPerks?.includes(base.hash) &&
+                    ' Apps still show this text until you publish its removal in Review.'}
                   {data.items[base.hash] && ' This item is back in the current manifest.'}
                 </p>
                 {current.archive?.successor !== undefined && (
@@ -355,8 +360,9 @@ function ArchiveContents() {
                       Confirm archival
                     </button>
                     <p className={styles.consequence}>
-                      Confirm archival: saves the name and category as they were, as a local draft.
-                      Nothing is saved until review.
+                      Confirming lists it in Review as Removed. Once published, apps no longer show
+                      this text. The text stays saved here. The confirmation is a local draft with
+                      the last name and category. Nothing is saved until review.
                     </p>
                   </div>
                 )}
@@ -375,8 +381,9 @@ function ArchiveContents() {
                       Restore
                     </button>
                     <p className={styles.consequence}>
-                      Restore: clears the archive flag as a local draft. Text is untouched. Nothing
-                      is saved until review.
+                      Restore: clears the archive flag as a local draft. Text is untouched. If its
+                      removal was published, publish it again to show it in apps. Nothing is saved
+                      until review.
                     </p>
                   </div>
                 )}

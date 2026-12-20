@@ -68,7 +68,9 @@ import {
   clearedReviewInput,
   clearedState,
   inactiveRemovalInput,
-  withClearedMoves,
+  archivedReviewInput,
+  removedFromManifest,
+  withDerivedMoves,
   withoutEnglish,
   selectedInactiveMoves,
   withEnhancedOriginFacts,
@@ -637,18 +639,25 @@ export class Publisher {
    * Main entries whose published stubs still show their text on perks that do not belong with them
    * any more: the members of a main entry that no longer fits its group, and perks a maintainer
    * took out that have not published their own text. Read from the live rows. A member that
-   * changed itself keeps following a main entry that still fits.
+   * changed itself keeps following a main entry that still fits. An entry Bungie removed takes its
+   * pointers along when its removal is published, so every other perk that shows its text counts.
    */
   private departedMains(tree: Tree, perks: LegacyInput['perks']): DepartedMains {
     const showing = new Map<number, { hash: number; grouped: boolean }[]>();
     const raw = this.read<unknown>(tree, aliasGroupsPath);
     if (raw === undefined) return showing;
+    const { facts } = this.options;
     const { aliases, issues } = Publisher.composedAt(
       this.options,
       raw,
       this.read<unknown>(tree, sandboxPointersPath),
     );
     const config = aliasGroupsSchema.parse(raw);
+    const show = (main: number, hash: number, inGroup: boolean) => {
+      const list = showing.get(main) ?? [];
+      if (!list.some((perk) => perk.hash === hash))
+        showing.set(main, [...list, { hash, grouped: inGroup }]);
+    };
     const grouped = new Set(
       issues.flatMap(({ canonical, member }) =>
         member === undefined ? config.groups[canonical]!.members : [],
@@ -658,14 +667,21 @@ export class Publisher {
     let fitting: Aliases | undefined;
     for (const hash of [...new Set([...grouped, ...removed])].sort((a, b) => a - b)) {
       const row = perks[hash];
-      // A perk with an alias gets its pointer from it. One taken out that Bungie removed loses
-      // its row with the next publish.
+      // A perk with an alias gets its pointer from it.
       if (!row || !('aliasOf' in row) || row.aliasKind !== 'name' || aliases[hash]) continue;
-      if (!grouped.has(hash) && !this.options.facts[hash]) continue;
       fitting ??= fittingAliases(this.options.aliases, config, this.options.aliasFacts!.items!);
       if (resolveAlias(hash, fitting) === row.aliasOf) continue;
-      const list = showing.get(row.aliasOf) ?? [];
-      showing.set(row.aliasOf, [...list, { hash, grouped: grouped.has(hash) }]);
+      show(row.aliasOf, hash, grouped.has(hash));
+    }
+    const published = (hash: number) => !!perks[hash] && !('aliasOf' in perks[hash]);
+    for (const [key, row] of Object.entries(perks)) {
+      if (!('aliasOf' in row) || facts[row.aliasOf] || !published(row.aliasOf)) continue;
+      const hash = Number(key);
+      const main = resolveAlias(hash, aliases);
+      // The generator points it at another entry now: this publish follows it once that has text.
+      if (main !== hash && main !== row.aliasOf) {
+        if (!published(main)) show(row.aliasOf, main, false);
+      } else if (facts[hash] || tree[`tooltips/${hash}.json`]) show(row.aliasOf, hash, false);
     }
     return showing;
   }
@@ -706,30 +722,80 @@ export class Publisher {
     }
     return states;
   }
-  /** The stored moves, and the removals these saved documents' cleared English asks for. */
-  movesWithCleared(tree: Tree, documents: readonly Tooltip[]): InactiveMoves {
-    const moves = this.movesAt(tree);
-    return withClearedMoves(
-      moves,
-      [...this.clearedStates(tree, documents, moves)].flatMap(([hash, state]) =>
-        state === 'removal' ? [hash] : [],
-      ),
+  /**
+   * Saved tooltips whose perk the pinned item list no longer has, by the rule Archive uses: none
+   * while too many are missing at once, or when the list itself cannot be used.
+   */
+  private removedPerks(
+    tree: Tree,
+    documents: Readonly<Record<string, Tooltip>>,
+    moves: InactiveMoves,
+  ): ReadonlySet<number> {
+    const inactive = Object.keys(moves).map(Number);
+    let aliases: Aliases;
+    try {
+      aliases = this.aliasesAt(tree);
+    } catch {
+      return new Set();
+    }
+    return new Set(
+      removedFromManifest(
+        Object.values(documents),
+        this.options.aliasFacts?.items,
+        aliases,
+        new Set(inactive.filter((hash) => isMovedInactive(hash, moves))),
+      ).removed.map(({ hash }) => hash),
     );
   }
-  /** The digests a review names: an entry's marker, or what a cleared removal was reviewed as. */
+  /** The saved documents whose removal from the game a maintainer confirmed in Archive. */
+  private archivedRemovals(
+    tree: Tree,
+    documents: readonly Tooltip[],
+    moves: InactiveMoves,
+  ): number[] {
+    const { items } = this.options.aliasFacts ?? {};
+    const confirmed = documents.filter(
+      ({ hash, archive }) => archive && items && !items[hash] && !isMovedInactive(hash, moves),
+    );
+    if (!confirmed.length) return [];
+    const saved = Object.fromEntries(
+      Object.keys(tree).flatMap((path) => {
+        if (!path.startsWith('tooltips/')) return [];
+        const tooltip = tooltipSchema.safeParse(this.read(tree, path)).data;
+        return tooltip ? [[tooltip.hash, tooltip]] : [];
+      }),
+    );
+    const removed = this.removedPerks(tree, saved, moves);
+    return confirmed.flatMap(({ hash }) => (removed.has(hash) ? [hash] : []));
+  }
+  /** The stored moves, and the removals these saved documents ask for (core DerivedRemoval). */
+  movesWithDerived(tree: Tree, documents: readonly Tooltip[]): InactiveMoves {
+    const moves = this.movesAt(tree);
+    return withDerivedMoves(moves, [
+      ...[...this.clearedStates(tree, documents, moves)].flatMap(([hash, state]) =>
+        state === 'removal' ? [[hash, 'cleared'] as const] : [],
+      ),
+      ...this.archivedRemovals(tree, documents, moves).map((hash) => [hash, 'removed'] as const),
+    ]);
+  }
+  /** The digests a review names: an entry's marker, or what a derived removal was reviewed as. */
   private reviewedEntries(
     tree: Tree,
     entries: readonly Entry[],
     documents: readonly Tooltip[],
     moves: InactiveMoves,
   ): Entry[] {
-    const cleared = documents.filter(({ hash }) => moves[hash]?.cleared);
-    if (!cleared.length) return [...entries];
+    const derived = documents.filter(({ hash }) => moves[hash]?.derived);
+    if (!derived.length) return [...entries];
     const pushed = pushedSchema.parse(this.read(tree, 'live/pushed.json'));
     const reviewed = new Map(
-      cleared.map((document) => [
+      derived.map((document) => [
         document.hash,
-        sha256(clearedReviewInput(document, pushed[document.hash])),
+        sha256(
+          moves[document.hash]!.derived === 'removed'
+            ? archivedReviewInput(document)
+            : clearedReviewInput(document, pushed[document.hash]),
+        ),
       ]),
     );
     return entries.map((entry) => ({ ...entry, digest: reviewed.get(entry.hash) ?? entry.digest }));
@@ -756,10 +822,13 @@ export class Publisher {
   pickRecomputeAt(tree: Tree) {
     const raw = this.read<unknown>(tree, sandboxPointersPath);
     if (raw === undefined) return undefined;
-    const keys = Object.keys(sandboxPointersSchema.parse(raw).pointers);
-    return keys.length
-      ? { keys, aliases: this.aliasesAt(tree), catalog: this.options.facts }
-      : undefined;
+    const { pointers } = sandboxPointersSchema.parse(raw);
+    const aliases = this.aliasesAt(tree);
+    // A pick of an entry Bungie removed stays as it is until that removal is published.
+    const keys = Object.entries(pointers).flatMap(([key, pick]) =>
+      'to' in pick && !aliases[key] && !this.options.facts[pick.to] ? [] : [key],
+    );
+    return keys.length ? { keys, aliases, catalog: this.options.facts } : undefined;
   }
   /** Check direct association targets at the drain snapshot, without walking their drafts. */
   checkAssociatedDescriptions(
@@ -1131,6 +1200,39 @@ export class Publisher {
       return { c, r };
     }
   }
+  /**
+   * The sandbox pointers of removed group members. They name the main entry they resolved through,
+   * and only the item list tied them to the member: those no perk in it claims any more belong to
+   * the members it lost, and leave with the last of them.
+   */
+  orphanedPointers(
+    live: LegacyInput['perks'],
+    aliases: Aliases,
+    moves: InactiveMoves,
+    hashes: readonly number[],
+  ): number[] {
+    const { facts, aliasFacts, sandboxConflicts } = this.options;
+    const removed = hashes.filter((hash) => moves[hash]?.derived === 'removed');
+    const mains = new Set(
+      removed.flatMap((hash) => {
+        const row = live[hash];
+        return row && 'aliasOf' in row ? [row.aliasOf] : [];
+      }),
+    );
+    if (!mains.size) return [];
+    const pointers = Object.values(live).filter((row) => 'aliasOf' in row);
+    for (const { hash, aliasOf, aliasKind } of pointers)
+      if (aliasKind !== 'sandbox' && !facts[hash] && !removed.includes(hash)) mains.delete(aliasOf);
+    return pointers.flatMap(({ hash, aliasOf, aliasKind }) =>
+      aliasKind === 'sandbox' &&
+      mains.has(aliasOf) &&
+      !aliases[hash] &&
+      !sandboxConflicts?.[hash] &&
+      !aliasFacts?.items[aliasOf]?.sandboxPerkHashes?.includes(hash)
+        ? [hash]
+        : [],
+    );
+  }
   mergePublicationPerks(
     sourceTree: Tree,
     live: Record<string, unknown>,
@@ -1165,10 +1267,15 @@ export class Publisher {
     // Keep edges to still-live targets through the removal guard. Absent targets do not
     // turn unrelated moves into removal conflicts.
     if (referenceDocuments) projectSelected(merged);
+    const selected = [...hashes];
+    const orphans = this.orphanedPointers(live as LegacyInput['perks'], aliases, moves, selected);
     const candidate = applyInactiveLive(
       merged,
-      moves,
-      hashes,
+      withDerivedMoves(
+        moves,
+        orphans.map((hash) => [hash, 'removed'] as const),
+      ),
+      [...selected, ...orphans],
       aliases,
       live,
     ) as LegacyInput['perks'];
@@ -1650,7 +1757,7 @@ export class Publisher {
             tooltipSchema.parse(JSON.parse(this.git.blob(tooltipBlob))),
           )
         : undefined;
-      const moves = this.movesWithCleared(
+      const moves = this.movesWithDerived(
         sourceTree,
         ordinaryEntries
           .filter(
@@ -2051,7 +2158,7 @@ export class Publisher {
       const parsed = tooltipSchema.safeParse(this.read<unknown>(tree, `tooltips/${hash}.json`));
       return parsed.success && parsed.data.hash === hash ? [parsed.data] : [];
     });
-    const moves = this.movesWithCleared(tree, documents);
+    const moves = publisher.movesWithDerived(tree, documents);
     const liveInput = liveGlobalsInput(this, live);
     const associationParent = pinProjectsDormantAssociations(this.read(tree, '.publisher/PIN'))
       ? liveInput
@@ -2064,6 +2171,7 @@ export class Publisher {
         stored,
         moves,
         facts: publisher.options.facts,
+        perks: liveInput.perks,
         departedMains: publisher.departedMains(tree, liveInput.perks),
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
         ...(associationParent && {
@@ -2156,6 +2264,17 @@ export class Publisher {
       throw new ConsumerOutputRejected(
         'Missing pinned generator facts for the publication receipt',
       );
+    const verifier =
+      options === this.options
+        ? this
+        : new Publisher(this.git, {
+            ...this.options,
+            generatorSha: options.generatorSha,
+            aliases: options.aliases,
+            facts: options.facts,
+            aliasFacts: options.aliasFacts,
+            sandboxConflicts: options.sandboxConflicts,
+          });
     const aliases = this.aliasesAt(frozen, options);
     this.refuseShowcaseAlias(verified.hashes, aliases);
     const pairError = splitEnhancedPair(this, frozen, verified.hashes, aliases);
@@ -2169,16 +2288,7 @@ export class Publisher {
         verified,
         aliases,
         receipt.liveParent,
-        options === this.options
-          ? this
-          : new Publisher(this.git, {
-              ...this.options,
-              generatorSha: options.generatorSha,
-              aliases: options.aliases,
-              facts: options.facts,
-              aliasFacts: options.aliasFacts,
-              sandboxConflicts: options.sandboxConflicts,
-            }),
+        verifier,
         false,
       );
       if (!sameHeld(held, receipt.held))
@@ -2204,7 +2314,9 @@ export class Publisher {
         tooltipSchema.parse(JSON.parse(this.git.blob(tooltipBlob))),
       );
       moves =
-        signed.kind === 'push' ? this.movesWithCleared(frozen, documents) : this.movesAt(frozen);
+        signed.kind === 'push'
+          ? verifier.movesWithDerived(frozen, documents)
+          : this.movesAt(frozen);
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
     }
@@ -2286,17 +2398,6 @@ export class Publisher {
             throw new Error(`Tooltip ${entry.hash} does not match the frozen source snapshot`);
         }
       }
-      const verifier =
-        options === this.options
-          ? this
-          : new Publisher(this.git, {
-              ...this.options,
-              generatorSha: options.generatorSha,
-              aliases: options.aliases,
-              facts: options.facts,
-              aliasFacts: options.aliasFacts,
-              sandboxConflicts: options.sandboxConflicts,
-            });
       const inPlace = verifier.inPlaceOptions(frozen, signed, receipt.liveParent, false);
       const neutral = neutralRenameHashes(this, frozen, receipt.entries, inPlace.rewritten);
       const publishable = documents.filter(
@@ -3279,7 +3380,7 @@ export class Publisher {
               ] as const;
             }),
           );
-          const moves = this.movesWithCleared(
+          const moves = this.movesWithDerived(
             tree,
             [...sources.values()].flatMap(({ data }) => data ?? []),
           );
@@ -3588,7 +3689,10 @@ export class Publisher {
       const document = tooltips.find(({ hash }) => hash === main);
       const left = showing.filter((perk) => !selected.has(perk.hash));
       if (document && left.length && changesPublished(this, tree, document, allMoves))
-        return { error: departedMainMessage(main, left, this.options.facts), retryable: true };
+        return {
+          error: departedMainMessage(main, left, this.options.facts, inPlace.baseline.perks),
+          retryable: true,
+        };
     }
     // The data head can advance after the Worker signs. In particular, stale
     // translation fallback can hide raw native markup from publishableHash.
@@ -4324,17 +4428,22 @@ export class Publisher {
    * grouped says nothing about the text apps show for it now. The editor then treats its own text
    * as new, and clearing that text is no removal.
    */
-  private ownMarkers(pushed: Record<string, string>): Record<string, string> {
-    let perks: LegacyInput['perks'];
-    try {
-      ({ perks } = liveGlobalsInput(this, this.head(this.options.liveBranch)));
-    } catch {
-      // Unreadable live data must not stop the bundle or the queue.
-      return pushed;
-    }
+  private ownMarkers(
+    pushed: Record<string, string>,
+    perks: LegacyInput['perks'] | undefined,
+  ): Record<string, string> {
+    if (!perks) return pushed;
     return Object.fromEntries(
       Object.entries(pushed).filter(([hash]) => !perks[hash] || !('aliasOf' in perks[hash])),
     );
+  }
+  /** The published rows. Unreadable live data must not stop the bundle or the queue. */
+  private livePerks(): LegacyInput['perks'] | undefined {
+    try {
+      return liveGlobalsInput(this, this.head(this.options.liveBranch)).perks;
+    } catch {
+      return undefined;
+    }
   }
   private bundleAt(
     ref: string,
@@ -4419,6 +4528,10 @@ export class Publisher {
     }
     const englishChanged = this.englishChanged(t, tooltips);
     const inPlace = bundleInPlaceReview(this, t, fence, tooltips);
+    const live = this.livePerks();
+    const removedPerks = [...this.removedPerks(t, tooltips, inactiveMoves ?? {})].filter(
+      (hash) => live?.[hash],
+    );
     const split = splitCompendiumCopies(tooltips);
     const bundle = {
       dataVersion,
@@ -4427,7 +4540,7 @@ export class Publisher {
       tooltips: split.tooltips,
       compendiumLinks: split.links,
       permissions: permissionsSchema.parse(this.read(t, 'config/permissions.json')),
-      pushed: this.ownMarkers(inPlace.pushed),
+      pushed: this.ownMarkers(inPlace.pushed, live),
       // Preserve malformed config too: omitting it would resurrect archived members in readers.
       // Raw invalid JSON becomes null, which the web schema rejects, without wedging the queue.
       ...(t[aliasGroupsPath]
@@ -4443,6 +4556,8 @@ export class Publisher {
         : {}),
       ...(inactiveMoves ? { inactiveMoves } : {}),
       ...(englishChanged.length ? { englishChanged } : {}),
+      // Published perks the item list no longer has: what Review may list as Removed.
+      ...(removedPerks.length ? { removedPerks } : {}),
       ...(sandboxPointers && Object.keys(sandboxPointers.pointers).length
         ? { sandboxPointers }
         : {}),

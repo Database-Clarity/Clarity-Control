@@ -12,10 +12,10 @@ import {
   selectedInactiveMoves,
   withEnhancedOriginFacts,
   mergeLivePerks,
+  withDerivedMoves,
   aliasGroupsPath,
   aliasGroupsSchema,
   sandboxPointersPath,
-  sandboxPointersSchema,
   globalsInPlaceFenceSchema,
   globalsInPlacePath,
   permissionsSchema,
@@ -205,7 +205,7 @@ async function ordinaryParity() {
   const testNativeBaseEnhanced = source.testNativeBaseEnhancedAt(sourceTree(), receipt.liveParent);
   const moves =
     payload.kind === 'push'
-      ? source.movesWithCleared(sourceTree(), tooltips)
+      ? source.movesWithDerived(sourceTree(), tooltips)
       : source.movesAt(sourceTree());
   // Digests include incoming aliases: verify with the same merged aliases the publisher used.
   for (let i = 0; i < tooltips.length; i++)
@@ -297,6 +297,7 @@ async function ordinaryParity() {
       exported,
     );
   const live = plan?.live ?? base;
+  const orphans = source.orphanedPointers(live.perks, aliases, moves, hashes);
   const requester = payload.requester;
   stampUploads(
     exported,
@@ -316,19 +317,16 @@ async function ordinaryParity() {
               mergeLivePerks(
                 live.perks,
                 entries,
-                picks === undefined
-                  ? undefined
-                  : {
-                      keys: Object.keys(sandboxPointersSchema.parse(picks).pointers),
-                      aliases,
-                      catalog: config.facts,
-                    },
+                source.pickRecomputeAt(sourceTree()),
                 groups === undefined ? undefined : { aliases, catalog: config.facts },
                 groups === undefined ? undefined : aliasGroupsSchema.parse(groups).removed,
                 groups === undefined ? undefined : aliasGroupsSchema.parse(groups).groups,
               ),
-              moves,
-              hashes,
+              withDerivedMoves(
+                moves,
+                orphans.map((hash) => [hash, 'removed'] as const),
+              ),
+              [...hashes, ...orphans],
               aliases,
               live.perks,
             ) as LegacyInput['perks'],

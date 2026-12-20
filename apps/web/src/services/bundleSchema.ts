@@ -38,6 +38,11 @@ const fileSchema = z.object({
   inactiveMoves: inactiveMovesSchema.optional(),
   /** Published tooltips whose saved text gained or lost its English; absent while there are none. */
   englishChanged: z.array(hashSchema).optional().catch(undefined),
+  /**
+   * Published perks the publisher's item list no longer has. Absent while there are none, and
+   * while too many vanished at once.
+   */
+  removedPerks: z.array(hashSchema).optional().catch(undefined),
   /** Maintainer picks for shared sandbox perks (config/sandbox-pointers.json); absent while none. */
   sandboxPointers: sandboxPointersSchema
     .optional()

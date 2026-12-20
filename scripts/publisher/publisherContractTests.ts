@@ -3,7 +3,15 @@ import { Fixture, makePrivateKey } from '../../apps/worker/test/fixture.js';
 import { seedPushGroups, pushTime } from '../../apps/worker/test/push-fixture.js';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, createHash, sign } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RemoteRepository } from './remote.js';
@@ -25,6 +33,7 @@ import {
   legacyPublishableHash,
   inactivePublishableHash,
   inactiveRemovalHash,
+  archivedReviewHash,
   clearedReviewHash,
   currentSaveStagePaths,
   globalsInPlacePath,
@@ -51,6 +60,8 @@ import {
   publishSelectionPartSize,
   type Tooltip,
   type AliasGroups,
+  type Aliases,
+  type LegacyEntry,
 } from '../../packages/core/src/index.js';
 import { LocalRepository, RefRace, requesterCredits, type Tree } from './git.js';
 import { Publisher, paths, type Options } from './publisher.js';
@@ -325,10 +336,14 @@ export function registerPublisherContractTests(
     const data = f.git.tree(f.git.head(D)!);
     const pin = f.pub.read<{ capabilities: string[] }>(data, '.publisher/PIN')!;
     f.change(D, {
-      '.publisher/PIN': { ...pin, capabilities: [...pin.capabilities, showcasePublicationCapability] },
+      '.publisher/PIN': {
+        ...pin,
+        capabilities: [...pin.capabilities, showcasePublicationCapability],
+      },
       [`tooltips/${hash}.json`]: sample,
     });
-    const live = () => f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
+    const live = () =>
+      f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
     const before = live();
     await f.request(A, [hash], { [hash]: await publishableHash(sample) });
     await f.pub.run();
@@ -336,14 +351,17 @@ export function registerPublisherContractTests(
       result: { status: 'rejected', error: expect.stringContaining('Only maintainers') },
     });
     expect(live()).toEqual(before);
-    f.change(D, { 'config/permissions.json': { users: { '1': { login: 'alice', role: 'maintainer' } } } });
+    f.change(D, {
+      'config/permissions.json': { users: { '1': { login: 'alice', role: 'maintainer' } } },
+    });
     await f.request(B, [hash], { [hash]: await publishableHash(sample) });
     await f.pub.run();
     f.assertDone(B);
     const after = live();
     expect(after).toEqual({ ...before, showcase: { name: showcaseName, text: showcaseText } });
     expect(after.perks[hash]).toBeUndefined();
-    for (const preset of legacyPresets) expect(buildLegacy(after, preset)).toEqual(buildLegacy(before, preset));
+    for (const preset of legacyPresets)
+      expect(buildLegacy(after, preset)).toEqual(buildLegacy(before, preset));
 
     // A formatting-only change can affect v2; its receipt must bind the raw source bytes.
     const next = structuredClone(sample);
@@ -1781,12 +1799,7 @@ export function registerPublisherContractTests(
     // Taking it offline would drop its text from the former members too.
     const moves = { 123: { by: 1, at: '2026-12-02T00:00:00Z' } };
     f.change(D, { 'config/inactive.json': moves });
-    await f.request(
-      E,
-      [123],
-      { 123: await inactiveRemovalHash(123) },
-      { selection: 'whole' },
-    );
+    await f.request(E, [123], { 123: await inactiveRemovalHash(123) }, { selection: 'whole' });
     await f.pub.run();
     expect(f.log(E)).toMatchObject({ held: [{ hash: 123, code: 'refused' }] });
     expect(f.live()[124]).toMatchObject({ aliasOf: 123 });
@@ -1865,6 +1878,283 @@ export function registerPublisherContractTests(
       expect(f.bundle().pushed).toHaveProperty('124');
     },
   );
+
+  const G = A.slice(0, -1) + '5';
+  const H = A.slice(0, -1) + '6';
+  /**
+   * The drift fixture with 80 more saved tooltips, so one to four missing perks are no outage, and
+   * without the enhanced items' base pointers: Archive never lists a perk another item names.
+   */
+  async function removedSetup() {
+    const f = await driftSetup();
+    for (const hash of [140, 141]) delete f.items[hash]!.baseHash;
+    const fill = Array.from({ length: 80 }, (_, index) => 2000 + index);
+    for (const hash of fill) {
+      f.items[hash] = { ...f.items[200]!, hash, name: `Filler ${hash}` };
+      f.options.facts[hash] = { name: `Filler ${hash}`, type: 'Weapon Trait' };
+    }
+    f.change(D, Object.fromEntries(fill.map((hash) => [`tooltips/${hash}.json`, f.doc(hash)])));
+    /** Archive's Confirm, saved. */
+    const confirm = (doc: Tooltip): Tooltip => {
+      const next: Tooltip = {
+        ...doc,
+        archive: {
+          removedAt: at(1),
+          lastSeen: { name: 'Last name', categoryId: 'weapon-trait', manifestVersion: 'v1' },
+        },
+      };
+      f.change(D, { [`tooltips/${doc.hash}.json`]: next });
+      return next;
+    };
+    /** Publishes these confirmed removals whole, with other saved rows, as Review does. */
+    const removal = async (id: string, gone: Tooltip[], ...docs: Tooltip[]) => {
+      f.change(D, Object.fromEntries(docs.map((doc) => [`tooltips/${doc.hash}.json`, doc])));
+      const expected = Object.fromEntries([
+        ...(await Promise.all(
+          docs.map(async (doc) => [doc.hash, await publishableHash(doc, f.aliases())] as const),
+        )),
+        ...(await Promise.all(
+          gone.map(async (doc) => [doc.hash, await archivedReviewHash(doc)] as const),
+        )),
+      ]);
+      await f.request(id, Object.keys(expected).map(Number), expected, { selection: 'whole' });
+      await f.pub.run();
+      return f.log(id) as ReturnType<typeof f.log> & { held?: { hash: number; reason: string }[] };
+    };
+    const without = (rows: object, ...hashes: number[]) =>
+      JSON.stringify({ ...rows, ...Object.fromEntries(hashes.map((hash) => [hash, undefined])) });
+    const gone = () => (f.bundle() as { removedPerks?: number[] }).removedPerks;
+    return { ...f, confirm, removal, without, gone };
+  }
+
+  it('removed: a perk gone from the game keeps its row in every file until that is published', async () => {
+    const f = await removedSetup();
+    f.options.aliases = { 700: { to: 200, kind: 'sandbox' }, 701: { to: 124, kind: 'sandbox' } };
+    expect((await f.publish(B, f.doc(200), f.doc(123), f.doc(2002))).status).toBe('done');
+    expect(f.gone()).toBeUndefined();
+    const before = f.live();
+    expect(before).toMatchObject({ 700: { aliasOf: 200 }, 701: { aliasOf: 123 } });
+    const rows = [200, 700, 701, 123, 124, 125, 130, 131, 140, 141];
+    const published = f.outputs(rows);
+    // The next publisher install: an own row, a group member, and a main entry left the game.
+    f.lose(200, 124, 130);
+    f.options.aliases = {};
+    const unchanged = () => {
+      expect(f.without(f.live(), 2000, 2001, 2002)).toBe(f.without(before, 2000, 2001, 2002));
+      expect(f.outputs(rows)).toEqual(published);
+    };
+    expect((await f.publish(C, f.doc(2000))).status).toBe('done');
+    unchanged();
+    expect(f.gone()).toEqual([130, 200]);
+    // Taking the member out of its group, with the copy removeMember writes.
+    f.remove(f.doc(124, 'Text 123'));
+    expect((await f.publish(E, f.doc(2001))).status).toBe('done');
+    unchanged();
+    expect(f.gone()).toEqual([124, 130, 200]);
+    // Its text does not follow a later edit of the main entry either.
+    const held = (await f.publish(G, f.doc(123, 'New text'), f.doc(2002, 'Again'))).held;
+    expect(held).toMatchObject([{ hash: 123, code: 'refused' }]);
+    expect(held![0]!.reason).toContain(
+      'Thing (124) is no longer in the game: confirm it in Archive and publish its removal before or together with the changed text.',
+    );
+    unchanged();
+    // Saving the confirmation alone takes nothing out.
+    f.confirm(f.doc(200));
+    expect((await f.publish(H, f.doc(2000, 'Again'))).status).toBe('done');
+    unchanged();
+  });
+
+  it('removed: publishing a confirmed removal takes out its row and pointers, and Restore brings them back', async () => {
+    const f = await removedSetup();
+    const generated: Aliases = { 700: { to: 200, kind: 'sandbox' } };
+    f.options.aliases = generated;
+    expect((await f.publish(B, f.doc(200), f.doc(2000))).status).toBe('done');
+    const before = f.live();
+    const saved = { item: f.items[200]!, fact: f.options.facts[200]! };
+    f.lose(200);
+    f.options.aliases = {};
+    const archived = f.confirm(f.doc(200));
+    expect(f.gone()).toEqual([200]);
+    expect(await f.removal(C, [archived])).toMatchObject({ status: 'done' });
+    f.assertDone(C);
+    expect(Object.keys(before)).toEqual(expect.arrayContaining(['200', '700']));
+    expect(JSON.stringify(f.live())).toBe(f.without(before, 200, 700));
+    expect(f.outputs([200, 700])).toEqual(legacyPresets.map(() => '[null,null]'));
+    expect(data(f, 'tooltips/200.json')).toEqual(archived);
+    expect(data(f, 'live/pushed.json')).toMatchObject({ 200: await inactiveRemovalHash(200) });
+    expect(data(f, 'config/inactive.json')).toBeUndefined();
+    expect(f.gone()).toBeUndefined();
+    // Back in the game: nothing returns until it is restored and published.
+    f.items[200] = saved.item;
+    f.options.facts[200] = saved.fact;
+    f.options.aliases = generated;
+    expect((await f.publish(E, f.doc(2000, 'Again'))).status).toBe('done');
+    expect(f.live()).not.toHaveProperty('200');
+    expect(f.live()).not.toHaveProperty('700');
+    expect((await f.publish(G, f.doc(200))).status).toBe('done');
+    const row = { ...(before[200] as LegacyEntry) };
+    expect(f.live()[200]).toEqual({ ...row, lastUpload: expect.any(Number) });
+    expect(f.live()[700]).toEqual(before[700]);
+  });
+
+  it('removed: a group member leaves alone, with its own sandbox pointer', async () => {
+    const f = await removedSetup();
+    f.options.aliases = { 701: { to: 124, kind: 'sandbox' }, 702: { to: 125, kind: 'sandbox' } };
+    f.items[125]!.sandboxPerkHashes = [702];
+    expect((await f.publish(B, f.doc(123), f.doc(200))).status).toBe('done');
+    const before = f.live();
+    expect(before).toMatchObject({ 701: { aliasOf: 123 }, 702: { aliasOf: 123 } });
+    f.lose(124);
+    f.options.aliases = { 702: { to: 125, kind: 'sandbox' } };
+    f.remove(f.doc(124, 'Text 123'));
+    const archived = f.confirm(f.doc(124, 'Text 123'));
+    expect(await f.removal(C, [archived])).toMatchObject({ status: 'done' });
+    expect(JSON.stringify(f.live())).toBe(f.without(before, 124, 701));
+    expect((await f.publish(E, f.doc(200, 'Again'))).status).toBe('done');
+    expect(f.live()).not.toHaveProperty('124');
+    expect(f.live()).toMatchObject({ 125: { aliasOf: 123 }, 702: { aliasOf: 123 } });
+  });
+
+  it('removed: a main entry waits for every other perk that shows its text', async () => {
+    const f = await removedSetup();
+    f.options.aliases = { 800: { to: 200, kind: 'frame' } };
+    f.options.facts[800] = { name: 'Frame copy', type: 'Weapon Frame' };
+    f.items[800] = { ...f.items[200]!, hash: 800, name: 'Frame copy' };
+    expect((await f.publish(B, f.doc(200), f.doc(2000))).status).toBe('done');
+    const before = f.live();
+    expect(before).toMatchObject({ 800: { aliasOf: 200 }, 131: { aliasOf: 130 } });
+    f.lose(123, 125, 200);
+    f.options.aliases = {};
+    const [main, alone] = [f.confirm(f.doc(123)), f.confirm(f.doc(200))];
+    const { status, held } = await f.removal(C, [main, alone], f.doc(2000, 'Again'));
+    expect(status).toBe('done');
+    expect(held).toMatchObject([
+      { hash: 123, code: 'refused' },
+      { hash: 200, code: 'refused' },
+    ]);
+    expect(held!.map(({ reason }) => reason)).toEqual([
+      'Apps still show the published text of Thing (123) for Thing (124), Thing (125), which no longer belong with it. Take Thing (124) out of the group, then publish it before or together with this removal. Thing (125) is no longer in the game: take it out of the group, confirm it in Archive, and publish its removal before or together with this removal.',
+      'Apps still show the published text of Alone (200) for Frame copy (800), which no longer belongs with it. Publish that perk before or together with this removal.',
+    ]);
+    expect(f.without(f.live(), 2000)).toBe(f.without(before, 2000));
+    // An ordinary request gives the same reason.
+    await f.request(E, [200], { 200: await archivedReviewHash(alone) });
+    await f.pub.run();
+    expect(f.log(E)).toMatchObject({ status: 'rejected', error: held![1]!.reason });
+    // Their own text, or their own removal, in the same publish clears it.
+    f.remove(f.doc(124, 'Text 123'), f.doc(125, 'Text 123'));
+    const member = f.confirm(f.doc(125, 'Text 123'));
+    const all = await f.removal(
+      G,
+      [main, member, alone],
+      f.doc(124, 'Text 123'),
+      f.doc(800, 'Text 200'),
+    );
+    expect(all).toMatchObject({ status: 'done' });
+    expect(all.held ?? []).toEqual([]);
+    for (const hash of [123, 125, 200]) expect(f.live()).not.toHaveProperty(String(hash));
+    expect(f.live()).toMatchObject({
+      124: { editor: { en: { main: 'Text 123' } } },
+      800: { editor: { en: { main: 'Text 200' } } },
+    });
+    expect(f.without(f.live(), 123, 124, 125, 200, 800, 2000)).toBe(
+      f.without(before, 123, 124, 125, 200, 800, 2000),
+    );
+  });
+
+  it('removed: a pointer the item list moves to another entry waits for that text', async () => {
+    const f = await removedSetup();
+    f.options.aliases = { 800: { to: 200, kind: 'frame' } };
+    f.options.facts[800] = { name: 'Frame copy', type: 'Weapon Frame' };
+    f.items[800] = { ...f.items[200]!, hash: 800, name: 'Frame copy' };
+    expect((await f.publish(B, f.doc(200), f.doc(2000))).status).toBe('done');
+    const before = f.live();
+    f.lose(200);
+    f.options.aliases = { 800: { to: 2001, kind: 'frame' } };
+    const alone = f.confirm(f.doc(200));
+    const { held } = await f.removal(C, [alone], f.doc(2000, 'Again'));
+    expect(held).toMatchObject([
+      {
+        hash: 200,
+        reason:
+          'Apps still show the published text of Alone (200) for Filler 2001 (2001), which no longer belongs with it. Publish that perk before or together with this removal.',
+      },
+    ]);
+    expect(f.without(f.live(), 2000)).toBe(f.without(before, 2000));
+    const both = await f.removal(E, [alone], f.doc(2001, 'New'));
+    expect(both).toMatchObject({ status: 'done' });
+    expect(both.held ?? []).toEqual([]);
+    expect(f.live()).not.toHaveProperty('200');
+    expect(f.live()).toMatchObject({ 800: { aliasOf: 2001, aliasKind: 'frame' } });
+  });
+
+  it.each(['import main from 200', 'association'] as const)(
+    'removed: a tooltip that reads it (%s) publishes before, and has to let go first',
+    async (kind) => {
+      const f = await removedSetup();
+      const reader = (text = 'Own'): Tooltip =>
+        kind === 'association'
+          ? { ...f.doc(2000, text), associated: [{ hash: 200, kind: 'related' as const }] }
+          : f.doc(2000, `${kind}\n${text}`);
+      expect((await f.publish(B, f.doc(200), reader(), f.doc(2001))).status).toBe('done');
+      f.lose(200);
+      const edit = await f.publish(C, reader('Edited'));
+      expect(edit).toMatchObject({ status: 'done' });
+      expect(edit.held ?? []).toEqual([]);
+      const before = f.live();
+      const archived = f.confirm(f.doc(200));
+      const { held } = await f.removal(E, [archived], f.doc(2001, 'Again'));
+      expect(held).toMatchObject([
+        {
+          hash: 200,
+          reason: `Filler 2000 (2000) still ${kind === 'association' ? 'associates' : 'imports'} this text. Change it, or remove it too, and publish that before or together with this removal.`,
+        },
+      ]);
+      expect(f.without(f.live(), 2001)).toBe(f.without(before, 2001));
+      expect((await f.removal(G, [archived], f.doc(2000, 'Free'))).held ?? []).toEqual([]);
+      expect(f.live()).not.toHaveProperty('200');
+      expect(f.live()[2000]).toMatchObject({ editor: { en: { main: 'Free' } } });
+    },
+  );
+
+  it('removed: nothing is listed or taken out while too many perks are missing at once', async () => {
+    const f = await removedSetup();
+    expect((await f.publish(B, f.doc(200), f.doc(2010))).status).toBe('done');
+    const archived = f.confirm(f.doc(200));
+    const before = f.live();
+    f.lose(200, 2000, 2001, 2002, 2003, 2004);
+    expect(f.gone()).toBeUndefined();
+    const { held } = await f.removal(C, [archived], f.doc(2010, 'Again'));
+    expect(held).toMatchObject([
+      {
+        hash: 200,
+        reason: 'The item list misses too many perks at once, so no removal can be published.',
+      },
+    ]);
+    await f.request(E, [200], { 200: await archivedReviewHash(archived) });
+    await f.pub.run();
+    expect(f.log(E)).toMatchObject({ status: 'stale' });
+    expect(f.without(f.live(), 2010)).toBe(f.without(before, 2010));
+  });
+
+  it('removed: only a confirmed perk that is gone can be taken out, as it was reviewed', async () => {
+    const f = await removedSetup();
+    expect((await f.publish(B, f.doc(200))).status).toBe('done');
+    const before = f.live();
+    const live = f.git.head(L);
+    const archived = f.confirm(f.doc(200));
+    // Still in the game.
+    expect(await f.removal(C, [archived])).toMatchObject({ held: [{ hash: 200 }] });
+    f.lose(200);
+    // Gone, and not confirmed.
+    f.change(D, { 'tooltips/200.json': f.doc(200) });
+    expect(await f.removal(E, [archived])).toMatchObject({ held: [{ hash: 200 }] });
+    // Confirmed, and saved again after the review.
+    f.confirm(f.doc(200, 'Edited'));
+    expect(await f.removal(G, [archived])).toMatchObject({ held: [{ hash: 200 }] });
+    expect(f.git.head(L)).toBe(live);
+    expect(f.live()).toEqual(before);
+  });
 
   it('alias groups: a marker from before the grouping counts for nothing in the editor', async () => {
     const f = await driftSetup();

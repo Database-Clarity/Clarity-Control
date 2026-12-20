@@ -616,3 +616,72 @@ export const compile = (input, file, options) => currentCompile(input, file, { .
     );
   }, 180_000);
 });
+
+it('a published perk Bungie removed keeps its row in the configured files until it leaves the input', async () => {
+  harness = new Harness();
+  const input = JSON.parse(fixtureText());
+  const catalog = {
+    categories: ['weapon-trait'],
+    sandboxPerks: ['weapon-trait'],
+    languages: ['en', 'de'],
+    keys: ['name', 'category'],
+    bungieIdentical: false,
+  };
+  const file = (id: string, uid: string, languageFiles: string) => {
+    const { data, ...rest } = style(id, uid);
+    return { ...rest, data: { ...data, ...catalog, languageFiles } };
+  };
+  await harness.seed({
+    input: fixtureText(),
+    projects: {
+      alpha: project('alpha', [
+        file('main', 'alpha00001', 'combined'),
+        file('split', 'alpha00002', 'perLanguage'),
+      ]),
+    },
+  });
+  const items = JSON.parse(
+    harness.show(harness.generatorSha, 'templates/v2/items.json', harness.generator)!.toString(),
+  );
+  const owner = String(input.perks['2004'].aliasOf);
+  const lost = ['1010', '1003', '2003', owner];
+  for (const hash of lost)
+    items[hash] = { hash: Number(hash), name: hash, icon: '', categoryId: 'weapon-trait' };
+  const pinItems = (message: string) => {
+    const generatorSha = harness.commit(
+      'v2',
+      { 'templates/v2/items.json': JSON.stringify(items) },
+      message,
+      harness.generator,
+    );
+    harness.commit('converter', { '.exports/config.json': JSON.stringify({ generatorSha }) });
+  };
+  pinItems('Items');
+  expectOk(harness.legacyRun());
+  expectOk(harness.siteRun());
+  const files = ['main', 'split/en', 'split/de'].map((name) => `alpha/v2/${name}.json`);
+  const before = files.map((path) => harness.served(path)!.toString());
+  const rows = [...lost, '2004'];
+  for (const file of before)
+    expect(Object.keys(JSON.parse(file).perks)).toEqual(expect.arrayContaining(rows));
+
+  // Game updates, each without one more of them, then a publish with the last item list.
+  for (const hash of lost) {
+    delete items[hash];
+    pinItems('Game update');
+  }
+  expectOk(harness.legacyRun());
+  expectOk(harness.siteRun());
+  expect(files.map((path) => harness.served(path)!.toString())).toEqual(before);
+
+  // Its published removal takes it out of every file.
+  for (const [hash, row] of Object.entries<{ aliasOf?: number }>(input.perks))
+    if (rows.includes(hash) || rows.includes(String(row.aliasOf))) delete input.perks[hash];
+  harness.commit('converter', { 'liveDescriptions.json': JSON.stringify(input) });
+  expectOk(harness.legacyRun());
+  expectOk(harness.siteRun());
+  for (const path of files) {
+    const { perks } = harness.servedJson<{ perks: object }>(path);
+    for (const hash of rows) expect(perks).not.toHaveProperty(hash);
+  }
+}, 120_000);

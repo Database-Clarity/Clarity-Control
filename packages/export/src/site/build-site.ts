@@ -208,6 +208,47 @@ type Entry = {
 
 type Outcome = { file: ManifestFile; bytes?: Uint8Array; from?: string };
 
+/**
+ * The pinned items, plus the last known item of every published row whose item Bungie removed. The
+ * row stays published until a maintainer's removal is, and its category is only in the item list,
+ * so it comes from the generator's own history. Without such rows, no history is read.
+ */
+function withRemovedItems(
+  generatorDir: string,
+  generatorSha: string,
+  items: Engine.Catalog['items'],
+  perks: Engine.LegacyInput['perks'],
+): Engine.Catalog['items'] {
+  const lost = new Set<string>();
+  for (const [hash, row] of Object.entries(perks)) {
+    const owner = 'aliasOf' in row && row.aliasKind === 'sandbox' ? String(row.aliasOf) : hash;
+    if (Number(owner) >= 50 && !items[owner]) lost.add(owner);
+  }
+  if (!lost.size) return items;
+  const path = 'templates/v2/items.json';
+  const found: Record<string, Engine.Catalog['items'][string]> = {};
+  const commits = git(generatorDir, [
+    'log',
+    '--format=%H',
+    '--diff-filter=AM',
+    generatorSha,
+    '--',
+    path,
+  ]);
+  for (const commit of commits.split(/\r?\n/).filter(Boolean)) {
+    const bytes = gitShow(generatorDir, commit, path);
+    if (!bytes) throw new Error(`${path} is missing at generator ${commit}`);
+    const older = JSON.parse(bytes.toString('utf8')) as Engine.Catalog['items'];
+    for (const hash of lost)
+      if (older[hash]) {
+        found[hash] = older[hash];
+        lost.delete(hash);
+      }
+    if (!lost.size) break;
+  }
+  return { ...items, ...found };
+}
+
 export async function buildSite(options: Record<string, string>) {
   const started = Date.now();
   const now = options.now ? new Date(options.now) : new Date();
@@ -269,7 +310,15 @@ export async function buildSite(options: Record<string, string>) {
     if (!bytes) throw new Error(`templates/v2/${name} is missing at generator ${pin.generatorSha}`);
     return JSON.parse(bytes.toString('utf8')) as unknown;
   };
-  const catalog = { items: catalogPart('items.json'), categories: catalogPart('categories.json') };
+  const catalog = {
+    items: withRemovedItems(
+      generatorDir,
+      pin.generatorSha,
+      catalogPart('items.json') as Engine.Catalog['items'],
+      (JSON.parse(inputBytes.toString('utf8')) as Engine.LegacyInput).perks,
+    ),
+    categories: catalogPart('categories.json'),
+  };
   // The engine the pin names: `.exports/` at pin.converterSha, the copy that built the legacy
   // files (never the installed head copy that runs this script).
   const work = mkdtempSync(join(tmpdir(), 'build-site-'));

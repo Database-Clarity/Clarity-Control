@@ -151,7 +151,7 @@ async function publish(c: Case) {
   const chosen = c.publish ?? [100];
   const selected = c.saved.filter(({ hash }) => chosen.includes(hash));
   const aliases = pub.aliasesAt(sourceTree);
-  const moves = pub.movesWithCleared(sourceTree, selected);
+  const moves = pub.movesWithDerived(sourceTree, selected);
   const payload = { kind: 'push', hashes: chosen, requester: { id: 1, login: 'alice' } } as const;
   const inPlace = pub['inPlaceOptions'](sourceTree, payload as never, LIVE, false);
   const checked = pub.checkAndExport(sourceTree, selected, aliases, inPlace, moves, NEW_TIME);

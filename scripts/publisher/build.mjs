@@ -50,7 +50,7 @@ if (!/elementTagNames = \[[^\]]*"prismatic"/.test(runtime))
 for (const marker of ['applyInactiveLive(', 'inactiveRemovalHash(', 'config/inactive.json'])
   if (!runtime.includes(marker))
     throw new Error(`Publisher runtime lacks inactive moves (${marker})`);
-for (const marker of ['movesWithCleared(', 'englishChanged'])
+for (const marker of ['movesWithDerived(', 'englishChanged'])
   if (!runtime.includes(marker))
     throw new Error(`Publisher runtime lacks cleared removals (${marker}); refusing its PIN`);
 if (!runtime.includes('replaceAll("<arrow/>"'))

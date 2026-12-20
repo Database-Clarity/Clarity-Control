@@ -166,9 +166,11 @@ export function Sentence({
           <b>Removes this {noun}.</b>{' '}
           {entry.part
             ? 'Tooltips can no longer use it.'
-            : entry.cleared
-              ? 'Its English text was cleared. It and its alias copies leave every output. Saved translations stay editable.'
-              : 'It and its alias copies leave every output. The saved text stays editable.'}
+            : entry.derived === 'removed'
+              ? 'The perk is no longer in the game, and a maintainer confirmed that in Archive. It and its alias copies leave every output. The text stays saved in Archive.'
+              : entry.derived
+                ? 'Its English text was cleared. It and its alias copies leave every output. Saved translations stay editable.'
+                : 'It and its alias copies leave every output. The saved text stays editable.'}
         </p>
       );
     case 'Restored':
@@ -607,9 +609,10 @@ function WholeDetail({
       ? (part.source[side][lang] ?? '')
       : ((side === 'before' ? live : entry.tooltip)?.text[lang]?.text ?? '');
   const sourceReady = !!part || live !== undefined;
-  const rawLanguages = raw && sourceReady
-    ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
-    : [];
+  const rawLanguages =
+    raw && sourceReady
+      ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
+      : [];
   const effectiveLanguages =
     classification?.languages ?? (live ? textLanguages(live, entry.tooltip) : []);
   const languageSignal = effectiveLanguages.some((lang) => lang !== 'en')
@@ -729,7 +732,9 @@ function WholeDetail({
           />
         )}
       </div>
-      {raw && sourceReady && !rawLanguages.length && <p className={styles.note}>Markup unchanged.</p>}
+      {raw && sourceReady && !rawLanguages.length && (
+        <p className={styles.note}>Markup unchanged.</p>
+      )}
     </section>
   );
 }

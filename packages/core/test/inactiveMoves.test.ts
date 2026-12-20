@@ -6,7 +6,7 @@ import {
   clearedState,
   exportWithInactiveMoves,
   inactiveMovesSchema,
-  withClearedMoves,
+  withDerivedMoves,
   inactivePublishableHash,
   inactiveRemovalHash,
   selectedInactiveMoves,
@@ -65,7 +65,7 @@ it('cleared: only a published English text that is gone is a removal', async () 
   expect(clearedState(tooltip(), marker, removal, true)).toBeUndefined();
 
   // The derived move removes the row and its stubs, names the clear, and is never storable.
-  const cleared = withClearedMoves({}, [42]);
+  const cleared = withDerivedMoves({}, [[42, 'cleared']]);
   expect(await inactivePublishableHash(german, aliases, cleared)).toBe(removal);
   expect(exportWithInactiveMoves([german, other()], 0, undefined, aliases, cleared)).toEqual(
     exportLegacy([other()], 0),
@@ -85,7 +85,7 @@ it('cleared: only a published English text that is gone is a removal', async () 
   expect(await clearedReviewHash(german, marker)).toBe(review);
   expect(await clearedReviewHash(german, removal)).not.toBe(review);
   expect(await clearedReviewHash({ ...german, text: {} }, marker)).not.toBe(review);
-  expect(withClearedMoves(moves, [])).toBe(moves);
+  expect(withDerivedMoves(moves, [])).toBe(moves);
 });
 
 it('cleared: takes a newly grouped name member exactly as an Inactive move does', () => {
@@ -101,7 +101,7 @@ it('cleared: takes a newly grouped name member exactly as an Inactive move does'
       grouped,
       live,
     );
-  expect(remove(withClearedMoves({}, [42]))).toEqual(remove(moves));
+  expect(remove(withDerivedMoves({}, [[42, 'cleared']]))).toEqual(remove(moves));
   expect(remove(moves)).toEqual({});
 });
 
@@ -267,4 +267,21 @@ it('keeps the canonical target of a retained alias when an intermediate stub is 
   const result = exportWithInactiveMoves([tooltip()], 0, undefined, chain, movedStub);
   expect(result[66]).toMatchObject({ aliasOf: 42 });
   expect(result[77]).toBeUndefined();
+});
+
+it('names a removed perk in refusals, and takes only its own pointers', () => {
+  const moves = withDerivedMoves({}, [[42, 'removed']]);
+  const row = (hash: number, main: string) => ({ hash, editor: { en: { main, secondary: main } } });
+  const pointer = (hash: number, aliasOf: number) => ({ hash, aliasOf, aliasKind: 'sandbox' });
+  const perks = {
+    42: row(42, 'Gone'),
+    43: row(43, 'Kept'),
+    50: pointer(50, 42),
+    51: pointer(51, 43),
+  };
+  const aliases = { 43: { to: 42, kind: 'name' as const } };
+  expect(Object.keys(applyInactiveLive(perks, moves, [42], aliases))).toEqual(['43', '51']);
+  expect(() =>
+    applyInactiveLive({ ...perks, 43: row(43, 'import main from 42') }, moves, [42], {}),
+  ).toThrow('Tooltip 43 imports removed tooltip 42');
 });

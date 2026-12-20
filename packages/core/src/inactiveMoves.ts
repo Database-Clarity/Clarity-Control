@@ -34,12 +34,14 @@ export const inactiveMovesSchema = z.record(
     .strict(),
 );
 /**
- * `cleared` is never stored: it marks a removal derived from a published tooltip's cleared English
- * (`withClearedMoves`), so the same removal path applies and its refusals name the cleared text.
+ * `derived` is never stored: it marks a removal derived from the saved tooltip (`withDerivedMoves`),
+ * so the same removal path applies and its refusals name the reason. `cleared`: its English was
+ * cleared. `removed`: the game no longer has the perk, and a maintainer confirmed that in Archive.
  */
+export type DerivedRemoval = 'cleared' | 'removed';
 export type InactiveMoves = Record<
   string,
-  z.infer<typeof inactiveMovesSchema>[string] & { cleared?: true }
+  z.infer<typeof inactiveMovesSchema>[string] & { derived?: DerivedRemoval }
 >;
 
 /** Item identity is deliberate: moving an alias suppresses that stub alone. */
@@ -121,22 +123,27 @@ export async function clearedReviewHash(
   return sha256(clearedReviewInput(tooltip, marker));
 }
 
-/** The moves a publish of these cleared tooltips applies (selected rows only, never stored). */
-export function withClearedMoves(moves: InactiveMoves, cleared: Iterable<number>): InactiveMoves {
-  const hashes = [...cleared];
-  return hashes.length
-    ? {
-        ...moves,
-        ...Object.fromEntries(
-          hashes.map((hash) => [hash, { by: 0, at: '', cleared: true as const }]),
-        ),
-      }
-    : moves;
+/** The reviewed digest of a removal confirmed in Archive: the saved text and the Archive note. */
+export async function archivedReviewHash(tooltip: Tooltip): Promise<string> {
+  return sha256(archivedReviewInput(tooltip));
+}
+export const archivedReviewInput = ({ hash, text, archive }: Tooltip) =>
+  stableStringify({ removed: hash, text, archive });
+
+/** The moves a publish of these tooltips applies (selected rows only, never stored). */
+export function withDerivedMoves(
+  moves: InactiveMoves,
+  removals: Iterable<readonly [hash: number, derived: DerivedRemoval]>,
+): InactiveMoves {
+  const entries = [...removals].map(
+    ([hash, derived]) => [hash, { by: 0, at: '', derived }] as const,
+  );
+  return entries.length ? { ...moves, ...Object.fromEntries(entries) } : moves;
 }
 
 /** How a refusal names a removed target. */
 const removedKind = (hash: number, moves: InactiveMoves, aliases: Aliases) =>
-  (moves[hash] ?? moves[resolveAlias(hash, aliases)])?.cleared ? 'cleared' : 'inactive';
+  (moves[hash] ?? moves[resolveAlias(hash, aliases)])?.derived ?? 'inactive';
 
 export const unreviewedInactiveMessage =
   'Publish inactive move decisions in Review changes before scheduling or publishing this batch';
@@ -296,8 +303,9 @@ export function applyInactiveLive(
       for (const [stub, value] of Object.entries(result))
         if (
           (record(value) && value.aliasOf === hash) ||
-          // A clear takes only its own stubs: a row with its own text is another publication.
-          (!selected[key]!.cleared &&
+          // A derived removal takes only its own stubs: a row with its own text is another
+          // publication.
+          (!selected[key]!.derived &&
             Object.hasOwn(aliases, stub) &&
             resolveAlias(Number(stub), aliases) === hash)
         )

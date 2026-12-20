@@ -214,7 +214,9 @@ it('opens the detail on a read-only preview with the notice visible, and explain
     'Archived tooltip — read only',
   );
   expect(host.textContent).toContain('Unconfirmed');
-  expect(host.textContent).toContain('Confirming saves the name and category');
+  expect(host.textContent).toContain(
+    'Confirming lists it in Review as Removed. Once published, apps no longer show this text. The text stays saved here.',
+  );
   expect(button('Confirm archival')).toBeDefined();
   expect(host.textContent).toContain('Nothing is saved until review');
   expect(button('Associate with new item').disabled).toBe(true);
@@ -224,6 +226,17 @@ it('opens the detail on a read-only preview with the notice visible, and explain
   await act(async () => button('Confirm archival').click());
   expect(updateDraft).toHaveBeenCalledTimes(1);
   expect(host.textContent).toContain('Review changes and save');
+});
+it('says apps still show a confirmed text until its removal is published', async () => {
+  const waiting = 'Apps still show this text until you publish its removal in Review.';
+  await render(`/archive?item=${archived.hash}`);
+  expect(host.textContent).not.toContain(waiting);
+  await act(async () =>
+    useDataStore.setState({
+      data: { ...data, bundle: { ...data.bundle, removedPerks: [archived.hash] } },
+    }),
+  );
+  expect(host.textContent).toContain(waiting);
 });
 it('hides Associate once a successor is set and explains the consequences before staging', async () => {
   await render(`/archive?item=${archived.hash}`);

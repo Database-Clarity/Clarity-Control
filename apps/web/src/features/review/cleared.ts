@@ -4,15 +4,42 @@ import {
   isMovedInactive,
   isTextlessDescription,
   resolveAlias,
-  withClearedMoves,
+  withDerivedMoves,
   withoutEnglish,
+  type DerivedRemoval,
 } from '@clarity/core';
 import { publishedEnglish } from '../../services/publishedEnglish';
 import type { EditorData } from '../../stores/data';
 import type { PendingTooltip } from './model';
 
-/** Each saved tooltip's cleared state (core clearedState), for the ones that have one. */
-export async function clearedTooltips(
+interface Derived {
+  state: 'removal' | 'removed';
+  why: DerivedRemoval;
+}
+
+/**
+ * The tooltips whose saved version asks for a removal, or had it published: perks the game no
+ * longer has, confirmed in Archive, and cleared texts (core clearedState).
+ */
+export async function derivedRemovals(
+  data: EditorData,
+  pushed: Readonly<Record<string, string>>,
+): Promise<ReadonlyMap<number, Derived>> {
+  const states = new Map<number, Derived>();
+  for (const [hash, state] of await clearedTooltips(data, pushed))
+    states.set(hash, { state, why: 'cleared' });
+  for (const { hash, archive } of Object.values(data.bundle.tooltips)) {
+    if (!archive || hash <= 3 || isMovedInactive(hash, data.bundle.inactiveMoves)) continue;
+    // Taken out before: it stays out until Archive restores it, also when the perk is back.
+    if (pushed[hash] === (await inactiveRemovalHash(hash)))
+      states.set(hash, { state: 'removed', why: 'removed' });
+    else if (!data.items[hash] && data.bundle.removedPerks?.includes(hash))
+      states.set(hash, { state: 'removal', why: 'removed' });
+  }
+  return states;
+}
+
+async function clearedTooltips(
   data: EditorData,
   pushed: Readonly<Record<string, string>>,
 ): Promise<ReadonlyMap<number, 'removal' | 'removed'>> {
@@ -40,9 +67,9 @@ export async function clearedTooltips(
   return states;
 }
 
-/** The moves a publish of these rows applies: the stored ones and their cleared removals. */
+/** The moves a publish of these rows applies: the stored ones and their derived removals. */
 export const publishMoves = (data: EditorData, entries: readonly PendingTooltip[]) =>
-  withClearedMoves(
+  withDerivedMoves(
     data.bundle.inactiveMoves ?? {},
-    entries.flatMap(({ tooltip, cleared }) => (cleared ? [tooltip.hash] : [])),
+    entries.flatMap(({ tooltip, derived }) => (derived ? [[tooltip.hash, derived] as const] : [])),
   );

@@ -43,6 +43,7 @@ import { refuseHeldSetBonuses } from '../../apps/worker/src/setBonusHold.js';
 import type { GitHub, RepoFile } from '../../apps/worker/src/github.js';
 import { publishDependencies } from '../../apps/web/src/features/review/publishDependencies.js';
 import { pinProjectsDormantAssociations } from '../../packages/core/src/associationPublication.js';
+import type { LegacyInput } from '../../packages/export/src/legacy.js';
 import type { Tree } from './git.js';
 
 interface Reader {
@@ -61,6 +62,8 @@ export interface HoldInputs {
   /** The stored moves plus the cleared removals of the selected documents. */
   moves: InactiveMoves;
   facts: LegacyCatalog;
+  /** The published rows, which still name perks the item list no longer has. */
+  perks?: LegacyInput['perks'];
   /** Main entries whose published text still shows on perks that do not belong with them. */
   departedMains?: DepartedMains;
   testNativeBaseEnhanced?: boolean;
@@ -219,14 +222,33 @@ export function departedMainMessage(
   main: number,
   showing: readonly { hash: number; grouped: boolean }[],
   facts: LegacyCatalog,
+  perks: LegacyInput['perks'] = {},
 ): string {
-  const named = (hash: number) => `${facts[hash]?.name ?? 'Tooltip'} (${hash})`;
-  const [which, it, belong] =
-    showing.length === 1 ? ['that perk', 'it', 'belongs'] : ['those perks', 'them', 'belong'];
-  const publish = showing.some(({ grouped }) => grouped)
-    ? `Take ${which} out of the group, then publish ${it}`
-    : `Publish ${which}`;
-  return `Apps still show the published text of ${named(main)} for ${showing.map(({ hash }) => named(hash)).join(', ')}, which no longer ${belong} with it. ${publish} before or together with the changed text.`;
+  const named = (hash: number) =>
+    `${facts[hash]?.name ?? perks[hash]?.name ?? 'Tooltip'} (${hash})`;
+  const names = (rows: typeof showing) => rows.map(({ hash }) => named(hash)).join(', ');
+  const before = `before or together with ${facts[main] ? 'the changed text' : 'this removal'}`;
+  const present = showing.filter(({ hash }) => facts[hash]);
+  const lost = showing.filter(({ hash }) => !facts[hash]);
+  const steps: string[] = [];
+  if (present.length) {
+    const [which, it] = present.length === 1 ? ['that perk', 'it'] : ['those perks', 'them'];
+    const perk = lost.length ? names(present) : which;
+    steps.push(
+      present.some(({ grouped }) => grouped)
+        ? `Take ${perk} out of the group, then publish ${it} ${before}.`
+        : `Publish ${perk} ${before}.`,
+    );
+  }
+  if (lost.length) {
+    const [are, them, removal] =
+      lost.length === 1 ? ['is', 'it', 'its removal'] : ['are', 'them', 'their removals'];
+    const out = lost.some(({ grouped }) => grouped) ? `take ${them} out of the group, ` : '';
+    steps.push(
+      `${names(lost)} ${are} no longer in the game: ${out}confirm ${them} in Archive${out ? ',' : ''} and publish ${removal} ${before}.`,
+    );
+  }
+  return `Apps still show the published text of ${named(main)} for ${names(showing)}, which no longer ${showing.length === 1 ? 'belongs' : 'belong'} with it. ${steps.join(' ')}`;
 }
 
 /** The rows of a whole-selection request the publisher holds, sorted by hash, with why. */
@@ -234,7 +256,7 @@ export async function heldRows(
   inputs: HoldInputs,
   payload: Pick<PublishPayload, 'hashes' | 'expected'>,
 ): Promise<HeldRow[]> {
-  const { reader, tree, aliases, stored, moves, facts } = inputs;
+  const { reader, tree, aliases, stored, moves, facts, perks } = inputs;
   const held = new Map<number, HeldRow>();
   const hold = (row: HeldRow) => {
     if (!held.has(row.hash))
@@ -266,7 +288,14 @@ export async function heldRows(
     saved.set(canonical, source);
     const reviewed = await inputs.digest(source, canonical);
     if (hashes.some((hash) => payload.expected[hash] !== reviewed))
-      hold({ hash: canonical, code: 'changed', reason: 'Saved text changed after review.' });
+      hold({
+        hash: canonical,
+        code: 'changed',
+        reason:
+          source.archive && !facts[canonical] && !isMovedInactive(canonical, moves)
+            ? 'The item list misses too many perks at once, so no removal can be published.'
+            : 'Saved text changed after review.',
+      });
   }
   // 2. The scheduled-batch activation guard (R3), per row instead of for the whole request.
   for (const canonical of roots.keys())
@@ -280,7 +309,10 @@ export async function heldRows(
   // then the Action's own guards that name one row (checkAndExport keeps them for the rest).
   const github = snapshotReads(reader, tree);
   const pin = { value: reader.read<unknown>(tree, publisherPinPath) };
-  const active = [...roots.keys()].filter((hash) => !isMovedInactive(hash, stored));
+  // A perk gone from the game has no text or facts to check, like an Inactive move.
+  const active = [...roots.keys()].filter(
+    (hash) => !isMovedInactive(hash, stored) && moves[hash]?.derived !== 'removed',
+  );
   const removals = new Map<number, string>();
   for (const [hash, state] of await clearedStates(
     github,
@@ -339,7 +371,7 @@ export async function heldRows(
         const left = showing.filter((member) => !roots.has(member.hash) || held.has(member.hash));
         if (held.has(hash) || !document || !left.length) continue;
         if (!changesPublished(reader, tree, document, moves)) continue;
-        hold({ hash, code: 'refused', reason: departedMainMessage(hash, left, facts) });
+        hold({ hash, code: 'refused', reason: departedMainMessage(hash, left, facts, perks) });
         changed = true;
       }
       for (const pair of pairs) {
@@ -395,7 +427,7 @@ export async function heldRows(
  * imports. The publication's own consumer checks refuse these for the whole selection.
  */
 function retainedReaders(
-  { tree, aliases, moves, publishedAssociations }: HoldInputs,
+  { tree, aliases, moves, facts, perks, publishedAssociations }: HoldInputs,
   document: (prefix: string, hash: number) => Tooltip | undefined,
   kept: readonly number[],
   stays: (hash: number) => boolean,
@@ -418,7 +450,15 @@ function retainedReaders(
   }
   const refused = new Map<number, string>();
   if (!removals.size && !dropped.size) return refused;
-  const kind = (hash: number) => (moves[hash]?.cleared ? 'cleared' : 'inactive');
+  const refuse = (target: number, reader: number, source: number, verb: string) => {
+    const derived = moves[target]?.derived;
+    refused.set(
+      target,
+      derived === 'removed'
+        ? `${facts[reader]?.name ?? perks?.[reader]?.name ?? 'Tooltip'} (${reader}) still ${verb} this text. Change it, or remove it too, and publish that before or together with this removal.`
+        : `Tooltip ${reader} ${verb} ${derived ?? 'inactive'} tooltip ${source} on live.`,
+    );
+  };
   for (const path of Object.keys(tree)) {
     const reader = Number(/^live\/tooltips\/(\d+)\.json$/.exec(path)?.[1]);
     if (!Number.isInteger(reader) || !stays(reader)) continue;
@@ -427,11 +467,7 @@ function retainedReaders(
     for (const hash of publishedAssociations?.(reader) ??
       live.associated.map((entry) => entry.hash)) {
       const target = resolveAlias(hash, aliases);
-      if (removals.has(target) && !refused.has(target))
-        refused.set(
-          target,
-          `Tooltip ${reader} associates ${kind(target)} tooltip ${hash} on live.`,
-        );
+      if (removals.has(target) && !refused.has(target)) refuse(target, reader, hash, 'associates');
     }
     for (const cell of Object.values(live.text))
       for (const line of markupImports(cell?.text ?? '')) {
@@ -439,11 +475,7 @@ function retainedReaders(
         if (!parts) continue;
         const target = resolveAlias(Number(parts[2]), aliases);
         if (target === reader || refused.has(target)) continue;
-        if (removals.has(target))
-          refused.set(
-            target,
-            `Tooltip ${reader} imports ${kind(target)} tooltip ${parts[2]} on live.`,
-          );
+        if (removals.has(target)) refuse(target, reader, Number(parts[2]), 'imports');
         else {
           const name = parts[1]!.split(' ').find((word) => dropped.get(target)?.has(word));
           if (name)

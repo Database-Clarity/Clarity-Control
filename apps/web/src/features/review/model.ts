@@ -6,12 +6,13 @@ import {
   resolveAlias,
   showcaseMaintainerMessage,
   showcaseTooltipHash,
+  type DerivedRemoval,
   type Tooltip,
 } from '@clarity/core';
 import { fingerprintDigests, prepareFingerprintWorker } from './fingerprints';
 import { isFolded, type GlobalPart } from './globalRows';
 import type { Lane } from './lanes';
-import { clearedTooltips } from './cleared';
+import { derivedRemovals } from './cleared';
 import { globalEntries } from './globalsPending';
 import { heldSetBonus } from './setBonusHold';
 import { useReviewQueue } from './queueStore';
@@ -44,8 +45,8 @@ export interface PendingTooltip {
   /** Saved version from the existing pending comparison; absent if the saved text is unavailable. */
   savedVersion?: string;
   inactiveChange?: 'remove' | 'restore';
-  /** The removal is of cleared English text, not of a move to Inactive. */
-  cleared?: true;
+  /** The removal is of cleared English text or of a perk gone from the game, not of a move. */
+  derived?: DerivedRemoval;
   inactiveAliases?: number[];
   /** The pending definition of a global row. */
   part?: GlobalPart;
@@ -195,12 +196,12 @@ async function computePending(
     if (!sources[hash] && (isMovedInactive(hash, moves) || pushed[hash]))
       sources[hash] = { hash, text: {}, associated: [] };
   }
-  const cleared = await clearedTooltips(data, pushed);
+  const derived = await derivedRemovals(data, pushed);
   const tooltips = Object.values(sources).filter(
     (tooltip) =>
       (isMovedInactive(tooltip.hash, moves) ||
-        cleared.get(tooltip.hash) === 'removal' ||
-        (!isTextlessDescription(tooltip) && !cleared.has(tooltip.hash))) &&
+        derived.get(tooltip.hash)?.state === 'removal' ||
+        (!isTextlessDescription(tooltip) && !derived.has(tooltip.hash))) &&
       resolveAlias(tooltip.hash, data.aliases) === tooltip.hash &&
       // Globals filled into tooltips have no files of their own to publish.
       !globalAggregates.includes(tooltip.hash),
@@ -214,9 +215,13 @@ async function computePending(
   });
   const removals = new Map(
     await Promise.all(
-      [...new Set([...Object.keys(moves).map(Number), ...compared.map(({ hash }) => hash)])].map(
-        async (hash) => [hash, await inactiveRemovalHash(hash)] as const,
-      ),
+      [
+        ...new Set([
+          ...Object.keys(moves).map(Number),
+          ...derived.keys(),
+          ...compared.map(({ hash }) => hash),
+        ]),
+      ].map(async (hash) => [hash, await inactiveRemovalHash(hash)] as const),
     ),
   );
   const categories = new Map(data.categories.map((entry) => [entry.id, entry]));
@@ -226,12 +231,15 @@ async function computePending(
   const built = (data.tooltipSnapshot ?? data.bundle).tooltips;
   const entries = tooltips.map((tooltip, index) => {
     const pushedMarker = pushed[tooltip.hash];
-    const clearing = cleared.has(tooltip.hash);
-    const removing = clearing || isMovedInactive(tooltip.hash, moves);
+    const why = derived.get(tooltip.hash)?.why;
+    const removing = !!why || isMovedInactive(tooltip.hash, moves);
     const saved = digests[index];
     if ((removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker) return null;
     const item = data.items[tooltip.hash];
-    const categoryId = item?.categoryId ?? tooltip.custom?.categoryId ?? 'other';
+    const { lastSeen } = tooltip.archive ?? {};
+    // Archive writes 'unknown' when it has no record of the category.
+    const lastCategory = lastSeen?.categoryId === 'unknown' ? undefined : lastSeen?.categoryId;
+    const categoryId = item?.categoryId ?? tooltip.custom?.categoryId ?? lastCategory ?? 'other';
     const category = categories.get(categoryId);
     const restoring =
       !removing && removals.get(tooltip.hash) === pushedMarker && pushedMarker !== undefined;
@@ -250,7 +258,7 @@ async function computePending(
       !inactiveAliases.length;
     return {
       tooltip,
-      name: item?.name ?? tooltip.custom?.name ?? `Tooltip ${tooltip.hash}`,
+      name: item?.name ?? tooltip.custom?.name ?? lastSeen?.name ?? `Tooltip ${tooltip.hash}`,
       category: (category ?? categoryDisplay(categoryId)).label,
       categoryId,
       categoryOrder: (category ?? categoryDisplay(categoryId)).order,
@@ -268,7 +276,7 @@ async function computePending(
         : restoring
           ? { inactiveChange: 'restore' as const }
           : {}),
-      ...(clearing ? { cleared: true as const } : {}),
+      ...(why ? { derived: why } : {}),
       ...(inactiveAliases.length ? { inactiveAliases } : {}),
       ...(translationOnly
         ? listed
@@ -276,7 +284,11 @@ async function computePending(
           : { mayFold: true as const }
         : {}),
       ...(!removing && !item && !tooltip.custom
-        ? { unpublishable: 'No generator entry for this tooltip, so it cannot be pushed.' }
+        ? {
+            unpublishable: data.bundle.removedPerks?.includes(tooltip.hash)
+              ? 'This perk is no longer in the game. Apps keep showing its published text until a maintainer confirms it in Archive.'
+              : 'No generator entry for this tooltip, so it cannot be pushed.',
+          }
         : {}),
       ...(!removing ? heldSetBonus(categoryId) : {}),
       ...(tooltip.hash === showcaseTooltipHash && !maintainer

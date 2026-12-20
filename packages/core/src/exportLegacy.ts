@@ -154,6 +154,28 @@ function departedStubs(
 }
 
 /**
+ * Whether a live stub outlives a recompute that has no stub for it: the game's item list (the
+ * catalog) no longer has the perk, the entry whose text it shows, or the one it goes through. Only a
+ * reviewed removal takes such a row out. A sandbox perk has no catalog entry of its own.
+ */
+function lostStub(
+  key: string,
+  row: unknown,
+  merged: Readonly<Record<string, unknown>>,
+  { aliases, catalog }: { aliases: Aliases; catalog: LegacyCatalog },
+): boolean {
+  if (!isRecord(row) || row.aliasOf === undefined) return false;
+  const target = merged[String(row.aliasOf)];
+  return (
+    isRecord(target) &&
+    !('aliasOf' in target) &&
+    ((row.aliasKind !== 'sandbox' && !catalog[key]) ||
+      !catalog[String(row.aliasOf)] ||
+      (!!aliases[key] && !catalog[aliases[key].to]))
+  );
+}
+
+/**
  * The live perks after an export (root 2026-11-13): exported entries replace their keys, and every
  * key the sandbox picks file names (`picks`: picks, "no tooltip", and undone tombstones) is
  * RECOMPUTED from `aliases` (the generator's plus the picks, core mergeSandboxPointers): the pick's
@@ -216,7 +238,7 @@ export function mergeLivePerks(
         const current = merged[key];
         if (groups.aliases[key]?.kind === 'name' && isRecord(current) && !('aliasOf' in current))
           throw new Error(`Publish canonical ${stub?.aliasOf} before grouping live tooltip ${key}`);
-        delete merged[key];
+        if (!lostStub(key, current, merged, groups)) delete merged[key];
       }
     }
   }
