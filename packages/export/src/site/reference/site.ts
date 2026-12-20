@@ -439,6 +439,10 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
   const wrapDocs = `When a game symbol touches the next word, keep them on the same line. The regular arrow (→) always stays with the text on its left, even across a space. Keep the next word with it too if the whole group is ${arrowGlueLimit} characters or fewer, counting spaces and symbols. Longer groups can wrap after the arrow.`;
   const wrapExample = docExample('symbol-arrow');
   const wrapSection = `<h3 id="line-wrap">Line wrapping</h3><p>${wrapDocs}</p>${wrapExample ? `<div data-js><div class="tip wrap-example" data-feature="part-symbol-arrow"></div><small class="part-source">From ${html(wrapExample.from.join(' and '))} in a narrow tooltip</small></div>` : ''}`;
+  const arrowTipCss = 'position: relative; top: -0.08em;';
+  const arrowTipDocs =
+    'If your app shows the plain → as text on a web page, it sits a little below the middle of the text in most fonts. Wrap it in a span to raise it to the middle of the line with one line of CSS (the right amount depends on your font). In plain-text places such as Discord, the character cannot be moved.';
+  const arrowTipSection = `<h3 id="arrow-alignment">Plain arrow alignment</h3><p>${arrowTipDocs}</p>${code(arrowTipCss)}`;
   const sampleHashes = new Set(Object.keys(samplePerks));
   const publishedHashes = Object.keys(linesFile?.perks ?? {});
   const manifestHeaders = Object.fromEntries(
@@ -537,7 +541,7 @@ const lines = file.descriptions[perk.description].en;`;
         })
         .join(
           '',
-        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Each list follows authored order. Builds on adds context. References offers further reading. Look up both in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Illustrative links between published perks</small></td></tr></tbody></table>${wrapSection}`,
+        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Each list follows authored order. Builds on adds context. References offers further reading. Look up both in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Illustrative links between published perks</small></td></tr></tbody></table>${wrapSection}${arrowTipSection}`,
     ],
     [
       'text',
@@ -632,7 +636,7 @@ const lines = file.descriptions[perk.description].en;`;
       ) +
       '\n\nGame symbols: ' +
       iconSymbols.map((id) => '`' + id + '`').join(', ') +
-      `.\n\n### Line wrapping\n\n${wrapDocs}${wrapExample ? '\n\n[See the narrow example](./#line-wrap).' : ''}`,
+      `.\n\n### Line wrapping\n\n${wrapDocs}${wrapExample ? '\n\n[See the narrow example](./#line-wrap).' : ''}\n\n### Plain arrow alignment\n\n${arrowTipDocs}\n\n\`\`\`\n${arrowTipCss}\n\`\`\``,
     text:
       textIntro +
       '\n\n' +
@@ -704,6 +708,7 @@ const lines = file.descriptions[perk.description].en;`;
       'The Reference file holds every published perk. A default project file holds the categories chosen for its project.',
       'The renderer and host behaviors are reference code to adapt, not a drop-in kit. Apps supply the item type name and icon from their own manifest.',
       wrapDocs,
+      `${arrowTipDocs} CSS: ${arrowTipCss}`,
       '',
       'The header contains format, shape, and languages. Each perk points to an entry in the shared descriptions table.',
       'The lines shape contains parts and spacers. The text shape contains one string per language.',
