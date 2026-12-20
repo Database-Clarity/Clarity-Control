@@ -4958,8 +4958,11 @@ export function registerPublisherContractTests(
     // cleared. With no cleared tooltip, as here, every byte is the same.
     // Re-pinned for the engine check on native enhanced markup. This fixture still exercises
     // the file-SHA writer and verifies consumer byte parity.
+    // Re-pinned for groups a perk has left: push passes the config's groups to mergeLivePerks, so
+    // that perk keeps its live stub. With every grouped perk still fitting, as here, every byte is
+    // the same.
     for (const [path, expected] of [
-      ['apps/worker/src/push.ts', 'ec374d84ac5756295522c08aad2eaf8d15b6a726'],
+      ['apps/worker/src/push.ts', '50312bc7c751a3d1254b7421fa32b73ba4419679'],
       ['apps/worker/src/stamp.ts', 'debdbefc1657c970f27b1304e4c8ea509c54b4a1'],
     ]) {
       const content = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
