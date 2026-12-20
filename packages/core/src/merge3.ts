@@ -60,7 +60,7 @@ export function merge3(
             base.bungieSnapshot,
             head.bungieSnapshot,
             next.bungieSnapshot,
-            (snapshot) => snapshot.description,
+            ({ name, description }) => ({ name, description }),
           )
         : atomic(key, base[field], head[field], next[field]);
     if (value !== undefined) merged[key] = value;

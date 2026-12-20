@@ -126,6 +126,22 @@ test('a retried save that re-stamped identical text is not a conflict and keeps 
   retry.text.en!.text = 'Edited differently';
   expect(merge3(base, first, retry)).toMatchObject({ ok: false });
 });
+test('two reviews of the same rename are not a conflict; a different name is', () => {
+  const base = tooltip();
+  base.bungieSnapshot = { name: 'Old', description: 'Text', snapshotAt: '2026-11-01T00:00:00Z' };
+  const reviewed = (name: string, snapshotAt: string) => ({
+    ...structuredClone(base),
+    bungieSnapshot: { name, description: 'Text', snapshotAt },
+  });
+  const first = reviewed('New', '2026-11-02T00:00:00Z');
+  expect(merge3(base, first, reviewed('New', '2026-11-02T00:05:00Z'))).toEqual({
+    ok: true,
+    merged: first,
+  });
+  expect(merge3(base, first, reviewed('Other', '2026-11-02T00:05:00Z'))).toMatchObject({
+    ok: false,
+  });
+});
 test('a metadata-only change on an unchanged text is still applied', () => {
   const base = tooltip();
   const next = structuredClone(base);

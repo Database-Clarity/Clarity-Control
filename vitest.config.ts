@@ -68,6 +68,7 @@ export default defineConfig({
             'scripts/migrate/aliasGroupsBundle.test.ts',
             'scripts/mult-write/*.test.ts',
             'scripts/enhanced-arrow/*.test.ts',
+            'scripts/bungie-baseline/*.test.ts',
             'scripts/cutover/**/*.test.ts',
             'scripts/dev-roles/*.test.mjs',
             'scripts/variant-forms/*.test.mjs',

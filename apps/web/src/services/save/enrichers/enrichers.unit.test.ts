@@ -45,7 +45,11 @@ describe('save enrichers', () => {
       updatedBy: user.login,
     });
     expect(enriched.text.fr).toBe(fr);
-    expect(enriched.bungieSnapshot).toEqual({ description: 'Manifest', snapshotAt: now });
+    expect(enriched.bungieSnapshot).toEqual({
+      name: 'Perk',
+      description: 'Manifest',
+      snapshotAt: now,
+    });
     expect(before.text.en).toBe(en);
   });
   it('stamps changed translations against the current English revision', async () => {

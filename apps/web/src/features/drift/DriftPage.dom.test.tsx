@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Tooltip } from '@clarity/core';
+import type { User } from '../../services/api';
+import { useAuthStore } from '../../stores/auth';
+import { type EditorData, useDataStore } from '../../stores/data';
+
+vi.hoisted(() => vi.stubEnv('VITE_API_URL', 'https://worker.example'));
+const reviewSaveChanges = vi.hoisted(() => vi.fn());
+vi.mock('../../services/save/state', async (original) => ({
+  ...(await original<object>()),
+  reviewSaveChanges,
+}));
+import { DriftPage } from './DriftPage';
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const at = '2026-01-01T00:00:00Z';
+const saved = (hash: number, name: string): Tooltip => ({
+  hash,
+  associated: [],
+  text: { en: { text: 'English', updatedAt: at, updatedBy: 'editor' } },
+  bungieSnapshot: { name, description: 'Reloads.', snapshotAt: at },
+});
+const item = (hash: number, categoryId: string, more = {}) => ({
+  hash,
+  name: 'Pulse Monitor',
+  icon: '',
+  categoryId,
+  inGameDescription: 'Reloads.',
+  ...more,
+});
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  useDataStore.setState({
+    data: {
+      categories: [],
+      items: {
+        10: item(10, 'weapon-trait'),
+        11: item(11, 'enhanced-weapon-trait', { baseHash: 10, isEnhanced: true }),
+        20: item(20, 'weapon-trait'),
+      },
+      aliases: {},
+      bundle: {
+        tooltips: {
+          10: saved(10, 'Underdog'),
+          11: saved(11, 'Underdog'),
+          20: saved(20, 'Pulse Monitor'),
+        },
+      },
+    } as unknown as EditorData,
+  });
+  useAuthStore.setState({ user: { login: 'person', role: 'editor' } as unknown as User });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  act(() =>
+    root.render(
+      <MemoryRouter>
+        <DriftPage />
+      </MemoryRouter>,
+    ),
+  );
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+it('shows a replaced perk once, links the entry with its new name, and reviews both versions', () => {
+  expect(host.querySelectorAll('section')).toHaveLength(1);
+  const row = host.querySelector('section')!;
+  expect(row.textContent).toContain('Replaced or renamed? Underdog → Pulse Monitor');
+  expect(row.textContent).not.toContain('Bungie now');
+  expect([...row.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+    '/t/10',
+    '/t/20',
+  ]);
+  // Every entry has its baseline, so the count of those without one is gone.
+  expect(host.textContent).not.toContain('no stored game name');
+
+  act(() => row.querySelector('button')!.click());
+  const [changes] = reviewSaveChanges.mock.lastCall!;
+  expect(
+    changes.map(({ hash, next }: { hash: number; next: Tooltip }) => [
+      hash,
+      next.bungieSnapshot?.name,
+    ]),
+  ).toEqual([
+    [10, 'Pulse Monitor'],
+    [11, 'Pulse Monitor'],
+  ]);
+});
