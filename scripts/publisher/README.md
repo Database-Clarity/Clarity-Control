@@ -228,8 +228,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `a0813ce7521c550863fc7f25f940a4d94bc1e463` (v2).
-Runtime SHA-256: `bdb0d31501db977846bfa3b58c0549046d4f5a5601576ccee24bc9301fce4e45`.
+Current template source: `ff1508bf21ad26b4bd44c3fe94c683a34831fbc7` (v2).
+Runtime SHA-256: `f0e06c7a307269ae152f837bb171fbf284209337fd1c3717fffec84d2aeee245`.
 
 Publisher version 1 lowers `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -246,6 +246,9 @@ Publisher version 1 accepts the optional `removed`
 map in `config/alias-groups.json` (members a maintainer took out of a group). Older runtimes
 reject that key, so the Worker refuses `removeMember` until the installed PIN is version 1.
 Permissions accept the optional export `partners` map while retaining strict validation.
+It reads the optional `name` in a tooltip's `bungieSnapshot`. Older runtimes refuse every tooltip file
+that has one, so install this build before the web that writes names, and before
+`scripts/bungie-baseline`.
 This rebuild also includes the current Link only guards and the set-bonus publication hold.
 It lowers element-tagged text (`<solar Scorch />` to `<solar/>Scorch`) in exportLegacy, rejects
 an export that still holds one, and its PIN declares version 1, which the Worker's /save and

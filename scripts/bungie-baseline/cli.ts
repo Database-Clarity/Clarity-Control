@@ -126,7 +126,7 @@ if (!values.write) {
   if (generatorHead() !== generatorSha) throw new Error('The game data moved: plan again');
   // A publisher from before names refuses every file that has one.
   if (
-    !/bungieSnapshot: \w+\.object\(\{\s*name:/.test(git('show', `${head}:.publisher/publisher.mjs`))
+    !/bungieSnapshot: \w+\.object\(\{[^}]*\bname:/.test(git('show', `${head}:.publisher/publisher.mjs`))
   )
     throw new Error('Install the publisher that reads snapshot names first');
   const { changes, bytes } = await makePlan(head!, generatorSha!, at!);

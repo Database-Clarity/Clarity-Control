@@ -20939,6 +20939,8 @@ var init_schemas3 = __esm({
       ),
       compendium: compendiumLinkSchema.optional(),
       bungieSnapshot: external_exports.object({
+        /** Absent in snapshots from before names were stored. */
+        name: external_exports.string().optional(),
         description: external_exports.string(),
         snapshotAt: timestampSchema
       }).strict().optional(),
@@ -23227,8 +23229,11 @@ function sameFieldValue(field, a, b) {
   }
   if (field.startsWith(textPrefix))
     return a.text === b.text;
-  if (field === "bungieSnapshot")
-    return a.description === b.description;
+  if (field === "bungieSnapshot") {
+    const before = a;
+    const after = b;
+    return before.name === after.name && before.description === after.description;
+  }
   return equal(a, b);
 }
 function fieldValue(tooltip, field) {
@@ -23451,7 +23456,7 @@ function merge3(baseInput, headInput, nextInput) {
       base.bungieSnapshot,
       head.bungieSnapshot,
       next.bungieSnapshot,
-      (snapshot) => snapshot.description
+      ({ name: name2, description }) => ({ name: name2, description })
     ) : atomic(key, base[field], head[field], next[field]);
     if (value2 !== void 0) merged[key] = value2;
   }
