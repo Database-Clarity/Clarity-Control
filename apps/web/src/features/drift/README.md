@@ -8,8 +8,7 @@ were stored compare the description only.
 
 Maintainers also see **Changed groups** first: grouped perks that no longer fit their
 group (`groupDrift.ts`). Such a perk only leaves its own group. Nothing is saved, and its
-published row keeps following the group's main entry until a maintainer takes it out of
-the group or it publishes its own text.
+published row keeps following the group's main entry until it publishes its own text.
 
 An editor entry has one row: its enhanced versions share it, and aliases and group members are
 excluded. Custom tooltips without manifest facts are excluded too. Tooltips with English text

@@ -9,7 +9,7 @@ export interface GroupDrift {
 }
 
 type DriftData = Pick<EditorData, 'aliasGroupIssues' | 'items'> & {
-  bundle: Pick<EditorData['bundle'], 'aliasGroups' | 'pushed' | 'tooltips'>;
+  bundle: Pick<EditorData['bundle'], 'aliasGroups' | 'pushed'>;
 };
 
 /** What maintainers are told about each grouped perk Bungie changed (none of it saves anything). */
@@ -22,9 +22,10 @@ export function groupDrift(data: DriftData): GroupDrift[] {
     const item = data.items[hash];
     const perk = `${item?.name.trim() || group.basis.name} (${hash})`;
     const change = item ? 'no longer matches' : 'is no longer in the game data, so it left';
-    // Grouping removes a member's own saved entry, but can leave its older publish marker.
+    // The bundle leaves out the marker of a perk that live shows as a pointer, so a member has
+    // one only once its own text is published.
     const shown = !!data.bundle.pushed[canonical];
-    const follows = (of: number) => shown && !data.bundle.tooltips[of];
+    const follows = (of: number) => shown && !data.bundle.pushed[of];
     if (member !== undefined)
       return [
         {
@@ -32,7 +33,7 @@ export function groupDrift(data: DriftData): GroupDrift[] {
           text:
             `${perk} ${change} its group ${group.basis.name}${item ? ', so it left the group' : ''}.` +
             (follows(member)
-              ? ` Nothing published changed. Apps still show the group's text for it${item ? ' until you give it its own' : ''}.`
+              ? ` Nothing published changed. Apps still show the group's text for it${item ? ' until its own text is published' : ''}.`
               : ''),
         },
       ];
@@ -44,7 +45,7 @@ export function groupDrift(data: DriftData): GroupDrift[] {
         text:
           `${perk}, the main entry of its group, ${item ? 'no longer matches the group' : 'is no longer in the game data'}, so the group's other perks now open on their own.` +
           (members.some(follows)
-            ? ' Nothing published changed. Apps still show its published text for them, so a changed text for it is held until they leave the group.'
+            ? ' Nothing published changed. Apps still show its published text for them, so a changed text for it is held until they leave the group and publish their own.'
             : ''),
       },
     ];

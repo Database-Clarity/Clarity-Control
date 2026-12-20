@@ -241,16 +241,73 @@ export function aliasPairedBase(
 }
 
 /**
- * A member missing from the item list only leaves its own group, so refuse a list that lost many
- * members at once instead of dissolving the groups (the share removedFromManifest pauses at).
+ * A member missing from the item list only leaves its own group, so refuse a list that lost the
+ * facts of many members at once instead of dissolving the groups (the share removedFromManifest
+ * pauses at). A real rename or category change is usable, however many a game update brings.
  */
 export function requireGroupedItems(groups: Pick<AliasGroups, 'groups'>, items: object): void {
   const members = Object.values(groups.groups).flatMap((group) => group.members);
-  const missing = members.filter((hash) => !Object.hasOwn(items, String(hash))).length;
-  if (missing > members.length * 0.05)
+  const facts = items as Readonly<Record<string, Partial<AliasItem> | undefined>>;
+  const lost = members.filter(
+    (hash) => !facts[hash]?.name?.trim() || facts[hash].plugCategoryHash === undefined,
+  ).length;
+  if (lost > members.length * 0.05)
     throw new Error(
-      `The item list lacks ${missing} of ${members.length} grouped perks; refusing to use it`,
+      `The item list lacks ${lost} of ${members.length} grouped perks, or their name or plug category; refusing to use it`,
     );
+}
+
+/** What a group of these perks is accepted on, or undefined when its main entry has no facts. */
+export function aliasGroupBasis(
+  canonical: number,
+  members: readonly number[],
+  items: AliasItems,
+): AliasGroups['groups'][string]['basis'] | undefined {
+  const base = items[canonical];
+  if (!base) return undefined;
+  const owner =
+    category(base) === 'weapon-frame-exotic'
+      ? [base.itemHash, ...(base.owners ?? [])].find(
+          (candidate) =>
+            candidate !== undefined &&
+            members.every((hash) => items[hash] && owns(items[hash], candidate)),
+        )
+      : undefined;
+  return {
+    name: base.name,
+    categoryId: base.categoryId,
+    ...(owner === undefined ? {} : { exoticFrameOwner: owner }),
+  };
+}
+
+/**
+ * The aliases the same fit rules give when every group is judged on its main entry's facts of
+ * today, with the perks a maintainer took out back in it. A perk it leaves out does not belong
+ * with its former main entry any more: a changed text of that entry would be wrong for it.
+ */
+export function fittingAliases(
+  generated: Aliases,
+  config: AliasGroups,
+  items: AliasItems,
+): Aliases {
+  const groups = Object.fromEntries(
+    Object.entries(config.groups).map(([key, group]) => {
+      const { name, categoryId } = items[key] ?? group.basis;
+      return [key, { ...group, basis: { ...group.basis, name, categoryId } }];
+    }),
+  );
+  const grouped = new Set(Object.values(config.groups).flatMap(({ members }) => members));
+  for (const [key, { canonical, by, at }] of Object.entries(config.removed ?? {})) {
+    const hash = Number(key);
+    if (grouped.has(hash)) continue;
+    const group = groups[canonical];
+    const members = [...(group?.members ?? [canonical]), hash];
+    const basis = group?.basis ?? aliasGroupBasis(canonical, members, items);
+    if (!basis || (!group && grouped.has(canonical))) continue;
+    groups[canonical] = { ...(group ?? { kind: 'S', by, at }), basis, members };
+    grouped.add(canonical).add(hash);
+  }
+  return effectiveAliases(generated, { version: 1, rejected: {}, groups }, items).aliases;
 }
 
 /** Revalidate persisted decisions against current facts. Generated aliases always win. */

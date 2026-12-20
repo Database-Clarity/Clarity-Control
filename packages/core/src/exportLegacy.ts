@@ -131,7 +131,6 @@ function departedStubs(
   groups: AliasGroups['groups'] | undefined,
   aliases: Aliases,
   live: Readonly<Record<string, unknown>>,
-  entries: Readonly<Record<string, LegacyExportEntry>>,
   merged: Readonly<Record<string, unknown>>,
 ): (key: string) => boolean {
   const departed = new Set(
@@ -145,7 +144,7 @@ function departedStubs(
   );
   return (key) => {
     const row = live[key];
-    if (!departed.size || Object.hasOwn(entries, key) || !isRecord(row)) return false;
+    if (!departed.size || !isRecord(row)) return false;
     const target = merged[String(row.aliasOf)];
     if (!isRecord(target) || 'aliasOf' in target) return false;
     let hash: number | undefined = Number(key);
@@ -182,13 +181,7 @@ export function mergeLivePerks(
     picks &&= keep(picks);
     groups &&= keep(groups);
   }
-  const keeps = departedStubs(
-    grouped,
-    groups?.aliases ?? picks?.aliases ?? {},
-    live,
-    entries,
-    merged,
-  );
+  const keeps = departedStubs(grouped, groups?.aliases ?? picks?.aliases ?? {}, live, merged);
   for (const key of picks?.keys ?? []) {
     if (Object.hasOwn(entries, key) || keeps(key)) continue;
     const current = merged[key];

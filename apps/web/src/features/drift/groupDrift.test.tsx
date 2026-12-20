@@ -9,7 +9,7 @@ import type { EditorData } from '../../stores/data';
 import { groupDrift, groupDriftOf } from './groupDrift';
 import { GroupDriftList } from './GroupDriftList';
 
-function fixture(changes: Record<number, string | null>, own: number[] = []) {
+function fixture(changes: Record<number, string | null>, published: number[] = []) {
   const items = Object.fromEntries(
     [10, 11, 12].map((hash) => [
       hash,
@@ -45,9 +45,9 @@ function fixture(changes: Record<number, string | null>, own: number[] = []) {
     aliasGroupIssues: issues,
     bundle: {
       aliasGroups,
-      // 11 keeps a marker from before it was grouped.
-      pushed: { 10: 'a', 11: 'old' },
-      tooltips: Object.fromEntries(own.map((hash) => [hash, { hash }])),
+      pushed: { 10: 'a', ...Object.fromEntries(published.map((hash) => [hash, 'b'])) },
+      // Saved is not published: apps go on showing the group's text.
+      tooltips: { 11: { hash: 11 } },
     },
   } as unknown as EditorData;
 }
@@ -61,7 +61,7 @@ it('says in plain words why a perk left its group and what apps still show', () 
   expect(groupDrift(fixture({ 11: 'Pulse Monitor' }))).toEqual([
     {
       hash: 11,
-      text: "Pulse Monitor (11) no longer matches its group Underdog, so it left the group. Nothing published changed. Apps still show the group's text for it until you give it its own.",
+      text: "Pulse Monitor (11) no longer matches its group Underdog, so it left the group. Nothing published changed. Apps still show the group's text for it until its own text is published.",
     },
   ]);
   expect(groupDriftOf(11, fixture({ 11: null }))).toBe(
@@ -77,7 +77,7 @@ it('says in plain words why a perk left its group and what apps still show', () 
 it('tells every member when the main entry is the one that changed', () => {
   const data = fixture({ 10: 'Other perk' });
   const text =
-    "Other perk (10), the main entry of its group, no longer matches the group, so the group's other perks now open on their own. Nothing published changed. Apps still show its published text for them, so a changed text for it is held until they leave the group.";
+    "Other perk (10), the main entry of its group, no longer matches the group, so the group's other perks now open on their own. Nothing published changed. Apps still show its published text for them, so a changed text for it is held until they leave the group and publish their own.";
   expect(groupDrift(data)).toEqual([{ hash: 10, members: [11, 12], text }]);
   for (const hash of [10, 11, 12]) expect(groupDriftOf(hash, data)).toBe(text);
 });

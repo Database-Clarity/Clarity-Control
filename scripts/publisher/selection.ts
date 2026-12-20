@@ -16,6 +16,7 @@ import {
   markupImports,
   isHeldSetBonus,
   isMovedInactive,
+  publishableHashInput,
   pushedSchema,
   resolveAlias,
   selectedInactiveMoves,
@@ -48,6 +49,9 @@ interface Reader {
   read<T>(tree: Tree, path: string): T | undefined;
 }
 
+/** Per main entry: the perks showing its text, and whether each is still in its group. */
+export type DepartedMains = ReadonlyMap<number, readonly { hash: number; grouped: boolean }[]>;
+
 export interface HoldInputs {
   reader: Reader;
   tree: Tree;
@@ -57,8 +61,8 @@ export interface HoldInputs {
   /** The stored moves plus the cleared removals of the selected documents. */
   moves: InactiveMoves;
   facts: LegacyCatalog;
-  /** Main entries that no longer fit their group, with the members still showing their text. */
-  departedMains?: ReadonlyMap<number, readonly number[]>;
+  /** Main entries whose published text still shows on perks that do not belong with them. */
+  departedMains?: DepartedMains;
   testNativeBaseEnhanced?: boolean;
   /** The reviewed digest of a saved document, as the ordinary path compares it. */
   digest(tooltip: Tooltip, hash: number): Promise<string | undefined>;
@@ -204,19 +208,25 @@ export function changesPublished(
   const published = tooltipSchema.safeParse(
     reader.read(tree, `live/tooltips/${document.hash}.json`),
   ).data;
-  const shown = (tooltip: Tooltip) => stableStringify({ ...tooltip, bungieSnapshot: undefined });
   return (
-    isMovedInactive(document.hash, moves) || !published || shown(published) !== shown(document)
+    isMovedInactive(document.hash, moves) ||
+    !published ||
+    publishableHashInput(published) !== publishableHashInput(document)
   );
 }
 
 export function departedMainMessage(
   main: number,
-  showing: readonly number[],
+  showing: readonly { hash: number; grouped: boolean }[],
   facts: LegacyCatalog,
 ): string {
   const named = (hash: number) => `${facts[hash]?.name ?? 'Tooltip'} (${hash})`;
-  return `${named(main)} no longer matches its group, and apps still show its published text for ${showing.map(named).join(', ')}. Take ${showing.length === 1 ? 'that perk' : 'those perks'} out of the group, then publish ${showing.length === 1 ? 'it' : 'them'} before or together with the changed text.`;
+  const [which, it, belong] =
+    showing.length === 1 ? ['that perk', 'it', 'belongs'] : ['those perks', 'them', 'belong'];
+  const publish = showing.some(({ grouped }) => grouped)
+    ? `Take ${which} out of the group, then publish ${it}`
+    : `Publish ${which}`;
+  return `Apps still show the published text of ${named(main)} for ${showing.map(({ hash }) => named(hash)).join(', ')}, which no longer ${belong} with it. ${publish} before or together with the changed text.`;
 }
 
 /** The rows of a whole-selection request the publisher holds, sorted by hash, with why. */
@@ -323,10 +333,10 @@ export async function heldRows(
   const close = () => {
     for (let changed = true; changed;) {
       changed = false;
-      // A member that publishes its own text here no longer shows the main entry's.
+      // A perk that publishes its own text here no longer shows the main entry's.
       for (const [hash, showing] of inputs.departedMains ?? []) {
         const document = saved.get(hash);
-        const left = showing.filter((member) => !roots.has(member) || held.has(member));
+        const left = showing.filter((member) => !roots.has(member.hash) || held.has(member.hash));
         if (held.has(hash) || !document || !left.length) continue;
         if (!changesPublished(reader, tree, document, moves)) continue;
         hold({ hash, code: 'refused', reason: departedMainMessage(hash, left, facts) });

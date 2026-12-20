@@ -1,7 +1,8 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import {
   aliasGroupsSchema,
   effectiveAliases,
+  requireGroupedItems,
   composeAliases,
   aliasCanonicalHash,
   aliasPairedBase,
@@ -460,4 +461,50 @@ test('empty groups preserve generated name aliases touching shared sandbox ident
   expect(
     composeAliases(generated, { version: 1, groups: {}, rejected: {} }, items, conflicts),
   ).toEqual(composeAliases(generated, null, items, conflicts));
+});
+
+describe('requireGroupedItems', () => {
+  const groups = Object.fromEntries(
+    Array.from({ length: 30 }, (_, index) => [
+      index * 2 + 10,
+      {
+        members: [index * 2 + 10, index * 2 + 11],
+        kind: 'S' as const,
+        basis: { name: 'Perk', categoryId: 'weapon-trait' },
+        by: { id: '1', login: 'alice' },
+        at: '2026-12-01T00:00:00Z',
+      },
+    ]),
+  );
+  const items = (change: (hash: number) => object | undefined) =>
+    Object.fromEntries(
+      Object.values(groups)
+        .flatMap(({ members }) => members)
+        .map((hash) => [
+          hash,
+          { hash, name: 'Perk', categoryId: 'weapon-trait', plugCategoryHash: 1, ...change(hash) },
+        ]),
+    );
+  it('accepts any number of real changes', () => {
+    for (const change of [{ name: 'New' }, { categoryId: 'armor-mod' }, { plugCategoryHash: 2 }])
+      expect(() =>
+        requireGroupedItems(
+          { groups },
+          items(() => change),
+        ),
+      ).not.toThrow();
+  });
+  it.each([
+    ['no item', undefined],
+    ['no name', { name: ' ' }],
+    ['no plug category', { plugCategoryHash: undefined }],
+  ])('refuses a list where more than 5%% have %s', (_label, change) => {
+    const list = (count: number) => {
+      const all = items((hash) => (hash < 10 + count ? change : {}));
+      if (!change) for (let hash = 10; hash < 10 + count; hash++) delete all[hash];
+      return all;
+    };
+    expect(() => requireGroupedItems({ groups }, list(3))).not.toThrow();
+    expect(() => requireGroupedItems({ groups }, list(4))).toThrow('lacks 4 of 60 grouped perks');
+  });
 });

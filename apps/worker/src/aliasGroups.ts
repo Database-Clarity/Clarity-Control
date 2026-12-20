@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   affectedAliasCanonicals,
+  aliasGroupBasis,
   aliasGroupFactsDigest,
   aliasGroupsPath,
   aliasGroupsRequestSchema,
@@ -8,6 +9,7 @@ import {
   aliasGroupsSchema,
   aliasesSchema,
   composeAliases,
+  effectiveAliases,
   pinVersion,
   emptyAliasGroups,
   hashSchema,
@@ -23,7 +25,6 @@ import {
   usesEnglishFallback,
   validateTextWithReads,
   type AliasGroupArchive,
-  type AliasGroupIssue,
   type AliasGroupOperation,
   type AliasGroups,
   type AliasGroupsResponse,
@@ -299,8 +300,24 @@ async function commitDecisions(
   }
 }
 
+/** Whether a group's main entry itself no longer fits it (its members' facts do not matter). */
+function mainChanged(
+  canonical: number,
+  group: AliasGroups['groups'][string],
+  generated: Aliases,
+  items: AliasItems,
+) {
+  const only = <T>(values: Readonly<Record<string, T>>) =>
+    Object.hasOwn(values, canonical) ? { [canonical]: values[canonical]! } : {};
+  return effectiveAliases(
+    only(generated),
+    { version: 1, groups: { [canonical]: group }, rejected: {} },
+    only(items),
+  ).issues.some((issue) => issue.member === undefined);
+}
+
 /**
- * One member leaves its group with a copy of the current document. Unlike the batch operations it
+ * One member leaves its group with a copy of the current document, or with its own saved text. Unlike the batch operations it
  * stays on the scoped alias path of grouped saves (Workers Free CPU). It needs no import census:
  * readers of the member already resolved to this text, with the same outgoing imports.
  */
@@ -349,9 +366,10 @@ async function removeMember(
   const archive = restorationArchive(config, group.members);
   const kept = archive ? remaining.filter((hash) => archive.files[hash]) : [];
   const reducedPath = `migration-archives/alias-groups/${head}/${canonical}.json`;
-  const [source, existing, occupied, pushed, ...blobs] = await github.files(
+  const [source, snapshot, existing, occupied, pushed, ...blobs] = await github.files(
     [
       tooltipPath(canonical),
+      `live/${tooltipPath(canonical)}`,
       tooltipPath(member),
       reducedPath,
       'live/pushed.json',
@@ -359,11 +377,7 @@ async function removeMember(
     ],
     head,
   );
-  if (existing)
-    throw new HttpError(
-      409,
-      `Tooltip ${member} was authored after grouping; refusing to overwrite it`,
-    );
+  const own = tooltip(existing, member);
   const next: AliasGroups = { ...config, groups: { ...config.groups } };
   const writes: Record<string, unknown> = {},
     blobRefs: Record<string, string> = {};
@@ -375,18 +389,33 @@ async function removeMember(
       at: new Date().toISOString(),
     },
   };
+  const markers = pushedSchema.parse(pushed?.value ?? {});
   // Every language with its stamps, so no translation turns outdated. A group without a
-  // document leaves the member without one. The reviewed Bungie text belongs to the canonical
-  // item: it only carries over when the member's in-game text is the same.
-  const current = tooltip(source, canonical);
-  const copy: Tooltip | null = current && { ...current, hash: member };
-  if (copy && (!facts.data || items[canonical]?.inGameDescription !== facts.data.inGameDescription))
+  // document leaves the member without one. A main entry that no longer fits its group may
+  // already be saved as another perk: apps show its published text for the member.
+  const changedMain = mainChanged(canonical, group, inputs.aliases as Aliases, items);
+  const published = changedMain && markers[canonical] ? tooltip(snapshot, canonical) : null;
+  const current = published ?? tooltip(source, canonical);
+  const copy: Tooltip | null = own ? null : current && { ...current, hash: member };
+  // The reviewed name and description belong to the canonical item: they only carry over when
+  // the member's are the same.
+  const reviewed = published
+    ? published.bungieSnapshot
+    : items[canonical] && {
+        name: items[canonical].name,
+        description: items[canonical].inGameDescription,
+      };
+  if (
+    copy &&
+    (!facts.data ||
+      reviewed?.description !== facts.data.inGameDescription ||
+      (reviewed.name ?? facts.data.name) !== facts.data.name)
+  )
     delete copy.bungieSnapshot;
   if (copy) writes[tooltipPath(member)] = copy;
   // A publish marker from before the grouping would make the new entry look already published:
-  // live still holds its stub, so Review must list it as new.
-  const markers = pushedSchema.parse(pushed?.value ?? {});
-  if (Object.hasOwn(markers, member)) {
+  // live still holds its stub, so Review must list it as new. Its own saved text keeps its marker.
+  if (!own && Object.hasOwn(markers, member)) {
     delete markers[member];
     writes['live/pushed.json'] = markers;
   }
@@ -449,7 +478,7 @@ async function removeMember(
     config: next,
     issues: [],
     affectedCanonicals: affectedAliasCanonicals(before, after, items),
-    ...(copy ? { tooltip: copy } : {}),
+    ...((own ?? copy) ? { tooltip: (own ?? copy)! } : {}),
   } satisfies AliasGroupsResponse);
 }
 
@@ -509,8 +538,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
   const by = { id: String(user.id), login: user.login },
     at = new Date().toISOString();
   const touched = new Set<number>(),
-    changedGroups = new Set<number>(),
-    moved = new Set<number>();
+    changedGroups = new Set<number>();
   const roots = new Set<number>();
   const changed = new Map<number, RepoFile | null>();
   const writes: Record<string, unknown> = {},
@@ -519,6 +547,25 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
   const selections = input.ops.filter((op) =>
     ['accept', 'split', 'setCanonical'].includes(op.op),
   ).length;
+  // Perks that no longer fit leave one by one (removeMember), so that each keeps the text apps
+  // show for it. A perk the generator itself aliases now has no entry to leave with.
+  const refuseChanged = (canonical: number, members: number[]) => {
+    const issues = before.issues.filter(
+      (issue) =>
+        issue.canonical === canonical && issue.reason !== 'Generated alias takes precedence',
+    );
+    if (!issues.length) return;
+    const named = (hash: number) =>
+      `${items[hash]?.name ?? config.groups[canonical]!.basis.name} (${hash})`;
+    const main = issues.some(({ member }) => member === undefined);
+    const out = main
+      ? members.filter((hash) => hash !== canonical)
+      : issues.flatMap(({ member }) => member ?? []);
+    throw new HttpError(
+      422,
+      `${main ? `The main entry ${named(canonical)} no longer fits this group` : 'Some perks no longer fit this group'}. Take these perks out of it first: ${out.map(named).join(', ')}`,
+    );
+  };
   const plans = input.ops.map((op) => {
     if (op.op === 'removeMember') throw new HttpError(422, 'Remove one member per request');
     const group = 'canonical' in op ? config.groups[op.canonical] : undefined;
@@ -531,6 +578,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
     }
     if ((op.op === 'ungroup' || op.op === 'setCanonical') && !group)
       throw new HttpError(422, 'Alias group does not exist');
+    if (op.op === 'ungroup' || op.op === 'setCanonical') refuseChanged(op.canonical, members);
     const archive =
       op.op === 'ungroup' || op.op === 'setCanonical'
         ? restorationArchive(config, members)
@@ -628,27 +676,12 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
       selections > 1,
       items,
     );
-    const base = items[canonical];
-    if (!base) throw new HttpError(422, 'Canonical facts are missing');
-    const owner =
-      historicalCategoryKey(base.categoryId) === 'weapon-frame-exotic'
-        ? [base.itemHash, ...(base.owners ?? [])].find(
-            (candidate) =>
-              candidate !== undefined &&
-              members.every(
-                (hash) =>
-                  items[hash]?.itemHash === candidate || items[hash]?.owners?.includes(candidate),
-              ),
-          )
-        : undefined;
+    const basis = aliasGroupBasis(canonical, members, items);
+    if (!basis) throw new HttpError(422, 'Canonical facts are missing');
     next.groups[canonical] = {
       members,
       kind: 'S',
-      basis: {
-        name: base.name,
-        categoryId: base.categoryId,
-        ...(owner === undefined ? {} : { exoticFrameOwner: owner }),
-      },
+      basis,
       by,
       at,
       ...('note' in op && op.note !== undefined
@@ -658,7 +691,6 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
           : { note: group.note }),
     };
     changedGroups.add(canonical);
-    if (op.op === 'setCanonical') moved.add(canonical);
     roots.add(canonical);
     // A manual accept of a removed member is the maintainer's explicit decision to regroup it.
     if (next.removed) {
@@ -687,21 +719,12 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
     else if (liveFiles.get(canonical)) deletions.add(tooltipPath(canonical));
   }
   const after = compose(next);
-  // Choosing a new main entry clears a group whose old one no longer fits: perks that had already
-  // left it may stay behind.
-  const left = new Set(before.issues.map(({ canonical, member }) => member ?? canonical));
-  const stayedBehind = (issue: AliasGroupIssue) =>
-    issue.member !== undefined && left.has(issue.member) && moved.has(issue.canonical);
-  const issues = after.issues.filter(
-    (issue) => changedGroups.has(issue.canonical) && !stayedBehind(issue),
-  );
+  const issues = after.issues.filter((issue) => changedGroups.has(issue.canonical));
   if (issues.length)
     throw new HttpError(422, 'Selected members do not satisfy alias group rules', issues);
   // Removing a base group must not silently disable another accepted enhanced group.
   const priorIssues = new Set(before.issues.map((issue) => stableStringify(issue)));
-  if (
-    after.issues.some((issue) => !priorIssues.has(stableStringify(issue)) && !stayedBehind(issue))
-  )
+  if (after.issues.some((issue) => !priorIssues.has(stableStringify(issue))))
     throw new HttpError(422, 'Operation would invalidate another accepted group', after.issues);
   const archivePaths = [
     ...Object.keys(writes),

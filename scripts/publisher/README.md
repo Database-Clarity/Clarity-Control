@@ -248,8 +248,10 @@ reject that key, so the Worker refuses `removeMember` until the installed PIN is
 A grouped perk that no longer fits its group (renamed or removed by Bungie) only leaves that
 group: every other publish goes on, and its published pointer stays as it is until a maintainer
 takes it out of the group or it publishes its own text. A main entry that no longer fits is held
-while its changed text would show on former members. An item list that lacks more than 5% of the
-grouped perks is refused. Install this publisher before the pinned generator items move on;
+while its changed text would show on former members, also after they left the group, until they
+publish their own. An item list that lacks the facts of more than 5% of the grouped perks is
+refused; real renames do not count. bundle.json `pushed` leaves out the marker of a row that live
+shows as a pointer. Install this publisher before the pinned generator items move on;
 until then the older one rejects every publish when a grouped perk changes. The Worker can be
 deployed before or after it.
 Permissions accept the optional export `partners` map while retaining strict validation.

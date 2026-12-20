@@ -82,6 +82,7 @@ import {
   aliasGroupsPath,
   aliasGroupsSchema,
   composeAliases,
+  fittingAliases,
   requireGroupedItems,
   type AliasGroups,
   type AliasItems,
@@ -179,6 +180,7 @@ import {
   changesPublished,
   composedEnhancedPairRewrites,
   departedMainMessage,
+  type DepartedMains,
   heldRows,
   keptPayload,
   sameHeld,
@@ -632,28 +634,40 @@ export class Publisher {
     );
   }
   /**
-   * Main entries that no longer fit their own group, each with the members whose published stub
-   * still shows its text: a changed text could describe another perk than theirs.
+   * Main entries whose published stubs still show their text on perks that do not belong with them
+   * any more: the members of a main entry that no longer fits its group, and perks a maintainer
+   * took out that have not published their own text. Read from the live rows. A member that
+   * changed itself keeps following a main entry that still fits.
    */
-  private departedMains(tree: Tree, perks: LegacyInput['perks']): Map<number, number[]> {
+  private departedMains(tree: Tree, perks: LegacyInput['perks']): DepartedMains {
+    const showing = new Map<number, { hash: number; grouped: boolean }[]>();
     const raw = this.read<unknown>(tree, aliasGroupsPath);
-    if (raw === undefined) return new Map();
-    const { issues } = Publisher.composedAt(
+    if (raw === undefined) return showing;
+    const { aliases, issues } = Publisher.composedAt(
       this.options,
       raw,
       this.read<unknown>(tree, sandboxPointersPath),
     );
-    const { groups } = aliasGroupsSchema.parse(raw);
-    return new Map(
-      issues.flatMap(({ canonical, member }) => {
-        if (member !== undefined) return [];
-        const showing = groups[canonical]!.members.filter((hash) => {
-          const row = perks[hash];
-          return row && 'aliasOf' in row && row.aliasOf === canonical;
-        });
-        return showing.length ? [[canonical, showing] as const] : [];
-      }),
+    const config = aliasGroupsSchema.parse(raw);
+    const grouped = new Set(
+      issues.flatMap(({ canonical, member }) =>
+        member === undefined ? config.groups[canonical]!.members : [],
+      ),
     );
+    const removed = Object.keys(config.removed ?? {}).map(Number);
+    let fitting: Aliases | undefined;
+    for (const hash of [...new Set([...grouped, ...removed])].sort((a, b) => a - b)) {
+      const row = perks[hash];
+      // A perk with an alias gets its pointer from it. One taken out that Bungie removed loses
+      // its row with the next publish.
+      if (!row || !('aliasOf' in row) || row.aliasKind !== 'name' || aliases[hash]) continue;
+      if (!grouped.has(hash) && !this.options.facts[hash]) continue;
+      fitting ??= fittingAliases(this.options.aliases, config, this.options.aliasFacts!.items!);
+      if (resolveAlias(hash, fitting) === row.aliasOf) continue;
+      const list = showing.get(row.aliasOf) ?? [];
+      showing.set(row.aliasOf, [...list, { hash, grouped: grouped.has(hash) }]);
+    }
+    return showing;
   }
   movesAt(tree: Tree): InactiveMoves {
     try {
@@ -980,18 +994,24 @@ export class Publisher {
     requesterCredits(p.requester);
     return p;
   }
-  private requireShowcasePublication(tree: Tree, hashes: readonly number[], role: string | undefined) {
+  private requireShowcasePublication(
+    tree: Tree,
+    hashes: readonly number[],
+    role: string | undefined,
+  ) {
     if (!hashes.includes(showcaseTooltipHash)) return;
     if (role !== 'maintainer') throw new Error(showcaseMaintainerMessage);
     if (!pinSupportsShowcase(this.read(tree, '.publisher/PIN')))
       throw new Error('Update the installed publisher before publishing the Feature showcase.');
   }
   private refuseShowcaseAlias(hashes: readonly number[], aliases: Aliases) {
-    if (hashes.some((hash) =>
-      hash === showcaseTooltipHash
-        ? resolveAlias(hash, aliases) !== hash
-        : resolveAlias(hash, aliases) === showcaseTooltipHash,
-    ))
+    if (
+      hashes.some((hash) =>
+        hash === showcaseTooltipHash
+          ? resolveAlias(hash, aliases) !== hash
+          : resolveAlias(hash, aliases) === showcaseTooltipHash,
+      )
+    )
       throw new Error('The Feature showcase cannot participate in aliases.');
   }
   private stagedRows(tree: Tree, payload: StagedPublishPayload) {
@@ -1707,7 +1727,8 @@ export class Publisher {
         : json(merged);
     if (
       bytes.includes(enhancedArrowMarkup) &&
-      (!merged.showcase?.text.includes(enhancedArrowMarkup) || json(perks).includes(enhancedArrowMarkup))
+      (!merged.showcase?.text.includes(enhancedArrowMarkup) ||
+        json(perks).includes(enhancedArrowMarkup))
     )
       requireEnhancedEngine(this.git, tree);
     if (usesEnhancedOriginVariant(perks)) this.requireEnhancedOriginEngine(tree);
@@ -1990,8 +2011,7 @@ export class Publisher {
           impact[1] === publishMonth(impact[2]) &&
           (tree[paths(impact[2]).log] || tree[publishImpactProgressPath(impact[2])]) &&
           !reviewed[paths(impact[2]).log]);
-      if (!queueAddition && !acceptChange(path))
-        return 'blocked';
+      if (!queueAddition && !acceptChange(path)) return 'blocked';
     }
     return rebuild ? 'rebuild' : 'bookkeeping';
   }
@@ -2032,8 +2052,9 @@ export class Publisher {
       return parsed.success && parsed.data.hash === hash ? [parsed.data] : [];
     });
     const moves = this.movesWithCleared(tree, documents);
+    const liveInput = liveGlobalsInput(this, live);
     const associationParent = pinProjectsDormantAssociations(this.read(tree, '.publisher/PIN'))
-      ? liveGlobalsInput(this, live)
+      ? liveInput
       : undefined;
     return heldRows(
       {
@@ -2043,7 +2064,7 @@ export class Publisher {
         stored,
         moves,
         facts: publisher.options.facts,
-        departedMains: publisher.departedMains(tree, liveGlobalsInput(this, live).perks),
+        departedMains: publisher.departedMains(tree, liveInput.perks),
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
         ...(associationParent && {
           checkAssociations: (document: Tooltip) =>
@@ -3565,7 +3586,7 @@ export class Publisher {
     const selected = new Set(tooltips.map(({ hash }) => hash));
     for (const [main, showing] of this.departedMains(tree, inPlace.baseline.perks)) {
       const document = tooltips.find(({ hash }) => hash === main);
-      const left = showing.filter((hash) => !selected.has(hash));
+      const left = showing.filter((perk) => !selected.has(perk.hash));
       if (document && left.length && changesPublished(this, tree, document, allMoves))
         return { error: departedMainMessage(main, left, this.options.facts), retryable: true };
     }
@@ -4298,6 +4319,23 @@ export class Publisher {
       }
     }
   }
+  /**
+   * The markers without those of rows live shows as a pointer: a perk's marker from before it was
+   * grouped says nothing about the text apps show for it now. The editor then treats its own text
+   * as new, and clearing that text is no removal.
+   */
+  private ownMarkers(pushed: Record<string, string>): Record<string, string> {
+    let perks: LegacyInput['perks'];
+    try {
+      ({ perks } = liveGlobalsInput(this, this.head(this.options.liveBranch)));
+    } catch {
+      // Unreadable live data must not stop the bundle or the queue.
+      return pushed;
+    }
+    return Object.fromEntries(
+      Object.entries(pushed).filter(([hash]) => !perks[hash] || !('aliasOf' in perks[hash])),
+    );
+  }
   private bundleAt(
     ref: string,
     old: string | undefined,
@@ -4389,7 +4427,7 @@ export class Publisher {
       tooltips: split.tooltips,
       compendiumLinks: split.links,
       permissions: permissionsSchema.parse(this.read(t, 'config/permissions.json')),
-      pushed: inPlace.pushed,
+      pushed: this.ownMarkers(inPlace.pushed),
       // Preserve malformed config too: omitting it would resurrect archived members in readers.
       // Raw invalid JSON becomes null, which the web schema rejects, without wedging the queue.
       ...(t[aliasGroupsPath]
@@ -4451,6 +4489,7 @@ export class Publisher {
           bundle.aliasGroups === undefined
             ? undefined
             : aliasGroupsSchema.parse(bundle.aliasGroups);
+        if (groups) requireGroupedItems(groups, aliasFacts.items);
         composed = {
           groups,
           aliases: composeAliases(
@@ -4462,6 +4501,9 @@ export class Publisher {
           ).aliases,
         };
       } catch (error) {
+        // Publishing stops on the same facts: keep the previous usages and Feedback item lists.
+        if (oldTree[globalUsagesFile]) nextTree[globalUsagesFile] = oldTree[globalUsagesFile];
+        console.warn('::warning::Global usages and Feedback item lists not rebuilt');
         console.warn('Could not compose alias groups for derived bundle files:', error);
       }
     }

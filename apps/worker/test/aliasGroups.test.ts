@@ -858,21 +858,91 @@ describe.each(Object.keys(drifts) as (keyof typeof drifts)[])(
       expect(Object.keys(last.config.removed!)).toEqual(['43', '44']);
       expect((await run()).issues).toEqual([]);
     });
-    it('by ungrouping', async () => {
-      expect((await run([{ op: 'ungroup', canonical: 42 }])).issues).toEqual([]);
-      expect(read('tooltips/43.json')!.value).toEqual(document(43));
+    it('only that way: ungrouping and another main entry name the perks to take out', async () => {
+      const main = drift.startsWith('main');
+      const message = {
+        'member renamed':
+          'Some perks no longer fit this group. Take these perks out of it first: Renamed (43)',
+        'member missing':
+          'Some perks no longer fit this group. Take these perks out of it first: Perk (43)',
+        'main entry renamed':
+          'The main entry Renamed (42) no longer fits this group. Take these perks out of it first: Perk (43), Perk (44)',
+        'main entry missing':
+          'The main entry Perk (42) no longer fits this group. Take these perks out of it first: Perk (43), Perk (44)',
+      }[drift];
+      const ops: AliasGroupOperation[] = [
+        { op: 'ungroup', canonical: 42 },
+        { op: 'setCanonical', canonical: 42, to: 44 },
+      ];
+      for (const op of ops) await expect(run([op])).rejects.toMatchObject({ status: 422, message });
+      // Once they are out, what is left of the group keeps both operations.
+      if (main) return;
+      await run([{ op: 'removeMember', canonical: 42, member: 43 }]);
+      const moved = await run([{ op: 'setCanonical', canonical: 42, to: 44 }]);
+      expect(moved.config.groups[44]!.members).toEqual([42, 44]);
     });
-    it('by choosing another main entry', async () => {
-      const result = await run([{ op: 'setCanonical', canonical: 42, to: 44 }]);
-      expect(result.config.groups[44]!.members).toEqual([42, 43, 44]);
-      const left = drift.startsWith('member') ? 43 : 42;
-      expect(result.issues).toMatchObject([{ canonical: 44, member: left }]);
-      const cleared = await run([{ op: 'removeMember', canonical: 44, member: left }]);
-      expect(cleared.config.groups[44]!.members).not.toContain(left);
-      expect((await run()).issues).toEqual([]);
+    it.each([false, true])(
+      "keeps a member's own saved text exactly as it is (change reverted: %s)",
+      async (reverted) => {
+        const own = document(43, 'Own text');
+        await put('tooltips/43.json', own);
+        await put('tooltips/42.json', document(42, 'Edited since'));
+        await put('live/pushed.json', { 42: 'a'.repeat(64), 43: 'b'.repeat(64) });
+        const bytes = files.get('tooltips/43.json');
+        if (reverted) for (const hash of [42, 43]) items[hash] = item(hash);
+        const result = await run([{ op: 'removeMember', canonical: 42, member: 43 }]);
+        expect(files.get('tooltips/43.json')).toBe(bytes);
+        expect(result.tooltip).toEqual(own);
+        expect(result.config.groups[42]!.members).toEqual([42, 44]);
+        expect(read('live/pushed.json')!.value).toHaveProperty('43');
+      },
+    );
+    it('copies the published text only when the main entry changed', async () => {
+      await put('live/tooltips/42.json', document(42, 'Published'));
+      await put('tooltips/42.json', document(42, 'Saved since'));
+      const remove = () => run([{ op: 'removeMember', canonical: 42, member: 43 }]);
+      // Without a publish marker the snapshot is no published text.
+      const state = { files: new Map(files), head };
+      expect((await remove()).tooltip).toEqual(document(43, 'Saved since'));
+      ({ files, head } = state);
+      await put('live/pushed.json', { 42: 'a'.repeat(64) });
+      const text = drift.startsWith('main') ? 'Published' : 'Saved since';
+      expect((await remove()).tooltip).toEqual(document(43, text));
     });
   },
 );
+
+it.each([
+  ['the same name and description', 'Perk', 'Same text', true],
+  ['another name', 'Other name', 'Same text', false],
+  ['another description', 'Perk', 'Other text', false],
+])('copies a published Bungie snapshot to a member with %s', async (_label, name, text, kept) => {
+  await run([await intent('accept', [42, 43])]);
+  await fillGroups();
+  const bungieSnapshot = { name, description: text, snapshotAt: '2026-11-01T00:00:00Z' };
+  await put('live/tooltips/42.json', { ...document(42), bungieSnapshot });
+  await put('live/pushed.json', { 42: 'a'.repeat(64) });
+  items[42] = { ...item(42), name: 'Renamed' };
+  const { tooltip } = await run([{ op: 'removeMember', canonical: 42, member: 43 }]);
+  expect(tooltip).toEqual(kept ? { ...document(43), bungieSnapshot } : document(43));
+});
+
+it('never copies the Bungie snapshot to a member with another name', async () => {
+  for (const [hash, name] of [
+    [42, 'Frame'],
+    [43, 'Frame II'],
+  ] as const)
+    items[hash] = { ...item(hash), name, categoryId: 'weapon-frame-exotic', itemHash: 9 };
+  const bungieSnapshot = {
+    name: 'Frame',
+    description: 'Same text',
+    snapshotAt: '2026-11-01T00:00:00Z',
+  };
+  await put('tooltips/42.json', { ...document(42), bungieSnapshot });
+  await run([{ ...(await intent()), acknowledgeConflicts: true } as AliasGroupOperation]);
+  const { tooltip } = await run([{ op: 'removeMember', canonical: 42, member: 43 }]);
+  expect(tooltip).toEqual(document(43));
+});
 
 it('refuses a new main entry that itself no longer fits', async () => {
   await put('tooltips/44.json', document(44));
