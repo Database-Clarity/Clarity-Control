@@ -2215,6 +2215,16 @@ export function registerPublisherContractTests(
     ).toBe('done');
     // Its published text reads a pointer the item list no longer has.
     expect((await f.publish(C, f.doc(2002, 'import main from 700\nOwn'))).status).toBe('done');
+    // One from before publish markers, and published empty.
+    const pushed = { ...(data(f, 'live/pushed.json') as Record<string, string>) };
+    delete pushed[2005];
+    f.change(D, { 'live/pushed.json': pushed });
+    const input = f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
+    const cell = { main: '', secondary: '' };
+    const empty = { ...(input.perks[2005] as LegacyEntry), editor: { en: cell } };
+    f.change(L, {
+      'liveDescriptions.json': { ...input, perks: { ...input.perks, 2005: empty } },
+    });
     f.lose(200, 2002, 2005);
     f.options.aliases = {};
     const gone = [f.confirm(f.doc(200)), f.confirm(f.doc(2005))];

@@ -581,8 +581,15 @@ function selectedDependencies(
       selected.map(({ hash }) => {
         if (pushed[hash] === undefined) {
           const row = perks?.[hash];
-          // New, or only a pointer: nothing of its own is published.
-          return [hash, perks && (!row || 'aliasOf' in row) ? null : undefined];
+          // New, only a pointer, or published empty: nothing of its own that reads another row.
+          const silent =
+            !row ||
+            'aliasOf' in row ||
+            (!row.associated?.length &&
+              Object.values(row.editor).every(
+                (cell) => !cell?.main.trim() && !cell?.secondary.trim(),
+              ));
+          return [hash, perks && silent ? null : undefined];
         }
         const live = tooltipSchema.safeParse(reader.read(tree, `live/tooltips/${hash}.json`)).data;
         return [hash, live?.hash === hash ? live : null];
