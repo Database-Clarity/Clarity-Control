@@ -57,6 +57,7 @@
 
 // The group member picker and, beside it, the viewing-only note.
 .memberRow {
+  @include controls.contain-focus-rings;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
