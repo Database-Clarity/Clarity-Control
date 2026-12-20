@@ -27278,10 +27278,13 @@ function keptRows(groups, aliases, shown, live, entries, merged) {
       )
     )
   );
-  for (const hash2 of waitingRows(aliases, live).keys()) {
+  for (const [hash2, text] of waitingRows(aliases, live)) {
     const main2 = resolveAlias(hash2, aliases);
     if (Object.hasOwn(entries, main2)) continue;
     kept.add(hash2);
+    for (const [key, pointer] of Object.entries(live))
+      if (isRecord(pointer) && pointer.aliasOf === text && resolveAlias(Number(key), aliases) === main2)
+        kept.add(Number(key));
     const row = live[main2];
     if (isRecord(row) && row.aliasKind === "name" && row.aliasOf === hash2) kept.add(main2);
   }
@@ -28268,10 +28271,10 @@ function applyInactiveLive(perks, moves, hashes, aliases, previous = perks) {
       throw new Error(`Global tooltip ${hash2} is a required output input`);
     const gone = /* @__PURE__ */ new Set([hash2]);
     if (resolveAlias(hash2, aliases) === hash2) {
-      for (const stub of Object.keys(result))
+      for (const [stub, value2] of Object.entries(result))
         if (Object.hasOwn(aliases, stub) && // A clear takes only its own stubs: a row with its own text is another publication,
         // unless the perk is grouped with this entry and only waited for it to publish.
-        (!selected[key].cleared || aliases[stub].kind === "name") && resolveAlias(Number(stub), aliases) === hash2)
+        (!selected[key].cleared || aliases[stub].kind === "name" || record3(value2) && "aliasOf" in value2) && resolveAlias(Number(stub), aliases) === hash2)
           gone.add(Number(stub));
     }
     for (const [stub, value2] of Object.entries(result))
@@ -38994,9 +38997,10 @@ var Publisher = class _Publisher {
    * members of a main entry that no longer fits its group, perks a maintainer took out that have
    * not published their own text, perks that wait for another main entry's publish, and members
    * the generator points at another entry. Read from the live rows. A member that changed itself
-   * keeps following a main entry that still fits.
+   * keeps following a main entry that still fits. One that fits may show the main entry's text,
+   * but a removal of that entry would take its row.
    */
-  departedMains(tree, perks) {
+  departedMains(tree, perks, moves) {
     const showing = /* @__PURE__ */ new Map();
     const raw = this.read(tree, aliasGroupsPath);
     if (raw === void 0) return showing;
@@ -39026,7 +39030,8 @@ var Publisher = class _Publisher {
       const grouped = home.get(hash2) === row.aliasOf;
       if (grouped && !changedMains.has(row.aliasOf) && !this.options.aliases[hash2]) continue;
       fitting ??= fittingAliases(this.options.aliases, config2, this.options.aliasFacts.items);
-      if (resolveAlias(hash2, fitting) === resolveAlias(main2, fitting)) continue;
+      if (!isMovedInactive(main2, moves) && resolveAlias(hash2, fitting) === resolveAlias(main2, fitting))
+        continue;
       const perk = { hash: hash2, grouped, clearedBy, shown: row.aliasOf };
       showing.set(main2, [...showing.get(main2) ?? [], perk]);
     }
@@ -40045,7 +40050,7 @@ var Publisher = class _Publisher {
         stored,
         moves,
         facts: publisher.options.facts,
-        departedMains: publisher.departedMains(tree, liveInput.perks),
+        departedMains: publisher.departedMains(tree, liveInput.perks, moves),
         waiting: waitingRows(aliases, liveInput.perks),
         isPointer: (hash2) => "aliasOf" in (liveInput.perks[hash2] ?? {}),
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
@@ -41284,7 +41289,7 @@ var Publisher = class _Publisher {
     if (active.some((t) => !t.custom && !this.options.facts[t.hash]))
       return { error: "Missing generator facts", retryable: true };
     const selected = new Set(tooltips.map(({ hash: hash2 }) => hash2));
-    for (const [main2, showing] of this.departedMains(tree, inPlace.baseline.perks)) {
+    for (const [main2, showing] of this.departedMains(tree, inPlace.baseline.perks, allMoves)) {
       const document = tooltips.find(({ hash: hash2 }) => hash2 === main2);
       const left = showing.filter((perk) => !selected.has(perk.clearedBy));
       if (document && changesDeparted(this, tree, document, allMoves, left))
