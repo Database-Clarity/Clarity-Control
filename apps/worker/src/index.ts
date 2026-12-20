@@ -34,6 +34,7 @@ import { reports, purgeReports } from './reports.js';
 import { batchesRoute, isBatchPath, refuseWhenOff } from './schedule/routes.js';
 import { minuteCron, scheduleTick } from './schedule/lifecycle.js';
 import { switches } from './schedule/store.js';
+import { outputsRoute, retryOutputs } from './outputs.js';
 import { userWorklists } from './worklists.js';
 import { personalSnippetsRoute, teamSnippetsRoute } from './snippets.js';
 import { localizedSnippetsRoute } from './localizedSnippets.js';
@@ -77,6 +78,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   ) {
     return compendiumRefresh(request, github, user);
   }
+  if (request.method === 'GET' && path === '/outputs/status') return outputsRoute(github, user);
   if (['GET', 'POST'].includes(request.method) && path === '/compendium/agent-guidance')
     return agentGuidance(request, github, user);
   if (request.method === 'GET' && path === '/me') {
@@ -180,13 +182,15 @@ const worker: {
   scheduled(event: { cron?: string }, env: Env, context: Context): void;
 } = {
   // Dispatch by trigger: the per-minute trigger (gate G1, phase P5) only drives scheduled
-  // batches; every other trigger keeps today's hourly report purge, so it stays hourly.
+  // batches; every other trigger runs the hourly work.
   scheduled(event, env, context) {
     if (event?.cron === minuteCron) context.waitUntil(scheduleTick(env));
     else {
-      context.waitUntil(purgeReports(env));
       // The same hourly trigger drops proposal archive rows past 180 days (S6).
-      context.waitUntil(purgeAiProposals(env));
+      const purges = [purgeReports(env), purgeAiProposals(env)];
+      for (const purge of purges) context.waitUntil(purge);
+      // Then failed app files build again. Last, so the CPU limit can only cut this off.
+      context.waitUntil(Promise.allSettled(purges).then(() => retryOutputs(env)));
     }
   },
   async fetch(request, env) {

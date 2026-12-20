@@ -31,6 +31,7 @@ Worker may share a sign-in host: a page there could read a sign-in code.
 | `POST /push-live`                         | `{ hashes: number[] }`                                                   | `{ commit, liveCommit, pushed: { [hash]: publishableHash }, branch }`               |
 | `POST /compendium/refresh`                | Editor/maintainer token                                                  | 202 `{ requestedAt, runId }`                                                        |
 | `GET /compendium/refresh/status`          | Editor/maintainer token. `?includeHistory=1` checks recent run attempts for the latest successful completion. | `{ run: { id, status, conclusion, created_at, html_url } \| null, successfulCheckAt: string \| null }` |
+| `GET /outputs/status`                     | Maintainer token. The app files that are behind the published data or failed to build. | `{ failures: [{ scope, files, since, reason, runUrl, retry }] }`; empty when every file is built |
 | `GET /permissions`                        | Maintainer token                                                         | `{ revision, permissions: { users: { [githubId]: { login, role, languages? } } } }` |
 | `PUT /permissions`                        | `{ revision, permissions }`; maintainer only. 409 if `revision` is stale | `{ commit, revision, permissions }`                                                 |
 | `GET /history/:hash?page=1`               | Authorized member token                                                  | `{ page, commits: [{ commit, author, date, message }] }`, 30 per page               |
@@ -38,6 +39,11 @@ Worker may share a sign-in host: a page there could read a sign-in code.
 | `GET /history/:hash?live=1`               | Authorized member token                                                  | `{ pushedHash: string \| null, tooltip: Tooltip \| null }`                          |
 | `GET /settings`                           | Authorized member token                                                  | `{ settings: SyncedSettings \| null, revision, unreadable }`                        |
 | `PUT /settings`                           | `{ settings, revision: string \| null }`, at most 4096 bytes             | `{ settings, revision }`; 409 `{ error, settings, revision }`                       |
+
+The hourly trigger also looks for app files that are behind the published data (`src/outputs.ts`).
+With no build queued or active it starts converter's `main.yml`, which builds only what is published
+already: at most once an hour and three times per publish, counted from GitHub's run history. It
+waits while Bungie is down. A failed check is logged and stops nothing else.
 
 Glossaries are limited to 1,000 terms and 256 KiB of UTF-8 JSON. A save that
 shrinks an existing file over the byte limit is still allowed.

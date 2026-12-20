@@ -67,6 +67,7 @@ const routes: (Route & { public?: true })[] = [
   { method: 'POST', path: '/publish/ack', body: { opId: `0${'A'.repeat(25)}` } },
   { method: 'POST', path: '/compendium/refresh', body: {} },
   { method: 'GET', path: '/compendium/refresh/status' },
+  { method: 'GET', path: '/outputs/status' },
   { method: 'GET', path: '/compendium/agent-guidance' },
   { method: 'POST', path: '/compendium/agent-guidance', body: { document: 'x', revision: null } },
   { method: 'GET', path: '/me' },
