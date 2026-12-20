@@ -155,7 +155,13 @@ const archived: Tooltip = { ...full, archive: note };
 function gone(saved: Tooltip, marker: string | null = published, removedPerks?: number[]) {
   const current = data({ saved, marker });
   current.bundle.removedPerks = removedPerks;
-  current.items = {};
+  // Thirty other perks: one missing is no outage.
+  const others = Array.from({ length: 30 }, (_, index) => 1000 + index);
+  current.items = Object.fromEntries(
+    others.map((hash) => [hash, { ...current.items[123]!, hash, name: `Perk ${hash}` }]),
+  );
+  for (const hash of others)
+    current.bundle.tooltips[hash] = { hash, associated: [], text: { en: entry('') } };
   return current;
 }
 
@@ -187,6 +193,27 @@ it('lists no removal unconfirmed, while the bundle names none, or once the perk 
     { ...gone(archived, removal), items: data({ saved: full }).items },
   ])
     expect(await pendingTooltips(current)).toEqual([]);
+});
+
+it.each<[string, (current: EditorData) => void]>([
+  [
+    'too many perks are missing at once, which pauses Archive',
+    (current) => {
+      for (const hash of [1000, 1001, 1002]) delete current.items[hash];
+    },
+  ],
+  ['the item list is empty', (current) => (current.items = {})],
+  [
+    'another perk in the list still names it',
+    (current) => (current.items[1000] = { ...current.items[1000]!, baseHash: 123 }),
+  ],
+])('lists no removal that Archive does not list: %s', async (_name, change) => {
+  expect(await pendingTooltips(gone(archived, published, [123]))).toMatchObject([
+    { derived: 'removed' },
+  ]);
+  const current = gone(archived, published, [123]);
+  change(current);
+  expect((await pendingTooltips(current)).filter(({ derived }) => derived)).toEqual([]);
 });
 
 it('an edited perk that is gone says what keeps it published, and Restore brings it back', async () => {

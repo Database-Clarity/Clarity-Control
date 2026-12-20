@@ -183,6 +183,7 @@ import {
   composedEnhancedPairRewrites,
   departedMainMessage,
   type DepartedMains,
+  type DepartedPerk,
   heldRows,
   keptPayload,
   sameHeld,
@@ -643,20 +644,22 @@ export class Publisher {
    * pointers along when its removal is published, so every other perk that shows its text counts.
    */
   private departedMains(tree: Tree, perks: LegacyInput['perks']): DepartedMains {
-    const showing = new Map<number, { hash: number; grouped: boolean }[]>();
+    const showing = new Map<number, DepartedPerk[]>();
     const raw = this.read<unknown>(tree, aliasGroupsPath);
-    if (raw === undefined) return showing;
     const { facts } = this.options;
     const { aliases, issues } = Publisher.composedAt(
       this.options,
       raw,
       this.read<unknown>(tree, sandboxPointersPath),
     );
-    const config = aliasGroupsSchema.parse(raw);
-    const show = (main: number, hash: number, inGroup: boolean) => {
+    const config =
+      raw === undefined
+        ? { version: 1 as const, groups: {}, rejected: {} }
+        : aliasGroupsSchema.parse(raw);
+    const show = (main: number, hash: number, inGroup: boolean, clearedBy = hash) => {
       const list = showing.get(main) ?? [];
       if (!list.some((perk) => perk.hash === hash))
-        showing.set(main, [...list, { hash, grouped: inGroup }]);
+        showing.set(main, [...list, { hash, grouped: inGroup, clearedBy }]);
     };
     const grouped = new Set(
       issues.flatMap(({ canonical, member }) =>
@@ -680,7 +683,7 @@ export class Publisher {
       const main = resolveAlias(hash, aliases);
       // The generator points it at another entry now: this publish follows it once that has text.
       if (main !== hash && main !== row.aliasOf) {
-        if (!published(main)) show(row.aliasOf, main, false);
+        if (!published(main)) show(row.aliasOf, hash, false, main);
       } else if (facts[hash] || tree[`tooltips/${hash}.json`]) show(row.aliasOf, hash, false);
     }
     return showing;
@@ -724,27 +727,35 @@ export class Publisher {
   }
   /**
    * Saved tooltips whose perk the pinned item list no longer has, by the rule Archive uses: none
-   * while too many are missing at once, or when the list itself cannot be used.
+   * while too many are missing at once, or when the list itself cannot be used (paused).
    */
   private removedPerks(
     tree: Tree,
-    documents: Readonly<Record<string, Tooltip>>,
     moves: InactiveMoves,
-  ): ReadonlySet<number> {
+    documents: Readonly<Record<string, Tooltip>> = this.savedTooltips(tree),
+  ): { paused: boolean; removed: ReadonlySet<number> } {
     const inactive = Object.keys(moves).map(Number);
     let aliases: Aliases;
     try {
       aliases = this.aliasesAt(tree);
     } catch {
-      return new Set();
+      return { paused: true, removed: new Set() };
     }
-    return new Set(
-      removedFromManifest(
-        Object.values(documents),
-        this.options.aliasFacts?.items,
-        aliases,
-        new Set(inactive.filter((hash) => isMovedInactive(hash, moves))),
-      ).removed.map(({ hash }) => hash),
+    const { paused, removed } = removedFromManifest(
+      Object.values(documents),
+      this.options.aliasFacts?.items,
+      aliases,
+      new Set(inactive.filter((hash) => isMovedInactive(hash, moves))),
+    );
+    return { paused, removed: new Set(removed.map(({ hash }) => hash)) };
+  }
+  private savedTooltips(tree: Tree): Record<string, Tooltip> {
+    return Object.fromEntries(
+      Object.keys(tree).flatMap((path) => {
+        if (!path.startsWith('tooltips/')) return [];
+        const tooltip = tooltipSchema.safeParse(this.read(tree, path)).data;
+        return tooltip ? [[tooltip.hash, tooltip]] : [];
+      }),
     );
   }
   /** The saved documents whose removal from the game a maintainer confirmed in Archive. */
@@ -758,14 +769,7 @@ export class Publisher {
       ({ hash, archive }) => archive && items && !items[hash] && !isMovedInactive(hash, moves),
     );
     if (!confirmed.length) return [];
-    const saved = Object.fromEntries(
-      Object.keys(tree).flatMap((path) => {
-        if (!path.startsWith('tooltips/')) return [];
-        const tooltip = tooltipSchema.safeParse(this.read(tree, path)).data;
-        return tooltip ? [[tooltip.hash, tooltip]] : [];
-      }),
-    );
-    const removed = this.removedPerks(tree, saved, moves);
+    const { removed } = this.removedPerks(tree, moves);
     return confirmed.flatMap(({ hash }) => (removed.has(hash) ? [hash] : []));
   }
   /** The stored moves, and the removals these saved documents ask for (core DerivedRemoval). */
@@ -2172,6 +2176,9 @@ export class Publisher {
         moves,
         facts: publisher.options.facts,
         perks: liveInput.perks,
+        listPaused: () => publisher.removedPerks(tree, stored).paused,
+        orphans: (removals) =>
+          publisher.orphanedPointers(liveInput.perks, aliases, moves, removals),
         departedMains: publisher.departedMains(tree, liveInput.perks),
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
         ...(associationParent && {
@@ -3687,7 +3694,7 @@ export class Publisher {
     const selected = new Set(tooltips.map(({ hash }) => hash));
     for (const [main, showing] of this.departedMains(tree, inPlace.baseline.perks)) {
       const document = tooltips.find(({ hash }) => hash === main);
-      const left = showing.filter((perk) => !selected.has(perk.hash));
+      const left = showing.filter((perk) => !selected.has(perk.clearedBy));
       if (document && left.length && changesPublished(this, tree, document, allMoves))
         return {
           error: departedMainMessage(main, left, this.options.facts, inPlace.baseline.perks),
@@ -4529,7 +4536,7 @@ export class Publisher {
     const englishChanged = this.englishChanged(t, tooltips);
     const inPlace = bundleInPlaceReview(this, t, fence, tooltips);
     const live = this.livePerks();
-    const removedPerks = [...this.removedPerks(t, tooltips, inactiveMoves ?? {})].filter(
+    const removedPerks = [...this.removedPerks(t, inactiveMoves ?? {}, tooltips).removed].filter(
       (hash) => live?.[hash],
     );
     const split = splitCompendiumCopies(tooltips);

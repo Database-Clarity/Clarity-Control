@@ -50,8 +50,16 @@ interface Reader {
   read<T>(tree: Tree, path: string): T | undefined;
 }
 
-/** Per main entry: the perks showing its text, and whether each is still in its group. */
-export type DepartedMains = ReadonlyMap<number, readonly { hash: number; grouped: boolean }[]>;
+/** A perk that shows a main entry's published text, and does not belong with it. */
+export interface DepartedPerk {
+  hash: number;
+  /** Still listed in the group of that entry. */
+  grouped: boolean;
+  /** The entry whose publish gives the perk its right text: itself, or the one it points at now. */
+  clearedBy: number;
+}
+/** These perks per main entry. */
+export type DepartedMains = ReadonlyMap<number, readonly DepartedPerk[]>;
 
 export interface HoldInputs {
   reader: Reader;
@@ -64,6 +72,10 @@ export interface HoldInputs {
   facts: LegacyCatalog;
   /** The published rows, which still name perks the item list no longer has. */
   perks?: LegacyInput['perks'];
+  /** Whether Archive is paused: the item list misses too many perks, or cannot be used. */
+  listPaused?(): boolean;
+  /** The sandbox pointers that leave with these removals, beside the pointers to them. */
+  orphans?(removals: readonly number[]): readonly number[];
   /** Main entries whose published text still shows on perks that do not belong with them. */
   departedMains?: DepartedMains;
   testNativeBaseEnhanced?: boolean;
@@ -220,7 +232,7 @@ export function changesPublished(
 
 export function departedMainMessage(
   main: number,
-  showing: readonly { hash: number; grouped: boolean }[],
+  showing: readonly DepartedPerk[],
   facts: LegacyCatalog,
   perks: LegacyInput['perks'] = {},
 ): string {
@@ -228,16 +240,18 @@ export function departedMainMessage(
     `${facts[hash]?.name ?? perks[hash]?.name ?? 'Tooltip'} (${hash})`;
   const names = (rows: typeof showing) => rows.map(({ hash }) => named(hash)).join(', ');
   const before = `before or together with ${facts[main] ? 'the changed text' : 'this removal'}`;
-  const present = showing.filter(({ hash }) => facts[hash]);
-  const lost = showing.filter(({ hash }) => !facts[hash]);
+  const present = showing.filter(({ clearedBy }) => facts[clearedBy]);
+  const lost = showing.filter(({ clearedBy }) => !facts[clearedBy]);
   const steps: string[] = [];
   if (present.length) {
     const [which, it] = present.length === 1 ? ['that perk', 'it'] : ['those perks', 'them'];
     const perk = lost.length ? names(present) : which;
+    const own = present.every(({ hash, clearedBy }) => hash === clearedBy);
+    const first = [...new Set(present.map(({ clearedBy }) => clearedBy))].map(named).join(', ');
     steps.push(
       present.some(({ grouped }) => grouped)
-        ? `Take ${perk} out of the group, then publish ${it} ${before}.`
-        : `Publish ${perk} ${before}.`,
+        ? `Take ${perk} out of the group, then publish ${own ? it : first} ${before}.`
+        : `Publish ${own ? perk : first} ${before}.`,
     );
   }
   if (lost.length) {
@@ -292,7 +306,10 @@ export async function heldRows(
         hash: canonical,
         code: 'changed',
         reason:
-          source.archive && !facts[canonical] && !isMovedInactive(canonical, moves)
+          source.archive &&
+          !facts[canonical] &&
+          !isMovedInactive(canonical, moves) &&
+          inputs.listPaused?.()
             ? 'The item list misses too many perks at once, so no removal can be published.'
             : 'Saved text changed after review.',
       });
@@ -368,7 +385,9 @@ export async function heldRows(
       // A perk that publishes its own text here no longer shows the main entry's.
       for (const [hash, showing] of inputs.departedMains ?? []) {
         const document = saved.get(hash);
-        const left = showing.filter((member) => !roots.has(member.hash) || held.has(member.hash));
+        const left = showing.filter(
+          ({ clearedBy }) => !roots.has(clearedBy) || held.has(clearedBy),
+        );
         if (held.has(hash) || !document || !left.length) continue;
         if (!changesPublished(reader, tree, document, moves)) continue;
         hold({ hash, code: 'refused', reason: departedMainMessage(hash, left, facts, perks) });
@@ -397,17 +416,19 @@ export async function heldRows(
   };
   close();
   // 4b. What stays LIVE (unselected published rows and the held ones) must still resolve: a kept
-  // removal it imports or associates, or a kept edit that drops an export it imports, is held.
+  // removal it imports or associates, or a kept edit that drops an export it imports, is held. A
+  // row held here stays LIVE too, so the rest is checked again.
   const stays = (hash: number) => held.has(hash) || !roots.has(hash);
-  const retained = retainedReaders(
-    inputs,
-    document,
-    [...roots.keys()].filter((hash) => !stays(hash)),
-    stays,
-    saved,
-  );
-  for (const [hash, reason] of retained) hold({ hash, code: 'refused', reason });
-  close();
+  const retain = () => {
+    for (;;) {
+      const kept = [...roots.keys()].filter((hash) => !stays(hash));
+      const retained = retainedReaders(inputs, document, kept, stays, saved);
+      if (!retained.size) return;
+      for (const [hash, reason] of retained) hold({ hash, code: 'refused', reason });
+      close();
+    }
+  };
+  retain();
   // 5. Shared text (in-place globals) per document for what is still publishing.
   if (inputs.inPlace) {
     const kept = [...roots.keys()].filter((hash) => !held.has(hash));
@@ -417,6 +438,7 @@ export async function heldRows(
     for (const [hash, reason] of inputs.inPlace(kept, documents))
       hold({ hash, code: 'refused', reason });
     close();
+    if (kept.some((hash) => held.has(hash))) retain();
   }
   return [...held.values()].sort((a, b) => a.hash - b.hash);
 }
@@ -424,10 +446,12 @@ export async function heldRows(
 /**
  * Kept rows that would break text staying LIVE: removals (Inactive or cleared) that a retained
  * published row imports or associates, and edits that drop a named export a retained published row
- * imports. The publication's own consumer checks refuse these for the whole selection.
+ * imports. A removal from the game takes its pointers along, so a reader of one of those counts, and
+ * so does a kept edit that still reads it. The publication's own consumer checks refuse these for the
+ * whole selection.
  */
 function retainedReaders(
-  { tree, aliases, moves, facts, perks, publishedAssociations }: HoldInputs,
+  { tree, aliases, moves, facts, perks, publishedAssociations, orphans }: HoldInputs,
   document: (prefix: string, hash: number) => Tooltip | undefined,
   kept: readonly number[],
   stays: (hash: number) => boolean,
@@ -450,6 +474,28 @@ function retainedReaders(
   }
   const refused = new Map<number, string>();
   if (!removals.size && !dropped.size) return refused;
+  const gone = [...removals].filter((hash) => moves[hash]?.derived === 'removed');
+  // Each published pointer that leaves, and the removal that takes it.
+  const leaving = new Map<number, number>();
+  if (gone.length) {
+    const target = (hash: number) => {
+      const row = perks?.[hash];
+      return row && 'aliasOf' in row ? row.aliasOf : undefined;
+    };
+    for (const key of Object.keys(perks ?? {}).map(Number)) {
+      const main = target(key);
+      const now = resolveAlias(key, aliases);
+      if (main !== undefined && gone.includes(main) && (now === key || now === main))
+        leaving.set(key, main);
+    }
+    // Only the last removed member takes these, so holding one of them is enough.
+    for (const key of orphans?.(gone) ?? [])
+      leaving.set(
+        key,
+        gone.find((hash) => target(hash) === target(key))!,
+      );
+  }
+  const read = (hash: number) => leaving.get(hash) ?? resolveAlias(hash, aliases);
   const refuse = (target: number, reader: number, source: number, verb: string) => {
     const derived = moves[target]?.derived;
     refused.set(
@@ -459,39 +505,63 @@ function retainedReaders(
         : `Tooltip ${reader} ${verb} ${derived ?? 'inactive'} tooltip ${source} on live.`,
     );
   };
+  const check = (
+    reader: number,
+    { text }: Tooltip,
+    associated: readonly number[],
+    onlyRemoved = false,
+  ) => {
+    const leaves = (target: number) =>
+      target !== reader &&
+      removals.has(target) &&
+      !refused.has(target) &&
+      (!onlyRemoved || moves[target]?.derived === 'removed');
+    for (const hash of associated)
+      if (leaves(read(hash))) refuse(read(hash), reader, hash, 'associates');
+    for (const cell of Object.values(text))
+      for (const line of markupImports(cell?.text ?? '')) {
+        const parts = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
+        if (!parts) continue;
+        const target = read(Number(parts[2]));
+        if (leaves(target)) refuse(target, reader, Number(parts[2]), 'imports');
+        if (onlyRemoved || target === reader || refused.has(target) || removals.has(target))
+          continue;
+        const name = parts[1]!.split(' ').find((word) => dropped.get(target)?.has(word));
+        if (name)
+          refused.set(
+            target,
+            `Tooltip ${reader} imports ${name} from this tooltip on live, which this edit removes.`,
+          );
+      }
+  };
   for (const path of Object.keys(tree)) {
     const reader = Number(/^live\/tooltips\/(\d+)\.json$/.exec(path)?.[1]);
     if (!Number.isInteger(reader) || !stays(reader)) continue;
     const live = document('live/tooltips', reader);
-    if (!live) continue;
-    for (const hash of publishedAssociations?.(reader) ??
-      live.associated.map((entry) => entry.hash)) {
-      const target = resolveAlias(hash, aliases);
-      if (removals.has(target) && !refused.has(target)) refuse(target, reader, hash, 'associates');
-    }
-    for (const cell of Object.values(live.text))
-      for (const line of markupImports(cell?.text ?? '')) {
-        const parts = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
-        if (!parts) continue;
-        const target = resolveAlias(Number(parts[2]), aliases);
-        if (target === reader || refused.has(target)) continue;
-        if (removals.has(target)) refuse(target, reader, Number(parts[2]), 'imports');
-        else {
-          const name = parts[1]!.split(' ').find((word) => dropped.get(target)?.has(word));
-          if (name)
-            refused.set(
-              target,
-              `Tooltip ${reader} imports ${name} from this tooltip on live, which this edit removes.`,
-            );
-        }
-      }
+    if (live)
+      check(
+        reader,
+        live,
+        publishedAssociations?.(reader) ?? live.associated.map((entry) => entry.hash),
+      );
   }
+  if (gone.length)
+    for (const reader of kept) {
+      const edit = removals.has(reader) ? undefined : saved.get(reader);
+      if (edit)
+        check(
+          reader,
+          edit,
+          edit.associated.map((entry) => entry.hash),
+          true,
+        );
+    }
   return refused;
 }
 
 /** Each selected root's selected dependencies (publishDependencies, as Review plans parts). */
 function selectedDependencies(
-  { reader, tree, aliases, moves }: HoldInputs,
+  { reader, tree, aliases, moves, perks }: HoldInputs,
   roots: ReadonlyMap<number, number[]>,
   saved: ReadonlyMap<number, Tooltip>,
 ): Map<number, number[]> {
@@ -509,7 +579,11 @@ function selectedDependencies(
     const pushed = pushedSchema.parse(reader.read(tree, 'live/pushed.json') ?? {});
     published = Object.fromEntries(
       selected.map(({ hash }) => {
-        if (pushed[hash] === undefined) return [hash, undefined];
+        if (pushed[hash] === undefined) {
+          const row = perks?.[hash];
+          // New, or only a pointer: nothing of its own is published.
+          return [hash, perks && (!row || 'aliasOf' in row) ? null : undefined];
+        }
         const live = tooltipSchema.safeParse(reader.read(tree, `live/tooltips/${hash}.json`)).data;
         return [hash, live?.hash === hash ? live : null];
       }),
@@ -518,11 +592,19 @@ function selectedDependencies(
   return publishDependencies(
     savedDocuments(reader, tree),
     aliases,
-    new Set(roots.keys()),
+    // An edit waits for new text it reads, and not for a removal: that one waits for the edit.
+    new Set([...roots.keys()].filter((hash) => moves[hash]?.derived !== 'removed')),
     selected,
     {
       moves,
       published,
+      ...(perks && {
+        livePointers: Object.fromEntries(
+          Object.entries(perks).flatMap(([hash, row]) =>
+            'aliasOf' in row ? [[hash, { to: row.aliasOf, kind: row.aliasKind }]] : [],
+          ),
+        ) as Aliases,
+      }),
       projectDormantAssociations: pinProjectsDormantAssociations(
         reader.read(tree, publisherPinPath),
       ),

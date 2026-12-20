@@ -8,6 +8,7 @@ import {
   withoutEnglish,
   type DerivedRemoval,
 } from '@clarity/core';
+import { archiveChanges } from '../archive/archive';
 import { publishedEnglish } from '../../services/publishedEnglish';
 import type { EditorData } from '../../stores/data';
 import type { PendingTooltip } from './model';
@@ -28,13 +29,17 @@ export async function derivedRemovals(
   const states = new Map<number, Derived>();
   for (const [hash, state] of await clearedTooltips(data, pushed))
     states.set(hash, { state, why: 'cleared' });
+  let gone: ReadonlySet<number> | undefined;
   for (const { hash, archive } of Object.values(data.bundle.tooltips)) {
     if (!archive || hash <= 3 || isMovedInactive(hash, data.bundle.inactiveMoves)) continue;
     // Taken out before: it stays out until Archive restores it, also when the perk is back.
     if (pushed[hash] === (await inactiveRemovalHash(hash)))
       states.set(hash, { state: 'removed', why: 'removed' });
-    else if (!data.items[hash] && data.bundle.removedPerks?.includes(hash))
-      states.set(hash, { state: 'removal', why: 'removed' });
+    else if (data.bundle.removedPerks?.includes(hash)) {
+      // Both lists have to miss it: the publisher's, and the one Archive shows.
+      gone ??= new Set(archiveChanges(data).removed.map((tooltip) => tooltip.hash));
+      if (gone.has(hash)) states.set(hash, { state: 'removal', why: 'removed' });
+    }
   }
   return states;
 }

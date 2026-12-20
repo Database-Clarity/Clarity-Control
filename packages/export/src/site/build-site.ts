@@ -211,9 +211,11 @@ type Outcome = { file: ManifestFile; bytes?: Uint8Array; from?: string };
 /**
  * The pinned items, plus the last known item of every published row whose item Bungie removed. The
  * row stays published until a maintainer's removal is, and its category is only in the item list,
- * so it comes from the generator's own history. Without such rows, no history is read.
+ * so it comes from the generator's own history. Without such rows, no history is read. An item that
+ * cannot be found fails the build: its row would leave the files without anyone deciding it. A row
+ * without English text is in no file, so it needs no item.
  */
-function withRemovedItems(
+export function withRemovedItems(
   generatorDir: string,
   generatorSha: string,
   items: Engine.Catalog['items'],
@@ -222,10 +224,19 @@ function withRemovedItems(
   const lost = new Set<string>();
   for (const [hash, row] of Object.entries(perks)) {
     const owner = 'aliasOf' in row && row.aliasKind === 'sandbox' ? String(row.aliasOf) : hash;
-    if (Number(owner) >= 50 && !items[owner]) lost.add(owner);
+    const source = 'aliasOf' in row ? perks[row.aliasOf] : row;
+    const text = source && 'editor' in source && source.editor.en?.main.trim();
+    if (text && Number(owner) >= 50 && !items[owner]) lost.add(owner);
   }
   if (!lost.size) return items;
   const path = 'templates/v2/items.json';
+  const fail = (why: string) => {
+    throw new Error(
+      `Published tooltips are missing from the item list (${[...lost].slice(0, 10).join(', ')}${lost.size > 10 ? `, and ${lost.size - 10} more` : ''}), and their last known category cannot be read: ${why}`,
+    );
+  };
+  if (git(generatorDir, ['rev-parse', '--is-shallow-repository']).trim() === 'true')
+    fail('the generator checkout is shallow. Check it out with its full history (fetch-depth: 0).');
   const found: Record<string, Engine.Catalog['items'][string]> = {};
   const commits = git(generatorDir, [
     'log',
@@ -237,8 +248,17 @@ function withRemovedItems(
   ]);
   for (const commit of commits.split(/\r?\n/).filter(Boolean)) {
     const bytes = gitShow(generatorDir, commit, path);
-    if (!bytes) throw new Error(`${path} is missing at generator ${commit}`);
-    const older = JSON.parse(bytes.toString('utf8')) as Engine.Catalog['items'];
+    if (!bytes) fail(`${path} is missing at generator ${commit}.`);
+    const older = JSON.parse(bytes!.toString('utf8')) as Engine.Catalog['items'];
+    const entries = older && typeof older === 'object' ? Object.entries(older) : [];
+    if (
+      !entries.length ||
+      entries.some(
+        ([hash, item]) =>
+          !/^\d+$/.test(hash) || typeof item?.categoryId !== 'string' || !item.categoryId,
+      )
+    )
+      fail(`${path} at generator ${commit} is not a list of items with a categoryId.`);
     for (const hash of lost)
       if (older[hash]) {
         found[hash] = older[hash];
@@ -246,6 +266,7 @@ function withRemovedItems(
       }
     if (!lost.size) break;
   }
+  if (lost.size) fail(`no version of ${path} in the generator's history has them.`);
   return { ...items, ...found };
 }
 

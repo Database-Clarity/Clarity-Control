@@ -118,7 +118,8 @@ function fastImportCommit(
     if (content === null) {
       chunks.push(Buffer.from(`D ${path}\n`, 'utf8'));
     } else {
-      const bytes = typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content);
+      const bytes =
+        typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content);
       chunks.push(Buffer.from(`M 100644 inline ${path}\ndata ${bytes.length}\n`, 'utf8'));
       chunks.push(bytes);
       chunks.push(Buffer.from('\n', 'utf8'));
@@ -138,6 +139,10 @@ function loadTemplates(): Promise<CachedTemplates> {
     const catalog = JSON.parse(
       gunzipSync(readFileSync(join(fixturesDir, 'catalog-c3fed8c.json.gz'))).toString('utf8'),
     );
+    // A published row needs an item. The fixture's own rows get one whose category no file selects.
+    const fixture = JSON.parse(readFileSync(join(fixturesDir, 'legacy-input.json'), 'utf8'));
+    for (const hash of [...Object.keys(fixture.perks), '60000', '60001'])
+      if (Number(hash) >= 50) catalog.items[hash] ??= { categoryId: 'combat-mod' };
     const generatorRepo = join(templateRoot, 'generator.git');
     initBareRepo(generatorRepo);
     const generatorSha = fastImportCommit(
@@ -195,7 +200,12 @@ function loadTemplates(): Promise<CachedTemplates> {
       liveFiles,
       `Deploying to live from @ Database-Clarity/Live-Clarity-Database@${defaultConverterSha} 🚀`,
     );
-    fastImportCommit(defaultLcdRepo, 'export-pins', { 'README.md': '# export-pins\n' }, 'export-pins');
+    fastImportCommit(
+      defaultLcdRepo,
+      'export-pins',
+      { 'README.md': '# export-pins\n' },
+      'export-pins',
+    );
     return {
       generatorRepo,
       generatorSha,

@@ -2,7 +2,7 @@ import { SkeletonBoundary } from '../../ui/Skeleton';
 import { ReadingTooltip } from '../preview/ReadingTooltip';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { languages, removedFromManifest, type Lang } from '@clarity/core';
+import { languages, type Lang } from '@clarity/core';
 import { useDataStore } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { useDraftStore } from '../../stores/drafts';
@@ -14,12 +14,7 @@ import { FinderIcon } from '../navigation/FinderIcon';
 import { DiffView } from '../history/DiffView';
 import { languageLabel } from '../../languageLabels';
 import { tooltipPath } from '../navigation/stepping';
-import {
-  archiveCategoryLabel,
-  archiveIdentity,
-  associateArchive,
-  inactiveArchiveHashes,
-} from './archive';
+import { archiveCategoryLabel, archiveIdentity, associateArchive, archiveChanges } from './archive';
 import { When } from '../../ui/When';
 import type { ArchiveRestore } from '../queue/sources';
 import { archiveItem } from '../queue/rows';
@@ -105,12 +100,7 @@ function ArchiveContents() {
       </article>
     );
   if (!data) return null;
-  const result = removedFromManifest(
-    Object.values(data.bundle.tooltips),
-    data.items,
-    data.aliases,
-    inactiveArchiveHashes(data),
-  );
+  const result = archiveChanges(data);
   if (result.paused)
     return (
       <article className={styles.page}>

@@ -1,4 +1,4 @@
-import { languages, type Lang, type Tooltip } from '@clarity/core';
+import { languages, removedFromManifest, type Lang, type Tooltip } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { categoryLabel, classifyItem } from '../compendium/itemClassification';
 import { itemFor } from '../navigation/catalog';
@@ -59,6 +59,14 @@ export function inactiveArchiveHashes(data: EditorData): Set<number> {
   }
   return inactive;
 }
+/** What Archive lists, and Review follows: the perks that left the game, and those that returned. */
+export const archiveChanges = (data: EditorData) =>
+  removedFromManifest(
+    Object.values(data.bundle.tooltips),
+    data.items,
+    data.aliases,
+    inactiveArchiveHashes(data),
+  );
 /** One target draft and a metadata-only source update; source text is never modified. */
 export function associateArchive(
   source: Tooltip,

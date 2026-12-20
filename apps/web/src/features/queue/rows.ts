@@ -1,7 +1,7 @@
-import { removedFromManifest, type Tooltip } from '@clarity/core';
+import type { Tooltip } from '@clarity/core';
 import type { Drafts } from '../../services/draftStorage';
 import type { EditorData } from '../../stores/data';
-import { archiveIdentity, inactiveArchiveHashes } from '../archive/archive';
+import { archiveChanges, archiveIdentity } from '../archive/archive';
 import { driftedEntries, matchesDrift, type DriftedEntry } from '../drift/review';
 import type { QueueItem } from './model';
 
@@ -38,12 +38,7 @@ export function archiveRows(
   data: EditorData,
   filters: Pick<ArchiveRestore, 'returned' | 'query'>,
 ): Tooltip[] {
-  const result = removedFromManifest(
-    Object.values(data.bundle.tooltips),
-    data.items,
-    data.aliases,
-    inactiveArchiveHashes(data),
-  );
+  const result = archiveChanges(data);
   return (filters.returned ? result.returned : result.removed).filter((tooltip) =>
     `${archiveIdentity(tooltip, data).name} ${tooltip.hash}`
       .toLocaleLowerCase()

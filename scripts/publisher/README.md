@@ -164,13 +164,17 @@ A perk Bungie removed (gone from the pinned item list, `aliasFacts.items`) keeps
 in every file until a maintainer confirms the removal in Archive and publishes it. Confirming saves
 the Archive note on the tooltip, and that note is the decision: like a clear, nothing is added to
 `config/inactive.json`, and the published marker is the same removal marker. The review digest is
-the saved text with its note. A base perk an enhanced perk in the list still names, and an entry whose
-text a copy in the list still shows, count as present. The publish takes out the row and every pointer to it, also the
+the saved text with its note. The publish takes out the row and every pointer to it, also the
 sandbox pointers of a removed group member once no perk in the item list claims them. The saved
 text and its history stay, so a perk that returns is restored in Archive and published as usual.
 A removal is held while a perk still in the game shows its text, or a published tooltip imports or
-associates it. A group member has to be taken out of its group first. The bundle names the
-published perks the list no longer has (`removedPerks`, absent while there are none).
+associates it or one of its pointers. Only that removal, and what really reads it, waits. A group
+member has to be taken out of its group first. Each half of a base and enhanced pair is a perk of its
+own: the generator never names a half it lacks, so a lost base or enhanced version is listed and can
+leave alone. A base often waits, because its enhanced version imports its text. An entry whose text a
+copy in the list still shows counts as present. The bundle names the published perks the list no
+longer has (`removedPerks`, absent while there are none). Review lists a removal only when its own
+item list, by the rule Archive uses, and `removedPerks` both miss the perk.
 
 The same item list decides here and in Archive. While more than 5% of the saved perks are missing
 from it, Archive is paused, the bundle names nothing, and no removal can be published. There is no
@@ -181,6 +185,9 @@ really removed that many at once, ask the owner first.
 Format v2 drops a row whose category is unknown, and only the item list has the category.
 `build-site` (packages/export) therefore takes the last known item of such a row from the history of
 `templates/v2/items.json` in the generator checkout, which must be a full clone (`fetch-depth: 0`).
+When that item cannot be read (a shallow clone, no version with the perk, or another file layout),
+the build fails and says so, and the files online stay as they are. Rows without English text need
+no item.
 
 Install order: the `.exports` build and this publisher, both before the pinned item list moves on,
 then the web. The Worker needs no change. Once the pinned list misses a published perk, do not roll

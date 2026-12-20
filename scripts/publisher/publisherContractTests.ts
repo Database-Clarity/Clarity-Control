@@ -2077,7 +2077,7 @@ export function registerPublisherContractTests(
       {
         hash: 200,
         reason:
-          'Apps still show the published text of Alone (200) for Filler 2001 (2001), which no longer belongs with it. Publish that perk before or together with this removal.',
+          'Apps still show the published text of Alone (200) for Frame copy (800), which no longer belongs with it. Publish Filler 2001 (2001) before or together with this removal.',
       },
     ]);
     expect(f.without(f.live(), 2000)).toBe(f.without(before, 2000));
@@ -2117,6 +2117,210 @@ export function registerPublisherContractTests(
     },
   );
 
+  it.each([
+    ['import main from 700', 'live'],
+    ['association', 'live'],
+    ['import main from 700', 'edited'],
+    ['association', 'edited'],
+  ] as const)(
+    'removed: only that removal waits for a tooltip that reads its pointer (%s, %s)',
+    async (kind, when) => {
+      const f = await removedSetup();
+      // The installed publisher and engine resolve associations against the published rows.
+      const parent = f.git.head(L)!;
+      const engine = f.git.tree(parent);
+      engine[exportEnginePath] = f.git.writeBlob('fixture converter runtime');
+      engine[exportEnginePinPath] = f.git.writeBlob('fixture converter source');
+      engine[exportEngineCapabilitiesPath] = f.git.writeBlob(
+        JSON.stringify({
+          version: 1,
+          dormantAssociations: true,
+          engineOid: engine[exportEnginePath],
+          pinOid: engine[exportEnginePinPath],
+        }),
+      );
+      f.git.cas(L, parent, f.git.commit(parent, engine, 'Install the export engine'));
+      const pin = data(f, '.publisher/PIN') as { capabilities: string[] };
+      f.change(D, {
+        '.publisher/PIN': {
+          ...pin,
+          capabilities: [...new Set([...pin.capabilities, 'dormantAssociationsV1'])],
+        },
+      });
+      f.options.aliases = { 700: { to: 200, kind: 'sandbox' } };
+      const reader = (text: string): Tooltip =>
+        kind === 'association'
+          ? { ...f.doc(2000, text), associated: [{ hash: 700, kind: 'related' as const }] }
+          : f.doc(2000, `${kind}\n${text}`);
+      expect((await f.publish(B, f.doc(200), f.doc(2001))).status).toBe('done');
+      expect((await f.publish(C, reader('Own'))).status).toBe('done');
+      const before = f.live();
+      f.lose(200, 2002);
+      f.options.aliases = {};
+      const gone = [f.confirm(f.doc(200))];
+      const edits = [f.doc(2001, 'Again'), ...(when === 'edited' ? [reader('Edited')] : [])];
+      const { status, held } = await f.removal(E, gone, ...edits);
+      expect(status).toBe('done');
+      expect(held).toMatchObject([
+        {
+          hash: 200,
+          code: 'refused',
+          reason: `Filler 2000 (2000) still ${kind === 'association' ? 'associates' : 'imports'} this text. Change it, or remove it too, and publish that before or together with this removal.`,
+        },
+      ]);
+      expect(f.live()[2001]).toMatchObject({ editor: { en: { main: 'Again' } } });
+      if (when === 'edited')
+        expect(f.live()[2000]).toMatchObject({
+          editor: { en: { main: expect.stringContaining('Edited') } },
+        });
+      expect(f.without(f.live(), 2000, 2001)).toBe(f.without(before, 2000, 2001));
+      expect(await f.removal(G, gone, f.doc(2000, 'Free'))).toMatchObject({ status: 'done' });
+      for (const hash of [200, 700]) expect(f.live()).not.toHaveProperty(String(hash));
+    },
+  );
+
+  it('removed: a member waits for a tooltip that reads its own sandbox pointer', async () => {
+    const f = await removedSetup();
+    f.options.aliases = { 701: { to: 124, kind: 'sandbox' } };
+    expect((await f.publish(B, f.doc(123), f.doc(200))).status).toBe('done');
+    expect((await f.publish(C, f.doc(2000, 'import main from 701\nOwn'))).status).toBe('done');
+    const before = f.live();
+    expect(before).toMatchObject({ 701: { aliasOf: 123 } });
+    f.lose(124);
+    f.options.aliases = {};
+    f.remove(f.doc(124, 'Text 123'));
+    const member = f.confirm(f.doc(124, 'Text 123'));
+    const { status, held } = await f.removal(E, [member], f.doc(200, 'Again'));
+    expect(status).toBe('done');
+    expect(held).toMatchObject([{ hash: 124, code: 'refused' }]);
+    expect(held![0]!.reason).toContain('Filler 2000 (2000) still imports this text.');
+    expect(f.without(f.live(), 200)).toBe(f.without(before, 200));
+  });
+
+  it('removed: one held removal holds only what really reads it', async () => {
+    const f = await removedSetup();
+    f.options.aliases = { 700: { to: 2006, kind: 'sandbox' } };
+    expect(
+      (
+        await f.publish(
+          B,
+          f.doc(200),
+          f.doc(2000, 'import main from 200\nOwn'),
+          f.doc(2003, 'import main from 2004\nOwn'),
+          f.doc(2004),
+          f.doc(2005),
+          f.doc(2006),
+        )
+      ).status,
+    ).toBe('done');
+    // Its published text reads a pointer the item list no longer has.
+    expect((await f.publish(C, f.doc(2002, 'import main from 700\nOwn'))).status).toBe('done');
+    f.lose(200, 2002, 2005);
+    f.options.aliases = {};
+    const gone = [f.confirm(f.doc(200)), f.confirm(f.doc(2005))];
+    gone.push(f.confirm(f.doc(2002, 'import main from 700\nOwn')));
+    // 2000 still reads 200. The other two removals, an edit, and a new tooltip go on.
+    const result = await f.removal(E, gone, f.doc(2003, 'Edited'), f.doc(2001, 'New'));
+    expect(result.status).toBe('done');
+    expect(result.held).toMatchObject([{ hash: 200, code: 'refused' }]);
+    expect(result.held).toHaveLength(1);
+    expect(f.live()).toHaveProperty('200');
+    for (const hash of [2002, 2005]) expect(f.live()).not.toHaveProperty(String(hash));
+    expect(f.live()).toMatchObject({
+      2001: { editor: { en: { main: 'New' } } },
+      2003: { editor: { en: { main: 'Edited' } } },
+    });
+  });
+
+  it('removed: a removal still waits for the edit that stops reading it', async () => {
+    const f = await removedSetup();
+    const reader = f.doc(2000, 'import main from 200\nOwn');
+    expect((await f.publish(B, f.doc(200), reader, f.doc(2001))).status).toBe('done');
+    f.lose(200);
+    const archived = f.confirm(f.doc(200));
+    const changed = f.doc(2000, 'Free');
+    f.change(D, { 'tooltips/2000.json': changed });
+    const expected = {
+      200: await archivedReviewHash(archived),
+      // Reviewed at another text: the edit is held, and the removal with it.
+      2000: await publishableHash(f.doc(2000, 'Other'), f.aliases()),
+      2001: await publishableHash(f.doc(2001), f.aliases()),
+    };
+    await f.request(C, [200, 2000, 2001], expected, { selection: 'whole' });
+    await f.pub.run();
+    expect(f.log(C)).toMatchObject({
+      held: [
+        { hash: 200, code: 'dependency', on: 2000 },
+        { hash: 2000, code: 'changed' },
+      ],
+    });
+    expect(f.live()).toHaveProperty('200');
+  });
+
+  it('removed: a frame copy holds its entry without any alias groups', async () => {
+    const f = await removedSetup();
+    f.options.aliases = { 800: { to: 200, kind: 'frame' } };
+    f.options.facts[800] = { name: 'Frame copy', type: 'Weapon Frame' };
+    f.items[800] = { ...f.items[200]!, hash: 800, name: 'Frame copy' };
+    expect((await f.publish(B, f.doc(200), f.doc(2000))).status).toBe('done');
+    const head = f.git.head(D)!;
+    const tree = f.git.tree(head);
+    delete tree['config/alias-groups.json'];
+    f.git.cas(D, head, f.git.commit(head, tree, 'No alias groups'));
+    expect(data(f, 'config/alias-groups.json')).toBeUndefined();
+    f.lose(200);
+    f.options.aliases = {};
+    const { held } = await f.removal(C, [f.confirm(f.doc(200))], f.doc(2000, 'Again'));
+    expect(held).toMatchObject([{ hash: 200, code: 'refused' }]);
+    expect(held![0]!.reason).toContain('for Frame copy (800), which no longer belongs with it.');
+    expect(f.live()).toMatchObject({ 800: { aliasOf: 200 }, 200: { editor: {} } });
+  });
+
+  /** The generator names no half of a pair it does not have. */
+  it.each([
+    ['the base', [2000]],
+    ['the enhanced version', [2001]],
+    ['both halves', [2000, 2001]],
+  ])('removed: %s of a pair leaves alone', async (_name, lost) => {
+    const f = await removedSetup();
+    f.items[2000] = { ...f.items[2000]!, enhancedHash: 2001 } as (typeof f.items)[string];
+    f.items[2001] = {
+      ...f.items[2001]!,
+      categoryId: 'weapon-trait-enhanced',
+      isEnhanced: true,
+      baseHash: 2000,
+    };
+    expect((await f.publish(B, f.doc(2000), f.doc(2001), f.doc(2002))).status).toBe('done');
+    const before = f.live();
+    const rows = [2000, 2001];
+    const published = f.outputs(rows);
+    f.lose(...lost);
+    if (f.items[2000]) delete (f.items[2000] as { enhancedHash?: number }).enhancedHash;
+    if (f.items[2001]) delete f.items[2001]!.baseHash;
+    expect((await f.publish(C, f.doc(2002, 'Again'))).status).toBe('done');
+    expect(f.gone()).toEqual(lost);
+    expect(f.without(f.live(), 2002)).toBe(f.without(before, 2002));
+    expect(f.outputs(rows)).toEqual(published);
+    const result = await f.removal(
+      E,
+      lost.map((hash) => f.confirm(f.doc(hash))),
+    );
+    expect(result).toMatchObject({ status: 'done' });
+    expect(result.held ?? []).toEqual([]);
+    expect(f.without(f.live(), 2002)).toBe(f.without(before, 2002, ...lost));
+  });
+
+  it('removed: a base waits for an enhanced version that imports its text', async () => {
+    const f = await removedSetup();
+    expect((await f.publish(B, f.doc(2000), f.doc(2001, 'import main from 2000'))).status).toBe(
+      'done',
+    );
+    f.lose(2000);
+    const { held } = await f.removal(C, [f.confirm(f.doc(2000))], f.doc(2002));
+    expect(held).toMatchObject([{ hash: 2000, code: 'refused' }]);
+    expect(held![0]!.reason).toContain('Filler 2001 (2001) still imports this text.');
+  });
+
   it('removed: nothing is listed or taken out while too many perks are missing at once', async () => {
     const f = await removedSetup();
     expect((await f.publish(B, f.doc(200), f.doc(2010))).status).toBe('done');
@@ -2135,6 +2339,17 @@ export function registerPublisherContractTests(
     await f.pub.run();
     expect(f.log(E)).toMatchObject({ status: 'stale' });
     expect(f.without(f.live(), 2010)).toBe(f.without(before, 2010));
+  });
+
+  it('removed: the reason blames the item list only while it is paused', async () => {
+    const f = await removedSetup();
+    expect((await f.publish(B, f.doc(200))).status).toBe('done');
+    f.lose(200);
+    // Another perk still names it, so it is not listed.
+    f.items[2000]!.baseHash = 200;
+    const { held } = await f.removal(C, [f.confirm(f.doc(200))], f.doc(2001));
+    expect(held).toMatchObject([{ hash: 200, reason: 'Saved text changed after review.' }]);
+    expect(f.live()).toHaveProperty('200');
   });
 
   it('removed: only a confirmed perk that is gone can be taken out, as it was reviewed', async () => {

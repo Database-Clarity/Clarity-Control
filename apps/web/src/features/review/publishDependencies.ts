@@ -105,6 +105,11 @@ interface PublishDependencyOptions {
   /** Ready Review comparisons. A row without a marker has an explicit undefined value. */
   published?: Readonly<Partial<Record<number, Tooltip | null | undefined>>>;
   projectDormantAssociations?: boolean;
+  /**
+   * The published pointers, where the live rows are at hand (the publisher). Each published read is
+   * then certain, and only real readers of a removal are tied to it.
+   */
+  livePointers?: Aliases;
 }
 
 export function publishDependencies(
@@ -112,7 +117,12 @@ export function publishDependencies(
   aliases: Aliases,
   pending: ReadonlySet<number>,
   selected: readonly Tooltip[],
-  { moves = {}, published = {}, projectDormantAssociations = false }: PublishDependencyOptions = {},
+  {
+    moves = {},
+    published = {},
+    projectDormantAssociations = false,
+    livePointers,
+  }: PublishDependencyOptions = {},
 ): Map<number, number[]> {
   const result = new Map<number, Set<number>>(selected.map((t) => [t.hash, new Set()]));
   const active = selected.filter((tooltip) => !isMovedInactive(tooltip.hash, moves));
@@ -146,13 +156,14 @@ export function publishDependencies(
     }
     tooltipReads(
       live,
-      aliases,
+      livePointers ?? aliases,
       selected.flatMap(({ hash }) => (published[hash] ? [published[hash]] : [])),
       (reader, source, hash) => {
         for (const target of [removedBy.get(source), removedBy.get(hash)])
           if (target !== undefined && target !== reader) result.get(target)!.add(reader);
         // The archived source stores raw references; the live export may have used an alias
         // that no longer exists. Only a read of the sole removal key can be ordered directly.
+        if (livePointers) return;
         if (![1, 2, 3].includes(source) && !(removedBy.size === 1 && removedBy.has(source)))
           uncertain.add(reader);
       },
