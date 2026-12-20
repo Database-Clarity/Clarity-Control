@@ -27270,7 +27270,7 @@ function waitingRows(aliases, live) {
   }
   return waiting;
 }
-function keptRows(groups, aliases, live, entries, merged) {
+function keptRows(groups, aliases, shown, live, entries, merged) {
   const kept = new Set(
     Object.entries(groups ?? {}).flatMap(
       ([main2, { members: members3 }]) => members3.filter(
@@ -27291,12 +27291,14 @@ function keptRows(groups, aliases, live, entries, merged) {
     const target = "aliasOf" in row ? merged[String(row.aliasOf)] : row;
     if (!isRecord(target) || "aliasOf" in target) return false;
     let hash2 = Number(key);
-    while (hash2 !== void 0 && !kept.has(hash2)) hash2 = aliases[hash2]?.to;
+    while (hash2 !== void 0 && !kept.has(hash2)) hash2 = shown[hash2]?.to;
     return hash2 !== void 0;
   };
 }
 function mergeLivePerks(live, entries, picks, groups, removed, grouped) {
   const merged = { ...live, ...entries };
+  const current2 = () => groups?.aliases ?? picks?.aliases ?? {};
+  const composed = current2();
   if (removed) {
     const keep2 = (view) => ({
       ...view,
@@ -27305,11 +27307,11 @@ function mergeLivePerks(live, entries, picks, groups, removed, grouped) {
     picks &&= keep2(picks);
     groups &&= keep2(groups);
   }
-  const keeps = keptRows(grouped, groups?.aliases ?? picks?.aliases ?? {}, live, entries, merged);
+  const keeps = keptRows(grouped, composed, current2(), live, entries, merged);
   for (const key of picks?.keys ?? []) {
     if (Object.hasOwn(entries, key) || keeps(key)) continue;
-    const current2 = merged[key];
-    if (isRecord(current2) && !("aliasOf" in current2)) continue;
+    const current3 = merged[key];
+    if (isRecord(current3) && !("aliasOf" in current3)) continue;
     const stub = aliasStub(key, picks.aliases, picks.catalog);
     const target = stub && merged[String(stub.aliasOf)];
     if (stub && isRecord(target) && !("aliasOf" in target)) merged[key] = stub;
@@ -28264,14 +28266,17 @@ function applyInactiveLive(perks, moves, hashes, aliases, previous = perks) {
     if (!isMovedInactive(hash2, selected)) continue;
     if ([1, 2, 3].includes(hash2))
       throw new Error(`Global tooltip ${hash2} is a required output input`);
-    erase(hash2);
+    const gone = /* @__PURE__ */ new Set([hash2]);
     if (resolveAlias(hash2, aliases) === hash2) {
-      for (const [stub, value2] of Object.entries(result))
-        if (record3(value2) && value2.aliasOf === hash2 || // A clear takes only its own stubs: a row with its own text is another publication,
+      for (const stub of Object.keys(result))
+        if (Object.hasOwn(aliases, stub) && // A clear takes only its own stubs: a row with its own text is another publication,
         // unless the perk is grouped with this entry and only waited for it to publish.
-        (!selected[key].cleared || aliases[stub]?.kind === "name") && Object.hasOwn(aliases, stub) && resolveAlias(Number(stub), aliases) === hash2)
-          erase(Number(stub));
+        (!selected[key].cleared || aliases[stub].kind === "name") && resolveAlias(Number(stub), aliases) === hash2)
+          gone.add(Number(stub));
     }
+    for (const [stub, value2] of Object.entries(result))
+      if (record3(value2) && gone.has(Number(value2.aliasOf))) gone.add(Number(stub));
+    gone.forEach(erase);
   }
   for (const key of Object.keys(moves)) if (!Object.hasOwn(result, key)) removed.add(Number(key));
   if (!removed.size) return result;
@@ -37903,7 +37908,7 @@ async function heldRows(inputs, payload) {
   }
   return [...held.values()].sort((a, b) => a.hash - b.hash);
 }
-function retainedReaders({ tree, aliases, moves, publishedAssociations, waiting }, document, kept, stays, saved) {
+function retainedReaders({ tree, aliases, moves, publishedAssociations, waiting, isPointer }, document, kept, stays, saved) {
   const removals = new Set(kept.filter((hash2) => isMovedInactive(hash2, moves)));
   const dropped = /* @__PURE__ */ new Map();
   const joining = [...waiting ?? []].filter(
@@ -37928,7 +37933,7 @@ function retainedReaders({ tree, aliases, moves, publishedAssociations, waiting 
   const kind2 = (hash2) => moves[hash2]?.cleared ? "cleared" : "inactive";
   for (const path of Object.keys(tree)) {
     const reader = Number(/^live\/tooltips\/(\d+)\.json$/.exec(path)?.[1]);
-    if (!Number.isInteger(reader) || !stays(reader)) continue;
+    if (!Number.isInteger(reader) || !stays(reader) || isPointer?.(reader)) continue;
     const live = document("live/tooltips", reader);
     if (!live) continue;
     for (const hash2 of publishedAssociations?.(reader) ?? live.associated.map((entry) => entry.hash)) {
