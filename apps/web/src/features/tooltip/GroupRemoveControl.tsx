@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { sharedSandboxPerks } from '@clarity/core';
+import { resolveAlias, sharedSandboxPerks } from '@clarity/core';
 import { apiUrl } from '../../services/api';
 import { getAliasGroupsHead, removeGroupMember } from '../../services/aliasGroups';
 import { useAuthStore } from '../../stores/auth';
@@ -8,9 +8,11 @@ import { Popover } from '../../ui/Popover';
 import styles from './InactiveMoveControl.module.scss';
 
 /**
- * Maintainers take one member out of its accepted group (never the main entry), with an in-place confirm.
- * A member whose sandbox perk another inventory item shares stays grouped (owner 2026-11-23);
- * the row says so instead of offering the action, and the Worker refuses it the same way.
+ * Maintainers take one member out of its accepted group (never the main entry), with an in-place
+ * confirm, also when Bungie changed it or its main entry so that they no longer fit.
+ * A member that fits and whose sandbox perk another inventory item shares stays grouped (owner
+ * 2026-11-23), unless it was joined by hand (owner 2026-12-20); the row says so instead of offering the action,
+ * and the Worker refuses it the same way.
  */
 export function GroupRemoveControl({
   hash,
@@ -29,13 +31,12 @@ export function GroupRemoveControl({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const savingRef = useRef(false);
-  const canonical = data?.aliases[hash]?.kind === 'name' ? data.aliases[hash]!.to : undefined;
-  const group = canonical === undefined ? undefined : data?.bundle.aliasGroups?.groups[canonical];
-  const allowed =
-    !!apiUrl &&
-    user?.role === 'maintainer' &&
-    !!group?.members.includes(hash) &&
-    hash !== canonical;
+  const groups = data?.bundle.aliasGroups;
+  const main = Object.entries(groups?.groups ?? {}).find(
+    ([key, { members }]) => members.includes(hash) && key !== String(hash),
+  )?.[0];
+  const canonical = main === undefined ? undefined : Number(main);
+  const allowed = !!apiUrl && user?.role === 'maintainer' && canonical !== undefined;
   useEffect(() => {
     setHead(null);
     setError(null);
@@ -64,7 +65,8 @@ export function GroupRemoveControl({
     data.generatorAliases ?? data.aliases,
     data.sandboxConflicts ?? {},
   );
-  if (shared.length)
+  const target = resolveAlias(hash, data.aliases);
+  if (shared.length && target === canonical && !groups?.joined?.[hash])
     return (
       <span title={`Another item also uses sandbox perk ${shared.join(', ')}`}>
         Can't remove: shared sandbox perk
@@ -103,6 +105,16 @@ export function GroupRemoveControl({
     }
   };
   const label = 'Remove from group';
+  const elsewhere = target !== hash && target !== canonical;
+  const outcome = elsewhere
+    ? `The game data now shows it as ${data.items[target]?.name ?? 'Tooltip'} (${target}), so it gets no text of its own. Apps show that entry's text for it once that entry is published.`
+    : data.bundle.tooltips[hash]
+      ? 'It becomes its own entry and keeps its own saved text.'
+      : `It becomes its own entry and starts with a copy of the group's text in every language.${
+          data.items[hash]
+            ? ''
+            : ' It is no longer in the game data, so the next publish takes it out of the published files.'
+        }`;
   return (
     <Popover
       label={label}
@@ -118,10 +130,7 @@ export function GroupRemoveControl({
       {(close) => (
         <div className={styles.confirm}>
           <strong>Remove {name.trim() || `Tooltip ${hash}`} from the group?</strong>
-          <p>
-            It becomes its own entry and starts with a copy of the group's text in every language.
-            Its sandbox perks stay with it. Automatic grouping will not add it back.
-          </p>
+          <p>{outcome} Its sandbox perks stay with it. Automatic grouping will not add it back.</p>
           {error && (
             <p role="alert" className={styles.error}>
               {error}

@@ -47,6 +47,8 @@ export interface PendingTooltip {
   /** The removal is of cleared English text, not of a move to Inactive. */
   cleared?: true;
   inactiveAliases?: number[];
+  /** Perks that share this text since a maintainer joined them, or that still show their own. */
+  joined?: number[];
   /** The pending definition of a global row. */
   part?: GlobalPart;
   /** Only translations wait here: folded for editors, published by the translators. */
@@ -189,6 +191,7 @@ async function computePending(
 ): Promise<PendingTooltip[]> {
   const maintainer = isMaintainer();
   const moves = data.bundle.inactiveMoves ?? {};
+  const groups = data.bundle.aliasGroups;
   const sources = { ...data.bundle.tooltips };
   for (const key of Object.keys(moves)) {
     const hash = resolveAlias(Number(key), data.aliases);
@@ -229,7 +232,18 @@ async function computePending(
     const clearing = cleared.has(tooltip.hash);
     const removing = clearing || isMovedInactive(tooltip.hash, moves);
     const saved = digests[index];
-    if ((removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker) return null;
+    // The bundle drops the marker of a perk that live shows as a pointer: a grouped perk that
+    // has one still shows its own text, until this entry is published.
+    const joined = (groups?.groups[tooltip.hash]?.members ?? []).filter(
+      (hash) =>
+        data.aliases[hash]?.to === tooltip.hash &&
+        (groups!.joined?.[hash] || data.bundle.pushed[hash] !== undefined),
+    );
+    const waiting =
+      pushedMarker === data.bundle.pushed[tooltip.hash] &&
+      joined.some((hash) => data.bundle.pushed[hash] !== undefined);
+    if ((removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker && !waiting)
+      return null;
     const item = data.items[tooltip.hash];
     const categoryId = item?.categoryId ?? tooltip.custom?.categoryId ?? 'other';
     const category = categories.get(categoryId);
@@ -247,7 +261,8 @@ async function computePending(
       pushedMarker === data.bundle.pushed[tooltip.hash] &&
       !removing &&
       !restoring &&
-      !inactiveAliases.length;
+      !inactiveAliases.length &&
+      !joined.length;
     return {
       tooltip,
       name: item?.name ?? tooltip.custom?.name ?? `Tooltip ${tooltip.hash}`,
@@ -258,6 +273,7 @@ async function computePending(
         !removing &&
         !restoring &&
         !inactiveAliases.length &&
+        !joined.length &&
         pushedMarker !== undefined &&
         saved.bare === pushedMarker,
       isNew: pushedMarker === undefined,
@@ -270,6 +286,7 @@ async function computePending(
           : {}),
       ...(clearing ? { cleared: true as const } : {}),
       ...(inactiveAliases.length ? { inactiveAliases } : {}),
+      ...(joined.length ? { joined } : {}),
       ...(translationOnly
         ? listed
           ? { translationOnly: true as const }

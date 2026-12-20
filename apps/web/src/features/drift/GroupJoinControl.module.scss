@@ -1,0 +1,12 @@
+// Both texts, then each enhanced pair below a small heading.
+.texts {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+
+  h3 {
+    margin: 0 0 4px;
+    font-size: inherit;
+    font-weight: 600;
+  }
+}

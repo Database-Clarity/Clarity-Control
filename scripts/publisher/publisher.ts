@@ -74,6 +74,7 @@ import {
   withEnhancedOriginFacts,
   type InactiveMoves,
   mergeLivePerks,
+  waitingRows,
   isTextlessDescription,
   tooltipSchema,
   permissionsSchema,
@@ -179,8 +180,11 @@ import {
 import {
   changesPublished,
   composedEnhancedPairRewrites,
+  changesDeparted,
+  clearedPointerMessage,
   departedMainMessage,
   type DepartedMains,
+  type DepartedPerk,
   heldRows,
   keptPayload,
   sameHeld,
@@ -634,13 +638,14 @@ export class Publisher {
     );
   }
   /**
-   * Main entries whose published stubs still show their text on perks that do not belong with them
-   * any more: the members of a main entry that no longer fits its group, and perks a maintainer
-   * took out that have not published their own text. Read from the live rows. A member that
-   * changed itself keeps following a main entry that still fits.
+   * Main entries whose publish would change the text of perks that do not belong with them: the
+   * members of a main entry that no longer fits its group, perks a maintainer took out that have
+   * not published their own text, perks that wait for another main entry's publish, and members
+   * the generator points at another entry. Read from the live rows. A member that changed itself
+   * keeps following a main entry that still fits.
    */
   private departedMains(tree: Tree, perks: LegacyInput['perks']): DepartedMains {
-    const showing = new Map<number, { hash: number; grouped: boolean }[]>();
+    const showing = new Map<number, DepartedPerk[]>();
     const raw = this.read<unknown>(tree, aliasGroupsPath);
     if (raw === undefined) return showing;
     const { aliases, issues } = Publisher.composedAt(
@@ -649,23 +654,30 @@ export class Publisher {
       this.read<unknown>(tree, sandboxPointersPath),
     );
     const config = aliasGroupsSchema.parse(raw);
-    const grouped = new Set(
-      issues.flatMap(({ canonical, member }) =>
-        member === undefined ? config.groups[canonical]!.members : [],
+    const home = new Map(
+      Object.entries(config.groups).flatMap(([main, { members }]) =>
+        members.map((hash) => [hash, Number(main)] as const),
       ),
     );
-    const removed = Object.keys(config.removed ?? {}).map(Number);
+    const changedMains = new Set(
+      issues.flatMap(({ canonical, member }) => (member === undefined ? canonical : [])),
+    );
+    const listed = [...home.keys(), ...Object.keys(config.removed ?? {}).map(Number)];
     let fitting: Aliases | undefined;
-    for (const hash of [...new Set([...grouped, ...removed])].sort((a, b) => a - b)) {
+    for (const hash of [...new Set(listed)].sort((a, b) => a - b)) {
       const row = perks[hash];
-      // A perk with an alias gets its pointer from it. One taken out that Bungie removed loses
-      // its row with the next publish.
-      if (!row || !('aliasOf' in row) || row.aliasKind !== 'name' || aliases[hash]) continue;
-      if (!grouped.has(hash) && !this.options.facts[hash]) continue;
+      if (!row || !('aliasOf' in row) || row.aliasKind !== 'name') continue;
+      const main = resolveAlias(row.aliasOf, aliases);
+      const clearedBy = resolveAlias(hash, aliases);
+      if (clearedBy === main) continue;
+      // One taken out that Bungie removed loses its row with the next publish.
+      if (!home.has(hash) && !this.options.facts[hash]) continue;
+      const grouped = home.get(hash) === row.aliasOf;
+      if (grouped && !changedMains.has(row.aliasOf) && !this.options.aliases[hash]) continue;
       fitting ??= fittingAliases(this.options.aliases, config, this.options.aliasFacts!.items!);
-      if (resolveAlias(hash, fitting) === row.aliasOf) continue;
-      const list = showing.get(row.aliasOf) ?? [];
-      showing.set(row.aliasOf, [...list, { hash, grouped: grouped.has(hash) }]);
+      if (resolveAlias(hash, fitting) === resolveAlias(main, fitting)) continue;
+      const perk = { hash, grouped, clearedBy, shown: row.aliasOf };
+      showing.set(main, [...(showing.get(main) ?? []), perk]);
     }
     return showing;
   }
@@ -2065,6 +2077,8 @@ export class Publisher {
         moves,
         facts: publisher.options.facts,
         departedMains: publisher.departedMains(tree, liveInput.perks),
+        waiting: waitingRows(aliases, liveInput.perks),
+        isPointer: (hash) => 'aliasOf' in (liveInput.perks[hash] ?? {}),
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
         ...(associationParent && {
           checkAssociations: (document: Tooltip) =>
@@ -3558,6 +3572,10 @@ export class Publisher {
       tooltips.map((t) => t.hash),
       aliases,
     );
+    const pointer = tooltips.find(
+      ({ hash }) => moves[hash]?.cleared && 'aliasOf' in (inPlace.baseline.perks[hash] ?? {}),
+    );
+    if (pointer) return { error: clearedPointerMessage(pointer.hash), proposalRejected: true };
     const active = tooltips.filter((t) => !isMovedInactive(t.hash, moves));
     if (active.some(isTextlessDescription))
       return { error: 'Tooltip has no text to publish', proposalRejected: true };
@@ -3586,8 +3604,8 @@ export class Publisher {
     const selected = new Set(tooltips.map(({ hash }) => hash));
     for (const [main, showing] of this.departedMains(tree, inPlace.baseline.perks)) {
       const document = tooltips.find(({ hash }) => hash === main);
-      const left = showing.filter((perk) => !selected.has(perk.hash));
-      if (document && left.length && changesPublished(this, tree, document, allMoves))
+      const left = showing.filter((perk) => !selected.has(perk.clearedBy));
+      if (document && changesDeparted(this, tree, document, allMoves, left))
         return { error: departedMainMessage(main, left, this.options.facts), retryable: true };
     }
     // The data head can advance after the Worker signs. In particular, stale

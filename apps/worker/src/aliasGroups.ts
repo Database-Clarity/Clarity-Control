@@ -12,11 +12,16 @@ import {
   effectiveAliases,
   pinVersion,
   emptyAliasGroups,
+  forgetJoined,
   hashSchema,
   historicalCategoryKey,
+  inactiveMovesPath,
+  isMovedInactive,
   languages,
+  markupImports,
   pushedSchema,
   resolveAlias,
+  sameGroupText,
   sandboxConflictsSchema,
   sharedSandboxPerks,
   sandboxPointersPath,
@@ -29,6 +34,7 @@ import {
   type AliasGroups,
   type AliasGroupsResponse,
   type AliasItems,
+  type AliasJoinPreview,
   type Aliases,
   type SandboxConflicts,
   type SandboxPointers,
@@ -38,6 +44,7 @@ import { aliasInputs, checkGroupedItems, scopedAliases } from './catalog.js';
 import { exporter, publisherPinPath } from './elementTags.js';
 import { RefRace, type GitHub, type RepoFile } from './github.js';
 import { body, HttpError, json, upstreamJson } from './http.js';
+import { storedInactiveMoves } from './inactiveMoves.js';
 import { permissions, requireAccess } from './permissions.js';
 import { storedSandboxPointers } from './sandboxPointers.js';
 import type { Identity } from './types.js';
@@ -123,6 +130,12 @@ const tooltipPath = (hash: number | string) => `tooltips/${hash}.json`;
 const retainedPath = (archive: AliasGroupArchive, hash: string) =>
   `${archive.path.slice(0, -5)}/${hash}.json`;
 
+/** Metadata and associations are part of a selected document too. */
+const metadata = (value: Tooltip | null) => value && { ...value, hash: 0, text: {} };
+const sameCellText = (a: Tooltip['text']['en'], b: Tooltip['text']['en']) =>
+  a?.text === b?.text &&
+  stableStringify(a?.numbers ?? null) === stableStringify(b?.numbers ?? null);
+
 /** Selection retains a complete member document. Acknowledgement cannot drop a locale. */
 function checkSelection(
   canonical: number,
@@ -144,15 +157,8 @@ function checkSelection(
           422,
           `Canonical ${canonical} lacks ${lang} from ${hash}; author it before grouping`,
         );
-      if (
-        entry.text.trim() &&
-        (entry.text !== selected?.text ||
-          stableStringify(entry.numbers ?? null) !== stableStringify(selected?.numbers ?? null))
-      )
-        conflict = true;
+      if (entry.text.trim() && !sameCellText(entry, selected)) conflict = true;
     }
-    // Metadata and associations are part of the selected document too.
-    const metadata = (value: Tooltip | null) => value && { ...value, hash: 0, text: {} };
     if (stableStringify(metadata(other)) !== stableStringify(metadata(chosen))) conflict = true;
   }
   if (
@@ -300,20 +306,49 @@ async function commitDecisions(
   }
 }
 
-/** Whether a group's main entry itself no longer fits it (its members' facts do not matter). */
+/** Whether a group's main entry changed so that this member does not belong with it any more. */
 function mainChanged(
   canonical: number,
+  member: number,
   group: AliasGroups['groups'][string],
   generated: Aliases,
   items: AliasItems,
 ) {
   const only = <T>(values: Readonly<Record<string, T>>) =>
-    Object.hasOwn(values, canonical) ? { [canonical]: values[canonical]! } : {};
+    Object.fromEntries(
+      [canonical, member].flatMap((hash) =>
+        Object.hasOwn(values, hash) ? [[hash, values[hash]!]] : [],
+      ),
+    );
   return effectiveAliases(
     only(generated),
-    { version: 1, groups: { [canonical]: group }, rejected: {} },
+    {
+      version: 1,
+      groups: { [canonical]: { ...group, members: [canonical, member] } },
+      rejected: {},
+    },
     only(items),
   ).issues.some((issue) => issue.member === undefined);
+}
+
+/** The members of every group that pairs with these perks, by base pointer or by name, also
+ * through generator aliases. */
+function pairedMembers(
+  hashes: readonly number[],
+  config: AliasGroups,
+  generated: Aliases,
+  items: AliasItems,
+): number[] {
+  const reach = new Set(hashes);
+  for (const key of Object.keys(generated))
+    if (reach.has(resolveAlias(Number(key), generated))) reach.add(Number(key));
+  const named = (hash: number) => items[hash]?.name.trim().toLowerCase();
+  const names = new Set([...reach].map(named));
+  return Object.values(config.groups).flatMap(({ members }) =>
+    members.some((hash) => reach.has(items[hash]?.baseHash ?? -1) || names.has(named(hash)))
+      ? members
+      : [],
+  );
 }
 
 /**
@@ -351,13 +386,28 @@ async function removeMember(
   const facts = itemSchema.optional().safeParse(items[member]);
   if (!facts.success || (facts.data && facts.data.hash !== member))
     throw new HttpError(409, 'Alias facts changed; reload and retry');
+  const generated = inputs.aliases as Aliases;
+  const related = pairedMembers(group.members, config, generated, items);
+  const scope = (groups: AliasGroups) => {
+    const composed = scopedAliases(inputs, groups, picks);
+    composed.extend([...group.members, ...related]);
+    return composed;
+  };
+  let prior: ReturnType<typeof scope> | undefined;
+  // A perk that still fits shares its sandbox perk, so it stays, unless it was joined by hand.
+  // One that no longer fits behaves differently from this group: what it shares elsewhere does
+  // not matter (owner 2026-12-20).
   const shared = sharedSandboxPerks(
     member,
     facts.data ? { [member]: facts.data } : {},
-    inputs.aliases as Aliases,
+    generated,
     inputs.conflicts as SandboxConflicts,
   );
-  if (shared.length)
+  if (
+    shared.length &&
+    !config.joined?.[member] &&
+    resolveAlias(member, (prior = scope(config)).aliases) === canonical
+  )
     throw new HttpError(
       422,
       `Sandbox perk ${shared.join(', ')} is shared with another inventory item; ${member} stays grouped`,
@@ -379,6 +429,7 @@ async function removeMember(
   );
   const own = tooltip(existing, member);
   const next: AliasGroups = { ...config, groups: { ...config.groups } };
+  forgetJoined(next, [member]);
   const writes: Record<string, unknown> = {},
     blobRefs: Record<string, string> = {};
   next.removed = {
@@ -393,10 +444,12 @@ async function removeMember(
   // Every language with its stamps, so no translation turns outdated. A group without a
   // document leaves the member without one. A main entry that no longer fits its group may
   // already be saved as another perk: apps show its published text for the member.
-  const changedMain = mainChanged(canonical, group, inputs.aliases as Aliases, items);
+  const changedMain = mainChanged(canonical, member, group, generated, items);
   const published = changedMain && markers[canonical] ? tooltip(snapshot, canonical) : null;
   const current = published ?? tooltip(source, canonical);
-  const copy: Tooltip | null = own ? null : current && { ...current, hash: member };
+  // The game data shows this one as another entry: it has no text of its own to start with.
+  const elsewhere = Object.hasOwn(generated, member);
+  const copy: Tooltip | null = own || elsewhere ? null : current && { ...current, hash: member };
   // The reviewed name and description belong to the canonical item: they only carry over when
   // the member's are the same.
   const reviewed = published
@@ -438,28 +491,14 @@ async function removeMember(
       next.archives = [...(next.archives ?? []), reduced];
     }
   }
-  // Revalidate what is left and every group that pairs with it, by base pointer or by name, also
-  // through generator aliases: removing a base member must not silently disable an accepted
-  // enhanced group.
-  const generated = inputs.aliases as Aliases;
-  const reach = new Set(group.members);
-  for (const key of Object.keys(generated))
-    if (reach.has(resolveAlias(Number(key), generated))) reach.add(Number(key));
-  const named = (hash: number) => items[hash]?.name.trim().toLowerCase();
-  const names = new Set([...reach].map(named));
-  const related = Object.values(config.groups).filter(({ members }) =>
-    members.some((hash) => reach.has(items[hash]?.baseHash ?? -1) || names.has(named(hash))),
-  );
-  const scope = (groups: AliasGroups) => {
-    const composed = scopedAliases(inputs, groups, picks);
-    composed.extend([...group.members, ...related.flatMap((other) => other.members)]);
-    return composed;
-  };
+  // Revalidate what is left and every group that pairs with it: removing a base member must not
+  // silently disable an accepted enhanced group.
   const { aliases: after, issues } = scope(next);
   // Perks that already left a group must not keep a maintainer from cleaning it up.
   if (issues.length) {
-    const prior = new Set(scope(config).issues.map((issue) => stableStringify(issue)));
-    const added = issues.filter((issue) => !prior.has(stableStringify(issue)));
+    prior ??= scope(config);
+    const known = new Set(prior.issues.map((issue) => stableStringify(issue)));
+    const added = issues.filter((issue) => !known.has(stableStringify(issue)));
     if (added.some(({ reason }) => reason.startsWith('Enhanced member no longer shares')))
       throw new HttpError(
         422,
@@ -468,12 +507,12 @@ async function removeMember(
     if (added.length)
       throw new HttpError(422, 'Operation would invalidate another accepted group', added);
   }
-  if (resolveAlias(member, after) !== member)
-    throw new HttpError(409, `The generator now aliases ${member}; it has no entry of its own`);
+  if (!elsewhere && resolveAlias(member, after) !== member)
+    throw new HttpError(409, `${member} has no entry of its own; reload and retry`);
   // The generator can alias the main entry to this member, which then already resolved to itself.
   // Work out the answer before the write: nothing may fail once it is saved.
   const before: Aliases =
-    resolveAlias(canonical, after) === member
+    elsewhere || resolveAlias(canonical, after) === member
       ? after
       : { ...after, [member]: { to: canonical, kind: 'name' } };
   const affectedCanonicals = affectedAliasCanonicals(before, after, items);
@@ -488,13 +527,334 @@ async function removeMember(
   } satisfies AliasGroupsResponse);
 }
 
+const joinIntentSchema = z.object({ member: hashSchema, canonical: hashSchema });
+type JoinIntent = z.infer<typeof joinIntentSchema>;
+
+/**
+ * A perk Bungie renamed joins the entry that already has its new name, with the enhanced versions
+ * that fit. The entry's saved text wins in every language; the perk's own file is archived, as an
+ * accept does. The fit rules are accept's (composeAliases). Like a removal it stays on the scoped
+ * alias path (Workers Free CPU), so it has no census of the tooltips that import the perk: the
+ * site names those, and the publisher holds a publish that would break one.
+ */
+async function planJoin(
+  github: GitHub,
+  user: Identity,
+  head: string,
+  { canonical, member }: JoinIntent,
+  config: AliasGroups,
+  picks: SandboxPointers | null,
+) {
+  const inputs = await aliasInputs(github);
+  const items = inputs.items as AliasItems;
+  const generated = inputs.aliases as Aliases;
+  const conflicts = inputs.conflicts as SandboxConflicts;
+  const named = (hash: number) => `${items[hash]?.name ?? 'Tooltip'} (${hash})`;
+  const refuse = (message: string, detail?: unknown): never => {
+    throw new HttpError(422, message, detail);
+  };
+  for (const hash of [member, canonical]) {
+    if (!Object.hasOwn(items, hash)) refuse(`Tooltip ${hash} is not in the game data`);
+    const facts = itemSchema.safeParse(items[hash]);
+    if (!facts.success || facts.data.hash !== hash)
+      throw new HttpError(502, `Invalid game data for tooltip ${hash}`);
+  }
+  const versions = (bases: readonly number[]) =>
+    Object.values(items).flatMap(({ hash, baseHash }) =>
+      baseHash !== undefined && bases.includes(baseHash) ? hash : [],
+    );
+  const own = versions([member]);
+  const others = versions(config.groups[canonical]?.members ?? [canonical]);
+  const home = new Map(
+    Object.entries(config.groups).flatMap(([main, { members }]) =>
+      members.map((hash) => [hash, Number(main)] as const),
+    ),
+  );
+  const touched = [...new Set([member, canonical, ...own, ...others])];
+  const reach = [
+    ...touched,
+    ...touched.flatMap((hash) => config.groups[home.get(hash) ?? -1]?.members ?? []),
+  ];
+  const related = pairedMembers(reach, config, generated, items);
+  const compose = (groups: AliasGroups) => {
+    const composed = scopedAliases(inputs, groups, picks);
+    composed.extend([...reach, ...related]);
+    return composed;
+  };
+  const prior = compose(config);
+  const entryOf = (hash: number) => resolveAlias(hash, prior.aliases);
+  if (entryOf(canonical) !== canonical)
+    refuse(`${named(canonical)} shows the text of ${named(entryOf(canonical))}; join that entry`);
+  if (entryOf(member) !== member)
+    refuse(
+      `${named(member)} already shows the text of ${named(entryOf(member))}. Reload the editor data`,
+    );
+  for (const hash of [member, canonical])
+    if (Object.hasOwn(conflicts, hash)) refuse(`${named(hash)} is a shared sandbox perk`);
+  /** The main entry of a group cannot leave it while others follow it. */
+  const requireFree = (hash: number) => {
+    const members = config.groups[hash]?.members.filter((other) => other !== hash);
+    if (members)
+      refuse(
+        `${named(hash)} is the main entry of its group. Take these perks out of it first: ${members.map(named).join(', ')}`,
+      );
+  };
+  requireFree(member);
+
+  // Which enhanced versions come along, and why the others stay.
+  const notes: string[] = [];
+  const stays = (hash: number, why: string) =>
+    notes.push(`The enhanced version ${named(hash)} keeps its own text: ${why}.`);
+  const targets = [...new Set(others.map(entryOf))];
+  const enhanced = targets.length === 1 ? targets[0]! : undefined;
+  let along: number[] = [];
+  for (const hash of own) {
+    if (entryOf(hash) === enhanced) continue;
+    if (enhanced === undefined)
+      stays(
+        hash,
+        `${named(canonical)} has ${targets.length ? 'several enhanced versions' : 'no enhanced version'}`,
+      );
+    else if (entryOf(hash) !== hash) stays(hash, `it belongs to ${named(entryOf(hash))}`);
+    else {
+      requireFree(hash);
+      along.push(hash);
+    }
+  }
+  const wanted = [member, canonical, ...(enhanced === undefined ? [] : [enhanced, ...along])];
+  const [movesFile, ...read] = await github.files(
+    [inactiveMovesPath, ...wanted.map(tooltipPath)],
+    head,
+  );
+  const files = new Map(wanted.map((hash, i) => [hash, read[i] ?? null]));
+  const saved = (hash: number) => tooltip(files.get(hash), hash);
+  const moves = storedInactiveMoves(movesFile);
+  /** The languages with a text that the entry lacks. */
+  const lost = (hash: number, main: number) => {
+    const text = saved(main)?.text ?? {};
+    return languages.filter(
+      (lang) => saved(hash)?.text[lang]?.text.trim() && !text[lang]?.text.trim(),
+    );
+  };
+  for (const hash of [member, canonical])
+    if (isMovedInactive(hash, moves)) refuse(`${named(hash)} is in Inactive. Move it out first`);
+  if (lost(member, canonical).includes('en'))
+    refuse(`${named(canonical)} has no English text yet. Write it first, or keep both entries`);
+  along = along.filter((hash) => {
+    const why = [hash, enhanced!].some((other) => isMovedInactive(other, moves))
+      ? 'one of the two is in Inactive'
+      : [hash, enhanced!].some((other) => Object.hasOwn(conflicts, other))
+        ? 'it is a shared sandbox perk'
+        : lost(hash, enhanced!).includes('en')
+          ? `${named(enhanced!)} has no English text`
+          : undefined;
+    if (why) stays(hash, why);
+    return !why;
+  });
+
+  const { groups } = config;
+  const made = {
+    by: { id: String(user.id), login: user.login },
+    at: new Date().toISOString(),
+  };
+  const attempt = (hashes: readonly number[]) => {
+    const pairs = [
+      { member, canonical },
+      ...hashes.map((hash) => ({ member: hash, canonical: enhanced! })),
+    ];
+    const next: AliasGroups = { ...config, groups: { ...groups } };
+    const changed = new Set<number>();
+    for (const pair of pairs) {
+      const old = home.get(pair.member);
+      // Its base kept it out of this group until now.
+      if (old === pair.canonical) {
+        if (files.get(pair.member)) changed.add(old);
+        continue;
+      }
+      if (old !== undefined) {
+        const members = next.groups[old]!.members.filter((hash) => hash !== pair.member);
+        if (members.length < 2) delete next.groups[old];
+        else next.groups[old] = { ...next.groups[old]!, members };
+        changed.add(old);
+      }
+      const group = next.groups[pair.canonical];
+      const members = [...(group?.members ?? [pair.canonical]), pair.member];
+      const basis = aliasGroupBasis(pair.canonical, members, items)!;
+      next.groups[pair.canonical] = { ...(group ?? { kind: 'S', ...made }), members, basis };
+      changed.add(pair.canonical);
+    }
+    next.joined = {
+      ...next.joined,
+      ...Object.fromEntries(pairs.map((pair) => [pair.member, made])),
+    };
+    if (next.removed) {
+      next.removed = { ...next.removed };
+      for (const pair of pairs) delete next.removed[pair.member];
+      if (!Object.keys(next.removed).length) delete next.removed;
+    }
+    return { pairs, next, changed, after: compose(next) };
+  };
+  if (prior.issues.some((issue) => issue.canonical === canonical && issue.member === undefined))
+    refuse(
+      `${named(canonical)} no longer fits its own group. Take these perks out of it first: ${groups[
+        canonical
+      ]!.members.filter((hash) => entryOf(hash) !== canonical)
+        .map(named)
+        .join(', ')}`,
+    );
+  let plan = attempt(along);
+  const follows = (hash: number) => resolveAlias(hash, plan.after.aliases);
+  const matches = (hash: number, main: number) =>
+    follows(hash) === main && sameGroupText(items[hash]!, items[main]!);
+  const misfits = along.filter((hash) => !matches(hash, enhanced!));
+  if (misfits.length) {
+    for (const hash of misfits) stays(hash, `it does not match ${named(enhanced!)} in the game`);
+    along = along.filter((hash) => !misfits.includes(hash));
+    plan = attempt(along);
+  }
+  if (!matches(member, canonical))
+    refuse(
+      `${named(member)} does not fit ${named(canonical)}: both need the same name, category, and kind in the game`,
+      plan.after.issues,
+    );
+  const known = new Set(prior.issues.map((issue) => stableStringify(issue)));
+  const added = plan.after.issues.filter((issue) => !known.has(stableStringify(issue)));
+  if (added.length) refuse('Operation would invalidate another accepted group', added);
+  const members = new Set(plan.pairs.map((pair) => pair.member));
+  for (const main of new Set(plan.pairs.map((pair) => pair.canonical)))
+    for (const { text } of Object.values(saved(main)?.text ?? {}))
+      for (const line of markupImports(text)) {
+        const from = Number(/ from (\d+) *$/.exec(line)?.[1]);
+        if (members.has(from))
+          refuse(`The text of ${named(main)} imports ${named(from)}. Change that text first`);
+      }
+  return {
+    ...plan,
+    notes,
+    files,
+    missing: [...new Set(plan.pairs.flatMap((pair) => lost(pair.member, pair.canonical)))],
+    /** Whether a saved text gives way that says something else than the entry. */
+    conflict: plan.pairs.some((pair) => {
+      const before = saved(pair.member);
+      const after = saved(pair.canonical);
+      return (
+        !!before &&
+        (stableStringify(metadata(before)) !== stableStringify(metadata(after)) ||
+          languages.some(
+            (lang) =>
+              before.text[lang]?.text.trim() && !sameCellText(before.text[lang], after?.text[lang]),
+          ))
+      );
+    }),
+    saved,
+    affectedCanonicals: affectedAliasCanonicals(prior.aliases, plan.after.aliases, items),
+  };
+}
+
+/** What a join would do, for its confirm: read at the head that the confirm then names. */
+async function previewJoin(
+  github: GitHub,
+  user: Identity,
+  head: string,
+  intent: JoinIntent,
+  config: AliasGroups,
+  picks: SandboxPointers | null,
+) {
+  const { pairs, saved, missing, notes } = await planJoin(
+    github,
+    user,
+    head,
+    intent,
+    config,
+    picks,
+  );
+  return json({
+    head,
+    pairs: pairs.map((pair) => ({
+      ...pair,
+      before: saved(pair.member),
+      after: saved(pair.canonical),
+    })),
+    missing,
+    notes,
+  } satisfies AliasJoinPreview);
+}
+
+async function joinMember(
+  github: GitHub,
+  user: Identity,
+  head: string,
+  op: Extract<AliasGroupOperation, { op: 'join' }>,
+  config: AliasGroups,
+  picks: SandboxPointers | null,
+) {
+  const answer = (value: Pick<AliasGroupsResponse, 'head' | 'config' | 'affectedCanonicals'>) =>
+    json({ ...value, issues: [] } satisfies AliasGroupsResponse);
+  // A retry after a lost response: the join is already saved, so answer it without writing.
+  if (config.groups[op.canonical]?.members.includes(op.member))
+    return answer({ head, config, affectedCanonicals: [] });
+  const plan = await planJoin(github, user, head, op, config, picks);
+  const along = plan.pairs.slice(1);
+  if (
+    stableStringify(along.map((pair) => pair.member).sort((a, b) => a - b)) !==
+      stableStringify([...(op.enhanced?.members ?? [])].sort((a, b) => a - b)) ||
+    (op.enhanced && op.enhanced.canonical !== along[0]?.canonical)
+  )
+    throw new HttpError(409, 'The enhanced versions changed since review; reload and retry');
+  if (plan.conflict && !op.acknowledgeConflicts)
+    throw new HttpError(
+      422,
+      `Another saved text gives way${plan.missing.length ? `, and the entry has no ${plan.missing.join(', ')} text` : ''}; acknowledge it`,
+    );
+  const { next, files } = plan;
+  const writes: Record<string, unknown> = {},
+    blobRefs: Record<string, string> = {};
+  const joining = new Set(plan.pairs.map((pair) => pair.member));
+  // Each changed group stays restorable: the originals it already keeps, and the joined perks'.
+  const kept = new Map<string, string>();
+  for (const main of plan.changed) {
+    const group = next.groups[main];
+    if (!group) continue;
+    const before = config.groups[main];
+    const old = before && restorationArchive(config, before.members);
+    const archive: AliasGroupArchive = {
+      path: `migration-archives/alias-groups/${head}/${main}.json`,
+      files: {},
+    };
+    for (const hash of group.members) {
+      const own = joining.has(hash) || !before ? files.get(hash)?.sha : undefined;
+      const sha = own ?? old?.files[hash];
+      if (sha === undefined && before && !joining.has(hash)) continue;
+      archive.files[hash] = sha ?? null;
+      if (sha && !own) kept.set(retainedPath(old!, String(hash)), sha);
+    }
+    if (!Object.keys(archive.files).length) continue;
+    writes[archive.path] = archive;
+    next.archives = [...(next.archives ?? []), archive];
+    for (const [hash, sha] of Object.entries(archive.files))
+      if (sha) blobRefs[retainedPath(archive, hash)] = sha;
+  }
+  const archives = Object.keys(writes);
+  const stored = await github.files([...archives, ...kept.keys()], head);
+  if (stored.slice(0, archives.length).some(Boolean))
+    throw new HttpError(409, 'Archive already exists; refusing to overwrite it');
+  if ([...kept.values()].some((sha, i) => stored[archives.length + i]?.sha !== sha))
+    throw new HttpError(409, 'Group archive is missing or changed');
+  writes[aliasGroupsPath] = aliasGroupsSchema.parse(next);
+  const commit = await commitDecisions(github, head, writes, 1, user, {
+    blobRefs,
+    deletions: [...joining].filter((hash) => files.get(hash)).map(tooltipPath),
+  });
+  return answer({ head: commit, config: next, affectedCanonicals: plan.affectedCanonicals });
+}
+
 /** One approval, one head, one atomic CAS. Ref races never replay an approval. */
 export async function aliasGroupsRoute(request: Request, github: GitHub, user: Identity) {
   const head = await github.head();
   requireAccess(await permissions(github, head), user, ['maintainer']);
   // The CAS head alone, for a single removal's confirm (no composed snapshot: Free CPU).
-  if (request.method === 'GET' && new URL(request.url).searchParams.has('head'))
-    return json({ head });
+  const query = new URL(request.url).searchParams;
+  if (request.method === 'GET' && query.has('head')) return json({ head });
   const input = request.method === 'POST' ? await body(request, aliasGroupsRequestSchema) : null;
   if (input && input.expectedHead !== head)
     throw new HttpError(409, 'Alias groups changed since review; reload and retry');
@@ -504,6 +864,17 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
   );
   const config = storedAliasGroups(stored);
   const only = input?.ops.length === 1 ? input.ops[0] : undefined;
+  if (only?.op === 'join' || (!input && query.has('join'))) {
+    // Older publishers turn the joined perk's row into a pointer with any publish.
+    requirePublisher(pin, 2, 'Joining perks needs the updated publisher');
+    const picks = storedSandboxPointers(picksFile);
+    if (only?.op === 'join') return joinMember(github, user, head, only, config, picks);
+    const [member, canonical] = ['join', 'to'].map((name) => Number(query.get(name) || NaN));
+    const intent = joinIntentSchema.safeParse({ member, canonical });
+    if (!intent.success || member === canonical)
+      throw new HttpError(400, 'Name the perk to join and the entry it joins');
+    return previewJoin(github, user, head, intent.data, config, picks);
+  }
   if (only?.op === 'removeMember') {
     // Older publishers reject the config's `removed` map, so removals wait for the new build.
     requirePublisher(pin, 1, 'Removing a group member needs the updated publisher');
@@ -554,19 +925,17 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
     ['accept', 'split', 'setCanonical'].includes(op.op),
   ).length;
   // Perks that no longer fit leave one by one (removeMember), so that each keeps the text apps
-  // show for it. A perk the generator itself aliases now has no entry to leave with.
+  // show for it.
   const refuseChanged = (canonical: number, members: number[]) => {
-    const issues = before.issues.filter(
-      (issue) =>
-        issue.canonical === canonical && issue.reason !== 'Generated alias takes precedence',
+    const out = members.filter(
+      (hash) => hash !== canonical && resolveAlias(hash, before.aliases) !== canonical,
     );
-    if (!issues.length) return;
+    if (!out.length) return;
     const named = (hash: number) =>
       `${items[hash]?.name ?? config.groups[canonical]!.basis.name} (${hash})`;
-    const main = issues.some(({ member }) => member === undefined);
-    const out = main
-      ? members.filter((hash) => hash !== canonical)
-      : issues.flatMap(({ member }) => member ?? []);
+    const main = before.issues.some(
+      (issue) => issue.canonical === canonical && issue.member === undefined,
+    );
     throw new HttpError(
       422,
       `${main ? `The main entry ${named(canonical)} no longer fits this group` : 'Some perks no longer fit this group'}. Take these perks out of it first: ${out.map(named).join(', ')}`,
@@ -574,6 +943,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
   };
   const plans = input.ops.map((op) => {
     if (op.op === 'removeMember') throw new HttpError(422, 'Remove one member per request');
+    if (op.op === 'join') throw new HttpError(422, 'Join one perk per request');
     const group = 'canonical' in op ? config.groups[op.canonical] : undefined;
     const members = 'members' in op ? op.members : group?.members;
     if (!members) throw new HttpError(422, 'Alias group does not exist');
@@ -663,6 +1033,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
           roots.add(Number(hash));
         }
         delete next.groups[op.canonical];
+        forgetJoined(next, members);
         continue;
       }
       if (!members.includes(op.to))
@@ -672,6 +1043,7 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
       });
       originals[op.canonical] = files.get(op.canonical)?.sha ?? null;
       delete next.groups[op.canonical];
+      forgetJoined(next, [op.to]);
     }
     const canonical = op.op === 'setCanonical' ? op.to : op.canonical;
     checkSelection(
@@ -684,6 +1056,12 @@ export async function aliasGroupsRoute(request: Request, github: GitHub, user: I
     );
     const basis = aliasGroupBasis(canonical, members, items);
     if (!basis) throw new HttpError(422, 'Canonical facts are missing');
+    // Only a perk that is already grouped may have another name (effectiveAliases).
+    if (
+      op.op !== 'setCanonical' &&
+      members.some((hash) => hash !== canonical && !sameGroupText(items[hash]!, items[canonical]!))
+    )
+      throw new HttpError(422, 'Selected members do not satisfy alias group rules');
     next.groups[canonical] = {
       members,
       kind: 'S',

@@ -123,17 +123,38 @@ function withUnpublishedRemovals(
 }
 
 /**
- * Whether a live stub stays byte-identical: it is, or resolves through, a grouped member that no
- * longer fits its group (composeAliases leaves it out). It keeps its former main entry's text
- * until a maintainer takes it out of the group or it publishes its own.
+ * Grouped perks whose live row still shows another published text than the entry they now resolve
+ * to: their own, or their former main entry's. Each maps to the hash whose text its row shows.
  */
-function departedStubs(
+export function waitingRows(
+  aliases: Aliases,
+  live: Readonly<Record<string, unknown>>,
+): Map<number, number> {
+  const waiting = new Map<number, number>();
+  for (const [key, { kind }] of Object.entries(aliases)) {
+    const row = live[key];
+    if (!isRecord(row) || (kind !== 'name' && row.aliasKind !== 'name')) continue;
+    const shown = 'aliasOf' in row ? Number(row.aliasOf) : Number(key);
+    if (shown !== resolveAlias(Number(key), aliases)) waiting.set(Number(key), shown);
+  }
+  return waiting;
+}
+
+/**
+ * Whether a live row stays byte-identical, because it is, or resolves through, a perk that
+ * - no longer fits its group (composeAliases leaves it out): it keeps its former main entry's text
+ *   until a maintainer takes it out of the group or it publishes its own, or
+ * - waits for its new main entry (waitingRows), which this publish does not export. Only a publish
+ *   of that entry, which Review lists, changes what apps show for the perk.
+ */
+function keptRows(
   groups: AliasGroups['groups'] | undefined,
   aliases: Aliases,
   live: Readonly<Record<string, unknown>>,
+  entries: Readonly<Record<string, unknown>>,
   merged: Readonly<Record<string, unknown>>,
 ): (key: string) => boolean {
-  const departed = new Set(
+  const kept = new Set(
     Object.entries(groups ?? {}).flatMap(([main, { members }]) =>
       members.filter(
         (hash) =>
@@ -142,13 +163,21 @@ function departedStubs(
       ),
     ),
   );
+  for (const hash of waitingRows(aliases, live).keys()) {
+    const main = resolveAlias(hash, aliases);
+    if (Object.hasOwn(entries, main)) continue;
+    kept.add(hash);
+    // A new main entry keeps its pointer to the former one until its own first publish.
+    const row = live[main];
+    if (isRecord(row) && row.aliasKind === 'name' && row.aliasOf === hash) kept.add(main);
+  }
   return (key) => {
     const row = live[key];
-    if (!departed.size || !isRecord(row)) return false;
-    const target = merged[String(row.aliasOf)];
+    if (!kept.size || !isRecord(row)) return false;
+    const target = 'aliasOf' in row ? merged[String(row.aliasOf)] : row;
     if (!isRecord(target) || 'aliasOf' in target) return false;
     let hash: number | undefined = Number(key);
-    while (hash !== undefined && !departed.has(hash)) hash = aliases[hash]?.to;
+    while (hash !== undefined && !kept.has(hash)) hash = aliases[hash]?.to;
     return hash !== undefined;
   };
 }
@@ -169,7 +198,7 @@ export function mergeLivePerks(
   groups?: { aliases: Aliases; catalog: LegacyCatalog },
   /** The alias group config's removed members (see withUnpublishedRemovals). */
   removed?: AliasGroups['removed'],
-  /** The alias group config's groups (see departedStubs). */
+  /** The alias group config's groups (see keptRows). */
   grouped?: AliasGroups['groups'],
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...live, ...entries };
@@ -181,7 +210,7 @@ export function mergeLivePerks(
     picks &&= keep(picks);
     groups &&= keep(groups);
   }
-  const keeps = departedStubs(grouped, groups?.aliases ?? picks?.aliases ?? {}, live, merged);
+  const keeps = keptRows(grouped, groups?.aliases ?? picks?.aliases ?? {}, live, entries, merged);
   for (const key of picks?.keys ?? []) {
     if (Object.hasOwn(entries, key) || keeps(key)) continue;
     const current = merged[key];
@@ -212,12 +241,7 @@ export function mergeLivePerks(
       const stub = aliasStub(key, groups.aliases, groups.catalog);
       const target = stub && merged[String(stub.aliasOf)];
       if (stub && isRecord(target) && !('aliasOf' in target)) merged[key] = stub;
-      else {
-        const current = merged[key];
-        if (groups.aliases[key]?.kind === 'name' && isRecord(current) && !('aliasOf' in current))
-          throw new Error(`Publish canonical ${stub?.aliasOf} before grouping live tooltip ${key}`);
-        delete merged[key];
-      }
+      else delete merged[key];
     }
   }
   return merged;

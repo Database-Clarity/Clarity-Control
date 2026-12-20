@@ -84,6 +84,9 @@ export const aliasGroupsSchema = z
     removed: z
       .record(hashKey, z.object({ canonical: hashSchema, by: actor, at: timestampSchema }).strict())
       .optional(),
+    /** Grouped perks a maintainer joined by hand (op `join`): only these may be taken out again
+     * while another item shares their sandbox perk (owner 2026-12-20). */
+    joined: z.record(hashKey, z.object({ by: actor, at: timestampSchema }).strict()).optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -101,6 +104,17 @@ export const aliasGroupsSchema = z
     }
   });
 export type AliasGroups = z.infer<typeof aliasGroupsSchema>;
+
+/** Forget that these perks were joined by hand: they left their group, or lead it now. */
+export function forgetJoined(config: AliasGroups, hashes: readonly number[]): void {
+  if (!config.joined) return;
+  const joined = Object.fromEntries(
+    Object.entries(config.joined).filter(([key]) => !hashes.includes(Number(key))),
+  );
+  if (Object.keys(joined).length) config.joined = joined;
+  else delete config.joined;
+}
+
 export const emptyAliasGroups = (): AliasGroups => ({ version: 1, groups: {}, rejected: {} });
 
 export const aliasGroupIssueSchema = z
@@ -210,6 +224,33 @@ const owns = (item: AliasItem, owner: number) =>
   item.itemHash === owner || Boolean(item.owners?.includes(owner));
 const numbered = (item: AliasItem) => / (II|III|IV)$/.test(item.name);
 
+/** Both items have the same, complete list of sandbox perks: the game gives them one behaviour.
+ * Whole lists only, because some generic sandbox perks sit on many unrelated items.
+ */
+export function sameSandboxPerks(
+  a: Pick<AliasItem, 'sandboxPerkHashes'> | undefined,
+  b: Pick<AliasItem, 'sandboxPerkHashes'> | undefined,
+): boolean {
+  const [left, right] = [new Set(a?.sandboxPerkHashes), new Set(b?.sandboxPerkHashes)];
+  return left.size > 0 && left.size === right.size && [...left].every((hash) => right.has(hash));
+}
+
+/** Whether a member's name and, for subclass perks, its description match its main entry's. */
+export function sameGroupText(item: AliasItem, base: AliasItem): boolean {
+  if (category(base) === 'weapon-frame-exotic')
+    return (
+      numbered(item) &&
+      item.name
+        .replace(/ (II|III|IV)$/, '')
+        .trim()
+        .toLowerCase() === name(base)
+    );
+  return (
+    name(item) === name(base) &&
+    (!subclass(base) || item.inGameDescription === base.inGameDescription)
+  );
+}
+
 /** The same enhanced/base proof used to validate accepted groups, exposed for consumer routing.
  * An absent or ambiguous base is never guessed unless all candidates resolve to one base group.
  */
@@ -282,8 +323,9 @@ export function aliasGroupBasis(
 
 /**
  * The aliases the same fit rules give when every group is judged on its main entry's facts of
- * today, with the perks a maintainer took out back in it. A perk it leaves out does not belong
- * with its former main entry any more: a changed text of that entry would be wrong for it.
+ * today, with the perks a maintainer took out back in it, also when that group has another main
+ * entry by now. A perk it leaves out does not belong with its former main entry any more: a
+ * changed text of that entry would be wrong for it.
  */
 export function fittingAliases(
   generated: Aliases,
@@ -296,21 +338,31 @@ export function fittingAliases(
       return [key, { ...group, basis: { ...group.basis, name, categoryId } }];
     }),
   );
-  const grouped = new Set(Object.values(config.groups).flatMap(({ members }) => members));
+  const home = new Map(
+    Object.entries(config.groups).flatMap(([key, { members }]) =>
+      members.map((hash) => [hash, Number(key)] as const),
+    ),
+  );
   for (const [key, { canonical, by, at }] of Object.entries(config.removed ?? {})) {
     const hash = Number(key);
-    if (grouped.has(hash)) continue;
-    const group = groups[canonical];
-    const members = [...(group?.members ?? [canonical]), hash];
-    const basis = group?.basis ?? aliasGroupBasis(canonical, members, items);
-    if (!basis || (!group && grouped.has(canonical))) continue;
-    groups[canonical] = { ...(group ?? { kind: 'S', by, at }), basis, members };
-    grouped.add(canonical).add(hash);
+    if (home.has(hash)) continue;
+    const main = home.get(canonical) ?? canonical;
+    const group = groups[main];
+    const members = [...(group?.members ?? [main]), hash];
+    const basis = group?.basis ?? aliasGroupBasis(main, members, items);
+    if (!basis) continue;
+    groups[main] = { ...(group ?? { kind: 'S', by, at }), basis, members };
+    home.set(main, main).set(hash, main);
   }
   return effectiveAliases(generated, { version: 1, rejected: {}, groups }, items).aliases;
 }
 
-/** Revalidate persisted decisions against current facts. Generated aliases always win. */
+/** Revalidate persisted decisions against current facts. Generated aliases always win.
+ * A member whose name or description no longer matches still fits while the game gives it exactly
+ * the main entry's sandbox perks: the same behaviour keeps the same tooltip (owner 2026-12-20).
+ * A change of category, kind, or exotic state always takes it out. An issue without a member says
+ * that the main entry changed; the members that left are the ones without an alias to it.
+ */
 export function effectiveAliases(
   generated: Aliases,
   input: AliasGroups,
@@ -345,13 +397,15 @@ export function effectiveAliases(
       issues.push({ canonical, reason: 'Canonical missing, excluded, or generated alias' });
       continue;
     }
-    if (
-      name(base) !== group.basis.name.trim().toLowerCase() ||
-      category(base) !== historicalCategoryKey(group.basis.categoryId)
-    ) {
-      issues.push({ canonical, reason: 'Canonical no longer satisfies alias group basis' });
+    const changed = 'Canonical no longer satisfies alias group basis';
+    if (category(base) !== historicalCategoryKey(group.basis.categoryId)) {
+      issues.push({ canonical, reason: changed });
       continue;
     }
+    const renamed = name(base) !== group.basis.name.trim().toLowerCase();
+    const same = (hash: number) => sameSandboxPerks(items[hash], base);
+    if (renamed && !group.members.every((hash) => generated[hash] || same(hash)))
+      issues.push({ canonical, reason: changed });
     const eligibleMembers: number[] = [];
     for (const hash of group.members) {
       if (hash === canonical) continue;
@@ -359,20 +413,16 @@ export function effectiveAliases(
         issues.push({ canonical, member: hash, reason: 'Generated alias takes precedence' });
         continue;
       }
+      // A renamed main entry keeps only the members that still behave like it.
+      if (renamed && !same(hash)) continue;
       const item = items[hash];
       if (
         !item ||
         (!inScope(item) && !exoticFrame) ||
-        (exoticFrame
-          ? category(item) !== 'weapon-frame-exotic' ||
-            !numbered(item) ||
+        (exoticFrame &&
+          (category(item) !== 'weapon-frame-exotic' ||
             frameOwner === undefined ||
-            !owns(item, frameOwner) ||
-            item.name
-              .replace(/ (II|III|IV)$/, '')
-              .trim()
-              .toLowerCase() !== name(base)
-          : name(item) !== name(base)) ||
+            !owns(item, frameOwner))) ||
         exotic(item) !== exotic(base) ||
         enhanced(item) !== enhanced(base) ||
         (group.kind === 'S' &&
@@ -381,7 +431,7 @@ export function effectiveAliases(
               (item.plugCategoryHash === undefined ||
                 base.plugCategoryHash === undefined ||
                 item.plugCategoryHash !== base.plugCategoryHash)))) ||
-        (subclass(base) && item.inGameDescription !== base.inGameDescription)
+        (!sameGroupText(item, base) && !same(hash))
       ) {
         issues.push({
           canonical,

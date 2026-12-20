@@ -290,7 +290,9 @@ export function applyGroupRemoval(
   { config, head, tooltip }: AliasGroupsResponse,
   member: number,
 ): void {
-  rememberSavedAliasGroups(config, head, member);
+  // A perk with its own saved text keeps its publish marker, as on the server.
+  const own = !!useDataStore.getState().data?.bundle.tooltips[member];
+  rememberSavedAliasGroups(config, head, [member], own ? [] : [member]);
   if (tooltip) rememberSaved([tooltip], [], Date.now(), undefined, head);
   useDataStore.setState((state) => {
     if (!state.data) return {};
@@ -300,10 +302,23 @@ export function applyGroupRemoval(
       ...loaded,
       aliasGroups: config,
       tooltips: tooltip ? { ...tooltips, [member]: tooltip } : tooltips,
-      pushed: Object.fromEntries(
-        Object.entries(pushed).filter(([hash]) => hash !== String(member)),
-      ),
+      pushed: own
+        ? pushed
+        : Object.fromEntries(Object.entries(pushed).filter(([hash]) => hash !== String(member))),
     };
+    return { data: withSandboxPicks({ ...state.data, bundle }, bundle.sandboxPointers) };
+  });
+}
+
+/** A saved join shows at once: the joined perks have no file of their own any more. */
+export function applyGroupJoin({ config, head }: AliasGroupsResponse, members: number[]): void {
+  rememberSavedAliasGroups(config, head, members);
+  rememberSaved([], members, Date.now(), undefined, head);
+  useDataStore.setState((state) => {
+    if (!state.data) return {};
+    const tooltips = { ...state.data.bundle.tooltips };
+    for (const hash of members) delete tooltips[hash];
+    const bundle = { ...state.data.bundle, aliasGroups: config, tooltips };
     return { data: withSandboxPicks({ ...state.data, bundle }, bundle.sandboxPointers) };
   });
 }

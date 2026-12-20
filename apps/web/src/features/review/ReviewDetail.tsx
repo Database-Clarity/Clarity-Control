@@ -111,7 +111,8 @@ export function Sentence({
     case 'No visible change':
       return (
         <p className={styles.sentence}>
-          <b>No visible change.</b> Players see the same text as now.
+          <b>No visible change.</b>{' '}
+          {entry.joined ? 'Its own text stays the same.' : 'Players see the same text as now.'}
           {classification.markupLines
             ? ` Only the markup changed (${count.format(classification.markupLines)} ${classification.markupLines === 1 ? 'line' : 'lines'}).`
             : ''}
@@ -607,9 +608,10 @@ function WholeDetail({
       ? (part.source[side][lang] ?? '')
       : ((side === 'before' ? live : entry.tooltip)?.text[lang]?.text ?? '');
   const sourceReady = !!part || live !== undefined;
-  const rawLanguages = raw && sourceReady
-    ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
-    : [];
+  const rawLanguages =
+    raw && sourceReady
+      ? languages.filter((lang) => rawSource('before', lang) !== rawSource('after', lang))
+      : [];
   const effectiveLanguages =
     classification?.languages ?? (live ? textLanguages(live, entry.tooltip) : []);
   const languageSignal = effectiveLanguages.some((lang) => lang !== 'en')
@@ -713,6 +715,17 @@ function WholeDetail({
         </>
       )}
       {!diffEvidence && saverLine}
+      {entry.joined && (
+        <p className={styles.note}>
+          Apps then show this text for{' '}
+          {list(
+            entry.joined.map(
+              (hash) => `${(data && itemFor(hash, data)?.name) ?? 'Tooltip'} (${hash})`,
+            ),
+          )}{' '}
+          too, instead of {entry.joined.length === 1 ? 'its' : 'their'} own.
+        </p>
+      )}
       {entry.inactiveAliases?.length ? (
         <p className={styles.note}>
           Publishing this also applies the saved inactive decisions for alias hashes{' '}
@@ -729,7 +742,9 @@ function WholeDetail({
           />
         )}
       </div>
-      {raw && sourceReady && !rawLanguages.length && <p className={styles.note}>Markup unchanged.</p>}
+      {raw && sourceReady && !rawLanguages.length && (
+        <p className={styles.note}>Markup unchanged.</p>
+      )}
     </section>
   );
 }

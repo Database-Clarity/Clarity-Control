@@ -1,4 +1,10 @@
-import { aliasGroupsResponseSchema, type AliasGroupsResponse } from '@clarity/core';
+import {
+  aliasGroupsResponseSchema,
+  aliasJoinPreviewSchema,
+  type AliasGroupOperation,
+  type AliasGroupsResponse,
+  type AliasJoinPreview,
+} from '@clarity/core';
 import { z } from 'zod';
 import { apiRequest } from './api';
 
@@ -23,21 +29,49 @@ export async function getAliasGroupsHead(signal?: AbortSignal): Promise<string> 
   return (await checked(response, headSchema)).head;
 }
 
-/** Take one non-canonical member out of its group (it starts as a copy of the group's text). */
-export async function removeGroupMember(
+async function saveGroupOperation(
   expectedHead: string,
-  canonical: number,
-  member: number,
+  op: AliasGroupOperation,
 ): Promise<AliasGroupsResponse> {
   return checked(
     await apiRequest('/alias-groups', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        expectedHead,
-        ops: [{ op: 'removeMember', canonical, member }],
-      }),
+      body: JSON.stringify({ expectedHead, ops: [op] }),
     }),
     aliasGroupsResponseSchema,
   );
+}
+
+/** Take one non-canonical member out of its group (it starts as a copy of the group's text). */
+export const removeGroupMember = (expectedHead: string, canonical: number, member: number) =>
+  saveGroupOperation(expectedHead, { op: 'removeMember', canonical, member });
+
+/** Both saved texts, and what else a join would do, read at the head the join then names. */
+export async function previewJoin(
+  member: number,
+  canonical: number,
+  signal?: AbortSignal,
+): Promise<AliasJoinPreview> {
+  const response = await apiRequest(`/alias-groups?join=${member}&to=${canonical}`, { signal });
+  return checked(response, aliasJoinPreviewSchema);
+}
+
+/** Join exactly what the confirm showed. */
+export function joinEntry({ head, pairs }: AliasJoinPreview): Promise<AliasGroupsResponse> {
+  const [base, ...enhanced] = pairs;
+  return saveGroupOperation(head, {
+    op: 'join',
+    member: base!.member,
+    canonical: base!.canonical,
+    ...(enhanced.length
+      ? {
+          enhanced: {
+            canonical: enhanced[0]!.canonical,
+            members: enhanced.map((pair) => pair.member),
+          },
+        }
+      : {}),
+    acknowledgeConflicts: true,
+  });
 }

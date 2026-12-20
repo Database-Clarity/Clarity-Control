@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { hashSchema } from './legacy.js';
+import { tooltipSchema } from './schemas.js';
 
 const commit = z.string().regex(/^[0-9a-f]{40}$/);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
@@ -46,6 +47,21 @@ export const aliasGroupOperationSchema = z
       .strict(),
     /** One non-canonical member leaves; it starts as a copy of the group's current tooltip. */
     z.object({ op: z.literal('removeMember'), canonical: hashSchema, member: hashSchema }).strict(),
+    /** A perk joins the entry that has its name today, whose text wins in every language. */
+    z
+      .object({
+        op: z.literal('join'),
+        canonical: hashSchema,
+        member: hashSchema,
+        /** The enhanced versions the confirm named. The server refuses any other set. */
+        enhanced: z
+          .object({ canonical: hashSchema, members: z.array(hashSchema).min(1).max(64) })
+          .strict()
+          .optional(),
+        /** The confirm showed the text that gives way, and the languages the entry lacks. */
+        acknowledgeConflicts: z.literal(true).optional(),
+      })
+      .strict(),
   ])
   .superRefine((op, ctx) => {
     if ((op.op === 'accept' || op.op === 'split') && !op.members.includes(op.canonical))
@@ -54,6 +70,8 @@ export const aliasGroupOperationSchema = z
       ctx.addIssue({ code: 'custom', message: 'Canonical must change' });
     if (op.op === 'removeMember' && op.canonical === op.member)
       ctx.addIssue({ code: 'custom', message: 'The main entry cannot leave its own group' });
+    if (op.op === 'join' && op.canonical === op.member)
+      ctx.addIssue({ code: 'custom', message: 'A perk cannot join itself' });
   });
 export type AliasGroupOperation = z.infer<typeof aliasGroupOperationSchema>;
 
@@ -65,3 +83,28 @@ export const aliasGroupsRequestSchema = z
   })
   .strict();
 export type AliasGroupsRequest = z.infer<typeof aliasGroupsRequestSchema>;
+
+/** What a join would do at `head`, for its confirm. Saving it names the same enhanced versions. */
+export const aliasJoinPreviewSchema = z
+  .object({
+    head: commit,
+    /** The perk and the entry first, then each enhanced version with the one it joins. */
+    pairs: z
+      .array(
+        z
+          .object({
+            member: hashSchema,
+            canonical: hashSchema,
+            before: tooltipSchema.nullable(),
+            after: tooltipSchema.nullable(),
+          })
+          .strict(),
+      )
+      .min(1),
+    /** Languages with a saved text that the entry lacks. */
+    missing: z.array(z.string()),
+    /** Enhanced versions that stay as they are, and why. */
+    notes: z.array(z.string()),
+  })
+  .strict();
+export type AliasJoinPreview = z.infer<typeof aliasJoinPreviewSchema>;
