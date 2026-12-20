@@ -228,8 +228,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `a0813ce7521c550863fc7f25f940a4d94bc1e463` (v2).
-Runtime SHA-256: `bdb0d31501db977846bfa3b58c0549046d4f5a5601576ccee24bc9301fce4e45`.
+Current template source: `0c9ae7575323ab75d11f36f081aec3f874b8c0ae` (v2).
+Runtime SHA-256: `6f213534e768f7f2bf9bb30b3c4b7addf91cb4c9125ccaad77fd0cb98f1d99ac`.
 
 Publisher version 1 lowers `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -245,6 +245,13 @@ This includes set-bonus pieces, name relinks, armor-set-bonus categories and ali
 Publisher version 1 accepts the optional `removed`
 map in `config/alias-groups.json` (members a maintainer took out of a group). Older runtimes
 reject that key, so the Worker refuses `removeMember` until the installed PIN is version 1.
+A grouped perk that no longer fits its group (renamed or removed by Bungie) only leaves that
+group: every other publish goes on, and its published pointer stays as it is until a maintainer
+takes it out of the group or it publishes its own text. A main entry that no longer fits is held
+while its changed text would show on former members. An item list that lacks more than 5% of the
+grouped perks is refused. Install this publisher before the pinned generator items move on;
+until then the older one rejects every publish when a grouped perk changes. The Worker can be
+deployed before or after it.
 Permissions accept the optional export `partners` map while retaining strict validation.
 This rebuild also includes the current Link only guards and the set-bonus publication hold.
 It lowers element-tagged text (`<solar Scorch />` to `<solar/>Scorch`) in exportLegacy, rejects
