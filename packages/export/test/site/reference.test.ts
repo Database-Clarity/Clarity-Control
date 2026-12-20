@@ -281,6 +281,16 @@ test('line-wrap docs render the published showcase line in the narrow example', 
   expect(sample).toEqual([lines[5]]);
   const markdown = Buffer.from(artifacts.get('reference/reference.md')!).toString();
   expect(markdown).toContain('[See the narrow example](./#line-wrap)');
+  const arrowHeading = page.querySelector('#parts #arrow-alignment');
+  expect(arrowHeading?.nextElementSibling?.textContent).toContain('plain →');
+  expect(arrowHeading?.nextElementSibling?.nextElementSibling?.textContent).toBe(
+    'position: relative; top: -0.08em;',
+  );
+  expect(markdown).toContain('### Plain arrow alignment');
+  expect(markdown).toContain('position: relative; top: -0.08em;');
+  const llms = Buffer.from(artifacts.get('llms.txt')!).toString();
+  expect(llms).toContain('plain →');
+  expect(llms).toContain('position: relative; top: -0.08em;');
 });
 
 test('nested notes render inline, strings pass through, and icon overrides work', () => {
