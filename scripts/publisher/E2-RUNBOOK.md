@@ -233,8 +233,9 @@ newer output. An old legacy/site arrival logs a green no-op. No custom queue is 
 catch-up dispatch is the Worker's: if the newest publish is not built, it starts converter's
 `main.yml` at the current head, at most hourly and three times per change, never while a run is
 queued or active. For the old files it needs a legacy job since that publish that passed its Verify
-step and then ended as `failure` or `timed_out`; a cancelled build is never started again. FIFO is
-waiting order, not source-commit order.
+step and then ended as `failure` or `timed_out`. A cancelled build waits for a person, unless an
+earlier build of the same publish passed its check and failed; to stop that too, disable `main.yml`.
+FIFO is waiting order, not source-commit order.
 
 G8 queue audit, after each controlled publish batch and whenever cancellation is reported:
 fetch every page of Actions runs for the complete reviewed time window (GitHub API

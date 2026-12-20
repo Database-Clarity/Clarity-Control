@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index.js';
 import { maxTries, outputsMinute, type OutputFailure } from '../src/outputs.js';
@@ -586,6 +587,19 @@ describe('runs that left no word', () => {
 });
 
 describe('old files are built again only after their publish passed its check', () => {
+  // The tests below need this name in outputs.ts. Renamed in the workflow only, retries would end.
+  it('which is a step of the legacy job in the workflow to install', () => {
+    const workflow = readFileSync(
+      new URL(
+        '../../../scripts/publisher/template/.github/workflows/build-outputs.yml',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    const legacy = /^ {2}legacy:$.*?(?=^ {2}\w+:$)/ms.exec(workflow.replaceAll('\r', ''))![0];
+    expect(legacy).toContain(`- name: ${steps.verify}\n`);
+  });
+
   const noStart = async (reason: string) => {
     for (let i = 0; i < 3; i++) await tick(T0 + i * hour);
     expect(dispatches).toEqual([]);

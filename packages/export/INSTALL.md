@@ -102,9 +102,10 @@ check. When a pipeline run died before the check, the next ordinary save offers 
 the check. Never build such a publish without it: do not start `main.yml` by hand, and do not push to
 `converter` without `[skip ci]`, which builds it too.
 
-A cancelled build is shown and never started again: a person looks at it first (G8 in
-`scripts/publisher/E2-RUNBOOK.md`). GitHub also cancels a job that runs longer than its
-`timeout-minutes` (20 for the legacy job), so such a build waits for a person as well.
+A cancelled build waits for a person (G8 in `scripts/publisher/E2-RUNBOOK.md`), unless an earlier
+build of the same publish passed its check and failed; to stop that too, disable `main.yml`. GitHub
+also cancels a job that runs longer than its `timeout-minutes` (20 for the legacy job), so the same
+holds for such a build.
 
 A started run passes `retry: true`. It runs no publisher, so nothing unpublished can go out. The
 legacy job stops without a deploy when `live` already has the current `liveDescriptions.json`, so
