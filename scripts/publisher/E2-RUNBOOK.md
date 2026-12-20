@@ -207,7 +207,8 @@ holds closed until the independently reviewed S1-compatible release candidate is
    before any hold release. Retain backups and the installed publisher version.
 4. Only after the owner's exact G5 approval, install the reviewed reusable-workflow diff on
    converter, together with the reviewed `main.yml` in ONE commit (main.yml passes a `retry` input
-   that an older build-outputs.yml refuses; packages/export/INSTALL.md, "Automatic retries"), then the reviewed production plan on editor-data, while intake stays paused.
+   that an older build-outputs.yml refuses; packages/export/INSTALL.md, "Automatic retries"), then
+   the reviewed production plan on editor-data, while intake stays paused.
    The editor-data installer never installs build-outputs.yml on converter. Coordinate Worker
    LIVE_BRANCH=converter with installed .publisher config, verify target/PIN agreement, and
    admit only the reviewed production request. A test-signed request is never retargeted.
@@ -231,8 +232,9 @@ The existing forward-only live CAS and stale-input guard prevent an older input 
 newer output. An old legacy/site arrival logs a green no-op. No custom queue is used. The one
 catch-up dispatch is the Worker's: if the newest publish is not built, it starts converter's
 `main.yml` at the current head, at most hourly and three times per change, never while a run is
-queued or active, and never for a publish whose handoff or Verify step failed. FIFO is waiting
-order, not source-commit order.
+queued or active. For the old files it needs a legacy job since that publish that passed its Verify
+step and then ended as `failure` or `timed_out`; a cancelled build is never started again. FIFO is
+waiting order, not source-commit order.
 
 G8 queue audit, after each controlled publish batch and whenever cancellation is reported:
 fetch every page of Actions runs for the complete reviewed time window (GitHub API
@@ -241,7 +243,10 @@ fetch every page of Actions runs for the complete reviewed time window (GitHub A
 nonzero with a G8 signal. Check the cancelled run's jobs. For any cancellation, reconcile the
 original event SHA, publication artifact, and current output pin before retrying the exact input.
 
-Stop/recover (G8): stop intake and drain/reconcile before restoring approved artifacts.
+Stop/recover (G8): first run `gh workflow disable main.yml` for the data repo, and last
+`gh workflow enable main.yml`: pausing intake does not stop the Worker's catch-up dispatch. The
+pipeline's own builds do not use main.yml; a push to converter by hand builds nothing meanwhile.
+Stop intake and drain/reconcile before restoring approved artifacts.
 Keep receipts, request credits, and append-only export pins. Forward-revert data and workflow
 changes; never reset, force-push, overwrite held refs, or lower the publisher version. A target
 rollback requires a deliberate `--target=test` plan, matching Worker/config changes, and

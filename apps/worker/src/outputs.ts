@@ -69,6 +69,7 @@ const runsSchema = z.object({
       id: z.number(),
       path: z.string(),
       status: z.string().nullable(),
+      conclusion: z.string().nullish(),
       created_at: z.string(),
       updated_at: z.string(),
       html_url: z.string(),
@@ -111,8 +112,8 @@ export interface OutputFailure {
   runUrl: string | null;
   /**
    * `hourly`: tried again at most once an hour; `running`: being tried now; `stopped`: the
-   * automatic tries are used up, or too many runs failed to tell why; `missing`: the data repository has no retry trigger yet;
-   * `never`: trying again cannot help.
+   * automatic tries are used up, or no build got past its check of the publish; `missing`: the
+   * data repository has no retry trigger yet; `never`: trying again cannot help.
    */
   retry: 'hourly' | 'running' | 'stopped' | 'missing' | 'never';
 }
@@ -120,11 +121,13 @@ export interface OutputFailure {
 const bungieReason = "Bungie's data could not be loaded.";
 /** A retry has no publication to check, so it would build what the check refused. */
 const refusedReason = 'The published data did not pass its check.';
+const cancelledReason = 'The build was stopped before it finished.';
+const publishCheck = 'Verify immutable legacy input';
 
 /** Plain words for the job that failed, from the failed step's name (build-outputs.yml). */
 function reasonOf(job: z.infer<typeof jobsSchema>['jobs'][number]): string {
   const step = job.steps?.find(({ conclusion }) => conclusion === 'failure')?.name;
-  if (!step) return 'The build was stopped before it finished.';
+  if (!step) return cancelledReason;
   if (step.includes("Bungie's data")) return bungieReason;
   if (/^(?:Check out|Set up|Run actions)/.test(step))
     return 'The build could not load its files from GitHub.';
@@ -273,11 +276,26 @@ async function inspect(env: Env, start: boolean) {
   ]);
   const active = unfinished.some((list) => list!.total_count > 0);
 
+  const now = Date.now();
+  const [last] = tries.workflow_runs;
   let reason: string | undefined;
   let runUrl: string | undefined;
+  /**
+   * Whether the old files may be built again. A retry does not check the publish, so a build of it
+   * must have passed that check and then failed. A person looks at a cancelled build first.
+   */
+  let proven = behind ? undefined : true;
+  /** A build that failed after the newest publish: its first build is not still to come. */
+  let ended = false;
+  if (behind && last?.conclusion === 'cancelled') {
+    proven = false;
+    reason = cancelledReason;
+    runUrl = last.html_url;
+  }
   /** The newest of these runs whose own build job failed says why; ordinary runs have none. */
   const explain = async (list: z.infer<typeof runsSchema>) => {
     for (const run of list.workflow_runs) {
+      if (reason && proven !== undefined) return;
       // A config save never builds the old files.
       if (behind && run.path.includes('exports.yml')) continue;
       if (time(run.updated_at) < time(since)) continue;
@@ -291,30 +309,39 @@ async function inspect(env: Env, start: boolean) {
           !['success', 'skipped'].includes(conclusion),
       );
       if (!job) continue;
-      reason = reasonOf(job);
-      runUrl = run.html_url;
-      return;
+      if (!reason) {
+        reason = reasonOf(job);
+        runUrl = run.html_url;
+      }
+      if (!behind || time(run.updated_at) < time(latest.date)) continue;
+      ended = true;
+      if (job.conclusion === 'cancelled') proven = false;
+      else if (
+        ['failure', 'timed_out'].includes(job.conclusion!) &&
+        job.steps?.some((step) => step.name === publishCheck && step.conclusion === 'success')
+      )
+        proven = true;
     }
   };
   if (failures) await explain(failures);
-  // A stopped run has no more to say than its link, which only the notice shows.
-  if (whole && !reason && !start)
-    for (const state of ['timed_out', 'cancelled'])
-      if (!reason) await explain(await runs(`status=${state}&${from(since, buildMs)}`, 3));
   const unsure = !reason && (failures?.total_count ?? 0) > maxFailedRuns;
+  if (behind ? proven === undefined : whole && !reason && !start)
+    await explain(await runs(`status=timed_out&${from(since, buildMs)}`, 3));
+  // A cancelled run is only shown: it never starts a build.
+  if (whole && !reason && !start)
+    await explain(await runs(`status=cancelled&${from(since, buildMs)}`, 3));
 
-  const now = Date.now();
-  const [last] = tries.workflow_runs;
   // Just published or saved and nothing failed yet: the first build is still to come.
-  const building = whole && !reason && !last && now - time(since) < (active ? buildMs : startMs);
+  const fresh = (date: string) => !last && now - time(date) < (active ? buildMs : startMs);
+  const building = whole && !reason && fresh(since);
   const retry: OutputFailure['retry'] =
     reason === refusedReason
       ? 'never'
       : !trigger
         ? 'missing'
-        : last && last.status !== 'completed'
+        : (last && last.status !== 'completed') || (!proven && !ended && fresh(latest.date))
           ? 'running'
-          : tries.total_count >= maxTries || unsure
+          : tries.total_count >= maxTries || unsure || !proven
             ? 'stopped'
             : 'hourly';
   return {

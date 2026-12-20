@@ -93,9 +93,18 @@ that the editor's Worker checks once an hour whether the newest publish is built
 starts `main.yml` on `converter`, at most three times per change, and never while a run is queued or
 active. It waits while Bungie is down.
 
-A started run has no `publication`, so its Verify steps are skipped. The Worker therefore starts
-nothing for a publish whose "Validate handoff refs" or Verify step failed, nor when it cannot read
-every failed run since that publish. Never start `main.yml` by hand for such a publish.
+A started run has no `publication`, so its Verify steps are skipped. While the old files are behind,
+the Worker therefore starts one only when a run since the newest publish has a legacy job that passed
+"Verify immutable legacy input" and then ended as `failure` or `timed_out`. Without such a job it
+starts nothing, and the notice in Review says that automatic retries stopped. That covers a refused
+publish, a failed publisher job or checkout, deleted run history, and a push by hand, which has no
+check. When a pipeline run died before the check, the next ordinary save offers its publish again, with
+the check. Never build such a publish without it: do not start `main.yml` by hand, and do not push to
+`converter` without `[skip ci]`, which builds it too.
+
+A cancelled build is shown and never started again: a person looks at it first (G8 in
+`scripts/publisher/E2-RUNBOOK.md`). GitHub also cancels a job that runs longer than its
+`timeout-minutes` (20 for the legacy job), so such a build waits for a person as well.
 
 A started run passes `retry: true`. It runs no publisher, so nothing unpublished can go out. The
 legacy job stops without a deploy when `live` already has the current `liveDescriptions.json`, so
@@ -119,14 +128,19 @@ Install, in this order (owner-gated, with the cut-over's reusable workflow):
    owner's OK, and start it again with `--ref converter`. That copy builds nothing by itself: pushes to
    `live` do not match its branch filter, and deploys leave `.github/` alone.
 4. The Worker can be deployed before or after. Until `main.yml` has its `workflow_dispatch`
-   trigger, the Worker starts nothing, and the notice in Review says so.
+   trigger, the Worker starts nothing, and the notice in Review says so. For a day after the deploy,
+   and at the first real failure, look at the outcome of the minute-37 calls (`exceededCpu`, with
+   `cf o11y telemetry query`), not only for "App files check failed": a call over its CPU limit logs
+   nothing itself.
 
 Both patches apply to the workflows installed on 2026-12-03 (blobs `7151030ef` and `8b11c9362`).
 
-Undo: revert the commit of step 2 (both files together, never only `build-outputs.yml`), and remove
-the copy on `live` if step 3 needed one. Automatic starts end at once, because the
-Worker reads the installed `main.yml` first. The engine of step 1 can stay: without `--retry` it
-builds as before.
+Undo: first `gh workflow disable main.yml --repo Database-Clarity/Live-Clarity-Database`, because
+pausing intake does not stop the Worker, and last `gh workflow enable main.yml` with the same
+`--repo`. Meanwhile a push to `converter` by hand builds nothing. In between, revert the commit of
+step 2 (both files together, never only `build-outputs.yml`), and remove the copy on `live` if step 3
+needed one. The Worker reads the installed `main.yml` first, so it starts nothing afterwards. The
+engine of step 1 can stay: without `--retry` it builds as before.
 
 ## Arrow symbol rollout precondition
 

@@ -44,8 +44,8 @@ At minute 37 of each hour the minute trigger, once its own work has settled, als
 that are behind the published data (`src/outputs.ts`). With no run queued or active it starts
 converter's `main.yml`, which builds only what is published already: at most once an hour and three
 times per change (a publish or a config save), counted from GitHub's run history. It waits while
-Bungie is down, and never builds a publish whose check refused it. A failed check is logged and stops
-nothing else.
+Bungie is down, and builds the old files again only when a build of the newest publish passed its check
+and then failed. A failed check is logged and stops nothing else.
 
 Glossaries are limited to 1,000 terms and 256 KiB of UTF-8 JSON. A save that
 shrinks an existing file over the byte limit is still allowed.

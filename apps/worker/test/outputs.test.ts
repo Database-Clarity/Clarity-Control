@@ -13,6 +13,7 @@ const steps = {
   deploy: 'Deploy (one atomic Pages deployment)',
   verify: 'Verify immutable legacy input',
   handoff: 'Validate handoff refs',
+  checkout: 'Check out live (output CAS base; the deploy pushes to it)',
 };
 type Job = {
   name: string;
@@ -67,11 +68,23 @@ function ran(file: string, at: number, job: Job | null, event = 'push', conclusi
   jobs.set(id, job ? [job] : []);
   return id;
 }
-const failedJob = (name: string, step?: string): Job => ({
+/**
+ * A build job that did not succeed, in its failed step (none: stopped). `verified`: how its check
+ * of the publish ended: a retry or a push by hand has no publication, so there it is skipped.
+ */
+const failedJob = (
+  name: string,
+  step?: string,
+  verified = step === steps.checkout || !step ? 'skipped' : 'success',
+  conclusion = step ? 'failure' : 'cancelled',
+): Job => ({
   name: `outputs / ${name}`,
-  conclusion: step ? 'failure' : 'cancelled',
+  conclusion,
   steps: [
     { name: 'Set up job', conclusion: 'success' },
+    ...(name === 'legacy' && step !== steps.verify
+      ? [{ name: steps.verify, conclusion: verified }]
+      : []),
     ...(step ? [{ name: step, conclusion: 'failure' }] : []),
   ],
 });
@@ -297,7 +310,7 @@ describe('a Bungie outage', () => {
     outage(T0 - 3 * hour);
     publishes.unshift([sha(603), T0 - 60_000]);
     runs['pipeline.yml']!.unshift(run(++nextRun, T0 - 2 * 60_000, null));
-    expect((await failures())[0]!.since).toBe(iso(T0 - 3 * hour));
+    expect(await failures()).toMatchObject([{ since: iso(T0 - 3 * hour), retry: 'running' }]);
     await tick();
     // The newer publish is building: no run on top of it.
     expect(dispatches).toEqual([]);
@@ -312,13 +325,13 @@ describe('a Bungie outage', () => {
 describe('a failure that stays', () => {
   it('is tried three times per publish, an hour apart, then says it stopped and why', async () => {
     publishes.unshift([sha(602), T0 - hour]);
-    ran('main.yml', T0 - hour, failedJob('legacy', steps.build));
+    ran('pipeline.yml', T0 - hour, failedJob('legacy', steps.build));
     for (let i = 0; i < 8; i++) {
       await tick(T0 + i * hour);
       // A second trigger in the same hour starts nothing.
       await tick(T0 + i * hour + 60_000);
-      if (runs['main.yml']![0]!.status !== 'completed')
-        finish('failure', failedJob('legacy', steps.build));
+      if (runs['main.yml']![0]?.status === 'in_progress')
+        finish('failure', failedJob('legacy', steps.build, 'skipped'));
       await tick(T0 + i * hour + 20 * 60_000);
     }
     expect(dispatches).toHaveLength(maxTries);
@@ -554,7 +567,7 @@ describe('runs that left no word', () => {
     Object.assign(runs['pipeline.yml']![0]!, { status: 'completed', conclusion: 'cancelled' });
     jobs.set(nextRun, [failedJob('legacy')]);
     expect(await failures()).toMatchObject([
-      { scope: 'all', reason: 'The build was stopped before it finished.', retry: 'hourly' },
+      { scope: 'all', reason: 'The build was stopped before it finished.', retry: 'stopped' },
     ]);
     // Not even a run in the history.
     runs['pipeline.yml'] = [];
@@ -565,8 +578,92 @@ describe('runs that left no word', () => {
         runUrl: 'https://github.com/test-org/scratch/actions/workflows/main.yml',
       },
     ]);
+    // Nothing says that its check passed: the next save offers the publish again, with its check.
     await tick(T0 + hour);
+    expect(dispatches).toEqual([]);
+    expect((await failures())[0]!.retry).toBe('stopped');
+  });
+});
+
+describe('old files are built again only after their publish passed its check', () => {
+  const noStart = async (reason: string) => {
+    for (let i = 0; i < 3; i++) await tick(T0 + i * hour);
+    expect(dispatches).toEqual([]);
+    expect(await failures()).toMatchObject([{ scope: 'all', reason, retry: 'stopped' }]);
+  };
+  beforeEach(() => publishes.unshift([sha(602), T0 - 2 * hour]));
+
+  it("not when the publisher's own job failed after its push", async () => {
+    ran('pipeline.yml', T0 - 2 * hour, { name: 'pipeline / pipeline', conclusion: 'failure' });
+    await noStart('The build ended without a result.');
+  });
+  it('not when a checkout failed before the check', async () => {
+    ran('pipeline.yml', T0 - 2 * hour, failedJob('legacy', steps.checkout));
+    await noStart('The build could not load its files from GitHub.');
+  });
+  it('not when the refusal is in a re-run that GitHub dates before the publish', async () => {
+    const id = ran('pipeline.yml', T0 - 9 * hour, failedJob('legacy', steps.verify));
+    runs['pipeline.yml']!.find((item) => item.id === id)!.updated_at = iso(T0 - hour);
+    await noStart('The build ended without a result.');
+  });
+  it('not after a push by hand, which has no check', async () => {
+    ran('main.yml', T0 - 2 * hour, failedJob('legacy', steps.bungie, 'skipped'));
+    await noStart("Bungie's data could not be loaded.");
+  });
+  it('not after a person stopped the build or its retry', async () => {
+    ran(
+      'pipeline.yml',
+      T0 - 2 * hour,
+      failedJob('legacy', undefined, 'success'),
+      'push',
+      'cancelled',
+    );
+    await noStart('The build was stopped before it finished.');
+
+    ran('pipeline.yml', T0 - hour, failedJob('legacy', steps.build));
+    await tick(T0 + 4 * hour);
     expect(dispatches).toHaveLength(1);
+    finish('cancelled', failedJob('legacy', undefined, 'skipped'));
+    const { id } = runs['main.yml']![0]!;
+    for (let i = 5; i < 8; i++) await tick(T0 + i * hour);
+    expect(dispatches).toHaveLength(1);
+    expect(await failures()).toMatchObject([
+      {
+        reason: 'The build was stopped before it finished.',
+        runUrl: `https://github.com/test-org/scratch/actions/runs/${id}`,
+        retry: 'stopped',
+      },
+    ]);
+  });
+  it.each([
+    ['failure', 'failure'],
+    ['timed_out', 'timed_out'],
+  ])('a build that ended as %s after its check starts once', async (run, job) => {
+    ran(
+      'pipeline.yml',
+      T0 - 2 * hour,
+      failedJob('legacy', job === 'failure' ? steps.build : undefined, 'success', job),
+      'push',
+      run,
+    );
+    await tick();
+    expect(dispatches).toHaveLength(1);
+  });
+  it('a failed retry, which has no check, still gets its second try', async () => {
+    ran('pipeline.yml', T0 - 2 * hour, failedJob('legacy', steps.build));
+    await tick();
+    finish('failure', failedJob('legacy', steps.bungie, 'skipped'));
+    expect(await failures()).toMatchObject([
+      { reason: "Bungie's data could not be loaded.", retry: 'hourly' },
+    ]);
+    await tick(T0 + hour);
+    expect(dispatches).toHaveLength(2);
+  });
+  it('an older publish does not vouch for the newest', async () => {
+    ran('pipeline.yml', T0 - 2 * hour, failedJob('legacy', steps.build));
+    publishes.unshift([sha(603), T0 - hour]);
+    ran('pipeline.yml', T0 - hour, { name: 'pipeline / pipeline', conclusion: 'failure' });
+    await noStart('The build stopped with an error.');
   });
 });
 
@@ -613,6 +710,31 @@ describe('limits and access', () => {
     expect(requests.slice(0, own).some((url) => url.endsWith('/graphql'))).toBe(true);
     expect(requests.slice(own).some((url) => url.endsWith('/graphql'))).toBe(false);
     expect(dispatches).toHaveLength(1);
+  });
+  it('stays under 50 requests when the proof is in the last run it reads', async () => {
+    publishes.unshift([sha(602), T0 - 20 * hour]);
+    ran(
+      'pipeline.yml',
+      T0 - 19 * hour,
+      failedJob('legacy', undefined, 'success', 'timed_out'),
+      'push',
+      'timed_out',
+    );
+    for (let i = 0; i < 2; i++) ran('pipeline.yml', T0 - 18 * hour, null, 'push', 'timed_out');
+    for (let i = 0; i < 12; i++) ran('pipeline.yml', T0 - 17 * hour, null);
+    ran(
+      'main.yml',
+      T0 - 2 * hour,
+      failedJob('legacy', steps.bungie, 'skipped'),
+      'workflow_dispatch',
+    );
+    bungieUp = false;
+    await tick();
+    const started = requests.length;
+    expect(requests.filter((url) => url.includes('bungie.net'))).toHaveLength(3);
+    requests.length = 0;
+    await failures();
+    expect(Math.max(started, requests.length)).toBeLessThan(50);
   });
   it('gives up on a GitHub that hangs, and a server error is not a missing trigger', async () => {
     const timeout = AbortSignal.timeout.bind(AbortSignal);
