@@ -5,7 +5,7 @@ import { agentGuidance } from './agentGuidance.js';
 import { aiGrantOf, aiRoute, readTeam, ARCHIVE_OWNER_GITHUB_ID, purgeAiProposals } from './ai.js';
 import { callback, identity, login, siteOrigins } from './auth.js';
 import { managePermissions, history } from './admin.js';
-import { compendiumRefresh } from './compendium.js';
+import { compendiumRefresh, importCompendium } from './compendium.js';
 import { exportsRoute } from './exports.js';
 import { itemListRoute, refreshItemList } from './generatorRefresh.js';
 import { GitHub } from './github.js';
@@ -183,7 +183,7 @@ const worker: {
   scheduled(event: { cron?: string }, env: Env, context: Context): void;
 } = {
   // Dispatch by trigger: the per-minute trigger (gate G1, phase P5) only drives scheduled
-  // batches; every other trigger runs the hourly purges and the item list check.
+  // batches; every other trigger runs the hourly purges, the item list check, and the Compendium.
   scheduled(event, env, context) {
     if (event?.cron === minuteCron) context.waitUntil(scheduleTick(env));
     else {
@@ -191,7 +191,13 @@ const worker: {
       const purges = [purgeReports(env), purgeAiProposals(env)];
       for (const purge of purges) context.waitUntil(purge);
       // Then it looks for a new Bungie version. Last, so the CPU limit can only cut this off.
-      context.waitUntil(Promise.allSettled(purges).then(() => refreshItemList(env)));
+      // The Compendium import starts after it, and waits an hour when the item list just started
+      // a run: one invocation's CPU pays for one start.
+      context.waitUntil(
+        Promise.allSettled(purges)
+          .then(() => refreshItemList(env))
+          .then((started) => (started ? undefined : importCompendium(env))),
+      );
     }
   },
   async fetch(request, env) {

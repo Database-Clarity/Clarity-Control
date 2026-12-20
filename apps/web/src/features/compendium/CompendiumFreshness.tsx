@@ -1,11 +1,52 @@
 import { useEffect, type ReactNode } from 'react';
 import { useAuthStore } from '../../stores/auth';
 import { apiUrl } from '../../services/api';
+import type { ImportFailure } from '../../services/compendium';
 import { useCompendiumStore } from './store';
 import { When } from '../../ui/When';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { Popover } from '../../ui/Popover';
 import styles from './CompendiumTab.module.scss';
+
+function ImportFailureDetails({
+  failure,
+  lastGood,
+}: {
+  failure: ImportFailure;
+  lastGood: string | null;
+}) {
+  return (
+    <div className={styles.importDetails}>
+      <p>
+        The last import (<When value={failure.failedAt} />){' '}
+        {failure.refused
+          ? 'refused the sheet: a tab is gone, or lost over a fifth of its rows.'
+          : `${failure.reason}.`}{' '}
+        The published data stays as it was
+        {lastGood && (
+          <>
+            {' '}
+            at the last good import (<When value={lastGood} />)
+          </>
+        )}
+        .
+      </p>
+      {failure.refused && (
+        <p>
+          If that was a mistake, put the rows back in the sheet. If it was on purpose, start the
+          import on GitHub with &quot;allow_shrink&quot; on.
+        </p>
+      )}
+      <p>
+        The import is tried again every hour.{' '}
+        <a href={failure.runUrl} target="_blank" rel="noreferrer">
+          See the run
+        </a>
+      </p>
+    </div>
+  );
+}
 
 export function CompendiumFreshness({ parityAction }: { parityAction?: ReactNode }) {
   const {
@@ -15,6 +56,7 @@ export function CompendiumFreshness({ parityAction }: { parityAction?: ReactNode
     refreshing,
     refreshMessage,
     successfulCheckAt,
+    importFailure,
     load,
     loadCheckStatus,
     refresh,
@@ -35,9 +77,25 @@ export function CompendiumFreshness({ parityAction }: { parityAction?: ReactNode
             Content updated <When value={data.fetchedAt} />
           </p>
         )}
-        {canRefresh && successfulCheckAt && (
-          <p>
-            Last successful check <When value={successfulCheckAt} />
+        {canRefresh && (
+          <p className={styles.lastCheck}>
+            {/* Holds the place before the answer and under a failure, so nothing moves. */}
+            <span className={successfulCheckAt && !importFailure ? undefined : styles.placeholder}>
+              Last successful check <When value={successfulCheckAt ?? data?.fetchedAt} />
+            </span>
+            {importFailure && (
+              <span>
+                <Popover
+                  label="Compendium import"
+                  trigger={importFailure.refused ? 'Sheet refused' : 'Import failing'}
+                  className={styles.importFailure}
+                  width={400}
+                >
+                  <ImportFailureDetails failure={importFailure} lastGood={successfulCheckAt} />
+                </Popover>{' '}
+                since <When value={successfulCheckAt ?? importFailure.failedAt} />
+              </span>
+            )}
           </p>
         )}
       </div>

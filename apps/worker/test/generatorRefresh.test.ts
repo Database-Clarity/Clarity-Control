@@ -55,6 +55,16 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
+      // The Compendium import follows in the same hour; compendiumHourly.test.ts covers it.
+      if (url.pathname.includes('/Compendium-data/')) {
+        if (url.pathname.endsWith('/dispatches')) return new Response(null, { status: 204 });
+        return Response.json({ workflow_runs: [] });
+      }
+      if (url.pathname.endsWith('/access_tokens') && String(init?.body).includes('Compendium-data'))
+        return Response.json(
+          { token: 'app', expires_at: new Date(Date.now() + hour).toISOString() },
+          { status: 201 },
+        );
       requests.push(url.href);
       if (url.hostname === 'www.bungie.net') {
         const status = refusals.shift();

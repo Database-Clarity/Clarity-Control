@@ -5,6 +5,7 @@ import {
   isRequestedRun,
   loadCompendium,
   requestCompendiumRefresh,
+  type ImportFailure,
 } from '../../services/compendium';
 import { errorMessage } from '../../services/http';
 
@@ -19,6 +20,7 @@ interface CompendiumState {
   refreshing: boolean;
   refreshMessage: string | null;
   successfulCheckAt: string | null;
+  importFailure: ImportFailure | null;
   load(force?: boolean): Promise<void>;
   loadCheckStatus(): Promise<void>;
   refresh(): Promise<void>;
@@ -30,6 +32,7 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
   refreshing: false,
   refreshMessage: null,
   successfulCheckAt: null,
+  importFailure: null,
   async load(force = false) {
     if (get().loading || (!force && get().data)) return;
     set({ loading: true, error: null });
@@ -44,8 +47,9 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
   async loadCheckStatus() {
     if (get().refreshing) return;
     try {
-      const { successfulCheckAt } = await compendiumRefreshStatus(true);
+      const { successfulCheckAt, failure } = await compendiumRefreshStatus(true);
       set((state) => ({
+        importFailure: failure ?? null,
         successfulCheckAt: successfulCheck(successfulCheckAt, state.successfulCheckAt),
       }));
     } catch {
@@ -70,6 +74,7 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
               `Refresh ${requested.conclusion ?? 'failed'}; see ${requested.html_url}`,
             );
           set((state) => ({
+            importFailure: null,
             successfulCheckAt: successfulCheck(successfulCheckAt, state.successfulCheckAt),
           }));
         }
@@ -110,5 +115,7 @@ export const useCompendiumStore = create<CompendiumState>((set, get) => ({
     } finally {
       set({ refreshing: false });
     }
+    // A failed run's reason takes the place of the last check.
+    if (get().error) await get().loadCheckStatus();
   },
 }));

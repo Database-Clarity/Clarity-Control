@@ -1,13 +1,11 @@
 import { z } from 'zod';
-import { autoRetry } from './autoRetry.js';
 import { source } from './catalog.js';
-import { runSchema } from './compendium.js';
-import { GitHub } from './github.js';
+import type { GitHub } from './github.js';
 import { HttpError, json, upstreamJson } from './http.js';
 import { permissions, requireAccess } from './permissions.js';
 import type { Env, Identity } from './types.js';
+import { isActive, runSchema, workflowClient } from './workflowRuns.js';
 
-const workflow = '/actions/workflows/v2-refresh.yml';
 const hour = 3_600_000;
 const day = 24 * hour;
 /** Hours to wait after the first, second, and third try of the last 24 hours; four is the limit. */
@@ -17,24 +15,12 @@ const slackMs = 5 * 60_000;
 
 const manifestSchema = z.object({ Response: z.object({ version: z.string().min(1) }) });
 const coverageSchema = z.object({ manifestVersion: z.string().min(1) });
-const runsSchema = z.object({ workflow_runs: z.array(runSchema) });
+const runsSchema = z.array(runSchema);
 
 /** What the Bungie drift page shows. `waiting`: the next hourly check makes the first try. */
 export type ItemListState =
   | { state: 'current' | 'running' | 'waiting' | 'bungie-unavailable' }
   | { state: 'failed'; reason: string; runUrl: string; retryAt: string };
-
-/** One lasting copy per environment: the GitHub cache goes by it, and each new one evicts another. */
-const generatorEnvs = new WeakMap<Env, Env>();
-function generatorEnv(env: Env): Env {
-  const copy = generatorEnvs.get(env) ?? {
-    ...env,
-    GITHUB_OWNER: env.GENERATOR_OWNER,
-    GITHUB_REPO: env.GENERATOR_REPO,
-  };
-  generatorEnvs.set(env, copy);
-  return copy;
-}
 
 /**
  * Bungie's live version, or null while Bungie does not answer (maintenance). Some of its servers
@@ -66,7 +52,7 @@ async function checkItemList(
   env: Env,
   start: 'due' | 'now' | false,
   revision?: string,
-): Promise<ItemListState> {
+): Promise<ItemListState | { state: 'started' }> {
   const [live, built] = await Promise.all([
     liveVersion(),
     fetch(`${source(env, revision)}/coverage.json`).then(async (response) =>
@@ -76,29 +62,26 @@ async function checkItemList(
   if (!live) return { state: 'bungie-unavailable' };
   if (live === built.manifestVersion) return { state: 'current' };
 
-  const actions = new GitHub(generatorEnv(env), { actions: start ? 'write' : 'read' });
-  const ref = env.GENERATOR_BRANCH;
-  const newestRuns = async (filter: string) => {
-    const response = await actions.request(
-      `${workflow}/runs?branch=${encodeURIComponent(ref)}&${filter}`,
-    );
-    if (!response.ok)
-      throw new HttpError(502, `GitHub refused the generator's runs (${response.status})`);
-    return runsSchema.parse(await response.json()).workflow_runs;
-  };
-  const now = Date.now();
-  const age = (run: { created_at: string }) => now - Date.parse(run.created_at);
-  const active = (await newestRuns('per_page=10')).some(
-    (run) =>
-      run.status === 'in_progress' ||
-      (run.status !== 'completed' && age(run) < autoRetry.stuckQueueMs),
+  const generator = workflowClient(
+    env,
+    {
+      name: 'generator',
+      owner: env.GENERATOR_OWNER,
+      repo: env.GENERATOR_REPO,
+      file: 'v2-refresh.yml',
+      ref: env.GENERATOR_BRANCH,
+    },
+    start ? 'write' : 'read',
   );
-  if (active) return { state: 'running' };
+  const running = async () => runsSchema.parse(await generator.runs('per_page=10')).some(isActive);
+  // The hourly check asks this last: between two tries, its CPU goes to the Compendium import.
+  if (start !== 'due' && (await running())) return { state: 'running' };
+  const now = Date.now();
 
   if (start !== 'now') {
-    const tries = (await newestRuns('event=workflow_dispatch&per_page=4')).filter(
-      (run) => age(run) < day,
-    );
+    const tries = runsSchema
+      .parse(await generator.runs('event=workflow_dispatch&per_page=4'))
+      .filter((run) => now - Date.parse(run.created_at) < day);
     const [last, , , fourth] = tries;
     if (last) {
       const due = Math.max(
@@ -118,22 +101,26 @@ async function checkItemList(
         };
     } else if (!start) return { state: 'waiting' };
   }
-  const dispatch = await actions.request(`${workflow}/dispatches`, 'POST', { ref });
-  if (!dispatch.ok)
-    throw new HttpError(502, `GitHub did not start the generator (${dispatch.status})`);
-  return { state: 'running' };
+  if (start === 'due' && (await running())) return { state: 'running' };
+  await generator.start();
+  return { state: 'started' };
 }
 
-/** The hourly check. Its failures go to the Worker log; the drift page runs into the same ones. */
-export async function refreshItemList(env: Env): Promise<void> {
+/**
+ * The hourly check; true when it started a run. Its failures go to the Worker log; the drift page
+ * runs into the same ones.
+ */
+export async function refreshItemList(env: Env): Promise<boolean> {
   try {
-    const { state } = await checkItemList(env, 'due');
-    if (state !== 'current') console.log('Item list check', state);
+    const result = await checkItemList(env, 'due');
+    if (result.state !== 'current') console.log('Item list check', result.state);
+    return result.state === 'started';
   } catch (error) {
     console.error(
       'Item list check failed',
       error instanceof HttpError ? error.message : 'UnknownError',
     );
+    return false;
   }
 }
 
@@ -147,5 +134,6 @@ export async function itemListRoute(
   // Pinned: the branch address may serve the previous list for five minutes after a run.
   const revision = await github.generatorRevision();
   const result = await checkItemList(github.env, request.method === 'POST' && 'now', revision);
-  return json({ ...result, checkedAt: new Date().toISOString() });
+  const state = result.state === 'started' ? { state: 'running' } : result;
+  return json({ ...state, checkedAt: new Date().toISOString() });
 }

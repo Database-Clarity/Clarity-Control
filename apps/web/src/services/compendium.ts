@@ -16,8 +16,7 @@ export const compendiumDataUrl =
   'https://raw.githubusercontent.com/Database-Clarity/Compendium-data/main/compendium.json';
 export const compendiumDatasetScope = `${bundleUrl}|${compendiumDataUrl}`;
 export const compendiumGuidanceScope =
-  (import.meta.env.DEV && import.meta.env.VITE_COMPENDIUM_GUIDANCE_SCOPE) ||
-  compendiumDatasetScope;
+  (import.meta.env.DEV && import.meta.env.VITE_COMPENDIUM_GUIDANCE_SCOPE) || compendiumDatasetScope;
 let cached: { value: CompendiumData; at: number } | undefined;
 let pending: Promise<CompendiumData> | undefined;
 let pendingBridge: ReturnType<typeof createWorkerBridge> | undefined;
@@ -94,7 +93,18 @@ const refreshStatusSchema = z.object({
     })
     .nullable(),
   successfulCheckAt: z.string().datetime({ offset: true }).nullable().optional(),
+  /** The last finished import, when it failed. */
+  failure: z
+    .object({
+      /** The importer's own safety check refused the sheet. */
+      refused: z.boolean(),
+      reason: z.string(),
+      failedAt: z.string().datetime({ offset: true }),
+      runUrl: z.string().url(),
+    })
+    .optional(),
 });
+export type ImportFailure = NonNullable<z.infer<typeof refreshStatusSchema>['failure']>;
 export async function requestCompendiumRefresh() {
   const response = await apiRequest('/compendium/refresh', { method: 'POST' });
   if (!response.ok)
