@@ -219,22 +219,30 @@ async function computePending(
   // one still shows its own text, until this entry publishes.
   const ownRow = (hash: number) => data.bundle.pushed[hash] !== undefined;
   // Without one, a perk joined by hand shows this entry already, or the group it was in before:
-  // then this entry's marker is from before the join.
+  // then this entry's marker is from before the join. A publish covers every perk that had joined,
+  // so the ones that still wait are the latest.
   const joinedLater = new Map<number, readonly number[]>(
     await Promise.all(
       tooltips.map(async (tooltip, index) => {
         const { hash } = tooltip;
         const marker = pushed[hash];
-        const hidden = (groups?.groups[hash]?.members ?? []).filter(
-          (member) =>
-            groups!.joined?.[member] && data.aliases[member]?.to === hash && !ownRow(member),
-        );
+        const joinedAt = (member: number) => Date.parse(groups!.joined![member]!.at);
+        const hidden = (groups?.groups[hash]?.members ?? [])
+          .filter(
+            (member) =>
+              groups!.joined?.[member] && data.aliases[member]?.to === hash && !ownRow(member),
+          )
+          .sort((a, b) => joinedAt(a) - joinedAt(b));
         if (!hidden.length || marker === digests[index]!.hash) return [hash, []] as const;
         if (marker === undefined || marker === digests[index]!.bare) return [hash, hidden] as const;
-        const before = { ...data.aliases };
-        for (const member of hidden) delete before[member];
-        const [old] = await fingerprintDigests([tooltip], activeAliases(before, moves));
-        return [hash, old!.hash === marker ? hidden : []] as const;
+        for (const first of hidden.keys()) {
+          const latest = hidden.slice(first);
+          const before = { ...data.aliases };
+          for (const member of latest) delete before[member];
+          const [old] = await fingerprintDigests([tooltip], activeAliases(before, moves));
+          if (old!.hash === marker) return [hash, latest] as const;
+        }
+        return [hash, []] as const;
       }),
     ),
   );
@@ -357,7 +365,6 @@ export function toggleSelection(selected: ReadonlySet<number>, hash: number): Se
   return next;
 }
 
-/** The server would take this row; a removed global or translation has no text either. */
 /** What a publish does to the perks that wait for this entry. */
 export function joinedNote({ joined = [], inactiveChange }: PendingTooltip, data: EditorData) {
   const perks = new Intl.ListFormat('en').format(
@@ -370,6 +377,7 @@ export function joinedNote({ joined = [], inactiveChange }: PendingTooltip, data
   }.`;
 }
 
+/** The server would take this row; a removed global or translation has no text either. */
 const canPublish = ({ tooltip, unpublishable, inactiveChange, part, lane }: PendingTooltip) =>
   (part?.pending || lane || !isTextlessDescription(tooltip) || inactiveChange === 'remove') &&
   !unpublishable;

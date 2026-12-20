@@ -249,6 +249,38 @@ it('names a joined perk that still shows another entry until this one publishes'
   expect(await pendingTooltips(marked(await publishableHash(kept, aliases)))).toEqual([]);
 });
 
+it.each([[[12]], [[12, 13]]])(
+  'names only the perks (%s) that joined after the last publish',
+  async (later) => {
+    const { data } = useDataStore.getState();
+    const all = [10, ...later];
+    const point = (hashes: number[]) =>
+      Object.fromEntries(hashes.map((hash) => [hash, { to: 20, kind: 'name' as const }]));
+    const [group] = Object.values(joined.groups);
+    const next = {
+      ...data!,
+      aliases: point(all),
+      bundle: {
+        ...data!.bundle,
+        tooltips: { 20: kept },
+        aliasGroups: {
+          ...joined,
+          groups: { 20: { ...group!, members: [20, ...all] } },
+          joined: {
+            ...Object.fromEntries(later.map((hash) => [hash, { by, at: '2026-12-21T00:00:00Z' }])),
+            10: { by, at: '2026-12-20T00:00:00Z' },
+          },
+        },
+        // The entry was published when only the first perk had joined.
+        pushed: { 20: await publishableHash(kept, point([10])) },
+      },
+    } as EditorData;
+    const [entry] = await pendingTooltips(next);
+    expect(entry).toMatchObject({ tooltip: { hash: 20 }, joined: later, markerOnly: false });
+    expect(joinedNote(entry!, next)).not.toContain('(10)');
+  },
+);
+
 it('names the open batch that has the perk, and says when batches cannot be read', async () => {
   vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
   const batch = { id: 'b', revision: 1, notBefore: null, opId: null, at };

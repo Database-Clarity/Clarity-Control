@@ -1193,6 +1193,28 @@ describe('join a renamed perk into the entry that has its name', () => {
     expect((await run()).issues).toEqual([]);
   });
 
+  it('keeps the archived original of an enhanced version whose base left and joins again', async () => {
+    enhance(52, 42);
+    enhance(55, 45);
+    await put('tooltips/52.json', document(52, 'Pulse enhanced'));
+    await put('tooltips/55.json', document(55, 'Underdog enhanced'));
+    const original = files.get('tooltips/55.json')!;
+    const enhancedBy = (...members: number[]) =>
+      join({ acknowledgeConflicts: true, enhanced: { canonical: 52, members } });
+    await run([enhancedBy(55)]);
+    // Bungie renames the base, which leaves alone, and then names it back.
+    await fillOld();
+    items[45] = { ...item(45), name: 'Renamed' };
+    await run([{ op: 'removeMember', canonical: 42, member: 45 }]);
+    items[45] = item(45);
+    enhance(56, 45);
+    expect(read('tooltips/55.json')).toBeNull();
+    const { config } = await run([enhancedBy(55, 56)]);
+    expect(config.groups[52]!.members).toEqual([52, 55, 56]);
+    await run([{ op: 'ungroup', canonical: 52 }]);
+    expect(files.get('tooltips/55.json')).toBe(original);
+  });
+
   it.each<[string, () => unknown, string]>([
     ['the entry has none', () => enhance(55, 45), 'Perk (42) has no enhanced version'],
     [

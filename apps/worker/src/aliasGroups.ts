@@ -850,12 +850,13 @@ async function joinMember(
     const before = config.groups[main];
     const old = before && restorationArchive(config, before.members);
     const originals: AliasGroupArchive['files'] = {};
-    for (const hash of group.members)
-      if (joining.has(hash) || !before) originals[hash] = files.get(hash)?.sha ?? null;
-      else if (old) {
-        const sha = (originals[hash] = old.files[hash] ?? null);
-        if (sha) kept.set(retainedPath(old, String(hash)), sha);
-      }
+    for (const hash of group.members) {
+      const current = joining.has(hash) || !before;
+      if (!current && !old) continue;
+      const own = current ? files.get(hash)?.sha : undefined;
+      const sha = (originals[hash] = own ?? old?.files[hash] ?? null);
+      if (sha && !own) kept.set(retainedPath(old!, String(hash)), sha);
+    }
     // A group without a complete archive gets none here either, but the joined text is kept.
     if (Object.keys(originals).length) addArchive(next, head, main, originals, writes, blobRefs);
   }
