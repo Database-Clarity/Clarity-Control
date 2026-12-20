@@ -7,6 +7,7 @@ import { callback, identity, login, siteOrigins } from './auth.js';
 import { managePermissions, history } from './admin.js';
 import { compendiumRefresh } from './compendium.js';
 import { exportsRoute } from './exports.js';
+import { itemListRoute, refreshItemList } from './generatorRefresh.js';
 import { GitHub } from './github.js';
 import { glossaryRoute } from './glossary.js';
 import { HttpError, json } from './http.js';
@@ -77,6 +78,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   ) {
     return compendiumRefresh(request, github, user);
   }
+  if (['GET', 'POST'].includes(request.method) && path === '/generator/refresh')
+    return itemListRoute(request, github, user);
   if (['GET', 'POST'].includes(request.method) && path === '/compendium/agent-guidance')
     return agentGuidance(request, github, user);
   if (request.method === 'GET' && path === '/me') {
@@ -180,13 +183,15 @@ const worker: {
   scheduled(event: { cron?: string }, env: Env, context: Context): void;
 } = {
   // Dispatch by trigger: the per-minute trigger (gate G1, phase P5) only drives scheduled
-  // batches; every other trigger keeps today's hourly report purge, so it stays hourly.
+  // batches; every other trigger runs the hourly purges and the item list check.
   scheduled(event, env, context) {
     if (event?.cron === minuteCron) context.waitUntil(scheduleTick(env));
     else {
       context.waitUntil(purgeReports(env));
       // The same hourly trigger drops proposal archive rows past 180 days (S6).
       context.waitUntil(purgeAiProposals(env));
+      // It also looks for a new Bungie version, and starts the generator for one.
+      context.waitUntil(refreshItemList(env));
     }
   },
   async fetch(request, env) {

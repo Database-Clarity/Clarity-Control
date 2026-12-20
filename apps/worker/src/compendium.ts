@@ -4,7 +4,7 @@ import { HttpError, json } from './http.js';
 import { permissions, requireAccess } from './permissions.js';
 import type { Identity } from './types.js';
 
-const runSchema = z.object({
+export const runSchema = z.object({
   id: z.number().int().positive(),
   status: z.string(),
   conclusion: z.string().nullable(),

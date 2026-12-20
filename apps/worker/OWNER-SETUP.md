@@ -46,7 +46,7 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
 6. Leave **Setup URL** blank. Under **Webhook**, uncheck **Active**: this Worker
    does not receive webhooks.
 7. Expand **Repository permissions**. Set **Contents** and **Actions** to **Read and write**.
-   Actions access is used only to refresh Compendium data, read refresh status, and read
+   Actions access is used only to refresh Compendium data and the item list, read refresh status, and read
    the data repository's pipeline runs before the Worker retries a stuck publish or save.
    **Metadata: Read-only** is automatically required by GitHub. Leave **all
    other repository permissions**, all organization permissions, and all account
@@ -62,12 +62,12 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
 11. Under **Private keys**, click **Generate a private key**. A `.pem` file
     downloads. Keep it private; do not put it in the repository, chat or screenshots.
 
-## 3. Install on the two data repositories
+## 3. Install on the three data repositories
 
 1. On the App's settings page, click **Install App** in the left menu.
 2. Choose **Database-Clarity** → **Install**.
-3. Select **Only select repositories**, then select **Live-Clarity-Database**
-   and **Compendium-data**, and no others. Confirm that GitHub shows Contents and Actions read/write and
+3. Select **Only select repositories**, then select **Live-Clarity-Database**,
+   **Compendium-data**, and **Description-data-generator**, and no others. Confirm that GitHub shows Contents and Actions read/write and
    Metadata read-only. Click **Install**.
 4. The resulting page URL contains `/installations/12345678`. Record that
    number as `GITHUB_INSTALLATION_ID`; it is different from the App ID.

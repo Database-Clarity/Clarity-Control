@@ -42,6 +42,15 @@
   }
 }
 
+// Whether the item list matches Bungie: its sentence and button, at the end of the title line.
+.itemList {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-left: auto;
+}
+
 // A label and its field on one line, the field a gap after the label text.
 .filters {
   display: flex;

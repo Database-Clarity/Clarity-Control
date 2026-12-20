@@ -11,6 +11,7 @@ import { WordDiff } from '../../ui/diff';
 import { DiffCaption } from '../history/DiffView';
 import { When } from '../../ui/When';
 import { canEditTooltipFields } from '../auth/permissions';
+import { ItemListLine } from './ItemListLine';
 import { reviewedSnapshot } from './review';
 import type { DriftRestore } from '../queue/sources';
 import { returnedState, useRestoredScroll, WorkThroughBar } from '../queue/WorkThroughBar';
@@ -82,6 +83,7 @@ export function DriftPage() {
       <header className={styles.head}>
         <h1>Bungie drift</h1>
         <p>{result.changed.length} changed in-game descriptions.</p>
+        <ItemListLine />
       </header>
       <p className={styles.muted}>
         Saved manifest tooltips without a snapshot: {result.missingSnapshots} (not listed). English

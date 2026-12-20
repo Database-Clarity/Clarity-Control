@@ -17,6 +17,7 @@
     "build": "npm run build --workspaces --if-present && npm run build:publisher",
     "build:publisher": "node scripts/publisher/build.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p scripts/publisher/tsconfig.json && tsc --noEmit -p scripts/mult-write/tsconfig.json && tsc --noEmit -p scripts/enhanced-arrow/tsconfig.json",
+    "refresh:game-data": "node scripts/release-day/refresh.mjs",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "test:reports-browser": "node apps/web/test/report-public-browser.mjs",
