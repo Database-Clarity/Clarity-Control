@@ -38,7 +38,7 @@ beforeEach(() => {
 afterEach(async () => {
   // The store outlives a visit: leave it without a failure.
   failures = [];
-  await act(async () => vi.advanceTimersByTime(60_000));
+  await act(async () => vi.advanceTimersByTime(300_000));
   act(() => root.unmount());
   host.remove();
   vi.useRealTimers();
@@ -64,21 +64,55 @@ it('tells a maintainer what failed, since when, why, and where, until it is buil
   act(() => reason.click());
   expect(reason.getAttribute('aria-expanded')).toBe('true');
 
+  // Every five minutes, and every minute while a retry runs.
+  failures = [{ ...outage, retry: 'running' }];
+  await act(async () => vi.advanceTimersByTime(299_000));
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  await act(async () => vi.advanceTimersByTime(1_000));
+  expect(line()!.textContent).toContain('It is being tried again now.');
   failures = [{ ...outage, retry: 'stopped' }];
   await act(async () => vi.advanceTimersByTime(60_000));
-  expect(line()!.textContent).toContain('Automatic retries stopped after 3 tries.');
+  expect(line()!.textContent).toContain('Automatic retries stopped. It needs a fix.');
   // An unreadable answer changes nothing.
   apiRequest.mockImplementationOnce(async () => new Response('no', { status: 502 }));
-  await act(async () => vi.advanceTimersByTime(60_000));
+  await act(async () => vi.advanceTimersByTime(300_000));
   expect(line()).not.toBeNull();
 
   failures = [];
-  await act(async () => vi.advanceTimersByTime(60_000));
+  await act(async () => vi.advanceTimersByTime(300_000));
   expect(host.innerHTML).toBe('');
   // Nothing failing: nothing is asked again.
   const asked = apiRequest.mock.calls.length;
   await act(async () => vi.advanceTimersByTime(600_000));
   expect(apiRequest.mock.calls).toHaveLength(asked);
+});
+
+it('drops a late answer, and starts empty after a sign-out or a change of account or role', async () => {
+  const answers: ((value: Response) => void)[] = [];
+  apiRequest.mockImplementation(() => new Promise<Response>((resolve) => answers.push(resolve)));
+  const answer = (i: number, list: OutputFailure[]) =>
+    act(async () => answers[i]!(Response.json({ failures: list })));
+  await show('maintainer');
+  await answer(0, [{ ...outage, retry: 'running' }]);
+  // Two questions are open: the newer one says built, the older one comes later.
+  await act(async () => vi.advanceTimersByTime(120_000));
+  expect(answers).toHaveLength(3);
+  await answer(2, []);
+  await answer(1, [outage]);
+  expect(line()).toBeNull();
+
+  for (const user of [null, { id: 2, login: 'other', role: 'maintainer' as const }]) {
+    await act(async () => root.render(null));
+    await show('maintainer');
+    await answer(answers.length - 1, [outage]);
+    expect(line()).not.toBeNull();
+    await act(async () => vi.advanceTimersByTime(300_000));
+    await act(async () => useAuthStore.setState({ user }));
+    expect(line()).toBeNull();
+    // The answer asked for before the change comes after it.
+    await answer(user ? answers.length - 2 : answers.length - 1, [outage]);
+    expect(line()).toBeNull();
+  }
 });
 
 it('names the files that did not build', async () => {

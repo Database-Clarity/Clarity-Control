@@ -49,7 +49,8 @@ Tooltips with no generator entry that are not custom are listed as unpublishable
 
 For maintainers, the publish activity also names app files that did not build, one line per reason
 (`outputFailures.ts`, from the Worker's `GET /outputs/status`): which files, since when, why, whether
-it is tried again, and the run. The line is read again every minute and goes once the files are built.
+it is tried again, and the run. It is read again every five minutes (every minute while a retry runs),
+goes once the files are built, and is forgotten when the account or its role changes.
 
 Acknowledgments and the submission lock live in review-specific tab memory, outside
 the route's loading/unmount lifecycle. There is at most one acknowledged digest per

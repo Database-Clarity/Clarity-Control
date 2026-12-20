@@ -82,7 +82,11 @@ export function PublishActivity({ queue }: { queue: Bundle['publishQueue'] }) {
         {failures.map((failure) => {
           const { lead, detail } = describeFailure(failure, exact);
           return (
-            <li key={`${failure.scope} ${failure.reason}`} data-tone="bad" data-status="outputs">
+            <li
+              key={`${failure.scope} ${failure.retry} ${failure.reason}`}
+              data-tone="bad"
+              data-status="outputs"
+            >
               <span className={styles.activityChip}>Failed</span>
               <LineText title={`${lead} ${detail}`} attention>
                 <b>{lead}</b> {detail}

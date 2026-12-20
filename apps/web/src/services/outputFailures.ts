@@ -7,7 +7,7 @@ const failuresSchema = z.object({
     z.object({
       scope: z.enum(['all', 'v2', 'files']),
       files: z.array(z.string()),
-      since: z.string().datetime({ offset: true }).nullable(),
+      since: z.string().datetime({ offset: true }).nullable().catch(null),
       reason: z.string(),
       runUrl: z.string().url().nullable(),
       retry: z.enum(['hourly', 'running', 'stopped', 'missing', 'never']),
