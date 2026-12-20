@@ -59,16 +59,16 @@ function Line() {
           'checking...'
         ) : (
           <>
-            <span className={status.reason ? styles.warning : undefined}>{message(status)}</span>
+            <span className={status.reason ? styles.warning : undefined}>{message(status)}</span>,
+            checked <When value={status.checkedAt} nowrap />
             {status.runUrl && (
               <>
-                {' '}
+                {'. '}
                 <a href={status.runUrl} target="_blank" rel="noreferrer">
                   See the run
                 </a>
               </>
             )}
-            , checked <When value={status.checkedAt} nowrap />
           </>
         )}
       </p>

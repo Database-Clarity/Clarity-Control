@@ -13,6 +13,6 @@ export type ItemListStatus = z.infer<typeof statusSchema>;
 /** How the item list compares with Bungie now; `start` also starts the generator when it is behind. */
 export async function itemListStatus(start = false): Promise<ItemListStatus> {
   const response = await apiRequest('/generator/refresh', start ? { method: 'POST' } : undefined);
-  if (!response.ok) throw requestError('Item list refresh', response.status, await response.text());
+  if (!response.ok) throw requestError('check failed', response.status, await response.text());
   return statusSchema.parse(await response.json());
 }
