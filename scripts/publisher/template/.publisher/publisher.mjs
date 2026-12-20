@@ -37580,7 +37580,12 @@ function tooltipReads(tooltips, aliases, readers, read, changes, readAssociation
     }
   }
 }
-function publishDependencies(tooltips, aliases, pending, selected, { moves = {}, published = {}, projectDormantAssociations = false } = {}) {
+function publishDependencies(tooltips, aliases, pending, selected, {
+  moves = {},
+  published = {},
+  projectDormantAssociations = false,
+  livePointers
+} = {}) {
   const result = new Map(selected.map((t) => [t.hash, /* @__PURE__ */ new Set()]));
   const active = selected.filter((tooltip) => !isMovedInactive(tooltip.hash, moves));
   tooltipReads(
@@ -37609,11 +37614,12 @@ function publishDependencies(tooltips, aliases, pending, selected, { moves = {},
     }
     tooltipReads(
       live,
-      aliases,
+      livePointers ?? aliases,
       selected.flatMap(({ hash: hash2 }) => published[hash2] ? [published[hash2]] : []),
       (reader, source2, hash2) => {
         for (const target of [removedBy.get(source2), removedBy.get(hash2)])
           if (target !== void 0 && target !== reader) result.get(target).add(reader);
+        if (livePointers) return;
         if (![1, 2, 3].includes(source2) && !(removedBy.size === 1 && removedBy.has(source2)))
           uncertain.add(reader);
       },
@@ -37713,14 +37719,16 @@ function departedMainMessage(main2, showing, facts, perks = {}) {
   const named = (hash2) => `${facts[hash2]?.name ?? perks[hash2]?.name ?? "Tooltip"} (${hash2})`;
   const names = (rows) => rows.map(({ hash: hash2 }) => named(hash2)).join(", ");
   const before = `before or together with ${facts[main2] ? "the changed text" : "this removal"}`;
-  const present = showing.filter(({ hash: hash2 }) => facts[hash2]);
-  const lost = showing.filter(({ hash: hash2 }) => !facts[hash2]);
+  const present = showing.filter(({ clearedBy }) => facts[clearedBy]);
+  const lost = showing.filter(({ clearedBy }) => !facts[clearedBy]);
   const steps = [];
   if (present.length) {
     const [which, it] = present.length === 1 ? ["that perk", "it"] : ["those perks", "them"];
     const perk = lost.length ? names(present) : which;
+    const own2 = present.every(({ hash: hash2, clearedBy }) => hash2 === clearedBy);
+    const first = [...new Set(present.map(({ clearedBy }) => clearedBy))].map(named).join(", ");
     steps.push(
-      present.some(({ grouped }) => grouped) ? `Take ${perk} out of the group, then publish ${it} ${before}.` : `Publish ${perk} ${before}.`
+      present.some(({ grouped }) => grouped) ? `Take ${perk} out of the group, then publish ${own2 ? it : first} ${before}.` : `Publish ${own2 ? perk : first} ${before}.`
     );
   }
   if (lost.length) {
@@ -37762,7 +37770,7 @@ async function heldRows(inputs, payload) {
       hold({
         hash: canonical,
         code: "changed",
-        reason: source2.archive && !facts[canonical] && !isMovedInactive(canonical, moves) ? "The item list misses too many perks at once, so no removal can be published." : "Saved text changed after review."
+        reason: source2.archive && !facts[canonical] && !isMovedInactive(canonical, moves) && inputs.listPaused?.() ? "The item list misses too many perks at once, so no removal can be published." : "Saved text changed after review."
       });
   }
   for (const canonical of roots.keys())
@@ -37830,7 +37838,9 @@ async function heldRows(inputs, payload) {
       changed = false;
       for (const [hash2, showing] of inputs.departedMains ?? []) {
         const document2 = saved.get(hash2);
-        const left = showing.filter((member) => !roots.has(member.hash) || held.has(member.hash));
+        const left = showing.filter(
+          ({ clearedBy }) => !roots.has(clearedBy) || held.has(clearedBy)
+        );
         if (held.has(hash2) || !document2 || !left.length) continue;
         if (!changesPublished(reader, tree, document2, moves)) continue;
         hold({ hash: hash2, code: "refused", reason: departedMainMessage(hash2, left, facts, perks) });
@@ -37859,15 +37869,16 @@ async function heldRows(inputs, payload) {
   };
   close();
   const stays = (hash2) => held.has(hash2) || !roots.has(hash2);
-  const retained = retainedReaders(
-    inputs,
-    document,
-    [...roots.keys()].filter((hash2) => !stays(hash2)),
-    stays,
-    saved
-  );
-  for (const [hash2, reason] of retained) hold({ hash: hash2, code: "refused", reason });
-  close();
+  const retain = () => {
+    for (; ; ) {
+      const kept = [...roots.keys()].filter((hash2) => !stays(hash2));
+      const retained = retainedReaders(inputs, document, kept, stays, saved);
+      if (!retained.size) return;
+      for (const [hash2, reason] of retained) hold({ hash: hash2, code: "refused", reason });
+      close();
+    }
+  };
+  retain();
   if (inputs.inPlace) {
     const kept = [...roots.keys()].filter((hash2) => !held.has(hash2));
     const documents = kept.flatMap(
@@ -37876,10 +37887,11 @@ async function heldRows(inputs, payload) {
     for (const [hash2, reason] of inputs.inPlace(kept, documents))
       hold({ hash: hash2, code: "refused", reason });
     close();
+    if (kept.some((hash2) => held.has(hash2))) retain();
   }
   return [...held.values()].sort((a, b) => a.hash - b.hash);
 }
-function retainedReaders({ tree, aliases, moves, facts, perks, publishedAssociations }, document, kept, stays, saved) {
+function retainedReaders({ tree, aliases, moves, facts, perks, publishedAssociations, orphans }, document, kept, stays, saved) {
   const removals = new Set(kept.filter((hash2) => isMovedInactive(hash2, moves)));
   const dropped = /* @__PURE__ */ new Map();
   for (const hash2 of kept) {
@@ -37897,6 +37909,26 @@ function retainedReaders({ tree, aliases, moves, facts, perks, publishedAssociat
   }
   const refused = /* @__PURE__ */ new Map();
   if (!removals.size && !dropped.size) return refused;
+  const gone = [...removals].filter((hash2) => moves[hash2]?.derived === "removed");
+  const leaving = /* @__PURE__ */ new Map();
+  if (gone.length) {
+    const target = (hash2) => {
+      const row = perks?.[hash2];
+      return row && "aliasOf" in row ? row.aliasOf : void 0;
+    };
+    for (const key of Object.keys(perks ?? {}).map(Number)) {
+      const main2 = target(key);
+      const now = resolveAlias(key, aliases);
+      if (main2 !== void 0 && gone.includes(main2) && (now === key || now === main2))
+        leaving.set(key, main2);
+    }
+    for (const key of orphans?.(gone) ?? [])
+      leaving.set(
+        key,
+        gone.find((hash2) => target(hash2) === target(key))
+      );
+  }
+  const read = (hash2) => leaving.get(hash2) ?? resolveAlias(hash2, aliases);
   const refuse2 = (target, reader, source2, verb) => {
     const derived2 = moves[target]?.derived;
     refused.set(
@@ -37904,35 +37936,51 @@ function retainedReaders({ tree, aliases, moves, facts, perks, publishedAssociat
       derived2 === "removed" ? `${facts[reader]?.name ?? perks?.[reader]?.name ?? "Tooltip"} (${reader}) still ${verb} this text. Change it, or remove it too, and publish that before or together with this removal.` : `Tooltip ${reader} ${verb} ${derived2 ?? "inactive"} tooltip ${source2} on live.`
     );
   };
+  const check2 = (reader, { text }, associated, onlyRemoved = false) => {
+    const leaves = (target) => target !== reader && removals.has(target) && !refused.has(target) && (!onlyRemoved || moves[target]?.derived === "removed");
+    for (const hash2 of associated)
+      if (leaves(read(hash2))) refuse2(read(hash2), reader, hash2, "associates");
+    for (const cell of Object.values(text))
+      for (const line of markupImports(cell?.text ?? "")) {
+        const parts = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
+        if (!parts) continue;
+        const target = read(Number(parts[2]));
+        if (leaves(target)) refuse2(target, reader, Number(parts[2]), "imports");
+        if (onlyRemoved || target === reader || refused.has(target) || removals.has(target))
+          continue;
+        const name2 = parts[1].split(" ").find((word) => dropped.get(target)?.has(word));
+        if (name2)
+          refused.set(
+            target,
+            `Tooltip ${reader} imports ${name2} from this tooltip on live, which this edit removes.`
+          );
+      }
+  };
   for (const path of Object.keys(tree)) {
     const reader = Number(/^live\/tooltips\/(\d+)\.json$/.exec(path)?.[1]);
     if (!Number.isInteger(reader) || !stays(reader)) continue;
     const live = document("live/tooltips", reader);
-    if (!live) continue;
-    for (const hash2 of publishedAssociations?.(reader) ?? live.associated.map((entry) => entry.hash)) {
-      const target = resolveAlias(hash2, aliases);
-      if (removals.has(target) && !refused.has(target)) refuse2(target, reader, hash2, "associates");
-    }
-    for (const cell of Object.values(live.text))
-      for (const line of markupImports(cell?.text ?? "")) {
-        const parts = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
-        if (!parts) continue;
-        const target = resolveAlias(Number(parts[2]), aliases);
-        if (target === reader || refused.has(target)) continue;
-        if (removals.has(target)) refuse2(target, reader, Number(parts[2]), "imports");
-        else {
-          const name2 = parts[1].split(" ").find((word) => dropped.get(target)?.has(word));
-          if (name2)
-            refused.set(
-              target,
-              `Tooltip ${reader} imports ${name2} from this tooltip on live, which this edit removes.`
-            );
-        }
-      }
+    if (live)
+      check2(
+        reader,
+        live,
+        publishedAssociations?.(reader) ?? live.associated.map((entry) => entry.hash)
+      );
   }
+  if (gone.length)
+    for (const reader of kept) {
+      const edit = removals.has(reader) ? void 0 : saved.get(reader);
+      if (edit)
+        check2(
+          reader,
+          edit,
+          edit.associated.map((entry) => entry.hash),
+          true
+        );
+    }
   return refused;
 }
-function selectedDependencies({ reader, tree, aliases, moves }, roots, saved) {
+function selectedDependencies({ reader, tree, aliases, moves, perks }, roots, saved) {
   const selected = [...roots.keys()].flatMap((hash2) => saved.get(hash2) ?? []);
   const removing = Object.keys(
     selectedInactiveMoves(
@@ -37946,7 +37994,10 @@ function selectedDependencies({ reader, tree, aliases, moves }, roots, saved) {
     const pushed = pushedSchema.parse(reader.read(tree, "live/pushed.json") ?? {});
     published = Object.fromEntries(
       selected.map(({ hash: hash2 }) => {
-        if (pushed[hash2] === void 0) return [hash2, void 0];
+        if (pushed[hash2] === void 0) {
+          const row = perks?.[hash2];
+          return [hash2, perks && (!row || "aliasOf" in row) ? null : void 0];
+        }
         const live = tooltipSchema.safeParse(reader.read(tree, `live/tooltips/${hash2}.json`)).data;
         return [hash2, live?.hash === hash2 ? live : null];
       })
@@ -37955,11 +38006,19 @@ function selectedDependencies({ reader, tree, aliases, moves }, roots, saved) {
   return publishDependencies(
     savedDocuments(reader, tree),
     aliases,
-    new Set(roots.keys()),
+    // An edit waits for new text it reads, and not for a removal: that one waits for the edit.
+    new Set([...roots.keys()].filter((hash2) => moves[hash2]?.derived !== "removed")),
     selected,
     {
       moves,
       published,
+      ...perks && {
+        livePointers: Object.fromEntries(
+          Object.entries(perks).flatMap(
+            ([hash2, row]) => "aliasOf" in row ? [[hash2, { to: row.aliasOf, kind: row.aliasKind }]] : []
+          )
+        )
+      },
       projectDormantAssociations: pinProjectsDormantAssociations(
         reader.read(tree, publisherPinPath)
       )
@@ -38962,18 +39021,17 @@ var Publisher = class _Publisher {
   departedMains(tree, perks) {
     const showing = /* @__PURE__ */ new Map();
     const raw = this.read(tree, aliasGroupsPath);
-    if (raw === void 0) return showing;
     const { facts } = this.options;
     const { aliases, issues } = _Publisher.composedAt(
       this.options,
       raw,
       this.read(tree, sandboxPointersPath)
     );
-    const config2 = aliasGroupsSchema.parse(raw);
-    const show = (main2, hash2, inGroup) => {
+    const config2 = raw === void 0 ? { version: 1, groups: {}, rejected: {} } : aliasGroupsSchema.parse(raw);
+    const show = (main2, hash2, inGroup, clearedBy = hash2) => {
       const list = showing.get(main2) ?? [];
       if (!list.some((perk) => perk.hash === hash2))
-        showing.set(main2, [...list, { hash: hash2, grouped: inGroup }]);
+        showing.set(main2, [...list, { hash: hash2, grouped: inGroup, clearedBy }]);
     };
     const grouped = new Set(
       issues.flatMap(
@@ -38995,7 +39053,7 @@ var Publisher = class _Publisher {
       const hash2 = Number(key);
       const main2 = resolveAlias(hash2, aliases);
       if (main2 !== hash2 && main2 !== row.aliasOf) {
-        if (!published(main2)) show(row.aliasOf, main2, false);
+        if (!published(main2)) show(row.aliasOf, hash2, false, main2);
       } else if (facts[hash2] || tree[`tooltips/${hash2}.json`]) show(row.aliasOf, hash2, false);
     }
     return showing;
@@ -39039,23 +39097,31 @@ var Publisher = class _Publisher {
   }
   /**
    * Saved tooltips whose perk the pinned item list no longer has, by the rule Archive uses: none
-   * while too many are missing at once, or when the list itself cannot be used.
+   * while too many are missing at once, or when the list itself cannot be used (paused).
    */
-  removedPerks(tree, documents, moves) {
+  removedPerks(tree, moves, documents = this.savedTooltips(tree)) {
     const inactive = Object.keys(moves).map(Number);
     let aliases;
     try {
       aliases = this.aliasesAt(tree);
     } catch {
-      return /* @__PURE__ */ new Set();
+      return { paused: true, removed: /* @__PURE__ */ new Set() };
     }
-    return new Set(
-      removedFromManifest(
-        Object.values(documents),
-        this.options.aliasFacts?.items,
-        aliases,
-        new Set(inactive.filter((hash2) => isMovedInactive(hash2, moves)))
-      ).removed.map(({ hash: hash2 }) => hash2)
+    const { paused, removed } = removedFromManifest(
+      Object.values(documents),
+      this.options.aliasFacts?.items,
+      aliases,
+      new Set(inactive.filter((hash2) => isMovedInactive(hash2, moves)))
+    );
+    return { paused, removed: new Set(removed.map(({ hash: hash2 }) => hash2)) };
+  }
+  savedTooltips(tree) {
+    return Object.fromEntries(
+      Object.keys(tree).flatMap((path) => {
+        if (!path.startsWith("tooltips/")) return [];
+        const tooltip = tooltipSchema.safeParse(this.read(tree, path)).data;
+        return tooltip ? [[tooltip.hash, tooltip]] : [];
+      })
     );
   }
   /** The saved documents whose removal from the game a maintainer confirmed in Archive. */
@@ -39065,14 +39131,7 @@ var Publisher = class _Publisher {
       ({ hash: hash2, archive }) => archive && items && !items[hash2] && !isMovedInactive(hash2, moves)
     );
     if (!confirmed.length) return [];
-    const saved = Object.fromEntries(
-      Object.keys(tree).flatMap((path) => {
-        if (!path.startsWith("tooltips/")) return [];
-        const tooltip = tooltipSchema.safeParse(this.read(tree, path)).data;
-        return tooltip ? [[tooltip.hash, tooltip]] : [];
-      })
-    );
-    const removed = this.removedPerks(tree, saved, moves);
+    const { removed } = this.removedPerks(tree, moves);
     return confirmed.flatMap(({ hash: hash2 }) => removed.has(hash2) ? [hash2] : []);
   }
   /** The stored moves, and the removals these saved documents ask for (core DerivedRemoval). */
@@ -40085,6 +40144,8 @@ var Publisher = class _Publisher {
         moves,
         facts: publisher.options.facts,
         perks: liveInput.perks,
+        listPaused: () => publisher.removedPerks(tree, stored).paused,
+        orphans: (removals) => publisher.orphanedPointers(liveInput.perks, aliases, moves, removals),
         departedMains: publisher.departedMains(tree, liveInput.perks),
         testNativeBaseEnhanced: publisher.testNativeBaseEnhancedAt(tree, live),
         ...associationParent && {
@@ -41313,7 +41374,7 @@ var Publisher = class _Publisher {
     const selected = new Set(tooltips.map(({ hash: hash2 }) => hash2));
     for (const [main2, showing] of this.departedMains(tree, inPlace.baseline.perks)) {
       const document = tooltips.find(({ hash: hash2 }) => hash2 === main2);
-      const left = showing.filter((perk) => !selected.has(perk.hash));
+      const left = showing.filter((perk) => !selected.has(perk.clearedBy));
       if (document && left.length && changesPublished(this, tree, document, allMoves))
         return {
           error: departedMainMessage(main2, left, this.options.facts, inPlace.baseline.perks),
@@ -42013,7 +42074,7 @@ var Publisher = class _Publisher {
     const englishChanged = this.englishChanged(t, tooltips);
     const inPlace = bundleInPlaceReview(this, t, fence, tooltips);
     const live = this.livePerks();
-    const removedPerks = [...this.removedPerks(t, tooltips, inactiveMoves ?? {})].filter(
+    const removedPerks = [...this.removedPerks(t, inactiveMoves ?? {}, tooltips).removed].filter(
       (hash2) => live?.[hash2]
     );
     const split = splitCompendiumCopies(tooltips);
