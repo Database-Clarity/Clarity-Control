@@ -9,7 +9,7 @@ export interface GroupDrift {
 }
 
 type DriftData = Pick<EditorData, 'aliasGroupIssues' | 'items'> & {
-  bundle: Pick<EditorData['bundle'], 'aliasGroups' | 'pushed'>;
+  bundle: Pick<EditorData['bundle'], 'aliasGroups' | 'pushed' | 'tooltips'>;
 };
 
 /** What maintainers are told about each grouped perk Bungie changed (none of it saves anything). */
@@ -22,9 +22,9 @@ export function groupDrift(data: DriftData): GroupDrift[] {
     const item = data.items[hash];
     const perk = `${item?.name.trim() || group.basis.name} (${hash})`;
     const change = item ? 'no longer matches' : 'is no longer in the game data, so it left';
-    // Apps show a perk's own text once it has been published.
+    // Grouping removes a member's own saved entry, but can leave its older publish marker.
     const shown = !!data.bundle.pushed[canonical];
-    const follows = (of: number) => shown && !data.bundle.pushed[of];
+    const follows = (of: number) => shown && !data.bundle.tooltips[of];
     if (member !== undefined)
       return [
         {

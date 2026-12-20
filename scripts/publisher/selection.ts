@@ -216,7 +216,7 @@ export function departedMainMessage(
   facts: LegacyCatalog,
 ): string {
   const named = (hash: number) => `${facts[hash]?.name ?? 'Tooltip'} (${hash})`;
-  return `${named(main)} no longer matches its group, and apps still show its published text for ${showing.map(named).join(', ')}. Take ${showing.length === 1 ? 'that perk' : 'those perks'} out of the group before publishing a changed text.`;
+  return `${named(main)} no longer matches its group, and apps still show its published text for ${showing.map(named).join(', ')}. Take ${showing.length === 1 ? 'that perk' : 'those perks'} out of the group, then publish ${showing.length === 1 ? 'it' : 'them'} before or together with the changed text.`;
 }
 
 /** The rows of a whole-selection request the publisher holds, sorted by hash, with why. */

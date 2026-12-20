@@ -9,10 +9,7 @@ import type { EditorData } from '../../stores/data';
 import { groupDrift, groupDriftOf } from './groupDrift';
 import { GroupDriftList } from './GroupDriftList';
 
-function fixture(
-  changes: Record<number, string | null>,
-  pushed: Record<number, string> = { 10: 'a' },
-) {
+function fixture(changes: Record<number, string | null>, own: number[] = []) {
   const items = Object.fromEntries(
     [10, 11, 12].map((hash) => [
       hash,
@@ -46,7 +43,12 @@ function fixture(
     items,
     aliases,
     aliasGroupIssues: issues,
-    bundle: { aliasGroups, pushed, tooltips: {} },
+    bundle: {
+      aliasGroups,
+      // 11 keeps a marker from before it was grouped.
+      pushed: { 10: 'a', 11: 'old' },
+      tooltips: Object.fromEntries(own.map((hash) => [hash, { hash }])),
+    },
   } as unknown as EditorData;
 }
 afterEach(() => {
@@ -65,7 +67,7 @@ it('says in plain words why a perk left its group and what apps still show', () 
   expect(groupDriftOf(11, fixture({ 11: null }))).toBe(
     "Underdog (11) is no longer in the game data, so it left its group Underdog. Nothing published changed. Apps still show the group's text for it.",
   );
-  const own = fixture({ 11: 'Pulse Monitor' }, { 10: 'a', 11: 'b' });
+  const own = fixture({ 11: 'Pulse Monitor' }, [11]);
   expect(groupDriftOf(11, own)).toBe(
     'Pulse Monitor (11) no longer matches its group Underdog, so it left the group.',
   );

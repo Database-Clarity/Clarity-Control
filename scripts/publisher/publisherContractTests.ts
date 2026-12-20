@@ -1704,7 +1704,7 @@ export function registerPublisherContractTests(
     expect(status).toBe('done');
     expect(held).toMatchObject([{ hash: 123, code: 'refused' }]);
     expect(held![0]!.reason).toBe(
-      'Renamed (123) no longer matches its group, and apps still show its published text for Thing (124), Thing (125). Take those perks out of the group before publishing a changed text.',
+      'Renamed (123) no longer matches its group, and apps still show its published text for Thing (124), Thing (125). Take those perks out of the group, then publish them before or together with the changed text.',
     );
     expect(f.live()[200]).toBeDefined();
     expect(JSON.stringify({ ...f.live(), 200: undefined })).toBe(JSON.stringify(before));
