@@ -37644,7 +37644,7 @@ function changesPublished(reader, tree, document, moves) {
 }
 function departedMainMessage(main2, showing, facts) {
   const named = (hash2) => `${facts[hash2]?.name ?? "Tooltip"} (${hash2})`;
-  return `${named(main2)} no longer matches its group, and apps still show its published text for ${showing.map(named).join(", ")}. Take ${showing.length === 1 ? "that perk" : "those perks"} out of the group before publishing a changed text.`;
+  return `${named(main2)} no longer matches its group, and apps still show its published text for ${showing.map(named).join(", ")}. Take ${showing.length === 1 ? "that perk" : "those perks"} out of the group, then publish ${showing.length === 1 ? "it" : "them"} before or together with the changed text.`;
 }
 async function heldRows(inputs, payload) {
   const { reader, tree, aliases, stored, moves, facts } = inputs;
