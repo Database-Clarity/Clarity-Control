@@ -664,9 +664,17 @@ export class Publisher {
       raw === undefined
         ? { version: 1 as const, groups: {}, rejected: {} }
         : aliasGroupsSchema.parse(raw);
+    /** Taking a perk out of its group gives it a text; anything else needs a saved one. */
+    const textless = ({ hash, grouped, clearedBy }: DepartedPerk) => {
+      if ((grouped && hash === clearedBy) || isMovedInactive(clearedBy, moves)) return false;
+      const raw = this.read<unknown>(tree, `tooltips/${clearedBy}.json`);
+      const saved = tooltipSchema.safeParse(raw).data;
+      return !saved || isTextlessDescription(saved);
+    };
     const show = (main: number, perk: DepartedPerk) => {
       const list = showing.get(main) ?? [];
-      if (!list.some(({ hash }) => hash === perk.hash)) showing.set(main, [...list, perk]);
+      if (!list.some(({ hash }) => hash === perk.hash))
+        showing.set(main, [...list, { ...perk, textless: textless(perk) }]);
     };
     const home = new Map(
       Object.entries(config.groups).flatMap(([main, { members }]) =>

@@ -2034,7 +2034,7 @@ export function registerPublisherContractTests(
     ]);
     expect(held!.map(({ reason }) => reason)).toEqual([
       'Apps still show the published text of Thing (123) for Thing (124), Thing (125), which no longer belong with it. Take Thing (124) out of the group, then publish it before or together with this removal. Thing (125) is no longer in the game: take it out of the group, confirm it in Archive, and publish its removal before or together with this removal.',
-      'Apps still show the published text of Alone (200) for Frame copy (800), which no longer belongs with it. Publish that perk before or together with this removal.',
+      'Apps still show the published text of Alone (200) for Frame copy (800), which no longer belongs with it. Write a text for that perk and publish it, or move it to Inactive and publish its removal, before or together with this removal.',
     ]);
     expect(f.without(f.live(), 2000)).toBe(f.without(before, 2000));
     // An ordinary request gives the same reason.
@@ -2060,6 +2060,40 @@ export function registerPublisherContractTests(
     expect(f.without(f.live(), 123, 124, 125, 200, 800, 2000)).toBe(
       f.without(before, 123, 124, 125, 200, 800, 2000),
     );
+  });
+
+  it('removed: a perk without a text lets go of its entry through Inactive', async () => {
+    const f = await removedSetup();
+    f.options.aliases = { 800: { to: 200, kind: 'frame' } };
+    f.options.facts[800] = { name: 'Frame copy', type: 'Weapon Frame' };
+    f.items[800] = { ...f.items[200]!, hash: 800, name: 'Frame copy' };
+    expect((await f.publish(B, f.doc(200), f.doc(2000))).status).toBe('done');
+    const before = f.live();
+    f.lose(200);
+    f.options.aliases = {};
+    const alone = f.confirm(f.doc(200));
+    const reason = async (id: string) =>
+      (await f.removal(id, [alone], f.doc(2000, id))).held![0]!.reason;
+    expect(await reason(C)).toContain(
+      'Write a text for that perk and publish it, or move it to Inactive and publish its removal,',
+    );
+    // With a saved text, publishing it is all there is to do.
+    f.change(D, { 'tooltips/800.json': f.doc(800) });
+    expect(await reason(E)).toContain('Publish that perk before or together with this removal.');
+    // The other way out, as the message says.
+    const tree = f.git.tree(f.git.head(D)!);
+    delete tree['tooltips/800.json'];
+    f.git.cas(D, f.git.head(D)!, f.git.commit(f.git.head(D)!, tree, 'No text'));
+    f.change(D, { 'config/inactive.json': { 800: { by: 1, at: '2026-12-02T00:00:00Z' } } });
+    const expected = {
+      200: await archivedReviewHash(alone),
+      800: await inactiveRemovalHash(800),
+    };
+    await f.request(G, [200, 800], expected, { selection: 'whole' });
+    await f.pub.run();
+    expect(f.log(G)).toMatchObject({ status: 'done' });
+    expect((f.log(G) as { held?: unknown[] }).held ?? []).toEqual([]);
+    expect(f.without(f.live(), 2000)).toBe(f.without(before, 200, 800, 2000));
   });
 
   it('removed: a pointer the item list moves to another entry waits for that text', async () => {

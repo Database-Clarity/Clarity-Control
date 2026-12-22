@@ -59,6 +59,8 @@ export interface DepartedPerk {
   clearedBy: number;
   /** The entry whose published text apps show for it now. */
   shown: number;
+  /** That entry has no saved text to publish. */
+  textless?: boolean;
 }
 /** These perks per main entry. */
 export type DepartedMains = ReadonlyMap<number, readonly DepartedPerk[]>;
@@ -264,15 +266,23 @@ export function departedMainMessage(
   const present = showing.filter(({ clearedBy }) => facts[clearedBy]);
   const lost = showing.filter(({ clearedBy }) => !facts[clearedBy]);
   const steps: string[] = [];
-  if (present.length) {
-    const [which, it] = present.length === 1 ? ['that perk', 'it'] : ['those perks', 'them'];
-    const perk = lost.length ? names(present) : which;
-    const own = present.every(({ hash, clearedBy }) => hash === clearedBy);
-    const first = [...new Set(present.map(({ clearedBy }) => clearedBy))].map(named).join(', ');
+  for (const textless of [false, true]) {
+    const perks = present.filter((perk) => !!perk.textless === textless);
+    if (!perks.length) continue;
+    const [which, it] = perks.length === 1 ? ['that perk', 'it'] : ['those perks', 'them'];
+    const perk = perks.length < showing.length ? names(perks) : which;
+    const own = perks.every(({ hash, clearedBy }) => hash === clearedBy);
+    const first = [...new Set(perks.map(({ clearedBy }) => clearedBy))].map(named);
+    const grouped = perks.some(({ grouped }) => grouped);
+    const entry = own ? (grouped ? it : perk) : first.join(', ');
+    const [them, removal] = first.length === 1 ? ['it', 'its removal'] : ['them', 'their removals'];
+    const step = textless
+      ? `write a text for ${entry} and publish ${them}, or move ${them} to Inactive and publish ${removal}, ${before}.`
+      : `publish ${entry} ${before}.`;
     steps.push(
-      present.some(({ grouped }) => grouped)
-        ? `Take ${perk} out of the group, then publish ${own ? it : first} ${before}.`
-        : `Publish ${own ? perk : first} ${before}.`,
+      grouped
+        ? `Take ${perk} out of the group, then ${step}`
+        : step[0]!.toUpperCase() + step.slice(1),
     );
   }
   if (lost.length) {
