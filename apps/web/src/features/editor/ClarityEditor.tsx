@@ -131,7 +131,7 @@ import {
 } from './suggest/custom';
 import { SaveSnippetDialog } from '../snippets/SaveSnippetDialog';
 import { useAuthStore } from '../../stores/auth';
-import { guardNativeSelection, nativeTouchSelection, selectedText } from './selectedText';
+import { nativeTouchSelection, preserveNativeSelection, selectedText } from './selectedText';
 import styles from './ClarityEditor.module.scss';
 
 // The markup help is code only its first open needs. Once the editor has been input-quiet for a
@@ -931,7 +931,7 @@ export function ClarityEditor({
   useEffect(() => {
     const editor = view.current;
     if (suspended || !editor) return;
-    return guardNativeSelection(editor);
+    return preserveNativeSelection(editor);
   }, [suspended]);
 
   useEffect(() => {

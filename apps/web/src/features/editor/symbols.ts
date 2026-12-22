@@ -154,25 +154,17 @@ class SymbolWidget extends WidgetType {
     readonly name: string,
     /** The icon of element-tagged text: it stands for the tag's opening markup. */
     readonly tag = false,
-    /** The selection covers this symbol's markup: a widget gets a painted selection like text. */
-    readonly selected = false,
   ) {
     super();
   }
   eq(other: SymbolWidget) {
-    return other.name === this.name && other.tag === this.tag && other.selected === this.selected;
-  }
-  updateDOM(dom: HTMLElement, _view: EditorView, from: SymbolWidget) {
-    if (from.name !== this.name || from.tag !== this.tag) return false;
-    dom.classList.toggle('cm-symbol-selected', this.selected);
-    return true;
+    return other.name === this.name && other.tag === this.tag;
   }
   toDOM() {
     const element = document.createElement('span');
     element.className = this.tag
       ? 'cm-symbol cm-symbol-icon cm-symbol-tag'
       : 'cm-symbol cm-symbol-icon';
-    if (this.selected) element.classList.add('cm-symbol-selected');
     element.setAttribute('aria-hidden', 'true');
     element.dataset.symbol = this.name;
     // The icon classes are the preview's own, so the light theme's outlined copies come along. The
@@ -294,11 +286,8 @@ const glueMark = Decoration.mark({ class: 'cm-glue', inclusiveStart: true });
 function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Range<Decoration>[] {
   const text = state.doc.sliceString(from, to);
   const caret = state.field(reveal) === 'caret';
-  const selected = state.selection.ranges.filter((range) => !range.empty);
   const touched = (from: number, to: number) =>
     caret && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
-  const inSelection = (from: number, to: number) =>
-    selected.some((range) => range.from < to && range.to > from);
   const ranges: Range<Decoration>[] = [];
   // An icon keeps its first word on its line: CodeMirror's caret buffers beside a widget are
   // break opportunities, so the icon and the word after it share one unbreakable mark.
@@ -310,7 +299,7 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
     if (touched(symbol.from, symbol.to)) continue;
     ranges.push(
       Decoration.replace({
-        widget: new SymbolWidget(symbol.name, false, inSelection(symbol.from, symbol.to)),
+        widget: new SymbolWidget(symbol.name),
       }).range(symbol.from, symbol.to),
     );
     glue(symbol.from, symbol.to);
@@ -332,7 +321,7 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
       ranges.push(
         (tag.element
           ? Decoration.replace({
-              widget: new SymbolWidget(tag.name, true, inSelection(tag.from, tag.openTo)),
+              widget: new SymbolWidget(tag.name, true),
             })
           : Decoration.replace({})
         ).range(tag.from, tag.openTo),
@@ -354,15 +343,8 @@ function changedLines(transaction: Transaction) {
     });
   transaction.changes.iterChangedRanges((_from, _to, from, to) => add(from, to));
   const selection = transaction.selection;
-  if (
-    selection &&
-    (transaction.state.field(reveal) === 'caret' ||
-      transaction.startState.selection.ranges.some((range) => !range.empty) ||
-      transaction.state.selection.ranges.some((range) => !range.empty))
-  ) {
-    // Moving a caret can reveal its new tag and hide its previous one, including
-    // edits that move a selection somewhere outside the edited lines. A selection also paints
-    // the symbols it covers, so both its old and new lines are rebuilt as it grows or shrinks.
+  if (selection && transaction.state.field(reveal) === 'caret') {
+    // Moving the selection can reveal markup on its new lines and hide it on its former lines.
     for (const range of transaction.startState.selection.ranges)
       add(transaction.changes.mapPos(range.from, -1), transaction.changes.mapPos(range.to, 1));
     for (const range of transaction.state.selection.ranges) add(range.from, range.to);
@@ -396,12 +378,7 @@ function lineDecorations(
       if (modeChanged) return build(transaction.state);
       if (
         !transaction.docChanged &&
-        !(
-          transaction.selection &&
-          (transaction.state.field(reveal) === 'caret' ||
-            transaction.startState.selection.ranges.some((range) => !range.empty) ||
-            transaction.state.selection.ranges.some((range) => !range.empty))
-        )
+        !(transaction.selection && transaction.state.field(reveal) === 'caret')
       )
         return value;
       if (transaction.state.field(rawMode)) return Decoration.none;
@@ -428,6 +405,29 @@ const symbolDecorations = lineDecorations(
     ),
   ],
 );
+
+// Paint the existing widgets after CodeMirror updates the DOM. Changing the replacement
+// decorations during a selection move can recreate caret buffers and move native endpoints.
+const paintSelectedSymbols = EditorView.updateListener.of((update) => {
+  if (
+    !update.selectionSet &&
+    !update.viewportChanged &&
+    update.startState.field(symbolDecorations) === update.state.field(symbolDecorations)
+  )
+    return;
+  const selected = update.state.selection.ranges.filter((range) => !range.empty);
+  if (!selected.length && update.startState.selection.ranges.every((range) => range.empty)) return;
+  for (const symbol of update.view.contentDOM.querySelectorAll('.cm-symbol')) {
+    const parent = symbol.parentNode!;
+    const index = Array.prototype.indexOf.call(parent.childNodes, symbol);
+    const from = update.view.posAtDOM(symbol);
+    const to = update.view.posAtDOM(parent, index + 1);
+    symbol.classList.toggle(
+      'cm-symbol-selected',
+      selected.some((range) => range.from < to && range.to > from),
+    );
+  }
+});
 
 /**
  * The markup drawn as something else now that touches `from…to`: icons and element-tagged text's
@@ -1129,6 +1129,7 @@ export function symbolExtensions(initial: { mode(): SymbolReveal; raw(): boolean
     groupAsked,
     symbolDecorations,
     glueDecorations,
+    paintSelectedSymbols,
     symbolPopover,
     symbolEvents,
     symbolKeys,

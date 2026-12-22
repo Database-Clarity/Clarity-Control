@@ -22,7 +22,7 @@ import { closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPan
 import { chooseSpot, countLabel, currentMatch, findWidgetExtension, findWidgetPanel, type MatchList, maxCounted, openReplace, placeMatch, replaceRowOpen } from './findWidget';
 import { readSearchMemory, rememberSearch, resetSearchMemory, restoreSearch } from './searchMemory';
 import { listDot } from './listDot';
-import { guardNativeSelection, nativeSelectionMatches, nativeTouchSelection } from './selectedText';
+import { nativeSelectionMatches, nativeTouchSelection } from './selectedText';
 import { buildLegacy, type LegacyInput } from '@clarity/export';
 import { tagRefusals, tagSelection, tryWrapTransaction } from './elementTags';
 import { insertionRejection, insertMarkup, type MarkupOption, markupOptions, markupTransaction } from './markupInsertion';
@@ -2150,9 +2150,11 @@ describe('nativeSelectionMatches', () => {
     return selection;
   }
 
-  it('accepts the browser range that maps to the editor range, in either direction', () => {
+  it('accepts the browser range that maps to the editor anchor and head', () => {
     const { view, host } = mount('Grants 20%', 0, 6);
     expect(nativeSelectionMatches(view, select(0, 6))).toBe(true);
+    expect(nativeSelectionMatches(view, select(0, 6, true))).toBe(false);
+    view.dispatch({ selection: { anchor: 6, head: 0 } });
     expect(nativeSelectionMatches(view, select(0, 6, true))).toBe(true);
     view.destroy();
     host.remove();
@@ -2165,23 +2167,6 @@ describe('nativeSelectionMatches', () => {
     host.remove();
   });
 
-  it('stops a selectionchange only when the browser range maps to the editor range', () => {
-    media(true);
-    const { view, host } = mount('Grants 20%', 0, 6);
-    const stop = guardNativeSelection(view);
-    const seen = vi.fn();
-    document.addEventListener('selectionchange', seen);
-    select(0, 6);
-    document.dispatchEvent(new Event('selectionchange'));
-    expect(seen).not.toHaveBeenCalled();
-    select(0, 5);
-    document.dispatchEvent(new Event('selectionchange'));
-    expect(seen).toHaveBeenCalledTimes(1);
-    document.removeEventListener('selectionchange', seen);
-    stop();
-    view.destroy();
-    host.remove();
-  });
 });
 });
 

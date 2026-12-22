@@ -1,0 +1,186 @@
+/* global document, window, getSelection, ClipboardEvent, DataTransfer, requestAnimationFrame */
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { chromium, devices } from 'playwright-core';
+import { startHarnessServer } from './harness-server.mjs';
+
+const port = Number(process.env.TOUCH_SELECTION_BROWSER_PORT ?? 53571);
+const server = await startHarnessServer(resolve(import.meta.dirname, '..'), port);
+const browser = await chromium.launch({
+  executablePath:
+    process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  headless: true,
+});
+const source = [
+  'Start text',
+  '<arc/> icon first',
+  'Word <solar/> in the middle',
+  'Last icon <void/>',
+  'Adjacent <stasis/><strand/> icons',
+  'Tagged <bold Bravo /> and <solar Scorch /> text',
+  'Words before a wrapped line with <enhanced/> more words and plenty of text after the symbol.',
+  'End text',
+].join('\n');
+
+async function open(options) {
+  const page = await browser.newPage(options);
+  await page.goto(`http://127.0.0.1:${port}/test/shell.html`, { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.shellFixture?.editor(), null, { timeout: 90000 });
+  await page.evaluate((doc) => {
+    const view = window.shellFixture.editor();
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc } });
+    view.focus();
+  }, source);
+  return page;
+}
+
+try {
+  const phone = await open(devices['Pixel 7']);
+  const result = await phone.evaluate(async () => {
+    const view = window.shellFixture.editor();
+    const content = view.contentDOM;
+    const line = (index) => content.querySelectorAll('.cm-line')[index];
+    const markers = (index) =>
+      line(index).querySelectorAll('.cm-symbol, span[contenteditable=false]:empty');
+    const selection = getSelection();
+    const tick = () =>
+      new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const endpoints = () => [
+      selection.anchorNode,
+      selection.anchorOffset,
+      selection.focusNode,
+      selection.focusOffset,
+    ];
+    const copy = () => {
+      const clipboardData = new DataTransfer();
+      content.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true }));
+      return clipboardData.getData('text/plain');
+    };
+    const failures = [];
+    const step = async (label, anchor, focus, expected, slow = true) => {
+      selection.setBaseAndExtent(...anchor, ...focus);
+      const before = endpoints();
+      const mapped = [view.posAtDOM(...anchor), view.posAtDOM(...focus)];
+      // Real selectionchange events get processed between steps of a slow drag. For a fast move,
+      // dispatch one synchronous notification and compare before the next animation frame.
+      if (slow) await tick();
+      else document.dispatchEvent(new Event('selectionchange'));
+      const { anchor: actualAnchor, head: actualHead } = view.state.selection.main;
+      if (mapped[0] !== actualAnchor || mapped[1] !== actualHead)
+        failures.push(`${label}: editor range ${actualAnchor},${actualHead}, expected ${mapped}`);
+      if (endpoints().some((part, i) => part !== before[i]))
+        failures.push(`${label}: CodeMirror moved a native endpoint at ${mapped}`);
+      if (expected !== undefined && copy() !== expected)
+        failures.push(`${label}: clipboard returned ${JSON.stringify(copy())}`);
+      for (const icon of content.querySelectorAll('.cm-symbol')) {
+        const from = view.posAtDOM(icon);
+        const to = view.posAtDOM(
+          icon.parentNode,
+          [...icon.parentNode.childNodes].indexOf(icon) + 1,
+        );
+        const selected = Math.min(...mapped) < to && Math.max(...mapped) > from;
+        if (icon.classList.contains('cm-symbol-selected') !== selected)
+          failures.push(`${label}: incorrect symbol highlight at ${from}`);
+      }
+    };
+    await tick();
+    for (let row = 0; row < view.state.doc.lines; row++) {
+      for (let markerIndex = 0; markerIndex < markers(row).length; markerIndex++) {
+        for (const moveAnchor of [false, true]) {
+          for (const stops of [
+            [-1, 0, 'inside', 1, 2],
+            [2, 1, 'inside', 0, -1],
+          ]) {
+            for (const offset of stops) {
+              const marker = markers(row)[markerIndex];
+              const parent = marker.parentNode;
+              const index = [...parent.childNodes].indexOf(marker);
+              // The browser lands on both sides of the caret buffer as it crosses the widget.
+              // A zero-width hidden tag itself has no interior point to hit.
+              if (offset === 'inside' && !marker.classList.contains('cm-symbol')) continue;
+              if (
+                offset !== 'inside' &&
+                (index + offset < 0 || index + offset > parent.childNodes.length)
+              )
+                continue;
+              const stop = offset === 'inside' ? [marker, 0] : [parent, index + offset];
+              const fixed = moveAnchor
+                ? [line(0).firstChild, 1]
+                : [line(view.state.doc.lines - 1).firstChild, 2];
+              await step(
+                `line ${row + 1}, marker ${markerIndex + 1}, anchor ${moveAnchor}, offset ${offset}`,
+                ...(moveAnchor ? [stop, fixed] : [fixed, stop]),
+              );
+            }
+          }
+        }
+      }
+    }
+
+    const at = (pos) => {
+      const { node, offset } = view.domAtPos(pos);
+      return [node, offset];
+    };
+    const doc = view.state.doc.toString();
+    const bold = doc.indexOf('Bravo');
+    await step('partial bold', at(bold + 1), at(bold + 4), '<bold rav />');
+    const tinted = doc.indexOf('Scorch');
+    await step('partial element tag, reversed', at(tinted + 4), at(tinted + 1), '<solar cor />');
+    await step(
+      'whole element tag',
+      at(tinted - '<solar '.length),
+      at(tinted + 'Scorch />'.length),
+      '<solar Scorch />',
+    );
+    const adjacent = line(4);
+    const [first, second] = adjacent.querySelectorAll('.cm-symbol');
+    const boundary = (icon, side) => [
+      icon.parentNode,
+      [...icon.parentNode.childNodes].indexOf(icon) + side,
+    ];
+    await step(
+      'adjacent icons, fast move',
+      boundary(first, 0),
+      boundary(second, 1),
+      '<stasis/><strand/>',
+      false,
+    );
+    const wrapped = view.state.doc.line(7);
+    const wraps = view.coordsAtPos(wrapped.to).top > view.coordsAtPos(wrapped.from).top;
+    await step('across wrapped line', at(wrapped.from), at(wrapped.to), wrapped.text);
+    return { failures, wraps };
+  });
+  assert.deepEqual(result.failures, []);
+  assert.ok(result.wraps, 'phone fixture wraps the logical line');
+  if (process.env.TOUCH_SELECTION_SCREENSHOT)
+    await phone.screenshot({ path: process.env.TOUCH_SELECTION_SCREENSHOT });
+  await phone.close();
+
+  const desktop = await open({ viewport: { width: 1280, height: 900 } });
+  const drag = await desktop.evaluate(() => {
+    const view = window.shellFixture.editor();
+    const line = view.state.doc.line(3);
+    return [line.from + 1, line.from + 16].map((pos) => {
+      const { left, top, bottom } = view.coordsAtPos(pos);
+      return { x: left, y: (top + bottom) / 2 };
+    });
+  });
+  await desktop.mouse.move(drag[0].x, drag[0].y);
+  await desktop.mouse.down();
+  await desktop.mouse.move(drag[1].x, drag[1].y, { steps: 8 });
+  await desktop.mouse.up();
+  const picked = () =>
+    desktop.evaluate(() => {
+      const view = window.shellFixture.editor();
+      return view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to);
+    });
+  assert.equal(await picked(), 'ord <solar/> in');
+  await desktop.keyboard.press('Shift+ArrowRight');
+  assert.equal(await picked(), 'ord <solar/> in ');
+  assert.ok(await desktop.locator('.cm-selectionBackground').count());
+  await desktop.close();
+  console.log('Touch selection, markup copy, and desktop mouse and keyboard selection passed.');
+} finally {
+  await browser.close();
+  await server.close();
+}
