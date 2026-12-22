@@ -23,10 +23,8 @@ export function nativeTouchSelection(): boolean {
 }
 
 /**
- * A native selection whose endpoints map to exactly the editor's current range. A hidden-markup
- * widget puts the browser's endpoint on the widget's boundary, which maps to the same position as
- * the range's end; CodeMirror would then write its own text-node position back, cancelling the
- * handle's step. Recognising this case lets the guard below leave the browser's own selection be.
+ * The native selection already represents the editor's current anchor and head. Check the
+ * direction too, so a change made by a keyboard command still reaches the browser.
  */
 export function nativeSelectionMatches(view: EditorView, selection: Selection): boolean {
   const main = view.state.selection.main;
@@ -42,31 +40,44 @@ export function nativeSelectionMatches(view: EditorView, selection: Selection): 
   try {
     const anchor = view.posAtDOM(anchorNode, selection.anchorOffset);
     const head = view.posAtDOM(focusNode, selection.focusOffset);
-    // Either handle may be the one being dragged, so the native range may be reversed.
-    const matches =
-      (anchor === main.from && head === main.to) || (anchor === main.to && head === main.from);
-    return matches;
+    return anchor === main.anchor && head === main.head;
   } catch {
     return false;
   }
 }
 
-/**
- * Keeps a native touch selection moving across hidden markup. When the browser's selection still
- * maps to the current range, the guard stops that `selectionchange` from reaching CodeMirror, so
- * CodeMirror cannot snap the handle back to its canonical text-node position at a widget's edge.
- * The next change that maps to a new range is handled normally. Coarse pointers only.
- */
-export function guardNativeSelection(view: EditorView): () => void {
+// CodeMirror's public dispatch API always calls the DOM selection writer, including after
+// reading a native range. Keep this integration on the single view instance that needs it.
+type SelectionWriter = {
+  updateSelection(mustRead?: boolean, fromPointer?: boolean): void;
+  forceSelection: boolean;
+  impreciseAnchor: unknown;
+  impreciseHead: unknown;
+};
+
+/** Leave both native handle endpoints in place when CodeMirror has read the same range. */
+export function preserveNativeSelection(view: EditorView): () => void {
   if (!nativeTouchSelection()) return () => {};
-  const win = view.dom.ownerDocument.defaultView;
-  if (!win) return () => {};
-  const onSelectionChange = (event: Event) => {
-    const selection = win.getSelection();
-    if (selection && nativeSelectionMatches(view, selection)) event.stopPropagation();
+  const writer = (view as EditorView & { docView?: SelectionWriter }).docView;
+  if (!writer?.updateSelection) return () => {};
+  const updateSelection = writer.updateSelection;
+  writer.updateSelection = function (mustRead, fromPointer) {
+    // Widget buffers can give the same document offset two DOM positions. Replacing the
+    // browser's endpoint with CodeMirror's preferred one interrupts a slow handle drag.
+    // CodeMirror can still force a repair when a redraw invalidates the displayed selection.
+    if (!this.forceSelection && !view.state.selection.main.empty && !view.compositionStarted) {
+      const selection = view.dom.ownerDocument.getSelection();
+      if (selection && nativeSelectionMatches(view, selection)) {
+        // These only carry information about a previous programmatic selection write.
+        this.impreciseAnchor = this.impreciseHead = null;
+        return;
+      }
+    }
+    updateSelection.call(this, mustRead, fromPointer);
   };
-  win.addEventListener('selectionchange', onSelectionChange, true);
-  return () => win.removeEventListener('selectionchange', onSelectionChange, true);
+  return () => {
+    writer.updateSelection = updateSelection;
+  };
 }
 
 const selected = Decoration.mark({ class: 'cm-selected-text' });
