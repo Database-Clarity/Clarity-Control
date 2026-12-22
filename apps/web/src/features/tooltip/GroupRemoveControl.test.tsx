@@ -180,6 +180,29 @@ it('keeps earlier saves and removals of this tab through an in-app reload', () =
   expect(Object.keys(reloaded.aliasGroups!.removed!)).toEqual(['43', '44']);
 });
 
+it('keeps the publish marker of a joined perk when its join is undone, through a reload', () => {
+  const data = useDataStore.getState().data!;
+  const by = { id: '1', login: 'alice' };
+  const at = '2026-11-23T00:00:00Z';
+  const joined = { ...groups, joined: { 43: { by, at } } };
+  // Apps still show its own text: the publisher takes the marker once they show the entry's.
+  useDataStore.setState({ data: { ...data, bundle: { ...data.bundle, aliasGroups: joined } } });
+  applyGroupRemoval(
+    {
+      head,
+      config: { ...groups, groups: {}, removed: { 43: { canonical: 42, by, at } } },
+      issues: [],
+      affectedCanonicals: [],
+      tooltip: stored,
+    },
+    43,
+  );
+  const pushed = { 42: 'a', 43: 'b' };
+  expect(useDataStore.getState().data!.bundle.pushed).toEqual(pushed);
+  const old = { sourceCommit: 'old', generatedAt: stale, tooltips: { 42: text }, pushed };
+  expect(applySavedOverlay({ ...old, aliasGroups: joined } as never).pushed).toEqual(pushed);
+});
+
 it('offers nothing for the main entry, editors, or translators', async () => {
   await render(42);
   expect(host.textContent).toBe('');

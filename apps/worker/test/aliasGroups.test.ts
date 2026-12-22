@@ -1326,6 +1326,22 @@ describe('join a renamed perk into the entry that has its name', () => {
     });
   });
 
+  it('keeps the publish marker of a perk whose join is undone before a publish', async () => {
+    const markers = { 42: 'a'.repeat(64), 45: 'b'.repeat(64) };
+    await put('live/pushed.json', markers);
+    const undo = async () => {
+      await run([join({ acknowledgeConflicts: true })]);
+      if (published) await put('live/pushed.json', { 42: markers[42] });
+      await run([{ op: 'removeMember', canonical: 42, member: 45 }]);
+      return read('live/pushed.json')!.value;
+    };
+    let published = false;
+    expect(await undo()).toEqual(markers);
+    // The publisher clears it once apps show the entry's text for the perk, so it is new then.
+    published = true;
+    expect(await undo()).toEqual({ 42: markers[42] });
+  });
+
   it('refuses a perk that already joined, whatever else the request names', async () => {
     await run([join({ acknowledgeConflicts: true })]);
     for (const more of [{}, { enhanced: { canonical: 52, members: [55] } }])

@@ -290,8 +290,10 @@ export function applyGroupRemoval(
   { config, head, tooltip }: AliasGroupsResponse,
   member: number,
 ): void {
-  // A perk with its own saved text keeps its publish marker, as on the server.
-  const own = !!useDataStore.getState().data?.bundle.tooltips[member];
+  // A perk with its own saved text, or one joined by hand, keeps its publish marker, as on the
+  // server.
+  const before = useDataStore.getState().data?.bundle;
+  const own = !!before?.tooltips[member] || !!before?.aliasGroups?.joined?.[member];
   rememberSavedAliasGroups(config, head, [member], own ? [] : [member]);
   if (tooltip) rememberSaved([tooltip], [], Date.now(), undefined, head);
   useDataStore.setState((state) => {

@@ -502,7 +502,9 @@ async function removeMember(
   if (copy) writes[tooltipPath(member)] = copy;
   // A publish marker from before the grouping would make the new entry look already published:
   // live still holds its stub, so Review must list it as new. Its own saved text keeps its marker.
-  if (!own && Object.hasOwn(markers, member)) {
+  // So does a perk joined by hand: a publish of the entry clears it, so until then apps still show
+  // the perk's own text.
+  if (!own && !config.joined?.[member] && Object.hasOwn(markers, member)) {
     delete markers[member];
     writes['live/pushed.json'] = markers;
   }

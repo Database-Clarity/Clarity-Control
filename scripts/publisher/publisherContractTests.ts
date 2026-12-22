@@ -2517,6 +2517,7 @@ export function registerPublisherContractTests(
     joinPerks(f, 130, 200);
     expect((await f.publish(C, f.doc(123, 'New text'))).status).toBe('done');
     expect(f.live()[200]).toEqual(before[200]);
+    expect(data(f, 'live/pushed.json')).toHaveProperty('200');
     expect(f.outputs(rows)).toEqual(published);
     // Review lists the entry: its perk still has a publish marker, and its own digest changed.
     const { pushed } = f.bundle();
@@ -2527,6 +2528,8 @@ export function registerPublisherContractTests(
     expect(result.held ?? []).toEqual([]);
     expect(f.live()[200]).toMatchObject({ aliasOf: 130, aliasKind: 'name' });
     expect(f.bundle().pushed).not.toHaveProperty('200');
+    // The Worker's undo of a join goes by the stored one.
+    expect(data(f, 'live/pushed.json')).not.toHaveProperty('200');
   });
 
   it('alias groups: clearing an entry takes the row of a perk that waited for it', async () => {
