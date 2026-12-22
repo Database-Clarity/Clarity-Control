@@ -51,6 +51,7 @@ vi.mock('../../ui/Dialog', () => ({
 
 const alice = { id: 1, login: 'alice', role: 'editor' as const };
 const edited = { ...tooltip, associated: [{ hash: 9, kind: 'related' as const }] };
+const originalUpdateDraft = useDraftStore.getState().updateDraft;
 let root: Root;
 let host: HTMLDivElement;
 
@@ -113,6 +114,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  useDraftStore.setState({ updateDraft: originalUpdateDraft });
   useSaveState.getState().close();
 });
 
@@ -125,7 +127,13 @@ describe('SaveController save submission', () => {
       text: { en: { ...english, text: 'Edited English' } },
       associated: [...edited.associated, { hash: 10, kind: 'related' }],
     };
-    useDraftStore.setState({ drafts: { 123: { base: tooltip, next } } });
+    useDraftStore.setState({
+      drafts: { 123: { base: tooltip, next } },
+      updateDraft: ({ hash }, update) =>
+        useDraftStore.setState(({ drafts }) => ({
+          drafts: { ...drafts, [hash]: { ...drafts[hash], next: update(drafts[hash].next) } },
+        })),
+    });
     await act(async () =>
       root.render(
         <MemoryRouter>
@@ -148,8 +156,11 @@ describe('SaveController save submission', () => {
     expect(review().changes[0].next.associated).toEqual(next.associated);
     await click('[data-drafts-review]');
     expect(review().changes[0].next.associated).toEqual(next.associated.slice(1));
+    expect(primary().disabled, host.textContent ?? '').toBe(false);
     await act(async () => primary().click());
-    expect(mocks.save.mock.calls[0][0][0].next.associated).toEqual(next.associated.slice(1));
+    expect(mocks.save.mock.calls[0]?.[0][0].next.associated, host.textContent ?? '').toEqual(
+      next.associated.slice(1),
+    );
     expect(primary().textContent).toBe('Retry');
 
     await act(async () => visitSaveTooltip());
