@@ -63,7 +63,7 @@ beforeEach(() => {
     generation: 3,
     flush: async () => {},
   });
-  useSaveState.setState({ locked: false, review: null });
+  useSaveState.getState().close();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -71,7 +71,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  useSaveState.setState({ locked: false, review: null });
+  useSaveState.getState().close();
 });
 
 describe('save review validates only the text the change edits', () => {
