@@ -30,7 +30,7 @@ that nobody saved meanwhile when it starts, right before the commit, and before 
 refusal, plan again from a new clone.
 
 `origin` must fetch from and push to Live-Clarity-Database. For a rehearsal on a copy, pass its
-exact URL with `--rehearsal URL`.
+exact URL with `--rehearsal URL`. A GitHub address is refused there.
 
 There is no way back, so fix forward. `git revert` works only until somebody saves one of the
 files, and English saves store names too: from the first one on, do not roll back the publisher,

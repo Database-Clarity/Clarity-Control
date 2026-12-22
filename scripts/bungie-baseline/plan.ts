@@ -14,6 +14,8 @@ const target =
   /^(https:\/\/github\.com\/|git@github\.com:)Database-Clarity\/Live-Clarity-Database(\.git)?$/;
 /** Every URL the clone fetches from and pushes to is the real repository, or the rehearsal's. */
 export function assertTarget(urls: string[], rehearsal?: string): void {
+  if (rehearsal === '' || /github\.com/i.test(rehearsal ?? ''))
+    throw new Error(`A rehearsal never uses GitHub; name a copy, not "${rehearsal}"`);
   const wrong = urls.find((url) => (rehearsal ? url !== rehearsal : !target.test(url)));
   if (!urls.length || wrong !== undefined)
     throw new Error(`origin is not ${rehearsal ?? 'Live-Clarity-Database'}: ${wrong}`);

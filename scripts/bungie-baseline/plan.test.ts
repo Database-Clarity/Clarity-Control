@@ -77,6 +77,19 @@ describe('the Bungie baseline', () => {
     expect(() => assertTarget([copy, real], copy)).toThrow();
   });
 
+  it.each([
+    'https://github.com/Database-Clarity/Live-Clarity-Database.git',
+    'git@github.com:Database-Clarity/Live-Clarity-Database.git',
+    'ssh://git@GitHub.com/Database-Clarity/Live-Clarity-Database.git',
+  ])('never takes a GitHub address as the rehearsal: %s', (url) => {
+    expect(() => assertTarget([url, url], url)).toThrow('A rehearsal never uses GitHub');
+  });
+
+  it('never takes an empty rehearsal address for a real run', () => {
+    const real = 'https://github.com/Database-Clarity/Live-Clarity-Database.git';
+    expect(() => assertTarget([real, real], '')).toThrow('A rehearsal never uses GitHub');
+  });
+
   it('refuses a file it cannot rewrite byte for byte, and any other change', () => {
     expect(() => plan({ 'tooltips/1.json': JSON.stringify(JSON.parse(file(1))) })).toThrow(
       'Unexpected file layout',
