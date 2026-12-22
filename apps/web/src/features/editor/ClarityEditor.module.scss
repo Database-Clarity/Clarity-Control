@@ -239,6 +239,24 @@
   :global(.cm-tint-bold) {
     @include controls.code-bold;
   }
+  // A link's and a title's text: all that shows of their markup. A link has a solid underline, a
+  // title (its explanation opens on hover in the tooltip) the preview's colour and a dashed one.
+  :global(.cm-ref) {
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    cursor: pointer;
+  }
+  :global(.cm-ref :not(.cm-base-arm, .cm-enhanced-arm)) {
+    color: inherit;
+  }
+  :global(.cm-ref-link) {
+    color: var(--link);
+  }
+  :global(.cm-ref-title) {
+    color: var(--tag-title);
+    text-decoration-style: dashed;
+  }
   // Element-tagged text (`<solar Scorch />`): symbol view draws the element's icon, then the text in
   // the element tint with a thin underline (no box, so nothing moves); raw view tints the same text
   // between `<solar ` and ` />`. The tints are the preview's --el-* tokens.
@@ -600,6 +618,16 @@
 .editor :global(.clarity-validation-warning) {
   text-decoration: underline dotted var(--diag-warn);
   text-underline-offset: 3px;
+}
+
+// A link or title with a problem: the warning's underline in place of its own.
+.editor :global(.clarity-validation-warning .cm-ref),
+.editor :global(.cm-ref:has(.clarity-validation-warning)) {
+  text-decoration-line: none;
+}
+.editor :global(.cm-ref .clarity-validation-warning),
+.editor :global(.clarity-validation-warning:has(.cm-ref)) {
+  text-decoration: underline wavy var(--diag-warn);
 }
 
 // Retired markup (core/validation/retired.ts): wavy, so it reads apart from a glyph warning.

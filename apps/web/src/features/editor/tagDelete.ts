@@ -17,7 +17,9 @@ import {
 } from '@codemirror/commands';
 import { markupWords } from '@clarity/core/markup/words';
 import { numberField } from './numbers/state';
-import { drawnMarkup, hiddenTags, rawMode, type TagRange } from './symbols';
+import { linkEdit } from './linkFields';
+import { isLink, type TagRange } from './links';
+import { drawnMarkup, findTags, hiddenTags, rawMode } from './symbols';
 
 /**
  * Editing around markup the editor draws as something else (owner rule 2026-12-03). An edit acts on
@@ -83,7 +85,15 @@ function tagText(text: string): string {
 function fits(state: EditorState, tag: TagRange, text: string): boolean {
   const open = state.sliceDoc(tag.from, tag.openTo);
   const close = state.sliceDoc(tag.closeFrom, tag.to);
-  return markupWords(open + text + close) === markupWords(text);
+  if (markupWords(open + text + close) !== markupWords(text)) return false;
+  // A link or title stays only while its text is still all its text and its address unchanged.
+  const [link] = isLink(tag) ? findTags(open + text + close) : [];
+  return (
+    !isLink(tag) ||
+    (link?.from === 0 &&
+      link.openTo === open.length &&
+      link.closeFrom === open.length + text.length)
+  );
 }
 
 const holds = (tag: TagRange, pos: number) => tag.openTo <= pos && pos <= tag.closeFrom;
@@ -183,6 +193,7 @@ const editFilter = EditorState.transactionFilter.of((tr) => {
     !tr.docChanged ||
     !(userEvent === 'input' || editEvents.some((event) => tr.isUserEvent(event))) ||
     tr.isUserEvent('input.type.compose') ||
+    tr.isUserEvent(linkEdit) ||
     tr.annotation(isolateHistory) !== undefined
   )
     return tr;

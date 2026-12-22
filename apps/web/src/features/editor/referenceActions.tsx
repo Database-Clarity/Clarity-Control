@@ -23,6 +23,8 @@ import { enhancedArrowMarkup, mergedVariable, type Lang, type MarkupGlobals } fr
 import { globalAggregates, globalsEnabled } from '../../services/globalsFlag';
 import { useAuthStore } from '../../stores/auth';
 import { ReferencePopover } from './ReferencePopover';
+import { hiddenLinkAt, openLinkEffect, openLinkOf } from './linkFields';
+import { resolveAddress, webAddress } from './links';
 import { drawnSymbolAt, findSymbols } from './symbols';
 import {
   isInComment,
@@ -122,13 +124,32 @@ export function openDefinition(
   return true;
 }
 
-function renderGlobals(host: ReferenceHost, doc: string): MarkupGlobals {
+/** The globals with the open document's own definitions, so what is drawn from it expands. */
+export function renderGlobals(host: Pick<ReferenceHost, 'globals'>, doc: string): MarkupGlobals {
   const local = localDefinitions(doc);
   return {
     ...host.globals,
     variables: [local.variables, host.globals.variables].filter(Boolean).join('\n'),
     titles: [local.titles, host.globals.titles].filter(Boolean).join('\n\n'),
   };
+}
+
+/** What a reference in the open document names. */
+export function resolveIn(
+  ref: Pick<LineReference, 'kind' | 'name' | 'source'>,
+  doc: string,
+  host: ReferenceHost,
+): ResolvedReference {
+  return resolveReference(
+    { from: 0, to: 0, ...ref },
+    {
+      doc,
+      lang: host.lang,
+      globals: host.globals,
+      sources: host.sources() ?? sourcesFromGlobals(host.globals, host.lang),
+      selfHash: host.selfHash(),
+    },
+  );
 }
 
 const setLink = StateEffect.define<{ from: number; to: number } | null>();
@@ -143,13 +164,7 @@ export function referenceExtensions(host: ReferenceHost): Extension {
     if (!byDoc) cache.set(state.doc, (byDoc = new Map()));
     let resolved = byDoc.get(key);
     if (!resolved) {
-      resolved = resolveReference(ref, {
-        doc: state.doc.toString(),
-        lang: host.lang,
-        globals: host.globals,
-        sources: host.sources() ?? sourcesFromGlobals(host.globals, host.lang),
-        selfHash: host.selfHash(),
-      });
+      resolved = resolveIn(ref, state.doc.toString(), host);
       byDoc.set(key, resolved);
     }
     return resolved;
@@ -224,8 +239,42 @@ export function referenceExtensions(host: ReferenceHost): Extension {
     return { dom, destroy: () => queueMicrotask(() => root.unmount()) };
   };
 
+  /**
+   * A link or title drawn as its text stands for what its hidden code names: the title, or the
+   * link's variable or web address. Anywhere else, the reference at the position.
+   */
+  const linkTarget = (state: EditorState, pos: number) => {
+    const link = hiddenLinkAt(state, pos);
+    if (!link) return null;
+    const name = state.sliceDoc(link.target.from, link.target.to);
+    const range = { from: link.openTo, to: link.closeFrom };
+    if (link.name === 'title')
+      return { found: { kind: 'title' as const, name, ...range, range }, address: null, range };
+    const variable = /^#\{?([a-zA-Z0-9]+)\}?$/.exec(name)?.[1];
+    return {
+      found: variable ? { kind: 'variable' as const, name: variable, ...range, range } : null,
+      address: webAddress(resolveAddress(name, renderGlobals(host, state.doc.toString()))),
+      range,
+    };
+  };
+
   const tooltipFor = (state: EditorState, pos: number, side: number): Tooltip | null => {
-    const found = referenceAtPosition(state.doc, pos, side);
+    const link = linkTarget(state, pos);
+    if (link?.address && !link.found) {
+      const { address, range } = link;
+      return {
+        pos: range.from,
+        end: range.to,
+        above: true,
+        create() {
+          const dom = document.createElement('div');
+          dom.className = 'clarity-reference-popover clarity-link-address';
+          dom.textContent = address;
+          return { dom };
+        },
+      };
+    }
+    const found = link ? link.found : referenceAtPosition(state.doc, pos, side);
     if (!found) return null;
     return {
       pos: found.range.from,
@@ -308,9 +357,12 @@ export function referenceExtensions(host: ReferenceHost): Extension {
         if (this.held && this.pointer) {
           const pos = this.view.posAtCoords(this.pointer);
           const doc = this.view.state.doc;
-          const url = pos === null ? null : urlAtPosition(doc, pos);
-          const found = pos === null || url ? null : referenceAtPosition(doc, pos, 0);
-          if (url) next = { from: url.from, to: url.to };
+          const link = pos === null ? null : linkTarget(this.view.state, pos);
+          const url = pos === null || link ? null : urlAtPosition(doc, pos);
+          const found =
+            pos === null || url ? null : (link?.found ?? referenceAtPosition(doc, pos, 0));
+          if (link?.address) next = link.range;
+          else if (url) next = { from: url.from, to: url.to };
           else if (found && canOpen(resolve(this.view.state, found), host)) next = found.range;
         }
         if (next?.from === this.shown?.from && next?.to === this.shown?.to) return;
@@ -329,7 +381,14 @@ export function referenceExtensions(host: ReferenceHost): Extension {
 
   /** F12 / Ctrl+Click: open when possible; otherwise the popover says why not. */
   const goTo = (view: EditorView, pos: number): boolean => {
-    const found = referenceAtPosition(view.state.doc, pos, 0);
+    const link = linkTarget(view.state, pos);
+    if (link?.address) return openUrl(link.address);
+    // An address that opens nothing: its fields say why.
+    if (link && !link.found) {
+      view.dispatch({ effects: openLinkEffect(link.range.from) });
+      return true;
+    }
+    const found = link ? link.found : referenceAtPosition(view.state.doc, pos, 0);
     if (!found) return false;
     const resolved = resolve(view.state, found);
     if (openDefinition(view, resolved, host)) return true;
@@ -343,7 +402,9 @@ export function referenceExtensions(host: ReferenceHost): Extension {
     linkHints,
     hoverTooltip(
       (view, pos, side) =>
-        drawnSymbolAt(view.state, pos) ? null : tooltipFor(view.state, pos, side),
+        drawnSymbolAt(view.state, pos) || openLinkOf(view.state)
+          ? null
+          : tooltipFor(view.state, pos, side),
       {
         hideOnChange: true,
         hoverTime: 300,
@@ -355,13 +416,14 @@ export function referenceExtensions(host: ReferenceHost): Extension {
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
         if (pos === null) return false;
         // A URL wins over a reference inside it (`https://x.y/#id`), and only there.
-        const url = urlAtPosition(view.state.doc, pos);
+        const link = hiddenLinkAt(view.state, pos);
+        const url = link ? null : urlAtPosition(view.state.doc, pos);
         if (url) {
           event.preventDefault();
           openUrl(url.url);
           return true;
         }
-        if (!referenceAtPosition(view.state.doc, pos, 0)) return false;
+        if (!link && !referenceAtPosition(view.state.doc, pos, 0)) return false;
         event.preventDefault();
         return goTo(view, pos);
       },
@@ -369,6 +431,8 @@ export function referenceExtensions(host: ReferenceHost): Extension {
         // Touch has no hover: a tap on a reference pins the popover (with its Open button).
         if (modifierHeld(event) || !window.matchMedia?.('(pointer: coarse)').matches) return false;
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        // A link or title answers with its fields (linkFields.ts).
+        if (pos !== null && hiddenLinkAt(view.state, pos)) return false;
         const found = pos === null ? null : referenceAtPosition(view.state.doc, pos, 0);
         // The legacy arrow `#e` is a symbol: its own popover (Old spelling) answers the tap.
         if (found && !symbolRange(view.state, found.range))
@@ -384,7 +448,9 @@ export function referenceExtensions(host: ReferenceHost): Extension {
       {
         key: 'Mod-k Mod-i',
         run(view) {
-          const found = referenceAtPosition(view.state.doc, view.state.selection.main.head, 0);
+          const { head } = view.state.selection.main;
+          const found =
+            linkTarget(view.state, head) ?? referenceAtPosition(view.state.doc, head, 0);
           if (!found) return false;
           view.dispatch({ effects: showReference.of(found.range) });
           return true;

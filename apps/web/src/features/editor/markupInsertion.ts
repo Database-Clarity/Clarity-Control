@@ -17,6 +17,7 @@ import {
   type MarkupGlobals,
 } from '@clarity/core';
 import { isElementName, tryWrapTransaction } from './elementTags';
+import { openLinkEffect } from './linkFields';
 import type { TagOracleRefusal } from './tagOracle';
 
 type MarkupKind = 'inline' | 'icon' | 'line' | 'link' | 'title';
@@ -534,7 +535,13 @@ export function insertMarkup(
   if (view.compositionStarted || view.composing) return 'composing';
   const result = createMarkupTransaction(view.state, option, globals);
   if (result.rejection) return result.rejection;
+  const placeholder = view.state.selection.main.empty;
   view.dispatch(result.transaction);
   view.focus();
+  // The new link's fields, on the first one to fill in (nothing opens where its code shows).
+  if (option.kind === 'link' || option.kind === 'title') {
+    const { from } = view.state.selection.main;
+    view.dispatch({ effects: openLinkEffect(from, { text: placeholder, target: true }) });
+  }
   return 'inserted';
 }

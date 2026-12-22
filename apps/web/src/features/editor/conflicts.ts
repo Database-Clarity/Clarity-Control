@@ -13,6 +13,7 @@ import {
   type ConflictBlock,
   type ConflictChoice,
 } from '@clarity/core';
+import { showCode } from './symbols';
 
 /**
  * Inline git-style conflicts. A save that found somebody else's changes leaves marker blocks in the
@@ -218,6 +219,8 @@ export function conflictExtensions(): Extension {
   return [
     conflictState,
     EditorView.decorations.compute([conflictState, conflictHost, EditorState.readOnly], decorate),
+    // Two sides that differ in an address alone would look the same without their code.
+    showCode.compute([conflictState], (state) => state.field(conflictState).blocks),
     keymap.of([
       { key: 'F8', run: (view) => jumpToConflict(view, 1) },
       { key: 'Shift-F8', run: (view) => jumpToConflict(view, -1) },

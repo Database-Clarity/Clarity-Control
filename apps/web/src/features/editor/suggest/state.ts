@@ -21,6 +21,7 @@ import {
 import { insertionMessages, insertionRejection, type Rejection } from '../markupInsertion';
 import { checkedNameTag, checkedWrap, isElementName, tagSelection } from '../elementTags';
 import { askGroup, groupChange, pairAt } from '../iconPairs';
+import { linkEdit } from '../linkFields';
 import { tagInsertionRefusal } from '../tagOracle';
 import { recentSuggestions, rememberSuggestion } from './recent';
 import {
@@ -35,7 +36,7 @@ import {
   type SuggestItem,
   unavailableReasons,
 } from './source';
-import { setStops, stopsExtension } from './stops';
+import { setStops, stopEffects, stopsExtension, visibleStops } from './stops';
 import { askSaveSnippet, snippetLang } from './custom';
 
 /** What the menu shows. Browsing only ever changes this, never the document. */
@@ -142,6 +143,7 @@ function derive(
 function typedTrigger(transaction: Transaction): boolean {
   if (!transaction.docChanged || !transaction.isUserEvent('input.type')) return false;
   if (transaction.isUserEvent('input.type.compose')) return false;
+  if (transaction.isUserEvent(linkEdit)) return false;
   let typed = false;
   transaction.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
     if (inserted.length === 1 && typedTriggers.has(inserted.sliceString(0))) typed = true;
@@ -370,22 +372,28 @@ export function insertItem(
       blankAt = before < previous ? doc.line(before + 1).from : item.from;
   }
   const start = item.from + (blankAt === undefined ? 0 : 1);
-  const stops = item.stops.map((stop) => ({
-    from: start + stop.from,
-    to: start + stop.to,
-  }));
+  const change = { from: item.from, to: item.to, insert: item.insert };
+  const changes = blankAt === undefined ? change : [{ from: blankAt, insert: '\n' }, change];
+  const stops = visibleStops(
+    view.state.update({ changes, filter: false }).state,
+    item.stops.map((stop) => ({ from: start + stop.from, to: start + stop.to })),
+    target.typed ? '' : view.state.sliceDoc(item.from, item.to),
+  );
   const end = start + item.insert.length;
   const keep = target.keepSelection;
   const first = stops[0];
-  const change = { from: item.from, to: item.to, insert: item.insert };
   view.dispatch({
-    changes: blankAt === undefined ? change : [{ from: blankAt, insert: '\n' }, change],
+    changes,
     selection: keep
       ? EditorSelection.range(keep.from + item.insert.length, keep.to + item.insert.length)
       : first
         ? EditorSelection.range(first.from, first.to)
         : EditorSelection.cursor(end),
-    effects: [closeEffect.of(null), setStops.of({ ranges: keep ? [] : stops, end })],
+    effects: [
+      closeEffect.of(null),
+      setStops.of({ ranges: keep ? [] : stops, end }),
+      ...(keep ? [] : stopEffects(first)),
+    ],
     annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')],
     scrollIntoView: true,
   });
