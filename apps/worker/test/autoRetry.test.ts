@@ -135,7 +135,8 @@ describe('publish requests', () => {
     expect((await tick(T0 + 20 * minute)).retry?.kicked).toBe(1);
     expect(f.current()[retryKickPath(id, 3)]).toBeDefined();
     expect((await status(id)).operations[0]).toEqual({ opId: id, status: 'pending' });
-    expect((await tick(T0 + 30 * minute)).retry).toEqual({ waiting: 1, kicked: 0, failed: 0 });
+    // Past its last try it is not read again.
+    expect((await tick(T0 + 30 * minute)).retry).toBeUndefined();
     expect(f.commits.length).toBe(commits + 3);
     vi.setSystemTime(T0 + 30 * minute);
     expect((await status(id)).operations[0]).toEqual({
@@ -210,12 +211,26 @@ describe('publish requests', () => {
   it('counts the highest kick written and treats an unreadable run time as just queued', async () => {
     const id = newUlid(T0 - 45 * minute);
     f.moveData({ [request(id)]: envelope, ...oldKicks(id, [1, 3]) });
-    expect((await tick(T0)).retry).toEqual({ waiting: 1, kicked: 0, failed: 0 });
+    expect((await tick(T0)).retry).toBeUndefined();
     const fresh = newUlid(T0 - 6 * minute);
     f.moveData({ [request(fresh)]: envelope });
     f.pipelineRuns = [{ status: 'queued', created_at: 'not a time' }];
     expect((await tick(T0)).retry?.kicked).toBe(0);
     expect(f.pipelineReads).toBe(1);
+  });
+
+  it('gives an older request its turn when ten newer ones used up their tries', async () => {
+    const used = Array.from({ length: autoRetry.maxCandidates }, (_, i) =>
+      newUlid(T0 - (45 + i) * minute),
+    );
+    const old = newUlid(T0 - 90 * minute);
+    f.moveData({
+      ...Object.fromEntries([...used, old].map((id) => [request(id), envelope])),
+      ...Object.assign({}, ...used.map((id) => oldKicks(id, [1, 2, 3]))),
+    });
+    expect((await tick(T0)).retry).toEqual({ waiting: 1, kicked: 1, failed: 0 });
+    expect(f.current()[retryKickPath(old, 1)]).toBeDefined();
+    expect(f.subrequests).toBe(8);
   });
 
   it('kicks every due request in one commit, reading at most ten per tick', async () => {

@@ -30,6 +30,7 @@ export const autoRetry = {
 export const retryListings = [
   { path: 'publish/requests', depth: 1 },
   { path: 'current-saves', depth: 2 },
+  { path: 'publish/kicks', depth: 1 },
 ];
 
 /**
@@ -75,14 +76,21 @@ interface Candidate {
 function candidates(
   requests: TreeNode[] | null | undefined,
   saves: TreeNode[] | null | undefined,
+  kicks: TreeNode[] | null | undefined,
   batches: ReadonlySet<string>,
   now: number,
 ): Candidate[] {
   const found: Candidate[] = [];
+  const kicked = new Set(kicks?.map(({ name }) => `publish/kicks/${name}`));
   for (const { name } of requests ?? []) {
     const id = name.endsWith('.json') ? name.slice(0, -5) : '';
-    // Scheduled batch requests wait for their time; the batch kick above covers them.
-    if (publishOpIdSchema.safeParse(id).success && !batches.has(id))
+    // Scheduled batch requests wait for their time; the batch kick above covers them. A publish
+    // past its last try stays listed until a run drains it, and must not take another's place.
+    if (
+      publishOpIdSchema.safeParse(id).success &&
+      !batches.has(id) &&
+      !kicked.has(retryKickPath(id, autoRetry.attempts))
+    )
       found.push({ kind: 'publish', id, since: idTime(id) });
   }
   for (const { name, entries } of saves ?? []) {
@@ -94,13 +102,10 @@ function candidates(
     )
       found.push({ kind: 'save', id: name, since: idTime(name) });
   }
-  return (
-    found
-      .filter(({ since }) => now - since >= autoRetry.waitMs)
-      // Newest first: a publish past its last try stays listed until a run drains it.
-      .sort((a, b) => b.since - a.since || a.id.localeCompare(b.id))
-      .slice(0, autoRetry.maxCandidates)
-  );
+  return found
+    .filter(({ since }) => now - since >= autoRetry.waitMs)
+    .sort((a, b) => b.since - a.since || a.id.localeCompare(b.id))
+    .slice(0, autoRetry.maxCandidates);
 }
 
 /**
@@ -145,7 +150,7 @@ export async function retryWaiting(
   batches: ReadonlySet<string>,
   now: number,
 ): Promise<RetryResult | undefined> {
-  const waiting = candidates(listings[0], listings[1], batches, now);
+  const waiting = candidates(listings[0], listings[1], listings[2], batches, now);
   if (!waiting.length) return undefined;
   const paths = waiting.flatMap(({ kind, id }) => [
     kind === 'save' ? savePaths.record(id) : `publish/requests/${id}.json`,
