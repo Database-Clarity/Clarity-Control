@@ -50,7 +50,6 @@ import { liveFallback, noImpactAvailable } from './fallback';
 import type { SaveIssue } from './globalChanges';
 import {
   cancelWaitingSave,
-  currentOpener,
   useSaveProgress,
   useSaveState,
   visitSaveTooltip,
@@ -58,7 +57,6 @@ import {
 } from './state';
 import {
   combinedDraftBase,
-  draftChange,
   hasRecoveryOnlyDraft,
   openDraftSaveReview,
   recoveryOnlySaveMessage,
@@ -119,30 +117,6 @@ export function SaveController() {
   return review ? <SaveSession review={review} kept={kept} onSaved={showNotice} /> : null;
 }
 
-function resumeReview() {
-  const { review } = useSaveState.getState();
-  const data = useDataStore.getState().data;
-  if (!review || !data) return;
-  const drafts = useDraftStore.getState().drafts;
-  const submitted: SaveReview['submitted'] = {};
-  const changes = review.changes.flatMap((change) => {
-    const key = changeKey(change);
-    if (!review.submitted[key]) return [change];
-    const draft = drafts[key];
-    if (!draft || combinedDraftBase(change.hash, data) !== undefined) return [];
-    submitted[key] = draft;
-    return [draftChange(String(key), draft, data)];
-  });
-  if (changes.length)
-    useSaveState.setState({
-      review: { changes, submitted },
-      visitingTooltip: false,
-      locked: true,
-      ...currentOpener(),
-    });
-  else useSaveState.getState().close();
-}
-
 /**
  * The drafts popover or sheet body: how many drafts, the last save result, the `children` (the
  * draft rows) and the one primary action, Review and save. The review itself is the controller's;
@@ -197,7 +171,7 @@ export function SavePanel({
       data-drafts-review
       onClick={() => {
         onReview?.();
-        resumeReview();
+        openDraftSaveReview();
       }}
     >
       Resume save review

@@ -9,7 +9,9 @@ import { CompendiumPanel as RoutedCompendiumPanel } from './CompendiumPanel';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
-import { useSaveState } from '../../services/save/state';
+import { useSaveState, visitSaveTooltip } from '../../services/save/state';
+import { openDraftSaveReview } from '../../services/save/openReview';
+import { editorData, tooltip } from '../../services/save/fixtures.testSupport';
 import { useCompendiumStore } from './store';
 vi.mock('../../services/api', async (original) => ({
   ...(await original<typeof import('../../services/api')>()),
@@ -33,6 +35,53 @@ function Path() {
   const location = useLocation();
   return createElement('output', { 'data-test-path': '' }, location.pathname + location.search);
 }
+
+it('resumes the open review with the edited link and pauses the pane actions while saving', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const base = tooltip;
+  const next = { ...base, text: { en: { ...base.text.en!, text: 'Edited wording' } } };
+  const link: NonNullable<Tooltip['compendium']> = {
+    gid: '1',
+    rowKey: 'Row',
+    snapshotAt: '2026-10-31T00:00:00Z',
+    snapshot: { plain: 'Source text', runs: [{ text: 'Source text' }] },
+  };
+  useAuthStore.setState({ user: { id: 1, login: 'alice', role: 'editor' } });
+  useDataStore.setState({ data: editorData() });
+  useDraftStore.setState({ drafts: { 123: { base, next } }, hydrated: true });
+  useSaveState.getState().close();
+  useCompendiumStore.setState({
+    loading: false,
+    error: null,
+    load: async () => {},
+    data: { fetchedAt: link.snapshotAt, tabs: [] },
+  });
+  openDraftSaveReview();
+  visitSaveTooltip();
+  useDraftStore.setState({ drafts: { 123: { base, next: { ...next, compendium: link } } } });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const button = (text: string) =>
+    [...host.querySelectorAll('button')].find((entry) => entry.textContent === text);
+  try {
+    await act(async () => root.render(createElement(CompendiumPanel, { base })));
+    const resume = button('Resume save review')!;
+    expect(resume).toBeDefined();
+    expect(button('Unlink (local draft)')?.disabled).toBe(false);
+    await act(async () => useSaveState.setState({ inFlight: true }));
+    expect(resume.disabled).toBe(true);
+    expect(button('Unlink (local draft)')?.disabled).toBe(true);
+    await act(async () => useSaveState.setState({ inFlight: false }));
+    await act(async () => resume.click());
+    expect(useSaveState.getState().visitingTooltip).toBe(false);
+    expect(useSaveState.getState().review?.changes[0].next.compendium).toEqual(link);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    useSaveState.getState().close();
+  }
+});
 
 it('preselects a renamed suggestion without drafting or reviewing until Confirm is clicked', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

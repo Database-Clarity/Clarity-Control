@@ -480,6 +480,7 @@ const PaneContents = memo(function PaneContents({
   const hydrated = useDraftStore((state) => state.hydrated);
   const user = useAuthStore((state) => state.user);
   const saving = useSaveState((state) => state.inFlight);
+  const visitingTooltip = useSaveState((state) => state.visitingTooltip);
   const navigate = useNavigate();
   const location = useLocation();
   const scale = useSettingsStore((state) => state.device.compendiumScale);
@@ -578,6 +579,7 @@ const PaneContents = memo(function PaneContents({
   const comparisonAfter = link && match ? match.row.cell : !link ? matched?.row.cell : undefined;
   const preparedDiff = usePreparedPaneDiff(comparisonBefore, comparisonAfter, diffMode, stepping);
   const pending = navigating || preparedDiff.pending;
+  const actionsDisabled = pending || saving;
   const waiting = stepping || pending || loading || (!link && matching && !matched);
   // The tab's dot: linked or matched text, or an entry that needs a decision. Quiet while loading.
   const setPaneStatus = usePaneStatus((state) => state.set);
@@ -797,7 +799,7 @@ const PaneContents = memo(function PaneContents({
               <div className={styles.actions}>
                 <button
                   type="button"
-                  disabled={pending}
+                  disabled={actionsDisabled}
                   onClick={() => {
                     if (!compendium) return;
                     const confirmed = confirmCompendiumSelection(matched, compendium);
@@ -888,7 +890,7 @@ const PaneContents = memo(function PaneContents({
                         <button
                           type="button"
                           disabled={
-                            pending ||
+                            actionsDisabled ||
                             !compendium ||
                             !confirmCompendiumSelection(candidate, compendium)
                           }
@@ -912,7 +914,7 @@ const PaneContents = memo(function PaneContents({
                   ))}
                 </ul>
                 {resolution.status === 'relink-suggested' && canEdit && (
-                  <button type="button" disabled={pending} onClick={openRelink}>
+                  <button type="button" disabled={actionsDisabled} onClick={openRelink}>
                     Choose another
                   </button>
                 )}
@@ -941,7 +943,7 @@ const PaneContents = memo(function PaneContents({
           <div className={styles.actions}>
             <button
               type="button"
-              disabled={pending || (!reviewStaged && (draft || match?.status === 'ok'))}
+              disabled={actionsDisabled || (!reviewStaged && (draft || match?.status === 'ok'))}
               onClick={() => {
                 const store = useDraftStore.getState();
                 if (reviewStaged) store.undoCompendiumReview(base.hash);
@@ -960,13 +962,13 @@ const PaneContents = memo(function PaneContents({
         {canEdit && link && (
           <div className={styles.actions}>
             {draft && combinedDraftBase(base.hash, data) === undefined && (
-              <button type="button" disabled={pending} onClick={openDraftSaveReview}>
-                Review &amp; save draft
+              <button type="button" disabled={actionsDisabled} onClick={openDraftSaveReview}>
+                {visitingTooltip ? 'Resume save review' : 'Review & save draft'}
               </button>
             )}
             <button
               type="button"
-              disabled={pending || isPendingLink(link)}
+              disabled={actionsDisabled || isPendingLink(link)}
               onClick={() =>
                 updateDraft(base, (tooltip) => {
                   const next = { ...tooltip };
