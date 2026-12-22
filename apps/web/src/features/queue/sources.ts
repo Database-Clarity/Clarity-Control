@@ -2,6 +2,8 @@ export { reviewStamp } from './model';
 import {
   draftGroups,
   draftItems,
+  draftUpdateDone,
+  draftUpdateItems,
   parityItems,
   parityOpen,
   savedItems,
@@ -40,6 +42,8 @@ export interface SourceContext {
   user: User | null | undefined;
   /** Lost text's local dismissals for this account. */
   decisions: Record<string, string>;
+  /** Draft updates this account undid completely (features/ai/rejectedDrafts.ts). */
+  rejectedDrafts?: Record<string, string>;
   /** The loaded Compendium sheet; null until it arrives. */
   compendium?: CompendiumData | null;
   /** Undefined while shared marks are unavailable. */
@@ -297,17 +301,28 @@ export const customSource: QueueSource = {
     return savedItems(list.items, data).map((item) => previous.get(item.key) ?? item);
   },
 };
+interface DraftsRestore {
+  category?: string;
+  /** The run lists draft updates, not drafts for empty tooltips. */
+  updates?: true;
+}
 export const draftsSource: QueueSource = {
   label: 'Drafts',
   path: customSource.path,
-  done:
-    ({ data }) =>
-    (item) =>
-      !!data.bundle.tooltips[item.hash]?.text.en?.text.trim(),
-  async rebuild(queue, { data }) {
-    const items = await draftItems(data);
+  done({ data, rejectedDrafts = {} }, origin) {
+    if (!(origin?.restore as DraftsRestore | undefined)?.updates)
+      return (item) => !!data.bundle.tooltips[item.hash]?.text.en?.text.trim();
+    // Saved data and rejections only: typing must not digest every saved text again.
+    const answers = new Map<QueueItem, boolean>();
+    return (item) => {
+      if (!answers.has(item)) answers.set(item, draftUpdateDone(item, data, rejectedDrafts));
+      return answers.get(item)!;
+    };
+  },
+  async rebuild(queue, { data, rejectedDrafts = {} }) {
+    const { category, updates } = queue.origin.restore as DraftsRestore;
+    const items = updates ? await draftUpdateItems(data, rejectedDrafts) : await draftItems(data);
     // A category's Drafts worklist rebuilds to that category only.
-    const category = (queue.origin.restore as { category?: string }).category;
     if (category === undefined) return items;
     return draftGroups(items, data).find((group) => group.id === category)?.items ?? [];
   },

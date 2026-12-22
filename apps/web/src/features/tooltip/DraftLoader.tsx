@@ -16,12 +16,15 @@ import { useDataStore } from '../../stores/data';
 import {
   editorDraft,
   editorDraftIndex,
+  isDraftUpdate,
   knownDraftIndex,
+  knownDraftUpdates,
   manifestSourceChanged,
   manifestSourced,
   sourceChanged,
   type EditorDraft,
 } from '../../services/editorDrafts';
+import { useAiHunks } from '../ai/hunkStore';
 import pageStyles from './TooltipPage.module.scss';
 import styles from './DraftLoader.module.scss';
 import { translationView } from '../terms/insert';
@@ -180,19 +183,26 @@ const indexDelay = 1500;
 const draftDelay = 250;
 
 /**
- * What the header shows for this tooltip's agent-written draft while `enabled` (an empty English
- * tooltip an editor or maintainer can edit): "Load draft…" when the session's index lists it, a
- * hidden slot of the same size when the index was not known yet as the tooltip opened (so its
- * answer moves nothing), else nothing. The slot is decided before the header paints, never after.
+ * What the header shows for this tooltip's agent-written draft while `enabled` (an English tooltip
+ * an editor or maintainer can edit): "Load draft…" when the session's index lists it, a hidden slot
+ * of the same size when the index was not known yet as the tooltip opened (so its answer moves
+ * nothing), else nothing. The slot is decided before the header paints, never after.
  */
 export type DraftOffer =
   { slot: 'none' } | { slot: 'reserve' } | { slot: 'draft'; draft: EditorDraft | null | undefined };
 
 /**
  * Asks for the session's index once, then, only while `settled` (not stepping), for the draft of a
- * tooltip that stays open. `draft` is undefined until it arrives and null when it failed.
+ * tooltip that stays open. `draft` is undefined until it arrives and null when it failed or was
+ * written for another text than `saved`. An update holds a hidden slot until that is known.
  */
-export function useEditorDraft(hash: number, enabled: boolean, settled = true): DraftOffer {
+export function useEditorDraft(
+  hash: number,
+  enabled: boolean,
+  settled = true,
+  saved = '',
+): DraftOffer {
+  const written = /\S/.test(saved);
   const [found, setFound] = useState<{ hash: number; draft: EditorDraft | null }>();
   // Whether the index was in memory when this tooltip opened (a render-time reset per tooltip).
   const [opened, setOpened] = useState({ hash, knew: knownDraftIndex() !== undefined });
@@ -205,12 +215,13 @@ export function useEditorDraft(hash: number, enabled: boolean, settled = true): 
   useEffect(() => {
     if (!fetching) return;
     let live = true;
+    const listed = () => (written ? knownDraftUpdates() : knownDraftIndex())?.has(hash);
     const index = knownDraftIndex();
-    if (index && !index.has(hash)) return;
+    if (index && !listed()) return;
     const timer = setTimeout(
       () =>
         void editorDraftIndex()
-          .then((hashes) => (live && hashes.has(hash) ? editorDraft(hash) : null))
+          .then(() => (live && listed() ? editorDraft(hash) : null))
           .then((draft) => {
             if (live) setFound({ hash, draft });
           }),
@@ -220,10 +231,14 @@ export function useEditorDraft(hash: number, enabled: boolean, settled = true): 
       live = false;
       clearTimeout(timer);
     };
-  }, [hash, fetching]);
+  }, [hash, fetching, written]);
   if (!enabled) return { slot: 'none' };
-  if (knownDraftIndex()?.has(hash))
-    return { slot: 'draft', draft: found?.hash === hash ? found.draft : undefined };
+  const draft = found?.hash === hash ? found.draft : undefined;
+  if (written) {
+    if (draft && draft.basedOn === saved) return { slot: 'draft', draft };
+    if (knownDraftUpdates().has(hash)) return { slot: 'reserve' };
+  } else if (knownDraftIndex()?.has(hash))
+    return { slot: 'draft', draft: draft && isDraftUpdate(draft) ? null : draft };
   return knew ? { slot: 'none' } : { slot: 'reserve' };
 }
 
@@ -232,20 +247,25 @@ export function WithEditorDraft({
   hash,
   enabled,
   settled,
+  saved,
   children,
 }: {
   hash: number;
-  /** An empty English tooltip that an editor or maintainer can edit. */
+  /** An English tooltip that an editor or maintainer can edit. */
   enabled: boolean;
+  /** Its saved English. */
+  saved: string;
   /** Not stepping: only then is the draft itself requested. */
   settled: boolean;
   children(offer: DraftOffer): ReactNode;
 }) {
-  return children(useEditorDraft(hash, enabled, settled));
+  return children(useEditorDraft(hash, enabled, settled, saved));
 }
 
 /** The hidden stand-in for "Load draft…": the same button, so it takes exactly its room. */
-export function DraftSlot() {
+export function DraftSlot({ hash }: { hash: number }) {
+  // Undecided changes have their own control, in this place.
+  if (useAiHunks((state) => state.counts[hash] ?? 0)) return null;
   return (
     <button
       type="button"
@@ -262,7 +282,8 @@ export function DraftSlot() {
 /**
  * "Load draft…": a draft written from this tooltip's Compendium match (or its in-game description),
  * previewed in a popover with its source; Load puts it in the editor as an ordinary unsaved edit
- * (undo, Discard, and Save work as for typed text; nothing is saved here).
+ * (undo, Discard, and Save work as for typed text; nothing is saved here). A draft for a tooltip
+ * with text loads as changes to keep or undo, whose own header control then takes over.
  */
 export function DraftLoader({
   draft,
@@ -276,8 +297,10 @@ export function DraftLoader({
   name: string;
   categoryLabel?: string;
   globals: MarkupGlobals;
-  onLoad(draft: EditorDraft): void;
+  /** False when the editor could not take the draft. */
+  onLoad(draft: EditorDraft): boolean;
 }) {
+  if (useAiHunks((state) => (draft ? (state.counts[draft.hash] ?? 0) : 0))) return null;
   return (
     <Popover
       label="Draft for this tooltip"
@@ -299,8 +322,9 @@ export function DraftLoader({
             categoryLabel={categoryLabel}
             globals={globals}
             onLoad={() => {
-              close(false);
-              onLoad(draft);
+              const loaded = onLoad(draft);
+              if (loaded) close(false);
+              return loaded;
             }}
           />
         )
@@ -320,8 +344,10 @@ function DraftSummary({
   name: string;
   categoryLabel?: string;
   globals: MarkupGlobals;
-  onLoad(): void;
+  onLoad(): boolean;
 }) {
+  const [failed, setFailed] = useState(false);
+  const update = isDraftUpdate(draft);
   const manifest = manifestSourced(draft);
   const compendium = useCompendiumStore((state) => state.data);
   const data = useDataStore((state) => state.data);
@@ -365,15 +391,30 @@ function DraftSummary({
             </>
           )}
         </div>
+        {update && (
+          <section aria-label="Why the text changed">
+            <p className={styles.note}>Why the text changed</p>
+            <p className={styles.why}>{draft.mismatchNote}</p>
+          </section>
+        )}
         {changed && (
           <p className={styles.changed} role="status">
             Source changed since this draft
           </p>
         )}
-        <button type="button" className={styles.load} onClick={onLoad}>
+        <button type="button" className={styles.load} onClick={() => setFailed(!onLoad())}>
           Load draft
         </button>
-        <p className={styles.note}>Loads as an unsaved edit: undo or Discard removes it.</p>
+        {failed && (
+          <p className={styles.note} role="status">
+            The editor is not open for editing.
+          </p>
+        )}
+        <p className={styles.note}>
+          {update
+            ? 'Loads as changes in the text: keep or undo each one, then save.'
+            : 'Loads as an unsaved edit: undo or Discard removes it.'}
+        </p>
       </div>
     </div>
   );

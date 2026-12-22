@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { redo, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Association, CompendiumData, Tooltip } from '@clarity/core';
 import { TooltipPage } from './TooltipPage';
 import { useAuthStore } from '../../stores/auth';
@@ -13,6 +13,8 @@ import { useDraftStore } from '../../stores/drafts';
 import { useCompendiumStore } from '../compendium/store';
 import { resetSandboxPerkText } from '../manifest/manifestText';
 import { setEditorDraftFetch, type EditorDraft } from '../../services/editorDrafts';
+import { useAiHunks } from '../ai/hunkStore';
+import { rejectedDrafts } from '../ai/rejectedDrafts';
 import type { User } from '../../services/api';
 
 vi.mock('../../services/api', async (original) => ({
@@ -553,4 +555,157 @@ it('scopes markup options by category for native and custom identities', async (
     'true',
   );
   await page.unmount();
+});
+
+describe('a draft for a tooltip that has text', () => {
+  const saved = 'First line stays.\nDeals 10 damage.\nLasts 4 seconds.';
+  const english = 'First line stays.\nDeals 20 damage.\nLasts 6 seconds.';
+  const update = (changes: object = {}) => ({
+    ...draft(10),
+    english,
+    basedOn: saved,
+    mismatchNote: 'The sheet says 20 damage and 6 seconds.',
+    styleGuideSha: 'a'.repeat(40),
+    ...changes,
+  });
+  const serve = (file: object) =>
+    setEditorDraftFetch(async (path) => {
+      requests.push(path);
+      return Response.json(
+        path === 'index.json'
+          ? {
+              schemaVersion: 1,
+              hashes: [],
+              updates: [{ hash: 10, basedOnSha: 'b'.repeat(40), createdAt: stamp }],
+            }
+          : file,
+      );
+    });
+  const local = () => useDraftStore.getState().drafts[10]?.next;
+  const count = () => useAiHunks.getState().counts[10] ?? 0;
+  const editorOf = (page: Awaited<ReturnType<typeof mount>>) =>
+    EditorView.findFromDOM(page.host.querySelector('.cm-editor')!)!;
+  const press = async (root: ParentNode, label: string) => {
+    const button = [...root.querySelectorAll('button')].find(
+      (node) => node.textContent === label || node.getAttribute('aria-label') === label,
+    );
+    expect(button, label).toBeDefined();
+    await act(async () => button!.click());
+  };
+  const load = async (page: Awaited<ReturnType<typeof mount>>) => {
+    await page.settle();
+    await press(await page.open(), 'Load draft');
+  };
+
+  beforeEach(() => {
+    useRealEditor = true;
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    });
+    useAiHunks.setState({ counts: {}, sessions: {} });
+    setData({ 10: { ...tooltip(10, saved), associated: [keyContext(11)] }, 12: tooltip(12, '') });
+    serve(update());
+  });
+
+  it('is offered with its note and loads as changes that wait for a decision', async () => {
+    const page = await mount('/t/10');
+    await page.settle();
+    const dialog = await page.open();
+    expect(dialog.textContent).toContain('The sheet says 20 damage and 6 seconds.');
+    await press(dialog, 'Load draft');
+    expect(editorOf(page).state.doc.toString()).toBe(english);
+    expect(count()).toBeGreaterThan(0);
+    // An editor without AI access still gets the changes control, in the button's place.
+    expect(page.trigger()).toBeUndefined();
+    expect(page.slot()).toBeUndefined();
+    expect(page.host.textContent).toMatch(/\d changes?/);
+    expect(page.host.textContent).not.toContain('Draft with AI');
+    await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
+    expect(document.body.textContent).toContain('The sheet says 20 damage and 6 seconds.');
+    await press(document.body, 'Keep all changes');
+    expect(count()).toBe(0);
+    expect(local()?.text.en?.text).toBe(english);
+    expect(rejectedDrafts()).toEqual({});
+    // Its text is in the editor already: nothing to load.
+    expect(page.trigger()).toBeUndefined();
+    await page.unmount();
+  });
+
+  it('leaves nothing behind when every change is undone, and Ctrl+Z reopens it', async () => {
+    serve(update({ references: [keyContext(12)] }));
+    const page = await mount('/t/10');
+    await load(page);
+    expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
+    const label = () => (count() === 1 ? '1 change' : `${count()} changes`);
+    await press(page.host, label());
+    await press(document.body, 'Undo all changes');
+    expect(editorOf(page).state.doc.toString()).toBe(saved);
+    expect(local()).toBeUndefined();
+    expect(rejectedDrafts()).toEqual({ 10: stamp });
+    await act(async () => void undo(editorOf(page)));
+    expect(count()).toBeGreaterThan(0);
+    expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
+    await press(page.host, label());
+    await press(document.body, 'Undo all changes');
+    expect(local()).toBeUndefined();
+    await page.unmount();
+  });
+
+  it('keeps an added association the person changed when the draft is undone', async () => {
+    serve(update({ references: [keyContext(12), ...related(14)] }));
+    const page = await mount('/t/10');
+    await load(page);
+    await act(async () =>
+      useDraftStore.getState().updateDraft(local()!, (next) => ({
+        ...next,
+        associated: [keyContext(11), ...related(12, 14)],
+      })),
+    );
+    await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
+    await press(document.body, 'Undo all changes');
+    expect(local()?.associated).toEqual([keyContext(11), ...related(12)]);
+    await page.unmount();
+  });
+
+  it('keeps the associations when one change is kept', async () => {
+    serve(
+      update({
+        english: 'New first line, reworded.\nDeals 10 damage.\nLasts 6 seconds.',
+        references: [keyContext(12)],
+      }),
+    );
+    const page = await mount('/t/10');
+    await load(page);
+    expect(count()).toBe(2);
+    await press(page.host, 'Keep this change');
+    await press(page.host, 'Undo this change');
+    expect(count()).toBe(0);
+    expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
+    expect(rejectedDrafts()).toEqual({});
+    await page.unmount();
+  });
+
+  it('is not offered once the saved English differs, and moves nothing', async () => {
+    setData({ 10: tooltip(10, `${saved} Edited.`) });
+    const page = await mount('/t/10');
+    await page.settle();
+    expect(requests).toEqual(['index.json', 'drafts/10.json']);
+    expect(page.trigger()).toBeUndefined();
+    expect(page.slot()).toBeDefined();
+    await page.unmount();
+  });
+
+  it('diffs against unsaved edits', async () => {
+    const base = useDataStore.getState().data!.bundle.tooltips[10]!;
+    useDraftStore.getState().edit(base, 'en', `${saved}\nTyped.`, 'pat');
+    const page = await mount('/t/10');
+    await load(page);
+    expect(editorOf(page).state.doc.toString()).toBe(english);
+    await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
+    await press(document.body, 'Undo all changes');
+    expect(local()?.text.en?.text).toBe(`${saved}\nTyped.`);
+    await page.unmount();
+  });
 });

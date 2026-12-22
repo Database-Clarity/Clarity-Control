@@ -29,6 +29,7 @@ import {
   startProposal,
   useAiHunks,
   useDraftNote,
+  useMismatchNote,
 } from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
 import {
@@ -84,6 +85,8 @@ export function resetAiDraftSession() {
 }
 
 export interface AiDraftProps {
+  /** Without AI access only the changes of a loaded stored draft show. */
+  canDraft?: boolean;
   hash: number;
   /** The enhanced copy whose manifest text and stats join the context, if any. */
   enhancedHash?: number;
@@ -109,12 +112,13 @@ type Phase =
  * changes are an ordinary unsaved draft.
  */
 export function AiDraft(props: AiDraftProps) {
-  const { hash, editor } = props;
+  const { hash, editor, canDraft = true } = props;
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [notes, setNotes] = useState('');
   const [timing, setTiming] = useState<DraftTimingInfo | null>(null);
   const count = useAiHunks((state) => state.counts[hash] ?? 0);
+  const mismatch = useMismatchNote(hash);
   const { pathname } = useLocation();
   // Next change is desktop only: a phone decides each change in its own row.
   const phone = useMedia(phoneQuery);
@@ -199,6 +203,12 @@ export function AiDraft(props: AiDraftProps) {
                   <AiIcon name="undo" />
                 </button>
               </div>
+              {mismatch && (
+                <section aria-label="Why the text changed">
+                  <p className={styles.note}>Why the text changed</p>
+                  <p className={styles.notes}>{mismatch}</p>
+                </section>
+              )}
               {notes && (
                 <section aria-label="Notes from the model">
                   <p className={styles.note}>Notes from the model</p>
@@ -212,6 +222,7 @@ export function AiDraft(props: AiDraftProps) {
       </Popover>
     );
 
+  if (!canDraft) return null;
   return (
     <Popover
       label="Draft with AI"

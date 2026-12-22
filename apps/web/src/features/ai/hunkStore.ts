@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { postArchivedProposal, type ArchivedProposal } from './archive';
+import { rejectDraftUpdate } from './rejectedDrafts';
 
 /** Both note fields stop here (the Worker refuses longer ones with 413). */
 export const aiNoteLimit = 500;
@@ -26,6 +27,16 @@ export interface ProposalSession {
   /** A note on the whole draft. */
   note: string;
   changes: Readonly<Record<number, ProposalChange>>;
+  /** Set when the changes came from a stored draft update, not a model run in this tab. */
+  stored?: StoredDraft;
+  /** A stored draft undone completely was archived; it stays here in case Ctrl+Z reopens it. */
+  rejected?: boolean;
+}
+
+export interface StoredDraft {
+  createdAt: string;
+  /** What was mismatched and why the text changed. */
+  mismatchNote: string;
 }
 
 export interface ProposalStarted {
@@ -33,6 +44,7 @@ export interface ProposalStarted {
   guideSha: string;
   proposed: string;
   changes: readonly { id: number; old: string; new: string }[];
+  stored?: StoredDraft;
 }
 
 /**
@@ -77,6 +89,11 @@ export function useDraftNote(hash: number): string {
   return useAiHunks((state) => state.sessions[hash]?.at(-1)?.note ?? '');
 }
 
+/** Why the stored draft being decided changed the text, '' for a model run in this tab. */
+export function useMismatchNote(hash: number): string {
+  return useAiHunks((state) => state.sessions[hash]?.at(-1)?.stored?.mismatchNote ?? '');
+}
+
 /** A new reply became hunks: its run waits here until Save (or a full Undo) archives it. */
 export function startProposal(hash: number, started: ProposalStarted): void {
   const changes: Record<number, ProposalChange> = {};
@@ -89,6 +106,7 @@ export function startProposal(hash: number, started: ProposalStarted): void {
     proposed: started.proposed,
     note: '',
     changes,
+    ...(started.stored ? { stored: started.stored } : {}),
   };
   const { sessions } = useAiHunks.getState();
   useAiHunks.setState({
@@ -209,6 +227,24 @@ function archivedRow(session: ProposalSession, saved: string): ArchivedProposal 
   };
 }
 
+const undoneCompletely = (session: ProposalSession) =>
+  Object.values(session.changes).every((change) => change.decision === 'undone');
+
+/** Whether undoing these changes leaves nothing of a stored draft. */
+export function rejectsStoredDraft(ids: readonly number[]): boolean {
+  const undone = new Set(ids);
+  return Object.values(useAiHunks.getState().sessions).some((list) =>
+    list.some(
+      ({ stored, changes }) =>
+        stored &&
+        ids.some((id) => changes[id]) &&
+        Object.entries(changes).every(
+          ([id, change]) => undone.has(Number(id)) || change.decision === 'undone',
+        ),
+    ),
+  );
+}
+
 /** Keep/Undo (and Undo all) record each change's fate; the current English travels with it. */
 export function recordDecisions(
   ids: readonly number[],
@@ -241,16 +277,21 @@ export function recordDecisions(
   if (!changed) return;
   // Every change undone and at least one note: send it now, with the English as it is now (the
   // brief's main case: the person explains what the draft got wrong). Otherwise it waits for Save.
+  // A stored draft undone completely goes with or without a note: no Save may ever follow, and it
+  // has to leave the worklist.
   // Only this editor's sessions: its English is not the saved text of another tooltip's run.
   const posted: ProposalSession[] = [];
   for (const [hash, list] of Object.entries(next)) {
     if (!touched.has(hash)) continue;
     for (const session of list) {
+      if (sessions[Number(hash)]?.includes(session)) continue; // Not decided just now.
       const changes = Object.values(session.changes);
       if (
         changes.length &&
         changes.every((change) => change.decision === 'undone') &&
-        (session.note.trim() !== '' || changes.some((change) => change.note.trim() !== ''))
+        (session.stored ||
+          session.note.trim() !== '' ||
+          changes.some((change) => change.note.trim() !== ''))
       )
         posted.push(session);
     }
@@ -263,12 +304,22 @@ export function recordDecisions(
   useAiHunks.setState({
     sessions: Object.fromEntries(
       Object.entries(next).flatMap(([hash, list]) => {
-        const kept = list.filter((session) => !remaining.has(session));
+        const kept = list.flatMap((session) =>
+          !remaining.has(session)
+            ? [session]
+            : session.stored
+              ? [{ ...session, rejected: true }]
+              : [],
+        );
         return kept.length ? [[hash, kept]] : [];
       }),
     ),
   });
   for (const session of posted) {
+    if (session.stored) {
+      rejectDraftUpdate(session.hash, session.stored.createdAt);
+      if (session.rejected) continue;
+    }
     const row = archivedRow(session, english);
     if (row) postArchivedProposal(row);
   }
@@ -288,6 +339,7 @@ export function archiveSavedProposals(saved: ReadonlyMap<number, string>): void 
     if (!list?.length) continue;
     const waiting: ProposalSession[] = [];
     for (const session of list) {
+      if (session.rejected && undoneCompletely(session)) continue;
       const row = archivedRow(session, text);
       if (row) rows.push(row);
       else waiting.push(session);
@@ -295,7 +347,6 @@ export function archiveSavedProposals(saved: ReadonlyMap<number, string>): void 
     if (waiting.length) next[hash] = waiting;
     else delete next[hash];
   }
-  if (!rows.length && Object.keys(next).length === Object.keys(sessions).length) return;
   useAiHunks.setState({ sessions: next });
   for (const row of rows) {
     try {

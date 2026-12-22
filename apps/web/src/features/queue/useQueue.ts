@@ -6,6 +6,7 @@ import { useDraftStore } from '../../stores/drafts';
 import { useCompendiumStore } from '../compendium/store';
 import { useSharedDecisionSnapshot } from '../compendium/sharedDecisions';
 import { useLostDecisions } from '../lost-text/decisions';
+import { useRejectedDrafts } from '../ai/rejectedDrafts';
 import { visitOf, type QueueItem, type QueueVisit, type WorkQueue } from './model';
 import { queueSources, type SourceContext } from './sources';
 import { useWorkQueues } from './store';
@@ -18,11 +19,15 @@ export function useSourceContext(): SourceContext | null {
   const data = useDataStore((state) => state.data);
   const user = useAuthStore((state) => state.user);
   const decisions = useLostDecisions(user);
+  const rejectedDrafts = useRejectedDrafts();
   const compendium = useCompendiumStore((state) => state.data);
   const sharedCompendiumDecisions = useSharedDecisionSnapshot();
   return useMemo(
-    () => (data ? { data, user, decisions, compendium, sharedCompendiumDecisions } : null),
-    [data, user, decisions, compendium, sharedCompendiumDecisions],
+    () =>
+      data
+        ? { data, user, decisions, rejectedDrafts, compendium, sharedCompendiumDecisions }
+        : null,
+    [data, user, decisions, rejectedDrafts, compendium, sharedCompendiumDecisions],
   );
 }
 

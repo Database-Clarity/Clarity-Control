@@ -63,6 +63,12 @@
   border-radius: 0.25rem;
 }
 
+.why {
+  margin: 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
 .load {
   @include controls.button;
   font-weight: 700;

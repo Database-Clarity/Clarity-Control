@@ -25,6 +25,7 @@ import { bracketMatching, indentOnInput } from '@codemirror/language';
 import {
   draftReferenceHistory,
   draftReferencesIn,
+  removeDraftReferences,
   type DraftReferences,
 } from './numbers/englishStructure';
 import { search, searchKeymap } from '@codemirror/search';
@@ -109,7 +110,7 @@ import {
   resolveBlock,
 } from './conflicts';
 import { clearHunks, hunkExtensions, hunkHost } from '../ai/hunks';
-import { recordDecisions } from '../ai/hunkStore';
+import { recordDecisions, rejectsStoredDraft } from '../ai/hunkStore';
 import { hunkReporter } from '../ai/hunkReporter';
 import { referenceExtensions, type ReferenceHost, type TooltipTarget } from './referenceActions';
 import { SuggestMenu } from './suggest/SuggestMenu';
@@ -643,6 +644,7 @@ export function ClarityEditor({
     () =>
       hunkHost.of({
         onDecided: recordDecisions,
+        undoEffects: (state, ids) => (rejectsStoredDraft(ids) ? removeDraftReferences(state) : []),
       }),
     [],
   );

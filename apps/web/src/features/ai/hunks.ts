@@ -44,6 +44,8 @@ export interface Hunk extends Omit<LineEdit, 'insert'> {
 export interface HunkHost {
   /** A Keep/Undo was applied to these hunks: the draft run records their fate. */
   onDecided?(ids: readonly number[], decision: 'kept' | 'undone', english: string): void;
+  /** What else goes when these hunks are undone, in the same undo step. */
+  undoEffects?(state: EditorState, ids: readonly number[]): readonly StateEffect<unknown>[];
 }
 
 const noHost: HunkHost = {};
@@ -151,6 +153,8 @@ export function applyProposal(
   view: EditorView,
   proposal: string,
   onApplied?: (hunks: readonly Hunk[]) => void,
+  /** What else the same undo step does (a stored draft's associations). */
+  effects: readonly StateEffect<unknown>[] = [],
 ): boolean {
   if (view.state.readOnly) return false;
   const edits = lineEdits(view.state.doc.toString(), proposal);
@@ -165,7 +169,7 @@ export function applyProposal(
   }));
   view.dispatch({
     changes,
-    effects: [addHunks.of(hunks), setActive.of(0)],
+    effects: [addHunks.of(hunks), setActive.of(0), ...effects],
     // A removal at the end leaves its hunk at the new end: the caret goes no further.
     selection: {
       anchor: Math.min(hunks[0]!.from + (hunks[0]!.lead ? 1 : 0), changes.newLength),
@@ -202,19 +206,19 @@ export function undoHunks(view: EditorView, ids?: readonly number[]): boolean {
   const chosen = ids ? hunks.filter((hunk) => ids.includes(hunk.id)) : hunks;
   if (!chosen.length || view.state.readOnly) return false;
   const first = chosen[0]!;
+  const undone = chosen.map((hunk) => hunk.id);
   view.dispatch({
     changes: chosen.map((hunk) => ({ from: hunk.from, to: hunk.to, insert: hunk.old })),
-    effects: dropHunks.of(chosen.map((hunk) => hunk.id)),
+    effects: [
+      dropHunks.of(undone),
+      ...(view.state.facet(hunkHost).undoEffects?.(view.state, undone) ?? []),
+    ],
     selection: { anchor: first.from + (first.lead && first.old ? 1 : 0) },
     annotations: [isolateHistory.of('full')],
     userEvent: 'input.ai.undo',
     scrollIntoView: true,
   });
-  view.state.facet(hunkHost).onDecided?.(
-    chosen.map((hunk) => hunk.id),
-    'undone',
-    view.state.doc.toString(),
-  );
+  view.state.facet(hunkHost).onDecided?.(undone, 'undone', view.state.doc.toString());
   view.focus();
   return true;
 }

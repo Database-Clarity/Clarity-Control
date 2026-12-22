@@ -25,8 +25,8 @@ import {
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { replaceDraftBody } from '../editor/numbers/englishStructure';
-import type { EditorDraft } from '../../services/editorDrafts';
+import { addDraftReferences, replaceDraftBody } from '../editor/numbers/englishStructure';
+import { isDraftUpdate, type EditorDraft } from '../../services/editorDrafts';
 import { EditorView } from '@codemirror/view';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -101,6 +101,8 @@ import { publishedEnglish } from '../../services/publishedEnglish';
 import { LanguageSummary } from './LanguageSummary';
 import { EditorPaneHeader } from './EditorPaneHeader';
 import { AiDraft, hasAiAccess } from '../ai/AiDraft';
+import { applyProposal, hunksOf } from '../ai/hunks';
+import { startProposal } from '../ai/hunkStore';
 import { useUpcoming } from './UpcomingSwitch';
 import type { BatchDestination } from './batchDestination';
 import batchStyles from './BatchDestination.module.scss';
@@ -963,15 +965,16 @@ function TooltipWorkspace({
     />
   );
 
-  // An agent-written draft for an empty English tooltip: editors and maintainers only.
+  const savedEnglish = activeBase.text.en?.text ?? '';
+  // An agent-written draft for an empty English tooltip, or for its saved text: editors and
+  // maintainers only.
   const draftable =
     !readOnly &&
     lang === 'en' &&
     access.reason === null &&
     canPushLive(user) &&
     activeHash > 3 &&
-    !/\S/.test(activeBase.text.en?.text ?? '') &&
-    !/\S/.test(textOf(activeHash));
+    (/\S/.test(savedEnglish) || !/\S/.test(textOf(activeHash)));
   // Draft with AI: English, an editable text, and a user with AI access (spec 4).
   const aiDraftable =
     !readOnly &&
@@ -994,13 +997,34 @@ function TooltipWorkspace({
     if (editor && !editor.state.readOnly) editor.focus();
   };
   /** Loading is a typed-in edit: one undo step in the editor, then the normal draft and save flow. */
-  const loadDraft = (draft: EditorDraft) => {
-    if (!draftable || draft.hash !== activeHash) return;
-    const local = useDraftStore.getState().drafts[activeHash]?.next;
-    if (/\S/.test(local?.text.en?.text ?? '')) return;
+  const loadDraft = (draft: EditorDraft): boolean => {
+    if (!draftable || draft.hash !== activeHash) return false;
     const editor = activeEditor();
+    if (isDraftUpdate(draft)) {
+      // As Draft with AI: changes against the text as it is now, each one to keep or undo.
+      if (draft.basedOn !== savedEnglish || !editor || hunksOf(editor.state).hunks.length)
+        return false;
+      const { model, english, styleGuideSha, createdAt, mismatchNote, references } = draft;
+      const applied = applyProposal(
+        editor,
+        english,
+        (hunks) =>
+          startProposal(activeHash, {
+            model,
+            guideSha: styleGuideSha,
+            proposed: english,
+            changes: hunks.map(({ id, old, next }) => ({ id, old, new: next })),
+            stored: { createdAt, mismatchNote },
+          }),
+        [addDraftReferences(references)],
+      );
+      if (applied) editor.focus();
+      return applied;
+    }
+    const local = useDraftStore.getState().drafts[activeHash]?.next;
+    if (/\S/.test(savedEnglish) || /\S/.test(local?.text.en?.text ?? '')) return false;
     if (editor && !editor.state.readOnly) {
-      if (/\S/.test(editor.state.doc.toString())) return;
+      if (/\S/.test(editor.state.doc.toString())) return false;
       replaceDraftBody(editor, draft.english, editor.state.doc, draft.references);
       editor.focus();
     } else {
@@ -1018,10 +1042,16 @@ function TooltipWorkspace({
         ]);
       } else edit(activeBase, 'en', draft.english, author);
     }
+    return true;
   };
 
   const header = (
-    <WithEditorDraft hash={activeHash} enabled={draftable} settled={!suspended}>
+    <WithEditorDraft
+      hash={activeHash}
+      enabled={draftable}
+      settled={!suspended}
+      saved={savedEnglish}
+    >
       {(offer) => (
         <EditorPaneHeader
           lang={lang}
@@ -1084,8 +1114,11 @@ function TooltipWorkspace({
             (offer.slot !== 'none' || aiDraftable) && (
               <>
                 {
-                  // A listed draft whose file failed keeps the button's room, hidden.
-                  offer.slot === 'draft' && offer.draft !== null ? (
+                  // A listed draft whose file failed, or whose text is already in the editor, keeps
+                  // the button's room, hidden.
+                  offer.slot === 'draft' &&
+                  offer.draft !== null &&
+                  offer.draft?.english !== textOf(activeHash) ? (
                     <DraftLoader
                       draft={offer.draft}
                       name={nameOf(activeHash)}
@@ -1094,11 +1127,12 @@ function TooltipWorkspace({
                       onLoad={loadDraft}
                     />
                   ) : (
-                    offer.slot !== 'none' && <DraftSlot />
+                    offer.slot !== 'none' && <DraftSlot hash={activeHash} />
                   )
                 }
-                {aiDraftable && (
+                {(aiDraftable || draftable) && (
                   <AiDraft
+                    canDraft={aiDraftable}
                     key={activeHash}
                     hash={activeHash}
                     enhancedHash={
