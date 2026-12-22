@@ -2,22 +2,37 @@ import { tooltipSchema, type CompendiumData } from '@clarity/core';
 import { z } from 'zod';
 
 /**
- * Agent-written first drafts for empty tooltips ("Load draft"). They live on the
- * `editor-drafts` branch of Live-Clarity-Database (no workflow runs there): `index.json`
- * lists the hashes that have a draft, and `drafts/<hash>.json` holds one draft. The editor
- * reads the index once per session, after the workspace is ready, and a draft only when its
- * tooltip opens empty. Nothing here writes; a loaded draft is an ordinary local edit.
+ * Agent-written drafts ("Load draft"): first drafts for empty tooltips, and updates for tooltips
+ * that already have text. They live on the `editor-drafts` branch of Live-Clarity-Database (no
+ * workflow runs there): `index.json` lists the hashes that have a draft, and `drafts/<hash>.json`
+ * holds one draft. The editor reads the index once per session, after the workspace is ready, and
+ * a draft only when its tooltip stays open. Nothing here writes; a loaded draft is a local edit.
  * The format is documented in apps/web/README.md ("Draft loader").
  */
 const source =
   'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/editor-drafts';
+const blobShaSchema = z.string().regex(/^[0-9a-f]{40}$/);
 const hashSchema = z.number().int().nonnegative().max(0xffffffff);
 
 export const editorDraftIndexSchema = z.object({
   schemaVersion: z.literal(1),
+  /** Empty tooltips with a first draft. */
   hashes: z.array(hashSchema).max(20000),
+  /** Tooltips with text that have a draft update (tabs from before updates ignore the field). */
+  updates: z
+    .array(
+      z.object({
+        hash: hashSchema,
+        /** Git blob SHA-1 of the draft's `basedOn`, so the worklists need no draft file. */
+        basedOnSha: blobShaSchema,
+        /** The draft's own `createdAt`: which draft a rejection was about. */
+        createdAt: z.string().datetime({ offset: true }),
+      }),
+    )
+    .max(20000)
+    .optional(),
 });
-export const editorDraftSchema = z.object({
+const editorDraftFields = z.object({
   schemaVersion: z.literal(1),
   hash: hashSchema,
   /** The draft's English Clarity markup. */
@@ -40,8 +55,26 @@ export const editorDraftSchema = z.object({
   styleGuide: z.string().min(1).max(64),
   createdAt: z.string().datetime({ offset: true }),
   model: z.string().min(1).max(64),
+  /** A draft update only: the saved English it was written for, exactly. */
+  basedOn: z.string().min(1).max(20000).optional(),
+  /** A draft update only: what was mismatched and why the text changed. */
+  mismatchNote: z.string().trim().min(1).max(1000).optional(),
+  /** A draft update only: git blob SHA-1 of the style guide (the proposal archive needs it). */
+  styleGuideSha: blobShaSchema.optional(),
 });
-export type EditorDraft = z.infer<typeof editorDraftSchema>;
+export type EditorDraft = z.infer<typeof editorDraftFields>;
+/** A draft for a tooltip that has text: it loads as changes to keep or undo. */
+export type EditorDraftUpdate = EditorDraft &
+  Required<Pick<EditorDraft, 'basedOn' | 'mismatchNote' | 'styleGuideSha'>>;
+export const isDraftUpdate = (draft: EditorDraft): draft is EditorDraftUpdate =>
+  draft.basedOn !== undefined;
+/** The three update fields come together, and an update changes the text. */
+export const editorDraftSchema = editorDraftFields.refine(
+  ({ basedOn, mismatchNote, styleGuideSha, english }) =>
+    basedOn === undefined
+      ? mismatchNote === undefined && styleGuideSha === undefined
+      : mismatchNote !== undefined && styleGuideSha !== undefined && english !== basedOn,
+);
 
 type Fetcher = (path: string) => Promise<Response>;
 const network: Fetcher = (path) =>
@@ -49,6 +82,8 @@ const network: Fetcher = (path) =>
 let fetcher: Fetcher = network;
 let index: Promise<ReadonlySet<number>> | undefined;
 let known: ReadonlySet<number> | undefined;
+export type DraftUpdates = ReadonlyMap<number, { basedOnSha: string; createdAt: string }>;
+let updates: DraftUpdates = new Map();
 const drafts = new Map<number, Promise<EditorDraft | null>>();
 
 /** Tests and browser fixtures supply their own files; `undefined` restores the network. */
@@ -56,17 +91,23 @@ export function setEditorDraftFetch(next: Fetcher | undefined) {
   fetcher = next ?? network;
   index = undefined;
   known = undefined;
+  updates = new Map();
   drafts.clear();
 }
 
-/** Hashes with a draft. One request per session; a failure (offline, no branch) is an empty set. */
+/**
+ * Empty tooltips with a first draft. One request per session; a failure (offline, no branch) is an
+ * empty set.
+ */
 export function editorDraftIndex(): Promise<ReadonlySet<number>> {
   index ??= (async () => {
     try {
       const response = await fetcher('index.json');
-      known = response.ok
-        ? new Set(editorDraftIndexSchema.parse(await response.json()).hashes)
-        : new Set<number>();
+      const found = response.ok
+        ? editorDraftIndexSchema.parse(await response.json())
+        : { hashes: [], updates: undefined };
+      updates = new Map(found.updates?.map(({ hash, ...update }) => [hash, update]));
+      known = new Set(found.hashes);
     } catch {
       known = new Set<number>();
     }
@@ -78,6 +119,11 @@ export function editorDraftIndex(): Promise<ReadonlySet<number>> {
 /** The index if it has already arrived (no request). */
 export function knownDraftIndex() {
   return known;
+}
+
+/** Tooltips with text that have a draft update; empty until the index has arrived. */
+export function knownDraftUpdates() {
+  return updates;
 }
 
 /** One tooltip's draft, or null (none, failed, or not for this hash). Cached per session. */

@@ -18,7 +18,7 @@ let fetcher: Fetcher = network;
 let session: Promise<StyleGuide> | undefined;
 
 /** Git's blob id of the exact bytes served: sha1("blob <length>\0" + content). */
-async function blobSha(bytes: ArrayBuffer): Promise<string> {
+export async function blobSha(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>): Promise<string> {
   const header = new TextEncoder().encode(`blob ${bytes.byteLength}\0`);
   const whole = new Uint8Array(header.length + bytes.byteLength);
   whole.set(header);

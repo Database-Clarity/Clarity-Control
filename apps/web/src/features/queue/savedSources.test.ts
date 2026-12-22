@@ -9,6 +9,7 @@ import { setEditorDraftFetch } from '../../services/editorDrafts';
 import {
   draftGroups,
   draftItems,
+  draftUpdateItems,
   parityItems,
   savedItems,
   worklistAvailable,
@@ -257,4 +258,39 @@ it('keeps cyclic orphan rows and live rows usable without false completion when 
   expect(
     queueSources.custom.done({ data: resolved, user: null, decisions: {} })(items[1]!, {}),
   ).toBe(false);
+});
+
+it('lists draft updates while the saved English is their text and until they are rejected', async () => {
+  const current = data();
+  const saved = (hash: number, text: string) =>
+    ({ hash, text: { en: { text } }, associated: [] }) as unknown as Tooltip;
+  current.bundle.tooltips[11] = saved(11, 'Deals 10 damage…');
+  current.bundle.tooltips[12] = saved(12, 'Reworded since');
+  const createdAt = '2026-12-22T10:00:00Z';
+  // `printf 'Deals 10 damage…' | git hash-object --stdin`
+  const basedOnSha = 'ed29f24025beb095af429b61114635812e7f9132';
+  setEditorDraftFetch(async () =>
+    Response.json({
+      schemaVersion: 1,
+      hashes: [],
+      updates: [11, 12, 999].map((hash) => ({ hash, basedOnSha, createdAt })),
+    }),
+  );
+  expect(await draftItems(current)).toEqual([]);
+  const items = await draftUpdateItems(current, {});
+  expect(items.map((item) => item.hash)).toEqual([11]);
+  expect(await draftUpdateItems(current, { 11: createdAt })).toEqual([]);
+  // A newer draft than the rejected one is listed.
+  expect(await draftUpdateItems(current, { 11: '2026-12-01T10:00:00Z' })).toHaveLength(1);
+  const origin = { path: '/', restore: { category: 'other', updates: true } };
+  const context = { data: current, user: null, decisions: {} };
+  expect(queueSources.drafts.done(context, origin)(items[0]!, {})).toBe(false);
+  expect(
+    queueSources.drafts.done({ ...context, rejectedDrafts: { 11: createdAt } }, origin)(
+      items[0]!,
+      {},
+    ),
+  ).toBe(true);
+  current.bundle.tooltips[11] = saved(11, 'Deals 20 damage…');
+  expect(queueSources.drafts.done(context, origin)(items[0]!, {})).toBe(true);
 });

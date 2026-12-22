@@ -221,7 +221,7 @@ export function reviewStamp(tooltip: Tooltip | undefined, aliases: Aliases): str
 }
 
 /** Two independent 32-bit string hashes (FNV-1a and a djb2 variant): 64 bits, synchronous. */
-function digest(value: string): string {
+export function digest(value: string): string {
   let fnv = 0x811c9dc5;
   let djb = 5381;
   for (let index = 0; index < value.length; index++) {

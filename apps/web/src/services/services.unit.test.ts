@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { categoryGroups, categorySpecs, nonEmptyCategories, presentCategories, previousCategoryLabel, unknownCategoryLabel } from './categoryLabels';
 import { createDraftStore } from '../stores/drafts';
 import { createIndexedDbStorage, type Drafts } from './draftStorage';
-import { editorDraft, type EditorDraft, editorDraftIndex, knownDraftIndex, rangeText, setEditorDraftFetch, sourceChanged } from './editorDrafts';
+import { editorDraft, type EditorDraft, editorDraftIndex, editorDraftSchema, knownDraftIndex, rangeText, setEditorDraftFetch, sourceChanged } from './editorDrafts';
 import { z } from 'zod';
 import { errorMessage, fetchJson, fetchOptionalJson } from './http';
 import { validateJsonBytes } from './jsonValidation';
@@ -635,6 +635,21 @@ it('asks for the index once per session and treats a failure as no drafts', asyn
   }
 });
 
+
+it('takes the update fields together only, and keeps older files valid', () => {
+  const update = {
+    ...draftFixture(10),
+    basedOn: 'Saved text',
+    mismatchNote: 'Numbers.',
+    styleGuideSha: 'a'.repeat(40),
+  };
+  const valid = (value: object) => editorDraftSchema.safeParse(value).success;
+  expect(valid(draftFixture(10))).toBe(true);
+  expect(valid(update)).toBe(true);
+  for (const field of ['basedOn', 'mismatchNote', 'styleGuideSha'])
+    expect(valid({ ...update, [field]: undefined }), field).toBe(false);
+  expect(valid({ ...update, english: 'Saved text' })).toBe(false);
+});
 
 it('reads one draft per tooltip, rejects another hash, and retries a failure', async () => {
   let fail = true;

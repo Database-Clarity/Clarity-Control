@@ -495,3 +495,49 @@ it('shows the shared built-in worklists only to the roles /me allows', async () 
     false,
   ]);
 });
+it('lists draft updates apart from drafts and drops a rejected one at once', async () => {
+  const { blobSha } = await import('../ai/styleGuide');
+  const { rejectDraftUpdate } = await import('../ai/rejectedDrafts');
+  const createdAt = '2026-12-22T10:00:00Z';
+  const basedOnSha = await blobSha(new TextEncoder().encode('Saved'));
+  setEditorDraftFetch(async () =>
+    Response.json({
+      schemaVersion: 1,
+      hashes: [1],
+      updates: [2, 3].map((hash) => ({ hash, basedOnSha, createdAt })),
+    }),
+  );
+  const saved = (hash: number) => ({ hash, associated: [], text: { en: { text: 'Saved' } } });
+  await act(async () =>
+    useDataStore.setState({
+      data: {
+        items: Object.fromEntries(
+          [1, 2, 3].map((hash) => [
+            hash,
+            { hash, name: `Entry ${hash}`, icon: '', categoryId: 'perks', inGameDescription: '' },
+          ]),
+        ),
+        aliases: {},
+        categories: [{ id: 'perks', label: 'Perks', group: 'Weapons', order: 1 }],
+        bundle: {
+          tooltips: { 2: saved(2), 3: saved(3) } as unknown as EditorData['bundle']['tooltips'],
+          sourceCommit: 'fixture',
+          generatedAt: '',
+          permissions: { users: {} },
+          pushed: {},
+        },
+      },
+    }),
+  );
+  const rows = () =>
+    [...host.querySelectorAll('button')]
+      .map((button) => button.textContent!)
+      .filter((text) => text.startsWith('Draft'));
+  await vi.waitFor(() => expect(rows()).toEqual(['Drafts · Perks1', 'Draft updates · Perks2']));
+  await act(async () => rejectDraftUpdate(2, createdAt));
+  await vi.waitFor(() => expect(rows()).toEqual(['Drafts · Perks1', 'Draft updates · Perks1']));
+  await act(async () => button('Draft updates · Perks1').click());
+  const queue = Object.values(useWorkQueues.getState().queues)[0]!;
+  expect(queue.items.map((item) => item.hash)).toEqual([3]);
+  expect(queue.origin.restore).toEqual({ category: 'perks', updates: true });
+});

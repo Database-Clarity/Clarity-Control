@@ -32,7 +32,9 @@ export const hunkReporter = ViewPlugin.fromClass(
         // A redo of a Keep/Undo drops the hunk again: put its reopened fate back before Save.
         const shown = new Set(after.map((hunk) => hunk.id));
         const removed = before.filter((hunk) => !shown.has(hunk.id)).map((hunk) => hunk.id);
-        if (removed.length) recoverDecisions(removed);
+        // A Keep or Undo records its own fate right after this (hunks.ts).
+        const by = (event: string) => update.transactions.some((tr) => tr.isUserEvent(event));
+        if (removed.length && !by('input.ai')) recoverDecisions(removed, by('redo'));
       }
       if (before.length === after.length) return;
       reportHunkCount(this.hash, after.length);

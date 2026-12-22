@@ -1,6 +1,7 @@
 import { resolveAlias, resolveCompendiumLink, type CompendiumData } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
-import { editorDraftIndex } from '../../services/editorDrafts';
+import { editorDraftIndex, knownDraftUpdates } from '../../services/editorDrafts';
+import { blobSha } from '../ai/styleGuide';
 import {
   canonicalHash,
   classifiedCategory,
@@ -14,7 +15,7 @@ import { retainedApprovalChanges } from '../compendium/approvalEvidence';
 import type { SharedDecisions } from '../compendium/sharedDecisions';
 import { editorPath } from './editorPath';
 import type { QueueItem } from './model';
-import { reviewStamp } from './model';
+import { digest, reviewStamp } from './model';
 import type { WorklistEntry } from '../../../../../packages/core/src/worklists';
 
 export function worklistAvailable(hash: number, data: EditorData): boolean {
@@ -71,6 +72,45 @@ export async function draftItems(data: EditorData): Promise<QueueItem[]> {
   );
 }
 
+/** A draft update in a queue: the saved English it is for (a digest), and which draft it is. */
+interface DraftUpdateDetail {
+  english: string;
+  createdAt: string;
+}
+/** Tooltips whose saved English is still the text their draft update was written for. */
+export async function draftUpdateItems(
+  data: EditorData,
+  rejected: Record<string, string>,
+): Promise<QueueItem[]> {
+  await editorDraftIndex();
+  const encoder = new TextEncoder();
+  const listed = await Promise.all(
+    [...knownDraftUpdates()].map(async ([hash, { basedOnSha, createdAt }]) => {
+      const english = data.bundle.tooltips[hash]?.text.en?.text;
+      if (!english || rejected[hash] === createdAt || !worklistAvailable(hash, data)) return [];
+      if ((await blobSha(encoder.encode(english))) !== basedOnSha) return [];
+      const detail: DraftUpdateDetail = { english: digest(english), createdAt };
+      return savedItems([{ hash, name: editorName(itemFor(hash, data)!) }], data).map((item) => ({
+        ...item,
+        detail,
+      }));
+    }),
+  );
+  return listed.flat();
+}
+/** Its English was saved with other text, or the person undid the whole draft. */
+export function draftUpdateDone(
+  item: QueueItem,
+  data: EditorData,
+  rejected: Record<string, string>,
+): boolean {
+  const { english, createdAt } = item.detail as DraftUpdateDetail;
+  return (
+    rejected[item.hash] === createdAt ||
+    digest(data.bundle.tooltips[item.hash]?.text.en?.text ?? '') !== english
+  );
+}
+
 /** Whether the entry's link asks for a source update or relink. */
 export function parityOpen(
   hash: number,
@@ -112,6 +152,8 @@ export interface DraftGroup {
   id: string;
   label: string;
   items: QueueItem[];
+  /** Drafts for tooltips that already have text. */
+  updates?: true;
 }
 type Section = Omit<DraftGroup, 'items'> & { rank: number };
 interface Sections {

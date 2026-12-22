@@ -109,11 +109,22 @@ when the source text now reads differently. **Load draft** puts the text and any
 in the editor as one undoable edit. Discard, the leave guard, and Save work as usual.
 The control hides once the tooltip has text.
 
+A **draft update** is a draft for a tooltip that already has text. The same control offers it
+while the saved English is exactly the text it was written for, and its popover says why the text
+changed. It loads as changes against the text as it is now, each to keep or undo as in Draft with
+AI, and Save waits until all are decided. Undoing every change also removes the associations the
+draft added (ones edited since stay) and takes the entry off this account's worklist in this
+browser (`clarity-rejected-drafts:v1:<user id>` in localStorage). Decisions and notes go to the
+AI proposal archive. The worklists show these entries as "Draft updates · <category>".
+
 Drafts live on the `editor-drafts` branch of `Database-Clarity/Live-Clarity-Database` (no
 workflow runs there), read from raw.githubusercontent.com:
 
-- `index.json`: `{ "schemaVersion": 1, "hashes": [<tooltip hash>, ...] }`, the tooltips that
-  have a draft. Read once per session, 1.5 s after an empty draftable tooltip opens.
+- `index.json`: `{ "schemaVersion": 1, "hashes": [<tooltip hash>, ...], "updates": [...] }`.
+  `hashes` are the empty tooltips that have a draft. `updates` (optional) are the tooltips with
+  text that have one: `{ hash, basedOnSha, createdAt }`, with the git blob SHA-1 of the draft's
+  `basedOn` (UTF-8) and the draft's own `createdAt`. A tooltip is in one list only. Read once per
+  session, 1.5 s after a draftable tooltip opens.
 - `drafts/<hash>.json`, one per tooltip, read only when that tooltip stays open 250 ms:
 
   | Field | Meaning |
@@ -127,6 +138,13 @@ workflow runs there), read from raw.githubusercontent.com:
   | `styleGuide` | The owner style guide's version. |
   | `createdAt` | ISO date-time with offset. |
   | `model` | The model that wrote it. |
+  | `basedOn` | Draft update only: the saved English it was written for, exactly. |
+  | `mismatchNote` | Draft update only: what was mismatched and why the text changed (up to 1000 characters). |
+  | `styleGuideSha` | Draft update only: the git blob SHA-1 of `ai/style-guide.md`. |
+
+  A draft update has all three of its fields, and an `english` that differs from `basedOn`. Keep
+  both texts under 8 KB: the archive refuses longer ones. An enhanced version that only repeats its
+  base's text has no editor of its own: draft its base instead.
 
 `source.text` is the fingerprint: the plain text of the non-blank `compendium.json` grid cells
 inside `range` on tab `gid`, row by row and left to right (a merged cell once, at its

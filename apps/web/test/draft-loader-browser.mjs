@@ -7,7 +7,7 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
 // "Load draft…" in the real shell on the local editor-drafts fixture: render matrix (390 / 768 /
-// 1280, both themes, UI scale 100 and 150) and the state sweep (load, undo, discard, typed text,
+// 1280, both themes, UI scale 100 and 125) and the state sweep (load, undo, discard, typed text,
 // source changed, saved elsewhere, failed draft file, roles, requests while typing).
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shots = process.argv[2] ?? resolve(web, '../../.agents/reports/draft-loader-shots');
@@ -91,7 +91,7 @@ async function open(
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(url);
+  await page.goto(url, { timeout: 120_000 });
   await page.locator('header').first().waitFor();
   await page.evaluate((who) => window.shellFixture.role(who), role);
   await page.evaluate((target) => (window.location.hash = target), hash);
@@ -117,7 +117,7 @@ try {
       [768, 900, false],
       [390, 844, true],
     ])
-      for (const scale of [100, 150]) {
+      for (const scale of [100, 125]) {
         const label = `${theme} ${width} s${scale}`;
         const { context, page, errors } = await open(theme, width, height, { phone, scale });
         await trigger(page).waitFor({ timeout: 5000 });
@@ -225,8 +225,8 @@ try {
     await context.close();
   }
 
-  // Phone: Discard (inline at 100%, in More at 150%) asks first; the editor then has focus.
-  for (const scale of full ? [100, 150] : []) {
+  // Phone: Discard (inline at 100%, in More at 125%) asks first; the editor then has focus.
+  for (const scale of full ? [100, 125] : []) {
     const { context, page, errors } = await open('dark', 390, 844, { phone: true, scale });
     await trigger(page).click();
     await page.getByRole('button', { name: 'Load draft', exact: true }).click();

@@ -296,7 +296,7 @@ function FinderDrafts({ onCancel }: { onCancel(): void }) {
   const location = useLocation();
   const closeSheet = useContext(FinderSheetCloseContext);
   const [status, setStatus] = useState('');
-  function open({ id, items }: DraftGroup) {
+  function open({ id, items, updates }: DraftGroup) {
     setStatus('');
     try {
       if (
@@ -310,7 +310,10 @@ function FinderDrafts({ onCancel }: { onCancel(): void }) {
         scope: 'shown',
         items,
         first: items[0]!,
-        origin: { path: `${location.pathname}${location.search}`, restore: { category: id } },
+        origin: {
+          path: `${location.pathname}${location.search}`,
+          restore: { category: id, updates },
+        },
         focus: true,
       });
       closeSheet?.();

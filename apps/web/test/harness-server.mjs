@@ -16,6 +16,7 @@ export const harnessPages = [
   'reference-hover.html',
   'link-fields.html',
   'managers.html',
+  'draft-loader.html',
 ];
 
 /** Builds the test pages into `outDir` (a new temporary directory when omitted). */

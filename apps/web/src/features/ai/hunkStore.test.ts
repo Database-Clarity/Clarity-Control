@@ -4,12 +4,14 @@ import {
   archiveSavedProposals,
   recordDecisions,
   recoverDecisions,
+  rejectsStoredDraft,
   reopenChanges,
   setChangeNote,
   setDraftNote,
   startProposal,
   useAiHunks,
 } from './hunkStore';
+import { rejectedDrafts } from './rejectedDrafts';
 
 const post = vi.hoisted(() => vi.fn());
 vi.mock('./archive', () => ({ postArchivedProposal: post }));
@@ -162,5 +164,67 @@ describe('AI draft archive store', () => {
       throw new Error('offline');
     });
     expect(() => archiveSavedProposals(new Map([[123, 'B']]))).not.toThrow();
+  });
+});
+
+describe('a stored draft update', () => {
+  const stored = { createdAt: '2026-12-22T10:00:00Z', mismatchNote: 'Numbers.' };
+  const start = () =>
+    startProposal(123, {
+      ...started([
+        { id: 1, old: 'A', new: 'B' },
+        { id: 2, old: 'C', new: 'D' },
+      ]),
+      stored,
+    });
+
+  it('is archived once when undone completely, without a note', () => {
+    start();
+    recordDecisions([1], 'undone', 'A D');
+    expect(rejectsStoredDraft([1])).toBe(false);
+    expect(rejectsStoredDraft([2])).toBe(true);
+    recordDecisions([2], 'undone', 'A C');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0]![0]).toMatchObject({ guideSha, model: 'claude-sonnet-5-5' });
+    // Ctrl+Z and Undo again, then a save of something else: no second record.
+    reopenChanges([2]);
+    recordDecisions([2], 'undone', 'A C');
+    archiveSavedProposals(new Map([[123, 'Typed.']]));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(useAiHunks.getState().sessions).toEqual({});
+  });
+
+  it('is listed again while Ctrl+Z has it open, and rejected again only by a redo or an Undo', () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+    });
+    vi.stubGlobal('window', new EventTarget());
+    const rejected = { 123: stored.createdAt };
+    start();
+    recordDecisions([1, 2], 'undone', 'A C');
+    expect(rejectedDrafts()).toEqual(rejected);
+    reopenChanges([1, 2]);
+    expect(rejectedDrafts()).toEqual({});
+    recoverDecisions([1, 2], true);
+    expect(rejectedDrafts()).toEqual(rejected);
+    reopenChanges([1, 2]);
+    recoverDecisions([1, 2]);
+    expect(rejectedDrafts()).toEqual({});
+    reopenChanges([1, 2]);
+    recordDecisions([1, 2], 'undone', 'A C');
+    expect(rejectedDrafts()).toEqual(rejected);
+    expect(post).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('is archived with the save when a change is kept', () => {
+    start();
+    recordDecisions([1], 'kept', 'B D');
+    recordDecisions([2], 'undone', 'B C');
+    expect(post).not.toHaveBeenCalled();
+    archiveSavedProposals(new Map([[123, 'B C']]));
+    expect(post).toHaveBeenCalledTimes(1);
   });
 });

@@ -17,6 +17,7 @@ import {
 import {
   draftGroups,
   draftItems,
+  draftUpdateItems,
   parityItems,
   savedItems,
   worklistAvailable,
@@ -24,6 +25,7 @@ import {
 } from './savedSources';
 import { startQueue } from './start';
 import { queueSources } from './sources';
+import { useRejectedDrafts } from '../ai/rejectedDrafts';
 import type { QueueItem } from './model';
 import type {
   WorklistEntry,
@@ -236,7 +238,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
   const run = async (
     items: QueueItem[],
     source: 'custom' | 'drafts' | 'parity' | 'trial-changes',
-    restore: { worklistId?: string; category?: string; login?: string } = {},
+    restore: { worklistId?: string; category?: string; updates?: true; login?: string } = {},
   ) => {
     const id = restore.worklistId;
     const attempt = ++openRequest.current;
@@ -289,7 +291,9 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
       )}
       {canSeeWorklist(user, 'drafts') && (
         <DraftWorklists
-          onOpen={(group) => void run(group.items, 'drafts', { category: group.id })}
+          onOpen={(group) =>
+            void run(group.items, 'drafts', { category: group.id, updates: group.updates })
+          }
         />
       )}
       {canSeeWorklist(user, 'trial-changes') && (
@@ -470,7 +474,8 @@ export function ParityWorklistView({
 
 /**
  * The built-in Drafts worklists: one per finder category with bulk drafts that still need saved
- * English, in finder order. Derived from the draft index and saved data (a save recounts them).
+ * English, in finder order, then one per category with draft updates for text that is saved.
+ * Derived from the draft index, saved data (a save recounts them), and rejected updates.
  */
 export function DraftWorklists({
   onOpen,
@@ -480,17 +485,24 @@ export function DraftWorklists({
   disabled?: boolean;
 }) {
   const data = useDataStore((state) => state.data);
+  const rejected = useRejectedDrafts();
   const [drafts, setDrafts] = useState<DraftGroup[] | null>(null);
   useEffect(() => {
     if (!data) return;
     let live = true;
-    void draftItems(data).then((items) => {
-      if (live) setDrafts(draftGroups(items, data));
-    });
+    void Promise.all([draftItems(data), draftUpdateItems(data, rejected)]).then(
+      ([first, updates]) => {
+        if (!live) return;
+        setDrafts([
+          ...draftGroups(first, data),
+          ...draftGroups(updates, data).map((group) => ({ ...group, updates: true as const })),
+        ]);
+      },
+    );
     return () => {
       live = false;
     };
-  }, [data]);
+  }, [data, rejected]);
   return <DraftWorklistsView drafts={drafts} onOpen={onOpen} disabled={disabled} />;
 }
 
@@ -513,18 +525,26 @@ export function DraftWorklistsView({
       ) : (
         drafts.map((group) => (
           <button
-            key={group.id}
+            key={`${group.updates ? 'updates' : 'first'}:${group.id}`}
             type="button"
             className={styles.choice}
             disabled={disabled}
             onClick={() => onOpen(group)}
           >
-            <span>Drafts · {group.label}</span>
+            <span>
+              {group.updates ? 'Draft updates' : 'Drafts'} · {group.label}
+            </span>
             <span>{group.items.length}</span>
           </button>
         ))
       )}
       <p>Bulk drafts without saved English text, by category. Save English to finish an entry.</p>
+      {drafts?.some((group) => group.updates) && (
+        <p>
+          Draft updates change text that is already saved. Keep or undo each change; saving, or
+          undoing them all, finishes an entry.
+        </p>
+      )}
     </>
   );
 }

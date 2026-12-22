@@ -25,6 +25,7 @@ import { bracketMatching, indentOnInput } from '@codemirror/language';
 import {
   draftReferenceHistory,
   draftReferencesIn,
+  removeDraftReferences,
   type DraftReferences,
 } from './numbers/englishStructure';
 import { search, searchKeymap } from '@codemirror/search';
@@ -111,7 +112,7 @@ import {
   resolveBlock,
 } from './conflicts';
 import { clearHunks, hunkExtensions, hunkHost } from '../ai/hunks';
-import { recordDecisions } from '../ai/hunkStore';
+import { recordDecisions, rejectsStoredDraft } from '../ai/hunkStore';
 import { hunkReporter } from '../ai/hunkReporter';
 import { referenceExtensions, type ReferenceHost, type TooltipTarget } from './referenceActions';
 import { SuggestMenu } from './suggest/SuggestMenu';
@@ -647,6 +648,7 @@ export function ClarityEditor({
     () =>
       hunkHost.of({
         onDecided: recordDecisions,
+        undoEffects: (state, ids) => (rejectsStoredDraft(ids) ? removeDraftReferences(state) : []),
       }),
     [],
   );
@@ -880,9 +882,10 @@ export function ClarityEditor({
           setRawView(raw);
         }
         if (remembersFind.current) rememberSearch(update);
-        if (update.docChanged && !loaded) {
+        // A draft's associations can go without a text change (its new lines were deleted by hand).
+        const references = draftReferencesIn(update.transactions);
+        if ((update.docChanged || references) && !loaded) {
           const value = update.state.doc.toString();
-          const references = draftReferencesIn(update.transactions);
           if (references) callback.current(value, references);
           else callback.current(value);
         }
